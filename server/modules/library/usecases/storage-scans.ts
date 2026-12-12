@@ -5,6 +5,7 @@ import { dispatchJob, enqueueJob, type Job, type JobOutcome } from '@server/modu
 import {
   requireStorageGateway,
   resolveStorageConfig,
+  type StorageConfig,
   type StorageRecord,
   type StoredFile,
   type StoredFilePage,
@@ -16,6 +17,7 @@ import type { StorageScanDeps } from './files'
 import { locateFile } from './kinds'
 import type { ScanMemo } from './kinds/kind'
 import { fileRemoved } from './library-files'
+import { scanAudio } from './scan-audio'
 import { prefetchCandidates, type ScannedFile, scanCandidates } from './scan-candidates'
 import { type ListingState, type ScanListing, scanListing } from './scan-listing'
 
@@ -177,9 +179,11 @@ export async function runStorageScanJob(
   let root: string
   let directories: StorageDirectories | undefined
   let page: StoredFilePage
+  let storage: StorageConfig
   let listing: ScanListing
   try {
     const { record, config } = await resolveStorageConfig(deps, credentialsSecret, scan.storageId)
+    storage = config
     root = config.prefix?.replace(/^\/+|\/+$/gu, '') ?? ''
     directories = config.options.directories
     const scope = await scanScope(record)
@@ -258,6 +262,7 @@ export async function runStorageScanJob(
                 root,
                 directories,
                 media: file.media ?? null,
+                ...scanAudio(deps, storage, kind, file),
                 memo,
               }),
         ),

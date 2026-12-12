@@ -3895,6 +3895,10 @@ function schemas() {
       type: 'object',
       additionalProperties: false,
       description: 'A song the drive holds, played in the browser through its stream address.',
+      oneOf: [
+        { properties: { albumKey: { type: 'string' }, albumTitle: { type: 'string' } } },
+        { properties: { albumKey: { type: 'null' }, recordingKey: { type: 'string' } } },
+      ],
       required: [
         'id',
         'albumKey',
@@ -3916,8 +3920,15 @@ function schemas() {
       ],
       properties: {
         id: libraryFileId,
-        albumKey: { type: 'string', pattern: '^musicbrainz:release-group:' },
-        albumTitle: { type: 'string' },
+        albumKey: {
+          type: ['string', 'null'],
+          pattern: '^musicbrainz:release-group:',
+          description: 'Null for a standalone recording, which does not count towards any album.',
+        },
+        albumTitle: {
+          type: ['string', 'null'],
+          description: 'The album title, or the original album tag if present on a standalone recording.',
+        },
         artist: { type: ['string', 'null'] },
         artistKey: { type: ['string', 'null'] },
         coverUrl: { type: ['string', 'null'], format: 'uri' },

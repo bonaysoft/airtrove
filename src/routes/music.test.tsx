@@ -817,9 +817,69 @@ describe('Music', () => {
     expect(unfollowed).toEqual([RADIOHEAD])
   })
 
+  it('opens Songs and plays standalone recordings without linking their album tags [spec: music/library/browse]', async () => {
+    serveLibrary()
+    const standalone = {
+      ...track(AIRBAG, okKey, 1, 'Airbag'),
+      recordingKey: `musicbrainz:recording:${AIRBAG}`,
+      albumKey: null,
+      artistKey: null,
+      trackNumber: null,
+      coverUrl: null,
+    } satisfies LibraryTrack
+    const saved: unknown[] = []
+    server.use(
+      http.get('/api/music-library/albums', () => HttpResponse.json(paged({ items: [] }))),
+      http.get('/api/music-library/tracks', () =>
+        HttpResponse.json(
+          paged({
+            items: [
+              standalone,
+              {
+                ...standalone,
+                id: 'untagged',
+                title: 'Untitled',
+                recordingKey: `musicbrainz:recording:${BLUE}`,
+                albumTitle: null,
+              },
+            ],
+          }),
+        ),
+      ),
+      http.put('/api/library/music/favorites/tracks/:key', async ({ request }) => {
+        saved.push(await request.json())
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const { router } = renderApp('/music', { role: 'user' })
+    const songs = within(await screen.findByRole('region', { name: 'Songs' }))
+    expect(router.state.location.search).toBe('?view=songs')
+    expect(songs.getByText('OK Computer').closest('a')).toBeNull()
+    expect(songs.getByRole('link', { name: 'Untitled' })).toHaveAttribute('href', `/music/songs/${BLUE}`)
+    fireEvent.click(songs.getByRole('button', { name: 'Play Airbag' }))
+    const bar = within(await screen.findByRole('region', { name: 'Now playing' }))
+    expect(bar.getByText('Radiohead · OK Computer')).toBeInTheDocument()
+    expect(bar.getByRole('link')).toHaveAttribute('href', `/music/songs/${AIRBAG}`)
+    await waitFor(() => expect(played).toEqual([standalone.streamUrl]))
+    fireEvent.click(bar.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(saved).toMatchObject([
+        {
+          track: {
+            mediaKey: standalone.recordingKey,
+            externalId: AIRBAG,
+            release: null,
+            artists: ['Radiohead'],
+          },
+        },
+      ]),
+    )
+  })
+
   it('redirects to Discover when the music library is empty [spec: library/empty-opens-discover]', async () => {
     server.use(
       http.get('/api/music-library/albums', () => HttpResponse.json(paged({ items: [] }))),
+      http.get('/api/music-library/tracks', () => HttpResponse.json(paged({ items: [] }))),
       http.get('/api/library/music/collections', () => HttpResponse.json(paged({ items: [] }))),
       http.get('/api/catalog/music', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 24, totalItems: 0, totalPages: 0 } }),

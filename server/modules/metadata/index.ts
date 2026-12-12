@@ -25,6 +25,7 @@ export {
   type MusicChartQuery,
   type MusicCountryChartQuery,
   MusicProviderError,
+  type RecordingEvidence,
   type SourceTarget,
   type SpotifyChartQuery,
   type SubtitleSourceCredentials,

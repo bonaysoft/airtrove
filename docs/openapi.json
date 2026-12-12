@@ -38675,6 +38675,28 @@
         "type": "object",
         "additionalProperties": false,
         "description": "A song the drive holds, played in the browser through its stream address.",
+        "oneOf": [
+          {
+            "properties": {
+              "albumKey": {
+                "type": "string"
+              },
+              "albumTitle": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "properties": {
+              "albumKey": {
+                "type": "null"
+              },
+              "recordingKey": {
+                "type": "string"
+              }
+            }
+          }
+        ],
         "required": [
           "id",
           "albumKey",
@@ -38700,11 +38722,19 @@
             "pattern": "^[0-9a-f]{32}$"
           },
           "albumKey": {
-            "type": "string",
-            "pattern": "^musicbrainz:release-group:"
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^musicbrainz:release-group:",
+            "description": "Null for a standalone recording, which does not count towards any album."
           },
           "albumTitle": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The album title, or the original album tag if present on a standalone recording."
           },
           "artist": {
             "type": [

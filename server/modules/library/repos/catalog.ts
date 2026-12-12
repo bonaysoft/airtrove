@@ -153,6 +153,23 @@ export function createLibraryCatalog(db: Db): LibraryCatalog & { catalog: MediaC
     describe: async (placement) => (await place(placement)).map((item) => item.id),
 
     async file(placement, object) {
+      const target = placement.items.at(-1)?.key
+      if (target?.type === 'Audio' && target.provider === PROVIDERS.standaloneRecording) {
+        const [bound] = await db
+          .select({ file: jfMediaFiles, parent: jfMediaItems.parentId })
+          .from(jfMediaFiles)
+          .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfMediaFiles.itemId))
+          .where(
+            and(
+              eq(jfMediaFiles.storageId, object.storageId),
+              eq(jfMediaFiles.remoteId, object.key),
+              isNull(jfMediaFiles.deletedAt),
+              liveItem,
+            ),
+          )
+          .limit(1)
+        if (bound?.parent) throw new Error('A standalone recording cannot replace an album track.')
+      }
       const holder = (await place(placement)).at(-1) as MediaItemRow
       const row = await catalog.addFile(holder.id, {
         storageId: object.storageId,

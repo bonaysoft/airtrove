@@ -52,7 +52,7 @@ export async function prefetchCandidates(
   const batch = musicSearchBatch(deps)
   const pages = await batch.albums(folders.map(({ file }) => albumQuery(file.guess)))
   const misses = folders.flatMap(({ file }, index) =>
-    pages[index]?.results.length === 0 && file.guess.creator ? [index] : [],
+    !pages[index]?.degraded && pages[index]?.results.length === 0 && file.guess.creator ? [index] : [],
   )
   if (misses.length > 0) {
     const retried = await batch.albums(misses.map((index) => titleQuery(folders[index]!.file.guess)))
@@ -62,7 +62,7 @@ export async function prefetchCandidates(
   }
   for (const [index, { key, file }] of folders.entries()) {
     const page = pages[index]
-    if (page) {
+    if (page && !page.degraded) {
       memo.set(key, Promise.resolve(rankScanAlbums(file.guess, page.results)))
       continue
     }
@@ -128,9 +128,10 @@ function titleQuery(guess: StorageScanFileGuess) {
 async function albumCandidates(deps: LibraryKindDeps, guess: StorageScanFileGuess) {
   if (!guess.title.trim()) return []
   const search = musicSearch(deps)
-  let { results } = await search.albums(albumQuery(guess))
-  if (results.length === 0 && guess.creator) results = (await search.albums(titleQuery(guess))).results
-  return rankScanAlbums(guess, results)
+  let page = await search.albums(albumQuery(guess))
+  if (!page.degraded && page.results.length === 0 && guess.creator) page = await search.albums(titleQuery(guess))
+  if (page.degraded) throw new Error('Incomplete album search.')
+  return rankScanAlbums(guess, page.results)
 }
 
 async function bookCandidates(

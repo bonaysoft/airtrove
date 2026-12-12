@@ -189,6 +189,19 @@ export function favoriteTrackInput(
 }
 
 export function libraryTrackFavorite(track: LibraryTrack): MusicFavoriteTrackInput {
+  if (track.albumKey === null) {
+    return {
+      provider: 'musicbrainz',
+      externalId: track.recordingKey.slice('musicbrainz:recording:'.length),
+      mediaKey: track.recordingKey,
+      title: track.title,
+      artists: track.artist ? [track.artist] : [],
+      release: null,
+      coverUrl: track.coverUrl,
+      durationMs: track.durationMs,
+      isrcs: [],
+    }
+  }
   const releaseGroupMbid = track.albumKey.split(':').at(-1) ?? ''
   return favoriteTrackInput(
     {

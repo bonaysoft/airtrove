@@ -1,7 +1,7 @@
 import { jfMediaFiles, jfMediaItems, storages } from '@server/db/schema'
 import { buildMusicBrainzArtistKey, buildMusicBrainzMediaKey, parseMusicBrainzMediaKey } from '@shared/media-key'
 import { MediaCatalog } from '@tftt/airfin-core'
-import { and, asc, countDistinct, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm'
+import { and, asc, countDistinct, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { PROVIDERS } from '../domain/item-keys'
 import type { AlbumTrack } from '../domain/music-file'
@@ -81,13 +81,22 @@ const enabledStorage = and(
   isNull(storages.deletedAt),
 )
 
+const standaloneRecording = externalIdOf(jfMediaItems.id, PROVIDERS.standaloneRecording)
+const albumRecording = externalIdOf(jfMediaItems.id, PROVIDERS.musicbrainzRecording)
+const recordingId = sql<
+  string | null
+>`case when ${jfMediaItems.parentId} is null then ${standaloneRecording} else ${albumRecording} end`
+
 function heldTrack(filter: SQL | undefined) {
   return and(
     isNull(jfMediaFiles.deletedAt),
     liveItem,
     eq(jfMediaItems.type, 'Audio'),
     isNull(albumItem.deletedAt),
-    isNotNull(externalIdOf(albumItem.id, PROVIDERS.musicbrainzReleaseGroup)),
+    or(
+      isNotNull(externalIdOf(albumItem.id, PROVIDERS.musicbrainzReleaseGroup)),
+      and(isNull(jfMediaItems.parentId), isNotNull(standaloneRecording)),
+    ),
     filter,
   )
 }
@@ -98,10 +107,17 @@ function albumGenreIs(genre: string | undefined) {
     : undefined
 }
 
+function idList(ids: readonly string[]) {
+  return sql`(select value from json_each(${JSON.stringify(ids)}))`
+}
+
 function recordingsIn(recordingKeys: readonly string[] | undefined) {
   if (!recordingKeys) return undefined
-  const mbids = recordingKeys.flatMap((key) => parseMusicBrainzMediaKey(key)?.mbid ?? [])
-  return inArray(externalIdOf(jfMediaItems.id, PROVIDERS.musicbrainzRecording), mbids.length ? mbids : [''])
+  const mbids = recordingKeys.flatMap((key) => {
+    const parsed = parseMusicBrainzMediaKey(key)
+    return parsed?.resourceType === 'recording' ? [parsed.mbid] : []
+  })
+  return inArray(recordingId, idList(mbids))
 }
 
 function heldFrom(db: Db) {
@@ -109,7 +125,7 @@ function heldFrom(db: Db) {
     .select({ total: countDistinct(jfMediaFiles.id) })
     .from(jfMediaFiles)
     .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfMediaFiles.itemId))
-    .innerJoin(albumItem, eq(albumItem.id, jfMediaItems.parentId))
+    .leftJoin(albumItem, eq(albumItem.id, jfMediaItems.parentId))
     .innerJoin(storages, enabledStorage)
 }
 
@@ -131,21 +147,22 @@ async function trackFiles(
   const query = db
     .select({
       file: jfMediaFiles,
-      albumId: albumItem.id,
+      albumId: jfMediaItems.parentId,
+      details: jfMediaItems.details,
       discNumber: jfMediaItems.parentIndexNumber,
       trackNumber: jfMediaItems.indexNumber,
       title: jfMediaItems.title,
       runtimeTicks: jfMediaItems.runtimeTicks,
-      recording: externalIdOf(jfMediaItems.id, PROVIDERS.musicbrainzRecording),
+      recording: recordingId,
     })
     .from(jfMediaFiles)
     .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfMediaFiles.itemId))
-    .innerJoin(albumItem, eq(albumItem.id, jfMediaItems.parentId))
+    .leftJoin(albumItem, eq(albumItem.id, jfMediaItems.parentId))
     .innerJoin(storages, enabledStorage)
     .where(heldTrack(filter))
     .orderBy(
-      desc(albumItem.addedAt),
-      asc(albumItem.id),
+      desc(sql`coalesce(${albumItem.addedAt}, ${jfMediaItems.addedAt})`),
+      asc(sql`coalesce(${albumItem.id}, ${jfMediaItems.id})`),
       asc(jfMediaItems.parentIndexNumber),
       asc(jfMediaItems.indexNumber),
       asc(jfMediaFiles.fileName),
@@ -154,32 +171,42 @@ async function trackFiles(
   const rows = window ? await query.limit(window.limit).offset(window.offset) : await query
   const byId = await albums(
     db,
-    rows.map((row) => row.albumId),
+    rows.flatMap((row) => row.albumId ?? []),
   )
-  return rows.flatMap((row) => {
-    const album = byId.get(row.albumId)
-    if (!album) return []
+  return rows.flatMap((row): MusicLibraryTrackRow[] => {
+    const recordingKey = row.recording ? buildMusicBrainzMediaKey('recording', row.recording) : null
     const info = (row.file.mediaInfo as FileMediaInfo | null) ?? {}
-    return [
-      {
-        id: row.file.id,
-        discNumber: row.discNumber ?? 1,
-        trackNumber: row.trackNumber,
-        title: row.title,
-        recordingKey: row.recording ? buildMusicBrainzMediaKey('recording', row.recording) : null,
-        durationMs: row.runtimeTicks === null ? null : Math.round(row.runtimeTicks / TICKS_PER_MS),
-        format: row.file.container,
-        bitDepth: info.bitDepth ?? null,
-        sampleRateHz: info.sampleRate ?? null,
-        storageId: row.file.storageId,
-        key: row.file.remoteId,
-        objectKey: row.file.remotePath,
-        fileName: row.file.fileName,
-        sizeBytes: row.file.size,
-        createdAt: row.file.createdAt,
-        album,
-      },
-    ]
+    const file = {
+      id: row.file.id,
+      discNumber: row.discNumber ?? 1,
+      trackNumber: row.trackNumber,
+      title: row.title,
+      durationMs: row.runtimeTicks === null ? null : Math.round(row.runtimeTicks / TICKS_PER_MS),
+      format: row.file.container,
+      bitDepth: info.bitDepth ?? null,
+      sampleRateHz: info.sampleRate ?? null,
+      storageId: row.file.storageId,
+      key: row.file.remoteId,
+      objectKey: row.file.remotePath,
+      fileName: row.file.fileName,
+      sizeBytes: row.file.size,
+      createdAt: row.file.createdAt,
+    }
+    if (row.albumId === null) {
+      return recordingKey
+        ? [
+            {
+              ...file,
+              durationMs: info.durationMs ?? file.durationMs,
+              album: null,
+              details: { ...row.details, originalAlbum: info.originalAlbum },
+              recordingKey,
+            },
+          ]
+        : []
+    }
+    const album = byId.get(row.albumId)
+    return album ? [{ ...file, album, recordingKey }] : []
   })
 }
 
@@ -202,11 +229,7 @@ export function createMusicLibraryRepo(db: Db): MusicLibraryRepo {
         if (!id) return []
         filter = eq(albumItem.id, id)
       }
-      if (recordingKey) {
-        const mbid = parseMusicBrainzMediaKey(recordingKey)?.mbid
-        if (!mbid) return []
-        filter = and(filter, eq(externalIdOf(jfMediaItems.id, PROVIDERS.musicbrainzRecording), mbid))
-      }
+      if (recordingKey) filter = and(filter, recordingsIn([recordingKey]))
       return trackFiles(db, filter)
     },
 
@@ -243,7 +266,9 @@ export function createMusicLibraryRepo(db: Db): MusicLibraryRepo {
           .where(where),
       ])
       const ids = page.map((row) => row.id)
-      const rows = ids.length ? await trackFiles(db, inArray(albumItem.id, ids)) : []
+      const rows = ids.length
+        ? (await trackFiles(db, inArray(albumItem.id, idList(ids)))).filter((row) => row.album !== null)
+        : []
       const position = new Map(ids.map((id, index) => [id, index]))
       rows.sort((a, b) => (position.get(a.album.itemId) ?? 0) - (position.get(b.album.itemId) ?? 0))
       return { rows, total }

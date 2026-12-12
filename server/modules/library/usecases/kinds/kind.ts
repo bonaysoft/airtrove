@@ -37,6 +37,7 @@ export interface LibraryKindReads {
 }
 
 export type ScanMemo = Map<string, Promise<StorageScanFileCandidate[]>> & {
+  recordingRetryAt?: number
   albums?: Map<string, ReturnType<LibraryKindReads['musicAlbum']>>
 }
 
@@ -49,6 +50,7 @@ export type FileSource =
       root: string
       directories?: StorageDirectories | null
       media: StorageScanFileMedia | null
+      audioEvidence?: () => ReturnType<typeof import('@server/modules/storage').readAudioEvidence>
       memo?: ScanMemo
     }
   | { from: 'match'; match: StorageScanFileMatch; path: string; sibling?: boolean; memo?: ScanMemo }

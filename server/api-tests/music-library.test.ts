@@ -3,16 +3,16 @@ import { app } from '@server/app'
 import { createDeps } from '@server/composition'
 import { refileUnfiledUploads } from '@server/modules/acquisition'
 import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
-import { heldAlbumKeys } from '@server/modules/library'
+import { heldAlbumKeys, PROVIDERS } from '@server/modules/library'
 import { matchMusicTracks } from '@server/modules/subscriptions/usecases/music-matching'
 import { getFavoriteSongs as readLikedSongs } from '@server/modules/views/usecases/composed-pages'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { LibraryAlbum, LibraryAlbumDetails, LibraryArtist, LibraryTrack } from '@shared/types/library'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fileObject } from './library-fixtures'
 import { connectNode } from './node-session'
 import { sessionCookie, sessionInsert } from './sessions'
 
-const CREDENTIALS_SECRET = '0123456789abcdef0123456789abcdef'
 const RESOURCE_REF_SECRET = 'fedcba9876543210fedcba9876543210'
 const MOCK_S3_ORIGIN = 'https://s3.music-index.test'
 const ALBUM_HASH = '3333333333333333333333333333333333333333'
@@ -24,7 +24,6 @@ const PARANOID_RECORDING = 'a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a11'
 
 const testEnv = {
   ...env,
-  connectorCredentialsSecret: CREDENTIALS_SECRET,
   downloadResourceRefSecret: RESOURCE_REF_SECRET,
   JOBS: {
     ...env.JOBS,
@@ -187,7 +186,7 @@ function nextWsMessage(ws: WebSocket): Promise<string> {
   })
 }
 
-async function configureInstance() {
+async function configureStorage() {
   const admin = await signIn('music-admin', 'admin')
   const storageRes = await apiFetch('/api/storages', {
     method: 'POST',
@@ -204,6 +203,11 @@ async function configureInstance() {
   })
   expect(storageRes.status).toBe(201)
   const storage = (await storageRes.json()) as { id: string }
+  return { admin, storage }
+}
+
+async function configureInstance() {
+  const { admin, storage } = await configureStorage()
   const downloaderRes = await apiFetch('/api/downloaders', {
     method: 'POST',
     cookie: admin.cookie,
@@ -292,6 +296,79 @@ async function read<T>(cookie: string, path: string): Promise<T> {
 }
 
 describe('music library', { timeout: 30_000 }, () => {
+  it('plays a standalone recording without holding its tagged album [spec: library/standalone-recording]', async () => {
+    stubUpstreams()
+    const {
+      admin: { cookie },
+      storage,
+    } = await configureStorage()
+    const recordingKey = `musicbrainz:recording:${PARANOID_RECORDING}`
+    const file = await fileObject(
+      {
+        collection: 'music',
+        mediaInfo: { originalAlbum: 'OK Computer', durationMs: 383000 },
+        items: [
+          {
+            key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: PARANOID_RECORDING },
+            card: { title: 'Paranoid Android', details: { creators: ['Radiohead'] } },
+          },
+        ],
+      },
+      { storageId: storage.id, objectKey: 'library/Music/Paranoid Android.flac' },
+    )
+    const song = {
+      id: file.id,
+      title: 'Paranoid Android',
+      artist: 'Radiohead',
+      recordingKey,
+      albumKey: null,
+      albumTitle: 'OK Computer',
+      streamUrl: `https://app.test/api/music-library/tracks/${file.id}/stream`,
+    }
+    expect(await read(cookie, '/api/music-library/tracks')).toMatchObject({
+      items: [song],
+      pagination: { totalItems: 1 },
+    })
+    const keys = [recordingKey, ...Array.from({ length: 99 }, () => `musicbrainz:recording:${crypto.randomUUID()}`)]
+    expect(await read(cookie, `/api/music-library/tracks?recordingKeys=${keys.join(',')}`)).toMatchObject({
+      items: [song],
+      pagination: { totalItems: 1 },
+    })
+    expect(
+      await read(cookie, `/api/music-library/tracks?recordingKeys=musicbrainz:release-group:${PARANOID_RECORDING}`),
+    ).toMatchObject({
+      items: [],
+      pagination: { totalItems: 0 },
+    })
+    expect(await read(cookie, `/api/music-library/page-states/${recordingKey}`)).toMatchObject({
+      tracks: [song],
+      heldAlbum: null,
+    })
+    const stream = await apiFetch(new URL(song.streamUrl).pathname, { cookie })
+    expect(stream.status).toBe(302)
+    expect(stream.headers.get('location')).toContain('/library/Music/Paranoid%20Android.flac')
+    expect(await read(cookie, '/api/music-library/albums')).toMatchObject({
+      items: [],
+      genres: [],
+      pagination: { totalItems: 0 },
+    })
+    const second = await fileObject(
+      {
+        collection: 'music',
+        mediaInfo: { originalAlbum: 'Second', durationMs: 384000 },
+        items: [{ key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: PARANOID_RECORDING } }],
+      },
+      { storageId: storage.id, objectKey: 'library/Music/Second/Paranoid Android.flac' },
+    )
+    expect(await read(cookie, '/api/music-library/tracks')).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({ id: file.id, albumTitle: 'OK Computer', durationMs: 383000 }),
+        expect.objectContaining({ id: second.id, albumTitle: 'Second', durationMs: 384000 }),
+      ]),
+    })
+    expect(await heldAlbumKeys(createDeps(testEnv), [ALBUM_KEY])).toEqual(new Set())
+  })
+
   it('files an album download under Music and lists it by album, artist and song', async () => {
     const { musicbrainzRequests } = stubUpstreams()
     const instance = await configureInstance()
@@ -314,6 +391,15 @@ describe('music library', { timeout: 30_000 }, () => {
     ])
     expect(new Set(album.archiveLookups)).toEqual(new Set([`/api/music/albums/${RELEASE_GROUP}`]))
 
+    await expect(
+      fileObject(
+        {
+          collection: 'music',
+          items: [{ key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: PARANOID_RECORDING } }],
+        },
+        { storageId: instance.storage.id, objectKey: album.objectKeys[1]! },
+      ),
+    ).rejects.toThrow('cannot replace an album track')
     const done = await read<{ status: string }>(album.member.cookie, `/api/requests/${album.requestId}`)
     expect(done.status).toBe('completed')
 

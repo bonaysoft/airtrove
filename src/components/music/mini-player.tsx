@@ -7,6 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/compon
 import { useMusicPlayer } from '@/contexts/music-player'
 import { libraryTrackFavorite, useFavoriteSongs } from '@/hooks/use-music-queries'
 import { cn } from '@/lib/utils'
+import { AlbumCover } from './music-chrome'
 import { albumPath, formatClock, songPath } from './music-format'
 
 export function MiniPlayer() {
@@ -19,6 +20,7 @@ export function MiniPlayer() {
   const favorite = libraryTrackFavorite(track)
   const song = songPath(track.recordingKey)
   const liked = favorites.has(favorite.mediaKey)
+  const cover = <AlbumCover url={track.coverUrl} className="size-[52px] rounded-lg" />
   const share = player.duration > 0 ? Math.min(1, player.position / player.duration) : 0
 
   return (
@@ -26,13 +28,13 @@ export function MiniPlayer() {
       aria-label={t('musicNowPlaying')}
       className="fixed right-2 bottom-2 left-2 z-40 grid h-[68px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-line bg-[color-mix(in_srgb,var(--ground-raise)_92%,transparent)] pr-2.5 pl-2 shadow-[0_20px_50px_color-mix(in_srgb,var(--shadow)_50%,transparent)] backdrop-blur-[24px] sm:right-4 sm:bottom-4 sm:left-4 sm:h-[72px] sm:pr-[18px] sm:pl-2.5 md:grid-cols-[auto_minmax(0,260px)_auto_1fr_auto] md:gap-5 lg:left-[248px]"
     >
-      <Link to={albumPath(track.albumKey)} className="shrink-0" aria-label={track.albumTitle}>
-        {track.coverUrl ? (
-          <img src={track.coverUrl} alt="" className="size-[52px] rounded-lg object-cover" />
-        ) : (
-          <span className="block size-[52px] rounded-lg bg-glass" />
-        )}
-      </Link>
+      {track.albumKey !== null ? (
+        <Link to={albumPath(track.albumKey)} className="shrink-0" aria-label={track.albumTitle}>
+          {cover}
+        </Link>
+      ) : (
+        cover
+      )}
       <div className="min-w-0">
         <b className="block truncate font-semibold text-[14px] text-ink md:font-bold md:text-[24px] md:leading-tight">
           {song ? (

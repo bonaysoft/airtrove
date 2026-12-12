@@ -24,6 +24,7 @@ export type LibraryCollection = 'movies' | 'tvshows' | 'music' | 'books'
 
 export interface CardDetails {
   originalTitle?: string
+  originalAlbum?: string
   overview?: string
   genres?: string[]
   creators?: string[]
@@ -59,6 +60,8 @@ export interface CatalogNode {
 }
 
 export interface FileMediaInfo {
+  originalAlbum?: string
+  durationMs?: number
   bitrate?: number
   audioCodec?: string
   videoCodec?: string
@@ -223,12 +226,11 @@ export interface MusicLibraryAlbumRecord {
   tracks: AlbumTrack[]
 }
 
-export interface MusicLibraryTrackRow {
+export type MusicLibraryTrackRow = {
   id: string
   discNumber: number
   trackNumber: number | null
   title: string
-  recordingKey: string | null
   durationMs: number | null
   format: string
   bitDepth: number | null
@@ -239,8 +241,10 @@ export interface MusicLibraryTrackRow {
   fileName: string
   sizeBytes: number
   createdAt: number
-  album: MusicLibraryAlbumRecord
-}
+} & (
+  | { album: MusicLibraryAlbumRecord; recordingKey: string | null }
+  | { album: null; recordingKey: string; details: CardDetails }
+)
 
 export interface MusicLibraryRepo {
   findAlbum(albumKey: string): Promise<MusicLibraryAlbumRecord | null>

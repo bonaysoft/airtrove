@@ -18,6 +18,7 @@ export const PROVIDERS = {
   musicbrainzArtist: 'musicbrainz-artist',
   musicbrainzReleaseGroup: 'musicbrainz-release-group',
   musicbrainzRelease: 'musicbrainz-release',
+  standaloneRecording: 'airtrove-standalone-recording',
   musicbrainzRecording: 'musicbrainz-recording',
   musicbrainzAlbumTrack: 'musicbrainz-release-group-track',
   openLibraryWork: 'openlibrary-work',
@@ -189,7 +190,9 @@ export function mediaKeyOfIds(type: CatalogItemType, ids: readonly ExternalId[])
     case 'MusicAlbum':
       return keyed(id(PROVIDERS.musicbrainzReleaseGroup), (value) => buildMusicBrainzMediaKey('release-group', value))
     case 'Audio':
-      return keyed(id(PROVIDERS.musicbrainzRecording), (value) => buildMusicBrainzMediaKey('recording', value))
+      return keyed(id(PROVIDERS.musicbrainzRecording) ?? id(PROVIDERS.standaloneRecording), (value) =>
+        buildMusicBrainzMediaKey('recording', value),
+      )
     case 'Book':
     case 'AudioBook':
       for (const candidate of ids) {

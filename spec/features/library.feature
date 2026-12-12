@@ -126,6 +126,14 @@ Feature: Library
     And chapters such as "Dune/01.mp3" and "Dune/02.mp3" stay together
     And a file its names do not settle is kept unidentified with the title and artist or author they give
 
+  @library/standalone-recording @api
+  Scenario: A song can enter the library without making an album available
+    Given a stored song whose album cannot be confirmed
+    When its recording is uniquely identified by ISRC or by title, artists and duration
+    Then the song can be listed and played with its original album label
+    And it does not supply a track to any album or complete an album request
+    And an ambiguous recording remains available for manual matching
+
   @library/retry-unidentified @unit
   Scenario: A file a scan could not place for want of an answer is tried again on its own
     Given the catalog could not answer during a scan and the scan counted the file as a failure

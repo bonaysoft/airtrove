@@ -417,7 +417,23 @@ export interface MusicSearchResults<T> {
 
 export type MusicSearchPage = ResourcePage<MusicAlbumSearchItem> & Pick<MusicSearchResults<never>, 'degraded'>
 
+export interface RecordingEvidence {
+  id: string
+  title: string
+  names: string[]
+  artists: { name: string; names: string[] }[]
+  isrcs: string[]
+  durationMs: number | null
+  disambiguation: string | null
+}
+export type RecordingQuery = { isrc: string } | { title: string; artist: string }
+
 export interface ComposedMusicSearch {
+  recordings?(
+    query: RecordingQuery,
+    page: number,
+    options?: MetadataReadOptions,
+  ): Promise<{ items: RecordingEvidence[]; total: number; totalPages: number }>
   albums(input: MusicSearchInput, options?: MetadataReadOptions): Promise<MusicSearchPage>
   artists(q: string, options?: MetadataReadOptions): Promise<MusicSearchResults<MusicArtistSearchItem>>
   songs(q: string, options?: MetadataReadOptions): Promise<MusicSearchResults<MusicSongSearchItem>>

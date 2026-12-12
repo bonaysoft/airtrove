@@ -14,6 +14,8 @@ import {
   type MusicSearchBatch,
   type MusicSearchInput,
   type MusicSearchPage,
+  type RecordingEvidence,
+  type RecordingQuery,
 } from '../ports'
 import { bookPageSchema } from './airmeta-books'
 import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
@@ -45,7 +47,9 @@ interface Artist extends Omit<MusicArtistSearchItem, 'mediaKey' | 'photoUrl'> {
 interface Song extends Artwork {
   recording: string
   title: string
-  artists: { mbid: string; name: string }[]
+  names?: CatalogName[]
+  isrcs?: string[]
+  artists: { mbid: string | null; name: string; names?: CatalogName[] }[]
   length: number | null
   disambiguation: string | null
   album: { releaseGroup: string; title: string; year: string | null } | null
@@ -154,6 +158,10 @@ async function fetchSearchJson<T>(
       throw new MusicProviderError('Invalid music search query.', 400, 'INVALID_SEARCH_QUERY')
     throw new MusicProviderError(`Music search could not be read (${response.status})`, 502, 'MUSIC_SEARCH_FAILED')
   }
+  if (path === '/api/music/recordings' && response.headers.get('x-cache')?.toLowerCase() === 'stale') {
+    await response.body?.cancel()
+    throw new MusicProviderError('Incomplete recording search.', 502, 'MUSIC_SEARCH_FAILED')
+  }
   return (await response.json()) as T
 }
 
@@ -169,6 +177,39 @@ export function createAirMetaMusicSearch(origin = AIRMETA_ORIGIN, fetchImpl: typ
     async artists(q: string, options?: MetadataReadOptions) {
       const { items, degraded } = await read<Artist>('artists', new URLSearchParams({ q, pageSize: '20' }), options)
       return { items: items.map(mapArtist), degraded }
+    },
+    async recordings(input: RecordingQuery, page: number, options?: MetadataReadOptions) {
+      const params = new URLSearchParams(
+        'isrc' in input ? { isrc: input.isrc } : { q: input.title, artistName: input.artist },
+      )
+      params.set('pageSize', '25')
+      const results: RecordingEvidence[] = []
+
+      params.set('page', String(page))
+      const { items, pagination, degraded } = await read<Song>('recordings', params, options)
+      if (
+        degraded ||
+        pagination.page !== page ||
+        !Number.isInteger(pagination.totalPages) ||
+        pagination.totalPages < 0 ||
+        !Number.isSafeInteger(pagination.total) ||
+        pagination.total < 0 ||
+        (!items.length && pagination.total > 0)
+      ) {
+        throw new MusicProviderError('Incomplete recording search.', 502, 'MUSIC_SEARCH_FAILED')
+      }
+
+      for (const item of items)
+        results.push({
+          id: item.recording,
+          title: item.title,
+          names: item.names?.map((n) => n.value) ?? [],
+          artists: item.artists.map((a) => ({ name: a.name, names: a.names?.map((n) => n.value) ?? [] })),
+          durationMs: item.length,
+          isrcs: item.isrcs ?? [],
+          disambiguation: item.disambiguation,
+        })
+      return { items: results, total: pagination.total, totalPages: pagination.totalPages }
     },
     async songs(q: string, options?: MetadataReadOptions) {
       const { items, degraded } = await read<Song>('recordings', new URLSearchParams({ q, pageSize: '20' }), options)

@@ -33,17 +33,14 @@ export interface LibraryArtist {
   coverUrl: string | null
 }
 
-export interface LibraryTrack {
+export type LibraryTrack = {
   id: string
-  albumKey: string
-  albumTitle: string
   artist: string | null
   artistKey: string | null
   coverUrl: string | null
   discNumber: number
   trackNumber: number | null
   title: string
-  recordingKey: string | null
   durationMs: number | null
   format: string
   bitDepth: number | null
@@ -51,7 +48,10 @@ export interface LibraryTrack {
   sizeBytes: number
   addedAt: string
   streamUrl: string
-}
+} & (
+  | { albumKey: string; albumTitle: string; recordingKey: string | null }
+  | { albumKey: null; albumTitle: string | null; recordingKey: string }
+)
 
 export interface LibraryAlbumDetails {
   album: LibraryAlbum

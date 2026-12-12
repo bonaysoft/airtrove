@@ -1,4 +1,5 @@
 import { createExecutionContext, env } from 'cloudflare:test'
+import { Buffer } from 'node:buffer'
 import { app } from '@server/app'
 import { createDeps } from '@server/composition'
 import { jobHandlers } from '@server/job-handlers'
@@ -691,6 +692,94 @@ describe('built-in Jellyfin server', () => {
     expect(Items).toEqual([
       expect.objectContaining({ Id: movie.Id, UserData: expect.objectContaining({ PlaybackPositionTicks: halfway }) }),
     ])
+  })
+
+  it('files an identified recording without granting any album and leaves tied recordings unresolved [spec: library/standalone-recording]', async () => {
+    const recording = 'b84701c8-9157-4e4e-a8a7-1f102a05d86d'
+    const makeFlac = (title: string) => {
+      const bytes = Buffer.alloc(4096)
+      bytes.write('fLaC')
+      bytes.writeUIntBE(34, 5, 3)
+      bytes.writeUIntBE(44100 * 16, 18, 3)
+      bytes.writeUIntBE(44100 * 250, 21, 5)
+      const tags = [`TITLE=${title}`, 'ARTIST=By2', 'ALBUM=Source Soundtrack']
+      bytes[42] = 132
+      bytes.writeUInt32LE(tags.length, 50)
+      let at = 54
+      for (const tag of tags) {
+        bytes.writeUInt32LE(Buffer.byteLength(tag), at)
+        at += 4 + bytes.write(tag, at + 4)
+      }
+      bytes.writeUIntBE(at - 46, 43, 3)
+      return bytes
+    }
+    const files = {
+      'library/Music/By2/Source Soundtrack/01 I Know.flac': 4096,
+      'library/Music/By2/Source Soundtrack/02 Other.flac': 4096,
+    }
+    stubUpstreams(files, (url, req) => {
+      if (url.pathname === '/api/lookup/batch-reads')
+        return Response.json(
+          {
+            responses: [
+              { status: 200, body: { items: [], pagination: { page: 1, total: 0, totalPages: 0 }, degraded: false } },
+            ],
+          },
+          { status: 201 },
+        )
+      if (url.pathname === '/api/music/albums')
+        return Response.json({ items: [], pagination: { page: 1, total: 0, totalPages: 0 }, degraded: false })
+      if (url.pathname === '/api/music/recordings') {
+        const title = url.searchParams.get('q')
+        const track = {
+          recording,
+          title,
+          artists: [{ name: 'By2' }],
+          length: 250000,
+          album: { title: 'Another release', releaseGroup: crypto.randomUUID() },
+        }
+        const items = title === 'Other' ? [track, { ...track, recording: crypto.randomUUID() }] : [track]
+        return Response.json({ items, pagination: { page: 1, total: items.length, totalPages: 1 }, degraded: false })
+      }
+      if (url.origin === MOCK_S3_ORIGIN && url.pathname.endsWith('.flac') && req.method === 'GET') {
+        const data = makeFlac(url.pathname.includes('Other') ? 'Other' : 'I Know')
+        const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.get('range') ?? '')
+        if (!range) return new Response(null, { status: 416 })
+        const start = Number(range[1])
+        const end = Number(range[2])
+        return new Response(data.subarray(start, end + 1), {
+          status: 206,
+          headers: { 'content-range': `bytes ${start}-${end}/4096` },
+        })
+      }
+      return null
+    })
+    const instance = await configureInstance()
+    const { scanStorage, unidentified } = storageScans(instance)
+    expect(await scanStorage()).toMatchObject({
+      status: 'completed',
+      addedCount: 1,
+      unidentifiedCount: 1,
+      failedCount: 0,
+    })
+    expect((await unidentified()).map((x) => x.path)).toEqual([Object.keys(files)[1]])
+    const deps = createDeps(testEnv)
+    const key = `musicbrainz:recording:${recording}`
+    expect(await deps.songsRepo.findByMediaKey(key)).toMatchObject({ mediaKey: key, held: true, album: null })
+    const opts = { cookie: instance.admin.cookie }
+    const songs = await (await apiFetch('/api/music-library/tracks', opts)).json()
+    expect(songs).toMatchObject({
+      items: [
+        {
+          title: 'I Know',
+          artist: 'By2',
+          albumKey: null,
+          albumTitle: 'Source Soundtrack',
+          recordingKey: `musicbrainz:recording:${recording}`,
+        },
+      ],
+    })
+    expect(await (await apiFetch('/api/music-library/albums', opts)).json()).toMatchObject({ items: [] })
   })
 
   it('identifies films, series, music and books under the storage root when an administrator scans it [spec: library/scan-finds-files]', async () => {

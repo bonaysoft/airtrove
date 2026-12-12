@@ -53,8 +53,9 @@ export function MusicLibraryPage() {
   const sort = pick(params.get('sort'), MUSIC_LIBRARY_ALBUM_SORTS, 'added')
   const genre = params.get('genre') ?? ''
   const albums = useLibraryAlbums({ genre: genre || undefined, sort })
+  const noAlbums = !genre && !albums.isPlaceholderData && albums.data?.pages[0]?.pagination.totalItems === 0
   const artists = useLibraryArtists(view === 'artists')
-  const songs = useLibraryTracks({ genre: genre || undefined }, view === 'songs')
+  const songs = useLibraryTracks({ genre: genre || undefined }, view === 'songs' || noAlbums)
   const playAlbum = usePlayAlbum()
 
   const firstAlbums = albums.data?.pages[0]
@@ -83,8 +84,10 @@ export function MusicLibraryPage() {
       : view === 'artists'
         ? artists.data && t('musicArtistCount', { count: totalOf(artists) })
         : songs.data && t('musicSongCount', { count: totalOf(songs) })
-  const empty = !genre && firstAlbums && firstAlbums.pagination.totalItems === 0
-  if (empty) return <Navigate to={musicTabPaths.discover} replace />
+  if (noAlbums && songs.data && !songs.isPlaceholderData) {
+    if (!totalOf(songs)) return <Navigate to={musicTabPaths.discover} replace />
+    if (view !== 'songs') return <Navigate to="?view=songs" replace />
+  }
 
   return (
     <>
@@ -94,13 +97,13 @@ export function MusicLibraryPage() {
           label={t('musicView')}
           value={view}
           options={[
-            { value: 'albums', label: t('musicViewAlbums') },
-            { value: 'artists', label: t('musicViewArtists') },
+            { value: 'albums', label: t('musicViewAlbums'), disabled: noAlbums },
+            { value: 'artists', label: t('musicViewArtists'), disabled: noAlbums },
             { value: 'songs', label: t('musicViewSongs') },
           ]}
           onChange={(value) => update('view', value, 'albums')}
         />
-        {view === 'artists' ? null : (
+        {view === 'artists' || noAlbums ? null : (
           <FilterMenu
             label={t('musicGenreFilter')}
             anyLabel={t('all')}
@@ -124,7 +127,9 @@ export function MusicLibraryPage() {
         ) : null}
       </FilterBar>
       {albums.isPending ? <AlbumGridSkeleton /> : null}
-      {albums.error ? <EmptyList>{t('musicLibraryFailed')}</EmptyList> : null}
+      {albums.error || ((view === 'songs' || noAlbums) && songs.error) ? (
+        <EmptyList>{t('musicLibraryFailed')}</EmptyList>
+      ) : null}
       {view === 'albums' && albumItems.length > 0 ? (
         <AlbumGrid label={t('musicViewAlbums')}>
           {albumItems.map((album) => (
@@ -189,7 +194,7 @@ export function SongList({ tracks, label }: { tracks: LibraryTrack[]; label: str
             title={track.title}
             to={songPath(track.recordingKey)}
             subtitle={track.artist ?? t('unknown')}
-            album={<Link to={albumPath(track.albumKey)}>{track.albumTitle}</Link>}
+            album={track.albumKey ? <Link to={albumPath(track.albumKey)}>{track.albumTitle}</Link> : track.albumTitle}
             quality={formatLabel(track.format)}
             durationMs={track.durationMs}
             current={current}

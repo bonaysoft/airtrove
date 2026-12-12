@@ -5,6 +5,7 @@ import type { MusicLibraryAlbumRecord, MusicLibraryRepo, MusicLibraryTrackRow } 
 import type { LibraryDeps as Deps } from './deps'
 import {
   getLibraryAlbum,
+  listArtistLibrary,
   listLibraryAlbums,
   listLibraryArtists,
   listLibraryTracks,
@@ -88,7 +89,9 @@ function albumRecord(overrides: Partial<MusicLibraryAlbumRecord> = {}): MusicLib
   }
 }
 
-function trackRow(album: MusicLibraryAlbumRecord, overrides: Partial<MusicLibraryTrackRow>): MusicLibraryTrackRow {
+type AlbumFile = Extract<MusicLibraryTrackRow, { album: MusicLibraryAlbumRecord }>
+
+function trackRow(album: MusicLibraryAlbumRecord, overrides: Partial<AlbumFile>): AlbumFile {
   return {
     id: 'track-file',
     discNumber: 1,
@@ -111,36 +114,38 @@ function trackRow(album: MusicLibraryAlbumRecord, overrides: Partial<MusicLibrar
 }
 
 function fakeDeps(rows: MusicLibraryTrackRow[] = []) {
+  const albumFiles = rows.filter((row) => row.album !== null)
   const repo: MusicLibraryRepo = {
     async findAlbum(key) {
-      return rows.find((row) => row.album.albumKey === key)?.album ?? null
+      return albumFiles.find((row) => row.album.albumKey === key)?.album ?? null
     },
     async getFile(id) {
       return rows.find((row) => row.id === id) ?? null
     },
     async listTracks(albumKey, recordingKey) {
       return rows.filter(
-        (row) => (!albumKey || row.album.albumKey === albumKey) && (!recordingKey || row.recordingKey === recordingKey),
+        (row) =>
+          (!albumKey || row.album?.albumKey === albumKey) && (!recordingKey || row.recordingKey === recordingKey),
       )
     },
     async pageTracks({ genre, recordingKeys, limit, offset }) {
       const kept = rows.filter(
         (row) =>
-          (!genre || row.album.genres.includes(genre)) &&
+          (!genre || row.album?.genres.includes(genre)) &&
           (!recordingKeys || (row.recordingKey !== null && recordingKeys.includes(row.recordingKey))),
       )
       return { rows: kept.slice(offset, offset + limit), total: kept.length }
     },
     async pageAlbums({ genre, sort, limit, offset }) {
-      const kept = rows.filter((row) => !genre || row.album.genres.includes(genre))
+      const kept = albumFiles.filter((row) => !genre || row.album.genres.includes(genre))
       const ordered = sort === 'title' ? [...kept].sort((a, b) => a.album.title.localeCompare(b.album.title)) : kept
       const all = [...new Set(ordered.map((row) => row.album.itemId))]
       const keys = all.slice(offset, offset + limit)
       return { rows: ordered.filter((row) => keys.includes(row.album.itemId)), total: all.length }
     },
-    albumGenres: async () => [...new Set(rows.flatMap((row) => row.album.genres))].sort(),
+    albumGenres: async () => [...new Set(albumFiles.flatMap((row) => row.album.genres))].sort(),
     heldAlbumKeys: async (keys) =>
-      [...new Set(rows.map((row) => row.album.albumKey))].filter((key) => keys.includes(key)),
+      [...new Set(albumFiles.map((row) => row.album.albumKey))].filter((key) => keys.includes(key)),
     updateAlbumCover: async () => {},
   }
   return { deps: { musicLibraryRepo: repo } as unknown as Deps }
@@ -212,6 +217,24 @@ describe('music library', () => {
     const details = await getLibraryAlbum(deps, ALBUM_KEY, links)
     expect(details?.tracks.map((track) => track.title)).toEqual(['Paranoid Android', 'Airbag'])
     expect(await getLibraryAlbum(deps, 'musicbrainz:release-group:none', links)).toBeNull()
+  })
+
+  it('keeps a standalone copy of a recording out of its album and artist discography', async () => {
+    const recordingKey = 'musicbrainz:recording:a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a11'
+    const file = trackRow(okComputer, { id: 'album-file', recordingKey })
+    const { deps } = fakeDeps([
+      file,
+      { ...file, id: 'standalone', album: null, recordingKey, details: { creators: ['A', 'B'] } },
+    ])
+    expect(await listLibraryTracks(deps, links, recordingKey)).toMatchObject([
+      { albumKey: ALBUM_KEY, artistKey: RADIOHEAD },
+      { albumKey: null, albumTitle: null, artist: 'A, B', artistKey: null, coverUrl: null, recordingKey },
+    ])
+    expect(await listArtistLibrary(deps, links, RADIOHEAD)).toMatchObject({
+      albums: [{ mediaKey: ALBUM_KEY, trackCount: 1, listedTrackCount: 2 }],
+      tracks: [{ id: 'album-file' }],
+    })
+    expect(await listLibraryArtists(deps)).toMatchObject([{ artistKey: RADIOHEAD, albumCount: 1, trackCount: 1 }])
   })
 
   it('groups two albums by one credited artist', async () => {

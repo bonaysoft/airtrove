@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { recordingCandidates } from '../usecases/music-search'
 import {
   createAirMetaMultiSearch,
   createAirMetaMusicAlbumBatch,
@@ -365,5 +366,94 @@ describe('AirMeta batched album search', () => {
     ).resolves.toEqual([null, null])
     expect(fetch).toHaveBeenCalledTimes(2)
     expect(wait).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('recording identity evidence', () => {
+  it('keeps every page of an ISRC lookup with the names of each credited artist', async () => {
+    const read = vi.fn(async (url: URL) => {
+      const page = Number(url.searchParams.get('page'))
+      return Response.json({
+        items: [
+          {
+            recording: String(page),
+            title: 'Song',
+            names: [{ value: 'Alias' }],
+            artists: [{ name: 'A', names: [{ value: 'Another' }] }],
+            isrcs: ['GBABC2300001'],
+            length: 200000,
+            disambiguation: null,
+          },
+        ],
+        pagination: { page, totalPages: 2, total: 2 },
+        degraded: false,
+      })
+    })
+    const rows = await recordingCandidates(createAirMetaMusicSearch(origin, read as unknown as typeof fetch), {
+      isrc: 'GBABC2300001',
+    })
+    expect(rows.map((c) => c.id)).toEqual(['1', '2'])
+    expect(rows[1]).toMatchObject({
+      names: ['Alias'],
+      artists: [{ name: 'A', names: ['Another'] }],
+      durationMs: 200000,
+      isrcs: ['GBABC2300001'],
+    })
+    expect(read.mock.calls[0][0].searchParams.get('isrc')).toBe('GBABC2300001')
+    expect(read.mock.calls[0][0].searchParams.has('q')).toBe(false)
+  })
+  it('refuses to choose from a changing or excessively broad result set', async () => {
+    const q = { title: 'Song', artist: 'A' }
+    const search = createAirMetaMusicSearch(
+      origin,
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            items: [{ recording: '1', artists: [] }],
+            pagination: { page: 1, total: 251, totalPages: 11 },
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            items: [{ recording: '1', artists: [] }],
+            pagination: { page: 1, total: 26, totalPages: 2 },
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            items: [{ recording: '2', artists: [] }],
+            pagination: { page: 2, total: 27, totalPages: 2 },
+          }),
+        ),
+    )
+    expect(await recordingCandidates(search, q)).toEqual([])
+    await expect(recordingCandidates(search, q)).rejects.toThrow('Incomplete')
+    await expect(recordingCandidates({ ...search, recordings: undefined }, q)).rejects.toThrow('unavailable')
+  })
+  it('retries stale recording evidence', async () => {
+    const search = createAirMetaMusicSearch('https://example.org', async () =>
+      Response.json({}, { headers: { 'X-Cache': 'STALE' } }),
+    )
+    await expect(recordingCandidates(search, { title: 'Title', artist: 'A' })).rejects.toThrow('Incomplete')
+  })
+  it('separates an empty search from a partial one', async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ items: [], pagination: { page: 1, total: 0, totalPages: 0 }, degraded: false }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ items: [], pagination: { page: 1, total: 0, totalPages: 0 }, degraded: true }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ items: [{ recording: 'x', artists: [] }], pagination: { page: 1, total: 2, totalPages: 1 } }),
+      )
+    const search = createAirMetaMusicSearch(origin, read)
+    const q = { title: 'Song', artist: 'Singer' }
+    expect(await recordingCandidates(search, q)).toEqual([])
+    expect(read.mock.calls[0][0].searchParams.get('artistName')).toBe('Singer')
+    await expect(recordingCandidates(search, q)).rejects.toThrow('Incomplete')
+    await expect(recordingCandidates(search, q)).rejects.toThrow('Incomplete')
   })
 })

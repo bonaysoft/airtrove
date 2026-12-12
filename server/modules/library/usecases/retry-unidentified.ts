@@ -1,12 +1,14 @@
 import { MetadataBusyError } from '@server/kernel/errors'
-import { resolveStorageConfig } from '@server/modules/storage'
+import { resolveStorageConfig, type StorageConfig } from '@server/modules/storage'
 import type { StorageDirectories } from '@shared/types/storage'
 import { fileStoredObject, type StorageScanDeps } from './files'
 import type { ScanMemo } from './kinds/kind'
+import { scanAudio } from './scan-audio'
 
 const RETRY_BATCH = 24
 
 interface StorageScanContext {
+  storage: StorageConfig
   root: string
   directories?: StorageDirectories
   memo: ScanMemo
@@ -45,7 +47,15 @@ export async function retryUnidentifiedFiles(
           from: 'scan',
           collectionType: file.collectionType,
           path: file.objectKey,
-          ...where,
+          root: where.root,
+          directories: where.directories,
+          memo: where.memo,
+          ...scanAudio(deps, where.storage, file.collectionType, {
+            key: file.objectKey,
+            name: file.name,
+            sizeBytes: file.sizeBytes,
+            revision: file.revision ?? undefined,
+          }),
           media: file.media,
         },
         {
@@ -86,6 +96,7 @@ async function folderOfStorage(
   if (found) return found
   const { config } = await resolveStorageConfig(deps, credentialsSecret, storageId)
   const where = {
+    storage: config,
     root: config.prefix?.replace(/^\/+|\/+$/gu, '') ?? '',
     directories: config.options.directories,
     memo: new Map(),

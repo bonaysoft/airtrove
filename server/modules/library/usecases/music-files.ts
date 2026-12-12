@@ -76,7 +76,7 @@ export async function listArtistLibrary(
 ): Promise<{ albums: LibraryAlbum[]; tracks: LibraryTrack[] }> {
   const rows = await deps.musicLibraryRepo.listTracks()
   const albums = groupAlbums(rows)
-  const mine = rows.filter((row) => row.album.artistKey === artistKey)
+  const mine = rows.filter((row) => row.album?.artistKey === artistKey)
   return { albums, tracks: mine.map((row) => toTrack(row, links)) }
 }
 
@@ -118,6 +118,7 @@ export async function openLibraryTrack(
 function groupAlbums(rows: MusicLibraryTrackRow[]): LibraryAlbum[] {
   const albums = new Map<string, { album: MusicLibraryAlbumRecord; rows: MusicLibraryTrackRow[] }>()
   for (const row of rows) {
+    if (!row.album) continue
     const entry = albums.get(row.album.itemId)
     if (entry) entry.rows.push(row)
     else albums.set(row.album.itemId, { album: row.album, rows: [row] })
@@ -139,17 +140,11 @@ function groupAlbums(rows: MusicLibraryTrackRow[]): LibraryAlbum[] {
 }
 
 function toTrack(row: MusicLibraryTrackRow, links: MusicLibraryLinks): LibraryTrack {
-  return {
+  const track = {
     id: row.id,
-    albumKey: row.album.albumKey,
-    albumTitle: row.album.title,
-    artist: row.album.artist,
-    artistKey: row.album.artistKey,
-    coverUrl: row.album.coverUrl,
     discNumber: row.discNumber,
     trackNumber: row.trackNumber,
     title: row.title,
-    recordingKey: row.recordingKey,
     durationMs: row.durationMs,
     format: row.format,
     bitDepth: row.bitDepth,
@@ -157,5 +152,25 @@ function toTrack(row: MusicLibraryTrackRow, links: MusicLibraryLinks): LibraryTr
     sizeBytes: row.sizeBytes,
     addedAt: new Date(row.createdAt).toISOString(),
     streamUrl: links.trackStream(row.id),
+  }
+  if (!row.album) {
+    return {
+      ...track,
+      recordingKey: row.recordingKey,
+      albumKey: null,
+      albumTitle: row.details.originalAlbum ?? null,
+      artist: row.details.creators?.join(', ') || null,
+      artistKey: null,
+      coverUrl: row.details.posterPath ?? null,
+    }
+  }
+  return {
+    ...track,
+    recordingKey: row.recordingKey,
+    albumKey: row.album.albumKey,
+    albumTitle: row.album.title,
+    artist: row.album.artist,
+    artistKey: row.album.artistKey,
+    coverUrl: row.album.coverUrl,
   }
 }

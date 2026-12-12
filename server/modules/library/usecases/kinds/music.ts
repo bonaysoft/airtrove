@@ -10,6 +10,7 @@ import { fileNameOf } from '../../domain/scan-path'
 import type { CatalogNode, FilePlacement } from '../../ports'
 import { unambiguousMatch } from '../named-scan-candidates'
 import { scanCandidates } from '../scan-candidates'
+import { standaloneRecording } from '../standalone-recording'
 import type { FileSource, LibraryKind, LibraryKindDeps, LibraryKindReads, ScanMemo } from './kind'
 
 type Deps = LibraryKindDeps
@@ -86,18 +87,20 @@ export function createMusicLibraryKind(
       if (source.from === 'scan') {
         if (source.collectionType !== 'music' || !isAudioFile(source.path, null)) return null
         const candidate = await identifyScannedAlbum(deps, source)
-        if (!candidate) return null
+        if (!candidate) return standaloneRecording(deps, source)
         const key = buildMusicBrainzMediaKey('release-group', candidate.releaseGroupMbid)
         const details = await filingDetails(deps, key, source.memo)
         const album = await albumOf(deps, key, details)
-        return placeTrack(album, source.path, null, {
-          artists: [
-            ...creditNames(candidate.artists),
-            ...creditNames(details.artists),
-            candidate.artist ?? '',
-            album.artist ?? '',
-          ],
-        })
+        return (
+          placeTrack(album, source.path, null, {
+            artists: [
+              ...creditNames(candidate.artists),
+              ...creditNames(details.artists),
+              candidate.artist ?? '',
+              album.artist ?? '',
+            ],
+          }) ?? standaloneRecording(deps, source)
+        )
       }
       const { file } = source
       if (
