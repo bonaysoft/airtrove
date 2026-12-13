@@ -100,6 +100,7 @@ Feature: Playing
     When a member opens the episode
     Then it says where the opening and the credits start and end
     And an episode the marker source does not know has neither
+    And a Jellyfin client gets the same opening and credits as media segments
 
   @playback/player-switch @web
   Scenario: The player a member picks for Play is remembered

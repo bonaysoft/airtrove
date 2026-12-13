@@ -403,6 +403,7 @@ interface JellyfinItem {
   Name: string
   Type: string
   ProviderIds: Record<string, string>
+  IndexNumber?: number
   UserData?: { PlaybackPositionTicks: number }
 }
 
@@ -1770,6 +1771,48 @@ describe('web playback and Jellyfin clients', () => {
       credits: { start: 3150, end: 3240 },
     })
     expect(await at(2)).toMatchObject({ intro: null, credits: null })
+  })
+
+  it("gives a Jellyfin client an episode's opening and credits as media segments [spec: playback/markers-from-the-marker-source]", async () => {
+    stubUpstreams({}, (url) => {
+      if (url.hostname !== 'api.introdb.app') return null
+      if (url.searchParams.get('imdb_id') !== 'tt0944947') return new Response(null, { status: 400 })
+      if (url.searchParams.get('episode') === '2') return new Response(null, { status: 404 })
+      return Response.json({
+        intro: { start_sec: 30, end_sec: 95 },
+        outro: { start_sec: 3150, end_sec: 3240 },
+      })
+    })
+    const instance = await configureInstance()
+    for (const episode of [1, 2]) {
+      await fileVideo({
+        storageId: instance.storage.id,
+        tmdbId: 1399,
+        mediaType: 'series',
+        season: 1,
+        episode,
+        imdbId: 'tt0944947',
+        fileName: `Game of Thrones - S01E0${episode}.mkv`,
+      })
+    }
+    const appPassword = await createAppPassword(instance.admin.cookie)
+    const client = jellyfinClient('segments-tv')
+    const { userId } = await client.signIn(instance.admin.name, appPassword.password)
+    const episodes = await listItems(client, userId as string, 'Episode')
+    const segments = async (episode: number) => {
+      const item = episodes.find((entry) => entry.IndexNumber === episode)
+      const res = await client.request(`/MediaSegments/${item?.Id}`)
+      expect(res.status).toBe(200)
+      return res.json()
+    }
+
+    expect(await segments(1)).toMatchObject({
+      Items: [
+        { Type: 'Intro', StartTicks: 300_000_000, EndTicks: 950_000_000 },
+        { Type: 'Outro', StartTicks: 31_500_000_000, EndTicks: 32_400_000_000 },
+      ],
+    })
+    expect(await segments(2)).toMatchObject({ Items: [] })
   })
 
   it('keeps watched as one mark for the library and Jellyfin clients', async () => {
