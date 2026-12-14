@@ -142,9 +142,13 @@ export function createMusicLibraryKind(
 
     async itemOf(deps, mediaKey, options) {
       const key = parseMusicBrainzMediaKey(mediaKey)
+      if (key?.resourceType !== 'recording' && !isAlbumKey(mediaKey))
+        throw new Error(`Not an album or song key: ${mediaKey}`)
+      const itemKey = this.itemKey(mediaKey)
+      const known = itemKey && !options?.read?.song ? await deps.libraryCatalog.find(itemKey) : null
+      if (known) return known
       if (key?.resourceType === 'recording') return songItem(deps, mediaKey, options?.read?.song)
-      if (!isAlbumKey(mediaKey)) throw new Error(`Not an album or song key: ${mediaKey}`)
-      return this.describeAlbum(deps, await albumOf(deps, mediaKey, options?.read?.album))
+      return this.describeAlbum(deps, await albumOf(deps, mediaKey))
     },
 
     async refresh() {},

@@ -72,7 +72,7 @@ export {
 } from './usecases/item-refresh'
 export { kindOfItem } from './usecases/kinds'
 export { type BookLibraryKind, bookCard, createBookLibraryKind, downloadBookFormat } from './usecases/kinds/book'
-export type { ItemOfOptions, LibraryKind, LibraryKindDeps, LibraryKindReads } from './usecases/kinds/kind'
+export type { LibraryKind, LibraryKindDeps, LibraryKindReads } from './usecases/kinds/kind'
 export { completeAlbumCover, createMusicLibraryKind, isAlbumKey, type MusicLibraryKind } from './usecases/kinds/music'
 export { describeSeason, seasonKey, videoLibraryKind } from './usecases/kinds/video'
 export { fileDownloadedFile, fileFiled, fileRemoved } from './usecases/library-files'

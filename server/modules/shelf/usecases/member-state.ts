@@ -1,6 +1,5 @@
 import { type PageQuery, pageWindow } from '@server/kernel/http'
 import {
-  type ItemOfOptions,
   imageUrl,
   kindOfItem,
   type LibraryResourceIdentity,
@@ -140,7 +139,6 @@ export async function savedReadingCard(deps: ShelfDeps, state: LibraryState): Pr
 
 type MarkOptions = {
   language?: string
-  read?: ItemOfOptions['read']
   prefetch?: false
   readingPreview?: ReadingPreview
 }
@@ -241,7 +239,7 @@ function workItem(deps: ShelfDeps, resource: LibraryResourceIdentity, options: M
   const card = preview
     ? { title: preview.title, details: preview.coverUrl ? { posterPath: preview.coverUrl } : {} }
     : undefined
-  return kindOf(deps, resource.mediaKey).itemOf(deps, resource.mediaKey, { card, read: options.read })
+  return kindOf(deps, resource.mediaKey).itemOf(deps, resource.mediaKey, { card })
 }
 
 function isSongKey(mediaKey: string): boolean {

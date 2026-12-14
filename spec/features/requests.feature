@@ -27,6 +27,13 @@ Feature: Requests
     And a work they had already marked, as wanted, watched or liked, keeps its mark
     And nothing is marked on another member's list
 
+  @requests/reads-work-once @api
+  Scenario: Requesting a work the library does not hold reads its details once
+    Given a member requests an album the library does not hold yet
+    When the request is made
+    Then the album's details are read from the metadata service once
+    And the album is marked on their list without being read again
+
   @requests/visibility @web
   Scenario: Users see their own requests and administrators see all
     Given requests from several users

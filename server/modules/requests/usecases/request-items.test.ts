@@ -22,25 +22,10 @@ const member = { userId: 'member', isAdmin: false }
 const mbid = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
 const albumKey = `musicbrainz:release-group:${mbid}`
 const songKey = `musicbrainz:recording:${mbid}`
-const album = {
-  title: 'OK Computer',
-  releaseYear: '1997',
-  coverArt: { frontThumbnailUrl: 'https://img.test/thumb.jpg', frontUrl: null },
-  degraded: false,
-}
-const song = {
-  mediaKey: songKey,
-  title: 'Paranoid Android',
-  artists: [{ id: null, name: 'Radiohead', joinPhrase: '' }],
-  durationMs: 383_000,
-  isrcs: [],
-  albumEditions: [],
-  album: null,
-}
 
 function fakeDeps() {
   return {
-    musicDetail: { album: vi.fn(async () => album), recording: vi.fn(async () => song) },
+    musicDetail: { album: vi.fn(), recording: vi.fn() },
   } as unknown as Deps
 }
 
@@ -57,30 +42,20 @@ describe('requesting a work from its page', () => {
       ['member', { mediaKey: 'tmdb:tv:1399', kind: 'tv' }],
       ['member', { mediaKey: 'isbn:book:9780441013593', kind: 'book' }],
     ])
-    expect(vi.mocked(saveLibraryState).mock.calls[0]?.[4]).toEqual({ read: { album: undefined, song: undefined } })
+    expect(vi.mocked(saveLibraryState).mock.calls.map((call) => call.length)).toEqual([3, 3, 3])
   })
 
-  it('likes an album and a song, read once for the mark [spec: requests/marks-list]', async () => {
+  it('likes an album and a song through the same mark as any other work [spec: requests/marks-list]', async () => {
     const deps = fakeDeps()
     await requestItem(deps, member, { mediaKey: albumKey })
     expect(createRequest).toHaveBeenLastCalledWith(deps, member, { mediaKey: albumKey })
-    expect(saveLibraryState).toHaveBeenLastCalledWith(
-      deps,
-      'member',
-      { mediaKey: albumKey, kind: 'music' },
-      undefined,
-      {
-        read: { album, song: undefined },
-      },
-    )
+    expect(saveLibraryState).toHaveBeenLastCalledWith(deps, 'member', { mediaKey: albumKey, kind: 'music' })
 
     await requestItem(deps, member, { mediaKey: songKey })
     expect(createRequest).toHaveBeenLastCalledWith(deps, member, { mediaKey: songKey })
-    expect(saveLibraryState).toHaveBeenLastCalledWith(deps, 'member', { mediaKey: songKey, kind: 'music' }, undefined, {
-      read: { album: undefined, song },
-    })
-    expect(deps.musicDetail?.album).toHaveBeenCalledTimes(1)
-    expect(deps.musicDetail?.recording).toHaveBeenCalledTimes(1)
+    expect(saveLibraryState).toHaveBeenLastCalledWith(deps, 'member', { mediaKey: songKey, kind: 'music' })
+    expect(deps.musicDetail?.album).not.toHaveBeenCalled()
+    expect(deps.musicDetail?.recording).not.toHaveBeenCalled()
   })
 
   it('keeps the request when the mark cannot be made', async () => {

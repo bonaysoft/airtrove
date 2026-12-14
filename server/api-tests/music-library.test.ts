@@ -369,6 +369,23 @@ describe('music library', { timeout: 30_000 }, () => {
     expect(await heldAlbumKeys(createDeps(testEnv), [ALBUM_KEY])).toEqual(new Set())
   })
 
+  it('requests an album the library does not hold by reading its details once [spec: requests/reads-work-once]', async () => {
+    const { musicbrainzRequests } = stubUpstreams()
+    const member = await signIn('music-requester', 'user')
+    const asked = await apiFetch('/api/requests', {
+      method: 'POST',
+      cookie: member.cookie,
+      body: JSON.stringify({ mediaKey: ALBUM_KEY }),
+    })
+    expect(asked.status).toBe(201)
+    expect(musicbrainzRequests).toEqual([`/api/music/albums/${RELEASE_GROUP}`])
+    const states = await read<{ items: Array<{ mediaKey: string; savedAt: string | null }> }>(
+      member.cookie,
+      '/api/library/states',
+    )
+    expect(states.items).toEqual([expect.objectContaining({ mediaKey: ALBUM_KEY, savedAt: expect.any(String) })])
+  })
+
   it('files an album download under Music and lists it by album, artist and song', async () => {
     const { musicbrainzRequests } = stubUpstreams()
     const instance = await configureInstance()

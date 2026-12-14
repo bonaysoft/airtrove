@@ -58,7 +58,7 @@ export type FileSource =
 export interface ItemOfOptions {
   format?: BookFormat
   card?: CatalogCard
-  read?: { album?: MusicAlbumDetails & { degraded: boolean }; song?: MusicRecordingDetails }
+  read?: { song?: MusicRecordingDetails }
 }
 
 export interface LibraryKind {
