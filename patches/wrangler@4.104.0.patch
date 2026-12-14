@@ -1,5 +1,5 @@
 diff --git a/wrangler-dist/ProxyWorker.js b/wrangler-dist/ProxyWorker.js
-index 2c4432afa6d77a759c1acbb9effa86fd967c0f51..09b758d2c72fc3d71e1be56d48c4f4b5065eb9b1 100644
+index 2c4432afa6d77a759c1acbb9effa86fd967c0f51..355205ca851b35d6c7f513296cbf234257824a1d 100644
 --- a/wrangler-dist/ProxyWorker.js
 +++ b/wrangler-dist/ProxyWorker.js
 @@ -114,7 +114,7 @@ var ProxyWorker = class {
@@ -11,25 +11,48 @@ index 2c4432afa6d77a759c1acbb9effa86fd967c0f51..09b758d2c72fc3d71e1be56d48c4f4b5
          res = new Response(res.body, res);
          rewriteUrlRelatedHeaders(res.headers, innerUrl, outerUrl);
          await checkForPreviewTokenError(res, this.env, proxyData);
-@@ -157,6 +157,22 @@ var ProxyWorker = class {
+@@ -129,7 +129,7 @@ var ProxyWorker = class {
+         deferredResponse.resolve(res);
+       }).catch((error) => {
+         const newUserWorkerUrl = this.proxyData && urlFromParts(this.proxyData.userWorkerUrl);
+-        if (userWorkerUrl.href === newUserWorkerUrl?.href) {
++        if (userWorkerUrl.origin === newUserWorkerUrl?.origin) {
+           void sendMessageToProxyController(this.env, {
+             type: "error",
+             error: {
+@@ -142,6 +142,7 @@ var ProxyWorker = class {
+           deferredResponse.reject(error);
+         } else if (request.method === "GET" || request.method === "HEAD") {
+           this.requestRetryQueue.set(request, deferredResponse);
++          if (this.proxyData !== void 0) this.processQueue();
+         } else {
+           deferredResponse.resolve(
+             new Response(
+@@ -157,6 +158,28 @@ var ProxyWorker = class {
      }
    }
  };
 +var REPLAYABLE_BODY_LIMIT = 1024 * 1024;
 +var REPLAY_WINDOW_MS = 2e3;
++var MAX_REPLAY_ATTEMPTS = 8;
 +async function forwardToUserWorker(request, url, headers, sameUserWorker) {
++  const hasBody = request.body !== null;
 +  const declaredLength = request.headers.get("Content-Length");
-+  if (request.body === null || declaredLength === null || Number(declaredLength) > REPLAYABLE_BODY_LIMIT) {
++  if (hasBody && (declaredLength === null || Number(declaredLength) > REPLAYABLE_BODY_LIMIT)) {
 +    return fetch(url, new Request(request, { headers }));
 +  }
-+  const body = await request.arrayBuffer();
++  const body = hasBody ? await request.arrayBuffer() : null;
 +  const sentAt = Date.now();
-+  try {
-+    return await fetch(url, new Request(request, { headers, body }));
-+  } catch (error) {
-+    if (Date.now() - sentAt > REPLAY_WINDOW_MS || !sameUserWorker()) throw error;
-+    return fetch(url, new Request(request, { headers, body }));
++  let lastError;
++  for (let attempt = 0; attempt < MAX_REPLAY_ATTEMPTS; attempt++) {
++    try {
++      return await fetch(url, new Request(request, body === null ? { headers } : { headers, body }));
++    } catch (error) {
++      lastError = error;
++      if (Date.now() - sentAt > REPLAY_WINDOW_MS || !sameUserWorker()) throw error;
++    }
 +  }
++  throw lastError;
 +}
  function isRequestFromProxyController(req, env) {
    return req.headers.get("Authorization") === env.PROXY_CONTROLLER_AUTH_SECRET;
