@@ -17,6 +17,18 @@ Feature: Getting music
     When a member opens its page and chooses Request
     Then the album is requested, and its page says how far the request has come, to every member
 
+  @music/get/album-request-retry @api
+  Scenario: A member can try again when an album's track list is temporarily unavailable
+    Given the catalog can identify an album but cannot yet supply its track list
+    When a member requests the album
+    Then the member is told when to try again
+    And the request succeeds once the catalog can supply the tracks
+
+  @music/get/album-request-retry-message @web
+  Scenario: A member sees the retry message in their language
+    When a member requests an album and its details are temporarily unavailable
+    Then the album page asks them to try again in their language
+
   @music/get/album-filed @unit
   Scenario: A downloaded album is filed in the library on its MusicBrainz tracks
     Given a member asked for an album and the request is approved

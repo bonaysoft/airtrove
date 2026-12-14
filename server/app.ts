@@ -1,6 +1,8 @@
 import { readResourceConfig } from '@server/config'
 import {
+  DEFAULT_METADATA_RETRY_AFTER_SECONDS,
   MetadataBusyError,
+  MetadataIncompleteError,
   ResourceConflictError,
   ResourceNotFoundError,
   ResourceUnavailableError,
@@ -224,15 +226,19 @@ app.onError(async (error, c) => {
     await noteMetadataBusy(c.get('deps'), error, Date.now()).catch((cause: unknown) =>
       console.warn(`AirMeta busy signal could not be recorded: ${String(cause)}`),
     )
+  }
+  if (error instanceof MetadataBusyError || error instanceof MetadataIncompleteError) {
+    const retryAfter =
+      error instanceof MetadataBusyError ? error.retryAfterSeconds : DEFAULT_METADATA_RETRY_AFTER_SECONDS
     const response = problem(
       c,
       503,
       'metadata-busy',
       'The metadata service is busy',
       'Metadata is busy right now; try again shortly.',
-      { retryAfter: error.retryAfterSeconds },
+      { retryAfter },
     )
-    response.headers.set('Retry-After', String(error.retryAfterSeconds))
+    response.headers.set('Retry-After', String(retryAfter))
     return response
   }
   if (error instanceof ProRequiredError) {

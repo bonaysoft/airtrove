@@ -386,6 +386,43 @@ describe('music library', { timeout: 30_000 }, () => {
     expect(states.items).toEqual([expect.objectContaining({ mediaKey: ALBUM_KEY, savedAt: expect.any(String) })])
   })
 
+  it('lets the member retry once the album has tracks [spec: music/get/album-request-retry]', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockImplementationOnce(() =>
+          Response.json({
+            ...composedAlbum,
+            preferredRelease: null,
+            editions: [],
+            discs: [],
+            tracks: [],
+            degraded: true,
+          }),
+        )
+        .mockImplementationOnce(() => Response.json(composedAlbum)),
+    )
+    const member = await signIn('music-requester', 'user')
+    const submit = () =>
+      apiFetch('/api/requests', {
+        method: 'POST',
+        cookie: member.cookie,
+        body: JSON.stringify({ mediaKey: ALBUM_KEY }),
+      })
+
+    const response = await submit()
+
+    expect(response.status).toBe(503)
+    expect(response.headers.get('Retry-After')).toBe('60')
+    expect(await response.json()).toMatchObject({
+      type: 'https://app.test/problems/metadata-busy',
+      status: 503,
+      retryAfter: 60,
+    })
+    expect((await submit()).status).toBe(201)
+  })
+
   it('files an album download under Music and lists it by album, artist and song', async () => {
     const { musicbrainzRequests } = stubUpstreams()
     const instance = await configureInstance()

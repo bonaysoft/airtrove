@@ -1,3 +1,4 @@
+import { MetadataIncompleteError, ResourceUpstreamError } from '@server/kernel/errors'
 import { describe, expect, it, vi } from 'vitest'
 import type { LibraryKindDeps } from './kind'
 import { createMusicLibraryKind } from './music'
@@ -15,6 +16,36 @@ function setup(catalogued: Record<string, string>) {
   const deps = { libraryCatalog: { describe, find }, musicLibraryRepo: { findAlbum } } as unknown as LibraryKindDeps
   return { kind: createMusicLibraryKind(reads), deps, reads, describe, find }
 }
+
+describe('reading an album track list', () => {
+  it('distinguishes a temporary gap from a catalog entry with no edition', async () => {
+    const { kind, deps, reads } = setup({})
+    const details = { releaseGroupMbid: GROUP, preferredRelease: null, media: [] }
+    reads.musicAlbum.mockResolvedValueOnce({ ...details, degraded: true })
+    reads.musicAlbum.mockResolvedValueOnce({ ...details, degraded: false })
+
+    const temporary = await kind.album(deps, ALBUM_KEY).catch((error: unknown) => error)
+    expect(temporary).toBeInstanceOf(MetadataIncompleteError)
+    expect(temporary).toMatchObject({ message: 'Complete album details are unavailable.' })
+    const missing = await kind.album(deps, ALBUM_KEY).catch((error: unknown) => error)
+    expect(missing).toBeInstanceOf(ResourceUpstreamError)
+    expect(missing).not.toBeInstanceOf(MetadataIncompleteError)
+  })
+
+  it('uses available tracks even when the metadata is degraded', async () => {
+    const { kind, deps, reads } = setup({})
+    const emptyDisc = { position: 1, tracks: [] }
+    const details = { releaseGroupMbid: GROUP, preferredRelease: { mbid: GROUP }, degraded: true, artists: [] }
+    reads.musicAlbum.mockResolvedValueOnce({ ...details, media: [emptyDisc] })
+    reads.musicAlbum.mockResolvedValueOnce({
+      ...details,
+      media: [emptyDisc, { position: 2, tracks: [{ position: 1, title: 'Airbag' }] }],
+    })
+
+    await expect(kind.album(deps, ALBUM_KEY)).rejects.toBeInstanceOf(MetadataIncompleteError)
+    await expect(kind.album(deps, ALBUM_KEY)).resolves.toMatchObject({ tracks: [{ title: 'Airbag', discNumber: 2 }] })
+  })
+})
 
 describe('the item of an album or a song', () => {
   it('is the one the catalog already holds, read and described no further', async () => {

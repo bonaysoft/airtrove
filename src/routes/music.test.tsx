@@ -360,6 +360,37 @@ describe('Music', () => {
     expect(screen.queryByRole('button', { name: 'Shuffle' })).toBeNull()
   })
 
+  it('shows the localized album request retry message [spec: music/get/album-request-retry-message]', async () => {
+    serveLibrary()
+    server.use(
+      http.get('/api/catalog/albums/:key', () => HttpResponse.json(catalogAlbum(BLUE, 'The Bends', []))),
+      http.post('/api/requests', () =>
+        HttpResponse.json(
+          { type: 'https://app.test/problems/metadata-busy', detail: 'Metadata is busy right now; try again shortly.' },
+          { status: 503, headers: { 'Retry-After': '60' } },
+        ),
+      ),
+    )
+    renderApp(`/music/albums/${BLUE}`, {
+      session: {
+        user: {
+          id: 'user-1',
+          name: 'Test User',
+          email: null,
+          image: null,
+          role: 'user',
+          mustChangePassword: false,
+          interfaceLanguage: 'zh-CN',
+        },
+        passwordReset: 'administrator',
+      },
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: '请求入库' }))
+
+    expect(await screen.findByText('暂时无法读取详情，请稍后再试。')).toBeVisible()
+  })
+
   it('shows the album and its tracks from one detail request [spec: music/discover/album-page-at-once]', async () => {
     serveLibrary()
     const full = catalogAlbum(BLUE, 'The Bends', [['Planet Telex', null]])

@@ -2,6 +2,7 @@ export class IdempotencyConflictError extends Error {}
 export class ResourceNotFoundError extends Error {}
 export class ResourceConflictError extends Error {}
 export class ResourceUpstreamError extends Error {}
+export class MetadataIncompleteError extends ResourceUpstreamError {}
 export class UpstreamNotFoundError extends ResourceUpstreamError {}
 export class ResourceUnavailableError extends Error {}
 export class DownloadManagementUnsupportedError extends ResourceConflictError {}
@@ -12,6 +13,8 @@ export class NoArchivableFilesError extends ResourceConflictError {
     super('The download has no media files to archive.')
   }
 }
+
+export const DEFAULT_METADATA_RETRY_AFTER_SECONDS = 60
 
 export class MetadataBusyError extends Error {
   constructor(readonly retryAfterSeconds: number) {

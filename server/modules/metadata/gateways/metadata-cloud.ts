@@ -1,4 +1,4 @@
-import { MetadataBusyError } from '@server/kernel/errors'
+import { DEFAULT_METADATA_RETRY_AFTER_SECONDS, MetadataBusyError } from '@server/kernel/errors'
 import type { MetadataCloud, MetadataProviderId, MetadataRead, MetadataReadOptions, MetadataReadResult } from '../ports'
 import { AIRMETA_ORIGIN, type MetadataDestination } from './airmeta-transport'
 
@@ -21,7 +21,6 @@ const BATCH_LIMIT = 50
 const MUSIC_SEARCH_LIMIT = 20
 const BATCH_TIMEOUT_MS = 8000
 const UNREACHABLE_TTL_MS = 60 * 1000
-const DEFAULT_RETRY_AFTER_SECONDS = 60
 const MAX_RETRY_AFTER_SECONDS = 15 * 60
 
 interface CachedListing {
@@ -72,7 +71,7 @@ function retryAfterSeconds(header: string | null): number {
   const seconds = Number(header)
   return header && Number.isFinite(seconds) && seconds > 0
     ? Math.min(Math.ceil(seconds), MAX_RETRY_AFTER_SECONDS)
-    : DEFAULT_RETRY_AFTER_SECONDS
+    : DEFAULT_METADATA_RETRY_AFTER_SECONDS
 }
 
 export function createMetadataCloud(
@@ -199,7 +198,7 @@ async function readBatch(
     return {
       status,
       body: answer?.body ?? null,
-      ...(fromAirMeta && status === 429 ? { retryAfterSeconds: DEFAULT_RETRY_AFTER_SECONDS } : {}),
+      ...(fromAirMeta && status === 429 ? { retryAfterSeconds: DEFAULT_METADATA_RETRY_AFTER_SECONDS } : {}),
     }
   })
 }

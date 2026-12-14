@@ -1,4 +1,4 @@
-import { ResourceUpstreamError } from '@server/kernel/errors'
+import { MetadataIncompleteError, ResourceUpstreamError } from '@server/kernel/errors'
 import { creditNames } from '@server/modules/metadata'
 import { namesWantedPerformance } from '@shared/indexer-search'
 import { buildMusicBrainzMediaKey, parseMusicBrainzArtistKey, parseMusicBrainzMediaKey } from '@shared/media-key'
@@ -345,6 +345,8 @@ async function readAlbum(
   const details = read ?? (await reads.musicAlbum(deps, mediaKey))
   if (key?.resourceType === 'release-group' && key.mbid !== details.releaseGroupMbid)
     throw new ResourceUpstreamError('Album details refer to a different release group.')
+  if (details.degraded && details.media.every((medium) => medium.tracks.length === 0))
+    throw new MetadataIncompleteError('Complete album details are unavailable.')
   if (!details.preferredRelease) {
     if (!read && known) return known
     throw new ResourceUpstreamError('Complete album details are unavailable.')
