@@ -511,6 +511,42 @@ describe('download upload usecases', () => {
     expect(storageGateway.createMultipartUpload).toHaveBeenCalledOnce()
   })
 
+  it('opens uploads for matching album tracks in a deluxe multi-disc release and rejects an unmatched manifest [spec: music/get/album-edition-filed]', async () => {
+    const root = 'Radiohead - OK Computer (1997,2009 Deluxe) [FLAC] 88'
+    const { deps, setDownload, getDownload, storageGateway } = await albumDownload()
+    setDownload({ spec: { ...getDownload().spec, title: root } })
+    const entries = await manifest(
+      deps,
+      `${root}/CD 1/01. Airbag.flac`,
+      `${root}/CD 1/02. Paranoid Android.flac`,
+      `${root}/CD 1/folder.jpg`,
+      `${root}/CD 2/01. Polyethylene (Parts 1 & 2).flac`,
+      `${root}/CD 2/11. Airbag (Live In Berlin).flac`,
+    )
+    expect(entries).toMatchObject([
+      {
+        sourcePath: `${root}/CD 1/01. Airbag.flac`,
+        upload: { fileIdx: 0, objectKey: 'media/Music/Radiohead/OK Computer (1997)/01 - Airbag.flac' },
+      },
+      {
+        sourcePath: `${root}/CD 1/02. Paranoid Android.flac`,
+        upload: { fileIdx: 1, objectKey: 'media/Music/Radiohead/OK Computer (1997)/02 - Paranoid Android.flac' },
+      },
+    ])
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledTimes(2)
+
+    const unmatched = await albumDownload()
+    unmatched.setDownload({ spec: { ...unmatched.getDownload().spec, title: root } })
+    await expect(
+      manifest(
+        unmatched.deps,
+        `${root}/CD 2/01. Polyethylene (Parts 1 & 2).flac`,
+        `${root}/CD 2/11. Airbag (Live In Berlin).flac`,
+      ),
+    ).rejects.toBeInstanceOf(NoMatchingFilesError)
+    expect(unmatched.storageGateway.createMultipartUpload).not.toHaveBeenCalled()
+  })
+
   it('ignores a track inferred from an earlier bad upload even when the catalog knows it', async () => {
     const { deps, storageGateway } = await albumDownload()
     Object.assign(deps, {

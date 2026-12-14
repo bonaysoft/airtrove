@@ -97,12 +97,12 @@ function albumPath(source: string, album: Album, dirs: ResolvedStorageDirectorie
   const names = [...album.titles, track.title]
   if (!namesWantedPerformance(source, names) || !namesWantedPerformance(album.releaseTitle, names)) return null
   const folders = source.split('/').slice(0, -1)
-  const discFolder = folders.at(-1)?.match(/^(?:disc|cd|disk)[\s._-]*(\d+)$/iu)
+  const discFolder = folders.at(-1)?.match(/^(?:disc|cd|disk)[\s._-]*(\d{1,2})\b/iu)
   if (discFolder) {
     if (Number(discFolder[1]) !== track.discNumber) return null
     folders.pop()
   }
-  if (!album.recordingKey && !identifiesWork(album, folders)) return null
+  if (!album.recordingKey && !identifiesAlbum(album, folders)) return null
   const { discNumber, trackNumber } = track
   const multiDisc = album.tracks.some((t) => t.discNumber !== 1)
   const disc = multiDisc ? `CD ${discNumber}/` : ''
@@ -185,6 +185,48 @@ function same(actual: string | null | undefined, expected: string) {
 function checkPath(guess: ReturnType<typeof readBookGuess>, work: Work, creator: string) {
   if (!same(guess.title, work.title) || !same(guess.creator, creator) || guess.year !== work.year)
     throw new NoArchivableFilesError()
+}
+
+function identifiesAlbum(album: Album, folders: string[]): boolean {
+  const title = folders.at(-1)
+  if (!title) return hasAlbumTitle(album, album.releaseTitle) && hasAlbumCreator(album, album.releaseTitle)
+  if (!hasAlbumTitle(album, title)) return false
+  if (hasAlbumCreator(album, title)) return true
+  const outer = folders.at(-2)
+  if (outer) {
+    if (hasAlbumCreator(album, outer)) return true
+    const grand = folders.at(-3)
+    return Boolean(grand && hasAlbumTitle(album, outer) && hasAlbumCreator(album, grand))
+  }
+  return (
+    startsWithAlbumTitle(album, title) &&
+    hasAlbumTitle(album, album.releaseTitle) &&
+    hasAlbumCreator(album, album.releaseTitle)
+  )
+}
+
+function hasAlbumTitle(album: Album, text: string): boolean {
+  const haystack = normalizeTitle(text)
+  return album.titles.some((name) => containsPhrase(haystack, normalizeTitle(name)))
+}
+
+function hasAlbumCreator(album: Album, text: string): boolean {
+  const haystack = normalizeTitle(text)
+  return album.creators.some((creator) => containsPhrase(haystack, normalizeTitle(creator)))
+}
+
+function startsWithAlbumTitle(album: Album, text: string): boolean {
+  const haystack = normalizeTitle(text).replace(/^\d{4} /u, '')
+  return album.titles.some((name) => {
+    const needle = normalizeTitle(name)
+    return Boolean(needle) && `${haystack} `.startsWith(`${needle} `)
+  })
+}
+
+function containsPhrase(haystack: string, needle: string): boolean {
+  if (!needle) return false
+  if (/[\u4e00-\u9fff]/u.test(needle)) return haystack.includes(needle)
+  return ` ${haystack} `.includes(` ${needle} `)
 }
 
 function identifiesWork(work: Work, parts: string[]) {

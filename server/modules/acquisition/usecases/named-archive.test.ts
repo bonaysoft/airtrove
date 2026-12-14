@@ -46,6 +46,172 @@ describe('music and book archive paths', () => {
     expect(paths(album, '01 - Airbag.flac')).toEqual(['Library/Records/Radiohead/OK Computer (1997)/01 - Airbag.flac'])
   })
 
+  it('files the standard tracks of a deluxe multi-disc release and leaves bonus tracks and non-audio files out [spec: music/get/album-edition-filed]', () => {
+    const okComputerTracks = [
+      'Airbag',
+      'Paranoid Android',
+      'Subterranean Homesick Alien',
+      'Exit Music (for a Film)',
+      'Let Down',
+      'Karma Police',
+      'Fitter Happier',
+      'Electioneering',
+      'Climbing Up the Walls',
+      'No Surprises',
+      'Lucky',
+      'The Tourist',
+    ].map((title, index) => ({
+      title,
+      discNumber: 1,
+      trackNumber: index + 1,
+      durationMs: null,
+      recordingKey: null,
+    }))
+    const deluxeRoot = 'Radiohead - OK Computer (1997,2009 Deluxe) [FLAC] 88'
+    const deluxeAlbum: ArchiveSubject = {
+      ...album,
+      titles: ['OK Computer', 'OK Computer: OKNOTOK 1997 2017', '...'],
+      creators: ['Radiohead', '电台司令'],
+      releaseTitle: deluxeRoot,
+      tracks: okComputerTracks,
+    }
+    const deluxeFiles = [
+      `${deluxeRoot}/CD 1/01. Airbag.flac`,
+      `${deluxeRoot}/CD 1/02. Paranoid Android.flac`,
+      `${deluxeRoot}/CD 1/03. Subterranean Homesick Alien.flac`,
+      `${deluxeRoot}/CD 1/04. Exit Music (For A Film).flac`,
+      `${deluxeRoot}/CD 1/05. Let Down.flac`,
+      `${deluxeRoot}/CD 1/06. Karma Police.flac`,
+      `${deluxeRoot}/CD 1/07. Fitter Happier.flac`,
+      `${deluxeRoot}/CD 1/08. Electioneering.flac`,
+      `${deluxeRoot}/CD 1/09. Climbing Up The Walls.flac`,
+      `${deluxeRoot}/CD 1/10. No Surprises.flac`,
+      `${deluxeRoot}/CD 1/11. Lucky.flac`,
+      `${deluxeRoot}/CD 1/12. The Tourist.flac`,
+      `${deluxeRoot}/CD 1/auCDtect.txt`,
+      `${deluxeRoot}/CD 1/DR7.txt`,
+      `${deluxeRoot}/CD 1/folder.jpg`,
+      `${deluxeRoot}/CD 1/Radiohead - OK Computer (1) (Capitol 50999 6 93623 2 3).log`,
+      `${deluxeRoot}/CD 1/Radiohead - OK Computer (1).accurip`,
+      `${deluxeRoot}/CD 1/Radiohead - OK Computer (1).cue`,
+      `${deluxeRoot}/CD 1/Radiohead - OK Computer (1).m3u`,
+      `${deluxeRoot}/CD 2/01. Polyethylene (Parts 1 & 2).flac`,
+      `${deluxeRoot}/CD 2/02. Pearly_.flac`,
+      `${deluxeRoot}/CD 2/03. A Reminder.flac`,
+      `${deluxeRoot}/CD 2/04. Melatonin.flac`,
+      `${deluxeRoot}/CD 2/05. Meeting In The Aisle.flac`,
+      `${deluxeRoot}/CD 2/06. Lull.flac`,
+      `${deluxeRoot}/CD 2/07. Climbing Up The Walls (Zero 7 Mix).flac`,
+      `${deluxeRoot}/CD 2/08. Climbing Up The Walls (Fila Brazillia Mix).flac`,
+      `${deluxeRoot}/CD 2/09. Palo Alto.flac`,
+      `${deluxeRoot}/CD 2/10. How I Made My Millions.flac`,
+      `${deluxeRoot}/CD 2/11. Airbag (Live In Berlin).flac`,
+      `${deluxeRoot}/CD 2/12. Lucky (Live In Florence).flac`,
+      `${deluxeRoot}/CD 2/13. Climbing Up The Walls (BBC Radio One Evening Session_05.28.97).flac`,
+      `${deluxeRoot}/CD 2/14. Exit Music (For A Film) (BBC Radio One Evening Session_05.28.97).flac`,
+      `${deluxeRoot}/CD 2/15. No Surprises (BBC Radio One Evening Session_05.28.97).flac`,
+      `${deluxeRoot}/CD 2/auCDtect.txt`,
+      `${deluxeRoot}/CD 2/DR10.txt`,
+      `${deluxeRoot}/CD 2/folder.jpg`,
+      `${deluxeRoot}/CD 2/Radiohead - OK Computer (2) (Capitol 50999 6 93623 2 3).log`,
+      `${deluxeRoot}/CD 2/Radiohead - OK Computer (2).accurip`,
+      `${deluxeRoot}/CD 2/Radiohead - OK Computer (2).cue`,
+      `${deluxeRoot}/CD 2/Radiohead - OK Computer (2).m3u`,
+      `${deluxeRoot}/Jolly Roger.png`,
+    ]
+    const expectedPaths = [
+      'Library/Records/Radiohead/OK Computer (1997)/01 - Airbag.flac',
+      'Library/Records/Radiohead/OK Computer (1997)/02 - Paranoid Android.flac',
+      'Library/Records/Radiohead/OK Computer (1997)/03 - Subterranean Homesick Alien.flac',
+      'Library/Records/Radiohead/OK Computer (1997)/04 - Exit Music (for a Film).flac',
+      'Library/Records/Radiohead/OK Computer (1997)/05 - Let Down.flac',
+      'Library/Records/Radiohead/OK Computer (1997)/06 - Karma Police.flac',
+      'Library/Records/Radiohead/OK Computer (1997)/07 - Fitter Happier.flac',
+      'Library/Records/Radiohead/OK Computer (1997)/08 - Electioneering.flac',
+      'Library/Records/Radiohead/OK Computer (1997)/09 - Climbing Up the Walls.flac',
+      'Library/Records/Radiohead/OK Computer (1997)/10 - No Surprises.flac',
+      'Library/Records/Radiohead/OK Computer (1997)/11 - Lucky.flac',
+      'Library/Records/Radiohead/OK Computer (1997)/12 - The Tourist.flac',
+    ]
+    expect(paths(deluxeAlbum, ...deluxeFiles)).toEqual(expectedPaths)
+
+    const vinylRoot = 'Radiohead - OK Computer (1997) [24 bit FLAC] [vinyl]'
+    const vinylAlbum: ArchiveSubject = {
+      ...deluxeAlbum,
+      releaseTitle: 'Radiohead - Ok Computer (1997) [24 bit FLAC] [vinyl]',
+    }
+    const vinylFiles = [
+      `${vinylRoot}/Radiohead - 10 - No Surprises.flac`,
+      `${vinylRoot}/Radiohead - 09 - Climbing Up The Walls.flac`,
+      `${vinylRoot}/Radiohead - 11 - Lucky.flac`,
+      `${vinylRoot}/Radiohead - 12 - The Tourist.flac`,
+      `${vinylRoot}/cover.jpg`,
+      `${vinylRoot}/Radiohead - 08 - Electioneering.flac`,
+      `${vinylRoot}/Radiohead - 07 - Fitter Happier.flac`,
+      `${vinylRoot}/Radiohead - 03 - Subterranean Homesick Alien.flac`,
+      `${vinylRoot}/Radiohead - 02 - Paranoid Android.flac`,
+      `${vinylRoot}/Radiohead - 04 - Exit Music (For A Film).flac`,
+      `${vinylRoot}/Radiohead - 05 - Let Down.flac`,
+      `${vinylRoot}/Radiohead - 06 - Karma Police.flac`,
+      `${vinylRoot}/Radiohead - 01 - Airbag.flac`,
+    ]
+    expect(paths(vinylAlbum, ...vinylFiles)).toEqual(expectedPaths)
+
+    expect(
+      paths(
+        deluxeAlbum,
+        `${deluxeRoot}/CD 1 - OK Computer/01. Airbag.flac`,
+        `${deluxeRoot}/CD 2 - B-Sides/01. Airbag.flac`,
+      ),
+    ).toEqual(['Library/Records/Radiohead/OK Computer (1997)/01 - Airbag.flac'])
+    expect(paths(deluxeAlbum, `${deluxeRoot}/CD 01/01. Airbag.flac`)).toEqual([
+      'Library/Records/Radiohead/OK Computer (1997)/01 - Airbag.flac',
+    ])
+    expect(
+      paths({ ...deluxeAlbum, releaseTitle: 'Unknown' }, 'Radiohead - OK Computer (CD 1)/01. Airbag.flac'),
+    ).toEqual(['Library/Records/Radiohead/OK Computer (1997)/01 - Airbag.flac'])
+    expect(paths(deluxeAlbum, 'Radiohead/1997 - OK Computer (Deluxe)/CD 1/01. Airbag.flac')).toEqual([
+      'Library/Records/Radiohead/OK Computer (1997)/01 - Airbag.flac',
+    ])
+    expect(paths(deluxeAlbum, 'Radiohead/OK Computer/OK Computer/01. Airbag.flac')).toEqual([
+      'Library/Records/Radiohead/OK Computer (1997)/01 - Airbag.flac',
+    ])
+    expect(paths(deluxeAlbum, 'OK Computer (1997,2009 Deluxe)/01. Airbag.flac')).toEqual([
+      'Library/Records/Radiohead/OK Computer (1997)/01 - Airbag.flac',
+    ])
+    expect(paths(deluxeAlbum, '1997 - OK Computer/01. Airbag.flac')).toEqual([
+      'Library/Records/Radiohead/OK Computer (1997)/01 - Airbag.flac',
+    ])
+    expect(paths(deluxeAlbum, '电台司令合集/OK Computer/01. Airbag.flac')).toEqual([
+      'Library/Records/Radiohead/OK Computer (1997)/01 - Airbag.flac',
+    ])
+    for (const bad of [
+      `${deluxeRoot}/CD 2/01. Polyethylene (Parts 1 & 2).flac`,
+      `${deluxeRoot}/CD 2/11. Airbag (Live In Berlin).flac`,
+      'Other Artist - OK Computer (1997) [FLAC]/01. Airbag.flac',
+      'OK 1997 Computer (OK Computer)/01. Airbag.flac',
+      '997 - OK Computer/01. Airbag.flac',
+      'Radiohead/Kid A (2000) [FLAC]/01. Airbag.flac',
+      'Radiohead/Kid A/OK Computer/01. Airbag.flac',
+      'OK Computer/OK Computer/01. Airbag.flac',
+    ]) {
+      expect(paths(deluxeAlbum, bad)).toEqual([])
+    }
+    expect(paths({ ...deluxeAlbum, releaseTitle: 'Radiohead - The Bends' }, '01. Airbag.flac')).toEqual([])
+    expect(paths({ ...deluxeAlbum, releaseTitle: 'Other Artist - OK Computer' }, '01. Airbag.flac')).toEqual([])
+    expect(paths({ ...deluxeAlbum, releaseTitle: 'Radiohead - The Bends' }, 'OK Computer/01. Airbag.flac')).toEqual([])
+    expect(
+      paths({ ...deluxeAlbum, releaseTitle: 'Other Artist - OK Computer' }, 'OK Computer/01. Airbag.flac'),
+    ).toEqual([])
+    expect(paths({ ...album, titles: ['...'], creators: ['...'], releaseTitle: '...' }, '01. Airbag.flac')).toEqual([])
+    expect(
+      paths(
+        { ...album, title: 'OK', titles: ['OK'], releaseTitle: 'Radiohead - Book (1997) [FLAC]' },
+        'Radiohead - Book (1997) [FLAC]/01. Airbag.flac',
+      ),
+    ).toEqual([])
+  })
+
   it('rejects unrelated music even if the requested album, artist or track number is present [spec: music/get/track-by-number-only]', () => {
     expect(
       paths(

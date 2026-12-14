@@ -37,6 +37,14 @@ Feature: Getting music
     And the album, its artist and its songs are listed in Music → Library and play from the storage
     And the request is completed
 
+  @music/get/album-edition-filed @unit
+  Scenario: A deluxe or edition release files the album's tracks and leaves extra discs out
+    Given an album whose standard tracks are listed in the catalog
+    When a release with edition or format notes in its folder name downloads with per-disc folders and bonus tracks
+    Then each file matching one of the album's tracks is filed under the album
+    And bonus tracks, extra discs and non-audio files are left out rather than failing the upload
+    And a download whose files do not match the album is still refused
+
   @music/get/track-by-number-only @unit
   Scenario: Automatic filing requires evidence of the recording beyond a track number
     Given an album in the library whose tracks are known
