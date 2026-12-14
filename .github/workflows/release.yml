@@ -1,9 +1,13 @@
 name: Release
 
+# A minor release is cut from main and its patches from the line's
+# release-<major>.<minor> branch; each branch has its own versioning, so a
+# release branch never takes a minor and main never takes a patch.
 on:
   push:
     branches:
       - main
+      - 'release-*'
 
 permissions:
   contents: read
@@ -23,7 +27,8 @@ jobs:
       - id: release
         uses: googleapis/release-please-action@v4
         with:
-          config-file: release-please-config.json
+          target-branch: ${{ github.ref_name }}
+          config-file: ${{ github.ref_name == 'main' && 'release-please-config.json' || 'release-please-config.patch.json' }}
           manifest-file: .release-please-manifest.json
 
   # A release created with GITHUB_TOKEN raises no event of its own, so the image is
