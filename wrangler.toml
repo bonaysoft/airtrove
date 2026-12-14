@@ -2,6 +2,8 @@ name = "airtrove"
 main = "./server/worker.ts"
 compatibility_date = "2026-06-03"
 compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public", "enable_request_signal"]
+# Airtrove has no preview environment or preview D1; disable workers.dev preview URLs.
+preview_urls = false
 
 # Cloudflare Email Service: password-reset and notification mail, sent from the address set in
 # Admin -> Instance once the sending domain is onboarded.

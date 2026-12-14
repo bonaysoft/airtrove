@@ -45,6 +45,9 @@ if (!/run_worker_first\s*=\s*\[[^\]]*"\/api"/s.test(workerConfig)) {
 if (!/compatibility_flags\s*=\s*\[[^\]]*"global_fetch_strictly_public"/s.test(workerConfig)) {
   fail('Worker compatibility must permit public fetches to services on the same Cloudflare zone, such as the cloud.')
 }
+if (!/^\s*preview_urls\s*=\s*false\b/m.test(workerConfig)) {
+  fail('Worker configuration must keep preview_urls = false because Airtrove has no preview environment.')
+}
 
 const e2eStack = readFileSync(join(root, 'e2e/support/stack.ts'), 'utf8')
 for (const variable of ['PUBLIC_APP_ORIGIN', 'CRYPTO_SECRET']) {
