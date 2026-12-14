@@ -19,6 +19,7 @@ import {
   rerouteQueuedDownloads,
   STREAM_READAHEAD_BYTES,
   taskAssignment,
+  withdrawHostedDownload,
 } from '@server/modules/acquisition'
 import { isDownloadFinished } from '@shared/downloads'
 import { closeUnlessClosed } from './sockets'
@@ -443,7 +444,10 @@ export class DownloaderHub {
     if (current.downloaderNodeId && current.downloaderNodeId !== attachment.nodeId) return
     const { userId } = current
     if (isDownloadFinished(current.status)) return
-    if (current.status === 'submitting' || current.status === 'submissionUnknown' || current.status === 'queued') {
+    if (
+      event.type !== 'task.abort' &&
+      (current.status === 'submitting' || current.status === 'submissionUnknown' || current.status === 'queued')
+    ) {
       return
     }
 
@@ -535,9 +539,13 @@ export class DownloaderHub {
     }
 
     if (event.type === 'task.abort' || event.type === 'task.cancel') {
+      if (event.type === 'task.abort' && current.status === 'queued') {
+        await withdrawHostedDownload(deps, current)
+      }
       await deps.downloadsRepo.update(userId, current.id, current.updatedAt, {
         status: 'canceled',
         stage: null,
+        queueReason: null,
         error: event.reason?.trim() || null,
         downloadBps: 0,
         storageUploadBps: 0,

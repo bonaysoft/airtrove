@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -271,4 +272,163 @@ func waitCount(t *testing.T, s *recordingSender, match func(any) bool, n int) {
 		}
 		return count >= n
 	})
+}
+
+type switchableSender struct {
+	mu      sync.Mutex
+	failErr error
+	msgs    []any
+}
+
+func (s *switchableSender) setErr(err error) {
+	s.mu.Lock()
+	s.failErr = err
+	s.mu.Unlock()
+}
+
+func (s *switchableSender) SendJSON(_ context.Context, msg any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failErr != nil {
+		return s.failErr
+	}
+	s.msgs = append(s.msgs, msg)
+	return nil
+}
+
+func (s *switchableSender) sent() []any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]any(nil), s.msgs...)
+}
+
+func TestRunnerRedeliversTaskAbortAfterSessionReconnects(t *testing.T) {
+	sender := &switchableSender{}
+	eng := newPausableEngine()
+	r := New(Config{DownloadDir: t.TempDir()}, eng, &fakeUploader{})
+	r.SetSender(sender)
+	ctx := context.Background()
+
+	r.OnTaskAssign(ctx, assignOf("task-running"))
+	<-eng.started
+	r.OnTaskAssign(ctx, assignOf("task-paused"))
+	<-eng.started
+	r.OnTaskPause(ctx, protocol.TaskControl{Type: protocol.TypeTaskPause, DownloadID: "task-paused"})
+	poll.Require(t, 5*time.Second, "task.paused", func() bool {
+		for _, msg := range sender.sent() {
+			if control(protocol.TypeTaskPaused, "task-paused")(msg) {
+				return true
+			}
+		}
+		return false
+	})
+
+	sender.setErr(errors.New("websocket not connected"))
+	if !r.Abort("task-running", "quota_exceeded") {
+		t.Fatal("Abort(task-running) = false, want true")
+	}
+	if !r.Abort("task-paused", "quota_exceeded") {
+		t.Fatal("Abort(task-paused) = false, want true")
+	}
+	r.Wait()
+
+	r.OnWelcome(ctx, protocol.HubWelcome{Type: protocol.TypeHubWelcome, DownloaderID: "dl-1"})
+	for _, msg := range sender.sent() {
+		if c, ok := msg.(protocol.TaskControl); ok && c.Type == protocol.TypeTaskAbort {
+			t.Fatalf("unexpected task.abort while still failing: %+v", c)
+		}
+	}
+
+	sender.setErr(nil)
+	r.OnWelcome(ctx, protocol.HubWelcome{Type: protocol.TypeHubWelcome, DownloaderID: "dl-1"})
+	r.OnWelcome(ctx, protocol.HubWelcome{Type: protocol.TypeHubWelcome, DownloaderID: "dl-1"})
+
+	counts := map[string]int{}
+	reasons := map[string]string{}
+	for _, msg := range sender.sent() {
+		c, ok := msg.(protocol.TaskControl)
+		if ok && c.Type == protocol.TypeTaskAbort {
+			counts[c.DownloadID]++
+			reasons[c.DownloadID] = c.Reason
+		}
+	}
+	for _, id := range []string{"task-running", "task-paused"} {
+		if counts[id] != 1 || reasons[id] != "quota_exceeded" {
+			t.Fatalf("abort delivery for %s: count=%d reason=%q, want count=1 reason=quota_exceeded (all=%+v)", id, counts[id], reasons[id], sender.sent())
+		}
+	}
+}
+
+func TestRunnerDetachDropsPendingAborts(t *testing.T) {
+	sender := &switchableSender{}
+	eng := newPausableEngine()
+	r := New(Config{DownloadDir: t.TempDir()}, eng, &fakeUploader{})
+	r.SetSender(sender)
+	ctx := context.Background()
+
+	r.OnTaskAssign(ctx, assignOf("task-detach"))
+	<-eng.started
+	sender.setErr(errors.New("websocket not connected"))
+	if !r.Abort("task-detach", "quota_exceeded") {
+		t.Fatal("Abort(task-detach) = false, want true")
+	}
+	r.Wait()
+
+	r.Detach()
+	sender.setErr(nil)
+	r.OnWelcome(ctx, protocol.HubWelcome{Type: protocol.TypeHubWelcome, DownloaderID: "dl-1"})
+	for _, msg := range sender.sent() {
+		if c, ok := msg.(protocol.TaskControl); ok && c.Type == protocol.TypeTaskAbort {
+			t.Fatalf("detached runner sent %+v, want nothing", c)
+		}
+	}
+}
+
+func TestRunnerQueuesAbortWithoutSenderAndCancelsPausedWithoutBuffering(t *testing.T) {
+	eng := newPausableEngine()
+	r := New(Config{DownloadDir: t.TempDir()}, eng, &fakeUploader{})
+	ctx := context.Background()
+
+	r.OnTaskAssign(ctx, assignOf("task-no-sender"))
+	<-eng.started
+	if !r.Abort("task-no-sender", "quota_exceeded") {
+		t.Fatal("Abort(task-no-sender) = false, want true")
+	}
+	r.Wait()
+
+	sender := &switchableSender{}
+	r.SetSender(sender)
+	r.OnWelcome(ctx, protocol.HubWelcome{Type: protocol.TypeHubWelcome, DownloaderID: "dl-1"})
+	var gotAbort *protocol.TaskControl
+	for _, msg := range sender.sent() {
+		if c, ok := msg.(protocol.TaskControl); ok && c.Type == protocol.TypeTaskAbort && c.DownloadID == "task-no-sender" {
+			cp := c
+			gotAbort = &cp
+		}
+	}
+	if gotAbort == nil || gotAbort.Reason != "quota_exceeded" {
+		t.Fatalf("expected queued task.abort after SetSender+OnWelcome, got %+v", sender.sent())
+	}
+
+	r.OnTaskAssign(ctx, assignOf("task-cancel-paused"))
+	<-eng.started
+	r.OnTaskPause(ctx, protocol.TaskControl{Type: protocol.TypeTaskPause, DownloadID: "task-cancel-paused"})
+	poll.Require(t, 5*time.Second, "task.paused", func() bool {
+		for _, msg := range sender.sent() {
+			if control(protocol.TypeTaskPaused, "task-cancel-paused")(msg) {
+				return true
+			}
+		}
+		return false
+	})
+	r.OnTaskCancel(ctx, protocol.TaskControl{Type: protocol.TypeTaskCancel, DownloadID: "task-cancel-paused", Reason: "user"})
+	foundCancel := false
+	for _, msg := range sender.sent() {
+		if c, ok := msg.(protocol.TaskControl); ok && c.Type == protocol.TypeTaskCancel && c.DownloadID == "task-cancel-paused" {
+			foundCancel = true
+		}
+	}
+	if !foundCancel {
+		t.Fatalf("expected task.cancel for canceled paused task, got %+v", sender.sent())
+	}
 }

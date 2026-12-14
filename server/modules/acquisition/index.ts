@@ -52,7 +52,13 @@ export {
   type TaskRequests,
   type WantedSong,
 } from './ports'
-export { claimHostedTask, ON_NODE_STATUSES, requeueNodeDownloads, taskAssignment } from './usecases/agent-dispatch'
+export {
+  claimHostedTask,
+  ON_NODE_STATUSES,
+  requeueNodeDownloads,
+  taskAssignment,
+  withdrawHostedDownload,
+} from './usecases/agent-dispatch'
 export { sealStoredCredentials } from './usecases/credential-sealing'
 export type { Deps as AcquisitionDeps } from './usecases/deps'
 export { downloadArchived, downloadCompleted, downloadFailed, downloadFailedOf } from './usecases/download-events'

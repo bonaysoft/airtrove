@@ -474,6 +474,61 @@ describe('hosted tasks in the cloud queue', () => {
     reconnected.ws.close(1000, 'done')
   })
 
+  it('cancels a hosted download with its abort reason when task.abort arrives after disconnect and requeue [spec: downloads/hosted/abort-after-disconnect]', async () => {
+    const instance = await hostedInstance()
+    const node = await joinHostedNode(instance, 'node-a')
+    const queuedAfterDisconnect = await createDownload(instance)
+    expect(await node.claim(queuedAfterDisconnect.id)).toMatchObject({ type: 'task.assign' })
+    node.ws.send(
+      JSON.stringify({
+        type: 'task.progress',
+        downloadId: queuedAfterDisconnect.id,
+        downloadedBytes: 4,
+        totalBytes: 16,
+      }),
+    )
+    await expect.poll(async () => (await readDownload(instance, queuedAfterDisconnect.id)).status).toBe('running')
+
+    node.channel.receive({
+      type: 'usage.report',
+      attachmentId: instance.attachmentId,
+      downloadId: queuedAfterDisconnect.id,
+      final: true,
+    })
+    node.channel.close()
+    node.ws.close(1001, 'network-drop')
+    await expect
+      .poll(async () => readDownload(instance, queuedAfterDisconnect.id), { timeout: 5_000 })
+      .toMatchObject({ status: 'queued', queueReason: 'pool-full' })
+    expect(instance.cloud.tasks.has(`${instance.attachmentId}:${queuedAfterDisconnect.id}`)).toBe(true)
+
+    const reconnected = await openSession(instance.downloaderId, node.key)
+    reconnected.ws.send(
+      JSON.stringify({ type: 'task.abort', downloadId: queuedAfterDisconnect.id, reason: 'quota_exceeded' }),
+    )
+    await expect
+      .poll(async () => readDownload(instance, queuedAfterDisconnect.id), { timeout: 5_000 })
+      .toMatchObject({ status: 'canceled', stage: null, error: 'quota_exceeded' })
+    expect(await readDownload(instance, queuedAfterDisconnect.id)).not.toHaveProperty('queueReason')
+    expect(instance.cloud.tasks.has(`${instance.attachmentId}:${queuedAfterDisconnect.id}`)).toBe(false)
+
+    const deps = createDeps(env)
+    const unknown = await createDownload(instance)
+    const unknownRow = await deps.downloadsRepo.get(instance.admin.userId, unknown.id)
+    expect(unknownRow).not.toBeNull()
+    await deps.downloadsRepo.update(instance.admin.userId, unknown.id, unknownRow!.updatedAt, {
+      status: 'submissionUnknown',
+      downloaderNodeId: null,
+      error: 'The cloud did not take the task.',
+    })
+    reconnected.ws.send(JSON.stringify({ type: 'task.abort', downloadId: unknown.id, reason: 'quota_exceeded' }))
+    await expect
+      .poll(async () => readDownload(instance, unknown.id), { timeout: 5_000 })
+      .toMatchObject({ status: 'canceled', stage: null, error: 'quota_exceeded' })
+
+    reconnected.ws.close(1000, 'done')
+  })
+
   it('submits a live stream to the cloud queue rather than refusing it, and a player retry reuses it', async () => {
     const instance = await hostedInstance()
     const node = await joinHostedNode(instance, 'node-a')

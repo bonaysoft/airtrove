@@ -301,6 +301,12 @@ func (inst *fakeInstance) goOffline() {
 	}
 }
 
+func (inst *fakeInstance) goOnline() {
+	inst.mu.Lock()
+	inst.offline = false
+	inst.mu.Unlock()
+}
+
 func (inst *fakeInstance) source(w http.ResponseWriter, r *http.Request) {
 	task := inst.tasks[r.PathValue("id")]
 	if task == nil {
@@ -852,5 +858,48 @@ func TestNodeHelloReportsActiveTasks(t *testing.T) {
 	hello := service.waitHello(t, 1)
 	if hello.ActiveTasks == nil || len(hello.ActiveTasks) != 0 {
 		t.Fatalf("node.hello activeTasks = %#v, want empty non-nil slice []", hello.ActiveTasks)
+	}
+}
+
+// [spec: downloads/hosted/abort-delivered-on-reconnect]
+func TestCloudAbortWhileInstanceOfflineIsDeliveredOnReconnect(t *testing.T) {
+	aborted := bytes.Repeat([]byte("a"), 16*4096)
+	inst := newFakeInstance(t, &fakeTask{id: "dl-abort-offline", content: aborted, holdUpload: true})
+	service := newFakeService(t)
+	n := startNode(t, service, nil)
+	service.waitHello(t, 1)
+	if result := joinThroughService(t, service, inst, "req-1", testJoinCode); !result.flag("ok") {
+		t.Fatalf("join.result = %v", result)
+	}
+	startTask(t, service, inst, "dl-abort-offline", false)
+	waitUntil(t, "dl-abort-offline is uploading", func() bool {
+		return inst.state(func(i *fakeInstance) bool { return i.uploadStarted["dl-abort-offline"] })
+	})
+
+	inst.goOffline()
+	waitUntil(t, "the instance session is down", func() bool {
+		return inst.state(func(i *fakeInstance) bool { return i.conn == nil && i.refusedDials > 0 })
+	})
+
+	service.send(t, protocol.CloudTaskAbort{
+		Type:         protocol.TypeTaskAbort,
+		AttachmentID: "att-1",
+		DownloadID:   "dl-abort-offline",
+		Reason:       "quota_exceeded",
+	})
+	service.frames.wait(t, "the final usage.report of dl-abort-offline", usageOf("dl-abort-offline", true))
+	taskDir := filepath.Join(n.cfg.DownloadDir, sessions.AttachmentKey(inst.srv.URL, testDownloaderID), "dl-abort-offline")
+	waitUntil(t, "the aborted task's files are removed", func() bool {
+		_, err := os.Stat(taskDir)
+		return os.IsNotExist(err)
+	})
+
+	inst.goOnline()
+	inst.waitSession(t)
+	told := inst.frames.wait(t, "task.abort at the instance after reconnect", func(f frame) bool {
+		return f.str("type") == protocol.TypeTaskAbort && f.str("downloadId") == "dl-abort-offline"
+	})
+	if told.str("reason") != "quota_exceeded" {
+		t.Fatalf("task.abort at the instance = %v, want reason quota_exceeded", told)
 	}
 }

@@ -137,12 +137,14 @@ type Runner struct {
 	sender   Sender
 	logger   *slog.Logger
 
-	mu       sync.Mutex
-	active   map[string]*activeTask
-	paused   map[string]*pausedTask
-	claims   map[string]*time.Timer
-	detached bool
-	wg       sync.WaitGroup
+	mu            sync.Mutex
+	active        map[string]*activeTask
+	paused        map[string]*pausedTask
+	claims        map[string]*time.Timer
+	pendingAborts map[string]protocol.TaskControl
+	detached      bool
+	flushMu       sync.Mutex
+	wg            sync.WaitGroup
 }
 
 func New(cfg Config, eng DownloadEngine, up DirectUploader) *Runner {
@@ -157,13 +159,14 @@ func New(cfg Config, eng DownloadEngine, up DirectUploader) *Runner {
 		cfg.ClaimTimeout = defaultClaimTimeout
 	}
 	return &Runner{
-		cfg:      cfg,
-		engine:   eng,
-		uploader: up,
-		logger:   logger,
-		active:   make(map[string]*activeTask),
-		paused:   make(map[string]*pausedTask),
-		claims:   make(map[string]*time.Timer),
+		cfg:           cfg,
+		engine:        eng,
+		uploader:      up,
+		logger:        logger,
+		active:        make(map[string]*activeTask),
+		paused:        make(map[string]*pausedTask),
+		claims:        make(map[string]*time.Timer),
+		pendingAborts: make(map[string]protocol.TaskControl),
 	}
 }
 
@@ -177,8 +180,9 @@ func (r *Runner) Wait() {
 	r.wg.Wait()
 }
 
-func (r *Runner) OnWelcome(_ context.Context, msg protocol.HubWelcome) {
+func (r *Runner) OnWelcome(ctx context.Context, msg protocol.HubWelcome) {
 	r.logger.Info("session active", "downloaderId", msg.DownloaderID)
+	r.flushPendingAborts(ctx)
 }
 
 func (r *Runner) OnTaskAssign(ctx context.Context, assign protocol.TaskAssign) {
@@ -359,6 +363,7 @@ func (r *Runner) Abort(downloadID, reason string) bool {
 func (r *Runner) Detach() {
 	r.mu.Lock()
 	r.detached = true
+	clear(r.pendingAborts)
 	cancels := make([]context.CancelFunc, 0, len(r.active))
 	for _, state := range r.active {
 		cancels = append(cancels, state.cancel)
@@ -458,11 +463,11 @@ func (r *Runner) dropPaused(downloadID string, abort bool, reason string) bool {
 	}
 	r.logger.Info("ending paused task", "downloadId", downloadID, "abort", abort, "reason", reason)
 	r.release(kept.assign, false)
-	frame := protocol.TypeTaskCancel
 	if abort {
-		frame = protocol.TypeTaskAbort
+		r.deliverAbort(downloadID, reason)
+	} else {
+		r.emit(context.Background(), protocol.TaskControl{Type: protocol.TypeTaskCancel, DownloadID: downloadID, Reason: reason})
 	}
-	r.emit(context.Background(), protocol.TaskControl{Type: frame, DownloadID: downloadID, Reason: reason})
 	if r.cfg.OnTaskEnd != nil {
 		r.cfg.OnTaskEnd(TaskEnd{DownloadID: downloadID, Usage: kept.usage})
 	}
@@ -658,11 +663,7 @@ func (r *Runner) handleTaskError(downloadID string, state *activeTask, err error
 		return true
 	}
 	if aborted {
-		r.emit(context.Background(), protocol.TaskControl{
-			Type:       protocol.TypeTaskAbort,
-			DownloadID: downloadID,
-			Reason:     reason,
-		})
+		r.deliverAbort(downloadID, reason)
 		return false
 	}
 	if canceled {
@@ -684,6 +685,47 @@ func (r *Runner) handleTaskError(downloadID string, state *activeTask, err error
 		Error:      err.Error(),
 	})
 	return false
+}
+
+func (r *Runner) deliverAbort(downloadID, reason string) {
+	r.mu.Lock()
+	r.pendingAborts[downloadID] = protocol.TaskControl{
+		Type:       protocol.TypeTaskAbort,
+		DownloadID: downloadID,
+		Reason:     reason,
+	}
+	r.mu.Unlock()
+	r.flushPendingAborts(context.Background())
+}
+
+func (r *Runner) flushPendingAborts(ctx context.Context) {
+	r.flushMu.Lock()
+	defer r.flushMu.Unlock()
+	for {
+		sender, next, ok := r.nextPendingAbort()
+		if !ok {
+			return
+		}
+		if err := sender.SendJSON(ctx, next); err != nil {
+			r.logger.Warn("failed to send task.abort; will retry on reconnect", "downloadId", next.DownloadID, "error", err)
+			return
+		}
+		r.mu.Lock()
+		delete(r.pendingAborts, next.DownloadID)
+		r.mu.Unlock()
+	}
+}
+
+func (r *Runner) nextPendingAbort() (Sender, protocol.TaskControl, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sender == nil || r.detached {
+		return nil, protocol.TaskControl{}, false
+	}
+	for _, msg := range r.pendingAborts {
+		return r.sender, msg, true
+	}
+	return nil, protocol.TaskControl{}, false
 }
 
 func (r *Runner) emit(ctx context.Context, msg any) {

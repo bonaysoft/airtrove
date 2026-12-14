@@ -110,6 +110,18 @@ Feature: Hosted download
     When the account runs out of this month's allowance and the download is stopped
     Then the node stops it and the instance shows it cancelled, because the allowance ran out
 
+  @downloads/hosted/abort-delivered-on-reconnect @unit
+  Scenario: A hosted node delivers a task abort after reconnecting to the instance
+    Given a hosted download running on a hosted node whose session to the instance is disconnected
+    When the account runs out of this month's allowance and the node stops the download
+    Then the node delivers the abort and its reason once its session to the instance reconnects
+
+  @downloads/hosted/abort-after-disconnect @api
+  Scenario: An aborted hosted download ends cancelled with its reason after its node reconnects
+    Given a hosted download whose node disconnected before reporting that the cloud aborted it
+    When the node reconnects and reports the abort with its reason
+    Then the download ends cancelled with that reason and is withdrawn from the cloud queue
+
   @downloads/hosted/recovers-on-new-download @unit
   Scenario: Starting a new download triggers hosted download recovery when its node is offline
     Given an instance whose hosted download node is offline
