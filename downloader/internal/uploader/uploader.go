@@ -275,13 +275,14 @@ func (u *Uploader) uploadContentRangeSequential(
 		}
 		offset = committed
 	}
-	completed := make([]protocol.CompletedPart, 0, partCount)
-	for partNum := 1; partNum <= partCount; partNum++ {
+	completed := make([]protocol.CompletedPart, partCount)
+	for i := range completed {
+		partNum := i + 1
 		etag := fmt.Sprintf(`"part-%d"`, partNum)
 		if partNum == partCount && finalETag != "" {
 			etag = finalETag
 		}
-		completed = append(completed, protocol.CompletedPart{PartNumber: partNum, ETag: etag})
+		completed[i] = protocol.CompletedPart{PartNumber: partNum, ETag: etag}
 	}
 	return completed, nil
 }

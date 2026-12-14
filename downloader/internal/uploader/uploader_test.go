@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -202,6 +203,20 @@ func TestUploaderSingleURLContentRangeMode(t *testing.T) {
 			w.Header().Set("ETag", `"gdrive-final"`)
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-cr/uploads/up-cr/completion":
+			var completion protocol.CompletionRequest
+			if err := json.NewDecoder(r.Body).Decode(&completion); err != nil {
+				t.Errorf("decode completion request: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			wantParts := []protocol.CompletedPart{
+				{PartNumber: 1, ETag: `"part-1"`},
+				{PartNumber: 2, ETag: `"part-2"`},
+				{PartNumber: 3, ETag: `"gdrive-final"`},
+			}
+			if !slices.Equal(completion.Parts, wantParts) {
+				t.Errorf("completed parts = %+v, want %+v", completion.Parts, wantParts)
+			}
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(protocol.UploadSession{
 				ID:         "up-cr",

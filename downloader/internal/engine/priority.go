@@ -89,10 +89,11 @@ func (e *TorrentEngine) PrioritizeRanges(downloadID string, ranges []FileRange) 
 			return nil, err
 		}
 		spans[n] = span
-		for piece := span.Begin; piece < span.End; piece++ {
+		for offset := range span.Len() {
+			piece := span.Begin + offset
 			prio := earlierRangePriority
 			if n == 0 {
-				prio = rangePriority(piece - span.Begin)
+				prio = rangePriority(offset)
 			}
 			if current, ok := want[piece]; !ok || prio > current {
 				want[piece] = prio
