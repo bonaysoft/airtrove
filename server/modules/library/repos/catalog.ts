@@ -1,5 +1,5 @@
 import { jfLibraries, jfMediaFiles, jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
-import { type ItemKey, MediaCatalog, normalizeMatchName } from '@tftt/airfin-core'
+import { type ItemKey, MediaCatalog } from '@tftt/airfin-core'
 import type { MediaInfo, MediaItemRow } from '@tftt/airfin-core/schema'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import {
@@ -13,14 +13,14 @@ import {
 } from '../domain/item-keys'
 import type {
   CatalogItemView,
-  CatalogNode,
   FileMediaInfo,
   FilePlacement,
   LibraryCatalog,
   LibraryCollection,
   LibraryFileRecord,
 } from '../ports'
-import { chunks, type Db, externalIdOf, itemsByExternalIds, liveItem } from './jf'
+import { placeInCatalog } from './catalog-placement'
+import { chunks, type Db, itemsByExternalIds, liveItem } from './jf'
 import { createMediaFileRevisions } from './media-file-revisions'
 import { createScanIndex } from './scan-index'
 
@@ -36,21 +36,25 @@ export function createLibraryCatalog(db: Db): LibraryCatalog & { catalog: MediaC
   const catalog = new MediaCatalog(db)
   let librariesReady: Promise<void> | null = null
 
+  const librariesInsert = () => {
+    const now = Date.now()
+    return db
+      .insert(jfLibraries)
+      .values(
+        (Object.keys(LIBRARIES) as LibraryCollection[]).map((collectionType) => ({
+          ...LIBRARIES[collectionType],
+          collectionType,
+          storageId: LIBRARY_STORAGE_ID,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      )
+      .onConflictDoNothing()
+  }
+
   const ensureLibraries = () => {
     librariesReady ??= (async () => {
-      const now = Date.now()
-      await db
-        .insert(jfLibraries)
-        .values(
-          (Object.keys(LIBRARIES) as LibraryCollection[]).map((collectionType) => ({
-            ...LIBRARIES[collectionType],
-            collectionType,
-            storageId: LIBRARY_STORAGE_ID,
-            createdAt: now,
-            updatedAt: now,
-          })),
-        )
-        .onConflictDoNothing()
+      await librariesInsert()
     })().catch((error: unknown) => {
       librariesReady = null
       throw error
@@ -58,64 +62,12 @@ export function createLibraryCatalog(db: Db): LibraryCatalog & { catalog: MediaC
     return librariesReady
   }
 
-  const ensure = async (node: CatalogNode, libraryId: string, parent: MediaItemRow | null) => {
-    const numbered = node.key.type === 'Season' || node.key.type === 'Episode'
-    let indexNumber = node.indexNumber
-    let key = node.key as ItemKey
-    if (key.type === 'Audio' && key.provider === PROVIDERS.musicbrainzAlbumTrack && parent) {
-      const recording = node.externalIds?.find((id) => id.provider === PROVIDERS.musicbrainzRecording)
-      if (recording) {
-        const existing = await catalog.findItem({ type: 'Audio', ...recording })
-        if (existing?.parentId === parent.id) return existing
-        if (indexNumber != null && node.parentIndexNumber != null) {
-          const [slot] = await db
-            .select({ item: jfMediaItems, recording: externalIdOf(jfMediaItems.id, PROVIDERS.musicbrainzRecording) })
-            .from(jfMediaItems)
-            .where(
-              and(
-                liveItem,
-                eq(jfMediaItems.type, 'Audio'),
-                eq(jfMediaItems.parentId, parent.id),
-                eq(jfMediaItems.parentIndexNumber, node.parentIndexNumber),
-                eq(jfMediaItems.indexNumber, indexNumber),
-              ),
-            )
-            .limit(1)
-          if (slot) {
-            if (
-              !slot.recording &&
-              node.card &&
-              normalizeMatchName(slot.item.title) === normalizeMatchName(node.card.title)
-            )
-              return slot.item
-            indexNumber = undefined
-          }
-        }
-        key = { ...key, externalId: `${parent.id}/recording/${recording.externalId}` }
-      }
-    }
-    const item = await catalog.findOrCreateItem(key, {
-      card: node.card,
-      libraryId,
-      parentId: numbered ? undefined : parent?.id,
-      indexNumber,
-      parentIndexNumber: node.parentIndexNumber,
-      externalIds: node.externalIds,
-    })
-    if (node.card && node.fresh && item.refreshedAt === null) {
-      await db.update(jfMediaItems).set({ refreshedAt: item.createdAt }).where(eq(jfMediaItems.id, item.id))
-      return { ...item, refreshedAt: item.createdAt }
-    }
-    return item
-  }
-
   const place = async (placement: Omit<FilePlacement, 'mediaInfo'>): Promise<MediaItemRow[]> => {
-    await ensureLibraries()
-    const libraryId = LIBRARIES[placement.collection].id
-    const placed: MediaItemRow[] = []
-    for (const node of placement.items) placed.push(await ensure(node, libraryId, placed.at(-1) ?? null))
-    if (placed.length === 0) throw new Error('A placement needs an item.')
-    for (const sibling of placement.siblings ?? []) await ensure(sibling, libraryId, placed.at(-2) ?? null)
+    if (placement.items.length === 0) throw new Error('A placement needs an item.')
+    const prelude = librariesReady ? [] : [librariesInsert()]
+    if (librariesReady) await librariesReady
+    const placed = await placeInCatalog(db, placement, LIBRARIES[placement.collection].id, prelude)
+    librariesReady ??= Promise.resolve()
     return placed
   }
 
