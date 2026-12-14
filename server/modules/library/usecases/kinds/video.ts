@@ -77,18 +77,16 @@ export const videoLibraryKind: LibraryKind = {
     const { key } = item
     if (key.type === 'Movie') {
       const tmdbId = Number(key.externalId)
-      const { card } = await readTitle(deps, source, 'movie', tmdbId)
-      await deps.libraryCatalog.refreshCard(
-        key,
-        card.details?.releases ? card : withReleases(card, await readReleases(deps, source, tmdbId)),
-      )
+      const { card, externalIds } = await readTitle(deps, source, 'movie', tmdbId)
+      const movieCard = card.details.releases ? card : withReleases(card, await readReleases(deps, source, tmdbId))
+      await deps.libraryCatalog.refreshCard(key, { ...movieCard, externalIds })
       return
     }
     if (key.type === 'Series') {
       const tmdbId = Number(key.externalId)
-      const { card } = await readTitle(deps, source, 'tv', tmdbId)
+      const { card, externalIds } = await readTitle(deps, source, 'tv', tmdbId)
       await recordEpisodes(deps, source, tmdbId, new Date())
-      await deps.libraryCatalog.refreshCard(key, card)
+      await deps.libraryCatalog.refreshCard(key, { ...card, externalIds })
       return
     }
     if (key.type === 'Episode') {
@@ -178,8 +176,9 @@ async function readReleases(deps: Deps, source: SourceTarget, tmdbId: number): P
 }
 
 type CardReleases = NonNullable<CardDetails['releases']>
+type DetailedCard = CatalogCard & { details: CardDetails }
 
-function withReleases(card: CatalogCard, releases: CardReleases | undefined): CatalogCard {
+function withReleases(card: DetailedCard, releases: CardReleases | undefined): DetailedCard {
   return releases ? { ...card, details: { ...card.details, releases } } : card
 }
 
@@ -188,7 +187,7 @@ async function readTitle(
   source: SourceTarget,
   kind: 'movie' | 'tv',
   tmdbId: number,
-): Promise<{ card: CatalogCard; externalIds: ExternalId[] }> {
+): Promise<{ card: DetailedCard; externalIds: ExternalId[] }> {
   const details = await deps.mediaProvider.details(source, kind, tmdbId, 'US')
   const facts = kind === 'movie' ? await deps.mediaProvider.titleFacts(source, kind, tmdbId) : null
   const card = { ...titleCard(details), ...(facts?.collectionId ? { tmdbCollectionId: facts.collectionId } : {}) }
@@ -198,7 +197,7 @@ async function readTitle(
   }
 }
 
-function titleCard(details: MediaDetails): CatalogCard {
+function titleCard(details: MediaDetails): DetailedCard {
   const year = Number(details.releaseYear)
   return {
     title: details.title,

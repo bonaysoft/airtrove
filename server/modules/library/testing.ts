@@ -199,7 +199,9 @@ export function createMemoryLibraryCatalog(): MemoryLibraryCatalog {
     async refreshCard(key, card) {
       const item = find(key)
       if (!item) return false
-      item.card = { ...item.card, ...card }
+      const { externalIds, ...fields } = card
+      item.card = { ...item.card, ...fields }
+      for (const id of externalIds ?? []) if (!byId(id.provider, id.externalId)) item.ids.push({ ...id })
       return true
     },
     async views(ids) {

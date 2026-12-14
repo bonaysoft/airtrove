@@ -5,7 +5,15 @@ import { createDeps } from '@server/composition'
 import { jobHandlers } from '@server/job-handlers'
 import { refileUnfiledUploads } from '@server/modules/acquisition'
 import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
-import { albumKey, artistKey, bookKey, type CatalogKey, movieKey, searchSubtitles } from '@server/modules/library'
+import {
+  albumKey,
+  artistKey,
+  bookKey,
+  type CatalogKey,
+  movieKey,
+  refreshLibraryMetadata,
+  searchSubtitles,
+} from '@server/modules/library'
 import { albumTrackKey } from '@server/modules/library/domain/item-keys'
 import { runJob } from '@server/modules/platform'
 import { reconcileCollections } from '@server/modules/shelf'
@@ -1741,6 +1749,7 @@ describe('web playback and Jellyfin clients', () => {
   it("says where an episode's opening and credits are [spec: playback/markers-from-the-marker-source]", async () => {
     stubUpstreams({}, (url) => {
       if (url.hostname !== 'api.introdb.app') return null
+      if (url.searchParams.get('imdb_id') !== 'tt0944947') return new Response(null, { status: 400 })
       if (url.searchParams.get('episode') === '2') return new Response(null, { status: 404 })
       return Response.json({
         intro: { start_sec: 30, end_sec: 95 },
@@ -1755,6 +1764,7 @@ describe('web playback and Jellyfin clients', () => {
         mediaType: 'series',
         season: 1,
         episode,
+        imdbId: 'tt0944947',
         fileName: `Game of Thrones - S01E0${episode}.mkv`,
       })
     }
@@ -1813,6 +1823,65 @@ describe('web playback and Jellyfin clients', () => {
       ],
     })
     expect(await segments(2)).toMatchObject({ Items: [] })
+  })
+
+  it('records an IMDb id on card refresh for an existing film and series without duplicating ids [spec: metadata/refresh-backfills-imdb-id]', async () => {
+    stubUpstreams({}, (url) => {
+      if (url.hostname !== 'api.introdb.app') return null
+      if (url.searchParams.get('imdb_id') !== 'tt0944947') return new Response(null, { status: 400 })
+      return Response.json({
+        intro: { start_sec: 30, end_sec: 95 },
+        outro: { start_sec: 3150, end_sec: 3240 },
+      })
+    })
+    const instance = await configureInstance()
+    await fileVideo({
+      storageId: instance.storage.id,
+      tmdbId: 550,
+      mediaType: 'movie',
+      fileName: 'Fight Club (1999).mkv',
+    })
+    await fileVideo({
+      storageId: instance.storage.id,
+      tmdbId: 1399,
+      mediaType: 'series',
+      season: 1,
+      episode: 1,
+      fileName: 'Game of Thrones - S01E01.mkv',
+    })
+
+    const appPassword = await createAppPassword(instance.admin.cookie)
+    const client = jellyfinClient('refresh-imdb')
+    const { userId } = await client.signIn(instance.admin.name, appPassword.password)
+    const before = await listItems(client, userId as string, 'Movie,Series')
+    expect(before.find((item) => item.Type === 'Movie')?.ProviderIds).toEqual({ Tmdb: '550' })
+    expect(before.find((item) => item.Type === 'Series')?.ProviderIds).toEqual({ Tmdb: '1399' })
+
+    const deps = createDeps(testEnv)
+    await expect(refreshLibraryMetadata(deps, CREDENTIALS_SECRET)).resolves.toEqual({ refreshed: 3, failed: 0 })
+
+    const after = await listItems(client, userId as string, 'Movie,Series')
+    expect(after.find((item) => item.Type === 'Movie')?.ProviderIds).toEqual({ Tmdb: '550', Imdb: 'tt0137523' })
+    expect(after.find((item) => item.Type === 'Series')?.ProviderIds).toEqual({ Tmdb: '1399', Imdb: 'tt0944947' })
+
+    const markers = await apiFetch('/api/playback/series/1399/seasons/1/episodes/1', { cookie: instance.admin.cookie })
+    expect(markers.status).toBe(200)
+    expect(await markers.json()).toMatchObject({
+      intro: { start: 30, end: 95 },
+      credits: { start: 3150, end: 3240 },
+    })
+
+    await env.DB.prepare('UPDATE jf_media_items SET refreshed_at = 0').run()
+    await expect(refreshLibraryMetadata(deps, CREDENTIALS_SECRET)).resolves.toEqual({ refreshed: 3, failed: 0 })
+    const rows = await env.DB.prepare(
+      'SELECT provider, external_id FROM jf_media_item_external_ids WHERE deleted_at IS NULL ORDER BY provider, external_id',
+    ).all<{ provider: string; external_id: string }>()
+    expect(rows.results).toEqual([
+      { provider: 'imdb', external_id: 'tt0137523' },
+      { provider: 'imdb', external_id: 'tt0944947' },
+      { provider: 'tmdb-movie', external_id: '550' },
+      { provider: 'tmdb-tv', external_id: '1399' },
+    ])
   })
 
   it('keeps watched as one mark for the library and Jellyfin clients', async () => {

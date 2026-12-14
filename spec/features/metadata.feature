@@ -81,6 +81,13 @@ Feature: Metadata
     And every other library item when its metadata is a month old
     And Admin › Metadata › Preferences shows the date of the last full refresh
 
+  @metadata/refresh-backfills-imdb-id @api
+  Scenario: Refreshing a film or series records an IMDb id added after it was cataloged
+    Given a film and a series already in the library without an IMDb id
+    When their metadata refreshes after TMDB links an IMDb id to each
+    Then both titles carry their IMDb id without duplicating or replacing existing ids
+    And features keyed by IMDb id, such as opening and credits markers, work for them
+
   @metadata/held-works-shown-without-the-service @api
   Scenario: What members hold and saved shows while the metadata service is away
     Given a member whose saved and held works were read once when they were added

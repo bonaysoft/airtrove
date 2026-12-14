@@ -13,8 +13,9 @@ import { testMediaKinds } from '@server/test-support/media-kinds'
 import { metadataPreferences } from '@server/test-support/site-settings'
 import type { MediaDetails, MediaSeasonDetails, MetadataPreferences } from '@shared/types/metadata'
 import { describe, expect, it, vi } from 'vitest'
-import { type CatalogKey, episodeKey, movieKey, seriesKey } from '../domain/item-keys'
+import { type CatalogKey, episodeKey, movieKey, PROVIDERS, seriesKey } from '../domain/item-keys'
 import type { CatalogCard, CatalogNode, DueItem } from '../ports'
+import { createMemoryLibraryCatalog } from '../testing'
 import {
   enrichMediaExtras,
   getMemberMetadataPreferences,
@@ -462,6 +463,56 @@ describe('metadata preferences', () => {
       key: episodeKey(1, 2, 2),
       card: { title: 'Episode 2', premiereDate: '2026-12-15', details: { seasonFinale: true } },
     })
+  })
+
+  it('backfills IMDb ids on movie and series card refreshes without duplicating existing ids', async () => {
+    const { deps, itemCards, mediaProvider } = createDeps()
+    const memoryCatalog = createMemoryLibraryCatalog()
+    const movieId = await memoryCatalog.put(movieKey(550), { title: 'Fight Club' })
+    const seriesId = await memoryCatalog.put(seriesKey(1399), { title: 'Game of Thrones' })
+    const due: DueItem[] = [
+      { itemId: movieId, key: movieKey(550), mediaKey: 'tmdb:movie:550', refreshedAt: null },
+      { itemId: seriesId, key: seriesKey(1399), mediaKey: 'tmdb:tv:1399', refreshedAt: null },
+    ]
+    itemCards.listDue.mockResolvedValue(due)
+    mediaProvider.details.mockImplementation(async (_source, kind) =>
+      kind === 'movie'
+        ? ({
+            kind: 'movie',
+            title: 'Fight Club',
+            releaseYear: '1999',
+            rating: 8.4,
+            ids: { imdb: 'tt0137523' },
+          } as unknown as MediaDetails)
+        : ({
+            kind: 'tv',
+            title: 'Game of Thrones',
+            status: 'Ended',
+            releaseYear: '2011',
+            rating: 8.5,
+            ids: { imdb: 'tt0944947' },
+          } as unknown as MediaDetails),
+    )
+
+    const refreshDeps = { ...deps, libraryCatalog: memoryCatalog } as never as Deps
+    await expect(refreshLibraryMetadata(refreshDeps, 'secret')).resolves.toEqual({ refreshed: 2, failed: 0 })
+    expect(memoryCatalog.items.get(movieId)?.card).toMatchObject({ title: 'Fight Club', year: 1999 })
+    expect(memoryCatalog.items.get(movieId)?.ids).toEqual([
+      { provider: PROVIDERS.tmdbMovie, externalId: '550' },
+      { provider: PROVIDERS.imdb, externalId: 'tt0137523' },
+    ])
+    expect(memoryCatalog.items.get(seriesId)?.ids).toEqual([
+      { provider: PROVIDERS.tmdbTv, externalId: '1399' },
+      { provider: PROVIDERS.imdb, externalId: 'tt0944947' },
+    ])
+
+    await expect(refreshLibraryMetadata(refreshDeps, 'secret')).resolves.toEqual({ refreshed: 2, failed: 0 })
+    expect(memoryCatalog.items.get(movieId)?.ids).toHaveLength(2)
+    expect(memoryCatalog.items.get(seriesId)?.ids).toHaveLength(2)
+
+    await expect(memoryCatalog.refreshCard(movieKey(550), { title: 'Fight Club (Updated)' })).resolves.toBe(true)
+    expect(memoryCatalog.items.get(movieId)?.card.title).toBe('Fight Club (Updated)')
+    expect(memoryCatalog.items.get(movieId)?.ids).toHaveLength(2)
   })
 
   it('keeps the time each coming episode airs, read once from TVmaze for the series [spec: calendar/air-time]', async () => {

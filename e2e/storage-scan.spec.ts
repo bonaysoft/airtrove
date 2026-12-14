@@ -113,16 +113,23 @@ function serveScanUpstreams(outside: HeldPort, outsideOrigin: string) {
       return json(200, { results: [] })
     }
     if (path === '/api/mirrors/tmdb/movie/27205') {
-      return json(200, { id: 27205, title: 'Inception', release_date: '2010-07-16', runtime: 148, genres: [] })
-    }
-    if (path === '/api/mirrors/tmdb/movie/27205/external_ids') {
-      return json(200, { id: 27205, imdb_id: 'tt1375666' })
+      return json(200, {
+        id: 27205,
+        title: 'Inception',
+        release_date: '2010-07-16',
+        runtime: 148,
+        genres: [],
+        external_ids: { imdb_id: 'tt1375666' },
+      })
     }
     if (path === '/api/mirrors/tmdb/tv/1399') {
-      return json(200, { id: 1399, name: 'Game of Thrones', first_air_date: '2011-04-17', genres: [] })
-    }
-    if (path === '/api/mirrors/tmdb/tv/1399/external_ids') {
-      return json(200, { id: 1399, imdb_id: 'tt0944947' })
+      return json(200, {
+        id: 1399,
+        name: 'Game of Thrones',
+        first_air_date: '2011-04-17',
+        genres: [],
+        external_ids: { imdb_id: 'tt0944947' },
+      })
     }
     if (path === '/api/mirrors/tmdb/tv/1399/season/1') {
       return json(200, {

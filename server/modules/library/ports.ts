@@ -139,7 +139,7 @@ export interface LibraryCatalog {
   holds(keys: readonly CatalogKey[]): Promise<boolean[]>
   knows(key: CatalogKey): Promise<boolean>
   find(key: CatalogKey): Promise<string | null>
-  refreshCard(key: CatalogKey, card: Partial<CatalogCard>): Promise<boolean>
+  refreshCard(key: CatalogKey, card: Partial<CatalogCard> & { externalIds?: ExternalId[] }): Promise<boolean>
   views(ids: readonly string[]): Promise<Map<string, CatalogItemView>>
   itemIdsOf(mediaKeys: readonly string[]): Promise<Map<string, string[]>>
   holdsItems(ids: readonly string[]): Promise<boolean[]>
