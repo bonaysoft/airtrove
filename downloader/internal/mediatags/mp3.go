@@ -70,7 +70,7 @@ func parseMPEGFrame(h []byte) (mpegFrame, bool) {
 		f.samples = 1152
 		f.length = 144*bitrate/f.sampleRate + padding
 	}
-	return f, true
+	return f, f.length > 4
 }
 
 func (f mpegFrame) sameStream(o mpegFrame) bool {
