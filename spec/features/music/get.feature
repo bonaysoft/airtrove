@@ -53,6 +53,13 @@ Feature: Getting music
     And a file whose duration is far from its track's is left out with that reason
     And a file without tags is identified by its names as before
 
+  @music/get/album-filed-with-title-credits @unit
+  Scenario: An album track whose name carries a guest credit or a remaster suffix is filed on its track
+    Given an album whose tracks are listed in the catalog
+    When a release downloads whose file names or title tags add a feat. credit or a dash remaster suffix to a track's title
+    Then each such file is placed on its track under the album
+    And a live take or a remix of a track is still left out
+
   @music/get/track-by-number-only @unit
   Scenario: Automatic filing requires evidence of the recording beyond a track number
     Given an album in the library whose tracks are known

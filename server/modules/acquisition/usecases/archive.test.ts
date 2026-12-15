@@ -453,3 +453,100 @@ describe('an album filed by its tags [spec: music/get/album-filed-by-tags]', () 
     ])
   })
 })
+
+describe('an album track named with credits or a version suffix [spec: music/get/album-filed-with-title-credits]', () => {
+  const track = (title: string, trackNumber: number, durationMs: number) => ({
+    title,
+    discNumber: 1,
+    trackNumber,
+    durationMs,
+    recordingKey: null,
+  })
+  const watchTheThrone = albumWork({
+    title: 'Watch the Throne',
+    artist: 'JAY-Z & Kanye West',
+    year: 2011,
+    titles: ['Watch the Throne'],
+    creators: ['JAY-Z', 'Kanye West'],
+    releaseTitle: 'JAY-Z & Kanye West - Watch the Throne (2011) [FLAC]',
+    tracks: [track('No Church in the Wild', 1, 272_000), track('Lift Off', 2, 266_000)],
+    recordingKey: null,
+  })
+  const okComputer = albumWork({
+    title: 'OK Computer',
+    artist: 'Radiohead',
+    year: 1997,
+    titles: ['OK Computer'],
+    creators: ['Radiohead'],
+    releaseTitle: 'Radiohead - OK Computer OKNOTOK 1997 2017 [FLAC]',
+    tracks: [track('Airbag', 1, 284_000), track('Paranoid Android', 2, 383_000)],
+    recordingKey: null,
+  })
+  const tagged = (path: string, album: string, albumArtist: string, title: string, trackNumber: number) => ({
+    ...file(path),
+    tags: { album, albumArtist, artist: albumArtist, title, discNumber: 1, trackNumber },
+  })
+
+  it('files a track whose file name carries a feat. credit or a dash remaster suffix', () => {
+    const throne = planArchive(
+      [
+        file(
+          'JAY-Z & Kanye West - Watch the Throne (2011) [FLAC]/01 - No Church In The Wild (feat. Frank Ocean & The-Dream).flac',
+        ),
+      ],
+      watchTheThrone,
+    )
+    expect(throne.leftOut).toEqual([])
+    expect(throne.placements.map((p) => p.path)).toEqual([
+      'Music/JAY-Z & Kanye West/Watch the Throne (2011)/01 - No Church in the Wild.flac',
+    ])
+    const airbag = planArchive(
+      [file('Radiohead - OK Computer (1997) [FLAC]/01 - Airbag - 2017 Remaster.flac')],
+      okComputer,
+    )
+    expect(airbag.leftOut).toEqual([])
+    expect(airbag.placements.map((p) => p.path)).toEqual(['Music/Radiohead/OK Computer (1997)/01 - Airbag.flac'])
+  })
+
+  it('files a track whose title tag carries a feat. credit or a dash remaster suffix', () => {
+    const throne = planArchive(
+      [
+        tagged(
+          'x/a.flac',
+          'Watch the Throne',
+          'JAY-Z & Kanye West',
+          'No Church In The Wild (feat. Frank Ocean & The-Dream)',
+          1,
+        ),
+      ],
+      watchTheThrone,
+    )
+    expect(throne.leftOut).toEqual([])
+    expect(throne.placements.map((p) => p.path)).toEqual([
+      'Music/JAY-Z & Kanye West/Watch the Throne (2011)/01 - No Church in the Wild.flac',
+    ])
+    const airbag = planArchive(
+      [tagged('x/a.flac', 'OK Computer OKNOTOK 1997 2017', 'Radiohead', 'Airbag - 2017 Remaster', 1)],
+      okComputer,
+    )
+    expect(airbag.leftOut).toEqual([])
+    expect(airbag.placements.map((p) => p.path)).toEqual(['Music/Radiohead/OK Computer (1997)/01 - Airbag.flac'])
+  })
+
+  it('still leaves out a live take or a remix of the track', () => {
+    const plan = planArchive(
+      [
+        file('Radiohead - OK Computer (1997) [FLAC]/01 - Airbag (Live).flac'),
+        file('Radiohead - OK Computer (1997) [FLAC]/02 - Paranoid Android - Remix.flac'),
+      ],
+      okComputer,
+    )
+    expect(plan).toEqual({
+      placements: [],
+      leftOut: [
+        { path: 'Radiohead - OK Computer (1997) [FLAC]/01 - Airbag (Live).flac', reason: 'no-track-match' },
+        { path: 'Radiohead - OK Computer (1997) [FLAC]/02 - Paranoid Android - Remix.flac', reason: 'no-track-match' },
+      ],
+    })
+  })
+})
