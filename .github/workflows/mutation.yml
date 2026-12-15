@@ -92,9 +92,14 @@ jobs:
       - run: test -x ~/go/bin/gremlins || go install "github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}"
 
       - name: gremlins
+        env:
+          MUTANT_TIMEOUT: 1m
         run: |
           mkdir -p ../reports/mutation
-          ~/go/bin/gremlins unleash --timeout-coefficient 30 --output ../reports/mutation/gremlins.json
+          # Equal bounds keep the coverage run's elapsed time from changing the mutant budget.
+          ~/go/bin/gremlins unleash \
+            --timeout-min "$MUTANT_TIMEOUT" --timeout-max "$MUTANT_TIMEOUT" \
+            --output ../reports/mutation/gremlins.json
 
       - uses: actions/upload-artifact@v4
         with:
