@@ -35490,6 +35490,11 @@
                 "type": "string",
                 "format": "uri"
               },
+              "format": {
+                "type": "string",
+                "const": "image",
+                "description": "The URL serves the QR image directly."
+              },
               "purpose": {
                 "type": "string",
                 "enum": [
@@ -47074,7 +47079,8 @@
           "mediaKey": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 300
+            "maxLength": 300,
+            "description": "For songs, use a MusicBrainz recording or a matched track from one of the caller's music lists. Both request the recording."
           },
           "seasonNumber": {
             "type": "integer",

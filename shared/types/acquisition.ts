@@ -45,6 +45,7 @@ export type ConnectorAuthChallenge =
   | {
       type: 'qr'
       url: string
+      format?: 'image'
       purpose: 'login' | 'verification'
       progress: 'waiting_scan' | 'waiting_confirmation'
       expiresAt: string

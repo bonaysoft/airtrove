@@ -28,12 +28,25 @@ import {
 } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 import { cn } from '@/lib/utils'
+import { QrSignIn } from './qr-sign-in'
 
 dayjs.extend(relativeTime)
 
 type SignInComponent = ComponentType<{ api: MusicSignInApi; active: boolean; onConnected: () => Promise<void> }>
 
-const SIGN_INS: Record<string, SignInComponent> = { netease: NeteaseSignIn }
+const SIGN_INS: Record<string, SignInComponent> = {
+  netease: NeteaseSignIn,
+  qqmusic: withQrDescription('qqMusicQrDescription'),
+  kugou: withQrDescription('kugouMusicQrDescription'),
+  kuwo: withQrDescription('kuwoMusicQrDescription'),
+}
+
+function withQrDescription(descriptionKey: string): SignInComponent {
+  return function WechatSignIn(props) {
+    const { t } = useTranslation()
+    return <QrSignIn {...props} description={t(descriptionKey)} />
+  }
+}
 
 function signInApi(platform: string): MusicSignInApi {
   return {

@@ -62,6 +62,7 @@ export function createRequestRows(db: Db): RequestRows {
           itemId: input.itemId,
           status: input.status,
           subscriptionId: input.subscriptionId,
+          sourceTrackId: input.sourceTrackId,
           createdAt: input.createdAt,
           updatedAt: input.createdAt,
         })
@@ -360,6 +361,7 @@ function toRow(row: {
           } satisfies RequestDownloadRecord)
         : null,
     subscriptionId: request.subscriptionId,
+    ...(request.sourceTrackId ? { sourceTrackId: request.sourceTrackId } : {}),
     fulfilment: request.fulfilment,
     fulfilmentMessage: request.fulfilmentMessage,
     fulfilmentDetail:

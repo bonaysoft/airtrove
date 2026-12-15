@@ -31,6 +31,7 @@ export interface RequestRow {
   rejectionReason: string | null
   download: RequestDownloadRecord | null
   subscriptionId: string | null
+  sourceTrackId?: string
   fulfilment: RequestFulfilmentState | null
   fulfilmentMessage: string | null
   fulfilmentDetail: RejectionSummary | null
@@ -60,6 +61,7 @@ export interface NewRequestRow {
   createdAt: number
   status: 'pending' | 'approved'
   subscriptionId: string | null
+  sourceTrackId?: string
 }
 
 export interface RequestFulfilmentPatch {

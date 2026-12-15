@@ -278,7 +278,11 @@ describe('music downloads', () => {
     const result = await resolveLocalMusicDownload(deps, env, 'user-1', track.mediaKey)
 
     expect(result.filename).toBe('01-03 Track Name.flac')
-    expect(resolve).toHaveBeenCalledWith(['MUSIC_U=instance-account'], { trackId: '123', quality: 'hires' })
+    expect(resolve).toHaveBeenCalledWith(['MUSIC_U=instance-account'], {
+      trackId: '123',
+      quality: 'hires',
+      durationMs: 180_000,
+    })
     expect(findByKind).not.toHaveBeenCalled()
     expect(availability).toHaveBeenCalledWith('source-1', [expect.objectContaining({ status: 'available' })])
   })
@@ -338,7 +342,11 @@ describe('music downloads', () => {
     await expect(resolveMusicTrackDownload(deps, env, 'track-1', key)).resolves.toMatchObject({
       filename: '01-03 Track Name.mp3',
     })
-    expect(resolve).toHaveBeenCalledWith(['MUSIC_U=instance-account'], { trackId: '123', quality: 'exhigh' })
+    expect(resolve).toHaveBeenCalledWith(['MUSIC_U=instance-account'], {
+      trackId: '123',
+      quality: 'exhigh',
+      durationMs: 180_000,
+    })
     await expect(resolveMusicTrackDownload(deps, env, 'track-2', key)).rejects.toMatchObject({ status: 401 })
     await expect(resolveMusicTrackDownload(deps, env, 'track-1', key.replace('exhigh', 'hires'))).rejects.toMatchObject(
       {

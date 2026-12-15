@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:test'
+import { app } from '@server/app'
 import { createDeps } from '@server/composition'
 import type { SongInput } from '@server/modules/library'
 import { albumKey, artistKey, PROVIDERS } from '@server/modules/library'
@@ -8,6 +9,7 @@ import { subscriptionRecord } from '@server/modules/subscriptions/testing'
 import { getMusicCollection as readSongList } from '@server/modules/views/usecases/composed-pages'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { fileObject } from './library-fixtures'
+import { sessionCookie, sessionInsert } from './sessions'
 
 const USER_ID = 'music-test-user'
 const CONNECTOR_ID = 'music-test-connector'
@@ -89,6 +91,61 @@ describe('songs, lists and synced playlists in D1', () => {
 
     await deps.subscriptionsRepo.update(playlist.id, { action: 'mark' }, 4_000)
     expect(await requesting()).not.toContain(playlist.id)
+  })
+
+  it('keeps the original track on a manual request and skips it when automatic requests are enabled [spec: music/playlists/request-with-original]', async () => {
+    const deps = createDeps(env)
+    const token = crypto.randomUUID()
+    await sessionInsert(env.DB, USER_ID, token).run()
+    const cookie = await sessionCookie(token)
+    const recording = crypto.randomUUID()
+    const group = crypto.randomUUID()
+    const recordingKey = `musicbrainz:recording:${recording}`
+    const [trackId] = await deps.songsRepo.record([songInput('287319')])
+    if (!trackId) throw new Error('The playlist track was not created.')
+    const { listId } = await chosenPlaylist(deps, USER_ID, CONNECTOR_ID, 'request-original')
+    await deps.songListsRepo.replace(listId, [trackId])
+    await deps.songsRepo.setMatch(
+      trackId,
+      { recordingKey, albumKey: `musicbrainz:release-group:${group}`, checkedAt: 1_000 },
+      1_000,
+    )
+    await deps.libraryCatalog.describe({
+      collection: 'music',
+      items: [
+        { key: albumKey(group), card: { title: 'OK Computer' } },
+        {
+          key: albumTrackKey(group, 1, 2),
+          indexNumber: 2,
+          parentIndexNumber: 1,
+          card: { title: 'Paranoid Android' },
+          externalIds: [{ provider: PROVIDERS.musicbrainzRecording, externalId: recording }],
+        },
+      ],
+    })
+
+    const response = await app.request(
+      'https://app.test/api/requests',
+      {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ mediaKey: 'netease:track:287319' }),
+      },
+      env,
+    )
+    expect(response.status).toBe(201)
+    const request = (await response.json()) as { id: string; mediaKey: string }
+    expect(request.mediaKey).toBe(recordingKey)
+    expect(await deps.requestsRepo.get(request.id)).toMatchObject({ sourceTrackId: trackId })
+
+    const automatic = await app.request(
+      `https://app.test/api/library/music/collections/${listId}/automatic-requests`,
+      { method: 'PUT', headers: { cookie, 'content-type': 'application/json' }, body: '{}' },
+      env,
+    )
+    expect(automatic.status).toBe(202)
+    expect(await automatic.json()).toMatchObject({ requested: 0, automaticRequests: { enabled: true } })
+    expect(await deps.requestsRepo.listForRequester(USER_ID, [recordingKey])).toHaveLength(1)
   })
 
   it('keeps the songs a playlist subscription has handled, once each, until it ends', async () => {

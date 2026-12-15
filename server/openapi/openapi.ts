@@ -2898,6 +2898,7 @@ function schemas() {
           properties: {
             type: { type: 'string', const: 'qr' },
             url: { type: 'string', format: 'uri' },
+            format: { type: 'string', const: 'image', description: 'The URL serves the QR image directly.' },
             purpose: { type: 'string', enum: ['login', 'verification'] },
             progress: { type: 'string', enum: ['waiting_scan', 'waiting_confirmation'] },
             expiresAt: dateTime,
@@ -6531,7 +6532,13 @@ function schemas() {
       additionalProperties: false,
       required: ['mediaKey'],
       properties: {
-        mediaKey: { type: 'string', minLength: 1, maxLength: 300 },
+        mediaKey: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 300,
+          description:
+            "For songs, use a MusicBrainz recording or a matched track from one of the caller's music lists. Both request the recording.",
+        },
         seasonNumber: {
           type: 'integer',
           minimum: 0,

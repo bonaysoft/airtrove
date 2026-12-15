@@ -1270,7 +1270,9 @@ describe('built-in Jellyfin server', () => {
     const { scanStorage, unidentified } = storageScans(instance)
 
     expect(await scanStorage()).toMatchObject({ status: 'completed', addedCount: 1, unidentifiedCount: 2 })
-    const [home, other] = await unidentified()
+    const listed = await unidentified()
+    expect(listed).toHaveLength(2)
+    const [home, other] = [...listed].sort((a, b) => a.name.localeCompare(b.name))
     expect(home).toMatchObject({
       path: 'library/Movies/Mystery Home Video.mkv',
       name: 'Mystery Home Video.mkv',
@@ -1287,7 +1289,7 @@ describe('built-in Jellyfin server', () => {
       cookie: instance.admin.cookie,
     })
     expect(await second.json()).toMatchObject({
-      items: [{ id: other.id }],
+      items: [{ id: listed[1].id }],
       pagination: { page: 2, pageSize: 1, totalItems: 2, totalPages: 2 },
       countsByStorage: { [instance.storage.id]: 2 },
     })

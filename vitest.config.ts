@@ -42,6 +42,7 @@ export const unitProject = {
 
 export default defineConfig({
   test: {
+    maxWorkers: process.env.CI ? undefined : 3,
     reporters: ['default', 'junit'],
     outputFile: { junit: 'reports/vitest-junit.xml' },
     coverage: {

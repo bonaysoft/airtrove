@@ -2,7 +2,7 @@ import type { Env } from '@server/env'
 import { type DownloadRecord, startSongFromSources } from '@server/modules/acquisition'
 import { MusicResourceUnavailableError, type MusicSourceRecord } from '@server/modules/acquisition/ports'
 import { startSourceSongDownload } from '@server/modules/acquisition/usecases/music-downloads'
-import type { SongInput } from '@server/modules/library'
+import type { SongInput, SongRecord } from '@server/modules/library'
 import { MusicProviderError, type RecordingPlatformTracks } from '@server/modules/metadata'
 import { encryptConnectorCredentials } from '@server/modules/platform/domain/connector-credentials'
 import type { Deps } from '@server/modules/subscriptions/usecases/deps'
@@ -32,6 +32,23 @@ const REC = '11111111-1111-4111-8111-111111111111'
 const REC2 = '22222222-2222-4222-8222-222222222222'
 const RG = '33333333-3333-4333-8333-333333333333'
 const ARTIST = '44444444-4444-4444-8444-444444444444'
+const ORIGINAL: SongRecord = {
+  id: 'original-track',
+  provider: 'netease',
+  externalId: '287319',
+  mediaKey: 'netease:track:287319',
+  title: 'Song on the playlist',
+  artists: ['Radiohead'],
+  album: null,
+  coverUrl: null,
+  durationMs: 383_500,
+  held: false,
+  musicbrainz: {
+    status: 'matched',
+    recordingKey: `musicbrainz:recording:${REC}`,
+    albumKey: `musicbrainz:release-group:${RG}`,
+  },
+}
 
 function request(mediaKey: string, overrides: Partial<RequestRecord> = {}): RequestRecord {
   return {
@@ -70,6 +87,7 @@ async function fixture(
     coming?: Record<string, string>
     sources?: Array<Partial<MusicSourceRecord>>
     known?: { id?: string; recordingKey: string | null }
+    original?: SongRecord
   } = {},
 ) {
   const credentialsEncrypted = await encryptConnectorCredentials(SECRET, ['MUSIC_U=x'])
@@ -176,20 +194,25 @@ async function fixture(
     songsRepo: {
       record: vi.fn(async (inputs: SongInput[]) => inputs.map((input) => `track-${input.externalId}`)),
       setMatch: vi.fn(async () => undefined),
-      get: vi.fn(async (id: string) => ({
-        id,
-        provider: 'netease',
-        externalId: id.replace('track-', ''),
-        mediaKey: `netease:track:${id.replace('track-', '')}`,
-        title: 'Song',
-        artists: [],
-        album: null,
-        coverUrl: null,
-        durationMs: null,
-        held: false,
-        musicbrainz: { status: 'matched', recordingKey: null, albumKey: null },
-      })),
+      get: vi.fn(async (id: string) =>
+        options.original?.id === id
+          ? options.original
+          : {
+              id,
+              provider: 'netease',
+              externalId: id.replace('track-', ''),
+              mediaKey: `netease:track:${id.replace('track-', '')}`,
+              title: 'Song',
+              artists: [],
+              album: null,
+              coverUrl: null,
+              durationMs: null,
+              held: false,
+              musicbrainz: { status: 'matched', recordingKey: null, albumKey: null },
+            },
+      ),
       findByMediaKey: vi.fn(async (mediaKey: string) => {
+        if (options.original?.mediaKey === mediaKey) return options.original
         const coming = options.coming?.[mediaKey]
         if (coming) return { musicbrainz: { status: 'matched', albumKey: null, recordingKey: coming } }
         if (!options.known) return null
@@ -198,8 +221,8 @@ async function fixture(
       }),
     },
   } as unknown as Deps
-  const run = (mediaKey: string, now: number, interval: number) => {
-    const requested = request(mediaKey)
+  const run = (mediaKey: string, now: number, interval: number, overrides?: Partial<RequestRecord>) => {
+    const requested = request(mediaKey, overrides)
     return {
       deps,
       env,
@@ -218,6 +241,80 @@ async function fixture(
 
 beforeEach(() => {
   vi.mocked(startSourceSongDownload).mockClear()
+})
+
+describe('playlist requests [spec: music/playlists/request-with-original]', () => {
+  it('uses track 287319 even if reverse mappings and recording details are unavailable', async () => {
+    const f = await fixture({ original: ORIGINAL })
+    f.forRecording.mockRejectedValueOnce(new Error('AirMeta could not answer'))
+    const run = f.run(`musicbrainz:recording:${REC}`, NOW, 3_600_000, { sourceTrackId: ORIGINAL.id })
+
+    expect(await fulfilSongRequest(run)).toMatchObject({ kind: 'started' })
+    expect(startSourceSongDownload).toHaveBeenCalledWith(
+      f.deps,
+      env,
+      expect.objectContaining({ track: expect.objectContaining({ externalId: '287319' }) }),
+    )
+    expect(f.deps.musicDetail?.recording).not.toHaveBeenCalled()
+    expect(f.deps.songsRepo.setMatch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    false,
+    true,
+  ])('uses the confirmed QQ Music ID when NetEase cannot serve it (configured: %s)', async (enabled) => {
+    if (enabled) {
+      vi.mocked(startSourceSongDownload).mockRejectedValueOnce(new MusicResourceUnavailableError('Preview only.'))
+    }
+    const f = await fixture({
+      original: ORIGINAL,
+      sources: [
+        { id: 'netease', enabled },
+        { id: 'qq', platform: 'qq', priority: 2 },
+      ],
+      confirmed: { [REC]: { qq: { state: 'checked', trackIds: ['qq-confirmed'] } } },
+    })
+    const run = f.run(`musicbrainz:recording:${REC}`, NOW, 3_600_000, { sourceTrackId: ORIGINAL.id })
+
+    expect(await fulfilSongRequest(run)).toMatchObject({ kind: 'started' })
+    expect(f.deps.songsRepo.record).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ provider: 'qq', externalId: 'qq-confirmed' }),
+    ])
+    expect(f.deps.songsRepo.setMatch).not.toHaveBeenCalledWith(ORIGINAL.id, expect.anything(), expect.anything())
+  })
+})
+
+it('prefers a confirmed track from the requested MusicBrainz edition within a source [spec: music/get/configured-source-fallback]', async () => {
+  const f = await fixture({
+    confirmed: {
+      [REC]: {
+        netease: {
+          state: 'checked',
+          trackIds: ['unplaced', 'album', 'edition'],
+          editions: {
+            album: { releaseGroupMbid: RG, releaseMbid: null },
+            edition: { releaseGroupMbid: RG, releaseMbid: REC2 },
+          },
+        },
+      },
+    },
+  })
+  await startSongFromSources(
+    f.deps,
+    env,
+    request(`musicbrainz:recording:${REC}`),
+    {
+      recordingMbid: REC,
+      albumKey: `musicbrainz:release-group:${RG}`,
+      releaseMbid: REC2,
+      title: 'Paranoid Android',
+      artists: ['Radiohead'],
+      lengthMs: 383_500,
+      disambiguation: null,
+    },
+    'edition',
+  )
+  expect(f.deps.songsRepo.record).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ externalId: 'edition' })])
 })
 
 describe('song requests [spec: music/get/song-from-source]', () => {
@@ -425,6 +522,25 @@ describe('when MusicBrainz is busy [spec: music/get/song-from-source]', () => {
 })
 
 describe('albums no indexer has [spec: music/get/album-from-source]', () => {
+  it('uses different sources for missing recordings on the same album [spec: music/get/album-sources-in-order]', async () => {
+    const f = await fixture({
+      sources: [
+        { id: 'netease', priority: 1 },
+        { id: 'qq', platform: 'qq', priority: 2 },
+      ],
+      confirmed: {
+        [REC]: { netease: { state: 'checked', trackIds: ['1'] } },
+        [REC2]: { qq: { state: 'checked', trackIds: ['2'] } },
+      },
+    })
+    const outcome = await fulfilAlbumFromSources(f.run(`musicbrainz:release-group:${RG}`, NOW, 3_600_000))
+    expect(outcome).toMatchObject({ kind: 'started', downloadIds: expect.arrayContaining([expect.any(String)]) })
+    expect(vi.mocked(startSourceSongDownload).mock.calls.map(([, , input]) => input.source.platform.id)).toEqual([
+      'netease',
+      'qq',
+    ])
+  })
+
   it('fetches each song the library does not hold and that is not on its way', async () => {
     const f = await fixture({ coming: { 'netease:track:1': `musicbrainz:recording:${REC}` } })
 

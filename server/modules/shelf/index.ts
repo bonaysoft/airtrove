@@ -27,6 +27,7 @@ export { readMusicLibraryState } from './usecases/music-page-state'
 export { playlistRemoved } from './usecases/playlists'
 export {
   deleteSongList,
+  isSongListedBy,
   type ListSource,
   listSongLists,
   readSongList,

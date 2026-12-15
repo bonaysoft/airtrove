@@ -102,6 +102,47 @@ describe('Music sources [spec: music/get/sources-set-up]', () => {
     expect(within(row).getByRole('switch', { name: 'Use Netease Cloud Music' })).toBeChecked()
   })
 
+  it('shows the image from the QQ Music sign-in challenge', async () => {
+    const served = serveSources([])
+    const imageUrl = 'https://open.weixin.qq.com/connect/qrcode/fake-qq-qr'
+    const expiresAt = '2099-01-01T00:00:00.000Z'
+    const attempt = {
+      id: '0190a5e0-0000-7000-8000-0000000000ab',
+      kind: 'qqmusic',
+      method: 'qr',
+      status: 'pending',
+      challenge: {
+        type: 'qr',
+        format: 'image',
+        url: imageUrl,
+        purpose: 'login',
+        progress: 'waiting_scan',
+        expiresAt,
+      },
+      expiresAt,
+      source: null,
+      links: {},
+    }
+    server.use(
+      http.get('/api/music-source-platforms', () =>
+        HttpResponse.json({ items: [{ platform: 'qqmusic', authModes: ['qr'] }] }),
+      ),
+      http.post('/api/music-source-sign-ins', async ({ request }) => {
+        served.signIns.push(await request.json())
+        return HttpResponse.json(attempt, { status: 201 })
+      }),
+      http.get('/api/music-source-sign-ins/:id', () => HttpResponse.json(attempt)),
+    )
+    renderApp('/admin/indexers?tab=sources')
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Add music source' }))[0] as HTMLElement)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(await within(dialog).findByRole('button', { name: /QQ Music/ }))
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Generate login QR code' }))
+
+    expect(await within(dialog).findByRole('img')).toHaveAttribute('src', imageUrl)
+    expect(served.signIns).toEqual([{ platform: 'qqmusic', method: 'qr', input: {} }])
+  })
+
   it('turns a source off, reorders it, shows one that must be signed in again, and removes it', async () => {
     const served = serveSources([
       { ...netease, status: 'reauth_required', healthMessage: 'The sign-in no longer works.' },

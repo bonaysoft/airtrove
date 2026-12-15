@@ -94,7 +94,11 @@ describe("AirMeta's catalog ids of a recording [spec: music/get/song-from-source
     const tracks = await createAirMetaPlatformTrackIds({ batch }).forRecording(REC)
     expect(batch.mock.calls[0]?.[0]).toEqual([{ provider: 'ids', path: `musicbrainz/recording/${REC}` }])
     expect(tracks).toEqual({
-      netease: { state: 'checked', trackIds: ['287057', '1820001'] },
+      netease: {
+        state: 'checked',
+        trackIds: ['287057', '1820001'],
+        editions: { '287057': { releaseGroupMbid: null, releaseMbid: 'r' } },
+      },
       qqmusic: { state: 'unavailable', trackIds: [] },
       kuwo: { state: 'checked', trackIds: [] },
     })

@@ -1,6 +1,7 @@
 import type { Env } from '@server/env'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import type { SongRecord } from '@server/modules/library'
+import { isSongListedBy } from '@server/modules/shelf'
 import {
   buildMusicDownloadFilename,
   buildMusicDownloadSubdirectory,
@@ -54,7 +55,7 @@ export class MusicSourceNotConfiguredError extends MusicDownloadError {
 
 export async function resolveLocalMusicDownload(deps: Deps, env: Env, userId: string, mediaKey: string) {
   const song = await deps.songsRepo.findByMediaKey(mediaKey)
-  const track = song && (await isListedBy(deps, userId, song.id)) ? downloadableSong(song) : null
+  const track = song && (await isSongListedBy(deps, userId, song.id)) ? downloadableSong(song) : null
   if (!track) throw new MusicDownloadError('Music track was not found in the library.', 404)
   if (!musicPlatformCanDownload(deps.musicPlatforms.get(track.provider))) {
     throw new MusicDownloadError('This music provider does not support direct downloads.', 400)
@@ -73,13 +74,6 @@ export async function resolveLocalMusicDownload(deps: Deps, env: Env, userId: st
     await setTrackAvailability(deps, source, track.id, availabilityFromError(error))
     throw toResolutionError(error)
   }
-}
-
-async function isListedBy(deps: Deps, userId: string, itemId: string): Promise<boolean> {
-  for (const list of await deps.songListsRepo.list(userId)) {
-    if ((await deps.songListsRepo.has(list.id, [itemId])).has(itemId)) return true
-  }
-  return false
 }
 
 export async function startSourceSongDownload(
@@ -227,7 +221,7 @@ function resolveTrackResource(
   quality: MusicDownloadQuality,
 ): Promise<ResolvedMusicResource> {
   if (track.provider !== source.platform) throw new Error(`The ${source.platform} source cannot fetch this song.`)
-  return session.resolve({ trackId: track.externalId, quality })
+  return session.resolve({ trackId: track.externalId, quality, durationMs: track.durationMs })
 }
 
 async function resolvePreferredTrackResource(
@@ -243,6 +237,8 @@ async function resolvePreferredTrackResource(
       return await resolveTrackResource(source, track, quality)
     } catch (error) {
       if (!(error instanceof MusicResourceUnavailableError)) throw error
+      const { reason } = error.availability
+      if (reason === 'authentication_required' || reason === 'risk_control' || reason === 'rate_limited') throw error
       unavailable = error
       if (fallbackDelayMs > 0 && index < qualities.length - 1) await delay(fallbackDelayMs)
     }

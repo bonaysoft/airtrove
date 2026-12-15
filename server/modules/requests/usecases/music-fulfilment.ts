@@ -20,7 +20,7 @@ export async function fulfilSongRequest(run: FulfilmentRun): Promise<FulfilmentO
     await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
     return { kind: 'skipped' }
   }
-  const song = await wantedSong(deps, parsed.mbid)
+  const song = await wantedSong(deps, parsed.mbid, request.sourceTrackId)
   if (song === 'busy') return later(run)
   if (!song) return wait(run, 'no-release', now + interval)
   const download = await run.startSong(song, `request:${request.id}:${now}`)
@@ -29,8 +29,27 @@ export async function fulfilSongRequest(run: FulfilmentRun): Promise<FulfilmentO
   return { kind: 'started', downloadIds: [download.id] }
 }
 
-async function wantedSong(deps: Deps, recordingMbid: string): Promise<WantedSong | null | 'busy'> {
-  const recording = await askOnce(() => readMusicRecording(deps, buildMusicBrainzMediaKey('recording', recordingMbid)))
+async function wantedSong(
+  deps: Deps,
+  recordingMbid: string,
+  sourceTrackId?: string,
+): Promise<WantedSong | null | 'busy'> {
+  const recordingKey = buildMusicBrainzMediaKey('recording', recordingMbid)
+  if (sourceTrackId) {
+    const track = await deps.songsRepo.get(sourceTrackId)
+    if (track?.musicbrainz.recordingKey === recordingKey && track.musicbrainz.albumKey) {
+      return {
+        recordingMbid,
+        albumKey: track.musicbrainz.albumKey,
+        originalTrack: { platform: track.provider, trackId: track.externalId },
+        title: track.title,
+        artists: track.artists,
+        lengthMs: track.durationMs,
+        disambiguation: null,
+      }
+    }
+  }
+  const recording = await askOnce(() => readMusicRecording(deps, recordingKey))
   if (!recording) return 'busy'
   if (!recording.album) return null
   return {
@@ -63,6 +82,7 @@ export async function fulfilAlbumFromSources(
             {
               recordingMbid: track.recordingMbid,
               albumKey,
+              releaseMbid: album.releaseMbid,
               title: track.title,
               artists: albumArtists,
               lengthMs: track.lengthMs,

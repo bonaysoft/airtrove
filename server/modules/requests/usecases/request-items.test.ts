@@ -24,8 +24,13 @@ const albumKey = `musicbrainz:release-group:${mbid}`
 const songKey = `musicbrainz:recording:${mbid}`
 
 function fakeDeps() {
+  const findByMediaKey = vi.fn()
+  const has = vi.fn()
   return {
     musicDetail: { album: vi.fn(), recording: vi.fn() },
+    musicPlatforms: new Map([['netease', { capabilities: ['profiles'] }]]),
+    songsRepo: { findByMediaKey },
+    songListsRepo: { list: vi.fn(async () => [{ id: 'playlist' }]), has },
   } as unknown as Deps
 }
 
@@ -67,5 +72,29 @@ describe('requesting a work from its page', () => {
     } satisfies Partial<RequestRecord>)
     expect(warn).toHaveBeenCalled()
     warn.mockRestore()
+  })
+
+  it('asks for the matched recording and preserves the playlist track [spec: music/playlists/request-with-original]', async () => {
+    const deps = fakeDeps()
+    vi.mocked(deps.songsRepo.findByMediaKey).mockResolvedValue({
+      id: 'track-287319',
+      musicbrainz: { status: 'matched', recordingKey: songKey, albumKey },
+    } as Awaited<ReturnType<Deps['songsRepo']['findByMediaKey']>>)
+    vi.mocked(deps.songListsRepo.has).mockResolvedValue(new Set(['track-287319']))
+
+    await requestItem(deps, member, { mediaKey: 'netease:track:287319' })
+    expect(deps.songListsRepo.list).toHaveBeenCalledWith(member.userId)
+    expect(createRequest).toHaveBeenLastCalledWith(deps, member, {
+      mediaKey: songKey,
+      albumKey,
+      sourceTrackId: 'track-287319',
+    })
+    expect(saveLibraryState).toHaveBeenLastCalledWith(deps, member.userId, { mediaKey: songKey, kind: 'music' })
+
+    vi.mocked(deps.songListsRepo.has).mockResolvedValue(new Set())
+    await expect(requestItem(deps, member, { mediaKey: 'netease:track:287319' })).rejects.toThrow(
+      'This track is not in your music lists.',
+    )
+    expect(createRequest).toHaveBeenCalledTimes(1)
   })
 })

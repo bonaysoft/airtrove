@@ -425,7 +425,11 @@ async function readPlaylist(deps: Deps, subscription: SubscriptionRecord): Promi
       title: song.title,
       seasonNumber: null,
       request: matched?.recordingKey
-        ? { mediaKey: matched.recordingKey, ...(matched.albumKey ? { albumKey: matched.albumKey } : {}) }
+        ? {
+            mediaKey: matched.recordingKey,
+            sourceTrackId: song.id,
+            ...(matched.albumKey ? { albumKey: matched.albumKey } : {}),
+          }
         : null,
       mark: null,
       at: null,

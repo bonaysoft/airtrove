@@ -773,6 +773,7 @@ export const requests = sqliteTable(
     status: text('status', { enum: REQUEST_STATUSES }).notNull(),
     rejectionReason: text('rejection_reason'),
     subscriptionId: text('subscription_id').references(() => subscriptions.id, { onDelete: 'set null' }),
+    sourceTrackId: text('source_track_id').references(() => jfMediaItems.id, { onDelete: 'set null' }),
     fulfilment: text('fulfilment', { enum: REQUEST_FULFILMENT_STATES }),
     fulfilmentMessage: text('fulfilment_message'),
     fulfilmentFound: integer('fulfilment_found'),

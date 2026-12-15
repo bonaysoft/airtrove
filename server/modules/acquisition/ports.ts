@@ -583,7 +583,11 @@ export interface MusicPlatformSession {
   account(): Promise<MusicPlatformProfile | null>
   membershipExpired?(): Promise<boolean>
   checkTrackAvailability(trackIds: string[]): Promise<MusicTrackAvailabilityCheckResult>
-  resolve(input: { trackId: string; quality: MusicDownloadQuality }): Promise<ResolvedMusicResource>
+  resolve(input: {
+    trackId: string
+    quality: MusicDownloadQuality
+    durationMs?: number | null
+  }): Promise<ResolvedMusicResource>
 }
 
 export interface MusicPlatform {
@@ -656,6 +660,8 @@ export interface StreamBuffer {
 export interface WantedSong {
   recordingMbid: string
   albumKey: string
+  releaseMbid?: string | null
+  originalTrack?: { platform: string; trackId: string }
   title: string
   artists: string[]
   lengthMs: number | null

@@ -81,7 +81,7 @@ it('serves a song’s signed address while its download runs, and refuses it onc
   await expect(resolveMusicTrackDownload(deps, testEnv, trackId as string, key)).resolves.toMatchObject({
     resource: { url: 'https://m701.music.126.net/sunrise.mp3' },
   })
-  expect(resolve).toHaveBeenCalledWith({ trackId: '123', quality: 'exhigh' })
+  expect(resolve).toHaveBeenCalledWith({ trackId: '123', quality: 'exhigh', durationMs: null })
 
   await cancelDownload(deps, 'member', download.id)
   await expect(resolveMusicTrackDownload(deps, testEnv, trackId as string, key)).rejects.toMatchObject({ status: 401 })

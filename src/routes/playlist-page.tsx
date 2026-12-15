@@ -523,7 +523,7 @@ function PlaylistEntries({ playlist, tracks }: { playlist: PlaylistDetails; trac
               <div className="flex items-center gap-2.5 text-[13px] text-ink-3">
                 {entry.kind === 'track' ? (
                   <>
-                    {track ? <TrackState track={track} /> : null}
+                    {track ? <TrackState track={track} collectionId={playlist.id} /> : null}
                     <span className="tabular-nums">{formatClock(entry.durationSeconds)}</span>
                   </>
                 ) : (
@@ -562,25 +562,17 @@ function PlaylistEntries({ playlist, tracks }: { playlist: PlaylistDetails; trac
   )
 }
 
-function TrackState({ track }: { track: MusicLibraryTrack }) {
+function TrackState({ track, collectionId }: { track: MusicLibraryTrack; collectionId: string }) {
   const { t } = useTranslation()
   const { requestItem, pending } = useRequestComposer()
   const queryClient = useQueryClient()
   const [downloading, setDownloading] = useState(false)
-  const collectionId = track.request?.id
 
   if (track.held) return <Badge variant="secondary">{t('musicTrackHeld')}</Badge>
   if (track.musicbrainz.status !== 'matched') {
     return (
       <span className={track.musicbrainz.status === 'not_found' ? 'text-destructive' : undefined}>
         {track.musicbrainz.status === 'not_found' ? t('musicNotOnMusicBrainz') : t('musicMatchingMusicBrainz')}
-      </span>
-    )
-  }
-  if (track.downloadStatus === 'unavailable') {
-    return (
-      <span className="text-destructive">
-        {track.downloadReason ? t(musicAvailabilityReasonKeys[track.downloadReason]) : t('musicTrackUnavailable')}
       </span>
     )
   }
@@ -604,8 +596,7 @@ function TrackState({ track }: { track: MusicLibraryTrack }) {
           requestItem(
             { mediaKey: track.mediaKey, kind: 'music', title: track.title },
             {
-              onSuccess: () =>
-                queryClient.invalidateQueries({ queryKey: queryKeys.music.collection(collectionId ?? '') }),
+              onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.music.collection(collectionId) }),
             },
           )
         }
@@ -616,8 +607,14 @@ function TrackState({ track }: { track: MusicLibraryTrack }) {
         type="button"
         variant="ghost"
         size="icon-sm"
-        disabled={downloading}
-        title={t('downloadToLocal')}
+        disabled={downloading || track.downloadStatus === 'unavailable'}
+        title={
+          track.downloadStatus === 'unavailable'
+            ? track.downloadReason
+              ? t(musicAvailabilityReasonKeys[track.downloadReason])
+              : t('musicTrackUnavailable')
+            : t('downloadToLocal')
+        }
         aria-label={t('downloadToLocal')}
         onClick={() => {
           setDownloading(true)

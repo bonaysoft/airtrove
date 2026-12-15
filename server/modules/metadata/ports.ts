@@ -182,7 +182,11 @@ export interface MusicIdMap {
 }
 
 export interface RecordingPlatformTracks {
-  [platform: string]: { state: 'checked' | 'unavailable'; trackIds: string[] }
+  [platform: string]: {
+    state: 'checked' | 'unavailable'
+    trackIds: string[]
+    editions?: Record<string, { releaseGroupMbid: string | null; releaseMbid: string | null }>
+  }
 }
 
 export interface PlatformTrackIdMap {

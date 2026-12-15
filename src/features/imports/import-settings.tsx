@@ -28,7 +28,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Row, SettingsCard, settingsButtonClassName } from '@/features/account/account-settings'
 import { ProRequiredDialog, proRequirementOf } from '@/features/license/pro-gate'
-import { musicPlatformUiModules } from '@/features/music-platforms/registry'
+import { type MusicProfileUiModule, musicProfileUiModules } from '@/features/music-platforms/registry'
 import {
   addImportList,
   deleteConnector,
@@ -95,7 +95,7 @@ export function ImportSettings() {
   return (
     <SettingsCard>
       <DoubanRow connector={find('douban')} onChanged={refresh} />
-      {musicPlatformUiModules.map((module) => (
+      {musicProfileUiModules.map((module) => (
         <MusicRow key={module.kind} module={module} connector={find(module.kind)} onChanged={refresh} />
       ))}
       <TraktRow
@@ -330,17 +330,17 @@ function MusicRow({
   connector,
   onChanged,
 }: {
-  module: (typeof musicPlatformUiModules)[number]
+  module: MusicProfileUiModule
   connector: ConnectorSummary | null
   onChanged: () => Promise<unknown>
 }) {
   const { t, i18n } = useTranslation()
   const actions = useConnectorActions(connector, onChanged)
-  const { Configure } = module
+  const { Configure, glyphKey, descriptionKey } = module.profiles
   const playlists = connector?.lastResult?.capability === 'music.playlists.read' ? connector.lastResult.playlists : 0
   return (
     <Row
-      icon={<Glyph>{t(module.glyphKey)}</Glyph>}
+      icon={<Glyph>{t(glyphKey)}</Glyph>}
       title={t(module.titleKey)}
       actions={
         <>
@@ -379,7 +379,7 @@ function MusicRow({
           {connector.lastError ? <span className="text-danger"> · {connector.lastError}</span> : null}
         </>
       ) : (
-        t(module.descriptionKey)
+        t(descriptionKey)
       )}
     </Row>
   )

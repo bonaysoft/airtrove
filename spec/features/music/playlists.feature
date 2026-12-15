@@ -50,3 +50,12 @@ Feature: Synced playlists
     When the background job checks a playlist track
     Then AirMeta supplies the recording and album match using the known track facts
     And a temporary metadata failure leaves the track eligible for retry
+
+  @music/playlists/request-with-original @unit
+  Scenario: A playlist request retains the service's original track
+    Given a synced public playlist with a NetEase track matched to a MusicBrainz recording
+    When the member requests the song manually or opts into automatic requests
+    Then the request retains the original track and uses the same approval, quota and deduplication as a recording request
+    And the original ID can be used by the NetEase source when AirMeta's reverse lookup is unavailable
+    And another source in priority order can fulfil the request using its confirmed ID for that recording
+    And a local download still uses the original NetEase ID

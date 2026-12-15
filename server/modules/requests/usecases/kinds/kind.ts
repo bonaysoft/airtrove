@@ -20,6 +20,7 @@ export interface RequestTarget {
   seasonNumber?: number
   bookFormat?: BookFormat
   albumKey?: string
+  sourceTrackId?: string
 }
 
 export type FulfilmentOutcome =

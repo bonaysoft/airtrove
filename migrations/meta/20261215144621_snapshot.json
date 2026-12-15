@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "de2a7570-9ad8-44e3-86b4-1a07367f7e42",
-  "prevId": "e42e5ea6-85f9-4733-9c2d-670457fd645e",
+  "id": "a3ebf1b6-bc4c-4013-89b3-3743bb0dcc22",
+  "prevId": "de2a7570-9ad8-44e3-86b4-1a07367f7e42",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -5092,6 +5092,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "source_track_id": {
+          "name": "source_track_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "fulfilment": {
           "name": "fulfilment",
           "type": "text",
@@ -5239,6 +5246,19 @@
           "tableTo": "subscriptions",
           "columnsFrom": [
             "subscription_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "requests_source_track_id_jf_media_items_id_fk": {
+          "name": "requests_source_track_id_jf_media_items_id_fk",
+          "tableFrom": "requests",
+          "tableTo": "jf_media_items",
+          "columnsFrom": [
+            "source_track_id"
           ],
           "columnsTo": [
             "id"

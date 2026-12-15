@@ -58,10 +58,17 @@ function toPlatformTracks(body: unknown): RecordingPlatformTracks | undefined {
   for (const [platform, answer] of Object.entries(sources as Record<string, unknown>)) {
     const { state, ids } = (answer ?? {}) as { state?: unknown; ids?: unknown }
     if (state !== 'checked' && state !== 'unavailable') continue
-    const trackIds = (Array.isArray(ids) ? ids : []).flatMap((id: { type?: unknown; id?: unknown }) =>
-      id?.type === 'track' && typeof id.id === 'string' && id.id ? [id.id] : [],
-    )
-    tracks[platform] = { state, trackIds }
+    const trackIds: string[] = []
+    const editions: NonNullable<RecordingPlatformTracks[string]['editions']> = {}
+    for (const entry of Array.isArray(ids) ? ids : []) {
+      const id = entry as { type?: unknown; id?: unknown; releaseGroup?: unknown; release?: unknown } | null
+      if (id?.type !== 'track' || typeof id.id !== 'string' || !id.id) continue
+      trackIds.push(id.id)
+      const releaseGroupMbid = text(id.releaseGroup)
+      const releaseMbid = text(id.release)
+      if (releaseGroupMbid || releaseMbid) editions[id.id] = { releaseGroupMbid, releaseMbid }
+    }
+    tracks[platform] = { state, trackIds, ...(Object.keys(editions).length ? { editions } : {}) }
   }
   return tracks
 }

@@ -166,3 +166,44 @@ Feature: Getting music
   Scenario: Browse an individual album edition
     When a member opens a music edition or its track list
     Then the catalog reads the edition from AirMeta by its release identifier
+
+  @music/get/configured-source-fallback @unit
+  Scenario: A request can be filled from any configured music source
+    Given a member without a music service account and an administrator who has connected a music source
+    When the member requests a recording the source is confirmed by AirMeta to hold
+    Then the full song is filed under its requested album and recording
+    And an edition confirmed for the requested album is tried first within each source
+    And an unconfirmed recording is never looked up by title
+    And disabled, expired, unavailable and preview-only sources are skipped in priority order
+    And an expired source tells the administrator to sign in again
+    And a downloader task contains no music service credentials
+
+  @music/get/qq-music-source @unit
+  Scenario: An administrator can connect their QQ Music account
+    Given an administrator with a QQ Music account linked to WeChat
+    When they confirm the QQ Music sign-in from Music sources
+    Then the account is listed as connected, and an expired session requires sign-in again
+    And a song request can use the confirmed QQ Music song MID when the source serves its complete audio file
+    And a preview or a file of a different song is refused
+
+  @music/get/kugou-music-source @unit
+  Scenario: An administrator can connect their Kugou Music account
+    Given an administrator with a Kugou Music account linked to WeChat
+    When they confirm the Kugou Music sign-in from Music sources
+    Then the account can be used to request the complete file for a confirmed Kugou file hash
+    And a preview or an upstream refusal is skipped
+
+  @music/get/kuwo-music-source @unit
+  Scenario: An administrator can connect their Kuwo Music account
+    Given an administrator with a Kuwo Music account linked to WeChat
+    When they confirm the Kuwo Music sign-in from Music sources
+    Then the account can be used to request the complete file for a confirmed Kuwo track ID
+    And a truncated file is skipped
+
+  @music/get/album-sources-in-order @unit
+  Scenario: The music sources fill only the album tracks the indexers did not supply
+    Given a requested album and several configured music sources
+    When an indexer has an accepted release for that album
+    Then no duplicate song downloads are started
+    When the library still lacks tracks after trying the indexers
+    Then each missing recording can come from a different music source

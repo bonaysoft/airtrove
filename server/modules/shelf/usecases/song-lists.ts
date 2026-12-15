@@ -81,6 +81,13 @@ export async function readSongList(
   return { list, entries: await deps.songListsRepo.entries(listId) }
 }
 
+export async function isSongListedBy(deps: Pick<ShelfDeps, 'songListsRepo'>, userId: string, itemId: string) {
+  for (const list of await deps.songListsRepo.list(userId)) {
+    if ((await deps.songListsRepo.has(list.id, [itemId])).has(itemId)) return true
+  }
+  return false
+}
+
 export function songListSummary(list: SongList, songCount: number, source: ListSource | null): MusicCollectionSummary {
   const common = {
     id: list.id,

@@ -341,8 +341,13 @@ describe('admin-managed connectors', () => {
       pagination: onePage(0),
     })
     expect(await (await request('/api/music-source-platforms', { cookie })).json()).toEqual({
-      items: [{ platform: 'netease', authModes: ['qr', 'sms'] }],
-      pagination: onePage(1),
+      items: [
+        { platform: 'netease', authModes: ['qr', 'sms'] },
+        { platform: 'qqmusic', authModes: ['qr'] },
+        { platform: 'kugou', authModes: ['qr'] },
+        { platform: 'kuwo', authModes: ['qr'] },
+      ],
+      pagination: onePage(4),
     })
     const missing = await request('/api/music-sources/0190a5e0-0000-7000-8000-000000000000', {
       method: 'PATCH',

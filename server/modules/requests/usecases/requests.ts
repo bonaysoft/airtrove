@@ -5,7 +5,6 @@ import { bookAuthorIdFromKey } from '@shared/book-address'
 import { getMediaKeyLibraryKind, musicRequestTarget } from '@shared/media-key'
 import { releaseCoversSeason } from '@shared/release-season'
 import { REQUEST_KINDS, type RequestKind } from '@shared/types/common'
-import type { BookFormat } from '@shared/types/library'
 import type { OwnRequestPolicy, RequestListGroup, RequestStage, RequestStatus } from '@shared/types/requests'
 import { QUOTA_WINDOW_MS, quotaVerdict } from '../domain/request-quota'
 import {
@@ -19,7 +18,7 @@ import {
 import { requestKindOf } from '../items'
 import type { RequestActor, RequestRecord } from '../ports'
 import type { Deps } from './deps'
-import { requestedItem } from './kinds'
+import { type RequestTarget, requestedItem } from './kinds'
 import { notifyRequest } from './notifications'
 
 export type { RequestActor } from '../ports'
@@ -32,12 +31,8 @@ export {
   RequestStateConflictError,
 }
 
-export interface CreateRequestInput {
-  mediaKey: string
-  seasonNumber?: number
-  bookFormat?: BookFormat
+export interface CreateRequestInput extends RequestTarget {
   subscriptionId?: string
-  albumKey?: string
 }
 
 export function requestKind(mediaKey: string): RequestKind {
@@ -71,6 +66,7 @@ export async function createRequest(
     createdAt: now,
     status: approved ? 'approved' : 'pending',
     subscriptionId: input.subscriptionId ?? null,
+    ...(input.sourceTrackId ? { sourceTrackId: input.sourceTrackId } : {}),
   })
   if (!created) {
     const open = await deps.requestsRepo.findOpen(itemId)

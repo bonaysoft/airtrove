@@ -103,7 +103,7 @@ describe('playlist automatic requests [spec: music/playlists/auto-request-matche
     expect(createRequest).toHaveBeenCalledWith(
       f.deps,
       { userId: 'user-1', isAdmin: false },
-      { mediaKey: RECORDING('rec-1'), albumKey: ALBUM, subscriptionId: 'playlist-1' },
+      { mediaKey: RECORDING('rec-1'), albumKey: ALBUM, sourceTrackId: 't1', subscriptionId: 'playlist-1' },
     )
     expect(requested()).toEqual([RECORDING('rec-1'), RECORDING('rec-3')])
     expect(f.setFulfilment).toHaveBeenCalledWith(
