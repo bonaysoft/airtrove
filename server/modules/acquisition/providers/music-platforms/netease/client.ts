@@ -35,6 +35,30 @@ export async function weapiRequest<T>(path: string, data: Record<string, unknown
   return { body: (await response.json()) as T, cookies: readResponseCookies(response.headers) }
 }
 
+export type PlaybackAccountProblem = 'authentication_required' | 'membership_expired' | null
+
+export async function readPlaybackAccountProblem(cookies: string[]): Promise<PlaybackAccountProblem> {
+  const { body } = await weapiRequest<{
+    code?: number
+    account?: { id?: number } | null
+    profile?: { userId?: number } | null
+  }>('/weapi/w/nuser/account/get', {}, cookies)
+  if (body.code === 301 || body.code === 401) return 'authentication_required'
+  if (body.code !== 200) throw new Error(neteaseError('Netease account check failed', body))
+  if (!body.account?.id && !body.profile?.userId) return 'authentication_required'
+  return (await hasExpiredMusicMembership(cookies)) ? 'membership_expired' : null
+}
+
+export async function hasExpiredMusicMembership(cookies: string[]): Promise<boolean> {
+  const { body } = await weapiRequest<{
+    code?: number
+    data?: { musicPackage?: { expireTime?: number } | null }
+  }>('/weapi/music-vip-membership/client/vip/info', {}, cookies)
+  if (body.code !== 200) throw new Error(neteaseError('Netease membership check failed', body))
+  const expiresAt = body.data?.musicPackage?.expireTime
+  return typeof expiresAt === 'number' && expiresAt > 0 && expiresAt <= Date.now()
+}
+
 export async function eapiRequest<T>(path: string, data: Record<string, unknown>, cookies: string[]) {
   const contextCookies = mergeCookies(cookies, [
     `deviceId=${readCookie(cookies, 'deviceId') ?? randomDeviceId()}`,

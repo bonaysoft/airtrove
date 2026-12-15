@@ -1,5 +1,6 @@
 import type { MusicPlatform, MusicPlatformSession } from '../../../ports'
 import { neteaseAuth, readAccount } from './auth'
+import { hasExpiredMusicMembership, type PlaybackAccountProblem, readPlaybackAccountProblem } from './client'
 import { findProfile, getReleases, listPlaylists, listTracks } from './library'
 import { checkTrackAvailability, resolveResource } from './resource'
 
@@ -11,14 +12,17 @@ export const neteaseMusicPlatform: MusicPlatform = {
   accountAuth: neteaseAuth,
   open(account): MusicPlatformSession {
     const cookies = account === null ? [] : parseCredentials(account)
+    let playbackAccount: Promise<PlaybackAccountProblem> | undefined
+    const accountProblem = () => (playbackAccount ??= readPlaybackAccountProblem(cookies).catch(() => null))
     return {
       findProfile: (input) => findProfile(cookies, input),
       listPlaylists: (profileId) => listPlaylists(cookies, profileId),
       listTracks: (playlistId) => listTracks(cookies, playlistId),
       getReleases: (releaseIds) => getReleases(cookies, releaseIds),
       account: () => readAccount(cookies),
-      checkTrackAvailability: (trackIds) => checkTrackAvailability(cookies, trackIds),
-      resolve: (input) => resolveResource(cookies, input),
+      membershipExpired: () => hasExpiredMusicMembership(cookies),
+      checkTrackAvailability: (trackIds) => checkTrackAvailability(cookies, trackIds, accountProblem),
+      resolve: (input) => resolveResource(cookies, input, accountProblem),
     }
   },
 }

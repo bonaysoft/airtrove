@@ -21,6 +21,7 @@ import { musicPlatformCanDownload } from './music-platforms'
 export const MUSIC_AVAILABILITY_TTL_MS = 6 * 60 * 60 * 1000
 const MUSIC_AVAILABILITY_CHECK_PAGE_SIZE = 500
 const SIGN_IN_LOST = 'The sign-in no longer works. Sign in to the account again.'
+const MEMBERSHIP_EXPIRED = 'The music source membership has expired. Renew it to fetch member tracks.'
 
 export interface OpenMusicSource {
   source: MusicSourceRecord
@@ -64,10 +65,12 @@ export async function checkMusicSourceHealth(deps: Deps, env: Env, id: string): 
   let message: string | null = null
   try {
     const opened = await openSource(deps, env, source)
-    const account = opened ? await opened.session.account() : null
-    if (!account) {
+    if (!opened || !(await opened.session.account())) {
       status = 'reauth_required'
       message = SIGN_IN_LOST
+    } else if (await opened.session.membershipExpired?.()) {
+      status = 'error'
+      message = MEMBERSHIP_EXPIRED
     }
   } catch (error) {
     status = 'error'
@@ -122,10 +125,18 @@ export async function openPublicMusicSession(
 export async function recordMusicSourceAnswer(
   deps: Deps,
   source: MusicSourceRecord,
-  availability: Pick<MusicTrackAvailabilityResult, 'reason'>,
+  availability: Pick<MusicTrackAvailabilityResult, 'reason' | 'providerDetails'>,
 ): Promise<void> {
-  if (availability.reason !== 'authentication_required') return
-  await markSignInLost(deps, source)
+  if (availability.reason === 'authentication_required') {
+    await markSignInLost(deps, source)
+  } else if (availability.providerDetails.membershipExpired === true && source.healthMessage !== MEMBERSHIP_EXPIRED) {
+    const now = Date.now()
+    await deps.musicSourcesRepo.update(
+      source.id,
+      { status: 'error', healthMessage: MEMBERSHIP_EXPIRED, healthCheckedAt: now },
+      now,
+    )
+  }
 }
 
 export async function refreshMusicSourceAvailability(deps: Deps, env: Env, platform: string): Promise<void> {
@@ -134,6 +145,7 @@ export async function refreshMusicSourceAvailability(deps: Deps, env: Env, platf
   const { source, session } = open
   const staleBefore = Date.now() - MUSIC_AVAILABILITY_TTL_MS
   let checkedTracks = 0
+  let membershipReported = source.healthMessage === MEMBERSHIP_EXPIRED
   let after: string | null = null
   while (true) {
     const listed = await deps.listedSongsRepo.listListed(source.platform, after, MUSIC_AVAILABILITY_CHECK_PAGE_SIZE)
@@ -163,6 +175,13 @@ export async function refreshMusicSourceAvailability(deps: Deps, env: Env, platf
       }),
     )
     checkedTracks += result.results.size
+    if (!membershipReported) {
+      const expired = [...result.results.values()].find((answer) => answer.providerDetails.membershipExpired === true)
+      if (expired) {
+        await recordMusicSourceAnswer(deps, source, expired)
+        membershipReported = true
+      }
+    }
     if (result.interrupted) {
       if (result.interrupted.reason === 'authentication_required') await markSignInLost(deps, source)
       console.warn(

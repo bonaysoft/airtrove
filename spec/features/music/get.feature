@@ -106,6 +106,25 @@ Feature: Getting music
     Then each song is checked with the source's account and every member sees the same result
     And a source that must be signed in again is skipped, and its row says so
 
+  @music/get/netease-playback @unit
+  Scenario: An eligible NetEase song can be fetched and reported as available
+    Given the administrator's NetEase account can play a song in full
+    When Airtrove fetches that song or checks its availability
+    Then Airtrove can get the full track and report it as available
+
+  @music/get/netease-entitlement @unit
+  Scenario: A NetEase song may be unavailable even while its source is signed in
+    Given NetEase responds without audio for a song
+    When Airtrove checks whether the source can fetch it
+    Then a signed-in account without access reports the song as unavailable
+    And an expired music membership is distinguished from a lost sign-in and network risk control
+
+  @music/get/source-membership-health @unit
+  Scenario: An administrator can see when the source's music membership has expired
+    Given a music source is signed in with an expired membership
+    When the administrator checks its connection or a song check confirms the expiry
+    Then the source explains that its membership expired and does not ask for another sign-in
+
   @music/get/playlist-song-from-source @web
   Scenario: Downloading a playlist song uses the music source of its service
     Given a member on a synced NetEase playlist

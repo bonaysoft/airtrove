@@ -39,6 +39,7 @@ function fixture(
   source: MusicSourceRecord | null,
   session: {
     account?: () => Promise<unknown>
+    membershipExpired?: () => Promise<boolean>
     checkTrackAvailability?: (ids: string[]) => Promise<MusicTrackAvailabilityCheckResult>
   } = {},
 ) {
@@ -76,6 +77,7 @@ function fixture(
             opened.push(credentials)
             return {
               account: session.account ?? (async () => ({ externalAccountId: '7' })),
+              membershipExpired: session.membershipExpired,
               checkTrackAvailability: session.checkTrackAvailability ?? vi.fn(),
             }
           },
@@ -157,6 +159,40 @@ describe('music sources', () => {
 })
 
 describe('instance-wide availability [spec: music/get/source-availability]', () => {
+  it('shows an expired membership on the source when signed-in playback is refused [spec: music/get/source-membership-health]', async () => {
+    const f = fixture(await sourceRecord(), {
+      membershipExpired: async () => true,
+      checkTrackAvailability: async () => ({
+        results: new Map([
+          [
+            'remote-t1',
+            {
+              status: 'unavailable',
+              reason: 'membership_required',
+              providerCode: '404',
+              providerDetails: { membershipExpired: true },
+            },
+          ],
+        ]),
+        interrupted: null,
+      }),
+    })
+    expect(await checkMusicSourceHealth(f.deps, env, 'source-1')).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining('membership has expired'),
+    })
+    f.update.mockClear()
+    await refreshMusicSourceAvailability(f.deps, env, 'netease')
+    expect(f.update).toHaveBeenCalledExactlyOnceWith(
+      'source-1',
+      expect.objectContaining({
+        status: 'error',
+        healthMessage: expect.stringContaining('membership has expired'),
+      }),
+      expect.any(Number),
+    )
+  })
+
   it("checks every member's synced songs once, with the source's account", async () => {
     const check = vi.fn(async (ids: string[]) => ({
       results: new Map(

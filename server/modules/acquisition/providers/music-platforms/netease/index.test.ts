@@ -376,7 +376,7 @@ describe('Netease music platform', () => {
     expect(availability.interrupted).toBeNull()
     expect(fetchMock).toHaveBeenNthCalledWith(
       3,
-      'https://interface.music.163.com/eapi/song/enhance/player/url/v1',
+      'https://music.163.com/weapi/song/enhance/player/url/v1',
       expect.objectContaining({ method: 'POST' }),
     )
   })
@@ -454,7 +454,106 @@ describe('Netease music platform', () => {
 })
 
 describe('Netease music resource resolver', () => {
-  it('resolves an entitled track through the authenticated EAPI', async () => {
+  it('uses the web playback format when the mobile request is rejected [spec: music/get/netease-playback]', async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url === 'https://music.163.com/weapi/song/enhance/player/url/v1'
+        ? Response.json({
+            code: 200,
+            data: [{ id: 123, code: 200, url: 'https://m701.music.126.net/full.mp3', type: 'mp3' }],
+          })
+        : Response.json({ code: -460, message: 'Network risk control.' }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const session = neteaseMusicPlatform.open(['MUSIC_U=session-value'])
+    await expect(session.resolve({ trackId: '123', quality: 'standard' })).resolves.toMatchObject({
+      url: 'https://m701.music.126.net/full.mp3',
+    })
+    const checked = await session.checkTrackAvailability(['123'])
+    expect(checked.interrupted).toBeNull()
+    expect(checked.results.get('123')).toMatchObject({ status: 'available' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('distinguishes a 404 without audio from lost sign-in and an expired membership [spec: music/get/netease-entitlement]', async () => {
+    const expiry = Date.UTC(2025, 1, 1)
+    const cases = [
+      {
+        account: { code: 200, profile: { userId: 1, nickname: 'Test' } },
+        vip: { code: 200, data: { musicPackage: { expireTime: Date.UTC(2099, 1, 1) } } },
+        status: 'unavailable',
+        reason: 'provider_unavailable',
+        membershipExpired: undefined,
+      },
+      {
+        account: { code: 200, profile: { userId: 1, nickname: 'Test' } },
+        vip: { code: 200, data: { musicPackage: { expireTime: expiry } } },
+        status: 'unavailable',
+        reason: 'membership_required',
+        membershipExpired: true,
+      },
+      {
+        account: { code: 200, profile: null },
+        vip: { code: 200 },
+        status: 'unknown',
+        reason: 'authentication_required',
+        membershipExpired: undefined,
+      },
+    ]
+    for (const item of cases) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          if (url.endsWith('/nuser/account/get')) return Response.json(item.account)
+          if (url.endsWith('/client/vip/info')) return Response.json(item.vip)
+          return Response.json({ code: 200, data: [{ id: 123, code: 404, url: null, st: -1 }] })
+        }),
+      )
+      const session = neteaseMusicPlatform.open(['MUSIC_U=session-value'])
+      const checked = await session.checkTrackAvailability(['123'])
+      if (item.reason === 'authentication_required') {
+        expect(checked.interrupted).toMatchObject({ reason: 'authentication_required' })
+      } else {
+        const result = checked.results.get('123')
+        expect(checked.interrupted).toBeNull()
+        expect(result).toMatchObject({ status: item.status, reason: item.reason, providerCode: '404' })
+        expect(result?.providerDetails.membershipExpired).toBe(item.membershipExpired)
+      }
+      await expect(session.resolve({ trackId: '123', quality: 'standard' })).rejects.toMatchObject({
+        availability: { status: item.status, reason: item.reason, providerCode: '404' },
+      })
+      if (item.reason !== 'authentication_required') {
+        await expect(session.membershipExpired?.()).resolves.toBe(item.membershipExpired === true)
+      }
+    }
+  })
+
+  it('leaves a failed playback request classified as network risk control', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ code: -460, message: 'Network risk control.' }))
+    vi.stubGlobal('fetch', fetchMock)
+    const checked = await neteaseMusicPlatform.open(['MUSIC_U=session-value']).checkTrackAvailability(['123'])
+    expect(checked.interrupted).toMatchObject({ reason: 'risk_control', providerCode: '-460' })
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it.each([301, 401, 503])('keeps account refusal %s distinct from membership expiry', async (code) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/nuser/account/get')
+          ? Response.json({ code })
+          : Response.json({ code: 200, data: [{ id: 123, code: 404, url: null }] }),
+      ),
+    )
+    const result = await neteaseMusicPlatform.open(['MUSIC_U=session-value']).checkTrackAvailability(['123'])
+    if (code === 503) {
+      expect(result.interrupted).toBeNull()
+      expect(result.results.get('123')).toMatchObject({ status: 'unavailable', reason: 'provider_unavailable' })
+    } else {
+      expect(result.interrupted).toMatchObject({ reason: 'authentication_required' })
+    }
+  })
+
+  it('resolves an entitled track through the authenticated WEAPI', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -490,7 +589,7 @@ describe('Netease music resource resolver', () => {
       contentLength: 4096,
     })
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://interface.music.163.com/eapi/song/enhance/player/url/v1',
+      'https://music.163.com/weapi/song/enhance/player/url/v1',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Cookie: expect.stringContaining('MUSIC_U=session-value') }),
