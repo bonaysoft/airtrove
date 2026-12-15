@@ -17,7 +17,7 @@ export const kuwoAuth = wechatSignIn(
     if (callback.origin !== LOGIN || callback.pathname !== CALLBACK) {
       throw new Error('Kuwo returned an unexpected sign-in callback.')
     }
-    const { cookies } = await finishMusicWebLogin(callback, LOGIN_HOSTS)
+    const { cookies } = await finishMusicWebLogin(callback, (url) => LOGIN_HOSTS.has(url.hostname))
     const fields = new Map(cookies.map(({ name, value }) => [name, decodeCookie(value)]))
     const id = fields.get('userid') ?? fields.get('uid') ?? ''
     const token = fields.get('websid') ?? fields.get('sid')

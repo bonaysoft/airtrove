@@ -67,6 +67,71 @@ describe('Kugou [spec: music/get/kugou-music-source]', () => {
     expect(new URL(String(fetch.mock.calls[3]?.[0])).searchParams.get('code')).toBe('fake-code')
   })
 
+  it.each([
+    'callback',
+    'completion page',
+    'neither',
+  ] as const)('checks the session at the HTTPS login completion page when credentials come from %s', async (cookieSource) => {
+    const callback = 'https://openplat-user.kugou.com/wechat_callback?args=fake-args'
+    const authorize = new URL('https://open.weixin.qq.com/connect/qrconnect')
+    authorize.searchParams.set('redirect_uri', callback)
+    const session = { 'Set-Cookie': 'KuGoo=KugooID=42&t=fake-session; Domain=.kugou.com; Path=/; Secure' }
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    fetch
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { Location: authorize.href } }))
+      .mockResolvedValueOnce(new Response(QR))
+      .mockResolvedValueOnce(new Response(CONFIRMED))
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: {
+            Location: 'http://cross.kugou.com/callmsg/?errcode=0',
+            ...(cookieSource === 'callback' ? session : {}),
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response('<script>self.close()</script>', { headers: cookieSource === 'completion page' ? session : {} }),
+      )
+    vi.stubGlobal('fetch', fetch)
+    const auth = kugouMusicPlatform.accountAuth
+    const started = await auth?.start({ method: 'qr', input: {} })
+    if (started?.status !== 'pending') throw new Error('Expected a pending sign-in.')
+
+    const result = await auth?.continue(started.state, { action: 'poll', input: {} })
+    expect(result).toMatchObject(
+      cookieSource === 'neither'
+        ? { status: 'failed' }
+        : {
+            status: 'connected',
+            account: { externalAccountId: '42' },
+            credentials: { cookies: { KuGoo: 'KugooID=42&t=fake-session' } },
+          },
+    )
+    expect(String(fetch.mock.calls[4]?.[0])).toBe('https://cross.kugou.com/callmsg/?errcode=0')
+  })
+
+  it.each([
+    'https://cross.kugou.com/other/',
+    'https://other.test/callmsg/',
+  ])('ends the sign-in without following an unexpected destination %s', async (location) => {
+    const authorize = new URL('https://open.weixin.qq.com/connect/qrconnect')
+    authorize.searchParams.set('redirect_uri', 'https://openplat-user.kugou.com/wechat_callback')
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    fetch
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { Location: authorize.href } }))
+      .mockResolvedValueOnce(new Response(QR))
+      .mockResolvedValueOnce(new Response(CONFIRMED))
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { Location: location } }))
+    vi.stubGlobal('fetch', fetch)
+    const auth = kugouMusicPlatform.accountAuth
+    const started = await auth?.start({ method: 'qr', input: {} })
+    if (started?.status !== 'pending') throw new Error('Expected a pending sign-in.')
+
+    await expect(auth?.continue(started.state, { action: 'poll', input: {} })).resolves.toEqual({ status: 'failed' })
+    expect(fetch).toHaveBeenCalledTimes(4)
+  })
+
   it('uses the account only to resolve the confirmed file hash and checks the returned size on the CDN', async () => {
     const media = 'https://webfs.yun.kugou.com/fake-path.mp3'
     const fetch = vi.fn<typeof globalThis.fetch>()

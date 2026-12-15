@@ -1,10 +1,20 @@
 import { z } from 'zod'
-import { accountFromCookies, decodeCookie, finishMusicWebLogin, webAccount } from '../music-web-session'
+import {
+  accountFromCookies,
+  decodeCookie,
+  finishMusicWebLogin,
+  UnexpectedMusicWebLoginTarget,
+  webAccount,
+} from '../music-web-session'
 import { wechatSignIn } from '../wechat-sign-in'
 
 const LOGIN = 'https://openplat-user.kugou.com'
 const COOKIE_NAMES = new Set(['KuGoo', 'kg_mid', 'kg_dfid'])
 const LOGIN_HOSTS = new Set(['openplat-user.kugou.com', 'www.kugou.com', 'm.kugou.com'])
+function isLoginTarget(url: URL) {
+  return LOGIN_HOSTS.has(url.hostname) || (url.hostname === 'cross.kugou.com' && url.pathname === '/callmsg/')
+}
+
 const accountId = z.union([z.string(), z.number().int().positive()]).transform(String)
 const loginResult = z.object({
   status: z.literal(1),
@@ -35,18 +45,36 @@ export const kugouAuth = wechatSignIn(
     if (callback.origin !== LOGIN || callback.pathname !== '/wechat_callback') {
       throw new Error('Kugou returned an unexpected sign-in callback.')
     }
-    const { cookies, data } = await finishMusicWebLogin(callback, LOGIN_HOSTS)
+    const reply = await finishMusicWebLogin(callback, isLoginTarget).catch((error: unknown) => {
+      if (!(error instanceof UnexpectedMusicWebLoginTarget)) throw error
+      console.warn(
+        JSON.stringify({ event: 'kugou.sign-in.redirect-rejected', host: error.hostname, scheme: error.protocol }),
+      )
+      return null
+    })
+    if (!reply) return { status: 'failed' }
+    const { cookies, data } = reply
     const webCookie = cookies.find(({ name }) => name === 'KuGoo')?.value
     const fields = new URLSearchParams(decodeCookie(webCookie ?? ''))
     const response = loginResult.safeParse(data)
     const id = fields.get('KugooID') ?? (response.success ? response.data.data.userid : '')
     const token = fields.get('t') ?? (response.success ? response.data.data.token : '')
     const name = fields.get('NickName') ?? (response.success ? (response.data.data.nickname ?? '') : '')
-    if (!token || !id) return { status: 'expired' }
     const fallbackCookie = new URLSearchParams({ KugooID: id, t: token }).toString()
     const fallback = response.success ? { KuGoo: fallbackCookie } : undefined
-    const credentials = accountFromCookies(cookies, COOKIE_NAMES, 'wwwapi.kugou.com', id, name, fallback)
+    const credentials = token ? accountFromCookies(cookies, COOKIE_NAMES, 'wwwapi.kugou.com', id, name, fallback) : null
     const account = webAccount(credentials)
-    return account && credentials?.cookies.KuGoo ? { status: 'connected', credentials, account } : { status: 'expired' }
+    if (!account || !credentials?.cookies.KuGoo) {
+      console.warn(
+        JSON.stringify({
+          event: 'kugou.sign-in.credentials-missing',
+          hasAccountId: Boolean(id),
+          hasToken: Boolean(token),
+          hasWebCookie: Boolean(webCookie),
+        }),
+      )
+      return { status: 'failed' }
+    }
+    return { status: 'connected', credentials, account }
   },
 )

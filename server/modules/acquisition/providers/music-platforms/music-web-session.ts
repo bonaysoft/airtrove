@@ -52,15 +52,24 @@ export function readLoginCookie(header: string, url: URL): LoginCookie | null {
   }
 }
 
+export class UnexpectedMusicWebLoginTarget extends Error {
+  constructor(
+    readonly hostname: string,
+    readonly protocol: string,
+  ) {
+    super('The music service sign-in returned an unexpected callback.')
+  }
+}
+
 export async function finishMusicWebLogin(
   callback: URL,
-  hosts: ReadonlySet<string>,
+  isLoginTarget: (url: URL) => boolean,
 ): Promise<{ cookies: LoginCookie[]; data: unknown }> {
   const cookies = new Map<string, LoginCookie>()
   let url = callback
   for (let redirects = 0; redirects < 4; redirects += 1) {
-    if (url.protocol !== 'https:' || url.username || url.password || url.port || !hosts.has(url.hostname)) {
-      throw new Error('The music service sign-in returned an unexpected callback.')
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || !isLoginTarget(url)) {
+      throw new UnexpectedMusicWebLoginTarget(url.hostname, url.protocol)
     }
     const requestCookies = [...cookies.values()]
       .filter(
@@ -96,7 +105,7 @@ export async function finishMusicWebLogin(
     }
     await response.body?.cancel().catch(() => undefined)
     url = new URL(location, url)
-    if (url.protocol === 'http:' && hosts.has(url.hostname)) url.protocol = 'https:'
+    if (url.protocol === 'http:' && isLoginTarget(url)) url.protocol = 'https:'
   }
   throw new Error('The music service sign-in did not finish.')
 }
