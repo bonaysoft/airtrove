@@ -10,11 +10,12 @@ import {
 } from '@server/modules/metadata'
 import type { StorageScanCollectionType, StorageScanFileCandidate, StorageScanFileGuess } from '@shared/types/library'
 import type { StorageDirectories } from '@shared/types/storage'
-import { audiobookGroupKey, readIsbn } from '@tftt/airfin-core'
+import { readIsbn } from '@tftt/airfin-core'
 import { folderOf } from '../domain/scan-path'
 import type { ScanGuess } from '../ports'
 import type { LibraryKindDeps, ScanMemo } from './kinds/kind'
 import { rankScanAlbums, rankScanBooks } from './named-scan-candidates'
+import { audiobookChapterGroup } from './storage-layout'
 import { rankScanCandidates } from './video-scan-candidates'
 
 const SEARCH_SIZE = 10
@@ -78,7 +79,7 @@ export function scanGroupKey({
 }: Omit<ScannedFile, 'guess'>): string | null {
   if (collectionType === 'music') return `music:${folderOf(path)}/`
   if (collectionType !== 'books') return null
-  const folder = audiobookGroupKey(path, root, directories)
+  const folder = audiobookChapterGroup(path, root, directories)
   return folder === null ? null : JSON.stringify([folder, readIsbn(path)])
 }
 

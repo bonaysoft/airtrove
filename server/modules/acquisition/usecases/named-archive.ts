@@ -1,11 +1,20 @@
 import { NoArchivableFilesError } from '@server/kernel/errors'
-import { type AlbumTrack, isBookChapter, placeAudioFile, scannedBookFormat } from '@server/modules/library'
+import {
+  type AlbumTrack,
+  albumTrackPath,
+  audiobookChapterPath,
+  audiobookPath,
+  ebookPath,
+  placeAudioFile,
+  readsBackAsAlbumTrack,
+  readsBackAsBook,
+  scannedBookFormat,
+} from '@server/modules/library'
 import { resolveStorageDirectories } from '@shared/download-metadata'
 import { namesWantedPerformance } from '@shared/indexer-search'
 import { normalizeTitle } from '@shared/media-names'
 import type { BookFormat } from '@shared/types/library'
 import type { ResolvedStorageDirectories, StorageDirectories } from '@shared/types/storage'
-import { audiobookGroupKey, normalizeMatchName, parseAudioPath, readAlbumGuess, readBookGuess } from '@tftt/airfin-core'
 import {
   type ArchivePlacement,
   archiveCandidates,
@@ -13,10 +22,8 @@ import {
   type DownloadedFile,
   extensionOf,
   type ArchiveSubject as GeneralSubject,
-  pad,
   planArchive,
-  segment,
-} from '../domain/archive-layout'
+} from './archive-layout'
 
 interface Work {
   title: string
@@ -105,17 +112,16 @@ function albumPath(source: string, album: Album, dirs: ResolvedStorageDirectorie
   if (!album.recordingKey && !identifiesAlbum(album, folders)) return null
   const { discNumber, trackNumber } = track
   const multiDisc = album.tracks.some((t) => t.discNumber !== 1)
-  const disc = multiDisc ? `CD ${discNumber}/` : ''
-  const path = `${dirs.music}/${segment(album.artist)}/${dated(album)}/${disc}${pad(trackNumber)} - ${segment(track.title)}.${ext}`
-  const parsed = parseAudioPath(path)
-  if (
-    !parsed ||
-    parsed.trackNumber !== trackNumber ||
-    (parsed.discNumber ?? 1) !== discNumber ||
-    !same(parsed.title, track.title)
-  )
-    throw new NoArchivableFilesError()
-  checkPath(readAlbumGuess(path, '', dirs), album, album.artist)
+  const work = {
+    artist: album.artist,
+    album: album.title,
+    year: album.year,
+    discNumber: multiDisc ? discNumber : null,
+    trackNumber,
+    title: track.title,
+  }
+  const path = albumTrackPath(work, ext, dirs)
+  if (!readsBackAsAlbumTrack(path, work, dirs)) throw new NoArchivableFilesError()
   return { path, slot: `${discNumber}/${trackNumber}` }
 }
 
@@ -129,13 +135,11 @@ function bookPath(
   const name = baseName(source)
   const stem = name.slice(0, -(ext.length + 1))
   const folders = source.split('/').slice(0, -1)
-  const author = segment(book.author)
-  const shelf = `${dirs[book.format]}/${author}`
   let path: string
   let slot: string | number = book.format === 'ebook' ? ext : 'whole'
   let total: number | undefined
   if (identifiesWork(book, [...folders, stem])) {
-    path = book.format === 'ebook' ? `${shelf}/${dated(book, ` - ${author}`)}.${ext}` : `${shelf}/${dated(book)}.${ext}`
+    path = book.format === 'ebook' ? ebookPath(book, ext, dirs) : audiobookPath(book, ext, dirs)
   } else {
     if (book.format !== 'audiobook') return null
     const normalized = stem.normalize('NFKC').trim()
@@ -147,11 +151,9 @@ function bookPath(
       if (count[2]) return { total }
     }
     slot = chapter
-    path = `${shelf}/${dated(book)}/Chapter ${pad(slot)}.${ext}`
+    path = audiobookChapterPath(book, chapter, ext, dirs)
   }
-  const grouped = Boolean(audiobookGroupKey(path, '', dirs))
-  if (grouped !== (typeof slot === 'number') || (grouped && !isBookChapter(path))) throw new NoArchivableFilesError()
-  checkPath(readBookGuess(path, '', dirs), book, book.author)
+  if (!readsBackAsBook(path, book, typeof slot === 'number', dirs)) throw new NoArchivableFilesError()
   return { path, slot, total }
 }
 
@@ -172,19 +174,6 @@ function chapterNumber(stem: string, folders: string[], book: Book) {
   const context = parts.length ? [...folders, parts.join(' - ')] : folders
   if (!identifiesWork(book, context) || number < 1) return null
   return number
-}
-
-function dated(work: Work, suffix = '') {
-  return segment(work.title) + suffix + (work.year ? ` (${work.year})` : '')
-}
-
-function same(actual: string | null | undefined, expected: string) {
-  return Boolean(actual && normalizeMatchName(actual) && normalizeMatchName(actual) === normalizeMatchName(expected))
-}
-
-function checkPath(guess: ReturnType<typeof readBookGuess>, work: Work, creator: string) {
-  if (!same(guess.title, work.title) || !same(guess.creator, creator) || guess.year !== work.year)
-    throw new NoArchivableFilesError()
 }
 
 function identifiesAlbum(album: Album, folders: string[]): boolean {

@@ -3,7 +3,7 @@ import { creditNames } from '@server/modules/metadata'
 import { namesWantedPerformance } from '@shared/indexer-search'
 import { buildMusicBrainzMediaKey, parseMusicBrainzArtistKey, parseMusicBrainzMediaKey } from '@shared/media-key'
 import type { MusicAlbumDetails, MusicRecordingDetails } from '@shared/types/metadata'
-import { normalizeMatchName, readAlbumGuess } from '@tftt/airfin-core'
+import { normalizeMatchName } from '@tftt/airfin-core'
 import { albumKey, albumTrackKey, artistKey, type ExternalId, PROVIDERS } from '../../domain/item-keys'
 import { type AlbumTrack, isAudioFile, placeAudioFile, readAudioResolution } from '../../domain/music-file'
 import { fileNameOf } from '../../domain/scan-path'
@@ -11,6 +11,7 @@ import type { CatalogNode, FilePlacement } from '../../ports'
 import { unambiguousMatch } from '../named-scan-candidates'
 import { scanCandidates } from '../scan-candidates'
 import { standaloneRecording } from '../standalone-recording'
+import { readAlbumPath } from '../storage-layout'
 import type { FileSource, LibraryKind, LibraryKindDeps, LibraryKindReads, ScanMemo } from './kind'
 
 type Deps = LibraryKindDeps
@@ -114,7 +115,7 @@ export function createMusicLibraryKind(
       const details = await filingDetails(deps, target.albumKey)
       const album = await albumOf(deps, target.albumKey, details)
       const artists = [details.artist ?? '', ...creditNames(details.artists)]
-      const guess = readAlbumGuess(file.objectKey, '')
+      const guess = readAlbumPath(file.objectKey, '')
       const titles = [
         details.title,
         ...(details.names ?? []).map(({ value }) => value),

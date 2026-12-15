@@ -87,6 +87,18 @@ export {
   type MusicLibraryLinks,
 } from './usecases/music-files'
 export { retryUnidentifiedFiles } from './usecases/retry-unidentified'
+export {
+  albumTrackPath,
+  audiobookChapterPath,
+  audiobookPath,
+  ebookPath,
+  episodePath,
+  filmPath,
+  folderFilePath,
+  readsBackAsAlbumTrack,
+  readsBackAsBook,
+  seriesFilePath,
+} from './usecases/storage-layout'
 export { runStorageScanJob } from './usecases/storage-scans'
 export { storageUsage } from './usecases/storage-usage'
 export {

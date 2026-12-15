@@ -1,4 +1,5 @@
 import { readEpisode } from '@server/kernel/domain/media-file'
+import { episodePath, filmPath, folderFilePath, seriesFilePath } from '@server/modules/library'
 import { resolveStorageDirectories } from '@shared/download-metadata'
 import { releaseSeasons } from '@shared/release-season'
 import type { ResolvedStorageDirectories, StorageDirectories } from '@shared/types/storage'
@@ -123,27 +124,14 @@ export function archiveCandidates(files: DownloadedFile[], accept: FileClass[]) 
 
 function placePath(sourcePath: string, subject: ArchiveSubject, directories: ResolvedStorageDirectories): string {
   const extension = extensionOf(sourcePath)
-  if (subject.kind === 'movie') {
-    const name = titleWithYear(subject.title, subject.year)
-    const rootDir = directories.movie.split('/').map(segment).filter(Boolean).join('/') || 'Movies'
-    return `${rootDir}/${name} [tmdbid-${subject.tmdbId}]/${name}.${extension}`
-  }
+  if (subject.kind === 'movie') return filmPath(subject, extension, directories)
   if (subject.kind === 'series') {
-    const name = titleWithYear(subject.title, subject.year)
-    const rootDir = directories.tv.split('/').map(segment).filter(Boolean).join('/') || 'Series'
-    const show = `${rootDir}/${name} [tmdbid-${subject.tmdbId}]`
     const episode = readEpisode(baseName(sourcePath))
-    const season = episode?.seasonNumber ?? onlySeason(subject.releaseTitle)
-    if (episode) {
-      const code = `S${pad(episode.seasonNumber)}E${pad(episode.episodeNumber)}`
-      return `${show}/Season ${pad(episode.seasonNumber)}/${name} - ${code}.${extension}`
-    }
-    const file = segment(baseName(sourcePath)) || `episode.${extension}`
-    return season === null ? `${show}/${file}` : `${show}/Season ${pad(season)}/${file}`
+    if (episode) return episodePath(subject, episode, extension, directories)
+    const season = onlySeason(subject.releaseTitle)
+    return seriesFilePath(subject, season, baseName(sourcePath), extension, directories)
   }
-  const folder = subject.folder.split('/').map(segment).filter(Boolean).join('/')
-  const relative = sourcePath.split('/').map(segment).filter(Boolean).join('/') || `download.${extension}`
-  return folder ? `${folder}/${relative}` : relative
+  return folderFilePath(subject.folder, sourcePath, extension)
 }
 
 function sharedRoot(paths: string[]): string {
@@ -214,20 +202,6 @@ function onlySeason(releaseTitle: string | null): number | null {
   return seasons.length === 1 ? seasons[0] : null
 }
 
-function titleWithYear(title: string, year: number | null): string {
-  const name = segment(title) || 'Untitled'
-  return year ? `${name} (${year})` : name
-}
-
-export function segment(value: string): string {
-  return [...value]
-    .filter((character) => character.charCodeAt(0) >= 32)
-    .join('')
-    .replace(/[<>:"/\\|?*]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/^[\s.]+|[\s.]+$/g, '')
-}
-
 export function extensionOf(path: string): string {
   const name = baseName(path)
   const dot = name.lastIndexOf('.')
@@ -236,8 +210,4 @@ export function extensionOf(path: string): string {
 
 export function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1)
-}
-
-export function pad(value: number): string {
-  return String(value).padStart(2, '0')
 }

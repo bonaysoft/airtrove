@@ -3,13 +3,14 @@ import { isBookMediaKey } from '@shared/book-address'
 import { parseDownloadResourceType } from '@shared/download-metadata'
 import type { BookFormat } from '@shared/types/library'
 import type { BookDetails } from '@shared/types/metadata'
-import { audiobookGroupKey, normalizeMatchName, readBookGuess, readIsbn } from '@tftt/airfin-core'
+import { normalizeMatchName, readIsbn } from '@tftt/airfin-core'
 import { isBookChapter, isEbookFile, placeBookFile, scannedBookFormat } from '../../domain/book-file'
 import { bookKey } from '../../domain/item-keys'
 import { fileNameOf, foldersBelow, readNamedTitle, stripLeadingDirectory } from '../../domain/scan-path'
 import type { CatalogCard, CatalogNode, FilePlacement } from '../../ports'
 import { rankScanBooks, unambiguousMatch } from '../named-scan-candidates'
 import { scanCandidates } from '../scan-candidates'
+import { audiobookChapterGroup, readBookPath } from '../storage-layout'
 import type { FileSource, LibraryKind, LibraryKindDeps, LibraryKindReads } from './kind'
 
 type Deps = LibraryKindDeps
@@ -107,9 +108,9 @@ export function createBookLibraryKind(reads: Pick<LibraryKindReads, 'book'>): Bo
 }
 
 function namesDownloadedBook(path: string, title: string, authors: string[], aliases: string[] = []): boolean {
-  const chapters = audiobookGroupKey(path, '')
+  const chapters = audiobookChapterGroup(path, '')
   if (chapters && !isBookChapter(path)) return false
-  const guess = readBookGuess(path, '')
+  const guess = readBookPath(path, '')
   const author = foldersBelow(path, '').at(chapters ? -2 : -1)
   const credits = authors.map(normalizeMatchName).filter(Boolean)
   if (!author || !credits.includes(normalizeMatchName(author))) return false
@@ -119,7 +120,7 @@ function namesDownloadedBook(path: string, title: string, authors: string[], ali
 }
 
 async function identifyScannedBook(deps: Deps, source: Extract<FileSource, { from: 'scan' }>): Promise<string | null> {
-  if (audiobookGroupKey(source.path, source.root, source.directories) && !isBookChapter(source.path)) return null
+  if (audiobookChapterGroup(source.path, source.root, source.directories) && !isBookChapter(source.path)) return null
   const guess = deps.scannedFiles.read('books', source.path, source.root, source.directories)
   if (!guess) return null
   const found = await scanCandidates(deps, { ...source, guess }, source.memo)

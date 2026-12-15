@@ -33,6 +33,17 @@
   scope: {include: ["downloader/internal/runner/**/*.go", "downloader/internal/uploader/**/*.go"], exclude: [$tests]}
   check: {engine: grep, pattern: "\\b(filepath|path)\\.Ext\\(|strings\\.HasSuffix\\("}
 
+- id: app/one-storage-layout
+  level: error
+  source: adr:0034
+  message: The library's storage layout writes every archive path; no other server code templates a folder or file name.
+  scope:
+    include: ["server/**/*.ts"]
+    exclude: [$tests, "server/modules/library/usecases/storage-layout.ts"]
+  check:
+    engine: grep
+    pattern: "\\[tmdbid-|Season \\$\\{pad|\\}E\\$\\{pad|CD \\$\\{|Chapter \\$\\{"
+
 - id: app/nodes-prove-their-own-key
   level: error
   source: adr:0007
