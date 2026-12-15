@@ -13,7 +13,7 @@ import type { BookSearchItem, MediaSearchItem, MusicChartItem, ResourcePage } fr
 import type { MusicSearchItem } from '@shared/types/views'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { discoverBooks, readDoubanBookChart } from '../usecases/book-pages'
+import { discoverBooks, markHeldBooks, readDoubanBookChart } from '../usecases/book-pages'
 import { chartDefinitions } from '../usecases/charts'
 import {
   isMusicChartSource,
@@ -122,12 +122,16 @@ export function registerChartRoutes(routes: Hono<ViewsEnv>) {
           language: input.language,
         })
       } else if (chart.source === 'doubanbook') {
-        result = await readDoubanBookChart(deps, {
-          list: chart.id === 'books-douban-top250' ? 'top250' : 'latest',
-          page: input.page,
-          pageSize,
-          language: input.language,
-        })
+        const [page, files] = await Promise.all([
+          readDoubanBookChart(deps, {
+            list: chart.id === 'books-douban-top250' ? 'top250' : 'latest',
+            page: input.page,
+            pageSize,
+            language: input.language,
+          }),
+          deps.bookLibraryRepo.listFiles(),
+        ])
+        result = { ...page, results: markHeldBooks(page.results, new Set(files.map(({ book }) => book.bookKey))) }
       } else if (chart.source === 'kworb') {
         if (!SPOTIFY_CHART_COUNTRIES.includes(input.country as (typeof SPOTIFY_CHART_COUNTRIES)[number])) {
           return problem(c, 422, 'validation-error', 'Spotify does not chart this country')

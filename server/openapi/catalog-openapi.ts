@@ -305,6 +305,11 @@ export function catalogSchemas() {
               type: 'string',
               pattern: '^(?:openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$',
             },
+            held: {
+              type: 'boolean',
+              description:
+                'Whether the library holds this mediaKey. Always returned for Douban chart entries, including Discover shelves.',
+            },
           },
         },
       ],

@@ -3,7 +3,7 @@ import { listLibraryBooks } from '@server/modules/shelf'
 import { isChineseLanguage } from '@shared/language'
 import type { BookSearchItem } from '@shared/types/metadata'
 import { BOOK_DISCOVER_SUBJECTS, type BookDiscover } from '@shared/types/views'
-import { discoverBooks, readDoubanBookChart } from './book-pages'
+import { discoverBooks, markHeldBooks, readDoubanBookChart } from './book-pages'
 import type { Deps } from './deps'
 
 type ShelfRead = Promise<{ results: BookSearchItem[] }>
@@ -25,16 +25,22 @@ export async function getBookDiscover(deps: Deps, userId: string, language?: str
   }
   const [shelves, library] = await Promise.all([
     Promise.all(
-      Object.entries(lists).map(async ([key, result]) => {
+      Object.entries(lists).map(async ([key, result]): Promise<[string, BookSearchItem[]]> => {
         try {
-          return [key, (await result).results] as const
+          return [key, (await result).results]
         } catch (error) {
           if (error instanceof MetadataBusyError) throw error
-          return [key, []] as const
+          return [key, []]
         }
       }),
     ),
     listLibraryBooks(deps, userId),
   ])
-  return { shelves: Object.fromEntries(shelves), library }
+  const heldKeys = new Set(library.map((book) => book.mediaKey))
+  return {
+    shelves: Object.fromEntries(
+      shelves.map(([key, items]) => [key, key.startsWith('douban-') ? markHeldBooks(items, heldKeys) : items]),
+    ),
+    library,
+  }
 }

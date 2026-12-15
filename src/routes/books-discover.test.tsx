@@ -30,7 +30,7 @@ function item(mediaKey: string, title: string, extra: Partial<BookSearchItem> = 
 }
 
 const held: LibraryBook = {
-  mediaKey: 'openlibrary:work:OL17267881W',
+  mediaKey: 'doubanbook:book:2567698',
   title: '三体',
   authors: ['刘慈欣'],
   firstPublishYear: 2008,
@@ -55,17 +55,18 @@ const page = (items: BookSearchItem[], pageSize: number) => ({
   pagination: { page: 1, pageSize, totalItems: items.length, totalPages: 1 },
 })
 
-function serveLists() {
+function serveLists(library: LibraryBook[] = [held]) {
   const asked: URL[] = []
   const trending = [
     item('openlibrary:work:OL1W', 'Dune', { languages: ['eng', 'fre'] }),
     item('openlibrary:work:OL2W', 'Les Misérables', { languages: ['fre'] }),
   ]
   const top250 = [
-    item('doubanbook:book:2567698', '三体', { authors: ['刘慈欣'], languages: ['chi'] }),
-    item('doubanbook:book:1003479', '中国历代政治得失', { authors: ['钱穆'], languages: ['chi'] }),
+    item('doubanbook:book:2567698', '三体', { authors: ['刘慈欣'], languages: ['chi'], held: true }),
+    item('doubanbook:book:2567699', '三体', { authors: ['刘慈欣'], languages: ['chi'], held: false }),
+    item('doubanbook:book:1003479', '中国历代政治得失', { authors: ['钱穆'], languages: ['chi'], held: false }),
   ]
-  const recent = [item('doubanbook:book:38176014', '咚咚吊桥，坠落', { languages: ['chi'] })]
+  const recent = [item('doubanbook:book:38176014', '咚咚吊桥，坠落', { languages: ['chi'], held: false })]
   server.use(
     http.get('/api/catalog/books/discover', () =>
       HttpResponse.json({
@@ -80,10 +81,10 @@ function serveLists() {
             ]),
           ),
         },
-        library: [held],
+        library,
       }),
     ),
-    http.get('/api/book-library/books', () => HttpResponse.json(paged({ items: [held] }))),
+    http.get('/api/book-library/books', () => HttpResponse.json(paged({ items: library }))),
     http.get('/api/charts/:chart/entries', ({ params, request }) => {
       const url = new URL(request.url)
       asked.push(url)
@@ -167,8 +168,11 @@ describe('Books → Discover', () => {
         '/books/douban-1003479',
       ),
     )
-    expect(within(top).getByRole('link', { name: /三体/ })).toHaveAttribute('href', '/books/OL17267881W')
-    expect(within(top).getByText(/50%/)).toBeInTheDocument()
+    const [owned, unowned] = within(top).getAllByRole('link', { name: /三体/ })
+    expect(owned).toHaveAttribute('href', '/books/douban-2567698')
+    expect(unowned).toHaveAttribute('href', '/books/douban-2567699')
+    expect(within(owned).getByText(/50%/)).toBeInTheDocument()
+    expect(within(unowned).queryByText(/50%/)).toBeNull()
   })
 
   it('offers no Douban list among the charts to a reader not reading Chinese [spec: books/discover-rails-and-grid]', async () => {
@@ -186,7 +190,7 @@ describe('Books → Discover', () => {
   it("shows Douban's Top 250 as a chart to a reader reading Chinese [spec: books/discover-rails-and-grid]", async () => {
     await interfaceLanguage('zh-CN')
     const t = i18n.getFixedT('zh-CN')
-    serveLists()
+    serveLists([])
     const { router } = renderApp('/books/discover', { role: 'user' })
     await screen.findByRole('region', { name: t('bookChart.trending') })
 
@@ -197,6 +201,7 @@ describe('Books → Discover', () => {
       expect(screen.getByRole('link', { name: /中国历代政治得失/ })).toHaveAttribute('href', '/books/douban-1003479'),
     )
     expect(screen.getByText(t('musicFromSource', { source: t('bookSourceDouban') }))).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /三体.*在库/ })).toHaveAttribute('href', '/books/douban-2567698')
   })
 
   it('turns into one grid once a chart, subject or language is chosen, kept in the address [spec: books/discover-rails-and-grid]', async () => {

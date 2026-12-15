@@ -1,5 +1,6 @@
 import type { DoubanBookList, MetadataReadOptions } from '@server/modules/metadata'
 import { getBook, isbnKey, readBookPage } from '@server/modules/metadata'
+import type { BookSearchItem, DoubanBookChartItem } from '@shared/types/metadata'
 import type { BookDiscoveryInput } from '@shared/types/views'
 import type { Deps } from './deps'
 
@@ -29,6 +30,10 @@ export function readDoubanBookChart(
     Math.min(input.pageSize, 40),
     input.language ? { lang: input.language } : {},
   )
+}
+
+export function markHeldBooks(items: BookSearchItem[], heldKeys: ReadonlySet<string>): DoubanBookChartItem[] {
+  return items.map((item) => ({ ...item, held: heldKeys.has(item.mediaKey) }))
 }
 
 export function discoverBooks(deps: Deps, input: BookDiscoveryInput & { language?: string }) {

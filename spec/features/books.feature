@@ -127,6 +127,13 @@ Feature: Books
     Then each book is listed with its cover in Douban's order, without waiting on a match to Open Library
     And a member whose interface language is not Chinese is offered neither list, and Discover reads neither for them
 
+  @books/douban-chart-holdings @unit
+  Scenario: Only the Douban chart book the library owns is marked as held
+    Given a Douban chart lists two books with the same title and author but different ids
+    And the library holds one of those books
+    When a member opens the chart
+    Then the chart response marks only the book with the matching id as held
+
   @books/edition-facts @unit
   Scenario: A book shows what Douban Book and Google Books know of its editions
     Given a book whose editions' ISBNs Douban Book or Google Books know

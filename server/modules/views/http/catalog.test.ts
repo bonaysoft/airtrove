@@ -307,6 +307,7 @@ function fixture(overrides: Partial<Deps> = {}) {
       batch: async () => [],
     },
     metadataSettingsRepo: { listAddons: async () => [] },
+    bookLibraryRepo: { listFiles: vi.fn(async (): Promise<{ book: { bookKey: string } }[]> => []) },
     musicLibraryRepo: { heldAlbumKeys: async () => [] },
     siteSettings: createMemorySiteSettings(),
     userSettings: createMemoryUserSettings(),
@@ -671,6 +672,29 @@ describe('catalog resources and parent relationships', () => {
     expect(entries.pagination).toEqual({ page: 2, pageSize: 24, totalItems: 250, totalPages: 11 })
     expect((await request('/charts/books-douban-new/entries')).status).toBe(200)
     expect(deps.composedBooks.read).toHaveBeenLastCalledWith('page', 'charts/douban-new', expect.anything(), undefined)
+  })
+
+  it('marks only the held Douban id when two books share a title and author [spec: books/douban-chart-holdings]', async () => {
+    const { request, deps } = fixture()
+    deps.metadataCloud.providers = async () => ['doubanbook']
+    const sameName = { work: null, title: '同名书', authors: [{ name: '作者' }], isbns13: [] }
+    deps.composedBooks.read.mockResolvedValueOnce({
+      items: [
+        { ...sameName, doubanId: '1001' },
+        { ...sameName, doubanId: '1002' },
+      ],
+      pagination: { page: 1, pageSize: 20, total: 2, totalPages: 1 },
+    })
+    deps.bookLibraryRepo.listFiles.mockResolvedValueOnce([{ book: { bookKey: 'doubanbook:book:1002' } }])
+
+    const response = await request('/charts/books-douban-top250/entries')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      items: [
+        { rank: 1, item: { mediaKey: 'doubanbook:book:1001', title: '同名书', authors: ['作者'], held: false } },
+        { rank: 2, item: { mediaKey: 'doubanbook:book:1002', title: '同名书', authors: ['作者'], held: true } },
+      ],
+    })
   })
 
   it('serves Deezer charts by genre, with their totals [spec: music/discover/charts-by-genre]', async () => {

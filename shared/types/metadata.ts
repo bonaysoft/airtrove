@@ -45,6 +45,10 @@ export interface BookSearchItem {
   authorRefs?: BookAuthorRef[]
 }
 
+export interface DoubanBookChartItem extends BookSearchItem {
+  held: boolean
+}
+
 export interface BookAuthorRef {
   names?: CatalogName[]
   name: string

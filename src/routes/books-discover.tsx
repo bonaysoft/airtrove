@@ -1,5 +1,4 @@
 import { isChineseLanguage } from '@shared/language'
-import { sameMusicName } from '@shared/music-names'
 import type { LibraryBook } from '@shared/types/library'
 import type { BookSearchItem } from '@shared/types/metadata'
 import type { BookTrendingPeriod } from '@shared/types/views'
@@ -411,9 +410,7 @@ function BookSearchResults({ query }: { query: string }) {
   )
 }
 
-interface HeldBooks {
-  find: (item: BookSearchItem) => LibraryBook | undefined
-}
+type HeldBooks = ReadonlyMap<string, LibraryBook>
 
 function useHeldBooks(): HeldBooks {
   const library = useAllLibraryBooks()
@@ -421,31 +418,22 @@ function useHeldBooks(): HeldBooks {
 }
 
 function heldBooks(books: LibraryBook[]): HeldBooks {
-  const byKey = new Map(books.map((book) => [book.mediaKey, book]))
-  return {
-    find: (item) =>
-      byKey.get(item.mediaKey) ??
-      (item.mediaKey.startsWith('doubanbook:')
-        ? books.find(
-            (book) =>
-              sameMusicName(book.title, item.title) &&
-              (!item.authors[0] || book.authors.some((name) => sameMusicName(name, item.authors[0]))),
-          )
-        : undefined),
-  }
+  return new Map(books.map((book) => [book.mediaKey, book]))
 }
 
 function DiscoverPoster({ item, held }: { item: BookSearchItem; held: HeldBooks }) {
   const { t } = useTranslation()
-  const own = held.find(item)
+  const own = item.held === false ? undefined : held.get(item.mediaKey)
+  const year = item.firstPublishYear ? String(item.firstPublishYear) : null
+  const sub = own ? libraryLine(own, null, t) : item.held ? t('bookInLibrary') : year
   return (
     <BookPoster
-      to={own ? bookPath(own.mediaKey, lastFormat(own)) : bookPath(item.mediaKey)}
-      mediaKey={own?.mediaKey ?? item.mediaKey}
+      to={bookPath(item.mediaKey, own ? lastFormat(own) : undefined)}
+      mediaKey={item.mediaKey}
       title={item.title}
       {...leadAuthor(item)}
       coverUrl={item.coverUrl}
-      sub={own ? libraryLine(own, null, t) : item.firstPublishYear ? String(item.firstPublishYear) : null}
+      sub={sub}
     />
   )
 }

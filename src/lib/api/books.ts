@@ -1,5 +1,5 @@
 import { parseMediaKey } from '@shared/media-key'
-import type { BookAuthorDetails, BookDetails, BookSearchItem } from '@shared/types/metadata'
+import type { BookAuthorDetails, BookDetails, BookSearchItem, DoubanBookChartItem } from '@shared/types/metadata'
 import type { BookDiscover, BookDiscoveryInput } from '@shared/types/views'
 import { readChartEntries } from './charts'
 import { apiRequest, apiResourcePage, query } from './client'
@@ -39,7 +39,7 @@ export async function readDoubanBookChart(
   chart: DoubanBookChart,
   input: { page: number; pageSize: number; language?: string },
 ) {
-  return readChartEntries<BookSearchItem>(`books-douban-${chart}`, input)
+  return readChartEntries<DoubanBookChartItem>(`books-douban-${chart}`, input)
 }
 
 export async function getBookDetails(mediaKey: string, language?: string) {

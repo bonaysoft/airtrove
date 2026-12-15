@@ -1,19 +1,38 @@
 import { MetadataBusyError } from '@server/kernel/errors'
+import { listLibraryBooks } from '@server/modules/shelf'
+import type { BookSearchItem } from '@shared/types/metadata'
 import { describe, expect, it, vi } from 'vitest'
 import { getBookDiscover } from './book-discover'
 import { discoverBooks, readDoubanBookChart } from './book-pages'
 import type { Deps } from './deps'
 
-vi.mock('./book-pages', () => ({ discoverBooks: vi.fn(), readDoubanBookChart: vi.fn() }))
+vi.mock(import('./book-pages'), async (original) => ({
+  ...(await original()),
+  discoverBooks: vi.fn(),
+  readDoubanBookChart: vi.fn(),
+}))
 vi.mock('@server/modules/shelf', async (original) => ({
   ...(await original<typeof import('@server/modules/shelf')>()),
-  listLibraryBooks: async () => [],
+  listLibraryBooks: vi.fn(),
 }))
+
+const chartBook: BookSearchItem = {
+  mediaKey: 'doubanbook:book:1001',
+  title: '同名书',
+  authors: ['作者'],
+  languages: ['chi'],
+  firstPublishYear: null,
+  coverUrl: null,
+  isbnCandidates: [],
+  editionKeys: [],
+  aliases: [],
+}
 
 function shelves() {
   const page = { results: [], page: 1, pageSize: 24, totalResults: 0, totalPages: 0 }
   vi.mocked(discoverBooks).mockReset().mockResolvedValue(page)
   vi.mocked(readDoubanBookChart).mockReset().mockResolvedValue(page)
+  vi.mocked(listLibraryBooks).mockReset().mockResolvedValue([])
   return {} as Deps
 }
 
@@ -37,6 +56,26 @@ describe('book Discover shelves', () => {
     expect(result.shelves).not.toHaveProperty('douban-top250')
     expect(readDoubanBookChart).not.toHaveBeenCalled()
     expect((await getBookDiscover(shelves(), 'reader')).shelves).not.toHaveProperty('douban-top250')
+  })
+
+  it('adds library status to Douban shelves using the available library ids', async () => {
+    const deps = shelves()
+    const other = { ...chartBook, mediaKey: 'doubanbook:book:1002' }
+    const page = { page: 1, pageSize: 24, totalResults: 2, totalPages: 1, results: [chartBook, other] }
+    vi.mocked(readDoubanBookChart).mockResolvedValue(page)
+    vi.mocked(discoverBooks).mockResolvedValueOnce(page)
+    vi.mocked(listLibraryBooks).mockResolvedValueOnce([
+      { ...chartBook, subjects: [], formats: ['ebook'], progress: [], addedAt: '2026-12-14T00:00:00Z' },
+    ])
+
+    const { shelves: result } = await getBookDiscover(deps, 'reader', 'zh-CN')
+    expect(result.trending).toEqual([chartBook, other])
+    const marked = [
+      { ...chartBook, held: true },
+      { ...other, held: false },
+    ]
+    expect(result['douban-new']).toEqual(marked)
+    expect(result['douban-top250']).toEqual(marked)
   })
 
   it('keeps AirMeta busy errors visible to the whole Discover request', async () => {
