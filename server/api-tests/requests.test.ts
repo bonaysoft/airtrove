@@ -778,7 +778,7 @@ describe('requests API', () => {
     agent.close(1000, 'done')
   })
 
-  it('cancelling a season request cancels every download started for it and no other [spec: requests/cancel-every-download]', async () => {
+  it('cancelling a season request cancels every download started for it and no other [spec: requests/cancel]', async () => {
     const season = async (seasonNumber: number) => {
       const asked = (await (await request(alice, { mediaKey: 'tmdb:tv:7095', seasonNumber })).json()) as RequestBody
       await api(`/api/requests/${asked.id}/approval`, admin, { method: 'PUT' })

@@ -141,7 +141,7 @@ Feature: Requests
     When the requester cancels it
     Then the download is cancelled and the request is withdrawn
 
-  @requests/cancel-every-download @api
+  @requests/cancel-every-download @e2e
   Scenario: Cancelling a season request stops every download started for it
     Given a season request with a season pack and single episodes downloading for it
     And another request for the same series with its own download
