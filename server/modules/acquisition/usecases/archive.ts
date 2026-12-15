@@ -182,9 +182,11 @@ function contentTypeOf(path: string, accept: readonly FileClass[]): string | nul
 
 export const nameKey = normalizeTitle
 
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+
 export function containsPhrase(haystack: string, needle: string): boolean {
   if (!needle) return false
-  if (/[一-鿿]/u.test(needle)) return haystack.includes(needle)
+  if (CJK.test(needle)) return haystack.includes(needle)
   return ` ${haystack} `.includes(` ${needle} `)
 }
 

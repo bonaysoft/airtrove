@@ -50,24 +50,10 @@ function identifyTrack(file: ArchiveCandidate, album: Album, dirs: ResolvedStora
   const left = (reason: LeftOutReason) => ({ file, reason })
   const ext = extensionOf(file.path)
   if (ext === 'm4b') return left('wrong-format')
-  const tags = albumTags(file.tags)
-  const found = tags ? trackByTags(tags, album) : trackByNames(file.path, album)
+  const found = findTrack(file, album)
   if (typeof found === 'string') return left(found)
   const track = found
   if (farFromDuration(file.durationMs, track.durationMs)) return left('duration-mismatch')
-  const names = [...album.titles, track.title]
-  const named = tags ? [tags.title, tags.album] : [file.path]
-  if (![...named, album.releaseTitle].every((text) => namesWantedPerformance(text, names, nameKey)))
-    return left('performance-mismatch')
-  if (!tags) {
-    const folders = file.path.split('/').slice(0, -1)
-    const discFolder = folders.at(-1)?.match(/^(?:disc|cd|disk)[\s._-]*(\d{1,2})\b/iu)
-    if (discFolder) {
-      if (Number(discFolder[1]) !== track.discNumber) return left('disc-mismatch')
-      folders.pop()
-    }
-    if (!album.recordingKey && !identifiesAlbum(album, folders)) return left('folder-not-album')
-  }
   const { discNumber, trackNumber } = track
   const multiDisc = album.tracks.some((t) => t.discNumber !== 1)
   const work = {
@@ -81,6 +67,15 @@ function identifyTrack(file: ArchiveCandidate, album: Album, dirs: ResolvedStora
   const path = albumTrackPath(work, ext, dirs)
   if (!readsBackAsAlbumTrack(path, work, dirs)) throw new NoArchivableFilesError()
   return { file, path, position: `${discNumber}/${trackNumber}` }
+}
+
+function findTrack(file: ArchiveCandidate, album: Album): AlbumTrack | LeftOutReason {
+  const tags = albumTags(file.tags)
+  const byTags = tags ? trackByTags(tags, album) : null
+  if (byTags === null) return trackByNames(file, album)
+  if (typeof byTags !== 'string' || byTags === 'performance-mismatch') return byTags
+  const byNames = trackByNames(file, album)
+  return byNames === 'no-track-match' ? byTags : byNames
 }
 
 type AlbumTags = FileTags & { album: string; title: string }
@@ -99,20 +94,42 @@ function recordingOf(album: Album): { key: string; title: string } | undefined {
 }
 
 function trackByTags(tags: AlbumTags, album: Album): AlbumTrack | LeftOutReason {
-  if (!album.recordingKey) {
-    const artists = [tags.albumArtist, tags.artist].filter((name): name is string => Boolean(name))
-    if (!hasAlbumTitle(album, tags.album) || !artists.some((name) => hasAlbumCreator(album, name)))
-      return 'tags-not-album'
-  }
+  if (!album.recordingKey && !tagsNameAlbum(tags, album)) return 'tags-not-album'
   const track = placeTaggedAudio(tags, album.tracks, { artists: trackArtists(album), recording: recordingOf(album) })
   if (!track || (album.recordingKey && track.recordingKey !== album.recordingKey)) return 'no-track-match'
+  const names = [...album.titles, track.title]
+  const named = [tags.title, tags.album, album.releaseTitle]
+  if (!named.every((text) => namesWantedPerformance(text, names, nameKey))) return 'performance-mismatch'
   return track
 }
 
-function trackByNames(path: string, album: Album): AlbumTrack | LeftOutReason {
-  if (album.recordingKey && path !== album.releaseTitle) return 'no-track-match'
-  const track = placeAudioFile(path, album.tracks, { artists: trackArtists(album), recording: recordingOf(album) })
+function tagsNameAlbum(tags: AlbumTags, album: Album): boolean {
+  if (!hasAlbumTitle(album, tags.album)) return false
+  if (album.creators.every(isCompilationArtist)) return true
+  const artists = [tags.albumArtist, tags.artist].filter((name): name is string => Boolean(name))
+  return artists.some((name) => hasAlbumCreator(album, name))
+}
+
+function isCompilationArtist(name: string): boolean {
+  return COMPILATION_ARTISTS.has(nameKey(name))
+}
+
+const COMPILATION_ARTISTS = new Set(['various artists', 'various', 'va', 'v a', '群星', '合辑'].map(nameKey))
+
+function trackByNames(file: ArchiveCandidate, album: Album): AlbumTrack | LeftOutReason {
+  if (album.recordingKey && file.path !== album.releaseTitle) return 'no-track-match'
+  const track = placeAudioFile(file.path, album.tracks, { artists: trackArtists(album), recording: recordingOf(album) })
   if (!track || (album.recordingKey && track.recordingKey !== album.recordingKey)) return 'no-track-match'
+  const names = [...album.titles, track.title]
+  if (![file.path, album.releaseTitle].every((text) => namesWantedPerformance(text, names, nameKey)))
+    return 'performance-mismatch'
+  const folders = file.path.split('/').slice(0, -1)
+  const discFolder = folders.at(-1)?.match(/^(?:disc|cd|disk)[\s._-]*(\d{1,2})\b/iu)
+  if (discFolder) {
+    if (Number(discFolder[1]) !== track.discNumber) return 'disc-mismatch'
+    folders.pop()
+  }
+  if (!album.recordingKey && !identifiesAlbum(album, folders)) return 'folder-not-album'
   return track
 }
 

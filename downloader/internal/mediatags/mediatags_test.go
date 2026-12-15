@@ -94,3 +94,20 @@ func TestReportsNothingForAFileItCannotRead(t *testing.T) {
 		t.Fatalf("missing file = %+v", facts)
 	}
 }
+
+// [spec: downloads/nodes/report-tags]
+func TestReadsTheDurationOfAFlacBehindAnID3v2Header(t *testing.T) {
+	flac, err := os.ReadFile(filepath.Join("testdata", "untagged.flac"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id3 := append([]byte{'I', 'D', '3', 4, 0, 0, 0, 0, 1, 0x48}, make([]byte, 200)...)
+	copy(id3[10:], []byte{'T', 'I', 'T', '2', 0, 0, 0, 1, 0, 0, 3})
+	path := filepath.Join(t.TempDir(), "id3.flac")
+	if err := os.WriteFile(path, append(id3, flac...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if facts := Read(path); facts.DurationMs == nil || *facts.DurationMs != 2500 {
+		t.Fatalf("durationMs = %v, want 2500", facts.DurationMs)
+	}
+}

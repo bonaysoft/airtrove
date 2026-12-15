@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type ArchiveWork, type DownloadedFile, planArchive } from './archive'
+import { type ArchiveWork, containsPhrase, type DownloadedFile, nameKey, planArchive } from './archive'
 import { albumWork } from './kinds/album-archive'
 import { bookWork } from './kinds/book-archive'
 import { folderWork } from './kinds/folder-archive'
@@ -16,6 +16,17 @@ const sintel = filmWork({ title: 'Sintel', year: 2010, tmdbId: 45745, titles: ['
 function place(files: DownloadedFile[], work: ArchiveWork, directories?: Record<string, string>) {
   return planArchive(files, work, directories).placements
 }
+
+describe('containsPhrase', () => {
+  it('finds Chinese, Japanese and Korean titles inside the words around them', () => {
+    const contains = (text: string, title: string) => containsPhrase(nameKey(text), nameKey(title))
+    expect(contains('ファンタジー初回盤', 'ファンタジー')).toBe(true)
+    expect(contains('周杰伦范特西2001', '范特西')).toBe(true)
+    expect(contains('ひらがなのうた限定', 'ひらがなのうた')).toBe(true)
+    expect(contains('아이유꽃갈피', '꽃갈피')).toBe(true)
+    expect(contains('Abbey Roadside', 'Abbey Road')).toBe(false)
+  })
+})
 
 describe('planArchive', () => {
   it('lays a film out by its title and year, leaving samples and extras behind', () => {
@@ -390,6 +401,46 @@ describe('an album filed by its tags [spec: music/get/album-filed-by-tags]', () 
     expect(plan.placements.map((p) => p.path)).toEqual([
       'Music/The Beatles/Abbey Road (1969)/CD 2/01 - Come Together.flac',
     ])
+  })
+
+  it('falls back to the names when the tags are missing, partial or placeholders', () => {
+    const named = 'The Beatles - Abbey Road (1969)/02 - Something.flac'
+    const withTags = (tags: DownloadedFile['tags']) => ({ ...file(named), tags })
+    const cases: DownloadedFile['tags'][] = [
+      { album: 'Abbey Road', title: 'Something', trackNumber: 2 },
+      { album: 'Abbey Road', albumArtist: 'Various Artists', artist: 'George Harrison', title: 'Something' },
+      { album: 'Abbey Road', artist: 'George Harrison', title: 'Something', trackNumber: 2 },
+      { album: 'Unknown Album', albumArtist: 'Unknown Artist', artist: 'Unknown Artist', title: 'Something' },
+      { album: 'Abbey Road', albumArtist: 'The Beatles', title: 'Track 01' },
+      { album: 'Abbey Road', albumArtist: 'The Beetles', artist: 'The Beetles', title: 'Something' },
+    ]
+    for (const tags of cases) {
+      const plan = planArchive([withTags(tags)], albumWork(abbeyRoad))
+      expect(plan.leftOut, JSON.stringify(tags)).toEqual([])
+      expect(plan.placements.map((p) => p.path)).toEqual(['Music/The Beatles/Abbey Road (1969)/02 - Something.flac'])
+    }
+    expect(planArchive([{ ...file('Release/a/x.flac'), tags: cases[3] }], albumWork(abbeyRoad)).leftOut).toEqual([
+      { path: 'Release/a/x.flac', reason: 'tags-not-album' },
+    ])
+    expect(
+      planArchive([{ ...file('Release/a/02 - Something.flac'), tags: cases[3] }], albumWork(abbeyRoad)).leftOut,
+    ).toEqual([{ path: 'Release/a/02 - Something.flac', reason: 'folder-not-album' }])
+  })
+
+  it('files a compilation by its album tag and track artists when the catalog names no single artist', () => {
+    const compilation = {
+      ...abbeyRoad,
+      title: 'Now 100',
+      artist: 'Various Artists',
+      titles: ['Now 100'],
+      creators: ['Various Artists'],
+      tracks: [{ title: 'Flowers', discNumber: 1, trackNumber: 1, durationMs: 200_000, recordingKey: 'rec-1' }],
+    }
+    const plan = planArchive(
+      [{ ...file('x/a.flac'), tags: { album: 'Now 100', artist: 'Miley Cyrus', title: 'Flowers', trackNumber: 1 } }],
+      albumWork(compilation),
+    )
+    expect(plan.placements.map((p) => p.path)).toEqual(['Music/Various Artists/Now 100 (1969)/01 - Flowers.flac'])
   })
 
   it('files a single song from a tagged album release by its tags', () => {

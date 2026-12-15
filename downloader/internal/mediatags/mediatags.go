@@ -68,7 +68,7 @@ func readDuration(r io.ReadSeeker) *int64 {
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil
 	}
-	head := make([]byte, 8)
+	head := make([]byte, 10)
 	if _, err := io.ReadFull(r, head); err != nil {
 		return nil
 	}
@@ -76,7 +76,9 @@ func readDuration(r io.ReadSeeker) *int64 {
 	var err error
 	switch {
 	case string(head[:4]) == "fLaC":
-		ms, err = flacDuration(r)
+		ms, err = flacDuration(r, 0)
+	case string(head[:3]) == "ID3":
+		ms, err = flacDuration(r, id3v2Size(head))
 	case string(head[4:8]) == "ftyp":
 		if _, err = r.Seek(0, io.SeekStart); err == nil {
 			ms, err = mp4Duration(r, -1)
@@ -92,15 +94,24 @@ func readDuration(r io.ReadSeeker) *int64 {
 
 var errNoDuration = errors.New("no duration")
 
-func flacDuration(r io.ReadSeeker) (int64, error) {
-	if _, err := r.Seek(4, io.SeekStart); err != nil {
+func id3v2Size(head []byte) int64 {
+	size := int64(head[6]&0x7f)<<21 | int64(head[7]&0x7f)<<14 | int64(head[8]&0x7f)<<7 | int64(head[9]&0x7f)
+	size += 10
+	if head[5]&0x10 != 0 {
+		size += 10
+	}
+	return size
+}
+
+func flacDuration(r io.ReadSeeker, start int64) (int64, error) {
+	if _, err := r.Seek(start, io.SeekStart); err != nil {
 		return 0, err
 	}
-	header := make([]byte, 4)
+	header := make([]byte, 8)
 	if _, err := io.ReadFull(r, header); err != nil {
 		return 0, err
 	}
-	if header[0]&0x7f != 0 {
+	if string(header[:4]) != "fLaC" || header[4]&0x7f != 0 {
 		return 0, errNoDuration
 	}
 	info := make([]byte, 34)
