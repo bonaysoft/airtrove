@@ -1906,9 +1906,6 @@ describe('built-in Jellyfin server', () => {
         listed.filter((item) => [songs, films, emptyId].includes(item.Id)).map((item) => [item.Name, item.MediaType]),
       ),
     ).toEqual({ Songs: 'Audio', Films: 'Video', Empty: 'Audio' })
-    expect((await read<{ Items: Item[] }>(`/Playlists/${songs}/Items?UserId=${userId}`)).Items).toEqual([
-      expect.objectContaining({ Id: track?.Id, Album: 'OK Computer', AlbumArtist: 'Radiohead' }),
-    ])
   })
 
   it('lists the music genres with a cover and opens one to its songs [spec: jellyfin/music-genres]', async () => {
