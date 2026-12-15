@@ -19,7 +19,6 @@ function apiFetch(path: string, init?: RequestInit & { cookie?: string }) {
 async function createAdmin(): Promise<string> {
   const userId = crypto.randomUUID()
   const sessionToken = crypto.randomUUID()
-  const now = new Date().toISOString()
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO users

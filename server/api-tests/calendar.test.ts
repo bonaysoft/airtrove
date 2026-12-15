@@ -25,7 +25,6 @@ function request(path: string, init?: RequestInit & { cookie?: string }) {
 
 async function signIn(id: string, role: 'admin' | 'user'): Promise<string> {
   const token = crypto.randomUUID()
-  const now = new Date().toISOString()
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO users

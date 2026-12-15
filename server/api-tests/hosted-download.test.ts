@@ -51,7 +51,6 @@ function apiFetch(testEnv: Cloudflare.Env, path: string, init?: RequestInit & { 
 async function createAdmin(): Promise<{ cookie: string; userId: string }> {
   const userId = crypto.randomUUID()
   const sessionToken = crypto.randomUUID()
-  const now = new Date().toISOString()
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO users

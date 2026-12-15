@@ -45,7 +45,6 @@ function request(path: string, init?: RequestInit & { cookie?: string; secret?: 
 async function signIn(label: string, role: 'admin' | 'user' = 'user') {
   const userId = crypto.randomUUID()
   const token = crypto.randomUUID()
-  const now = new Date().toISOString()
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO users

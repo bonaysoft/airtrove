@@ -35,7 +35,6 @@ function locationPath(response: Response) {
 async function signIn(name: string, role: 'user' | 'admin'): Promise<Session> {
   const userId = crypto.randomUUID()
   const token = crypto.randomUUID()
-  const now = new Date().toISOString()
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO users (id, name, role, disabled, created_at, updated_at)

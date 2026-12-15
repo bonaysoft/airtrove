@@ -19,7 +19,6 @@ function request(path: string, init?: RequestInit & { cookie?: string }) {
 
 async function setupAdmin(): Promise<string> {
   const token = crypto.randomUUID()
-  const now = new Date().toISOString()
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO users
@@ -215,7 +214,6 @@ describe('admin-managed connectors', () => {
     expect(missing.status).toBe(404)
 
     const otherToken = crypto.randomUUID()
-    const now = new Date().toISOString()
     await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO users
