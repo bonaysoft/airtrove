@@ -55,6 +55,41 @@ describe('planArchive', () => {
     expect(plan.leftOut).toEqual([{ path: 'making-of.avi', reason: 'extra-video' }])
   })
 
+  it('reads a part marker anywhere in a film file name, but not a disc format such as DVD9', () => {
+    const fightClub = filmWork({ title: 'Fight Club', year: 1999, tmdbId: 550, titles: ['Fight Club'] })
+    for (const [first, second] of [
+      ['Fight.Club.1999.DVDRip.XviD.CD1-GRP.avi', 'Fight.Club.1999.DVDRip.XviD.CD2-GRP.avi'],
+      ['Fight.Club.1999.CD1.x264.mkv', 'Fight.Club.1999.CD2.x264.mkv'],
+    ]) {
+      const extension = first.slice(first.lastIndexOf('.'))
+      const plan = planArchive([file(`Fight.Club/${first}`, 700), file(`Fight.Club/${second}`, 690)], fightClub)
+      expect(plan.placements.map((placement) => placement.path)).toEqual([
+        `Movies/Fight Club (1999) [tmdbid-550]/Fight Club (1999) - pt1${extension}`,
+        `Movies/Fight Club (1999) [tmdbid-550]/Fight Club (1999) - pt2${extension}`,
+      ])
+      expect(plan.leftOut).toEqual([])
+    }
+
+    const formats = planArchive(
+      [file('Fight.Club.1999.DVD9.mkv', 900), file('Fight.Club.1999.DVD5.mkv', 500)],
+      fightClub,
+    )
+    expect(formats.placements.map((placement) => placement.path)).toEqual([
+      'Movies/Fight Club (1999) [tmdbid-550]/Fight Club (1999).mkv',
+    ])
+    expect(formats.leftOut).toEqual([{ path: 'Fight.Club.1999.DVD5.mkv', reason: 'extra-video' }])
+  })
+
+  it('stores a film whose title names one part as the film when no other part is there', () => {
+    const plan = planArchive(
+      [file('Film.Part.1.2010.mkv', 900), file('Film.Part.1.Featurette.mkv', 100)],
+      filmWork({ title: 'Film Part 1', year: 2010, tmdbId: 8, titles: ['Film Part 1'] }),
+    )
+    expect(plan.placements.map((placement) => placement.path)).toEqual([
+      'Movies/Film Part 1 (2010) [tmdbid-8]/Film Part 1 (2010).mkv',
+    ])
+  })
+
   it('lays a season pack out by episode, in episode order', () => {
     const placements = place(
       [file('Show.S01/Show.S01E02.mkv', 100, 1), file('Show.S01/Show.S01E01.mkv', 200, 0)],
@@ -77,6 +112,18 @@ describe('planArchive', () => {
       'Series/Show [tmdbid-1]/Season 02/[Group] Show - 05 (1080p).mkv',
     ])
     expect(plan.leftOut).toEqual([{ path: 'Show.S02/Finale.mkv', reason: 'no-episode-number' }])
+  })
+
+  it('reads the season and episode from the folder path when the file name alone has none', () => {
+    const plan = planArchive(
+      [file('Show/Season 1/Episode 1.mkv', 300), file('Show/Season 1/Episode 2.mkv', 200), file('Show/Bonus.mkv', 50)],
+      episodesWork({ title: 'Show', year: 2020, tmdbId: 1399, releaseTitle: 'Show' }),
+    )
+    expect(plan.placements.map((placement) => placement.path)).toEqual([
+      'Series/Show (2020) [tmdbid-1399]/Season 01/Show (2020) - S01E01.mkv',
+      'Series/Show (2020) [tmdbid-1399]/Season 01/Show (2020) - S01E02.mkv',
+    ])
+    expect(plan.leftOut).toEqual([{ path: 'Show/Bonus.mkv', reason: 'no-episode-number' }])
   })
 
   it('keeps the files of other downloads under their folder by their paths inside the release', () => {
@@ -128,6 +175,17 @@ describe('planArchive', () => {
       ],
     })
     expect(place([file('辛特尔.2008.mkv', 900)], sintel)).toHaveLength(1)
+    expect(place([file('Sintel.10th.Anniversary.Edition.2020.1080p.mkv', 900)], sintel)).toHaveLength(1)
+    expect(place([file('Release/Movie.2003.mkv', 900)], sintel)).toEqual([])
+    expect(place([file('辛特尔.2003/Movie.2003.mkv', 900)], sintel)).toHaveLength(1)
+    const released = filmWork({
+      title: 'Sintel',
+      year: 2010,
+      tmdbId: 45745,
+      titles: ['Sintel'],
+      releaseTitle: 'Sintel 2003 1080p',
+    })
+    expect(place([file('Movie.2003.mkv', 900)], released)).toHaveLength(1)
     expect(place([file('Big.Buck.Bunny.2011.mkv', 900)], sintel)).toHaveLength(1)
   })
 })

@@ -3,7 +3,14 @@ import { type AlbumTrack, albumTrackPath, placeAudioFile, readsBackAsAlbumTrack 
 import { namesWantedPerformance } from '@shared/indexer-search'
 import type { LeftOutReason } from '@shared/types/acquisition'
 import type { ResolvedStorageDirectories } from '@shared/types/storage'
-import { type ArchiveCandidate, type ArchiveWork, extensionOf, type Identified, nameKey } from '../archive'
+import {
+  type ArchiveCandidate,
+  type ArchiveWork,
+  containsPhrase,
+  extensionOf,
+  type Identified,
+  nameKey,
+} from '../archive'
 
 export interface Album {
   title: string
@@ -100,10 +107,4 @@ function startsWithAlbumTitle(album: Album, text: string): boolean {
     const needle = nameKey(name)
     return Boolean(needle) && `${haystack} `.startsWith(`${needle} `)
   })
-}
-
-function containsPhrase(haystack: string, needle: string): boolean {
-  if (!needle) return false
-  if (/[一-鿿]/u.test(needle)) return haystack.includes(needle)
-  return ` ${haystack} `.includes(` ${needle} `)
 }

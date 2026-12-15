@@ -235,7 +235,7 @@ describe('archive pipeline', () => {
 
     const another = await finishRelease(instance, {
       mediaKey: 'tmdb:movie:550',
-      title: 'Fight.Club.1999.1080p',
+      title: 'Se7en.1995.1080p',
       files: [{ path: 'Se7en.1995.1080p/Se7en.1995.1080p.mkv', sizeBytes: 900 }],
     })
     const refused = [{ path: 'Se7en.1995.1080p/Se7en.1995.1080p.mkv', reason: 'names-another-work' }]

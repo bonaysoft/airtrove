@@ -69,14 +69,16 @@ async function connectScriptedNode(api: APIRequestContext, downloaderId: string)
   socket.on('message', (data) => messages.push(JSON.parse(data.toString())))
   await new Promise((resolve, reject) => socket.once('open', resolve).once('error', reject))
   socket.send(JSON.stringify({ type: 'worker.hello', agentVersion: '2.0.0' }))
-  const next = async (type: string) => {
-    await expect.poll(() => messages.some((message) => message.type === type)).toBe(true)
-    return messages.find((message) => message.type === type) as Record<string, string>
+  const next = async (type: string, downloadId?: string) => {
+    const matches = (message: Record<string, unknown>) =>
+      message.type === type && (!downloadId || message.downloadId === downloadId)
+    await expect.poll(() => messages.some(matches)).toBe(true)
+    return messages.find(matches) as Record<string, string>
   }
   return { socket, next }
 }
 
-test('a download lists the files it left out, each with its reason in the member’s language [spec: downloads/tasks/left-out-files]', async ({
+test('a finished and a refused download list the files they left out, each with its reason in the member’s language [spec: downloads/tasks/left-out-files]', async ({
   page,
   stack,
   rig,
@@ -97,7 +99,7 @@ test('a download lists the files it left out, each with its reason in the member
   await node.next('hub.welcome')
 
   const downloadId = await downloadTorrent(api, downloaderId)
-  const { uploadToken } = await node.next('task.assign')
+  const { uploadToken } = await node.next('task.assign', downloadId)
   const auth = { Authorization: `Bearer ${uploadToken}` }
   const manifest = await api.put(`/api/downloads/${downloadId}/manifest`, {
     headers: auth,
@@ -120,18 +122,36 @@ test('a download lists the files it left out, each with its reason in the member
   })
   expect(completed.status(), await completed.text()).toBe(201)
 
+  const refusedId = await downloadTorrent(api, downloaderId)
+  const refusedTask = await node.next('task.assign', refusedId)
+  const refusedFiles = [{ path: `${RELEASE}/${RELEASE}.nfo`, reason: 'not-media' }]
+  const refused = await api.put(`/api/downloads/${refusedId}/manifest`, {
+    headers: { Authorization: `Bearer ${refusedTask.uploadToken}` },
+    data: { files: [{ path: `${RELEASE}/${RELEASE}.nfo`, sizeBytes: 1, fileIdx: 0 }] },
+  })
+  expect(refused.status(), await refused.text()).toBe(409)
+  expect(await refused.json()).toMatchObject({ leftOutFiles: refusedFiles })
+
   rig.defer(() => api.put('/api/account/interface-language', { data: { language: null } }))
-  for (const [language, summary, sample, info] of [
-    ['en-US', '2 files left out', 'A sample, trailer or extra', 'Not a media file of this kind'],
-    ['zh-CN', '2 个文件未归档', '样片、预告或花絮文件', '不是这类作品的媒体文件'],
+  for (const [language, summary, sample, info, refusedSummary] of [
+    ['en-US', '2 files left out', 'A sample, trailer or extra', 'Not a media file of this kind', '1 file left out'],
+    ['zh-CN', '2 个文件未归档', '样片、预告或花絮文件', '不是这类作品的媒体文件', '1 个文件未归档'],
   ]) {
     await api.put('/api/account/interface-language', { data: { language } })
     await page.addInitScript((chosen) => window.localStorage.setItem('language', chosen), language)
     await page.goto('/downloads')
-    await page.getByText(summary).click()
-    const files = page.getByRole('list', { name: language === 'en-US' ? 'Files left out' : '未归档的文件' })
-    await expect(files.getByRole('listitem')).toHaveCount(2)
-    await expect(files.getByRole('listitem').filter({ hasText: `${RELEASE}/Sample/sample.mkv` })).toContainText(sample)
-    await expect(files.getByRole('listitem').filter({ hasText: `${RELEASE}/${RELEASE}.nfo` })).toContainText(info)
+    const listName = language === 'en-US' ? 'Files left out' : '未归档的文件'
+    const finished = page.locator('article').filter({ hasText: summary })
+    await finished.getByText(summary).click()
+    const files = finished.getByRole('list', { name: listName }).getByRole('listitem')
+    await expect(files).toHaveCount(2)
+    await expect(files.filter({ hasText: `${RELEASE}/Sample/sample.mkv` })).toContainText(sample)
+    await expect(files.filter({ hasText: `${RELEASE}/${RELEASE}.nfo` })).toContainText(info)
+
+    const refusedCard = page.locator('article').filter({ hasText: refusedSummary })
+    await refusedCard.getByText(refusedSummary).click()
+    const refusedItems = refusedCard.getByRole('list', { name: listName }).getByRole('listitem')
+    await expect(refusedItems).toHaveCount(1)
+    await expect(refusedItems.filter({ hasText: `${RELEASE}/${RELEASE}.nfo` })).toContainText(info)
   }
 })

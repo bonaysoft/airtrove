@@ -34,7 +34,7 @@ export function createVideoAcquisitionKind(library: LibraryKind, titleCard: Titl
           () => ({ title: releaseTitle || download.id, year: null, titles: [] }),
         )
       return media.kind === 'movie'
-        ? filmWork({ tmdbId: media.tmdbId, ...named })
+        ? filmWork({ tmdbId: media.tmdbId, releaseTitle, ...named })
         : episodesWork({ tmdbId: media.tmdbId, releaseTitle, title: named.title, year: named.year })
     },
 

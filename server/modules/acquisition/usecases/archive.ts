@@ -171,6 +171,12 @@ function contentTypeOf(path: string, accept: readonly FileClass[]): string | nul
 
 export const nameKey = normalizeTitle
 
+export function containsPhrase(haystack: string, needle: string): boolean {
+  if (!needle) return false
+  if (/[一-鿿]/u.test(needle)) return haystack.includes(needle)
+  return ` ${haystack} `.includes(` ${needle} `)
+}
+
 export function sharedRoot(paths: string[]): string {
   const [first] = paths
   const slash = first?.indexOf('/') ?? -1

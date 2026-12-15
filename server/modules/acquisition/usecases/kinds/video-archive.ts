@@ -2,13 +2,23 @@ import { readAbsoluteEpisode, readEpisode } from '@server/kernel/domain/media-fi
 import { episodePath, filmPartPath, filmPath, seriesFilePath } from '@server/modules/library'
 import { releaseSeasons } from '@shared/release-season'
 import { parseVideoPath } from '@tftt/airfin-core'
-import { type ArchiveCandidate, type ArchiveWork, baseName, extensionOf, type Identified, nameKey } from '../archive'
+import {
+  type ArchiveCandidate,
+  type ArchiveWork,
+  baseName,
+  containsPhrase,
+  extensionOf,
+  type Identified,
+  nameKey,
+  stemOf,
+} from '../archive'
 
 export interface Film {
   title: string
   year: number | null
   tmdbId: number
   titles: string[]
+  releaseTitle?: string | null
 }
 
 export interface Series {
@@ -18,7 +28,7 @@ export interface Series {
   releaseTitle: string | null
 }
 
-const PART_MARKER = /(?:^|[\s._-])(?:cd|dvd|dis[ck]|part|pt)[\s._-]*(\d{1,2})$/iu
+const PART_MARKER = /(?<![\p{L}\p{N}])(?:cd|dis[ck]|part|pt)[\s._-]*(\d{1,2})(?![\p{L}\p{N}])/iu
 
 export function filmWork(film: Film): ArchiveWork & Film {
   return {
@@ -35,8 +45,8 @@ export function filmWork(film: Film): ArchiveWork & Film {
       }
       const [main, ...rest] = features
       if (!main) return results
-      const mainPart = partOf(main.path)
-      const parts = mainPart === null ? [] : rest.filter((file) => partOf(file.path) !== null)
+      const parted = partOf(main.path) === null ? [] : rest.filter((file) => partOf(file.path) !== null)
+      const parts = new Set([main, ...parted].map((file) => partOf(file.path))).size > 1 ? parted : []
       for (const file of rest) if (!parts.includes(file)) results.push({ file, reason: 'extra-video' })
       if (!parts.length) {
         const path = filmPath(film, extensionOf(main.path), directories)
@@ -73,8 +83,16 @@ export function episodesWork(series: Series): ArchiveWork & Series {
             const path = episodePath(series, episode, extension, directories)
             return { file, path, position: path.toLowerCase() }
           }
-          if (readAbsoluteEpisode(name) === null) return { file, reason: 'no-episode-number' }
-          const path = seriesFilePath(series, season, name, extension, directories)
+          if (readAbsoluteEpisode(name) !== null) {
+            const path = seriesFilePath(series, season, name, extension, directories)
+            return { file, path, position: path.toLowerCase() }
+          }
+          const parsed = parseVideoPath(file.path, 'tvshows')
+          if (parsed.mediaType !== 'episode' || parsed.seasonNumber == null || parsed.episodeNumber == null) {
+            return { file, reason: 'no-episode-number' }
+          }
+          const numbered = { seasonNumber: parsed.seasonNumber, episodeNumber: parsed.episodeNumber }
+          const path = episodePath(series, numbered, extension, directories)
           return { file, path, position: path.toLowerCase() }
         })
     },
@@ -86,7 +104,7 @@ function partOf(path: string): number | null {
   const name = segments.at(-1) as string
   const stem = name.slice(0, name.length - extensionOf(name).length - 1)
   for (const text of [stem, segments.at(-2) ?? '']) {
-    const part = text.trim().match(PART_MARKER)
+    const part = text.match(PART_MARKER)
     if (part) return Number(part[1])
   }
   return null
@@ -96,8 +114,8 @@ function namesAnotherFilm(film: Film, path: string): boolean {
   const parsed = parseVideoPath(path, 'movies')
   if (parsed.mediaType !== 'movie' || !parsed.year || !film.year) return false
   if (Math.abs(parsed.year - film.year) <= 1) return false
-  const named = nameKey(parsed.title)
-  return Boolean(named) && !film.titles.some((title) => nameKey(title) === named)
+  const mentions = [stemOf(path), path.split('/').at(-2) ?? '', film.releaseTitle ?? ''].map(nameKey)
+  return !film.titles.some((title) => mentions.some((text) => containsPhrase(text, nameKey(title))))
 }
 
 function onlySeason(releaseTitle: string | null): number | null {
