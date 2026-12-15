@@ -236,6 +236,9 @@ func (u *Uploader) uploadContentRangeSequential(
 	backoff := u.cfg.RetryBackoff
 	for offset < totalBytes {
 		length := min(partSize, totalBytes-offset)
+		if length == 0 {
+			return nil, fmt.Errorf("empty content-range at offset %d of %d bytes", offset, totalBytes)
+		}
 		grant := protocol.UploadPartGrant{
 			PartNumber:   int(offset/partSize) + 1,
 			URL:          session.UploadURL,
@@ -370,8 +373,8 @@ func (u *Uploader) uploadMultipartConcurrent(
 	defer cancel()
 
 	jobs := make(chan int, partCount)
-	for p := 1; p <= partCount; p++ {
-		jobs <- p
+	for i := range partCount {
+		jobs <- i + 1
 	}
 	close(jobs)
 

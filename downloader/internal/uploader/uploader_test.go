@@ -73,7 +73,8 @@ func TestUploaderConcurrentMultipartWithRenewalAndRetry(t *testing.T) {
 			var partNumbers []int
 			for _, value := range strings.Split(r.URL.Query().Get("partNumbers"), ",") {
 				pn, err := strconv.Atoi(value)
-				if err != nil {
+				if err != nil || pn < 1 || pn > 4 {
+					t.Errorf("multipart requested invalid part number %q", value)
 					w.WriteHeader(http.StatusUnprocessableEntity)
 					return
 				}
@@ -134,11 +135,26 @@ func TestUploaderConcurrentMultipartWithRenewalAndRetry(t *testing.T) {
 		SleepFn:       func(context.Context, time.Duration) error { return nil },
 	})
 
-	res, err := upload(u, UploadRequest{
-		UploadBaseURL: srv.URL + "/api/downloads/dl-1/uploads",
-		UploadToken:   "tok-1",
-		FilePath:      filePath,
-	})
+	type outcome struct {
+		res *UploadResult
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := upload(u, UploadRequest{
+			UploadBaseURL: srv.URL + "/api/downloads/dl-1/uploads",
+			UploadToken:   "tok-1",
+			FilePath:      filePath,
+		})
+		done <- outcome{res, err}
+	}()
+	var result outcome
+	select {
+	case result = <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("multipart transfer did not finish scheduling and uploading its four parts")
+	}
+	res, err := result.res, result.err
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
@@ -193,8 +209,14 @@ func TestUploaderSingleURLContentRangeMode(t *testing.T) {
 				UploadURL:     srv.URL + "/gdrive/resumable/session-1",
 			})
 		case r.Method == http.MethodPut && r.URL.Path == "/gdrive/resumable/session-1":
-			receivedRanges = append(receivedRanges, r.Header.Get("Content-Range"))
+			contentRange := r.Header.Get("Content-Range")
 			chunk, _ := io.ReadAll(r.Body)
+			if len(chunk) == 0 || len(assembled)+len(chunk) > len(payload) {
+				t.Errorf("unexpected content range %q with %d bytes", contentRange, len(chunk))
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			receivedRanges = append(receivedRanges, contentRange)
 			assembled = append(assembled, chunk...)
 			if len(assembled) < len(payload) {
 				w.WriteHeader(http.StatusPermanentRedirect)
@@ -230,7 +252,10 @@ func TestUploaderSingleURLContentRangeMode(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	u := New(Config{PartSizeBytes: 8})
+	u := New(Config{
+		PartSizeBytes: 8,
+		SleepFn:       func(context.Context, time.Duration) error { return nil },
+	})
 	res, err := upload(u, UploadRequest{
 		UploadBaseURL: srv.URL + "/api/downloads/dl-cr/uploads",
 		UploadToken:   "tok-cr",

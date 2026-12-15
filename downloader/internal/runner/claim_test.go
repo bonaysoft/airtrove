@@ -97,6 +97,17 @@ func newPausableEngine() *pausableEngine {
 	return e
 }
 
+func (e *pausableEngine) waitStarted(t *testing.T, what string) engine.DownloadRequest {
+	t.Helper()
+	select {
+	case req := <-e.started:
+		return req
+	case <-time.After(2 * time.Second):
+		t.Fatalf("the %s download did not start", what)
+		return engine.DownloadRequest{}
+	}
+}
+
 type endRecorder struct {
 	mu   sync.Mutex
 	ends []TaskEnd
@@ -122,10 +133,11 @@ func TestRunnerPausesATaskKeepingItsDataAndResumesIt(t *testing.T) {
 	up := &fakeUploader{res: &uploader.UploadResult{UploadID: "up-1"}}
 	r := New(Config{DownloadDir: baseDir, OnTaskEnd: ends.add}, eng, up)
 	r.SetSender(sender)
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	r.OnTaskAssign(ctx, assignOf("task-1"))
-	<-eng.started
+	eng.waitStarted(t, "assigned")
 	r.OnTaskPause(ctx, protocol.TaskControl{Type: protocol.TypeTaskPause, DownloadID: "task-1"})
 	sender.waitSent(t, "task.paused", control(protocol.TypeTaskPaused, "task-1"))
 
@@ -148,7 +160,7 @@ func TestRunnerPausesATaskKeepingItsDataAndResumesIt(t *testing.T) {
 	waitCount(t, sender, control(protocol.TypeTaskPaused, "task-1"), 2)
 
 	r.OnTaskResume(ctx, protocol.TaskControl{Type: protocol.TypeTaskResume, DownloadID: "task-1"})
-	if req := <-eng.started; !req.Resume || req.Dir != filepath.Join(baseDir, "task-1") {
+	if req := eng.waitStarted(t, "resumed"); !req.Resume || req.Dir != filepath.Join(baseDir, "task-1") {
 		t.Fatalf("resumed download = %+v, want Resume in the kept directory", req)
 	}
 	r.Wait()
@@ -168,10 +180,11 @@ func TestRunnerCancelOfAPausedTaskDeletesItsData(t *testing.T) {
 	ends := &endRecorder{}
 	r := New(Config{DownloadDir: baseDir, OnTaskEnd: ends.add}, eng, &fakeUploader{})
 	r.SetSender(sender)
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	r.OnTaskAssign(ctx, assignOf("task-1"))
-	<-eng.started
+	eng.waitStarted(t, "assigned")
 	r.OnTaskPause(ctx, protocol.TaskControl{Type: protocol.TypeTaskPause, DownloadID: "task-1"})
 	sender.waitSent(t, "task.paused", control(protocol.TypeTaskPaused, "task-1"))
 

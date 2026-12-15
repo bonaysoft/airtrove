@@ -112,6 +112,13 @@ func newSwarm(t *testing.T) swarm {
 
 func newTestEngine(t *testing.T, seed SeedPolicy) *TorrentEngine {
 	t.Helper()
+	e := openTestEngine(t, seed)
+	t.Cleanup(func() { _ = e.Close() })
+	return e
+}
+
+func openTestEngine(t *testing.T, seed SeedPolicy) *TorrentEngine {
+	t.Helper()
 	e, err := NewTorrent(TorrentConfig{
 		DownloadDir:      t.TempDir(),
 		Seed:             seed,
@@ -122,7 +129,6 @@ func newTestEngine(t *testing.T, seed SeedPolicy) *TorrentEngine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = e.Close() })
 	return e
 }
 
@@ -215,7 +221,13 @@ func TestTorrentDownloadsTorrentURL(t *testing.T) {
 
 func TestTorrentDownloadsMagnet(t *testing.T) {
 	sw := newSwarm(t)
-	e := newTestEngine(t, SeedPolicy{})
+	e := openTestEngine(t, SeedPolicy{})
+	clientLockPoisoned := false
+	t.Cleanup(func() {
+		if !clientLockPoisoned {
+			_ = e.Close()
+		}
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	connectWhenAdded(ctx, e, sw, "task-m")
@@ -238,11 +250,20 @@ func TestTorrentDownloadsMagnet(t *testing.T) {
 	if err != nil || int64(len(last)) != 231000-int64(lastIndex)*testPieceLength {
 		t.Fatalf("last piece = %d bytes, err %v", len(last), err)
 	}
-	if _, err := e.ReadPiece("task-m", lastIndex+1); err == nil {
-		t.Fatal("a piece past the torrent was read")
-	}
 	if _, err := e.ReadPiece("task-unknown", 0); !errors.Is(err, ErrTorrentNotHeld) {
 		t.Fatalf("unknown task: %v", err)
+	}
+
+	invalid := lastIndex + 1
+	defer func() {
+		if caught := recover(); caught != nil {
+			// workaround: https://github.com/bonaysoft/airtrove/issues/561
+			clientLockPoisoned = true
+			t.Fatalf("ReadPiece(%d) panicked instead of rejecting an out-of-range piece: %v", invalid, caught)
+		}
+	}()
+	if data, err := e.ReadPiece("task-m", invalid); len(data) != 0 || err == nil {
+		t.Fatalf("ReadPiece(%d) returned %d bytes, err %v, want an out-of-range error", invalid, len(data), err)
 	}
 }
 
