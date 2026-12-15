@@ -178,6 +178,20 @@ function flacFile(seconds: number): Uint8Array {
   return bytes
 }
 
+function mp3At32KbpsWithInfoFrameAt64Kbps(): Uint8Array {
+  const header = (bitrateIndex: number) => 0xfff3_0000 | (bitrateIndex << 12) | (3 << 6)
+  const [infoBytes, frameBytes, frames] = [208, 104, 1225]
+  const bytes = new Uint8Array(infoBytes + (frames - 1) * frameBytes)
+  const view = new DataView(bytes.buffer)
+  view.setUint32(0, header(8))
+  bytes.set([0x49, 0x6e, 0x66, 0x6f], 13)
+  view.setUint32(17, 3)
+  view.setUint32(21, frames)
+  view.setUint32(25, bytes.length)
+  for (let offset = infoBytes; offset < bytes.length; offset += frameBytes) view.setUint32(offset, header(4))
+  return bytes
+}
+
 function tmdb(url: URL): Response {
   const path = url.pathname.replace(/^\/3/u, '')
   if (path.includes('/genre/')) return Response.json({ genres: [] })
@@ -525,17 +539,23 @@ describe('built-in Jellyfin server', () => {
     expect(await hasLyrics(quiet.itemId)).toBe(false)
   })
 
-  it('reads the length of a track from its file and fills it in for tracks filed earlier [spec: jellyfin/track-duration]', async () => {
-    const flac = flacFile(215)
+  it.each([
+    { format: 'flac', file: flacFile(215), seconds: 215 },
+    { format: 'mp3', file: mp3At32KbpsWithInfoFrameAt64Kbps(), seconds: 32 },
+  ])('reads the length of a $format track from its file and fills it in for tracks filed earlier [spec: jellyfin/track-duration]', async ({
+    format,
+    file,
+    seconds,
+  }) => {
     const ranges: string[] = []
     stubUpstreams({}, (url, request) => {
       const range = /^bytes=(\d+)-(\d+)$/u.exec(request.headers.get('range') ?? '')
-      if (url.origin !== MOCK_S3_ORIGIN || !url.pathname.endsWith('.flac') || !range) return null
+      if (url.origin !== MOCK_S3_ORIGIN || !url.pathname.endsWith(`.${format}`) || !range) return null
       ranges.push(range[0])
       const [start, end] = [Number(range[1]), Number(range[2])]
-      return new Response(flac.slice(start, end + 1), {
+      return new Response(file.slice(start, end + 1), {
         status: 206,
-        headers: { 'content-range': `bytes ${start}-${end}/${flac.length}` },
+        headers: { 'content-range': `bytes ${start}-${end}/${file.length}` },
       })
     })
     const { admin, storage } = await configureInstance()
@@ -548,18 +568,18 @@ describe('built-in Jellyfin server', () => {
         },
       ],
     })
-    const objectKey = (title: string) => `library/Music/${title}.flac`
+    const objectKey = (title: string) => `library/Music/${title}.${format}`
     const earlier = await fileObject(track('Earlier'), {
       storageId: storage.id,
       objectKey: objectKey('Earlier'),
-      sizeBytes: flac.length,
+      sizeBytes: file.length,
     })
     const filed = await createDeps(testEnv).libraryCatalog.file(track('Filed'), {
       storageId: storage.id,
       key: objectKey('Filed'),
       path: objectKey('Filed'),
-      name: 'Filed.flac',
-      sizeBytes: flac.length,
+      name: `Filed.${format}`,
+      sizeBytes: file.length,
     })
     expect(ranges.length).toBeGreaterThan(0)
 
@@ -571,7 +591,7 @@ describe('built-in Jellyfin server', () => {
       expect(res.status).toBe(200)
       return (await res.json()) as { Id: string; RunTimeTicks?: number; UserData: { Played: boolean } }
     }
-    expect(await read(filed.itemId)).toMatchObject({ RunTimeTicks: 215 * 10_000_000 })
+    expect(await read(filed.itemId)).toMatchObject({ RunTimeTicks: seconds * 10_000_000 })
     const before = await read(earlier.itemId)
     expect(before.RunTimeTicks).toBeUndefined()
     expect((await client.request(`/Users/${userId}/PlayedItems/${before.Id}`, { method: 'POST' })).status).toBe(200)
@@ -591,7 +611,7 @@ describe('built-in Jellyfin server', () => {
 
     expect(await read(earlier.itemId)).toMatchObject({
       Id: before.Id,
-      RunTimeTicks: 215 * 10_000_000,
+      RunTimeTicks: seconds * 10_000_000,
       UserData: { Played: true },
     })
   })
