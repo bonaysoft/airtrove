@@ -506,11 +506,15 @@ function gradeOrder(rules: FulfilmentRules, target: FulfilmentTarget): string[] 
   return rules.video.tiers.filter(Boolean) as string[]
 }
 
+const BIT_DEPTH_SAMPLE_RATE = /\b\d{1,2}\s?-?\s?BITS?\s*\/?\s*\d{2,3}(?:\.\d+)?\s?KHZ\b/
+
 export function musicFormat(title: string): MusicFormat | null {
   const text = title.toUpperCase()
   if (/\bFLAC\b|\bALAC\b|LOSSLESS|无损/.test(text)) return 'flac'
   if (/\b320\s?(K|KBPS)\b|MP3[ ._-]?320/.test(text)) return 'mp3-320'
   if (/\bMP3\b/.test(text)) return 'mp3'
+  if (/\bAAC\b/.test(text)) return null
+  if (BIT_DEPTH_SAMPLE_RATE.test(text)) return 'flac'
   return null
 }
 

@@ -9,6 +9,13 @@ Feature: Indexing
     Then there is no indexer to search, and they are pointed to Admin › Indexing to add one
     And once they add Knaben, searches use it, and a failing or busy Knaben returns no releases instead of an error
 
+  @indexing/music-format-by-depth @unit
+  Scenario: A lossless release named only by its bit depth and sample rate is graded lossless
+    Given album releases named only by a bit depth and a sample rate, such as 24bit/96kHz or 16bit/44.1kHz
+    When the rules grade each release's format
+    Then such a release is graded lossless like one named FLAC, ALAC, lossless or 无损
+    And a release that names a lossy format beside the figure, such as MP3, AAC or 320k, is graded by that lossy format
+
   @indexing/rules-pick @unit
   Scenario: The rules choose the best acceptable release
     Given releases of different tiers, seeders, sizes and names

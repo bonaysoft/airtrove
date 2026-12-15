@@ -180,6 +180,28 @@ describe('fulfilment rules [spec: indexing/rules-pick]', () => {
     expect(ebookFormat('Title')).toBeNull()
   })
 
+  it('grades a release named only by its bit depth and sample rate as lossless [spec: indexing/music-format-by-depth]', () => {
+    const music = { kind: 'music' as const }
+    expect(musicFormat('[1979,01,01] テレサ・テン - 甜蜜蜜 (1979) [24bit/96kHz] (鄧麗君,Teresa Teng)')).toBe('flac')
+    expect(musicFormat('[2025.07.28] テレサ・テン - 君・依然在乎你 [24bit/96kHz]')).toBe('flac')
+    for (const title of [
+      'Album [24Bit 48kHz]',
+      'Album [16bit/44.1kHz]',
+      'Album [24-bit 192kHz]',
+      'Album [24BIT/96KHZ]',
+    ]) {
+      expect(musicFormat(title)).toBe('flac')
+    }
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, music, release('Album [24bit/96kHz]')).accepted).toBe(true)
+    expect(musicFormat('Album [24bit/96kHz] MP3')).toBe('mp3')
+    expect(musicFormat('Album [24bit/96kHz] MP3 320')).toBe('mp3-320')
+    expect(musicFormat('Album [24bit/96kHz] 320k')).toBe('mp3-320')
+    expect(musicFormat('Album [24bit/96kHz] AAC')).toBeNull()
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, music, release('Album [24bit/96kHz] AAC')).reason).toBe(
+      'format-not-wanted',
+    )
+  })
+
   it("chooses an audiobook in the rules' format first, then the other", () => {
     const audiobook = { kind: 'book' as const, bookFormat: 'audiobook' as const }
     const mp3 = release('Author - Title (Audiobook) MP3', { seeders: 80 })
