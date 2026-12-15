@@ -8,6 +8,7 @@ import {
   PROVIDERS,
   refreshLibraryMetadata,
 } from '@server/modules/library'
+import { artistProfile } from '@server/test-support/airmeta-artist'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fileObject } from './library-fixtures'
 
@@ -88,6 +89,7 @@ function airmetaServes(tracks: Track[]) {
   const reads: string[] = []
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
+    if (url.pathname === `/api/music/artists/${ARTIST}`) return Response.json(artistProfile(ARTIST, 'Madonna'))
     if (url.pathname !== `/api/music/albums/${RELEASE_GROUP}`) return new Response('down', { status: 503 })
     reads.push(url.pathname)
     const edition = { mbid: '0b6b4ba0-d36f-47bd-b4ea-6a5b91842d29', title: 'MDNA', date: '2012-03-23' }
@@ -154,10 +156,10 @@ describe('an album whose track list changes edition', () => {
       'B‐Day Song': null,
     })
     expect(held?.album.listedTrackCount).toBe(5)
-    expect(refreshed).toEqual({ refreshed: 1, failed: 0 })
+    expect(refreshed).toEqual({ refreshed: 2, failed: 0 })
     expect(reads).toEqual([`/api/music/albums/${RELEASE_GROUP}`])
 
-    expect(await refreshLibraryMetadata(deps, '', new Date(now + 16 * DAY_MS))).toEqual({ refreshed: 1, failed: 0 })
+    expect(await refreshLibraryMetadata(deps, '', new Date(now + 16 * DAY_MS))).toEqual({ refreshed: 2, failed: 0 })
     const again = await getLibraryAlbum(deps, ALBUM_KEY, links)
     expect(again?.tracks.map((track) => [track.title, track.trackNumber])).toEqual(
       held?.tracks.map((track) => [track.title, track.trackNumber]),

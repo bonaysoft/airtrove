@@ -19,6 +19,7 @@ import {
 import { albumTrackKey } from '@server/modules/library/domain/item-keys'
 import { runJob } from '@server/modules/platform'
 import { reconcileCollections } from '@server/modules/shelf'
+import { artistProfile } from '@server/test-support/airmeta-artist'
 import { bookWork } from '@server/test-support/composed-books'
 import worker from '@server/worker'
 import type { CreatedAppPassword } from '@shared/types/identity'
@@ -1777,29 +1778,7 @@ describe('built-in Jellyfin server', () => {
     ]
     stubUpstreams({}, (url) => {
       const artist = artists.find(({ mbid }) => url.pathname === `/api/music/artists/${mbid}`)
-      return artist
-        ? Response.json({
-            mbid: artist.mbid,
-            requestedId: artist.mbid,
-            name: artist.name,
-            type: 'Group',
-            country: null,
-            disambiguation: null,
-            beginYear: null,
-            endYear: null,
-            genres: [],
-            imageUrl: artist.photo,
-            thumbnailUrl: null,
-            imageSource: artist.photo ? 'deezer' : null,
-            backgroundUrl: null,
-            biography: null,
-            links: { deezerId: null, wikidataId: null },
-            members: [],
-            groups: [],
-            listens: null,
-            degraded: false,
-          })
-        : null
+      return artist ? Response.json(artistProfile(artist.mbid, artist.name, artist.photo)) : null
     })
     const instance = await configureInstance()
     for (const artist of artists) {
