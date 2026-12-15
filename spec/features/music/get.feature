@@ -86,6 +86,13 @@ Feature: Getting music
     And a song the library holds completes the request at once, and one with no confirmed id in any source, or that AirMeta cannot answer for, waits and is asked again
     And a member's own connected account is never used to fetch audio
 
+  @music/get/source-track-cdn-name @unit
+  Scenario: A source song is filed on its requested recording even when its filename is opaque
+    Given a single-song download tied to one verified MusicBrainz recording
+    When the source serves the audio with a CDN filename that does not name the song
+    Then the single audio file is filed under the matching MusicBrainz album and track
+    And an unexpected second audio file or a non-music format is refused
+
   @music/get/album-from-source @unit
   Scenario: An album no indexer has is fetched song by song from the music sources
     Given an approved request for an album that no indexer lists

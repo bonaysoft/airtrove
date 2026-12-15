@@ -29,16 +29,19 @@ export interface Album {
   tracks: AlbumTrack[]
   recordingKey: string | null
   sourceSong?: { title: string; artists: string[] }
+  sourceTrack?: AlbumTrack
 }
 
 export function albumWork(album: Album): ArchiveWork & Album {
+  const { sourceTrack } = album
   return {
     kind: 'album',
     ...album,
     accept: ['audio'],
     duplicates: 'refuse',
     identify(files, directories) {
-      return files.map((file) => identifyTrack(file, album, directories))
+      if (sourceTrack && files.length > 1) return files.map((file) => ({ file, reason: 'duplicate-position' }))
+      return files.map((file) => identifyTrack(file, album, directories, sourceTrack))
     },
   }
 }
@@ -46,13 +49,17 @@ export function albumWork(album: Album): ArchiveWork & Album {
 const DURATION_TOLERANCE_MS = 10_000
 const DURATION_TOLERANCE_SHARE = 0.05
 
-function identifyTrack(file: ArchiveCandidate, album: Album, dirs: ResolvedStorageDirectories): Identified {
+function identifyTrack(
+  file: ArchiveCandidate,
+  album: Album,
+  dirs: ResolvedStorageDirectories,
+  sourceTrack?: AlbumTrack,
+): Identified {
   const left = (reason: LeftOutReason) => ({ file, reason })
   const ext = extensionOf(file.path)
   if (ext === 'm4b') return left('wrong-format')
-  const found = findTrack(file, album)
-  if (typeof found === 'string') return left(found)
-  const track = found
+  const track = sourceTrack ?? findTrack(file, album)
+  if (typeof track === 'string') return left(track)
   if (farFromDuration(file.durationMs, track.durationMs)) return left('duration-mismatch')
   const { discNumber, trackNumber } = track
   const multiDisc = album.tracks.some((t) => t.discNumber !== 1)

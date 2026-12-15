@@ -37,6 +37,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
       const catalog = await library.album(deps, albumKey, album)
       const { tracks } = catalog
       const positions = new Set(tracks.map((track) => `${track.discNumber}/${track.trackNumber}`))
+      const matchingTracks = recordingKey ? tracks.filter((track) => track.recordingKey === recordingKey) : []
       if (
         !tracks.length ||
         positions.size !== tracks.length ||
@@ -50,11 +51,15 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
             track.trackNumber < 1 ||
             track.trackNumber > 999,
         ) ||
-        (recordingKey && tracks.filter((t) => t.recordingKey === recordingKey).length !== 1)
+        (recordingKey && matchingTracks.length !== 1)
       ) {
         throw new NoArchivableFilesError()
       }
       if (!catalog.known) await library.describeAlbum(deps, catalog).catch(() => undefined)
+      const sourceTrack =
+        download.spec.sourceType === 'http' && download.resourceRef === `music-track:${download.resourceKey}`
+          ? matchingTracks[0]
+          : undefined
       return albumWork({
         title: album.title,
         artist: album.artist,
@@ -69,6 +74,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
         tracks,
         recordingKey,
         sourceSong,
+        sourceTrack,
       })
     },
 

@@ -630,6 +630,49 @@ describe('download upload usecases', () => {
     expect(entry.upload.objectKey).toBe('media/Music/Radiohead/OK Computer (1997)/02 - Paranoid Android.flac')
   })
 
+  it('files the single audio response for a source download by its recording [spec: music/get/source-track-cdn-name]', async () => {
+    const { deps, setDownload, getDownload, storageGateway } = await albumDownload()
+    Object.assign(deps, {
+      songsRepo: { findByMediaKey: async () => ({ musicbrainz: { status: 'matched', recordingKey, albumKey } }) },
+    })
+    setDownload({
+      resourceKind: 'music_track',
+      resourceKey: 'netease:track:1',
+      resourceRef: 'music-track:netease:track:1',
+      spec: {
+        ...getDownload().spec,
+        sourceType: 'http',
+        uri: 'https://app.test/api/music/tracks/source-song/content?key=signed',
+        title: 'Radiohead - Paranoid Android.flac',
+      },
+    })
+    const path = 'obj%2Fmusic%2F1b020f853527.flac'
+    const issued = getDownload()
+    setDownload({ resourceRef: 'music-track:netease:track:2' })
+    await expect(manifest(deps, path)).rejects.toBeInstanceOf(NoMatchingFilesError)
+    setDownload({ resourceRef: issued.resourceRef, spec: { ...issued.spec, sourceType: 'magnet' } })
+    await expect(manifest(deps, path)).rejects.toBeInstanceOf(NoMatchingFilesError)
+    setDownload({ spec: issued.spec })
+
+    const entries = await manifest(deps, 'cover.jpg', path)
+    expect(entries).toMatchObject([
+      {
+        sourcePath: path,
+        upload: { fileIdx: 1, objectKey: 'media/Music/Radiohead/OK Computer (1997)/02 - Paranoid Android.flac' },
+      },
+    ])
+    await expect(manifest(deps, path, 'another.flac')).rejects.toMatchObject({
+      leftOutFiles: [
+        { path, reason: 'duplicate-position' },
+        { path: 'another.flac', reason: 'duplicate-position' },
+      ],
+    })
+    await expect(manifest(deps, 'song.m4b')).rejects.toMatchObject({
+      leftOutFiles: [{ path: 'song.m4b', reason: 'wrong-format' }],
+    })
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledOnce()
+  })
+
   async function bookDownload(category: string) {
     const fixture = await createUploadDeps()
     Object.assign(fixture.deps, { libraryCatalog: { describe: vi.fn(async () => undefined) } })
