@@ -6,7 +6,7 @@ export function folderWork(folder: string): ArchiveWork & { folder: string } {
     kind: 'files',
     folder,
     accept: ['video', 'audio', 'book'],
-    duplicates: 'leave-out',
+    duplicates: 'keep-first',
     identify(files, directories) {
       const shelves = [directories.music, directories.ebook, directories.audiobook].map(
         (dir) => `${dir.toLowerCase()}/`,

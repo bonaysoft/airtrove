@@ -296,8 +296,8 @@ describe('one archive pipeline [spec: downloads/tasks/archive-one-pipeline]', ()
     ).toEqual({
       placements: [],
       leftOut: [
-        { path: 'Radiohead - OK Computer/01 - Airbag.mp3', reason: 'duplicate-position' },
         { path: 'Radiohead - OK Computer/01 - Airbag.flac', reason: 'duplicate-position' },
+        { path: 'Radiohead - OK Computer/01 - Airbag.mp3', reason: 'duplicate-position' },
       ],
     })
   })
@@ -557,5 +557,135 @@ describe('an album track named with credits or a version suffix [spec: music/get
         { path: 'Radiohead - OK Computer (1997) [FLAC]/02 - Paranoid Android - Remix.flac', reason: 'no-track-match' },
       ],
     })
+  })
+})
+
+describe('one track claimed by two files [spec: music/get/album-track-claimed-twice]', () => {
+  const catalog: Array<[string, number]> = [
+    ['No Church in the Wild', 272_000],
+    ['Lift Off', 266_000],
+    ['Niggas in Paris', 219_000],
+    ['Otis', 178_000],
+    ['Gotta Have It', 140_000],
+    ['New Day', 272_000],
+    ['That’s My Bitch', 202_000],
+    ['Welcome to the Jungle', 174_000],
+    ['Who Gon Stop Me', 256_000],
+    ['Murder to Excellence', 300_000],
+    ['Made in America', 292_000],
+    ['Why I Love You', 201_000],
+  ]
+  const album = (durations: boolean) =>
+    albumWork({
+      title: 'Watch the Throne',
+      artist: 'Jay‐Z & Kanye West',
+      year: 2011,
+      titles: ['Watch the Throne'],
+      creators: ['Jay‐Z', 'Kanye West'],
+      releaseTitle: 'Jay-Z and Kanye West - Watch The Throne [Deluxe] [2011 - MP3 - 3 ...',
+      tracks: catalog.map(([title, durationMs], i) => ({
+        title,
+        discNumber: 1,
+        trackNumber: i + 1,
+        durationMs: durations ? durationMs : null,
+        recordingKey: null,
+      })),
+      recordingKey: null,
+    })
+  const folder = 'Jay-Z and Kanye West - Watch The Throne [Deluxe] [2011 - MP3 - 320 kbps] [vigoni]'
+  const releaseTags: Array<[string, string, number, number]> = [
+    ['01 No Church in the Wild (featuring Frank Ocean).mp3', 'No Church in the Wild (featuring Frank Ocean)', 1, 273],
+    ['02 Lift Off (featuring Beyonce).mp3', 'Lift Off (featuring Beyonce)', 2, 266],
+    ['03 Niggas in Paris.mp3', 'Niggas in Paris', 3, 219],
+    ['04 Otis (featuring Otis Redding).mp3', 'Otis (featuring Otis Redding)', 4, 178],
+    ['05 Gotta Have It.mp3', 'Gotta Have It', 5, 141],
+    ['06 New Day.mp3', 'New Day', 6, 273],
+    ['07 That’s My Bitch.mp3', 'Thats My Bitch', 7, 203],
+    ['08 Welcome to the Jungle.mp3', 'Welcome to the Jungle', 8, 174],
+    ['09 Who Gon Stop Me.mp3', 'Who Gon Stop Me', 9, 257],
+    ['10 Murder to Excellence.mp3', 'Welcome To The Jungle', 10, 301],
+    ['11 Made in America (featuring Frank Ocean).mp3', 'Made in America (featuring Frank Ocean)', 11, 292],
+    ['12 Why I Love You (featuring Mr Hudson).mp3', 'Why I Love You (featuring Mr Hudson)', 12, 201],
+    ['13 Illest Motherfucker Alive.mp3', 'Illest Motherfucker Alive', 13, 503],
+    ['14 H•A•M.mp3', 'HAM', 14, 276],
+    ['15 Primetime.mp3', 'Primetime', 15, 199],
+    ['16 The Joy (featuring Curtis Mayfield).mp3', 'The Joy (featuring Curtis Mayfield)', 16, 318],
+  ]
+  const downloaded = (durations: boolean): DownloadedFile[] =>
+    releaseTags.map(([name, title, trackNumber, seconds]) => ({
+      ...file(`${folder}/${name}`),
+      tags: {
+        album: 'Watch The Throne',
+        albumArtist: 'Jay-Z & Kanye West',
+        artist: 'Jay-Z and Kanye West',
+        title,
+        discNumber: 1,
+        trackNumber,
+      },
+      ...(durations ? { durationMs: seconds * 1000 } : {}),
+    }))
+  const filed = (plan: ReturnType<typeof planArchive>) =>
+    plan.placements.map((p) => p.sourcePath.slice(folder.length + 1))
+  const leftOut = (plan: ReturnType<typeof planArchive>) =>
+    plan.leftOut.map(({ path, reason }) => [path.slice(folder.length + 1), reason])
+  const bonus = [
+    ['13 Illest Motherfucker Alive.mp3', 'no-track-match'],
+    ['14 H•A•M.mp3', 'no-track-match'],
+    ['15 Primetime.mp3', 'no-track-match'],
+    ['16 The Joy (featuring Curtis Mayfield).mp3', 'no-track-match'],
+  ]
+  const correct = releaseTags
+    .slice(0, 12)
+    .map(([name]) => name)
+    .filter((name) => !name.startsWith('10 '))
+
+  it('leaves out a file whose duration is far from the track its title tag names, and files the rest', () => {
+    const plan = planArchive(downloaded(true), album(true))
+    expect(filed(plan)).toEqual(correct)
+    expect(leftOut(plan)).toEqual(
+      expect.arrayContaining([['10 Murder to Excellence.mp3', 'duration-mismatch'], ...bonus]),
+    )
+    expect(plan.leftOut).toHaveLength(5)
+  })
+
+  it('without durations, leaves out the file whose own track number names another track, and files the rest', () => {
+    const plan = planArchive(downloaded(false), album(false))
+    expect(filed(plan)).toEqual(correct)
+    expect(leftOut(plan)).toEqual(
+      expect.arrayContaining([['10 Murder to Excellence.mp3', 'duplicate-position'], ...bonus]),
+    )
+    expect(plan.leftOut).toHaveLength(5)
+  })
+
+  it('leaves out both files that cannot be told apart, and still files every other track', () => {
+    const twins = downloaded(false).map((f) =>
+      f.path.endsWith('/10 Murder to Excellence.mp3') ? { ...f, tags: { ...f.tags, trackNumber: 8 } } : f,
+    )
+    const plan = planArchive(twins, album(false))
+    expect(filed(plan)).toEqual(correct.filter((name) => !name.startsWith('08 ')))
+    expect(leftOut(plan)).toEqual(
+      expect.arrayContaining([
+        ['08 Welcome to the Jungle.mp3', 'duplicate-position'],
+        ['10 Murder to Excellence.mp3', 'duplicate-position'],
+        ...bonus,
+      ]),
+    )
+    expect(plan.leftOut).toHaveLength(6)
+  })
+
+  it('leaves out both copies of one track when they carry no tags, and files the other track', () => {
+    const plan = planArchive(
+      [
+        file(`${folder}/08 Welcome to the Jungle.mp3`),
+        file(`${folder}/08 Welcome to the Jungle.flac`),
+        file(`${folder}/09 Who Gon Stop Me.mp3`),
+      ],
+      album(false),
+    )
+    expect(filed(plan)).toEqual(['09 Who Gon Stop Me.mp3'])
+    expect(leftOut(plan)).toEqual([
+      ['08 Welcome to the Jungle.mp3', 'duplicate-position'],
+      ['08 Welcome to the Jungle.flac', 'duplicate-position'],
+    ])
   })
 })

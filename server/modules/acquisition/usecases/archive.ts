@@ -38,7 +38,7 @@ export type Identified =
 export interface ArchiveWork {
   readonly kind: 'movie' | 'series' | 'album' | 'book' | 'files'
   readonly accept: readonly FileClass[]
-  readonly duplicates: 'refuse' | 'leave-out'
+  readonly duplicates: 'refuse' | 'keep-first' | 'leave-out-all'
   identify(files: ArchiveCandidate[], directories: ResolvedStorageDirectories): Identified[]
   check?(placed: Array<Extract<Identified, { path: string }>>): LeftOutReason | null
 }
@@ -116,13 +116,21 @@ export function planArchive(
     else candidates.push(candidate)
   }
 
+  const identified = work.identify(candidates, resolveStorageDirectories(directories))
+  const claims = new Map<string, number>()
+  for (const result of identified) {
+    if ('position' in result) claims.set(result.position, (claims.get(result.position) ?? 0) + 1)
+  }
   const placed: Array<Extract<Identified, { path: string }>> = []
   const positions = new Set<string>()
   let refusal: LeftOutReason | null = null
-  for (const result of work.identify(candidates, resolveStorageDirectories(directories))) {
+  for (const result of identified) {
     if ('reason' in result) {
       leftOut.push({ path: result.file.path, reason: result.reason })
-    } else if (positions.has(result.position)) {
+    } else if (
+      positions.has(result.position) ||
+      (work.duplicates === 'leave-out-all' && (claims.get(result.position) ?? 0) > 1)
+    ) {
       if (work.duplicates === 'refuse') refusal = 'duplicate-position'
       leftOut.push({ path: result.file.path, reason: 'duplicate-position' })
     } else {

@@ -35,7 +35,7 @@ export function filmWork(film: Film): ArchiveWork & Film {
     kind: 'movie',
     ...film,
     accept: ['video'],
-    duplicates: 'leave-out',
+    duplicates: 'keep-first',
     identify(files, directories) {
       const results: Identified[] = []
       const features: ArchiveCandidate[] = []
@@ -71,7 +71,7 @@ export function episodesWork(series: Series): ArchiveWork & Series {
     kind: 'series',
     ...series,
     accept: ['video'],
-    duplicates: 'leave-out',
+    duplicates: 'keep-first',
     identify(files, directories) {
       return [...files]
         .sort((a, b) => b.sizeBytes - a.sizeBytes)

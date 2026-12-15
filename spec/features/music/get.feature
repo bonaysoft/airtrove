@@ -53,6 +53,14 @@ Feature: Getting music
     And a file whose duration is far from its track's is left out with that reason
     And a file without tags is identified by its names as before
 
+  @music/get/album-track-claimed-twice @unit
+  Scenario: Two files claiming one track leave out only what cannot be told apart
+    Given an album whose tracks are listed in the catalog
+    When a release downloads in which two files claim the same track, such as one whose title tag names another track
+    Then a file whose duration is far from that track, or whose own track number names another track, is left out and the other is filed on it
+    And two files that cannot be told apart are both left out
+    And every other track of the release is still filed
+
   @music/get/album-filed-with-title-credits @unit
   Scenario: An album track whose name carries a guest credit or a remaster suffix is filed on its track
     Given an album whose tracks are listed in the catalog

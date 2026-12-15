@@ -38,12 +38,35 @@ export function albumWork(album: Album): ArchiveWork & Album {
     kind: 'album',
     ...album,
     accept: ['audio'],
-    duplicates: 'refuse',
+    duplicates: 'leave-out-all',
     identify(files, directories) {
       if (sourceTrack && files.length > 1) return files.map((file) => ({ file, reason: 'duplicate-position' }))
-      return files.map((file) => identifyTrack(file, album, directories, sourceTrack))
+      return yieldToFilesNumberedForTheTrack(files.map((file) => identifyTrack(file, album, directories, sourceTrack)))
     },
   }
+}
+
+type Placed = Extract<Identified, { path: string }>
+
+function yieldToFilesNumberedForTheTrack(results: Identified[]): Identified[] {
+  const claimants = new Map<string, Placed[]>()
+  for (const result of results) {
+    if ('position' in result) claimants.set(result.position, [...(claimants.get(result.position) ?? []), result])
+  }
+  return results.map((result) => {
+    if (!('position' in result) || !numberedElsewhere(result)) return result
+    const rivals = claimants.get(result.position) ?? []
+    return rivals.some((rival) => !numberedElsewhere(rival))
+      ? { file: result.file, reason: 'duplicate-position' }
+      : result
+  })
+}
+
+function numberedElsewhere({ file, position }: Placed): boolean {
+  const trackNumber = file.tags?.trackNumber
+  if (trackNumber === undefined) return false
+  const disc = file.tags?.discNumber ?? Number(position.slice(0, position.indexOf('/')))
+  return `${disc}/${trackNumber}` !== position
 }
 
 const DURATION_TOLERANCE_MS = 10_000
