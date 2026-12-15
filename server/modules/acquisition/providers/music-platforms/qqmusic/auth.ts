@@ -1,16 +1,23 @@
 import { z } from 'zod'
 import { MusicResourceUnavailableError } from '../../../ports'
 import { wechatQrUrl, wechatSignIn } from '../wechat-sign-in'
-import { musicCredentials, QQ_MUSIC_ORIGIN, type QqMusicCredentials, qqMusicCall } from './client'
+import {
+  exchangeQqMusicWechatCode,
+  musicCredentials,
+  QQ_MUSIC_ORIGIN,
+  type QqMusicCredentials,
+  qqMusicCall,
+} from './client'
 
 const QQ_MUSIC_WECHAT_APP = 'wx48db31d50e334801'
 
-const loginResult = z.object({
-  musicid: z.union([z.string(), z.number().int().positive()]).transform(String),
-  musickey: z.string(),
-  keyExpiresIn: z.number().int().positive().optional(),
-})
+const loginFields = z.record(z.string(), z.unknown())
 const profileResult = z.object({ info: z.object({ nick: z.string().trim().min(1) }) })
+
+function normalizeMusicId(value: unknown): string | undefined {
+  if (typeof value !== 'string' && !(typeof value === 'number' && Number.isSafeInteger(value))) return undefined
+  return String(value).replace(/^o?0*/, '')
+}
 
 export async function readQqMusicAccount(account: QqMusicCredentials | null) {
   if (!account) return null
@@ -31,19 +38,42 @@ export async function readQqMusicAccount(account: QqMusicCredentials | null) {
 export const qqMusicAuth = wechatSignIn(
   () => wechatQrUrl(QQ_MUSIC_WECHAT_APP, new URL('/portal/wx_redirect.html?login_type=2', QQ_MUSIC_ORIGIN)),
   async (_callback, code) => {
-    const result = loginResult.safeParse(
-      await qqMusicCall('music.login.LoginServer', 'Login', { code, strAppid: QQ_MUSIC_WECHAT_APP }, null),
+    const { data, cookies } = await exchangeQqMusicWechatCode(code, QQ_MUSIC_WECHAT_APP)
+    const fields = loginFields.safeParse(data).data ?? {}
+    const musicId = [
+      fields.str_musicid,
+      fields.musicid,
+      fields.uin,
+      cookies.get('qqmusic_uin'),
+      cookies.get('wxuin'),
+      cookies.get('uin'),
+    ]
+      .map(normalizeMusicId)
+      .find((value) => musicCredentials.shape.musicId.safeParse(value).success)
+    const musicKey = [fields.musickey, fields.music_key, cookies.get('qm_keyst'), cookies.get('qqmusic_key')].find(
+      (value) => musicCredentials.shape.musicKey.safeParse(value).success,
     )
-    if (!result.success) throw new Error('QQ Music did not establish a session.')
-    const { musicid, musickey, keyExpiresIn } = result.data
+    const lifetime = z
+      .union([z.number(), z.string().regex(/^\d+$/).transform(Number)])
+      .safeParse(fields.keyExpiresIn).data
+    const expiresAt = lifetime && lifetime > 0 ? Date.now() + lifetime * 1000 : null
     const credentials = musicCredentials.safeParse({
-      musicId: musicid,
-      musicKey: musickey,
-      expiresAt: keyExpiresIn ? Date.now() + keyExpiresIn * 1000 : null,
+      musicId,
+      musicKey,
+      expiresAt: expiresAt !== null && Number.isSafeInteger(expiresAt) ? expiresAt : null,
     })
-    if (!credentials.success) throw new Error('QQ Music did not establish a session.')
+    if (!credentials.success) {
+      console.warn(
+        JSON.stringify({
+          event: 'qqmusic.sign-in.credentials-missing',
+          hasMusicId: !!musicId,
+          hasMusicKey: !!musicKey,
+        }),
+      )
+      return { status: 'failed' }
+    }
     const account = await readQqMusicAccount(credentials.data)
-    if (!account) return { status: 'expired' }
+    if (!account) return { status: 'failed' }
     return { status: 'connected', credentials: credentials.data, account }
   },
 )

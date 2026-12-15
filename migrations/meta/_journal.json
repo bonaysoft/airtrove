@@ -162,6 +162,13 @@
       "when": 1797345981758,
       "tag": "20261215144621_request_source_track",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1797348230807,
+      "tag": "20261215152350_connector_login_failure",
+      "breakpoints": true
     }
   ]
 }

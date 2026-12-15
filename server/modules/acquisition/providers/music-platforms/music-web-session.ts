@@ -24,7 +24,7 @@ function matchesHost(host: string, domain: string) {
   return host === domain || host.endsWith(`.${domain}`)
 }
 
-function readLoginCookie(header: string, url: URL): LoginCookie | null {
+export function readLoginCookie(header: string, url: URL): LoginCookie | null {
   const [pair, ...attributes] = header.split(/;\s*/)
   const separator = pair?.indexOf('=') ?? -1
   if (!pair || separator < 1) return null

@@ -562,7 +562,7 @@ export type ConnectorAuthTransition =
       account: ConnectedMusicAccount
     }
   | {
-      status: 'expired'
+      status: 'expired' | 'failed'
     }
 
 export interface MusicPlatformAuth {

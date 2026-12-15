@@ -4428,7 +4428,7 @@ function schemas() {
         id: { type: 'string', format: 'uuid' },
         kind: { type: 'string', description: 'The music service being signed in.' },
         method: { type: 'string' },
-        status: { type: 'string', enum: ['pending', 'connected', 'expired'] },
+        status: { type: 'string', enum: ['pending', 'connected', 'expired', 'failed'] },
         challenge: { anyOf: [{ $ref: '#/components/schemas/ConnectorAuthChallenge' }, { type: 'null' }] },
         expiresAt: dateTime,
         source: { anyOf: [{ $ref: '#/components/schemas/MusicSource' }, { type: 'null' }] },

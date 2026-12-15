@@ -39,6 +39,7 @@ export function QrSignIn({
   const challenge = step?.attempt.challenge
   const showQr = step?.attempt.status === 'pending' && challenge?.type === 'qr'
   const expired = step?.attempt.status === 'expired'
+  const failed = step?.attempt.status === 'failed'
   const error = start.error ?? poll.error
 
   return (
@@ -59,6 +60,11 @@ export function QrSignIn({
         </>
       )}
       {expired ? <p className="text-destructive text-sm">{t('qrCodeExpired')}</p> : null}
+      {failed ? (
+        <p role="alert" className="text-destructive text-sm">
+          {t('qrSignInFailed')}
+        </p>
+      ) : null}
       {error ? <p className="text-destructive text-sm">{error.message}</p> : null}
       {!showQr || error ? (
         <Button
@@ -70,7 +76,7 @@ export function QrSignIn({
           }}
         >
           {start.isPending ? <LoaderCircle data-icon="inline-start" className="animate-spin" /> : null}
-          {t(expired || error ? 'tryAgain' : 'startQrLogin')}
+          {t(expired || failed || error ? 'tryAgain' : 'startQrLogin')}
         </Button>
       ) : null}
     </div>

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MusicResourceUnavailableError, type MusicTrackAvailabilityResult } from '../../../ports'
+import { decodeCookie, readLoginCookie } from '../music-web-session'
 
 const MUSIC_API = 'https://u.y.qq.com/cgi-bin/musicu.fcg'
 export const QQ_MUSIC_ORIGIN = 'https://y.qq.com'
@@ -37,9 +38,38 @@ export async function qqMusicCall(
   param: Record<string, unknown>,
   account: QqMusicCredentials | null,
 ): Promise<unknown> {
+  return (await requestQqMusic(module, method, param, account)).data
+}
+
+export async function exchangeQqMusicWechatCode(code: string, appId: string) {
+  const { data, headers } = await requestQqMusic(
+    'music.login.LoginServer',
+    'Login',
+    { code, strAppid: appId },
+    null,
+    true,
+  )
+  const cookies = new Map<string, string>()
+  const url = new URL(MUSIC_API)
+  for (const header of headers.getSetCookie()) {
+    const cookie = readLoginCookie(header, url)
+    if (cookie?.value && (cookie.expiresAt === null || cookie.expiresAt > Date.now())) {
+      cookies.set(cookie.name, decodeCookie(cookie.value))
+    }
+  }
+  return { data, cookies }
+}
+
+async function requestQqMusic(
+  module: string,
+  method: string,
+  param: Record<string, unknown>,
+  account: QqMusicCredentials | null,
+  webLogin = false,
+) {
   if (account?.expiresAt && account.expiresAt <= Date.now()) throw signedOut()
   const headers = new Headers({
-    'Content-Type': 'application/json',
+    'Content-Type': webLogin ? 'application/x-www-form-urlencoded' : 'application/json',
     Origin: QQ_MUSIC_ORIGIN,
     Referer: `${QQ_MUSIC_ORIGIN}/`,
   })
@@ -52,8 +82,8 @@ export async function qqMusicCall(
   const comm = {
     ct: 24,
     cv: 0,
-    format: 'json',
     tmeLoginType: '1',
+    ...(webLogin ? { tmeAppID: 'qqmusic', platform: 'yqq', g_tk: 5381 } : { format: 'json' }),
     ...(account && { uin: account.musicId, qq: account.musicId, authst: account.musicKey }),
   }
   let response: Response
@@ -79,7 +109,7 @@ export async function qqMusicCall(
   if (failure === 1000 || failure === -10000) throw signedOut(failure)
   if (failure) throw qqMusicUnavailable('provider_error', 'QQ Music refused the request.', failure)
   if (!req) throw qqMusicUnavailable('malformed_response', 'QQ Music returned an unexpected answer.')
-  return req.data
+  return { data: req.data, headers: response.headers }
 }
 
 export function signedOut(code?: number): MusicResourceUnavailableError {

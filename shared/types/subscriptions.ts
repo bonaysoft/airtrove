@@ -97,7 +97,7 @@ export interface ConnectorSummary {
   updatedAt: string
 }
 
-export const CONNECTOR_LOGIN_STATUSES = ['pending', 'connected', 'expired'] as const
+export const CONNECTOR_LOGIN_STATUSES = ['pending', 'connected', 'expired', 'failed'] as const
 export type ConnectorLoginStatus = (typeof CONNECTOR_LOGIN_STATUSES)[number]
 
 export interface ConnectorLoginAttempt {

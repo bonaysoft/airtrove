@@ -63,6 +63,58 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
     })
   })
 
+  it.each([
+    ['web login JSON', rpc({ str_musicid: '1234', musicid: 0, music_key: ACCOUNT.musicKey, keyExpiresIn: '0' })],
+    [
+      'web login cookies',
+      Response.json(
+        { code: 0, req: { code: 0, data: {} } },
+        {
+          headers: [
+            ['Set-Cookie', 'qqmusic_uin=o001234; Domain=.qq.com; Path=/; Secure'],
+            ['Set-Cookie', 'qm_keyst=W_X_test; Domain=.qq.com; Path=/; Secure; HttpOnly'],
+          ],
+        },
+      ),
+    ],
+  ])('connects an approved QR login using credentials from %s', async (_format, response) => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    fetch
+      .mockResolvedValueOnce(new Response(`<img src="/connect/qrcode/${QR_ID}">`))
+      .mockResolvedValueOnce(new Response("window.wx_errcode=405;window.wx_code='fake-code';"))
+      .mockResolvedValueOnce(response)
+      .mockResolvedValueOnce(rpc({ info: { nick: 'Listener' } }))
+    vi.stubGlobal('fetch', fetch)
+    const auth = qqMusicPlatform.accountAuth
+    if (!auth) throw new Error('QQ Music does not have account sign-in.')
+    const started = await auth.start({ method: 'qr', input: {} })
+    if (started.status !== 'pending') throw new Error('Expected a QR challenge.')
+    await expect(auth.continue(started.state, { action: 'poll', input: {} })).resolves.toMatchObject({
+      status: 'connected',
+      credentials: ACCOUNT,
+    })
+    const request = fetch.mock.calls[2]?.[1]
+    expect(new Headers(request?.headers).get('Content-Type')).toBe('application/x-www-form-urlencoded')
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      comm: { tmeAppID: 'qqmusic', tmeLoginType: '1', platform: 'yqq', g_tk: 5381 },
+    })
+  })
+
+  it('ends the confirmed login attempt if QQ Music sends no usable credentials', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    fetch
+      .mockResolvedValueOnce(new Response(`<img src="/connect/qrcode/${QR_ID}">`))
+      .mockResolvedValueOnce(new Response("window.wx_errcode=405;window.wx_code='fake-code';"))
+      .mockResolvedValueOnce(rpc({ musicid: 0, musickey: '' }))
+    vi.stubGlobal('fetch', fetch)
+    const auth = qqMusicPlatform.accountAuth
+    if (!auth) throw new Error('QQ Music does not have account sign-in.')
+    const started = await auth.start({ method: 'qr', input: {} })
+    if (started.status !== 'pending') throw new Error('Expected a QR challenge.')
+    await expect(auth.continue(started.state, { action: 'poll', input: {} })).resolves.toEqual({ status: 'failed' })
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
   it('resolves the complete file for the confirmed MID and sends no session credentials to the CDN', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>()
     fetch

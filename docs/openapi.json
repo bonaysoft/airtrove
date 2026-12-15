@@ -40444,7 +40444,8 @@
             "enum": [
               "pending",
               "connected",
-              "expired"
+              "expired",
+              "failed"
             ]
           },
           "challenge": {

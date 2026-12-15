@@ -186,6 +186,12 @@ Feature: Getting music
     And a song request can use the confirmed QQ Music song MID when the source serves its complete audio file
     And a preview or a file of a different song is refused
 
+  @music/get/qq-music-source-failure @web
+  Scenario: The administrator sees when QQ Music could not finish an approved sign-in
+    Given an administrator has confirmed the QQ Music sign-in in WeChat
+    When QQ Music returns no usable account session
+    Then the music source dialog shows that sign-in failed and lets the administrator generate a new code
+
   @music/get/kugou-music-source @unit
   Scenario: An administrator can connect their Kugou Music account
     Given an administrator with a Kugou Music account linked to WeChat

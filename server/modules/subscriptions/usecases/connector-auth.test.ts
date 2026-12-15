@@ -86,6 +86,33 @@ describe('music source sign-in', () => {
       startMusicSourceSignIn(f.deps, env, 'admin-1', { platform: 'fake-music', method: 'device', input: {} }),
     ).rejects.toThrow('cannot serve as a music source')
   })
+
+  it('returns a failed QR exchange immediately without saving a source or queuing another poll', async () => {
+    const f = loginFixture(
+      fakePlatform({
+        start: async () => ({ status: 'pending', state: { key: 'qr-key' }, challenge: qr }),
+        continue: async () => ({ status: 'failed' }),
+      }),
+    )
+    const started = await startMusicSourceSignIn(f.deps, env, 'admin-1', {
+      platform: 'fake-music',
+      method: 'device',
+      input: {},
+    })
+    await expect(
+      processConnectorLoginPoll(f.deps, env, {
+        type: 'connector_login_poll',
+        userId: 'admin-1',
+        attemptId: started.attempt.id,
+      }),
+    ).resolves.toBeNull()
+    await expect(getMusicSourceSignIn(f.deps, 'admin-1', started.attempt.id)).resolves.toMatchObject({
+      attempt: { status: 'failed', challenge: null },
+      source: null,
+    })
+    expect(f.record()?.stateEncrypted).toBeNull()
+    expect(f.saveSource).not.toHaveBeenCalled()
+  })
 })
 
 describe('connector authentication state machine', () => {

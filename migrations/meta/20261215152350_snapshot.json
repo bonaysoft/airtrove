@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a3ebf1b6-bc4c-4013-89b3-3743bb0dcc22",
-  "prevId": "de2a7570-9ad8-44e3-86b4-1a07367f7e42",
+  "id": "7b61c8ce-f1c6-4391-accd-4fd585e0acd5",
+  "prevId": "a3ebf1b6-bc4c-4013-89b3-3743bb0dcc22",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -608,7 +608,7 @@
         },
         "connector_login_attempts_status_check": {
           "name": "connector_login_attempts_status_check",
-          "value": "\"connector_login_attempts\".\"status\" IN ('pending', 'connected', 'expired')"
+          "value": "\"connector_login_attempts\".\"status\" IN ('pending', 'connected', 'expired', 'failed')"
         }
       }
     },

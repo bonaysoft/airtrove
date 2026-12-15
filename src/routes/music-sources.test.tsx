@@ -102,7 +102,10 @@ describe('Music sources [spec: music/get/sources-set-up]', () => {
     expect(within(row).getByRole('switch', { name: 'Use Netease Cloud Music' })).toBeChecked()
   })
 
-  it('shows the image from the QQ Music sign-in challenge', async () => {
+  it.each([
+    'pending',
+    'failed',
+  ] as const)('shows the %s QQ Music sign-in result [spec: music/get/qq-music-source-failure]', async (status) => {
     const served = serveSources([])
     const imageUrl = 'https://open.weixin.qq.com/connect/qrcode/fake-qq-qr'
     const expiresAt = '2099-01-01T00:00:00.000Z'
@@ -131,7 +134,9 @@ describe('Music sources [spec: music/get/sources-set-up]', () => {
         served.signIns.push(await request.json())
         return HttpResponse.json(attempt, { status: 201 })
       }),
-      http.get('/api/music-source-sign-ins/:id', () => HttpResponse.json(attempt)),
+      http.get('/api/music-source-sign-ins/:id', () =>
+        HttpResponse.json(status === 'failed' ? { ...attempt, status, challenge: null } : attempt),
+      ),
     )
     renderApp('/admin/indexers?tab=sources')
     fireEvent.click((await screen.findAllByRole('button', { name: 'Add music source' }))[0] as HTMLElement)
@@ -139,7 +144,13 @@ describe('Music sources [spec: music/get/sources-set-up]', () => {
     fireEvent.click(await within(dialog).findByRole('button', { name: /QQ Music/ }))
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Generate login QR code' }))
 
-    expect(await within(dialog).findByRole('img')).toHaveAttribute('src', imageUrl)
+    if (status === 'failed') {
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('The scan was confirmed')
+      expect(within(dialog).getByRole('button', { name: 'Try again' })).toBeVisible()
+      expect(within(dialog).queryByText('The QR code expired.')).not.toBeInTheDocument()
+    } else {
+      expect(await within(dialog).findByRole('img')).toHaveAttribute('src', imageUrl)
+    }
     expect(served.signIns).toEqual([{ platform: 'qqmusic', method: 'qr', input: {} }])
   })
 
