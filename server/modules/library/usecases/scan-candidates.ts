@@ -3,14 +3,18 @@ import {
   BookProviderError,
   getBook,
   isbnKey,
+  type MusicSearchBatch,
+  type MusicSearchInput,
   musicSearch,
   musicSearchBatch,
   readBookPage,
   resolveSourceTarget,
 } from '@server/modules/metadata'
+import { parseMusicBrainzArtistKey } from '@shared/media-key'
 import type { StorageScanCollectionType, StorageScanFileCandidate, StorageScanFileGuess } from '@shared/types/library'
+import type { MusicArtistSearchItem } from '@shared/types/metadata'
 import type { StorageDirectories } from '@shared/types/storage'
-import { readIsbn } from '@tftt/airfin-core'
+import { normalizeMatchName, readIsbn } from '@tftt/airfin-core'
 import { folderOf } from '../domain/scan-path'
 import type { ScanGuess } from '../ports'
 import type { LibraryKindDeps, ScanMemo } from './kinds/kind'
@@ -37,7 +41,7 @@ export function scanCandidates(
   const key = candidatesKey(file)
   let found = memo.get(key)
   if (!found) {
-    found = searchCandidates(deps, file)
+    found = searchCandidates(deps, file, memo)
     memo.set(key, found)
   }
   return found
@@ -50,21 +54,15 @@ export async function prefetchCandidates(
 ): Promise<void> {
   const folders = albumFolders(files, memo)
   if (folders.length === 0) return
-  const batch = musicSearchBatch(deps)
-  const pages = await batch.albums(folders.map(({ file }) => albumQuery(file.guess)))
-  const misses = folders.flatMap(({ file }, index) =>
-    !pages[index]?.degraded && pages[index]?.results.length === 0 && file.guess.creator ? [index] : [],
+  const found = await albumMatches(
+    musicSearchBatch(deps),
+    folders.map(({ file }) => file.guess),
+    memo,
   )
-  if (misses.length > 0) {
-    const retried = await batch.albums(misses.map((index) => titleQuery(folders[index]!.file.guess)))
-    misses.forEach((index, position) => {
-      pages[index] = retried[position] ?? null
-    })
-  }
   for (const [index, { key, file }] of folders.entries()) {
-    const page = pages[index]
-    if (page && !page.degraded) {
-      memo.set(key, Promise.resolve(rankScanAlbums(file.guess, page.results)))
+    const candidates = found[index]
+    if (candidates) {
+      memo.set(key, Promise.resolve(candidates))
       continue
     }
     await searchOneFolder(deps, key, file, memo)
@@ -99,7 +97,7 @@ function albumFolders(files: readonly ScannedFile[], memo: ScanMemo): { key: str
 }
 
 async function searchOneFolder(deps: LibraryKindDeps, key: string, file: ScannedFile, memo: ScanMemo): Promise<void> {
-  const found = searchCandidates(deps, file)
+  const found = searchCandidates(deps, file, memo)
   memo.set(key, found)
   try {
     await found
@@ -108,31 +106,132 @@ async function searchOneFolder(deps: LibraryKindDeps, key: string, file: Scanned
   }
 }
 
-async function searchCandidates(deps: LibraryKindDeps, file: ScannedFile): Promise<StorageScanFileCandidate[]> {
+async function searchCandidates(
+  deps: LibraryKindDeps,
+  file: ScannedFile,
+  memo?: ScanMemo,
+): Promise<StorageScanFileCandidate[]> {
   const { guess } = file
-  if (file.collectionType === 'music') return albumCandidates(deps, guess)
+  if (file.collectionType === 'music') return albumCandidates(deps, guess, memo)
   if (file.collectionType === 'books') return bookCandidates(deps, file.path, guess)
   if (!guess.title.trim()) return []
   const results = await deps.mediaProvider.search(await resolveSourceTarget(deps, 'tmdb'), guess.title)
   return rankScanCandidates(guess, file.collectionType, results)
 }
 
-function albumQuery(guess: StorageScanFileGuess) {
-  const query = { q: guess.title, page: 1, pageSize: SEARCH_SIZE }
+function albumQuery(guess: StorageScanFileGuess): MusicSearchInput {
+  const query = titleQuery(guess)
   return guess.creator ? { ...query, artist: guess.creator } : query
 }
 
-function titleQuery(guess: StorageScanFileGuess) {
+function titleQuery(guess: StorageScanFileGuess): MusicSearchInput {
   return { q: guess.title, page: 1, pageSize: SEARCH_SIZE }
 }
 
-async function albumCandidates(deps: LibraryKindDeps, guess: StorageScanFileGuess) {
+async function albumCandidates(deps: LibraryKindDeps, guess: StorageScanFileGuess, memo?: ScanMemo) {
   if (!guess.title.trim()) return []
   const search = musicSearch(deps)
-  let page = await search.albums(albumQuery(guess))
-  if (!page.degraded && page.results.length === 0 && guess.creator) page = await search.albums(titleQuery(guess))
-  if (page.degraded) throw new Error('Incomplete album search.')
-  return rankScanAlbums(guess, page.results)
+  const reads: MusicSearchBatch = {
+    albums: (inputs) =>
+      Promise.all(
+        inputs.map(async (input) => {
+          const page = await search.albums(input)
+          if (page.degraded) throw new Error('Incomplete album search.')
+          return page
+        }),
+      ),
+    artists: (names) =>
+      Promise.all(
+        names.map(async (name) => {
+          const found = await search.artists(name)
+          if (found.degraded) throw new Error('Incomplete artist search.')
+          return found
+        }),
+      ),
+  }
+  const [found] = await albumMatches(reads, [guess], memo)
+  return found ?? []
+}
+
+type Page = Awaited<ReturnType<MusicSearchBatch['albums']>>[number]
+const answered = (page: Page | undefined): page is NonNullable<Page> => Boolean(page && !page.degraded)
+
+async function albumMatches(
+  reads: MusicSearchBatch,
+  guesses: readonly StorageScanFileGuess[],
+  memo?: ScanMemo,
+): Promise<(StorageScanFileCandidate[] | null)[]> {
+  const pages = await reads.albums(guesses.map(albumQuery))
+  const empty = pages.map((page) => answered(page) && page.results.length === 0)
+  const found = guesses.map((guess, index) => {
+    const page = pages[index]
+    return answered(page) ? rankScanAlbums(guess, page.results) : null
+  })
+
+  const unconfirmed = guesses.flatMap((guess, index) =>
+    guess.creator && found[index] && !found[index].some((candidate) => candidate.best) ? [index] : [],
+  )
+  const artists = await artistIds(
+    reads,
+    unconfirmed.map((index) => guesses[index]!.creator!),
+    memo,
+  )
+  const scoped = unconfirmed.flatMap((index) => {
+    const artist = artists.get(guesses[index]!.creator!)
+    if (artist === undefined) found[index] = null
+    return artist ? [{ index, artistMbid: artist }] : []
+  })
+  if (scoped.length > 0) {
+    const scopedPages = await reads.albums(
+      scoped.map(({ index, artistMbid }) => ({ ...titleQuery(guesses[index]!), artistMbid })),
+    )
+    scoped.forEach(({ index }, position) => {
+      const page = scopedPages[position]
+      if (!answered(page)) found[index] = null
+      else if (page.results.length > 0) {
+        found[index] = rankScanAlbums(guesses[index]!, page.results)
+        empty[index] = false
+      }
+    })
+  }
+
+  const misses = guesses.flatMap((guess, index) => (guess.creator && found[index] && empty[index] ? [index] : []))
+  if (misses.length > 0) {
+    const retried = await reads.albums(misses.map((index) => titleQuery(guesses[index]!)))
+    misses.forEach((index, position) => {
+      const page = retried[position]
+      found[index] = answered(page) ? rankScanAlbums(guesses[index]!, page.results) : null
+    })
+  }
+  return found
+}
+
+async function artistIds(
+  reads: MusicSearchBatch,
+  names: readonly string[],
+  memo?: ScanMemo,
+): Promise<Map<string, string | null | undefined>> {
+  const known = memo?.artists ?? new Map<string, string | null>()
+  if (memo) memo.artists = known
+  const unknown = [...new Set(names)].filter((name) => !known.has(name))
+  if (unknown.length > 0) {
+    const pages = await reads.artists(unknown)
+    unknown.forEach((name, index) => {
+      const page = pages[index]
+      if (page && !page.degraded) known.set(name, artistNamed(name, page.items))
+    })
+  }
+  return new Map(names.map((name) => [name, known.get(name)]))
+}
+
+function artistNamed(name: string, artists: readonly MusicArtistSearchItem[]): string | null {
+  const wanted = normalizeMatchName(name)
+  const artist = artists.find((item) =>
+    [item.name, ...(item.names ?? []).map(({ value }) => value)].some(
+      (written) => normalizeMatchName(written) === wanted,
+    ),
+  )
+  return artist ? parseMusicBrainzArtistKey(artist.mediaKey) : null
 }
 
 async function bookCandidates(

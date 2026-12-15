@@ -445,6 +445,9 @@ describe('Knaben indexer and TMDB dual-connection configuration', () => {
               {
                 releaseGroup,
                 title: 'Kind of Blue',
+                names: [],
+                aliases: [],
+                disambiguation: null,
                 artist: 'Miles Davis',
                 artists: [],
                 firstReleaseDate: '1959',

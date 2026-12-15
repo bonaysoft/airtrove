@@ -483,6 +483,20 @@ export function catalogSchemas() {
       properties: {
         mediaKey: { type: 'string', description: '`musicbrainz:artist:<mbid>`; request it to follow the artist.' },
         name: { type: 'string' },
+        names: {
+          type: 'array',
+          description: "The artist's other writings and aliases, as the catalog gives them.",
+          items: {
+            type: 'object',
+            required: ['value'],
+            properties: {
+              value: { type: 'string' },
+              locale: { type: ['string', 'null'] },
+              primary: { type: ['boolean', 'null'] },
+              source: { type: 'string' },
+            },
+          },
+        },
         type: { type: ['string', 'null'] },
         country: { type: ['string', 'null'] },
         disambiguation: { type: ['string', 'null'] },

@@ -4,6 +4,7 @@ dist
 .dev.vars
 .dev.vars.e2e-*
 server/worker-configuration.d.ts
+server/modules/metadata/gateways/airmeta-openapi.d.ts
 *.local
 coverage
 .playwright-cli

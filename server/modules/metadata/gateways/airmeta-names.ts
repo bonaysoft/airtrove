@@ -1,4 +1,10 @@
+import type { CatalogName, MusicAlias } from '@shared/types/metadata'
 import { z } from 'zod'
+import type { components } from './airmeta-openapi'
+
+export function readsAirMeta<Spec>() {
+  return <S extends z.ZodType>(schema: S & (Spec extends z.input<S> ? unknown : never)): S => schema
+}
 
 export const catalogNames = z
   .array(
@@ -10,3 +16,29 @@ export const catalogNames = z
     }),
   )
   .optional()
+
+export const musicBrainzAliases = readsAirMeta<components['schemas']['MusicBrainzAlias'][]>()(
+  z.array(
+    z.object({
+      name: z.string(),
+      locale: z.string().nullable(),
+      primary: z.boolean().nullable(),
+      type: z.string().nullable(),
+    }),
+  ),
+)
+
+type Aliases = z.infer<typeof musicBrainzAliases>
+
+export function musicAliases(aliases: Aliases): MusicAlias[] {
+  return aliases.map(({ name, locale, primary, type }) => ({ name, locale, primary: primary ?? false, type }))
+}
+
+export function namesWithAliases(names: readonly CatalogName[], aliases: Aliases): CatalogName[] {
+  const known = new Set(names.map(({ value }) => value))
+  const added = aliases.filter(({ name }) => !known.has(name) && known.add(name))
+  return [
+    ...names,
+    ...added.map(({ name, locale, primary }) => ({ value: name, locale, primary, source: 'musicbrainz' })),
+  ]
+}

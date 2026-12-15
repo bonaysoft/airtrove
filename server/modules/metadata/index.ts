@@ -24,6 +24,8 @@ export {
   type MusicChartQuery,
   type MusicCountryChartQuery,
   MusicProviderError,
+  type MusicSearchBatch,
+  type MusicSearchInput,
   type PlatformTrackIdMap,
   type RecordingEvidence,
   type RecordingPlatformTracks,

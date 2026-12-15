@@ -109,6 +109,8 @@ const composedAlbum = {
   requestedId: RELEASE_GROUP,
   releaseGroup: RELEASE_GROUP,
   title: okComputer.title,
+  aliases: [],
+  disambiguation: null,
   artist: 'Radiohead',
   artists: [{ mbid: ARTIST, name: 'Radiohead', joinPhrase: '' }],
   firstReleaseDate: okComputer.date,

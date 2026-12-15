@@ -238,6 +238,7 @@ export interface MusicTrack {
 export interface MusicArtistSearchItem {
   mediaKey: string
   name: string
+  names?: CatalogName[]
   type: string | null
   country: string | null
   disambiguation: string | null

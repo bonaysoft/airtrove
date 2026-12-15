@@ -1,9 +1,4 @@
-import type {
-  CatalogName,
-  MusicAlbumSearchItem,
-  MusicArtistSearchItem,
-  MusicSongSearchItem,
-} from '@shared/types/metadata'
+import type { MusicAlbumSearchItem, MusicArtistSearchItem, MusicSongSearchItem } from '@shared/types/metadata'
 import {
   type ComposedMultiSearch,
   type MetadataCloud,
@@ -18,48 +13,23 @@ import {
   type RecordingQuery,
 } from '../ports'
 import { bookPageSchema } from './airmeta-books'
+import { namesWithAliases } from './airmeta-names'
+import type { components, paths } from './airmeta-openapi'
 import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
 
-interface Artwork {
-  imageUrl: string | null
-  thumbnailUrl: string | null
-  fallbackImageUrl: string | null
-}
-
-interface Album extends Artwork {
-  releaseStatuses?: string[]
-  releaseGroup: string
-  title: string
-  names?: CatalogName[]
-  artist: string
-  artists: { mbid: string | null; name: string; names?: CatalogName[] }[]
-  firstReleaseDate: string | null
-  primaryType: string | null
-  secondaryTypes: string[]
-}
-
-interface Artist extends Omit<MusicArtistSearchItem, 'mediaKey' | 'photoUrl'> {
-  mbid: string
-  imageUrl: string | null
-  thumbnailUrl: string | null
-}
-
-interface Song extends Artwork {
-  recording: string
-  title: string
-  names?: CatalogName[]
-  isrcs?: string[]
-  artists: { mbid: string | null; name: string; names?: CatalogName[] }[]
-  length: number | null
-  disambiguation: string | null
-  album: { releaseGroup: string; title: string; year: string | null } | null
-}
+type SearchItem = components['schemas']['MusicSearchPage']['items'][number]
+type Album = Extract<SearchItem, { releaseGroup: string }>
+type Artist = Extract<SearchItem, { mbid: string }>
+type Song = Extract<SearchItem, { recording: string }>
+type AlbumFilters = NonNullable<paths['/api/music/albums']['get']['parameters']['query']>
 
 interface SearchPage<T> {
   items: T[]
-  pagination: { page: number; total: number; totalPages: number }
+  pagination: Pick<components['schemas']['Pagination'], 'page' | 'total' | 'totalPages'>
   degraded: boolean
 }
+
+const ARTIST_PAGE_SIZE = 20
 
 function albumKey(id: string) {
   return `musicbrainz:release-group:${id}`
@@ -74,19 +44,19 @@ function mapAlbum(item: Album): MusicAlbumSearchItem {
     releaseGroupMbid: item.releaseGroup,
     releaseStatuses: item.releaseStatuses,
     title: item.title,
-    names: item.names,
+    names: namesWithAliases(item.names, item.aliases),
     artist: item.artist || null,
     artists: item.artists.map(({ mbid, name, names }) => ({ id: mbid, name, names, joinPhrase: '' })),
-    firstReleaseDate: item.firstReleaseDate,
-    releaseDate: item.firstReleaseDate,
+    firstReleaseDate: item.firstReleaseDate ?? null,
+    releaseDate: item.firstReleaseDate ?? null,
     releaseYear: item.firstReleaseDate?.slice(0, 4) ?? null,
-    primaryType: item.primaryType,
-    secondaryTypes: item.secondaryTypes,
+    primaryType: item.primaryType ?? null,
+    secondaryTypes: item.secondaryTypes ?? [],
     country: null,
-    disambiguation: null,
+    disambiguation: item.disambiguation,
     coverArt: {
-      frontUrl: item.imageUrl ?? item.fallbackImageUrl,
-      frontThumbnailUrl: item.thumbnailUrl ?? item.imageUrl ?? item.fallbackImageUrl,
+      frontUrl: item.imageUrl ?? item.fallbackImageUrl ?? null,
+      frontThumbnailUrl: item.thumbnailUrl ?? item.imageUrl ?? item.fallbackImageUrl ?? null,
       backUrl: null,
       backThumbnailUrl: null,
     },
@@ -95,12 +65,15 @@ function mapAlbum(item: Album): MusicAlbumSearchItem {
 
 function albumQuery(input: MusicSearchInput): URLSearchParams {
   const query = new URLSearchParams({ page: String(input.page), pageSize: String(input.pageSize) })
-  const filters = {
+  const filters: Record<keyof AlbumFilters, string | undefined> = {
     q: [input.q, input.title].filter(Boolean).join(' ') || (input.genre || input.year ? undefined : input.artist),
     artistName: input.artist,
+    artistMbid: input.artistMbid,
     genre: input.genre,
     year: input.year,
     type: input.releaseType,
+    page: undefined,
+    pageSize: undefined,
   }
   for (const [name, value] of Object.entries(filters)) if (value) query.set(name, value)
   return query
@@ -116,11 +89,15 @@ function albumPage({ items, pagination, degraded }: SearchPage<Album>): MusicSea
   }
 }
 
-function mapArtist({ mbid, imageUrl, thumbnailUrl, ...artist }: Artist): MusicArtistSearchItem {
+function mapArtist(artist: Artist): MusicArtistSearchItem {
   return {
-    ...artist,
-    mediaKey: `musicbrainz:artist:${mbid}`,
-    photoUrl: thumbnailUrl ?? imageUrl,
+    mediaKey: `musicbrainz:artist:${artist.mbid}`,
+    name: artist.name,
+    names: artist.names,
+    type: artist.type,
+    country: artist.country,
+    disambiguation: artist.disambiguation,
+    photoUrl: artist.thumbnailUrl ?? artist.imageUrl ?? null,
   }
 }
 
@@ -134,7 +111,7 @@ function mapSong(item: Song): MusicSongSearchItem {
     album: item.album
       ? { mediaKey: albumKey(item.album.releaseGroup), title: item.album.title, releaseYear: item.album.year }
       : null,
-    coverUrl: item.thumbnailUrl ?? item.imageUrl ?? item.fallbackImageUrl,
+    coverUrl: item.thumbnailUrl ?? item.imageUrl ?? item.fallbackImageUrl ?? null,
   }
 }
 
@@ -175,7 +152,8 @@ export function createAirMetaMusicSearch(origin = AIRMETA_ORIGIN, fetchImpl: typ
       return albumPage(await read<Album>('albums', albumQuery(input), options))
     },
     async artists(q: string, options?: MetadataReadOptions) {
-      const { items, degraded } = await read<Artist>('artists', new URLSearchParams({ q, pageSize: '20' }), options)
+      const query = new URLSearchParams({ q, pageSize: String(ARTIST_PAGE_SIZE) })
+      const { items, degraded } = await read<Artist>('artists', query, options)
       return { items: items.map(mapArtist), degraded }
     },
     async recordings(input: RecordingQuery, page: number, options?: MetadataReadOptions) {
@@ -231,6 +209,18 @@ export function createAirMetaMusicAlbumBatch(
         answers = await cloud.batch(reads, options)
       }
       return answers.map((answer) => (answer.status === 200 ? albumPage(answer.body as SearchPage<Album>) : null))
+    },
+    async artists(names, options) {
+      const reads: MetadataRead[] = names.map((q) => ({
+        provider: 'music',
+        path: `artists?${new URLSearchParams({ q, pageSize: String(ARTIST_PAGE_SIZE) })}`,
+      }))
+      const answers = await cloud.batch(reads, options)
+      return answers.map((answer) => {
+        if (answer.status !== 200) return null
+        const { items, degraded } = answer.body as SearchPage<Artist>
+        return { items: items.map(mapArtist), degraded }
+      })
     },
   }
 }

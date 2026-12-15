@@ -39,6 +39,7 @@ export interface LibraryKindReads {
 export type ScanMemo = Map<string, Promise<StorageScanFileCandidate[]>> & {
   recordingRetryAt?: number
   albums?: Map<string, ReturnType<LibraryKindReads['musicAlbum']>>
+  artists?: Map<string, string | null>
 }
 
 export type FileSource =

@@ -88,6 +88,8 @@ function airmeta(providers: string[], profile: (url: URL) => Response | undefine
             {
               releaseGroup: ALBUM_MBID,
               title: 'OK Computer',
+              aliases: [],
+              disambiguation: null,
               artist: 'Radiohead',
               primaryType: 'Album',
               secondaryTypes: [],
@@ -146,6 +148,8 @@ describe('artist page profile', () => {
             {
               releaseGroup: ALBUM_MBID,
               title: 'OK Computer',
+              aliases: [],
+              disambiguation: null,
               artist: 'Radiohead',
               primaryType: 'Album',
               secondaryTypes: [],
@@ -227,6 +231,8 @@ describe('artist page profile', () => {
     const release = (id: string, title: string, kind: Record<string, unknown>) => ({
       releaseGroup: id,
       title,
+      aliases: [],
+      disambiguation: null,
       artist: 'Radiohead',
       primaryType: 'Album',
       secondaryTypes: [],

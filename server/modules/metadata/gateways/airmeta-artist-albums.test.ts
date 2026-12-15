@@ -2,16 +2,19 @@ import { MetadataBusyError } from '@server/kernel/errors'
 import { describe, expect, it, vi } from 'vitest'
 import { MusicProviderError } from '../ports'
 import { createAirMetaArtistAlbums } from './airmeta-artist-albums'
+import type { components } from './airmeta-openapi'
 
 const origin = 'https://airmeta.test'
 const mbid = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
 const kidA = 'b1392450-e666-3926-a536-22c65f834433'
-const discography = {
+const discography: components['schemas']['ArtistAlbums'] = {
   artist: { mbid, name: 'Radiohead', imageUrl: 'https://cdn.test/radiohead.jpg', deezerId: '399' },
   items: [
     {
       releaseGroup: kidA,
       title: 'Kid A',
+      aliases: [{ name: 'KID A', locale: null, primary: null, type: 'Search hint' }],
+      disambiguation: 'studio album',
       primaryType: 'Album',
       secondaryTypes: [],
       appearance: false,
@@ -27,6 +30,8 @@ const discography = {
     {
       releaseGroup: 'c3a58e2b-4b9c-3a8d-9a8e-2f1c8c1b3d10',
       title: 'Airbag / How Am I Driving?',
+      aliases: [],
+      disambiguation: null,
       primaryType: 'EP',
       secondaryTypes: [],
       appearance: false,
@@ -42,6 +47,8 @@ const discography = {
     {
       releaseGroup: '5d5c1f7c-4a7b-4f43-9a55-3f0f6b8c3f11',
       title: 'I Might Be Wrong: Live Recordings',
+      aliases: [],
+      disambiguation: null,
       primaryType: 'Album',
       secondaryTypes: ['Live'],
       appearance: false,
@@ -57,6 +64,8 @@ const discography = {
     {
       releaseGroup: '6e6d2f8d-5b8c-4054-8b66-4f1f7c9d4a22',
       title: 'Help!',
+      aliases: [],
+      disambiguation: null,
       primaryType: null,
       secondaryTypes: ['Compilation'],
       appearance: true,
@@ -70,6 +79,7 @@ const discography = {
       deezer: null,
     },
   ],
+  pagination: { page: 1, pageSize: 500, total: 4, totalPages: 1 },
 }
 
 describe('AirMeta artist albums', () => {

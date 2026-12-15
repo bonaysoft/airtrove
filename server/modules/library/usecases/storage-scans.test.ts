@@ -88,9 +88,11 @@ const PLACEMENT = { collection: 'movies' as const, items: [] }
 
 type AlbumSearch = (input: { q?: string; artist?: string }) => Promise<unknown>
 
+const noArtists = async (names: readonly string[]) => names.map(() => ({ items: [], degraded: false }))
 const batched = (albums: AlbumSearch) => ({
   albums: async (inputs: readonly { q?: string; artist?: string }[]) =>
     Promise.all(inputs.map((input) => albums(input))),
+  artists: noArtists,
 })
 
 afterEach(() => {
@@ -982,7 +984,10 @@ describe('storage scans', () => {
         'Airtrove/Music/Radiohead/OK Computer/02 Paranoid Android.flac',
         'Airtrove/Music/Nobody/Unknown Album/01 Song.flac',
       ],
-      { composedMusicSearch: { albums, artists: vi.fn(), songs: vi.fn() }, musicSearchBatch: { albums: albumsBatch } },
+      {
+        composedMusicSearch: { albums, artists: vi.fn(), songs: vi.fn() },
+        musicSearchBatch: { albums: albumsBatch, artists: noArtists },
+      },
     )
 
     expect(scan).toMatchObject({ addedCount: 2, unidentifiedCount: 1, failedCount: 0 })

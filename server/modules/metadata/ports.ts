@@ -417,6 +417,7 @@ export class MusicProviderError extends Error {
 export interface MusicSearchInput {
   q?: string
   artist?: string
+  artistMbid?: string
   title?: string
   genre?: string
   releaseType?: 'album' | 'ep' | 'single'
@@ -456,6 +457,10 @@ export interface ComposedMusicSearch {
 
 export interface MusicSearchBatch {
   albums(inputs: readonly MusicSearchInput[], options?: MetadataReadOptions): Promise<(MusicSearchPage | null)[]>
+  artists(
+    names: readonly string[],
+    options?: MetadataReadOptions,
+  ): Promise<(MusicSearchResults<MusicArtistSearchItem> | null)[]>
 }
 
 export interface MultiSearchInput {

@@ -2,7 +2,8 @@ import { buildMusicBrainzMediaKey as key, parseMusicBrainzMediaKey } from '@shar
 import type { MusicMedium, MusicReleaseSummary } from '@shared/types/metadata'
 import { z } from 'zod'
 import { type MusicDetailProvider, type MusicProvider, MusicProviderError } from '../ports'
-import { catalogNames } from './airmeta-names'
+import { catalogNames, musicAliases, musicBrainzAliases, readsAirMeta } from './airmeta-names'
+import type { components } from './airmeta-openapi'
 import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
 
 const str = z.string().nullable()
@@ -24,34 +25,38 @@ const detail = images.extend({
   fallbackImageUrl: str,
   coverSource: z.enum(['deezer', 'caa']).nullable().optional(),
 })
-const album = detail.extend({
-  releaseGroup: z.string(),
-  title: z.string(),
-  names: catalogNames,
-  artist: z.string(),
-  artists: z.array(credit),
-  firstReleaseDate: str,
-  primaryType: str,
-  secondaryTypes: z.array(z.string()),
-  genres: z.array(z.string()),
-  preferredRelease: release.nullable(),
-  editions: z.array(edition),
-  backImageUrl: str,
-  discs: z.array(z.object({ discNumber: num, title: str, format: str })),
-  tracks: z.array(
-    z.object({
-      position: num,
-      discNumber: num,
-      title: z.string(),
-      names: catalogNames,
-      artists: z.array(credit).optional(),
-      recording: z.string(),
-      length: num,
-      number: str.optional(),
-      isrcs: z.array(z.string()).optional(),
-    }),
-  ),
-})
+const album = readsAirMeta<components['schemas']['Album']>()(
+  detail.extend({
+    releaseGroup: z.string(),
+    title: z.string(),
+    names: catalogNames,
+    aliases: musicBrainzAliases,
+    disambiguation: str,
+    artist: z.string(),
+    artists: z.array(credit),
+    firstReleaseDate: str,
+    primaryType: str,
+    secondaryTypes: z.array(z.string()),
+    genres: z.array(z.string()),
+    preferredRelease: release.nullable(),
+    editions: z.array(edition),
+    backImageUrl: str,
+    discs: z.array(z.object({ discNumber: num, title: str, format: str })),
+    tracks: z.array(
+      z.object({
+        position: num,
+        discNumber: num,
+        title: z.string(),
+        names: catalogNames,
+        artists: z.array(credit).optional(),
+        recording: z.string(),
+        length: num,
+        number: str.optional(),
+        isrcs: z.array(z.string()).optional(),
+      }),
+    ),
+  }),
+)
 const recording = detail.extend({
   recording: z.string(),
   title: z.string(),
@@ -228,13 +233,13 @@ export function createAirMetaMusicDetail(
         country: preferred?.country ?? null,
         primaryType: value.primaryType,
         secondaryTypes: value.secondaryTypes,
-        disambiguation: null,
+        disambiguation: value.disambiguation,
         coverArt: cover(value, value.backImageUrl),
         releaseMbid: preferred?.mbid ?? null,
         preferredRelease: preferred && asEdition(preferred),
         releases: value.editions.map(asEdition),
         barcode: preferred?.barcode ?? null,
-        aliases: [],
+        aliases: musicAliases(value.aliases),
         formats: preferred?.formats ?? [],
         media: [...mediaByDisc.values()],
         genres: value.genres,

@@ -1,5 +1,5 @@
 import { MetadataBusyError } from '@server/kernel/errors'
-import { MusicProviderError } from '@server/modules/metadata'
+import { type ComposedMusicSearch, MusicProviderError, type MusicSearchInput } from '@server/modules/metadata'
 import { createAirMetaBooks } from '@server/modules/metadata/gateways/airmeta-books'
 import {
   createAirMetaMusicAlbumBatch,
@@ -51,6 +51,7 @@ const files = [
 ]
 
 const keyOf = (file: ScannedFile) => `music:${folderOf(file.path)}/`
+const noArtist = (_name: string) => ({ items: [], degraded: false })
 
 function depsWith({
   batched,
@@ -60,8 +61,11 @@ function depsWith({
   albums: (input: { q?: string; artist?: string }) => Promise<unknown>
 }) {
   const deps = {
-    composedMusicSearch: { albums: vi.fn(albums), artists: vi.fn(), songs: vi.fn() },
-    musicSearchBatch: { albums: vi.fn(batched) },
+    composedMusicSearch: { albums: vi.fn(albums), artists: vi.fn(noArtist), songs: vi.fn() },
+    musicSearchBatch: {
+      albums: vi.fn(batched),
+      artists: vi.fn(async (names: readonly string[]) => names.map(noArtist)),
+    },
   }
   return deps
 }
@@ -76,6 +80,8 @@ describe('scan candidate prefetch [spec: library/scan-music-and-books]', () => {
       releaseGroup: 'rg',
       title: 'Still Fantasy',
       names: names('依然范特西'),
+      aliases: [],
+      disambiguation: null,
       artist: 'Jay Chou',
       artists: [{ mbid: 'artist', name: 'Jay Chou', names: names('周杰倫') }],
     }
@@ -162,7 +168,10 @@ describe('scan candidate prefetch [spec: library/scan-music-and-books]', () => {
               items: [
                 {
                   releaseGroup: new URL(path, 'https://airmeta.test').searchParams.get('q'),
-                  title: 'Album',
+                  title: new URL(path, 'https://airmeta.test').searchParams.get('q'),
+                  names: [],
+                  aliases: [],
+                  disambiguation: null,
                   artist: 'Artist',
                   artists: [{ mbid: 'artist', name: 'Artist' }],
                   firstReleaseDate: '1997-05-21',
@@ -254,5 +263,145 @@ describe('scan candidate prefetch [spec: library/scan-music-and-books]', () => {
     const deps = depsWith({ batched: async () => [null], albums: async () => Promise.reject(busy) })
 
     await expect(prefetchCandidates(libraryDeps(deps), [files[0]!], new Map())).rejects.toBe(busy)
+  })
+})
+
+describe('album folders named by another name of the artist or album [spec: library/scan-album-by-catalog-names]', () => {
+  const jayChou = 'a223958d-5c56-4b2c-a30a-87e357bc121b'
+  const beatles = 'b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d'
+  const pagination = (total: number) => ({ page: 1, pageSize: 10, total, totalPages: 1 })
+  const writing = (value: string) => ({ value, locale: null, primary: null, source: 'musicbrainz' })
+  const artistRow = (mbid: string, name: string, others: string[]) => ({
+    mbid,
+    name,
+    names: [name, ...others].map(writing),
+    type: 'Person',
+    country: null,
+    disambiguation: null,
+  })
+  const albumRow = (
+    releaseGroup: string,
+    title: string,
+    credit: { mbid: string; name: string; others: string[] },
+    aliases: string[] = [],
+  ) => ({
+    releaseGroup,
+    title,
+    names: [writing(title)],
+    aliases: aliases.map((name) => ({ name, locale: 'fr', primary: false, type: 'Release group name' })),
+    disambiguation: null,
+    artist: credit.name,
+    artists: [{ mbid: credit.mbid, name: credit.name, names: [credit.name, ...credit.others].map(writing) }],
+    releaseStatuses: ['Official'],
+    primaryType: 'album',
+    secondaryTypes: [],
+    firstReleaseDate: '2001-09-14',
+  })
+  const jay = { mbid: jayChou, name: '周杰倫', others: ['周杰伦', 'Jay Chou'] }
+  const theBeatles = { mbid: beatles, name: 'The Beatles', others: [] }
+  const artists: Record<string, ReturnType<typeof artistRow>[]> = {
+    'Jay Chou': [
+      artistRow('5f6ab0a1-0000-4000-8000-000000000001', 'Jay', []),
+      artistRow(jayChou, '周杰倫', jay.others),
+    ],
+    'The Beatles': [artistRow(beatles, 'The Beatles', [])],
+    Nobody: [artistRow('5f6ab0a1-0000-4000-8000-000000000002', 'Somebody', [])],
+  }
+  const scoped: Record<string, ReturnType<typeof albumRow>[]> = {
+    [`${jayChou}:范特西`]: [albumRow('rg-fantasy', '范特西', jay)],
+    [`${beatles}:Le Double Blanc`]: [albumRow('rg-white', 'The Beatles', theBeatles, ['Le Double Blanc'])],
+    [`${beatles}:Le Disque Rouge`]: [albumRow('rg-white', 'The Beatles', theBeatles, ['Le Double Blanc'])],
+  }
+
+  function airMeta() {
+    const reads: string[] = []
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input))
+      reads.push(`${url.pathname}?${url.searchParams}`)
+      const q = url.searchParams.get('q') ?? ''
+      if (url.pathname === '/api/music/artists') {
+        const items = artists[q] ?? []
+        return Response.json({ items, pagination: pagination(items.length), degraded: false })
+      }
+      const mbid = url.searchParams.get('artistMbid')
+      const items = mbid ? (scoped[`${mbid}:${q}`] ?? []) : []
+      return Response.json({ items, external: [], pagination: pagination(items.length), degraded: false })
+    })
+    const deps = { composedMusicSearch: createAirMetaMusicSearch('https://airmeta.test', fetch) }
+    return { deps: deps as unknown as LibraryKindDeps, reads }
+  }
+
+  it('files a folder that credits the artist by an alias on that artist’s album', async () => {
+    const { deps, reads } = airMeta()
+
+    expect(await scanCandidates(deps, musicFile('Jay Chou/范特西/01.flac', guess('范特西', 'Jay Chou')))).toMatchObject(
+      [{ best: true, reason: 'title_and_creator', album: { releaseGroupMbid: 'rg-fantasy', artist: '周杰倫' } }],
+    )
+    expect(reads).toEqual([
+      '/api/music/albums?page=1&pageSize=10&q=%E8%8C%83%E7%89%B9%E8%A5%BF&artistName=Jay+Chou',
+      '/api/music/artists?q=Jay+Chou&pageSize=20',
+      `/api/music/albums?page=1&pageSize=10&q=%E8%8C%83%E7%89%B9%E8%A5%BF&artistMbid=${jayChou}`,
+    ])
+  })
+
+  it('files a folder that names the album by one of its aliases', async () => {
+    const { deps } = airMeta()
+
+    expect(
+      await scanCandidates(
+        deps,
+        musicFile('The Beatles/Le Double Blanc/01.flac', guess('Le Double Blanc', 'The Beatles')),
+      ),
+    ).toMatchObject([{ best: true, album: { releaseGroupMbid: 'rg-white', title: 'The Beatles' } }])
+  })
+
+  it('keeps unidentified a folder whose title is neither a title nor an alias of the artist’s albums', async () => {
+    const { deps, reads } = airMeta()
+
+    const found = await scanCandidates(
+      deps,
+      musicFile('The Beatles/Le Disque Rouge/01.flac', guess('Le Disque Rouge', 'The Beatles')),
+    )
+
+    expect(found).toMatchObject([{ best: false, album: { releaseGroupMbid: 'rg-white' } }])
+    expect(reads).toContain(`/api/music/albums?page=1&pageSize=10&q=Le+Disque+Rouge&artistMbid=${beatles}`)
+  })
+
+  it('searches by title alone when the credited name is none of the catalog artist’s names', async () => {
+    const { deps, reads } = airMeta()
+
+    expect(await scanCandidates(deps, musicFile('Nobody/Song/01.flac', guess('Song', 'Nobody')))).toEqual([])
+    expect(reads).toEqual([
+      '/api/music/albums?page=1&pageSize=10&q=Song&artistName=Nobody',
+      '/api/music/artists?q=Nobody&pageSize=20',
+      '/api/music/albums?page=1&pageSize=10&q=Song',
+    ])
+  })
+
+  it('looks each credited name up once for a page of folders, in one batch', async () => {
+    const { deps: single } = airMeta()
+    const search = (single as unknown as { composedMusicSearch: ComposedMusicSearch }).composedMusicSearch
+    const batch = {
+      albums: vi.fn(async (inputs: readonly MusicSearchInput[]) =>
+        Promise.all(inputs.map((input) => search.albums(input))),
+      ),
+      artists: vi.fn(async (names: readonly string[]) => Promise.all(names.map((name) => search.artists(name)))),
+    }
+    const deps = { ...single, musicSearchBatch: batch } as unknown as LibraryKindDeps
+    const folders = [
+      musicFile('The Beatles/Le Double Blanc/01.flac', guess('Le Double Blanc', 'The Beatles')),
+      musicFile('The Beatles/Le Disque Rouge/01.flac', guess('Le Disque Rouge', 'The Beatles')),
+    ]
+    const memo: ScanMemo = new Map()
+
+    await prefetchCandidates(deps, folders, memo)
+
+    expect(batch.artists.mock.calls).toEqual([[['The Beatles']]])
+    expect(batch.albums.mock.calls.map(([inputs]) => inputs.map(({ artistMbid }) => artistMbid))).toEqual([
+      [undefined, undefined],
+      [beatles, beatles],
+    ])
+    expect(await memo.get(keyOf(folders[0]!))).toMatchObject([{ best: true, album: { releaseGroupMbid: 'rg-white' } }])
+    expect(await memo.get(keyOf(folders[1]!))).toMatchObject([{ best: false }])
   })
 })

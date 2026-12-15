@@ -2,36 +2,42 @@ import { buildMusicBrainzMediaKey } from '@shared/media-key'
 import { z } from 'zod'
 import type { ArtistAlbumsProvider } from '../ports'
 import { MusicProviderError } from '../ports'
+import { musicBrainzAliases, namesWithAliases, readsAirMeta } from './airmeta-names'
+import type { components } from './airmeta-openapi'
 import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
 
 const nullableUrl = z.string().url().nullable()
-const discography = z.object({
-  artist: z.object({
-    mbid: z.string().uuid(),
-    name: z.string(),
-    imageUrl: nullableUrl,
-    deezerId: z.string().nullable(),
+const discography = readsAirMeta<components['schemas']['ArtistAlbums']>()(
+  z.object({
+    artist: z.object({
+      mbid: z.string().uuid(),
+      name: z.string(),
+      imageUrl: nullableUrl,
+      deezerId: z.string().nullable(),
+    }),
+    items: z
+      .array(
+        z.object({
+          releaseGroup: z.string().uuid(),
+          title: z.string(),
+          aliases: musicBrainzAliases,
+          disambiguation: z.string().nullable(),
+          primaryType: z.string().nullable(),
+          secondaryTypes: z.array(z.string()),
+          appearance: z.boolean(),
+          listenCount: z.number().int().nonnegative().nullable(),
+          firstReleaseDate: z.string().nullable(),
+          artist: z.string(),
+          imageUrl: nullableUrl,
+          thumbnailUrl: nullableUrl,
+          fallbackImageUrl: nullableUrl,
+          coverSource: z.literal('deezer').nullable(),
+          deezer: z.object({ albumId: z.string() }).nullable(),
+        }),
+      )
+      .max(500),
   }),
-  items: z
-    .array(
-      z.object({
-        releaseGroup: z.string().uuid(),
-        title: z.string(),
-        primaryType: z.string().nullable(),
-        secondaryTypes: z.array(z.string()),
-        appearance: z.boolean(),
-        listenCount: z.number().int().nonnegative().nullable(),
-        firstReleaseDate: z.string().nullable(),
-        artist: z.string(),
-        imageUrl: nullableUrl,
-        thumbnailUrl: nullableUrl,
-        fallbackImageUrl: nullableUrl,
-        coverSource: z.literal('deezer').nullable(),
-        deezer: z.object({ albumId: z.string() }).nullable(),
-      }),
-    )
-    .max(500),
-})
+)
 
 export function createAirMetaArtistAlbums(
   origin = AIRMETA_ORIGIN,
@@ -67,6 +73,7 @@ export function createAirMetaArtistAlbums(
           mbid: item.releaseGroup,
           releaseGroupMbid: item.releaseGroup,
           title: item.title,
+          names: namesWithAliases([], item.aliases),
           artist: item.artist,
           artists: [],
           firstReleaseDate: item.firstReleaseDate,
@@ -77,7 +84,7 @@ export function createAirMetaArtistAlbums(
           secondaryTypes: item.secondaryTypes,
           appearance: item.appearance,
           listenCount: item.listenCount,
-          disambiguation: null,
+          disambiguation: item.disambiguation,
           coverArt: {
             frontUrl: item.imageUrl,
             frontThumbnailUrl: item.thumbnailUrl ?? item.imageUrl,

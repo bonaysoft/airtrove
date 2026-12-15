@@ -96,6 +96,8 @@ async function startOutsideServices(
         requestedId: RELEASE_GROUP,
         releaseGroup: RELEASE_GROUP,
         title: 'OK Computer',
+        aliases: [],
+        disambiguation: null,
         artist: 'Radiohead',
         artists: [{ mbid: ARTIST, name: 'Radiohead', joinPhrase: '' }],
         firstReleaseDate: '1997-05-21',

@@ -126,6 +126,14 @@ Feature: Library
     And chapters such as "Dune/01.mp3" and "Dune/02.mp3" stay together
     And a file its names do not settle is kept unidentified with the title and artist or author they give
 
+  @library/scan-album-by-catalog-names @unit
+  Scenario: A scan files an album the folder names by another name of the artist or the album
+    Given an album folder that credits the artist by one of the artist's other names, such as "Jay Chou/范特西" for the catalog's 周杰倫, or names the album by one of its aliases
+    When an administrator scans the storage and the folder's names find no album
+    Then the scan finds the artist the credited name belongs to and searches only that artist's albums, by title or alias
+    And the folder is filed on the album whose title or alias matches it
+    And a folder whose title matches neither a title nor an alias of that artist's albums stays unidentified
+
   @library/standalone-recording @api
   Scenario: A song can enter the library without making an album available
     Given a stored song whose album cannot be confirmed

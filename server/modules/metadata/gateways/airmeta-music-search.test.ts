@@ -5,13 +5,24 @@ import {
   createAirMetaMusicAlbumBatch,
   createAirMetaMusicSearch,
 } from './airmeta-music-search'
+import type { components } from './airmeta-openapi'
 import { createMetadataCloud } from './metadata-cloud'
+
+type SearchAlbum = Extract<components['schemas']['MusicSearchPage']['items'][number], { releaseGroup: string }>
 
 const origin = 'https://airmeta.test'
 const thumb = 'https://cdn.test/art.jpg'
 const fallback = 'https://covers.test/front.jpg'
-const artist = { mbid: 'artist', name: 'Artist' }
+const artist = { mbid: 'artist', name: 'Artist', names: [] }
 const album = { releaseGroup: 'album', title: 'Album', year: '2002' }
+const searchAlbum = (fields: Pick<SearchAlbum, 'releaseGroup' | 'title'> & Partial<SearchAlbum>): SearchAlbum => ({
+  names: [],
+  aliases: [],
+  disambiguation: null,
+  artist: '',
+  artists: [],
+  ...fields,
+})
 const pagination = { page: 2, total: 31, totalPages: 2 }
 
 describe('AirMeta composed music search', () => {
@@ -21,10 +32,13 @@ describe('AirMeta composed music search', () => {
       .mockResolvedValueOnce(
         Response.json({
           items: [
-            {
-              ...album,
+            searchAlbum({
+              releaseGroup: 'album',
+              title: 'Album',
               releaseStatuses: ['Official'],
               names: [{ value: 'Another spelling', locale: 'en', primary: false, source: 'airmeta' }],
+              aliases: [{ name: 'Album (Remastered)', locale: null, primary: null, type: 'Search hint' }],
+              disambiguation: 'remaster',
               artists: [artist],
               artist: 'Artist',
               firstReleaseDate: '2002-03-07',
@@ -32,7 +46,7 @@ describe('AirMeta composed music search', () => {
               imageUrl: null,
               thumbnailUrl: null,
               fallbackImageUrl: fallback,
-            },
+            }),
           ],
           pagination,
           degraded: true,
@@ -59,7 +73,11 @@ describe('AirMeta composed music search', () => {
           provider: 'musicbrainz',
           resourceType: 'release-group',
           releaseStatuses: ['Official'],
-          names: [{ value: 'Another spelling', locale: 'en', primary: false, source: 'airmeta' }],
+          names: [
+            { value: 'Another spelling', locale: 'en', primary: false, source: 'airmeta' },
+            { value: 'Album (Remastered)', locale: null, primary: null, source: 'musicbrainz' },
+          ],
+          disambiguation: 'remaster',
           artist: 'Artist',
           artists: [{ id: 'artist', name: 'Artist', joinPhrase: '' }],
           releaseDate: '2002-03-07',
@@ -138,17 +156,17 @@ describe('AirMeta composed multi search', () => {
       Response.json({
         albums: {
           items: [
-            {
-              ...album,
+            searchAlbum({
+              releaseGroup: 'album',
+              title: 'Album',
               artists: [artist],
-              artist: '',
               firstReleaseDate: null,
               primaryType: 'album',
               secondaryTypes: [],
               imageUrl: thumb,
               thumbnailUrl: null,
               fallbackImageUrl: fallback,
-            },
+            }),
           ],
           pagination,
           degraded: false,
@@ -257,7 +275,7 @@ describe('AirMeta composed multi search', () => {
 describe('AirMeta batched album search', () => {
   const page = (title: string) => ({
     items: [
-      {
+      searchAlbum({
         releaseGroup: `group-${title}`,
         title,
         artists: [artist],
@@ -268,7 +286,7 @@ describe('AirMeta batched album search', () => {
         imageUrl: null,
         thumbnailUrl: null,
         fallbackImageUrl: null,
-      },
+      }),
     ],
     pagination: { page: 1, total: 1, totalPages: 1 },
     degraded: false,
@@ -351,6 +369,54 @@ describe('AirMeta batched album search', () => {
       `${origin}/api/lookup/batch-reads`,
       `${origin}/api/lookup/batch-reads`,
     ])
+  })
+
+  it('reads artist searches in the same batch, with each artist’s other names [spec: library/scan-album-by-catalog-names]', async () => {
+    const jay = {
+      mbid: 'a223958d-5c56-4b2c-a30a-87e357bc121b',
+      name: '周杰倫',
+      names: [{ value: 'Jay Chou', locale: 'en', primary: true, source: 'musicbrainz' }],
+      type: 'Person',
+      country: 'TW',
+      disambiguation: null,
+      platforms: [{ source: 'netease', id: '6452' }],
+    }
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
+      Response.json(
+        {
+          responses: [
+            { status: 200, etag: null, maxAge: 0, body: { items: [jay], pagination, degraded: false } },
+            { status: 502, etag: null, maxAge: 0, body: null },
+          ],
+        },
+        { status: 201 },
+      ),
+    )
+    const batch = createAirMetaMusicAlbumBatch(createMetadataCloud(origin, fetch))
+
+    expect(await batch.artists(['Jay Chou', 'Nobody'])).toEqual([
+      {
+        degraded: false,
+        items: [
+          {
+            mediaKey: `musicbrainz:artist:${jay.mbid}`,
+            name: '周杰倫',
+            names: jay.names,
+            type: 'Person',
+            country: 'TW',
+            disambiguation: null,
+            photoUrl: null,
+          },
+        ],
+      },
+      null,
+    ])
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
+      requests: [
+        { path: '/api/music/artists?q=Jay+Chou&pageSize=20' },
+        { path: '/api/music/artists?q=Nobody&pageSize=20' },
+      ],
+    })
   })
 
   it('leaves every search unread when the batch is refused again, so the caller can read them one at a time', async () => {

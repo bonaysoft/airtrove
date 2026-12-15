@@ -188,6 +188,9 @@ function stubCatalogs(override?: (path: string) => Response | undefined, rowCoun
   const albums = Array.from({ length: rowCount }, (_, i) => ({
     releaseGroup: mbid(i + 1),
     title: `Album ${i}`,
+    names: [],
+    aliases: [],
+    disambiguation: null,
     primaryType: 'album',
     secondaryTypes: [],
     firstReleaseDate: '2020',
