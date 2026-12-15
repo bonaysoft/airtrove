@@ -1316,8 +1316,8 @@ function sessionQueryParameters(operationId: string): object[] {
         description: 'Only the songs of albums of this genre.',
       },
       {
-        ...queryParameter('recordingKeys', { type: 'string' }),
-        description: 'Only the songs of these recordings: up to 100 MusicBrainz recording media keys, comma-separated.',
+        ...queryParameter('songKeys', { type: 'string' }),
+        description: 'Only these songs: up to 100 AirMeta song keys (`airmeta:song:<id>`), comma-separated.',
       },
     ],
     listCalendarEntries: [
@@ -2320,11 +2320,13 @@ function schemas() {
     },
     MusicCatalogSummary: {
       type: 'object',
-      required: ['mediaKey', 'provider', 'resourceType', 'title', 'artists', 'coverArt'],
+      required: ['mediaKey', 'resourceType', 'title', 'artists', 'coverArt'],
       properties: {
-        mediaKey: { type: 'string' },
-        provider: { type: 'string', const: 'musicbrainz' },
-        resourceType: { type: 'string', enum: ['release-group', 'release', 'recording'] },
+        mediaKey: {
+          type: 'string',
+          description: "`airmeta:album:<id>`, `airmeta:song:<id>` or an edition's `musicbrainz:release:<mbid>`.",
+        },
+        resourceType: { type: 'string', enum: ['album', 'edition', 'song'] },
         title: { type: 'string' },
         artist: nullableString,
         artists: {
@@ -2345,11 +2347,8 @@ function schemas() {
             backThumbnailUrl: nullableString,
           },
         },
-        mbid: { type: 'string' },
-        releaseGroupMbid: { type: 'string' },
-        recordingMbid: nullableString,
+        albumId: { type: 'string', description: 'The AirMeta album id.' },
         releaseMediaKey: { type: 'string' },
-        releaseMbid: { type: 'string' },
         albumTitle: nullableString,
         firstReleaseDate: nullableString,
         releaseYear: nullableString,
@@ -3733,7 +3732,7 @@ function schemas() {
     LibraryAlbum: {
       type: 'object',
       additionalProperties: false,
-      description: 'An album the drive holds, named by MusicBrainz.',
+      description: 'An album the drive holds, named by AirMeta.',
       required: [
         'mediaKey',
         'title',
@@ -3749,10 +3748,10 @@ function schemas() {
         'addedAt',
       ],
       properties: {
-        mediaKey: { type: 'string', pattern: '^musicbrainz:release-group:' },
+        mediaKey: { type: 'string', pattern: '^airmeta:album:' },
         title: { type: 'string' },
         artist: { type: ['string', 'null'] },
-        artistKey: { type: ['string', 'null'], pattern: '^musicbrainz:artist:' },
+        artistKey: { type: ['string', 'null'], pattern: '^airmeta:artist:' },
         releaseYear: { type: ['string', 'null'] },
         coverUrl: { type: ['string', 'null'], format: 'uri' },
         genres: { type: 'array', items: { type: 'string' } },
@@ -3780,7 +3779,7 @@ function schemas() {
       description: 'An artist with albums in the drive.',
       required: ['artistKey', 'name', 'albumCount', 'trackCount', 'coverUrl'],
       properties: {
-        artistKey: { type: ['string', 'null'], pattern: '^musicbrainz:artist:' },
+        artistKey: { type: ['string', 'null'], pattern: '^airmeta:artist:' },
         name: { type: 'string' },
         albumCount: { type: 'integer', minimum: 1 },
         trackCount: { type: 'integer', minimum: 0 },
@@ -3794,7 +3793,7 @@ function schemas() {
       description: 'A song the drive holds, played in the browser through its stream address.',
       oneOf: [
         { properties: { albumKey: { type: 'string' }, albumTitle: { type: 'string' } } },
-        { properties: { albumKey: { type: 'null' }, recordingKey: { type: 'string' } } },
+        { properties: { albumKey: { type: 'null' }, songKey: { type: 'string' } } },
       ],
       required: [
         'id',
@@ -3806,7 +3805,7 @@ function schemas() {
         'discNumber',
         'trackNumber',
         'title',
-        'recordingKey',
+        'songKey',
         'durationMs',
         'format',
         'bitDepth',
@@ -3819,7 +3818,7 @@ function schemas() {
         id: libraryFileId,
         albumKey: {
           type: ['string', 'null'],
-          pattern: '^musicbrainz:release-group:',
+          pattern: '^airmeta:album:',
           description: 'Null for a standalone recording, which does not count towards any album.',
         },
         albumTitle: {
@@ -3832,7 +3831,7 @@ function schemas() {
         discNumber: { type: 'integer', minimum: 0 },
         trackNumber: { type: ['integer', 'null'], minimum: 0 },
         title: { type: 'string' },
-        recordingKey: { type: ['string', 'null'] },
+        songKey: { type: ['string', 'null'] },
         durationMs: { type: ['integer', 'null'], minimum: 0 },
         format: { type: 'string', examples: ['flac', 'mp3'] },
         bitDepth: {
@@ -3884,7 +3883,7 @@ function schemas() {
     LibraryBook: {
       type: 'object',
       additionalProperties: false,
-      description: 'A book the drive holds, named by Open Library, with the formats it is held in.',
+      description: 'A book the drive holds, named by AirMeta, with the formats it is held in.',
       required: [
         'mediaKey',
         'title',
@@ -3897,7 +3896,7 @@ function schemas() {
         'addedAt',
       ],
       properties: {
-        mediaKey: { type: 'string', pattern: '^(?:openlibrary:work:|isbn:book:|doubanbook:book:)' },
+        mediaKey: { type: 'string', pattern: '^airmeta:book:' },
         title: { type: 'string' },
         authorIds: { type: 'array', items: { type: 'string' } },
         authorRefs: { type: 'array', items: { type: 'object' } },
@@ -4042,7 +4041,7 @@ function schemas() {
       type: 'object',
       additionalProperties: false,
       description:
-        "A song's lyrics: from a sidecar .lrc beside its file, from its tags, or from AirMeta by its MusicBrainz recording. Synced lyrics are LRC; plain lyrics are text.",
+        "A song's lyrics: from a sidecar .lrc beside its file, from its tags, or from AirMeta by its AirMeta song. Synced lyrics are LRC; plain lyrics are text.",
       required: ['source', 'synced', 'text'],
       properties: {
         source: { type: 'string', enum: ['sidecar', 'tags', 'netease', 'qqmusic', 'kugou', 'kuwo', 'lrclib'] },
@@ -6112,8 +6111,7 @@ function schemas() {
     },
     StorageScanCollection: collection('#/components/schemas/StorageScan'),
     StorageScanFileMatch: {
-      description:
-        'The TMDB film, the episode of a TMDB series, the MusicBrainz album (release group) or the book a file is.',
+      description: 'The TMDB film, the episode of a TMDB series, the AirMeta album or the book a file is.',
       oneOf: [
         {
           type: 'object',
@@ -6493,7 +6491,7 @@ function schemas() {
           minLength: 1,
           maxLength: 300,
           description:
-            "For songs, use a MusicBrainz recording or a matched track from one of the caller's music lists. Both request the recording.",
+            "For songs, use an AirMeta song or an identified track from one of the caller's music lists. Both request the AirMeta song.",
         },
         seasonNumber: {
           type: 'integer',
@@ -7741,8 +7739,7 @@ function subscriptionPaths() {
     name: 'subjectKey',
     in: 'path',
     required: true,
-    description:
-      'The followed media key: `musicbrainz:artist:*`, `openlibrary:author:*`, `doubanbook:author:*`, or `tmdb:tv:*`.',
+    description: 'The followed media key: `airmeta:artist:*`, `airmeta:author:*`, or `tmdb:tv:*`.',
     schema: { type: 'string', minLength: 1, maxLength: 300 },
   }
   const common = { tags: ['subscriptions'], security: sessionSecurity }
@@ -9041,7 +9038,7 @@ const SONG_TRACK_REQUIRED = [
   'coverUrl',
   'durationSeconds',
   'held',
-  'musicbrainz',
+  'identity',
 ] as const
 
 function songTrackProperties() {
@@ -9056,7 +9053,7 @@ function songTrackProperties() {
       properties: {
         mediaKey: {
           type: ['string', 'null'],
-          description: "The album's MusicBrainz address, when the song is matched.",
+          description: "The album's AirMeta address, when the song is identified.",
         },
         title: { type: 'string' },
       },
@@ -9064,10 +9061,11 @@ function songTrackProperties() {
     coverUrl: { type: ['string', 'null'], format: 'uri' },
     durationSeconds: { type: ['integer', 'null'], minimum: 0 },
     held: { type: 'boolean', description: 'Whether the library holds the song itself.' },
-    musicbrainz: {
+    identity: {
       type: 'string',
       enum: ['matched', 'not_found', 'pending'],
-      description: 'Whether the song is matched to a MusicBrainz recording.',
+      description:
+        'Whether AirMeta has identified the song: matched to an AirMeta song, not_found when AirMeta knows no song for it, pending while it has not been asked or was busy.',
     },
   }
 }

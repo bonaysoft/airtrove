@@ -43,7 +43,7 @@ export function createBookLibraryKind(reads: Pick<LibraryKindReads, 'book'>): Bo
       if (!isbn && stored && namesDownloadedBook(path, stored.title, stored.creators))
         return { collection: 'books', items: [{ key }] }
       details = await reads.book(deps, mediaKey)
-      if (isbn && mediaKey !== `isbn:book:${isbn}` && !details.isbnCandidates.includes(isbn)) return null
+      if (isbn && !details.isbnCandidates.includes(isbn)) return null
       const authors = [...details.authors, ...creditNames(details.authorRefs ?? [])]
       const aliases = [
         ...details.aliases,
@@ -98,7 +98,14 @@ export function createBookLibraryKind(reads: Pick<LibraryKindReads, 'book'>): Bo
     },
 
     async refresh(deps, item) {
-      await deps.libraryCatalog.refreshCard(item.key, await readBookCard(deps, item.mediaKey))
+      const details = await reads.book(deps, item.mediaKey)
+      const own = bookKey(details.mediaKey, item.key.type === 'AudioBook' ? 'audiobook' : 'ebook')
+      const filed = item.key.type !== 'Season' && item.key.type !== 'Episode' ? item.key : null
+      const externalIds =
+        own && own.type !== 'Season' && own.type !== 'Episode' && own.externalId !== filed?.externalId
+          ? [{ provider: own.provider, externalId: own.externalId }]
+          : []
+      await deps.libraryCatalog.refreshCard(item.key, { ...bookCard(details), externalIds })
     },
 
     read(deps, mediaKey) {

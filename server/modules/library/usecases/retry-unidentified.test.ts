@@ -167,7 +167,8 @@ describe('retrying unidentified files', () => {
 
   it('rechecks track names on retry, including versions and artist credits [spec: library/retry-unidentified]', async () => {
     const album = {
-      releaseGroupMbid: 'b1392450-e666-3926-a536-22c65f834433',
+      mediaKey: 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433',
+      albumId: 'mb-b1392450-e666-3926-a536-22c65f834433',
       title: 'Still Fantasy',
       names: [{ value: '依然范特西' }],
       artist: 'Jay Chou',
@@ -189,6 +190,8 @@ describe('retrying unidentified files', () => {
       musicDetail: {
         album: async () => ({
           ...album,
+          idAliases: [],
+          musicbrainzReleaseGroup: null,
           preferredRelease: {},
           coverArt: {},
           media: [{ position: 1, tracks: [{ position: 1, title: '夜的第七章', lengthMs: null }] }],
@@ -200,7 +203,7 @@ describe('retrying unidentified files', () => {
           albumKey,
           artistKey: null,
           tracks: [
-            { discNumber: 1, trackNumber: 1, title: 'Nine Inch Nails - Intro', recordingKey: null, durationMs: null },
+            { discNumber: 1, trackNumber: 1, title: 'Nine Inch Nails - Intro', songKey: null, durationMs: null },
           ],
         }),
       },
@@ -256,7 +259,14 @@ describe('retrying unidentified files', () => {
     const read = async (kind: string) => {
       if (kind === 'work') return bookWork()
       return {
-        items: [bookWork(), bookWork({ work: 'OL2W', authors: [{ id: null, name: 'Another Writer' }] })],
+        items: [
+          bookWork(),
+          bookWork({
+            airmetaId: 'ol-OL2W',
+            work: 'OL2W',
+            authors: [{ airmetaId: null, id: null, name: 'Another Writer' }],
+          }),
+        ],
         pagination: { page: 1, pageSize: 10, total: 2, totalPages: 1 },
       }
     }
@@ -275,8 +285,14 @@ describe('retrying unidentified files', () => {
     const read = async (_kind: string, _path: string, params: URLSearchParams) => {
       const items =
         params.get('q') === '1984 George Orwell'
-          ? [bookWork({ title: '1984', authors: [{ id: null, name: 'George Orwell' }], firstPublishYear: 1949 })]
-          : [bookWork({ work: 'OL2W', title: 'George Orwell' })]
+          ? [
+              bookWork({
+                title: '1984',
+                authors: [{ airmetaId: null, id: null, name: 'George Orwell' }],
+                firstPublishYear: 1949,
+              }),
+            ]
+          : [bookWork({ airmetaId: 'ol-OL2W', work: 'OL2W', title: 'George Orwell' })]
       return { items, pagination: { page: 1, pageSize: 10, total: items.length, totalPages: 1 } }
     }
     Object.assign(deps, { scannedFiles, composedBooks: { read } })
@@ -329,7 +345,14 @@ describe('retrying unidentified files', () => {
       const [title, name] = params.get('q')!.split(' ')
       const work = name ? 'OL4W' : title === 'Dune' ? 'OL1W' : title === 'Foundation' ? 'OL2W' : 'OL3W'
       return {
-        items: [bookWork({ title, work, authors: name ? [{ id: null, name }] : [] })],
+        items: [
+          bookWork({
+            airmetaId: `ol-${work}`,
+            title,
+            work,
+            authors: name ? [{ airmetaId: null, id: null, name }] : [],
+          }),
+        ],
         pagination: { page: 1, pageSize: 10, total: 1, totalPages: 1 },
       }
     })
@@ -344,7 +367,7 @@ describe('retrying unidentified files', () => {
       'Spoken vault',
     ])
     expect(vi.mocked(deps.libraryCatalog.file).mock.calls.map(([placement]) => placement.items[0]?.key)).toMatchObject(
-      ['OL1W', 'OL2W', 'OL3W', 'OL3W', 'OL4W'].map((externalId) => ({ type: 'AudioBook', externalId })),
+      ['OL1W', 'OL2W', 'OL3W', 'OL3W', 'OL4W'].map((work) => ({ type: 'AudioBook', externalId: `ol-${work}` })),
     )
   })
 

@@ -27,7 +27,7 @@ export interface Album {
   releaseTitle: string
   artist: string
   tracks: AlbumTrack[]
-  recordingKey: string | null
+  songKey: string | null
   sourceSong?: { title: string; artists: string[] }
   sourceTrack?: AlbumTrack
 }
@@ -120,13 +120,13 @@ function trackArtists(album: Album): string[] {
 }
 
 function recordingOf(album: Album): { key: string; title: string } | undefined {
-  return album.recordingKey && album.sourceSong ? { key: album.recordingKey, title: album.sourceSong.title } : undefined
+  return album.songKey && album.sourceSong ? { key: album.songKey, title: album.sourceSong.title } : undefined
 }
 
 function trackByTags(tags: AlbumTags, album: Album): AlbumTrack | LeftOutReason {
-  if (!album.recordingKey && !tagsNameAlbum(tags, album)) return 'tags-not-album'
+  if (!album.songKey && !tagsNameAlbum(tags, album)) return 'tags-not-album'
   const track = placeTaggedAudio(tags, album.tracks, { artists: trackArtists(album), recording: recordingOf(album) })
-  if (!track || (album.recordingKey && track.recordingKey !== album.recordingKey)) return 'no-track-match'
+  if (!track || (album.songKey && track.songKey !== album.songKey)) return 'no-track-match'
   const names = [...album.titles, track.title]
   const named = [tags.title, tags.album, album.releaseTitle]
   if (!named.every((text) => namesWantedPerformance(text, names, nameKey))) return 'performance-mismatch'
@@ -147,9 +147,9 @@ function isCompilationArtist(name: string): boolean {
 const COMPILATION_ARTISTS = new Set(['various artists', 'various', 'va', 'v a', '群星', '合辑'].map(nameKey))
 
 function trackByNames(file: ArchiveCandidate, album: Album): AlbumTrack | LeftOutReason {
-  if (album.recordingKey && file.path !== album.releaseTitle) return 'no-track-match'
+  if (album.songKey && file.path !== album.releaseTitle) return 'no-track-match'
   const track = placeAudioFile(file.path, album.tracks, { artists: trackArtists(album), recording: recordingOf(album) })
-  if (!track || (album.recordingKey && track.recordingKey !== album.recordingKey)) return 'no-track-match'
+  if (!track || (album.songKey && track.songKey !== album.songKey)) return 'no-track-match'
   const names = [...album.titles, track.title]
   if (![file.path, album.releaseTitle].every((text) => namesWantedPerformance(text, names, nameKey)))
     return 'performance-mismatch'
@@ -160,7 +160,7 @@ function trackByNames(file: ArchiveCandidate, album: Album): AlbumTrack | LeftOu
     if (disc === null && !isFormatFolder(name)) break
     folders.pop()
   }
-  if (!album.recordingKey && !identifiesAlbum(album, folders)) return 'folder-not-album'
+  if (!album.songKey && !identifiesAlbum(album, folders)) return 'folder-not-album'
   return track
 }
 

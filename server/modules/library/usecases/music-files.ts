@@ -38,11 +38,11 @@ export async function pageLibraryAlbums(
 export async function pageLibraryTracks(
   deps: LibraryDeps,
   links: MusicLibraryLinks,
-  input: { genre?: string; recordingKeys?: readonly string[]; page: PageQuery },
+  input: { genre?: string; songKeys?: readonly string[]; page: PageQuery },
 ): Promise<{ items: LibraryTrack[]; total: number }> {
   const { rows, total } = await deps.musicLibraryRepo.pageTracks({
     genre: input.genre,
-    recordingKeys: input.recordingKeys,
+    songKeys: input.songKeys,
     ...pageWindow(input.page),
   })
   return { items: rows.map((row) => toTrack(row, links)), total }
@@ -83,9 +83,9 @@ export async function listArtistLibrary(
 export async function listLibraryTracks(
   deps: LibraryDeps,
   links: MusicLibraryLinks,
-  recordingKey?: string,
+  songKey?: string,
 ): Promise<LibraryTrack[]> {
-  const rows = await deps.musicLibraryRepo.listTracks(undefined, recordingKey)
+  const rows = await deps.musicLibraryRepo.listTracks(undefined, songKey)
   return rows.map((row) => toTrack(row, links))
 }
 
@@ -156,7 +156,7 @@ function toTrack(row: MusicLibraryTrackRow, links: MusicLibraryLinks): LibraryTr
   if (!row.album) {
     return {
       ...track,
-      recordingKey: row.recordingKey,
+      songKey: row.songKey,
       albumKey: null,
       albumTitle: row.details.originalAlbum ?? null,
       artist: row.details.creators?.join(', ') || null,
@@ -166,7 +166,7 @@ function toTrack(row: MusicLibraryTrackRow, links: MusicLibraryLinks): LibraryTr
   }
   return {
     ...track,
-    recordingKey: row.recordingKey,
+    songKey: row.songKey,
     albumKey: row.album.albumKey,
     albumTitle: row.album.title,
     artist: row.album.artist,

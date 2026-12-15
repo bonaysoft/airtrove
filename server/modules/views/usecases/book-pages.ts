@@ -56,11 +56,7 @@ export async function getBookEdition(deps: Deps, isbn: string, language?: string
   const edition = book.editions.find(({ isbnCandidates }) =>
     isbnCandidates.includes(book.requestedId?.startsWith('isbn:') ? book.requestedId.slice(5) : isbn),
   )
-  return {
-    ...book,
-    mediaKey: isbnKey(book.requestedId?.startsWith('isbn:') ? book.requestedId.slice(5) : isbn),
-    editionKey: edition?.mediaKey ?? null,
-  }
+  return { ...book, editionKey: edition?.mediaKey ?? null }
 }
 
 export async function listBookEditions(deps: Deps, mediaKey: string, page: number, pageSize: number) {

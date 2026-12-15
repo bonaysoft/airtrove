@@ -31,7 +31,7 @@ export function renderRoutes(
       http.get('/api/config', () =>
         HttpResponse.json({
           tmdb: { ...source, language: 'en-US' },
-          musicbrainz: source,
+          identity: source,
           openlibrary: source,
         }),
       ),

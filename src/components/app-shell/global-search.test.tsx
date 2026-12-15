@@ -51,7 +51,7 @@ describe('global search palette', () => {
     serveCatalog({
       media: [1, 2, 3, 4, 5].map((id) => movie(id, `Dune ${id}`)),
       people: [person(137427, 'Denis Villeneuve')],
-      music: [album('mbid-1', 'Dune Soundtrack'), album('mbid-2', 'Dune Remixes')],
+      music: [album('am-1', 'Dune Soundtrack'), album('am-2', 'Dune Remixes')],
       books: [book('OL1W', 'Dune')],
     })
     renderApp('/downloads')
@@ -162,7 +162,7 @@ describe('global search palette', () => {
     sendLine({ group: 'people', items: [person(137427, 'Denis Villeneuve')], count: 1 })
     sendLine({
       group: 'music',
-      items: [1, 2, 3, 4, 5].map((i) => album(`mbid-${i}`, `Dune album ${i}`)),
+      items: [1, 2, 3, 4, 5].map((i) => album(`am-${i}`, `Dune album ${i}`)),
       count: 5,
       degraded: true,
     })
@@ -346,13 +346,11 @@ function person(id: number, name: string) {
   return { id, name, knownForDepartment: 'Directing', portraitUrl: null, knownFor: ['Dune', 'Arrival', 'Sicario'] }
 }
 
-function album(mbid: string, title: string) {
+function album(id: string, title: string) {
   return {
-    mediaKey: `musicbrainz:release-group:${mbid}`,
-    provider: 'musicbrainz',
-    resourceType: 'release-group',
-    mbid,
-    releaseGroupMbid: mbid,
+    mediaKey: `airmeta:album:${id}`,
+    resourceType: 'album',
+    albumId: id,
     title,
     artist: 'Hans Zimmer',
     artists: [],
@@ -369,7 +367,7 @@ function album(mbid: string, title: string) {
 
 function book(id: string, title: string) {
   return {
-    mediaKey: `openlibrary:work:${id}`,
+    mediaKey: `airmeta:book:ol-${id}`,
     title,
     authors: ['Frank Herbert'],
     languages: [],

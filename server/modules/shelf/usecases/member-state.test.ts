@@ -16,9 +16,9 @@ import {
   setWatchedState,
 } from './member-state'
 
-const ALBUM = 'musicbrainz:release-group:89ad4ac3-39f7-470e-963a-56509c546377'
-const BOOK = 'isbn:book:9780140328721'
-const SONG = 'musicbrainz:recording:9f9cf187-d6f9-437f-9d98-d59cdbd52757'
+const ALBUM = 'airmeta:album:mb-89ad4ac3-39f7-470e-963a-56509c546377'
+const BOOK = 'airmeta:book:am-01a27b62-3357-7afc-a8f4-40381b5ded59'
+const SONG = 'airmeta:song:am-01a27b53-b461-7caa-a89c-92572d2c3d23'
 
 function work(input: Partial<MarkedWork> & Pick<MarkedWork, 'itemId' | 'type' | 'mediaKey'>): MarkedWork {
   return {
@@ -75,7 +75,7 @@ describe('library pages', () => {
     const itemId = 'book-item'
     const details = {
       creators: ['Roald Dahl'],
-      authorRefs: [{ name: 'Roald Dahl', id: 'OL34184A' }],
+      authorRefs: [{ name: 'Roald Dahl', id: 'ol-OL34184A' }],
       posterPath: 'https://covers.test/matilda.jpg',
     }
     const memberState = memoryMemberState([
@@ -95,7 +95,7 @@ describe('library pages', () => {
       coverUrl: 'https://covers.test/matilda.jpg',
       authors: ['Roald Dahl'],
       authorRefs: details.authorRefs,
-      authorIds: ['OL34184A'],
+      authorIds: ['ol-OL34184A'],
       firstPublishYear: 1988,
     }
 
@@ -255,7 +255,7 @@ describe('library resource state identity', () => {
     await expect(
       deleteLibraryState(deps, 'user-1', {
         kind: 'music',
-        mediaKey: 'musicbrainz:release-group:00000000-0000-4000-8000-000000000000',
+        mediaKey: 'airmeta:album:mb-00000000-0000-4000-8000-000000000000',
       }),
     ).resolves.toBe(false)
   })

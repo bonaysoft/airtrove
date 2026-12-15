@@ -2,7 +2,7 @@ import { BodyTooLargeError, readBoundedBody } from '@server/kernel/bounded-body'
 import { MetadataBusyError, ResourceNotFoundError } from '@server/kernel/errors'
 import { openStoredFile, readAudioEvidence, resolveStorageConfig } from '@server/modules/storage'
 import { isSyncedLyrics, MAX_LYRICS_BYTES } from '@shared/lyrics'
-import { parseMusicBrainzMediaKey } from '@shared/media-key'
+import { airMetaIdOf } from '@shared/media-key'
 import type { TrackLyrics } from '@shared/types/library'
 import { LYRICS_FAILED_RETRY_MS, LYRICS_MISSING_RETRY_MS, lyricsStem, sidecarLyricsKey } from '../domain/lyrics'
 import { decodeSubtitleBytes } from '../domain/subtitle-search'
@@ -46,7 +46,7 @@ async function findLyrics(deps: LibraryDeps, credentialsSecret: string, track: M
   const reads = [
     () => readSidecar(deps, credentialsSecret, track),
     () => readTags(deps, credentialsSecret, track),
-    () => readRecording(deps, track.recordingKey),
+    () => readRecording(deps, track.songKey),
   ]
   for (const read of reads) {
     try {
@@ -101,8 +101,7 @@ async function readTags(deps: LibraryDeps, credentialsSecret: string, track: Mus
   return ownLyrics('tags', evidence.lyrics)
 }
 
-async function readRecording(deps: LibraryDeps, recordingKey: string | null): Promise<TrackLyrics | null> {
-  const recording = recordingKey ? parseMusicBrainzMediaKey(recordingKey) : null
-  if (recording?.resourceType !== 'recording') return null
-  return deps.recordingLyrics.lyrics(recording.mbid)
+async function readRecording(deps: LibraryDeps, songKey: string | null): Promise<TrackLyrics | null> {
+  const song = songKey ? airMetaIdOf(songKey, 'song') : null
+  return song ? deps.recordingLyrics.lyrics(song) : null
 }

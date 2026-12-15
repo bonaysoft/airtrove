@@ -8,18 +8,18 @@ import type { ShelfDeps as Deps } from './deps'
 afterEach(() => vi.restoreAllMocks())
 
 const GROUP = 'b1392450-e666-3926-a536-22c65f834433'
-const ALBUM_KEY = `musicbrainz:release-group:${GROUP}`
+const ALBUM_ID = `mb-${GROUP}`
+const ALBUM_KEY = `airmeta:album:${ALBUM_ID}`
 
 function album(overrides: Partial<MusicAlbumDetails> = {}): MusicAlbumDetails {
   return {
     mediaKey: ALBUM_KEY,
-    provider: 'musicbrainz',
-    resourceType: 'release-group',
-    mbid: GROUP,
-    releaseGroupMbid: GROUP,
+    albumId: ALBUM_ID,
+    idAliases: [],
+    musicbrainzReleaseGroup: GROUP,
     title: 'OK Computer',
     artist: 'Radiohead',
-    artists: [{ id: 'a74b1b7f-71a5-4011-9441-d0b5e4122711', name: 'Radiohead', joinPhrase: '' }],
+    artists: [{ id: 'mb-a74b1b7f-71a5-4011-9441-d0b5e4122711', name: 'Radiohead', joinPhrase: '' }],
     firstReleaseDate: '1997-05-21',
     releaseYear: '1997',
     releaseDate: '1997-05-21',
@@ -32,7 +32,7 @@ function album(overrides: Partial<MusicAlbumDetails> = {}): MusicAlbumDetails {
     releaseMbid: null,
     preferredRelease: {
       mbid: GROUP,
-      mediaKey: ALBUM_KEY,
+      mediaKey: `musicbrainz:release:${GROUP}`,
       title: 'OK Computer',
       date: null,
       country: null,
@@ -51,8 +51,24 @@ function album(overrides: Partial<MusicAlbumDetails> = {}): MusicAlbumDetails {
         title: null,
         trackCount: 2,
         tracks: [
-          { position: 1, number: '1', title: 'Airbag', lengthMs: 1000, recordingMediaKey: null, isrcs: [] },
-          { position: 2, number: '2', title: 'Paranoid Android', lengthMs: 2000, recordingMediaKey: null, isrcs: [] },
+          {
+            position: 1,
+            number: '1',
+            title: 'Airbag',
+            lengthMs: 1000,
+            songKey: null,
+            musicbrainzRecording: null,
+            isrcs: [],
+          },
+          {
+            position: 2,
+            number: '2',
+            title: 'Paranoid Android',
+            lengthMs: 2000,
+            songKey: null,
+            musicbrainzRecording: null,
+            isrcs: [],
+          },
         ],
       },
     ] as unknown as MusicAlbumDetails['media'],
@@ -89,7 +105,7 @@ describe('held album cover refresh', () => {
       { retryBefore: 100 - 86_400_000, refreshBefore: 100 - 30 * 86_400_000 },
       ARTWORK_BACKFILL_ALBUM_LIMIT,
     )
-    expect(read).toHaveBeenCalledWith(GROUP, 'release-group')
+    expect(read).toHaveBeenCalledWith(ALBUM_ID)
     expect(updateAlbumCover).toHaveBeenCalledWith('held', 'https://cover/250')
     expect(release).toHaveBeenCalledOnce()
   })

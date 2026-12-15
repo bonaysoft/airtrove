@@ -4,17 +4,18 @@ import { createAirMetaBooks } from './airmeta-books'
 const origin = 'https://airmeta.test'
 const summary = { key: 'OL1M', title: 'Edition', year: 2000, isbn13: '9780140328721', language: 'eng' }
 const mediaKey = 'openlibrary:edition:OL1M'
-const workKey = 'openlibrary:work:OL1W'
+const workKey = 'airmeta:book:ol-OL1W'
 
 it.each([true, false])('maps an edition, with a related work and cover when available (%s)', async (hasWork) => {
   const fetch = vi.fn(async () =>
     Response.json({
       edition: 'OL1M',
+      airmetaId: hasWork ? 'ol-OL1W' : null,
       work: hasWork ? 'OL1W' : null,
       title: 'Edition',
       subtitle: null,
       description: 'Description',
-      authors: [{ id: 'OL1A', name: 'Author' }],
+      authors: [{ airmetaId: 'ol-OL1A', id: 'OL1A', name: 'Author' }],
       subjects: ['Fiction'],
       firstPublishYear: 1990,
       coverUrl: hasWork ? 'https://covers.test/1.jpg' : null,
@@ -30,7 +31,7 @@ it.each([true, false])('maps an edition, with a related work and cover when avai
     workKey: hasWork ? workKey : null,
     editionKey: mediaKey,
     authors: ['Author'],
-    authorIds: ['OL1A'],
+    authorIds: ['ol-OL1A'],
     editions: [
       { mediaKey, languages: ['eng'], isbnCandidates: [summary.isbn13] },
       { languages: [], isbnCandidates: [] },
@@ -56,8 +57,9 @@ it('reads a page of editions with all ISBNs and languages for each edition', asy
     totalResults: 21,
   })
   expect(fetch).toHaveBeenCalledExactlyOnceWith(
-    new URL('/api/book/works/OL1W/editions?page=2&pageSize=20', origin),
+    new URL('/api/book/works/ol-OL1W/editions?page=2&pageSize=20', origin),
     expect.any(Object),
   )
   await expect(books.editions(mediaKey, 1, 20)).rejects.toMatchObject({ status: 400 })
+  await expect(books.editions('openlibrary:work:OL1W', 1, 20)).rejects.toMatchObject({ status: 400 })
 })

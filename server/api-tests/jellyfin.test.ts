@@ -19,7 +19,6 @@ import {
 import { albumTrackKey } from '@server/modules/library/domain/item-keys'
 import { runJob } from '@server/modules/platform'
 import { reconcileCollections } from '@server/modules/shelf'
-import { artistProfile } from '@server/test-support/airmeta-artist'
 import { bookWork } from '@server/test-support/composed-books'
 import worker from '@server/worker'
 import type { CreatedAppPassword } from '@shared/types/identity'
@@ -27,6 +26,7 @@ import type { StorageScan, StorageScanFile, StorageScanFileCandidate, StorageUsa
 import type { CollectionDetails, Collections, PlaylistDetails, Playlists } from '@shared/types/shelf'
 import type { StorageDirectories } from '@shared/types/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { albumAnswer, artistAnswer, mb } from './airmeta-answers'
 import { fileObject, fileVideo, testLibrary, testShelf } from './library-fixtures'
 import { connectNode } from './node-session'
 import { onePage } from './pagination'
@@ -495,9 +495,8 @@ describe('built-in Jellyfin server', () => {
       }
       const asked = url.pathname.match(/^\/api\/music\/recordings\/([^/]+)\/lyrics$/u)
       if (!asked) return null
-      if (asked[1] === silent) return new Response(null, { status: 404 })
+      if (asked[1] === mb(silent)) return new Response(null, { status: 404 })
       return Response.json({
-        recording,
         source: 'netease',
         sourceId: '287057',
         synced: true,
@@ -513,7 +512,7 @@ describe('built-in Jellyfin server', () => {
           mediaInfo: { durationMs: 300000 },
           items: [
             {
-              key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: id },
+              key: { type: 'Audio', provider: PROVIDERS.airmetaStandaloneSong, externalId: mb(id) },
               card: { title, details: { creators: ['孙燕姿'] } },
             },
           ],
@@ -564,7 +563,7 @@ describe('built-in Jellyfin server', () => {
       collection: 'music',
       items: [
         {
-          key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: crypto.randomUUID() },
+          key: { type: 'Audio', provider: PROVIDERS.airmetaStandaloneSong, externalId: mb(crypto.randomUUID()) },
           card: { title, details: { creators: ['Airtrove Fixture'] } },
         },
       ],
@@ -905,13 +904,15 @@ describe('built-in Jellyfin server', () => {
       if (url.pathname === '/api/music/recordings') {
         const title = url.searchParams.get('q')
         const track = {
+          airmetaId: mb(recording),
           recording,
           title,
           artists: [{ name: 'By2' }],
           length: 250000,
           album: { title: 'Another release', releaseGroup: crypto.randomUUID() },
         }
-        const items = title === 'Other' ? [track, { ...track, recording: crypto.randomUUID() }] : [track]
+        const other = crypto.randomUUID()
+        const items = title === 'Other' ? [track, { ...track, airmetaId: mb(other), recording: other }] : [track]
         return Response.json({ items, pagination: { page: 1, total: items.length, totalPages: 1 }, degraded: false })
       }
       if (url.origin === MOCK_S3_ORIGIN && url.pathname.endsWith('.flac') && req.method === 'GET') {
@@ -937,7 +938,7 @@ describe('built-in Jellyfin server', () => {
     })
     expect((await unidentified()).map((x) => x.path)).toEqual([Object.keys(files)[1]])
     const deps = createDeps(testEnv)
-    const key = `musicbrainz:recording:${recording}`
+    const key = `airmeta:song:${mb(recording)}`
     expect(await deps.songsRepo.findByMediaKey(key)).toMatchObject({ mediaKey: key, held: true, album: null })
     const opts = { cookie: instance.admin.cookie }
     const songs = await (await apiFetch('/api/music-library/tracks', opts)).json()
@@ -948,7 +949,7 @@ describe('built-in Jellyfin server', () => {
           artist: 'By2',
           albumKey: null,
           albumTitle: 'Source Soundtrack',
-          recordingKey: `musicbrainz:recording:${recording}`,
+          songKey: key,
         },
       ],
     })
@@ -958,11 +959,13 @@ describe('built-in Jellyfin server', () => {
   it('identifies films, series, music and books under the storage root when an administrator scans it [spec: library/scan-finds-files]', async () => {
     const releaseGroup = 'b1392450-e666-3926-a536-22c65f834433'
     const artist = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
+    const okComputer = composedAlbum(releaseGroup, artist)
     const bookWork = {
+      airmetaId: 'ol-OL893415W',
       work: 'OL893415W',
       title: 'Dune',
       localizedTitle: null,
-      authors: [{ id: null, name: 'Frank Herbert' }],
+      authors: [{ airmetaId: null, id: null, name: 'Frank Herbert' }],
       languages: ['eng'],
       firstPublishYear: 1965,
       coverUrl: null,
@@ -985,13 +988,14 @@ describe('built-in Jellyfin server', () => {
               url.searchParams.get('q') === 'OK Computer'
                 ? [
                     {
+                      airmetaId: mb(releaseGroup),
                       releaseGroup,
                       title: 'OK Computer',
                       names: [{ value: 'OK Computer', primary: true }],
                       aliases: [],
                       disambiguation: null,
                       artist: 'Radiohead',
-                      artists: [{ mbid: artist, name: 'Radiohead' }],
+                      artists: [{ airmetaId: mb(artist), mbid: artist, name: 'Radiohead' }],
                       firstReleaseDate: '1997-05-21',
                       primaryType: 'Album',
                       secondaryTypes: [],
@@ -1005,15 +1009,15 @@ describe('built-in Jellyfin server', () => {
             degraded: false,
           })
         }
-        if (url.pathname === `/api/music/albums/${releaseGroup}`) return Response.json(composedAlbum(releaseGroup))
+        if (url.pathname === `/api/music/albums/${mb(releaseGroup)}`) return Response.json(okComputer)
         if (url.pathname === '/api/book/works') {
           const items = (url.searchParams.get('q') ?? '').startsWith('Dune') ? [bookWork] : []
           return Response.json({ items, pagination: { page: 1, pageSize: 10, total: items.length, totalPages: 1 } })
         }
-        if (url.pathname === '/api/book/works/OL893415W') {
+        if (url.pathname === '/api/book/works/ol-OL893415W') {
           return Response.json({
             ...bookWork,
-            requestedId: 'OL893415W',
+            requestedId: 'ol-OL893415W',
             degraded: false,
             originalTitle: null,
             description: null,
@@ -1089,6 +1093,20 @@ describe('built-in Jellyfin server', () => {
     expect(movies.some((item) => item.Name.startsWith('Other'))).toBe(false)
     const series = await listItems(client, userId as string, 'Series')
     expect(series.find((item) => item.ProviderIds.Tmdb === '1399')).toMatchObject({ Name: 'Game of Thrones' })
+    const [album] = await listItems(client, userId as string, 'MusicAlbum')
+    expect(album).toMatchObject({
+      Name: 'OK Computer',
+      ProviderIds: {
+        MusicBrainzReleaseGroup: releaseGroup,
+        MusicBrainzAlbum: okComputer.preferredRelease?.mbid,
+      },
+    })
+    const airbag = (await listItems(client, userId as string, 'Audio')).find((item) => item.Name === 'Airbag')
+    expect(airbag?.ProviderIds).toMatchObject({ MusicBrainzRecording: okComputer.tracks[0].recording })
+    const radiohead = (await listItems(client, userId as string, 'MusicArtist')).find(
+      (item) => item.Name === 'Radiohead',
+    )
+    expect(radiohead?.ProviderIds).toMatchObject({ MusicBrainzArtist: artist })
 
     const stream = await play(client, inception?.Id as string)
     expect(stream.status).toBe(302)
@@ -1107,13 +1125,13 @@ describe('built-in Jellyfin server', () => {
       items: Array<{ mediaKey: string; title: string }>
     }
     expect(albums.items).toContainEqual(
-      expect.objectContaining({ mediaKey: `musicbrainz:release-group:${releaseGroup}`, title: 'OK Computer' }),
+      expect.objectContaining({ mediaKey: `airmeta:album:${mb(releaseGroup)}`, title: 'OK Computer' }),
     )
     const books = (await (await apiFetch('/api/book-library/books', { cookie: member.cookie })).json()) as {
       items: Array<{ mediaKey: string; title: string }>
     }
     expect(books.items).toContainEqual(
-      expect.objectContaining({ mediaKey: 'openlibrary:work:OL893415W', title: 'Dune' }),
+      expect.objectContaining({ mediaKey: 'airmeta:book:ol-OL893415W', title: 'Dune' }),
     )
     const held = (await (
       await apiFetch('/api/availability?mediaKeys=tmdb:movie:27205', { cookie: member.cookie })
@@ -1132,7 +1150,7 @@ describe('built-in Jellyfin server', () => {
   it('files only the selected audiobook from an author folder [spec: library/match-unidentified]', async () => {
     const novel = bookWork({
       title: '1984',
-      authors: [{ id: null, name: 'George Orwell' }],
+      authors: [{ airmetaId: null, id: null, name: 'George Orwell' }],
       firstPublishYear: 1949,
     })
     stubUpstreams(
@@ -1145,7 +1163,7 @@ describe('built-in Jellyfin server', () => {
         if (url.pathname === '/api/book/works') {
           return Response.json({ items: [], pagination: { page: 1, pageSize: 10, total: 0, totalPages: 0 } })
         }
-        if (url.pathname === '/api/book/works/OL1W') return Response.json(novel)
+        if (url.pathname === '/api/book/works/ol-OL1W') return Response.json(novel)
         return null
       },
     )
@@ -1155,7 +1173,7 @@ describe('built-in Jellyfin server', () => {
     const files = await unidentified()
     const selected = files.find((file) => file.name === '1984.m4b')!
     const { cookie } = instance.admin
-    const mediaKey = 'openlibrary:work:OL1W'
+    const mediaKey = 'airmeta:book:ol-OL1W'
     const matched = await apiFetch(`/api/storage-scan-files/${selected.id}/match`, {
       method: 'PUT',
       cookie,
@@ -1684,8 +1702,8 @@ describe('built-in Jellyfin server', () => {
     stubUpstreams()
     const instance = await configureInstance()
     const storageId = instance.storage.id
-    const releaseGroup = crypto.randomUUID()
-    const artist = { key: artistKey(crypto.randomUUID()), card: { title: 'Portishead' } }
+    const releaseGroup = mb(crypto.randomUUID())
+    const artist = { key: artistKey(mb(crypto.randomUUID())), card: { title: 'Portishead' } }
     const album = { key: albumKey(releaseGroup), card: { title: 'Dummy', year: 1994 } }
     for (const [position, title] of [
       [2, 'Wandering Star'],
@@ -1708,7 +1726,7 @@ describe('built-in Jellyfin server', () => {
         { storageId, objectKey: `Music/Portishead/Dummy (1994)/0${position} ${title}.flac` },
       )
     }
-    const work = `openlibrary:work:OL${Math.floor(Math.random() * 1_000_000)}W`
+    const work = `airmeta:book:ol-OL${Math.floor(Math.random() * 1_000_000)}W`
     for (const [format, objectKey] of [
       ['ebook', 'Ebooks/Ursula K. Le Guin/The Dispossessed (1974)/The Dispossessed.epub'],
       ['audiobook', 'Audiobooks/Ursula K. Le Guin/The Dispossessed (1974)/01 Chapter One.mp3'],
@@ -1773,21 +1791,21 @@ describe('built-in Jellyfin server', () => {
   it('serves AirMeta portraits for existing artists after metadata refresh [spec: jellyfin/artist-portraits]', async () => {
     const portrait = 'https://cdn.test/portishead.jpg'
     const artists = [
-      { mbid: crypto.randomUUID(), name: 'Portishead', photo: portrait },
-      { mbid: crypto.randomUUID(), name: 'Unknown band', photo: null },
+      { id: mb(crypto.randomUUID()), name: 'Portishead', photo: portrait },
+      { id: mb(crypto.randomUUID()), name: 'Unknown band', photo: null },
     ]
     stubUpstreams({}, (url) => {
-      const artist = artists.find(({ mbid }) => url.pathname === `/api/music/artists/${mbid}`)
-      return artist ? Response.json(artistProfile(artist.mbid, artist.name, artist.photo)) : null
+      const artist = artists.find(({ id }) => url.pathname === `/api/music/artists/${id}`)
+      return artist ? Response.json(artistAnswer(artist.id, artist.name, { imageUrl: artist.photo })) : null
     })
     const instance = await configureInstance()
     for (const artist of artists) {
-      const releaseGroup = crypto.randomUUID()
+      const releaseGroup = mb(crypto.randomUUID())
       await fileObject(
         {
           collection: 'music',
           items: [
-            { key: artistKey(artist.mbid), card: { title: artist.name } },
+            { key: artistKey(artist.id), card: { title: artist.name } },
             { key: albumKey(releaseGroup), card: { title: 'Album' }, fresh: true },
             { key: albumTrackKey(releaseGroup, 1, 1), card: { title: 'Song' } },
           ],
@@ -1845,12 +1863,12 @@ describe('built-in Jellyfin server', () => {
       fileName: 'Fight Club.mkv',
       card: { title: 'Fight Club' },
     })
-    const releaseGroup = crypto.randomUUID()
+    const releaseGroup = mb(crypto.randomUUID())
     await fileObject(
       {
         collection: 'music',
         items: [
-          { key: artistKey(crypto.randomUUID()), card: { title: 'Radiohead' } },
+          { key: artistKey(mb(crypto.randomUUID())), card: { title: 'Radiohead' } },
           { key: albumKey(releaseGroup), card: { title: 'OK Computer', year: 1997 } },
           {
             key: albumTrackKey(releaseGroup, 1, 1),
@@ -1917,13 +1935,13 @@ describe('built-in Jellyfin server', () => {
       {
         collection: 'music',
         items: [
-          { key: artistKey(crypto.randomUUID()), card: { title: 'Radiohead' } },
+          { key: artistKey(mb(crypto.randomUUID())), card: { title: 'Radiohead' } },
           {
-            key: albumKey(releaseGroup),
+            key: albumKey(mb(releaseGroup)),
             card: { title: 'OK Computer', year: 1997, details: { genres: ['Alternative Rock'], posterPath: cover } },
           },
           {
-            key: albumTrackKey(releaseGroup, 1, 1),
+            key: albumTrackKey(mb(releaseGroup), 1, 1),
             indexNumber: 1,
             parentIndexNumber: 1,
             card: { title: 'Airbag' },
@@ -2489,7 +2507,7 @@ describe('web playback and Jellyfin clients', () => {
   it("lists a saved film, album and book on each kind's Saved [spec: saved/one-list-every-kind]", async () => {
     const releaseGroup = crypto.randomUUID()
     stubUpstreams({}, (url) => {
-      if (url.pathname === `/api/music/albums/${releaseGroup}`) return Response.json(composedAlbum(releaseGroup))
+      if (url.pathname === `/api/music/albums/${mb(releaseGroup)}`) return Response.json(composedAlbum(releaseGroup))
       if (url.pathname.endsWith('/api/mirrors/providers')) return new Response('down', { status: 503 })
       if (url.hostname.includes('openlibrary') || url.hostname.includes('musicbrainz'))
         return new Response('not found', { status: 404 })
@@ -2497,10 +2515,10 @@ describe('web playback and Jellyfin clients', () => {
     })
     const instance = await configureInstance()
     const { cookie } = instance.admin
-    const book = `openlibrary:work:OL${Math.floor(Math.random() * 1_000_000)}W`
+    const book = `airmeta:book:ol-OL${Math.floor(Math.random() * 1_000_000)}W`
     for (const [mediaKey, body] of [
       ['tmdb:movie:550', { status: 'saved' }],
-      [`musicbrainz:release-group:${releaseGroup}`, { status: 'saved' }],
+      [`airmeta:album:${mb(releaseGroup)}`, { status: 'saved' }],
       [book, { status: 'saved', readingPreview: { title: 'The Dispossessed', coverUrl: 'https://covers.test/d.jpg' } }],
     ] as const) {
       const res = await apiFetch(`/api/library/items/${encodeURIComponent(mediaKey)}`, {
@@ -2533,7 +2551,7 @@ describe('web playback and Jellyfin clients', () => {
       { mediaKey: 'tmdb:movie:550', title: 'Fight Club', artwork: true, held: false },
     ])
     expect(await saved('music')).toEqual([
-      { mediaKey: `musicbrainz:release-group:${releaseGroup}`, title: 'OK Computer', artwork: true, held: false },
+      { mediaKey: `airmeta:album:${mb(releaseGroup)}`, title: 'OK Computer', artwork: true, held: false },
     ])
     expect(await saved('book')).toEqual([{ mediaKey: book, title: 'The Dispossessed', artwork: true, held: false }])
   })
@@ -2718,37 +2736,19 @@ describe('collections and playlists shared with Jellyfin clients', () => {
   })
 })
 
-function composedAlbum(releaseGroup: string) {
-  const edition = {
-    mbid: crypto.randomUUID(),
-    title: 'OK Computer',
-    date: '1997-05-21',
-    country: null,
-    status: 'Official',
-  }
+function composedAlbum(releaseGroup: string, artist = crypto.randomUUID()) {
   return {
-    requestedId: releaseGroup,
-    releaseGroup,
-    title: 'OK Computer',
-    aliases: [],
-    disambiguation: null,
-    artist: 'Radiohead',
-    artists: [{ mbid: crypto.randomUUID(), name: 'Radiohead', joinPhrase: '' }],
-    firstReleaseDate: '1997-05-21',
-    primaryType: 'Album',
-    secondaryTypes: [],
-    genres: [],
-    preferredRelease: { ...edition, barcode: null, formats: ['CD'] },
-    editions: [edition],
-    degraded: false,
-    imageUrl: null,
-    thumbnailUrl: null,
+    ...albumAnswer({
+      id: mb(releaseGroup),
+      title: 'OK Computer',
+      artist: { id: mb(artist), name: 'Radiohead' },
+      firstReleaseDate: '1997-05-21',
+      release: { mbid: crypto.randomUUID(), date: '1997-05-21' },
+      tracks: [
+        { position: 1, title: 'Airbag', song: mb(crypto.randomUUID()), length: 284000 },
+        { position: 2, title: 'Paranoid Android', song: mb(crypto.randomUUID()), length: 383000 },
+      ],
+    }),
     fallbackImageUrl: `https://coverartarchive.org/release-group/${releaseGroup}/front`,
-    backImageUrl: null,
-    discs: [{ discNumber: 1, title: null, format: 'CD' }],
-    tracks: [
-      { position: 1, discNumber: 1, title: 'Airbag', recording: crypto.randomUUID(), length: 284000 },
-      { position: 2, discNumber: 1, title: 'Paranoid Android', recording: crypto.randomUUID(), length: 383000 },
-    ],
   }
 }

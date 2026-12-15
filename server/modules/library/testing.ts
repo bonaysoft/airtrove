@@ -62,9 +62,18 @@ export function createMemoryLibraryCatalog(): MemoryLibraryCatalog {
     return item
   }
   const ensure = (node: CatalogNode, parent: MemoryItem | null): MemoryItem => {
-    const found = find(node.key)
+    const { key: nodeKey } = node
+    const merged =
+      nodeKey.type === 'Season' || nodeKey.type === 'Episode'
+        ? null
+        : ((node.aliases ?? [])
+            .map((alias) => find({ type: nodeKey.type, provider: alias.provider, externalId: alias.externalId }))
+            .find((item) => item !== null) ?? null)
+    const found = find(nodeKey) ?? merged
     if (found) {
-      for (const id of node.externalIds ?? []) if (!byId(id.provider, id.externalId)) found.ids.push(id)
+      const keyIds = nodeKey.type === 'Season' || nodeKey.type === 'Episode' ? [] : [nodeKey]
+      for (const id of [...keyIds, ...(node.externalIds ?? [])])
+        if (!byId(id.provider, id.externalId)) found.ids.push({ provider: id.provider, externalId: id.externalId })
       return found
     }
     const { key } = node

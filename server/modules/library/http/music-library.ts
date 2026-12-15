@@ -1,7 +1,7 @@
 import { zValidator } from '@hono/zod-validator'
 import { pageQuery, pageResponse, pageSlice, problem } from '@server/kernel/http'
 import { archivedFileError, credentialsSecret, respondWithArchivedFile } from '@server/modules/storage'
-import { parseMusicBrainzMediaKey } from '@shared/media-key'
+import { airMetaIdOf } from '@shared/media-key'
 import {
   MUSIC_LIBRARY_ALBUM_ORDER_BY,
   MUSIC_LIBRARY_ALBUM_ORDERS,
@@ -27,10 +27,7 @@ const albumKeyParamsSchema = z.object({
   mediaKey: z
     .string()
     .trim()
-    .refine(
-      (value) => parseMusicBrainzMediaKey(value)?.resourceType === 'release-group',
-      'An album identifier is required',
-    ),
+    .refine((value) => airMetaIdOf(value, 'album') !== null, 'An album identifier is required'),
 })
 const trackParamsSchema = z.object({ trackId: libraryFileId })
 const genre = z.string().trim().min(1).max(100).optional()
@@ -41,7 +38,7 @@ const artistsQuerySchema = pageQuery({ pageSize: 50, maxPageSize: 100 }).strict(
 const tracksQuerySchema = pageQuery({ pageSize: 100, maxPageSize: 100 })
   .extend({
     genre,
-    recordingKeys: z
+    songKeys: z
       .string()
       .transform((value) => value.split(',').filter(Boolean))
       .pipe(z.array(z.string().max(80)).min(1).max(100))
@@ -69,8 +66,8 @@ export function registerMusicLibraryRoutes(routes: Hono<LibraryEnv>) {
     return pageResponse(c, page, pageSlice(artists, page), artists.length)
   })
   routes.get('/music-library/tracks', zValidator('query', tracksQuerySchema), async (c) => {
-    const { genre, recordingKeys, ...page } = c.req.valid('query')
-    const result = await pageLibraryTracks(c.get('deps'), musicLibraryLinks(c), { genre, recordingKeys, page })
+    const { genre, songKeys, ...page } = c.req.valid('query')
+    const result = await pageLibraryTracks(c.get('deps'), musicLibraryLinks(c), { genre, songKeys, page })
     return pageResponse(c, page, result.items, result.total)
   })
   routes.get('/music-library/albums/:mediaKey', zValidator('param', albumKeyParamsSchema), async (c) => {

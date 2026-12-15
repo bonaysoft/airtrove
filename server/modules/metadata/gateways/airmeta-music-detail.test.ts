@@ -2,12 +2,22 @@ import { describe, expect, it, vi } from 'vitest'
 import { createAirMetaMusicDetail } from './airmeta-music-detail'
 
 const root = 'https://airmeta.test'
-const id = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
-const canonical = 'a74b1b7f-71a5-4011-9441-d0b5e4122712'
+const mbid = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
+const other = 'a74b1b7f-71a5-4011-9441-d0b5e4122712'
+const id = `mb-${mbid}`
+const canonical = 'am-01a27b53-b461-7116-80c0-6fa0d937f9f4'
 const images = { imageUrl: null, thumbnailUrl: null }
-const detail = { ...images, requestedId: id, degraded: false, fallbackImageUrl: 'https://covers.test/front' }
-const credit = { mbid: id, name: 'Artist', joinPhrase: '' }
-const edition = { mbid: id, title: 'Edition', date: '2000-01', country: 'GB', status: 'Official' }
+const identity = { id: canonical, aliases: [id] }
+const detail = {
+  ...images,
+  requestedId: id,
+  airmetaId: canonical,
+  identity,
+  degraded: false,
+  fallbackImageUrl: 'https://covers.test/front',
+}
+const credit = { mbid, airmetaId: id, name: 'Artist', joinPhrase: '' }
+const edition = { mbid, title: 'Edition', date: '2000-01', country: 'GB', status: 'Official' }
 
 function fixture(body: unknown) {
   const fetch = vi.fn(async (_url: URL | RequestInfo) => Response.json(body))
@@ -18,7 +28,7 @@ describe('AirMeta music detail', () => {
   it('reads the album and maps its preferred edition, covers, discs and tracks', async () => {
     const { provider, fetch } = fixture({
       ...detail,
-      releaseGroup: canonical,
+      releaseGroup: other,
       title: 'Album',
       aliases: [{ name: 'Album (Deluxe)', locale: null, primary: null, type: 'Release group name' }],
       disambiguation: 'debut',
@@ -40,45 +50,51 @@ describe('AirMeta music detail', () => {
           title: 'Song',
           names: [{ value: '歌曲' }],
           artists: [credit],
-          recording: id,
+          recording: mbid,
+          airmetaId: id,
           length: 1234,
         },
-        { position: null, discNumber: 2, title: 'Bonus', recording: id, length: null },
-        { position: null, discNumber: null, title: 'Hidden', recording: id, length: null },
+        { position: null, discNumber: 2, title: 'Bonus', recording: null, airmetaId: canonical, length: null },
+        { position: null, discNumber: null, title: 'Hidden', recording: null, airmetaId: null, length: null },
       ],
     })
-    await expect(provider.album(id.toUpperCase())).resolves.toMatchObject({
-      mbid: canonical,
+    await expect(provider.album(id)).resolves.toMatchObject({
+      mediaKey: `airmeta:album:${canonical}`,
+      albumId: canonical,
+      idAliases: [id],
+      musicbrainzReleaseGroup: other,
       releaseYear: '2000',
       aliases: [{ name: 'Album (Deluxe)', locale: null, primary: false, type: 'Release group name' }],
       disambiguation: 'debut',
       names: [{ value: '专辑' }],
       artists: [{ id, name: 'Artist', names: [{ value: '歌手' }] }],
-      preferredRelease: { mbid: id, barcode: '1' },
+      preferredRelease: { mbid, mediaKey: `musicbrainz:release:${mbid}`, barcode: '1' },
       media: [
         {
           position: 1,
           trackCount: 2,
           tracks: [
-            expect.objectContaining({ names: [{ value: '歌曲' }], artists: [{ id, name: 'Artist', joinPhrase: '' }] }),
-            expect.anything(),
+            expect.objectContaining({
+              names: [{ value: '歌曲' }],
+              artists: [{ id, musicbrainzArtist: mbid, name: 'Artist', joinPhrase: '' }],
+              musicbrainzRecording: mbid,
+              songKey: `airmeta:song:${id}`,
+            }),
+            expect.objectContaining({ musicbrainzRecording: null, songKey: null }),
           ],
         },
-        { position: 2, trackCount: 1 },
+        { position: 2, trackCount: 1, tracks: [expect.objectContaining({ songKey: `airmeta:song:${canonical}` })] },
       ],
       coverArt: { frontUrl: detail.fallbackImageUrl, backUrl: 'https://covers.test/back' },
     })
-    expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      new URL(`/api/music/albums/${id.toUpperCase()}`, root),
-      expect.any(Object),
-    )
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(new URL(`/api/music/albums/${id}`, root), expect.any(Object))
   })
 
   it('maps an album without an edition and a song without an album', async () => {
     const { provider } = fixture({
       ...detail,
       degraded: true,
-      releaseGroup: canonical,
+      releaseGroup: null,
       title: 'Album',
       aliases: [],
       disambiguation: null,
@@ -93,13 +109,31 @@ describe('AirMeta music detail', () => {
       backImageUrl: null,
       discs: [],
       tracks: [],
-      recording: canonical,
+      recording: null,
       length: null,
       isrcs: [],
       album: null,
     })
-    await expect(provider.album(id)).resolves.toMatchObject({ degraded: true, preferredRelease: null, media: [] })
-    await expect(provider.recording(id)).resolves.toMatchObject({ album: null })
+    await expect(provider.album(id)).resolves.toMatchObject({
+      degraded: true,
+      musicbrainzReleaseGroup: null,
+      preferredRelease: null,
+      media: [],
+    })
+    await expect(provider.recording(id)).resolves.toMatchObject({ album: null, musicbrainzRecording: null })
+  })
+
+  it('shows a song without its album while AirMeta has not given the album an id', async () => {
+    const { provider } = fixture({
+      ...detail,
+      recording: mbid,
+      title: 'Song',
+      artists: [],
+      length: null,
+      isrcs: [],
+      album: { releaseGroup: other, airmetaId: null, title: 'Album', year: 2000 },
+    })
+    await expect(provider.recording(id)).resolves.toMatchObject({ mediaKey: `airmeta:song:${canonical}`, album: null })
   })
 
   it('reads a recording with its canonical album and a thumbnail', async () => {
@@ -107,18 +141,25 @@ describe('AirMeta music detail', () => {
       ...detail,
       imageUrl: 'https://covers.test/large',
       thumbnailUrl: 'https://covers.test/small',
-      recording: canonical,
+      recording: mbid,
       title: 'Song',
       artists: [credit],
       length: 1234,
       isrcs: ['ABC'],
-      album: { releaseGroup: id, title: 'Album', year: 2000 },
+      album: { releaseGroup: other, airmetaId: `mb-${other}`, title: 'Album', year: 2000 },
     })
     await expect(provider.recording(id)).resolves.toMatchObject({
-      mediaKey: `musicbrainz:recording:${canonical}`,
+      mediaKey: `airmeta:song:${canonical}`,
+      idAliases: [id],
+      musicbrainzRecording: mbid,
       artists: [{ id }],
       durationMs: 1234,
-      album: { releaseYear: '2000', coverArt: { frontThumbnailUrl: 'https://covers.test/small' } },
+      album: {
+        mediaKey: `airmeta:album:mb-${other}`,
+        albumId: `mb-${other}`,
+        releaseYear: '2000',
+        coverArt: { frontThumbnailUrl: 'https://covers.test/small' },
+      },
     })
     expect(fetch).toHaveBeenCalledOnce()
   })
@@ -126,7 +167,7 @@ describe('AirMeta music detail', () => {
   it('reads the localized header and preserves unlinked similar artists', async () => {
     const { provider, fetch } = fixture({
       ...detail,
-      mbid: canonical,
+      mbid: other,
       name: 'Artist',
       type: 'Group',
       country: 'GB',
@@ -138,59 +179,68 @@ describe('AirMeta music detail', () => {
       backgroundUrl: null,
       biography: null,
       links: { deezerId: '42', wikidataId: null },
-      members: [{ mbid: canonical, name: 'Member', beginYear: 1985, endYear: null, ended: false }],
+      members: [
+        { mbid: other, airmetaId: `mb-${other}`, name: 'Member', beginYear: 1985, endYear: null, ended: false },
+        { mbid: mbid, airmetaId: null, name: 'Unknown', beginYear: null, endYear: null, ended: false },
+      ],
       groups: [],
       listens: { listenCount: 500, listenerCount: 12 },
-      items: [{ ...images, name: 'Other', mbid: null, deezerId: '43' }],
+      items: [{ ...images, name: 'Other', mbid: null, airmetaId: null, deezerId: '43' }],
     })
     await expect(provider.artist(id, 'zh-CN')).resolves.toMatchObject({
-      mbid: canonical,
+      id: canonical,
+      mediaKey: `airmeta:artist:${canonical}`,
+      idAliases: [id],
+      musicbrainzArtist: other,
       requestedId: id,
       beginYear: '1990',
       endYear: null,
       sourceLinks: { deezerId: '42' },
-      members: [{ mediaKey: `musicbrainz:artist:${canonical}`, name: 'Member', beginYear: 1985, ended: false }],
+      members: [{ mediaKey: `airmeta:artist:mb-${other}`, id: `mb-${other}`, name: 'Member', beginYear: 1985 }],
       groups: [],
       listens: { listenCount: 500, listenerCount: 12 },
     })
-    await expect(provider.similar(id)).resolves.toMatchObject([{ mbid: null, name: 'Other' }])
+    expect((await provider.artist(id, 'zh-CN')).members).toHaveLength(1)
+    await expect(provider.similar(id)).resolves.toMatchObject([{ id: null, name: 'Other' }])
     expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+      `${root}/api/music/artists/${id}?lang=zh-CN`,
       `${root}/api/music/artists/${id}?lang=zh-CN`,
       `${root}/api/music/artists/${id}/similar-artists`,
     ])
   })
 
   it("reads the artist's most listened songs in order, with their covers [spec: music/artists/top-songs]", async () => {
-    const song = (recording: string, title: string, listenCount: number) => ({
-      recording,
+    const song = (airmetaId: string | null, title: string, listenCount: number) => ({
+      recording: mbid,
+      airmetaId,
       title,
       artist: 'Radiohead',
       length: 262426,
       listenCount,
       listenerCount: null,
-      release: { mbid: canonical, title: 'OK Computer' },
-      imageUrl: `https://coverartarchive.org/release/${recording}/front-500.jpg`,
-      thumbnailUrl: `https://coverartarchive.org/release/${recording}/front-250.jpg`,
+      release: { mbid: other, title: 'OK Computer' },
+      imageUrl: `https://coverartarchive.org/release/${other}/front-500.jpg`,
+      thumbnailUrl: `https://coverartarchive.org/release/${other}/front-250.jpg`,
     })
     const { provider, fetch } = fixture({
-      mbid: canonical,
       requestedId: id,
       degraded: false,
       items: [
         song(id, 'Karma Police', 30),
         { ...song(canonical, 'Creep', 20), release: null, imageUrl: null, thumbnailUrl: null },
+        song(null, 'Not identified', 10),
       ],
     })
     await expect(provider.topTracks(id)).resolves.toEqual([
       {
-        mediaKey: `musicbrainz:recording:${id}`,
+        mediaKey: `airmeta:song:${id}`,
         title: 'Karma Police',
         artist: 'Radiohead',
         durationMs: 262426,
         listenCount: 30,
         albumTitle: 'OK Computer',
-        coverUrl: `https://coverartarchive.org/release/${id}/front-500.jpg`,
-        thumbnailUrl: `https://coverartarchive.org/release/${id}/front-250.jpg`,
+        coverUrl: `https://coverartarchive.org/release/${other}/front-500.jpg`,
+        thumbnailUrl: `https://coverartarchive.org/release/${other}/front-250.jpg`,
       },
       expect.objectContaining({ title: 'Creep', albumTitle: null, coverUrl: null, thumbnailUrl: null }),
     ])
@@ -203,12 +253,12 @@ describe('AirMeta music detail', () => {
       coverSource: 'deezer',
       imageUrl: 'https://deezer.test/large',
       thumbnailUrl: 'https://deezer.test/small',
-      recording: canonical,
+      recording: mbid,
       title: 'Song',
       artists: [],
       length: null,
       isrcs: [],
-      album: { releaseGroup: id, title: 'Album', year: null },
+      album: { releaseGroup: other, airmetaId: `mb-${other}`, title: 'Album', year: null },
     })
     await expect(provider.recording(id)).resolves.toMatchObject({
       album: { coverArt: { frontUrl: 'https://deezer.test/large', frontThumbnailUrl: 'https://deezer.test/small' } },
@@ -225,7 +275,7 @@ describe('AirMeta music detail', () => {
 
   it.each([
     ['a null body', null],
-    ['a response for a different requested ID', { ...detail, requestedId: canonical }],
+    ['a response for a different requested ID', { ...detail, requestedId: `mb-${other}` }],
   ])('rejects %s', async (_case, body) => {
     await expect(fixture(body).provider.album(id)).rejects.toMatchObject({ status: 502 })
   })
@@ -234,7 +284,8 @@ describe('AirMeta music detail', () => {
 it('reads one release by its own identifier and preserves its track numbering and ISRCs', async () => {
   const { provider, fetch } = fixture({
     ...detail,
-    releaseGroup: canonical,
+    requestedId: mbid,
+    releaseGroup: other,
     title: 'Album',
     aliases: [],
     disambiguation: null,
@@ -249,15 +300,25 @@ it('reads one release by its own identifier and preserves its track numbering an
     backImageUrl: null,
     discs: [{ discNumber: 1, title: null, format: 'CD' }],
     tracks: [
-      { position: 1, discNumber: 1, title: 'Song', recording: canonical, length: 1000, number: 'A1', isrcs: ['ABC'] },
+      {
+        position: 1,
+        discNumber: 1,
+        title: 'Song',
+        recording: other,
+        airmetaId: `mb-${other}`,
+        length: 1000,
+        number: 'A1',
+        isrcs: ['ABC'],
+      },
     ],
   })
-  await expect(provider.album(id, 'release')).resolves.toMatchObject({
-    mediaKey: `musicbrainz:release:${id}`,
-    releaseGroupMbid: canonical,
-    media: [{ tracks: [{ number: 'A1', isrcs: ['ABC'] }] }],
+  await expect(provider.album(mbid, true)).resolves.toMatchObject({
+    mediaKey: `musicbrainz:release:${mbid}`,
+    albumId: canonical,
+    musicbrainzReleaseGroup: other,
+    media: [{ tracks: [{ number: 'A1', isrcs: ['ABC'], songKey: `airmeta:song:mb-${other}` }] }],
   })
-  expect(fetch).toHaveBeenCalledExactlyOnceWith(new URL(`/api/music/releases/${id}`, root), expect.any(Object))
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(new URL(`/api/music/releases/${mbid}`, root), expect.any(Object))
 })
 
 it('reads edition pages with upstream totals and fields', async () => {
@@ -266,8 +327,8 @@ it('reads edition pages with upstream totals and fields', async () => {
     items: [{ ...edition, barcode: '1', formats: ['CD'] }],
     pagination: { page: 2, total: 21, totalPages: 2 },
   })
-  await expect(provider.editions(`musicbrainz:release-group:${id}`, 2, 20)).resolves.toMatchObject({
-    results: [{ mediaKey: `musicbrainz:release:${id}`, barcode: '1', formats: ['CD'] }],
+  await expect(provider.editions(`airmeta:album:${id}`, 2, 20)).resolves.toMatchObject({
+    results: [{ mediaKey: `musicbrainz:release:${mbid}`, barcode: '1', formats: ['CD'] }],
     page: 2,
     totalPages: 2,
     totalResults: 21,
@@ -276,17 +337,24 @@ it('reads edition pages with upstream totals and fields', async () => {
     new URL(`/api/music/albums/${id}/editions?page=2&pageSize=20`, root),
     expect.any(Object),
   )
-  await expect(provider.editions(`musicbrainz:release:${id}`, 2, 20)).rejects.toMatchObject({ status: 400 })
+  await expect(provider.editions(`musicbrainz:release:${mbid}`, 2, 20)).rejects.toMatchObject({ status: 400 })
+  await expect(provider.editions(`musicbrainz:release-group:${mbid}`, 2, 20)).rejects.toMatchObject({ status: 400 })
 })
 
-it('sends known facts to the recording matcher and accepts a definite miss', async () => {
-  const { provider, fetch } = fixture({ musicbrainz: { recording: id, releaseGroup: canonical } })
+it('sends known facts to the song matcher and answers its AirMeta song and album, or a definite miss', async () => {
+  const { provider, fetch } = fixture({
+    musicbrainz: null,
+    airmeta: { song: canonical, album: `am-01a27b53-b461-7116-80c0-6fa0d937f9f5`, artist: null },
+  })
   const input = { title: 'Title & title', artist: 'Artist', album: 'Album', durationMs: 180000 }
-  await expect(provider.match(input)).resolves.toEqual({ recording: id, releaseGroup: canonical })
+  await expect(provider.match(input)).resolves.toEqual({
+    song: canonical,
+    album: 'am-01a27b53-b461-7116-80c0-6fa0d937f9f5',
+  })
   expect(String(fetch.mock.calls[0]?.[0])).toBe(
     `${root}/api/lookup/recording-matches?title=Title+%26+title&artist=Artist&album=Album&durationMs=180000`,
   )
-  fetch.mockResolvedValueOnce(Response.json({ musicbrainz: null }))
+  fetch.mockResolvedValueOnce(Response.json({ musicbrainz: null, airmeta: null }))
   await expect(provider.match({ title: 'Other', artist: null, album: null, durationMs: null })).resolves.toBeNull()
   fetch.mockRejectedValueOnce(new TypeError('Network down'))
   await expect(provider.match(input)).rejects.toMatchObject({ status: 502 })

@@ -451,14 +451,14 @@ function AlbumTracks({
 
 function trackRows(album: MusicAlbumDetails, held: LibraryTrack[]) {
   const discs = album.media.length
-  const byRecording = new Map(held.flatMap((track) => (track.recordingKey ? [[track.recordingKey, track]] : [])))
+  const byRecording = new Map(held.flatMap((track) => (track.songKey ? [[track.songKey, track]] : [])))
   const byPlace = new Map(
     held.map((track) => [discs > 1 ? `${track.discNumber}:${track.trackNumber}` : `${track.trackNumber}`, track]),
   )
   const rows = album.media.flatMap((medium) =>
     medium.tracks.map((track) => {
       const file =
-        (track.recordingMediaKey ? byRecording.get(track.recordingMediaKey) : undefined) ??
+        (track.songKey ? byRecording.get(track.songKey) : undefined) ??
         byPlace.get(discs > 1 ? `${medium.position}:${track.position}` : `${track.position}`) ??
         null
       return {

@@ -202,7 +202,7 @@ describe('planArchive', () => {
 })
 
 describe('one archive pipeline [spec: downloads/tasks/archive-one-pipeline]', () => {
-  const track = { title: 'Airbag', discNumber: 1, trackNumber: 1, durationMs: null, recordingKey: null }
+  const track = { title: 'Airbag', discNumber: 1, trackNumber: 1, durationMs: null, songKey: null }
   const works = {
     film: sintel,
     season: episodesWork({ title: 'Show', year: 2020, tmdbId: 1399, releaseTitle: 'Show S01' }),
@@ -214,7 +214,7 @@ describe('one archive pipeline [spec: downloads/tasks/archive-one-pipeline]', ()
       creators: ['Radiohead'],
       releaseTitle: 'Radiohead - OK Computer (1997) [FLAC]',
       tracks: [track, { ...track, title: 'Paranoid Android', trackNumber: 2 }],
-      recordingKey: null,
+      songKey: null,
     }),
     book: bookWork({
       format: 'ebook',
@@ -305,11 +305,11 @@ describe('one archive pipeline [spec: downloads/tasks/archive-one-pipeline]', ()
 
 describe('an album filed by its tags [spec: music/get/album-filed-by-tags]', () => {
   const tracks = [
-    { title: 'Come Together', discNumber: 1, trackNumber: 1, durationMs: 259_000, recordingKey: 'rec-1' },
-    { title: 'Something', discNumber: 1, trackNumber: 2, durationMs: 182_000, recordingKey: 'rec-2' },
-    { title: "Maxwell's Silver Hammer", discNumber: 1, trackNumber: 3, durationMs: 207_000, recordingKey: 'rec-3' },
-    { title: 'Oh! Darling', discNumber: 1, trackNumber: 4, durationMs: 206_000, recordingKey: 'rec-4' },
-    { title: 'Octopus’s Garden', discNumber: 1, trackNumber: 5, durationMs: 170_000, recordingKey: 'rec-5' },
+    { title: 'Come Together', discNumber: 1, trackNumber: 1, durationMs: 259_000, songKey: 'rec-1' },
+    { title: 'Something', discNumber: 1, trackNumber: 2, durationMs: 182_000, songKey: 'rec-2' },
+    { title: "Maxwell's Silver Hammer", discNumber: 1, trackNumber: 3, durationMs: 207_000, songKey: 'rec-3' },
+    { title: 'Oh! Darling', discNumber: 1, trackNumber: 4, durationMs: 206_000, songKey: 'rec-4' },
+    { title: 'Octopus’s Garden', discNumber: 1, trackNumber: 5, durationMs: 170_000, songKey: 'rec-5' },
   ]
   const abbeyRoad = {
     title: 'Abbey Road',
@@ -319,7 +319,7 @@ describe('an album filed by its tags [spec: music/get/album-filed-by-tags]', () 
     creators: ['The Beatles'],
     releaseTitle: 'Release 1969 [FLAC]',
     tracks,
-    recordingKey: null,
+    songKey: null,
   }
   const tagged = (path: string, title: string, trackNumber: number, durationMs?: number, album = 'Abbey Road') => ({
     ...file(path),
@@ -390,7 +390,7 @@ describe('an album filed by its tags [spec: music/get/album-filed-by-tags]', () 
   it('takes the artist from the track artist when the album artist is missing, and a tag position on the right disc', () => {
     const twoDiscs = {
       ...abbeyRoad,
-      tracks: [...tracks, { ...tracks[0]!, title: 'Come Together', discNumber: 2, recordingKey: 'rec-6' }],
+      tracks: [...tracks, { ...tracks[0]!, title: 'Come Together', discNumber: 2, songKey: 'rec-6' }],
     }
     const plan = planArchive(
       [
@@ -443,7 +443,7 @@ describe('an album filed by its tags [spec: music/get/album-filed-by-tags]', () 
       artist: 'Various Artists',
       titles: ['Now 100'],
       creators: ['Various Artists'],
-      tracks: [{ title: 'Flowers', discNumber: 1, trackNumber: 1, durationMs: 200_000, recordingKey: 'rec-1' }],
+      tracks: [{ title: 'Flowers', discNumber: 1, trackNumber: 1, durationMs: 200_000, songKey: 'rec-1' }],
     }
     const plan = planArchive(
       [{ ...file('x/a.flac'), tags: { album: 'Now 100', artist: 'Miley Cyrus', title: 'Flowers', trackNumber: 1 } }],
@@ -455,7 +455,7 @@ describe('an album filed by its tags [spec: music/get/album-filed-by-tags]', () 
   it('files a single song from a tagged album release by its tags', () => {
     const plan = planArchive(
       files,
-      albumWork({ ...abbeyRoad, recordingKey: 'rec-2', sourceSong: { title: 'Something', artists: ['The Beatles'] } }),
+      albumWork({ ...abbeyRoad, songKey: 'rec-2', sourceSong: { title: 'Something', artists: ['The Beatles'] } }),
     )
     expect(plan.placements.map((p) => p.sourcePath)).toEqual([
       "Release 1969 [FLAC]/a/03 - Maxwell's Silver Hammer.flac",
@@ -469,7 +469,7 @@ describe('an album track named with credits or a version suffix [spec: music/get
     discNumber: 1,
     trackNumber,
     durationMs,
-    recordingKey: null,
+    songKey: null,
   })
   const watchTheThrone = albumWork({
     title: 'Watch the Throne',
@@ -479,7 +479,7 @@ describe('an album track named with credits or a version suffix [spec: music/get
     creators: ['JAY-Z', 'Kanye West'],
     releaseTitle: 'JAY-Z & Kanye West - Watch the Throne (2011) [FLAC]',
     tracks: [track('No Church in the Wild', 1, 272_000), track('Lift Off', 2, 266_000)],
-    recordingKey: null,
+    songKey: null,
   })
   const okComputer = albumWork({
     title: 'OK Computer',
@@ -489,7 +489,7 @@ describe('an album track named with credits or a version suffix [spec: music/get
     creators: ['Radiohead'],
     releaseTitle: 'Radiohead - OK Computer OKNOTOK 1997 2017 [FLAC]',
     tracks: [track('Airbag', 1, 284_000), track('Paranoid Android', 2, 383_000)],
-    recordingKey: null,
+    songKey: null,
   })
   const tagged = (path: string, album: string, albumArtist: string, title: string, trackNumber: number) => ({
     ...file(path),
@@ -588,9 +588,9 @@ describe('one track claimed by two files [spec: music/get/album-track-claimed-tw
         discNumber: 1,
         trackNumber: i + 1,
         durationMs: durations ? durationMs : null,
-        recordingKey: null,
+        songKey: null,
       })),
-      recordingKey: null,
+      songKey: null,
     })
   const folder = 'Jay-Z and Kanye West - Watch The Throne [Deluxe] [2011 - MP3 - 320 kbps] [vigoni]'
   const releaseTags: Array<[string, string, number, number]> = [

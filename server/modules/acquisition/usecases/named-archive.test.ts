@@ -26,7 +26,7 @@ const book = {
   creators: ['Jane Austen', '简·奥斯汀'],
   releaseTitle: 'Jane Austen - Pride and Prejudice',
 } satisfies ArchiveSubject
-const track = { title: 'Airbag', discNumber: 1, trackNumber: 1, durationMs: null, recordingKey: null }
+const track = { title: 'Airbag', discNumber: 1, trackNumber: 1, durationMs: null, songKey: null }
 const album = {
   kind: 'album',
   title: 'OK Computer',
@@ -36,7 +36,7 @@ const album = {
   creators: ['Radiohead'],
   releaseTitle: 'Radiohead - OK Computer (1997) [FLAC 16bit-44.1kHz]',
   tracks: [track],
-  recordingKey: null,
+  songKey: null,
 } satisfies ArchiveSubject
 
 function paths(subject: ArchiveSubject, ...sources: string[]) {
@@ -77,7 +77,7 @@ describe('music and book archive paths', () => {
       discNumber: 1,
       trackNumber: index + 1,
       durationMs: null,
-      recordingKey: null,
+      songKey: null,
     }))
     const deluxeRoot = 'Radiohead - OK Computer (1997,2009 Deluxe) [FLAC] 88'
     const deluxeAlbum: ArchiveSubject = {

@@ -106,7 +106,7 @@ export function createLibraryCatalog(db: Db, storage?: StorageRegistry): Library
 
     async file(placement, object) {
       const target = placement.items.at(-1)?.key
-      if (target?.type === 'Audio' && target.provider === PROVIDERS.standaloneRecording) {
+      if (target?.type === 'Audio' && target.provider === PROVIDERS.airmetaStandaloneSong) {
         const [bound] = await db
           .select({ file: jfMediaFiles, parent: jfMediaItems.parentId })
           .from(jfMediaFiles)

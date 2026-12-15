@@ -1,15 +1,15 @@
 import { jfMediaItemExternalIds, jfMediaItems, songMatches } from '@server/db/schema'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
-import { buildMediaKey, buildMusicBrainzMediaKey, parseMediaKey, parseMusicBrainzMediaKey } from '@shared/media-key'
+import { airMetaIdOf, airMetaKey, buildMediaKey, parseAirMetaKey, parseMediaKey } from '@shared/media-key'
 import { type ItemKey, MediaCatalog } from '@tftt/airfin-core'
 import type { MediaItemRow } from '@tftt/airfin-core/schema'
 import { and, asc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm'
-import { PROVIDERS, platformOfProvider, songAlbumKey, songKey } from '../domain/item-keys'
+import { PROVIDERS, platformAlbumKey, platformOfProvider, platformSongKey } from '../domain/item-keys'
 import type { SongAlbum, SongInput, SongRecord, SongsRepo } from '../ports'
 import { chunks, type Db, IDS_PER_STATEMENT, itemsByExternalIds, liveItem } from './jf'
 
 const TICKS_PER_MS = 10_000
-const recordingProviders: string[] = [PROVIDERS.musicbrainzRecording, PROVIDERS.standaloneRecording]
+const songProviders: string[] = [PROVIDERS.airmetaSong, PROVIDERS.airmetaStandaloneSong]
 const liveMatch = isNull(songMatches.deletedAt)
 
 export function createSongsRepo(db: Db): SongsRepo {
@@ -41,14 +41,14 @@ export function createSongsRepo(db: Db): SongsRepo {
         matches.set(row.itemId, row)
       }
     }
-    const matchedRecordings = [...matches.values()].flatMap((match) => {
-      const mbid = match.recordingKey ? parseMusicBrainzMediaKey(match.recordingKey)?.mbid : undefined
-      return mbid ? [mbid] : []
+    const matchedSongs = [...matches.values()].flatMap((match) => {
+      const id = match.songKey ? airMetaIdOf(match.songKey, 'song') : null
+      return id ? [id] : []
     })
-    const heldRecordings = await heldRecordingsOf(db, [
-      ...matchedRecordings,
+    const heldSongs = await heldSongsOf(db, [
+      ...matchedSongs,
       ...[...ids.values()].flatMap((row) =>
-        row.filter((id) => recordingProviders.includes(id.provider)).map((id) => id.externalId),
+        row.filter((id) => songProviders.includes(id.provider)).map((id) => id.externalId),
       ),
     ])
 
@@ -59,7 +59,7 @@ export function createSongsRepo(db: Db): SongsRepo {
       const parent = item.parentId ? (parents.get(item.parentId) ?? null) : null
       const parentIds = parent ? (ids.get(parent.id) ?? []) : []
       const service = own.find((id) => platformOfProvider(id.provider))
-      const recording = own.find((id) => recordingProviders.includes(id.provider))
+      const song = own.find((id) => songProviders.includes(id.provider))
       const card = {
         title: item.title,
         artists: item.details.creators ?? [],
@@ -70,7 +70,7 @@ export function createSongsRepo(db: Db): SongsRepo {
         const platform = platformOfProvider(service.provider) as string
         const albumId = parentIds.find((id) => id.provider === `${platform}-album`)
         const match = matches.get(item.id)
-        const recordingMbid = match?.recordingKey ? parseMusicBrainzMediaKey(match.recordingKey)?.mbid : undefined
+        const songId = match?.songKey ? airMetaIdOf(match.songKey, 'song') : null
         return [
           {
             id: item.id,
@@ -79,29 +79,29 @@ export function createSongsRepo(db: Db): SongsRepo {
             mediaKey: buildMediaKey({ provider: platform, resourceType: 'track', id: service.externalId }),
             ...card,
             album: parent && albumId ? toAlbum(parent, platform, albumId.externalId, item) : null,
-            held: recordingMbid ? heldRecordings.has(recordingMbid) : false,
-            musicbrainz: match
-              ? match.recordingKey && match.albumKey
-                ? { status: 'matched', recordingKey: match.recordingKey, albumKey: match.albumKey }
-                : { status: 'not_found', recordingKey: null, albumKey: null }
-              : { status: 'pending', recordingKey: null, albumKey: null },
+            held: songId ? heldSongs.has(songId) : false,
+            identity: match
+              ? match.songKey && match.albumKey
+                ? { status: 'matched', songKey: match.songKey, albumKey: match.albumKey }
+                : { status: 'not_found', songKey: null, albumKey: null }
+              : { status: 'pending', songKey: null, albumKey: null },
           },
         ]
       }
-      if (!recording) return []
-      const releaseGroup = parentIds.find((id) => id.provider === PROVIDERS.musicbrainzReleaseGroup)
-      const recordingKey = buildMusicBrainzMediaKey('recording', recording.externalId)
-      const albumKey = releaseGroup ? buildMusicBrainzMediaKey('release-group', releaseGroup.externalId) : null
+      if (!song) return []
+      const album = parentIds.find((id) => id.provider === PROVIDERS.airmetaAlbum)
+      const songKey = airMetaKey('song', song.externalId)
+      const albumKey = album ? airMetaKey('album', album.externalId) : null
       return [
         {
           id: item.id,
-          provider: 'musicbrainz',
-          externalId: recording.externalId,
-          mediaKey: recordingKey,
+          provider: 'airmeta',
+          externalId: song.externalId,
+          mediaKey: songKey,
           ...card,
-          album: parent && releaseGroup ? toAlbum(parent, 'musicbrainz', releaseGroup.externalId, item) : null,
-          held: heldRecordings.has(recording.externalId),
-          musicbrainz: { status: 'matched', recordingKey, albumKey },
+          album: parent && album ? toAlbum(parent, 'airmeta', album.externalId, item) : null,
+          held: heldSongs.has(song.externalId),
+          identity: { status: 'matched', songKey, albumKey },
         },
       ]
     })
@@ -113,9 +113,12 @@ export function createSongsRepo(db: Db): SongsRepo {
       for (const song of songs) {
         let parentId: string | undefined
         if (song.album) {
-          const album = await catalog.findOrCreateItem(songAlbumKey(song.provider, song.album.externalId) as ItemKey, {
-            card: albumCard(song.album),
-          })
+          const album = await catalog.findOrCreateItem(
+            platformAlbumKey(song.provider, song.album.externalId) as ItemKey,
+            {
+              card: albumCard(song.album),
+            },
+          )
           if (song.album.refreshed) await catalog.refreshItem(album.id, albumCard(song.album))
           parentId = album.id
         }
@@ -127,7 +130,7 @@ export function createSongsRepo(db: Db): SongsRepo {
             ...(song.coverUrl ? { posterPath: song.coverUrl } : {}),
           },
         }
-        const item = await catalog.findOrCreateItem(songKey(song.provider, song.externalId) as ItemKey, {
+        const item = await catalog.findOrCreateItem(platformSongKey(song.provider, song.externalId) as ItemKey, {
           card,
           parentId,
           ...(song.album?.trackNumber ? { indexNumber: song.album.trackNumber } : {}),
@@ -148,18 +151,18 @@ export function createSongsRepo(db: Db): SongsRepo {
     },
 
     async findByMediaKey(mediaKey) {
+      const song = parseAirMetaKey(mediaKey)
       const parts = parseMediaKey(mediaKey)
-      if (!parts) return null
       const key =
-        parts.provider === 'musicbrainz' && parts.resourceType === 'recording'
-          ? { provider: PROVIDERS.musicbrainzRecording, id: parts.id }
-          : parts.resourceType === 'track'
+        song?.kind === 'song'
+          ? { provider: PROVIDERS.airmetaSong, id: song.id }
+          : !song && parts?.resourceType === 'track'
             ? { provider: `${parts.provider}-track`, id: parts.id }
             : null
       if (!key) return null
       let itemId = (await itemsByExternalIds(db, key.provider, [key.id])).get(key.id)
-      if (!itemId && key.provider === PROVIDERS.musicbrainzRecording)
-        itemId = (await itemsByExternalIds(db, PROVIDERS.standaloneRecording, [key.id])).get(key.id)
+      if (!itemId && key.provider === PROVIDERS.airmetaSong)
+        itemId = (await itemsByExternalIds(db, PROVIDERS.airmetaStandaloneSong, [key.id])).get(key.id)
       return itemId ? ((await load([itemId]))[0] ?? null) : null
     },
 
@@ -189,7 +192,7 @@ export function createSongsRepo(db: Db): SongsRepo {
 
     async setMatch(itemId, match, now) {
       const values = {
-        recordingKey: match.recordingKey,
+        songKey: match.songKey,
         albumKey: match.albumKey,
         checkedAt: match.checkedAt,
         updatedAt: now,
@@ -252,16 +255,16 @@ async function externalIds(
   return out
 }
 
-async function heldRecordingsOf(db: Db, mbids: readonly string[]): Promise<Set<string>> {
+async function heldSongsOf(db: Db, songIds: readonly string[]): Promise<Set<string>> {
   const held = new Set<string>()
-  for (const chunk of chunks([...new Set(mbids)])) {
+  for (const chunk of chunks([...new Set(songIds)])) {
     const rows = await db
       .select({ externalId: jfMediaItemExternalIds.externalId })
       .from(jfMediaItemExternalIds)
       .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfMediaItemExternalIds.itemId))
       .where(
         and(
-          inArray(jfMediaItemExternalIds.provider, recordingProviders),
+          inArray(jfMediaItemExternalIds.provider, songProviders),
           inArray(jfMediaItemExternalIds.externalId, chunk),
           isNull(jfMediaItemExternalIds.deletedAt),
           liveItem,

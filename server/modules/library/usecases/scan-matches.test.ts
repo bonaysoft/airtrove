@@ -4,7 +4,7 @@ import { createMemorySiteSettings } from '@server/modules/platform'
 import type { Deps } from '@server/modules/views/usecases/deps'
 import { bookWork } from '@server/test-support/composed-books'
 import { testMediaKinds } from '@server/test-support/media-kinds'
-import { buildMusicBrainzMediaKey } from '@shared/media-key'
+import { airMetaKey } from '@shared/media-key'
 import type { MediaSearchItem } from '@shared/types/metadata'
 import { describe, expect, it, vi } from 'vitest'
 import { episodeKey, movieKey, PROVIDERS, seriesKey } from '../domain/item-keys'
@@ -214,7 +214,7 @@ describe('scan matches', () => {
   })
 
   it('matches the other unidentified tracks of an album folder with the one matched [spec: library/match-folder]', async () => {
-    const albumKey = buildMusicBrainzMediaKey('release-group', 'b1392450-e666-3926-a536-22c65f834433')
+    const albumKey = airMetaKey('album', 'mb-b1392450-e666-3926-a536-22c65f834433')
     const track = (id: string, path: string) =>
       scanFile({ id, path, objectKey: path, name: path.split('/').pop() ?? path, collectionType: 'music' })
     const { deps, rows, catalog } = fakeDeps([
@@ -225,13 +225,15 @@ describe('scan matches', () => {
       track('file-5', 'Music/Radiohead/OK Computer/01 Airbag (Karaoke Version).flac'),
     ])
     const tracks = [
-      { discNumber: 1, trackNumber: 1, title: 'Airbag', recordingKey: null, durationMs: null },
-      { discNumber: 1, trackNumber: 2, title: 'Paranoid Android', recordingKey: null, durationMs: null },
+      { discNumber: 1, trackNumber: 1, title: 'Airbag', songKey: null, durationMs: null },
+      { discNumber: 1, trackNumber: 2, title: 'Paranoid Android', songKey: null, durationMs: null },
     ]
     Object.assign(deps, {
       musicDetail: {
         album: async () => ({
-          releaseGroupMbid: albumKey.split(':').at(-1),
+          albumId: albumKey.split(':').at(-1),
+          idAliases: [],
+          musicbrainzReleaseGroup: null,
           title: 'OK Computer',
           artist: 'Radiohead',
           artists: [],
@@ -289,10 +291,11 @@ describe('scan matches', () => {
 
   it('guesses a book by the ISBN in its name, and otherwise by its title with its author [spec: library/scan-music-and-books]', async () => {
     const work = (id: string, title: string, author: string, localizedTitle: string | null = null) => ({
+      airmetaId: `ol-${id}`,
       work: id,
       title,
       localizedTitle,
-      authors: [{ id: null, name: author }],
+      authors: [{ airmetaId: null, id: null, name: author }],
       languages: [],
       firstPublishYear: 1965,
       coverUrl: null,
@@ -356,12 +359,18 @@ describe('scan matches', () => {
       scanFile({ id: 'dune', path: 'Books/Dune - 1965.epub', collectionType: 'books' }),
       scanFile({ id: 'dated', path: 'Books/1984 - George Orwell (1949).epub', collectionType: 'books' }),
     ])
-    const biography = bookWork({ work: 'OL1W', title: 'George Orwell', firstPublishYear: null })
-    const other = bookWork({ work: 'OL2W', title: '1984' })
-    const orwell = [{ id: null, name: 'George Orwell' }]
-    const wrongTitle = bookWork({ work: 'OL3W', title: 'Animal Farm', authors: orwell })
-    const novel = bookWork({ work: 'OL4W', title: '1984', authors: orwell, firstPublishYear: 1949 })
-    const dune = bookWork({ work: 'OL5W' })
+    const biography = bookWork({ airmetaId: 'ol-OL1W', work: 'OL1W', title: 'George Orwell', firstPublishYear: null })
+    const other = bookWork({ airmetaId: 'ol-OL2W', work: 'OL2W', title: '1984' })
+    const orwell = [{ airmetaId: null, id: null, name: 'George Orwell' }]
+    const wrongTitle = bookWork({ airmetaId: 'ol-OL3W', work: 'OL3W', title: 'Animal Farm', authors: orwell })
+    const novel = bookWork({
+      airmetaId: 'ol-OL4W',
+      work: 'OL4W',
+      title: '1984',
+      authors: orwell,
+      firstPublishYear: 1949,
+    })
+    const dune = bookWork({ airmetaId: 'ol-OL5W', work: 'OL5W' })
     const pages = new Map([
       ['George Orwell', [biography]],
       ['1984 George Orwell', [biography, other, wrongTitle]],
@@ -403,7 +412,7 @@ describe('scan matches', () => {
     'Audiobooks/Jane Austen/George Orwell/01.mp3',
   ])('keeps the author fixed in %s when reopening candidates [spec: library/scan-music-and-books]', async (path) => {
     const { deps } = fakeDeps([scanFile({ path, collectionType: 'books' })])
-    const reversed = bookWork({ title: 'Jane Austen', authors: [{ id: null, name: 'George Orwell' }] })
+    const reversed = bookWork({ title: 'Jane Austen', authors: [{ airmetaId: null, id: null, name: 'George Orwell' }] })
     Object.assign(deps, {
       scannedFiles,
       storagesRepo: { getEnabled: async () => ({ prefix: null, options: {} }) },
@@ -458,7 +467,7 @@ describe('scan matches', () => {
       },
     })
     catalog.knows.mockResolvedValue(true)
-    await matchScanFile(deps, '0', { kind: 'book', mediaKey: 'openlibrary:work:OL893415W' })
+    await matchScanFile(deps, '0', { kind: 'book', mediaKey: 'airmeta:book:ol-OL893415W' })
     expect([...rows.values()].map(({ status }) => status)).toEqual(statuses)
     expect(catalog.file.mock.calls.map(([, object]) => object.name)).toEqual(
       names.filter((_, i) => statuses[i] === 'matched'),
@@ -472,10 +481,11 @@ describe('scan matches', () => {
     Object.assign(deps, {
       composedBooks: {
         read: async () => ({
+          airmetaId: 'ol-OL893415W',
           work: 'OL893415W',
           title: 'Dune',
           localizedTitle: null,
-          authors: [{ id: null, name: 'Frank Herbert' }],
+          authors: [{ airmetaId: null, id: null, name: 'Frank Herbert' }],
           languages: [],
           firstPublishYear: 1965,
           coverUrl: null,
@@ -495,12 +505,12 @@ describe('scan matches', () => {
         }),
       },
     })
-    await matchScanFile(deps, 'file-1', { kind: 'book', mediaKey: 'openlibrary:work:OL893415W' })
+    await matchScanFile(deps, 'file-1', { kind: 'book', mediaKey: 'airmeta:book:ol-OL893415W' })
     const [placement] = catalog.file.mock.calls[0] ?? []
     expect(placement?.collection).toBe('books')
     expect(placement?.items[0]?.card?.title).toBe('Dune')
     await expect(
-      matchScanFile(deps, 'file-1', { kind: 'book', mediaKey: 'openlibrary:work:OL893415W' }),
+      matchScanFile(deps, 'file-1', { kind: 'book', mediaKey: 'airmeta:book:ol-OL893415W' }),
     ).rejects.toBeInstanceOf(ResourceConflictError)
   })
 })

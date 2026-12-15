@@ -20,8 +20,8 @@ export function MiniPlayer() {
   if (player.book) return <BookMiniPlayer />
   if (!track) return null
   const favorite = libraryTrackFavorite(track)
-  const song = songPath(track.recordingKey)
-  const liked = favorites.has(favorite.mediaKey)
+  const song = songPath(track.songKey)
+  const liked = favorite ? favorites.has(favorite.mediaKey) : false
   const cover = <AlbumCover url={track.coverUrl} className="size-[52px] rounded-lg" />
   const share = player.duration > 0 ? Math.min(1, player.position / player.duration) : 0
 
@@ -92,13 +92,15 @@ export function MiniPlayer() {
           <span>{formatClock(player.duration)}</span>
         </div>
         <div className="flex gap-1 max-md:hidden">
-          <SquareButton
-            label={liked ? t('musicUnlikeSong') : t('musicLikeSong')}
-            pressed={liked}
-            onClick={() => favorites.toggle(favorite)}
-          >
-            <Heart className={cn('size-[18px]', liked && 'fill-current')} />
-          </SquareButton>
+          {favorite ? (
+            <SquareButton
+              label={liked ? t('musicUnlikeSong') : t('musicLikeSong')}
+              pressed={liked}
+              onClick={() => favorites.toggle(favorite)}
+            >
+              <Heart className={cn('size-[18px]', liked && 'fill-current')} />
+            </SquareButton>
+          ) : null}
           <QueueMenu />
           <VolumeMenu />
           <SquareButton label={t('musicClosePlayer')} onClick={player.close}>

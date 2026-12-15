@@ -465,22 +465,24 @@ describe('download upload usecases', () => {
     expect(storageGateway.createMultipartUpload).not.toHaveBeenCalled()
   })
 
-  const albumKey = 'musicbrainz:release-group:b1392450-e666-3926-a536-22c65f834433'
-  const recordingKey = 'musicbrainz:recording:6b9ebfb6-2d84-4a10-91c6-9fb2b3e9e1f4'
+  const albumKey = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
+  const songKey = 'airmeta:song:mb-6b9ebfb6-2d84-4a10-91c6-9fb2b3e9e1f4'
   const album = {
     title: 'OK Computer',
     artist: 'Radiohead',
     artists: [],
     releaseYear: '1997',
-    releaseGroupMbid: 'b1392450-e666-3926-a536-22c65f834433',
+    albumId: 'mb-b1392450-e666-3926-a536-22c65f834433',
+    idAliases: [],
+    musicbrainzReleaseGroup: 'b1392450-e666-3926-a536-22c65f834433',
     preferredRelease: { mbid: '0b6b4ba0-d36f-47bd-b4ea-6a5b91842d29' },
     coverArt: { frontUrl: null, frontThumbnailUrl: null },
     media: [
       {
         position: 1,
         tracks: [
-          { position: 1, title: 'Airbag', recordingMediaKey: null },
-          { position: 2, title: 'Paranoid Android', recordingMediaKey: recordingKey },
+          { position: 1, title: 'Airbag', songKey: null },
+          { position: 2, title: 'Paranoid Android', songKey },
         ],
       },
     ],
@@ -596,29 +598,69 @@ describe('download upload usecases', () => {
     }
   })
 
-  it('restricts a source song to its matched MusicBrainz recording [spec: music/playlists/song-filed]', async () => {
+  it('files a source song only AirMeta knows under its AirMeta album on its disc and place [spec: music/playlists/song-filed]', async () => {
+    const amAlbumKey = 'airmeta:album:am-01a27b62-3357-7afc-a8f4-40381b5ded59'
+    const amSongKey = 'airmeta:song:am-01a27b62-3357-7afc-a8f4-40381b5ded5a'
+    const composed = {
+      ...album,
+      title: '叶惠美',
+      artist: '周杰伦',
+      releaseYear: '2003',
+      albumId: 'am-01a27b62-3357-7afc-a8f4-40381b5ded59',
+      musicbrainzReleaseGroup: null,
+      preferredRelease: null,
+      media: [
+        { position: 1, tracks: [{ position: 1, title: '以父之名', songKey: null }] },
+        {
+          position: 2,
+          tracks: [
+            { position: 1, title: '懦夫', songKey: null },
+            { position: 2, title: '晴天', songKey: amSongKey },
+          ],
+        },
+      ],
+    }
+    const details = vi.fn(async () => composed)
+    const { deps, setDownload, getDownload } = await albumDownload(details)
+    Object.assign(deps, {
+      songsRepo: {
+        findByMediaKey: async () => ({ identity: { status: 'matched', songKey: amSongKey, albumKey: amAlbumKey } }),
+      },
+    })
+    setDownload({
+      resourceKind: 'music_track',
+      resourceKey: 'netease:track:186016',
+      spec: { ...getDownload().spec, title: '周杰伦 - 晴天.flac' },
+    })
+    await expect(manifest(deps, '周杰伦 - 懦夫.flac')).rejects.toBeInstanceOf(NoMatchingFilesError)
+    const [entry] = await manifest(deps, '周杰伦 - 晴天.flac')
+    expect(details).toHaveBeenCalledWith('am-01a27b62-3357-7afc-a8f4-40381b5ded59')
+    expect(entry.upload.objectKey).toBe('media/Music/周杰伦/叶惠美 (2003)/CD 2/02 - 晴天.flac')
+  })
+
+  it('restricts a source song to the AirMeta song it was identified as', async () => {
     const { deps, setDownload, getDownload, storageGateway } = await albumDownload()
-    const musicbrainz = { status: 'matched', recordingKey, albumKey }
-    Object.assign(deps, { songsRepo: { findByMediaKey: async () => ({ musicbrainz }) } })
+    const identity = { status: 'matched', songKey, albumKey }
+    Object.assign(deps, { songsRepo: { findByMediaKey: async () => ({ identity }) } })
     setDownload({
       resourceKind: 'music_track',
       resourceKey: 'netease:track:1',
       spec: { ...getDownload().spec, title: '01-02 Paranoid Android.flac' },
     })
-    musicbrainz.status = 'not_found'
+    identity.status = 'not_found'
     await expect(manifest(deps, '01-02 Paranoid Android.flac')).rejects.toBeInstanceOf(NoArchivableFilesError)
-    musicbrainz.status = 'matched'
+    identity.status = 'matched'
     await expect(manifest(deps, '01 Airbag.flac')).rejects.toBeInstanceOf(NoMatchingFilesError)
     expect(storageGateway.createMultipartUpload).not.toHaveBeenCalled()
     const [entry] = await manifest(deps, '01-02 Paranoid Android.flac')
     expect(entry.upload.objectKey).toBe('media/Music/Radiohead/OK Computer (1997)/02 - Paranoid Android.flac')
   })
 
-  it('accepts a matched source title only for its own recording and the filename issued to the downloader', async () => {
+  it('accepts an identified source title only for its own song and the filename issued to the downloader', async () => {
     const { deps, setDownload, getDownload } = await albumDownload()
-    const musicbrainz = { status: 'matched', recordingKey, albumKey }
+    const identity = { status: 'matched', songKey, albumKey }
     Object.assign(deps, {
-      songsRepo: { findByMediaKey: async () => ({ title: '偏执狂安卓', artists: ['电台司令'], musicbrainz }) },
+      songsRepo: { findByMediaKey: async () => ({ title: '偏执狂安卓', artists: ['电台司令'], identity }) },
     })
     setDownload({
       resourceKind: 'music_track',
@@ -630,10 +672,10 @@ describe('download upload usecases', () => {
     expect(entry.upload.objectKey).toBe('media/Music/Radiohead/OK Computer (1997)/02 - Paranoid Android.flac')
   })
 
-  it('files the single audio response for a source download by its recording [spec: music/get/source-track-cdn-name]', async () => {
+  it('files the single audio response for a source download by its AirMeta song [spec: music/get/source-track-cdn-name]', async () => {
     const { deps, setDownload, getDownload, storageGateway } = await albumDownload()
     Object.assign(deps, {
-      songsRepo: { findByMediaKey: async () => ({ musicbrainz: { status: 'matched', recordingKey, albumKey } }) },
+      songsRepo: { findByMediaKey: async () => ({ identity: { status: 'matched', songKey, albumKey } }) },
     })
     setDownload({
       resourceKind: 'music_track',
@@ -677,7 +719,7 @@ describe('download upload usecases', () => {
     const fixture = await createUploadDeps()
     Object.assign(fixture.deps, { libraryCatalog: { describe: vi.fn(async () => undefined) } })
     fixture.setDownload({
-      resourceKey: 'openlibrary:work:OL82563W',
+      resourceKey: 'airmeta:book:ol-OL82563W',
       spec: { ...fixture.getDownload().spec, category, title: 'Jane Austen - Pride and Prejudice' },
     })
     return fixture

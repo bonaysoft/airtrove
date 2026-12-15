@@ -1,21 +1,37 @@
-import { bookKeyFromAddress } from '@shared/book-address'
+import { bookKeyFromAddress, legacyBookKey } from '@shared/book-address'
 import { ArrowLeft, Download } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useParams, useSearchParams } from 'react-router'
-import { bookPath } from '@/components/books/book-format'
+import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router'
+import { bookPath, readerPath } from '@/components/books/book-format'
 import { FOLIATE_FORMATS, FoliateReader, type ReaderPlace } from '@/components/books/reader/foliate-reader'
 import { PdfReader } from '@/components/books/reader/pdf-reader'
 import { EmptyList } from '@/components/title/films-chrome'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useLibraryBook, useSaveBookProgress } from '@/hooks/use-book-queries'
+import { useBookDetails } from '@/hooks/use-resource-queries'
 
 const SAVE_AFTER_MS = 1_500
 
 export function BookReaderPage() {
-  const { t } = useTranslation()
   const { key: address = '' } = useParams()
-  const key = bookKeyFromAddress(address) ?? ''
+  const key = bookKeyFromAddress(address)
+  const legacy = key ? null : legacyBookKey(address)
+  if (legacy) return <LegacyReaderRedirect legacyKey={legacy} />
+  return <BookReader key={key ?? ''} mediaKey={key ?? ''} />
+}
+
+function LegacyReaderRedirect({ legacyKey }: { legacyKey: string }) {
+  const { t } = useTranslation()
+  const { search } = useLocation()
+  const details = useBookDetails(legacyKey)
+  if (details.data) return <Navigate to={`${readerPath(details.data.mediaKey)}${search}`} replace />
+  if (details.isPending) return <Skeleton className="fixed inset-0" />
+  return <EmptyList>{t('mediaNotFound')}</EmptyList>
+}
+
+function BookReader({ mediaKey: key }: { mediaKey: string }) {
+  const { t } = useTranslation()
   const [params] = useSearchParams()
   const library = useLibraryBook(key)
   const details = library.data ?? null

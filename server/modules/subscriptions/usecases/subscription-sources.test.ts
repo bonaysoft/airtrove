@@ -665,7 +665,7 @@ describe('the source readers', () => {
 
   it('reads the songs of a synced playlist to mark, never to request, and counts the unmatched ones', async () => {
     const { deps } = setup()
-    const song = (id: string, status: 'matched' | 'pending') => ({ song: { id, title: id, musicbrainz: { status } } })
+    const song = (id: string, status: 'matched' | 'pending') => ({ song: { id, title: id, identity: { status } } })
     const songs = vi.fn(async () => [song('s1', 'matched'), song('s2', 'pending')])
     const playlist = subscriptionRecord({
       userId: 'user-1',

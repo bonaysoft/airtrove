@@ -1,4 +1,5 @@
-import { bookAuthorKey, parseBookAuthorId } from '@shared/book-address'
+import { bookAuthorKey, isLegacyBookAuthorId } from '@shared/book-address'
+import { isAirMetaId } from '@shared/media-key'
 import type { LibraryBook } from '@shared/types/library'
 import type { RequestSummary } from '@shared/types/requests'
 import { Download, UserRound } from 'lucide-react'
@@ -23,7 +24,7 @@ import { brandClassName, primaryClassName, quietClassName, TopBar } from '@/rout
 export function BookAuthorPage() {
   const { t } = useTranslation()
   const { id = '' } = useParams()
-  const valid = parseBookAuthorId(id) !== null
+  const valid = isAirMetaId(id) || isLegacyBookAuthorId(id)
   const details = useBookAuthor(valid ? id : '')
   const navigate = useNavigate()
   const author = valid ? (details.data ?? null) : null

@@ -41,14 +41,14 @@ export function listLibraryArtists(page: number): Promise<Paged<LibraryArtist>> 
 export function listLibraryTracks(input: {
   page: number
   genre?: string
-  recordingKeys?: string[]
+  songKeys?: string[]
 }): Promise<Paged<LibraryTrack>> {
   return apiRequest<Paged<LibraryTrack>>(
     `/api/music-library/tracks${query({
       page: input.page,
       pageSize: MUSIC_LIBRARY_PAGE_SIZE,
       genre: input.genre,
-      recordingKeys: input.recordingKeys?.join(','),
+      songKeys: input.songKeys?.join(','),
     })}`,
     'Failed to load the songs.',
   )

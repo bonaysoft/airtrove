@@ -111,7 +111,7 @@ export function PlaylistPage() {
 }
 
 function requestable(entry: PlaylistPageEntry): boolean {
-  return trackEntry(entry) && !entry.held && entry.musicbrainz === 'matched' && entry.request === null
+  return trackEntry(entry) && !entry.held && entry.identity === 'matched' && entry.request === null
 }
 
 function PlaylistView({ playlist }: { playlist: PlaylistPageData }) {
@@ -139,13 +139,13 @@ function PlaylistView({ playlist }: { playlist: PlaylistPageData }) {
       },
     })
   }
-  const recordingKeys = playlist.entries.flatMap((entry) => (trackEntry(entry) ? [entry.mediaKey] : []))
-  const libraryTracks = useLibraryTracksOf(recordingKeys, music)
+  const songKeys = playlist.entries.flatMap((entry) => (trackEntry(entry) ? [entry.mediaKey] : []))
+  const libraryTracks = useLibraryTracksOf(songKeys, music)
 
   function play(shuffle: boolean) {
     if (music) {
       const held = new Map(
-        (libraryTracks.data ?? []).flatMap((track) => (track.recordingKey ? [[track.recordingKey, track]] : [])),
+        (libraryTracks.data ?? []).flatMap((track) => (track.songKey ? [[track.songKey, track]] : [])),
       )
       const queue = playlist.entries.flatMap((entry) => {
         const track = trackEntry(entry) ? held.get(entry.mediaKey) : undefined
@@ -552,13 +552,7 @@ function TrackState({ track, playlistId }: { track: PlaylistPageTrack; playlistI
   const [downloading, setDownloading] = useState(false)
 
   if (track.held) return <Badge variant="secondary">{t('musicTrackHeld')}</Badge>
-  if (track.musicbrainz !== 'matched') {
-    return (
-      <span className={track.musicbrainz === 'not_found' ? 'text-destructive' : undefined}>
-        {track.musicbrainz === 'not_found' ? t('musicNotOnMusicBrainz') : t('musicMatchingMusicBrainz')}
-      </span>
-    )
-  }
+  if (track.identity !== 'matched') return <span>{t('musicNotIdentified')}</span>
   if (track.request) {
     return (
       <Badge

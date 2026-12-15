@@ -9,7 +9,7 @@ import {
   toLibraryResource,
 } from '@server/modules/library'
 import type { TmdbTitleRef } from '@server/modules/metadata'
-import { parseMusicBrainzMediaKey } from '@shared/media-key'
+import { airMetaIdOf } from '@shared/media-key'
 import type { LibraryKind } from '@shared/types/common'
 import type { LibraryMediaInput, LibraryResourceInput, ReadingPreview } from '@shared/types/library'
 import type { BookAuthorRef } from '@shared/types/metadata'
@@ -244,7 +244,7 @@ function workItem(deps: ShelfDeps, resource: LibraryResourceIdentity, options: M
 }
 
 function isSongKey(mediaKey: string): boolean {
-  return parseMusicBrainzMediaKey(mediaKey)?.resourceType === 'recording'
+  return airMetaIdOf(mediaKey, 'song') !== null
 }
 
 async function likeSong(

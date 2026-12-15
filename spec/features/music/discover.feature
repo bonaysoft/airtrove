@@ -1,6 +1,6 @@
 Feature: Discovering music
   Music → Discover shows the charts, by genre and by country, and search finds albums, artists and
-  songs. Every album, song and artist has one page, addressed by its MusicBrainz id.
+  songs. Every album, song and artist has one page, addressed by its AirMeta id.
 
   @music/discover/open-at-once @web
   Scenario: An album, song or artist opens at once from its card
@@ -57,28 +57,28 @@ Feature: Discovering music
 
   @music/discover/search @web
   Scenario: Music search finds albums, artists and songs, to follow and to get
-    Given MusicBrainz knows an artist and their songs
+    Given AirMeta knows an artist and their songs
     When a member searches Music
     Then the results list albums, artists and songs, each artist with their photo and each song with the cover of its album
     And an artist offers Follow, and a song offers Request
 
   @music/discover/one-address @web
   Scenario: An album, a song or an artist opens at one address, wherever it was opened from
-    Given an album, a song and an artist MusicBrainz knows
-    When a member opens each from Music, search, a playlist or the player
-    Then each opens at its one address, by its MusicBrainz id
+    Given an album, a song and an artist AirMeta knows
+    When a member opens each from Music, search, a playlist or the player, or by an old MusicBrainz address
+    Then each opens at its one address, by its AirMeta id
     And a song page shows the song, its artists and the album it is filed under, and plays it from the library or offers Request
 
   @music/discover/album-page-at-once @web
   Scenario: An album and its tracks arrive together
-    Given an album MusicBrainz knows
+    Given an album AirMeta knows
     When a member opens its page
     Then the cover, title, artist, year and tracks show together, from one read
     And the page lists the artist's other albums
 
   @music/discover/not-yet-in-musicbrainz @web
-  Scenario: Music MusicBrainz does not know yet still has a page
-    Given a song, an album or an artist on a chart that is not matched to MusicBrainz
+  Scenario: Music AirMeta has not identified yet still has a page
+    Given a song, an album or an artist on a chart that AirMeta has not identified
     When a member opens it
-    Then its page shows its title and artist, says MusicBrainz does not know it yet, and links to it where it came from
-    And once it is matched, the same address opens its MusicBrainz page
+    Then its page shows its title and artist, says AirMeta has not identified it yet, and links to it where it came from
+    And once it is identified, the same address opens its AirMeta page

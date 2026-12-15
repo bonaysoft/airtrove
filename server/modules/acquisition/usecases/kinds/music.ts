@@ -13,21 +13,22 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
 
     async archiveSubject(deps, download) {
       let albumKey = download.resourceKey
-      let recordingKey: string | null = null
+      let songKey: string | null = null
       let sourceSong: { title: string; artists: string[] } | undefined
       if (download.resourceKind === 'music_track') {
         const song = await deps.songsRepo.findByMediaKey(download.resourceKey)
-        const match = song?.musicbrainz
-        if (match?.status !== 'matched' || !match.albumKey || !isAlbumKey(match.albumKey) || !match.recordingKey)
+        const match = song?.identity
+        if (match?.status !== 'matched' || !match.albumKey || !isAlbumKey(match.albumKey) || !match.songKey)
           throw new NoArchivableFilesError()
         albumKey = match.albumKey
-        recordingKey = match.recordingKey
+        songKey = match.songKey
         if (song?.title) sourceSong = { title: song.title, artists: song.artists ?? [] }
       } else if (!isAlbumKey(albumKey)) return null
 
       const album = await readMusicAlbum(deps, albumKey).catch(() => null)
       if (
-        !album?.preferredRelease ||
+        !album ||
+        (!album.preferredRelease && album.musicbrainzReleaseGroup) ||
         album.degraded ||
         !album.title.trim() ||
         !album.artist?.trim() ||
@@ -38,7 +39,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
       const catalog = await library.album(deps, albumKey, album)
       const { tracks } = catalog
       const positions = new Set(tracks.map((track) => `${track.discNumber}/${track.trackNumber}`))
-      const matchingTracks = recordingKey ? tracks.filter((track) => track.recordingKey === recordingKey) : []
+      const matchingTracks = songKey ? tracks.filter((track) => track.songKey === songKey) : []
       if (
         !tracks.length ||
         positions.size !== tracks.length ||
@@ -52,7 +53,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
             track.trackNumber < 1 ||
             track.trackNumber > 999,
         ) ||
-        (recordingKey && matchingTracks.length !== 1)
+        (songKey && matchingTracks.length !== 1)
       ) {
         throw new NoArchivableFilesError()
       }
@@ -68,7 +69,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
         ...albumNames(album),
         releaseTitle: download.spec.title ?? '',
         tracks,
-        recordingKey,
+        songKey,
         sourceSong,
         sourceTrack,
       })

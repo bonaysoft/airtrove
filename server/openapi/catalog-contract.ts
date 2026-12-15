@@ -155,15 +155,15 @@ export const catalogOperations = [
   [
     '/catalog/artists',
     'listMusicArtists',
-    'Find MusicBrainz artists by name, to open or follow',
+    'Find artists by name, to open or follow',
     'MusicArtistSearchCollection',
     'catalog',
   ],
-  ['/catalog/songs', 'listSongs', 'Find MusicBrainz recordings to request as songs', 'SongSearchCollection', 'catalog'],
+  ['/catalog/songs', 'listSongs', 'Find songs by name, to request', 'SongSearchCollection', 'catalog'],
   [
     '/catalog/artists/{mediaKey}',
     'getMusicArtist',
-    'Get a MusicBrainz artist with their whole official discography, newest first',
+    'Get an artist with their whole official discography, newest first',
     'MusicArtist',
     'catalog',
   ],
@@ -177,7 +177,7 @@ export const catalogOperations = [
   [
     '/catalog/music-source-items/{source}/{type}/{id}',
     'getMusicSourceItem',
-    'Get a Deezer, Spotify or Apple Music song, album or artist by its id there, with the MusicBrainz ids AirMeta matched it to',
+    'Get a Deezer, Spotify or Apple Music song, album or artist by its id there, with the AirMeta ids it has',
     'MusicSourceItem',
     'catalog',
   ],

@@ -2,23 +2,20 @@ import { describe, expect, it } from 'vitest'
 import { type AlbumTrackItem, alignAlbumTracks } from './album-edition'
 import type { AlbumTrack } from './music-file'
 
-const recording = (id: string) => `musicbrainz:recording:${id}`
+const recording = (id: string) => `airmeta:song:mb-${id}`
 
 function item(id: string, trackNumber: number | null, title: string, extra: Partial<AlbumTrackItem> = {}) {
-  return { id, discNumber: 1, trackNumber, title, recordingKey: null, held: true, ...extra }
+  return { id, discNumber: 1, trackNumber, title, songKey: null, held: true, ...extra }
 }
 
-function track(trackNumber: number, title: string, recordingKey: string | null = null): AlbumTrack {
-  return { discNumber: 1, trackNumber, title, recordingKey, durationMs: 200_000 }
+function track(trackNumber: number, title: string, songKey: string | null = null): AlbumTrack {
+  return { discNumber: 1, trackNumber, title, songKey, durationMs: 200_000 }
 }
 
 describe('alignAlbumTracks', () => {
   it('moves an item to the track of its recording and keeps one already there', () => {
     const { items, missing } = alignAlbumTracks(
-      [
-        item('a', 1, 'Luvin', { recordingKey: recording('luvin') }),
-        item('b', 2, 'Radio', { recordingKey: recording('radio') }),
-      ],
+      [item('a', 1, 'Luvin', { songKey: recording('luvin') }), item('b', 2, 'Radio', { songKey: recording('radio') })],
       [
         track(1, 'Girl Gone Wild', recording('wild')),
         track(2, 'Radio', recording('radio')),
@@ -35,8 +32,8 @@ describe('alignAlbumTracks', () => {
   it('places an item by its title when its recording is not listed, a held item before an empty one', () => {
     const { items } = alignAlbumTracks(
       [
-        item('empty', 2, 'Falling Free', { held: false, recordingKey: recording('old') }),
-        item('file', null, 'Falling Free', { recordingKey: recording('other') }),
+        item('empty', 2, 'Falling Free', { held: false, songKey: recording('old') }),
+        item('file', null, 'Falling Free', { songKey: recording('other') }),
       ],
       [track(5, 'Falling Free', recording('new'))],
     )
@@ -59,7 +56,7 @@ describe('alignAlbumTracks', () => {
 
   it('takes the listed title and duration for a moved item', () => {
     const [moved] = alignAlbumTracks(
-      [item('a', 4, 'Im a Sinner', { recordingKey: recording('sinner') })],
+      [item('a', 4, 'Im a Sinner', { songKey: recording('sinner') })],
       [track(9, 'I’m a Sinner', recording('sinner'))],
     ).items
     expect(moved).toMatchObject({ trackNumber: 9, title: 'I’m a Sinner', durationMs: 200_000, changed: true })

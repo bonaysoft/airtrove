@@ -1,5 +1,5 @@
 import { jfMediaFiles, jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
-import { buildMusicBrainzArtistKey, buildMusicBrainzMediaKey, buildTmdbMediaKey } from '@shared/media-key'
+import { airMetaKey, buildTmdbMediaKey } from '@shared/media-key'
 import { MediaCatalog } from '@tftt/airfin-core'
 import { and, asc, between, eq, gt, inArray, isNotNull, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
@@ -11,6 +11,8 @@ import {
   bookOfExternalId,
   type CatalogKey,
   episodeKey,
+  LEGACY_BOOK_ITEM_PROVIDERS,
+  legacyBookOfExternalId,
   movieKey,
   PROVIDERS,
   seriesKey,
@@ -23,9 +25,10 @@ const WORKS = ['Movie', 'Series', 'Book', 'AudioBook'] as const
 const WORK_PROVIDERS = [
   PROVIDERS.tmdbMovie,
   PROVIDERS.tmdbTv,
-  PROVIDERS.musicbrainzArtist,
-  PROVIDERS.musicbrainzReleaseGroup,
+  PROVIDERS.airmetaArtist,
+  PROVIDERS.airmetaAlbum,
   ...BOOK_ITEM_PROVIDERS,
+  ...LEGACY_BOOK_ITEM_PROVIDERS,
 ]
 
 const workIdOf = sql<string | null>`(select "wid"."provider" || char(9) || "wid"."external_id"
@@ -35,14 +38,14 @@ const workIdOf = sql<string | null>`(select "wid"."provider" || char(9) || "wid"
       WORK_PROVIDERS.map((provider) => sql`${provider}`),
       sql`, `,
     )}))
-  order by "wid"."created_at", "wid"."id" limit 1)`
+  order by "wid"."provider" not like 'airmeta-%', "wid"."created_at", "wid"."id" limit 1)`
 
 const series = alias(jfMediaItems, 'series_item')
 
 const heldArtist = and(
   eq(jfMediaItems.type, 'MusicArtist'),
   isNotNull(jfMediaItems.addedAt),
-  isNotNull(externalIdOf(jfMediaItems.id, PROVIDERS.musicbrainzArtist)),
+  isNotNull(externalIdOf(jfMediaItems.id, PROVIDERS.airmetaArtist)),
 )
 
 const heldAlbum = and(
@@ -169,15 +172,13 @@ export function createItemCardsRepo(db: Db): ItemCardsRepo {
         if (provider === PROVIDERS.tmdbTv && tmdbId > 0) {
           return [{ ...base, key: seriesKey(tmdbId), mediaKey: buildTmdbMediaKey('tv', tmdbId) }]
         }
-        if (provider === PROVIDERS.musicbrainzArtist) {
-          return [{ ...base, key: artistKey(externalId), mediaKey: buildMusicBrainzArtistKey(externalId) }]
+        if (provider === PROVIDERS.airmetaArtist) {
+          return [{ ...base, key: artistKey(externalId), mediaKey: airMetaKey('artist', externalId) }]
         }
-        if (provider === PROVIDERS.musicbrainzReleaseGroup) {
-          return [
-            { ...base, key: albumKey(externalId), mediaKey: buildMusicBrainzMediaKey('release-group', externalId) },
-          ]
+        if (provider === PROVIDERS.airmetaAlbum) {
+          return [{ ...base, key: albumKey(externalId), mediaKey: airMetaKey('album', externalId) }]
         }
-        const book = bookOfExternalId({ provider, externalId })
+        const book = bookOfExternalId({ provider, externalId }) ?? legacyBookOfExternalId({ provider, externalId })
         if (!book) return []
         const key: CatalogKey = { type: row.type === 'AudioBook' ? 'AudioBook' : 'Book', provider, externalId }
         return [{ ...base, key, mediaKey: book.mediaKey }]

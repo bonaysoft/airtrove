@@ -513,7 +513,7 @@ function musicRow(item: MusicAlbumSearchItem, t: Translate, navigate: Navigate):
     imageUrl: item.coverArt.frontThumbnailUrl ?? item.coverArt.frontUrl,
     shape: 'square',
     item: { mediaKey: item.mediaKey, kind: 'music', title: item.title },
-    open: () => navigate(albumPath(item.releaseGroupMbid)),
+    open: () => navigate(albumPath(item.mediaKey)),
   }
 }
 

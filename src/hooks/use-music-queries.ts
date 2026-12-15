@@ -1,8 +1,11 @@
+import { airMetaIdOf, airMetaKey } from '@shared/media-key'
 import type { LibraryTrack, MusicLibraryAlbumSort } from '@shared/types/library'
 import type { MusicAlbumDetails, MusicIdSource, MusicIdType } from '@shared/types/metadata'
 import type { MusicFavoriteTrackInput, MusicReleaseKind } from '@shared/types/shelf'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import {
   apiEveryPage,
@@ -65,15 +68,15 @@ export function useLibraryTracks(input: { genre?: string }, enabled = true) {
   })
 }
 
-export function useLibraryTracksOf(recordingKeys: string[], enabled = true) {
-  const keys = [...new Set(recordingKeys)].sort()
+export function useLibraryTracksOf(songKeys: string[], enabled = true) {
+  const keys = [...new Set(songKeys)].sort()
   return useQuery({
     queryKey: [...queryKeys.music.drive.tracks, 'recordings', keys],
     queryFn: async () => {
       const found: LibraryTrack[] = []
       for (let start = 0; start < keys.length; start += RECORDING_KEYS_PER_PAGE) {
         const chunk = keys.slice(start, start + RECORDING_KEYS_PER_PAGE)
-        found.push(...(await apiEveryPage((page) => listLibraryTracks({ page, recordingKeys: chunk }))))
+        found.push(...(await apiEveryPage((page) => listLibraryTracks({ page, songKeys: chunk }))))
       }
       return found
     },
@@ -115,8 +118,8 @@ export function useMusicSourceItem(source: MusicIdSource, type: MusicIdType, id:
   })
 }
 
-export function albumKeyOf(album: Pick<MusicAlbumDetails, 'releaseGroupMbid'>): string {
-  return `musicbrainz:release-group:${album.releaseGroupMbid}`
+export function albumKeyOf(album: Pick<MusicAlbumDetails, 'albumId'>): string {
+  return airMetaKey('album', album.albumId)
 }
 
 export function useSavedAlbums() {
@@ -156,36 +159,34 @@ export function useFavoriteSongs(favoriteKeys?: string[], enabled = true) {
   }
 }
 
-export function favoriteKey(releaseGroupMbid: string, disc: number, position: number, recordingKey: string | null) {
-  return recordingKey ?? `musicbrainz:recording:${releaseGroupMbid}:${disc}:${position}`
-}
-
 export function favoriteTrackInput(
   album: Pick<
     MusicAlbumDetails,
-    'releaseGroupMbid' | 'title' | 'artist' | 'releaseDate' | 'firstReleaseDate' | 'primaryType' | 'coverArt'
+    'albumId' | 'title' | 'artist' | 'releaseDate' | 'firstReleaseDate' | 'primaryType' | 'coverArt'
   >,
   track: {
     discNumber: number
     trackNumber: number
     title: string
-    recordingKey: string | null
+    songKey: string | null
     durationMs: number | null
     isrcs?: string[]
   },
-): MusicFavoriteTrackInput {
-  const mediaKey = favoriteKey(album.releaseGroupMbid, track.discNumber, track.trackNumber, track.recordingKey)
+): MusicFavoriteTrackInput | null {
+  const mediaKey = track.songKey
+  const songId = mediaKey ? airMetaIdOf(mediaKey, 'song') : null
+  if (!mediaKey || !songId) return null
   const coverUrl = album.coverArt.frontThumbnailUrl ?? album.coverArt.frontUrl
   return {
-    provider: 'musicbrainz',
-    externalId: mediaKey.slice('musicbrainz:recording:'.length),
+    provider: 'airmeta',
+    externalId: songId,
     mediaKey,
     title: track.title,
     artists: album.artist ? [album.artist] : [],
     release: {
-      id: `musicbrainz:${album.releaseGroupMbid}`,
-      provider: 'musicbrainz',
-      externalId: album.releaseGroupMbid,
+      id: airMetaKey('album', album.albumId),
+      provider: 'airmeta',
+      externalId: album.albumId,
       title: album.title,
       artists: album.artist ? [album.artist] : [],
       releaseDate: album.releaseDate ?? album.firstReleaseDate,
@@ -201,12 +202,12 @@ export function favoriteTrackInput(
   }
 }
 
-export function libraryTrackFavorite(track: LibraryTrack): MusicFavoriteTrackInput {
+export function libraryTrackFavorite(track: LibraryTrack): MusicFavoriteTrackInput | null {
   if (track.albumKey === null) {
     return {
-      provider: 'musicbrainz',
-      externalId: track.recordingKey.slice('musicbrainz:recording:'.length),
-      mediaKey: track.recordingKey,
+      provider: 'airmeta',
+      externalId: airMetaIdOf(track.songKey, 'song') ?? track.songKey,
+      mediaKey: track.songKey,
       title: track.title,
       artists: track.artist ? [track.artist] : [],
       release: null,
@@ -215,10 +216,11 @@ export function libraryTrackFavorite(track: LibraryTrack): MusicFavoriteTrackInp
       isrcs: [],
     }
   }
-  const releaseGroupMbid = track.albumKey.split(':').at(-1) ?? ''
+  const albumId = airMetaIdOf(track.albumKey, 'album')
+  if (!albumId) return null
   return favoriteTrackInput(
     {
-      releaseGroupMbid,
+      albumId,
       title: track.albumTitle,
       artist: track.artist,
       releaseDate: null,
@@ -230,7 +232,7 @@ export function libraryTrackFavorite(track: LibraryTrack): MusicFavoriteTrackInp
       discNumber: track.discNumber,
       trackNumber: track.trackNumber ?? 0,
       title: track.title,
-      recordingKey: track.recordingKey,
+      songKey: track.songKey,
       durationMs: track.durationMs,
     },
   )
@@ -250,4 +252,13 @@ export function useMusicPageState(mediaKey: string | null, requestedKey?: string
     enabled: Boolean(mediaKey),
     refetchInterval: (query) => pollUnlessLive(query.state.data?.request?.stage === 'downloading' ? 15_000 : false)(),
   })
+}
+
+export function useCanonicalMusicAddress(requestedKey: string, answeredKey: string | null, path: string | null) {
+  const navigate = useNavigate()
+  const { search, state } = useLocation()
+  const target = answeredKey && answeredKey !== requestedKey && path ? `${path}${search}` : null
+  useEffect(() => {
+    if (target) navigate(target, { replace: true, state })
+  }, [navigate, target, state])
 }

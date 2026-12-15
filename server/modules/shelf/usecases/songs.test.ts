@@ -30,7 +30,7 @@ const neteaseSong: MusicFavoriteTrackInput = {
 
 function createDeps() {
   const songs = memorySongs([
-    { id: 'held-song', provider: 'musicbrainz', externalId: 'rec-held', title: 'Held', held: true },
+    { id: 'held-song', provider: 'airmeta', externalId: 'am-held', title: 'Held', held: true },
   ])
   const playlists = memoryPlaylists(songs)
   const members = memoryMemberState()
@@ -43,11 +43,11 @@ function createDeps() {
 }
 
 describe('the item of a song a member likes', () => {
-  it('names a MusicBrainz recording the songs do not know by the item the music kind makes for it', async () => {
+  it('names an AirMeta song the songs do not know by the item the music kind makes for it', async () => {
     const { deps } = createDeps()
     const itemOf = vi.fn(async () => 'track-item')
     const withKinds = { ...deps, mediaKinds: { music: { library: { itemOf } } } } as unknown as ShelfDeps
-    const recording = 'musicbrainz:recording:rec-new'
+    const recording = 'airmeta:song:am-new'
     expect(await songItem(withKinds, { mediaKey: recording })).toBe('track-item')
     expect(itemOf).toHaveBeenCalledWith(withKinds, recording)
   })
@@ -69,7 +69,7 @@ describe('liked songs [spec: music/library/liked-songs-are-favorites]', () => {
       album: { mediaKey: null, title: 'Album' },
       durationSeconds: 180,
       held: false,
-      musicbrainz: 'pending',
+      identity: 'pending',
     })
     expect(playlists.lists.size).toBe(0)
     expect([...(members.marks.get('user-1')?.values() ?? [])].map((mark) => mark.favoritedAt)).toEqual([
@@ -95,13 +95,13 @@ describe('liked songs [spec: music/library/liked-songs-are-favorites]', () => {
     expect((await listFavoriteSongs(deps, 'user-2', null)).items).toEqual([])
   })
 
-  it('likes a MusicBrainz song on the item the catalog knows, and shows it held [spec: music/playlists/song-filed]', async () => {
+  it('likes an AirMeta song on the item the catalog knows, and shows it held', async () => {
     const { deps } = createDeps()
     await setFavoriteSong(deps, 'user-1', {
       ...neteaseSong,
-      provider: 'musicbrainz',
-      externalId: 'rec-held',
-      mediaKey: 'musicbrainz:recording:rec-held',
+      provider: 'airmeta',
+      externalId: 'am-held',
+      mediaKey: 'airmeta:song:am-held',
     })
     expect((await listFavoriteSongs(deps, 'user-1', null)).items.map((song) => [song.title, song.held])).toEqual([
       ['Held', true],

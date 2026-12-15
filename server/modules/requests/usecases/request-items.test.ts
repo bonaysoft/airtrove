@@ -20,8 +20,8 @@ vi.mock('@server/modules/shelf', async (original) => ({
 
 const member = { userId: 'member', isAdmin: false }
 const mbid = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
-const albumKey = `musicbrainz:release-group:${mbid}`
-const songKey = `musicbrainz:recording:${mbid}`
+const albumKey = `airmeta:album:mb-${mbid}`
+const songKey = `airmeta:song:mb-${mbid}`
 
 function fakeDeps() {
   const findByMediaKey = vi.fn()
@@ -41,11 +41,11 @@ describe('requesting a work from its page', () => {
     const deps = fakeDeps()
     await requestItem(deps, member, { mediaKey: 'tmdb:movie:550' })
     await requestItem(deps, member, { mediaKey: 'tmdb:tv:1399', seasonNumber: 1 })
-    await requestItem(deps, member, { mediaKey: 'isbn:book:9780441013593', bookFormat: 'audiobook' })
+    await requestItem(deps, member, { mediaKey: 'airmeta:book:ol-OL893415W', bookFormat: 'audiobook' })
     expect(vi.mocked(saveLibraryState).mock.calls.map(([, userId, input]) => [userId, input])).toEqual([
       ['member', { mediaKey: 'tmdb:movie:550', kind: 'movie' }],
       ['member', { mediaKey: 'tmdb:tv:1399', kind: 'tv' }],
-      ['member', { mediaKey: 'isbn:book:9780441013593', kind: 'book' }],
+      ['member', { mediaKey: 'airmeta:book:ol-OL893415W', kind: 'book' }],
     ])
     expect(vi.mocked(saveLibraryState).mock.calls.map((call) => call.length)).toEqual([3, 3, 3])
   })
@@ -74,11 +74,11 @@ describe('requesting a work from its page', () => {
     warn.mockRestore()
   })
 
-  it('asks for the matched recording and preserves the playlist track [spec: music/playlists/request-with-original]', async () => {
+  it('asks for the identified AirMeta song and preserves the playlist track [spec: music/playlists/request-with-original]', async () => {
     const deps = fakeDeps()
     vi.mocked(deps.songsRepo.findByMediaKey).mockResolvedValue({
       id: 'track-287319',
-      musicbrainz: { status: 'matched', recordingKey: songKey, albumKey },
+      identity: { status: 'matched', songKey: songKey, albumKey },
     } as Awaited<ReturnType<Deps['songsRepo']['findByMediaKey']>>)
     vi.mocked(deps.playlistsRepo.holdsSong).mockResolvedValue(true)
 

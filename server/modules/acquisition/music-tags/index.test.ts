@@ -25,10 +25,10 @@ const track = {
   coverUrl: 'https://p3.music.126.net/track-cover.jpg',
   durationMs: 180_000,
   isrcs: [],
-  musicbrainz: {
+  identity: {
     status: 'matched',
-    recordingKey: 'musicbrainz:recording:r-1',
-    albumKey: 'musicbrainz:release-group:rg-1',
+    songKey: 'airmeta:song:mb-r-1',
+    albumKey: 'airmeta:album:mb-rg-1',
   },
 }
 

@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { createAirMetaRecordingLyrics } from './airmeta-lyrics'
 
 const root = 'https://airmeta.test'
-const id = 'bb417a2d-761d-4be5-b8b2-6445f1237844'
+const id = 'mb-bb417a2d-761d-4be5-b8b2-6445f1237844'
 const found = {
-  recording: id,
+  recording: 'bb417a2d-761d-4be5-b8b2-6445f1237844',
   source: 'netease',
   sourceId: '287057',
   synced: true,
@@ -17,16 +17,16 @@ function fixture(response: () => Response) {
   return { provider: createAirMetaRecordingLyrics(root, fetch), fetch }
 }
 
-describe('AirMeta recording lyrics', () => {
-  it('reads the lyrics of a recording', async () => {
+describe('AirMeta song lyrics', () => {
+  it('reads the lyrics of an AirMeta song', async () => {
     const { provider, fetch } = fixture(() => Response.json({ ...found, translation: '[00:01.00]Backlight' }))
-    await expect(provider.lyrics(id.toUpperCase())).resolves.toEqual({
+    await expect(provider.lyrics(id)).resolves.toEqual({
       source: 'netease',
       synced: true,
       text: '[00:01.00]逆光',
       translation: '[00:01.00]Backlight',
     })
-    expect(String(fetch.mock.calls[0]?.[0])).toBe(`${root}/api/music/recordings/${id.toUpperCase()}/lyrics`)
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(`${root}/api/music/recordings/${id}/lyrics`)
   })
 
   it('leaves out an absent translation and answers a miss as none', async () => {
@@ -41,7 +41,6 @@ describe('AirMeta recording lyrics', () => {
   it.each([
     ['a failed read', () => new Response(null, { status: 500 })],
     ['a malformed answer', () => Response.json({ ...found, source: 'spotify' })],
-    ['an answer for another recording', () => Response.json({ ...found, recording: 'other' })],
     ['a body that is not JSON', () => new Response('nope')],
   ])('rejects %s', async (_case, response) => {
     await expect(fixture(response).provider.lyrics(id)).rejects.toMatchObject({ status: 502 })

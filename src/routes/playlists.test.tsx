@@ -262,20 +262,20 @@ describe('a playlist', () => {
 describe('a playlist of songs', () => {
   const AVAILABLE = { status: 'available' as const, reason: null }
   const STREAM = 'https://app.test/api/file.mp3'
-  const RELEASE = 'musicbrainz:release-group:1a2b3c4d-0000-4000-8000-000000000001'
+  const RELEASE = 'airmeta:album:mb-1a2b3c4d-0000-4000-8000-000000000001'
 
-  function track(index: number, title: string, recordingKey: string) {
+  function track(index: number, title: string, songKey: string) {
     return {
       id: `t${index}`,
       albumKey: RELEASE,
       albumTitle: 'OK Computer',
       artist: 'Radiohead',
-      artistKey: 'musicbrainz:artist:a',
+      artistKey: 'airmeta:artist:mb-a',
       coverUrl: null,
       discNumber: 1,
       trackNumber: index,
       title,
-      recordingKey,
+      songKey,
       durationMs: 383_000,
       format: 'mp3',
       bitDepth: null,
@@ -286,8 +286,8 @@ describe('a playlist of songs', () => {
     }
   }
 
-  const R1 = 'musicbrainz:recording:0f8f9c1e-1111-4000-8000-000000000001'
-  const R2 = 'musicbrainz:recording:0f8f9c1e-1111-4000-8000-000000000002'
+  const R1 = 'airmeta:song:mb-0f8f9c1e-1111-4000-8000-000000000001'
+  const R2 = 'airmeta:song:am-01a27b53-b461-7caa-a89c-92572d2c3d23'
   const songs = [
     { entryId: 'e1', mediaKey: R1, title: 'Airbag' },
     { entryId: 'e2', mediaKey: R2, title: 'Paranoid Android' },
@@ -301,7 +301,7 @@ describe('a playlist of songs', () => {
     coverUrl: null,
     durationSeconds: 383,
     held: true,
-    musicbrainz: 'matched' as const,
+    identity: 'matched' as const,
     request: null,
     availability: AVAILABLE,
     ...(index === 100 ? {} : {}),
@@ -367,7 +367,7 @@ describe('a playlist of songs', () => {
 
     expect(screen.getByRole('link', { name: 'Airbag' })).toHaveAttribute(
       'href',
-      '/music/songs/0f8f9c1e-1111-4000-8000-000000000001',
+      '/music/songs/mb-0f8f9c1e-1111-4000-8000-000000000001',
     )
 
     const playAll = screen.getByRole('button', { name: 'Play all' })
@@ -403,7 +403,7 @@ describe('a playlist of songs', () => {
       ...playlist,
       entries: [
         { ...songs[0], held: false },
-        { ...songs[1], held: false, musicbrainz: 'not_found' },
+        { ...songs[1], held: false, identity: 'not_found' },
       ],
     }
     server.use(
@@ -426,7 +426,7 @@ describe('a playlist of songs', () => {
     expect(screen.queryByRole('button', { name: 'Request' })).toBeNull()
   })
 
-  it('links a song MusicBrainz knows to its page, and one it does not, not [spec: music/discover/one-address]', async () => {
+  it('links an identified song to its AirMeta page, and an unidentified one not [spec: music/discover/one-address]', async () => {
     playlist = {
       ...playlist,
       entries: [
@@ -441,7 +441,7 @@ describe('a playlist of songs', () => {
           coverUrl: null,
           durationSeconds: null,
           held: false,
-          musicbrainz: 'not_found',
+          identity: 'not_found',
           request: null,
           availability: AVAILABLE,
         },
@@ -451,18 +451,18 @@ describe('a playlist of songs', () => {
 
     expect(await screen.findByRole('link', { name: 'Airbag' })).toHaveAttribute(
       'href',
-      '/music/songs/0f8f9c1e-1111-4000-8000-000000000001',
+      '/music/songs/mb-0f8f9c1e-1111-4000-8000-000000000001',
     )
     expect(screen.getByText('Unknown Demo').closest('a')).toBeNull()
   })
 
-  it('marks a song MusicBrainz does not know, offers a matched one and shows where a request stands [spec: music/playlists/unmatched-shown]', async () => {
+  it('shows a song AirMeta has not identified yet, and offers an identified one, whether or not MusicBrainz holds it', async () => {
     const asked: unknown[] = []
     playlist = {
       ...playlist,
       entries: [
         { ...songs[0], held: false },
-        { ...songs[1], held: false, musicbrainz: 'not_found' },
+        { ...songs[1], held: false, identity: 'not_found' },
       ],
     }
     server.use(
@@ -473,7 +473,7 @@ describe('a playlist of songs', () => {
     )
     renderApp('/playlists/pl-m', { role: 'user' })
 
-    expect(await screen.findByText('Not on MusicBrainz')).toBeInTheDocument()
+    expect(await screen.findByText('Not identified yet')).toBeInTheDocument()
     const row = within(screen.getByText('Airbag').closest('li') as HTMLElement)
     const get = row.getByRole('button', { name: 'Request' })
     await waitFor(() => expect(get).toBeEnabled())

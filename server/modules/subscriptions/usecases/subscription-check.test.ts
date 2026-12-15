@@ -41,16 +41,16 @@ vi.mock('./subscriptions', async (original) => ({
 
 const DAY = 24 * 60 * 60 * 1000
 const FOLLOWED = Date.parse('2026-06-01T08:00:00.000Z')
-const ARTIST_MBID = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
-const ARTIST = `musicbrainz:artist:${ARTIST_MBID}`
-const AUTHOR = 'openlibrary:author:OL31353A'
+const ARTIST_ID = 'mb-a74b1b7f-71a5-4011-9441-d0b5e4122711'
+const ARTIST = `airmeta:artist:${ARTIST_ID}`
+const AUTHOR = 'airmeta:author:ol-OL31353A'
 const SERIES = 'tmdb:tv:95396'
 const ids = new Map<string, string>()
 const mbid = (name: string) => {
   if (!ids.has(name)) ids.set(name, `00000000-0000-4000-8000-${String(ids.size + 1).padStart(12, '0')}`)
   return ids.get(name) as string
 }
-const albumMediaKey = (id: string) => `musicbrainz:release-group:${mbid(id)}`
+const albumMediaKey = (id: string) => `airmeta:album:mb-${mbid(id)}`
 const album = (
   id: string,
   firstReleaseDate: string,
@@ -66,7 +66,7 @@ const album = (
   coverArt: { frontUrl: null, frontThumbnailUrl: `https://covers.test/${id}.jpg` },
 })
 const book = (id: string, year: number): BookSearchItem => ({
-  mediaKey: `openlibrary:work:${id}`,
+  mediaKey: `airmeta:book:ol-${id}`,
   title: `Book ${id}`,
   authors: ['Ursula K. Le Guin'],
   languages: [],
@@ -121,8 +121,8 @@ function memoryRequests() {
 }
 
 const SUBJECTS: Record<'artist' | 'author' | 'series', { key: CatalogKey; title: string }> = {
-  artist: { key: artistKey(ARTIST_MBID), title: 'Radiohead' },
-  author: { key: authorKey('openlibrary', 'OL31353A'), title: 'Ursula K. Le Guin' },
+  artist: { key: artistKey(ARTIST_ID), title: 'Radiohead' },
+  author: { key: authorKey('ol-OL31353A'), title: 'Ursula K. Le Guin' },
   series: { key: seriesKey(95396), title: 'Severance' },
 }
 
@@ -261,7 +261,7 @@ describe('an artist follow [spec: follows/artist-new-albums]', () => {
       album('open', '2026-06-23'),
       album('old', '2001-05-01'),
     ]
-    await f.requests.catalog.hold(albumKey(mbid('held')))
+    await f.requests.catalog.hold(albumKey(`mb-${mbid('held')}`))
     await f.requests.create({
       id: 'bobs',
       requestedByUserId: 'bob',
@@ -414,11 +414,11 @@ describe('an author follow [spec: follows/author-new-books]', () => {
     expect(await f.handled()).toEqual({ 'Book OL3W': 'seen', 'Book OL1W': 'seen' })
 
     authorWorks.value = [book('OL6W', 2027), book('OL5W', 2026), book('OL4W', 2026), ...authorWorks.value]
-    await f.requests.catalog.hold(bookKey('openlibrary:work:OL5W', 'audiobook') as CatalogKey)
+    await f.requests.catalog.hold(bookKey('airmeta:book:ol-OL5W', 'audiobook') as CatalogKey)
     await checkSubscriptions(f.deps, null, FOLLOWED + SUBSCRIPTION_CHECK_MS)
     expect((await f.requests.rows()).map((row) => [row.mediaKey, row.bookFormat, row.subscriptionId])).toEqual([
-      ['openlibrary:work:OL6W', null, 'follow-1'],
-      ['openlibrary:work:OL4W', null, 'follow-1'],
+      ['airmeta:book:ol-OL6W', null, 'follow-1'],
+      ['airmeta:book:ol-OL4W', null, 'follow-1'],
     ])
     expect(notify).toHaveBeenCalledTimes(2)
     expect(notify).toHaveBeenCalledWith(
@@ -449,8 +449,8 @@ describe('an author follow [spec: follows/author-new-books]', () => {
     authorWorks.value = [book('OL3W', 2026), book('OL1W', 1968)]
     await checkSubscriptions(f.deps, null, FOLLOWED + SUBSCRIPTION_CHECK_MS)
     expect((await f.requests.rows()).map((row) => [row.mediaKey, row.bookFormat])).toEqual([
-      ['openlibrary:work:OL3W', null],
-      ['openlibrary:work:OL1W', null],
+      ['airmeta:book:ol-OL3W', null],
+      ['airmeta:book:ol-OL1W', null],
     ])
     expect(notify).not.toHaveBeenCalled()
   })

@@ -177,7 +177,7 @@ describe('Home', () => {
       ],
       books: [
         {
-          mediaKey: 'openlibrary:work:OL232824W',
+          mediaKey: 'airmeta:book:ol-OL232824W',
           title: 'The Hobbit',
           authors: ['J. R. R. Tolkien'],
           languages: ['eng'],
@@ -200,7 +200,7 @@ describe('Home', () => {
       'href',
       '/music/albums/deezer-127296',
     )
-    expect(within(books).getByRole('link', { name: /The Hobbit/ })).toHaveAttribute('href', '/books/OL232824W')
+    expect(within(books).getByRole('link', { name: /The Hobbit/ })).toHaveAttribute('href', '/books/ol-OL232824W')
     expect(within(albums).getByRole('link', { name: 'Discover' })).toHaveAttribute(
       'href',
       '/music/discover?kind=albums&chart=top',

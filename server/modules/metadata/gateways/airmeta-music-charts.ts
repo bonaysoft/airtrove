@@ -1,3 +1,4 @@
+import { airMetaKey, editionKey } from '@shared/media-key'
 import type { MusicChartItem, ResourcePage } from '@shared/types/metadata'
 import {
   type ListenBrainzChartProvider,
@@ -25,25 +26,26 @@ interface ChartEntry {
   title: string | null
   artist: string | null
   imageUrl: string | null
-  musicbrainz: { recording: string | null; releaseGroup: string | null; artist: string | null } | null
+  airmeta: { song: string | null; album: string | null; artist: string | null } | null
 }
 
 export function artworkAt(url: string | null | undefined, size: number): string | null {
   return url?.replace(/\/\d+x\d+bb\.(jpg|png|webp)$/, `/${size}x${size}bb.$1`) ?? null
 }
 
-const mbType = { track: 'recording', album: 'release-group', artist: 'artist' } as const
-const mbField = { track: 'recording', album: 'releaseGroup', artist: 'artist' } as const
+const kindOf = { track: 'song', album: 'album', artist: 'artist' } as const
 
 function toItem(entry: ChartEntry): MusicChartItem {
-  const { source, type, id, artist, musicbrainz } = entry
+  const { source, type, id, artist } = entry
   const provider = source === 'spotify' ? 'kworb' : source
   const mediaKey = `${provider}:${type}:${id}`
   const fallbackKey =
     source === 'listenbrainz'
-      ? `musicbrainz:${type === 'album' ? 'release' : 'recording'}:${id}`
+      ? type === 'album'
+        ? editionKey(id)
+        : airMetaKey(kindOf[type], `mb-${id.toLowerCase()}`)
       : `${source}:${type}:${id}`
-  const mbid = musicbrainz?.[mbField[type]]
+  const airmetaId = entry.airmeta?.[kindOf[type]]
   const title = (type === 'artist' ? artist : entry.title) ?? id
   const apple = source === 'applemusic'
   const suffix = apple && type === 'album' ? /\s+-\s+(Single|EP)$/.exec(title) : null
@@ -55,7 +57,7 @@ function toItem(entry: ChartEntry): MusicChartItem {
     releaseMbid: entry.releaseMbid,
     listenCount: entry.listenCount,
     resourceType: type,
-    pageKey: mbid ? `musicbrainz:${mbType[type]}:${mbid}` : fallbackKey,
+    pageKey: airmetaId ? airMetaKey(kindOf[type], airmetaId) : fallbackKey,
     title: suffix ? title.slice(0, suffix.index) : title,
     artist: type === 'artist' ? null : artist,
     albumTitle: null,

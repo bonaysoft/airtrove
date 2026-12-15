@@ -1,6 +1,7 @@
-import { buildMediaKey, parseMediaKey } from './media-key'
+import { airMetaIdOf, airMetaKey, isAirMetaId } from './media-key'
 
 const OPEN_LIBRARY_WORK = /^OL[0-9]+W$/
+const OPEN_LIBRARY_AUTHOR = /^OL[0-9]+A$/
 const DOUBAN_ID = /^[1-9][0-9]{0,15}$/
 
 export function toIsbn13(value: string): string | null {
@@ -19,52 +20,35 @@ function isbn13CheckDigit(body: string): string {
 }
 
 export function bookKeyFromAddress(address: string): string | null {
-  if (OPEN_LIBRARY_WORK.test(address))
-    return buildMediaKey({ provider: 'openlibrary', resourceType: 'work', id: address })
-  const douban = address.match(/^douban-(.+)$/)?.[1]
-  if (douban !== undefined) {
-    return DOUBAN_ID.test(douban) ? buildMediaKey({ provider: 'doubanbook', resourceType: 'book', id: douban }) : null
-  }
-  const isbn = toIsbn13(address)
-  return isbn ? buildMediaKey({ provider: 'isbn', resourceType: 'book', id: isbn }) : null
+  return isAirMetaId(address) ? airMetaKey('book', address) : null
 }
 
 export function bookAddress(mediaKey: string): string | null {
-  const parts = parseMediaKey(mediaKey)
-  if (parts?.provider === 'openlibrary' && parts.resourceType === 'work' && OPEN_LIBRARY_WORK.test(parts.id)) {
-    return parts.id
-  }
-  if (parts?.provider === 'doubanbook' && parts.resourceType === 'book' && DOUBAN_ID.test(parts.id)) {
-    return `douban-${parts.id}`
-  }
-  if (parts?.provider === 'isbn' && parts.resourceType === 'book') return toIsbn13(parts.id)
-  return null
+  return airMetaIdOf(mediaKey, 'book')
 }
 
 export function isBookMediaKey(mediaKey: string): boolean {
-  const address = bookAddress(mediaKey)
-  return address !== null && bookKeyFromAddress(address) === mediaKey
+  return bookAddress(mediaKey) !== null
 }
 
-const OPEN_LIBRARY_AUTHOR = /^OL[0-9]+A$/
-
-export function parseBookAuthorId(id: string): { source: 'openlibrary' | 'douban'; id: string } | null {
-  if (OPEN_LIBRARY_AUTHOR.test(id)) return { source: 'openlibrary', id }
-  const douban = id.match(/^douban-(.+)$/)?.[1]
-  return douban !== undefined && DOUBAN_ID.test(douban) ? { source: 'douban', id: douban } : null
+export function legacyBookKey(address: string): string | null {
+  if (OPEN_LIBRARY_WORK.test(address)) return `openlibrary:work:${address}`
+  const douban = address.match(/^douban-(.+)$/)?.[1]
+  if (douban !== undefined) return DOUBAN_ID.test(douban) ? `doubanbook:book:${douban}` : null
+  const isbn = toIsbn13(address)
+  return isbn ? `isbn:book:${isbn}` : null
 }
 
 export function bookAuthorKey(id: string): string | null {
-  const author = parseBookAuthorId(id)
-  if (!author) return null
-  return author.source === 'openlibrary'
-    ? buildMediaKey({ provider: 'openlibrary', resourceType: 'author', id: author.id })
-    : buildMediaKey({ provider: 'doubanbook', resourceType: 'author', id: author.id })
+  return isAirMetaId(id) ? airMetaKey('author', id) : null
 }
 
 export function bookAuthorIdFromKey(mediaKey: string): string | null {
-  const parts = parseMediaKey(mediaKey)
-  if (parts?.resourceType !== 'author') return null
-  const id = parts.provider === 'openlibrary' ? parts.id : parts.provider === 'doubanbook' ? `douban-${parts.id}` : null
-  return id && bookAuthorKey(id) === mediaKey ? id : null
+  return airMetaIdOf(mediaKey, 'author')
+}
+
+export function isLegacyBookAuthorId(address: string): boolean {
+  if (OPEN_LIBRARY_AUTHOR.test(address)) return true
+  const douban = address.match(/^douban-(.+)$/)?.[1]
+  return douban !== undefined && DOUBAN_ID.test(douban)
 }

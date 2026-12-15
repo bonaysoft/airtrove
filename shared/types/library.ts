@@ -49,8 +49,8 @@ export type LibraryTrack = {
   addedAt: string
   streamUrl: string
 } & (
-  | { albumKey: string; albumTitle: string; recordingKey: string | null }
-  | { albumKey: null; albumTitle: string | null; recordingKey: string }
+  | { albumKey: string; albumTitle: string; songKey: string | null }
+  | { albumKey: null; albumTitle: string | null; songKey: string }
 )
 
 export const LYRICS_SOURCES = ['sidecar', 'tags', 'netease', 'qqmusic', 'kugou', 'kuwo', 'lrclib'] as const

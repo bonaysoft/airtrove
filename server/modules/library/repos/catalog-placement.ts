@@ -63,10 +63,10 @@ async function attempt(db: Db, placement: Placement, libraryId: string, prelude:
   const held: Held = { ids: new Map(), children: new Map(), slots: new Map() }
   const now = Date.now()
   const needs: Needs = { ids: new Map(), children: new Map(), slots: new Map() }
-  for (const { key, externalIds } of [...placement.items, ...(placement.siblings ?? [])]) {
+  for (const { key, externalIds, aliases } of [...placement.items, ...(placement.siblings ?? [])]) {
     const id = 'series' in key ? key.series : key
     needs.ids.set(idKey(id), id)
-    for (const alias of externalIds ?? []) needs.ids.set(idKey(alias), alias)
+    for (const alias of [...(externalIds ?? []), ...(aliases ?? [])]) needs.ids.set(idKey(alias), alias)
   }
   await load(db, needs, held)
 
@@ -229,7 +229,18 @@ function plan(
 
     const existing = byId(key.type, key, newScope)
     if (existing === UNKNOWN) return UNKNOWN
-    if (existing) return existing
+    if (existing) {
+      claimUnusedIds(existing, node.externalIds ?? [])
+      return existing
+    }
+    for (const alias of node.aliases ?? []) {
+      const merged = byId(key.type, alias)
+      if (merged === UNKNOWN) return UNKNOWN
+      if (merged) {
+        claimUnusedIds(merged, [key, ...(node.externalIds ?? [])])
+        return merged
+      }
+    }
     if (!node.card) return fail(`A new ${key.type} needs a card`)
     if (parent === UNKNOWN) return UNKNOWN
     if (claimOf(key)) return fail(`${key.provider}:${key.externalId} names an item of another type`)
@@ -246,7 +257,7 @@ function plan(
     claimUnusedIds(item, node.externalIds ?? [])
     if (item.type === 'Audio' && item.indexNumber !== null && item.parentIndexNumber !== null && item.parentId) {
       const recording = [key, ...(node.externalIds ?? [])].find(
-        (id) => id.provider === PROVIDERS.musicbrainzRecording && claimOf(id)?.id === item.id,
+        (id) => id.provider === PROVIDERS.airmetaSong && claimOf(id)?.id === item.id,
       )
       slots.set(slotKey(item.parentId, item.parentIndexNumber, item.indexNumber), {
         item,
@@ -261,8 +272,8 @@ function plan(
     let indexNumber = node.indexNumber
     let key = node.key
     let newScope = false
-    if (key.type === 'Audio' && key.provider === PROVIDERS.musicbrainzAlbumTrack && parent) {
-      const recording = node.externalIds?.find((id) => id.provider === PROVIDERS.musicbrainzRecording)
+    if (key.type === 'Audio' && key.provider === PROVIDERS.airmetaAlbumTrack && parent) {
+      const recording = node.externalIds?.find((id) => id.provider === PROVIDERS.airmetaSong)
       if (recording) {
         const existing = byId('Audio', recording)
         if (existing === UNKNOWN || parent === UNKNOWN) return UNKNOWN
@@ -369,7 +380,7 @@ async function load(db: Db, needs: Needs, held: Held): Promise<void> {
   if (slots.length > 0) {
     queries.push(() => ({
       query: db
-        .select({ item: jfMediaItems, recording: externalIdOf(jfMediaItems.id, PROVIDERS.musicbrainzRecording) })
+        .select({ item: jfMediaItems, recording: externalIdOf(jfMediaItems.id, PROVIDERS.airmetaSong) })
         .from(jfMediaItems)
         .where(
           and(

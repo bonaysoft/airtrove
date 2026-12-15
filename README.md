@@ -49,7 +49,7 @@ If you already run a NAS with Plex or Jellyfin and want to keep it, HolyArrs fit
 
 ## Features
 
-**Discover and request.** Films, series and anime come from TMDB, music from MusicBrainz and ListenBrainz, and books from Open Library, with charts, genres, people, artist pages and a calendar of what airs next. A request the member's policy approves is fulfilled without anyone touching it. Following an artist, author or series tells you of new works, or requests them.
+**Discover and request.** Films, series and anime come from TMDB, and music and books from AirMeta, which composes MusicBrainz, ListenBrainz, Open Library, Douban and more, with charts, genres, people, artist pages and a calendar of what airs next. A request the member's policy approves is fulfilled without anyone touching it. Following an artist, author or series tells you of new works, or requests them.
 
 **Get it into your drive.** Hosted download nodes fetch each file and upload it straight into your storage with short-lived grants, never holding storage credentials. Torrent search is opt-in: a new instance has no indexer until the administrator adds one. Albums no indexer has can be fetched song by song from a music service the administrator signs in.
 

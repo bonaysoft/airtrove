@@ -10,7 +10,7 @@ import {
   readBookPage,
   resolveSourceTarget,
 } from '@server/modules/metadata'
-import { parseMusicBrainzArtistKey } from '@shared/media-key'
+import { airMetaIdOf } from '@shared/media-key'
 import type { StorageScanCollectionType, StorageScanFileCandidate, StorageScanFileGuess } from '@shared/types/library'
 import type { MusicArtistSearchItem } from '@shared/types/metadata'
 import type { StorageDirectories } from '@shared/types/storage'
@@ -179,11 +179,11 @@ async function albumMatches(
   const scoped = unconfirmed.flatMap((index) => {
     const artist = artists.get(guesses[index]!.creator!)
     if (artist === undefined) found[index] = null
-    return artist ? [{ index, artistMbid: artist }] : []
+    return artist ? [{ index, artistId: artist }] : []
   })
   if (scoped.length > 0) {
     const scopedPages = await reads.albums(
-      scoped.map(({ index, artistMbid }) => ({ ...titleQuery(guesses[index]!), artistMbid })),
+      scoped.map(({ index, artistId }) => ({ ...titleQuery(guesses[index]!), artistId })),
     )
     scoped.forEach(({ index }, position) => {
       const page = scopedPages[position]
@@ -231,7 +231,7 @@ function artistNamed(name: string, artists: readonly MusicArtistSearchItem[]): s
       (written) => normalizeMatchName(written) === wanted,
     ),
   )
-  return artist ? parseMusicBrainzArtistKey(artist.mediaKey) : null
+  return artist ? airMetaIdOf(artist.mediaKey, 'artist') : null
 }
 
 async function bookCandidates(

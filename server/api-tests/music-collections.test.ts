@@ -9,6 +9,7 @@ import { subscriptionRecord } from '@server/modules/subscriptions/testing'
 import { readPlaylistPage } from '@server/modules/views/usecases/composed-pages'
 import type { PlaylistPage, PlaylistPageTrack } from '@shared/types/views'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { mb } from './airmeta-answers'
 import { fileObject } from './library-fixtures'
 import { sessionCookie, sessionInsert } from './sessions'
 
@@ -75,8 +76,8 @@ describe('songs, lists and synced playlists in D1', () => {
     const cookie = await sessionCookie(token)
     const group = crypto.randomUUID()
     const [recording, other] = [crypto.randomUUID(), crypto.randomUUID()]
-    const recordingKey = `musicbrainz:recording:${recording}`
-    const otherKey = `musicbrainz:recording:${other}`
+    const songKey = `airmeta:song:${mb(recording)}`
+    const otherKey = `airmeta:song:${mb(other)}`
     const [trackId, otherId, unmatchedId] = await deps.songsRepo.record([
       songInput('287319'),
       songInput('287320'),
@@ -86,12 +87,12 @@ describe('songs, lists and synced playlists in D1', () => {
     const { listId } = await chosenPlaylist(deps, USER_ID, CONNECTOR_ID, 'request-original')
     await deps.playlistsRepo.replace(listId, [trackId, otherId, unmatchedId])
     for (const [id, key] of [
-      [trackId, recordingKey],
+      [trackId, songKey],
       [otherId, otherKey],
     ] as const) {
       await deps.songsRepo.setMatch(
         id,
-        { recordingKey: key, albumKey: `musicbrainz:release-group:${group}`, checkedAt: 1_000 },
+        { songKey: key, albumKey: `airmeta:album:${mb(group)}`, checkedAt: 1_000 },
         1_000,
       )
     }
@@ -102,13 +103,13 @@ describe('songs, lists and synced playlists in D1', () => {
       await deps.libraryCatalog.describe({
         collection: 'music',
         items: [
-          { key: albumKey(group), card: { title: 'OK Computer' } },
+          { key: albumKey(mb(group)), card: { title: 'OK Computer' } },
           {
-            key: albumTrackKey(group, 1, position),
+            key: albumTrackKey(mb(group), 1, position),
             indexNumber: position,
             parentIndexNumber: 1,
             card: { title },
-            externalIds: [{ provider: PROVIDERS.musicbrainzRecording, externalId: mbid }],
+            externalIds: [{ provider: PROVIDERS.airmetaSong, externalId: mb(mbid) }],
           },
         ],
       })
@@ -125,7 +126,7 @@ describe('songs, lists and synced playlists in D1', () => {
     )
     expect(response.status).toBe(201)
     const request = (await response.json()) as { id: string; mediaKey: string }
-    expect(request.mediaKey).toBe(recordingKey)
+    expect(request.mediaKey).toBe(songKey)
     expect(await deps.requestsRepo.get(request.id)).toMatchObject({ sourceTrackId: trackId })
 
     const requestPlaylist = () =>
@@ -133,7 +134,7 @@ describe('songs, lists and synced playlists in D1', () => {
     const first = await requestPlaylist()
     expect(first.status).toBe(200)
     expect(await first.json()).toEqual({ requested: 1, remaining: 0 })
-    expect(await deps.requestsRepo.listForRequester(USER_ID, [recordingKey])).toHaveLength(1)
+    expect(await deps.requestsRepo.listForRequester(USER_ID, [songKey])).toHaveLength(1)
     const [made] = await deps.requestsRepo.listForRequester(USER_ID, [otherKey])
     expect(made).toMatchObject({ sourceTrackId: otherId })
     expect(await (await requestPlaylist()).json()).toEqual({ requested: 0, remaining: 0 })
@@ -145,7 +146,7 @@ describe('songs, lists and synced playlists in D1', () => {
     expect(
       body.entries.map((entry) => {
         const track = entry as PlaylistPageTrack
-        return [track.title, track.musicbrainz, track.request !== null]
+        return [track.title, track.identity, track.request !== null]
       }),
     ).toEqual([
       ['287319', 'matched', true],
@@ -251,13 +252,13 @@ describe('songs, lists and synced playlists in D1', () => {
         collection: 'music',
         items: [
           { key: artistKey(crypto.randomUUID()), card: { title: 'Radiohead' } },
-          { key: albumKey(releaseGroup), card: { title: 'OK Computer' } },
+          { key: albumKey(mb(releaseGroup)), card: { title: 'OK Computer' } },
           {
-            key: albumTrackKey(releaseGroup, 1, 2),
+            key: albumTrackKey(mb(releaseGroup), 1, 2),
             indexNumber: 2,
             parentIndexNumber: 1,
             card: { title: 'Paranoid Android' },
-            externalIds: [{ provider: PROVIDERS.musicbrainzRecording, externalId: recording }],
+            externalIds: [{ provider: PROVIDERS.airmetaSong, externalId: mb(recording) }],
           },
         ],
       },
@@ -268,8 +269,8 @@ describe('songs, lists and synced playlists in D1', () => {
     await deps.songsRepo.setMatch(
       held as string,
       {
-        recordingKey: `musicbrainz:recording:${recording}`,
-        albumKey: `musicbrainz:release-group:${releaseGroup}`,
+        songKey: `airmeta:song:${mb(recording)}`,
+        albumKey: `airmeta:album:${mb(releaseGroup)}`,
         checkedAt: 1_000,
       },
       1_000,
@@ -280,7 +281,7 @@ describe('songs, lists and synced playlists in D1', () => {
     expect(
       list.entries.map((entry) => {
         const track = entry as PlaylistPageTrack
-        return [track.title, track.held, track.musicbrainz]
+        return [track.title, track.held, track.identity]
       }),
     ).toEqual([
       ['paranoid', true, 'matched'],
@@ -321,13 +322,13 @@ it('keeps different recordings at the same album position apart across rescans',
       {
         collection: 'music',
         items: [
-          { key: albumKey(group), card: { title: 'Album' } },
+          { key: albumKey(mb(group)), card: { title: 'Album' } },
           {
-            key: albumTrackKey(group, 1, number),
+            key: albumTrackKey(mb(group), 1, number),
             indexNumber: number,
             parentIndexNumber: 1,
             card: { title },
-            externalIds: [{ provider: PROVIDERS.musicbrainzRecording, externalId: id }],
+            externalIds: [{ provider: PROVIDERS.airmetaSong, externalId: mb(id) }],
           },
         ],
       },

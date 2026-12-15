@@ -146,20 +146,19 @@ Feature: Books
     Given a member searches books with Chinese, Japanese or Korean characters
     When the results load
     Then the books Douban Book finds are listed with their covers, each work once, alongside Open Library's
-    And a Douban book Open Library also has opens as Open Library's work
+    And a Douban book Open Library also has opens as the same AirMeta book
 
   @books/one-address @web
   Scenario: A book opens at one address, wherever it was opened from
-    Given a book Open Library holds as a work
-    When a member opens it from Discover, search, Saved, Library, a request, a download or the player, or by its ISBN or its Douban id
-    Then it opens at the one address of its Open Library work
+    Given a book, whether Open Library holds it or only Douban Book or an ISBN knows it
+    When a member opens it from Discover, search, Saved, Library, a request, a download or the player, or by its ISBN, its Douban id or an old address
+    Then it opens at the one address of its AirMeta book
 
-  @books/not-in-open-library @unit
-  Scenario: A book Open Library does not know has its own page and can be got and read
-    Given a book with no Open Library work, with or without an ISBN
-    When a member opens it by its ISBN or by its Douban id
-    Then its page stays at the address it was opened by, and shows what Douban Book or Google Books knows of it
-    And it can be saved, requested, filed into Books › Library at that address and read with its place kept
+  @books/identity-stable @unit
+  Scenario: A book got before Open Library knew it keeps its page, files and progress
+    Given a book filed, saved and half read while only Douban Book knew it
+    When Open Library later holds that book
+    Then its page shows the same files, saved mark and reading progress, at the same address
 
   @books/author-page @unit
   Scenario: An author has a page with their photo, biography and books
@@ -168,14 +167,14 @@ Feature: Books
     Then the page shows their photo, life years and a biography from Wikipedia, or from their Douban person page (first for a member reading in Chinese)
     And their works are listed, each showing whether the library holds it or is getting it, and can be narrowed to those held or missing
     And the works the library neither holds nor is getting can be requested together, which follows the author as well
-    And a Douban author who is also an Open Library author opens that author's page
+    And a Douban author who is also an Open Library author opens the one page of their AirMeta author
 
   @books/author-by-id @unit
   Scenario: Authors are told apart by their ids, never by their names
     Given two authors who share a name
     When a member opens a book by one of them, clicks the author's name, or reads "More by" on its page
     Then the author's page and the works listed are that author's alone, read by the author's id
-    And a held book counts as theirs only when its Open Library work is among their works or its Douban page credits their Douban id
+    And a held book counts as theirs only when it credits their AirMeta author
 
   @books/airmeta-editions @unit
   Scenario: Browse a book's editions

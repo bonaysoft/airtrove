@@ -26,7 +26,6 @@ import type {
   MusicArtistSearchItem,
   MusicChartItem,
   MusicDiscoveryRange,
-  MusicIdSource,
   MusicIdType,
   MusicRecordingDetails,
   MusicReleaseSummary,
@@ -35,6 +34,7 @@ import type {
   ResourcePage,
   SubtitleSourceId,
 } from '@shared/types/metadata'
+import { MUSIC_ID_SOURCES } from '@shared/types/metadata'
 import type { MediaSchedule } from './domain/calendar'
 
 export interface MediaSourceRecord {
@@ -163,8 +163,11 @@ export interface MetadataRead {
   path: string
 }
 
+export const MUSIC_CATALOG_SOURCES = [...MUSIC_ID_SOURCES, 'netease', 'qqmusic', 'kuwo', 'kugou'] as const
+export type MusicCatalogSource = (typeof MUSIC_CATALOG_SOURCES)[number]
+
 export interface MusicIdQuery {
-  source: MusicIdSource
+  source: MusicCatalogSource
   type: MusicIdType
   id: string
   title?: string
@@ -172,7 +175,7 @@ export interface MusicIdQuery {
 }
 
 export interface MusicIdMatch {
-  musicbrainz: { recording: string | null; releaseGroup: string | null; artist: string | null } | null
+  airmeta: { song: string | null; album: string | null; artist: string | null } | null
   title: string | null
   artist: string | null
 }
@@ -190,7 +193,7 @@ export interface RecordingPlatformTracks {
 }
 
 export interface PlatformTrackIdMap {
-  forRecording(recordingMbid: string, options?: MetadataReadOptions): Promise<RecordingPlatformTracks | undefined>
+  forSong(songId: string, options?: MetadataReadOptions): Promise<RecordingPlatformTracks | undefined>
 }
 
 export interface FilmIdQuery {
@@ -253,21 +256,21 @@ export interface ListenBrainzChartProvider {
 }
 
 export interface MusicDetailProvider {
-  album(mbid: string, resourceType?: 'release-group' | 'release'): Promise<MusicAlbumDetails & { degraded: boolean }>
-  recording(mbid: string): Promise<MusicRecordingDetails>
-  artist(mbid: string, language: string): Promise<Omit<MusicArtistDetails, 'albums'>>
-  similar(mbid: string): Promise<NonNullable<MusicArtistDetails['similarArtists']>>
-  topTracks(mbid: string): Promise<NonNullable<MusicArtistDetails['topTracks']>>
+  album(id: string, edition?: boolean): Promise<MusicAlbumDetails & { degraded: boolean }>
+  recording(songId: string): Promise<MusicRecordingDetails>
+  artist(artistId: string, language: string): Promise<Omit<MusicArtistDetails, 'albums'>>
+  similar(artistId: string): Promise<NonNullable<MusicArtistDetails['similarArtists']>>
+  topTracks(artistId: string): Promise<NonNullable<MusicArtistDetails['topTracks']>>
 }
 
 export type RecordingLyrics = Omit<TrackLyrics, 'source'> & { source: Exclude<LyricsSource, 'sidecar' | 'tags'> }
 
 export interface RecordingLyricsProvider {
-  lyrics(recordingMbid: string): Promise<RecordingLyrics | null>
+  lyrics(songId: string): Promise<RecordingLyrics | null>
 }
 
 export interface ArtistAlbumsProvider {
-  read(mbid: string): Promise<{ name?: string; photoUrl: string | null; albums: MusicArtistDetails['albums'] }>
+  read(artistId: string): Promise<{ name?: string; photoUrl: string | null; albums: MusicArtistDetails['albums'] }>
 }
 
 export interface MediaProvider {
@@ -354,13 +357,20 @@ export interface BookProvider {
 }
 
 export interface BookListItem {
+  airmetaId: string | null
   work: string | null
   doubanId?: string | null
   doubanIds?: string[]
   title: string
   localizedTitle: string | null
   names?: CatalogName[]
-  authors?: { id: string | null; name: string | null; doubanId?: string | null; names?: CatalogName[] }[]
+  authors?: {
+    airmetaId: string | null
+    id: string | null
+    name: string | null
+    doubanId?: string | null
+    names?: CatalogName[]
+  }[]
   languages?: string[]
   firstPublishYear: number | null
   coverUrl: string | null
@@ -375,6 +385,7 @@ export interface ComposedBookResponses {
   }
   work: BookListItem & {
     requestedId: string
+    identity?: { aliases: string[] } | null
     degraded: boolean
     originalTitle: string | null
     description: string | null
@@ -388,6 +399,7 @@ export interface ComposedBookResponses {
     editions: { key: string; title: string; year: number | null; isbn13: string | null; language: string | null }[]
   }
   author: {
+    airmetaId: string
     id: string
     name: string
     alternateNames: string[]
@@ -421,7 +433,7 @@ export class MusicProviderError extends Error {
 export interface MusicSearchInput {
   q?: string
   artist?: string
-  artistMbid?: string
+  artistId?: string
   title?: string
   genre?: string
   releaseType?: 'album' | 'ep' | 'single'
@@ -493,7 +505,7 @@ export interface MusicProvider {
     artist: string | null
     album: string | null
     durationMs: number | null
-  }): Promise<{ recording: string; releaseGroup: string } | null>
+  }): Promise<{ song: string; album: string } | null>
 }
 
 export interface ImdbTitle {

@@ -55,7 +55,7 @@
           "Mirrors"
         ],
         "summary": "Read a provider through the mirror",
-        "description": "Reads one path of a provider, answering what the provider's upstream answers: its body and status, a strong ETag, Cache-Control and X-Cache. A path outside the lists below is 404. Any other status the upstream answered is passed on with the upstream's own body; a provider that serves its own JSON from the upstream's pages answers a problem instead.\n\n### TMDB (`tmdb`)\n\nMirrors https://api.themoviedb.org/3: `/api/mirrors/tmdb/<path>` answers what `https://api.themoviedb.org/3/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `{movie|tv}/{id}` (fresh 86400s; query: `language`, `append_to_response`, `include_image_language`)\n- `tv/{id}/season/{id}` (fresh 86400s; query: `language`, `append_to_response`, `include_image_language`)\n- `tv/{id}/episode_groups` (fresh 86400s)\n- `tv/episode_group/{id}` (fresh 86400s; query: `language`)\n- `{movie|tv}/{id}/images` (fresh 86400s; query: `language`, `include_image_language`)\n- `{movie|tv}/{id}/credits` (fresh 86400s; query: `language`)\n- `{movie|tv}/{id}/external_ids` (fresh 86400s)\n- `{movie|tv}/{id}/watch/providers` (fresh 86400s)\n- `{movie|tv}/{id}/recommendations` (fresh 86400s; query: `language`, `page`)\n- `{movie|tv}/{id}/similar` (fresh 86400s; query: `language`, `page`)\n- `{movie|tv}/{id}/reviews` (fresh 86400s; query: `language`, `page`)\n- `{movie|tv}/{id}/keywords` (fresh 86400s)\n- `{movie|tv}/{id}/videos` (fresh 86400s; query: `language`, `include_video_language`)\n- `{movie|tv}/{id}/translations` (fresh 86400s)\n- `movie/{id}/release_dates` (fresh 86400s)\n- `tv/{id}/content_ratings` (fresh 86400s)\n- `tv/{id}/aggregate_credits` (fresh 86400s; query: `language`)\n- `collection/{id}` (fresh 86400s; query: `language`)\n- `trending/{all|movie|tv|person}/{day|week}` (fresh 10800s; query: `language`, `page`)\n- `movie/{popular|top_rated|upcoming|now_playing}` (fresh 10800s; query: `language`, `page`, `region`)\n- `tv/{popular|top_rated|on_the_air|airing_today}` (fresh 10800s; query: `language`, `page`, `timezone`)\n- `discover/{movie|tv}` (fresh 10800s)\n- `person/popular` (fresh 10800s; query: `language`, `page`)\n- `search/{multi|movie|tv|person|keyword|collection}` (fresh 900s; query: `query`, `page`, `language`, `include_adult`, `region`, `year`, `primary_release_year`, `first_air_date_year`)\n- `find/{id}` (fresh 86400s; query: `external_source`, `language`)\n- `person/{id}` (fresh 86400s; query: `language`, `append_to_response`, `include_image_language`)\n- `person/{id}/{movie_credits|tv_credits|combined_credits}` (fresh 86400s; query: `language`)\n- `person/{id}/images` (fresh 86400s)\n- `genre/{movie|tv}/list` (fresh 604800s; query: `language`)\n- `watch/providers/{movie|tv}` (fresh 86400s; query: `language`, `watch_region`)\n- `configuration` (fresh 604800s)\n- `{movie|tv}/changes` (fresh 300s; query: `page`, `start_date`, `end_date`)\n- `list/{id}` (fresh 86400s; query: `language`, `page`)\n\n### MusicBrainz (`musicbrainz`)\n\nMirrors https://musicbrainz.org/ws/2: `/api/mirrors/musicbrainz/<path>` answers what `https://musicbrainz.org/ws/2/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 1100 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `{artist|release-group|release|recording}/{mbid}` (fresh 604800s; query: `inc`)\n- `isrc/{id}` (fresh 604800s; query: `inc`)\n- `url` (fresh 86400s; query: `resource`, `inc`)\n- `{artist|release-group|release|recording}` (fresh 86400s, varies with the query; query: `query`, `dismax`, `limit`, `offset`, `inc`, `type`, `status`, `release-group-status`, `area`, `artist`, `collection`, `label`, `recording`, `release`, `release-group`, `track`, `track_artist`, `work`)\n\n### Cover Art Archive (`coverartarchive`)\n\nMirrors https://coverartarchive.org: `/api/mirrors/coverartarchive/<path>` answers what `https://coverartarchive.org/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `{release|release-group}/{mbid}`, `{release|release-group}/{mbid}/front`, `{release|release-group}/{mbid}/front-{250|500|1200}` (fresh 604800s)\n\n### Deezer (`deezer`)\n\nMirrors https://api.deezer.com: `/api/mirrors/deezer/<path>` answers what `https://api.deezer.com/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `artist/{id}` (fresh 86400s)\n- `artist/{id}/{top|albums|related}` (fresh 86400s; query: `limit`, `index`)\n- `album/{id}` (fresh 86400s)\n- `track/{id}` (fresh 86400s)\n- `search/{artist|album|track}` (fresh 86400s; query: `q`, `limit`, `index`, `order`, `strict`)\n- `chart` (fresh 10800s; query: `limit`, `index`)\n- `chart/{id}/{artists|albums|tracks}` (fresh 10800s; query: `limit`, `index`)\n- `genre` (fresh 604800s)\n- `genre/{id}/artists` (fresh 10800s; query: `limit`, `index`)\n- `editorial/{id}/releases` (fresh 10800s; query: `limit`, `index`)\n\n### TVmaze (`tvmaze`)\n\nMirrors https://api.tvmaze.com: `/api/mirrors/tvmaze/<path>` answers what `https://api.tvmaze.com/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `shows/{id}` (fresh 86400s; query: `embed`)\n- `shows/{id}/episodes` (fresh 86400s; query: `specials`)\n- `shows/{id}/{seasons|cast|crew|images|akas}` (fresh 86400s)\n- `shows/{id}/episodebynumber` (fresh 86400s; query: `season`, `number`)\n- `seasons/{id}/episodes` (fresh 86400s)\n- `search/shows` (fresh 900s; query: `q`)\n- `singlesearch/shows` (fresh 900s; query: `q`, `embed`)\n- `lookup/shows` (fresh 86400s; query: `imdb`, `thetvdb`, `tvrage`)\n\n### fanart.tv (`fanart`)\n\nMirrors https://webservice.fanart.tv/v3: `/api/mirrors/fanart/<path>` answers what `https://webservice.fanart.tv/v3/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `movies/{id}` (fresh 86400s)\n- `tv/{id}` (fresh 86400s)\n- `music/{mbid}` (fresh 86400s)\n- `music/{albums|labels}/{mbid}` (fresh 86400s)\n\n### Wikipedia (`wikipedia`)\n\nMirrors https://en.wikipedia.org/api/rest_v1: `/api/mirrors/wikipedia/<path>` answers what `https://en.wikipedia.org/api/rest_v1/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `page/summary/{id}` (fresh 604800s)\n\n### Wikidata (`wikidata`)\n\nMirrors https://www.wikidata.org: `/api/mirrors/wikidata/<path>` answers what `https://www.wikidata.org/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `wiki/Special:EntityData/{id}.json` (fresh 604800s)\n- `w/api.php` (fresh 604800s; query: `action`, `ids`, `props`, `languages`, `sitefilter`, `format`, `list`, `srsearch`, `srlimit`)\n\n### ListenBrainz (`listenbrainz`)\n\nMirrors https://api.listenbrainz.org/1: `/api/mirrors/listenbrainz/<path>` answers what `https://api.listenbrainz.org/1/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 1100 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `popularity/top-recordings-for-artist/{mbid}` (fresh 86400s)\n- `popularity/top-release-groups-for-artist/{mbid}` (fresh 86400s)\n- `stats/artist/{mbid}/listeners` (fresh 10800s; query: `range`)\n- `stats/sitewide/{artists|releases|release-groups|recordings}` (fresh 10800s; query: `count`, `offset`, `range`)\n\n### ani.zip (`anizip`)\n\nMirrors https://api.ani.zip: `/api/mirrors/anizip/<path>` answers what `https://api.ani.zip/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `mappings` (fresh 86400s; query: `anilist_id`, `anidb_id`, `mal_id`, `kitsu_id`, `themoviedb_id`, `thetvdb_id`, `imdb_id`)\n\n### MDBList (`mdblist`)\n\nMirrors https://api.mdblist.com: `/api/mirrors/mdblist/<path>` answers what `https://api.mdblist.com/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `{tmdb|tvdb|trakt}/{movie|show}/{id}` (fresh 86400s; query: `append_to_response`)\n- `imdb/{movie|show}/{id}` (fresh 86400s; query: `append_to_response`)\n- `` (fresh 86400s; query: `i`, `tm`, `m`)\n\n### OMDb (`omdb`)\n\nMirrors https://www.omdbapi.com: `/api/mirrors/omdb/<path>` answers what `https://www.omdbapi.com/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `` (fresh 86400s, varies with the query; query: `i`, `t`, `type`, `y`, `plot`, `s`, `page`, `Season`, `Episode`)\n\n### Open Library (`openlibrary`)\n\nMirrors https://openlibrary.org: `/api/mirrors/openlibrary/<path>` answers what `https://openlibrary.org/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 400 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `search.json` (fresh 900s; query: `q`, `title`, `author`, `subject`, `isbn`, `sort`, `fields`, `lang`, `limit`, `page`, `offset`)\n- `subjects/{id}.json` (fresh 86400s; query: `details`, `limit`, `offset`)\n- `trending/{now|daily|weekly|monthly|yearly|forever}.json` (fresh 10800s; query: `limit`, `page`)\n- `works/{id}.json` (fresh 86400s)\n- `works/{id}/editions.json` (fresh 86400s; query: `limit`, `offset`)\n- `books/{id}.json` (fresh 86400s)\n- `authors/{id}.json` (fresh 86400s)\n- `isbn/{id}.json` (fresh 86400s)\n\n### Bangumi (`bangumi`)\n\nMirrors https://api.bgm.tv: `/api/mirrors/bangumi/<path>` answers what `https://api.bgm.tv/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `v0/subjects/{id}` (fresh 86400s)\n- `v0/search/subjects` (fresh 900s; query: `keyword`, `type`, `limit`, `offset`; sent upstream as a POST)\n\n### Apple Music (`applemusic`)\n\nMirrors https://rss.marketingtools.apple.com/api/v2: `/api/mirrors/applemusic/<path>` answers what `https://rss.marketingtools.apple.com/api/v2/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `{id}/music/most-played/{10|25|50|100}/{albums|songs}.json` (fresh 10800s)\n\n### kworb.net (`kworb`)\n\nReads https://kworb.net and serves what it says as JSON in AirMeta's own shape.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `spotify/country/{id}_{daily|weekly}.html` (fresh 10800s)\n\n### Douban Book (`doubanbook`)\n\nReads https://book.douban.com and serves what it says as JSON in AirMeta's own shape.\n\nUpstream reads are spaced 1500 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `subject/{id}` (fresh 1814400s)\n- `isbn/{id}` (fresh 1814400s)\n- `author/{id}` (fresh 1814400s)\n- `author/{id}/books` (fresh 1814400s; query: `start`, `sortby`)\n- `personage/{id}` (fresh 1814400s)\n- `search` (fresh 86400s; query: `q`)\n- `top250` (fresh 86400s; query: `start`)\n- `latest` (fresh 86400s; query: `subcat`, `p`)\n- `chart` (fresh 86400s; query: `subcat`)\n\n### Google Books (`googlebooks`)\n\nMirrors https://www.googleapis.com/books/v1: `/api/mirrors/googlebooks/<path>` answers what `https://www.googleapis.com/books/v1/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `volumes` (fresh 86400s, varies with the query; query: `q`, `startIndex`, `maxResults`, `langRestrict`, `orderBy`, `printType`, `filter`, `projection`)\n- `volumes/{id}` (fresh 604800s; query: `projection`)\n\n### NetEase Cloud Music (`netease`)\n\nMirrors https://music.163.com: `/api/mirrors/netease/<path>` answers what `https://music.163.com/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 250 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `api/cloudsearch/pc` (fresh 86400s; query: `s`, `type`, `limit`, `offset`)\n- `api/v1/album/{id}` (fresh 86400s)\n- `api/v3/song/detail` (fresh 86400s; query: `c`)\n- `api/v1/artist/{id}` (fresh 86400s)\n- `api/song/lyric` (fresh 86400s; query: `id`, `lv`, `tv`)\n\n### QQ Music (`qqmusic`)\n\nMirrors https://c.y.qq.com: `/api/mirrors/qqmusic/<path>` answers what `https://c.y.qq.com/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 250 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `soso/fcgi-bin/client_search_cp` (fresh 86400s; query: `w`, `t`, `n`, `p`)\n- `v8/fcg-bin/{id}` (fresh 86400s; query: `albummid`)\n- `v8/fcg-bin/{id}` (fresh 86400s; query: `songmid`)\n- `singer/{id}` (fresh 86400s)\n- `lyric/fcgi-bin/{id}` (fresh 86400s; query: `songmid`, `nobase64`)\n\n### Kuwo (`kuwo`)\n\nMirrors https://wapi.kuwo.cn: `/api/mirrors/kuwo/<path>` answers what `https://wapi.kuwo.cn/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 500 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `api/www/search/searchAlbumBykeyWord` (fresh 86400s; query: `key`, `pn`, `rn`)\n- `api/www/search/searchArtistBykeyWord` (fresh 86400s; query: `key`, `pn`, `rn`)\n- `api/www/album/albumInfo` (fresh 86400s; query: `albumId`, `pn`, `rn`)\n- `api/www/music/musicInfo` (fresh 86400s; query: `mid`)\n- `api/www/artist/artist` (fresh 86400s; query: `artistid`)\n- `openapi/v1/www/lyric/getlyric` (fresh 86400s; query: `musicId`)\n\n### Kugou (`kugou`)\n\nMirrors http://mobilecdn.kugou.com: `/api/mirrors/kugou/<path>` answers what `http://mobilecdn.kugou.com/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 250 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `api/v3/search/song` (fresh 86400s; query: `keyword`, `page`, `pagesize`)\n- `api/v3/search/album` (fresh 86400s; query: `keyword`, `page`, `pagesize`)\n- `api/v3/search/singer` (fresh 86400s; query: `keyword`, `page`, `pagesize`)\n- `api/v3/album/info` (fresh 86400s; query: `albumid`)\n- `api/v3/album/song` (fresh 86400s; query: `albumid`, `page`, `pagesize`)\n- `api/v3/singer/info` (fresh 86400s; query: `singerid`)\n- `api/v3/song/info` (fresh 86400s; query: `hash`)\n- `krcs/search` (fresh 3600s; query: `hash`, `ver`, `man`, `client`)\n- `lyrics/download` (fresh 86400s; query: `id`, `accesskey`, `ver`, `client`, `fmt`, `charset`)",
+        "description": "Reads one path of a provider, answering what the provider's upstream answers: its body and status, a strong ETag, Cache-Control and X-Cache. A path outside the lists below is 404. Any other status the upstream answered is passed on with the upstream's own body; a provider that serves its own JSON from the upstream's pages answers a problem instead. A MusicBrainz 503 also answers with an upstream-busy problem, keeping Retry-After when supplied.\n\n### TMDB (`tmdb`)\n\nMirrors https://api.themoviedb.org/3: `/api/mirrors/tmdb/<path>` answers what `https://api.themoviedb.org/3/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `{movie|tv}/{id}` (fresh 86400s; query: `language`, `append_to_response`, `include_image_language`)\n- `tv/{id}/season/{id}` (fresh 86400s; query: `language`, `append_to_response`, `include_image_language`)\n- `tv/{id}/episode_groups` (fresh 86400s)\n- `tv/episode_group/{id}` (fresh 86400s; query: `language`)\n- `{movie|tv}/{id}/images` (fresh 86400s; query: `language`, `include_image_language`)\n- `{movie|tv}/{id}/credits` (fresh 86400s; query: `language`)\n- `{movie|tv}/{id}/external_ids` (fresh 86400s)\n- `{movie|tv}/{id}/watch/providers` (fresh 86400s)\n- `{movie|tv}/{id}/recommendations` (fresh 86400s; query: `language`, `page`)\n- `{movie|tv}/{id}/similar` (fresh 86400s; query: `language`, `page`)\n- `{movie|tv}/{id}/reviews` (fresh 86400s; query: `language`, `page`)\n- `{movie|tv}/{id}/keywords` (fresh 86400s)\n- `{movie|tv}/{id}/videos` (fresh 86400s; query: `language`, `include_video_language`)\n- `{movie|tv}/{id}/translations` (fresh 86400s)\n- `movie/{id}/release_dates` (fresh 86400s)\n- `tv/{id}/content_ratings` (fresh 86400s)\n- `tv/{id}/aggregate_credits` (fresh 86400s; query: `language`)\n- `collection/{id}` (fresh 86400s; query: `language`)\n- `trending/{all|movie|tv|person}/{day|week}` (fresh 10800s; query: `language`, `page`)\n- `movie/{popular|top_rated|upcoming|now_playing}` (fresh 10800s; query: `language`, `page`, `region`)\n- `tv/{popular|top_rated|on_the_air|airing_today}` (fresh 10800s; query: `language`, `page`, `timezone`)\n- `discover/{movie|tv}` (fresh 10800s)\n- `person/popular` (fresh 10800s; query: `language`, `page`)\n- `search/{multi|movie|tv|person|keyword|collection}` (fresh 900s; query: `query`, `page`, `language`, `include_adult`, `region`, `year`, `primary_release_year`, `first_air_date_year`)\n- `find/{id}` (fresh 86400s; query: `external_source`, `language`)\n- `person/{id}` (fresh 86400s; query: `language`, `append_to_response`, `include_image_language`)\n- `person/{id}/{movie_credits|tv_credits|combined_credits}` (fresh 86400s; query: `language`)\n- `person/{id}/images` (fresh 86400s)\n- `genre/{movie|tv}/list` (fresh 604800s; query: `language`)\n- `watch/providers/{movie|tv}` (fresh 86400s; query: `language`, `watch_region`)\n- `configuration` (fresh 604800s)\n- `{movie|tv}/changes` (fresh 300s; query: `page`, `start_date`, `end_date`)\n- `list/{id}` (fresh 86400s; query: `language`, `page`)\n\n### MusicBrainz (`musicbrainz`)\n\nMirrors https://musicbrainz.org/ws/2: `/api/mirrors/musicbrainz/<path>` answers what `https://musicbrainz.org/ws/2/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 1100 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `{artist|release-group|release|recording}/{mbid}` (fresh 604800s; query: `inc`)\n- `isrc/{id}` (fresh 604800s; query: `inc`)\n- `url` (fresh 86400s; query: `resource`, `inc`)\n- `{artist|release-group|release|recording}` (fresh 86400s, varies with the query; query: `query`, `dismax`, `limit`, `offset`, `inc`, `type`, `status`, `release-group-status`, `area`, `artist`, `collection`, `label`, `recording`, `release`, `release-group`, `track`, `track_artist`, `work`)\n\n### Cover Art Archive (`coverartarchive`)\n\nMirrors https://coverartarchive.org: `/api/mirrors/coverartarchive/<path>` answers what `https://coverartarchive.org/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `{release|release-group}/{mbid}`, `{release|release-group}/{mbid}/front`, `{release|release-group}/{mbid}/front-{250|500|1200}` (fresh 604800s)\n\n### Deezer (`deezer`)\n\nMirrors https://api.deezer.com: `/api/mirrors/deezer/<path>` answers what `https://api.deezer.com/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `artist/{id}` (fresh 86400s)\n- `artist/{id}/{top|albums|related}` (fresh 86400s; query: `limit`, `index`)\n- `album/{id}` (fresh 86400s)\n- `track/{id}` (fresh 86400s)\n- `search/{artist|album|track}` (fresh 86400s; query: `q`, `limit`, `index`, `order`, `strict`)\n- `chart` (fresh 10800s; query: `limit`, `index`)\n- `chart/{id}/{artists|albums|tracks}` (fresh 10800s; query: `limit`, `index`)\n- `genre` (fresh 604800s)\n- `genre/{id}/artists` (fresh 10800s; query: `limit`, `index`)\n- `editorial/{id}/releases` (fresh 10800s; query: `limit`, `index`)\n\n### TVmaze (`tvmaze`)\n\nMirrors https://api.tvmaze.com: `/api/mirrors/tvmaze/<path>` answers what `https://api.tvmaze.com/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `shows/{id}` (fresh 86400s; query: `embed`)\n- `shows/{id}/episodes` (fresh 86400s; query: `specials`)\n- `shows/{id}/{seasons|cast|crew|images|akas}` (fresh 86400s)\n- `shows/{id}/episodebynumber` (fresh 86400s; query: `season`, `number`)\n- `seasons/{id}/episodes` (fresh 86400s)\n- `search/shows` (fresh 900s; query: `q`)\n- `singlesearch/shows` (fresh 900s; query: `q`, `embed`)\n- `lookup/shows` (fresh 86400s; query: `imdb`, `thetvdb`, `tvrage`)\n\n### fanart.tv (`fanart`)\n\nMirrors https://webservice.fanart.tv/v3: `/api/mirrors/fanart/<path>` answers what `https://webservice.fanart.tv/v3/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `movies/{id}` (fresh 86400s)\n- `tv/{id}` (fresh 86400s)\n- `music/{mbid}` (fresh 86400s)\n- `music/{albums|labels}/{mbid}` (fresh 86400s)\n\n### Wikipedia (`wikipedia`)\n\nMirrors https://en.wikipedia.org/api/rest_v1: `/api/mirrors/wikipedia/<path>` answers what `https://en.wikipedia.org/api/rest_v1/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `page/summary/{id}` (fresh 604800s)\n\n### Wikidata (`wikidata`)\n\nMirrors https://www.wikidata.org: `/api/mirrors/wikidata/<path>` answers what `https://www.wikidata.org/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `wiki/Special:EntityData/{id}.json` (fresh 604800s)\n- `w/api.php` (fresh 604800s; query: `action`, `ids`, `props`, `languages`, `sitefilter`, `format`, `list`, `srsearch`, `srlimit`)\n\n### ListenBrainz (`listenbrainz`)\n\nMirrors https://api.listenbrainz.org/1: `/api/mirrors/listenbrainz/<path>` answers what `https://api.listenbrainz.org/1/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 1100 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `popularity/top-recordings-for-artist/{mbid}` (fresh 86400s)\n- `popularity/top-release-groups-for-artist/{mbid}` (fresh 86400s)\n- `stats/artist/{mbid}/listeners` (fresh 10800s; query: `range`)\n- `stats/sitewide/{artists|releases|release-groups|recordings}` (fresh 10800s; query: `count`, `offset`, `range`)\n\n### ani.zip (`anizip`)\n\nMirrors https://api.ani.zip: `/api/mirrors/anizip/<path>` answers what `https://api.ani.zip/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `mappings` (fresh 86400s; query: `anilist_id`, `anidb_id`, `mal_id`, `kitsu_id`, `themoviedb_id`, `thetvdb_id`, `imdb_id`)\n\n### MDBList (`mdblist`)\n\nMirrors https://api.mdblist.com: `/api/mirrors/mdblist/<path>` answers what `https://api.mdblist.com/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `{tmdb|tvdb|trakt}/{movie|show}/{id}` (fresh 86400s; query: `append_to_response`)\n- `imdb/{movie|show}/{id}` (fresh 86400s; query: `append_to_response`)\n- `` (fresh 86400s; query: `i`, `tm`, `m`)\n\n### OMDb (`omdb`)\n\nMirrors https://www.omdbapi.com: `/api/mirrors/omdb/<path>` answers what `https://www.omdbapi.com/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `` (fresh 86400s, varies with the query; query: `i`, `t`, `type`, `y`, `plot`, `s`, `page`, `Season`, `Episode`)\n\n### Open Library (`openlibrary`)\n\nMirrors https://openlibrary.org: `/api/mirrors/openlibrary/<path>` answers what `https://openlibrary.org/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 400 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `search.json` (fresh 900s; query: `q`, `title`, `author`, `subject`, `isbn`, `sort`, `fields`, `lang`, `limit`, `page`, `offset`)\n- `subjects/{id}.json` (fresh 86400s; query: `details`, `limit`, `offset`)\n- `trending/{now|daily|weekly|monthly|yearly|forever}.json` (fresh 10800s; query: `limit`, `page`)\n- `works/{id}.json` (fresh 86400s)\n- `works/{id}/editions.json` (fresh 86400s; query: `limit`, `offset`)\n- `books/{id}.json` (fresh 86400s)\n- `authors/{id}.json` (fresh 86400s)\n- `isbn/{id}.json` (fresh 86400s)\n\n### Bangumi (`bangumi`)\n\nMirrors https://api.bgm.tv: `/api/mirrors/bangumi/<path>` answers what `https://api.bgm.tv/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `v0/subjects/{id}` (fresh 86400s)\n- `v0/search/subjects` (fresh 900s; query: `keyword`, `type`, `limit`, `offset`; sent upstream as a POST)\n\n### Apple Music (`applemusic`)\n\nMirrors https://rss.marketingtools.apple.com/api/v2: `/api/mirrors/applemusic/<path>` answers what `https://rss.marketingtools.apple.com/api/v2/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `{id}/music/most-played/{10|25|50|100}/{albums|songs}.json` (fresh 10800s)\n\n### kworb.net (`kworb`)\n\nReads https://kworb.net and serves what it says as JSON in AirMeta's own shape.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `spotify/country/{id}_{daily|weekly}.html` (fresh 10800s)\n\n### Douban Book (`doubanbook`)\n\nReads https://book.douban.com and serves what it says as JSON in AirMeta's own shape.\n\nUpstream reads are spaced 1500 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `subject/{id}` (fresh 1814400s)\n- `isbn/{id}` (fresh 1814400s)\n- `author/{id}` (fresh 1814400s)\n- `author/{id}/books` (fresh 1814400s; query: `start`, `sortby`)\n- `personage/{id}` (fresh 1814400s)\n- `search` (fresh 86400s; query: `q`)\n- `top250` (fresh 86400s; query: `start`)\n- `latest` (fresh 86400s; query: `subcat`, `p`)\n- `chart` (fresh 86400s; query: `subcat`)\n\n### Google Books (`googlebooks`)\n\nMirrors https://www.googleapis.com/books/v1: `/api/mirrors/googlebooks/<path>` answers what `https://www.googleapis.com/books/v1/<path>` answers, with the upstream's own body and status.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `volumes` (fresh 86400s, varies with the query; query: `q`, `startIndex`, `maxResults`, `langRestrict`, `orderBy`, `printType`, `filter`, `projection`)\n- `volumes/{id}` (fresh 604800s; query: `projection`)\n\n### NetEase Cloud Music (`netease`)\n\nMirrors https://music.163.com: `/api/mirrors/netease/<path>` answers what `https://music.163.com/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 250 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `api/cloudsearch/pc` (fresh 86400s; query: `s`, `type`, `limit`, `offset`)\n- `api/v1/album/{id}` (fresh 86400s)\n- `api/v3/song/detail` (fresh 86400s; query: `c`)\n- `api/v1/artist/{id}` (fresh 86400s)\n- `api/song/lyric` (fresh 86400s; query: `id`, `lv`, `tv`)\n\n### QQ Music (`qqmusic`)\n\nMirrors https://c.y.qq.com: `/api/mirrors/qqmusic/<path>` answers what `https://c.y.qq.com/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 250 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `soso/fcgi-bin/client_search_cp` (fresh 86400s; query: `w`, `t`, `n`, `p`)\n- `v8/fcg-bin/{id}` (fresh 86400s; query: `albummid`)\n- `v8/fcg-bin/{id}` (fresh 86400s; query: `songmid`)\n- `singer/{id}` (fresh 86400s)\n- `lyric/fcgi-bin/{id}` (fresh 86400s; query: `songmid`, `nobase64`)\n\n### Kuwo (`kuwo`)\n\nMirrors https://wapi.kuwo.cn: `/api/mirrors/kuwo/<path>` answers what `https://wapi.kuwo.cn/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 500 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `api/www/search/searchAlbumBykeyWord` (fresh 86400s; query: `key`, `pn`, `rn`)\n- `api/www/search/searchArtistBykeyWord` (fresh 86400s; query: `key`, `pn`, `rn`)\n- `api/www/album/albumInfo` (fresh 86400s; query: `albumId`, `pn`, `rn`)\n- `api/www/music/musicInfo` (fresh 86400s; query: `mid`)\n- `api/www/artist/artist` (fresh 86400s; query: `artistid`)\n- `openapi/v1/www/lyric/getlyric` (fresh 86400s; query: `musicId`)\n\n### Kugou (`kugou`)\n\nMirrors http://mobilecdn.kugou.com: `/api/mirrors/kugou/<path>` answers what `http://mobilecdn.kugou.com/<path>` answers, with the upstream's own body and status.\n\nUpstream reads are spaced 250 ms apart across the service.\n\nMirrored paths, how long an answer stays fresh, and the query parameters kept (any other is dropped):\n\n- `api/v3/search/song` (fresh 86400s; query: `keyword`, `page`, `pagesize`)\n- `api/v3/search/album` (fresh 86400s; query: `keyword`, `page`, `pagesize`)\n- `api/v3/search/singer` (fresh 86400s; query: `keyword`, `page`, `pagesize`)\n- `api/v3/album/info` (fresh 86400s; query: `albumid`)\n- `api/v3/album/song` (fresh 86400s; query: `albumid`, `page`, `pagesize`)\n- `api/v3/singer/info` (fresh 86400s; query: `singerid`)\n- `api/v3/song/info` (fresh 86400s; query: `hash`)\n- `krcs/search` (fresh 3600s; query: `hash`, `ver`, `man`, `client`)\n- `lyrics/download` (fresh 86400s; query: `id`, `accesskey`, `ver`, `client`, `fmt`, `charset`)",
         "parameters": [
           {
             "name": "provider",
@@ -195,7 +195,7 @@
           "Music"
         ],
         "summary": "Read a music chart with stored MusicBrainz IDs",
-        "description": "A provider's chart joined to the MusicBrainz IDs AirMeta has stored for its rows. The provider chart uses the mirror cache and its normal upstream budget; the join reads fresh or stale stored answers and queues background matching at chart rank. Each composed page is cached at the edge for 90 seconds.\n\nPagination applies to up to the first 100 provider entries; a page beyond that window has empty `items`. `total` counts valid rows among them.\n\nA chart id is the source and the chart of the source joined by a hyphen: deezer (deezer-tracks, deezer-albums, deezer-artists, deezer-new-releases); applemusic (applemusic-tracks, applemusic-albums); spotify (spotify-songs); listenbrainz (listenbrainz-tracks, listenbrainz-albums).\n\nSelectors: `genre` applies to deezer only (a Deezer genre ID of up to nine digits, or the editorial ID for new-releases, default `0`); `country` applies to applemusic (a two-letter storefront code, case-insensitive, default `us`) and spotify (two lowercase letters or `global`, default `global`); `range` applies to listenbrainz. A selector another chart takes is refused.\n\nListenBrainz track IDs are recording MBIDs and album IDs are release MBIDs. `musicbrainz.releaseGroup` is resolved by the scheduled refresh and is null until then. Apple album titles omit the trailing \" - EP\" or \" - Single\" used to set `releaseType`. Spotify covers appear as scheduled refreshes find them.",
+        "description": "A provider's chart joined to the MusicBrainz IDs AirMeta has stored for its rows. The provider chart uses the mirror cache and its normal upstream budget; the join reads fresh or stale stored answers and queues background matching at chart rank. Each composed page is cached at the edge for 90 seconds.\n\nPagination applies to up to the first 100 provider entries; a page beyond that window has empty `items`. `total` counts valid rows among them.\n\nA chart id is the source and the chart of the source joined by a hyphen: deezer (deezer-tracks, deezer-albums, deezer-artists, deezer-new-releases); applemusic (applemusic-tracks, applemusic-albums); spotify (spotify-songs); listenbrainz (listenbrainz-tracks, listenbrainz-albums).\n\nSelectors: `genre` applies to deezer only (a Deezer genre ID of up to nine digits, or the editorial ID for new-releases, default `0`); `country` applies to applemusic (a two-letter storefront code, case-insensitive, default `us`) and spotify (two lowercase letters or `global`, default `global`); `range` applies to listenbrainz. A selector another chart takes is refused.\n\nThe default Deezer new-releases chart uses the Popular section of the Deezer New releases channel. A nonzero editorial ID reads the corresponding Deezer editorial API chart.\n\nListenBrainz track IDs are recording MBIDs and album IDs are release MBIDs. `musicbrainz.releaseGroup` is resolved by the scheduled refresh and is null until then. Apple album titles omit the trailing \" - EP\" or \" - Single\" used to set `releaseType`. Spotify covers appear as scheduled refreshes find them.",
         "parameters": [
           {
             "name": "chartId",
@@ -341,30 +341,29 @@
         }
       }
     },
-    "/api/music/artists/{mbid}": {
+    "/api/music/artists/{id}": {
       "get": {
         "operationId": "getMusicArtist",
         "tags": [
           "Music"
         ],
         "summary": "Read the details of an artist",
-        "description": "The artist from MusicBrainz, with a portrait from Deezer (else fanart.tv), a biography from Wikipedia and ListenBrainz listen totals. The path MBID is case-insensitive; `requestedId` is the lowercase path ID and `mbid` the canonical one. Artwork uses the deployment's fanart.tv key only; a caller's key is ignored.\n\nA completely cold detail takes at most seven upstream requests and none per list item. A fresh composed hit performs no upstream reads. Complete answers stay fresh a day per MBID and language; a partial answer after an optional failure is cached five minutes. A stale answer is served while one refresh per key and isolate runs.",
+        "description": "The artist from MusicBrainz, with a portrait from fanart.tv (else Deezer), a biography from Wikipedia and ListenBrainz listen totals. `requestedId` is the path ID, `airmetaId` the artist's AirMeta id and `mbid` its canonical MBID; an artist only AirMeta composed (from a Chinese catalog MusicBrainz lacks) answers its names and image with `mbid: null`. Artwork uses the deployment's fanart.tv key only; a caller's key is ignored.\n\nA completely cold detail takes at most seven upstream requests and none per list item. A fresh composed hit performs no upstream reads. Complete answers stay fresh a day per MBID and language; a partial answer after an optional failure is cached five minutes. A stale answer is served while one refresh per key and isolate runs.",
         "parameters": [
           {
-            "name": "mbid",
+            "name": "id",
             "in": "path",
             "required": true,
-            "description": "A MusicBrainz artist ID, case-insensitive.",
+            "description": "The artist's AirMeta id: `mb-<mbid>` for one MusicBrainz holds, `am-<uuid>` for one only AirMeta composed. Its MusicBrainz artist ID, bare and case-insensitive, still answers, as the AirMeta id it stands for; `airmetaId` and `identity` name it.",
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              "type": "string"
             }
           },
           {
             "name": "lang",
             "in": "query",
             "required": false,
-            "description": "The Wikipedia edition of the biography, such as `zh` or `en`: trimmed and lowercased, `[a-z]{2,12}(-[a-z0-9]{2,12}){0,2}`. A missing or malformed value selects English, and an absent edition falls back to the English sitelink.",
+            "description": "The language of the biography, such as `en`, `zh-CN` or `zh-Hant-TW`: trimmed and lowercased, `[a-z]{2,12}(-[a-z0-9]{2,12}){0,2}`. It selects the Wikipedia edition of that tag, then of its primary language, then English. Chinese is the Chinese edition converted into the tag's region (`zh-cn`, `zh-tw`, `zh-hk`, `zh-mo`, `zh-sg`, `zh-my`) or script (`zh-hans`, `zh-hant`), Simplified when it names neither. A missing or malformed value selects English.",
             "schema": {
               "type": "string",
               "default": "en"
@@ -425,7 +424,7 @@
         }
       }
     },
-    "/api/music/artists/{mbid}/similar-artists": {
+    "/api/music/artists/{id}/similar-artists": {
       "get": {
         "operationId": "listMusicArtistSimilarArtists",
         "tags": [
@@ -435,13 +434,12 @@
         "description": "Up to 20 entries in Deezer related-list order, all in one page. An artist without a Deezer link gets empty `items` with `degraded: false`; a failed related-list read gets empty `items` with `degraded: true`. At most 40 ID-store lookups, five in flight. Fresh for three hours per MBID.",
         "parameters": [
           {
-            "name": "mbid",
+            "name": "id",
             "in": "path",
             "required": true,
-            "description": "A MusicBrainz artist ID, case-insensitive.",
+            "description": "The artist's AirMeta id: `mb-<mbid>` for one MusicBrainz holds, `am-<uuid>` for one only AirMeta composed. Its MusicBrainz artist ID, bare and case-insensitive, still answers, as the AirMeta id it stands for; `airmetaId` and `identity` name it.",
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              "type": "string"
             }
           },
           {
@@ -499,7 +497,7 @@
         }
       }
     },
-    "/api/music/artists/{mbid}/albums": {
+    "/api/music/artists/{id}/albums": {
       "get": {
         "operationId": "listMusicArtistAlbums",
         "tags": [
@@ -509,13 +507,12 @@
         "description": "The whole discography of the artist with covers. Every release group MusicBrainz's own artist page lists (one with a release that is not only a bootleg, of every type, including singles, live albums, compilations, soundtracks, remixes and the releases another artist leads), newest first; entries with no known date come last. A client groups items by type: Albums are `Album` with no secondary type and no appearance, and an artist's essential albums are those in descending `listenCount`. Every item is in one page; `pagination` repeats the count.\n\nA Deezer cover populates `imageUrl` and, when supplied, `thumbnailUrl`: the cover of the linked Deezer album, else of the Deezer album of the same title released within a year, preferring the same kind of release. Otherwise `fallbackImageUrl` is an unverified Cover Art Archive release-group front URL; AirMeta makes no Cover Art Archive request to compose the answer.\n\nA cold discography reads the MusicBrainz profile, up to five release-group pages of 100, one ListenBrainz ranking and, for a linked artist, the Deezer profile and up to three album pages: at most eleven upstream reads, none per release. Shared for a day; a cold request that cannot read Deezer or ListenBrainz gets releases without covers or counts, cached five minutes.",
         "parameters": [
           {
-            "name": "mbid",
+            "name": "id",
             "in": "path",
             "required": true,
-            "description": "A MusicBrainz artist ID, case-insensitive.",
+            "description": "The artist's AirMeta id: `mb-<mbid>` for one MusicBrainz holds, `am-<uuid>` for one only AirMeta composed. Its MusicBrainz artist ID, bare and case-insensitive, still answers, as the AirMeta id it stands for; `airmetaId` and `identity` name it.",
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              "type": "string"
             }
           },
           {
@@ -573,7 +570,7 @@
         }
       }
     },
-    "/api/music/artists/{mbid}/recordings": {
+    "/api/music/artists/{id}/recordings": {
       "get": {
         "operationId": "listMusicArtistRecordings",
         "tags": [
@@ -583,13 +580,12 @@
         "description": "Up to 50 recordings in ListenBrainz's all-time listen order, all in one page. `orderBy` is `listenCount desc`, the default, and any other value is 422. A song appears once: a later recording whose title differs only by a version suffix, such as \" (Live)\" or \" - 2008 Remaster\", is left out. An artist ListenBrainz does not know gets empty `items` with `degraded: false`; a failed read gets `degraded: true`. Fresh for a day per MBID.",
         "parameters": [
           {
-            "name": "mbid",
+            "name": "id",
             "in": "path",
             "required": true,
-            "description": "A MusicBrainz artist ID, case-insensitive.",
+            "description": "The artist's AirMeta id: `mb-<mbid>` for one MusicBrainz holds, `am-<uuid>` for one only AirMeta composed. Its MusicBrainz artist ID, bare and case-insensitive, still answers, as the AirMeta id it stands for; `airmetaId` and `identity` name it.",
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              "type": "string"
             }
           },
           {
@@ -660,23 +656,22 @@
         }
       }
     },
-    "/api/music/albums/{mbid}": {
+    "/api/music/albums/{id}": {
       "get": {
         "operationId": "getMusicAlbum",
         "tags": [
           "Music"
         ],
         "summary": "Read an album with its editions, tracks and artwork",
-        "description": "The release group from MusicBrainz, with its preferred release, discs, tracks and editions. Dates keep MusicBrainz precision, lengths are milliseconds, positions are MusicBrainz's numeric track and medium positions. If an optional lookup fails, including an optional 404, `degraded` is true and consumers that persist complete details can skip the answer. A fully cold request takes one to three upstream reads and none from the Cover Art Archive or per track. Complete answers stay fresh a day, partial cold answers five minutes.\n\nTrack names start with the printed title, followed by distinct titles and aliases for that recording from MusicBrainz and the published catalog. Recording credits supply missing artists when the billed artist IDs match the start of the recording credit.\n\nOfficial releases take priority, followed by studio content for studio albums, earliest year, matching album title, a single media format and no edition note. Among otherwise equal releases, a track count corroborated by more known markets takes priority, then the most tracks, the earliest date (unknown month or day last) and country (XW, US, GB, others alphabetically, then missing). Exact ties keep source order. The selected release MBID identifies the tracklist. Use getMusicRelease to read a known release MBID and listMusicAlbumEditions to find other editions. The inline list comes from the group lookup, which can cap it at 25. The first named label is paired with its own catalog number. If release enrichment fails or no edition exists, `preferredRelease` is null and `discs` and `tracks` are empty. The five-minute cache excludes albums with listed editions but no preferred release. The next read retries the missing detail.\n\nArtwork uses a Deezer URL relationship first, then a verified stored Deezer album ID, else the first ten Deezer albums by credited artist and title (an exact normalized match with a known year within one year of MusicBrainz's, closest year winning). Otherwise the preferred release's front URL is used when MusicBrainz reports a front image, else the unverified release-group front URL, with its 500px thumbnail.",
+        "description": "The release group from MusicBrainz, with its preferred release, discs, tracks and editions. An album only AirMeta composed (from the Chinese catalog that holds it) answers its title, credits, date, cover and tracks, each track with its AirMeta song id, and null MusicBrainz fields. Dates keep MusicBrainz precision, lengths are milliseconds, positions are MusicBrainz's numeric track and medium positions. If an optional lookup fails, including an optional 404, `degraded` is true and consumers that persist complete details can skip the answer. A fully cold request takes one to three upstream reads and none from the Cover Art Archive or per track. Complete answers stay fresh a day, partial cold answers five minutes.\n\nTrack names start with the printed title, followed by distinct titles and aliases for that recording from MusicBrainz and the published catalog. Recording credits supply missing artists when the billed artist IDs match the start of the recording credit.\n\nOfficial releases take priority, followed by studio content for studio albums, earliest year, matching album title, a single media format and no edition note. Among otherwise equal releases, a track count corroborated by more known markets takes priority, then the most tracks, the earliest date (unknown month or day last) and country (XW, US, GB, others alphabetically, then missing). Exact ties keep source order. The selected release MBID identifies the tracklist. Use getMusicRelease to read a known release MBID and listMusicAlbumEditions to find other editions. The inline list comes from the group lookup, which can cap it at 25. The first named label is paired with its own catalog number. If release enrichment fails or no edition exists, `preferredRelease` is null and `discs` and `tracks` are empty. The five-minute cache excludes albums with listed editions but no preferred release. The next read retries the missing detail.\n\nArtwork uses a Deezer URL relationship first, then a verified stored Deezer album ID, else the first ten Deezer albums by credited artist and title (an exact normalized match with a known year within one year of MusicBrainz's, closest year winning). Otherwise the preferred release's front URL is used when MusicBrainz reports a front image, else the unverified release-group front URL, with its 500px thumbnail.",
         "parameters": [
           {
-            "name": "mbid",
+            "name": "id",
             "in": "path",
             "required": true,
-            "description": "A MusicBrainz release-group ID, case-insensitive.",
+            "description": "The album's AirMeta id: `mb-<mbid>` for one MusicBrainz holds, `am-<uuid>` for one only AirMeta composed. Its MusicBrainz release-group ID, bare and case-insensitive, still answers, as the AirMeta id it stands for; `airmetaId` and `identity` name it.",
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              "type": "string"
             }
           },
           {
@@ -734,7 +729,7 @@
         }
       }
     },
-    "/api/music/albums/{mbid}/editions": {
+    "/api/music/albums/{id}/editions": {
       "get": {
         "operationId": "listMusicAlbumEditions",
         "tags": [
@@ -744,13 +739,12 @@
         "description": "Paginated releases of a MusicBrainz release group, with edition notes, track counts, barcodes and media formats. Use each item’s mbid with getMusicRelease to read its own track list. Costs one MusicBrainz browse read and stays fresh for a day.",
         "parameters": [
           {
-            "name": "mbid",
+            "name": "id",
             "in": "path",
             "required": true,
-            "description": "A MusicBrainz release-group ID, case-insensitive.",
+            "description": "The album's AirMeta id: `mb-<mbid>` for one MusicBrainz holds, `am-<uuid>` for one only AirMeta composed. Its MusicBrainz release-group ID, bare and case-insensitive, still answers, as the AirMeta id it stands for; `airmetaId` and `identity` name it.",
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              "type": "string"
             }
           },
           {
@@ -831,7 +825,7 @@
         }
       }
     },
-    "/api/music/releases/{mbid}": {
+    "/api/music/releases/{id}": {
       "get": {
         "operationId": "getMusicRelease",
         "tags": [
@@ -841,10 +835,10 @@
         "description": "One MusicBrainz release with its discs, tracks, release-group metadata, sibling editions and artwork. Track names start with the printed title, followed by distinct titles and aliases for that recording from MusicBrainz and the published catalog. Recording credits supply missing artists when the billed artist IDs match the start of the recording credit. Dates keep MusicBrainz precision, lengths are milliseconds, positions are MusicBrainz's numeric track and medium positions. If an optional lookup fails, including an optional 404, `degraded` is true and consumers that persist complete details can skip the answer. A fully cold request takes one to three upstream reads and none from the Cover Art Archive or per track. Complete answers stay fresh a day, partial cold answers five minutes.",
         "parameters": [
           {
-            "name": "mbid",
+            "name": "id",
             "in": "path",
             "required": true,
-            "description": "A MusicBrainz release ID, case-insensitive.",
+            "description": "A MusicBrainz release ID, case-insensitive. A release is an edition of an album, not an entity AirMeta issues an id for; the answer names its album, tracks and artists by AirMeta id.",
             "schema": {
               "type": "string",
               "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
@@ -905,23 +899,22 @@
         }
       }
     },
-    "/api/music/recordings/{mbid}": {
+    "/api/music/recordings/{id}": {
       "get": {
         "operationId": "getMusicRecording",
         "tags": [
           "Music"
         ],
         "summary": "Read a recording and any available album and artwork",
-        "description": "The canonical recording, its known ISRCs and credited artists. Recording and artist names include published AirMeta names for their respective MBIDs. Dates keep MusicBrainz precision, lengths are milliseconds, positions are MusicBrainz's numeric track and medium positions. If an optional lookup fails, including an optional 404, `degraded` is true and consumers that persist complete details can skip the answer. A fully cold request takes one to three upstream reads and none from the Cover Art Archive or per track. Complete answers stay fresh a day, partial cold answers five minutes.\n\nThe album prefers official or status-less editions, groups without a secondary type, then Album, EP, Single and other types, then the earliest edition date; its year is the group's first-release year or the edition year. A recording without an album has null artwork fields.",
+        "description": "The canonical recording, its known ISRCs and credited artists. Recording and artist names include published AirMeta names for their respective MBIDs. A song only AirMeta composed answers its title, aliases, credits, length and album with `recording: null`. Dates keep MusicBrainz precision, lengths are milliseconds, positions are MusicBrainz's numeric track and medium positions. If an optional lookup fails, including an optional 404, `degraded` is true and consumers that persist complete details can skip the answer. A fully cold request takes one to three upstream reads and none from the Cover Art Archive or per track. Complete answers stay fresh a day, partial cold answers five minutes.\n\nThe album prefers official or status-less editions, groups without a secondary type, then Album, EP, Single and other types, then the earliest edition date; its year is the group's first-release year or the edition year. A recording without an album has null artwork fields.",
         "parameters": [
           {
-            "name": "mbid",
+            "name": "id",
             "in": "path",
             "required": true,
-            "description": "A MusicBrainz recording ID, case-insensitive.",
+            "description": "The song's AirMeta id: `mb-<mbid>` for one MusicBrainz holds, `am-<uuid>` for one only AirMeta composed. Its MusicBrainz recording ID, bare and case-insensitive, still answers, as the AirMeta id it stands for; `airmetaId` and `identity` name it.",
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              "type": "string"
             }
           },
           {
@@ -979,23 +972,22 @@
         }
       }
     },
-    "/api/music/recordings/{mbid}/lyrics": {
+    "/api/music/recordings/{id}/lyrics": {
       "get": {
         "operationId": "getMusicRecordingLyrics",
         "tags": [
           "Music"
         ],
         "summary": "Read a recording's lyrics",
-        "description": "The lyrics of a MusicBrainz recording, from the Chinese catalogs whose songs AirMeta has confirmed as the recording (see `/api/lookup/id-mappings`), asked in this order: netease, qqmusic, kugou, kuwo. A catalog not yet searched for the recording is searched when it is reached, and up to three of its songs confirmed as the recording are asked. When none has lyrics, LRCLIB is asked by the recording's title, its first credited artist and its length.\n\n`text` is LRC when `synced` is true and plain text otherwise; synced lyrics are preferred. `translation`, present only when the source has one, is in the same form. `source` and `sourceId` name the catalog and its song the lyrics came from.\n\nAn answer is kept 30 days. A recording no source has lyrics for is 404, kept a day, or five minutes when a source could not answer.",
+        "description": "The lyrics of a song, from the Chinese catalogs whose songs AirMeta has confirmed as the recording (see `/api/lookup/id-mappings`), asked in this order: netease, qqmusic, kugou, kuwo. A catalog not yet searched for the recording is searched when it is reached, and up to three of its songs confirmed as the recording are asked. When none has lyrics, LRCLIB is asked by the recording's title, its first credited artist and its length; a song MusicBrainz lacks is not asked of LRCLIB.\n\n`text` is LRC when `synced` is true and plain text otherwise; synced lyrics are preferred. `translation`, present only when the source has one, is in the same form. `source` and `sourceId` name the catalog and its song the lyrics came from.\n\nAn answer is kept 30 days. A recording no source has lyrics for is 404, kept a day, or five minutes when a source could not answer.",
         "parameters": [
           {
-            "name": "mbid",
+            "name": "id",
             "in": "path",
             "required": true,
-            "description": "A MusicBrainz recording ID, case-insensitive.",
+            "description": "The song's AirMeta id: `mb-<mbid>` for one MusicBrainz holds, `am-<uuid>` for one only AirMeta composed. Its MusicBrainz recording ID, bare and case-insensitive, still answers, as the AirMeta id it stands for; `airmetaId` and `identity` name it.",
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              "type": "string"
             }
           },
           {
@@ -1268,7 +1260,7 @@
           "Music"
         ],
         "summary": "Search albums with artwork",
-        "description": "Text matches release-group titles and indexed aliases in Simplified and Traditional Chinese where applicable. Set `artistMbid` to filter by a credited MusicBrainz artist. Other catalogs do not supply independent hits for an artist ID filter.\n\nWithin a page, groups with the same artist IDs, equivalent title, year and primary type put official releases first. Distinct release-group IDs remain separate.\n\nAt least one of `q`, `genre` and `year` is required; a request without any search filter is 422.\n\nMusicBrainz results in relevance order with Deezer artwork when matched. Text is compatibility-normalized, lowercased and trimmed, with normalized spaces and quotes; blank optional filters count as omitted. IDs in the results are MusicBrainz MBIDs. `total` counts matching catalog entities on a local page or MusicBrainz's reported matches on an upstream page; a page beyond the results has empty `items`.\n\nA Deezer image uses the XL URL or the medium URL if XL is missing; the medium URL also fills `thumbnailUrl`. `fallbackImageUrl` is an unverified Cover Art Archive front URL whenever the item has a release group. Without a stored ID match a song cover needs a matching normalized track title, artist credit and album title, and an artist photo a stored match or exactly one Deezer candidate with the same normalized name.\n\nA cold, nonempty search makes at most one MusicBrainz search, one Deezer search and one fresh plus one stale lookup per candidate ID mapping; an empty page skips Deezer and ID reads. A found page and an empty page are both shared a day, or five minutes when a cold page is degraded: names change slowly, so a rescan of the same text costs no upstream read. A writing stored in the AirMeta catalog changes the cache key of the page, so it shows on the next request; clients are still told `no-store`, so they always see it.\n\nBefore MusicBrainz is read, a text query is looked up in AirMeta's own catalog by its normalized Simplified form. Only published names matching the query and any requested artist can answer locally. A year, genre or explicit release type requires MusicBrainz. Local items carry `via: 'catalog'` and omit artwork.\n\nOn the first page of a text search, NetEase Cloud Music, QQ Music and Kugou are searched beside MusicBrainz, anonymously, and Kuwo for albums and artists (it has no song search to read). An item a catalog is confirmed to hold carries its catalog id in `platforms`; every other catalog result is listed in `external` in the catalogs' order (NetEase first), with the MusicBrainz id it is confirmed as when it is on another page. With no `artistName`, the items a catalog names (by a confirmed id or by the same title and artist) come first, in NetEase's order, then QQ Music's, Kuwo's and Kugou's, which follow how much their listeners play them. A catalog that is busy or down leaves the MusicBrainz page degraded; a MusicBrainz that is busy or down while a catalog found results answers 200 with no items, the catalog results in `external`, `degraded: true`, and nothing kept.",
+        "description": "Text matches release-group titles and indexed aliases in Simplified and Traditional Chinese where applicable. Set `artistMbid` to filter by a credited artist, by its AirMeta id or its MBID; an artist MusicBrainz does not know is 404, its albums being at `/api/music/artists/{id}/albums`. Other catalogs do not supply independent hits for an artist ID filter.\n\nWithin a page, groups with the same artist IDs, equivalent title, year and primary type put official releases first. Distinct release-group IDs remain separate.\n\nAt least one of `q`, `genre` and `year` is required; a request without any search filter is 422.\n\nMusicBrainz results in relevance order with Deezer artwork when matched. Text is compatibility-normalized, lowercased and trimmed, with normalized spaces and quotes; blank optional filters count as omitted. IDs in the results are MusicBrainz MBIDs. `total` counts matching catalog entities on a local page or MusicBrainz's reported matches on an upstream page; a page beyond the results has empty `items`.\n\nA Deezer image uses the XL URL or the medium URL if XL is missing; the medium URL also fills `thumbnailUrl`. `fallbackImageUrl` is an unverified Cover Art Archive front URL whenever the item has a release group. Without a stored ID match a song cover needs a matching normalized track title, artist credit and album title, and an artist photo a stored match or exactly one Deezer candidate with the same normalized name.\n\nA cold, nonempty search makes at most one MusicBrainz search, one Deezer search and one fresh plus one stale lookup per candidate ID mapping; an empty page skips Deezer and ID reads. A found page and an empty page are both shared a day, or five minutes when a cold page is degraded: names change slowly, so a rescan of the same text costs no upstream read. A writing stored in the AirMeta catalog changes the cache key of the page, so it shows on the next request; clients are still told `no-store`, so they always see it.\n\nBefore MusicBrainz is read, a text query is looked up in AirMeta's own catalog by its normalized Simplified form. Only published names matching the query and any requested artist can answer locally. A year, genre or explicit release type requires MusicBrainz. Local items carry `via: 'catalog'` and omit artwork.\n\nOn the first page of a text search, NetEase Cloud Music, QQ Music and Kugou are searched beside MusicBrainz, anonymously, and Kuwo for albums and artists (it has no song search to read). An item a catalog is confirmed to hold carries its catalog id in `platforms`; every other catalog result is listed in `external` in the catalogs' order (NetEase first), with the MusicBrainz id it is confirmed as when it is on another page. With no `artistName`, the items a catalog names (by a confirmed id or by the same title and artist) come first, in NetEase's order, then QQ Music's, Kuwo's and Kugou's, which follow how much their listeners play them. A catalog that is busy or down leaves the MusicBrainz page degraded; a MusicBrainz that is busy or down while a catalog found results answers 200 with no items, the catalog results in `external`, `degraded: true`, and nothing kept.",
         "parameters": [
           {
             "name": "q",
@@ -1294,10 +1286,9 @@
             "name": "artistMbid",
             "in": "query",
             "required": false,
-            "description": "The MusicBrainz ID of a credited artist.",
+            "description": "The AirMeta id (`mb-<mbid>`, `am-<uuid>`) or the MusicBrainz ID of a credited artist.",
             "schema": {
-              "type": "string",
-              "format": "uuid"
+              "type": "string"
             }
           },
           {
@@ -1818,13 +1809,13 @@
           "Books"
         ],
         "summary": "Read a book work from several providers",
-        "description": "A work merged from Open Library, Douban and Google Books. The ID is an Open Library work (`OL…W`), `isbn:{ISBN-10 or ISBN-13}` (checksum-validated and normalized to ISBN-13) or `douban:{subjectId}`. An alias uses stored ID answers first; if the mapping has no work, the requested ISBN or the Douban subject's first known ISBN gets one Open Library lookup, including its edition redirect. A Douban subject can stand alone.\n\nEdition facts come from the first match among up to two ISBNs read concurrently (the requested one, then the preferred Chinese ISBN group, then other Chinese groups); a Chinese request without a match may search by a Chinese title and the indexed author, verifying title, author and ISBN region. Chinese descriptions prefer Douban, Open Library, then Google Books; others prefer Open Library, Google Books, then Douban. Chinese requests prefer the Douban publisher and score; others prefer Google's publisher and the score with the most votes, ties to Douban. Page count prefers Douban then Google Books; translators and series come from Douban. The first available cover comes from Open Library, then Douban, then Google Books.\n\nA cold request takes at most 12 provider reads (10 for an Open Library ID, 7 for a Douban ID). Fresh composed hits use no upstream reads. Complete answers are shared a day for details and three hours for author works; optional provider failures give a partial answer cached five minutes; a definite 404 is cached an hour and has no stale service. `degraded` is true when an attempted optional lookup failed, including an optional 404.",
+        "description": "A work merged from Open Library, Douban and Google Books. The ID is the book's AirMeta id (`ol-<OLID>` for one Open Library holds, `am-<uuid>` for one only AirMeta composed (from Douban or its ISBN)), or an Open Library work (`OL…W`), `isbn:{ISBN-10 or ISBN-13}` (checksum-validated and normalized to ISBN-13) or `douban:{subjectId}`, each answering as the AirMeta id it stands for (`airmetaId`, `identity`). A Douban or ISBN id no book has yet is matched first, which gives the book its AirMeta id. An alias uses stored ID answers first; if the mapping has no work, the requested ISBN or the Douban subject's first known ISBN gets one Open Library lookup, including its edition redirect. A Douban subject can stand alone.\n\nEdition facts come from the first match among up to two ISBNs read concurrently (the requested one, then the preferred Chinese ISBN group, then other Chinese groups); a Chinese request without a match may search by a Chinese title and the indexed author, verifying title, author and ISBN region. Chinese descriptions prefer Douban, Open Library, then Google Books; others prefer Open Library, Google Books, then Douban. Chinese requests prefer the Douban publisher and score; others prefer Google's publisher and the score with the most votes, ties to Douban. Page count prefers Douban then Google Books; translators and series come from Douban. The first available cover comes from Open Library, then Douban, then Google Books.\n\nA cold request takes at most 12 provider reads (10 for an Open Library ID, 7 for a Douban ID). Fresh composed hits use no upstream reads. Complete answers are shared a day for details and three hours for author works; optional provider failures give a partial answer cached five minutes; a definite 404 is cached an hour and has no stale service. `degraded` is true when an attempted optional lookup failed, including an optional 404.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "An Open Library work ID, `isbn:{isbn}` or `douban:{subjectId}`.",
+            "description": "An AirMeta book id, an Open Library work ID, `isbn:{isbn}` or `douban:{subjectId}`.",
             "schema": {
               "type": "string"
             }
@@ -1919,16 +1910,15 @@
           "Books"
         ],
         "summary": "List the paginated editions of a book work",
-        "description": "Paginated Open Library editions of a work, with publishers, years, languages and ISBN-13s. Costs one Open Library read and stays fresh for three hours.",
+        "description": "Paginated Open Library editions of a work, with publishers, years, languages and ISBN-13s. A book Open Library does not hold is 404. Costs one Open Library read and stays fresh for three hours.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "An Open Library work ID (`OL…W`).",
+            "description": "An AirMeta book id (`ol-OL…W`, `am-…`) or an Open Library work ID (`OL…W`).",
             "schema": {
-              "type": "string",
-              "pattern": "^OL\\d+W$"
+              "type": "string"
             }
           },
           {
@@ -2091,13 +2081,13 @@
           "Books"
         ],
         "summary": "Read a book author",
-        "description": "The ID is an Open Library author (`OL…A`) or `douban:{bookAuthorId}`. An alias with a stored mapping returns the Open Library author, otherwise the Douban author. The biography prefers English Wikipedia, Open Library, then Douban, with Douban first for Chinese requests. Open Library supplies the photo and birth year when present and Douban can fill either gap. A cold request takes at most five provider reads.\n\nFresh composed hits use no upstream reads. Complete answers are shared a day for details and three hours for author works; optional provider failures give a partial answer cached five minutes; a definite 404 is cached an hour and has no stale service. `degraded` is true when an attempted optional lookup failed, including an optional 404.",
+        "description": "The ID is the author's AirMeta id (`ol-<OLID>`, `am-<uuid>`), or an Open Library author (`OL…A`) or `douban:{bookAuthorId}`, each answering as the AirMeta id it stands for. An alias with a stored mapping returns the Open Library author, otherwise the Douban author. The biography prefers English Wikipedia, Open Library, then Douban, with Douban first for Chinese requests. Open Library supplies the photo and birth year when present and Douban can fill either gap. A cold request takes at most five provider reads.\n\nFresh composed hits use no upstream reads. Complete answers are shared a day for details and three hours for author works; optional provider failures give a partial answer cached five minutes; a definite 404 is cached an hour and has no stale service. `degraded` is true when an attempted optional lookup failed, including an optional 404.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "An Open Library author ID or `douban:{bookAuthorId}`.",
+            "description": "An AirMeta author id, an Open Library author ID or `douban:{bookAuthorId}`.",
             "schema": {
               "type": "string"
             }
@@ -2192,13 +2182,13 @@
           "Books"
         ],
         "summary": "Read the works of a book author",
-        "description": "The ID is an Open Library author ID or `douban:{bookAuthorId}`. Open Library sorts by edition count or publication year; for a Douban-only author Douban sorts by votes or publication time. `orderBy` is `popularity desc` or `firstPublishYear desc`, the first by default. A `douban:` address caps the effective page size and cache key at 10, including when the alias resolves to Open Library. Costs one Open Library index page or one Douban works page.\n\nFresh composed hits use no upstream reads. Complete answers are shared a day for details and three hours for author works; optional provider failures give a partial answer cached five minutes; a definite 404 is cached an hour and has no stale service. `degraded` is true when an attempted optional lookup failed, including an optional 404.",
+        "description": "The ID is an AirMeta author id, an Open Library author ID or `douban:{bookAuthorId}`. Open Library sorts by edition count or publication year; for a Douban-only author Douban sorts by votes or publication time. `orderBy` is `popularity desc` or `firstPublishYear desc`, the first by default. A `douban:` address caps the effective page size and cache key at 10, including when the alias resolves to Open Library. Costs one Open Library index page or one Douban works page.\n\nFresh composed hits use no upstream reads. Complete answers are shared a day for details and three hours for author works; optional provider failures give a partial answer cached five minutes; a definite 404 is cached an hour and has no stale service. `degraded` is true when an attempted optional lookup failed, including an optional 404.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "An Open Library author ID or `douban:{bookAuthorId}`.",
+            "description": "An AirMeta author id, an Open Library author ID or `douban:{bookAuthorId}`.",
             "schema": {
               "type": "string"
             }
@@ -2331,7 +2321,7 @@
           "Lookup"
         ],
         "summary": "Read what an id stands for in an open catalog",
-        "description": "Maps an id of one catalog to the open catalog's ids. Music (`deezer|spotify|applemusic|netease|qqmusic|kuwo|kugou` with `track|album|artist`) maps to MusicBrainz: exactly first (a Deezer song by its ISRC, a Deezer album by its UPC, any entry by the link MusicBrainz keeps to its page on Deezer, Spotify or Apple Music), then by names (the `title` and `artist` hints, or Deezer's own) through ListenBrainz's MBID mapper and a MusicBrainz search, accepting a candidate only with the same title and artist. A NetEase Cloud Music (`netease`, a numeric id), QQ Music (`qqmusic`, a 14-character mid), Kuwo (`kuwo`, a numeric id) or Kugou (`kugou`, a song by its 32-character upper-case hash, found on the album Kugou's song search lists it on; an album or artist by a numeric id) song or album is matched through its album (`via: \"album\"`): the album is aligned to a MusicBrainz release song by song, by title, disc, place and length (a catalog listing no discs, as Kuwo and Kugou, by its place across the album), with no ISRC or barcode, every song it confirms is kept, and the answer names the release and the song's place in `edition`; a catalog artist is the one MusicBrainz artist its album credits or its names answer to. These catalogs take no hints. Books (`isbn|douban|googlebooks|goodreads|wikidata` with `work|author`; an ISBN and a Google Books volume name only works, and an ISBN-10 is answered as its ISBN-13) map to Open Library: by ISBN first, then by a link (Open Library's `id_goodreads`, or the Wikidata item holding the source's id), a Douban author being the Open Library author two of their best-known books share, and last by a strict search on the same title and author (`author` hint). A book Open Library lacks keeps its ISBN-13s, title and author with `openlibrary: null`. Films (`douban|letterboxd` with `film`) map to TMDB: a Letterboxd slug is the TMDB title its film page names; a Douban id goes through the Wikidata item that holds it, then Douban's own record searched in TMDB by title and year; a film takes no hints, and one with no TMDB title answers `\"tmdb\": null`.\n\nEvery upstream read goes through the mirror cache and throttles. Answers are kept 30 days for a match and seven days for a miss, after which a read gets the answer `STALE` while it is matched again in the background. A Spotify or Apple Music id with no stored answer, no link and no hints answers `\"checkedAt\": null` and is not kept. The top of every warmed chart, the Douban lists and the ISBNs of Open Library trending editions are matched in the background, so many films or books are best asked in one batch. Letterboxd and Douban are read at their own pace; a read that finds one busy answers 503 with Retry-After.",
+        "description": "Maps an id of one catalog to the open catalog's ids. Music (`deezer|spotify|applemusic|netease|qqmusic|kuwo|kugou` with `track|album|artist`) maps to MusicBrainz: exactly first (a Deezer song by its ISRC, a Deezer album by its UPC, any entry by the link MusicBrainz keeps to its page on Deezer, Spotify or Apple Music), then by names (the `title` and `artist` hints, or Deezer's own) through ListenBrainz's MBID mapper and a MusicBrainz search, accepting a candidate only with the same title and artist. A NetEase Cloud Music (`netease`, a numeric id), QQ Music (`qqmusic`, a 14-character mid), Kuwo (`kuwo`, a numeric id) or Kugou (`kugou`, a song by its 32-character upper-case hash, found on the album Kugou's song search lists it on; an album or artist by a numeric id) song or album is matched through its album (`via: \"album\"`): the album is aligned to a MusicBrainz release song by song, by title, disc, place and length (a catalog listing no discs, as Kuwo and Kugou, by its place across the album), with no ISRC or barcode, every song it confirms is kept, and the answer names the release and the song's place in `edition`; a catalog artist is the one MusicBrainz artist its album credits or its names answer to. These catalogs take no hints. Books (`isbn|douban|googlebooks|goodreads|wikidata` with `work|author`; an ISBN and a Google Books volume name only works, and an ISBN-10 is answered as its ISBN-13) map to Open Library: by ISBN first, then by a link (Open Library's `id_goodreads`, or the Wikidata item holding the source's id), a Douban author being the Open Library author two of their best-known books share, and last by a strict search on the same title and author (`author` hint). A book Open Library lacks keeps its ISBN-13s, title and author with `openlibrary: null`.\n\nEvery music and book answer names the entry's AirMeta ids in `airmeta` (ADR 0012): a song, an album or an artist MusicBrainz holds is `mb-<mbid>`, a book or an author Open Library holds `ol-<olid>`. A Chinese catalog song or album MusicBrainz lacks is composed from the catalog: it gets an `am-` id kept for ever, its album and artist too, and `via: \"composed\"`; when MusicBrainz later holds it, it keeps its `am-` id and gains its MBID as an external id. A Douban or ISBN book Open Library lacks is composed the same way. `airmeta` is null only when AirMeta could not tell what the entry is.\n\n Films (`douban|letterboxd` with `film`) map to TMDB: a Letterboxd slug is the TMDB title its film page names; a Douban id goes through the Wikidata item that holds it, then Douban's own record searched in TMDB by title and year; a film takes no hints, and one with no TMDB title answers `\"tmdb\": null`.\n\nEvery upstream read goes through the mirror cache and throttles. Matches are fresh for 30 days and misses for seven days. A read of an older answer returns it as `STALE` and requests a background recheck. For consecutive music misses, the background matcher doubles the interval between checks up to 30 days. A Spotify or Apple Music id with no stored answer, no link and no hints answers `\"checkedAt\": null` and is not kept. The top of every warmed chart, the Douban lists and the ISBNs of Open Library trending editions are matched in the background, so many films or books are best asked in one batch. Letterboxd and Douban are read at their own pace; a read that finds one busy answers 503 with Retry-After.",
         "parameters": [
           {
             "name": "source",
@@ -2471,14 +2461,202 @@
         }
       }
     },
+    "/api/lookup/id-mappings/airmeta/{kind}/{id}": {
+      "get": {
+        "operationId": "getLookupAirMetaIdMapping",
+        "tags": [
+          "Lookup"
+        ],
+        "summary": "Read the external ids of an AirMeta song, album, artist, book or author",
+        "description": "Answers the AirMeta identity (its id, aliases and every external id) of an AirMeta song, album or artist, and the ids each Chinese catalog (`netease|qqmusic|kuwo|kugou`) is confirmed to hold for it. A catalog not searched for the entity in the last month (the last week when it held nothing) is searched once: AirMeta finds the albums the entity is on in the catalog and aligns each to its MusicBrainz release song by song, so a recording is confirmed with no search per song, and every song of an aligned album is kept for the forward lookup too. An entity may have several ids in one catalog, the one at the recording's own place on the release first.\n\nEach catalog reports `checked` when it was searched and `unavailable` when it could not be (busy, down, or an incomplete listing); an unavailable catalog records no absence, keeps the ids it confirmed before, and makes the answer one not to be kept. A MusicBrainz that is at its pace answers 503 with Retry-After. An AirMeta id no entity has is 404. Also served in a batch.\n\nA book or an author answers its identity and its Open Library id (`openlibrary`), with no catalog search. A merged id answers as its survivor, whose `aliases` list it.",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "description": "The kind of entity.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "song",
+                "album",
+                "artist",
+                "book",
+                "author"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Its AirMeta id: `am-<uuid>`, `mb-<mbid>` (music) or `ol-<olid>` (books).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          },
+          {
+            "$ref": "#/components/parameters/InstanceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The composed answer.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Cache": {
+                "$ref": "#/components/headers/XCache"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ReverseIdAnswer"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BookIdentityAnswer"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The If-None-Match tag still matches the answer.",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContent"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/lookup/id-mappings/openlibrary/{type}/{olid}": {
+      "get": {
+        "operationId": "getLookupOpenLibraryIdMapping",
+        "tags": [
+          "Lookup"
+        ],
+        "summary": "Read the AirMeta id of an Open Library work or author",
+        "description": "Answers the AirMeta identity of an Open Library work or author: `ol-<olid>`, or the `am-` id of the book AirMeta composed before Open Library held it, with every external id (Douban, ISBN, Open Library). Also served in a batch.",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "path",
+            "required": true,
+            "description": "The kind of Open Library entity.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "work",
+                "author"
+              ]
+            }
+          },
+          {
+            "name": "olid",
+            "in": "path",
+            "required": true,
+            "description": "Its Open Library id (`OL…W` or `OL…A`).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          },
+          {
+            "$ref": "#/components/parameters/InstanceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The composed answer.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Cache": {
+                "$ref": "#/components/headers/XCache"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookIdentityAnswer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The If-None-Match tag still matches the answer.",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableContent"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
     "/api/lookup/id-mappings/musicbrainz/{type}/{mbid}": {
       "get": {
         "operationId": "getLookupReverseIdMapping",
         "tags": [
           "Lookup"
         ],
-        "summary": "Read the Chinese catalog ids of a MusicBrainz entity",
-        "description": "Answers the ids each Chinese catalog (`netease|qqmusic|kuwo|kugou`) is confirmed to hold for a MusicBrainz recording, release group or artist. A catalog not searched for the entity in the last month (the last week when it held nothing) is searched once: AirMeta finds the albums the entity is on in the catalog and aligns each to its MusicBrainz release song by song, so a recording is confirmed with no search per song, and every song of an aligned album is kept for the forward lookup too. An entity may have several ids in one catalog, the one at the recording's own place on the release first.\n\nEach catalog reports `checked` when it was searched and `unavailable` when it could not be (busy, down, or an incomplete listing); an unavailable catalog records no absence, keeps the ids it confirmed before, and makes the answer one not to be kept. A MusicBrainz that is at its pace answers 503 with Retry-After. Also served in a batch.",
+        "summary": "Read the AirMeta id and the Chinese catalog ids of a MusicBrainz entity",
+        "description": "Answers the AirMeta identity (its id, aliases and every external id) of a MusicBrainz recording, release group or artist, and the ids each Chinese catalog (`netease|qqmusic|kuwo|kugou`) is confirmed to hold for it. A catalog not searched for the entity in the last month (the last week when it held nothing) is searched once: AirMeta finds the albums the entity is on in the catalog and aligns each to its MusicBrainz release song by song, so a recording is confirmed with no search per song, and every song of an aligned album is kept for the forward lookup too. An entity may have several ids in one catalog, the one at the recording's own place on the release first.\n\nEach catalog reports `checked` when it was searched and `unavailable` when it could not be (busy, down, or an incomplete listing); an unavailable catalog records no absence, keeps the ids it confirmed before, and makes the answer one not to be kept. A MusicBrainz that is at its pace answers 503 with Retry-After. An AirMeta id no entity has is 404. Also served in a batch.",
         "parameters": [
           {
             "name": "type",
@@ -3318,6 +3496,41 @@
                     "artist"
                   ]
                 },
+                "airmeta": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "description": "The AirMeta ids of what `musicbrainz` names.",
+                  "properties": {
+                    "song": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The AirMeta id of the song: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                    },
+                    "album": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The AirMeta id of the album: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                    },
+                    "artist": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                    }
+                  },
+                  "required": [
+                    "song",
+                    "album",
+                    "artist"
+                  ]
+                },
                 "releaseDate": {
                   "type": [
                     "string",
@@ -3400,7 +3613,8 @@
                 "title",
                 "artist",
                 "imageUrl",
-                "musicbrainz"
+                "musicbrainz",
+                "airmeta"
               ]
             }
           },
@@ -3417,12 +3631,22 @@
         "type": "object",
         "properties": {
           "mbid": {
-            "type": "string",
-            "description": "The canonical MusicBrainz ID."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The canonical MusicBrainz ID; null for an artist only AirMeta composed."
           },
           "requestedId": {
             "type": "string",
-            "description": "The lowercase ID of the path."
+            "description": "The ID of the path."
+          },
+          "airmetaId": {
+            "type": "string",
+            "description": "The AirMeta id of the entity the path names, which may differ from requestedId."
+          },
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
           },
           "name": {
             "type": "string"
@@ -3489,7 +3713,7 @@
               "string",
               "null"
             ],
-            "description": "Deezer's portrait, else fanart.tv's first usable artist thumb."
+            "description": "fanart.tv's first usable artist thumb, else Deezer's picture; Deezer's no-image placeholder is never served."
           },
           "thumbnailUrl": {
             "type": [
@@ -3528,7 +3752,7 @@
               },
               "language": {
                 "type": "string",
-                "description": "The Wikipedia edition that supplied the summary."
+                "description": "The Wikipedia edition that supplied the summary, or the variant of Chinese it was converted into, such as `zh-cn` or `zh-tw`."
               }
             },
             "required": [
@@ -3566,6 +3790,13 @@
                 "mbid": {
                   "type": "string"
                 },
+                "airmetaId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                },
                 "name": {
                   "type": "string"
                 },
@@ -3587,6 +3818,7 @@
               },
               "required": [
                 "mbid",
+                "airmetaId",
                 "name",
                 "beginYear",
                 "endYear",
@@ -3603,6 +3835,13 @@
                 "mbid": {
                   "type": "string"
                 },
+                "airmetaId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                },
                 "name": {
                   "type": "string"
                 },
@@ -3624,6 +3863,7 @@
               },
               "required": [
                 "mbid",
+                "airmetaId",
                 "name",
                 "beginYear",
                 "endYear",
@@ -3654,6 +3894,8 @@
         "required": [
           "mbid",
           "requestedId",
+          "airmetaId",
+          "identity",
           "name",
           "names",
           "aliases",
@@ -3680,10 +3922,20 @@
         "type": "object",
         "properties": {
           "mbid": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "requestedId": {
             "type": "string"
+          },
+          "airmetaId": {
+            "type": "string",
+            "description": "The AirMeta id of the entity the path names, which may differ from requestedId."
+          },
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
           },
           "degraded": {
             "type": "boolean",
@@ -3721,6 +3973,13 @@
                     "null"
                   ],
                   "description": "A stored MusicBrainz ID."
+                },
+                "airmetaId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
                 }
               },
               "required": [
@@ -3728,7 +3987,8 @@
                 "name",
                 "imageUrl",
                 "thumbnailUrl",
-                "mbid"
+                "mbid",
+                "airmetaId"
               ]
             }
           }
@@ -3736,6 +3996,8 @@
         "required": [
           "mbid",
           "requestedId",
+          "airmetaId",
+          "identity",
           "degraded",
           "pagination",
           "items"
@@ -3745,10 +4007,20 @@
         "type": "object",
         "properties": {
           "mbid": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "requestedId": {
             "type": "string"
+          },
+          "airmetaId": {
+            "type": "string",
+            "description": "The AirMeta id of the entity the path names, which may differ from requestedId."
+          },
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
           },
           "degraded": {
             "type": "boolean",
@@ -3763,8 +4035,18 @@
               "type": "object",
               "properties": {
                 "recording": {
-                  "type": "string",
-                  "description": "The MusicBrainz recording ID."
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The MusicBrainz recording ID; null for a song only AirMeta composed."
+                },
+                "airmetaId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The AirMeta id of the song: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
                 },
                 "title": {
                   "type": "string"
@@ -3824,6 +4106,7 @@
               },
               "required": [
                 "recording",
+                "airmetaId",
                 "title",
                 "artist",
                 "length",
@@ -3839,6 +4122,8 @@
         "required": [
           "mbid",
           "requestedId",
+          "airmetaId",
+          "identity",
           "degraded",
           "pagination",
           "items"
@@ -3847,11 +4132,31 @@
       "ArtistAlbums": {
         "type": "object",
         "properties": {
+          "requestedId": {
+            "type": "string"
+          },
+          "airmetaId": {
+            "type": "string",
+            "description": "The AirMeta id of the entity the path names, which may differ from requestedId."
+          },
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
+          },
           "artist": {
             "type": "object",
             "properties": {
               "mbid": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "airmetaId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
               },
               "name": {
                 "type": "string"
@@ -3871,6 +4176,7 @@
             },
             "required": [
               "mbid",
+              "airmetaId",
               "name",
               "imageUrl",
               "deezerId"
@@ -3882,7 +4188,18 @@
               "type": "object",
               "properties": {
                 "releaseGroup": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The MusicBrainz release group; null for an album only AirMeta composed."
+                },
+                "airmetaId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The AirMeta id of the album: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
                 },
                 "title": {
                   "type": "string"
@@ -3979,6 +4296,7 @@
               },
               "required": [
                 "releaseGroup",
+                "airmetaId",
                 "title",
                 "aliases",
                 "disambiguation",
@@ -4001,6 +4319,9 @@
           }
         },
         "required": [
+          "requestedId",
+          "airmetaId",
+          "identity",
           "artist",
           "items",
           "pagination"
@@ -4047,8 +4368,18 @@
             ]
           },
           "releaseGroup": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The canonical MusicBrainz ID, which differs from requestedId for a merged entity; null for an album only AirMeta composed."
+          },
+          "airmetaId": {
             "type": "string",
-            "description": "The canonical ID, which differs from requestedId for a merged entity."
+            "description": "The AirMeta id of the entity the path names, which may differ from requestedId."
+          },
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
           },
           "title": {
             "type": "string"
@@ -4085,6 +4416,13 @@
                     "null"
                   ]
                 },
+                "airmetaId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                },
                 "name": {
                   "type": "string"
                 },
@@ -4097,6 +4435,7 @@
               },
               "required": [
                 "mbid",
+                "airmetaId",
                 "name",
                 "names",
                 "joinPhrase"
@@ -4319,7 +4658,17 @@
                   "description": "Credited artists with join phrases."
                 },
                 "recording": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "airmetaId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The AirMeta id of the song: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
                 },
                 "length": {
                   "type": [
@@ -4352,6 +4701,13 @@
                           "null"
                         ]
                       },
+                      "airmetaId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                      },
                       "name": {
                         "type": "string"
                       },
@@ -4364,6 +4720,7 @@
                     },
                     "required": [
                       "mbid",
+                      "airmetaId",
                       "name",
                       "names",
                       "joinPhrase"
@@ -4378,6 +4735,7 @@
                 "names",
                 "artist",
                 "recording",
+                "airmetaId",
                 "length",
                 "number",
                 "isrcs",
@@ -4451,6 +4809,8 @@
           "fallbackImageUrl",
           "coverSource",
           "releaseGroup",
+          "airmetaId",
+          "identity",
           "title",
           "names",
           "aliases",
@@ -4476,6 +4836,13 @@
         "properties": {
           "requestedId": {
             "type": "string"
+          },
+          "airmetaId": {
+            "type": "string",
+            "description": "The AirMeta id of the entity the path names, which may differ from requestedId."
+          },
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
           },
           "degraded": {
             "type": "boolean",
@@ -4557,6 +4924,8 @@
         },
         "required": [
           "requestedId",
+          "airmetaId",
+          "identity",
           "degraded",
           "items",
           "pagination"
@@ -4603,8 +4972,18 @@
             ]
           },
           "recording": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The canonical MusicBrainz ID, which differs from requestedId for a merged entity; null for a song only AirMeta composed."
+          },
+          "airmetaId": {
             "type": "string",
-            "description": "The canonical ID, which differs from requestedId for a merged entity."
+            "description": "The AirMeta id of the entity the path names, which may differ from requestedId."
+          },
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
           },
           "title": {
             "type": "string"
@@ -4627,6 +5006,13 @@
                     "null"
                   ]
                 },
+                "airmetaId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                },
                 "name": {
                   "type": "string"
                 },
@@ -4639,6 +5025,7 @@
               },
               "required": [
                 "mbid",
+                "airmetaId",
                 "name",
                 "names",
                 "joinPhrase"
@@ -4695,7 +5082,17 @@
             ],
             "properties": {
               "releaseGroup": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "airmetaId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The AirMeta id of the album: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
               },
               "title": {
                 "type": "string"
@@ -4715,6 +5112,7 @@
             },
             "required": [
               "releaseGroup",
+              "airmetaId",
               "title",
               "year",
               "primaryType"
@@ -4729,6 +5127,8 @@
           "fallbackImageUrl",
           "coverSource",
           "recording",
+          "airmetaId",
+          "identity",
           "title",
           "names",
           "artist",
@@ -4745,8 +5145,15 @@
         "type": "object",
         "properties": {
           "recording": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The MusicBrainz recording ID; null for a song only AirMeta composed."
+          },
+          "airmetaId": {
             "type": "string",
-            "description": "The MusicBrainz recording ID."
+            "description": "The AirMeta id of the song."
           },
           "source": {
             "type": "string",
@@ -4780,6 +5187,7 @@
         },
         "required": [
           "recording",
+          "airmetaId",
           "source",
           "sourceId",
           "synced",
@@ -4799,6 +5207,13 @@
                   "properties": {
                     "releaseGroup": {
                       "type": "string"
+                    },
+                    "airmetaId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The AirMeta id of the album: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
                     },
                     "title": {
                       "type": "string"
@@ -4836,6 +5251,13 @@
                               "null"
                             ]
                           },
+                          "airmetaId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                          },
                           "name": {
                             "type": "string"
                           },
@@ -4845,6 +5267,7 @@
                         },
                         "required": [
                           "mbid",
+                          "airmetaId",
                           "name",
                           "names"
                         ]
@@ -4920,6 +5343,7 @@
                   },
                   "required": [
                     "releaseGroup",
+                    "airmetaId",
                     "title",
                     "names",
                     "aliases",
@@ -4933,6 +5357,13 @@
                   "properties": {
                     "mbid": {
                       "type": "string"
+                    },
+                    "airmetaId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
                     },
                     "name": {
                       "type": "string"
@@ -4987,6 +5418,7 @@
                   },
                   "required": [
                     "mbid",
+                    "airmetaId",
                     "name",
                     "names",
                     "type",
@@ -5000,6 +5432,13 @@
                     "recording": {
                       "type": "string",
                       "description": "MusicBrainz recording ID."
+                    },
+                    "airmetaId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The AirMeta id of the song: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
                     },
                     "title": {
                       "type": "string"
@@ -5030,6 +5469,13 @@
                               "null"
                             ]
                           },
+                          "airmetaId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                          },
                           "name": {
                             "type": "string"
                           },
@@ -5039,6 +5485,7 @@
                         },
                         "required": [
                           "mbid",
+                          "airmetaId",
                           "name",
                           "names"
                         ]
@@ -5066,6 +5513,13 @@
                         "releaseGroup": {
                           "type": "string"
                         },
+                        "airmetaId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "The AirMeta id of the album: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                        },
                         "title": {
                           "type": "string"
                         },
@@ -5078,6 +5532,7 @@
                       },
                       "required": [
                         "releaseGroup",
+                        "airmetaId",
                         "title",
                         "year"
                       ]
@@ -5126,6 +5581,7 @@
                   },
                   "required": [
                     "recording",
+                    "airmetaId",
                     "title",
                     "isrcs",
                     "names",
@@ -5207,6 +5663,13 @@
               "null"
             ],
             "description": "The MusicBrainz id it is confirmed as, when one is."
+          },
+          "airmetaId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The AirMeta id of the album, artist or song, when AirMeta has matched it; null when it has none yet."
           },
           "imageUrl": {
             "type": [
@@ -5299,6 +5762,7 @@
           "source",
           "id",
           "musicbrainz",
+          "airmetaId",
           "imageUrl"
         ]
       },
@@ -5353,6 +5817,13 @@
                   ],
                   "description": "Douban book subject ID."
                 },
+                "airmetaId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The AirMeta id of the book: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                },
                 "title": {
                   "type": "string"
                 },
@@ -5378,6 +5849,13 @@
                         ],
                         "description": "Open Library author ID, when known."
                       },
+                      "airmetaId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "The AirMeta id of the author: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                      },
                       "name": {
                         "type": "string"
                       },
@@ -5387,6 +5865,7 @@
                     },
                     "required": [
                       "id",
+                      "airmetaId",
                       "name",
                       "names"
                     ]
@@ -5454,6 +5933,7 @@
               "required": [
                 "work",
                 "doubanId",
+                "airmetaId",
                 "title",
                 "localizedTitle",
                 "names",
@@ -5492,7 +5972,14 @@
         "properties": {
           "requestedId": {
             "type": "string",
-            "description": "The ID asked for; an ISBN alias is normalized to ISBN-13."
+            "description": "The ID of the path."
+          },
+          "airmetaId": {
+            "type": "string",
+            "description": "The AirMeta id of the entity the path names, which may differ from requestedId."
+          },
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
           },
           "degraded": {
             "type": "boolean",
@@ -5543,6 +6030,13 @@
                     "null"
                   ]
                 },
+                "airmetaId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The AirMeta id of the author: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                },
                 "name": {
                   "type": [
                     "string",
@@ -5558,6 +6052,7 @@
               },
               "required": [
                 "id",
+                "airmetaId",
                 "name",
                 "doubanId"
               ]
@@ -5725,6 +6220,8 @@
         },
         "required": [
           "requestedId",
+          "airmetaId",
+          "identity",
           "degraded",
           "work",
           "title",
@@ -5768,6 +6265,13 @@
               "null"
             ]
           },
+          "airmetaId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The AirMeta id of the book: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+          },
           "title": {
             "type": "string"
           },
@@ -5791,12 +6295,20 @@
                 "id": {
                   "type": "string"
                 },
+                "airmetaId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The AirMeta id of the author: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                },
                 "name": {
                   "type": "string"
                 }
               },
               "required": [
                 "id",
+                "airmetaId",
                 "name"
               ]
             }
@@ -5915,6 +6427,7 @@
           "degraded",
           "edition",
           "work",
+          "airmetaId",
           "title",
           "subtitle",
           "description",
@@ -5936,6 +6449,13 @@
         "properties": {
           "requestedId": {
             "type": "string"
+          },
+          "airmetaId": {
+            "type": "string",
+            "description": "The AirMeta id of the entity the path names, which may differ from requestedId."
+          },
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
           },
           "degraded": {
             "type": "boolean",
@@ -6014,6 +6534,8 @@
         },
         "required": [
           "requestedId",
+          "airmetaId",
+          "identity",
           "degraded",
           "items",
           "pagination"
@@ -6071,6 +6593,40 @@
               "artist"
             ]
           },
+          "airmeta": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The AirMeta ids of what `musicbrainz` names.",
+            "properties": {
+              "song": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The AirMeta id of the song: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+              },
+              "album": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The AirMeta id of the album: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+              },
+              "artist": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+              }
+            },
+            "required": [
+              "song",
+              "album"
+            ]
+          },
           "via": {
             "type": [
               "string",
@@ -6093,6 +6649,7 @@
           "durationMs",
           "names",
           "musicbrainz",
+          "airmeta",
           "via",
           "checkedAt"
         ]
@@ -6102,6 +6659,13 @@
         "properties": {
           "requestedId": {
             "type": "string"
+          },
+          "airmetaId": {
+            "type": "string",
+            "description": "The AirMeta id of the entity the path names, which may differ from requestedId."
+          },
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
           },
           "id": {
             "type": "string",
@@ -6160,7 +6724,7 @@
               },
               "language": {
                 "type": "string",
-                "description": "The Wikipedia edition that supplied the summary."
+                "description": "The Wikipedia edition that supplied the summary, or the variant of Chinese it was converted into, such as `zh-cn` or `zh-tw`."
               }
             },
             "required": [
@@ -6176,6 +6740,8 @@
         },
         "required": [
           "requestedId",
+          "airmetaId",
+          "identity",
           "id",
           "name",
           "alternateNames",
@@ -6193,6 +6759,13 @@
         "properties": {
           "requestedId": {
             "type": "string"
+          },
+          "airmetaId": {
+            "type": "string",
+            "description": "The AirMeta id of the entity the path names, which may differ from requestedId."
+          },
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
           },
           "id": {
             "type": "string"
@@ -6217,6 +6790,13 @@
                     "string",
                     "null"
                   ]
+                },
+                "airmetaId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The AirMeta id of the book: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
                 },
                 "title": {
                   "type": "string"
@@ -6259,6 +6839,7 @@
               },
               "required": [
                 "work",
+                "airmetaId",
                 "title",
                 "localizedTitle",
                 "firstPublishYear",
@@ -6276,6 +6857,8 @@
         },
         "required": [
           "requestedId",
+          "airmetaId",
+          "identity",
           "id",
           "orderBy",
           "pagination",
@@ -6342,6 +6925,39 @@
                   "artist"
                 ]
               },
+              "airmeta": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The AirMeta ids of the entry, its album and its first artist; null when AirMeta could not tell what it is. A song or an album MusicBrainz lacks is composed from the catalog that holds it.",
+                "properties": {
+                  "song": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The AirMeta id of the song: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                  },
+                  "album": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The AirMeta id of the album: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                  },
+                  "artist": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The AirMeta id of the artist: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                  }
+                },
+                "required": [
+                  "artist"
+                ]
+              },
               "via": {
                 "type": [
                   "string",
@@ -6353,7 +6969,8 @@
                   "link",
                   "listenbrainz",
                   "search",
-                  "album"
+                  "album",
+                  "composed"
                 ]
               },
               "title": {
@@ -6407,6 +7024,7 @@
               "type",
               "id",
               "musicbrainz",
+              "airmeta",
               "via",
               "title",
               "artist",
@@ -6462,6 +7080,32 @@
                   "author"
                 ]
               },
+              "airmeta": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The AirMeta ids of the book and its first author, or of the author; a book Open Library lacks is composed from Douban or its ISBN.",
+                "properties": {
+                  "book": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The AirMeta id of the book: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                  },
+                  "author": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The AirMeta id of the author: `mb-` or `ol-` when MusicBrainz or Open Library holds it, else `am-`; null when it has none yet."
+                  }
+                },
+                "required": [
+                  "author"
+                ]
+              },
               "isbn13": {
                 "type": "array",
                 "items": {
@@ -6505,6 +7149,7 @@
               "type",
               "id",
               "openlibrary",
+              "airmeta",
               "isbn13",
               "via",
               "title",
@@ -6585,11 +7230,118 @@
           }
         ]
       },
+      "Identity": {
+        "type": "object",
+        "description": "The identity AirMeta issued for an artist, an album, a song, a book or an author (ADR 0012).",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The AirMeta id. It never changes; a merged id answers as its survivor."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "artist",
+              "album",
+              "song",
+              "book",
+              "author"
+            ]
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other AirMeta ids that answer as this one."
+          },
+          "source": {
+            "type": "string",
+            "description": "Where the entity is composed from: `musicbrainz` or `openlibrary` once either holds it, else the catalog that does."
+          },
+          "upstream": {
+            "type": "boolean",
+            "description": "Whether MusicBrainz (music) or Open Library (books) holds the entity."
+          },
+          "externalIds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "source",
+                "type",
+                "id"
+              ]
+            },
+            "description": "Every external id of the entity: MusicBrainz, Open Library, Douban, ISBN and the Chinese catalogs."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "aliases",
+          "source",
+          "upstream",
+          "externalIds"
+        ]
+      },
+      "BookIdentityAnswer": {
+        "type": "object",
+        "properties": {
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
+          },
+          "openlibrary": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "work",
+                  "author"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id"
+            ]
+          }
+        },
+        "required": [
+          "identity",
+          "openlibrary"
+        ]
+      },
       "ReverseIdAnswer": {
         "type": "object",
         "properties": {
+          "identity": {
+            "$ref": "#/components/schemas/Identity"
+          },
           "musicbrainz": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Null for an entity only AirMeta composed.",
             "properties": {
               "type": {
                 "type": "string",
@@ -6634,6 +7386,7 @@
           }
         },
         "required": [
+          "identity",
           "musicbrainz",
           "sources"
         ]
@@ -6710,7 +7463,9 @@
                   "type": "string",
                   "enum": [
                     "album",
-                    "search"
+                    "search",
+                    "composed",
+                    "upstream"
                   ]
                 },
                 "evidence": {

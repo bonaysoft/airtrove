@@ -192,7 +192,7 @@ export function SongList({ tracks, label }: { tracks: LibraryTrack[]; label: str
             key={track.id}
             number={index + 1}
             title={track.title}
-            to={songPath(track.recordingKey)}
+            to={songPath(track.songKey)}
             subtitle={track.artist ?? t('unknown')}
             album={track.albumKey ? <Link to={albumPath(track.albumKey)}>{track.albumTitle}</Link> : track.albumTitle}
             quality={formatLabel(track.format)}
@@ -200,9 +200,9 @@ export function SongList({ tracks, label }: { tracks: LibraryTrack[]; label: str
             current={current}
             playing={current && player.playing}
             onPlay={() => player.play(tracks, index)}
-            liked={favorites.has(favorite.mediaKey)}
-            likePending={favorites.pendingMediaKey === favorite.mediaKey}
-            onLike={() => favorites.toggle(favorite)}
+            liked={favorite ? favorites.has(favorite.mediaKey) : false}
+            likePending={Boolean(favorite) && favorites.pendingMediaKey === favorite?.mediaKey}
+            onLike={favorite ? () => favorites.toggle(favorite) : undefined}
           />
         )
       })}
@@ -241,7 +241,7 @@ export function MusicSavedPage() {
 
   const playable = useMemo(() => {
     const byKey = new Map<string, LibraryTrack>()
-    for (const track of library.data ?? []) byKey.set(libraryTrackFavorite(track).mediaKey, track)
+    for (const track of library.data ?? []) if (track.songKey) byKey.set(track.songKey, track)
     return liked.map((song) => byKey.get(song.mediaKey) ?? null)
   }, [library.data, liked])
   const queue = playable.filter((track): track is LibraryTrack => track !== null)

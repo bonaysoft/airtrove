@@ -20,18 +20,18 @@ describe('scan candidate projection [spec: library/scan-music-and-books]', () =>
       artist: 'F.I.R.',
       artists: [{ id: 'fir', name: 'F.I.R.' }],
       releaseYear: '2005',
-      releaseGroupMbid: 'a',
+      albumId: 'mb-a',
       releaseStatuses: ['Official'],
     } as unknown as MusicAlbumSearchItem
     const parsed = guess('无限', 'F.I.R.')
     const choose = (releaseStatuses: string[]) =>
       unambiguousMatch(
         parsed,
-        rankScanAlbums(parsed, [{ ...album, releaseGroupMbid: 'b', title: '无限', releaseStatuses }, album]),
+        rankScanAlbums(parsed, [{ ...album, albumId: 'mb-b', title: '无限', releaseStatuses }, album]),
       )
     const other = {
       ...album,
-      releaseGroupMbid: 'b',
+      albumId: 'mb-b',
       artists: [{ ...album.artists[0]!, id: 'different' }],
       releaseStatuses: ['Promotion'],
     }
@@ -44,7 +44,7 @@ describe('scan candidate projection [spec: library/scan-music-and-books]', () =>
   it('projects only the named album spellings, with their locale and primary flag, and projects the artist credits', () => {
     const coreRank = vi.mocked(rankAlbumCandidates).mockClear()
     const album = {
-      releaseGroupMbid: 'mayday',
+      albumId: 'mb-mayday',
       title: ' Display title ',
       names: [
         { value: '後青春期的詩', primary: false },
@@ -64,7 +64,7 @@ describe('scan candidate projection [spec: library/scan-music-and-books]', () =>
     expect(rankScanAlbums(parsed, [album])).toEqual([{ kind: 'album', album, reason: 'title_and_creator', best: true }])
     expect(coreRank).toHaveBeenCalledExactlyOnceWith(parsed, [
       {
-        id: 'mayday',
+        id: 'mb-mayday',
         title: ' Display title ',
         names: [
           { value: '後青春期的詩', primary: false },
@@ -83,11 +83,8 @@ describe('scan candidate projection [spec: library/scan-music-and-books]', () =>
 
   it('uses the catalog title and aliases without stripping a title suffix', () => {
     const album: MusicAlbumSearchItem = {
-      mediaKey: 'musicbrainz:release-group:ok',
-      provider: 'musicbrainz',
-      resourceType: 'release-group',
-      mbid: 'ok',
-      releaseGroupMbid: 'ok',
+      mediaKey: 'airmeta:album:mb-ok',
+      albumId: 'mb-ok',
       title: 'OK Computer (Collector’s Edition)',
       names: [],
       artist: null,
@@ -109,7 +106,7 @@ describe('scan candidate projection [spec: library/scan-music-and-books]', () =>
       { kind: 'album', album: unnamed, reason: 'search', best: false },
     ])
     const titled = { ...album, title: 'OK Computer' }
-    const albums = Array.from({ length: 5 }, (_, index) => ({ ...titled, releaseGroupMbid: `album-${index}` }))
+    const albums = Array.from({ length: 5 }, (_, index) => ({ ...titled, albumId: `mb-album-${index}` }))
     expect(rankScanAlbums(guess('OK Computer', null), albums)).toEqual(
       albums.slice(0, 4).map((item) => ({ kind: 'album', album: item, reason: 'title', best: false })),
     )
@@ -117,13 +114,13 @@ describe('scan candidate projection [spec: library/scan-music-and-books]', () =>
 
   it('chooses the credited artist between two albums with the same title', () => {
     const queen = {
-      releaseGroupMbid: 'queen',
+      albumId: 'mb-queen',
       title: 'Greatest Hits',
       artist: 'Queen',
       artists: [{ name: 'Queen' }],
       releaseYear: '1981',
     } as MusicAlbumSearchItem
-    const abba = { ...queen, releaseGroupMbid: 'abba', artist: 'ABBA', artists: [], releaseYear: '1975' }
+    const abba = { ...queen, albumId: 'mb-abba', artist: 'ABBA', artists: [], releaseYear: '1975' }
     const parsed = guess('Greatest Hits', 'Queen', 1975)
 
     expect(rankScanAlbums(parsed, [abba, queen])).toEqual([
@@ -135,13 +132,13 @@ describe('scan candidate projection [spec: library/scan-music-and-books]', () =>
 
   it('takes an album with no artist named only when its year matches too', () => {
     const queen = {
-      releaseGroupMbid: 'queen',
+      albumId: 'mb-queen',
       title: 'Greatest Hits',
       artist: 'Queen',
       artists: [{ name: 'Queen' }],
       releaseYear: '1981',
     } as MusicAlbumSearchItem
-    const abba = { ...queen, releaseGroupMbid: 'abba', artist: 'ABBA', artists: [], releaseYear: '1975' }
+    const abba = { ...queen, albumId: 'mb-abba', artist: 'ABBA', artists: [], releaseYear: '1975' }
 
     expect(rankScanAlbums(guess('Greatest Hits', null), [queen, abba])).toEqual([
       { kind: 'album', album: queen, reason: 'title', best: false },

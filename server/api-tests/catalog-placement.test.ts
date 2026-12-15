@@ -55,10 +55,10 @@ function countedCatalog() {
 
 function track(album: string, number: number): CatalogNode {
   return {
-    key: { type: 'Audio', provider: PROVIDERS.musicbrainzAlbumTrack, externalId: `${album}/1/${number}` },
+    key: { type: 'Audio', provider: PROVIDERS.airmetaAlbumTrack, externalId: `${album}/1/${number}` },
     indexNumber: number,
     parentIndexNumber: 1,
-    externalIds: [{ provider: PROVIDERS.musicbrainzRecording, externalId: `${album}-recording-${number}` }],
+    externalIds: [{ provider: PROVIDERS.airmetaSong, externalId: `${album}-recording-${number}` }],
     card: { title: `Track ${number}`, runtimeTicks: 1_800_000_000, details: { creators: ['Artist'] } },
   }
 }
@@ -165,7 +165,7 @@ describe('placing a long album or season in the catalog [spec: requests/reads-wo
     const legacy = { ...track('legacy', 1), externalIds: [] }
     const otherRecording = {
       ...track('legacy', 2),
-      externalIds: [{ provider: PROVIDERS.musicbrainzRecording, externalId: 'other-recording' }],
+      externalIds: [{ provider: PROVIDERS.airmetaSong, externalId: 'other-recording' }],
     }
     const [, albumId, legacyId] = await catalog.describe({
       collection: 'music',
@@ -176,7 +176,7 @@ describe('placing a long album or season in the catalog [spec: requests/reads-wo
     expect(await catalog.describe(placement)).toEqual([expect.any(String), albumId, legacyId])
     const replacement = await catalog.find({
       type: 'Audio',
-      provider: PROVIDERS.musicbrainzRecording,
+      provider: PROVIDERS.airmetaSong,
       externalId: 'legacy-recording-2',
     })
     expect(

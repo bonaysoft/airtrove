@@ -1,14 +1,14 @@
 Feature: Song lyrics
   The web player shows the lyrics of the song it plays. Lyrics come from the song's own file
   first, a sidecar .lrc beside it or lyrics written in its tags, and otherwise from AirMeta by
-  the song's MusicBrainz recording. Synced lyrics follow playback; plain lyrics show as text.
+  the song's AirMeta song. Synced lyrics follow playback; plain lyrics show as text.
 
   @music/lyrics/file-first @unit
   Scenario: A song's own lyrics come before AirMeta's
-    Given a song with a sidecar .lrc, lyrics in its tags and a MusicBrainz recording
+    Given a song with a sidecar .lrc, lyrics in its tags and an AirMeta song
     When its lyrics are read
     Then the sidecar answers, then the tags when there is no sidecar, and AirMeta only when the file has none
-    And a song with no recording and no lyrics of its own has none
+    And a song with no AirMeta song and no lyrics of its own has none
 
   @music/lyrics/embedded-tags @unit
   Scenario: Lyrics written in a song's tags are read

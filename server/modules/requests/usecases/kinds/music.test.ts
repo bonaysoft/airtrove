@@ -6,7 +6,7 @@ import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
 import { testMediaKinds } from '@server/test-support/media-kinds'
 import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
 import type { MusicAlbumDetails } from '@shared/types/metadata'
-import type { MusicBrainzMatch } from '@shared/types/shelf'
+import type { SongIdentity } from '@shared/types/shelf'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Deps } from '../deps'
 
@@ -20,19 +20,18 @@ vi.mock('@server/modules/metadata/usecases/sources', async (original) => ({
 }))
 
 const GROUP = 'b1392450-e666-3926-a536-22c65f834433'
-const ALBUM_KEY = `musicbrainz:release-group:${GROUP}`
+const ALBUM_KEY = `airmeta:album:mb-${GROUP}`
 const ARTIST = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
 
 function album(overrides: Partial<MusicAlbumDetails> = {}): MusicAlbumDetails {
   return {
     mediaKey: ALBUM_KEY,
-    provider: 'musicbrainz',
-    resourceType: 'release-group',
-    mbid: GROUP,
-    releaseGroupMbid: GROUP,
+    albumId: `mb-${GROUP}`,
+    idAliases: [],
+    musicbrainzReleaseGroup: GROUP,
     title: 'OK Computer',
     artist: 'Radiohead',
-    artists: [{ id: 'a74b1b7f-71a5-4011-9441-d0b5e4122711', name: 'Radiohead', joinPhrase: '' }],
+    artists: [{ id: `mb-${ARTIST}`, name: 'Radiohead', joinPhrase: '' }],
     firstReleaseDate: '1997-05-21',
     releaseYear: '1997',
     releaseDate: '1997-05-21',
@@ -64,8 +63,8 @@ function album(overrides: Partial<MusicAlbumDetails> = {}): MusicAlbumDetails {
         title: null,
         trackCount: 2,
         tracks: [
-          { position: 1, number: '1', title: 'Airbag', lengthMs: 1000, recordingMediaKey: null, isrcs: [] },
-          { position: 2, number: '2', title: 'Paranoid Android', lengthMs: 2000, recordingMediaKey: null, isrcs: [] },
+          { position: 1, number: '1', title: 'Airbag', lengthMs: 1000, songKey: null, isrcs: [] },
+          { position: 2, number: '2', title: 'Paranoid Android', lengthMs: 2000, songKey: null, isrcs: [] },
         ],
       },
     ] as unknown as MusicAlbumDetails['media'],
@@ -91,7 +90,7 @@ function archived(overrides: Partial<ArchivedFile> = {}): ArchivedFile {
 
 function fakeDeps(details: (key: string) => Promise<MusicAlbumDetails> = async () => album()) {
   const known = new Map<string, MusicLibraryAlbumRecord>()
-  const songs = new Map<string, MusicBrainzMatch>()
+  const songs = new Map<string, SongIdentity>()
   const detailsSpy = vi.fn(details)
   const described = vi.fn(async () => undefined)
   const deps = {
@@ -99,11 +98,11 @@ function fakeDeps(details: (key: string) => Promise<MusicAlbumDetails> = async (
     musicLibraryRepo: { findAlbum: async (key: string) => known.get(key) ?? null },
     songsRepo: {
       async findByMediaKey(mediaKey: string) {
-        const musicbrainz = songs.get(mediaKey)
-        return musicbrainz ? { mediaKey, musicbrainz, title: '偏执的安卓' } : null
+        const identity = songs.get(mediaKey)
+        return identity ? { mediaKey, identity, title: '偏执的安卓' } : null
       },
     },
-    musicDetail: { album: (id: string) => detailsSpy(`musicbrainz:release-group:${id}`) },
+    musicDetail: { album: (id: string) => detailsSpy(`airmeta:album:${id}`) },
   } as unknown as Deps
   return { deps, known, songs, detailsSpy, described }
 }
@@ -117,19 +116,19 @@ describe('music kind', () => {
     expect(placement).toMatchObject({
       collection: 'music',
       items: [
-        { key: { type: 'MusicArtist', externalId: ARTIST }, card: { title: 'Radiohead' } },
+        { key: { type: 'MusicArtist', externalId: `mb-${ARTIST}` }, card: { title: 'Radiohead' } },
         {
-          key: { type: 'MusicAlbum', provider: 'musicbrainz-release-group', externalId: GROUP },
+          key: { type: 'MusicAlbum', provider: 'airmeta-album', externalId: `mb-${GROUP}` },
           card: { title: 'OK Computer', year: 1997 },
         },
         {
-          key: { type: 'Audio', externalId: `${GROUP}/1/2` },
+          key: { type: 'Audio', externalId: `mb-${GROUP}/1/2` },
           indexNumber: 2,
           parentIndexNumber: 1,
           card: { title: 'Paranoid Android', runtimeTicks: 20_000_000 },
         },
       ],
-      siblings: [{ key: { type: 'Audio', externalId: `${GROUP}/1/1` }, card: { title: 'Airbag' } }],
+      siblings: [{ key: { type: 'Audio', externalId: `mb-${GROUP}/1/1` }, card: { title: 'Airbag' } }],
     })
     expect(detailsSpy).toHaveBeenCalledOnce()
 
@@ -138,26 +137,26 @@ describe('music kind', () => {
       albumKey: ALBUM_KEY,
       title: 'OK Computer',
       artist: 'Radiohead',
-      artistKey: `musicbrainz:artist:${ARTIST}`,
+      artistKey: `airmeta:artist:mb-${ARTIST}`,
       releaseYear: '1997',
       coverUrl: null,
       genres: [],
       tracks: [
-        { discNumber: 1, trackNumber: 1, title: 'Airbag', recordingKey: null, durationMs: 1000 },
-        { discNumber: 1, trackNumber: 2, title: 'Paranoid Android', recordingKey: null, durationMs: 2000 },
+        { discNumber: 1, trackNumber: 1, title: 'Airbag', songKey: null, durationMs: 1000 },
+        { discNumber: 1, trackNumber: 2, title: 'Paranoid Android', songKey: null, durationMs: 2000 },
       ],
     })
     const second = await locate(
       deps,
       archived({ objectKey: 'Music/Radiohead/OK Computer (1997)/01 - Airbag.mp3', fileName: '01 - Airbag.mp3' }),
     )
-    expect(second?.items.at(-1)).toMatchObject({ key: { externalId: `${GROUP}/1/1` }, card: { title: 'Airbag' } })
+    expect(second?.items.at(-1)).toMatchObject({ key: { externalId: `mb-${GROUP}/1/1` }, card: { title: 'Airbag' } })
     expect(second?.siblings).toEqual([])
     expect(detailsSpy).toHaveBeenCalledTimes(2)
   })
 
-  it('files a connector song on the MusicBrainz track it was matched to, and leaves an unmatched one out [spec: music/playlists/song-filed]', async () => {
-    const RECORDING = 'musicbrainz:recording:6b9ebfb6-2d84-4a10-91c6-9fb2b3e9e1f4'
+  it('files a connector song on the AirMeta track it was identified as, and leaves an unidentified one out', async () => {
+    const RECORDING = 'airmeta:song:mb-6b9ebfb6-2d84-4a10-91c6-9fb2b3e9e1f4'
     const { deps, songs } = fakeDeps(async () =>
       album({
         media: [
@@ -167,13 +166,13 @@ describe('music kind', () => {
             title: null,
             trackCount: 2,
             tracks: [
-              { position: 1, number: '1', title: 'Airbag', lengthMs: 1000, recordingMediaKey: null, isrcs: [] },
+              { position: 1, number: '1', title: 'Airbag', lengthMs: 1000, songKey: null, isrcs: [] },
               {
                 position: 2,
                 number: '2',
                 title: 'Paranoid Android',
                 lengthMs: 2000,
-                recordingMediaKey: RECORDING,
+                songKey: RECORDING,
                 isrcs: [],
               },
             ],
@@ -181,8 +180,8 @@ describe('music kind', () => {
         ] as unknown as MusicAlbumDetails['media'],
       }),
     )
-    songs.set('netease:track:1', { status: 'matched', recordingKey: RECORDING, albumKey: ALBUM_KEY })
-    songs.set('netease:track:2', { status: 'not_found', recordingKey: null, albumKey: null })
+    songs.set('netease:track:1', { status: 'matched', songKey: RECORDING, albumKey: ALBUM_KEY })
+    songs.set('netease:track:2', { status: 'not_found', songKey: null, albumKey: null })
     const song = archived({
       mediaKey: 'netease:track:1',
       objectKey: 'Music/Radiohead/OK Computer (1997)/07 偏执的安卓.flac',
@@ -190,9 +189,9 @@ describe('music kind', () => {
       category: 'media:music',
     })
     expect((await locate(deps, song))?.items.at(-1)).toMatchObject({
-      key: { externalId: `${GROUP}/1/2` },
+      key: { externalId: `mb-${GROUP}/1/2` },
       card: { title: 'Paranoid Android' },
-      externalIds: [{ provider: 'musicbrainz-recording', externalId: '6b9ebfb6-2d84-4a10-91c6-9fb2b3e9e1f4' }],
+      externalIds: [{ provider: 'airmeta-song', externalId: 'mb-6b9ebfb6-2d84-4a10-91c6-9fb2b3e9e1f4' }],
     })
     expect(await locate(deps, { ...song, mediaKey: 'netease:track:2', objectKey: 'Music/x/a.flac' })).toBeNull()
 
@@ -203,7 +202,7 @@ describe('music kind', () => {
       title: 'OK Computer',
       artist: 'Radiohead',
       year: 1997,
-      recordingKey: RECORDING,
+      songKey: RECORDING,
     })
     await expect(music.acquisition.archiveSubject(deps, download('netease:track:2'))).rejects.toBeInstanceOf(
       NoArchivableFilesError,
@@ -237,9 +236,9 @@ describe('music kind', () => {
     const download = (resourceKey: string) =>
       ({ id: 'd', resourceKind: 'release', resourceKey, spec: { title: 'OKC' } }) as unknown as DownloadRecord
     const plain = fakeDeps(async () => album({ releaseYear: null, artist: null, artists: [] }))
-    await expect(
-      music.acquisition.archiveSubject(plain.deps, download(`musicbrainz:release:${GROUP}`)),
-    ).rejects.toBeInstanceOf(NoArchivableFilesError)
+    await expect(music.acquisition.archiveSubject(plain.deps, download(ALBUM_KEY))).rejects.toBeInstanceOf(
+      NoArchivableFilesError,
+    )
     const empty = fakeDeps(async () => album({ media: [] }))
     await expect(music.acquisition.archiveSubject(empty.deps, download(ALBUM_KEY))).rejects.toBeInstanceOf(
       NoArchivableFilesError,
@@ -270,7 +269,7 @@ describe('music kind', () => {
       albumKey: ALBUM_KEY,
       title: 'OK Computer',
       artist: 'Radiohead',
-      artistKey: `musicbrainz:artist:${ARTIST}`,
+      artistKey: `airmeta:artist:mb-${ARTIST}`,
       releaseYear: null,
       coverUrl: null,
       genres: [],
@@ -315,14 +314,13 @@ describe('music kind', () => {
         { query: 'Radiohead OK Computer', searchType: 'audiosearch' },
       ],
     })
-    expect(music.library.itemKey(ALBUM_KEY)).toMatchObject({ type: 'MusicAlbum', externalId: GROUP })
-    expect(music.library.itemKey(`musicbrainz:release:${GROUP}`)).toEqual({
-      type: 'MusicAlbum',
-      provider: 'musicbrainz-release',
-      externalId: GROUP,
+    expect(music.library.itemKey(ALBUM_KEY)).toMatchObject({ type: 'MusicAlbum', externalId: `mb-${GROUP}` })
+    expect(music.library.itemKey(`musicbrainz:release:${GROUP}`)).toBeNull()
+    expect(music.library.itemKey(`airmeta:song:mb-${GROUP}`)).toMatchObject({
+      type: 'Audio',
+      externalId: `mb-${GROUP}`,
     })
-    expect(music.library.itemKey(`musicbrainz:recording:${GROUP}`)).toMatchObject({ type: 'Audio', externalId: GROUP })
-    expect(music.library.itemKey(`musicbrainz:artist:${ARTIST}`)).toMatchObject({ type: 'MusicArtist' })
+    expect(music.library.itemKey(`airmeta:artist:mb-${ARTIST}`)).toMatchObject({ type: 'MusicArtist' })
     expect(music.library.itemKey('tmdb:movie:1')).toBeNull()
   })
 })
@@ -338,11 +336,13 @@ describe('the item a member marks an album or a song on', () => {
   }
   const recording = (overrides: Record<string, unknown> = {}) =>
     ({
-      mediaKey: 'musicbrainz:recording:a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a12',
+      mediaKey: 'airmeta:song:mb-a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a12',
       title: 'Paranoid Android',
       durationMs: 2000,
       artists: [{ id: ARTIST, name: 'Radiohead' }],
-      album: { releaseGroupMbid: GROUP },
+      idAliases: [],
+      musicbrainzRecording: null,
+      album: { mediaKey: ALBUM_KEY, albumId: `mb-${GROUP}` },
       ...overrides,
     }) as never
 
@@ -350,53 +350,53 @@ describe('the item a member marks an album or a song on', () => {
     const { deps, detailsSpy, describe: described } = catalogDeps()
     const itemId = await music.library.itemOf(deps, ALBUM_KEY)
     expect(detailsSpy).toHaveBeenCalledOnce()
-    expect(itemId).toBe(`item:${GROUP}`)
+    expect(itemId).toBe(`item:mb-${GROUP}`)
     expect(described.mock.calls[0]?.[0]).toMatchObject({ collection: 'music', siblings: [expect.anything()] })
   })
 
   it('describes an album without tracks on its own', async () => {
     const { deps, describe: described } = catalogDeps()
     deps.musicDetail.album = (async () => album({ media: [] as never })) as never
-    expect(await music.library.itemOf(deps, ALBUM_KEY)).toBe(`item:${GROUP}`)
+    expect(await music.library.itemOf(deps, ALBUM_KEY)).toBe(`item:mb-${GROUP}`)
     expect(described.mock.calls[0]?.[0]).not.toHaveProperty('siblings')
   })
 
   it('refuses a key that is neither an album nor a song', async () => {
     const { deps } = catalogDeps()
-    await expect(music.library.itemOf(deps, `musicbrainz:artist:${ARTIST}`)).rejects.toThrow('Not an album or song key')
+    await expect(music.library.itemOf(deps, `airmeta:artist:mb-${ARTIST}`)).rejects.toThrow('Not an album or song key')
   })
 
   it('names a song its album lists as that track, and one it does not by its own title', async () => {
     const listed = { ...album(), degraded: false }
-    listed.media[0].tracks[1].recordingMediaKey = 'musicbrainz:recording:a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a12'
+    listed.media[0].tracks[1].songKey = 'airmeta:song:mb-a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a12'
     const { deps, describe: described } = catalogDeps()
     deps.musicDetail.album = (async () => listed) as never
     expect(
-      await music.library.itemOf(deps, 'musicbrainz:recording:a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a12', {
+      await music.library.itemOf(deps, 'airmeta:song:mb-a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a12', {
         read: { song: recording() },
       }),
-    ).toBe(`item:${GROUP}/1/2`)
-    const elsewhere = await music.library.itemOf(deps, 'musicbrainz:recording:a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a19', {
+    ).toBe(`item:mb-${GROUP}/1/2`)
+    const elsewhere = await music.library.itemOf(deps, 'airmeta:song:mb-a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a19', {
       read: {
-        song: recording({ mediaKey: 'musicbrainz:recording:a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a19', title: 'B-side' }),
+        song: recording({ mediaKey: 'airmeta:song:mb-a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a19', title: 'B-side' }),
       },
     })
-    expect(elsewhere).toMatch(new RegExp(`^item:${GROUP}/1/`))
+    expect(elsewhere).toMatch(new RegExp(`^item:mb-${GROUP}/1/`))
     expect(described).toHaveBeenCalledTimes(2)
   })
 
-  it('names a song MusicBrainz files on no album as an item of its own', async () => {
+  it('names a song AirMeta files on no album as an item of its own', async () => {
     const { deps, describe: described } = catalogDeps()
-    const itemId = await music.library.itemOf(deps, 'musicbrainz:recording:a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a13', {
+    const itemId = await music.library.itemOf(deps, 'airmeta:song:mb-a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a13', {
       read: {
-        song: recording({ mediaKey: 'musicbrainz:recording:a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a13', album: null }),
+        song: recording({ mediaKey: 'airmeta:song:mb-a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a13', album: null }),
       },
     })
-    expect(itemId).toBe('item:a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a13')
+    expect(itemId).toBe('item:mb-a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a13')
     expect(described.mock.calls[0]?.[0]).toMatchObject({
       items: [
         {
-          key: { type: 'Audio', externalId: 'a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a13' },
+          key: { type: 'Audio', externalId: 'mb-a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a13' },
           card: { title: 'Paranoid Android' },
         },
       ],
@@ -406,13 +406,13 @@ describe('the item a member marks an album or a song on', () => {
 
 describe('music requests', () => {
   const REC = '11111111-1111-4111-8111-111111111111'
-  const SONG = `musicbrainz:recording:${REC}`
+  const SONG = `airmeta:song:mb-${REC}`
 
   it('asks for a song as its track under the album a playlist matched, reading only that album', async () => {
     const libraryCatalog = createMemoryLibraryCatalog()
     const tracks = [
-      { position: 1, number: '1', title: 'Airbag', lengthMs: 1000, recordingMediaKey: null, isrcs: [] },
-      { position: 2, number: '2', title: 'Paranoid Android', lengthMs: 2000, recordingMediaKey: SONG, isrcs: [] },
+      { position: 1, number: '1', title: 'Airbag', lengthMs: 1000, songKey: null, isrcs: [] },
+      { position: 2, number: '2', title: 'Paranoid Android', lengthMs: 2000, songKey: SONG, isrcs: [] },
     ]
     const { deps, detailsSpy } = fakeDeps(async () =>
       album({
@@ -438,8 +438,8 @@ describe('music requests', () => {
           title: null,
           trackCount: 2,
           tracks: [
-            { position: 1, number: '1', title: 'Airbag', lengthMs: 1000, recordingMediaKey: null, isrcs: [] },
-            { position: 2, number: '2', title: 'Paranoid Android', lengthMs: 2000, recordingMediaKey: SONG, isrcs: [] },
+            { position: 1, number: '1', title: 'Airbag', lengthMs: 1000, songKey: null, isrcs: [] },
+            { position: 2, number: '2', title: 'Paranoid Android', lengthMs: 2000, songKey: SONG, isrcs: [] },
           ],
         },
       ] as never,
@@ -460,7 +460,7 @@ describe('music requests', () => {
     )
   })
 
-  it('places a song under the album MusicBrainz lists it on, and refuses a song on no album', async () => {
+  it('places a song under the album AirMeta lists it on, and refuses a song on no album', async () => {
     const libraryCatalog = createMemoryLibraryCatalog()
     const { deps } = fakeDeps(async () => albumWithSong())
     const song = {
@@ -468,7 +468,9 @@ describe('music requests', () => {
       title: 'Paranoid Android',
       artists: [{ id: null, name: 'Radiohead', joinPhrase: '' }],
       durationMs: 2000,
-      album: { releaseGroupMbid: GROUP },
+      idAliases: [],
+      musicbrainzRecording: REC,
+      album: { mediaKey: ALBUM_KEY, albumId: `mb-${GROUP}` },
     }
     const recording = vi.fn(async () => song)
     Object.assign(deps, { libraryCatalog, musicDetail: { ...deps.musicDetail, recording } })

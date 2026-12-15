@@ -4,12 +4,14 @@ import type { MusicAlbumDetails } from '@shared/types/metadata'
 import type { Deps } from './deps'
 
 export async function readRelatedMusicAlbums(deps: Deps, album: MusicAlbumDetails) {
-  const mbid = album.artists.find((artist) => artist.id)?.id
-  if (!mbid || !deps.artistAlbums) return []
+  const artistId = album.artists.find((artist) => artist.id)?.id
+  if (!artistId || !deps.artistAlbums) return []
   try {
-    const result = await deps.artistAlbums.read(mbid)
+    const result = await deps.artistAlbums.read(artistId)
     return result.albums
-      .filter((item) => isStudioAlbumOrEp(item) && item.releaseGroupMbid !== album.releaseGroupMbid)
+      .filter(
+        (item) => isStudioAlbumOrEp(item) && item.albumId !== album.albumId && !album.idAliases.includes(item.albumId),
+      )
       .slice(0, 12)
   } catch (error) {
     if (error instanceof MetadataBusyError) throw error

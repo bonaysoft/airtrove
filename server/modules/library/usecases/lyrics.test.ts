@@ -12,7 +12,7 @@ const storage = vi.hoisted(() => ({
 }))
 vi.mock('@server/modules/storage', () => storage)
 
-const RECORDING = 'bb417a2d-761d-4be5-b8b2-6445f1237844'
+const SONG = 'am-01a27b53-b461-7caa-a89c-92572d2c3d23'
 const NOW = 1_800_000_000_000
 const track = {
   id: 'f'.repeat(32),
@@ -20,7 +20,7 @@ const track = {
   objectKey: 'Music/Stefanie/Backlight.FLAC',
   fileName: 'Backlight.FLAC',
   sizeBytes: 20_000_000,
-  recordingKey: `musicbrainz:recording:${RECORDING}`,
+  songKey: `airmeta:song:${SONG}`,
 }
 const synced = '[00:01.00]逆光'
 const airmeta = { source: 'netease' as const, synced: true, text: synced, translation: '[00:01.00]Backlight' }
@@ -98,11 +98,11 @@ describe("a song's lyrics [spec: music/lyrics/file-first]", () => {
 
     const none = fixture({ sidecar: new Response(null, { status: 403 }), tags: { lyrics: '  ' } })
     await expect(read(none.deps)).resolves.toEqual(airmeta)
-    expect(none.recording).toHaveBeenCalledWith(RECORDING)
+    expect(none.recording).toHaveBeenCalledWith(SONG)
   })
 
   it('has none for a song with no recording and no lyrics of its own', async () => {
-    const { deps, keep, recording } = fixture({ held: { ...track, recordingKey: null as never } })
+    const { deps, keep, recording } = fixture({ held: { ...track, songKey: null as never } })
     await expect(read(deps)).rejects.toBeInstanceOf(ResourceNotFoundError)
     expect(recording).not.toHaveBeenCalled()
     expect(keep).toHaveBeenCalledWith(track.id, expect.anything(), {

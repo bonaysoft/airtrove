@@ -509,7 +509,7 @@ export interface MusicTrackInput
     | 'downloadCheckedAt'
     | 'request'
     | 'release'
-    | 'musicbrainz'
+    | 'identity'
     | 'held'
   > {
   release: MusicReleaseInput | null
@@ -664,8 +664,9 @@ export interface StreamBuffer {
 }
 
 export interface WantedSong {
-  recordingMbid: string
+  songKey: string
   albumKey: string
+  musicbrainzReleaseGroup?: string | null
   releaseMbid?: string | null
   originalTrack?: { platform: string; trackId: string }
   title: string

@@ -3,7 +3,7 @@ import type { RequestRecord } from '@server/modules/requests'
 import { requestStage } from '@server/modules/requests'
 import { readMusicLibraryState, readPlaylist } from '@server/modules/shelf'
 import { getSubscription, syncedPlaylistOfList } from '@server/modules/subscriptions'
-import { parseMusicBrainzArtistKey } from '@shared/media-key'
+import { airMetaIdOf } from '@shared/media-key'
 import type { LibraryBook } from '@shared/types/library'
 import type { MusicTrackRequest } from '@shared/types/requests'
 import type { MusicAvailabilityReason, MusicDownloadStatus } from '@shared/types/shelf'
@@ -17,23 +17,21 @@ interface SongAvailability {
 
 export async function readPlaylistPage(deps: Deps, userId: string, playlistId: string): Promise<PlaylistPage> {
   const { playlist, songs } = await readPlaylist(deps, userId, playlistId)
-  const recordingKeys = [...songs.values()].flatMap((song) =>
-    song.musicbrainz.recordingKey ? [song.musicbrainz.recordingKey] : [],
-  )
+  const songKeys = [...songs.values()].flatMap((song) => (song.identity.songKey ? [song.identity.songKey] : []))
   const [synced, availability, requests] = await Promise.all([
     playlist.media === 'music' ? syncedPlaylistOfList(deps, userId, playlist.id) : null,
     availabilityOf(deps, [...songs.values()]),
-    requestsByKey(deps, userId, recordingKeys),
+    requestsByKey(deps, userId, songKeys),
   ])
   return {
     ...playlist,
     entries: playlist.entries.map((entry) => {
       if (entry.kind !== 'track') return entry
       const song = songs.get(entry.entryId)
-      const recordingKey = song?.musicbrainz.recordingKey
+      const songKey = song?.identity.songKey
       return {
         ...entry,
-        request: recordingKey ? (requests.get(recordingKey) ?? null) : null,
+        request: songKey ? (requests.get(songKey) ?? null) : null,
         availability: (song && availability.get(song.id)) ?? { status: 'unknown', reason: null },
       }
     }),
@@ -68,11 +66,11 @@ async function availabilityOf(deps: Deps, songs: SongRecord[]): Promise<Map<stri
 export async function requestsByKey(
   deps: Deps,
   userId: string,
-  recordingKeys: string[],
+  songKeys: string[],
 ): Promise<Map<string, MusicTrackRequest>> {
-  if (recordingKeys.length === 0) return new Map()
+  if (songKeys.length === 0) return new Map()
   const found = new Map<string, MusicTrackRequest>()
-  for (const request of await deps.requestsRepo.listForRequester(userId, recordingKeys)) {
+  for (const request of await deps.requestsRepo.listForRequester(userId, songKeys)) {
     if (!found.has(request.mediaKey)) found.set(request.mediaKey, { id: request.id, stage: requestStage(request) })
   }
   return found
@@ -86,7 +84,7 @@ export async function readMusicPageState(
   artistKey: string | undefined,
   links: MusicLibraryLinks,
 ) {
-  const artist = Boolean(parseMusicBrainzArtistKey(mediaKey))
+  const artist = airMetaIdOf(mediaKey, 'artist') !== null
   const keys = [mediaKey, ...(requestedKey ? [requestedKey] : [])]
   const [requests, follow, held, albumRequests] = await Promise.all([
     artist ? [] : deps.requestsRepo.listForItems(userId, keys),

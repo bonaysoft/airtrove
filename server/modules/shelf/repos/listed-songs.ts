@@ -21,7 +21,7 @@ const kept = sql`(exists (select 1 from ${jfCustomListItems}
     and ${jfUserPlayback.favoritedAt} is not null and ${jfUserPlayback.deletedAt} is null))`
 
 const serviceSong = sql`exists (select 1 from ${jfMediaItemExternalIds} where ${jfMediaItemExternalIds.itemId} = ${jfMediaItems.id}
-  and ${jfMediaItemExternalIds.provider} like '%-track' and ${jfMediaItemExternalIds.provider} <> ${PROVIDERS.musicbrainzAlbumTrack}
+  and ${jfMediaItemExternalIds.provider} like '%-track' and ${jfMediaItemExternalIds.provider} <> ${PROVIDERS.airmetaAlbumTrack}
   and ${jfMediaItemExternalIds.deletedAt} is null)`
 
 export function createListedSongsRepo(db: Db, songs: SongsRepo): ListedSongsRepo {
@@ -37,7 +37,7 @@ export function createListedSongsRepo(db: Db, songs: SongsRepo): ListedSongsRepo
             liveItem,
             serviceSong,
             kept,
-            or(isNull(songMatches.id), and(isNull(songMatches.recordingKey), lte(songMatches.checkedAt, staleBefore))),
+            or(isNull(songMatches.id), and(isNull(songMatches.songKey), lte(songMatches.checkedAt, staleBefore))),
           ),
         )
         .orderBy(sql`${songMatches.checkedAt} is not null`, asc(songMatches.checkedAt), asc(jfMediaItems.id))

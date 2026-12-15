@@ -1,8 +1,8 @@
 Feature: Getting music
-  A member gets an album or a song by requesting its MusicBrainz release or recording, the way a
-  film is got. The request fulfils itself from the indexers and from the music sources, music
-  service accounts the administrator signs in once, and what downloads is filed in the library
-  under its MusicBrainz album.
+  A member gets an album or a song by requesting its AirMeta album or song, the way a film is got.
+  The request fulfils itself from the indexers and from the music sources, music service accounts
+  the administrator signs in once, and what downloads is filed in the library under its AirMeta
+  album.
 
   @music/get/album-plays-once-downloaded @e2e
   Scenario: A member gets an album, and it plays from the library once it downloads
@@ -30,10 +30,10 @@ Feature: Getting music
     Then the album page asks them to try again in their language
 
   @music/get/album-filed @unit
-  Scenario: A downloaded album is filed in the library on its MusicBrainz tracks
+  Scenario: A downloaded album is filed in the library on its AirMeta tracks
     Given a member asked for an album and the request is approved
     When its release downloads
-    Then its audio files are filed under the artist and the album with its year, each placed on its MusicBrainz track, and other files are left out
+    Then its audio files are filed under the artist and the album with its year, each placed on its AirMeta track, and other files are left out
     And the album, its artist and its songs are listed in Music → Library and play from the storage
     And the request is completed
 
@@ -92,28 +92,28 @@ Feature: Getting music
     And a conflicting lead, position or remix stays unmatched
 
   @music/get/song-requested @unit
-  Scenario: A song is got by requesting its MusicBrainz recording
-    Given a song on MusicBrainz, found by search, on an album page or in a synced playlist
+  Scenario: A song is got by requesting its AirMeta song
+    Given a song AirMeta knows, found by search, on an album page or in a synced playlist
     When a member chooses Request
-    Then a request for the song's MusicBrainz recording is made, and the song is liked on their list
+    Then a request for the song's AirMeta song is made, and the song is liked on their list
     And a song from a connector is never downloaded outside a request
 
   @music/get/song-from-source @unit
   Scenario: A song request is fetched from the music sources
     Given an approved request for a song
     When it is fulfilled
-    Then AirMeta is asked which song ids each music service is confirmed to hold for the song's MusicBrainz recording, and no music service is searched by text
+    Then AirMeta is asked which song ids each music service is confirmed to hold for the AirMeta song, and no music service is searched by text
     And the music sources that are on are tried in their order, and the first confirmed song a source serves in full is downloaded
     And a song a synced playlist already holds is downloaded by its stored id, under its own name
-    And the song is filed under its MusicBrainz album, and its download completes the request
+    And the song is filed under its AirMeta album, and its download completes the request
     And a song the library holds completes the request at once, and one with no confirmed id in any source, or that AirMeta cannot answer for, waits and is asked again
     And a member's own connected account is never used to fetch audio
 
   @music/get/source-track-cdn-name @unit
-  Scenario: A source song is filed on its requested recording even when its filename is opaque
-    Given a single-song download tied to one verified MusicBrainz recording
+  Scenario: A source song is filed on its requested song even when its filename is opaque
+    Given a single-song download tied to one AirMeta song
     When the source serves the audio with a CDN filename that does not name the song
-    Then the single audio file is filed under the matching MusicBrainz album and track
+    Then the single audio file is filed under the matching AirMeta album and track
     And an unexpected second audio file or a non-music format is refused
 
   @music/get/album-from-source @unit

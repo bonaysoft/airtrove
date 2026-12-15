@@ -9,6 +9,7 @@ import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { LibraryAlbum, LibraryAlbumDetails, LibraryArtist, LibraryTrack } from '@shared/types/library'
 import type { FavoriteSong } from '@shared/types/shelf'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { albumAnswer, mb } from './airmeta-answers'
 import { fileObject } from './library-fixtures'
 import { connectNode } from './node-session'
 import { sessionCookie, sessionInsert } from './sessions'
@@ -19,8 +20,12 @@ const ALBUM_HASH = '3333333333333333333333333333333333333333'
 const RELEASE_GROUP = 'b1392450-e666-3926-a536-22c65f834433'
 const RELEASE = '0b6b4ba0-d36f-47bd-b4ea-6a5b91842d29'
 const ARTIST = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
-const ALBUM_KEY = `musicbrainz:release-group:${RELEASE_GROUP}`
+const ALBUM_ID = mb(RELEASE_GROUP)
+const ARTIST_ID = mb(ARTIST)
+const ALBUM_KEY = `airmeta:album:${ALBUM_ID}`
 const PARANOID_RECORDING = 'a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a11'
+const PARANOID_SONG = mb(PARANOID_RECORDING)
+const PARANOID_KEY = `airmeta:song:${PARANOID_SONG}`
 
 const testEnv = {
   ...env,
@@ -97,41 +102,22 @@ const okComputer = {
   ],
 }
 
-const composedEdition = {
-  mbid: RELEASE,
-  title: okComputer.title,
-  date: okComputer.date,
-  country: null,
-  status: okComputer.status,
-}
-
 const composedAlbum = {
-  requestedId: RELEASE_GROUP,
-  releaseGroup: RELEASE_GROUP,
-  title: okComputer.title,
-  aliases: [],
-  disambiguation: null,
-  artist: 'Radiohead',
-  artists: [{ mbid: ARTIST, name: 'Radiohead', joinPhrase: '' }],
-  firstReleaseDate: okComputer.date,
-  primaryType: 'Album',
-  secondaryTypes: [],
-  genres: ['alternative rock', 'art rock'],
-  preferredRelease: { ...composedEdition, barcode: null, formats: ['CD'] },
-  editions: [composedEdition],
-  degraded: false,
-  imageUrl: null,
-  thumbnailUrl: null,
+  ...albumAnswer({
+    id: ALBUM_ID,
+    title: okComputer.title,
+    artist: { id: ARTIST_ID, name: 'Radiohead' },
+    firstReleaseDate: okComputer.date,
+    genres: ['alternative rock', 'art rock'],
+    release: { mbid: RELEASE, date: okComputer.date },
+    tracks: okComputer.media[0].tracks.map(({ position, title, recording, length }) => ({
+      position,
+      title,
+      song: mb(recording.id),
+      length,
+    })),
+  }),
   fallbackImageUrl: `https://coverartarchive.org/release-group/${RELEASE_GROUP}/front`,
-  backImageUrl: null,
-  discs: [{ discNumber: 1, title: null, format: 'CD' }],
-  tracks: okComputer.media[0].tracks.map(({ position, title, recording, length }) => ({
-    position,
-    discNumber: 1,
-    title,
-    recording: recording.id,
-    length,
-  })),
 }
 
 function stubUpstreams() {
@@ -140,18 +126,26 @@ function stubUpstreams() {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init)
     const url = new URL(request.url)
-    if (url.pathname === `/api/music/albums/${RELEASE_GROUP}`) {
+    if (url.pathname === `/api/music/albums/${ALBUM_ID}`) {
       musicbrainzRequests.push(url.pathname)
       return Response.json(composedAlbum)
     }
     if (url.pathname.endsWith('/api/mirrors/providers')) return new Response('down', { status: 503 })
-    if (url.pathname === '/api/lookup/recording-matches') {
-      expect(url.hostname).not.toBe('musicbrainz.org')
-      const musicbrainz =
-        url.searchParams.get('title') === 'Paranoid Android'
-          ? { recording: PARANOID_RECORDING, releaseGroup: RELEASE_GROUP, artist: ARTIST }
-          : null
-      return Response.json({ musicbrainz })
+    if (url.pathname === '/api/lookup/batch-reads') {
+      const { requests } = (await request.json()) as { requests: Array<{ path: string }> }
+      return Response.json(
+        {
+          responses: requests.map(({ path }) => {
+            const asked = new URL(path, url.origin)
+            const paranoid = asked.searchParams.get('title') === 'Paranoid Android'
+            return {
+              status: 200,
+              body: { airmeta: paranoid ? { song: PARANOID_SONG, album: ALBUM_ID, artist: ARTIST_ID } : null },
+            }
+          }),
+        },
+        { status: 201 },
+      )
     }
 
     if (url.origin !== MOCK_S3_ORIGIN) return originalFetch(input, init)
@@ -304,14 +298,14 @@ describe('music library', { timeout: 30_000 }, () => {
       admin: { cookie },
       storage,
     } = await configureStorage()
-    const recordingKey = `musicbrainz:recording:${PARANOID_RECORDING}`
+    const songKey = PARANOID_KEY
     const file = await fileObject(
       {
         collection: 'music',
         mediaInfo: { originalAlbum: 'OK Computer', durationMs: 383000 },
         items: [
           {
-            key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: PARANOID_RECORDING },
+            key: { type: 'Audio', provider: PROVIDERS.airmetaStandaloneSong, externalId: PARANOID_SONG },
             card: { title: 'Paranoid Android', details: { creators: ['Radiohead'] } },
           },
         ],
@@ -322,7 +316,7 @@ describe('music library', { timeout: 30_000 }, () => {
       id: file.id,
       title: 'Paranoid Android',
       artist: 'Radiohead',
-      recordingKey,
+      songKey,
       albumKey: null,
       albumTitle: 'OK Computer',
       streamUrl: `https://app.test/api/music-library/tracks/${file.id}/stream`,
@@ -331,18 +325,16 @@ describe('music library', { timeout: 30_000 }, () => {
       items: [song],
       pagination: { totalItems: 1 },
     })
-    const keys = [recordingKey, ...Array.from({ length: 99 }, () => `musicbrainz:recording:${crypto.randomUUID()}`)]
-    expect(await read(cookie, `/api/music-library/tracks?recordingKeys=${keys.join(',')}`)).toMatchObject({
+    const keys = [songKey, ...Array.from({ length: 99 }, () => `airmeta:song:${mb(crypto.randomUUID())}`)]
+    expect(await read(cookie, `/api/music-library/tracks?songKeys=${keys.join(',')}`)).toMatchObject({
       items: [song],
       pagination: { totalItems: 1 },
     })
-    expect(
-      await read(cookie, `/api/music-library/tracks?recordingKeys=musicbrainz:release-group:${PARANOID_RECORDING}`),
-    ).toMatchObject({
+    expect(await read(cookie, `/api/music-library/tracks?songKeys=airmeta:album:${PARANOID_SONG}`)).toMatchObject({
       items: [],
       pagination: { totalItems: 0 },
     })
-    expect(await read(cookie, `/api/music-library/page-states/${recordingKey}`)).toMatchObject({
+    expect(await read(cookie, `/api/music-library/page-states/${songKey}`)).toMatchObject({
       tracks: [song],
       heldAlbum: null,
     })
@@ -358,7 +350,7 @@ describe('music library', { timeout: 30_000 }, () => {
       {
         collection: 'music',
         mediaInfo: { originalAlbum: 'Second', durationMs: 384000 },
-        items: [{ key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: PARANOID_RECORDING } }],
+        items: [{ key: { type: 'Audio', provider: PROVIDERS.airmetaStandaloneSong, externalId: PARANOID_SONG } }],
       },
       { storageId: storage.id, objectKey: 'library/Music/Second/Paranoid Android.flac' },
     )
@@ -381,9 +373,8 @@ describe('music library', { timeout: 30_000 }, () => {
       const asked = url.pathname.match(/^\/api\/music\/recordings\/([^/]+)\/lyrics$/)
       if (!asked) return upstream(input, init)
       lyricReads.push(asked[1] as string)
-      if (asked[1] === silent) return new Response(null, { status: 404 })
+      if (asked[1] === mb(silent)) return new Response(null, { status: 404 })
       return Response.json({
-        recording: PARANOID_RECORDING,
         source: 'netease',
         sourceId: '287057',
         synced: true,
@@ -402,7 +393,7 @@ describe('music library', { timeout: 30_000 }, () => {
           mediaInfo: { durationMs: 383000 },
           items: [
             {
-              key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: recording },
+              key: { type: 'Audio', provider: PROVIDERS.airmetaStandaloneSong, externalId: mb(recording) },
               card: { title: name, details: { creators: ['Radiohead'] } },
             },
           ],
@@ -421,10 +412,10 @@ describe('music library', { timeout: 30_000 }, () => {
       const answer = await apiFetch(`/api/music-library/tracks/${quiet.id}/lyrics`, { cookie })
       expect(answer.status).toBe(404)
     }
-    expect(lyricReads).toEqual([PARANOID_RECORDING, silent])
+    expect(lyricReads).toEqual([PARANOID_SONG, mb(silent)])
     await createDeps(testEnv).trackLyricsRepo.forgetBeside(storage.id, ['library/music/paranoid android'], Date.now())
     expect((await apiFetch(`/api/music-library/tracks/${paranoid.id}/lyrics`, { cookie })).status).toBe(200)
-    expect(lyricReads).toEqual([PARANOID_RECORDING, silent, PARANOID_RECORDING])
+    expect(lyricReads).toEqual([PARANOID_SONG, mb(silent), PARANOID_SONG])
     expect((await apiFetch(`/api/music-library/tracks/${'0'.repeat(32)}/lyrics`, { cookie })).status).toBe(404)
     expect((await apiFetch(`/api/music-library/tracks/nope/lyrics`, { cookie })).status).toBe(404)
     expect((await apiFetch(`/api/music-library/tracks/${paranoid.id}/lyrics`)).status).toBe(401)
@@ -439,7 +430,7 @@ describe('music library', { timeout: 30_000 }, () => {
       body: JSON.stringify({ mediaKey: ALBUM_KEY }),
     })
     expect(asked.status).toBe(201)
-    expect(musicbrainzRequests).toEqual([`/api/music/albums/${RELEASE_GROUP}`])
+    expect(musicbrainzRequests).toEqual([`/api/music/albums/${ALBUM_ID}`])
     const states = await read<{ items: Array<{ mediaKey: string; savedAt: string | null }> }>(
       member.cookie,
       '/api/library/states',
@@ -504,13 +495,13 @@ describe('music library', { timeout: 30_000 }, () => {
       'library/Music/Radiohead/OK Computer (1997)/02 - Paranoid Android.flac',
       'library/Music/Radiohead/OK Computer (1997)/03 - Exit Music (For a Film).flac',
     ])
-    expect(new Set(album.archiveLookups)).toEqual(new Set([`/api/music/albums/${RELEASE_GROUP}`]))
+    expect(new Set(album.archiveLookups)).toEqual(new Set([`/api/music/albums/${ALBUM_ID}`]))
 
     await expect(
       fileObject(
         {
           collection: 'music',
-          items: [{ key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: PARANOID_RECORDING } }],
+          items: [{ key: { type: 'Audio', provider: PROVIDERS.airmetaStandaloneSong, externalId: PARANOID_SONG } }],
         },
         { storageId: instance.storage.id, objectKey: album.objectKeys[1]! },
       ),
@@ -525,7 +516,7 @@ describe('music library', { timeout: 30_000 }, () => {
         mediaKey: ALBUM_KEY,
         title: 'OK Computer',
         artist: 'Radiohead',
-        artistKey: `musicbrainz:artist:${ARTIST}`,
+        artistKey: `airmeta:artist:${ARTIST_ID}`,
         releaseYear: '1997',
         genres: ['alternative rock', 'art rock'],
         trackCount: 3,
@@ -536,7 +527,7 @@ describe('music library', { timeout: 30_000 }, () => {
     const artists = await read<{ items: LibraryArtist[] }>(member.cookie, '/api/music-library/artists')
     expect(artists.items).toEqual([
       {
-        artistKey: `musicbrainz:artist:${ARTIST}`,
+        artistKey: `airmeta:artist:${ARTIST_ID}`,
         name: 'Radiohead',
         albumCount: 1,
         trackCount: 3,
@@ -549,7 +540,7 @@ describe('music library', { timeout: 30_000 }, () => {
       [2, 'Paranoid Android', 'flac'],
       [3, 'Exit Music (For a Film)', 'flac'],
     ])
-    expect(songs.items[1].recordingKey).toBe('musicbrainz:recording:a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a11')
+    expect(songs.items[1].songKey).toBe(PARANOID_KEY)
 
     const secondPage = await apiFetch('/api/music-library/tracks?page=2&pageSize=2', { cookie: member.cookie })
     expect(await secondPage.json()).toMatchObject({
@@ -560,7 +551,7 @@ describe('music library', { timeout: 30_000 }, () => {
     expect(secondPage.headers.get('Link')).not.toContain('rel="next"')
     const liked = await read<{ items: LibraryTrack[] }>(
       member.cookie,
-      `/api/music-library/tracks?recordingKeys=${encodeURIComponent(songs.items[1].recordingKey ?? '')}`,
+      `/api/music-library/tracks?songKeys=${encodeURIComponent(songs.items[1].songKey ?? '')}`,
     )
     expect(liked.items.map((track) => track.title)).toEqual(['Paranoid Android'])
     const otherGenre = await read<{ items: LibraryTrack[]; pagination: { totalItems: number } }>(
@@ -595,17 +586,14 @@ describe('music library', { timeout: 30_000 }, () => {
       `${MOCK_S3_ORIGIN}/media/library/Music/Radiohead/OK%20Computer%20%281997%29/01%20-%20Airbag.flac`,
     )
 
-    const missing = await apiFetch(
-      `/api/music-library/albums/${encodeURIComponent(`musicbrainz:release-group:${ARTIST}`)}`,
-      {
-        cookie: member.cookie,
-      },
-    )
+    const missing = await apiFetch(`/api/music-library/albums/${encodeURIComponent(`airmeta:album:${ARTIST_ID}`)}`, {
+      cookie: member.cookie,
+    })
     expect(missing.status).toBe(404)
     const anonymous = await apiFetch('/api/music-library/albums')
     expect(anonymous.status).toBe(401)
 
-    const otherAlbum = `musicbrainz:release-group:${ARTIST}`
+    const otherAlbum = `airmeta:album:${ARTIST_ID}`
     expect([...(await heldAlbumKeys(createDeps(testEnv), [ALBUM_KEY, otherAlbum, `deezer:album:1`]))]).toEqual([
       ALBUM_KEY,
     ])
@@ -630,7 +618,7 @@ describe('music library', { timeout: 30_000 }, () => {
     instance.ws.close(1000, 'done')
   })
 
-  it('files a Netease song once it is matched to MusicBrainz, on its MusicBrainz track', async () => {
+  it('files a Netease song once AirMeta identifies it, on its AirMeta album track', async () => {
     stubUpstreams()
     const instance = await configureInstance()
     const archived = await archiveAlbum(instance, ['Radiohead/OK Computer (1997)/02 - Paranoid Android.flac'])
@@ -676,7 +664,7 @@ describe('music library', { timeout: 30_000 }, () => {
       (await read<{ items: FavoriteSong[] }>(member.cookie, '/api/library/music/favorites')).items.sort((a, b) =>
         a.title.localeCompare(b.title),
       )
-    expect((await liked()).map((song) => [song.title, song.musicbrainz])).toEqual([
+    expect((await liked()).map((song) => [song.title, song.identity])).toEqual([
       ['Paranoid Android', 'matched'],
       ['无人知晓', 'not_found'],
     ])
@@ -689,7 +677,7 @@ describe('music library', { timeout: 30_000 }, () => {
       albumKey: ALBUM_KEY,
       albumTitle: 'OK Computer',
       trackNumber: 2,
-      recordingKey: `musicbrainz:recording:${PARANOID_RECORDING}`,
+      songKey: PARANOID_KEY,
     })
     const stream = await apiFetch(`/api/music-library/tracks/${filed?.id}/stream`, { cookie: member.cookie })
     expect(stream.status).toBe(302)

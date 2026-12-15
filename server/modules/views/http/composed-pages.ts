@@ -17,7 +17,7 @@ import {
   bookLibraryFacets,
   filterBookLibrary,
 } from '@shared/book-library'
-import { parseMusicBrainzArtistKey, parseMusicBrainzMediaKey } from '@shared/media-key'
+import { parseAirMetaKey, parseEditionKey } from '@shared/media-key'
 import { CALENDAR_MAX_RANGE_DAYS } from '@shared/types/views'
 import type { Hono } from 'hono'
 import { z } from 'zod'
@@ -71,7 +71,7 @@ export function registerCalendarRoutes(routes: Hono<ViewsEnv>) {
 }
 
 export function registerMusicPageRoutes(routes: Hono<ViewsEnv>) {
-  const musicKey = z.string().refine((key) => Boolean(parseMusicBrainzMediaKey(key) || parseMusicBrainzArtistKey(key)))
+  const musicKey = z.string().refine((key) => Boolean(parseAirMetaKey(key) || parseEditionKey(key)))
   routes.get(
     '/music-library/page-states/:mediaKey',
     zValidator('param', z.object({ mediaKey: musicKey })),

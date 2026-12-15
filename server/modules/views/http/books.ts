@@ -1,7 +1,6 @@
 import { zValidator } from '@hono/zod-validator'
 import { boundedCollection, pageRepresentation, problem, setPageLinks } from '@server/kernel/http'
 import { BookProviderError, getBook, getBookAuthor, listBookAuthorWorks } from '@server/modules/metadata'
-import { parseMediaKey } from '@shared/media-key'
 import type { BookDetails } from '@shared/types/metadata'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
@@ -30,13 +29,22 @@ const bookQuery = paging
   )
   .refine((value) => !value.language || Boolean(value.subject), 'Language is supported for subject lists')
 export const mediaKeyParamsSchema = z.object({ mediaKey: z.string().trim().min(1) })
-const workParams = z.object({ mediaKey: z.string().regex(/^openlibrary:work:OL[0-9]+W$/) })
+const AIRMETA_BOOK = /^airmeta:book:[a-z]{2}-[A-Za-z0-9-]{1,64}$/
+const workParams = z.object({ mediaKey: z.string().regex(AIRMETA_BOOK) })
 const bookParams = z.object({
-  mediaKey: z.string().regex(/^(?:openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$/),
+  mediaKey: z
+    .string()
+    .refine(
+      (value) =>
+        AIRMETA_BOOK.test(value) ||
+        /^(?:openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$/.test(value),
+    ),
 })
 const readerQuery = z.object({ language: languageQuery }).strict()
 const editionParams = z.object({ mediaKey: z.string().regex(/^openlibrary:edition:OL[0-9]+M$/) })
-export const authorParams = z.object({ id: z.string().regex(/^(?:OL[0-9]+A|douban-[1-9][0-9]{0,15})$/) })
+export const authorParams = z.object({
+  id: z.string().regex(/^(?:[a-z]{2}-[A-Za-z0-9-]{1,64}|OL[0-9]+A|douban-[1-9][0-9]{0,15})$/),
+})
 
 export function registerBookRoutes(routes: Hono<ViewsEnv>) {
   routes.get('/books', zValidator('query', bookQuery), async (c) => {
@@ -182,10 +190,8 @@ export function registerBookCoverRoutes(routes: Hono<ViewsEnv>) {
 }
 
 function bookRepresentation(c: Context<ViewsEnv>, item: BookDetails) {
-  const key = parseMediaKey(item.mediaKey)
-  const mediaKey = key?.provider === 'isbn' ? (item.editionKey ?? item.mediaKey) : item.mediaKey
-  const result = catalogItem(c, { ...item, mediaKey })
-  if (item.workKey && mediaKey !== item.workKey)
+  const result = catalogItem(c, item)
+  if (item.workKey && item.mediaKey !== item.workKey)
     result.links.book = catalogHref(c, `/books/${encodeURIComponent(item.workKey)}`)
   return result
 }

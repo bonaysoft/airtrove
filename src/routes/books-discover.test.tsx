@@ -30,7 +30,7 @@ function item(mediaKey: string, title: string, extra: Partial<BookSearchItem> = 
 }
 
 const held: LibraryBook = {
-  mediaKey: 'doubanbook:book:2567698',
+  mediaKey: 'airmeta:book:am-2567698',
   title: '三体',
   authors: ['刘慈欣'],
   firstPublishYear: 2008,
@@ -58,15 +58,15 @@ const page = (items: BookSearchItem[], pageSize: number) => ({
 function serveLists(library: LibraryBook[] = [held]) {
   const asked: URL[] = []
   const trending = [
-    item('openlibrary:work:OL1W', 'Dune', { languages: ['eng', 'fre'] }),
-    item('openlibrary:work:OL2W', 'Les Misérables', { languages: ['fre'] }),
+    item('airmeta:book:ol-OL1W', 'Dune', { languages: ['eng', 'fre'] }),
+    item('airmeta:book:ol-OL2W', 'Les Misérables', { languages: ['fre'] }),
   ]
   const top250 = [
-    item('doubanbook:book:2567698', '三体', { authors: ['刘慈欣'], languages: ['chi'], held: true }),
-    item('doubanbook:book:2567699', '三体', { authors: ['刘慈欣'], languages: ['chi'], held: false }),
-    item('doubanbook:book:1003479', '中国历代政治得失', { authors: ['钱穆'], languages: ['chi'], held: false }),
+    item('airmeta:book:am-2567698', '三体', { authors: ['刘慈欣'], languages: ['chi'], held: true }),
+    item('airmeta:book:am-2567699', '三体', { authors: ['刘慈欣'], languages: ['chi'], held: false }),
+    item('airmeta:book:am-1003479', '中国历代政治得失', { authors: ['钱穆'], languages: ['chi'], held: false }),
   ]
-  const recent = [item('doubanbook:book:38176014', '咚咚吊桥，坠落', { languages: ['chi'], held: false })]
+  const recent = [item('airmeta:book:am-38176014', '咚咚吊桥，坠落', { languages: ['chi'], held: false })]
   server.use(
     http.get('/api/catalog/books/discover', () =>
       HttpResponse.json({
@@ -77,7 +77,7 @@ function serveLists(library: LibraryBook[] = [held]) {
           ...Object.fromEntries(
             BOOK_DISCOVER_SUBJECTS.map((subject) => [
               `subject-${subject}`,
-              [item(`openlibrary:work:OL9${subject.length}W`, `${subject} book`)],
+              [item(`airmeta:book:ol-OL9${subject.length}W`, `${subject} book`)],
             ]),
           ),
         },
@@ -98,7 +98,7 @@ function serveLists(library: LibraryBook[] = [held]) {
       asked.push(url)
       const subject = url.searchParams.get('subject')
       return HttpResponse.json({
-        items: [{ ...item(`openlibrary:work:OL9${subject?.length}W`, `${subject} book`), links: {} }],
+        items: [{ ...item(`airmeta:book:ol-OL9${subject?.length}W`, `${subject} book`), links: {} }],
         pagination: { page: 1, pageSize: 24, totalItems: 1, totalPages: 1 },
       })
     }),
@@ -143,7 +143,7 @@ describe('Books → Discover', () => {
     expect(screen.queryByRole('region', { name: 'Douban Book Top 250' })).toBeNull()
     const trending = screen.getByRole('region', { name: 'Trending on Open Library' })
     await waitFor(() =>
-      expect(within(trending).getByRole('link', { name: /Dune/ })).toHaveAttribute('href', '/books/OL1W'),
+      expect(within(trending).getByRole('link', { name: /Dune/ })).toHaveAttribute('href', '/books/ol-OL1W'),
     )
     expect(within(trending).getByRole('link', { name: 'All' })).toHaveAttribute(
       'href',
@@ -172,14 +172,11 @@ describe('Books → Discover', () => {
     ])
     const top = screen.getByRole('region', { name: t('bookChart.douban-top250') })
     await waitFor(() =>
-      expect(within(top).getByRole('link', { name: /中国历代政治得失/ })).toHaveAttribute(
-        'href',
-        '/books/douban-1003479',
-      ),
+      expect(within(top).getByRole('link', { name: /中国历代政治得失/ })).toHaveAttribute('href', '/books/am-1003479'),
     )
     const [owned, unowned] = within(top).getAllByRole('link', { name: /三体/ })
-    expect(owned).toHaveAttribute('href', '/books/douban-2567698')
-    expect(unowned).toHaveAttribute('href', '/books/douban-2567699')
+    expect(owned).toHaveAttribute('href', '/books/am-2567698')
+    expect(unowned).toHaveAttribute('href', '/books/am-2567699')
     expect(within(owned).getByText(/50%/)).toBeInTheDocument()
     expect(within(unowned).queryByText(/50%/)).toBeNull()
   })
@@ -207,10 +204,10 @@ describe('Books → Discover', () => {
     fireEvent.click(await screen.findByRole('menuitemradio', { name: t('bookChart.douban-top250') }))
     await waitFor(() => expect(router.state.location.search).toBe('?chart=douban-top250'))
     await waitFor(() =>
-      expect(screen.getByRole('link', { name: /中国历代政治得失/ })).toHaveAttribute('href', '/books/douban-1003479'),
+      expect(screen.getByRole('link', { name: /中国历代政治得失/ })).toHaveAttribute('href', '/books/am-1003479'),
     )
     expect(screen.getByText(t('musicFromSource', { source: t('bookSourceDouban') }))).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /三体.*在库/ })).toHaveAttribute('href', '/books/douban-2567698')
+    expect(screen.getByRole('link', { name: /三体.*在库/ })).toHaveAttribute('href', '/books/am-2567698')
   })
 
   it('turns into one grid once a chart, subject or language is chosen, kept in the address [spec: books/discover-rails-and-grid]', async () => {

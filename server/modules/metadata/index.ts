@@ -20,6 +20,8 @@ export {
   type MediaDetailsCoreFacts,
   type Metadata,
   type MetadataReadOptions,
+  MUSIC_CATALOG_SOURCES,
+  type MusicCatalogSource,
   type MusicChartPaging,
   type MusicChartQuery,
   type MusicCountryChartQuery,

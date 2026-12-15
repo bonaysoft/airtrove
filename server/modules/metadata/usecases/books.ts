@@ -1,4 +1,4 @@
-import { buildMediaKey, parseMediaKey } from '@shared/media-key'
+import { airMetaKey, buildMediaKey, parseAirMetaKey, parseMediaKey } from '@shared/media-key'
 import type { BookDetails, BookSearchItem, ResourcePage } from '@shared/types/metadata'
 import {
   type BookListItem,
@@ -30,15 +30,23 @@ export async function readComposedBook<K extends keyof ComposedBookResponses>(
   return deps.composedBooks.read(kind, path, params, options)
 }
 
-const workKey = (id: string) => buildMediaKey({ provider: 'openlibrary', resourceType: 'work', id })
 export const isbnKey = (id: string) => buildMediaKey({ provider: 'isbn', resourceType: 'book', id })
-const doubanKey = (id: string) => buildMediaKey({ provider: 'doubanbook', resourceType: 'book', id })
+
+function givenBookId(mediaKey: string): string | null {
+  const airmeta = parseAirMetaKey(mediaKey)
+  if (airmeta) return airmeta.kind === 'book' ? airmeta.id : null
+  const key = parseMediaKey(mediaKey)
+  if (key?.provider === 'openlibrary' && key.resourceType === 'work') return key.id
+  if (key?.provider === 'isbn' && key.resourceType === 'book') return `isbn:${key.id}`
+  if (key?.provider === 'doubanbook' && key.resourceType === 'book') return `douban:${key.id}`
+  return null
+}
 
 function card(item: BookListItem, mediaKey: string): BookSearchItem {
   const title = item.title.trim()
   const localizedTitle = item.localizedTitle?.trim()
-  const authorRefs = (item.authors ?? []).flatMap(({ name, names, id, doubanId }) =>
-    name ? [{ name, names, id: id ?? (doubanId ? `douban-${doubanId}` : null) }] : [],
+  const authorRefs = (item.authors ?? []).flatMap(({ name, names, airmetaId }) =>
+    name ? [{ name, names, id: airmetaId }] : [],
   )
   return {
     mediaKey,
@@ -57,11 +65,7 @@ function card(item: BookListItem, mediaKey: string): BookSearchItem {
 }
 
 export function bookListResults(items: BookListItem[]): BookSearchItem[] {
-  return items.flatMap((item) => {
-    const douban = item.doubanId ?? item.doubanIds?.[0]
-    const key = item.work ? workKey(item.work) : douban ? doubanKey(douban) : null
-    return key ? [card(item, key)] : []
-  })
+  return items.flatMap((item) => (item.airmetaId ? [card(item, airMetaKey('book', item.airmetaId))] : []))
 }
 
 export async function readBookPage(
@@ -96,18 +100,16 @@ export async function getBook(deps: BookReadDeps, mediaKey: string, language?: s
   if (key?.provider === 'openlibrary' && key.resourceType === 'edition') {
     return deps.bookProvider.details(mediaKey)
   }
-  if (!key || !['openlibrary', 'isbn', 'doubanbook'].includes(key.provider)) {
-    throw new BookProviderError('Unsupported book media key', 400)
-  }
-  const id = key.provider === 'openlibrary' ? key.id : `${key.provider === 'doubanbook' ? 'douban' : 'isbn'}:${key.id}`
+  const id = givenBookId(mediaKey)
+  if (!id) throw new BookProviderError('Unsupported book media key', 400)
   const book = await readComposedBook(
     deps,
     `works/${encodeURIComponent(id)}`,
     new URLSearchParams(language ? { lang: language } : {}),
     'work',
   )
-  const work = book.work ? workKey(book.work) : null
-  const canonical = work ?? mediaKey
+  if (!book.airmetaId) throw new BookProviderError('Book not found', 404)
+  const canonical = airMetaKey('book', book.airmetaId)
   const rating = book.rating
   const editions = book.editions.map(({ key, title, year, isbn13, language }) => ({
     mediaKey: buildMediaKey({ provider: 'openlibrary', resourceType: 'edition', id: key }),
@@ -122,16 +124,19 @@ export async function getBook(deps: BookReadDeps, mediaKey: string, language?: s
     ...item,
     degraded: book.degraded,
     requestedId: book.requestedId,
-    authorIds: book.authors?.flatMap(({ id, doubanId }) => [
-      ...(id ? [id] : []),
-      ...(doubanId ? [`douban-${doubanId}`] : []),
-    ]),
+    idAliases: book.identity?.aliases ?? [],
+    authorIds: book.authors?.flatMap(({ airmetaId }) => (airmetaId ? [airmetaId] : [])),
     description: book.description,
     subjects: book.subjects,
     covers: item.coverUrl
       ? [{ url: item.coverUrl, size: 'large', source: book.work ? 'openlibrary' : 'doubanbook' }]
       : [],
-    workKey: work,
+    workKey: canonical,
+    source: book.work
+      ? { provider: 'openlibrary', url: `https://openlibrary.org/works/${book.work}` }
+      : book.doubanId
+        ? { provider: 'doubanbook', url: `https://book.douban.com/subject/${book.doubanId}/` }
+        : null,
     editionKey: null,
     editionKeys: editions.map(({ mediaKey }) => mediaKey),
     editions,

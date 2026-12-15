@@ -69,7 +69,7 @@ const SONG: SongRecord = {
   id: 'a1',
   provider: 'netease',
   externalId: 'n1',
-  mediaKey: 'musicbrainz:recording:6c1f2e0a-0000-4000-8000-000000000001',
+  mediaKey: 'netease:track:n1',
   title: '夜曲',
   artists: ['周杰伦'],
   album: {
@@ -87,10 +87,10 @@ const SONG: SongRecord = {
   coverUrl: 'https://p1.music.126.net/x.jpg',
   durationMs: 227_400,
   held: true,
-  musicbrainz: {
+  identity: {
     status: 'matched',
-    recordingKey: 'musicbrainz:recording:6c1f2e0a-0000-4000-8000-000000000001',
-    albumKey: 'musicbrainz:release-group:1a2b3c4d-0000-4000-8000-000000000002',
+    songKey: 'airmeta:song:am-01a27b53-b461-7caa-a89c-92572d2c3d23',
+    albumKey: 'airmeta:album:am-01a27b53-b461-7116-80c0-6fa0d937f9f4',
   },
 }
 
@@ -215,11 +215,11 @@ describe('playlists', () => {
         mediaKey: SONG.mediaKey,
         title: '夜曲',
         artists: ['周杰伦'],
-        album: { mediaKey: SONG.musicbrainz.albumKey, title: '十一月的萧邦' },
+        album: { mediaKey: SONG.identity.albumKey, title: '十一月的萧邦' },
         coverUrl: 'https://p1.music.126.net/x.jpg',
         durationSeconds: 227,
         held: true,
-        musicbrainz: SONG.musicbrainz.status,
+        identity: SONG.identity.status,
       },
     ])
   })

@@ -18,7 +18,7 @@ export function ArtistTopSongs({ songs, held }: { songs: MusicArtistTopTrack[]; 
   const player = useMusicPlayer()
   const [limit, setLimit] = useState(FIRST)
   if (songs.length === 0) return null
-  const files = new Map(held.flatMap((track) => (track.recordingKey ? [[track.recordingKey, track]] : [])))
+  const files = new Map(held.flatMap((track) => (track.songKey ? [[track.songKey, track]] : [])))
   const shown = songs.slice(0, limit)
   const listens = new Intl.NumberFormat(i18n.language, { notation: 'compact', maximumFractionDigits: 1 })
   const next = limit < MORE ? MORE : songs.length

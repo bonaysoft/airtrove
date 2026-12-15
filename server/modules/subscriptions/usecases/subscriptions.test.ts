@@ -53,8 +53,8 @@ vi.mock('@server/modules/metadata/usecases/book-authors', () => ({
 }))
 
 const NOW = Date.parse('2026-06-01T08:00:00.000Z')
-const ARTIST = 'musicbrainz:artist:a74b1b7f-71a5-4011-9441-d0b5e4122711'
-const AUTHOR = 'openlibrary:author:OL31353A'
+const ARTIST = 'airmeta:artist:mb-a74b1b7f-71a5-4011-9441-d0b5e4122711'
+const AUTHOR = 'airmeta:author:ol-OL31353A'
 const SERIES = 'tmdb:tv:95396'
 
 function setup() {
@@ -82,7 +82,9 @@ describe('following', () => {
   it('tells what can be followed', () => {
     expect(subscriptionSubject(ARTIST)).toBe('artist')
     expect(subscriptionSubject(AUTHOR)).toBe('author')
-    expect(subscriptionSubject('doubanbook:author:4561353')).toBe('author')
+    expect(subscriptionSubject('airmeta:author:am-01a27b62-3357-7afc-a8f4-40381b5ded59')).toBe('author')
+    expect(subscriptionSubject('musicbrainz:artist:a74b1b7f-71a5-4011-9441-d0b5e4122711')).toBeNull()
+    expect(subscriptionSubject('doubanbook:author:4561353')).toBeNull()
     expect(subscriptionSubject(SERIES)).toBe('series')
     expect(subscriptionSubject('qidian:novel:1')).toBeNull()
     expect(subscriptionSubject('tmdb:movie:1')).toBeNull()
@@ -137,7 +139,7 @@ describe('following', () => {
 
   it('reads an author the catalog knows from it, not from its page', async () => {
     const { deps, catalog } = setup()
-    await catalog.put(authorKey('openlibrary', 'OL31353A'), { title: 'Le Guin' })
+    await catalog.put(authorKey('ol-OL31353A'), { title: 'Le Guin' })
     await expect(followSubject(deps, 'alice', AUTHOR, {}, 'en', NOW)).resolves.toMatchObject({
       subject: 'author',
       title: 'Le Guin',
@@ -147,7 +149,7 @@ describe('following', () => {
 
   it('refuses an author whose id names no source', async () => {
     const { deps } = setup()
-    await expect(followSubject(deps, 'alice', 'doubanbook:author:not-an-id', {})).rejects.toBeInstanceOf(
+    await expect(followSubject(deps, 'alice', 'airmeta:author:not an id', {})).rejects.toBeInstanceOf(
       SubscriptionInvalidError,
     )
   })

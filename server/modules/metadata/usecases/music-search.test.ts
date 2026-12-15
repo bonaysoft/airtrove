@@ -23,21 +23,23 @@ describe('composed music search', () => {
 
 describe('composed multi search', () => {
   const workBook = {
+    airmetaId: 'ol-OL1W',
     work: 'OL1W',
     title: 'Dune',
     localizedTitle: null,
-    authors: [{ id: 'OL1A', name: 'Frank Herbert' }],
+    authors: [{ airmetaId: 'ol-OL1A', id: 'OL1A', name: 'Frank Herbert' }],
     languages: ['eng'],
     firstPublishYear: 1965,
     coverUrl: 'https://covers.test/dune.jpg',
     isbns13: ['9780441172719'],
   }
   const doubanBook = {
+    airmetaId: 'am-01a27b53-b461-7116-80c0-6fa0d937f9f4',
     work: null,
     doubanId: '1007305',
     title: '沙丘',
     localizedTitle: null,
-    authors: [{ id: null, doubanId: '123', name: '弗兰克·赫伯特' }],
+    authors: [{ airmetaId: null, id: null, doubanId: '123', name: '弗兰克·赫伯特' }],
     languages: ['chi'],
     firstPublishYear: 2006,
     coverUrl: 'https://img1.doubanio.com/view/subject/l/public/s1.jpg',
@@ -62,9 +64,9 @@ describe('composed multi search', () => {
     expect(search).toHaveBeenCalledExactlyOnceWith({ q: '沙丘', pageSize: 20, language: 'zh-CN' }, options)
     expect(result.books.degraded).toBe(true)
     expect(result.books.items).toMatchObject([
-      { mediaKey: 'openlibrary:work:OL1W' },
+      { mediaKey: 'airmeta:book:ol-OL1W', authorRefs: [{ id: 'ol-OL1A', name: 'Frank Herbert' }] },
       {
-        mediaKey: 'doubanbook:book:1007305',
+        mediaKey: 'airmeta:book:am-01a27b53-b461-7116-80c0-6fa0d937f9f4',
         coverUrl: '/api/book-covers/douban?url=https%3A%2F%2Fimg1.doubanio.com%2Fview%2Fsubject%2Fl%2Fpublic%2Fs1.jpg',
       },
     ])

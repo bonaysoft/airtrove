@@ -1,4 +1,4 @@
-import { buildMusicBrainzMediaKey, isMusicBrainzId } from '@shared/media-key'
+import { airMetaKey, editionKey, isAirMetaId, isMusicBrainzId } from '@shared/media-key'
 import { parseMusicSourceRef } from '@shared/music-source'
 import type { MusicIdSource, MusicIdType } from '@shared/types/metadata'
 import type { MusicSourceItem } from '@shared/types/views'
@@ -20,34 +20,47 @@ type MusicPageKind = 'albums' | 'songs' | 'artists'
 const SOURCE_TYPES: Record<MusicPageKind, MusicIdType> = { albums: 'album', songs: 'track', artists: 'artist' }
 const SOURCE_NAMES: Record<MusicIdSource, string> = { deezer: 'Deezer', spotify: 'Spotify', applemusic: 'Apple Music' }
 
+function legacyPath(kind: MusicPageKind, id: string): string | null {
+  return isMusicBrainzId(id) ? `/music/${kind}/mb-${id.toLowerCase()}` : null
+}
+
 export function MusicAlbumAddress() {
   const { id = '' } = useParams()
-  if (isMusicBrainzId(id)) return <MusicAlbumPage key={id} mediaKey={buildMusicBrainzMediaKey('release-group', id)} />
+  const { search, state } = useLocation()
+  const legacy = legacyPath('albums', id)
+  if (legacy) return <Navigate to={`${legacy}${search}`} replace state={state} />
+  if (isAirMetaId(id)) return <MusicAlbumPage key={id} mediaKey={airMetaKey('album', id)} />
   return <MusicSourceAddress kind="albums" value={id} />
 }
 
 export function MusicSongAddress() {
   const { id = '' } = useParams()
-  if (isMusicBrainzId(id)) return <MusicSongPage key={id} mediaKey={buildMusicBrainzMediaKey('recording', id)} />
+  const { search, state } = useLocation()
+  const legacy = legacyPath('songs', id)
+  if (legacy) return <Navigate to={`${legacy}${search}`} replace state={state} />
+  if (isAirMetaId(id)) return <MusicSongPage key={id} mediaKey={airMetaKey('song', id)} />
   return <MusicSourceAddress kind="songs" value={id} />
 }
 
 export function MusicArtistAddress() {
   const { id = '' } = useParams()
-  if (isMusicBrainzId(id)) return <MusicArtistPage key={id} artistKey={`musicbrainz:artist:${id}`} />
+  const { search, state } = useLocation()
+  const legacy = legacyPath('artists', id)
+  if (legacy) return <Navigate to={`${legacy}${search}`} replace state={state} />
+  if (isAirMetaId(id)) return <MusicArtistPage key={id} artistKey={airMetaKey('artist', id)} />
   return <MusicSourceAddress kind="artists" value={id} />
 }
 
 export function MusicEditionAddress() {
   const { id = '' } = useParams()
   if (!isMusicBrainzId(id)) return <MusicNotFound />
-  return <EditionRedirect mediaKey={buildMusicBrainzMediaKey('release', id)} />
+  return <EditionRedirect mediaKey={editionKey(id)} />
 }
 
 function EditionRedirect({ mediaKey }: { mediaKey: string }) {
   const details = useMusicAlbumDetails(mediaKey)
   const album = details.data?.mediaKey === mediaKey ? details.data : null
-  if (album) return <Navigate to={albumPath(album.releaseGroupMbid)} replace />
+  if (album) return <Navigate to={albumPath(album.albumId)} replace />
   if (details.isPending || details.isFetching) return <AlbumSkeleton />
   return <MusicNotFound message={details.error instanceof Error ? details.error.message : undefined} />
 }
@@ -59,9 +72,9 @@ function MusicSourceAddress({ kind, value }: { kind: MusicPageKind; value: strin
 }
 
 function matchedPath(kind: MusicPageKind, item: MusicSourceItem): string | null {
-  const ids = item.musicbrainz
-  if (kind === 'songs') return songPath(ids?.recording)
-  if (kind === 'albums') return ids?.releaseGroup ? albumPath(ids.releaseGroup) : null
+  const ids = item.airmeta
+  if (kind === 'songs') return songPath(ids?.song)
+  if (kind === 'albums') return ids?.album ? albumPath(ids.album) : null
   return ids?.artist ? artistPath(ids.artist) : null
 }
 

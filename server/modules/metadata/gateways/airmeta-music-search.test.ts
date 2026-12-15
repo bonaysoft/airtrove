@@ -13,9 +13,10 @@ type SearchAlbum = Extract<components['schemas']['MusicSearchPage']['items'][num
 const origin = 'https://airmeta.test'
 const thumb = 'https://cdn.test/art.jpg'
 const fallback = 'https://covers.test/front.jpg'
-const artist = { mbid: 'artist', name: 'Artist', names: [] }
-const album = { releaseGroup: 'album', title: 'Album', year: '2002' }
+const artist = { mbid: 'artist', airmetaId: 'mb-artist', name: 'Artist', names: [] }
+const album = { releaseGroup: 'album', airmetaId: 'mb-album', title: 'Album', year: '2002' }
 const searchAlbum = (fields: Pick<SearchAlbum, 'releaseGroup' | 'title'> & Partial<SearchAlbum>): SearchAlbum => ({
+  airmetaId: `mb-${fields.releaseGroup}`,
   names: [],
   aliases: [],
   disambiguation: null,
@@ -57,8 +58,24 @@ describe('AirMeta composed music search', () => {
         Response.json({
           degraded: true,
           items: [
-            { recording: 'a', title: 'Song', artists: [artist], length: 123, album, thumbnailUrl: thumb },
-            { recording: 'b', title: 'Loose song', artists: [], album: null, fallbackImageUrl: null },
+            {
+              recording: 'a',
+              airmetaId: 'mb-a',
+              title: 'Song',
+              artists: [artist],
+              length: 123,
+              album,
+              thumbnailUrl: thumb,
+            },
+            {
+              recording: 'b',
+              airmetaId: 'am-b',
+              title: 'Loose song',
+              artists: [],
+              album: null,
+              fallbackImageUrl: null,
+            },
+            { recording: null, airmetaId: null, title: 'Not identified yet', artists: [], album: null },
           ],
         }),
       )
@@ -69,9 +86,8 @@ describe('AirMeta composed music search', () => {
     ).toMatchObject({
       results: [
         {
-          mediaKey: 'musicbrainz:release-group:album',
-          provider: 'musicbrainz',
-          resourceType: 'release-group',
+          mediaKey: 'airmeta:album:mb-album',
+          albumId: 'mb-album',
           releaseStatuses: ['Official'],
           names: [
             { value: 'Another spelling', locale: 'en', primary: false, source: 'airmeta' },
@@ -79,7 +95,7 @@ describe('AirMeta composed music search', () => {
           ],
           disambiguation: 'remaster',
           artist: 'Artist',
-          artists: [{ id: 'artist', name: 'Artist', joinPhrase: '' }],
+          artists: [{ id: 'mb-artist', name: 'Artist', joinPhrase: '' }],
           releaseDate: '2002-03-07',
           releaseYear: '2002',
           primaryType: 'album',
@@ -95,19 +111,21 @@ describe('AirMeta composed music search', () => {
     controller.abort()
     expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
     expect(await search.artists('Artist')).toMatchObject({
-      items: [{ mediaKey: 'musicbrainz:artist:artist', photoUrl: thumb }],
+      items: [{ mediaKey: 'airmeta:artist:mb-artist', photoUrl: thumb }],
     })
-    expect(await search.songs('Song')).toMatchObject({
+    const songs = await search.songs('Song')
+    expect(songs.items).toHaveLength(2)
+    expect(songs).toMatchObject({
       degraded: true,
       items: [
         {
-          mediaKey: 'musicbrainz:recording:a',
+          mediaKey: 'airmeta:song:mb-a',
           durationMs: 123,
           artists: ['Artist'],
-          album: { mediaKey: 'musicbrainz:release-group:album', releaseYear: '2002' },
+          album: { mediaKey: 'airmeta:album:mb-album', releaseYear: '2002' },
           coverUrl: thumb,
         },
-        { album: null, coverUrl: null },
+        { mediaKey: 'airmeta:song:am-b', album: null, coverUrl: null },
       ],
     })
     expect(fetch.mock.calls.map(([url]) => url.href)).toEqual([
@@ -141,10 +159,11 @@ describe('AirMeta composed music search', () => {
 
 describe('AirMeta composed multi search', () => {
   const bookItem = {
+    airmetaId: 'ol-OL1W',
     work: 'OL1W',
     title: 'Dune',
     localizedTitle: null,
-    authors: [{ id: 'OL1A', name: 'Frank Herbert' }],
+    authors: [{ airmetaId: 'ol-OL1A', id: 'OL1A', name: 'Frank Herbert' }],
     languages: ['eng'],
     firstPublishYear: 1965,
     coverUrl: 'https://covers.test/dune.jpg',
@@ -180,6 +199,7 @@ describe('AirMeta composed multi search', () => {
           items: [
             {
               recording: 'a',
+              airmetaId: 'mb-a',
               title: 'Song',
               artists: [artist],
               length: 123,
@@ -211,7 +231,7 @@ describe('AirMeta composed multi search', () => {
         degraded: false,
         items: [
           {
-            mediaKey: 'musicbrainz:release-group:album',
+            mediaKey: 'airmeta:album:mb-album',
             artist: null,
             releaseYear: null,
             coverArt: { frontUrl: thumb, frontThumbnailUrl: thumb },
@@ -220,15 +240,15 @@ describe('AirMeta composed multi search', () => {
       },
       artists: {
         degraded: true,
-        items: [{ mediaKey: 'musicbrainz:artist:artist', photoUrl: thumb }],
+        items: [{ mediaKey: 'airmeta:artist:mb-artist', photoUrl: thumb }],
       },
       songs: {
         degraded: false,
-        items: [{ mediaKey: 'musicbrainz:recording:a', coverUrl: thumb }],
+        items: [{ mediaKey: 'airmeta:song:mb-a', coverUrl: thumb }],
       },
       books: {
         degraded: true,
-        items: [{ work: 'OL1W', title: 'Dune' }],
+        items: [{ airmetaId: 'ol-OL1W', work: 'OL1W', title: 'Dune' }],
       },
       degraded: true,
     })
@@ -374,6 +394,7 @@ describe('AirMeta batched album search', () => {
   it('reads artist searches in the same batch, with each artist’s other names [spec: library/scan-album-by-catalog-names]', async () => {
     const jay = {
       mbid: 'a223958d-5c56-4b2c-a30a-87e357bc121b',
+      airmetaId: 'mb-a223958d-5c56-4b2c-a30a-87e357bc121b',
       name: '周杰倫',
       names: [{ value: 'Jay Chou', locale: 'en', primary: true, source: 'musicbrainz' }],
       type: 'Person',
@@ -399,7 +420,7 @@ describe('AirMeta batched album search', () => {
         degraded: false,
         items: [
           {
-            mediaKey: `musicbrainz:artist:${jay.mbid}`,
+            mediaKey: `airmeta:artist:${jay.airmetaId}`,
             name: '周杰倫',
             names: jay.names,
             type: 'Person',
@@ -443,6 +464,7 @@ describe('recording identity evidence', () => {
         items: [
           {
             recording: String(page),
+            airmetaId: `mb-${page}`,
             title: 'Song',
             names: [{ value: 'Alias' }],
             artists: [{ name: 'A', names: [{ value: 'Another' }] }],
@@ -458,7 +480,7 @@ describe('recording identity evidence', () => {
     const rows = await recordingCandidates(createAirMetaMusicSearch(origin, read as unknown as typeof fetch), {
       isrc: 'GBABC2300001',
     })
-    expect(rows.map((c) => c.id)).toEqual(['1', '2'])
+    expect(rows.map((c) => c.id)).toEqual(['mb-1', 'mb-2'])
     expect(rows[1]).toMatchObject({
       names: ['Alias'],
       artists: [{ name: 'A', names: ['Another'] }],
@@ -476,19 +498,19 @@ describe('recording identity evidence', () => {
         .fn()
         .mockResolvedValueOnce(
           Response.json({
-            items: [{ recording: '1', artists: [] }],
+            items: [{ recording: '1', airmetaId: 'mb-1', artists: [] }],
             pagination: { page: 1, total: 251, totalPages: 11 },
           }),
         )
         .mockResolvedValueOnce(
           Response.json({
-            items: [{ recording: '1', artists: [] }],
+            items: [{ recording: '1', airmetaId: 'mb-1', artists: [] }],
             pagination: { page: 1, total: 26, totalPages: 2 },
           }),
         )
         .mockResolvedValueOnce(
           Response.json({
-            items: [{ recording: '2', artists: [] }],
+            items: [{ recording: '2', airmetaId: 'mb-2', artists: [] }],
             pagination: { page: 2, total: 27, totalPages: 2 },
           }),
         ),
@@ -513,7 +535,10 @@ describe('recording identity evidence', () => {
         Response.json({ items: [], pagination: { page: 1, total: 0, totalPages: 0 }, degraded: true }),
       )
       .mockResolvedValueOnce(
-        Response.json({ items: [{ recording: 'x', artists: [] }], pagination: { page: 1, total: 2, totalPages: 1 } }),
+        Response.json({
+          items: [{ recording: 'x', airmetaId: 'mb-x', artists: [] }],
+          pagination: { page: 1, total: 2, totalPages: 1 },
+        }),
       )
     const search = createAirMetaMusicSearch(origin, read)
     const q = { title: 'Song', artist: 'Singer' }

@@ -1,13 +1,17 @@
 import { MetadataIncompleteError, ResourceUpstreamError } from '@server/kernel/errors'
+import { memoryMemberState } from '@server/test-support/memory-music'
 import { describe, expect, it, vi } from 'vitest'
-import { artistKey } from '../../domain/item-keys'
+import { artistKey, PROVIDERS, songItemKey } from '../../domain/item-keys'
+import { createMemoryLibraryCatalog } from '../../testing'
 import type { LibraryKindDeps } from './kind'
 import { createMusicLibraryKind } from './music'
 
 const GROUP = 'b1392450-e666-3926-a536-22c65f834433'
-const RECORDING = 'a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a12'
-const ALBUM_KEY = `musicbrainz:release-group:${GROUP}`
-const SONG_KEY = `musicbrainz:recording:${RECORDING}`
+const ALBUM = `mb-${GROUP}`
+const SONG = 'am-01a27b53-b461-7caa-a89c-92572d2c3d23'
+const ALBUM_KEY = `airmeta:album:${ALBUM}`
+const SONG_KEY = `airmeta:song:${SONG}`
+const album = { albumId: ALBUM, idAliases: [], musicbrainzReleaseGroup: GROUP }
 
 function setup(catalogued: Record<string, string>) {
   const reads = { musicAlbum: vi.fn(), musicRecording: vi.fn() }
@@ -21,7 +25,7 @@ function setup(catalogued: Record<string, string>) {
 describe('reading an album track list', () => {
   it('distinguishes a temporary gap from a catalog entry with no edition', async () => {
     const { kind, deps, reads } = setup({})
-    const details = { releaseGroupMbid: GROUP, preferredRelease: null, media: [] }
+    const details = { ...album, preferredRelease: null, media: [] }
     reads.musicAlbum.mockResolvedValueOnce({ ...details, degraded: true })
     reads.musicAlbum.mockResolvedValueOnce({ ...details, degraded: false })
 
@@ -36,7 +40,7 @@ describe('reading an album track list', () => {
   it('uses available tracks even when the metadata is degraded', async () => {
     const { kind, deps, reads } = setup({})
     const emptyDisc = { position: 1, tracks: [] }
-    const details = { releaseGroupMbid: GROUP, preferredRelease: { mbid: GROUP }, degraded: true, artists: [] }
+    const details = { ...album, preferredRelease: { mbid: GROUP }, degraded: true, artists: [] }
     reads.musicAlbum.mockResolvedValueOnce({ ...details, media: [emptyDisc] })
     reads.musicAlbum.mockResolvedValueOnce({
       ...details,
@@ -48,9 +52,51 @@ describe('reading an album track list', () => {
   })
 })
 
+describe('reading an album MusicBrainz does not hold', () => {
+  it('takes an album AirMeta composed, with no MusicBrainz release, as complete', async () => {
+    const { kind, deps, reads } = setup({})
+    reads.musicAlbum.mockResolvedValue({
+      albumId: 'am-01a27b53-b461-7116-80c0-6fa0d937f9f4',
+      idAliases: [],
+      musicbrainzReleaseGroup: null,
+      preferredRelease: null,
+      releaseMbid: null,
+      degraded: false,
+      artists: [],
+      coverArt: {
+        frontUrl: 'https://cover.example/am.jpg',
+        frontThumbnailUrl: null,
+        backUrl: null,
+        backThumbnailUrl: null,
+      },
+      media: [{ position: 1, tracks: [{ position: 1, title: '达拉崩吧 (Live)', songKey: SONG_KEY }] }],
+    })
+    await expect(kind.album(deps, 'airmeta:album:am-01a27b53-b461-7116-80c0-6fa0d937f9f4')).resolves.toMatchObject({
+      coverUrl: 'https://cover.example/am.jpg',
+      albumId: 'am-01a27b53-b461-7116-80c0-6fa0d937f9f4',
+      tracks: [{ title: '达拉崩吧 (Live)', songKey: SONG_KEY, discNumber: 1, trackNumber: 1 }],
+    })
+  })
+
+  it('takes an answer under the id it merged the asked one into, and refuses another album', async () => {
+    const { kind, deps, reads } = setup({})
+    const answer = {
+      ...album,
+      idAliases: ['am-old'],
+      preferredRelease: { mbid: GROUP },
+      degraded: false,
+      artists: [],
+      coverArt: {},
+    }
+    reads.musicAlbum.mockResolvedValue({ ...answer, media: [{ position: 1, tracks: [{ position: 1, title: 'A' }] }] })
+    await expect(kind.album(deps, 'airmeta:album:am-old')).resolves.toMatchObject({ albumId: ALBUM })
+    await expect(kind.album(deps, 'airmeta:album:am-other')).rejects.toBeInstanceOf(ResourceUpstreamError)
+  })
+})
+
 describe('the item of an album or a song', () => {
   it('is the one the catalog already holds, read and described no further', async () => {
-    const { kind, deps, reads, describe, find } = setup({ [GROUP]: 'album-item', [RECORDING]: 'track-item' })
+    const { kind, deps, reads, describe, find } = setup({ [ALBUM]: 'album-item', [SONG]: 'track-item' })
     expect(await kind.itemOf(deps, ALBUM_KEY)).toBe('album-item')
     expect(await kind.itemOf(deps, SONG_KEY, { card: { title: 'Paranoid Android' } })).toBe('track-item')
     expect(find.mock.calls.map(([key]) => key)).toEqual([kind.itemKey(ALBUM_KEY), kind.itemKey(SONG_KEY)])
@@ -67,8 +113,8 @@ describe('the item of an album or a song', () => {
   })
 
   it('places a song read for a request even when the catalog holds its recording', async () => {
-    const { kind, deps, find, describe } = setup({ [RECORDING]: 'track-item' })
-    const song = { title: 'Paranoid Android', durationMs: 2000, artists: [], album: null }
+    const { kind, deps, find, describe } = setup({ [SONG]: 'track-item' })
+    const song = { title: 'Paranoid Android', durationMs: 2000, artists: [], album: null, idAliases: [] }
     expect(await kind.itemOf(deps, SONG_KEY, { read: { song } as never })).toBe('described')
     expect(find).not.toHaveBeenCalled()
     expect(describe).toHaveBeenCalledOnce()
@@ -81,8 +127,48 @@ describe('the item of an album or a song', () => {
   })
 })
 
+describe('a song whose AirMeta id changes', () => {
+  it('keeps its item, file, request, playlist entry and plays when MusicBrainz later holds it [spec: music/playlists/identity-stable]', async () => {
+    const catalog = createMemoryLibraryCatalog()
+    const deps = { libraryCatalog: catalog } as unknown as LibraryKindDeps
+    const kind = createMusicLibraryKind({ musicAlbum: vi.fn(), musicRecording: vi.fn() })
+    const recording = 'a9cc7915-0f43-4d4b-9a3c-ec5f4f0a4f1e'
+    const merged = `mb-${recording}`
+    const song = { title: 'Lucky', durationMs: 2000, artists: [], album: null, musicbrainzRecording: null }
+    const read = (idAliases: string[], musicbrainzRecording: string | null) =>
+      ({ song: { ...song, idAliases, musicbrainzRecording } }) as never
+
+    const itemId = await kind.itemOf(deps, SONG_KEY, { read: read([], null) })
+    await catalog.hold(songItemKey(SONG))
+    const shelf = memoryMemberState()
+    await shelf.repo.setFavorite('listener', itemId, 1, 1)
+    await shelf.repo.savePlace(
+      'listener',
+      itemId,
+      { fileId: 'file-1', location: '0', fraction: 1, chapter: null },
+      true,
+      2,
+    )
+    const request = { userId: 'listener', itemId }
+    const playlist = [itemId]
+
+    expect(await kind.itemOf(deps, `airmeta:song:${merged}`, { read: read([SONG], recording) })).toBe(itemId)
+    for (const songKey of [SONG_KEY, `airmeta:song:${merged}`])
+      expect(await kind.itemOf(deps, songKey)).toBe(request.itemId)
+    expect(catalog.items.get(itemId)?.ids).toEqual([
+      { provider: PROVIDERS.airmetaSong, externalId: SONG },
+      { provider: PROVIDERS.airmetaSong, externalId: merged },
+      { provider: PROVIDERS.musicbrainzRecording, externalId: recording },
+    ])
+    expect(await catalog.holdsItems(playlist)).toEqual([true])
+    expect(await shelf.repo.marksOf('listener', playlist)).toEqual(
+      new Map([[itemId, expect.objectContaining({ favoritedAt: 1, playedAt: 2 })]]),
+    )
+  })
+})
+
 describe('refreshing a held artist', () => {
-  const item = { key: artistKey(GROUP), itemId: 'artist', mediaKey: `musicbrainz:artist:${GROUP}`, refreshedAt: null }
+  const item = { key: artistKey(ALBUM), itemId: 'artist', mediaKey: `airmeta:artist:${ALBUM}`, refreshedAt: null }
   const photoUrl = 'https://cdn.test/portishead.jpg'
 
   function refreshing() {
@@ -100,7 +186,7 @@ describe('refreshing a held artist', () => {
 
     await kind.refresh(deps, item)
 
-    expect(artist).toHaveBeenCalledWith(GROUP, expect.any(String))
+    expect(artist).toHaveBeenCalledWith(ALBUM, expect.any(String))
     expect(refreshCard).toHaveBeenCalledWith(item.key, { details: { posterPath: photoUrl } })
     expect(reads.musicAlbum).not.toHaveBeenCalled()
   })
@@ -126,9 +212,9 @@ describe('refreshing a held artist', () => {
 })
 
 describe('refreshing a held album', () => {
-  const albumItem = { key: { type: 'MusicAlbum', provider: 'musicbrainz-release-group', externalId: GROUP } }
+  const albumItem = { key: { type: 'MusicAlbum', provider: 'airmeta-album', externalId: ALBUM } }
   const details = (degraded: boolean) => ({
-    releaseGroupMbid: GROUP,
+    ...album,
     title: 'OK Computer',
     artist: 'Radiohead',
     artists: [],
@@ -141,8 +227,8 @@ describe('refreshing a held album', () => {
       {
         position: 1,
         tracks: [
-          { position: 1, title: 'Airbag', recordingMediaKey: 'musicbrainz:recording:airbag', lengthMs: 1000 },
-          { position: 2, title: 'Paranoid Android', recordingMediaKey: SONG_KEY, lengthMs: 2000 },
+          { position: 1, title: 'Airbag', songKey: 'airmeta:song:mb-airbag', lengthMs: 1000 },
+          { position: 2, title: 'Paranoid Android', songKey: SONG_KEY, lengthMs: 2000 },
         ],
       },
     ],
@@ -164,7 +250,7 @@ describe('refreshing a held album', () => {
       discNumber: 1,
       trackNumber: 1,
       title: 'Paranoid Android',
-      recordingKey: SONG_KEY,
+      songKey: SONG_KEY,
       held: true,
     }
     const { kind, deps, reads, describe, alignAlbumTracks, refreshCard } = refreshing([held])
@@ -172,7 +258,7 @@ describe('refreshing a held album', () => {
 
     await kind.refresh(deps, { ...albumItem, itemId: 'album-item', mediaKey: ALBUM_KEY, refreshedAt: 1 } as never)
 
-    expect(alignAlbumTracks).toHaveBeenCalledWith('album-item', GROUP, [
+    expect(alignAlbumTracks).toHaveBeenCalledWith('album-item', ALBUM, [
       expect.objectContaining({ id: 'held', trackNumber: 2, changed: true }),
     ])
     expect(describe).toHaveBeenCalledWith(
@@ -194,10 +280,10 @@ describe('refreshing a held album', () => {
         discNumber: 1,
         trackNumber: 1,
         title: 'Airbag',
-        recordingKey: 'musicbrainz:recording:airbag',
+        songKey: 'airmeta:song:mb-airbag',
         held: true,
       },
-      { id: 'b', discNumber: 1, trackNumber: 2, title: 'Paranoid Android', recordingKey: SONG_KEY, held: true },
+      { id: 'b', discNumber: 1, trackNumber: 2, title: 'Paranoid Android', songKey: SONG_KEY, held: true },
     ]
     const { kind, deps, reads, describe, alignAlbumTracks } = refreshing(items)
     reads.musicAlbum.mockResolvedValue(details(false))

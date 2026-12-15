@@ -1,4 +1,3 @@
-import { buildMusicBrainzMediaKey } from '@shared/media-key'
 import type {
   StorageScanCandidateReason,
   StorageScanFile,
@@ -350,7 +349,7 @@ interface CatalogChoice {
 
 function albumChoice(album: MusicAlbumSearchItem, reason: string | null): CatalogChoice {
   return {
-    mediaKey: buildMusicBrainzMediaKey('release-group', album.releaseGroupMbid),
+    mediaKey: album.mediaKey,
     title: album.title,
     byline: album.artist ?? '',
     year: album.releaseYear,

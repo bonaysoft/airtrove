@@ -11,8 +11,8 @@ import {
 } from '@server/modules/library'
 import { getBookAuthor, getMusicArtistPage, resolveSourceTarget } from '@server/modules/metadata'
 import { withdrawRequestsOfSubscription } from '@server/modules/requests'
-import { bookAuthorIdFromKey, parseBookAuthorId } from '@shared/book-address'
-import { musicRequestTarget, parseMusicBrainzArtistKey, parseTmdbMediaKey } from '@shared/media-key'
+import { bookAuthorIdFromKey } from '@shared/book-address'
+import { airMetaIdOf, musicRequestTarget, parseTmdbMediaKey } from '@shared/media-key'
 import type { MediaSeasonSummary } from '@shared/types/metadata'
 import type {
   Subscription,
@@ -126,16 +126,15 @@ async function subjectItem(
   let key: CatalogKey
   let card: () => Promise<{ title: string; imageUrl: string | null }>
   if (subject === 'artist') {
-    key = artistKey(parseMusicBrainzArtistKey(subjectKey) as string)
+    key = artistKey(airMetaIdOf(subjectKey, 'artist') as string)
     card = async () => {
       const artist = await getMusicArtistPage(deps, subjectKey)
       return { title: artist.name, imageUrl: artist.photoUrl }
     }
   } else {
-    const authorId = bookAuthorIdFromKey(subjectKey) as string
-    const author = parseBookAuthorId(authorId)
-    if (!author) throw new SubscriptionInvalidError('This cannot be followed.')
-    key = authorKey(author.source, author.id)
+    const authorId = bookAuthorIdFromKey(subjectKey)
+    if (!authorId) throw new SubscriptionInvalidError('This cannot be followed.')
+    key = authorKey(authorId)
     card = async () => {
       const details = await getBookAuthor(deps, authorId, language)
       return { title: details.name, imageUrl: details.photoUrl }

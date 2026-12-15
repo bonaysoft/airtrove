@@ -1,11 +1,14 @@
 import { MetadataBusyError, UpstreamNotFoundError } from '@server/kernel/errors'
 import { createMemorySiteSettings } from '@server/modules/platform'
 import { createMemoryLeases } from '@server/modules/platform/testing'
+import { bookWork } from '@server/test-support/composed-books'
 import { memoryItemCards } from '@server/test-support/item-cards'
 import { testMediaKinds } from '@server/test-support/media-kinds'
+import { memoryMemberState } from '@server/test-support/memory-music'
 import { describe, expect, it, vi } from 'vitest'
-import { bookKey, movieKey } from '../domain/item-keys'
+import { bookKey, type CatalogKey, movieKey } from '../domain/item-keys'
 import type { DueItem, UnreferencedItem } from '../ports'
+import { createMemoryLibraryCatalog } from '../testing'
 import type { LibraryDeps as Deps } from './deps'
 import { describeTitleSoon, listUnneededWorks, refreshItemCards, refreshTitleSoon, removeWorks } from './item-refresh'
 import { titleCard, titleCards } from './title-cards'
@@ -89,19 +92,16 @@ describe('the card refresher', () => {
   })
 
   it('reads a book again through its kind', async () => {
-    const { deps, itemCards, libraryCatalog } = depsWith({
-      composedBooks: {
-        read: vi.fn(async () => ({ title: 'Matilda', authors: ['Roald Dahl'], subjects: [], covers: [] })),
-      },
-    })
-    const key = bookKey('isbn:book:9780140328721', 'ebook')
+    const read = vi.fn(async () => bookWork({ airmetaId: 'ol-OL1W', title: 'Matilda' }))
+    const { deps, itemCards, libraryCatalog } = depsWith({ composedBooks: { read } })
+    const key = bookKey('airmeta:book:ol-OL1W', 'ebook')
     if (!key) throw new Error('No book key')
     itemCards.listDue.mockResolvedValueOnce([
-      { itemId: 'book', key, mediaKey: 'isbn:book:9780140328721', refreshedAt: null },
+      { itemId: 'book', key, mediaKey: 'airmeta:book:ol-OL1W', refreshedAt: null },
     ])
-    const result = await refreshItemCards(deps, window, 10)
-    expect(result.due).toBe(1)
-    expect(libraryCatalog.refreshCard.mock.calls.length + result.failed).toBe(1)
+    await expect(refreshItemCards(deps, window, 10)).resolves.toEqual({ refreshed: 1, failed: 0, due: 1 })
+    expect(read).toHaveBeenCalledWith('work', 'works/ol-OL1W', expect.anything(), undefined)
+    expect(libraryCatalog.refreshCard).toHaveBeenCalledWith(key, expect.objectContaining({ externalIds: [] }))
   })
 
   it('reads a series a member just followed in the background, and nothing for a film', async () => {
@@ -149,6 +149,82 @@ describe('the card refresher', () => {
     await jobs[2]()
     expect(warn).toHaveBeenCalled()
     warn.mockRestore()
+  })
+})
+
+describe('a book whose AirMeta id changes', () => {
+  async function heldBook(key: CatalogKey) {
+    const catalog = createMemoryLibraryCatalog()
+    const itemId = await catalog.hold(key)
+    const shelf = memoryMemberState()
+    await shelf.repo.setFavorite('reader', itemId, 1, 1)
+    await shelf.repo.savePlace(
+      'reader',
+      itemId,
+      { fileId: 'file-1', location: 'cfi', fraction: 0.5, chapter: null },
+      false,
+      2,
+    )
+    return { catalog, itemId, shelf }
+  }
+
+  async function refreshOnce(catalog: ReturnType<typeof createMemoryLibraryCatalog>, due: DueItem, airmetaId: string) {
+    const read = vi.fn(async () => bookWork({ airmetaId, title: 'The Three-Body Problem' }))
+    const { deps, itemCards } = depsWith({ libraryCatalog: catalog, composedBooks: { read } })
+    itemCards.listDue.mockResolvedValueOnce([due])
+    await expect(refreshItemCards(deps, window, 10)).resolves.toEqual({ refreshed: 1, failed: 0, due: 1 })
+    return read
+  }
+
+  async function expectSameBook(
+    catalog: ReturnType<typeof createMemoryLibraryCatalog>,
+    shelf: ReturnType<typeof memoryMemberState>,
+    itemId: string,
+    mediaKey: string,
+  ) {
+    expect(await catalog.itemIdsOf([mediaKey])).toEqual(new Map([[mediaKey, [itemId]]]))
+    expect(await catalog.holdsItems([itemId])).toEqual([true])
+    expect(await shelf.repo.marksOf('reader', [itemId])).toEqual(
+      new Map([[itemId, expect.objectContaining({ favoritedAt: 1 })]]),
+    )
+    expect(await shelf.repo.placesOf('reader', [itemId])).toEqual(
+      new Map([[itemId, expect.objectContaining({ fraction: 0.5 })]]),
+    )
+  }
+
+  it('files the AirMeta id beside a Douban book, keeping its files, saved mark and progress [spec: books/identity-stable]', async () => {
+    const key: CatalogKey = { type: 'Book', provider: 'douban-book', externalId: '2567698' }
+    const { catalog, itemId, shelf } = await heldBook(key)
+    const am = 'am-01a27b62-3357-7afc-a8f4-40381b5ded59'
+    const read = await refreshOnce(catalog, { itemId, key, mediaKey: 'doubanbook:book:2567698', refreshedAt: null }, am)
+    expect(read).toHaveBeenCalledWith(
+      'work',
+      `works/${encodeURIComponent('douban:2567698')}`,
+      expect.anything(),
+      undefined,
+    )
+    await expectSameBook(catalog, shelf, itemId, `airmeta:book:${am}`)
+    expect(catalog.items.get(itemId)?.ids).toEqual([
+      { provider: 'douban-book', externalId: '2567698' },
+      { provider: 'airmeta-book', externalId: am },
+    ])
+    expect(catalog.items.get(itemId)?.card.title).toBe('The Three-Body Problem')
+  })
+
+  it('adds the id AirMeta merged a book into beside the one it was filed under [spec: books/identity-stable]', async () => {
+    const filed = bookKey('airmeta:book:am-01a27b62-0000-7afc-a8f4-40381b5ded59', 'ebook') as CatalogKey
+    const { catalog, itemId, shelf } = await heldBook(filed)
+    const due = {
+      itemId,
+      key: filed,
+      mediaKey: 'airmeta:book:am-01a27b62-0000-7afc-a8f4-40381b5ded59',
+      refreshedAt: null,
+    }
+    await refreshOnce(catalog, due, 'ol-OL27448W')
+    await expectSameBook(catalog, shelf, itemId, 'airmeta:book:ol-OL27448W')
+    await expectSameBook(catalog, shelf, itemId, due.mediaKey)
+    await refreshOnce(catalog, due, 'ol-OL27448W')
+    expect(catalog.items.get(itemId)?.ids).toHaveLength(2)
   })
 })
 

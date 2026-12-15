@@ -1,6 +1,6 @@
 import type { Env } from '@server/env'
 import type { RecordingPlatformTracks } from '@server/modules/metadata'
-import { buildMediaKey, buildMusicBrainzMediaKey, parseMusicBrainzMediaKey } from '@shared/media-key'
+import { airMetaIdOf, buildMediaKey } from '@shared/media-key'
 import { type DownloadRecord, MusicResourceUnavailableError, type WantedSong } from '../ports'
 import type { Deps } from './deps'
 import { downloadableSong, startSourceSongDownload } from './music-downloads'
@@ -16,15 +16,16 @@ export async function startSongFromSources(
 ): Promise<DownloadRecord | null> {
   const sources = await openMusicSources(deps, env)
   if (sources.length === 0) return null
-  const confirmed = await deps.platformTrackIds?.forRecording(song.recordingMbid).catch(() => undefined)
-  const recordingKey = buildMusicBrainzMediaKey('recording', song.recordingMbid)
+  const songKey = song.songKey
+  const songId = airMetaIdOf(songKey, 'song')
+  const confirmed = songId ? await deps.platformTrackIds?.forSong(songId).catch(() => undefined) : undefined
   for (const source of sources) {
     const platform = source.platform.id
     for (const trackId of candidatesOf(song, platform, confirmed?.[platform])) {
       const mediaKey = buildMediaKey({ provider: platform, resourceType: 'track', id: trackId })
       if (excluded?.has(mediaKey)) continue
       const known = await deps.songsRepo.findByMediaKey(mediaKey)
-      if (known?.musicbrainz.recordingKey && known.musicbrainz.recordingKey !== recordingKey) continue
+      if (known?.identity.songKey && known.identity.songKey !== songKey) continue
       const itemId =
         known?.id ??
         (
@@ -42,11 +43,11 @@ export async function startSongFromSources(
         )[0]
       if (!itemId) continue
       const original = song.originalTrack?.platform === platform && song.originalTrack.trackId === trackId
-      if (original && known?.musicbrainz.recordingKey !== recordingKey) continue
+      if (original && known?.identity.songKey !== songKey) continue
       const needsMatch = !original
       if (needsMatch) {
         const now = Date.now()
-        await deps.songsRepo.setMatch(itemId, { recordingKey, albumKey: song.albumKey, checkedAt: now }, now)
+        await deps.songsRepo.setMatch(itemId, { songKey, albumKey: song.albumKey, checkedAt: now }, now)
       }
       const recorded = needsMatch ? await deps.songsRepo.get(itemId) : known
       if (!recorded) continue
@@ -70,7 +71,7 @@ export async function startSongFromSources(
 }
 
 function candidatesOf(song: WantedSong, platform: string, answer: RecordingPlatformTracks[string] | undefined) {
-  const group = parseMusicBrainzMediaKey(song.albumKey)?.mbid
+  const group = song.musicbrainzReleaseGroup
   const rank = (id: string) => {
     const edition = answer?.editions?.[id]
     if (song.releaseMbid && edition?.releaseMbid === song.releaseMbid) return 0

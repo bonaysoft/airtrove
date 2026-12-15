@@ -81,6 +81,7 @@ export interface ResourcePage<T> {
 export interface BookDetails extends BookSearchItem {
   degraded?: boolean
   requestedId?: string
+  idAliases?: string[]
   authorIds?: string[]
   description: string | null
   subjects: string[]
@@ -88,6 +89,7 @@ export interface BookDetails extends BookSearchItem {
   workKey: string | null
   editionKey: string | null
   editions: BookEditionSummary[]
+  source?: { provider: 'openlibrary' | 'doubanbook'; url: string } | null
   originalTitle?: string | null
   rating?: BookRating | null
   pageCount?: number | null
@@ -135,6 +137,7 @@ export interface MediaChartPage extends MediaDiscoverPage {
 export interface MusicArtistCredit {
   names?: CatalogName[]
   id: string | null
+  musicbrainzArtist?: string | null
   name: string
   joinPhrase: string
 }
@@ -149,10 +152,7 @@ export interface MusicCoverArt {
 export interface MusicAlbumSearchItem {
   releaseStatuses?: string[]
   mediaKey: string
-  provider: 'musicbrainz'
-  resourceType: 'release-group' | 'release'
-  mbid: string
-  releaseGroupMbid: string
+  albumId: string
   title: string
   names?: CatalogName[]
   artist: string | null
@@ -230,8 +230,8 @@ export interface MusicTrack {
   number: string | null
   title: string
   lengthMs: number | null
-  recordingMbid: string | null
-  recordingMediaKey: string | null
+  musicbrainzRecording: string | null
+  songKey: string | null
   isrcs: string[]
 }
 
@@ -258,6 +258,8 @@ export interface MusicSongSearchItem {
 export interface MusicRecordingDetails {
   disambiguation?: string | null
   mediaKey: string
+  idAliases: string[]
+  musicbrainzRecording: string | null
   title: string
   artists: MusicArtistCredit[]
   durationMs: number | null
@@ -268,7 +270,7 @@ export interface MusicRecordingDetails {
 
 export interface MusicRecordingAlbum {
   mediaKey: string
-  releaseGroupMbid: string
+  albumId: string
   title: string
   primaryType: string | null
   releaseYear: string | null
@@ -291,6 +293,8 @@ export interface MusicMedium {
 export interface MusicAlbumDetails extends MusicAlbumSearchItem {
   relatedAlbums?: MusicArtistDetails['albums']
   detailMediaKey: string
+  idAliases: string[]
+  musicbrainzReleaseGroup: string | null
   releaseMbid: string | null
   preferredRelease: MusicReleaseSummary | null
   releases: MusicReleaseSummary[]
@@ -311,7 +315,7 @@ export interface MusicArtistRelease extends MusicAlbumSearchItem {
 
 export interface MusicArtistLink {
   mediaKey: string
-  mbid: string
+  id: string
   name: string
   beginYear: number | null
   endYear: number | null
@@ -331,7 +335,9 @@ export interface MusicArtistTopTrack {
 
 export interface MusicArtistDetails {
   mediaKey: string
-  mbid: string
+  id: string
+  idAliases?: string[]
+  musicbrainzArtist?: string | null
   name: string
   type: string | null
   country: string | null
@@ -352,7 +358,7 @@ export interface MusicArtistDetails {
   imageSource?: 'deezer' | 'fanart' | null
   sourceLinks?: { deezerId: string | null; wikidataId: string | null }
   similarArtists?: {
-    mbid: string | null
+    id: string | null
     deezerId: string
     name: string
     imageUrl: string | null

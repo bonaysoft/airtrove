@@ -158,11 +158,11 @@ export interface MusicLibraryRelease {
   trackNumber: number | null
 }
 
-export type MusicBrainzMatchStatus = 'matched' | 'not_found' | 'pending'
+export type SongIdentityStatus = 'matched' | 'not_found' | 'pending'
 
-export interface MusicBrainzMatch {
-  status: MusicBrainzMatchStatus
-  recordingKey: string | null
+export interface SongIdentity {
+  status: SongIdentityStatus
+  songKey: string | null
   albumKey: string | null
 }
 
@@ -177,7 +177,7 @@ export interface MusicLibraryTrack {
   coverUrl: string | null
   durationMs: number | null
   isrcs: string[]
-  musicbrainz: MusicBrainzMatch
+  identity: SongIdentity
   downloadStatus: MusicDownloadStatus
   downloadReason: MusicAvailabilityReason | null
   downloadProviderCode: string | null
@@ -198,7 +198,7 @@ export type MusicFavoriteTrackInput = Omit<
   | 'downloadProviderCode'
   | 'downloadCheckedAt'
   | 'request'
-  | 'musicbrainz'
+  | 'identity'
   | 'held'
 >
 
@@ -325,7 +325,7 @@ export interface PlaylistTrackEntry {
   coverUrl: string | null
   durationSeconds: number | null
   held: boolean
-  musicbrainz: MusicBrainzMatchStatus
+  identity: SongIdentityStatus
 }
 
 export interface FavoriteSong extends Omit<PlaylistTrackEntry, 'entryId' | 'kind'> {

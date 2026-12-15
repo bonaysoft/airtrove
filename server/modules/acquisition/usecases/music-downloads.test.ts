@@ -50,10 +50,10 @@ const song: SongRecord = {
   coverUrl: null,
   durationMs: 180_000,
   held: false,
-  musicbrainz: {
+  identity: {
     status: 'matched',
-    recordingKey: 'musicbrainz:recording:r-1',
-    albumKey: 'musicbrainz:release-group:rg-1',
+    songKey: 'airmeta:song:mb-r-1',
+    albumKey: 'airmeta:album:mb-rg-1',
   },
 }
 const track = downloadableSong(song)

@@ -12,14 +12,14 @@ import { paged } from '@/test/paged'
 import { pageOf } from '@/test/pages'
 import { renderApp } from '@/test/render-app'
 
-const OK = 'b1392450-e666-3926-a536-22c65f834433'
-const KID_A = 'b8048f24-c026-3398-b23a-b5e50716cbc7'
-const BLUE = 'f5093c06-23e3-404f-aeaa-40f72885ee3a'
-const RADIOHEAD_ID = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
-const RADIOHEAD = `musicbrainz:artist:${RADIOHEAD_ID}`
-const okKey = `musicbrainz:release-group:${OK}`
-const kidAKey = `musicbrainz:release-group:${KID_A}`
-const blueKey = `musicbrainz:release-group:${BLUE}`
+const OK = 'mb-b1392450-e666-3926-a536-22c65f834433'
+const KID_A = 'mb-b8048f24-c026-3398-b23a-b5e50716cbc7'
+const BLUE = 'mb-f5093c06-23e3-404f-aeaa-40f72885ee3a'
+const RADIOHEAD_ID = 'mb-a74b1b7f-71a5-4011-9441-d0b5e4122711'
+const RADIOHEAD = `airmeta:artist:${RADIOHEAD_ID}`
+const okKey = `airmeta:album:${OK}`
+const kidAKey = `airmeta:album:${KID_A}`
+const blueKey = `airmeta:album:${BLUE}`
 
 function album(mediaKey: string, title: string, overrides: Partial<LibraryAlbum> = {}): LibraryAlbum {
   return {
@@ -50,7 +50,7 @@ function track(id: string, albumKey: string, number: number, title: string): Lib
     discNumber: 1,
     trackNumber: number,
     title,
-    recordingKey: `musicbrainz:recording:${id}`,
+    songKey: `airmeta:song:am-${id}`,
     durationMs: 200000 + number,
     format: 'flac',
     bitDepth: 16,
@@ -63,16 +63,17 @@ function track(id: string, albumKey: string, number: number, title: string): Lib
 
 const okTracks = [track('t1', okKey, 1, 'Airbag'), track('t2', okKey, 2, 'Paranoid Android')]
 
-function catalogAlbum(mbid: string, title: string, tracks: Array<[string, string | null]>) {
+function catalogAlbum(id: string, title: string, tracks: Array<[string, string | null]>) {
+  const groupMbid = id.replace(/^mb-/, '')
   const edition = {
-    mediaKey: `musicbrainz:release:${mbid}`,
-    provider: 'musicbrainz',
-    resourceType: 'release',
-    mbid,
-    releaseGroupMbid: mbid,
+    mediaKey: `musicbrainz:release:${groupMbid}`,
+    resourceType: 'edition',
+    albumId: id,
+    idAliases: [],
+    musicbrainzReleaseGroup: groupMbid,
     title,
     artist: 'Radiohead',
-    artists: [{ id: 'a74b1b7f-71a5-4011-9441-d0b5e4122711', name: 'Radiohead', joinPhrase: '' }],
+    artists: [{ id: RADIOHEAD_ID, name: 'Radiohead', joinPhrase: '' }],
     firstReleaseDate: '1997-05-21',
     releaseYear: '1997',
     releaseDate: '1997-05-21',
@@ -81,7 +82,7 @@ function catalogAlbum(mbid: string, title: string, tracks: Array<[string, string
     secondaryTypes: [],
     disambiguation: null,
     coverArt: { frontUrl: null, frontThumbnailUrl: null, backUrl: null, backThumbnailUrl: null },
-    albumMediaKey: `musicbrainz:release-group:${mbid}`,
+    albumMediaKey: `airmeta:album:${id}`,
     aliases: [],
     formats: ['CD'],
     barcode: null,
@@ -92,13 +93,13 @@ function catalogAlbum(mbid: string, title: string, tracks: Array<[string, string
         format: 'CD',
         title: null,
         trackCount: tracks.length,
-        tracks: tracks.map(([name, recording], index) => ({
+        tracks: tracks.map(([name, song], index) => ({
           position: index + 1,
           number: String(index + 1),
           title: name,
           lengthMs: 200000 + index + 1,
-          recordingMbid: recording,
-          recordingMediaKey: recording ? `musicbrainz:recording:${recording}` : null,
+          musicbrainzRecording: song?.startsWith('mb-') ? song.slice(3) : null,
+          songKey: song ? `airmeta:song:${song.startsWith('mb-') ? song : `am-${song}`}` : null,
           isrcs: [],
         })),
       },
@@ -107,8 +108,8 @@ function catalogAlbum(mbid: string, title: string, tracks: Array<[string, string
   }
   return {
     ...edition,
-    mediaKey: `musicbrainz:release-group:${mbid}`,
-    resourceType: 'release-group',
+    mediaKey: `airmeta:album:${id}`,
+    resourceType: 'album',
     preferredEdition: edition,
   }
 }
@@ -129,7 +130,7 @@ function favorite(track: {
     coverUrl: track.coverUrl,
     durationSeconds: track.durationMs === null ? null : Math.round(track.durationMs / 1000),
     held: false,
-    musicbrainz: 'matched',
+    identity: 'matched',
     favoritedAt: '2026-12-01T00:00:00.000Z',
   }
 }
@@ -150,11 +151,11 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
-const THOM_ID = '8ed2e0b3-aa4c-4e13-bec3-dc7393ed4d6b'
-const AIRBAG = 'd1000000-0000-4000-8000-0000000000a1'
+const THOM_ID = 'mb-8ed2e0b3-aa4c-4e13-bec3-dc7393ed4d6b'
+const AIRBAG = 'mb-d1000000-0000-4000-8000-0000000000a1'
 
-function release(mbid: string, title: string, year: string, kind: Record<string, unknown> = {}) {
-  return { ...catalogAlbum(mbid, title, []), releaseYear: year, appearance: false, listenCount: null, ...kind }
+function release(id: string, title: string, year: string, kind: Record<string, unknown> = {}) {
+  return { ...catalogAlbum(id, title, []), releaseYear: year, appearance: false, listenCount: null, ...kind }
 }
 
 const artistReleases = [
@@ -163,13 +164,13 @@ const artistReleases = [
   release(BLUE, 'The Bends', '1995', {
     fallbackImageUrl: 'https://coverartarchive.org/release-group/the-bends/front-250',
   }),
-  release('c1000000-0000-4000-8000-000000000001', 'Creep', '1992', { primaryType: 'Single' }),
-  release('c1000000-0000-4000-8000-000000000005', 'My Iron Lung', '1994', { primaryType: 'EP' }),
-  release('c1000000-0000-4000-8000-000000000002', 'I Might Be Wrong', '2001', { secondaryTypes: ['Live'] }),
-  release('c1000000-0000-4000-8000-000000000003', 'Radiohead: The Best Of', '2008', {
+  release('mb-c1000000-0000-4000-8000-000000000001', 'Creep', '1992', { primaryType: 'Single' }),
+  release('mb-c1000000-0000-4000-8000-000000000005', 'My Iron Lung', '1994', { primaryType: 'EP' }),
+  release('mb-c1000000-0000-4000-8000-000000000002', 'I Might Be Wrong', '2001', { secondaryTypes: ['Live'] }),
+  release('mb-c1000000-0000-4000-8000-000000000003', 'Radiohead: The Best Of', '2008', {
     secondaryTypes: ['Compilation'],
   }),
-  release('c1000000-0000-4000-8000-000000000004', 'Help!', '1995', {
+  release('mb-c1000000-0000-4000-8000-000000000004', 'Help!', '1995', {
     appearance: true,
     artist: 'Various Artists',
     secondaryTypes: ['Compilation'],
@@ -228,7 +229,7 @@ function serveLibrary() {
     http.get('/api/catalog/artists/:key', () =>
       HttpResponse.json({
         mediaKey: RADIOHEAD,
-        mbid: 'a74b1b7f-71a5-4011-9441-d0b5e4122711',
+        id: RADIOHEAD_ID,
         name: 'Radiohead',
         type: 'Group',
         country: 'GB',
@@ -244,19 +245,19 @@ function serveLibrary() {
         },
         similarArtists: [
           {
-            mbid: '11111111-1111-4111-8111-111111111111',
+            id: 'mb-11111111-1111-4111-8111-111111111111',
             deezerId: '42',
             name: 'Portishead',
             imageUrl: null,
             thumbnailUrl: null,
           },
-          { mbid: null, deezerId: '43', name: 'Unmatched artist', imageUrl: null, thumbnailUrl: null },
+          { id: null, deezerId: '43', name: 'Unmatched artist', imageUrl: null, thumbnailUrl: null },
         ],
         albums: artistReleases,
         essentialAlbums: [artistReleases[1], artistReleases[0]],
         topTracks: [
           {
-            mediaKey: `musicbrainz:recording:${AIRBAG}`,
+            mediaKey: `airmeta:song:${AIRBAG}`,
             title: 'Airbag',
             artist: 'Radiohead',
             durationMs: 284000,
@@ -266,7 +267,7 @@ function serveLibrary() {
             thumbnailUrl: 'https://caa/airbag-250.jpg',
           },
           ...Array.from({ length: 6 }, (_, index) => ({
-            mediaKey: `musicbrainz:recording:d1000000-0000-4000-8000-00000000000${index}`,
+            mediaKey: `airmeta:song:mb-d1000000-0000-4000-8000-00000000000${index}`,
             title: `Top song ${index + 1}`,
             artist: 'Radiohead',
             durationMs: null,
@@ -278,8 +279,8 @@ function serveLibrary() {
         ],
         members: [
           {
-            mediaKey: `musicbrainz:artist:${THOM_ID}`,
-            mbid: THOM_ID,
+            mediaKey: `airmeta:artist:${THOM_ID}`,
+            id: THOM_ID,
             name: 'Thom Yorke',
             beginYear: null,
             endYear: null,
@@ -488,7 +489,7 @@ describe('Music', () => {
     const tracks = await screen.findByRole('region', { name: 'Track list' })
     await within(tracks).findByText('Paranoid Android')
     fireEvent.click(within(tracks).getAllByRole('button', { name: 'Save' })[1])
-    await waitFor(() => expect(likes).toEqual(['musicbrainz:recording:t2']))
+    await waitFor(() => expect(likes).toEqual(['airmeta:song:am-t2']))
 
     await act(() => router.navigate('/music/saved?view=songs'))
     const saved = await screen.findByRole('region', { name: 'Songs' })
@@ -508,7 +509,7 @@ describe('Music', () => {
           request: null,
           follow: null,
           heldAlbum: null,
-          tracks: [{ ...okTracks[0], recordingKey: `musicbrainz:recording:${AIRBAG}` }, okTracks[1]],
+          tracks: [{ ...okTracks[0], songKey: `airmeta:song:${AIRBAG}` }, okTracks[1]],
           artistAlbums: [album(okKey, 'OK Computer'), album(kidAKey, 'Kid A')],
           savedAlbumKeys: [],
           favoriteKeys: [],
@@ -541,7 +542,7 @@ describe('Music', () => {
     fireEvent.click(within(top).getByRole('button', { name: 'Get Top song 1' }))
     await waitFor(() =>
       expect(asked).toEqual([
-        expect.objectContaining({ mediaKey: 'musicbrainz:recording:d1000000-0000-4000-8000-000000000000' }),
+        expect.objectContaining({ mediaKey: 'airmeta:song:mb-d1000000-0000-4000-8000-000000000000' }),
       ]),
     )
     fireEvent.click(within(top).getByRole('button', { name: 'Show more' }))
@@ -589,7 +590,7 @@ describe('Music', () => {
     const similar = screen.getByRole('region', { name: 'Similar artists' })
     expect(within(similar).getAllByRole('link', { name: 'Portishead' })[0]).toHaveAttribute(
       'href',
-      '/music/artists/11111111-1111-4111-8111-111111111111',
+      '/music/artists/mb-11111111-1111-4111-8111-111111111111',
     )
   })
 
@@ -619,8 +620,8 @@ describe('Music', () => {
     server.use(
       http.get('/api/catalog/artists/:key', () =>
         HttpResponse.json({
-          mediaKey: `musicbrainz:artist:${THOM_ID}`,
-          mbid: THOM_ID,
+          mediaKey: `airmeta:artist:${THOM_ID}`,
+          id: THOM_ID,
           name: 'Thom Yorke',
           type: 'Person',
           country: 'GB',
@@ -636,15 +637,15 @@ describe('Music', () => {
           groups: [
             {
               mediaKey: RADIOHEAD,
-              mbid: RADIOHEAD_ID,
+              id: RADIOHEAD_ID,
               name: 'Radiohead',
               beginYear: null,
               endYear: null,
               ended: false,
             },
             {
-              mediaKey: 'musicbrainz:artist:9055fca5-69bc-4d47-b569-ab2012a19565',
-              mbid: '9055fca5-69bc-4d47-b569-ab2012a19565',
+              mediaKey: 'airmeta:artist:mb-9055fca5-69bc-4d47-b569-ab2012a19565',
+              id: 'mb-9055fca5-69bc-4d47-b569-ab2012a19565',
               name: 'The Smile',
               beginYear: null,
               endYear: null,
@@ -662,7 +663,7 @@ describe('Music', () => {
     expect(screen.getByRole('link', { name: 'Radiohead' })).toHaveAttribute('href', `/music/artists/${RADIOHEAD_ID}`)
     expect(screen.getByRole('link', { name: 'The Smile' })).toHaveAttribute(
       'href',
-      '/music/artists/9055fca5-69bc-4d47-b569-ab2012a19565',
+      '/music/artists/mb-9055fca5-69bc-4d47-b569-ab2012a19565',
     )
   })
 
@@ -699,7 +700,7 @@ describe('Music', () => {
   it('finds artists and songs in search, to follow and to get [spec: music/discover/search]', async () => {
     serveLibrary()
     const asked: unknown[] = []
-    const recording = 'musicbrainz:recording:9a1c0ef2-0000-4000-8000-000000000001'
+    const recording = 'airmeta:song:mb-9a1c0ef2-0000-4000-8000-000000000001'
     server.use(
       globalSearchHandler({
         artists: [
@@ -723,7 +724,7 @@ describe('Music', () => {
             coverUrl: 'https://cdn/ok-computer.jpg',
           },
           {
-            mediaKey: 'musicbrainz:recording:9a1c0ef2-0000-4000-8000-000000000002',
+            mediaKey: 'airmeta:song:mb-9a1c0ef2-0000-4000-8000-000000000002',
             title: 'Unfiled Demo',
             artists: ['Radiohead'],
             durationMs: null,
@@ -815,7 +816,7 @@ describe('Music', () => {
     const unfollowed: string[] = []
     let follows = [
       artistFollow(RADIOHEAD, 'Radiohead', { mode: 'notify', newCount: 2 }),
-      artistFollow('musicbrainz:artist:b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d', 'The Beatles', { scope: 'all' }),
+      artistFollow('airmeta:artist:mb-b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d', 'The Beatles', { scope: 'all' }),
     ]
     server.use(
       http.get('/api/subscriptions', ({ request }) => {
@@ -850,7 +851,7 @@ describe('Music', () => {
     serveLibrary()
     const standalone = {
       ...track(AIRBAG, okKey, 1, 'Airbag'),
-      recordingKey: `musicbrainz:recording:${AIRBAG}`,
+      songKey: `airmeta:song:${AIRBAG}`,
       albumKey: null,
       artistKey: null,
       trackNumber: null,
@@ -868,7 +869,7 @@ describe('Music', () => {
                 ...standalone,
                 id: 'untagged',
                 title: 'Untitled',
-                recordingKey: `musicbrainz:recording:${BLUE}`,
+                songKey: `airmeta:song:${BLUE}`,
                 albumTitle: null,
               },
             ],
@@ -895,7 +896,7 @@ describe('Music', () => {
       expect(saved).toMatchObject([
         {
           track: {
-            mediaKey: standalone.recordingKey,
+            mediaKey: standalone.songKey,
             externalId: AIRBAG,
             release: null,
             artists: ['Radiohead'],
@@ -979,10 +980,7 @@ function serveCharts() {
           : 'album'
       const items =
         params.chart === 'albums-top' && genre === '0'
-          ? [
-              chartItem('album', 1, 'OK Computer', { pageKey: `musicbrainz:release-group:${OK}`, held: true }),
-              chartItem('album', 2, 'In Rainbows'),
-            ]
+          ? [chartItem('album', 1, 'OK Computer', { pageKey: okKey, held: true }), chartItem('album', 2, 'In Rainbows')]
           : [chartItem(kind, 3, `${params.chart} ${genre}`)]
       return HttpResponse.json({
         items: items.map((item, index) => ({ rank: index + 1, item })),
@@ -1281,12 +1279,12 @@ describe('Music → Discover', () => {
 })
 
 describe('Music addresses', () => {
-  const PARANOID = '2321576e-141e-4a00-b403-bfd8da62b17c'
-  const LUCKY = '5ad8c5a1-0000-4000-8000-000000000002'
-  const EDITION = '9f2c1bd6-0000-4000-8000-000000000003'
+  const PARANOID = 'mb-2321576e-141e-4a00-b403-bfd8da62b17c'
+  const LUCKY = 'mb-5ad8c5a1-0000-4000-8000-000000000002'
+  const EDITION = 'mb-9f2c1bd6-0000-4000-8000-000000000003'
   const SPOTIFY_ID = '6LgJvl0Xdtc73RJ1mmpotq'
-  const paranoidKey = `musicbrainz:recording:${PARANOID}`
-  const luckyKey = `musicbrainz:recording:${LUCKY}`
+  const paranoidKey = `airmeta:song:${PARANOID}`
+  const luckyKey = `airmeta:song:${LUCKY}`
 
   function serveSongs() {
     const asked: unknown[] = []
@@ -1298,11 +1296,11 @@ describe('Music addresses', () => {
           artistAlbums: [],
           savedAlbumKeys: [],
           favoriteKeys: [],
-          tracks: params.key === paranoidKey ? [{ ...okTracks[1], recordingKey: paranoidKey }] : [],
+          tracks: params.key === paranoidKey ? [{ ...okTracks[1], songKey: paranoidKey }] : [],
         }),
       ),
       http.get('/api/music-library/tracks', () =>
-        HttpResponse.json(paged({ items: [{ ...okTracks[1], recordingKey: paranoidKey }] })),
+        HttpResponse.json(paged({ items: [{ ...okTracks[1], songKey: paranoidKey }] })),
       ),
       http.get('/api/catalog/albums/:key', () =>
         HttpResponse.json(
@@ -1316,12 +1314,13 @@ describe('Music addresses', () => {
         HttpResponse.json({
           ...catalogAlbum(OK, 'OK Computer', []).preferredEdition,
           mediaKey: params.key,
-          mbid: EDITION,
         }),
       ),
       http.get('/api/catalog/recordings/:key', ({ params }) =>
         HttpResponse.json({
           mediaKey: params.key,
+          idAliases: [],
+          musicbrainzRecording: null,
           title: params.key === paranoidKey ? 'Paranoid Android' : 'Lucky',
           artists: [{ id: RADIOHEAD_ID, name: 'Radiohead', joinPhrase: '' }],
           durationMs: params.key === paranoidKey ? 387000 : 259000,
@@ -1329,7 +1328,7 @@ describe('Music addresses', () => {
           albumEditions: [],
           album: {
             mediaKey: okKey,
-            releaseGroupMbid: OK,
+            albumId: OK,
             title: 'OK Computer',
             primaryType: 'Album',
             releaseYear: '1997',
@@ -1351,7 +1350,7 @@ describe('Music addresses', () => {
     return { asked }
   }
 
-  it('links each chart entry straight to its page by its MusicBrainz id, else by its source id [spec: music/discover/chart-entries-link-directly]', async () => {
+  it('links each chart entry straight to its page by its AirMeta id, else by its source id [spec: music/discover/chart-entries-link-directly]', async () => {
     serveLibrary()
     serveSongs()
     const SONG_ID = '4GvJskA0Jn4NorP2YWxuaf'
@@ -1361,7 +1360,7 @@ describe('Music addresses', () => {
       chartItem('track', 3, 'Creep', {
         provider: 'kworb',
         mediaKey: 'kworb:track:3',
-        pageKey: `musicbrainz:recording:${EDITION}`,
+        pageKey: `airmeta:song:${EDITION}`,
       }),
       chartItem('track', 4, 'Unmatched', {
         provider: 'kworb',
@@ -1410,7 +1409,7 @@ describe('Music addresses', () => {
     )
   })
 
-  it('opens albums, songs and artists at their MusicBrainz id [spec: music/discover/one-address]', async () => {
+  it('opens albums, songs and artists at their AirMeta id [spec: music/discover/one-address]', async () => {
     serveLibrary()
     const { asked } = serveSongs()
     server.use(
@@ -1472,7 +1471,57 @@ describe('Music addresses', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Radiohead' })).toBeInTheDocument()
   })
 
-  it("opens music MusicBrainz does not know yet by its service's id [spec: music/discover/not-yet-in-musicbrainz]", async () => {
+  it('moves an old MusicBrainz address to its AirMeta id [spec: music/discover/one-address]', async () => {
+    serveLibrary()
+    serveSongs()
+    const { router } = renderApp(`/music/albums/${OK.slice(3)}?view=tracks`, { role: 'user' })
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/music/albums/${OK}`))
+    expect(router.state.location.search).toBe('?view=tracks')
+    expect(await screen.findByRole('heading', { level: 1, name: 'OK Computer' })).toBeInTheDocument()
+
+    await act(() => router.navigate(`/music/songs/${PARANOID.slice(3)}`))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/music/songs/${PARANOID}`))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Paranoid Android' })).toBeInTheDocument()
+
+    await act(() => router.navigate(`/music/artists/${RADIOHEAD_ID.slice(3)}`))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/music/artists/${RADIOHEAD_ID}`))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Radiohead' })).toBeInTheDocument()
+  })
+
+  it('moves to the id AirMeta answers when it knows the music under another id [spec: music/discover/one-address]', async () => {
+    serveLibrary()
+    serveSongs()
+    const MERGED = 'am-01a27b53-b461-7caa-a89c-92572d2c3d23'
+    server.use(
+      http.get('/api/catalog/recordings/:key', () =>
+        HttpResponse.json({
+          mediaKey: paranoidKey,
+          idAliases: [MERGED],
+          musicbrainzRecording: PARANOID.slice(3),
+          title: 'Paranoid Android',
+          artists: [{ id: RADIOHEAD_ID, name: 'Radiohead', joinPhrase: '' }],
+          durationMs: 387000,
+          isrcs: [],
+          albumEditions: [],
+          album: null,
+          links: {},
+        }),
+      ),
+    )
+    const { router } = renderApp(`/music/albums/${MERGED}`, { role: 'user' })
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/music/albums/${OK}`))
+    expect(await screen.findByRole('heading', { level: 1, name: 'OK Computer' })).toBeInTheDocument()
+
+    await act(() => router.navigate(`/music/songs/${MERGED}`))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/music/songs/${PARANOID}`))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Paranoid Android' })).toBeInTheDocument()
+
+    await act(() => router.navigate(`/music/artists/${MERGED}`))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/music/artists/${RADIOHEAD_ID}`))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Radiohead' })).toBeInTheDocument()
+  })
+
+  it("opens music AirMeta has not identified yet by its service's id [spec: music/discover/not-yet-in-musicbrainz]", async () => {
     serveLibrary()
     serveSongs()
     server.use(
@@ -1481,7 +1530,7 @@ describe('Music addresses', () => {
         if (params.source === 'deezer')
           return HttpResponse.json({
             ...item,
-            musicbrainz: { recording: PARANOID, releaseGroup: OK, artist: RADIOHEAD_ID },
+            airmeta: { song: PARANOID, album: OK, artist: RADIOHEAD_ID },
             title: 'Paranoid Android',
             artist: 'Radiohead',
             sourceUrl: `https://www.deezer.com/${params.type}/${params.id}`,
@@ -1489,7 +1538,7 @@ describe('Music addresses', () => {
         if (params.source === 'spotify')
           return HttpResponse.json({
             ...item,
-            musicbrainz: null,
+            airmeta: null,
             title: 'Unreleased Demo',
             artist: 'Radiohead',
             sourceUrl: `https://open.spotify.com/${params.type}/${params.id}`,
@@ -1504,7 +1553,7 @@ describe('Music addresses', () => {
     const { router } = renderApp(`/music/songs/spotify-${SPOTIFY_ID}`, { role: 'user' })
     expect(await screen.findByRole('heading', { level: 1, name: 'Unreleased Demo' })).toBeInTheDocument()
     expect(screen.getByText('Radiohead')).toBeInTheDocument()
-    expect(screen.getByText("MusicBrainz doesn't know it yet, so it can't be got and has no page here.")).toBeVisible()
+    expect(screen.getByText("AirMeta hasn't identified it yet, so it can't be got and has no page here.")).toBeVisible()
     expect(screen.getByRole('link', { name: 'Open on Spotify' })).toHaveAttribute(
       'href',
       `https://open.spotify.com/track/${SPOTIFY_ID}`,

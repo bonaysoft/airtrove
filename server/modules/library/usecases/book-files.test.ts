@@ -19,7 +19,7 @@ const book = testMediaKinds.book
 afterEach(() => vi.restoreAllMocks())
 beforeEach(() => getBook.mockClear())
 
-const BOOK_KEY = 'openlibrary:work:OL17267881W'
+const BOOK_KEY = 'airmeta:book:ol-OL17267881W'
 const links = {
   fileContent: (id: string) => `/api/book-library/files/${id}/content`,
   fileDownload: (id: string) => `/api/book-library/files/${id}/content?download=1`,
@@ -269,8 +269,8 @@ describe('book index', () => {
     })
   })
 
-  it('files a book by its ISBN with its card on the item, read once', async () => {
-    const mediaKey = 'isbn:book:9787536692930'
+  it('files a book AirMeta composed without Open Library with its card on the item, read once', async () => {
+    const mediaKey = 'airmeta:book:am-01a27b62-3357-7afc-a8f4-40381b5ded59'
     const { deps, file } = fakeDeps()
     const jobs: (() => Promise<void>)[] = []
     const fixture = {
@@ -375,13 +375,13 @@ describe('book index', () => {
     expect(memberState.marks.get('reader')?.get(ebookItem)?.playedAt).toBeNull()
     expect(memberState.marks.get('reader')?.get(audiobookItem)?.playedAt).toBe(2)
     expect((await getLibraryBook(deps, 'other', BOOK_KEY, links))?.book.progress).toEqual([])
-    expect(await getLibraryBook(deps, 'reader', 'openlibrary:work:OL1W', links)).toBeNull()
+    expect(await getLibraryBook(deps, 'reader', 'airmeta:book:ol-OL1W', links)).toBeNull()
 
     await expect(
       saveBookProgress(deps, 'reader', BOOK_KEY, 'audiobook', { fileId: epub.id, location: '1', fraction: 0 }),
     ).rejects.toBeInstanceOf(ResourceConflictError)
     await expect(
-      saveBookProgress(deps, 'reader', 'openlibrary:work:OL1W', 'ebook', {
+      saveBookProgress(deps, 'reader', 'airmeta:book:ol-OL1W', 'ebook', {
         fileId: epub.id,
         location: '1',
         fraction: 0,

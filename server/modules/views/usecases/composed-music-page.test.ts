@@ -3,13 +3,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { readMusicPageState } from './composed-pages'
 import type { Deps } from './deps'
 
-const id = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
-const artist = `musicbrainz:artist:${id}`
-const album = `musicbrainz:release-group:${id}`
-const song = `musicbrainz:recording:${id}`
-const alias = 'musicbrainz:release-group:a74b1b7f-71a5-4011-9441-d0b5e4122712'
-const other = 'musicbrainz:release-group:00000000-0000-4000-8000-000000000001'
-const played = 'musicbrainz:release-group:00000000-0000-4000-8000-000000000002'
+const id = 'mb-a74b1b7f-71a5-4011-9441-d0b5e4122711'
+const artist = `airmeta:artist:${id}`
+const album = `airmeta:album:${id}`
+const song = `airmeta:song:${id}`
+const alias = 'airmeta:album:am-01a27b53-b461-7116-80c0-6fa0d937f9f4'
+const other = 'airmeta:album:mb-00000000-0000-4000-8000-000000000001'
+const played = 'airmeta:album:mb-00000000-0000-4000-8000-000000000002'
 const links = { trackStream: (id: string) => `/stream/${id}` }
 
 function fixture() {
@@ -21,7 +21,7 @@ function fixture() {
     {
       id: 'file',
       createdAt: 0,
-      recordingKey: song,
+      songKey: song,
       discNumber: 1,
       trackNumber: 1,
       format: 'flac',
@@ -87,7 +87,7 @@ describe('music detail member state', () => {
     f.listForRequester.mockResolvedValueOnce([])
     await expect(readMusicPageState(f.deps, 'member', song, undefined, undefined, links)).resolves.toMatchObject({
       request: null,
-      tracks: [{ recordingKey: song }],
+      tracks: [{ songKey: song }],
       artistAlbums: [],
       savedAlbumKeys: [],
       favoriteKeys: [],
@@ -105,7 +105,7 @@ describe('music detail member state', () => {
       heldAlbum: null,
       artistAlbums: [{ mediaKey: album }],
       savedAlbumKeys: [alias, other],
-      tracks: [{ id: 'file', recordingKey: song, albumKey: album }],
+      tracks: [{ id: 'file', songKey: song, albumKey: album }],
       favoriteKeys: [],
     })
     expect(f.entries).not.toHaveBeenCalled()
@@ -115,7 +115,7 @@ describe('music detail member state', () => {
 function songRecord(mediaKey: string) {
   return {
     id: 'song-item',
-    provider: 'musicbrainz',
+    provider: 'airmeta',
     externalId: mediaKey,
     mediaKey,
     title: 'Song',
@@ -124,6 +124,6 @@ function songRecord(mediaKey: string) {
     coverUrl: null,
     durationMs: null,
     held: true,
-    musicbrainz: { status: 'matched', recordingKey: mediaKey, albumKey: null },
+    identity: { status: 'matched', songKey: mediaKey, albumKey: null },
   }
 }

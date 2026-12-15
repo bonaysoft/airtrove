@@ -23,6 +23,7 @@ describe('composed authors', () => {
     ['openlibrary', 'https://openlibrary.org/authors/OL1A'],
   ])('maps a composed profile with a %s biography [spec: books/author-page]', async (source, url) => {
     const { deps, fetcher } = fixture({
+      airmetaId: 'am-01a27b53-b461-7116-80c0-6fa0d937f9f4',
       id: 'douban:123',
       name: 'Author',
       alternateNames: [],
@@ -32,7 +33,7 @@ describe('composed authors', () => {
       biography: { summary: 'Biography', url },
     })
     expect(await getBookAuthor(deps, 'douban-123', 'zh')).toMatchObject({
-      id: 'douban-123',
+      id: 'am-01a27b53-b461-7116-80c0-6fa0d937f9f4',
       biography: { text: 'Biography', url, source },
     })
     expect(fetcher).toHaveBeenCalledTimes(1)
@@ -41,17 +42,27 @@ describe('composed authors', () => {
 
   it('reads author works in one page [spec: books/author-by-id, books/airmeta-author-works]', async () => {
     const { deps, fetcher } = fixture({
-      items: [bookWork({ work: null, doubanIds: ['123'], isbnCount: 10 })],
+      items: [
+        bookWork({
+          airmetaId: 'am-01a27b53-b461-7116-80c0-6fa0d937f9f5',
+          work: null,
+          doubanIds: ['123'],
+          isbnCount: 10,
+        }),
+        bookWork({ airmetaId: null, work: null, doubanIds: ['456'] }),
+      ],
       pagination: { page: 2, pageSize: 10, total: 20, totalPages: 2 },
     })
     expect(await listBookAuthorWorks(deps, 'douban-123', 2, 60)).toMatchObject({
       pageSize: 10,
-      results: [{ mediaKey: 'doubanbook:book:123', isbnCount: 10 }],
+      results: [{ mediaKey: 'airmeta:book:am-01a27b53-b461-7116-80c0-6fa0d937f9f5', isbnCount: 10 }],
     })
     expect(fetcher).toHaveBeenCalledTimes(1)
     expect(String(fetcher.mock.calls[0][0])).toContain(
       '/api/book/authors/douban%3A123/works?page=2&pageSize=50&orderBy=popularity+desc',
     )
     expect(() => listBookAuthorWorks(deps, 'bad', 1, 20)).toThrow('Unsupported book author')
+    await listBookAuthorWorks(deps, 'ol-OL1A', 1, 20)
+    expect(String(fetcher.mock.calls[1][0])).toContain('/api/book/authors/ol-OL1A/works?')
   })
 })

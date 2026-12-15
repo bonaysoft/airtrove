@@ -63,7 +63,7 @@ describe('requests', () => {
       retryAt: first.createdAt + 7 * 24 * 60 * 60 * 1000,
       message: expect.stringContaining('1 movie request for this week'),
     })
-    await expect(createRequest(deps, alice, { mediaKey: 'openlibrary:work:OL1W' })).rejects.toMatchObject({
+    await expect(createRequest(deps, alice, { mediaKey: 'airmeta:book:ol-OL1W' })).rejects.toMatchObject({
       kind: 'book',
       limit: 0,
       retryAt: null,
@@ -84,9 +84,9 @@ describe('requests', () => {
         request_policy: { autoApprove: false, weeklyQuotas: { movie: null, tv: null, music: 1, book: null } },
       },
     })
-    await createRequest(deps, alice, { mediaKey: 'musicbrainz:recording:a74b1b7f-71a5-4011-9441-d0b5e4122711' })
+    await createRequest(deps, alice, { mediaKey: 'airmeta:song:mb-a74b1b7f-71a5-4011-9441-d0b5e4122711' })
     await expect(
-      createRequest(deps, alice, { mediaKey: 'musicbrainz:release-group:b84b1b7f-71a5-4011-9441-d0b5e4122712' }),
+      createRequest(deps, alice, { mediaKey: 'airmeta:album:mb-b84b1b7f-71a5-4011-9441-d0b5e4122712' }),
     ).rejects.toMatchObject({ kind: 'music', limit: 1 })
     expect((await getOwnRequestPolicy(deps, alice, Date.now())).weeklyQuotas.music).toMatchObject({ remaining: 0 })
   })
@@ -156,9 +156,9 @@ describe('requests', () => {
   it('refuses an artist or an author, which is followed, not requested [spec: follows/unfollow-withdraws-requests]', async () => {
     const { deps } = createDeps()
     await expect(
-      createRequest(deps, alice, { mediaKey: 'musicbrainz:artist:a74b1b7f-71a5-4011-9441-d0b5e4122711' }),
+      createRequest(deps, alice, { mediaKey: 'airmeta:artist:mb-a74b1b7f-71a5-4011-9441-d0b5e4122711' }),
     ).rejects.toThrow('An artist is followed, not requested.')
-    await expect(createRequest(deps, alice, { mediaKey: 'openlibrary:author:OL31353A' })).rejects.toThrow(
+    await expect(createRequest(deps, alice, { mediaKey: 'airmeta:author:ol-OL31353A' })).rejects.toThrow(
       'An author is followed, not requested.',
     )
   })
@@ -168,26 +168,26 @@ describe('requests', () => {
     const season = await createRequest(deps, alice, { mediaKey: 'tmdb:tv:81723', seasonNumber: 3 })
     expect(season).toMatchObject({ itemType: 'Season', kind: 'tv', mediaKey: 'tmdb:tv:81723', seasonNumber: 3 })
     const album = await createRequest(deps, alice, {
-      mediaKey: 'musicbrainz:release-group:b1392450-e666-3926-a536-22c65f834433',
+      mediaKey: 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433',
       subscriptionId: 'follow-1',
     })
     expect(album).toMatchObject({ itemType: 'MusicAlbum', kind: 'music', subscriptionId: 'follow-1' })
     const song = await createRequest(deps, alice, {
-      mediaKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111',
+      mediaKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111',
     })
     expect(song).toMatchObject({
       itemType: 'Audio',
       kind: 'music',
-      mediaKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111',
+      mediaKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111',
       subscriptionId: null,
     })
-    const book = await createRequest(deps, bob, { mediaKey: 'openlibrary:work:OL27448W' })
+    const book = await createRequest(deps, bob, { mediaKey: 'airmeta:book:ol-OL27448W' })
     expect(book).toMatchObject({ itemType: 'Book', kind: 'book', bookFormat: null })
-    const audiobook = await createRequest(deps, bob, { mediaKey: 'openlibrary:work:OL27448W', bookFormat: 'audiobook' })
+    const audiobook = await createRequest(deps, bob, { mediaKey: 'airmeta:book:ol-OL27448W', bookFormat: 'audiobook' })
     expect(audiobook).toMatchObject({
       itemType: 'AudioBook',
       kind: 'book',
-      mediaKey: 'openlibrary:work:OL27448W',
+      mediaKey: 'airmeta:book:ol-OL27448W',
       bookFormat: 'audiobook',
     })
     expect(new Set([season, album, song, book, audiobook].map((request) => request.itemId)).size).toBe(5)

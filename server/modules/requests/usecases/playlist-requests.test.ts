@@ -28,10 +28,10 @@ function song(n: number, overrides: Partial<SongRecord> = {}): SongRecord {
     coverUrl: null,
     durationMs: null,
     held: false,
-    musicbrainz: {
+    identity: {
       status: 'matched',
-      recordingKey: `musicbrainz:recording:${n}`,
-      albumKey: `musicbrainz:release-group:${n}`,
+      songKey: `airmeta:song:mb-${n}`,
+      albumKey: `airmeta:album:mb-${n}`,
     },
     ...overrides,
   }
@@ -57,31 +57,57 @@ function fixture(songs: SongRecord[], asked: string[] = [], ownerUserId = member
 describe('requesting a playlist [spec: music/playlists/request-missing]', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('requests each matched song the library lacks once, keeping its track, and leaves the others', async () => {
+  it('requests each identified song the library lacks once, keeping its track, and leaves the others', async () => {
     const { deps, setFulfilment } = fixture(
       [
         song(1),
         song(1, { id: 'track-1-again' }),
         song(2, { held: true }),
-        song(3, { musicbrainz: { status: 'not_found', recordingKey: null, albumKey: null } }),
+        song(3, { identity: { status: 'not_found', songKey: null, albumKey: null } }),
         song(4),
         song(5),
       ],
-      ['musicbrainz:recording:4'],
+      ['airmeta:song:mb-4'],
     )
 
     await expect(requestPlaylist(deps, member, 'list-1')).resolves.toEqual({ requested: 2, remaining: 0 })
     expect(vi.mocked(createRequest).mock.calls.map(([, actor, input]) => [actor, input])).toEqual([
-      [
-        member,
-        { mediaKey: 'musicbrainz:recording:1', albumKey: 'musicbrainz:release-group:1', sourceTrackId: 'track-1' },
-      ],
-      [
-        member,
-        { mediaKey: 'musicbrainz:recording:5', albumKey: 'musicbrainz:release-group:5', sourceTrackId: 'track-5' },
-      ],
+      [member, { mediaKey: 'airmeta:song:mb-1', albumKey: 'airmeta:album:mb-1', sourceTrackId: 'track-1' }],
+      [member, { mediaKey: 'airmeta:song:mb-5', albumKey: 'airmeta:album:mb-5', sourceTrackId: 'track-5' }],
     ])
     expect(setFulfilment).toHaveBeenCalledTimes(2)
+  })
+
+  it('requests every missing song as the member, whether or not MusicBrainz holds it', async () => {
+    const composed = (n: number) =>
+      song(n, {
+        identity: {
+          status: 'matched',
+          songKey: `airmeta:song:am-01a27b53-b461-7caa-a89c-0000000000${n}`,
+          albumKey: 'airmeta:album:am-01a27b53-b461-7116-80c0-6fa0d937f9f4',
+        },
+      })
+    const many = [
+      song(1, { held: true }),
+      composed(10),
+      song(2),
+      { ...composed(11), held: true },
+      ...Array.from({ length: SONGS_REQUESTED_PER_CALL }, (_, index) => composed(20 + index)),
+    ]
+    const { deps } = fixture(many)
+
+    await expect(requestPlaylist(deps, member, 'list-1')).resolves.toEqual({
+      requested: SONGS_REQUESTED_PER_CALL,
+      remaining: 2,
+    })
+    const asked = vi.mocked(createRequest).mock.calls.map(([, actor, input]) => [actor, input.mediaKey])
+    expect(asked.slice(0, 2)).toEqual([
+      [member, 'airmeta:song:am-01a27b53-b461-7caa-a89c-000000000010'],
+      [member, 'airmeta:song:mb-2'],
+    ])
+    expect(asked.every(([actor]) => actor === member)).toBe(true)
+    expect(asked.map(([, key]) => key)).not.toContain('airmeta:song:mb-1')
+    expect(asked.map(([, key]) => key)).not.toContain('airmeta:song:am-01a27b53-b461-7caa-a89c-000000000011')
   })
 
   it('makes at most a call’s worth of requests and says how many are left', async () => {

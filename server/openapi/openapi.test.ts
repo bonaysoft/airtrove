@@ -168,8 +168,22 @@ describe('resource OpenAPI contract', () => {
     expect(parameter(paths['/catalog/books/{mediaKey}'].get, 'mediaKey').schema).toEqual({
       type: 'string',
       minLength: 1,
-      pattern: '^(?:openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$',
+      pattern:
+        '^(?:airmeta:book:[a-z]{2}-[A-Za-z0-9-]{1,64}|openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$',
     })
+    for (const [path, kind] of [
+      ['/catalog/books/{mediaKey}/editions', 'book'],
+      ['/catalog/albums/{mediaKey}', 'album'],
+      ['/catalog/recordings/{mediaKey}', 'song'],
+      ['/catalog/artists/{mediaKey}', 'artist'],
+    ] as const) {
+      expect(parameter(paths[path].get, 'mediaKey').schema.pattern).toBe(
+        `^airmeta:${kind}:[a-z]{2}-[A-Za-z0-9-]{1,64}$`,
+      )
+    }
+    expect(parameter(paths['/catalog/album-editions/{mediaKey}'].get, 'mediaKey').schema.pattern).toMatch(
+      /^\^musicbrainz:release:/,
+    )
 
     expect(parameter(paths['/catalog/books'].get, 'q').required).toBe(false)
     expect(paths['/catalog/books'].get.description).toMatch(/exactly one of q, subject or author/)

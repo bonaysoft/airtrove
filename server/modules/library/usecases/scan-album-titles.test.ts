@@ -4,8 +4,8 @@ import { rankScanAlbums } from './named-scan-candidates'
 
 const album = (mbid: string, title: string, artist: string) =>
   ({
-    mediaKey: `musicbrainz:release-group:${mbid}`,
-    releaseGroupMbid: mbid,
+    mediaKey: `airmeta:album:mb-${mbid}`,
+    albumId: `mb-${mbid}`,
     title,
     names: [{ value: title, primary: true }],
     artist,

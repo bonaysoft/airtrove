@@ -9,7 +9,8 @@ export interface AlbumTrack {
   discNumber: number
   trackNumber: number
   title: string
-  recordingKey: string | null
+  songKey: string | null
+  musicbrainzRecording?: string | null
   durationMs: number | null
 }
 
@@ -136,9 +137,7 @@ function pickTrack(
     recording &&
     named.length === 0 &&
     matchTrackName({ title, artists, positionMatched: false }, { title: recording.title })
-  const matching = (numbered || alias ? tracks : named).filter(
-    (track) => !recording || track.recordingKey === recording.key,
-  )
+  const matching = (numbered || alias ? tracks : named).filter((track) => !recording || track.songKey === recording.key)
   const candidates = !numbered && matching.length === 1 ? matching : matching.filter(atPosition)
   return candidates.length === 1 ? candidates[0]! : null
 }

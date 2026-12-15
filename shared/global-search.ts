@@ -52,10 +52,7 @@ const people = z.object({
 })
 const music = z.object({
   mediaKey: string,
-  provider: z.literal('musicbrainz'),
-  resourceType: z.enum(['release-group', 'release']),
-  mbid: string,
-  releaseGroupMbid: string,
+  albumId: string,
   title: string,
   artist: nullableString,
   artists: z.array(z.object({ id: nullableString, name: string, joinPhrase: string })),

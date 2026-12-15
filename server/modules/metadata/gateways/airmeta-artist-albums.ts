@@ -1,4 +1,4 @@
-import { buildMusicBrainzMediaKey } from '@shared/media-key'
+import { airMetaKey } from '@shared/media-key'
 import { z } from 'zod'
 import type { ArtistAlbumsProvider } from '../ports'
 import { MusicProviderError } from '../ports'
@@ -9,8 +9,9 @@ import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
 const nullableUrl = z.string().url().nullable()
 const discography = readsAirMeta<components['schemas']['ArtistAlbums']>()(
   z.object({
+    requestedId: z.string(),
     artist: z.object({
-      mbid: z.string().uuid(),
+      airmetaId: z.string().nullable(),
       name: z.string(),
       imageUrl: nullableUrl,
       deezerId: z.string().nullable(),
@@ -18,7 +19,7 @@ const discography = readsAirMeta<components['schemas']['ArtistAlbums']>()(
     items: z
       .array(
         z.object({
-          releaseGroup: z.string().uuid(),
+          airmetaId: z.string().nullable(),
           title: z.string(),
           aliases: musicBrainzAliases,
           disambiguation: z.string().nullable(),
@@ -44,8 +45,8 @@ export function createAirMetaArtistAlbums(
   fetchImpl: typeof fetch = fetch,
 ): ArtistAlbumsProvider {
   return {
-    async read(mbid) {
-      const url = new URL(`/api/music/artists/${encodeURIComponent(mbid)}/albums`, origin)
+    async read(artistId) {
+      const url = new URL(`/api/music/artists/${encodeURIComponent(artistId)}/albums`, origin)
       const response = await fetchImpl(url, {
         headers: { Accept: 'application/json' },
         signal: AbortSignal.timeout(15_000),
@@ -60,39 +61,38 @@ export function createAirMetaArtistAlbums(
         )
       }
       const parsed = discography.safeParse(await response.json().catch(() => null))
-      if (!parsed.success || parsed.data.artist.mbid.toLowerCase() !== mbid.toLowerCase())
+      if (!parsed.success || parsed.data.requestedId !== artistId)
         throw new MusicProviderError('Invalid artist albums response', 502, 'ARTIST_ALBUMS_FAILED')
       const { artist, items } = parsed.data
       return {
         name: artist.name,
         photoUrl: artist.imageUrl,
-        albums: items.map((item) => ({
-          mediaKey: buildMusicBrainzMediaKey('release-group', item.releaseGroup),
-          provider: 'musicbrainz',
-          resourceType: 'release-group',
-          mbid: item.releaseGroup,
-          releaseGroupMbid: item.releaseGroup,
-          title: item.title,
-          names: namesWithAliases([], item.aliases),
-          artist: item.artist,
-          artists: [],
-          firstReleaseDate: item.firstReleaseDate,
-          releaseDate: item.firstReleaseDate,
-          releaseYear: item.firstReleaseDate?.slice(0, 4) ?? null,
-          country: null,
-          primaryType: item.primaryType,
-          secondaryTypes: item.secondaryTypes,
-          appearance: item.appearance,
-          listenCount: item.listenCount,
-          disambiguation: item.disambiguation,
-          coverArt: {
-            frontUrl: item.imageUrl,
-            frontThumbnailUrl: item.thumbnailUrl ?? item.imageUrl,
-            backUrl: null,
-            backThumbnailUrl: null,
-          },
-          fallbackImageUrl: item.fallbackImageUrl,
-        })),
+        albums: items
+          .flatMap(({ airmetaId, ...item }) => (airmetaId ? [{ ...item, airmetaId }] : []))
+          .map((item) => ({
+            mediaKey: airMetaKey('album', item.airmetaId),
+            albumId: item.airmetaId,
+            title: item.title,
+            names: namesWithAliases([], item.aliases),
+            artist: item.artist,
+            artists: [],
+            firstReleaseDate: item.firstReleaseDate,
+            releaseDate: item.firstReleaseDate,
+            releaseYear: item.firstReleaseDate?.slice(0, 4) ?? null,
+            country: null,
+            primaryType: item.primaryType,
+            secondaryTypes: item.secondaryTypes,
+            appearance: item.appearance,
+            listenCount: item.listenCount,
+            disambiguation: item.disambiguation,
+            coverArt: {
+              frontUrl: item.imageUrl,
+              frontThumbnailUrl: item.thumbnailUrl ?? item.imageUrl,
+              backUrl: null,
+              backThumbnailUrl: null,
+            },
+            fallbackImageUrl: item.fallbackImageUrl,
+          })),
       }
     },
   }

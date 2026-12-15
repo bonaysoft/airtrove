@@ -3,14 +3,14 @@ import { getMusicSourceItem } from './music-source-items'
 
 describe('a music service item by its id there', () => {
   it('gives what AirMeta knows, with its page on the service', async () => {
-    const match = vi.fn(async () => [{ musicbrainz: null, title: 'Demo', artist: 'Radiohead' }])
+    const match = vi.fn(async () => [{ airmeta: null, title: 'Demo', artist: 'Radiohead' }])
     await expect(
       getMusicSourceItem({ musicIds: { match } }, 'spotify', 'track', '6LgJvl0Xdtc73RJ1mmpotq'),
     ).resolves.toEqual({
       source: 'spotify',
       type: 'track',
       id: '6LgJvl0Xdtc73RJ1mmpotq',
-      musicbrainz: null,
+      airmeta: null,
       title: 'Demo',
       artist: 'Radiohead',
       sourceUrl: 'https://open.spotify.com/track/6LgJvl0Xdtc73RJ1mmpotq',

@@ -15,8 +15,10 @@ import { sessionCookie, sessionInsert } from './sessions'
 const CREDENTIALS_SECRET = '0123456789abcdef0123456789abcdef'
 const RESOURCE_REF_SECRET = 'fedcba9876543210fedcba9876543210'
 const MOCK_S3_ORIGIN = 'https://s3.book-index.test'
-const BOOK_KEY = 'openlibrary:work:OL17267881W'
-const LACKING_KEY = 'isbn:book:9787309188189'
+const BOOK_ID = 'ol-OL17267881W'
+const BOOK_KEY = `airmeta:book:${BOOK_ID}`
+const LACKING_ID = 'am-7f1c2a4e-9b3d-4c5a-8e6f-0a1b2c3d4e5f'
+const LACKING_KEY = `airmeta:book:${LACKING_ID}`
 
 const testEnv = {
   ...env,
@@ -58,24 +60,27 @@ function stubUpstreams(bookStatus?: number) {
     if (url.pathname.startsWith('/api/book/works/')) {
       if (bookStatus) return new Response(null, { status: bookStatus, headers: { 'Retry-After': '30' } })
       const id = decodeURIComponent(url.pathname.split('/').at(-1) ?? '')
-      if (id === 'isbn:9787309188189') {
+      if (id === LACKING_ID) {
         return Response.json(
           bookWork({
+            airmetaId: LACKING_ID,
             work: null,
             requestedId: id,
             title: '身体与命运',
-            authors: [{ id: null, name: '王兴' }],
+            isbns13: ['9787309188189'],
+            authors: [{ airmetaId: null, id: null, name: '王兴' }],
             firstPublishYear: 2025,
           }),
         )
       }
-      if (id === 'OL17267881W') {
+      if (id === BOOK_ID) {
         return Response.json(
           bookWork({
-            work: id,
+            airmetaId: BOOK_ID,
+            work: 'OL17267881W',
             requestedId: id,
             title: 'The Three-Body Problem',
-            authors: [{ id: 'OL7313085A', name: 'Liu Cixin' }],
+            authors: [{ airmetaId: 'ol-OL7313085A', id: 'OL7313085A', name: 'Liu Cixin' }],
             firstPublishYear: 2008,
             subjects: ['Science fiction', 'Fiction'],
           }),
@@ -342,7 +347,7 @@ describe('book library', { timeout: 30_000 }, () => {
     expect(epub.downloadUrl).toBe(`https://app.test/api/book-library/files/${epub.id}/content?download=1`)
 
     expect((await apiFetch('/api/book-library/books')).status).toBe(401)
-    const missing = await apiFetch(`/api/book-library/books/${encodeURIComponent('openlibrary:work:OL1W')}`, {
+    const missing = await apiFetch(`/api/book-library/books/${encodeURIComponent('airmeta:book:ol-OL1W')}`, {
       cookie: reader.cookie,
     })
     expect(missing.status).toBe(404)
@@ -435,7 +440,7 @@ describe('book library', { timeout: 30_000 }, () => {
     instance.ws.close(1000, 'done')
   })
 
-  it('gets, files and reads a book Open Library does not hold under its ISBN', async () => {
+  it('gets, files and reads a book Open Library does not hold under its AirMeta id', async () => {
     const { openLibraryRequests } = stubUpstreams()
     const instance = await configureInstance()
     const reader = await signIn('book-lacking', 'user')

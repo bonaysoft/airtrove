@@ -8,7 +8,7 @@ import { expect, prepareNodeDownloads, type Rig, type Seeder, seed, test, type V
 const RELEASE_GROUP = 'b1392450-e666-3926-a536-22c65f834433'
 const RELEASE = '0b6b4ba0-d36f-47bd-b4ea-6a5b91842d29'
 const ARTIST = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
-const ALBUM_KEY = `musicbrainz:release-group:${RELEASE_GROUP}`
+const ALBUM_KEY = `airmeta:album:mb-${RELEASE_GROUP}`
 const TRACK_FILE = 'track02.flac'
 const FILED_TRACK = '02 - Paranoid Android.flac'
 const TRACK_SECONDS = 40
@@ -90,16 +90,18 @@ async function startOutsideServices(
         items: [{ id: 'musicbrainz', name: 'MusicBrainz', basePath: '/api/mirrors/musicbrainz' }],
       })
     }
-    if (path === `/api/music/albums/${RELEASE_GROUP}`) {
+    if (path === `/api/music/albums/mb-${RELEASE_GROUP}`) {
       const edition = { mbid: RELEASE, title: 'OK Computer', date: '1997-05-21', country: null, status: 'Official' }
       return json(200, {
-        requestedId: RELEASE_GROUP,
+        airmetaId: `mb-${RELEASE_GROUP}`,
+        identity: { id: `mb-${RELEASE_GROUP}`, aliases: [] },
+        requestedId: `mb-${RELEASE_GROUP}`,
         releaseGroup: RELEASE_GROUP,
         title: 'OK Computer',
         aliases: [],
         disambiguation: null,
         artist: 'Radiohead',
-        artists: [{ mbid: ARTIST, name: 'Radiohead', joinPhrase: '' }],
+        artists: [{ airmetaId: `mb-${ARTIST}`, name: 'Radiohead', joinPhrase: '' }],
         firstReleaseDate: '1997-05-21',
         primaryType: 'Album',
         secondaryTypes: [],
@@ -114,6 +116,7 @@ async function startOutsideServices(
             title: 'Airbag',
             length: 284000,
             recording: '11111111-1111-4111-8111-111111111111',
+            airmetaId: 'mb-11111111-1111-4111-8111-111111111111',
           },
           {
             position: 2,
@@ -121,6 +124,7 @@ async function startOutsideServices(
             title: 'Paranoid Android',
             length: TRACK_SECONDS * 1000,
             recording: '22222222-2222-4222-8222-222222222222',
+            airmetaId: 'mb-22222222-2222-4222-8222-222222222222',
           },
         ],
         imageUrl: null,
@@ -188,6 +192,7 @@ test('a member gets an album, it downloads into the library and plays in the min
   const { api } = await prepareNodeDownloads(page, stack, rig, outside.origin, 'Music E2E')
 
   await page.goto(`/music/albums/${RELEASE_GROUP}`)
+  await expect(page).toHaveURL(new RegExp(`/music/albums/mb-${RELEASE_GROUP}$`))
   await expect(page.getByRole('heading', { level: 1, name: 'OK Computer' })).toBeVisible()
   await page.getByRole('button', { name: 'Request', exact: true }).click()
   await expect

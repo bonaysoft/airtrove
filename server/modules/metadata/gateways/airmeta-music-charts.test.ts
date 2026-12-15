@@ -12,13 +12,14 @@ const artist = {
   artist: 'Radiohead',
   imageUrl,
   musicbrainz: { artist: 'mbid', releaseGroup: null, recording: null },
+  airmeta: { artist: 'mb-mbid', album: null, song: null },
 }
 
 describe('AirMeta charts', () => {
   it('reads the selected Deezer artist chart with its photos and links [spec: music/discover/charts-by-genre]', async () => {
     const fetch = vi.fn(async () =>
       Response.json({
-        items: [artist, { ...artist, id: '400', artist: null, musicbrainz: null, imageUrl: null }],
+        items: [artist, { ...artist, id: '400', artist: null, musicbrainz: null, airmeta: null, imageUrl: null }],
         pagination: { page: 2, pageSize: 20, total: 25, totalPages: 2 },
       }),
     )
@@ -27,7 +28,7 @@ describe('AirMeta charts', () => {
       await deezer.chart({ kind: 'artists', genreId: 152, page: 2, pageSize: 20, language: 'zh-CN' }),
     ).toMatchObject({
       results: [
-        { title: 'Radiohead', artist: null, pageKey: 'musicbrainz:artist:mbid', thumbnailUrl: imageUrl },
+        { title: 'Radiohead', artist: null, pageKey: 'airmeta:artist:mb-mbid', thumbnailUrl: imageUrl },
         { title: '400', pageKey: 'deezer:artist:400', thumbnailUrl: null },
       ],
       page: 2,
@@ -70,12 +71,13 @@ describe('AirMeta charts', () => {
     const fetch = vi.fn(async () =>
       Response.json({
         items: [
-          { ...artist, source: 'spotify', type: 'track', standing: { days: 2 }, musicbrainz: null },
+          { ...artist, source: 'spotify', type: 'track', standing: { days: 2 }, musicbrainz: null, airmeta: null },
           {
             ...artist,
             source: 'listenbrainz',
             type: 'album',
             musicbrainz: null,
+            airmeta: null,
             releaseDate: '2025-03-01',
             releaseType: 'ep',
             releaseMbid: '399',
@@ -103,6 +105,23 @@ describe('AirMeta charts', () => {
       [new URL('/api/music/charts/spotify-songs?country=jp&page=1&pageSize=20', origin), expect.any(Object)],
       [new URL('/api/music/charts/listenbrainz-albums?range=all_time&page=1&pageSize=20', origin), expect.any(Object)],
     ])
+  })
+
+  it('opens a chart entry at its AirMeta page, and an unidentified ListenBrainz song at the AirMeta song of its recording', async () => {
+    const recording = 'BB417A2D-761D-4BE5-B8B2-6445F1237844'
+    const fetch = vi.fn(async () =>
+      Response.json({
+        items: [
+          { ...artist, type: 'album', airmeta: { artist: 'mb-mbid', album: 'am-1', song: null } },
+          { ...artist, source: 'listenbrainz', type: 'track', id: recording, musicbrainz: null, airmeta: null },
+        ],
+        pagination: { page: 1, total: 2, totalPages: 1 },
+      }),
+    )
+    const { listenBrainz } = createAirMetaMusicCharts(origin, fetch)
+    expect(await listenBrainz.chart({ range: 'all_time', kind: 'tracks', page: 1, pageSize: 20 })).toMatchObject({
+      results: [{ pageKey: 'airmeta:album:am-1' }, { pageKey: `airmeta:song:mb-${recording.toLowerCase()}` }],
+    })
   })
 
   it('maps Apple album names and Deezer placeholders', async () => {

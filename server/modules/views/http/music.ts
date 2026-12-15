@@ -7,7 +7,7 @@ import {
   readMusicAlbum,
   readMusicRecording,
 } from '@server/modules/metadata'
-import { buildMusicBrainzMediaKey, parseMusicBrainzArtistKey, parseMusicBrainzMediaKey } from '@shared/media-key'
+import { type AirMetaKind, airMetaIdOf, airMetaKey, parseEditionKey } from '@shared/media-key'
 import { isMusicSourceId } from '@shared/music-source'
 import type { MusicAlbumDetails } from '@shared/types/metadata'
 import { MUSIC_ID_SOURCES, MUSIC_ID_TYPES } from '@shared/types/metadata'
@@ -42,17 +42,21 @@ const albumQuery = paging
     (value) => value.q || value.artist || value.title || value.genre || value.year,
     'At least one album search field is required',
   )
-const keySchema = (type: 'release-group' | 'release' | 'recording') =>
+const keySchema = (kind: AirMetaKind) =>
   z
     .string()
     .trim()
-    .refine((value) => parseMusicBrainzMediaKey(value)?.resourceType === type, `A ${type} identifier is required`)
-const albumParams = z.object({ mediaKey: keySchema('release-group') })
+    .refine((value) => airMetaIdOf(value, kind) !== null, `An AirMeta ${kind} identifier is required`)
+const editionKeySchema = z
+  .string()
+  .trim()
+  .refine((value) => parseEditionKey(value) !== null, 'An album edition identifier is required')
+const albumParams = z.object({ mediaKey: keySchema('album') })
 const albumView = z.object({
   edition: z.enum(['embed', 'link']).default('embed'),
   include: z.literal('artist-albums').optional(),
 })
-const editionParams = z.object({ mediaKey: keySchema('release') })
+const editionParams = z.object({ mediaKey: editionKeySchema })
 const discParams = editionParams.extend({ discNumber: z.coerce.number().int().positive() })
 const trackParams = discParams.extend({ trackNumber: z.coerce.number().int().positive() })
 
@@ -211,32 +215,20 @@ export function registerMusicRoutes(routes: Hono<ViewsEnv>) {
     },
   )
 
-  routes.get(
-    '/artists/:mediaKey',
-    zValidator(
-      'param',
-      z.object({
-        mediaKey: z
-          .string()
-          .trim()
-          .refine((value) => parseMusicBrainzArtistKey(value) !== null, 'An artist identifier is required'),
-      }),
-    ),
-    async (c) => {
-      try {
-        const mediaKey = c.req.valid('param').mediaKey
-        const artist = await getMusicArtistPage(c.get('deps'), mediaKey, c.get('principal').userId)
-        return c.json({
-          ...artist,
-          links: { self: catalogHref(c, `/artists/${encodeURIComponent(mediaKey)}`) },
-          albums: artist.albums.map((album) => catalogItem(c, album)),
-          essentialAlbums: artist.essentialAlbums?.map((album) => catalogItem(c, album)),
-        })
-      } catch (error) {
-        return musicProviderErrorResponse(c, error)
-      }
-    },
-  )
+  routes.get('/artists/:mediaKey', zValidator('param', z.object({ mediaKey: keySchema('artist') })), async (c) => {
+    try {
+      const mediaKey = c.req.valid('param').mediaKey
+      const artist = await getMusicArtistPage(c.get('deps'), mediaKey, c.get('principal').userId)
+      return c.json({
+        ...artist,
+        links: { self: catalogHref(c, `/artists/${encodeURIComponent(mediaKey)}`) },
+        albums: artist.albums.map((album) => catalogItem(c, album)),
+        essentialAlbums: artist.essentialAlbums?.map((album) => catalogItem(c, album)),
+      })
+    } catch (error) {
+      return musicProviderErrorResponse(c, error)
+    }
+  })
 
   routes.get('/music-source-items/:source/:type/:id', zValidator('param', sourceItemParams), async (c) => {
     try {
@@ -248,29 +240,25 @@ export function registerMusicRoutes(routes: Hono<ViewsEnv>) {
     }
   })
 
-  routes.get(
-    '/recordings/:mediaKey',
-    zValidator('param', z.object({ mediaKey: keySchema('recording') })),
-    async (c) => {
-      try {
-        const item = await readMusicRecording(c.get('deps'), c.req.valid('param').mediaKey)
-        return c.json({
-          ...item,
-          links: { self: catalogHref(c, `/recordings/${encodeURIComponent(item.mediaKey)}`) },
-          albumEditions: item.albumEditions.map((edition) => ({
-            ...edition,
-            links: { self: catalogHref(c, `/album-editions/${encodeURIComponent(edition.mediaKey)}`) },
-          })),
-          album: item.album && {
-            ...item.album,
-            links: { self: catalogHref(c, `/albums/${encodeURIComponent(item.album.mediaKey)}`) },
-          },
-        })
-      } catch (error) {
-        return musicProviderErrorResponse(c, error)
-      }
-    },
-  )
+  routes.get('/recordings/:mediaKey', zValidator('param', z.object({ mediaKey: keySchema('song') })), async (c) => {
+    try {
+      const item = await readMusicRecording(c.get('deps'), c.req.valid('param').mediaKey)
+      return c.json({
+        ...item,
+        links: { self: catalogHref(c, `/recordings/${encodeURIComponent(item.mediaKey)}`) },
+        albumEditions: item.albumEditions.map((edition) => ({
+          ...edition,
+          links: { self: catalogHref(c, `/album-editions/${encodeURIComponent(edition.mediaKey)}`) },
+        })),
+        album: item.album && {
+          ...item.album,
+          links: { self: catalogHref(c, `/albums/${encodeURIComponent(item.album.mediaKey)}`) },
+        },
+      })
+    } catch (error) {
+      return musicProviderErrorResponse(c, error)
+    }
+  })
 }
 
 async function albumWithRelated(
@@ -300,14 +288,13 @@ function albumRepresentation(
     barcode,
     ...summary
   } = item
-  const albumKey = buildMusicBrainzMediaKey('release-group', item.releaseGroupMbid)
+  const albumKey = airMetaKey('album', item.albumId)
   const edition: CatalogAlbumEdition | null = preferredRelease
     ? {
         ...catalogItem(c, {
           ...summary,
           mediaKey: preferredRelease.mediaKey,
-          resourceType: 'release' as const,
-          mbid: preferredRelease.mbid,
+          resourceType: 'edition' as const,
         }),
         title: preferredRelease.title,
         albumMediaKey: albumKey,
@@ -323,7 +310,7 @@ function albumRepresentation(
         },
       }
     : null
-  if (parseMusicBrainzMediaKey(mediaKey)?.resourceType === 'release') {
+  if (parseEditionKey(mediaKey)) {
     if (!edition) throw new MusicProviderError('Album edition metadata is missing.', 502, 'MUSICBRAINZ_REQUEST_FAILED')
     return edition
   }
@@ -331,8 +318,7 @@ function albumRepresentation(
     ...catalogItem(c, {
       ...summary,
       mediaKey: albumKey,
-      resourceType: 'release-group' as const,
-      mbid: item.releaseGroupMbid,
+      resourceType: 'album' as const,
       releaseDate: item.firstReleaseDate,
       country: null,
     }),
@@ -357,7 +343,7 @@ function albumOverviewRepresentation(c: Context<ViewsEnv>, item: MusicAlbumDetai
   const album = catalogItem(c, { ...summary, releaseDate: item.firstReleaseDate, country: null })
   return {
     ...album,
-    resourceType: 'release-group',
+    resourceType: 'album',
     aliases: [],
     preferredEdition: null,
     links: preferredEditionKey
@@ -393,9 +379,7 @@ function trackRepresentation(
     links: {
       self: `${disc}/tracks/${track.position}`,
       disc,
-      ...(track.recordingMediaKey
-        ? { recording: catalogHref(c, `/recordings/${encodeURIComponent(track.recordingMediaKey)}`) }
-        : {}),
+      ...(track.songKey ? { recording: catalogHref(c, `/recordings/${encodeURIComponent(track.songKey)}`) } : {}),
     },
   }
 }

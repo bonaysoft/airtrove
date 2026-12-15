@@ -5,12 +5,12 @@ import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { AlbumCover } from '@/components/music/music-chrome'
-import { albumPath, artistPath, formatClock } from '@/components/music/music-format'
+import { albumPath, artistPath, formatClock, songPath } from '@/components/music/music-format'
 import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
 import { EmptyList } from '@/components/title/films-chrome'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useMusicPlayer } from '@/contexts/music-player'
-import { useMusicPageState, useMusicRecording } from '@/hooks/use-music-queries'
+import { useCanonicalMusicAddress, useMusicPageState, useMusicRecording } from '@/hooks/use-music-queries'
 import { openExternal } from '@/lib/open-external'
 import { cn } from '@/lib/utils'
 import { AlbumSkeleton, RequestState } from '@/routes/music-album'
@@ -21,6 +21,7 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
   const recording = useMusicRecording(mediaKey)
   const song = recording.data ?? null
   const state = useMusicPageState(song?.mediaKey ?? null, mediaKey).data
+  useCanonicalMusicAddress(mediaKey, song?.mediaKey ?? null, songPath(song?.mediaKey))
   const request = state?.request ?? null
   const held = state?.tracks[0] ?? null
   const player = useMusicPlayer()

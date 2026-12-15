@@ -223,7 +223,7 @@ describe('connector settings', () => {
     const f = fixture([netease])
     const chosen = await choose(f, netease, 'remote-1')
     const other = await f.subscriptions.subscribe(
-      subscriptionRecord({ userId: 'user-1', source: 'artist', sourceKey: 'musicbrainz:artist:1' }),
+      subscriptionRecord({ userId: 'user-1', source: 'artist', sourceKey: 'airmeta:artist:mb-1' }),
     )
 
     await expect(deleteConnector(f.deps, 'user-1', netease.id)).resolves.toBe(true)

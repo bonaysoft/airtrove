@@ -5,7 +5,7 @@ import {
   listLibraryTracks,
   type MusicLibraryLinks,
 } from '@server/modules/library'
-import { parseMusicBrainzArtistKey, parseMusicBrainzMediaKey } from '@shared/media-key'
+import { airMetaIdOf } from '@shared/media-key'
 import type { MusicPageState } from '@shared/types/views'
 import type { ShelfDeps } from './deps'
 import { listFavoriteSongs } from './songs'
@@ -23,8 +23,8 @@ export async function readMusicLibraryState(
   artistKey: string | undefined,
   links: MusicLibraryLinks,
 ): Promise<MusicLibraryPageState> {
-  const artist = Boolean(parseMusicBrainzArtistKey(mediaKey))
-  const song = parseMusicBrainzMediaKey(mediaKey)?.resourceType === 'recording'
+  const artist = airMetaIdOf(mediaKey, 'artist') !== null
+  const song = airMetaIdOf(mediaKey, 'song') !== null
   const album = !artist && !song
   const keys = [mediaKey, ...(requestedKey ? [requestedKey] : [])]
   const [held, recordings, library, savedAlbums, favorites] = await Promise.all([

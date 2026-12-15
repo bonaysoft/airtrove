@@ -54,11 +54,8 @@ export interface BookDiscoveryInput {
 
 export interface MusicTrackSearchItem {
   mediaKey: string
-  provider: 'musicbrainz'
-  resourceType: 'recording'
-  recordingMbid: string | null
+  resourceType: 'song'
   releaseMediaKey: string
-  releaseMbid: string
   title: string
   artist: string | null
   artists: MusicArtistCredit[]
@@ -90,7 +87,7 @@ export interface MusicSourceItem {
   source: MusicIdSource
   type: MusicIdType
   id: string
-  musicbrainz: { recording: string | null; releaseGroup: string | null; artist: string | null } | null
+  airmeta: { song: string | null; album: string | null; artist: string | null } | null
   title: string | null
   artist: string | null
   sourceUrl: string
@@ -98,7 +95,9 @@ export interface MusicSourceItem {
 
 export interface CatalogAlbumEdition extends MusicAlbumSearchItem {
   relatedAlbums?: MusicArtistDetails['albums']
-  resourceType: 'release'
+  resourceType: 'edition'
+  idAliases: string[]
+  musicbrainzReleaseGroup: string | null
   albumMediaKey: string
   aliases: MusicAlias[]
   formats: string[]
@@ -111,7 +110,9 @@ export interface CatalogAlbumEdition extends MusicAlbumSearchItem {
 export interface CatalogAlbum extends MusicAlbumSearchItem {
   degraded?: boolean
   relatedAlbums?: MusicArtistDetails['albums']
-  resourceType: 'release-group'
+  resourceType: 'album'
+  idAliases: string[]
+  musicbrainzReleaseGroup: string | null
   aliases: MusicAlias[]
   preferredEdition: CatalogAlbumEdition | null
   links: Record<string, string>

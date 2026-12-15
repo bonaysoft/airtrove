@@ -19,14 +19,16 @@ function fixture(body: unknown) {
   return { deps, fetcher, url: () => new URL(String(fetcher.mock.calls[0][0])) }
 }
 
+const douban = 'am-01a27b53-b461-7116-80c0-6fa0d937f9f4'
+
 describe('composed books', () => {
   it('renders composed search cards in one read [spec: books/search-in-chinese]', async () => {
     const coverUrl = 'https://img1.doubanio.com/view/subject/l/public/a.jpg'
     const { deps, fetcher, url } = fixture({
       items: [
         bookWork({ localizedTitle: '沙丘', coverUrl }),
-        bookWork({ work: null, doubanId: '123' }),
-        bookWork({ work: null }),
+        bookWork({ airmetaId: douban, work: null, doubanId: '123' }),
+        bookWork({ airmetaId: null, work: null }),
       ],
       pagination: { page: 1, pageSize: 40, total: null, totalPages: null },
     })
@@ -35,10 +37,10 @@ describe('composed books', () => {
     ).toMatchObject([
       {
         title: '沙丘',
-        mediaKey: 'openlibrary:work:OL1W',
+        mediaKey: 'airmeta:book:ol-OL1W',
         coverUrl: `/api/book-covers/douban?url=${encodeURIComponent(coverUrl)}`,
       },
-      { mediaKey: 'doubanbook:book:123' },
+      { mediaKey: `airmeta:book:${douban}` },
     ])
     expect(fetcher).toHaveBeenCalledTimes(1)
     expect(url().pathname).toBe('/api/book/works')
@@ -91,16 +93,16 @@ describe('composed books', () => {
 
   it('keeps Douban rows and the composed Google Books rating in one read', async () => {
     const { deps, url, fetcher } = fixture({
-      items: [bookWork(), bookWork({ work: null, doubanId: '123' })],
+      items: [bookWork(), bookWork({ airmetaId: douban, work: null, doubanId: '123' })],
       pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
     })
     expect((await searchBooks(deps, '沙丘', 1, 20)).results.map(({ mediaKey }) => mediaKey)).toEqual([
-      'openlibrary:work:OL1W',
-      'doubanbook:book:123',
+      'airmeta:book:ol-OL1W',
+      `airmeta:book:${douban}`,
     ])
     expect(url().searchParams.has('exclude')).toBe(false)
     fetcher.mockResolvedValueOnce(Response.json(bookWork({ rating: { value: 4, count: 5, source: 'googlebooks' } })))
-    expect((await getBook(deps, 'openlibrary:work:OL1W')).rating).toEqual({
+    expect((await getBook(deps, 'airmeta:book:ol-OL1W')).rating).toEqual({
       value: 4,
       votes: 5,
       scale: 5,
@@ -110,12 +112,25 @@ describe('composed books', () => {
     expect(new URL(String(fetcher.mock.calls[1][0])).searchParams.has('exclude')).toBe(false)
   })
 
-  it('keeps the Douban address of a work Open Library does not know [spec: books/not-in-open-library]', async () => {
-    const { deps, url } = fixture(bookWork({ work: null, requestedId: 'douban:123', isbns13: ['9780140328721'] }))
+  it('answers an old Douban address with its AirMeta book, aliases and source', async () => {
+    const { deps, url } = fixture(
+      bookWork({
+        airmetaId: douban,
+        work: null,
+        doubanId: '123',
+        requestedId: 'douban:123',
+        identity: { aliases: ['douban:123'] },
+        isbns13: ['9780140328721'],
+      }),
+    )
     expect(await getBook(deps, 'doubanbook:book:123')).toMatchObject({
-      mediaKey: 'doubanbook:book:123',
+      mediaKey: `airmeta:book:${douban}`,
+      workKey: `airmeta:book:${douban}`,
+      idAliases: ['douban:123'],
+      source: { provider: 'doubanbook', url: 'https://book.douban.com/subject/123/' },
       isbnCandidates: ['9780140328721'],
     })
+    expect(url().pathname).toBe('/api/book/works/douban%3A123')
     expect(url().searchParams.has('exclude')).toBe(false)
   })
 
@@ -128,8 +143,9 @@ describe('composed books', () => {
         originalTitle: 'Dune',
         coverUrl: 'https://covers.test/1.jpg',
         authors: [
-          { id: 'OL1A', name: 'Frank Herbert', doubanId: '42' },
-          { id: 'OL2A', name: null },
+          { airmetaId: 'ol-OL1A', id: 'OL1A', name: 'Frank Herbert', doubanId: '42' },
+          { airmetaId: 'ol-OL2A', id: 'OL2A', name: null },
+          { airmetaId: null, id: null, name: 'Unknown' },
         ],
         isbns13: [isbn],
         isbnCount: 12,
@@ -138,11 +154,11 @@ describe('composed books', () => {
       }),
     )
     expect(await getBook(deps, `isbn:book:${isbn}`, 'zh')).toMatchObject({
-      mediaKey: 'openlibrary:work:OL1W',
+      mediaKey: 'airmeta:book:ol-OL1W',
       title: '沙丘',
       isbnCandidates: [isbn],
       isbnCount: 12,
-      authorIds: ['OL1A', 'douban-42', 'OL2A'],
+      authorIds: ['ol-OL1A', 'ol-OL2A'],
       rating: { value: 9, votes: 87, scale: 10 },
     })
     expect(fetcher).toHaveBeenCalledTimes(1)
@@ -151,10 +167,18 @@ describe('composed books', () => {
     expect(await getBookEdition(deps, isbn)).toMatchObject({ editionKey: 'openlibrary:edition:OL2M' })
   })
 
-  it('keeps the alias address of an unmatched book [spec: books/not-in-open-library]', async () => {
-    const { deps } = fixture(bookWork({ work: null, requestedId: 'douban:123' }))
-    expect(await getBook(deps, 'doubanbook:book:123')).toMatchObject({ mediaKey: 'doubanbook:book:123', workKey: null })
+  it('reads an old Open Library address as its AirMeta book, and refuses a book AirMeta has not identified', async () => {
+    const { deps, fetcher, url } = fixture(bookWork({ identity: { aliases: ['OL1W'] } }))
+    expect(await getBook(deps, 'openlibrary:work:OL1W')).toMatchObject({
+      mediaKey: 'airmeta:book:ol-OL1W',
+      idAliases: ['OL1W'],
+      source: { provider: 'openlibrary', url: 'https://openlibrary.org/works/OL1W' },
+    })
+    expect(url().pathname).toBe('/api/book/works/OL1W')
+    fetcher.mockResolvedValueOnce(Response.json(bookWork({ airmetaId: null, work: null, requestedId: 'douban:9' })))
+    await expect(getBook(deps, 'doubanbook:book:9')).rejects.toMatchObject({ status: 404 })
     await expect(getBook(deps, 'tmdb:movie:1')).rejects.toMatchObject({ status: 400 })
+    await expect(getBook(deps, 'airmeta:album:ol-OL1W')).rejects.toMatchObject({ status: 400 })
   })
 
   it.each([
@@ -163,21 +187,21 @@ describe('composed books', () => {
     [502, 502],
   ])('preserves book errors (%s)', async (status, mapped) => {
     const { deps, fetcher } = fixture(new Response('error', { status }))
-    await expect(getBook(deps, 'openlibrary:work:OL1W')).rejects.toMatchObject({ status: mapped })
+    await expect(getBook(deps, 'airmeta:book:ol-OL1W')).rejects.toMatchObject({ status: mapped })
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
   it('reports transport failures as book provider errors', async () => {
     const { deps, fetcher } = fixture(null)
     fetcher.mockRejectedValueOnce(new Error('connection lost'))
-    await expect(getBook(deps, 'openlibrary:work:OL1W')).rejects.toMatchObject({ status: 502 })
+    await expect(getBook(deps, 'airmeta:book:ol-OL1W')).rejects.toMatchObject({ status: 502 })
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
   it('propagates AirMeta busy and malformed responses', async () => {
     const { deps, fetcher } = fixture(new Response(null, { status: 429, headers: { 'Retry-After': '90' } }))
-    await expect(getBook(deps, 'openlibrary:work:OL1W')).rejects.toMatchObject({ retryAfterSeconds: 90 })
+    await expect(getBook(deps, 'airmeta:book:ol-OL1W')).rejects.toMatchObject({ retryAfterSeconds: 90 })
     expect(fetcher).toHaveBeenCalledTimes(1)
-    await expect(getBook(fixture({}).deps, 'openlibrary:work:OL1W')).rejects.toMatchObject({ status: 502 })
+    await expect(getBook(fixture({}).deps, 'airmeta:book:ol-OL1W')).rejects.toMatchObject({ status: 502 })
   })
 })

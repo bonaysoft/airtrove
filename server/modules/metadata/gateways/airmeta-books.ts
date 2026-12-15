@@ -1,4 +1,4 @@
-import { buildMediaKey, parseMediaKey } from '@shared/media-key'
+import { airMetaIdOf, airMetaKey, buildMediaKey, parseMediaKey } from '@shared/media-key'
 import { z } from 'zod'
 import { type BookProvider, BookProviderError, type ComposedBookResponses, type ComposedBooks } from '../ports'
 import { catalogNames } from './airmeta-names'
@@ -8,12 +8,14 @@ const nullableText = z.string().nullable()
 const nullableNumber = z.number().nullable()
 const strings = z.array(z.string())
 const author = z.object({
+  airmetaId: nullableText,
   id: nullableText,
   name: nullableText,
   names: catalogNames,
   doubanId: nullableText.optional(),
 })
 const listItem = z.object({
+  airmetaId: nullableText,
   work: nullableText,
   doubanId: nullableText.optional(),
   doubanIds: strings.optional(),
@@ -35,6 +37,7 @@ export const bookPageSchema = z.object({
 const pageSchema = bookPageSchema
 const workSchema = listItem.extend({
   requestedId: z.string(),
+  identity: z.object({ aliases: strings }).nullish(),
   degraded: z.boolean(),
   originalTitle: nullableText,
   description: nullableText,
@@ -57,6 +60,7 @@ const workSchema = listItem.extend({
 })
 
 const authorSchema = z.object({
+  airmetaId: z.string(),
   id: z.string(),
   name: z.string(),
   alternateNames: z.array(z.string()),
@@ -80,13 +84,14 @@ const editionItem = z.object({
   language: nullableText,
 })
 const editionDetails = z.object({
+  airmetaId: nullableText,
   edition: z.string(),
   work: nullableText,
   title: z.string(),
   subtitle: nullableText,
   description: nullableText,
   names: catalogNames,
-  authors: z.array(z.object({ id: z.string(), name: z.string(), names: catalogNames })),
+  authors: z.array(z.object({ airmetaId: nullableText, name: z.string(), names: catalogNames })),
   subjects: strings,
   firstPublishYear: nullableNumber,
   coverUrl: nullableText,
@@ -101,12 +106,11 @@ const editionPage = z.object({
   pagination: z.object({ page: z.number(), total: z.number(), totalPages: z.number() }),
 })
 
-const bookKey = (resourceType: 'work' | 'edition', id: string) =>
-  buildMediaKey({ provider: 'openlibrary', resourceType, id })
+const editionKey = (id: string) => buildMediaKey({ provider: 'openlibrary', resourceType: 'edition', id })
 
 function editionSummary(item: z.infer<typeof editionItem> & { languages?: string[]; isbns13?: string[] }) {
   return {
-    mediaKey: bookKey('edition', item.key),
+    mediaKey: editionKey(item.key),
     openLibraryId: item.key,
     title: item.title,
     publishYear: item.year,
@@ -153,14 +157,15 @@ export function createAirMetaBooks(
         throw new BookProviderError('Invalid book edition identifier', 400)
       const book = await read(editionDetails, `editions/${encodeURIComponent(key.id)}`)
       const editions = book.editions.map(editionSummary)
+      const authorRefs = book.authors.map(({ airmetaId, name, names }) => ({ id: airmetaId, name, names }))
       return {
         mediaKey,
         title: book.title,
         names: book.names,
         subtitle: book.subtitle,
         authors: book.authors.map(({ name }) => name),
-        authorRefs: book.authors,
-        authorIds: book.authors.map(({ id }) => id),
+        authorRefs,
+        authorIds: authorRefs.flatMap(({ id }) => (id ? [id] : [])),
         languages: book.languages,
         firstPublishYear: book.firstPublishYear,
         coverUrl: book.coverUrl,
@@ -170,7 +175,7 @@ export function createAirMetaBooks(
         description: book.description,
         subjects: book.subjects,
         covers: book.coverUrl ? [{ url: book.coverUrl, size: 'large', source: 'openlibrary' }] : [],
-        workKey: book.work ? bookKey('work', book.work) : null,
+        workKey: book.airmetaId ? airMetaKey('book', book.airmetaId) : null,
         editionKey: mediaKey,
         editions,
         pageCount: book.pages,
@@ -178,11 +183,10 @@ export function createAirMetaBooks(
       }
     },
     async editions(mediaKey, page, pageSize) {
-      const key = parseMediaKey(mediaKey)
-      if (key?.provider !== 'openlibrary' || key.resourceType !== 'work')
-        throw new BookProviderError('Invalid book work identifier', 400)
+      const id = airMetaIdOf(mediaKey, 'book')
+      if (!id) throw new BookProviderError('Invalid book identifier', 400)
       const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
-      const result = await read(editionPage, `works/${encodeURIComponent(key.id)}/editions`, query)
+      const result = await read(editionPage, `works/${encodeURIComponent(id)}/editions`, query)
       return {
         results: result.items.map(editionSummary),
         page: result.pagination.page,

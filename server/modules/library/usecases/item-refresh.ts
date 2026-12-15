@@ -136,7 +136,10 @@ export async function removeWorks(deps: Pick<LibraryDeps, 'itemCards'>, itemIds:
 }
 
 function kindOf(deps: LibraryDeps, item: DueItem) {
-  const kind = kindOfItem(deps.mediaKinds.library, item.mediaKey)
+  const legacyBook = item.key.type === 'Book' || item.key.type === 'AudioBook'
+  const kind =
+    kindOfItem(deps.mediaKinds.library, item.mediaKey) ??
+    (legacyBook ? deps.mediaKinds.library.find((candidate) => candidate.id === 'book') : null)
   if (!kind) throw new Error(`No media kind reads ${item.mediaKey}`)
   return kind
 }

@@ -668,7 +668,7 @@ export const songMatches = sqliteTable(
     itemId: text('item_id')
       .notNull()
       .references(() => jfMediaItems.id, { onDelete: 'cascade' }),
-    recordingKey: text('recording_key'),
+    songKey: text('recording_key'),
     albumKey: text('album_key'),
     checkedAt: integer('checked_at').notNull(),
     createdAt: integer('created_at').notNull(),
@@ -679,7 +679,7 @@ export const songMatches = sqliteTable(
     uniqueIndex('song_matches_item_live_idx').on(table.itemId).where(sql`${table.deletedAt} IS NULL`),
     index('song_matches_not_found_idx')
       .on(table.checkedAt)
-      .where(sql`${table.recordingKey} IS NULL AND ${table.deletedAt} IS NULL`),
+      .where(sql`${table.songKey} IS NULL AND ${table.deletedAt} IS NULL`),
   ],
 )
 

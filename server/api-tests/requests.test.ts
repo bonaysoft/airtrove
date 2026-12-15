@@ -266,9 +266,9 @@ describe('requests API', () => {
          VALUES (?, ?, 'author', ?, 'request', ?, ?, ?, ?)`,
       ).bind(crypto.randomUUID(), userId, subjectKey, extra.scope, extra.formats, Date.now(), Date.now())
     await env.DB.batch([
-      follow(alice.userId, 'openlibrary:author:OL31353A', { scope: 'new', formats: 'both' }),
-      follow(alice.userId, 'doubanbook:author:4561353', { scope: 'all', formats: 'ebook' }),
-      follow(bob.userId, 'openlibrary:author:OL31353A', { scope: 'new', formats: 'ebook' }),
+      follow(alice.userId, 'airmeta:author:ol-OL31353A', { scope: 'new', formats: 'both' }),
+      follow(alice.userId, 'airmeta:author:am-4561353', { scope: 'all', formats: 'ebook' }),
+      follow(bob.userId, 'airmeta:author:ol-OL31353A', { scope: 'new', formats: 'ebook' }),
     ])
     const authors = async () =>
       (
@@ -280,8 +280,8 @@ describe('requests API', () => {
     expect(
       listed.map((item) => [item.subjectKey, item.subject, item.mode, item.scope, item.bookFormats]).sort(),
     ).toEqual([
-      ['doubanbook:author:4561353', 'author', 'auto', 'all', 'ebook'],
-      ['openlibrary:author:OL31353A', 'author', 'auto', 'new', 'both'],
+      ['airmeta:author:am-4561353', 'author', 'auto', 'all', 'ebook'],
+      ['airmeta:author:ol-OL31353A', 'author', 'auto', 'new', 'both'],
     ])
     const second = await api('/api/subscriptions?subject=author&page=2&pageSize=1', alice)
     expect(second.headers.get('Link')).toContain('page=1&pageSize=1>; rel="prev"')
@@ -290,22 +290,22 @@ describe('requests API', () => {
       items: [expect.objectContaining({ subject: 'author' })],
       pagination: { page: 2, pageSize: 1, totalItems: 2, totalPages: 2 },
     })
-    expect(await (await api('/api/subscriptions/doubanbook:author:4561353', alice)).json()).toMatchObject({
-      subjectKey: 'doubanbook:author:4561353',
+    expect(await (await api('/api/subscriptions/airmeta:author:am-4561353', alice)).json()).toMatchObject({
+      subjectKey: 'airmeta:author:am-4561353',
       scope: 'all',
     })
-    expect((await api('/api/subscriptions/doubanbook:author:4561353', bob)).status).toBe(404)
-    expect((await api('/api/subscriptions/openlibrary:author:OL31353A', alice, { method: 'DELETE' })).status).toBe(204)
-    expect((await authors()).map((item) => item.subjectKey)).toEqual(['doubanbook:author:4561353'])
+    expect((await api('/api/subscriptions/airmeta:author:am-4561353', bob)).status).toBe(404)
+    expect((await api('/api/subscriptions/airmeta:author:ol-OL31353A', alice, { method: 'DELETE' })).status).toBe(204)
+    expect((await authors()).map((item) => item.subjectKey)).toEqual(['airmeta:author:am-4561353'])
     const bobs = (await (await api('/api/subscriptions?subject=author', bob)).json()) as { items: unknown[] }
     expect(bobs.items).toHaveLength(1)
   })
 
   it('unfollowing withdraws the requests the follow made that have not started downloading', async () => {
-    const artist = 'musicbrainz:artist:a74b1b7f-71a5-4011-9441-d0b5e4122711'
+    const artist = 'airmeta:artist:mb-a74b1b7f-71a5-4011-9441-d0b5e4122711'
     const subscriptionId = crypto.randomUUID()
     const now = Date.now()
-    const album = (n: number) => `musicbrainz:release-group:a74b1b7f-71a5-4011-9441-d0b5e41227${10 + n}`
+    const album = (n: number) => `airmeta:album:mb-a74b1b7f-71a5-4011-9441-d0b5e41227${10 + n}`
     const items = await Promise.all([1, 2, 3, 4, 5, 6].map((n) => requestedItemId(album(n), `Album ${n}`)))
     const insert = (
       id: string,
@@ -368,7 +368,7 @@ describe('requests API', () => {
   })
 
   it('an artist or an author is followed, not requested', async () => {
-    for (const mediaKey of ['musicbrainz:artist:a74b1b7f-71a5-4011-9441-d0b5e4122711', 'openlibrary:author:OL31353A']) {
+    for (const mediaKey of ['airmeta:artist:mb-a74b1b7f-71a5-4011-9441-d0b5e4122711', 'airmeta:author:ol-OL31353A']) {
       const response = await request(alice, { mediaKey })
       expect(response.status).toBe(422)
     }
@@ -443,14 +443,17 @@ describe('requests API', () => {
     const deps = createDeps(testEnv)
     const repo = deps.requestsRepo
     const ids = Array.from({ length: 230 }, () => crypto.randomUUID())
-    const keys = ids.map((id) => `musicbrainz:recording:${id}`)
+    const keys = ids.map((id) => `airmeta:song:mb-${id}`)
     const now = Date.now()
     for (const [index, externalId] of ids.entries()) {
       if (index % 50 !== 0) continue
       const [itemId] = await deps.libraryCatalog.describe({
         collection: 'music',
         items: [
-          { key: { type: 'Audio', provider: 'musicbrainz-recording', externalId }, card: { title: `Song ${index}` } },
+          {
+            key: { type: 'Audio', provider: 'airmeta-song', externalId: `mb-${externalId}` },
+            card: { title: `Song ${index}` },
+          },
         ],
       })
       await repo.create({
@@ -842,7 +845,7 @@ describe('requests API', () => {
       alice,
       {
         method: 'POST',
-        body: JSON.stringify({ mediaKey: 'musicbrainz:recording:11111111-1111-1111-1111-111111111111' }),
+        body: JSON.stringify({ mediaKey: 'airmeta:song:mb-11111111-1111-1111-1111-111111111111' }),
       },
       downEnv,
     )
@@ -855,7 +858,7 @@ describe('requests API', () => {
     const book = await api(
       '/api/requests',
       alice,
-      { method: 'POST', body: JSON.stringify({ mediaKey: 'openlibrary:work:OL45804W' }) },
+      { method: 'POST', body: JSON.stringify({ mediaKey: 'airmeta:book:ol-OL45804W' }) },
       downEnv,
     )
     expect(book.status).toBe(502)
@@ -865,7 +868,7 @@ describe('requests API', () => {
     })
 
     const artist = await api(
-      '/api/subscriptions/musicbrainz%3Aartist%3Aa74b1b7f-71a5-4011-9441-d0b5e4122711',
+      '/api/subscriptions/airmeta%3Aartist%3Amb-a74b1b7f-71a5-4011-9441-d0b5e4122711',
       alice,
       { method: 'PUT', body: JSON.stringify({ mode: 'notify' }) },
       downEnv,
@@ -877,7 +880,7 @@ describe('requests API', () => {
     })
 
     const author = await api(
-      '/api/subscriptions/openlibrary%3Aauthor%3AOL31353A',
+      '/api/subscriptions/airmeta%3Aauthor%3Aol-OL31353A',
       alice,
       { method: 'PUT', body: JSON.stringify({ mode: 'notify' }) },
       downEnv,
@@ -897,7 +900,7 @@ describe('requests API', () => {
           alice,
           {
             method: 'POST',
-            body: JSON.stringify({ mediaKey: 'musicbrainz:recording:11111111-1111-1111-1111-111111111111' }),
+            body: JSON.stringify({ mediaKey: 'airmeta:song:mb-11111111-1111-1111-1111-111111111111' }),
           },
           downEnv,
         )
@@ -906,7 +909,7 @@ describe('requests API', () => {
     expect(
       (
         await api(
-          '/api/subscriptions/openlibrary%3Aauthor%3AOL31353A',
+          '/api/subscriptions/airmeta%3Aauthor%3Aol-OL31353A',
           alice,
           { method: 'PUT', body: JSON.stringify({ mode: 'notify' }) },
           downEnv,

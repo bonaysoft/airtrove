@@ -18,9 +18,9 @@ import type {
 } from '@server/modules/shelf'
 import { parseMediaKey } from '@shared/media-key'
 
-type StoredSong = Omit<SongRecord, 'held' | 'musicbrainz'> & {
+type StoredSong = Omit<SongRecord, 'held' | 'identity'> & {
   held: boolean
-  match: { recordingKey: string | null; albumKey: string | null; checkedAt: number } | null
+  match: { songKey: string | null; albumKey: string | null; checkedAt: number } | null
 }
 
 export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, 'provider' | 'externalId'>> = []) {
@@ -30,8 +30,8 @@ export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, '
     const id = input.id ?? `song-${next++}`
     const mediaKey =
       input.mediaKey ??
-      (input.provider === 'musicbrainz'
-        ? `musicbrainz:recording:${input.externalId}`
+      (input.provider === 'airmeta'
+        ? `airmeta:song:${input.externalId}`
         : `${input.provider}:track:${input.externalId}`)
     const stored: StoredSong = {
       id,
@@ -45,8 +45,8 @@ export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, '
       durationMs: input.durationMs ?? null,
       held: input.held ?? false,
       match:
-        input.musicbrainz && input.musicbrainz.status !== 'pending'
-          ? { recordingKey: input.musicbrainz.recordingKey, albumKey: input.musicbrainz.albumKey, checkedAt: 0 }
+        input.identity && input.identity.status !== 'pending'
+          ? { songKey: input.identity.songKey, albumKey: input.identity.albumKey, checkedAt: 0 }
           : null,
     }
     songs.set(id, stored)
@@ -57,15 +57,15 @@ export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, '
     const { match, ...rest } = song
     return {
       ...rest,
-      musicbrainz: match
+      identity: match
         ? {
-            status: match.recordingKey ? 'matched' : 'not_found',
-            recordingKey: match.recordingKey,
+            status: match.songKey ? 'matched' : 'not_found',
+            songKey: match.songKey,
             albumKey: match.albumKey,
           }
         : {
-            status: song.provider === 'musicbrainz' ? 'matched' : 'pending',
-            recordingKey: song.provider === 'musicbrainz' ? song.mediaKey : null,
+            status: song.provider === 'airmeta' ? 'matched' : 'pending',
+            songKey: song.provider === 'airmeta' ? song.mediaKey : null,
             albumKey: null,
           },
     }
@@ -130,8 +130,8 @@ export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, '
   const listedRepo: ListedSongsRepo = {
     async listToMatch(staleBefore, limit) {
       return [...songs.values()]
-        .filter((song) => listedIds.has(song.id) && song.provider !== 'musicbrainz')
-        .filter((song) => !song.match || (song.match.recordingKey === null && song.match.checkedAt <= staleBefore))
+        .filter((song) => listedIds.has(song.id) && song.provider !== 'airmeta')
+        .filter((song) => !song.match || (song.match.songKey === null && song.match.checkedAt <= staleBefore))
         .slice(0, limit)
         .map(toRecord)
     },

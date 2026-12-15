@@ -52,9 +52,9 @@ export function rankScanAlbums(
   guess: StorageScanFileGuess,
   results: readonly MusicAlbumSearchItem[],
 ): StorageScanFileCandidate[] {
-  const albums = new Map(results.map((album) => [album.releaseGroupMbid, album]))
+  const albums = new Map(results.map((album) => [album.albumId, album]))
   const sources = Array.from(albums.values(), (album) => ({
-    id: album.releaseGroupMbid,
+    id: album.albumId,
     title: album.title,
     names: candidateNames(album.names),
     releaseYear: album.releaseYear ? Number(album.releaseYear) : null,

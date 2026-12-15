@@ -3,7 +3,7 @@ import type { MetadataRead } from '../ports'
 import { createAirMetaMusicIds, createAirMetaPlatformTrackIds } from './airmeta-music-ids'
 
 describe("AirMeta's music ids", () => {
-  it('reads /api/lookup/id-mappings for each item in one batch, with the hints it has', async () => {
+  it('reads /api/lookup/id-mappings for each item in one batch, with the hints it has, and answers its AirMeta ids', async () => {
     const batch = vi.fn(async (reads: MetadataRead[]) =>
       [
         {
@@ -13,13 +13,14 @@ describe("AirMeta's music ids", () => {
             type: 'track',
             id: '3135556',
             musicbrainz: { recording: 'r-mbid', releaseGroup: 'g-mbid', artist: 'a-mbid' },
+            airmeta: { song: 'mb-r-mbid', album: 'mb-g-mbid', artist: 'mb-a-mbid' },
             via: 'isrc',
             title: 'Harder, Better, Faster, Stronger',
             artist: 'Daft Punk',
             checkedAt: '2026-12-04T00:00:00Z',
           },
         },
-        { status: 200, body: { musicbrainz: null, title: 'Unknown', artist: null } },
+        { status: 200, body: { musicbrainz: null, airmeta: null, title: 'Unknown', artist: null } },
         { status: 404, body: { type: 'not-found' } },
         { status: 502, body: null },
       ].slice(0, reads.length),
@@ -42,11 +43,11 @@ describe("AirMeta's music ids", () => {
     ])
     expect(matches).toEqual([
       {
-        musicbrainz: { recording: 'r-mbid', releaseGroup: 'g-mbid', artist: 'a-mbid' },
+        airmeta: { song: 'mb-r-mbid', album: 'mb-g-mbid', artist: 'mb-a-mbid' },
         title: 'Harder, Better, Faster, Stronger',
         artist: 'Daft Punk',
       },
-      { musicbrainz: null, title: 'Unknown', artist: null },
+      { airmeta: null, title: 'Unknown', artist: null },
       null,
       undefined,
     ])
@@ -63,15 +64,16 @@ describe("AirMeta's music ids", () => {
   })
 })
 
-describe("AirMeta's catalog ids of a recording [spec: music/get/song-from-source]", () => {
+describe("AirMeta's catalog ids of a song [spec: music/get/song-from-source]", () => {
   const REC = 'bb417a2d-761d-4be5-b8b2-6445f1237844'
+  const SONG = `mb-${REC}`
 
-  it('reads the reverse id mapping of the recording, and keeps each catalog song id it confirmed, in order', async () => {
+  it('reads the reverse id mapping of the AirMeta song, and keeps each catalog song id it confirmed, in order', async () => {
     const batch = vi.fn(async (_reads: MetadataRead[]) => [
       {
         status: 200,
         body: {
-          musicbrainz: { type: 'recording', id: REC },
+          airmeta: { type: 'song', id: SONG },
           sources: {
             netease: {
               state: 'checked',
@@ -91,8 +93,8 @@ describe("AirMeta's catalog ids of a recording [spec: music/get/song-from-source
         },
       },
     ])
-    const tracks = await createAirMetaPlatformTrackIds({ batch }).forRecording(REC)
-    expect(batch.mock.calls[0]?.[0]).toEqual([{ provider: 'ids', path: `musicbrainz/recording/${REC}` }])
+    const tracks = await createAirMetaPlatformTrackIds({ batch }).forSong(SONG)
+    expect(batch.mock.calls[0]?.[0]).toEqual([{ provider: 'ids', path: `airmeta/song/${SONG}` }])
     expect(tracks).toEqual({
       netease: {
         state: 'checked',
@@ -111,8 +113,8 @@ describe("AirMeta's catalog ids of a recording [spec: music/get/song-from-source
       { status: 200, body: { sources: 1 } },
     ]) {
       const ids = createAirMetaPlatformTrackIds({ batch: vi.fn(async () => [result]) })
-      expect(await ids.forRecording(REC)).toBeUndefined()
+      expect(await ids.forSong(SONG)).toBeUndefined()
     }
-    expect(await createAirMetaPlatformTrackIds({ batch: vi.fn(async () => []) }).forRecording(REC)).toBeUndefined()
+    expect(await createAirMetaPlatformTrackIds({ batch: vi.fn(async () => []) }).forSong(SONG)).toBeUndefined()
   })
 })

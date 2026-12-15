@@ -3,7 +3,6 @@ import { MusicProviderError, type RecordingLyricsProvider } from '../ports'
 import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
 
 const answer = z.object({
-  recording: z.string(),
   source: z.enum(['netease', 'qqmusic', 'kugou', 'kuwo', 'lrclib']),
   synced: z.boolean(),
   text: z.string().min(1),
@@ -15,8 +14,8 @@ export function createAirMetaRecordingLyrics(
   fetchImpl: typeof fetch = fetch,
 ): RecordingLyricsProvider {
   return {
-    async lyrics(recordingMbid) {
-      const url = new URL(`/api/music/recordings/${encodeURIComponent(recordingMbid)}/lyrics`, origin)
+    async lyrics(songId) {
+      const url = new URL(`/api/music/recordings/${encodeURIComponent(songId)}/lyrics`, origin)
       const response = await fetchImpl(url, {
         headers: { Accept: 'application/json' },
         signal: AbortSignal.timeout(15_000),
@@ -33,7 +32,7 @@ export function createAirMetaRecordingLyrics(
         throw new MusicProviderError('Lyrics could not be read', 502, 'LYRICS_FAILED')
       }
       const parsed = answer.safeParse(await response.json().catch(() => null))
-      if (!parsed.success || parsed.data.recording !== recordingMbid.toLowerCase()) {
+      if (!parsed.success) {
         throw new MusicProviderError('Invalid lyrics response', 502, 'LYRICS_FAILED')
       }
       const { source, synced, text, translation } = parsed.data

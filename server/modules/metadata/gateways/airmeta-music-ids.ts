@@ -8,7 +8,7 @@ import type {
 } from '../ports'
 
 interface IdsAnswer {
-  musicbrainz?: { recording?: unknown; releaseGroup?: unknown; artist?: unknown } | null
+  airmeta?: { song?: unknown; album?: unknown; artist?: unknown } | null
   title?: unknown
   artist?: unknown
 }
@@ -17,12 +17,10 @@ const text = (value: unknown) => (typeof value === 'string' && value ? value : n
 
 function toMatch(body: IdsAnswer | null): MusicIdMatch | undefined {
   if (!body || typeof body !== 'object') return undefined
-  const ids = body.musicbrainz
-  const musicbrainz =
-    ids && typeof ids === 'object'
-      ? { recording: text(ids.recording), releaseGroup: text(ids.releaseGroup), artist: text(ids.artist) }
-      : null
-  return { musicbrainz, title: text(body.title), artist: text(body.artist) }
+  const ids = body.airmeta
+  const airmeta =
+    ids && typeof ids === 'object' ? { song: text(ids.song), album: text(ids.album), artist: text(ids.artist) } : null
+  return { airmeta, title: text(body.title), artist: text(body.artist) }
 }
 
 export function createAirMetaMusicIds(cloud: Pick<MetadataCloud, 'batch'>): MusicIdMap {
@@ -75,9 +73,9 @@ function toPlatformTracks(body: unknown): RecordingPlatformTracks | undefined {
 
 export function createAirMetaPlatformTrackIds(cloud: Pick<MetadataCloud, 'batch'>): PlatformTrackIdMap {
   return {
-    async forRecording(recordingMbid, options) {
+    async forSong(songId, options) {
       const [result] = await cloud.batch(
-        [{ provider: 'ids', path: `musicbrainz/recording/${encodeURIComponent(recordingMbid)}` }],
+        [{ provider: 'ids', path: `airmeta/song/${encodeURIComponent(songId)}` }],
         options,
       )
       return result?.status === 200 ? toPlatformTracks(result.body) : undefined

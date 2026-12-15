@@ -10,22 +10,22 @@ export const SONGS_REQUESTED_PER_CALL = 50
 export async function requestPlaylist(deps: Deps, actor: RequestActor, playlistId: string): Promise<PlaylistRequests> {
   const playlist = await deps.playlistsRepo.get(playlistId)
   if (!playlist || playlist.ownerUserId !== actor.userId) throw new ResourceNotFoundError('Playlist not found.')
-  const wanted = new Map<string, { recordingKey: string; albumKey: string; sourceTrackId: string }>()
+  const wanted = new Map<string, { songKey: string; albumKey: string; sourceTrackId: string }>()
   for (const { song } of await deps.playlistsRepo.songs(playlistId)) {
-    const { status, recordingKey, albumKey } = song.musicbrainz
-    if (song.held || status !== 'matched' || !recordingKey || !albumKey || wanted.has(recordingKey)) continue
-    wanted.set(recordingKey, { recordingKey, albumKey, sourceTrackId: song.id })
+    const { status, songKey, albumKey } = song.identity
+    if (song.held || status !== 'matched' || !songKey || !albumKey || wanted.has(songKey)) continue
+    wanted.set(songKey, { songKey, albumKey, sourceTrackId: song.id })
   }
   const asked = new Set(
     (await deps.requestsRepo.listForRequester(actor.userId, [...wanted.keys()])).map((request) => request.mediaKey),
   )
-  const missing = [...wanted.values()].filter((song) => !asked.has(song.recordingKey))
+  const missing = [...wanted.values()].filter((song) => !asked.has(song.songKey))
   let requested = 0
   let openElsewhere = 0
   for (const song of missing.slice(0, SONGS_REQUESTED_PER_CALL)) {
     try {
       const created = await createRequest(deps, actor, {
-        mediaKey: song.recordingKey,
+        mediaKey: song.songKey,
         albumKey: song.albumKey,
         sourceTrackId: song.sourceTrackId,
       })

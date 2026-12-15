@@ -1,4 +1,4 @@
-import { bookKeyFromAddress } from '@shared/book-address'
+import { bookKeyFromAddress, legacyBookKey } from '@shared/book-address'
 import type { BookFormat, BookProgress, LibraryBookDetails, LibraryBookFile } from '@shared/types/library'
 import type { BookDetails } from '@shared/types/metadata'
 import type { RequestSummary } from '@shared/types/requests'
@@ -57,7 +57,7 @@ const menuItemClassName = 'gap-2.5 rounded-lg px-2.5 py-2 text-[14px]'
 export function BookPage() {
   const { t } = useTranslation()
   const { key: address = '' } = useParams()
-  const key = bookKeyFromAddress(address) ?? ''
+  const key = bookKeyFromAddress(address) ?? legacyBookKey(address) ?? ''
   const { search, state: routeState } = useLocation()
   const preview = useMemo(() => routeBookPreview(routeState, key), [routeState, key])
   const details = useBookDetails(key, { preview })
@@ -271,13 +271,6 @@ function HeldFormats({
   )
 }
 
-function bookSourceUrl(mediaKey: string): string {
-  const id = mediaKey.split(':').at(-1) ?? ''
-  return mediaKey.startsWith('doubanbook:')
-    ? `https://book.douban.com/subject/${id}/`
-    : `https://openlibrary.org/works/${id}`
-}
-
 function BookActions({
   book,
   held,
@@ -442,10 +435,12 @@ function BookActions({
                 {t('bookGetAnotherCopy')}
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem className={menuItemClassName} onClick={() => openExternal(bookSourceUrl(book.mediaKey))}>
-              <ExternalLink strokeWidth={1.8} />
-              {t(book.mediaKey.startsWith('doubanbook:') ? 'bookOpenDouban' : 'bookOpenOpenLibrary')}
-            </DropdownMenuItem>
+            {book.source ? (
+              <DropdownMenuItem className={menuItemClassName} onClick={() => openExternal(book.source?.url ?? '')}>
+                <ExternalLink strokeWidth={1.8} />
+                {t(book.source.provider === 'doubanbook' ? 'bookOpenDouban' : 'bookOpenOpenLibrary')}
+              </DropdownMenuItem>
+            ) : null}
             {isAdmin ? (
               <>
                 <DropdownMenuSeparator />

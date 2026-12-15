@@ -1,4 +1,4 @@
-import { parseMediaKey } from '@shared/media-key'
+import { parseEditionKey } from '@shared/media-key'
 import type { MusicChartId } from '@shared/music-charts'
 import type {
   MusicAlbumDetails,
@@ -46,7 +46,7 @@ export async function readMusicChart(
 }
 
 export async function getMusicAlbumDetails(mediaKey: string, includeRelated = false): Promise<MusicAlbumDetails> {
-  const isEdition = parseMediaKey(mediaKey)?.resourceType === 'release'
+  const isEdition = parseEditionKey(mediaKey) !== null
   const resource = await apiRequest<CatalogAlbum | CatalogAlbumEdition>(
     `/api/catalog/${isEdition ? 'album-editions' : 'albums'}/${encodeURIComponent(mediaKey)}${includeRelated ? '?include=artist-albums' : ''}`,
     'Failed to load music album details.',
@@ -73,29 +73,31 @@ export function preferredEditionKey(album: CatalogAlbum): string | null {
   const link = album.links.preferredEdition
   if (!link) return null
   const key = decodeURIComponent(link.slice(link.lastIndexOf('/') + 1))
-  return parseMediaKey(key)?.resourceType === 'release' ? key : null
+  return parseEditionKey(key) ? key : null
 }
 
 export function albumDetails(
   resource: CatalogAlbum | CatalogAlbumEdition,
   edition: CatalogAlbumEdition | null,
 ): MusicAlbumDetails {
-  const preferredRelease: MusicReleaseSummary | null = edition
-    ? {
-        mediaKey: edition.mediaKey,
-        mbid: edition.mbid,
-        title: edition.title,
-        date: edition.releaseDate,
-        country: edition.country,
-        status: edition.status,
-        barcode: edition.barcode,
-        formats: edition.formats,
-      }
-    : null
+  const releaseMbid = edition ? parseEditionKey(edition.mediaKey) : null
+  const preferredRelease: MusicReleaseSummary | null =
+    edition && releaseMbid
+      ? {
+          mediaKey: edition.mediaKey,
+          mbid: releaseMbid,
+          title: edition.title,
+          date: edition.releaseDate,
+          country: edition.country,
+          status: edition.status,
+          barcode: edition.barcode,
+          formats: edition.formats,
+        }
+      : null
   return {
     ...resource,
     detailMediaKey: resource.mediaKey,
-    releaseMbid: edition?.mbid ?? null,
+    releaseMbid,
     preferredRelease,
     releases: preferredRelease ? [preferredRelease] : [],
     releaseDate: edition?.releaseDate ?? resource.firstReleaseDate,

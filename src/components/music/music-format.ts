@@ -1,39 +1,41 @@
-import { isMusicBrainzId, parseMediaKey } from '@shared/media-key'
+import { type AirMetaKind, airMetaIdOf, isAirMetaId, isMusicBrainzId, parseEditionKey } from '@shared/media-key'
 import type { MusicChartItem } from '@shared/types/metadata'
 
-function mbidOf(key: string, type: string): string | null {
-  if (isMusicBrainzId(key)) return key
-  const parts = parseMediaKey(key)
-  return parts?.provider === 'musicbrainz' && parts.resourceType === type && isMusicBrainzId(parts.id) ? parts.id : null
+function idOf(key: string, kind: AirMetaKind): string | null {
+  if (isAirMetaId(key)) return key
+  if (isMusicBrainzId(key)) return `mb-${key.toLowerCase()}`
+  return airMetaIdOf(key, kind)
 }
 
 export function albumPath(key: string): string {
-  const edition = mbidOf(key, 'release')
-  if (edition && !isMusicBrainzId(key)) return `/music/editions/${edition}`
-  return `/music/albums/${mbidOf(key, 'release-group') ?? encodeURIComponent(key)}`
+  const edition = parseEditionKey(key)
+  if (edition) return `/music/editions/${edition}`
+  return `/music/albums/${idOf(key, 'album') ?? encodeURIComponent(key)}`
 }
 
-export function songPath(recordingKey: string | null | undefined): string | null {
-  const mbid = recordingKey ? mbidOf(recordingKey, 'recording') : null
-  return mbid ? `/music/songs/${mbid}` : null
+export function songPath(songKey: string | null | undefined): string | null {
+  const id = songKey ? idOf(songKey, 'song') : null
+  return id ? `/music/songs/${id}` : null
 }
 
 export function artistPath(artistKey: string): string {
-  return `/music/artists/${mbidOf(artistKey, 'artist') ?? encodeURIComponent(artistKey)}`
+  return `/music/artists/${idOf(artistKey, 'artist') ?? encodeURIComponent(artistKey)}`
 }
 
 const CHART_PAGES = { track: 'songs', album: 'albums', artist: 'artists' } as const
+const CHART_KINDS = { track: 'song', album: 'album', artist: 'artist' } as const
 
 export function chartItemPath(item: Pick<MusicChartItem, 'resourceType' | 'pageKey'>): string {
-  const parts = parseMediaKey(item.pageKey)
   const section = CHART_PAGES[item.resourceType]
-  if (parts?.provider === 'musicbrainz' && isMusicBrainzId(parts.id)) return `/music/${section}/${parts.id}`
-  return `/music/${section}/${parts ? `${parts.provider}-${encodeURIComponent(parts.id)}` : encodeURIComponent(item.pageKey)}`
+  const id = airMetaIdOf(item.pageKey, CHART_KINDS[item.resourceType])
+  if (id) return `/music/${section}/${id}`
+  if (parseEditionKey(item.pageKey)) return albumPath(item.pageKey)
+  const [provider, , sourceId] = item.pageKey.split(':')
+  return `/music/${section}/${provider && sourceId ? `${provider}-${encodeURIComponent(sourceId)}` : encodeURIComponent(item.pageKey)}`
 }
 
 export function albumSaveKey(pageKey: string): string | null {
-  const parts = parseMediaKey(pageKey)
-  return parts?.provider === 'musicbrainz' && parts.resourceType === 'release-group' ? pageKey : null
+  return airMetaIdOf(pageKey, 'album') ? pageKey : null
 }
 
 export function formatClock(seconds: number): string {

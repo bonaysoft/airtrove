@@ -75,7 +75,7 @@ function recordingPlacement(
     mediaInfo: { ...(duration ? { durationMs: duration } : {}), ...(originalAlbum ? { originalAlbum } : {}) },
     items: [
       {
-        key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: song.id },
+        key: { type: 'Audio', provider: PROVIDERS.airmetaStandaloneSong, externalId: song.id },
         card: {
           title: song.title,
           ...(song.durationMs ? { runtimeTicks: song.durationMs * 10000 } : {}),

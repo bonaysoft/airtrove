@@ -1,6 +1,6 @@
 {
-  "id": "2bd92b2b-cb7f-48ea-9f7e-bb2d27aa0efd",
-  "prevId": "7b61c8ce-f1c6-4391-accd-4fd585e0acd5",
+  "id": "241a16c7-7fa9-461f-b7b0-1fc590ebd18a",
+  "prevId": "2bd92b2b-cb7f-48ea-9f7e-bb2d27aa0efd",
   "version": "6",
   "dialect": "sqlite",
   "tables": {

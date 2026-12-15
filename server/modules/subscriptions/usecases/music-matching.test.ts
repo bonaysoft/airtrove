@@ -1,9 +1,12 @@
 import { MetadataBusyError } from '@server/kernel/errors'
 import type { SongRecord } from '@server/modules/library'
-import { MusicProviderError } from '@server/modules/metadata'
 import { describe, expect, it, vi } from 'vitest'
 import type { Deps } from './deps'
 import { matchMusicTracks } from './music-matching'
+
+type MusicIds = NonNullable<Deps['musicIds']>
+type MusicIdQuery = Parameters<MusicIds['match']>[0][number]
+type MusicIdMatch = NonNullable<Awaited<ReturnType<MusicIds['match']>>[number]>
 
 const NOW = new Date('2026-12-04T00:00:00.000Z')
 
@@ -14,82 +17,126 @@ function song(id: string, title: string): SongRecord {
     externalId: id,
     mediaKey: `netease:track:${id}`,
     title,
-    artists: ['Radiohead'],
+    artists: ['周深'],
     album: null,
     coverUrl: null,
     durationMs: 383_000,
     held: false,
-    musicbrainz: { status: 'pending', recordingKey: null, albumKey: null },
+    identity: { status: 'pending', songKey: null, albumKey: null },
   }
 }
 
-function fixture(
-  tracks: SongRecord[],
-  search: (title: string) => Promise<{ recording: string; releaseGroup: string } | null>,
-) {
-  const listTracksToMatch = vi.fn(async () => tracks)
-  const setMusicBrainzMatch = vi.fn(async () => undefined)
-  const match = vi.fn(async (input: { title: string }) => search(input.title))
-  const deps = {
-    songsRepo: { setMatch: setMusicBrainzMatch },
-    listedSongsRepo: { listToMatch: listTracksToMatch },
-    musicProvider: { match },
-  } as unknown as Deps
-  return { deps, listTracksToMatch, setMusicBrainzMatch, match }
+type Answer = MusicIdMatch | null | undefined
+
+function identified(song: string, album: string): MusicIdMatch {
+  return { airmeta: { song, album, artist: 'am-artist' }, title: null, artist: null }
 }
 
-describe('matchMusicTracks [spec: music/playlists/songs-matched, music/playlists/airmeta-match]', () => {
-  it('ties a known song to its recording and album, marks an unknown one, and looks unknown ones up again after a week', async () => {
-    const f = fixture([song('1', 'Paranoid Android'), song('2', 'Unknown Demo')], async (title) =>
-      title === 'Paranoid Android' ? { recording: 'rec-1', releaseGroup: 'rg-1' } : null,
+function fixture(tracks: SongRecord[], answer: (query: MusicIdQuery) => Answer | Promise<never>) {
+  const listToMatch = vi.fn(async () => tracks)
+  const setMatch = vi.fn(async () => undefined)
+  const resumeFiling = vi.fn(async () => undefined)
+  const match = vi.fn(async (queries: MusicIdQuery[]) => Promise.all(queries.map(async (query) => answer(query))))
+  const deps = {
+    songsRepo: { setMatch },
+    listedSongsRepo: { listToMatch },
+    musicIds: { match },
+    downloadUploadsRepo: { resumeFiling },
+    musicProvider: { match: vi.fn() },
+  } as unknown as Deps
+  return { deps, listToMatch, setMatch, match, resumeFiling }
+}
+
+const checked = (songKey: string | null, albumKey: string | null) => [
+  { songKey, albumKey, checkedAt: NOW.getTime() },
+  NOW.getTime(),
+]
+
+describe('matchMusicTracks [spec: music/playlists/songs-identified, music/playlists/airmeta-match]', () => {
+  it('ties each song to the AirMeta song and album AirMeta answers, whether or not MusicBrainz holds it', async () => {
+    const f = fixture([song('1434062381', '达拉崩吧 (Live)'), song('2', 'Paranoid Android')], (query) =>
+      query.id === '1434062381'
+        ? identified('am-01a27b53-b461-7caa-a89c-92572d2c3d23', 'am-01a27b53-b461-7116-80c0-6fa0d937f9f4')
+        : identified('mb-rec-1', 'mb-rg-1'),
     )
 
-    expect(await matchMusicTracks(f.deps, NOW)).toEqual({ matched: 1, notFound: 1 })
+    expect(await matchMusicTracks(f.deps, NOW)).toEqual({ matched: 2, notFound: 0 })
 
-    expect(f.listTracksToMatch).toHaveBeenCalledWith(Date.parse('2026-11-27T00:00:00.000Z'), 50)
-    expect(f.match).toHaveBeenCalledWith({
-      title: 'Paranoid Android',
-      artist: 'Radiohead',
-      album: null,
-      durationMs: 383_000,
-    })
-    expect(f.setMusicBrainzMatch).toHaveBeenNthCalledWith(
+    expect(f.listToMatch).toHaveBeenCalledWith(Date.parse('2026-11-27T00:00:00.000Z'), 50)
+    expect(f.match).toHaveBeenCalledOnce()
+    expect(f.match).toHaveBeenCalledWith([
+      { source: 'netease', type: 'track', id: '1434062381', title: '达拉崩吧 (Live)', artist: '周深' },
+      { source: 'netease', type: 'track', id: '2', title: 'Paranoid Android', artist: '周深' },
+    ])
+    expect(f.setMatch).toHaveBeenNthCalledWith(
       1,
-      '1',
-      {
-        recordingKey: 'musicbrainz:recording:rec-1',
-        albumKey: 'musicbrainz:release-group:rg-1',
-        checkedAt: NOW.getTime(),
-      },
-      NOW.getTime(),
+      '1434062381',
+      ...checked(
+        'airmeta:song:am-01a27b53-b461-7caa-a89c-92572d2c3d23',
+        'airmeta:album:am-01a27b53-b461-7116-80c0-6fa0d937f9f4',
+      ),
     )
-    expect(f.setMusicBrainzMatch).toHaveBeenNthCalledWith(
-      2,
-      '2',
-      {
-        recordingKey: null,
-        albumKey: null,
-        checkedAt: NOW.getTime(),
-      },
-      NOW.getTime(),
-    )
+    expect(f.setMatch).toHaveBeenNthCalledWith(2, '2', ...checked('airmeta:song:mb-rec-1', 'airmeta:album:mb-rg-1'))
+    expect(f.resumeFiling).toHaveBeenCalledWith(['netease:track:1434062381', 'netease:track:2'])
   })
 
-  it('asks MusicBrainz once per song and leaves the rest for the next run when it cannot answer', async () => {
-    const f = fixture([song('1', 'Paranoid Android'), song('2', 'Airbag')], async () => {
-      throw new MusicProviderError('busy', 503, 'MUSICBRAINZ_REQUEST_FAILED')
-    })
+  it('keeps a live, instrumental or remixed version its own song, as AirMeta answers it, never merged by name', async () => {
+    const f = fixture([song('10', '起风了'), song('11', '起风了 (Live)'), song('12', '起风了 (Remix)')], (query) =>
+      identified(`am-song-${query.id}`, 'am-album'),
+    )
+
+    await matchMusicTracks(f.deps, NOW)
+
+    const songKeys = f.setMatch.mock.calls.map((call) => (call as unknown[])[1] as { songKey: string })
+    expect(songKeys.map(({ songKey }) => songKey)).toEqual([
+      'airmeta:song:am-song-10',
+      'airmeta:song:am-song-11',
+      'airmeta:song:am-song-12',
+    ])
+  })
+
+  it('leaves a song AirMeta cannot answer yet unidentified, so the next run asks again', async () => {
+    const f = fixture([song('1', '东风破'), song('2', '海阔天空')], (query) =>
+      query.id === '1' ? undefined : identified('am-2', 'am-album-2'),
+    )
+
+    expect(await matchMusicTracks(f.deps, NOW)).toEqual({ matched: 1, notFound: 0 })
+    expect(f.setMatch).toHaveBeenCalledOnce()
+    expect(f.setMatch).toHaveBeenCalledWith('2', ...checked('airmeta:song:am-2', 'airmeta:album:am-album-2'))
+  })
+
+  it('records a song AirMeta knows no song for as not identified, and asks again after a week', async () => {
+    const f = fixture([song('1', 'Unknown Demo'), song('2', 'No album')], (query) =>
+      query.id === '1' ? null : { airmeta: { song: 'am-2', album: null, artist: null }, title: null, artist: null },
+    )
+
+    expect(await matchMusicTracks(f.deps, NOW)).toEqual({ matched: 0, notFound: 2 })
+    expect(f.listToMatch).toHaveBeenCalledWith(NOW.getTime() - 7 * 24 * 60 * 60 * 1000, 50)
+    expect(f.setMatch).toHaveBeenNthCalledWith(1, '1', ...checked(null, null))
+    expect(f.setMatch).toHaveBeenNthCalledWith(2, '2', ...checked(null, null))
+  })
+
+  it('leaves every song unidentified when AirMeta fails to answer the batch', async () => {
+    const f = fixture([song('1', 'Paranoid Android')], () => Promise.reject(new Error('network')))
+
     expect(await matchMusicTracks(f.deps, NOW)).toEqual({ matched: 0, notFound: 0 })
-    expect(f.match).toHaveBeenCalledOnce()
-    expect(f.setMusicBrainzMatch).not.toHaveBeenCalled()
+    expect(f.setMatch).not.toHaveBeenCalled()
   })
 
   it('stops the run when AirMeta says it is busy, so the cooldown decides when to ask again', async () => {
-    const f = fixture([song('1', 'Paranoid Android'), song('2', 'Airbag')], async () => {
-      throw new MetadataBusyError(60)
-    })
+    const f = fixture([song('1', 'Paranoid Android'), song('2', 'Airbag')], () =>
+      Promise.reject(new MetadataBusyError(60)),
+    )
+
     await expect(matchMusicTracks(f.deps, NOW)).rejects.toBeInstanceOf(MetadataBusyError)
     expect(f.match).toHaveBeenCalledOnce()
-    expect(f.setMusicBrainzMatch).not.toHaveBeenCalled()
+    expect(f.setMatch).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when no song waits to be identified', async () => {
+    const f = fixture([], () => undefined)
+
+    expect(await matchMusicTracks(f.deps, NOW)).toEqual({ matched: 0, notFound: 0 })
+    expect(f.match).not.toHaveBeenCalled()
   })
 })

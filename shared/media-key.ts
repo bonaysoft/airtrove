@@ -26,40 +26,6 @@ export function buildTmdbMediaKey(kind: MediaKind, tmdbId: number): string {
   return buildMediaKey({ provider: 'tmdb', resourceType: kind, id: String(tmdbId) })
 }
 
-export function buildMusicBrainzMediaKey(
-  resourceType: 'release-group' | 'release' | 'recording' | 'artist',
-  mbid: string,
-): string {
-  return buildMediaKey({ provider: 'musicbrainz', resourceType, id: mbid })
-}
-
-export function parseMusicBrainzMediaKey(
-  value: string,
-): { resourceType: 'release-group' | 'release' | 'recording'; mbid: string } | null {
-  const parts = parseMediaKey(value)
-  if (parts?.provider !== 'musicbrainz') return null
-  if (
-    parts.resourceType !== 'release-group' &&
-    parts.resourceType !== 'release' &&
-    parts.resourceType !== 'recording'
-  ) {
-    return null
-  }
-  if (!MUSICBRAINZ_MBID_PATTERN.test(parts.id)) return null
-
-  return { resourceType: parts.resourceType, mbid: parts.id }
-}
-
-export function buildMusicBrainzArtistKey(mbid: string): string {
-  return buildMediaKey({ provider: 'musicbrainz', resourceType: 'artist', id: mbid })
-}
-
-export function parseMusicBrainzArtistKey(value: string): string | null {
-  const parts = parseMediaKey(value)
-  if (parts?.provider !== 'musicbrainz' || parts.resourceType !== 'artist') return null
-  return MUSICBRAINZ_MBID_PATTERN.test(parts.id) ? parts.id : null
-}
-
 export function parseTmdbMediaKey(value: string): { kind: MediaKind; tmdbId: number } | null {
   const parts = parseMediaKey(value)
   if (parts?.provider !== 'tmdb') return null
@@ -71,31 +37,54 @@ export function parseTmdbMediaKey(value: string): { kind: MediaKind; tmdbId: num
   return { kind: parts.resourceType, tmdbId }
 }
 
+export const AIRMETA_KINDS = ['artist', 'album', 'song', 'book', 'author'] as const
+export type AirMetaKind = (typeof AIRMETA_KINDS)[number]
+
+const AIRMETA_ID = /^[a-z]{2}-[A-Za-z0-9-]{1,64}$/
+
+export function isAirMetaId(value: string): boolean {
+  return AIRMETA_ID.test(value)
+}
+
+export function airMetaKey(kind: AirMetaKind, id: string): string {
+  return buildMediaKey({ provider: 'airmeta', resourceType: kind, id })
+}
+
+export function parseAirMetaKey(value: string): { kind: AirMetaKind; id: string } | null {
+  const parts = parseMediaKey(value)
+  if (parts?.provider !== 'airmeta' || !(AIRMETA_KINDS as readonly string[]).includes(parts.resourceType)) return null
+  return isAirMetaId(parts.id) ? { kind: parts.resourceType as AirMetaKind, id: parts.id } : null
+}
+
+export function airMetaIdOf(value: string, kind: AirMetaKind): string | null {
+  const key = parseAirMetaKey(value)
+  return key?.kind === kind ? key.id : null
+}
+
+export function editionKey(releaseMbid: string): string {
+  return buildMediaKey({ provider: 'musicbrainz', resourceType: 'release', id: releaseMbid })
+}
+
+export function parseEditionKey(value: string): string | null {
+  const parts = parseMediaKey(value)
+  return parts?.provider === 'musicbrainz' && parts.resourceType === 'release' && isMusicBrainzId(parts.id)
+    ? parts.id
+    : null
+}
+
 export function musicRequestTarget(value: string): 'album' | 'song' | 'artist' | null {
-  const musicBrainz = parseMusicBrainzMediaKey(value)
-  if (musicBrainz?.resourceType === 'release-group' || musicBrainz?.resourceType === 'release') return 'album'
-  if (musicBrainz?.resourceType === 'recording') return 'song'
-  if (parseMusicBrainzArtistKey(value)) return 'artist'
+  const key = parseAirMetaKey(value)
+  if (key?.kind === 'album') return 'album'
+  if (key?.kind === 'song') return 'song'
+  if (key?.kind === 'artist') return 'artist'
   return null
 }
 
 export function getMediaKeyLibraryKind(value: string): LibraryKind | null {
-  const parts = parseMediaKey(value)
-  if (!parts) return null
-
-  if (parts.provider === 'tmdb' && (parts.resourceType === 'movie' || parts.resourceType === 'tv')) {
-    return parts.resourceType
-  }
-
-  const musicBrainz = parseMusicBrainzMediaKey(value)
-  if (musicBrainz?.resourceType === 'release-group' || musicBrainz?.resourceType === 'release') {
-    return 'music'
-  }
-  if (parts.provider === 'isbn' && parts.resourceType === 'book') return 'book'
-  if (parts.provider === 'doubanbook' && parts.resourceType === 'book' && /^\d+$/.test(parts.id)) return 'book'
-  if (parts.provider === 'openlibrary' && (parts.resourceType === 'work' || parts.resourceType === 'edition')) {
-    return 'book'
-  }
-
+  const tmdb = parseTmdbMediaKey(value)
+  if (tmdb) return tmdb.kind
+  const key = parseAirMetaKey(value)
+  if (key?.kind === 'album') return 'music'
+  if (key?.kind === 'book') return 'book'
   return null
 }

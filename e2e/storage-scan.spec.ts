@@ -18,10 +18,11 @@ const STORED = [
 ]
 
 const BOOK_WORK = {
+  airmetaId: 'ol-OL893415W',
   work: 'OL893415W',
   title: 'Dune',
   localizedTitle: null,
-  authors: [{ id: null, name: 'Frank Herbert' }],
+  authors: [{ airmetaId: null, id: null, name: 'Frank Herbert' }],
   languages: ['eng'],
   firstPublishYear: 1965,
   coverUrl: null,
@@ -33,13 +34,14 @@ const albumSearch = (url: URL) => {
     url.searchParams.get('q') === 'OK Computer'
       ? [
           {
+            airmetaId: `mb-${RELEASE_GROUP}`,
             releaseGroup: RELEASE_GROUP,
             title: 'OK Computer',
             names: [{ value: 'OK Computer', primary: true }],
             aliases: [],
             disambiguation: null,
             artist: 'Radiohead',
-            artists: [{ mbid: ARTIST, name: 'Radiohead' }],
+            artists: [{ airmetaId: `mb-${ARTIST}`, mbid: ARTIST, name: 'Radiohead' }],
             firstReleaseDate: '1997-05-21',
             primaryType: 'Album',
             secondaryTypes: [],
@@ -156,16 +158,18 @@ function serveScanUpstreams(outside: HeldPort, outsideOrigin: string) {
         }),
       })
     }
-    if (path === `/api/music/albums/${RELEASE_GROUP}`) {
+    if (path === `/api/music/albums/mb-${RELEASE_GROUP}`) {
       const edition = { mbid: RELEASE, title: 'OK Computer', date: '1997-05-21', country: null, status: 'Official' }
       return json(200, {
-        requestedId: RELEASE_GROUP,
+        airmetaId: `mb-${RELEASE_GROUP}`,
+        identity: { id: `mb-${RELEASE_GROUP}`, aliases: [] },
+        requestedId: `mb-${RELEASE_GROUP}`,
         releaseGroup: RELEASE_GROUP,
         title: 'OK Computer',
         aliases: [],
         disambiguation: null,
         artist: 'Radiohead',
-        artists: [{ mbid: ARTIST, name: 'Radiohead', joinPhrase: '' }],
+        artists: [{ airmetaId: `mb-${ARTIST}`, name: 'Radiohead', joinPhrase: '' }],
         firstReleaseDate: '1997-05-21',
         primaryType: 'Album',
         secondaryTypes: [],
@@ -180,6 +184,7 @@ function serveScanUpstreams(outside: HeldPort, outsideOrigin: string) {
             title: 'Airbag',
             length: 284_000,
             recording: '11111111-1111-4111-8111-111111111111',
+            airmetaId: 'mb-11111111-1111-4111-8111-111111111111',
           },
         ],
         imageUrl: null,
@@ -193,10 +198,11 @@ function serveScanUpstreams(outside: HeldPort, outsideOrigin: string) {
       const items = (url.searchParams.get('q') ?? '').startsWith('Dune') ? [BOOK_WORK] : []
       return json(200, { items, pagination: { page: 1, pageSize: 10, total: items.length, totalPages: 1 } })
     }
-    if (path === '/api/book/works/OL893415W') {
+    if (path === '/api/book/works/OL893415W' || path === '/api/book/works/ol-OL893415W') {
       return json(200, {
         ...BOOK_WORK,
-        requestedId: 'OL893415W',
+        requestedId: path.slice('/api/book/works/'.length),
+        identity: { id: 'ol-OL893415W', aliases: [] },
         degraded: false,
         originalTitle: null,
         description: null,
@@ -272,8 +278,8 @@ test('scanning a storage starts in one click and files every media kind under it
     }).toEqual({
       movies: ['tmdb:movie:27205'],
       series: ['tmdb:tv:1399'],
-      albums: [`musicbrainz:release-group:${RELEASE_GROUP}`],
-      books: ['openlibrary:work:OL893415W'],
+      albums: [`airmeta:album:mb-${RELEASE_GROUP}`],
+      books: ['airmeta:book:ol-OL893415W'],
       unidentified: [['Airtrove/Movies/Mystery Home Video.mkv', 'movies']],
     })
     const searched = batches.flat().map((read) => new URL(read, stack.outsideOrigin))

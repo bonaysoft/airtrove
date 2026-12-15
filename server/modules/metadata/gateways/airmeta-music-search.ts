@@ -1,3 +1,4 @@
+import { airMetaKey } from '@shared/media-key'
 import type { MusicAlbumSearchItem, MusicArtistSearchItem, MusicSongSearchItem } from '@shared/types/metadata'
 import {
   type ComposedMultiSearch,
@@ -31,22 +32,19 @@ interface SearchPage<T> {
 
 const ARTIST_PAGE_SIZE = 20
 
-function albumKey(id: string) {
-  return `musicbrainz:release-group:${id}`
+function identified<T extends { airmetaId?: string | null }>(items: readonly T[]): Array<T & { airmetaId: string }> {
+  return items.filter((item): item is T & { airmetaId: string } => typeof item.airmetaId === 'string')
 }
 
-function mapAlbum(item: Album): MusicAlbumSearchItem {
+function mapAlbum(item: Album & { airmetaId: string }): MusicAlbumSearchItem {
   return {
-    mediaKey: albumKey(item.releaseGroup),
-    provider: 'musicbrainz',
-    resourceType: 'release-group',
-    mbid: item.releaseGroup,
-    releaseGroupMbid: item.releaseGroup,
+    mediaKey: airMetaKey('album', item.airmetaId),
+    albumId: item.airmetaId,
     releaseStatuses: item.releaseStatuses,
     title: item.title,
     names: namesWithAliases(item.names, item.aliases),
     artist: item.artist || null,
-    artists: item.artists.map(({ mbid, name, names }) => ({ id: mbid, name, names, joinPhrase: '' })),
+    artists: item.artists.map(({ airmetaId, name, names }) => ({ id: airmetaId, name, names, joinPhrase: '' })),
     firstReleaseDate: item.firstReleaseDate ?? null,
     releaseDate: item.firstReleaseDate ?? null,
     releaseYear: item.firstReleaseDate?.slice(0, 4) ?? null,
@@ -68,7 +66,7 @@ function albumQuery(input: MusicSearchInput): URLSearchParams {
   const filters: Record<keyof AlbumFilters, string | undefined> = {
     q: [input.q, input.title].filter(Boolean).join(' ') || (input.genre || input.year ? undefined : input.artist),
     artistName: input.artist,
-    artistMbid: input.artistMbid,
+    artistMbid: input.artistId,
     genre: input.genre,
     year: input.year,
     type: input.releaseType,
@@ -81,7 +79,7 @@ function albumQuery(input: MusicSearchInput): URLSearchParams {
 
 function albumPage({ items, pagination, degraded }: SearchPage<Album>): MusicSearchPage {
   return {
-    results: items.map(mapAlbum),
+    results: identified(items).map(mapAlbum),
     page: pagination.page,
     totalResults: pagination.total,
     totalPages: pagination.totalPages,
@@ -89,9 +87,9 @@ function albumPage({ items, pagination, degraded }: SearchPage<Album>): MusicSea
   }
 }
 
-function mapArtist(artist: Artist): MusicArtistSearchItem {
+function mapArtist(artist: Artist & { airmetaId: string }): MusicArtistSearchItem {
   return {
-    mediaKey: `musicbrainz:artist:${artist.mbid}`,
+    mediaKey: airMetaKey('artist', artist.airmetaId),
     name: artist.name,
     names: artist.names,
     type: artist.type,
@@ -101,15 +99,15 @@ function mapArtist(artist: Artist): MusicArtistSearchItem {
   }
 }
 
-function mapSong(item: Song): MusicSongSearchItem {
+function mapSong(item: Song & { airmetaId: string }): MusicSongSearchItem {
   return {
-    mediaKey: `musicbrainz:recording:${item.recording}`,
+    mediaKey: airMetaKey('song', item.airmetaId),
     title: item.title,
     artists: item.artists.map(({ name }) => name),
     durationMs: item.length,
     disambiguation: item.disambiguation,
-    album: item.album
-      ? { mediaKey: albumKey(item.album.releaseGroup), title: item.album.title, releaseYear: item.album.year }
+    album: item.album?.airmetaId
+      ? { mediaKey: airMetaKey('album', item.album.airmetaId), title: item.album.title, releaseYear: item.album.year }
       : null,
     coverUrl: item.thumbnailUrl ?? item.imageUrl ?? item.fallbackImageUrl ?? null,
   }
@@ -154,7 +152,7 @@ export function createAirMetaMusicSearch(origin = AIRMETA_ORIGIN, fetchImpl: typ
     async artists(q: string, options?: MetadataReadOptions) {
       const query = new URLSearchParams({ q, pageSize: String(ARTIST_PAGE_SIZE) })
       const { items, degraded } = await read<Artist>('artists', query, options)
-      return { items: items.map(mapArtist), degraded }
+      return { items: identified(items).map(mapArtist), degraded }
     },
     async recordings(input: RecordingQuery, page: number, options?: MetadataReadOptions) {
       const params = new URLSearchParams(
@@ -177,9 +175,9 @@ export function createAirMetaMusicSearch(origin = AIRMETA_ORIGIN, fetchImpl: typ
         throw new MusicProviderError('Incomplete recording search.', 502, 'MUSIC_SEARCH_FAILED')
       }
 
-      for (const item of items)
+      for (const item of identified(items))
         results.push({
-          id: item.recording,
+          id: item.airmetaId,
           title: item.title,
           names: item.names?.map((n) => n.value) ?? [],
           artists: item.artists.map((a) => ({ name: a.name, names: a.names?.map((n) => n.value) ?? [] })),
@@ -191,7 +189,7 @@ export function createAirMetaMusicSearch(origin = AIRMETA_ORIGIN, fetchImpl: typ
     },
     async songs(q: string, options?: MetadataReadOptions) {
       const { items, degraded } = await read<Song>('recordings', new URLSearchParams({ q, pageSize: '20' }), options)
-      return { items: items.map(mapSong), degraded }
+      return { items: identified(items).map(mapSong), degraded }
     },
   }
 }
@@ -219,7 +217,7 @@ export function createAirMetaMusicAlbumBatch(
       return answers.map((answer) => {
         if (answer.status !== 200) return null
         const { items, degraded } = answer.body as SearchPage<Artist>
-        return { items: items.map(mapArtist), degraded }
+        return { items: identified(items).map(mapArtist), degraded }
       })
     },
   }
@@ -250,9 +248,9 @@ export function createAirMetaMultiSearch(
         throw new MusicProviderError('Invalid multi search response.', 502, 'MUSIC_SEARCH_FAILED')
       }
       return {
-        albums: { items: body.albums.items.map(mapAlbum), degraded: body.albums.degraded },
-        artists: { items: body.artists.items.map(mapArtist), degraded: body.artists.degraded },
-        songs: { items: body.recordings.items.map(mapSong), degraded: body.recordings.degraded },
+        albums: { items: identified(body.albums.items).map(mapAlbum), degraded: body.albums.degraded },
+        artists: { items: identified(body.artists.items).map(mapArtist), degraded: body.artists.degraded },
+        songs: { items: identified(body.recordings.items).map(mapSong), degraded: body.recordings.degraded },
         books: books.data,
         degraded: Boolean(body.degraded),
       }

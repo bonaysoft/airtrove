@@ -10,25 +10,25 @@ import {
 } from './music-file'
 
 const okComputer: AlbumTrack[] = [
-  { discNumber: 1, trackNumber: 1, title: 'Airbag', recordingKey: 'musicbrainz:recording:a', durationMs: 284000 },
+  { discNumber: 1, trackNumber: 1, title: 'Airbag', songKey: 'airmeta:song:mb-a', durationMs: 284000 },
   {
     discNumber: 1,
     trackNumber: 2,
     title: 'Paranoid Android',
-    recordingKey: 'musicbrainz:recording:b',
+    songKey: 'airmeta:song:mb-b',
     durationMs: 383000,
   },
   {
     discNumber: 1,
     trackNumber: 3,
     title: 'Subterranean Homesick Alien',
-    recordingKey: 'musicbrainz:recording:c',
+    songKey: 'airmeta:song:mb-c',
     durationMs: 267000,
   },
 ]
 const twoDiscs: AlbumTrack[] = [
-  { discNumber: 1, trackNumber: 1, title: 'One', recordingKey: null, durationMs: null },
-  { discNumber: 2, trackNumber: 1, title: 'Uno', recordingKey: null, durationMs: null },
+  { discNumber: 1, trackNumber: 1, title: 'One', songKey: null, durationMs: null },
+  { discNumber: 2, trackNumber: 1, title: 'Uno', songKey: null, durationMs: null },
 ]
 
 describe('readTrackPosition', () => {
@@ -84,15 +84,15 @@ describe('placeAudioFile [spec: music/get/album-filed]', () => {
       discNumber: 1,
       trackNumber: 2,
       title: 'Paranoid Android',
-      recordingKey: 'musicbrainz:recording:b',
+      songKey: 'airmeta:song:mb-b',
       durationMs: 383000,
       format: 'flac',
     })
   })
 
   it('requires a matching name and version [spec: music/get/track-by-number-only]', () => {
-    expect(placeAudioFile('03 - Subterranean Homesick Alien (Remastered).mp3', okComputer)?.recordingKey).toBe(
-      'musicbrainz:recording:c',
+    expect(placeAudioFile('03 - Subterranean Homesick Alien (Remastered).mp3', okComputer)?.songKey).toBe(
+      'airmeta:song:mb-c',
     )
     for (const name of [
       '01 track one.flac',
@@ -114,7 +114,7 @@ describe('placeAudioFile [spec: music/get/album-filed]', () => {
   })
 
   it('accepts a credited translation only for the linked recording, without overriding a different track title', () => {
-    const recording = { key: okComputer[1]!.recordingKey!, title: '偏执的安卓' }
+    const recording = { key: okComputer[1]!.songKey!, title: '偏执的安卓' }
     expect(placeAudioFile('07 偏執的安卓.flac', okComputer, { recording })?.title).toBe('Paranoid Android')
     expect(placeAudioFile('01 Airbag.flac', okComputer, { recording: { ...recording, title: 'Airbag' } })).toBeNull()
     expect(

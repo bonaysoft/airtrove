@@ -226,7 +226,7 @@ function createDeps(
   const record = (id: string) => requestsRepo.get(id)
   const patch = (id: string, values: Partial<RequestSpec>) => Object.assign(store.rows.get(id) ?? {}, values)
   for (const format of options.heldBookFormats ?? [])
-    void libraryCatalog.hold(bookKey('openlibrary:work:OL893415W', format as 'ebook') as never)
+    void libraryCatalog.hold(bookKey('airmeta:book:ol-OL893415W', format as 'ebook') as never)
   const deps = {
     requestsRepo,
     libraryCatalog,
@@ -633,7 +633,7 @@ describe('automatic fulfilment', () => {
   })
 
   it('upgrades an album format up to the music ceiling [spec: requests/upgrade-format]', async () => {
-    const ALBUM = 'musicbrainz:release-group:b1392450-e666-3926-a536-22c65f834433'
+    const ALBUM = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
     const { deps, put, record, searches } = createDeps({
       releases: {
         'Joni Mitchell Blue': [
@@ -670,7 +670,7 @@ describe('automatic fulfilment', () => {
   })
 
   it('upgrades an ebook format up to the ebook ceiling [spec: requests/upgrade-format]', async () => {
-    const DUNE = 'openlibrary:work:OL893415W'
+    const DUNE = 'airmeta:book:ol-OL893415W'
     const { deps, put, record } = createDeps({
       releases: { 'Dune Frank Herbert': [release('Frank Herbert - Dune.epub'), release('Frank Herbert - Dune.pdf')] },
       heldBookFormats: ['ebook', 'audiobook'],
@@ -707,7 +707,7 @@ describe('automatic fulfilment', () => {
   })
 
   it('never upgrades a song request, whose grade is only its file format', async () => {
-    const SONG = 'musicbrainz:recording:11111111-1111-4111-8111-111111111111'
+    const SONG = 'airmeta:song:mb-11111111-1111-4111-8111-111111111111'
     const { deps, put, record, searches } = createDeps()
     await saveFulfilmentRules(deps, {
       ...DEFAULT_FULFILMENT_RULES,
@@ -734,7 +734,7 @@ describe('automatic fulfilment', () => {
   })
 
   it('schedules no audiobook upgrade when the preferred format cannot beat what is held', async () => {
-    const DUNE = 'openlibrary:work:OL893415W'
+    const DUNE = 'airmeta:book:ol-OL893415W'
     const { deps, put, record, searches } = createDeps({ heldBookFormats: ['ebook', 'audiobook'] })
     await saveFulfilmentRules(deps, {
       ...DEFAULT_FULFILMENT_RULES,
@@ -772,10 +772,8 @@ describe('automatic fulfilment', () => {
         'Dune Frank Herbert': [release('Frank Herbert - Dune.epub')],
       },
     })
-    await put(
-      requestRecord({ id: 'album', mediaKey: 'musicbrainz:release-group:b1392450-e666-3926-a536-22c65f834433' }),
-    )
-    await put(requestRecord({ id: 'book', mediaKey: 'openlibrary:work:OL893415W' }))
+    await put(requestRecord({ id: 'album', mediaKey: 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433' }))
+    await put(requestRecord({ id: 'book', mediaKey: 'airmeta:book:ol-OL893415W' }))
     expect((await fulfilRequest(deps, env, 'album')).kind).toBe('started')
     expect((await fulfilRequest(deps, env, 'book')).kind).toBe('started')
     expect(searches.map((search) => search.query)).toEqual(['Joni Mitchell Blue', 'Dune Frank Herbert'])
@@ -783,7 +781,7 @@ describe('automatic fulfilment', () => {
 })
 
 describe('works named in Chinese [spec: requests/other-names]', () => {
-  const ALBUM = 'musicbrainz:release-group:15c7b543-68e6-3e03-a07d-b5e94752327e'
+  const ALBUM = 'airmeta:album:mb-15c7b543-68e6-3e03-a07d-b5e94752327e'
   const chineseAlbum = (title: string, artist: string, overrides: Record<string, unknown> = {}) => ({
     title,
     artist,
@@ -852,10 +850,17 @@ describe('works named in Chinese [spec: requests/other-names]', () => {
             { value: '活着', locale: null, primary: true },
             { value: 'To Live', locale: 'en', primary: true },
           ],
-          authors: [{ id: 'OL528199A', name: '余华', names: [{ value: 'Yu Hua', locale: null, primary: null }] }],
+          authors: [
+            {
+              airmetaId: 'ol-OL528199A',
+              id: 'OL528199A',
+              name: '余华',
+              names: [{ value: 'Yu Hua', locale: null, primary: null }],
+            },
+          ],
         }),
     } as never
-    await put(requestRecord({ id: 'book', mediaKey: 'openlibrary:work:OL3240289W' }))
+    await put(requestRecord({ id: 'book', mediaKey: 'airmeta:book:ol-OL3240289W' }))
 
     expect((await fulfilRequest(deps, env, 'book')).kind).toBe('started')
     expect((await record('book'))?.release?.title).toBe('Yu Hua - To Live.epub')
@@ -863,7 +868,7 @@ describe('works named in Chinese [spec: requests/other-names]', () => {
 })
 
 describe('books got whole [spec: books/get-whole]', () => {
-  const DUNE = 'openlibrary:work:OL893415W'
+  const DUNE = 'airmeta:book:ol-OL893415W'
   const arrived = (at: number) => ({ id: 'download-0', status: 'completed', completedAt: new Date(at).toISOString() })
 
   it.each([
@@ -1009,7 +1014,7 @@ describe('books got whole [spec: books/get-whole]', () => {
 describe('manual fulfilment and retries', () => {
   it('records an unexpected failure while leaving the request open to retry [spec: requests/fulfilment-failure]', async () => {
     const { deps, put, record } = createDeps()
-    await put(requestRecord({ mediaKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111' }))
+    await put(requestRecord({ mediaKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111' }))
     const error = new Error('The music source could not resolve the requested track.')
     vi.mocked(fulfilSongRequest).mockRejectedValueOnce(error).mockRejectedValueOnce(error)
 
@@ -1033,7 +1038,7 @@ describe('manual fulfilment and retries', () => {
     const { deps, put, record } = createDeps()
     await put(
       requestRecord({
-        mediaKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111',
+        mediaKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111',
         fulfilment: 'waiting',
         fulfilmentMessage: 'no-release',
         nextSearchAt: NOW,
@@ -1050,7 +1055,7 @@ describe('manual fulfilment and retries', () => {
     const { deps, put, record } = createDeps()
     await put(
       requestRecord({
-        mediaKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111',
+        mediaKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111',
         fulfilment: 'waiting',
         fulfilmentMessage: 'no-release',
         nextSearchAt: NOW,
@@ -1067,7 +1072,7 @@ describe('manual fulfilment and retries', () => {
 
   it('leaves metadata cooldowns and newer request state alone', async () => {
     const { deps, put, record, requestsRepo } = createDeps()
-    await put(requestRecord({ mediaKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111' }))
+    await put(requestRecord({ mediaKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111' }))
     vi.mocked(fulfilSongRequest).mockRejectedValueOnce(new MetadataBusyError(60))
     await expect(fulfilRequest(deps, env, 'request-1')).rejects.toBeInstanceOf(MetadataBusyError)
     expect(await record('request-1')).toMatchObject({ fulfilment: null, fulfilmentMessage: null })
@@ -1130,12 +1135,12 @@ describe('indexer activity [spec: indexing/indexer-activity]', () => {
 })
 
 describe('music requests filled by sources [spec: music/get/album-from-source]', () => {
-  const ALBUM = 'musicbrainz:release-group:b1392450-e666-3926-a536-22c65f834433'
+  const ALBUM = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
 
   it('continues song by song when part of the album is still held', async () => {
     const { deps, put, searches } = createDeps()
     await put(requestRecord({ mediaKey: ALBUM, download: { id: 'past', status: 'completed' } }))
-    const held = [{ recordingKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111' }]
+    const held = [{ songKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111' }]
     vi.mocked(deps.musicLibraryRepo.listTracks).mockResolvedValue(held as never)
     await fulfilRequest(deps, env, 'request-1')
     expect(fulfilAlbumFromSources).toHaveBeenCalledWith(expect.anything(), held)
@@ -1150,9 +1155,7 @@ describe('music requests filled by sources [spec: music/get/album-from-source]',
     expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['song-1'] })
     expect(searches.length).toBeGreaterThan(0)
 
-    await put(
-      requestRecord({ id: 'request-2', mediaKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111' }),
-    )
+    await put(requestRecord({ id: 'request-2', mediaKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111' }))
     searches.length = 0
     expect(await fulfilRequest(deps, env, 'request-2')).toEqual({ kind: 'started', downloadIds: ['song-download'] })
     expect(fulfilSongRequest).toHaveBeenCalledOnce()
@@ -1168,7 +1171,7 @@ describe('music requests filled by sources [spec: music/get/album-from-source]',
 })
 
 describe('a completed request whose files are gone [spec: requests/reopens-without-file]', () => {
-  const BOOK = 'openlibrary:work:OL893415W'
+  const BOOK = 'airmeta:book:ol-OL893415W'
 
   it('reopens a whole book when its only file was on the audiobook item', async () => {
     const { deps, put, record, libraryCatalog } = createDeps()
@@ -1199,7 +1202,7 @@ describe('a completed request whose files are gone [spec: requests/reopens-witho
     })
     await put(
       requestRecord({
-        mediaKey: `musicbrainz:release-group:${group}`,
+        mediaKey: `airmeta:album:mb-${group}`,
         status: 'completed',
         download: { id: 'old', status: 'completed', completedAt: new Date(NOW - DAY).toISOString() },
       }),
@@ -1207,9 +1210,9 @@ describe('a completed request whose files are gone [spec: requests/reopens-witho
     const [, track] = await libraryCatalog.describe({
       collection: 'music',
       items: [
-        { key: albumKey(group), card: { title: 'Blue' } },
+        { key: albumKey(`mb-${group}`), card: { title: 'Blue' } },
         {
-          key: { type: 'Audio', provider: PROVIDERS.musicbrainzAlbumTrack, externalId: `${group}/1/1` },
+          key: { type: 'Audio', provider: PROVIDERS.airmetaAlbumTrack, externalId: `mb-${group}/1/1` },
           card: { title: 'All I Want' },
         },
       ],

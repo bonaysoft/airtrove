@@ -186,6 +186,7 @@ function stubCatalogs(override?: (path: string) => Response | undefined, rowCoun
   const reads: string[] = []
   const mbid = (id: number) => `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`
   const albums = Array.from({ length: rowCount }, (_, i) => ({
+    airmetaId: `mb-${mbid(i + 1)}`,
     releaseGroup: mbid(i + 1),
     title: `Album ${i}`,
     names: [],
@@ -194,7 +195,7 @@ function stubCatalogs(override?: (path: string) => Response | undefined, rowCoun
     primaryType: 'album',
     secondaryTypes: [],
     firstReleaseDate: '2020',
-    artists: [{ name: 'Example', mbid: mbid(999) }],
+    artists: [{ airmetaId: `mb-${mbid(999)}`, name: 'Example', mbid: mbid(999) }],
     artist: 'Example',
     imageUrl: 'https://img.test/cover.jpg',
   }))
@@ -231,6 +232,7 @@ function stubCatalogs(override?: (path: string) => Response | undefined, rowCoun
           return Response.json({
             degraded: true,
             items: albums.map((album) => ({
+              airmetaId: album.airmetaId,
               mbid: album.releaseGroup,
               name: album.title,
               imageUrl: album.imageUrl,
@@ -243,6 +245,7 @@ function stubCatalogs(override?: (path: string) => Response | undefined, rowCoun
           return Response.json({
             degraded: true,
             items: albums.map((album) => ({
+              airmetaId: album.airmetaId,
               recording: album.releaseGroup,
               title: album.title,
               artists: album.artists,
@@ -264,6 +267,7 @@ function stubCatalogs(override?: (path: string) => Response | undefined, rowCoun
             artists: {
               degraded: true,
               items: albums.map((album) => ({
+                airmetaId: album.airmetaId,
                 mbid: album.releaseGroup,
                 name: album.title,
                 imageUrl: album.imageUrl,
@@ -277,6 +281,7 @@ function stubCatalogs(override?: (path: string) => Response | undefined, rowCoun
             recordings: {
               degraded: true,
               items: albums.map((album) => ({
+                airmetaId: album.airmetaId,
                 recording: album.releaseGroup,
                 title: album.title,
                 artists: album.artists,

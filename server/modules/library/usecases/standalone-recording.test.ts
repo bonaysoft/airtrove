@@ -4,7 +4,7 @@ import { mediaKeyOfIds, PROVIDERS } from '../domain/item-keys'
 import type { FileSource, LibraryKindDeps } from './kinds/kind'
 import { standaloneRecording } from './standalone-recording'
 
-const id = 'a9cc7915-87ce-4b87-a788-cf7551d30687'
+const id = 'mb-a9cc7915-87ce-4b87-a788-cf7551d30687'
 const song = { id, title: '达拉崩吧', artists: [{ name: '咻咻满' }], durationMs: 242000, isrcs: ['GBABC2300001'] }
 type Scan = Extract<FileSource, { from: 'scan' }>
 function setup(
@@ -44,7 +44,7 @@ describe('standalone recordings', () => {
       mediaInfo: { originalAlbum: '单曲', durationMs: 242423 },
       items: [
         {
-          key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: id },
+          key: { type: 'Audio', provider: PROVIDERS.airmetaStandaloneSong, externalId: id },
           card: {
             title: '达拉崩吧',
             runtimeTicks: 2420000000,
@@ -54,8 +54,8 @@ describe('standalone recordings', () => {
       ],
     })
     expect(recordings).toHaveBeenCalledWith({ title: '達拉崩吧', artist: '咻咻滿' }, 1, undefined)
-    expect(mediaKeyOfIds('Audio', [{ provider: PROVIDERS.standaloneRecording, externalId: id }])).toBe(
-      `musicbrainz:recording:${id}`,
+    expect(mediaKeyOfIds('Audio', [{ provider: PROVIDERS.airmetaStandaloneSong, externalId: id }])).toBe(
+      `airmeta:song:${id}`,
     )
   })
   it('uses the code even when duration is unavailable and never replaces a conflicting code with a title search', async () => {

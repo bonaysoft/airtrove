@@ -6,7 +6,7 @@ export interface AlbumTrackItem {
   discNumber: number
   trackNumber: number | null
   title: string
-  recordingKey: string | null
+  songKey: string | null
   held: boolean
 }
 
@@ -29,8 +29,8 @@ export function alignAlbumTracks(items: readonly AlbumTrackItem[], tracks: reado
   }
 
   for (const track of tracks) {
-    if (!track.recordingKey) continue
-    const item = items.find((candidate) => !placed.has(candidate.id) && candidate.recordingKey === track.recordingKey)
+    if (!track.songKey) continue
+    const item = items.find((candidate) => !placed.has(candidate.id) && candidate.songKey === track.songKey)
     if (item) take(track, item)
   }
   for (const track of tracks) {
@@ -41,7 +41,7 @@ export function alignAlbumTracks(items: readonly AlbumTrackItem[], tracks: reado
       (a, b) =>
         Number(b.held) - Number(a.held) ||
         Number(isAt(b, track)) - Number(isAt(a, track)) ||
-        Number(a.recordingKey !== null) - Number(b.recordingKey !== null),
+        Number(a.songKey !== null) - Number(b.songKey !== null),
     )
     if (item) take(track, item)
   }

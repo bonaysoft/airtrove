@@ -29,7 +29,7 @@ describe('resource api client', () => {
     const fetch = stubJsonFetch({ items: [], pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 } })
 
     await searchBooks({ query: 'matilda dahl', page: 2 })
-    await getBookDetails('openlibrary:work:OL45883W')
+    await getBookDetails('airmeta:book:ol-OL45883W')
 
     expect(fetch).toHaveBeenNthCalledWith(
       1,
@@ -38,7 +38,7 @@ describe('resource api client', () => {
     )
     expect(fetch).toHaveBeenNthCalledWith(
       2,
-      '/api/catalog/books/openlibrary%3Awork%3AOL45883W',
+      '/api/catalog/books/airmeta%3Abook%3Aol-OL45883W',
       expect.objectContaining({ credentials: 'include' }),
     )
   })
@@ -65,26 +65,27 @@ describe('resource api client', () => {
     const fetch = stubJsonFetch({ items: [], pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 } })
 
     await searchMusicAlbums({ query: 'radiohead ok computer', page: 2 })
-    await getMusicAlbumDetails('musicbrainz:release-group:b1392450-e666-3926-a536-22c65f834433')
-
-    expect(fetch).toHaveBeenNthCalledWith(
-      1,
+    expect(fetch).toHaveBeenCalledWith(
       '/api/catalog/albums?q=radiohead+ok+computer&page=2',
       expect.objectContaining({ credentials: 'include' }),
     )
-    expect(fetch).toHaveBeenNthCalledWith(
-      2,
-      '/api/catalog/albums/musicbrainz%3Arelease-group%3Ab1392450-e666-3926-a536-22c65f834433',
+
+    const albumKey = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
+    const albumFetch = stubJsonFetch({ mediaKey: albumKey, preferredEdition: null, links: {} })
+    await getMusicAlbumDetails(albumKey)
+    expect(albumFetch).toHaveBeenCalledWith(
+      '/api/catalog/albums/airmeta%3Aalbum%3Amb-b1392450-e666-3926-a536-22c65f834433',
       expect.objectContaining({ credentials: 'include' }),
     )
   })
 
   it('reconciles separate album and edition resources with the existing album view', async () => {
-    const albumKey = 'musicbrainz:release-group:12345678-1234-4234-8234-123456789abc'
+    const albumKey = 'airmeta:album:mb-12345678-1234-4234-8234-123456789abc'
     const editionKey = 'musicbrainz:release:22345678-1234-4234-8234-123456789abc'
     const common = {
-      provider: 'musicbrainz' as const,
-      releaseGroupMbid: albumKey.split(':')[2],
+      albumId: albumKey.split(':')[2] as string,
+      idAliases: [],
+      musicbrainzReleaseGroup: '12345678-1234-4234-8234-123456789abc',
       artist: null,
       artists: [],
       firstReleaseDate: '2020',
@@ -100,9 +101,8 @@ describe('resource api client', () => {
     const edition: CatalogAlbumEdition = {
       ...common,
       mediaKey: editionKey,
-      mbid: editionKey.split(':')[2],
       title: 'Edition',
-      resourceType: 'release',
+      resourceType: 'edition',
       albumMediaKey: albumKey,
       barcode: null,
       status: 'Official',
@@ -120,8 +120,8 @@ describe('resource api client', () => {
               number: '1',
               title: 'Track',
               lengthMs: 123,
-              recordingMbid: null,
-              recordingMediaKey: null,
+              musicbrainzRecording: null,
+              songKey: null,
               isrcs: [],
             },
           ],
@@ -131,9 +131,8 @@ describe('resource api client', () => {
     const album: CatalogAlbum = {
       ...common,
       mediaKey: albumKey,
-      mbid: albumKey.split(':')[2],
       title: 'Album',
-      resourceType: 'release-group',
+      resourceType: 'album',
       preferredEdition: edition,
       links: {},
     }
@@ -146,10 +145,10 @@ describe('resource api client', () => {
     const editionView = await getMusicAlbumDetails(editionKey)
     expect(albumView).toMatchObject({
       detailMediaKey: albumKey,
-      releaseMbid: edition.mbid,
+      releaseMbid: '22345678-1234-4234-8234-123456789abc',
       media: [{ position: 2, tracks: [{ position: 1, title: 'Track' }] }],
     })
-    expect(editionView).toMatchObject({ detailMediaKey: editionKey, resourceType: 'release', media: albumView.media })
+    expect(editionView).toMatchObject({ detailMediaKey: editionKey, resourceType: 'edition', media: albumView.media })
     expect(fetch.mock.calls[1][0]).toBe(`/api/catalog/album-editions/${encodeURIComponent(editionKey)}`)
   })
 
@@ -157,7 +156,7 @@ describe('resource api client', () => {
     const fetch = stubJsonFetch({ item: null })
     const input = {
       kind: 'book' as const,
-      mediaKey: 'isbn:book:9780140328721',
+      mediaKey: 'airmeta:book:am-01a27b62-3357-7afc-a8f4-40381b5ded59',
     }
 
     await saveLibraryResource(input)
@@ -165,7 +164,7 @@ describe('resource api client', () => {
 
     expect(fetch).toHaveBeenNthCalledWith(
       1,
-      '/api/library/items/isbn%3Abook%3A9780140328721',
+      '/api/library/items/airmeta%3Abook%3Aam-01a27b62-3357-7afc-a8f4-40381b5ded59',
       expect.objectContaining({
         body: JSON.stringify({}),
         credentials: 'include',
@@ -175,7 +174,7 @@ describe('resource api client', () => {
     )
     expect(fetch).toHaveBeenNthCalledWith(
       2,
-      '/api/library/items/isbn%3Abook%3A9780140328721',
+      '/api/library/items/airmeta%3Abook%3Aam-01a27b62-3357-7afc-a8f4-40381b5ded59',
       expect.objectContaining({
         credentials: 'include',
         method: 'DELETE',
@@ -185,13 +184,13 @@ describe('resource api client', () => {
 
   it('sends a follow as JSON and a change to it as a merge patch, which the server reads [spec: follows/choice]', async () => {
     const fetch = stubJsonFetch({})
-    await followSubject('musicbrainz:artist:a1', { mode: 'auto', scope: 'all' })
-    await changeSubscription('musicbrainz:artist:a1', { mode: 'notify' })
+    await followSubject('airmeta:artist:mb-a1', { mode: 'auto', scope: 'all' })
+    await changeSubscription('airmeta:artist:mb-a1', { mode: 'notify' })
 
     const calls = fetch.mock.calls as Array<[string, RequestInit]>
     expect(calls.map(([path]) => path)).toEqual([
-      '/api/subscriptions/musicbrainz%3Aartist%3Aa1',
-      '/api/subscriptions/musicbrainz%3Aartist%3Aa1',
+      '/api/subscriptions/airmeta%3Aartist%3Amb-a1',
+      '/api/subscriptions/airmeta%3Aartist%3Amb-a1',
     ])
     expect(calls.map(([, init]) => new Headers(init.headers).get('content-type'))).toEqual([
       'application/json',
@@ -207,14 +206,14 @@ describe('resource api client', () => {
     const fetch = stubJsonFetch({ item: null })
     const input = {
       kind: 'music' as const,
-      mediaKey: 'musicbrainz:release-group:b1392450-e666-3926-a536-22c65f834433',
+      mediaKey: 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433',
       status: 'watched' as const,
     }
 
     await saveLibraryResource(input)
 
     expect(fetch).toHaveBeenCalledWith(
-      '/api/library/items/musicbrainz%3Arelease-group%3Ab1392450-e666-3926-a536-22c65f834433',
+      '/api/library/items/airmeta%3Aalbum%3Amb-b1392450-e666-3926-a536-22c65f834433',
       expect.objectContaining({
         body: JSON.stringify({ status: 'watched' }),
         credentials: 'include',
@@ -228,7 +227,7 @@ describe('resource api client', () => {
     const fetch = stubJsonFetch({ items: [], pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 } })
 
     await searchIndexerOnce({
-      mediaKey: 'openlibrary:work:OL45804W',
+      mediaKey: 'airmeta:book:ol-OL45804W',
       query: 'Dune 2021',
       searchType: 'search',
       categories: [2000, 2040],
@@ -236,7 +235,7 @@ describe('resource api client', () => {
     })
 
     expect(fetch).toHaveBeenCalledWith(
-      '/api/torrents?mediaKey=openlibrary%3Awork%3AOL45804W&q=Dune+2021&target=ebook&view=full&page=1&pageSize=50',
+      '/api/torrents?mediaKey=airmeta%3Abook%3Aol-OL45804W&q=Dune+2021&target=ebook&view=full&page=1&pageSize=50',
       expect.objectContaining({ credentials: 'include' }),
     )
   })

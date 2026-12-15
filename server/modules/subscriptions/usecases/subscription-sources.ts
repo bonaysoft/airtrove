@@ -12,12 +12,7 @@ import {
 import { resolveSourceTarget, type TmdbTitleRef } from '@server/modules/metadata'
 import type { RequestTarget } from '@server/modules/requests'
 import { bookAuthorIdFromKey } from '@shared/book-address'
-import {
-  buildTmdbMediaKey,
-  parseMusicBrainzArtistKey,
-  parseMusicBrainzMediaKey,
-  parseTmdbMediaKey,
-} from '@shared/media-key'
+import { airMetaIdOf, buildTmdbMediaKey, parseTmdbMediaKey } from '@shared/media-key'
 import { isStudioAlbumOrEp } from '@shared/music-releases'
 import type { ImportListFrequency, ImportListProvider, SubscriptionSource } from '@shared/types/subscriptions'
 import type { ImportedStatus } from '../domain/imports'
@@ -110,14 +105,14 @@ export const SUBSCRIPTION_SOURCE_READERS: Record<SubscriptionSource, Subscriptio
 
 async function readArtist(deps: Deps, _env: Env | null, subscriptions: SubscriptionRecord[]): Promise<SourceRead> {
   const [first] = subscriptions
-  const artistMbid = first ? parseMusicBrainzArtistKey(first.sourceKey) : null
-  if (!first || !artistMbid) return { works: [], complete: true, unmatched: 0 }
-  const artist = await deps.artistAlbums.read(artistMbid)
-  const artistName = artist.name ?? artistMbid
+  const artistId = first ? airMetaIdOf(first.sourceKey, 'artist') : null
+  if (!first || !artistId) return { works: [], complete: true, unmatched: 0 }
+  const artist = await deps.artistAlbums.read(artistId)
+  const artistName = artist.name ?? artistId
   const works: SubscribedWork[] = []
   for (const album of artist.albums.filter(isStudioAlbumOrEp)) {
-    const mbid = parseMusicBrainzMediaKey(album.mediaKey)?.mbid
-    if (!mbid) continue
+    const albumId = airMetaIdOf(album.mediaKey, 'album')
+    if (!albumId) continue
     const imageUrl = album.coverArt.frontThumbnailUrl ?? album.coverArt.frontUrl ?? null
     const card: CatalogCard = {
       title: album.title,
@@ -125,12 +120,12 @@ async function readArtist(deps: Deps, _env: Env | null, subscriptions: Subscript
       ...(album.firstReleaseDate ? { premiereDate: album.firstReleaseDate } : {}),
       details: { creators: [artistName], ...(imageUrl ? { posterPath: imageUrl } : {}) },
     }
-    const itemId = await itemFor(deps, albumKey(mbid), () =>
+    const itemId = await itemFor(deps, albumKey(albumId), () =>
       deps.libraryCatalog.describe({
         collection: 'music',
         items: [
-          { key: artistKey(artistMbid), card: { title: artistName } },
-          { key: albumKey(mbid), card },
+          { key: artistKey(artistId), card: { title: artistName } },
+          { key: albumKey(albumId), card },
         ],
       }),
     )
@@ -417,7 +412,7 @@ async function readPlaylist(deps: Deps, subscription: SubscriptionRecord): Promi
   const entries = await deps.playlistsRepo.songs(subscription.listId)
   let unmatched = 0
   const works = entries.map(({ song }): SubscribedWork => {
-    if (song.musicbrainz.status !== 'matched') unmatched += 1
+    if (song.identity.status !== 'matched') unmatched += 1
     return {
       itemId: song.id,
       title: song.title,

@@ -1,7 +1,9 @@
+import { airMetaKey } from '@shared/media-key'
 import { artistReleaseKind } from '@shared/music-releases'
 import type { LibraryTrack } from '@shared/types/library'
 import type { MusicAlbumDetails, MusicArtistDetails, MusicArtistLink } from '@shared/types/metadata'
 import type { RequestSummary } from '@shared/types/requests'
+import type { MusicFavoriteTrackInput } from '@shared/types/shelf'
 import type { MusicPageState } from '@shared/types/views'
 import { Clock3, Download, Ellipsis, ExternalLink, Play, Search, Shuffle } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -44,6 +46,7 @@ import { useMusicPlayer } from '@/contexts/music-player'
 import {
   albumKeyOf,
   favoriteTrackInput,
+  useCanonicalMusicAddress,
   useFavoriteSongs,
   useMusicArtist,
   useMusicPageState,
@@ -63,10 +66,11 @@ export function MusicAlbumPage({ mediaKey: key }: { mediaKey: string }) {
   const album = details.album
   const albumKey = album ? albumKeyOf(album) : null
   const artistId = album?.artists.find((artist) => artist.id)?.id ?? null
-  const artistKey = artistId ? `musicbrainz:artist:${artistId}` : null
+  const artistKey = artistId ? airMetaKey('artist', artistId) : null
   const state = useMusicPageState(albumKey, key, artistKey ?? undefined).data ?? null
   const request = state?.request ?? null
   const held = state?.heldAlbum ?? null
+  useCanonicalMusicAddress(key, albumKey, albumKey ? albumPath(albumKey) : null)
 
   if (details.isPending) return <AlbumSkeleton />
   if (!album || !albumKey) {
@@ -254,13 +258,15 @@ function AlbumActions({
                 {t('musicShuffle')}
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem
-              className="gap-2.5 rounded-lg px-2.5 py-2 text-[14px]"
-              onClick={() => openExternal(`https://musicbrainz.org/release-group/${album.releaseGroupMbid}`)}
-            >
-              <ExternalLink strokeWidth={1.8} />
-              {t('musicOpenMusicBrainz')}
-            </DropdownMenuItem>
+            {album.musicbrainzReleaseGroup ? (
+              <DropdownMenuItem
+                className="gap-2.5 rounded-lg px-2.5 py-2 text-[14px]"
+                onClick={() => openExternal(`https://musicbrainz.org/release-group/${album.musicbrainzReleaseGroup}`)}
+              >
+                <ExternalLink strokeWidth={1.8} />
+                {t('musicOpenMusicBrainz')}
+              </DropdownMenuItem>
+            ) : null}
             {isAdmin ? (
               <>
                 <DropdownMenuSeparator />
@@ -374,14 +380,14 @@ function TrackList({
       key: `${disc}:${track.position}`,
       number: track.position,
       title: track.title,
-      recordingKey: track.recordingMediaKey,
+      songKey: track.songKey,
       durationMs: track.lengthMs ?? file?.durationMs ?? null,
       file,
       favorite: favoriteTrackInput(album, {
         discNumber: disc,
         trackNumber: track.position,
         title: track.title,
-        recordingKey: track.recordingMediaKey,
+        songKey: track.songKey,
         durationMs: track.lengthMs,
         isrcs: track.isrcs,
       }),
@@ -393,14 +399,14 @@ function TrackList({
       key: file.id,
       number: file.trackNumber ?? 0,
       title: file.title,
-      recordingKey: null,
+      songKey: null,
       durationMs: file.durationMs,
       file,
       favorite: favoriteTrackInput(album, {
         discNumber: file.discNumber,
         trackNumber: file.trackNumber ?? 0,
         title: file.title,
-        recordingKey: file.recordingKey,
+        songKey: file.songKey,
         durationMs: file.durationMs,
       }),
     })
@@ -419,21 +425,21 @@ function TrackList({
             key={row.key}
             number={row.number || null}
             title={row.title}
-            to={songPath(row.recordingKey ?? row.file?.recordingKey)}
+            to={songPath(row.songKey ?? row.file?.songKey)}
             quality={
               file ? (
                 formatLabel(file.format)
-              ) : row.recordingKey ? (
-                <GetSongButton mediaKey={row.recordingKey} title={row.title} />
+              ) : row.songKey ? (
+                <GetSongButton mediaKey={row.songKey} title={row.title} />
               ) : null
             }
             durationMs={row.durationMs}
             current={current}
             playing={current && player.playing}
             onPlay={file ? () => player.play(queue, queue.indexOf(file)) : undefined}
-            liked={favorites.has(row.favorite.mediaKey)}
-            likePending={favorites.pendingMediaKey === row.favorite.mediaKey}
-            onLike={() => favorites.toggle(row.favorite)}
+            liked={row.favorite ? favorites.has(row.favorite.mediaKey) : false}
+            likePending={Boolean(row.favorite) && favorites.pendingMediaKey === row.favorite?.mediaKey}
+            onLike={row.favorite ? () => favorites.toggle(row.favorite as MusicFavoriteTrackInput) : undefined}
           />
         )
       })}
@@ -511,6 +517,7 @@ export function MusicArtistPage({ artistKey: key }: { artistKey: string }) {
   const details = useMusicArtist(key)
   const artist = details.data ?? null
   const state = useMusicPageState(artist?.mediaKey ?? null, key).data ?? null
+  useCanonicalMusicAddress(key, artist?.mediaKey ?? null, artist ? artistPath(artist.mediaKey) : null)
   useMarkFollowSeen(state?.follow)
   const playAlbum = usePlayAlbum()
   const mine = state?.artistAlbums ?? []
@@ -631,7 +638,7 @@ export function MusicArtistPage({ artistKey: key }: { artistKey: string }) {
           {artist.similarArtists.map((similar) => (
             <ArtistCard
               key={similar.deezerId}
-              to={similar.mbid ? artistPath(`musicbrainz:artist:${similar.mbid}`) : null}
+              to={similar.id ? artistPath(airMetaKey('artist', similar.id)) : null}
               name={similar.name}
               subtitle=""
               coverUrl={similar.thumbnailUrl ?? similar.imageUrl}
@@ -716,7 +723,7 @@ function ArtistLinks({ label, artists }: { label: string; artists: MusicArtistLi
     <p className="mt-2 text-[14px] text-ink-2">
       <span className="text-ink-3">{label} </span>
       {artists.map((artist, index) => (
-        <span key={artist.mbid}>
+        <span key={artist.id}>
           {index > 0 ? ', ' : null}
           <Link to={artistPath(artist.mediaKey)} className="font-semibold text-ink hover:underline">
             {artist.name}

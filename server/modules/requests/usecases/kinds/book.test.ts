@@ -11,7 +11,7 @@ import type { FulfilmentRun } from './kind'
 
 const book = testMediaKinds.book
 
-const DUNE = 'openlibrary:work:OL893415W'
+const DUNE = 'airmeta:book:ol-OL893415W'
 
 vi.mock('@server/modules/metadata/usecases/books', () => ({
   getBook: vi.fn(async () => ({
@@ -27,8 +27,8 @@ vi.mock('@server/modules/metadata/usecases/books', () => ({
 }))
 
 describe('book requests [spec: books/get-whole]', () => {
-  it('asks for a book AirMeta knows only from Douban Book at its Douban address [spec: books/not-in-open-library]', async () => {
-    const doubanOnly = 'doubanbook:book:4820710'
+  it('asks for a book only Douban Book knows at its AirMeta address', async () => {
+    const doubanOnly = 'airmeta:book:am-01a27b62-3357-7afc-a8f4-40381b5ded59'
     vi.mocked(getBook).mockResolvedValueOnce({
       mediaKey: doubanOnly,
       title: '1984',

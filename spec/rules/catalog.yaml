@@ -11,3 +11,10 @@
   message: Does composition.ts assemble each media kind from the library's, acquisition's and requests' kind?
   scope: {include: ["server/composition.ts"]}
   check: {engine: judge}
+
+- id: app/airmeta-ids-are-identity
+  level: error
+  source: adr:0036
+  message: Music is keyed by its AirMeta ids; a MusicBrainz artist, release group or recording is never a media key.
+  scope: {include: ["server/**/*.ts", "shared/**/*.ts", "src/**/*.ts", "src/**/*.tsx"], exclude: [$tests]}
+  check: {engine: grep, pattern: "musicbrainz:(recording|release-group|artist):"}

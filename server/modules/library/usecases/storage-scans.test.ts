@@ -848,7 +848,7 @@ describe('storage scans', () => {
         input.q === 'OK.Computer'
           ? [
               {
-                releaseGroupMbid: 'b1392450-e666-3926-a536-22c65f834433',
+                albumId: 'mb-b1392450-e666-3926-a536-22c65f834433',
                 title: 'OK Computer',
                 names: [{ value: 'OK Computer', primary: true }],
                 artist: 'Radiohead',
@@ -899,7 +899,7 @@ describe('storage scans', () => {
   })
 
   const okComputer = {
-    releaseGroupMbid: 'b1392450-e666-3926-a536-22c65f834433',
+    albumId: 'mb-b1392450-e666-3926-a536-22c65f834433',
     title: 'OK Computer',
     names: [{ value: 'OK Computer', primary: true }],
     artist: 'Radiohead',
@@ -911,6 +911,8 @@ describe('storage scans', () => {
   function musicDetails(album = okComputer, tracks = ['Airbag', 'Paranoid Android']) {
     return vi.fn(async () => ({
       ...album,
+      idAliases: [],
+      musicbrainzReleaseGroup: album.albumId.slice(3),
       degraded: false,
       preferredRelease: { mbid: 'release-1' },
       coverArt: {},
@@ -1036,7 +1038,7 @@ describe('storage scans', () => {
     const albums = async () => ({
       results: [
         {
-          releaseGroupMbid,
+          albumId: `mb-${releaseGroupMbid}`,
           title: '後青春期的詩',
           names: [{ value: '後青春期的詩', primary: true }, ...aliases],
           artist: '五月天',
@@ -1074,7 +1076,9 @@ describe('storage scans', () => {
   it('files an album the catalog marks degraded while it lists its tracks [spec: library/scan-music-and-books]', async () => {
     const albumDetail = (preferred: boolean) => ({
       degraded: true,
-      releaseGroupMbid: 'b1392450-e666-3926-a536-22c65f834433',
+      albumId: 'mb-b1392450-e666-3926-a536-22c65f834433',
+      idAliases: [],
+      musicbrainzReleaseGroup: 'b1392450-e666-3926-a536-22c65f834433',
       title: 'OK Computer',
       artist: 'Radiohead',
       artists: [{ id: null, name: 'Radiohead', joinPhrase: '' }],
@@ -1090,8 +1094,8 @@ describe('storage scans', () => {
               format: 'CD',
               trackCount: 2,
               tracks: [
-                { position: 1, title: 'Airbag', lengthMs: null, recordingMediaKey: null },
-                { position: 2, title: 'Paranoid Android', lengthMs: null, recordingMediaKey: null },
+                { position: 1, title: 'Airbag', lengthMs: null, songKey: null, musicbrainzRecording: null },
+                { position: 2, title: 'Paranoid Android', lengthMs: null, songKey: null, musicbrainzRecording: null },
               ],
             },
           ]
@@ -1100,7 +1104,7 @@ describe('storage scans', () => {
     const albums = async () => ({
       results: [
         {
-          releaseGroupMbid: 'b1392450-e666-3926-a536-22c65f834433',
+          albumId: 'mb-b1392450-e666-3926-a536-22c65f834433',
           title: 'OK Computer',
           names: [{ value: 'OK Computer', primary: true }],
           artist: 'Radiohead',
@@ -1174,13 +1178,14 @@ describe('storage scans', () => {
         params.get('q') === '1984 George Orwell'
           ? [
               bookWork({
+                airmetaId: 'ol-OL2W',
                 work: 'OL2W',
                 title: '1984',
-                authors: [{ id: null, name: 'George Orwell' }],
+                authors: [{ airmetaId: null, id: null, name: 'George Orwell' }],
                 firstPublishYear: 1949,
               }),
             ]
-          : [bookWork({ work: 'OL1W', title: 'George Orwell' })]
+          : [bookWork({ airmetaId: 'ol-OL1W', work: 'OL1W', title: 'George Orwell' })]
       return { items, pagination: { page: 1, pageSize: 10, total: items.length, totalPages: 1 } }
     })
     Object.assign(deps, { scannedFiles: realScannedFiles, mediaKinds: testMediaKinds, composedBooks: { read } })
@@ -1188,7 +1193,7 @@ describe('storage scans', () => {
     const scan = await createStorageScan(deps, { storageId: 'storage-1', requestedByUserId: 'admin-1' })
     await processStorageScan(deps, scan.id)
     expect(vi.mocked(deps.libraryCatalog.file).mock.calls.map(([placement]) => placement.items[0]?.key)).toMatchObject([
-      { type: 'Book', externalId: 'OL2W' },
+      { type: 'Book', externalId: 'ol-OL2W' },
     ])
     expect(scanFiles.rows.size).toBe(0)
   })
@@ -1202,7 +1207,12 @@ describe('storage scans', () => {
     const { deps, storage } = await depsWith([{ files, cursor: null }], undefined, '/vault/')
     storage.options.directories = { audiobook: 'Spoken' }
     const works = titles.map((title, i) =>
-      bookWork({ title, work: `OL${i + 1}W`, authors: [{ id: null, name: author }] }),
+      bookWork({
+        airmetaId: `ol-OL${i + 1}W`,
+        title,
+        work: `OL${i + 1}W`,
+        authors: [{ airmetaId: null, id: null, name: author }],
+      }),
     )
     const read = vi.fn(async (_kind: string, _path: string, params: URLSearchParams) => {
       const items = works.filter((work) => params.get('q') === `${work.title} ${author}`)
@@ -1222,8 +1232,8 @@ describe('storage scans', () => {
         .mocked(deps.libraryCatalog.file)
         .mock.calls.map(([placement, object]) => [object.name, placement.items[0]?.key]),
     ).toMatchObject([
-      [`${first}.m4b`, { type: 'AudioBook', externalId: 'OL1W' }],
-      [`${second}.m4b`, { type: 'AudioBook', externalId: 'OL2W' }],
+      [`${first}.m4b`, { type: 'AudioBook', externalId: 'ol-OL1W' }],
+      [`${second}.m4b`, { type: 'AudioBook', externalId: 'ol-OL2W' }],
     ])
   })
 
@@ -1236,7 +1246,16 @@ describe('storage scans', () => {
     storage.options.directories = { audiobook: 'Local/Spoken' }
     const read = vi.fn(async (_kind: string, _path: string, params: URLSearchParams) => {
       const title = params.get('q')!
-      const items = title === 'Unknown' ? [] : [bookWork({ title, work: title === 'Dune' ? 'OL1W' : 'OL2W' })]
+      const items =
+        title === 'Unknown'
+          ? []
+          : [
+              bookWork({
+                title,
+                airmetaId: title === 'Dune' ? 'ol-OL1W' : 'ol-OL2W',
+                work: title === 'Dune' ? 'OL1W' : 'OL2W',
+              }),
+            ]
       return { items, pagination: { page: 1, pageSize: 10, total: items.length, totalPages: 1 } }
     })
     Object.assign(deps, {
@@ -1250,7 +1269,7 @@ describe('storage scans', () => {
     await processStorageScan(deps, scan.id)
     expect(read.mock.calls.map(([, , query]) => query.get('q'))).toEqual(['Dune', 'Foundation', 'Dune', 'Unknown'])
     expect(vi.mocked(deps.libraryCatalog.file).mock.calls.map(([placement]) => placement.items[0]?.key)).toMatchObject(
-      ['OL1W', 'OL2W', 'OL1W', 'OL1W'].map((externalId) => ({ type: 'AudioBook', externalId })),
+      ['OL1W', 'OL2W', 'OL1W', 'OL1W'].map((work) => ({ type: 'AudioBook', externalId: `ol-${work}` })),
     )
     expect(scanFiles.rows.get('Media/Local/Spoken/Unknown.m4b')).toMatchObject({ guessed: false })
   })
@@ -1277,10 +1296,11 @@ describe('storage scans', () => {
       'Airtrove',
     )
     const work = {
+      airmetaId: 'ol-OL893415W',
       work: 'OL893415W',
       title: 'Dune',
       localizedTitle: null,
-      authors: [{ id: null, name: 'Frank Herbert' }],
+      authors: [{ airmetaId: null, id: null, name: 'Frank Herbert' }],
       languages: [],
       firstPublishYear: 1965,
       coverUrl: null,
@@ -1310,7 +1330,7 @@ describe('storage scans', () => {
     const albums = vi.fn(async () => ({
       results: [
         {
-          releaseGroupMbid: 'b1392450-e666-3926-a536-22c65f834433',
+          albumId: 'mb-b1392450-e666-3926-a536-22c65f834433',
           title: 'OK Computer',
           names: [{ value: 'OK Computer', primary: true }],
           artist: 'Radiohead',

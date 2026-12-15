@@ -1,6 +1,6 @@
 # ADR 0016: MusicBrainz is the identity of music
 
-- Status: accepted
+- Status: superseded by [ADR 0036](0036-airmeta-ids-are-the-identity-of-music-and-books.md)
 - Date: 2026-12-04
 
 ## Context

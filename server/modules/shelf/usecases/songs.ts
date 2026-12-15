@@ -84,11 +84,11 @@ export function songTrack(song: SongRecord): Omit<PlaylistTrackEntry, 'entryId' 
     mediaKey: song.mediaKey,
     title: song.title,
     artists: song.artists,
-    album: song.album ? { mediaKey: song.musicbrainz.albumKey, title: song.album.title } : null,
+    album: song.album ? { mediaKey: song.identity.albumKey, title: song.album.title } : null,
     coverUrl: imageUrl(song.coverUrl, 'w500'),
     durationSeconds: song.durationMs === null ? null : Math.round(song.durationMs / 1000),
     held: song.held,
-    musicbrainz: song.musicbrainz.status,
+    identity: song.identity.status,
   }
 }
 
@@ -98,7 +98,7 @@ export async function songItem(
 ): Promise<string> {
   const known = await deps.songsRepo.findByMediaKey(track.mediaKey)
   if (known) return known.id
-  if (track.provider && track.provider !== 'musicbrainz' && track.externalId && track.title) {
+  if (track.provider && track.provider !== 'airmeta' && track.externalId && track.title) {
     const [itemId] = await deps.songsRepo.record([
       songInput({
         provider: track.provider,

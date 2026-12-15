@@ -17,10 +17,12 @@ import type { ViewsEnv } from './env'
 import { registerMediaRoutes } from './media'
 import { registerMusicRoutes } from './music'
 
-const albumKey = 'musicbrainz:release-group:12345678-1234-4234-8234-123456789abc'
+const albumId = 'mb-12345678-1234-4234-8234-123456789abc'
+const albumKey = `airmeta:album:${albumId}`
 const editionKey = 'musicbrainz:release:22345678-1234-4234-8234-123456789abc'
-const recordingKey = 'musicbrainz:recording:32345678-1234-4234-8234-123456789abc'
-const bookKey = 'openlibrary:work:OL1W'
+const songId = 'mb-32345678-1234-4234-8234-123456789abc'
+const songKey = `airmeta:song:${songId}`
+const bookKey = 'airmeta:book:ol-OL1W'
 const bookEditionKey = 'openlibrary:edition:OL2M'
 const movie = {
   id: 550,
@@ -76,10 +78,7 @@ const book: BookDetails = {
 }
 const album: MusicAlbumSearchItem = {
   mediaKey: albumKey,
-  provider: 'musicbrainz',
-  resourceType: 'release-group',
-  mbid: albumKey.split(':')[2],
-  releaseGroupMbid: albumKey.split(':')[2],
+  albumId,
   title: 'Album',
   artist: null,
   artists: [],
@@ -107,13 +106,15 @@ const track = {
   number: '1',
   title: 'Recording',
   lengthMs: 123,
-  recordingMbid: recordingKey.split(':')[2],
-  recordingMediaKey: recordingKey,
+  musicbrainzRecording: '32345678-1234-4234-8234-123456789abc',
+  songKey,
   isrcs: [],
 }
 const albumDetails: MusicAlbumDetails = {
   ...album,
   detailMediaKey: albumKey,
+  idAliases: [],
+  musicbrainzReleaseGroup: '12345678-1234-4234-8234-123456789abc',
   releaseMbid: edition.mbid,
   preferredRelease: edition,
   releases: [edition],
@@ -189,7 +190,13 @@ function fixture(overrides: Partial<Deps> = {}) {
           return {
             items: Array.from({ length: pageSize }, (_, index) => {
               const offset = (page - 1) * pageSize + index
-              return { work: null, doubanId: String(1000 + offset), title: `书 ${offset + 1}`, isbns13: [] }
+              return {
+                airmetaId: `am-${1000 + offset}`,
+                work: null,
+                doubanId: String(1000 + offset),
+                title: `书 ${offset + 1}`,
+                isbns13: [],
+              }
             }),
             pagination: { page, pageSize, total: 250, totalPages: Math.ceil(250 / pageSize) },
           }
@@ -229,7 +236,9 @@ function fixture(overrides: Partial<Deps> = {}) {
     musicDetail: {
       album: vi.fn(async () => ({ ...albumDetails, genres: ['jazz'] })),
       recording: vi.fn(async () => ({
-        mediaKey: recordingKey,
+        mediaKey: songKey,
+        idAliases: [],
+        musicbrainzRecording: '32345678-1234-4234-8234-123456789abc',
         title: 'Recording',
         artists: [],
         durationMs: 123,
@@ -237,7 +246,7 @@ function fixture(overrides: Partial<Deps> = {}) {
         albumEditions: [{ mediaKey: editionKey, title: edition.title }],
         album: {
           mediaKey: albumKey,
-          releaseGroupMbid: albumKey.split(':')[2],
+          albumId,
           title: 'Album',
           primaryType: 'Album',
           releaseYear: '2020',
@@ -293,11 +302,11 @@ function fixture(overrides: Partial<Deps> = {}) {
           if (source === 'applemusic') return undefined
           return id === '3135556'
             ? {
-                musicbrainz: { recording: recordingKey.split(':')[2], releaseGroup: null, artist: null },
+                airmeta: { song: songId, album: null, artist: null },
                 title: 'Harder',
                 artist: 'Daft Punk',
               }
-            : { musicbrainz: null, title: 'Unknown song', artist: 'Someone' }
+            : { airmeta: null, title: 'Unknown song', artist: 'Someone' }
         }),
       ),
     },
@@ -489,7 +498,60 @@ describe('catalog resources and parent relationships', () => {
     })
     expect((await request(`/api/catalog/books/${bookEditionKey}`)).status).toBe(422)
     const resolved = await (await request('/api/catalog/book-editions?isbn=9780140328721')).json()
-    expect(resolved).toMatchObject({ items: [{ mediaKey: bookEditionKey }] })
+    expect(resolved).toMatchObject({
+      items: [
+        {
+          mediaKey: bookKey,
+          editionKey: bookEditionKey,
+          links: { self: `https://app.test/api/catalog/books/${encodeURIComponent(bookKey)}` },
+        },
+      ],
+    })
+  })
+
+  it('opens a book from an old address at its AirMeta book, naming its aliases and source', async () => {
+    const { request, deps } = fixture()
+    deps.composedBooks.read.mockImplementation(async (_kind: string, path: string) =>
+      bookWork({ requestedId: decodeURIComponent(path.split('/').at(-1) ?? ''), identity: { aliases: ['OL1W'] } }),
+    )
+    for (const key of ['openlibrary:work:OL1W', 'isbn:book:9780140328721', 'doubanbook:book:1007305', bookKey]) {
+      const response = await request(`/api/catalog/books/${key}`)
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({
+        mediaKey: bookKey,
+        idAliases: ['OL1W'],
+        source: { provider: 'openlibrary', url: 'https://openlibrary.org/works/OL1W' },
+        links: { self: `https://app.test/api/catalog/books/${encodeURIComponent(bookKey)}` },
+      })
+    }
+    expect(deps.composedBooks.read.mock.calls.map(([, path]) => path)).toEqual([
+      'works/OL1W',
+      'works/isbn%3A9780140328721',
+      'works/douban%3A1007305',
+      'works/ol-OL1W',
+    ])
+    for (const key of ['airmeta:album:ol-OL1W', 'openlibrary:work:dune', 'airmeta:book:OL1W']) {
+      expect((await request(`/api/catalog/books/${key}`)).status).toBe(422)
+    }
+    expect((await request('/api/catalog/books/openlibrary:work:OL1W/editions')).status).toBe(422)
+  })
+
+  it('addresses albums, songs and artists by AirMeta keys and editions by their MusicBrainz release', async () => {
+    const { request, deps } = fixture()
+    expect((await request(`/api/catalog/albums/${albumKey}`)).status).toBe(200)
+    expect((await request(`/api/catalog/album-editions/${editionKey}`)).status).toBe(200)
+    expect(deps.musicDetail.album.mock.calls).toEqual([[albumId], [editionKey.split(':')[2], true]])
+    expect((await request(`/api/catalog/recordings/${songKey}`)).status).toBe(200)
+    expect(deps.musicDetail.recording).toHaveBeenCalledExactlyOnceWith(songId)
+    for (const path of [
+      '/api/catalog/albums/musicbrainz:release-group:12345678-1234-4234-8234-123456789abc',
+      `/api/catalog/albums/${songKey}`,
+      `/api/catalog/album-editions/${albumKey}`,
+      '/api/catalog/recordings/musicbrainz:recording:32345678-1234-4234-8234-123456789abc',
+      '/api/catalog/artists/musicbrainz:artist:12345678-1234-4234-8234-123456789abc',
+    ]) {
+      expect((await request(path)).status).toBe(422)
+    }
   })
 
   it('puts physical discs on an edition, keeping an album independent of its selected edition', async () => {
@@ -520,7 +582,7 @@ describe('catalog resources and parent relationships', () => {
     const resource = await (await request(`/api/catalog/albums/${albumKey}?edition=link`)).json()
     expect(resource).toMatchObject({
       mediaKey: albumKey,
-      resourceType: 'release-group',
+      resourceType: 'album',
       genres: ['jazz'],
       aliases: [],
       preferredEdition: null,
@@ -529,15 +591,15 @@ describe('catalog resources and parent relationships', () => {
         preferredEdition: `https://app.test/api/catalog/album-editions/${encodeURIComponent(editionKey)}`,
       },
     })
-    expect(deps.musicDetail.album).toHaveBeenCalledExactlyOnceWith(albumKey.split(':')[2], 'release-group')
+    expect(deps.musicDetail.album).toHaveBeenCalledExactlyOnceWith(albumId)
     expect((await request(`/api/catalog/albums/${albumKey}?edition=other`)).status).toBe(422)
   })
 
   it('addresses recordings independently of the disc positions that reference them', async () => {
     const { request } = fixture()
-    const resource = await (await request(`/api/catalog/recordings/${recordingKey}`)).json()
+    const resource = await (await request(`/api/catalog/recordings/${songKey}`)).json()
     expect(resource).toMatchObject({
-      mediaKey: recordingKey,
+      mediaKey: songKey,
       albumEditions: [
         { links: { self: `https://app.test/api/catalog/album-editions/${encodeURIComponent(editionKey)}` } },
       ],
@@ -546,7 +608,7 @@ describe('catalog resources and parent relationships', () => {
 
   it('names the album a recording is filed under, at its own address', async () => {
     const { request } = fixture()
-    const resource = (await (await request(`/api/catalog/recordings/${recordingKey}`)).json()) as { album: unknown }
+    const resource = (await (await request(`/api/catalog/recordings/${songKey}`)).json()) as { album: unknown }
     expect(resource.album).toMatchObject({
       mediaKey: albumKey,
       title: 'Album',
@@ -554,7 +616,7 @@ describe('catalog resources and parent relationships', () => {
     })
   })
 
-  it('answers a music service item with the MusicBrainz ids AirMeta matched it to', async () => {
+  it('answers a music service item with the AirMeta ids it was matched to', async () => {
     const { request, deps } = fixture()
     const matched = await request('/api/catalog/music-source-items/deezer/track/3135556')
     expect(matched.status).toBe(200)
@@ -562,7 +624,7 @@ describe('catalog resources and parent relationships', () => {
       source: 'deezer',
       type: 'track',
       id: '3135556',
-      musicbrainz: { recording: recordingKey.split(':')[2] },
+      airmeta: { song: songId },
       sourceUrl: 'https://www.deezer.com/track/3135556',
       links: { self: 'https://app.test/api/catalog/music-source-items/deezer/track/3135556' },
     })
@@ -572,7 +634,7 @@ describe('catalog resources and parent relationships', () => {
       await request('/api/catalog/music-source-items/spotify/album/4LH4d3cOWNNsVw41Gqt2kv')
     ).json()
     expect(unmatched).toMatchObject({
-      musicbrainz: null,
+      airmeta: null,
       title: 'Unknown song',
       artist: 'Someone',
       sourceUrl: 'https://open.spotify.com/album/4LH4d3cOWNNsVw41Gqt2kv',
@@ -651,7 +713,7 @@ describe('catalog resources and parent relationships', () => {
     expect(entries).toHaveProperty('pagination.totalItems', 100)
   })
 
-  it("serves Douban's Top 250 and new books, each book at its Douban id [spec: books/douban-charts]", async () => {
+  it("serves Douban's Top 250 and new books, each book at its AirMeta book [spec: books/douban-charts]", async () => {
     const { request, deps } = fixture()
     deps.metadataCloud.providers = async () => ['doubanbook']
     expect(await (await request('/charts/books-douban-top250')).json()).toMatchObject({ source: 'doubanbook' })
@@ -667,7 +729,11 @@ describe('catalog resources and parent relationships', () => {
     expect(entries.items).toHaveLength(24)
     expect(entries.items[0]).toMatchObject({
       rank: 25,
-      item: { mediaKey: 'doubanbook:book:1024', title: '书 25', links: { self: expect.stringContaining('/books/') } },
+      item: {
+        mediaKey: 'airmeta:book:am-1024',
+        title: '书 25',
+        links: { self: `https://app.test/api/catalog/books/${encodeURIComponent('airmeta:book:am-1024')}` },
+      },
     })
     expect(entries.pagination).toEqual({ page: 2, pageSize: 24, totalItems: 250, totalPages: 11 })
     expect((await request('/charts/books-douban-new/entries')).status).toBe(200)
@@ -680,19 +746,19 @@ describe('catalog resources and parent relationships', () => {
     const sameName = { work: null, title: '同名书', authors: [{ name: '作者' }], isbns13: [] }
     deps.composedBooks.read.mockResolvedValueOnce({
       items: [
-        { ...sameName, doubanId: '1001' },
-        { ...sameName, doubanId: '1002' },
+        { ...sameName, airmetaId: 'am-1001', doubanId: '1001' },
+        { ...sameName, airmetaId: 'am-1002', doubanId: '1002' },
       ],
       pagination: { page: 1, pageSize: 20, total: 2, totalPages: 1 },
     })
-    deps.bookLibraryRepo.listFiles.mockResolvedValueOnce([{ book: { bookKey: 'doubanbook:book:1002' } }])
+    deps.bookLibraryRepo.listFiles.mockResolvedValueOnce([{ book: { bookKey: 'airmeta:book:am-1002' } }])
 
     const response = await request('/charts/books-douban-top250/entries')
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({
       items: [
-        { rank: 1, item: { mediaKey: 'doubanbook:book:1001', title: '同名书', authors: ['作者'], held: false } },
-        { rank: 2, item: { mediaKey: 'doubanbook:book:1002', title: '同名书', authors: ['作者'], held: true } },
+        { rank: 1, item: { mediaKey: 'airmeta:book:am-1001', title: '同名书', authors: ['作者'], held: false } },
+        { rank: 2, item: { mediaKey: 'airmeta:book:am-1002', title: '同名书', authors: ['作者'], held: true } },
       ],
     })
   })
@@ -774,6 +840,7 @@ describe('catalog resources and parent relationships', () => {
 describe('AirMeta list and detail languages', () => {
   const origin = 'https://airmeta.test'
   const mbid = '12345678-1234-4234-8234-123456789abc'
+  const artistId = `mb-${mbid}`
 
   it.each([
     'zh-CN',
@@ -784,10 +851,12 @@ describe('AirMeta list and detail languages', () => {
       if (pathname.startsWith('/api/music/charts/')) {
         return Response.json({ items: [], pagination: { page: 1, total: 0, totalPages: 1 } })
       }
-      if (pathname.endsWith(mbid)) {
+      if (pathname.endsWith(artistId)) {
         return Response.json({
+          airmetaId: artistId,
+          identity: { id: artistId, aliases: [] },
           mbid,
-          requestedId: mbid,
+          requestedId: artistId,
           degraded: false,
           name: 'Artist',
           imageUrl: null,
@@ -807,7 +876,7 @@ describe('AirMeta list and detail languages', () => {
           listens: null,
         })
       }
-      return Response.json({ requestedId: mbid, items: [] })
+      return Response.json({ requestedId: artistId, items: [] })
     })
     const charts = createAirMetaMusicCharts(origin, fetcher)
     const { request, deps } = fixture({
@@ -828,11 +897,11 @@ describe('AirMeta list and detail languages', () => {
     ]) {
       expect((await request(`/charts/${path}`)).status).toBe(200)
     }
-    expect((await request(`/api/catalog/artists/musicbrainz:artist:${mbid}`)).status).toBe(200)
+    expect((await request(`/api/catalog/artists/airmeta:artist:${artistId}`)).status).toBe(200)
 
     const urls = fetcher.mock.calls.map(([url]) => new URL(String(url)))
     const detailLanguage = urls
-      .find(({ pathname }) => pathname === `/api/music/artists/${mbid}`)
+      .find(({ pathname }) => pathname === `/api/music/artists/${artistId}`)
       ?.searchParams.get('lang')
     expect(detailLanguage).toBe(language)
     const lists = urls.filter(({ pathname }) => pathname.startsWith('/api/music/charts/'))
@@ -846,7 +915,7 @@ describe('AirMeta list and detail languages', () => {
     const fetcher = vi.fn(async (input: URL | RequestInfo) => {
       const { pathname } = new URL(String(input))
       return Response.json(
-        pathname.endsWith('/OL1W')
+        pathname.endsWith('/ol-OL1W')
           ? bookWork()
           : {
               items: [],
@@ -871,7 +940,7 @@ describe('AirMeta list and detail languages', () => {
       expect((await request(path)).status).toBe(200)
     }
     const urls = fetcher.mock.calls.map(([url]) => new URL(String(url)))
-    const detailLanguage = urls.find(({ pathname }) => pathname === '/api/book/works/OL1W')?.searchParams.get('lang')
+    const detailLanguage = urls.find(({ pathname }) => pathname === '/api/book/works/ol-OL1W')?.searchParams.get('lang')
     expect(detailLanguage).toBe(language)
     const charts = urls.filter(({ pathname }) => pathname.startsWith('/api/book/charts/'))
     const subjects = urls.filter((url) => url.pathname === '/api/book/works' && url.searchParams.has('subject'))

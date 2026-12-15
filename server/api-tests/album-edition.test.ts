@@ -8,13 +8,15 @@ import {
   PROVIDERS,
   refreshLibraryMetadata,
 } from '@server/modules/library'
-import { artistProfile } from '@server/test-support/airmeta-artist'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { albumAnswer, artistAnswer, mb } from './airmeta-answers'
 import { fileObject } from './library-fixtures'
 
 const RELEASE_GROUP = 'e7acb0ae-b60b-4ed1-94d0-bc15ddd632e4'
 const ARTIST = '79239441-bfd5-4981-a70c-55c3f15c1287'
-const ALBUM_KEY = `musicbrainz:release-group:${RELEASE_GROUP}`
+const ALBUM_ID = mb(RELEASE_GROUP)
+const ARTIST_ID = mb(ARTIST)
+const ALBUM_KEY = `airmeta:album:${ALBUM_ID}`
 const STORAGE = 'edition-storage'
 const DAY_MS = 86_400_000
 
@@ -49,20 +51,20 @@ function trackNode(track: Track): CatalogNode {
   return {
     key: {
       type: 'Audio',
-      provider: PROVIDERS.musicbrainzAlbumTrack,
-      externalId: `${RELEASE_GROUP}/1/${track.position}`,
+      provider: PROVIDERS.airmetaAlbumTrack,
+      externalId: `${ALBUM_ID}/1/${track.position}`,
     },
     indexNumber: track.position,
     parentIndexNumber: 1,
-    externalIds: track.recording ? [{ provider: PROVIDERS.musicbrainzRecording, externalId: track.recording }] : [],
+    externalIds: track.recording ? [{ provider: PROVIDERS.airmetaSong, externalId: mb(track.recording) }] : [],
     card: { title: track.title, runtimeTicks: 2_400_000_000, details: { creators: ['Madonna'] } },
   }
 }
 
 function albumNodes(): CatalogNode[] {
   return [
-    { key: artistKey(ARTIST), card: { title: 'Madonna' } },
-    { key: albumKey(RELEASE_GROUP), card: { title: 'MDNA', year: 2012, details: { creators: ['Madonna'] } } },
+    { key: artistKey(ARTIST_ID), card: { title: 'Madonna' } },
+    { key: albumKey(ALBUM_ID), card: { title: 'MDNA', year: 2012, details: { creators: ['Madonna'] } } },
   ]
 }
 
@@ -89,38 +91,24 @@ function airmetaServes(tracks: Track[]) {
   const reads: string[] = []
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
-    if (url.pathname === `/api/music/artists/${ARTIST}`) return Response.json(artistProfile(ARTIST, 'Madonna'))
-    if (url.pathname !== `/api/music/albums/${RELEASE_GROUP}`) return new Response('down', { status: 503 })
+    if (url.pathname === `/api/music/artists/${ARTIST_ID}`) return Response.json(artistAnswer(ARTIST_ID, 'Madonna'))
+    if (url.pathname !== `/api/music/albums/${ALBUM_ID}`) return new Response('down', { status: 503 })
     reads.push(url.pathname)
-    const edition = { mbid: '0b6b4ba0-d36f-47bd-b4ea-6a5b91842d29', title: 'MDNA', date: '2012-03-23' }
-    return Response.json({
-      requestedId: RELEASE_GROUP,
-      releaseGroup: RELEASE_GROUP,
-      title: 'MDNA',
-      aliases: [],
-      disambiguation: null,
-      artist: 'Madonna',
-      artists: [{ mbid: ARTIST, name: 'Madonna', joinPhrase: '' }],
-      firstReleaseDate: '2012-03-23',
-      primaryType: 'Album',
-      secondaryTypes: [],
-      genres: ['pop'],
-      preferredRelease: { ...edition, country: 'XW', status: 'Official', barcode: null, formats: ['CD'] },
-      editions: [{ ...edition, country: 'XW', status: 'Official' }],
-      degraded: false,
-      imageUrl: null,
-      thumbnailUrl: null,
-      fallbackImageUrl: null,
-      backImageUrl: null,
-      discs: [{ discNumber: 1, title: null, format: 'CD' }],
-      tracks: tracks.map((track) => ({
-        position: track.position,
-        discNumber: 1,
-        title: track.title,
-        recording: track.recording,
-        length: 240_000,
-      })),
-    })
+    return Response.json(
+      albumAnswer({
+        id: ALBUM_ID,
+        title: 'MDNA',
+        artist: { id: ARTIST_ID, name: 'Madonna' },
+        firstReleaseDate: '2012-03-23',
+        genres: ['pop'],
+        release: { mbid: '0b6b4ba0-d36f-47bd-b4ea-6a5b91842d29', date: '2012-03-23' },
+        tracks: tracks.map((track) => ({
+          position: track.position,
+          title: track.title,
+          song: track.recording ? mb(track.recording) : null,
+        })),
+      }),
+    )
   })
   return reads
 }
@@ -157,7 +145,7 @@ describe('an album whose track list changes edition', () => {
     })
     expect(held?.album.listedTrackCount).toBe(5)
     expect(refreshed).toEqual({ refreshed: 2, failed: 0 })
-    expect(reads).toEqual([`/api/music/albums/${RELEASE_GROUP}`])
+    expect(reads).toEqual([`/api/music/albums/${ALBUM_ID}`])
 
     expect(await refreshLibraryMetadata(deps, '', new Date(now + 16 * DAY_MS))).toEqual({ refreshed: 2, failed: 0 })
     const again = await getLibraryAlbum(deps, ALBUM_KEY, links)

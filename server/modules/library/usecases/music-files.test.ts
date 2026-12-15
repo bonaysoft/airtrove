@@ -17,20 +17,19 @@ import {
 afterEach(() => vi.restoreAllMocks())
 
 const GROUP = 'b1392450-e666-3926-a536-22c65f834433'
-const ALBUM_KEY = `musicbrainz:release-group:${GROUP}`
-const RADIOHEAD = 'musicbrainz:artist:a74b1b7f-71a5-4011-9441-d0b5e4122711'
+const ALBUM_KEY = `airmeta:album:mb-${GROUP}`
+const RADIOHEAD = 'airmeta:artist:mb-a74b1b7f-71a5-4011-9441-d0b5e4122711'
 const links = { trackStream: (id: string) => `/api/music-library/tracks/${id}/stream` }
 
 function _album(overrides: Partial<MusicAlbumDetails> = {}): MusicAlbumDetails {
   return {
     mediaKey: ALBUM_KEY,
-    provider: 'musicbrainz',
-    resourceType: 'release-group',
-    mbid: GROUP,
-    releaseGroupMbid: GROUP,
+    albumId: `mb-${GROUP}`,
+    idAliases: [],
+    musicbrainzReleaseGroup: GROUP,
     title: 'OK Computer',
     artist: 'Radiohead',
-    artists: [{ id: 'a74b1b7f-71a5-4011-9441-d0b5e4122711', name: 'Radiohead', joinPhrase: '' }],
+    artists: [{ id: 'mb-a74b1b7f-71a5-4011-9441-d0b5e4122711', name: 'Radiohead', joinPhrase: '' }],
     firstReleaseDate: '1997-05-21',
     releaseYear: '1997',
     releaseDate: '1997-05-21',
@@ -43,7 +42,7 @@ function _album(overrides: Partial<MusicAlbumDetails> = {}): MusicAlbumDetails {
     releaseMbid: null,
     preferredRelease: {
       mbid: GROUP,
-      mediaKey: ALBUM_KEY,
+      mediaKey: `musicbrainz:release:${GROUP}`,
       title: 'OK Computer',
       date: null,
       country: null,
@@ -62,8 +61,24 @@ function _album(overrides: Partial<MusicAlbumDetails> = {}): MusicAlbumDetails {
         title: null,
         trackCount: 2,
         tracks: [
-          { position: 1, number: '1', title: 'Airbag', lengthMs: 1000, recordingMediaKey: null, isrcs: [] },
-          { position: 2, number: '2', title: 'Paranoid Android', lengthMs: 2000, recordingMediaKey: null, isrcs: [] },
+          {
+            position: 1,
+            number: '1',
+            title: 'Airbag',
+            lengthMs: 1000,
+            songKey: null,
+            musicbrainzRecording: null,
+            isrcs: [],
+          },
+          {
+            position: 2,
+            number: '2',
+            title: 'Paranoid Android',
+            lengthMs: 2000,
+            songKey: null,
+            musicbrainzRecording: null,
+            isrcs: [],
+          },
         ],
       },
     ] as unknown as MusicAlbumDetails['media'],
@@ -82,8 +97,8 @@ function albumRecord(overrides: Partial<MusicLibraryAlbumRecord> = {}): MusicLib
     coverUrl: 'https://cover/250',
     genres: [],
     tracks: [
-      { discNumber: 1, trackNumber: 1, title: 'Airbag', recordingKey: null, durationMs: 1000 },
-      { discNumber: 1, trackNumber: 2, title: 'Paranoid Android', recordingKey: null, durationMs: 2000 },
+      { discNumber: 1, trackNumber: 1, title: 'Airbag', songKey: null, durationMs: 1000 },
+      { discNumber: 1, trackNumber: 2, title: 'Paranoid Android', songKey: null, durationMs: 2000 },
     ],
     ...overrides,
   }
@@ -97,7 +112,7 @@ function trackRow(album: MusicLibraryAlbumRecord, overrides: Partial<AlbumFile>)
     discNumber: 1,
     trackNumber: 1,
     title: 'Airbag',
-    recordingKey: null,
+    songKey: null,
     durationMs: 1000,
     format: 'flac',
     bitDepth: null,
@@ -122,17 +137,16 @@ function fakeDeps(rows: MusicLibraryTrackRow[] = []) {
     async getFile(id) {
       return rows.find((row) => row.id === id) ?? null
     },
-    async listTracks(albumKey, recordingKey) {
+    async listTracks(albumKey, songKey) {
       return rows.filter(
-        (row) =>
-          (!albumKey || row.album?.albumKey === albumKey) && (!recordingKey || row.recordingKey === recordingKey),
+        (row) => (!albumKey || row.album?.albumKey === albumKey) && (!songKey || row.songKey === songKey),
       )
     },
-    async pageTracks({ genre, recordingKeys, limit, offset }) {
+    async pageTracks({ genre, songKeys, limit, offset }) {
       const kept = rows.filter(
         (row) =>
           (!genre || row.album?.genres.includes(genre)) &&
-          (!recordingKeys || (row.recordingKey !== null && recordingKeys.includes(row.recordingKey))),
+          (!songKeys || (row.songKey !== null && songKeys.includes(row.songKey))),
       )
       return { rows: kept.slice(offset, offset + limit), total: kept.length }
     },
@@ -157,11 +171,11 @@ describe('music library', () => {
   const okComputer = albumRecord()
   const demo = albumRecord({
     itemId: 'album-2',
-    albumKey: 'musicbrainz:release-group:00000000-0000-4000-8000-000000000000',
+    albumKey: 'airmeta:album:mb-00000000-0000-4000-8000-000000000000',
     title: 'Demo',
     artist: 'Garage Band',
     artistKey: null,
-    tracks: [{ discNumber: 1, trackNumber: 1, title: 'x', recordingKey: null, durationMs: 1000 }],
+    tracks: [{ discNumber: 1, trackNumber: 1, title: 'x', songKey: null, durationMs: 1000 }],
   })
 
   it('requires the downloaded track and release to agree with the catalog version [spec: music/get/track-by-number-only]', async () => {
@@ -197,7 +211,7 @@ describe('music library', () => {
     expect(await locate('01.flac')).toBeNull()
   })
 
-  it('lists albums, artists and tracks, grouping artists MusicBrainz does not credit by name', async () => {
+  it('lists albums, artists and tracks, grouping artists AirMeta does not credit by id', async () => {
     const { deps } = fakeDeps([
       trackRow(okComputer, { id: 'f2', trackNumber: 2, title: 'Paranoid Android', durationMs: 2000 }),
       trackRow(okComputer, { id: 'f1' }),
@@ -218,19 +232,19 @@ describe('music library', () => {
     expect(tracks[0].streamUrl).toBe('/api/music-library/tracks/f2/stream')
     const details = await getLibraryAlbum(deps, ALBUM_KEY, links)
     expect(details?.tracks.map((track) => track.title)).toEqual(['Paranoid Android', 'Airbag'])
-    expect(await getLibraryAlbum(deps, 'musicbrainz:release-group:none', links)).toBeNull()
+    expect(await getLibraryAlbum(deps, 'airmeta:album:mb-none', links)).toBeNull()
   })
 
   it('keeps a standalone copy of a recording out of its album and artist discography', async () => {
-    const recordingKey = 'musicbrainz:recording:a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a11'
-    const file = trackRow(okComputer, { id: 'album-file', recordingKey })
+    const songKey = 'airmeta:song:mb-a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a11'
+    const file = trackRow(okComputer, { id: 'album-file', songKey })
     const { deps } = fakeDeps([
       file,
-      { ...file, id: 'standalone', album: null, recordingKey, details: { creators: ['A', 'B'] } },
+      { ...file, id: 'standalone', album: null, songKey, details: { creators: ['A', 'B'] } },
     ])
-    expect(await listLibraryTracks(deps, links, recordingKey)).toMatchObject([
+    expect(await listLibraryTracks(deps, links, songKey)).toMatchObject([
       { albumKey: ALBUM_KEY, artistKey: RADIOHEAD },
-      { albumKey: null, albumTitle: null, artist: 'A, B', artistKey: null, coverUrl: null, recordingKey },
+      { albumKey: null, albumTitle: null, artist: 'A, B', artistKey: null, coverUrl: null, songKey },
     ])
     expect(await listArtistLibrary(deps, links, RADIOHEAD)).toMatchObject({
       albums: [{ mediaKey: ALBUM_KEY, trackCount: 1, listedTrackCount: 2 }],
@@ -240,7 +254,7 @@ describe('music library', () => {
   })
 
   it('groups two albums by one credited artist', async () => {
-    const kidA = albumRecord({ itemId: 'album-3', albumKey: 'musicbrainz:release-group:kid-a', title: 'Kid A' })
+    const kidA = albumRecord({ itemId: 'album-3', albumKey: 'airmeta:album:mb-kid-a', title: 'Kid A' })
     const { deps } = fakeDeps([trackRow(okComputer, { id: 'f1' }), trackRow(kidA, { id: 'f2' })])
     expect(await listLibraryArtists(deps)).toEqual([expect.objectContaining({ albumCount: 2, trackCount: 2 })])
   })
@@ -255,7 +269,7 @@ describe('music library', () => {
   it('pages albums by genre and sort, returning every genre the library holds', async () => {
     const kidA = albumRecord({
       itemId: 'album-3',
-      albumKey: 'musicbrainz:release-group:kid-a',
+      albumKey: 'airmeta:album:mb-kid-a',
       title: 'Kid A',
       genres: ['rock', 'electronic'],
     })
@@ -278,21 +292,21 @@ describe('music library', () => {
   it('pages tracks by genre and recording with stream links', async () => {
     const rock = albumRecord({ genres: ['rock'] })
     const { deps } = fakeDeps([
-      trackRow(rock, { id: 'f1', recordingKey: 'rec-1' }),
-      trackRow(rock, { id: 'f2', trackNumber: 2, title: 'Paranoid Android', recordingKey: 'rec-2' }),
-      trackRow({ ...demo, genres: ['pop'] }, { id: 'f3', title: 'x', recordingKey: 'rec-1' }),
+      trackRow(rock, { id: 'f1', songKey: 'rec-1' }),
+      trackRow(rock, { id: 'f2', trackNumber: 2, title: 'Paranoid Android', songKey: 'rec-2' }),
+      trackRow({ ...demo, genres: ['pop'] }, { id: 'f3', title: 'x', songKey: 'rec-1' }),
     ])
 
     const page = await pageLibraryTracks(deps, links, {
       genre: 'rock',
-      recordingKeys: ['rec-1', 'rec-2'],
+      songKeys: ['rec-1', 'rec-2'],
       page: { page: 2, pageSize: 1 },
     })
     expect(page).toEqual({
       items: [expect.objectContaining({ id: 'f2', streamUrl: '/api/music-library/tracks/f2/stream' })],
       total: 2,
     })
-    const recorded = await pageLibraryTracks(deps, links, { recordingKeys: ['rec-1'], page: { page: 1, pageSize: 5 } })
+    const recorded = await pageLibraryTracks(deps, links, { songKeys: ['rec-1'], page: { page: 1, pageSize: 5 } })
     expect(recorded.items.map((track) => track.id)).toEqual(['f1', 'f3'])
   })
 })

@@ -217,7 +217,7 @@ describe('reading aloud', () => {
 })
 
 test('a PDF has its outline as contents, a search of its text and a page bar [spec: books/reader-navigation]', async () => {
-  const key = 'openlibrary:work:OL0000002W'
+  const key = 'airmeta:book:ol-OL0000002W'
   holdBook({
     key,
     id: '55555555-5555-4555-8555-555555555555',
@@ -247,7 +247,7 @@ test('a PDF has its outline as contents, a search of its text and a page bar [sp
 })
 
 function holdFile(format: string, body: Uint8Array) {
-  const key = `openlibrary:work:OL00000${format.length}${format.charCodeAt(0)}W`
+  const key = `airmeta:book:ol-OL00000${format.length}${format.charCodeAt(0)}W`
   holdBook({
     key,
     id: `66666666-6666-4666-8666-${String(format.charCodeAt(0)).padStart(12, '0')}`,

@@ -169,7 +169,7 @@ it('checks every due follow and list when an administrator runs the subscription
     ).bind(userId, now, now),
     env.DB.prepare(
       `INSERT INTO subscriptions (id, user_id, source, source_key, action, next_check_at, created_at, updated_at)
-       VALUES (?, ?, 'artist', 'musicbrainz:artist:a74b1b7f-71a5-4011-9441-d0b5e4122711', 'notify', ?, ?, ?)`,
+       VALUES (?, ?, 'artist', 'airmeta:artist:mb-a74b1b7f-71a5-4011-9441-d0b5e4122711', 'notify', ?, ?, ?)`,
     ).bind(follow, userId, now - 60_000, now, now),
     env.DB.prepare(
       `INSERT INTO subscriptions (id, user_id, source, source_key, action, title, frequency, next_check_at, created_at, updated_at)

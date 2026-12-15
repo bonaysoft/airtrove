@@ -218,13 +218,13 @@ describe('video kind', () => {
       unreleased: true,
     })
     expect(videoSearchPlan).toHaveBeenLastCalledWith(deps, expect.any(Function), { kind: 'movie', tmdbId: 550 }, {})
-    await expect(video.acquisition.searchPlan(deps, request('openlibrary:work:OL1W'), {} as never)).rejects.toThrow(
+    await expect(video.acquisition.searchPlan(deps, request('airmeta:book:ol-OL1W'), {} as never)).rejects.toThrow(
       'Not a film or series key.',
     )
 
     expect(video.library.itemKey('tmdb:movie:550')).toEqual(movieKey(550))
     expect(video.library.itemKey('tmdb:tv:4607')).toEqual(seriesKey(4607))
-    expect(video.library.itemKey('openlibrary:work:OL1W')).toBeNull()
+    expect(video.library.itemKey('airmeta:book:ol-OL1W')).toBeNull()
   })
 })
 

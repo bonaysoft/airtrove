@@ -3,7 +3,7 @@ import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
 import { describe, expect, it } from 'vitest'
 import { createMemoryRequestsRepo } from '../testing'
 
-const ALBUM = 'b1392450-e666-3926-a536-22c65f834433'
+const ALBUM = 'mb-b1392450-e666-3926-a536-22c65f834433'
 
 async function setup() {
   const catalog = createMemoryLibraryCatalog()
@@ -44,7 +44,7 @@ describe('requests read with their items [spec: requests/one-per-work]', () => {
     await ask('r2', album, 'bob', 'pending')
     expect((await repo.listForRequester('alice', ['tmdb:movie:603'])).map((request) => request.id)).toEqual(['r1'])
     expect(await repo.listForRequester('alice', ['tmdb:movie:1'])).toEqual([])
-    expect((await repo.listForItems('carol', [`musicbrainz:release-group:${ALBUM}`])).map((r) => r.id)).toEqual(['r2'])
+    expect((await repo.listForItems('carol', [`airmeta:album:${ALBUM}`])).map((r) => r.id)).toEqual(['r2'])
     expect(await repo.listForItems('carol', ['tmdb:movie:1'])).toEqual([])
     expect((await repo.listOpenOfTypes(['MusicAlbum'])).map((request) => request.id)).toEqual(['r2'])
   })

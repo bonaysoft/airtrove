@@ -58,6 +58,7 @@ export interface CatalogNode {
   indexNumber?: number
   parentIndexNumber?: number
   externalIds?: ExternalId[]
+  aliases?: ExternalId[]
   fresh?: boolean
 }
 
@@ -245,17 +246,17 @@ export type MusicLibraryTrackRow = {
   sizeBytes: number
   createdAt: number
 } & (
-  | { album: MusicLibraryAlbumRecord; recordingKey: string | null }
-  | { album: null; recordingKey: string; details: CardDetails }
+  | { album: MusicLibraryAlbumRecord; songKey: string | null }
+  | { album: null; songKey: string; details: CardDetails }
 )
 
 export interface MusicLibraryRepo {
   findAlbum(albumKey: string): Promise<MusicLibraryAlbumRecord | null>
   getFile(id: string): Promise<MusicLibraryTrackRow | null>
-  listTracks(albumKey?: string, recordingKey?: string): Promise<MusicLibraryTrackRow[]>
+  listTracks(albumKey?: string, songKey?: string): Promise<MusicLibraryTrackRow[]>
   pageTracks(input: {
     genre?: string
-    recordingKeys?: readonly string[]
+    songKeys?: readonly string[]
     limit: number
     offset: number
   }): Promise<{ rows: MusicLibraryTrackRow[]; total: number }>
@@ -269,7 +270,7 @@ export interface MusicLibraryRepo {
   heldAlbumKeys(albumKeys: readonly string[]): Promise<string[]>
   updateAlbumCover(itemId: string, coverUrl: string | null): Promise<void>
   albumTrackItems(albumKey: string): Promise<{ albumItemId: string; items: AlbumTrackItem[] } | null>
-  alignAlbumTracks(albumItemId: string, releaseGroupMbid: string, items: readonly AlignedTrackItem[]): Promise<void>
+  alignAlbumTracks(albumItemId: string, albumId: string, items: readonly AlignedTrackItem[]): Promise<void>
 }
 
 export interface BookLibraryBookRecord {
@@ -527,9 +528,9 @@ export interface SongRecord {
   coverUrl: string | null
   durationMs: number | null
   held: boolean
-  musicbrainz: {
+  identity: {
     status: 'matched' | 'not_found' | 'pending'
-    recordingKey: string | null
+    songKey: string | null
     albumKey: string | null
   }
 }
@@ -554,7 +555,7 @@ export interface SongInput {
 }
 
 export interface SongMatch {
-  recordingKey: string | null
+  songKey: string | null
   albumKey: string | null
   checkedAt: number
 }

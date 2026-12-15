@@ -60,7 +60,7 @@ describe('a playlist page', () => {
       { id: 'request-1', mediaKey: recording, status: 'pending' },
     ])
     const matched = songs.add({ provider: 'netease', externalId: '1', title: 'Matched' })
-    await songs.repo.setMatch(matched.id, { recordingKey: recording, albumKey: album, checkedAt: 1 }, 1)
+    await songs.repo.setMatch(matched.id, { songKey: recording, albumKey: album, checkedAt: 1 }, 1)
     const unmatched = songs.add({ provider: 'netease', externalId: '2', title: 'Unmatched' })
     await availability.repo.save('source-1', [
       {
@@ -93,7 +93,7 @@ describe('a playlist page', () => {
     expect(page.source).toEqual({ provider: 'netease', ownerName: 'Me', lastSyncedAt: '2026-12-01T00:00:00.000Z' })
     expect(
       page.entries.map((entry) =>
-        entry.kind === 'track' ? [entry.title, entry.musicbrainz, entry.request, entry.availability] : entry,
+        entry.kind === 'track' ? [entry.title, entry.identity, entry.request, entry.availability] : entry,
       ),
     ).toEqual([
       ['Matched', 'matched', { id: 'request-1', stage: 'pending' }, { status: 'unknown', reason: null }],

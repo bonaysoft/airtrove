@@ -38,29 +38,25 @@ export function catalogPathParameter(operationId: string, name: string): object 
     }
   }
   if (name !== 'mediaKey') return undefined
-  const prefixes: Record<string, string> = {
-    getBook: '(?:openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)',
-    listBookEditions: 'openlibrary:work:OL[0-9]+W',
+  const airmeta = (kind: string) => `airmeta:${kind}:[a-z]{2}-[A-Za-z0-9-]{1,64}`
+  const edition = 'musicbrainz:release:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+  const patterns: Record<string, string> = {
+    getBook: `(?:${airmeta('book')}|openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)`,
+    listBookEditions: airmeta('book'),
     getBookEdition: 'openlibrary:edition:OL[0-9]+M',
-    getAlbum: 'musicbrainz:release-group:',
-    listAlbumEditions: 'musicbrainz:release-group:',
-    getAlbumEdition: 'musicbrainz:release:',
-    listAlbumEditionDiscs: 'musicbrainz:release:',
-    getAlbumEditionDisc: 'musicbrainz:release:',
-    listAlbumDiscTracks: 'musicbrainz:release:',
-    getAlbumDiscTrack: 'musicbrainz:release:',
-    getRecording: 'musicbrainz:recording:',
-    getMusicArtist: 'musicbrainz:artist:',
+    getAlbum: airmeta('album'),
+    listAlbumEditions: airmeta('album'),
+    getAlbumEdition: edition,
+    listAlbumEditionDiscs: edition,
+    getAlbumEditionDisc: edition,
+    listAlbumDiscTracks: edition,
+    getAlbumDiscTrack: edition,
+    getRecording: airmeta('song'),
+    getMusicArtist: airmeta('artist'),
   }
-  const prefix = prefixes[operationId]
-  if (!prefix) return undefined
-  const uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
-  return {
-    name,
-    in: 'path',
-    required: true,
-    schema: { type: 'string', minLength: 1, pattern: `^${prefix}${prefix.startsWith('musicbrainz:') ? uuid : ''}$` },
-  }
+  const pattern = patterns[operationId]
+  if (!pattern) return undefined
+  return { name, in: 'path', required: true, schema: { type: 'string', minLength: 1, pattern: `^${pattern}$` } }
 }
 
 export function catalogQueryParameters(operationId: string): object[] | undefined {
@@ -125,7 +121,7 @@ export function catalogQueryParameters(operationId: string): object[] | undefine
         enum: ['embed', 'link'],
         default: 'embed',
         description:
-          'link leaves the preferred edition out (preferredEdition is null and aliases are empty) and links to it as links.preferredEdition, so the album is read in one MusicBrainz request.',
+          'link leaves the preferred edition out (preferredEdition is null and aliases are empty) and links to it as links.preferredEdition, so the album is read in one AirMeta request.',
       }),
     ]
   if (operationId === 'listChartEntries')
@@ -208,7 +204,7 @@ function paginated(name: string) {
   }
 }
 
-const musicSummary = (resourceType: 'release-group' | 'release' | 'recording') => ({
+const musicSummary = (resourceType: 'album' | 'edition' | 'song') => ({
   allOf: [
     ref('MusicCatalogSummary'),
     { type: 'object', properties: { resourceType: { type: 'string', const: resourceType }, links } },
@@ -363,9 +359,9 @@ export function catalogSchemas() {
       },
     },
     BookEditionCollection: list('BookEdition'),
-    AlbumSummary: musicSummary('release-group'),
-    AlbumEditionSummary: musicSummary('release'),
-    RecordingSummary: musicSummary('recording'),
+    AlbumSummary: musicSummary('album'),
+    AlbumEditionSummary: musicSummary('edition'),
+    RecordingSummary: musicSummary('song'),
     Album: {
       allOf: [
         ref('AlbumSummary'),
@@ -428,7 +424,7 @@ export function catalogSchemas() {
     AlbumEditionPage: paginated('AlbumEditionReference'),
     MusicTrack: {
       type: 'object',
-      required: ['position', 'number', 'title', 'lengthMs', 'recordingMbid', 'recordingMediaKey', 'isrcs'],
+      required: ['position', 'number', 'title', 'lengthMs', 'musicbrainzRecording', 'songKey', 'isrcs'],
       properties: {
         position: { type: 'integer', minimum: 1 },
         number: { type: ['string', 'null'] },
@@ -455,8 +451,11 @@ export function catalogSchemas() {
             properties: { id: { type: ['string', 'null'] }, name: string, joinPhrase: string },
           },
         },
-        recordingMbid: { type: ['string', 'null'] },
-        recordingMediaKey: { type: ['string', 'null'] },
+        musicbrainzRecording: {
+          type: ['string', 'null'],
+          description: 'The MusicBrainz recording AirMeta links the song to, if any; not its identity.',
+        },
+        songKey: { type: ['string', 'null'], description: '`airmeta:song:<id>`, the song this track plays.' },
         isrcs: strings,
         links,
       },
@@ -481,7 +480,7 @@ export function catalogSchemas() {
       additionalProperties: false,
       required: ['mediaKey', 'name', 'type', 'country', 'disambiguation', 'photoUrl'],
       properties: {
-        mediaKey: { type: 'string', description: '`musicbrainz:artist:<mbid>`; request it to follow the artist.' },
+        mediaKey: { type: 'string', description: '`airmeta:artist:<id>`; request it to follow the artist.' },
         name: { type: 'string' },
         names: {
           type: 'array',
@@ -513,7 +512,7 @@ export function catalogSchemas() {
       additionalProperties: false,
       required: ['mediaKey', 'title', 'artists', 'durationMs', 'disambiguation', 'album', 'coverUrl'],
       properties: {
-        mediaKey: { type: 'string', description: '`musicbrainz:recording:<mbid>`; request it to get the song.' },
+        mediaKey: { type: 'string', description: '`airmeta:song:<id>`; request it to get the song.' },
         title: { type: 'string' },
         artists: { type: 'array', items: { type: 'string' } },
         durationMs: { type: ['integer', 'null'], minimum: 0 },
@@ -546,7 +545,7 @@ export function catalogSchemas() {
       type: 'object',
       required: [
         'mediaKey',
-        'mbid',
+        'id',
         'name',
         'type',
         'country',
@@ -561,7 +560,8 @@ export function catalogSchemas() {
       ],
       properties: {
         mediaKey: string,
-        mbid: string,
+        id: { type: 'string', description: 'The AirMeta artist id.' },
+        musicbrainzArtist: { type: ['string', 'null'], description: 'The MusicBrainz artist AirMeta links, if any.' },
         name: string,
         type: { type: ['string', 'null'] },
         country: { type: ['string', 'null'] },
@@ -630,10 +630,10 @@ export function catalogSchemas() {
     },
     ArtistLink: {
       type: 'object',
-      required: ['mediaKey', 'mbid', 'name', 'beginYear', 'endYear', 'ended'],
+      required: ['mediaKey', 'id', 'name', 'beginYear', 'endYear', 'ended'],
       properties: {
-        mediaKey: { type: 'string', description: '`musicbrainz:artist:<mbid>`.' },
-        mbid: string,
+        mediaKey: { type: 'string', description: '`airmeta:artist:<id>`.' },
+        id: string,
         name: string,
         beginYear: { type: ['integer', 'null'] },
         endYear: { type: ['integer', 'null'] },
@@ -644,7 +644,7 @@ export function catalogSchemas() {
       type: 'object',
       required: ['mediaKey', 'title', 'artist', 'durationMs', 'listenCount', 'albumTitle', 'coverUrl', 'thumbnailUrl'],
       properties: {
-        mediaKey: { type: 'string', description: '`musicbrainz:recording:<mbid>`; request it to get the song.' },
+        mediaKey: { type: 'string', description: '`airmeta:song:<id>`; request it to get the song.' },
         title: string,
         artist: string,
         durationMs: { type: ['integer', 'null'], minimum: 0 },
@@ -687,10 +687,10 @@ export function catalogSchemas() {
     },
     RecordingAlbum: {
       type: 'object',
-      required: ['mediaKey', 'releaseGroupMbid', 'title', 'primaryType', 'releaseYear', 'coverArt', 'links'],
+      required: ['mediaKey', 'albumId', 'title', 'primaryType', 'releaseYear', 'coverArt', 'links'],
       properties: {
         mediaKey: string,
-        releaseGroupMbid: string,
+        albumId: { type: 'string', description: 'The AirMeta album id.' },
         title: string,
         primaryType: { type: ['string', 'null'] },
         releaseYear: { type: ['string', 'null'] },
@@ -709,21 +709,21 @@ export function catalogSchemas() {
     },
     MusicSourceItem: {
       type: 'object',
-      required: ['source', 'type', 'id', 'musicbrainz', 'title', 'artist', 'sourceUrl', 'links'],
+      required: ['source', 'type', 'id', 'airmeta', 'title', 'artist', 'sourceUrl', 'links'],
       properties: {
         source: { type: 'string', enum: MUSIC_ID_SOURCES },
         type: { type: 'string', enum: MUSIC_ID_TYPES },
         id: string,
-        musicbrainz: {
-          description: 'The MusicBrainz ids AirMeta matched the item to; null while MusicBrainz does not know it.',
+        airmeta: {
+          description: 'The AirMeta ids of the item; null while AirMeta has not identified it.',
           oneOf: [
             { type: 'null' },
             {
               type: 'object',
-              required: ['recording', 'releaseGroup', 'artist'],
+              required: ['song', 'album', 'artist'],
               properties: {
-                recording: { type: ['string', 'null'] },
-                releaseGroup: { type: ['string', 'null'] },
+                song: { type: ['string', 'null'] },
+                album: { type: ['string', 'null'] },
                 artist: { type: ['string', 'null'] },
               },
             },
@@ -775,7 +775,7 @@ export function catalogSchemas() {
     MusicChartItem: {
       type: 'object',
       description:
-        'A Deezer, Apple Music, Spotify (kworb.net) or ListenBrainz chart entry. pageKey names its MusicBrainz recording, release group or artist when AirMeta has matched it, else its id on its source (see /music-source-items).',
+        'A Deezer, Apple Music, Spotify (kworb.net) or ListenBrainz chart entry. pageKey names its AirMeta song, album or artist when AirMeta has identified it, else its id on its source (see /music-source-items).',
       required: [
         'mediaKey',
         'provider',
@@ -803,9 +803,9 @@ export function catalogSchemas() {
         pageKey: {
           type: 'string',
           description:
-            'The MusicBrainz key of what the entry is (a song’s recording, an album’s release group, an artist), or its source’s key while AirMeta has not matched it. Unmatched ListenBrainz albums link to their MusicBrainz release.',
+            'The AirMeta key of what the entry is (a song, an album, an artist), or its source’s key while AirMeta has not identified it. Unidentified ListenBrainz albums link to their MusicBrainz release as an edition.',
           pattern:
-            '^(musicbrainz:(recording|release|release-group|artist):[0-9a-f-]{36}|(deezer|applemusic):(album|track|artist):\\d+|spotify:track:[A-Za-z0-9]{22})$',
+            '^(airmeta:(song|album|artist):[a-z]{2}-[A-Za-z0-9-]{1,64}|musicbrainz:release:[0-9a-f-]{36}|(deezer|applemusic):(album|track|artist):\\d+|spotify:track:[A-Za-z0-9]{22})$',
         },
         title: string,
         artist: { type: ['string', 'null'] },

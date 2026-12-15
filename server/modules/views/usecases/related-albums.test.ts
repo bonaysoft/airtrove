@@ -3,21 +3,23 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Deps } from './deps'
 import { readRelatedMusicAlbums } from './related-albums'
 
-const id = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
+const id = 'mb-a74b1b7f-71a5-4011-9441-d0b5e4122711'
+const alias = 'mb-a74b1b7f-71a5-4011-9441-d0b5e4122712'
 
 describe('the related shelf of an album page', () => {
   it('uses one composed discography for the related shelf, its studio albums and EPs, and keeps optional failures separate', async () => {
     const deps = {} as Deps
-    const source = { artists: [{ id }], releaseGroupMbid: id } as never
+    const source = { artists: [{ id: null }, { id }], albumId: id, idAliases: [alias] } as never
     const studio = { primaryType: 'Album', secondaryTypes: [], appearance: false }
-    const other = { ...studio, releaseGroupMbid: 'another' }
+    const other = { ...studio, albumId: 'another' }
     const read = vi.fn(async () => ({
       albums: [
-        { ...studio, releaseGroupMbid: id },
+        { ...studio, albumId: id },
+        { ...studio, albumId: alias },
         other,
-        { ...studio, releaseGroupMbid: 'single', primaryType: 'Single' },
-        { ...studio, releaseGroupMbid: 'live', secondaryTypes: ['Live'] },
-        { ...studio, releaseGroupMbid: 'guest', appearance: true },
+        { ...studio, albumId: 'single', primaryType: 'Single' },
+        { ...studio, albumId: 'live', secondaryTypes: ['Live'] },
+        { ...studio, albumId: 'guest', appearance: true },
       ],
     }))
     Object.assign(deps, { artistAlbums: { read } })

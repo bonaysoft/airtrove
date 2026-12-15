@@ -1,121 +1,86 @@
-import type { BookSearchItem } from '@shared/types/metadata'
+import { BookProviderError } from '@server/modules/metadata'
 import { describe, expect, it, vi } from 'vitest'
 import { readAuthorWorks } from './author-follows'
 import type { Deps } from './deps'
 
-type DoubanBookHit = {
-  id: string
+interface Work {
+  airmetaId: string | null
   title: string
-  authors: string[]
-  year: number
-  coverUrl: null
-  rating: null
-  votes: null
+  year: number | null
 }
 
-function work(id: string, title: string, year: number | null): BookSearchItem {
-  return {
-    mediaKey: `openlibrary:work:${id}`,
-    title,
-    authors: ['Ursula K. Le Guin'],
-    languages: [],
-    firstPublishYear: year,
-    coverUrl: `https://covers.test/${id}.jpg`,
-    isbnCandidates: [],
-    editionKeys: [],
-    aliases: [],
-  }
-}
+const work = (airmetaId: string | null, title: string, year: number | null): Work => ({ airmetaId, title, year })
 
-function fixture(options: { works?: BookSearchItem[]; douban?: DoubanBookHit[] | null } = {}) {
-  const state = { works: options.works ?? [] }
-  const authorWorks = vi.fn(
-    async (_source: unknown, _id: string, page: number, pageSize: number, _sort: string | null) => ({
-      results: state.works.slice((page - 1) * pageSize, page * pageSize),
-      page,
-      totalPages: Math.max(1, Math.ceil(state.works.length / pageSize)),
-      totalResults: state.works.length,
-    }),
-  )
-  const doubanAuthorWorks = vi.fn(async (_base: string, id: string, page: number, _sort: string | null) => ({
-    id,
-    personageId: null,
-    name: '刘慈欣',
-    total: options.douban?.length ?? 0,
-    pageSize: 10,
-    items: (options.douban ?? []).slice((page - 1) * 10, page * 10),
-  }))
-  const deps = {
-    composedBooks: {
-      async read(_kind: string, path: string, params: URLSearchParams) {
-        const id = decodeURIComponent(path.split('/')[1] ?? '')
-        const page = Number(params.get('page'))
-        const pageSize = Number(params.get('pageSize'))
-        const sort = params.get('orderBy') === 'firstPublishYear desc' ? 'newest' : 'popular'
-        if (id.startsWith('douban:')) {
-          const result = await doubanAuthorWorks('https://douban.test', id.slice(7), page, sort)
-          return {
-            items: result.items.map((item) => ({
-              work: null,
-              title: item.title,
-              doubanIds: [item.id],
-              firstPublishYear: item.year,
-              isbns13: [],
-            })),
-            pagination: { page, pageSize: 10, total: result.total, totalPages: Math.ceil(result.total / 10) },
-          }
-        }
-        const result = await authorWorks(null, id, page, pageSize, sort)
-        return {
-          items: result.results.map((item) => ({
-            work: item.mediaKey.split(':').at(-1),
-            title: item.title,
-            firstPublishYear: item.firstPublishYear,
-            coverUrl: item.coverUrl,
-            isbns13: [],
-          })),
-          pagination: { page, pageSize, total: result.totalResults, totalPages: result.totalPages },
-        }
+function fixture(works: Work[]) {
+  const state = { works }
+  const read = vi.fn(async (_kind: string, _path: string, params: URLSearchParams) => {
+    const page = Number(params.get('page'))
+    const pageSize = Number(params.get('pageSize'))
+    const items = state.works.slice((page - 1) * pageSize, page * pageSize)
+    return {
+      items: items.map((item) => ({
+        airmetaId: item.airmetaId,
+        work: item.airmetaId?.startsWith('ol-') ? item.airmetaId.slice(3) : null,
+        title: item.title,
+        localizedTitle: null,
+        firstPublishYear: item.year,
+        coverUrl: null,
+        isbns13: [],
+      })),
+      pagination: {
+        page,
+        pageSize,
+        total: state.works.length,
+        totalPages: Math.max(1, Math.ceil(state.works.length / pageSize)),
       },
-    },
-  } as unknown as Deps
-  return { deps, state, authorWorks, doubanAuthorWorks }
+    }
+  })
+  const deps = { composedBooks: { read } } as unknown as Deps
+  return { deps, state, read }
 }
+
+const paths = (read: ReturnType<typeof fixture>['read']) =>
+  read.mock.calls.map(([, path, params]) => `${path}?${params.get('page')}/${params.get('pageSize')}`)
 
 describe("a followed author's works [spec: follows/author-new-books]", () => {
-  it('reads Open Library works newest first, a few pages for new works and more for every work', async () => {
-    const works = Array.from({ length: 260 }, (_, index) => work(`OL${index}W`, `Work ${index}`, 2026 - index))
-    const f = fixture({ works })
-    expect(await readAuthorWorks(f.deps, 'OL31353A', 'new')).toHaveLength(100)
-    expect(f.authorWorks).toHaveBeenCalledWith(null, 'OL31353A', 1, 50, 'newest')
-    expect(f.authorWorks).toHaveBeenCalledTimes(2)
-    f.authorWorks.mockClear()
-    expect(await readAuthorWorks(f.deps, 'OL31353A', 'all')).toHaveLength(200)
-    expect(f.authorWorks).toHaveBeenCalledTimes(4)
+  it('reads an AirMeta author’s works newest first, a few pages for new works and more for every work', async () => {
+    const works = Array.from({ length: 260 }, (_, index) => work(`ol-OL${index}W`, `Work ${index}`, 2026 - index))
+    const f = fixture(works)
+
+    const recent = await readAuthorWorks(f.deps, 'ol-OL31353A', 'new')
+    expect(recent).toHaveLength(100)
+    expect(recent?.[0]?.mediaKey).toBe('airmeta:book:ol-OL0W')
+    expect(paths(f.read)).toEqual(['authors/ol-OL31353A/works?1/50', 'authors/ol-OL31353A/works?2/50'])
+    expect(f.read.mock.calls[0]?.[2].get('orderBy')).toBe('firstPublishYear desc')
+
+    f.read.mockClear()
+    expect(await readAuthorWorks(f.deps, 'ol-OL31353A', 'all')).toHaveLength(250)
+    expect(f.read).toHaveBeenCalledTimes(5)
+
     f.state.works = works.slice(0, 3)
-    f.authorWorks.mockClear()
-    expect((await readAuthorWorks(f.deps, 'OL31353A', 'all'))?.map((item) => item.title)).toEqual([
+    f.read.mockClear()
+    expect((await readAuthorWorks(f.deps, 'ol-OL31353A', 'all'))?.map((item) => item.title)).toEqual([
       'Work 0',
       'Work 1',
       'Work 2',
     ])
-    expect(f.authorWorks).toHaveBeenCalledTimes(1)
+    expect(f.read).toHaveBeenCalledTimes(1)
   })
 
-  it("reads a Douban author's books newest first", async () => {
-    const hit = (id: string, year: number): DoubanBookHit => ({
-      id,
-      title: `Book ${id}`,
-      authors: ['刘慈欣'],
-      year,
-      coverUrl: null,
-      rating: null,
-      votes: null,
-    })
-    const f = fixture({ douban: [hit('300', 2026), hit('100', 2008)] })
-    const read = await readAuthorWorks(f.deps, 'douban-4561353', 'all')
-    expect(f.doubanAuthorWorks).toHaveBeenCalledWith('https://douban.test', '4561353', 1, 'newest')
-    expect(read?.map((item) => item.mediaKey)).toEqual(['doubanbook:book:300', 'doubanbook:book:100'])
-    expect(await readAuthorWorks(f.deps, 'not-an-author', 'new')).toBeNull()
+  it('reads a Douban author’s books under their AirMeta ids, and leaves out a book AirMeta has no id for', async () => {
+    const f = fixture([
+      work('am-01a27b62-2861-7b2e-8a1a-56b8e800b5bc', '乡村教师', 2026),
+      work(null, 'Unnamed', 2010),
+      work('am-01a27b62-3357-7afc-a8f4-40381b5ded59', '1984', 2008),
+    ])
+
+    const read = await readAuthorWorks(f.deps, 'am-01a27b62-0000-7000-8000-000000000001', 'all')
+
+    expect(paths(f.read)).toEqual(['authors/am-01a27b62-0000-7000-8000-000000000001/works?1/50'])
+    expect(read?.map((item) => item.mediaKey)).toEqual([
+      'airmeta:book:am-01a27b62-2861-7b2e-8a1a-56b8e800b5bc',
+      'airmeta:book:am-01a27b62-3357-7afc-a8f4-40381b5ded59',
+    ])
+    await expect(readAuthorWorks(f.deps, 'not an author', 'new')).rejects.toBeInstanceOf(BookProviderError)
   })
 })

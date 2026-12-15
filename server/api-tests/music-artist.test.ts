@@ -1,16 +1,17 @@
 import { env } from 'cloudflare:test'
 import { app } from '@server/app'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { artistAnswer, mb } from './airmeta-answers'
 import { sessionCookie, sessionInsert } from './sessions'
 
 afterEach(() => vi.unstubAllGlobals())
 
-const MBID = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
+const MBID = mb('a74b1b7f-71a5-4011-9441-d0b5e4122711')
 const ALBUM_MBID = 'b1392450-e666-3926-a536-22c65f834433'
 const ALBUMS_PATH = `/api/music/artists/${MBID}/albums`
 const TOP_TRACKS_PATH = `/api/music/artists/${MBID}/recordings`
 const FALLBACK = `https://coverartarchive.org/release-group/${ALBUM_MBID}/front`
-const ARTIST_KEY = encodeURIComponent(`musicbrainz:artist:${MBID}`)
+const ARTIST_KEY = encodeURIComponent(`airmeta:artist:${MBID}`)
 const SUMMARY = 'Radiohead are an English rock band formed in Abingdon, Oxfordshire, in 1985.'
 
 async function signIn(): Promise<string> {
@@ -46,9 +47,7 @@ function airmeta(providers: string[], profile: (url: URL) => Response | undefine
       return (
         profile(url) ??
         Response.json({
-          mbid: MBID,
-          requestedId: MBID,
-          name: 'Radiohead',
+          ...artistAnswer(MBID, 'Radiohead'),
           type: 'Group',
           country: 'GB',
           disambiguation: null,
@@ -69,24 +68,24 @@ function airmeta(providers: string[], profile: (url: URL) => Response | undefine
       )
     }
     if (url.pathname === TOP_TRACKS_PATH) {
-      return profile(url) ?? Response.json({ mbid: MBID, requestedId: MBID, degraded: false, items: [] })
+      return profile(url) ?? Response.json({ requestedId: MBID, degraded: false, items: [] })
     }
     if (url.pathname === `/api/music/artists/${MBID}/similar-artists`) {
       return Response.json({
-        mbid: MBID,
         requestedId: MBID,
         degraded: false,
-        items: [{ mbid: null, deezerId: '1', name: 'Other artist', imageUrl: null, thumbnailUrl: null }],
+        items: [{ airmetaId: null, deezerId: '1', name: 'Other artist', imageUrl: null, thumbnailUrl: null }],
       })
     }
     if (url.pathname === ALBUMS_PATH) {
       return (
         profile(url) ??
         Response.json({
-          artist: { mbid: MBID, name: 'Radiohead', imageUrl: null, deezerId: null },
+          requestedId: MBID,
+          artist: { airmetaId: MBID, name: 'Radiohead', imageUrl: null, deezerId: null },
           items: [
             {
-              releaseGroup: ALBUM_MBID,
+              airmetaId: mb(ALBUM_MBID),
               title: 'OK Computer',
               aliases: [],
               disambiguation: null,
@@ -120,9 +119,7 @@ describe('artist page profile', () => {
     const fetch = airmeta(['musicbrainz', 'deezer', 'fanart', 'wikidata', 'wikipedia'], (url) => {
       if (url.pathname === `/api/music/artists/${MBID}`) {
         return Response.json({
-          mbid: MBID,
-          requestedId: MBID,
-          name: 'Radiohead',
+          ...artistAnswer(MBID, 'Radiohead'),
           type: 'Group',
           country: 'GB',
           disambiguation: null,
@@ -143,10 +140,11 @@ describe('artist page profile', () => {
       }
       if (url.pathname === ALBUMS_PATH) {
         return Response.json({
-          artist: { mbid: MBID, name: 'Radiohead', imageUrl: 'https://cdn/radiohead.jpg', deezerId: '399' },
+          requestedId: MBID,
+          artist: { airmetaId: MBID, name: 'Radiohead', imageUrl: 'https://cdn/radiohead.jpg', deezerId: '399' },
           items: [
             {
-              releaseGroup: ALBUM_MBID,
+              airmetaId: mb(ALBUM_MBID),
               title: 'OK Computer',
               aliases: [],
               disambiguation: null,
@@ -172,13 +170,13 @@ describe('artist page profile', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({
       name: 'Radiohead',
-      similarArtists: [{ name: 'Other artist', mbid: null }],
+      similarArtists: [{ name: 'Other artist', id: null }],
       photoUrl: 'https://cdn/radiohead.jpg',
       backgroundUrl: 'https://fanart/radiohead-wide.jpg',
       biography: { summary: SUMMARY, url: 'https://en.wikipedia.org/wiki/Radiohead' },
       albums: [
         {
-          mediaKey: `musicbrainz:release-group:${ALBUM_MBID}`,
+          mediaKey: `airmeta:album:${mb(ALBUM_MBID)}`,
           coverArt: { frontUrl: 'https://cdn/ok-large.jpg', frontThumbnailUrl: 'https://cdn/ok-small.jpg' },
         },
       ],
@@ -229,7 +227,7 @@ describe('artist page profile', () => {
     const cookie = await signIn()
     const origin = 'https://airmeta-artist-whole.app.test'
     const release = (id: string, title: string, kind: Record<string, unknown>) => ({
-      releaseGroup: id,
+      airmetaId: mb(id),
       title,
       aliases: [],
       disambiguation: null,
@@ -250,7 +248,8 @@ describe('artist page profile', () => {
     const fetch = airmeta(['musicbrainz'], (url) => {
       if (url.pathname === ALBUMS_PATH) {
         return Response.json({
-          artist: { mbid: MBID, name: 'Radiohead', imageUrl: null, deezerId: null },
+          requestedId: MBID,
+          artist: { airmetaId: MBID, name: 'Radiohead', imageUrl: null, deezerId: null },
           items: [
             release(ids[0], 'Kid A', {
               listenCount: 15086135,
@@ -269,12 +268,11 @@ describe('artist page profile', () => {
       }
       if (url.pathname === TOP_TRACKS_PATH) {
         return Response.json({
-          mbid: MBID,
           requestedId: MBID,
           degraded: false,
           items: [
             {
-              recording: ids[0],
+              airmetaId: mb(ids[0]),
               title: 'Karma Police',
               artist: 'Radiohead',
               length: 262426,
@@ -285,7 +283,7 @@ describe('artist page profile', () => {
               thumbnailUrl: 'https://coverartarchive.org/release/x/1-250.jpg',
             },
             {
-              recording: ids[1],
+              airmetaId: mb(ids[1]),
               title: 'Creep',
               artist: 'Radiohead',
               length: null,
@@ -300,9 +298,7 @@ describe('artist page profile', () => {
       }
       if (url.pathname === `/api/music/artists/${MBID}`) {
         return Response.json({
-          mbid: MBID,
-          requestedId: MBID,
-          name: 'Radiohead',
+          ...artistAnswer(MBID, 'Radiohead'),
           type: 'Group',
           country: 'GB',
           disambiguation: null,
@@ -315,7 +311,7 @@ describe('artist page profile', () => {
           backgroundUrl: null,
           biography: null,
           links: { deezerId: null, wikidataId: null },
-          members: [{ mbid: ids[2], name: 'Thom Yorke', beginYear: null, endYear: null, ended: false }],
+          members: [{ airmetaId: mb(ids[2]), name: 'Thom Yorke', beginYear: null, endYear: null, ended: false }],
           groups: [],
           listens: { listenCount: 503541, listenerCount: 12122 },
           degraded: false,
@@ -350,7 +346,7 @@ describe('artist page profile', () => {
       essentialAlbums: [{ title: 'Kid A' }],
       topTracks: [
         {
-          mediaKey: `musicbrainz:recording:${ids[0]}`,
+          mediaKey: `airmeta:song:${mb(ids[0])}`,
           title: 'Karma Police',
           durationMs: 262426,
           listenCount: 3890683,
@@ -360,7 +356,7 @@ describe('artist page profile', () => {
         },
         { title: 'Creep', albumTitle: null, coverUrl: null },
       ],
-      members: [{ mediaKey: `musicbrainz:artist:${ids[2]}`, name: 'Thom Yorke' }],
+      members: [{ mediaKey: `airmeta:artist:${mb(ids[2])}`, name: 'Thom Yorke' }],
       groups: [],
       listens: { listenCount: 503541, listenerCount: 12122 },
     })
@@ -378,7 +374,7 @@ describe('artist page profile', () => {
     const origin = 'https://airmeta-artist-unranked.app.test'
     airmeta(['musicbrainz'], (url) => {
       if (url.pathname === TOP_TRACKS_PATH) {
-        return Response.json({ mbid: MBID, requestedId: MBID, degraded: true, items: [] })
+        return Response.json({ requestedId: MBID, degraded: true, items: [] })
       }
     })
     const degraded = await request(`/api/catalog/artists/${ARTIST_KEY}`, cookie, origin)

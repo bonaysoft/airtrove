@@ -2643,7 +2643,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^(?:openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$"
+              "pattern": "^(?:airmeta:book:[a-z]{2}-[A-Za-z0-9-]{1,64}|openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$"
             }
           },
           {
@@ -2738,7 +2738,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^openlibrary:work:OL[0-9]+W$"
+              "pattern": "^airmeta:book:[a-z]{2}-[A-Za-z0-9-]{1,64}$"
             }
           },
           {
@@ -3420,7 +3420,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^musicbrainz:release-group:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              "pattern": "^airmeta:album:[a-z]{2}-[A-Za-z0-9-]{1,64}$"
             }
           },
           {
@@ -3434,7 +3434,7 @@
                 "link"
               ],
               "default": "embed",
-              "description": "link leaves the preferred edition out (preferredEdition is null and aliases are empty) and links to it as links.preferredEdition, so the album is read in one MusicBrainz request."
+              "description": "link leaves the preferred edition out (preferredEdition is null and aliases are empty) and links to it as links.preferredEdition, so the album is read in one AirMeta request."
             }
           }
         ],
@@ -3519,7 +3519,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^musicbrainz:release-group:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              "pattern": "^airmeta:album:[a-z]{2}-[A-Za-z0-9-]{1,64}$"
             }
           },
           {
@@ -4065,7 +4065,7 @@
     "/catalog/artists": {
       "get": {
         "operationId": "listMusicArtists",
-        "summary": "Find MusicBrainz artists by name, to open or follow",
+        "summary": "Find artists by name, to open or follow",
         "tags": [
           "catalog"
         ],
@@ -4151,7 +4151,7 @@
     "/catalog/songs": {
       "get": {
         "operationId": "listSongs",
-        "summary": "Find MusicBrainz recordings to request as songs",
+        "summary": "Find songs by name, to request",
         "tags": [
           "catalog"
         ],
@@ -4237,7 +4237,7 @@
     "/catalog/artists/{mediaKey}": {
       "get": {
         "operationId": "getMusicArtist",
-        "summary": "Get a MusicBrainz artist with their whole official discography, newest first",
+        "summary": "Get an artist with their whole official discography, newest first",
         "tags": [
           "catalog"
         ],
@@ -4260,7 +4260,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^musicbrainz:artist:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              "pattern": "^airmeta:artist:[a-z]{2}-[A-Za-z0-9-]{1,64}$"
             }
           }
         ],
@@ -4345,7 +4345,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^musicbrainz:recording:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              "pattern": "^airmeta:song:[a-z]{2}-[A-Za-z0-9-]{1,64}$"
             }
           }
         ],
@@ -4407,7 +4407,7 @@
     "/catalog/music-source-items/{source}/{type}/{id}": {
       "get": {
         "operationId": "getMusicSourceItem",
-        "summary": "Get a Deezer, Spotify or Apple Music song, album or artist by its id there, with the MusicBrainz ids AirMeta matched it to",
+        "summary": "Get a Deezer, Spotify or Apple Music song, album or artist by its id there, with the AirMeta ids it has",
         "tags": [
           "catalog"
         ],
@@ -9981,13 +9981,13 @@
             "description": "Only the songs of albums of this genre."
           },
           {
-            "name": "recordingKeys",
+            "name": "songKeys",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string"
             },
-            "description": "Only the songs of these recordings: up to 100 MusicBrainz recording media keys, comma-separated."
+            "description": "Only these songs: up to 100 AirMeta song keys (`airmeta:song:<id>`), comma-separated."
           }
         ],
         "responses": {
@@ -20753,7 +20753,7 @@
             "name": "subjectKey",
             "in": "path",
             "required": true,
-            "description": "The followed media key: `musicbrainz:artist:*`, `openlibrary:author:*`, `doubanbook:author:*`, or `tmdb:tv:*`.",
+            "description": "The followed media key: `airmeta:artist:*`, `airmeta:author:*`, or `tmdb:tv:*`.",
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -20840,7 +20840,7 @@
             "name": "subjectKey",
             "in": "path",
             "required": true,
-            "description": "The followed media key: `musicbrainz:artist:*`, `openlibrary:author:*`, `doubanbook:author:*`, or `tmdb:tv:*`.",
+            "description": "The followed media key: `airmeta:artist:*`, `airmeta:author:*`, or `tmdb:tv:*`.",
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -20937,7 +20937,7 @@
             "name": "subjectKey",
             "in": "path",
             "required": true,
-            "description": "The followed media key: `musicbrainz:artist:*`, `openlibrary:author:*`, `doubanbook:author:*`, or `tmdb:tv:*`.",
+            "description": "The followed media key: `airmeta:artist:*`, `airmeta:author:*`, or `tmdb:tv:*`.",
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -21034,7 +21034,7 @@
             "name": "subjectKey",
             "in": "path",
             "required": true,
-            "description": "The followed media key: `musicbrainz:artist:*`, `openlibrary:author:*`, `doubanbook:author:*`, or `tmdb:tv:*`.",
+            "description": "The followed media key: `airmeta:artist:*`, `airmeta:author:*`, or `tmdb:tv:*`.",
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -21116,7 +21116,7 @@
             "name": "subjectKey",
             "in": "path",
             "required": true,
-            "description": "The followed media key: `musicbrainz:artist:*`, `openlibrary:author:*`, `doubanbook:author:*`, or `tmdb:tv:*`.",
+            "description": "The followed media key: `airmeta:artist:*`, `airmeta:author:*`, or `tmdb:tv:*`.",
             "schema": {
               "type": "string",
               "minLength": 1,
@@ -28697,21 +28697,7 @@
                         "mediaKey": {
                           "type": "string"
                         },
-                        "provider": {
-                          "type": "string",
-                          "const": "musicbrainz"
-                        },
-                        "resourceType": {
-                          "type": "string",
-                          "enum": [
-                            "release-group",
-                            "release"
-                          ]
-                        },
-                        "mbid": {
-                          "type": "string"
-                        },
-                        "releaseGroupMbid": {
+                        "albumId": {
                           "type": "string"
                         },
                         "title": {
@@ -28888,10 +28874,7 @@
                       },
                       "required": [
                         "mediaKey",
-                        "provider",
-                        "resourceType",
-                        "mbid",
-                        "releaseGroupMbid",
+                        "albumId",
                         "title",
                         "artist",
                         "artists",
@@ -30505,7 +30488,7 @@
             "properties": {
               "resourceType": {
                 "type": "string",
-                "const": "release-group"
+                "const": "album"
               },
               "links": {
                 "type": "object",
@@ -30528,7 +30511,7 @@
             "properties": {
               "resourceType": {
                 "type": "string",
-                "const": "release"
+                "const": "edition"
               },
               "links": {
                 "type": "object",
@@ -30551,7 +30534,7 @@
             "properties": {
               "resourceType": {
                 "type": "string",
-                "const": "recording"
+                "const": "song"
               },
               "links": {
                 "type": "object",
@@ -30855,8 +30838,8 @@
           "number",
           "title",
           "lengthMs",
-          "recordingMbid",
-          "recordingMediaKey",
+          "musicbrainzRecording",
+          "songKey",
           "isrcs"
         ],
         "properties": {
@@ -30934,17 +30917,19 @@
               }
             }
           },
-          "recordingMbid": {
+          "musicbrainzRecording": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The MusicBrainz recording AirMeta links the song to, if any; not its identity."
           },
-          "recordingMediaKey": {
+          "songKey": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "`airmeta:song:<id>`, the song this track plays."
           },
           "isrcs": {
             "type": "array",
@@ -31159,7 +31144,7 @@
         "properties": {
           "mediaKey": {
             "type": "string",
-            "description": "`musicbrainz:artist:<mbid>`; request it to follow the artist."
+            "description": "`airmeta:artist:<id>`; request it to follow the artist."
           },
           "name": {
             "type": "string"
@@ -31286,7 +31271,7 @@
         "properties": {
           "mediaKey": {
             "type": "string",
-            "description": "`musicbrainz:recording:<mbid>`; request it to get the song."
+            "description": "`airmeta:song:<id>`; request it to get the song."
           },
           "title": {
             "type": "string"
@@ -31355,7 +31340,7 @@
         "type": "object",
         "required": [
           "mediaKey",
-          "mbid",
+          "id",
           "name",
           "type",
           "country",
@@ -31372,8 +31357,16 @@
           "mediaKey": {
             "type": "string"
           },
-          "mbid": {
-            "type": "string"
+          "id": {
+            "type": "string",
+            "description": "The AirMeta artist id."
+          },
+          "musicbrainzArtist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The MusicBrainz artist AirMeta links, if any."
           },
           "name": {
             "type": "string"
@@ -31544,7 +31537,7 @@
         "type": "object",
         "required": [
           "mediaKey",
-          "mbid",
+          "id",
           "name",
           "beginYear",
           "endYear",
@@ -31553,9 +31546,9 @@
         "properties": {
           "mediaKey": {
             "type": "string",
-            "description": "`musicbrainz:artist:<mbid>`."
+            "description": "`airmeta:artist:<id>`."
           },
-          "mbid": {
+          "id": {
             "type": "string"
           },
           "name": {
@@ -31593,7 +31586,7 @@
         "properties": {
           "mediaKey": {
             "type": "string",
-            "description": "`musicbrainz:recording:<mbid>`; request it to get the song."
+            "description": "`airmeta:song:<id>`; request it to get the song."
           },
           "title": {
             "type": "string"
@@ -31741,7 +31734,7 @@
         "type": "object",
         "required": [
           "mediaKey",
-          "releaseGroupMbid",
+          "albumId",
           "title",
           "primaryType",
           "releaseYear",
@@ -31752,8 +31745,9 @@
           "mediaKey": {
             "type": "string"
           },
-          "releaseGroupMbid": {
-            "type": "string"
+          "albumId": {
+            "type": "string",
+            "description": "The AirMeta album id."
           },
           "title": {
             "type": "string"
@@ -31820,7 +31814,7 @@
           "source",
           "type",
           "id",
-          "musicbrainz",
+          "airmeta",
           "title",
           "artist",
           "sourceUrl",
@@ -31846,8 +31840,8 @@
           "id": {
             "type": "string"
           },
-          "musicbrainz": {
-            "description": "The MusicBrainz ids AirMeta matched the item to; null while MusicBrainz does not know it.",
+          "airmeta": {
+            "description": "The AirMeta ids of the item; null while AirMeta has not identified it.",
             "oneOf": [
               {
                 "type": "null"
@@ -31855,18 +31849,18 @@
               {
                 "type": "object",
                 "required": [
-                  "recording",
-                  "releaseGroup",
+                  "song",
+                  "album",
                   "artist"
                 ],
                 "properties": {
-                  "recording": {
+                  "song": {
                     "type": [
                       "string",
                       "null"
                     ]
                   },
-                  "releaseGroup": {
+                  "album": {
                     "type": [
                       "string",
                       "null"
@@ -32108,7 +32102,7 @@
       },
       "MusicChartItem": {
         "type": "object",
-        "description": "A Deezer, Apple Music, Spotify (kworb.net) or ListenBrainz chart entry. pageKey names its MusicBrainz recording, release group or artist when AirMeta has matched it, else its id on its source (see /music-source-items).",
+        "description": "A Deezer, Apple Music, Spotify (kworb.net) or ListenBrainz chart entry. pageKey names its AirMeta song, album or artist when AirMeta has identified it, else its id on its source (see /music-source-items).",
         "required": [
           "mediaKey",
           "provider",
@@ -32149,8 +32143,8 @@
           },
           "pageKey": {
             "type": "string",
-            "description": "The MusicBrainz key of what the entry is (a song’s recording, an album’s release group, an artist), or its source’s key while AirMeta has not matched it. Unmatched ListenBrainz albums link to their MusicBrainz release.",
-            "pattern": "^(musicbrainz:(recording|release|release-group|artist):[0-9a-f-]{36}|(deezer|applemusic):(album|track|artist):\\d+|spotify:track:[A-Za-z0-9]{22})$"
+            "description": "The AirMeta key of what the entry is (a song, an album, an artist), or its source’s key while AirMeta has not identified it. Unidentified ListenBrainz albums link to their MusicBrainz release as an edition.",
+            "pattern": "^(airmeta:(song|album|artist):[a-z]{2}-[A-Za-z0-9-]{1,64}|musicbrainz:release:[0-9a-f-]{36}|(deezer|applemusic):(album|track|artist):\\d+|spotify:track:[A-Za-z0-9]{22})$"
           },
           "title": {
             "type": "string"
@@ -33582,7 +33576,6 @@
         "type": "object",
         "required": [
           "mediaKey",
-          "provider",
           "resourceType",
           "title",
           "artists",
@@ -33590,18 +33583,15 @@
         ],
         "properties": {
           "mediaKey": {
-            "type": "string"
-          },
-          "provider": {
             "type": "string",
-            "const": "musicbrainz"
+            "description": "`airmeta:album:<id>`, `airmeta:song:<id>` or an edition's `musicbrainz:release:<mbid>`."
           },
           "resourceType": {
             "type": "string",
             "enum": [
-              "release-group",
-              "release",
-              "recording"
+              "album",
+              "edition",
+              "song"
             ]
           },
           "title": {
@@ -33673,22 +33663,11 @@
               }
             }
           },
-          "mbid": {
-            "type": "string"
-          },
-          "releaseGroupMbid": {
-            "type": "string"
-          },
-          "recordingMbid": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "albumId": {
+            "type": "string",
+            "description": "The AirMeta album id."
           },
           "releaseMediaKey": {
-            "type": "string"
-          },
-          "releaseMbid": {
             "type": "string"
           },
           "albumTitle": {
@@ -38217,7 +38196,7 @@
       "LibraryAlbum": {
         "type": "object",
         "additionalProperties": false,
-        "description": "An album the drive holds, named by MusicBrainz.",
+        "description": "An album the drive holds, named by AirMeta.",
         "required": [
           "mediaKey",
           "title",
@@ -38235,7 +38214,7 @@
         "properties": {
           "mediaKey": {
             "type": "string",
-            "pattern": "^musicbrainz:release-group:"
+            "pattern": "^airmeta:album:"
           },
           "title": {
             "type": "string"
@@ -38251,7 +38230,7 @@
               "string",
               "null"
             ],
-            "pattern": "^musicbrainz:artist:"
+            "pattern": "^airmeta:artist:"
           },
           "releaseYear": {
             "type": [
@@ -38363,7 +38342,7 @@
               "string",
               "null"
             ],
-            "pattern": "^musicbrainz:artist:"
+            "pattern": "^airmeta:artist:"
           },
           "name": {
             "type": "string"
@@ -38447,7 +38426,7 @@
               "albumKey": {
                 "type": "null"
               },
-              "recordingKey": {
+              "songKey": {
                 "type": "string"
               }
             }
@@ -38463,7 +38442,7 @@
           "discNumber",
           "trackNumber",
           "title",
-          "recordingKey",
+          "songKey",
           "durationMs",
           "format",
           "bitDepth",
@@ -38482,7 +38461,7 @@
               "string",
               "null"
             ],
-            "pattern": "^musicbrainz:release-group:",
+            "pattern": "^airmeta:album:",
             "description": "Null for a standalone recording, which does not count towards any album."
           },
           "albumTitle": {
@@ -38525,7 +38504,7 @@
           "title": {
             "type": "string"
           },
-          "recordingKey": {
+          "songKey": {
             "type": [
               "string",
               "null"
@@ -38705,7 +38684,7 @@
       "LibraryBook": {
         "type": "object",
         "additionalProperties": false,
-        "description": "A book the drive holds, named by Open Library, with the formats it is held in.",
+        "description": "A book the drive holds, named by AirMeta, with the formats it is held in.",
         "required": [
           "mediaKey",
           "title",
@@ -38720,7 +38699,7 @@
         "properties": {
           "mediaKey": {
             "type": "string",
-            "pattern": "^(?:openlibrary:work:|isbn:book:|doubanbook:book:)"
+            "pattern": "^airmeta:book:"
           },
           "title": {
             "type": "string"
@@ -39224,7 +39203,7 @@
       "TrackLyrics": {
         "type": "object",
         "additionalProperties": false,
-        "description": "A song's lyrics: from a sidecar .lrc beside its file, from its tags, or from AirMeta by its MusicBrainz recording. Synced lyrics are LRC; plain lyrics are text.",
+        "description": "A song's lyrics: from a sidecar .lrc beside its file, from its tags, or from AirMeta by its AirMeta song. Synced lyrics are LRC; plain lyrics are text.",
         "required": [
           "source",
           "synced",
@@ -39403,7 +39382,7 @@
           "coverUrl",
           "durationSeconds",
           "held",
-          "musicbrainz"
+          "identity"
         ],
         "properties": {
           "entryId": {
@@ -39442,7 +39421,7 @@
                   "string",
                   "null"
                 ],
-                "description": "The album's MusicBrainz address, when the song is matched."
+                "description": "The album's AirMeta address, when the song is identified."
               },
               "title": {
                 "type": "string"
@@ -39467,14 +39446,14 @@
             "type": "boolean",
             "description": "Whether the library holds the song itself."
           },
-          "musicbrainz": {
+          "identity": {
             "type": "string",
             "enum": [
               "matched",
               "not_found",
               "pending"
             ],
-            "description": "Whether the song is matched to a MusicBrainz recording."
+            "description": "Whether AirMeta has identified the song: matched to an AirMeta song, not_found when AirMeta knows no song for it, pending while it has not been asked or was busy."
           }
         }
       },
@@ -39492,7 +39471,7 @@
           "coverUrl",
           "durationSeconds",
           "held",
-          "musicbrainz",
+          "identity",
           "request",
           "availability"
         ],
@@ -39533,7 +39512,7 @@
                   "string",
                   "null"
                 ],
-                "description": "The album's MusicBrainz address, when the song is matched."
+                "description": "The album's AirMeta address, when the song is identified."
               },
               "title": {
                 "type": "string"
@@ -39558,14 +39537,14 @@
             "type": "boolean",
             "description": "Whether the library holds the song itself."
           },
-          "musicbrainz": {
+          "identity": {
             "type": "string",
             "enum": [
               "matched",
               "not_found",
               "pending"
             ],
-            "description": "Whether the song is matched to a MusicBrainz recording."
+            "description": "Whether AirMeta has identified the song: matched to an AirMeta song, not_found when AirMeta knows no song for it, pending while it has not been asked or was busy."
           },
           "request": {
             "type": [
@@ -39647,7 +39626,7 @@
           "coverUrl",
           "durationSeconds",
           "held",
-          "musicbrainz",
+          "identity",
           "favoritedAt"
         ],
         "properties": {
@@ -39680,7 +39659,7 @@
                   "string",
                   "null"
                 ],
-                "description": "The album's MusicBrainz address, when the song is matched."
+                "description": "The album's AirMeta address, when the song is identified."
               },
               "title": {
                 "type": "string"
@@ -39705,14 +39684,14 @@
             "type": "boolean",
             "description": "Whether the library holds the song itself."
           },
-          "musicbrainz": {
+          "identity": {
             "type": "string",
             "enum": [
               "matched",
               "not_found",
               "pending"
             ],
-            "description": "Whether the song is matched to a MusicBrainz recording."
+            "description": "Whether AirMeta has identified the song: matched to an AirMeta song, not_found when AirMeta knows no song for it, pending while it has not been asked or was busy."
           },
           "favoritedAt": {
             "type": "string",
@@ -45513,7 +45492,7 @@
         }
       },
       "StorageScanFileMatch": {
-        "description": "The TMDB film, the episode of a TMDB series, the MusicBrainz album (release group) or the book a file is.",
+        "description": "The TMDB film, the episode of a TMDB series, the AirMeta album or the book a file is.",
         "oneOf": [
           {
             "type": "object",
@@ -47121,7 +47100,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 300,
-            "description": "For songs, use a MusicBrainz recording or a matched track from one of the caller's music lists. Both request the recording."
+            "description": "For songs, use an AirMeta song or an identified track from one of the caller's music lists. Both request the AirMeta song."
           },
           "seasonNumber": {
             "type": "integer",
