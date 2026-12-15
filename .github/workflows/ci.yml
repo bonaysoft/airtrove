@@ -270,13 +270,16 @@ jobs:
           go-version-file: downloader/go.mod
           cache: false
 
-      - uses: actions/cache@v4
+      - id: go-cache
+        uses: actions/cache/restore@v4
         with:
-          path: |
+          path: &go-cache-paths |
             ~/.cache/go-build
             ~/go/pkg/mod
           key: go-race-${{ runner.os }}-${{ hashFiles('downloader/go.sum') }}-${{ hashFiles('downloader/**/*.go') }}
-          restore-keys: go-race-${{ runner.os }}-${{ hashFiles('downloader/go.sum') }}-
+          restore-keys: |
+            go-race-${{ runner.os }}-${{ hashFiles('downloader/go.sum') }}-
+            go-race-${{ runner.os }}-
 
       # Go's daily cache trim deletes entries unused for five days by their
       # mtime, and a restored cache keeps the mtimes it was saved with: go vet
@@ -291,6 +294,27 @@ jobs:
 
       - name: Test
         run: go test -race ./...
+
+      # A prefix restore can carry forward artifacts from several dependency
+      # versions. Keep oversized snapshots from becoming the next restore base.
+      - &measure-go-cache
+        id: go-cache-size
+        if: steps.go-cache.outputs.cache-hit != 'true'
+        name: Check Go cache size before saving
+        shell: bash
+        run: |
+          size=$(du -sm ~/.cache/go-build ~/go/pkg/mod | awk '{ total += $1 } END { print total }')
+          echo "Go build and module cache: ${size} MiB (limit 4096 MiB)"
+          if (( size <= 4096 )); then
+            echo 'save=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - &save-go-cache
+        if: steps.go-cache-size.outputs.save == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: *go-cache-paths
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   e2e_shards:
     name: e2e (shard ${{ matrix.shard }}/2)
@@ -331,13 +355,14 @@ jobs:
           go-version-file: downloader/go.mod
           cache: false
 
-      - uses: actions/cache@v4
+      - id: go-cache
+        uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
+          path: *go-cache-paths
           key: go-e2e-${{ runner.os }}-${{ hashFiles('downloader/go.sum') }}-${{ hashFiles('downloader/**/*.go') }}
-          restore-keys: go-e2e-${{ runner.os }}-${{ hashFiles('downloader/go.sum') }}-
+          restore-keys: |
+            go-e2e-${{ runner.os }}-${{ hashFiles('downloader/go.sum') }}-
+            go-e2e-${{ runner.os }}-
 
       - run: find ~/.cache/go-build -type f -exec touch {} +
 
@@ -364,6 +389,10 @@ jobs:
 
       - name: E2E
         run: pnpm test:e2e --shard=${{ matrix.shard }}/2
+
+      - *measure-go-cache
+
+      - *save-go-cache
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
