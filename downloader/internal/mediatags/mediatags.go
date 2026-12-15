@@ -78,11 +78,18 @@ func readDuration(r io.ReadSeeker) *int64 {
 	case string(head[:4]) == "fLaC":
 		ms, err = flacDuration(r, 0)
 	case string(head[:3]) == "ID3":
-		ms, err = flacDuration(r, id3v2Size(head))
+		start := id3v2Size(head)
+		if tagAt(r, start, "fLaC") {
+			ms, err = flacDuration(r, start)
+		} else {
+			ms, err = mp3Duration(r, start)
+		}
 	case string(head[4:8]) == "ftyp":
 		if _, err = r.Seek(0, io.SeekStart); err == nil {
 			ms, err = mp4Duration(r, -1)
 		}
+	case head[0] == 0xff && head[1]&0xe0 == 0xe0:
+		ms, err = mp3Duration(r, 0)
 	default:
 		return nil
 	}

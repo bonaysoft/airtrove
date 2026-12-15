@@ -378,6 +378,15 @@ describe('an album filed by its tags [spec: music/get/album-filed-by-tags]', () 
     ).toHaveLength(1)
   })
 
+  it('checks the duration of an MP3 as it does a FLAC', () => {
+    const mp3At = (durationMs: number) =>
+      planArchive([tagged('x/1.mp3', 'Come Together', 1, durationMs)], albumWork(abbeyRoad))
+    expect(mp3At(259_000 + 12_950).placements.map((p) => p.path)).toEqual([
+      'Music/The Beatles/Abbey Road (1969)/01 - Come Together.mp3',
+    ])
+    expect(mp3At(259_000 - 60_000).leftOut).toEqual([{ path: 'x/1.mp3', reason: 'duration-mismatch' }])
+  })
+
   it('takes the artist from the track artist when the album artist is missing, and a tag position on the right disc', () => {
     const twoDiscs = {
       ...abbeyRoad,

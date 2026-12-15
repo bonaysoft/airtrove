@@ -65,4 +65,6 @@ Feature: Download nodes
     When it submits the download's files
     Then each audio file carries the album, artists, disc, track, title and duration read from its content, whatever its extension
     And every file is still reported, and a file it cannot read is reported without tags
+    And an MP3's duration comes from its Xing, Info or VBRI header when it has one, and otherwise from counting its frames
+    And a cut or damaged audio file reports no duration rather than a wrong one
     And a server that predates tags accepts the same submission, and a node that reports none is archived by names

@@ -39,19 +39,13 @@ func TestReadsTagsAndDurationByContentWhateverTheExtension(t *testing.T) {
 	}{
 		{"tagged.flac", "01 - not a flac.mp3", 2500, 0},
 		{"tagged.m4a", "track.bin", 2500, 100},
-		{"tagged.mp3", "noextension", 0, 0},
+		{"tagged.mp3", "noextension", 2500, 200},
 	}
 	for _, tc := range cases {
 		t.Run(tc.fixture, func(t *testing.T) {
 			facts := Read(renamed(t, tc.fixture, tc.name))
 			if facts.Tags == nil || *facts.Tags != wantTags {
 				t.Fatalf("tags = %+v, want %+v", facts.Tags, wantTags)
-			}
-			if tc.durationMs == 0 {
-				if facts.DurationMs != nil {
-					t.Fatalf("durationMs = %d, want none", *facts.DurationMs)
-				}
-				return
 			}
 			if facts.DurationMs == nil {
 				t.Fatal("durationMs missing")

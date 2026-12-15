@@ -114,6 +114,9 @@ func TestNodeReportsTheTagsAndDurationOfEachFile(t *testing.T) {
 			t.Fatalf("%s durationMs = %v, want about %d", name, f.DurationMs, ms)
 		}
 	}
+	if f := byPath["Some Release [FLAC]/CD2/c.audio"]; f.DurationMs == nil || *f.DurationMs < 2500-200 || *f.DurationMs > 2500+200 {
+		t.Fatalf("c.audio (an MP3) durationMs = %v, want about 2500", f.DurationMs)
+	}
 	untagged := byPath["Some Release [FLAC]/CD2/untagged.flac"]
 	if untagged.Tags != nil || untagged.DurationMs == nil || *untagged.DurationMs != 2500 {
 		t.Fatalf("untagged.flac = %+v", untagged)
