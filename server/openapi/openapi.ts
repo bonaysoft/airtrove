@@ -68,7 +68,14 @@ import {
   REQUEST_STAGES,
   REQUEST_STATUSES,
 } from '@shared/types/requests'
-import { LIBRARY_MARK_ORDERS, PLAYLIST_KINDS, PLAYLIST_MEDIA, PLAYLIST_ORDERS } from '@shared/types/shelf'
+import {
+  LIBRARY_MARK_ORDERS,
+  MUSIC_AVAILABILITY_REASONS,
+  MUSIC_DOWNLOAD_STATUSES,
+  PLAYLIST_KINDS,
+  PLAYLIST_MEDIA,
+  PLAYLIST_ORDERS,
+} from '@shared/types/shelf'
 import {
   AUTHOR_FOLLOW_FORMATS,
   IMPORT_LIST_FREQUENCIES,
@@ -564,36 +571,9 @@ const sessionOperations: SessionOperation[] = [
   ],
   ['put', '/library/items/{mediaKey}', 'replaceLibraryResource', 'Create or replace a library resource', 'library'],
   ['delete', '/library/items/{mediaKey}', 'deleteLibraryResource', 'Delete a library resource', 'library'],
-  ['get', '/library/music/collections/{id}', 'getMusicCollection', 'Get a music collection', 'library'],
-  [
-    'put',
-    '/library/music/collections/{id}/automatic-requests',
-    'replaceMusicCollectionAutomaticRequests',
-    "Turn on a playlist's automatic requests",
-    'library',
-  ],
-  [
-    'delete',
-    '/library/music/collections/{id}/automatic-requests',
-    'deleteMusicCollectionAutomaticRequests',
-    "Turn off a playlist's automatic requests",
-    'library',
-  ],
-  ['get', '/library/music/favorites', 'getFavoriteMusicCollection', 'List favorite music tracks', 'library'],
-  [
-    'put',
-    '/library/music/favorites/tracks/{mediaKey}',
-    'replaceFavoriteMusicTrack',
-    'Create a favorite track membership',
-    'library',
-  ],
-  [
-    'delete',
-    '/library/music/favorites/tracks/{mediaKey}',
-    'deleteFavoriteMusicTrack',
-    'Delete a favorite track membership',
-    'library',
-  ],
+  ['get', '/library/music/favorites', 'listFavoriteSongs', 'List the songs you liked, latest first', 'library'],
+  ['put', '/library/music/favorites/tracks/{mediaKey}', 'replaceFavoriteMusicTrack', 'Like a song', 'library'],
+  ['delete', '/library/music/favorites/tracks/{mediaKey}', 'deleteFavoriteMusicTrack', 'Unlike a song', 'library'],
   ['get', '/connectors/providers', 'listConnectorProviders', 'List connector providers', 'connectors'],
   ['get', '/connectors', 'listConnectors', 'List connectors', 'connectors'],
   ['post', '/connectors', 'createConnector', 'Create a connector', 'connectors'],
@@ -798,6 +778,13 @@ const sessionOperations: SessionOperation[] = [
   ],
   ['get', '/playlists', 'listPlaylists', 'List your playlists', 'library'],
   ['post', '/playlists', 'createPlaylist', 'Create a playlist', 'library'],
+  [
+    'post',
+    '/playlists/{playlistId}/requests',
+    'createPlaylistRequests',
+    'Request the matched songs of a playlist the library does not hold',
+    'library',
+  ],
   ['get', '/playlists/{playlistId}', 'getPlaylist', 'Get a playlist with its entries in order', 'library'],
   ['delete', '/playlists/{playlistId}', 'deletePlaylist', 'Delete a playlist', 'library'],
   [
@@ -1048,7 +1035,7 @@ function sessionApiPaths() {
 function sessionSuccessStatus(operationId: string, method: SessionOperation[0]) {
   const overrides: Record<string, string> = {
     replaceConnectorPlaylistSelection: '200',
-    putMusicCollectionSubscription: '202',
+    createPlaylistRequests: '200',
     deleteConnector: '204',
     deleteImportList: '204',
     deleteIndexer: '204',
@@ -1064,7 +1051,6 @@ function sessionSuccessStatus(operationId: string, method: SessionOperation[0]) 
     replaceFavoriteMusicTrack: '204',
     deleteFavoriteMusicTrack: '204',
     deleteLibraryResource: '204',
-    deleteMusicCollectionAutomaticRequests: '204',
   }
   return overrides[operationId] ?? (method === 'post' ? '201' : '200')
 }
@@ -1084,10 +1070,8 @@ const sessionResponseSchemaByOperation: Record<string, string> = {
   listLibraryStates: 'LibraryStatePage',
   listCalendarEntries: 'CalendarEntryCollection',
   replaceLibraryResource: 'LibraryState',
-  getMusicCollection: 'MusicCollection',
-  replaceMusicCollectionAutomaticRequests: 'MusicAutomaticRequestsUpdate',
-  getFavoriteMusicCollection: 'MusicCollection',
-  replaceFavoriteMusicTrack: 'MusicCollection',
+  listFavoriteSongs: 'FavoriteSongCollection',
+  createPlaylistRequests: 'PlaylistRequests',
   listConnectorProviders: 'ConnectorProviderCollection',
   listConnectors: 'ConnectorCollection',
   createConnector: 'Connector',
@@ -1144,7 +1128,7 @@ const sessionResponseSchemaByOperation: Record<string, string> = {
   updateBookAnnotation: 'BookAnnotation',
   listPlaylists: 'PlaylistCollection',
   createPlaylist: 'PlaylistDetails',
-  getPlaylist: 'PlaylistDetails',
+  getPlaylist: 'PlaylistPage',
   createPlaylistEntries: 'PlaylistDetails',
   getPlaylistEntry: 'PlaylistEntry',
   updatePlaylistEntry: 'PlaylistDetails',
@@ -1177,7 +1161,6 @@ const sessionResponseSchemaByOperation: Record<string, string> = {
 
 const sessionRequestSchemaByOperation: Record<string, string> = {
   replaceLibraryResource: '#/components/schemas/LibraryResourceStateInput',
-  replaceMusicCollectionAutomaticRequests: '#/components/schemas/MusicAutomaticRequestsInput',
   replaceFavoriteMusicTrack: '#/components/schemas/FavoriteTrackMutation',
   createConnector: '#/components/schemas/ConnectorInput',
   updateConnector: '#/components/schemas/ConnectorPatch',
@@ -1370,6 +1353,7 @@ function sessionQueryParameters(operationId: string): object[] {
     ],
     listImportLists: pageParameters(DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE),
     listConnectorPlaylists: pageParameters(DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE),
+    listFavoriteSongs: pageParameters(100, 500),
     listBookAnnotations: [
       page,
       queryParameter('pageSize', { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE, default: MAX_PAGE_SIZE }),
@@ -2555,7 +2539,7 @@ function schemas() {
       ],
       properties: {
         id: { type: 'string' },
-        kind: { type: 'string', enum: ['playlist', 'favorites'] },
+        kind: { const: 'playlist' },
         provider: { type: 'string' },
         externalId: { type: 'string' },
         title: { type: 'string' },
@@ -2568,78 +2552,6 @@ function schemas() {
         lastSyncedAt: nullableDateTime,
         createdAt: dateTime,
         updatedAt: dateTime,
-        tracks: { type: 'array', items: { $ref: '#/components/schemas/MusicLibraryTrack' } },
-        automaticRequests: { $ref: '#/components/schemas/MusicAutomaticRequests' },
-      },
-    },
-    MusicLibraryTrack: {
-      type: 'object',
-      required: [
-        'id',
-        'provider',
-        'externalId',
-        'mediaKey',
-        'title',
-        'artists',
-        'release',
-        'coverUrl',
-        'durationMs',
-        'isrcs',
-        'musicbrainz',
-        'downloadStatus',
-        'downloadReason',
-        'downloadProviderCode',
-        'downloadCheckedAt',
-        'position',
-        'addedAt',
-        'held',
-        'request',
-      ],
-      properties: {
-        id: { type: 'string' },
-        provider: { type: 'string' },
-        externalId: { type: 'string' },
-        mediaKey: { type: 'string' },
-        title: { type: 'string' },
-        artists: { type: 'array', items: { type: 'string' } },
-        release: { anyOf: [{ $ref: '#/components/schemas/MusicLibraryRelease' }, { type: 'null' }] },
-        coverUrl: { type: ['string', 'null'], format: 'uri' },
-        durationMs: { type: ['integer', 'null'], minimum: 0 },
-        isrcs: { type: 'array', items: { type: 'string' } },
-        musicbrainz: {
-          description:
-            'Whether the song is tied to MusicBrainz. Only a matched song is requested, and it is filed under the album named here.',
-          type: 'object',
-          additionalProperties: false,
-          required: ['status', 'recordingKey', 'albumKey'],
-          properties: {
-            status: { type: 'string', enum: ['matched', 'not_found', 'pending'] },
-            recordingKey: nullableString,
-            albumKey: nullableString,
-          },
-        },
-        downloadStatus: { type: 'string', enum: ['available', 'unavailable', 'unknown'] },
-        downloadReason: nullableString,
-        downloadProviderCode: nullableString,
-        downloadCheckedAt: nullableDateTime,
-        position: { type: 'integer', minimum: 0 },
-        addedAt: nullableDateTime,
-        held: {
-          type: 'boolean',
-          description: 'The library holds the song, or the MusicBrainz track it was matched to.',
-        },
-        request: {
-          description: "The member's request for the song's MusicBrainz recording, and where it stands.",
-          anyOf: [
-            {
-              type: 'object',
-              additionalProperties: false,
-              required: ['id', 'stage'],
-              properties: { id: { type: 'string' }, stage: { type: 'string' } },
-            },
-            { type: 'null' },
-          ],
-        },
       },
     },
     MusicLibraryRelease: {
@@ -2675,33 +2587,7 @@ function schemas() {
         trackNumber: { type: ['integer', 'null'], minimum: 1 },
       },
     },
-    MusicAutomaticRequests: {
-      description: "A synced playlist's setting: whether its songs matched to MusicBrainz are requested as the member.",
-      type: 'object',
-      additionalProperties: false,
-      required: ['enabled', 'checkedAt'],
-      properties: {
-        enabled: { type: 'boolean' },
-        checkedAt: nullableDateTime,
-      },
-    },
     ConnectorPlaylistPage: pagedSchema('#/components/schemas/MusicCollection'),
-    MusicAutomaticRequestsInput: {
-      description: 'Automatic requests take no settings: each matched song is requested as the member.',
-      type: 'object',
-      additionalProperties: false,
-      properties: {},
-    },
-    MusicAutomaticRequestsUpdate: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['automaticRequests', 'requested', 'unmatched'],
-      properties: {
-        automaticRequests: { $ref: '#/components/schemas/MusicAutomaticRequests' },
-        requested: { type: 'integer', description: 'Songs requested now.' },
-        unmatched: { type: 'integer', description: 'Songs not matched to MusicBrainz, which are not requested.' },
-      },
-    },
     FavoriteTrackMutation: {
       type: 'object',
       additionalProperties: false,
@@ -4224,30 +4110,47 @@ function schemas() {
     PlaylistTrackEntry: {
       type: 'object',
       additionalProperties: false,
-      required: ['entryId', 'kind', 'mediaKey', 'title', 'artists', 'album', 'coverUrl', 'durationSeconds', 'held'],
+      required: ['entryId', 'kind', ...SONG_TRACK_REQUIRED],
       properties: {
         entryId: { type: 'string', description: 'The entry itself (a Jellyfin PlaylistItemId).' },
         kind: { const: 'track' },
-        mediaKey: { type: 'string', description: "The recording's MusicBrainz address." },
-        title: { type: 'string' },
-        artists: { type: 'array', items: { type: 'string' } },
-        album: {
-          type: ['object', 'null'],
-          additionalProperties: false,
-          required: ['mediaKey', 'title'],
-          properties: {
-            mediaKey: {
-              type: ['string', 'null'],
-              description: "The album's MusicBrainz address, when the song is matched.",
-            },
-            title: { type: 'string' },
-          },
-        },
-        coverUrl: { type: ['string', 'null'], format: 'uri' },
-        durationSeconds: { type: ['integer', 'null'], minimum: 0 },
-        held: { type: 'boolean', description: 'Whether the library holds the song itself.' },
+        ...songTrackProperties(),
       },
     },
+    PlaylistPageTrack: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'A song of the playlist, with its request and whether its source can fetch it.',
+      required: ['entryId', 'kind', ...SONG_TRACK_REQUIRED, 'request', 'availability'],
+      properties: {
+        entryId: { type: 'string', description: 'The entry itself (a Jellyfin PlaylistItemId).' },
+        kind: { const: 'track' },
+        ...songTrackProperties(),
+        request: {
+          type: ['object', 'null'],
+          additionalProperties: false,
+          required: ['id', 'stage'],
+          description: "The member's own request for the recording, when there is one.",
+          properties: { id: { type: 'string' }, stage: { type: 'string', enum: [...REQUEST_STAGES] } },
+        },
+        availability: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['status', 'reason'],
+          properties: {
+            status: { type: 'string', enum: [...MUSIC_DOWNLOAD_STATUSES] },
+            reason: { type: ['string', 'null'], enum: [...MUSIC_AVAILABILITY_REASONS, null] },
+          },
+        },
+      },
+    },
+    FavoriteSong: {
+      type: 'object',
+      additionalProperties: false,
+      required: [...SONG_TRACK_REQUIRED, 'favoritedAt'],
+      properties: { ...songTrackProperties(), favoritedAt: dateTime },
+    },
+    FavoriteSongCollection: collection('#/components/schemas/FavoriteSong'),
     PlaylistOtherEntry: {
       type: 'object',
       additionalProperties: false,
@@ -4280,6 +4183,59 @@ function schemas() {
         entries: {
           type: 'array',
           items: { $ref: '#/components/schemas/PlaylistEntry' },
+        },
+      },
+    },
+    PlaylistPage: {
+      type: 'object',
+      additionalProperties: false,
+      description: "A playlist's page: its entries in order, each song with its request, and where it is synced from.",
+      required: [
+        'id',
+        'name',
+        'media',
+        'videoCount',
+        'audioCount',
+        'covers',
+        'createdAt',
+        'updatedAt',
+        'entries',
+        'durationSeconds',
+        'source',
+      ],
+      properties: {
+        ...playlistSummaryProperties(),
+        durationSeconds: { type: ['integer', 'null'], minimum: 0 },
+        entries: {
+          type: 'array',
+          items: {
+            oneOf: [
+              { $ref: '#/components/schemas/PlaylistVideoEntry' },
+              { $ref: '#/components/schemas/PlaylistPageTrack' },
+              { $ref: '#/components/schemas/PlaylistOtherEntry' },
+            ],
+          },
+        },
+        source: {
+          type: ['object', 'null'],
+          additionalProperties: false,
+          required: ['provider', 'ownerName', 'lastSyncedAt'],
+          description: 'The music platform the playlist is synced from, when it is.',
+          properties: { provider: { type: 'string' }, ownerName: nullableString, lastSyncedAt: nullableDateTime },
+        },
+      },
+    },
+    PlaylistRequests: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['requested', 'remaining'],
+      properties: {
+        requested: { type: 'integer', minimum: 0, description: 'Songs requested by this call.' },
+        remaining: {
+          type: 'integer',
+          minimum: 0,
+          description:
+            "Matched songs the library lacks that are still not requested: past this call's cap or the quota.",
         },
       },
     },
@@ -9074,6 +9030,45 @@ function torrentProperties(nullableDateTime: Record<string, unknown>) {
 function torrentItemSchema() {
   return {
     oneOf: [{ $ref: '#/components/schemas/Torrent' }, { $ref: '#/components/schemas/TorrentFull' }],
+  }
+}
+
+const SONG_TRACK_REQUIRED = [
+  'mediaKey',
+  'title',
+  'artists',
+  'album',
+  'coverUrl',
+  'durationSeconds',
+  'held',
+  'musicbrainz',
+] as const
+
+function songTrackProperties() {
+  return {
+    mediaKey: { type: 'string', description: "The song's address." },
+    title: { type: 'string' },
+    artists: { type: 'array', items: { type: 'string' } },
+    album: {
+      type: ['object', 'null'],
+      additionalProperties: false,
+      required: ['mediaKey', 'title'],
+      properties: {
+        mediaKey: {
+          type: ['string', 'null'],
+          description: "The album's MusicBrainz address, when the song is matched.",
+        },
+        title: { type: 'string' },
+      },
+    },
+    coverUrl: { type: ['string', 'null'], format: 'uri' },
+    durationSeconds: { type: ['integer', 'null'], minimum: 0 },
+    held: { type: 'boolean', description: 'Whether the library holds the song itself.' },
+    musicbrainz: {
+      type: 'string',
+      enum: ['matched', 'not_found', 'pending'],
+      description: 'Whether the song is matched to a MusicBrainz recording.',
+    },
   }
 }
 

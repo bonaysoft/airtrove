@@ -26,10 +26,8 @@ afterEach(() => vi.unstubAllGlobals())
 function listedSong(track: { id: string; mediaKey: string }) {
   return {
     songsRepo: { findByMediaKey: async (mediaKey: string) => (mediaKey === track.mediaKey ? track : null) },
-    songListsRepo: {
-      list: async (userId: string) => (userId === 'user-1' ? [{ id: 'liked' }] : []),
-      has: async () => new Set([track.id]),
-    },
+    memberStateRepo: { marksOf: async () => new Map() },
+    playlistsRepo: { holdsSong: async (userId: string, itemId: string) => userId === 'user-1' && itemId === track.id },
   }
 }
 

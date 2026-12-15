@@ -88,6 +88,7 @@ import {
   musicPageRoutes,
   nodeTaskRoutes,
   onboardingRoutes,
+  playlistPageRoutes,
   searchRoutes,
   signInBackdropRoutes,
   stremioAddonRoutes,
@@ -181,6 +182,7 @@ routes.route('/', markRoutes)
 routes.route('/', calendarRoutes)
 routes.route('/', collectionRoutes)
 routes.route('/', playlistRoutes)
+routes.route('/', playlistPageRoutes)
 routes.route('/', metadataRoutes)
 routes.route('/', metadataSettingRoutes)
 routes.route('/', memberMetadataRoutes)

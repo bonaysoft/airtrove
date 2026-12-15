@@ -171,11 +171,12 @@ export async function deleteLibraryState(
   const resource = toLibraryResource(input)
   const itemId = await findWorkItem(deps, resource)
   if (!itemId) return false
-  if (isSongKey(resource.mediaKey)) {
-    const liked = await deps.songListsRepo.likedSongs(userId)
-    return deps.songListsRepo.remove(liked.id, itemId)
-  }
   const mark = (await deps.memberStateRepo.marksOf(userId, [itemId])).get(itemId)
+  if (isSongKey(resource.mediaKey)) {
+    if (!mark?.favoritedAt) return false
+    await deps.memberStateRepo.setFavorite(userId, itemId, null, Date.now())
+    return true
+  }
   if (!mark) return false
   const now = Date.now()
   if (mark.favoritedAt) await deps.memberStateRepo.setFavorite(userId, itemId, null, now)
@@ -253,9 +254,9 @@ async function likeSong(
   itemId: string,
   now: number,
 ): Promise<LibraryState> {
-  const liked = await deps.songListsRepo.likedSongs(userId)
-  await deps.songListsRepo.add(liked.id, itemId)
-  const at = new Date(now).toISOString()
+  const favoritedAt = (await deps.memberStateRepo.marksOf(userId, [itemId])).get(itemId)?.favoritedAt
+  if (!favoritedAt) await deps.memberStateRepo.setFavorite(userId, itemId, now, now)
+  const at = new Date(favoritedAt ?? now).toISOString()
   return { mediaKey: resource.mediaKey, kind: resource.kind, tmdbId: null, savedAt: at, watchedAt: null, updatedAt: at }
 }
 

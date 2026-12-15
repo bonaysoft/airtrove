@@ -1,7 +1,8 @@
 import { zValidator } from '@hono/zod-validator'
+import { pageQuery, pageResponse, pageWindow } from '@server/kernel/http'
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { removeFavoriteSong, setFavoriteSong } from '../usecases/song-lists'
+import { listFavoriteSongs, removeFavoriteSong, setFavoriteSong } from '../usecases/songs'
 import type { ShelfEnv } from './env'
 import { mediaKeyParamsSchema } from './schemas'
 
@@ -44,6 +45,17 @@ const favoriteTrackSchema = z.object({
 })
 
 export function registerFavoriteSongRoutes(routes: Hono<ShelfEnv>) {
+  routes.get(
+    '/library/music/favorites',
+    zValidator('query', pageQuery({ pageSize: 100, maxPageSize: 500 })),
+    async (c) => {
+      c.header('Cache-Control', 'private, no-store')
+      const page = c.req.valid('query')
+      const { items, total } = await listFavoriteSongs(c.get('deps'), c.get('user').id, pageWindow(page))
+      return pageResponse(c, page, items, total)
+    },
+  )
+
   routes.put(
     '/library/music/favorites/tracks/:mediaKey',
     zValidator('param', mediaKeyParamsSchema),
@@ -52,7 +64,7 @@ export function registerFavoriteSongRoutes(routes: Hono<ShelfEnv>) {
       const input = c.req.valid('json')
       if (input.track.mediaKey !== c.req.valid('param').mediaKey)
         return c.json({ error: 'Track identity does not match the resource URI.' }, 422)
-      await setFavoriteSong(c.get('deps'), c.get('user').id, input.track, true)
+      await setFavoriteSong(c.get('deps'), c.get('user').id, input.track)
       return c.body(null, 204)
     },
   )

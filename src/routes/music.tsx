@@ -232,7 +232,7 @@ export function MusicSavedPage() {
   const favorites = useFavoriteSongs()
   const artists = useSubscriptions('artist', view === 'artists')
   const player = useMusicPlayer()
-  const liked = favorites.favorites.data?.tracks ?? []
+  const liked = favorites.favorites.data ?? []
   const library = useLibraryTracksOf(
     liked.map((song) => song.mediaKey),
     view === 'songs',
@@ -320,15 +320,21 @@ export function MusicSavedPage() {
                   title={song.title}
                   to={songPath(song.mediaKey)}
                   subtitle={song.artists.join(', ') || t('unknown')}
-                  album={song.release ? <Link to={albumPath(song.release.externalId)}>{song.release.title}</Link> : ''}
+                  album={
+                    song.album?.mediaKey ? (
+                      <Link to={albumPath(song.album.mediaKey)}>{song.album.title}</Link>
+                    ) : (
+                      (song.album?.title ?? '')
+                    )
+                  }
                   quality={track ? formatLabel(track.format) : null}
-                  durationMs={song.durationMs}
+                  durationMs={song.durationSeconds === null ? null : song.durationSeconds * 1000}
                   current={current}
                   playing={current && player.playing}
                   onPlay={track ? () => player.play(queue, queue.indexOf(track)) : undefined}
                   liked
                   likePending={favorites.pendingMediaKey === song.mediaKey}
-                  onLike={() => favorites.toggle(song)}
+                  onLike={() => favorites.unlike(song.mediaKey)}
                 />
               )
             })}

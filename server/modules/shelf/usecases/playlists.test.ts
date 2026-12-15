@@ -2,7 +2,7 @@ import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/err
 import type { CatalogEntry, SongRecord } from '@server/modules/library'
 import type { PlaylistTitle } from '@shared/types/shelf'
 import { describe, expect, it, vi } from 'vitest'
-import type { ListEntry, PlaylistEntryRecord, PlaylistRecord } from '../ports'
+import type { PlaylistEntryRecord, PlaylistRecord, PlaylistSong } from '../ports'
 import type { ShelfDeps as Deps } from './deps'
 import {
   addPlaylistTitles,
@@ -97,7 +97,7 @@ const SONG: SongRecord = {
 function depsWith(
   stored: Array<PlaylistRecord & { entries: PlaylistEntryRecord[] }>,
   titles: Record<string, string[]> = {},
-  songs: ListEntry[] = [],
+  songs: PlaylistSong[] = [],
 ) {
   const repo = {
     listVisible: vi.fn(async () => ({ items: stored, total: stored.length })),
@@ -112,11 +112,11 @@ function depsWith(
     removeEntry: vi.fn(async (_id: string, entryId: string) => entryId !== 'missing'),
     reorder: vi.fn(async () => undefined),
     findTitleItems: vi.fn(async (title: PlaylistTitle) => titles[`${title.kind}:${title.tmdbId}`] ?? []),
+    songs: vi.fn(async () => songs),
   }
   const events = { publish: vi.fn(async () => undefined) }
   const deps = {
     playlistsRepo: repo,
-    songListsRepo: { entries: vi.fn(async () => songs) },
     events,
   } as never as Deps
   return { deps, repo, events }
@@ -219,6 +219,7 @@ describe('playlists', () => {
         coverUrl: 'https://p1.music.126.net/x.jpg',
         durationSeconds: 227,
         held: true,
+        musicbrainz: SONG.musicbrainz.status,
       },
     ])
   })

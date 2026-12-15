@@ -17,9 +17,15 @@ import type {
   MusicMedium,
   MusicReleaseType,
 } from './metadata'
-import type { RequestStatus, RequestSummary, WeeklyQuotas } from './requests'
-import type { MusicCollectionSummary, MusicLibraryTrack } from './shelf'
-import type { MusicAutomaticRequests, Subscription } from './subscriptions'
+import type { MusicTrackRequest, RequestStatus, RequestSummary, WeeklyQuotas } from './requests'
+import type {
+  MusicAvailabilityReason,
+  MusicDownloadStatus,
+  PlaylistDetails,
+  PlaylistEntry,
+  PlaylistTrackEntry,
+} from './shelf'
+import type { Subscription } from './subscriptions'
 
 export const BOOK_DISCOVER_SUBJECTS = [
   'fiction',
@@ -111,9 +117,22 @@ export interface CatalogAlbum extends MusicAlbumSearchItem {
   links: Record<string, string>
 }
 
-export interface MusicCollectionDetails extends MusicCollectionSummary {
-  tracks: MusicLibraryTrack[]
-  automaticRequests: MusicAutomaticRequests
+export interface PlaylistPageTrack extends PlaylistTrackEntry {
+  request: MusicTrackRequest | null
+  availability: { status: MusicDownloadStatus; reason: MusicAvailabilityReason | null }
+}
+
+export type PlaylistPageEntry = Exclude<PlaylistEntry, PlaylistTrackEntry> | PlaylistPageTrack
+
+export interface PlaylistSource {
+  provider: string
+  ownerName: string | null
+  lastSyncedAt: string | null
+}
+
+export interface PlaylistPage extends Omit<PlaylistDetails, 'entries'> {
+  entries: PlaylistPageEntry[]
+  source: PlaylistSource | null
 }
 
 export interface MediaExtras {

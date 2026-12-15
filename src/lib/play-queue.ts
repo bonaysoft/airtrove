@@ -26,9 +26,9 @@ function stillUrl(entry: PlaylistEntry): string | null {
   return entry.kind === 'movie' || entry.kind === 'episode' ? entry.backdropUrl : null
 }
 
-export function queueItems(
-  entries: PlaylistEntry[],
-  label: (entry: PlaylistEntry) => string,
+export function queueItems<Entry extends PlaylistEntry>(
+  entries: Entry[],
+  label: (entry: Entry) => string,
   shuffle = false,
   random: () => number = Math.random,
 ): QueueItem[] {

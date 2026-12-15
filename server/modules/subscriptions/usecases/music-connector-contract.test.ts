@@ -1,6 +1,6 @@
 import type { Env } from '@server/env'
 import type { MusicPlatform } from '@server/modules/acquisition'
-import { memorySongAvailability, memorySongLists, memorySongs } from '@server/test-support/memory-music'
+import { memoryPlaylists, memorySongAvailability, memorySongs } from '@server/test-support/memory-music'
 import { describe, expect, it, vi } from 'vitest'
 import {
   connectorRecord,
@@ -27,8 +27,8 @@ describe('music connector contract', () => {
     const connectors = createMemoryConnectorsRepo([connector])
     const subscriptions = createMemorySubscriptionsRepo()
     const songs = memorySongs()
-    const lists = memorySongLists(songs)
-    const list = await lists.repo.create('user-1', 'Playlist')
+    const lists = memoryPlaylists(songs)
+    const list = await lists.repo.create({ ownerUserId: 'user-1', name: 'Playlist', itemIds: [] })
     const chosen = await subscriptions.subscribe(
       subscriptionRecord({
         userId: 'user-1',
@@ -87,7 +87,7 @@ describe('music connector contract', () => {
       subscriptionsRepo: subscriptions,
       musicPlatforms: new Map([['fake-music', platform]]),
       songsRepo: songs.repo,
-      songListsRepo: lists.repo,
+      playlistsRepo: lists.repo,
       songAvailabilityRepo: memorySongAvailability().repo,
       musicSourcesRepo: { findByPlatform: async () => null },
     } as never as Deps
@@ -95,7 +95,7 @@ describe('music connector contract', () => {
     await expect(
       syncConnector(deps, { connectorCredentialsSecret: secret } as Env, 'user-1', connector.id, 'manual'),
     ).resolves.toEqual({ capability: 'music.playlists.read', playlists: 1, selectedPlaylists: 1, tracks: 1 })
-    expect((await lists.repo.entries(list.id)).map((entry) => [entry.song.provider, entry.song.externalId])).toEqual([
+    expect((await lists.repo.songs(list.id)).map((entry) => [entry.song.provider, entry.song.externalId])).toEqual([
       ['fake-music', 'track-1'],
     ])
     expect((await connectors.get('user-1', connector.id))?.playlists.map((playlist) => playlist.trackCount)).toEqual([

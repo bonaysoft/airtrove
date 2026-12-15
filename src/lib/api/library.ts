@@ -10,15 +10,14 @@ import {
 } from '@shared/types/library'
 import type { CalendarEntry, CalendarRange } from '@shared/types/metadata'
 import type {
+  FavoriteSong,
   LibraryMediaItem,
   LibraryMediaPage,
   LibraryPageInput,
   LibraryStateItem,
   MusicFavoriteTrackInput,
 } from '@shared/types/shelf'
-import type { MusicAutomaticRequestsResult } from '@shared/types/subscriptions'
-import type { MusicCollectionDetails } from '@shared/types/views'
-import { ApiError, type ApiPage, apiRequest, query } from './client'
+import { type ApiPage, apiEveryPage, apiPage, apiRequest, query } from './client'
 
 export async function listLibrary(input: LibraryPageInput): Promise<LibraryMediaPage> {
   const response = await apiRequest<
@@ -91,40 +90,17 @@ export async function listSavedWorks(kind: 'music' | 'book'): Promise<LibraryMed
   }
 }
 
-export async function getMusicCollection(id: string) {
-  return apiRequest<MusicCollectionDetails>(`/api/library/music/collections/${id}`, 'Failed to load music collection.')
-}
-
-export async function enablePlaylistRequests(id: string) {
-  return apiRequest<MusicAutomaticRequestsResult>(
-    `/api/library/music/collections/${id}/automatic-requests`,
-    'Failed to turn on automatic requests.',
-    { method: 'PUT', body: JSON.stringify({}) },
+export function getFavoriteSongs(): Promise<FavoriteSong[]> {
+  return apiEveryPage((page) =>
+    apiPage<FavoriteSong>('/api/library/music/favorites', page, 'Failed to load favorite songs.', 500),
   )
 }
 
-export async function disablePlaylistRequests(id: string) {
+export async function setFavoriteSong(mediaKey: string, track: MusicFavoriteTrackInput | null) {
   return apiRequest<void>(
-    `/api/library/music/collections/${id}/automatic-requests`,
-    'Failed to turn off automatic requests.',
-    { method: 'DELETE' },
-  )
-}
-
-export async function getFavoriteSongs() {
-  try {
-    return await apiRequest<MusicCollectionDetails>('/api/library/music/favorites', 'Failed to load favorite songs.')
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return null
-    throw error
-  }
-}
-
-export async function setFavoriteSong(track: MusicFavoriteTrackInput, selected: boolean) {
-  return apiRequest<void>(
-    `/api/library/music/favorites/tracks/${encodeURIComponent(track.mediaKey)}`,
+    `/api/library/music/favorites/tracks/${encodeURIComponent(mediaKey)}`,
     'Failed to update favorite song.',
-    selected ? { method: 'PUT', body: JSON.stringify({ track }) } : { method: 'DELETE' },
+    track ? { method: 'PUT', body: JSON.stringify({ track }) } : { method: 'DELETE' },
   )
 }
 

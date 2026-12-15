@@ -60,7 +60,6 @@ export interface SubscriptionSourceReader {
   nextCheckAt(subscription: SubscriptionRecord, now: number, more: boolean): number | null
 }
 
-export const SONGS_REQUESTED_PER_CHECK = 50
 const REQUESTS_PER_FOLLOW_CHECK = 20
 
 const FREQUENCY_MS: Record<ImportListFrequency, number> = {
@@ -100,7 +99,7 @@ export const SUBSCRIPTION_SOURCE_READERS: Record<SubscriptionSource, Subscriptio
     nextCheckAt: () => null,
   },
   playlist: {
-    requestsPerCheck: SONGS_REQUESTED_PER_CHECK,
+    requestsPerCheck: 0,
     requestsRecentBacklog: false,
     forgetsDropped: false,
     tellsOfRequests: false,
@@ -415,22 +414,15 @@ async function titleWorks(deps: Deps, listed: ListedTitle[], part: Part): Promis
 
 async function readPlaylist(deps: Deps, subscription: SubscriptionRecord): Promise<SourceRead> {
   if (!subscription.listId) return { works: [], complete: true, unmatched: 0 }
-  const entries = await deps.songListsRepo.entries(subscription.listId)
+  const entries = await deps.playlistsRepo.songs(subscription.listId)
   let unmatched = 0
   const works = entries.map(({ song }): SubscribedWork => {
-    const matched = song.musicbrainz.status === 'matched' ? song.musicbrainz : null
-    if (!matched) unmatched += 1
+    if (song.musicbrainz.status !== 'matched') unmatched += 1
     return {
       itemId: song.id,
       title: song.title,
       seasonNumber: null,
-      request: matched?.recordingKey
-        ? {
-            mediaKey: matched.recordingKey,
-            sourceTrackId: song.id,
-            ...(matched.albumKey ? { albumKey: matched.albumKey } : {}),
-          }
-        : null,
+      request: null,
       mark: null,
       at: null,
       isNew: () => true,

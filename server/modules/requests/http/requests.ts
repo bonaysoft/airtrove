@@ -13,6 +13,7 @@ import {
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { RequestRecord } from '../ports'
+import { requestPlaylist } from '../usecases/playlist-requests'
 import { retryFulfilment, scheduleFulfilment } from '../usecases/request-fulfilment'
 import { requestItem } from '../usecases/request-items'
 import {
@@ -88,6 +89,18 @@ export function registerRequestRoutes(routes: Hono<RequestsEnv>) {
       return requestError(c, error)
     }
   })
+
+  routes.post(
+    '/playlists/:playlistId/requests',
+    zValidator('param', z.object({ playlistId: z.string().trim().min(1).max(200) })),
+    async (c) => {
+      try {
+        return c.json(await requestPlaylist(c.get('deps'), actor(c), c.req.valid('param').playlistId))
+      } catch (error) {
+        return requestError(c, error)
+      }
+    },
+  )
 
   routes.get(
     '/requests/:requestId',

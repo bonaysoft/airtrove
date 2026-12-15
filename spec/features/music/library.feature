@@ -43,3 +43,10 @@ Feature: Music library
     Given a member on an album page
     When they like a track
     Then Saved → Liked songs lists it, and plays it when the drive holds it
+
+  @music/library/liked-songs-are-favorites @unit
+  Scenario: A liked song is a favorite in Jellyfin clients, not a playlist
+    Given a member who likes a song
+    Then the song is their favorite, the same one a Jellyfin client marks
+    And a song they mark as a favorite in a Jellyfin client is liked in Music → Saved
+    And no playlist is made for the songs they like

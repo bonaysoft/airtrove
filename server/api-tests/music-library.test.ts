@@ -5,9 +5,9 @@ import { refileUnfiledUploads } from '@server/modules/acquisition'
 import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
 import { heldAlbumKeys, PROVIDERS } from '@server/modules/library'
 import { matchMusicTracks } from '@server/modules/subscriptions/usecases/music-matching'
-import { getFavoriteSongs as readLikedSongs } from '@server/modules/views/usecases/composed-pages'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { LibraryAlbum, LibraryAlbumDetails, LibraryArtist, LibraryTrack } from '@shared/types/library'
+import type { FavoriteSong } from '@shared/types/shelf'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fileObject } from './library-fixtures'
 import { connectNode } from './node-session'
@@ -645,7 +645,6 @@ describe('music library', { timeout: 30_000 }, () => {
     const member = await signIn('netease-listener', 'user')
     const deps = createDeps(testEnv)
     const unknownKey = `netease:track:${crypto.randomUUID()}`
-    const liked = await deps.songListsRepo.likedSongs(member.userId)
     const itemIds = await deps.songsRepo.record([
       {
         provider: 'netease',
@@ -666,24 +665,20 @@ describe('music library', { timeout: 30_000 }, () => {
         album: null,
       },
     ])
-    await deps.songListsRepo.replace(liked.id, itemIds)
+    for (const itemId of itemIds) await deps.memberStateRepo.setFavorite(member.userId, itemId, Date.now(), Date.now())
 
     await refileUnfiledUploads(deps)
     const before = await read<{ items: LibraryTrack[] }>(member.cookie, '/api/music-library/tracks')
     expect(before.items.filter((track) => track.title === 'Paranoid Android' && track.format === 'flac')).toEqual([])
 
     expect(await matchMusicTracks(deps, new Date(), 500)).toMatchObject({ matched: 1 })
-    const details = await readLikedSongs(deps, member.userId)
-    expect(details?.tracks.map((track) => [track.title, track.musicbrainz])).toEqual([
-      [
-        'Paranoid Android',
-        {
-          status: 'matched',
-          recordingKey: `musicbrainz:recording:${PARANOID_RECORDING}`,
-          albumKey: ALBUM_KEY,
-        },
-      ],
-      ['无人知晓', { status: 'not_found', recordingKey: null, albumKey: null }],
+    const liked = async () =>
+      (await read<{ items: FavoriteSong[] }>(member.cookie, '/api/library/music/favorites')).items.sort((a, b) =>
+        a.title.localeCompare(b.title),
+      )
+    expect((await liked()).map((song) => [song.title, song.musicbrainz])).toEqual([
+      ['Paranoid Android', 'matched'],
+      ['无人知晓', 'not_found'],
     ])
     expect(await matchMusicTracks(deps, new Date(), 500)).toEqual({ matched: 0, notFound: 0 })
 
@@ -699,7 +694,7 @@ describe('music library', { timeout: 30_000 }, () => {
     const stream = await apiFetch(`/api/music-library/tracks/${filed?.id}/stream`, { cookie: member.cookie })
     expect(stream.status).toBe(302)
     expect(stream.headers.get('location')).toContain(MOCK_S3_ORIGIN)
-    expect((await readLikedSongs(deps, member.userId))?.tracks.map((track) => [track.title, track.held])).toEqual([
+    expect((await liked()).map((song) => [song.title, song.held])).toEqual([
       ['Paranoid Android', true],
       ['无人知晓', false],
     ])

@@ -6,7 +6,7 @@ import { inboxDeps } from '@server/modules/notifications/testing'
 import { createMemorySiteSettings, enqueueJob, type JobHandlers, recoverJobs, runJob } from '@server/modules/platform'
 import { encryptConnectorCredentials } from '@server/modules/platform/domain/connector-credentials'
 import { createMemoryJobQueue, createMemoryJobsRepo, createMemoryLeases } from '@server/modules/platform/testing'
-import { memorySongAvailability, memorySongLists, memorySongs } from '@server/test-support/memory-music'
+import { memoryPlaylists, memorySongAvailability, memorySongs } from '@server/test-support/memory-music'
 import type { ConnectorPlaylist } from '@shared/types/subscriptions'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectorRecord } from '../ports'
@@ -105,7 +105,7 @@ function fixture(connectors: ConnectorRecord[] = [DOUBAN], extra: Record<string,
   const connectorsRepo = createMemoryConnectorsRepo(connectors)
   const subscriptionsRepo = createMemorySubscriptionsRepo()
   const songs = memorySongs()
-  const lists = memorySongLists(songs)
+  const lists = memoryPlaylists(songs)
   const deps = {
     siteSettings: createMemorySiteSettings(),
     userSettings: createMemoryUserSettings(),
@@ -113,7 +113,7 @@ function fixture(connectors: ConnectorRecord[] = [DOUBAN], extra: Record<string,
     subscriptionsRepo,
     songsRepo: songs.repo,
     listedSongsRepo: songs.listedRepo,
-    songListsRepo: lists.repo,
+    playlistsRepo: lists.repo,
     musicPlatforms: new Map([['netease', neteasePlatform()]]),
     ...extra,
   } as never as Deps
@@ -121,7 +121,7 @@ function fixture(connectors: ConnectorRecord[] = [DOUBAN], extra: Record<string,
 }
 
 async function choose(f: ReturnType<typeof fixture>, connector: ConnectorRecord, externalId: string) {
-  const list = await f.lists.repo.create(connector.userId, `Playlist ${externalId}`)
+  const list = await f.lists.repo.create({ ownerUserId: connector.userId, name: `Playlist ${externalId}`, itemIds: [] })
   return f.subscriptions.subscribe(
     subscriptionRecord({
       userId: connector.userId,
@@ -228,7 +228,7 @@ describe('connector settings', () => {
 
     await expect(deleteConnector(f.deps, 'user-1', netease.id)).resolves.toBe(true)
     expect(f.subscriptions.rows.map((row) => row.id)).toEqual([other.id])
-    expect(await f.lists.repo.get('user-1', chosen.listId as string)).toBeNull()
+    expect(await f.lists.repo.get(chosen.listId as string)).toBeNull()
     await expect(deleteConnector(f.deps, 'user-1', netease.id)).resolves.toBe(false)
   })
 
@@ -498,7 +498,7 @@ describe('syncConnector', () => {
     )
 
     expect(fetchedTrackPlaylists).toEqual(['remote-1', 'remote-2'])
-    const synced = await Promise.all(chosenLists.map((listId) => lists.repo.entries(listId)))
+    const synced = await Promise.all(chosenLists.map((listId) => lists.repo.songs(listId)))
     expect(synced.map((entries) => entries.map((entry) => entry.song.externalId))).toEqual([
       ['track-remote-1'],
       ['track-remote-2'],
@@ -525,9 +525,9 @@ describe('syncConnector', () => {
     expect(offeredNow[0]?.id).toBe('id-remote-1')
     expect(offeredNow[1]?.id).toEqual(expect.any(String))
     expect(await f.subscriptions.get(dropped.id)).toBeNull()
-    expect(await lists.repo.get('user-1', dropped.listId as string)).toBeNull()
+    expect(await lists.repo.get(dropped.listId as string)).toBeNull()
     expect(vi.mocked(checkSubscription).mock.calls.map((call) => call[2].id)).toEqual(chosen.map((item) => item.id))
-    expect(await lists.repo.get('user-1', chosenLists[0] as string)).toMatchObject({ name: 'Playlist 1' })
+    expect(await lists.repo.get(chosenLists[0] as string)).toMatchObject({ name: 'Playlist 1' })
     expect(await f.subscriptions.get(chosen[0]?.id as string)).toMatchObject({ title: 'Playlist 1' })
     expect(openedWith[0]).toEqual(['MUSIC_U=instance-account'])
     expect(availabilityChecks).toEqual([['track-remote-1', 'track-remote-2']])
@@ -682,8 +682,8 @@ describe('saveConnectorPlaylistSelection', () => {
       title: 'Playlist remote-playlist-1',
     })
     const listId = subscription?.listId as string
-    expect(await music.lists.repo.get('user-1', listId)).toMatchObject({ name: 'Playlist remote-playlist-1' })
-    expect(await music.lists.repo.entries(listId)).toEqual([])
+    expect(await music.lists.repo.get(listId)).toMatchObject({ name: 'Playlist remote-playlist-1' })
+    expect(await music.lists.repo.songs(listId)).toEqual([])
     expect(await music.subscriptions.find('user-1', 'playlist', 'netease:remote-playlist-2')).toBeNull()
     expect(music.jobQueue.sent).toEqual([{ jobId: saved.syncJob.id }])
     expect(music.jobsRepo.rows.get(saved.syncJob.id)).toMatchObject({
@@ -694,7 +694,7 @@ describe('saveConnectorPlaylistSelection', () => {
     await music.subscriptions.update(subscription?.id as string, { action: 'request' }, 2)
     await saveConnectorPlaylistSelection(music.deps, 'user-1', 'connector-1', [])
     expect(await music.subscriptions.find('user-1', 'playlist', 'netease:remote-playlist-1')).toBeNull()
-    expect(await music.lists.repo.get('user-1', listId)).toBeNull()
+    expect(await music.lists.repo.get(listId)).toBeNull()
   })
 
   it('rejects playlists outside the connector without saving or queuing', async () => {

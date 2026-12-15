@@ -1,4 +1,5 @@
-import type { PlaylistDetails, PlaylistTitle } from '@shared/types/shelf'
+import type { PlaylistTitle } from '@shared/types/shelf'
+import type { PlaylistPage } from '@shared/types/views'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PlaylistListFilter } from '@/lib/api'
 import {
@@ -14,6 +15,7 @@ import {
   nextPage,
   pagedItems,
   removePlaylistEntry,
+  requestPlaylist,
 } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 
@@ -55,10 +57,7 @@ export function useCreatePlaylist() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: createPlaylist,
-    onSuccess: (playlist) => {
-      queryClient.setQueryData(queryKeys.playlists.detail(playlist.id), playlist)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.playlists.list })
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.playlists.list }),
   })
 }
 
@@ -66,10 +65,11 @@ export function useAddToPlaylist() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: { id: string; titles: PlaylistTitle[] }) => addPlaylistTitles(input.id, input.titles),
-    onSuccess: (playlist) => {
-      queryClient.setQueryData(queryKeys.playlists.detail(playlist.id), playlist)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.playlists.list })
-    },
+    onSuccess: (playlist) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.playlists.detail(playlist.id) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.playlists.list }),
+      ]),
   })
 }
 
@@ -91,14 +91,14 @@ export function useMovePlaylistEntry(id: string) {
     mutationFn: (input: { entryId: string; position: number }) => movePlaylistEntry(id, input.entryId, input.position),
     onMutate: async ({ entryId, position }) => {
       await queryClient.cancelQueries({ queryKey: key })
-      const previous = queryClient.getQueryData<PlaylistDetails>(key)
+      const previous = queryClient.getQueryData<PlaylistPage>(key)
       if (previous) {
         const entries = [...previous.entries]
         const from = entries.findIndex((entry) => entry.entryId === entryId)
         if (from >= 0) {
           const [moved] = entries.splice(from, 1)
           if (moved) entries.splice(position, 0, moved)
-          queryClient.setQueryData<PlaylistDetails>(key, { ...previous, entries })
+          queryClient.setQueryData<PlaylistPage>(key, { ...previous, entries })
         }
       }
       return { previous }
@@ -106,8 +106,7 @@ export function useMovePlaylistEntry(id: string) {
     onError: (_error, _input, context) => {
       if (context?.previous) queryClient.setQueryData(key, context.previous)
     },
-    onSuccess: (playlist) => queryClient.setQueryData(key, playlist),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.playlists.list }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.playlists.root }),
   })
 }
 
@@ -116,5 +115,13 @@ export function useRemovePlaylistEntry(id: string) {
   return useMutation({
     mutationFn: (entryId: string) => removePlaylistEntry(id, entryId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.playlists.root }),
+  })
+}
+
+export function useRequestPlaylist(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => requestPlaylist(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.playlists.detail(id) }),
   })
 }

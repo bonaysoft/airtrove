@@ -2457,8 +2457,8 @@ describe('web playback and Jellyfin clients', () => {
     })
     expect(liked.status).toBe(204)
     const favourites = await apiFetch('/api/library/music/favorites', { cookie })
-    const playlist = (await favourites.json()) as { tracks: Array<{ mediaKey: string; held: boolean }> }
-    expect(playlist.tracks).toEqual([expect.objectContaining({ mediaKey: song.mediaKey, held: false })])
+    const page = (await favourites.json()) as { items: Array<{ mediaKey: string; held: boolean }> }
+    expect(page.items).toEqual([expect.objectContaining({ mediaKey: song.mediaKey, held: false })])
 
     const appPassword = await createAppPassword(cookie)
     const client = jellyfinClient(`hidden-${crypto.randomUUID().slice(0, 4)}`)

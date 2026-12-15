@@ -133,24 +133,26 @@ export function useFavoriteSongs(favoriteKeys?: string[], enabled = true) {
     enabled: enabled && favoriteKeys === undefined,
   })
   const mutation = useMutation({
-    mutationFn: ({ track, selected }: { track: MusicFavoriteTrackInput; selected: boolean }) =>
-      setFavoriteSong(track, selected),
+    mutationFn: ({ mediaKey, track }: { mediaKey: string; track: MusicFavoriteTrackInput | null }) =>
+      setFavoriteSong(mediaKey, track),
     onSuccess: async (_payload, variables) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['music', 'library'] }),
         queryClient.invalidateQueries({ queryKey: ['music', 'drive', 'page'] }),
       ])
-      toast.success(variables.selected ? t('favoriteSongAdded') : t('favoriteSongRemoved'))
+      toast.success(variables.track ? t('favoriteSongAdded') : t('favoriteSongRemoved'))
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : t('favoriteSongFailed')),
   })
   const has = (mediaKey: string) =>
-    favoriteKeys?.includes(mediaKey) ?? favorites.data?.tracks.some((track) => track.mediaKey === mediaKey) ?? false
+    favoriteKeys?.includes(mediaKey) ?? favorites.data?.some((song) => song.mediaKey === mediaKey) ?? false
   return {
     favorites,
     has,
-    pendingMediaKey: mutation.isPending ? mutation.variables?.track.mediaKey : null,
-    toggle: (track: MusicFavoriteTrackInput) => mutation.mutate({ track, selected: !has(track.mediaKey) }),
+    pendingMediaKey: mutation.isPending ? mutation.variables?.mediaKey : null,
+    toggle: (track: MusicFavoriteTrackInput) =>
+      mutation.mutate({ mediaKey: track.mediaKey, track: has(track.mediaKey) ? null : track }),
+    unlike: (mediaKey: string) => mutation.mutate({ mediaKey, track: null }),
   }
 }
 

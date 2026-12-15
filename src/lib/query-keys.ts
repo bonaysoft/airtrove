@@ -137,7 +137,6 @@ export const queryKeys = {
     album: (mediaKey: string) => ['music', 'album', mediaKey] as const,
     edition: (mediaKey: string) => ['music', 'edition', mediaKey] as const,
     library: (kind: 'playlist' | 'album') => ['music', 'library', kind] as const,
-    collection: (id: string) => ['music', 'library', 'collection', id] as const,
     favorites: ['music', 'library', 'favorites'] as const,
     drive: {
       albums: ['music', 'drive', 'albums'] as const,

@@ -5432,263 +5432,10 @@
         }
       }
     },
-    "/library/music/collections/{id}": {
-      "get": {
-        "operationId": "getMusicCollection",
-        "summary": "Get a music collection",
-        "tags": [
-          "library"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MusicCollection"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/library/music/collections/{id}/automatic-requests": {
-      "put": {
-        "operationId": "replaceMusicCollectionAutomaticRequests",
-        "summary": "Turn on a playlist's automatic requests",
-        "tags": [
-          "library"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MusicAutomaticRequestsUpdate"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MusicAutomaticRequestsInput"
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "deleteMusicCollectionAutomaticRequests",
-        "summary": "Turn off a playlist's automatic requests",
-        "tags": [
-          "library"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Resource deleted",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
     "/library/music/favorites": {
       "get": {
-        "operationId": "getFavoriteMusicCollection",
-        "summary": "List favorite music tracks",
+        "operationId": "listFavoriteSongs",
+        "summary": "List the songs you liked, latest first",
         "tags": [
           "library"
         ],
@@ -5703,6 +5450,27 @@
           },
           {
             "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
           }
         ],
         "responses": {
@@ -5719,7 +5487,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MusicCollection"
+                  "$ref": "#/components/schemas/FavoriteSongCollection"
                 }
               }
             }
@@ -5763,7 +5531,7 @@
     "/library/music/favorites/tracks/{mediaKey}": {
       "put": {
         "operationId": "replaceFavoriteMusicTrack",
-        "summary": "Create a favorite track membership",
+        "summary": "Like a song",
         "tags": [
           "library"
         ],
@@ -5851,7 +5619,7 @@
       },
       "delete": {
         "operationId": "deleteFavoriteMusicTrack",
-        "summary": "Delete a favorite track membership",
+        "summary": "Unlike a song",
         "tags": [
           "library"
         ],
@@ -11601,6 +11369,93 @@
         }
       }
     },
+    "/playlists/{playlistId}/requests": {
+      "post": {
+        "operationId": "createPlaylistRequests",
+        "summary": "Request the matched songs of a playlist the library does not hold",
+        "tags": [
+          "library"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "playlistId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistRequests"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/playlists/{playlistId}": {
       "get": {
         "operationId": "getPlaylist",
@@ -11644,7 +11499,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlaylistDetails"
+                  "$ref": "#/components/schemas/PlaylistPage"
                 }
               }
             }
@@ -34488,11 +34343,7 @@
             "type": "string"
           },
           "kind": {
-            "type": "string",
-            "enum": [
-              "playlist",
-              "favorites"
-            ]
+            "const": "playlist"
           },
           "provider": {
             "type": "string"
@@ -34554,190 +34405,6 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
-          },
-          "tracks": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MusicLibraryTrack"
-            }
-          },
-          "automaticRequests": {
-            "$ref": "#/components/schemas/MusicAutomaticRequests"
-          }
-        }
-      },
-      "MusicLibraryTrack": {
-        "type": "object",
-        "required": [
-          "id",
-          "provider",
-          "externalId",
-          "mediaKey",
-          "title",
-          "artists",
-          "release",
-          "coverUrl",
-          "durationMs",
-          "isrcs",
-          "musicbrainz",
-          "downloadStatus",
-          "downloadReason",
-          "downloadProviderCode",
-          "downloadCheckedAt",
-          "position",
-          "addedAt",
-          "held",
-          "request"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "externalId": {
-            "type": "string"
-          },
-          "mediaKey": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "artists": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "release": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MusicLibraryRelease"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "coverUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
-          },
-          "durationMs": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "isrcs": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "musicbrainz": {
-            "description": "Whether the song is tied to MusicBrainz. Only a matched song is requested, and it is filed under the album named here.",
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "status",
-              "recordingKey",
-              "albumKey"
-            ],
-            "properties": {
-              "status": {
-                "type": "string",
-                "enum": [
-                  "matched",
-                  "not_found",
-                  "pending"
-                ]
-              },
-              "recordingKey": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "albumKey": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            }
-          },
-          "downloadStatus": {
-            "type": "string",
-            "enum": [
-              "available",
-              "unavailable",
-              "unknown"
-            ]
-          },
-          "downloadReason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "downloadProviderCode": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "downloadCheckedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "position": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "addedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "held": {
-            "type": "boolean",
-            "description": "The library holds the song, or the MusicBrainz track it was matched to."
-          },
-          "request": {
-            "description": "The member's request for the song's MusicBrainz recording, and where it stands.",
-            "anyOf": [
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "id",
-                  "stage"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "stage": {
-                    "type": "string"
-                  }
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         }
       },
@@ -34825,27 +34492,6 @@
           }
         }
       },
-      "MusicAutomaticRequests": {
-        "description": "A synced playlist's setting: whether its songs matched to MusicBrainz are requested as the member.",
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "enabled",
-          "checkedAt"
-        ],
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "checkedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        }
-      },
       "ConnectorPlaylistPage": {
         "type": "object",
         "required": [
@@ -34885,34 +34531,6 @@
                 "minimum": 0
               }
             }
-          }
-        }
-      },
-      "MusicAutomaticRequestsInput": {
-        "description": "Automatic requests take no settings: each matched song is requested as the member.",
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {}
-      },
-      "MusicAutomaticRequestsUpdate": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "automaticRequests",
-          "requested",
-          "unmatched"
-        ],
-        "properties": {
-          "automaticRequests": {
-            "$ref": "#/components/schemas/MusicAutomaticRequests"
-          },
-          "requested": {
-            "type": "integer",
-            "description": "Songs requested now."
-          },
-          "unmatched": {
-            "type": "integer",
-            "description": "Songs not matched to MusicBrainz, which are not requested."
           }
         }
       },
@@ -39784,7 +39402,8 @@
           "album",
           "coverUrl",
           "durationSeconds",
-          "held"
+          "held",
+          "musicbrainz"
         ],
         "properties": {
           "entryId": {
@@ -39796,7 +39415,7 @@
           },
           "mediaKey": {
             "type": "string",
-            "description": "The recording's MusicBrainz address."
+            "description": "The song's address."
           },
           "title": {
             "type": "string"
@@ -39847,6 +39466,295 @@
           "held": {
             "type": "boolean",
             "description": "Whether the library holds the song itself."
+          },
+          "musicbrainz": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "not_found",
+              "pending"
+            ],
+            "description": "Whether the song is matched to a MusicBrainz recording."
+          }
+        }
+      },
+      "PlaylistPageTrack": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A song of the playlist, with its request and whether its source can fetch it.",
+        "required": [
+          "entryId",
+          "kind",
+          "mediaKey",
+          "title",
+          "artists",
+          "album",
+          "coverUrl",
+          "durationSeconds",
+          "held",
+          "musicbrainz",
+          "request",
+          "availability"
+        ],
+        "properties": {
+          "entryId": {
+            "type": "string",
+            "description": "The entry itself (a Jellyfin PlaylistItemId)."
+          },
+          "kind": {
+            "const": "track"
+          },
+          "mediaKey": {
+            "type": "string",
+            "description": "The song's address."
+          },
+          "title": {
+            "type": "string"
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "album": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "mediaKey",
+              "title"
+            ],
+            "properties": {
+              "mediaKey": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The album's MusicBrainz address, when the song is matched."
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "coverUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "durationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "held": {
+            "type": "boolean",
+            "description": "Whether the library holds the song itself."
+          },
+          "musicbrainz": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "not_found",
+              "pending"
+            ],
+            "description": "Whether the song is matched to a MusicBrainz recording."
+          },
+          "request": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "stage"
+            ],
+            "description": "The member's own request for the recording, when there is one.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "searching",
+                  "waiting",
+                  "failed",
+                  "downloading",
+                  "completed",
+                  "rejected"
+                ]
+              }
+            }
+          },
+          "availability": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "reason"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "unavailable",
+                  "unknown"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "membership_required",
+                  "purchase_required",
+                  "trial_only",
+                  "region_restricted",
+                  "removed_or_unlicensed",
+                  "authentication_required",
+                  "risk_control",
+                  "rate_limited",
+                  "provider_unavailable",
+                  "provider_error",
+                  "malformed_response",
+                  null
+                ]
+              }
+            }
+          }
+        }
+      },
+      "FavoriteSong": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mediaKey",
+          "title",
+          "artists",
+          "album",
+          "coverUrl",
+          "durationSeconds",
+          "held",
+          "musicbrainz",
+          "favoritedAt"
+        ],
+        "properties": {
+          "mediaKey": {
+            "type": "string",
+            "description": "The song's address."
+          },
+          "title": {
+            "type": "string"
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "album": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "mediaKey",
+              "title"
+            ],
+            "properties": {
+              "mediaKey": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The album's MusicBrainz address, when the song is matched."
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "coverUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "durationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "held": {
+            "type": "boolean",
+            "description": "Whether the library holds the song itself."
+          },
+          "musicbrainz": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "not_found",
+              "pending"
+            ],
+            "description": "Whether the song is matched to a MusicBrainz recording."
+          },
+          "favoritedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "FavoriteSongCollection": {
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FavoriteSong"
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "required": [
+              "page",
+              "pageSize",
+              "totalItems",
+              "totalPages"
+            ],
+            "properties": {
+              "page": {
+                "type": "integer"
+              },
+              "pageSize": {
+                "type": "integer"
+              },
+              "totalItems": {
+                "type": "integer"
+              },
+              "totalPages": {
+                "type": "integer"
+              }
+            }
           }
         }
       },
@@ -39939,6 +39847,138 @@
             "items": {
               "$ref": "#/components/schemas/PlaylistEntry"
             }
+          }
+        }
+      },
+      "PlaylistPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A playlist's page: its entries in order, each song with its request, and where it is synced from.",
+        "required": [
+          "id",
+          "name",
+          "media",
+          "videoCount",
+          "audioCount",
+          "covers",
+          "createdAt",
+          "updatedAt",
+          "entries",
+          "durationSeconds",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "media": {
+            "type": "string",
+            "enum": [
+              "video",
+              "music"
+            ],
+            "description": "Films and series, or songs: what the playlist holds."
+          },
+          "videoCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "audioCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "covers": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PlaylistVideoEntry"
+                },
+                {
+                  "$ref": "#/components/schemas/PlaylistPageTrack"
+                },
+                {
+                  "$ref": "#/components/schemas/PlaylistOtherEntry"
+                }
+              ]
+            }
+          },
+          "source": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "provider",
+              "ownerName",
+              "lastSyncedAt"
+            ],
+            "description": "The music platform the playlist is synced from, when it is.",
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "ownerName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lastSyncedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "PlaylistRequests": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requested",
+          "remaining"
+        ],
+        "properties": {
+          "requested": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Songs requested by this call."
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Matched songs the library lacks that are still not requested: past this call's cap or the quota."
           }
         }
       },

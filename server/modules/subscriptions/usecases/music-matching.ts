@@ -1,7 +1,6 @@
 import { askOnce } from '@server/modules/metadata'
 import { buildMusicBrainzMediaKey } from '@shared/media-key'
 import type { Deps } from './deps'
-import { checkRequestingPlaylists } from './playlist-requests'
 
 const MATCH_BATCH = 50
 const RECHECK_AFTER_MS = 7 * 24 * 60 * 60 * 1000
@@ -11,10 +10,7 @@ export async function matchMusicTracks(
   limit = MATCH_BATCH,
 ): Promise<{ matched: number; notFound: number }> {
   const tracks = await deps.listedSongsRepo.listToMatch(now.getTime() - RECHECK_AFTER_MS, limit)
-  if (tracks.length === 0) {
-    await checkRequestingPlaylists(deps)
-    return { matched: 0, notFound: 0 }
-  }
+  if (tracks.length === 0) return { matched: 0, notFound: 0 }
   const matchedIds: string[] = []
   const matchedKeys: string[] = []
   let notFound = 0
@@ -44,6 +40,5 @@ export async function matchMusicTracks(
     } else notFound += 1
   }
   await deps.downloadUploadsRepo?.resumeFiling(matchedKeys)
-  await checkRequestingPlaylists(deps)
   return { matched: matchedIds.length, notFound }
 }

@@ -10,6 +10,7 @@ export {
   musicPageRoutes,
   nodeTaskRoutes,
   onboardingRoutes,
+  playlistPageRoutes,
   searchRoutes,
   stremioAddonRoutes,
   stremioSettingsRoutes,

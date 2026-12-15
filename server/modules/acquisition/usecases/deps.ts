@@ -16,7 +16,7 @@ export type Deps = Acquisition &
   AcquisitionKindDeps &
   StorageDeps &
   Pick<Platform, 'leases' | 'siteSettings'> &
-  Pick<Shelf, 'songListsRepo' | 'listedSongsRepo'> & {
+  Pick<Shelf, 'memberStateRepo' | 'playlistsRepo' | 'listedSongsRepo'> & {
     storedFileProxy: StoredFileProxy
     mediaFilesRepo: MediaFilesRepo
     songsRepo: SongsRepo

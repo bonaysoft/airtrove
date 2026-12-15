@@ -100,8 +100,6 @@ export interface LibraryMediaPage {
   totalPages: number
 }
 
-export type MusicCollectionKind = 'playlist' | 'favorites'
-export type MusicCollectionProvider = string
 export type MusicReleaseKind =
   | 'album'
   | 'single'
@@ -131,8 +129,8 @@ export type MusicAvailabilityReason = (typeof MUSIC_AVAILABILITY_REASONS)[number
 
 export interface MusicCollectionSummary {
   id: string
-  kind: MusicCollectionKind
-  provider: MusicCollectionProvider
+  kind: 'playlist'
+  provider: string
   externalId: string
   title: string
   description: string | null
@@ -327,6 +325,11 @@ export interface PlaylistTrackEntry {
   coverUrl: string | null
   durationSeconds: number | null
   held: boolean
+  musicbrainz: MusicBrainzMatchStatus
+}
+
+export interface FavoriteSong extends Omit<PlaylistTrackEntry, 'entryId' | 'kind'> {
+  favoritedAt: string
 }
 
 export interface PlaylistOtherEntry {

@@ -1,4 +1,6 @@
+import type { PlaylistRequests } from '@shared/types/requests'
 import type { PlaylistDetails, PlaylistKind, PlaylistOrder, PlaylistSummary, PlaylistTitle } from '@shared/types/shelf'
+import type { PlaylistPage } from '@shared/types/views'
 import { apiPage, apiRequest, mergePatch, query } from './client'
 
 export interface PlaylistListFilter {
@@ -14,7 +16,7 @@ export function listPlaylists(page: number, filter: PlaylistListFilter) {
   )
 }
 
-export function getPlaylist(id: string): Promise<PlaylistDetails> {
+export function getPlaylist(id: string): Promise<PlaylistPage> {
   return apiRequest(`/api/playlists/${encodeURIComponent(id)}`, 'Failed to load the playlist.')
 }
 
@@ -50,4 +52,10 @@ export function removePlaylistEntry(id: string, entryId: string): Promise<void> 
     'Failed to remove the entry.',
     { method: 'DELETE' },
   )
+}
+
+export function requestPlaylist(id: string): Promise<PlaylistRequests> {
+  return apiRequest(`/api/playlists/${encodeURIComponent(id)}/requests`, 'Failed to request the playlist.', {
+    method: 'POST',
+  })
 }

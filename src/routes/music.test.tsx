@@ -1,7 +1,7 @@
 import type { LibraryAlbum, LibraryArtist, LibraryTrack } from '@shared/types/library'
 import type { RequestSummary } from '@shared/types/requests'
+import type { FavoriteSong } from '@shared/types/shelf'
 import type { Subscription } from '@shared/types/subscriptions'
-import type { MusicCollectionDetails } from '@shared/types/views'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -113,24 +113,24 @@ function catalogAlbum(mbid: string, title: string, tracks: Array<[string, string
   }
 }
 
-function favorites(tracks: MusicCollectionDetails['tracks']): MusicCollectionDetails {
+function favorite(track: {
+  mediaKey: string
+  title: string
+  artists: string[]
+  release: { mediaKey?: string | null; title: string } | null
+  coverUrl: string | null
+  durationMs: number | null
+}): FavoriteSong {
   return {
-    id: 'fav',
-    kind: 'favorites',
-    provider: 'library',
-    externalId: 'favorite-songs',
-    title: 'Favorite Songs',
-    description: null,
-    coverUrl: null,
-    ownerName: null,
-    trackCount: tracks.length,
-    libraryAddedAt: null,
-    remoteUpdatedAt: null,
-    lastSyncedAt: null,
-    createdAt: '2026-12-01T00:00:00.000Z',
-    updatedAt: '2026-12-01T00:00:00.000Z',
-    tracks,
-    automaticRequests: { enabled: false, checkedAt: null },
+    mediaKey: track.mediaKey,
+    title: track.title,
+    artists: track.artists,
+    album: track.release?.mediaKey ? { mediaKey: track.release.mediaKey, title: track.release.title } : null,
+    coverUrl: track.coverUrl,
+    durationSeconds: track.durationMs === null ? null : Math.round(track.durationMs / 1000),
+    held: false,
+    musicbrainz: 'matched',
+    favoritedAt: '2026-12-01T00:00:00.000Z',
   }
 }
 
@@ -176,8 +176,8 @@ const artistReleases = [
   }),
 ]
 
-function serveLibrary(likedSongs: MusicCollectionDetails['tracks'] = []) {
-  const liked = [...likedSongs]
+function serveLibrary() {
+  const liked: FavoriteSong[] = []
   const likes: string[] = []
   server.use(
     http.get('/api/music-library/page-states/:key', ({ params }) =>
@@ -218,13 +218,11 @@ function serveLibrary(likedSongs: MusicCollectionDetails['tracks'] = []) {
         ? HttpResponse.json({ album: album(okKey, 'OK Computer'), tracks: okTracks })
         : HttpResponse.json({ type: 'not-found' }, { status: 404 }),
     ),
-    http.get('/api/library/music/favorites', () =>
-      liked.length ? HttpResponse.json(favorites(liked)) : HttpResponse.json({ error: 'none' }, { status: 404 }),
-    ),
+    http.get('/api/library/music/favorites', () => HttpResponse.json(paged({ items: liked }))),
     http.put('/api/library/music/favorites/tracks/:key', async ({ request }) => {
-      const body = (await request.json()) as { track: MusicCollectionDetails['tracks'][number] }
+      const body = (await request.json()) as { track: Parameters<typeof favorite>[0] }
       likes.push(body.track.mediaKey)
-      liked.push({ ...body.track, id: body.track.mediaKey, position: liked.length } as never)
+      liked.unshift(favorite(body.track))
       return new HttpResponse(null, { status: 204 })
     }),
     http.get('/api/catalog/artists/:key', () =>
@@ -911,7 +909,6 @@ describe('Music', () => {
     server.use(
       http.get('/api/music-library/albums', () => HttpResponse.json(paged({ items: [] }))),
       http.get('/api/music-library/tracks', () => HttpResponse.json(paged({ items: [] }))),
-      http.get('/api/library/music/collections', () => HttpResponse.json(paged({ items: [] }))),
       http.get('/api/catalog/music', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 24, totalItems: 0, totalPages: 0 } }),
       ),

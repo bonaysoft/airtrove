@@ -36,7 +36,7 @@ function fixture() {
     ],
     total: 3,
   }))
-  const entries = vi.fn(async () => [{ entryId: 'e', song: { mediaKey: song }, addedAt: 0 }])
+  const entries = vi.fn(async () => ({ rows: [{ itemId: 'song-item', favoritedAt: 1 }], total: 1 }))
   const deps = {
     requestsRepo: {
       listForRequester,
@@ -60,8 +60,8 @@ function fixture() {
       views: vi.fn(async () => new Map([['artist-item', { title: 'Radiohead', imageUrl: null }]])),
     },
     musicLibraryRepo: { listTracks },
-    memberStateRepo: { listMarked },
-    songListsRepo: { entries },
+    memberStateRepo: { listMarked, favoriteSongs: entries },
+    songsRepo: { list: vi.fn(async () => [songRecord(song)]) },
   } as unknown as Deps
   return { deps, listForRequester, listTracks, listMarked, entries }
 }
@@ -111,3 +111,19 @@ describe('music detail member state', () => {
     expect(f.entries).not.toHaveBeenCalled()
   })
 })
+
+function songRecord(mediaKey: string) {
+  return {
+    id: 'song-item',
+    provider: 'musicbrainz',
+    externalId: mediaKey,
+    mediaKey,
+    title: 'Song',
+    artists: [],
+    album: null,
+    coverUrl: null,
+    durationMs: null,
+    held: true,
+    musicbrainz: { status: 'matched', recordingKey: mediaKey, albumKey: null },
+  }
+}

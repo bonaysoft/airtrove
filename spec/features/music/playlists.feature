@@ -30,13 +30,20 @@ Feature: Synced playlists
     Then that song is marked as not on MusicBrainz and cannot be requested
     And a matched song offers Request, or shows where its request stands
 
-  @music/playlists/auto-request-matched @unit
-  Scenario: Automatic requests of a playlist request only the songs matched to MusicBrainz
-    Given a synced playlist with songs that are matched and songs that are not
-    When the member turns on automatic requests
-    Then each matched song is requested as the member, under their approval and weekly quota
-    And the others are counted as not matched and are not requested
-    And a song that is matched later is requested the next time the playlist is checked
+  @music/playlists/request-missing @unit
+  Scenario: Requesting a playlist requests the matched songs the library is missing
+    Given a playlist with songs that are held, matched to MusicBrainz but missing, and not matched
+    When the member requests the playlist
+    Then each matched missing song they have not already requested is requested as the member, under their approval and weekly quota
+    And at most 50 are requested at a time, and what is left is counted
+    And held songs and songs MusicBrainz does not know are not requested
+
+  @music/playlists/request-button @web
+  Scenario: A playlist offers one Request while it has songs to request
+    Given a playlist with matched songs the library is missing
+    When the member presses Request on the playlist
+    Then they are told how many songs were requested, and how many are left for another press
+    And a playlist with nothing to request offers no Request
 
   @music/playlists/song-filed @unit
   Scenario: A downloaded playlist song is filed on its MusicBrainz album
@@ -54,7 +61,7 @@ Feature: Synced playlists
   @music/playlists/request-with-original @unit
   Scenario: A playlist request retains the service's original track
     Given a synced public playlist with a NetEase track matched to a MusicBrainz recording
-    When the member requests the song manually or opts into automatic requests
+    When the member requests the song, or the playlist it is on
     Then the request retains the original track and uses the same approval, quota and deduplication as a recording request
     And the original ID can be used by the NetEase source when AirMeta's reverse lookup is unavailable
     And another source in priority order can fulfil the request using its confirmed ID for that recording

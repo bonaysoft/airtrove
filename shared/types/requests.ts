@@ -88,6 +88,11 @@ export type WeeklyQuotas = Record<RequestKind, number | null>
 
 export const NO_WEEKLY_QUOTAS: WeeklyQuotas = { movie: null, tv: null, music: null, book: null }
 
+export interface PlaylistRequests {
+  requested: number
+  remaining: number
+}
+
 export interface RequestAlreadyOpenProblem {
   openRequestId: string | null
 }

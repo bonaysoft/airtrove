@@ -1,10 +1,5 @@
-import type {
-  MusicCollectionSummary,
-  MusicLibraryTrack,
-  PlaylistDetails,
-  PlaylistSummary,
-  PlaylistVideoEntry,
-} from '@shared/types/shelf'
+import type { PlaylistDetails, PlaylistSummary, PlaylistVideoEntry } from '@shared/types/shelf'
+import type { PlaylistPage } from '@shared/types/views'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -136,10 +131,7 @@ describe('Mine → Playlists', () => {
   })
 
   it('shows the empty message and keeps New playlist in the toolbar when there are no playlists', async () => {
-    server.use(
-      http.get('/api/playlists', () => HttpResponse.json(pageOf([]))),
-      http.get('/api/library/music/collections', () => HttpResponse.json(paged({ items: [] }))),
-    )
+    server.use(http.get('/api/playlists', () => HttpResponse.json(pageOf([]))))
     renderApp('/playlists', { role: 'user' })
     expect(await screen.findByText(/No playlists yet/)).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Playlists' })).toBeNull()
@@ -268,6 +260,7 @@ describe('a playlist', () => {
 })
 
 describe('a playlist of songs', () => {
+  const AVAILABLE = { status: 'available' as const, reason: null }
   const STREAM = 'https://app.test/api/file.mp3'
   const RELEASE = 'musicbrainz:release-group:1a2b3c4d-0000-4000-8000-000000000001'
 
@@ -308,10 +301,13 @@ describe('a playlist of songs', () => {
     coverUrl: null,
     durationSeconds: 383,
     held: true,
+    musicbrainz: 'matched' as const,
+    request: null,
+    availability: AVAILABLE,
     ...(index === 100 ? {} : {}),
   }))
 
-  let playlist: PlaylistDetails
+  let playlist: PlaylistPage
   const writes: Array<{ method: string; path: string; body?: unknown }> = []
 
   beforeEach(() => {
@@ -320,6 +316,7 @@ describe('a playlist of songs', () => {
       ...summary({ id: 'pl-m', name: 'Commut', media: 'music', audioCount: 2 }),
       durationSeconds: 766,
       entries: songs,
+      source: null,
     }
     HTMLElement.prototype.setPointerCapture = vi.fn()
     server.use(
@@ -332,7 +329,7 @@ describe('a playlist of songs', () => {
         entries.splice(
           body.position,
           0,
-          playlist.entries.find((item) => item.entryId === params.entryId) as PlaylistDetails['entries'][number],
+          playlist.entries.find((item) => item.entryId === params.entryId) as PlaylistPage['entries'][number],
         )
         playlist = { ...playlist, entries }
         return HttpResponse.json(playlist)
@@ -361,7 +358,6 @@ describe('a playlist of songs', () => {
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (this: HTMLMediaElement) {
       this.dispatchEvent(new Event('pause'))
     })
-    server.use(http.get('/api/library/music/collections/pl-m', () => new HttpResponse(null, { status: 404 })))
     renderApp('/playlists/pl-m', { role: 'user' })
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Commut' })).toBeInTheDocument()
@@ -389,25 +385,48 @@ describe('a playlist of songs', () => {
   })
 
   it('says where a synced playlist comes from and when it last synced [spec: music/playlists/synced]', async () => {
-    server.use(
-      http.get('/api/library/music/collections/pl-m', () =>
-        HttpResponse.json({
-          ...collection({ id: 'pl-m', title: 'Commut', trackCount: 2 }),
-          automaticRequests: { enabled: false, checkedAt: null },
-          tracks: [],
-        }),
-      ),
-    )
+    playlist = {
+      ...playlist,
+      source: { provider: 'netease', ownerName: 'saltbo', lastSyncedAt: '2026-12-01T00:00:00.000Z' },
+    }
     renderApp('/playlists/pl-m', { role: 'user' })
 
     expect(await screen.findByText(/netease/i)).toBeInTheDocument()
     expect(screen.getByText(/saltbo/)).toBeInTheDocument()
     expect(screen.getByText(/Last synced/)).toBeInTheDocument()
-    expect(screen.getByRole('switch', { name: 'Automatic requests' })).not.toBeChecked()
+    expect(screen.queryByRole('switch')).toBeNull()
+  })
+
+  it('requests the missing matched songs with one press [spec: music/playlists/request-button]', async () => {
+    const pressed: string[] = []
+    playlist = {
+      ...playlist,
+      entries: [
+        { ...songs[0], held: false },
+        { ...songs[1], held: false, musicbrainz: 'not_found' },
+      ],
+    }
+    server.use(
+      http.post('/api/playlists/pl-m/requests', () => {
+        pressed.push('pl-m')
+        return HttpResponse.json({ requested: 1, remaining: 0 })
+      }),
+    )
+    renderApp('/playlists/pl-m', { role: 'user' })
+
+    const buttons = await screen.findAllByRole('button', { name: 'Request' })
+    fireEvent.click(buttons[0])
+    await waitFor(() => expect(pressed).toEqual(['pl-m']))
+    expect(await screen.findByText('Requested 1 songs')).toBeInTheDocument()
+  })
+
+  it('offers no playlist request when every song is held [spec: music/playlists/request-button]', async () => {
+    renderApp('/playlists/pl-m', { role: 'user' })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Commut' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Request' })).toBeNull()
   })
 
   it('links a song MusicBrainz knows to its page, and one it does not, not [spec: music/discover/one-address]', async () => {
-    server.use(http.get('/api/library/music/collections/pl-m', () => new HttpResponse(null, { status: 404 })))
     playlist = {
       ...playlist,
       entries: [
@@ -422,10 +441,12 @@ describe('a playlist of songs', () => {
           coverUrl: null,
           durationSeconds: null,
           held: false,
+          musicbrainz: 'not_found',
+          request: null,
+          availability: AVAILABLE,
         },
       ],
     }
-    server.use(http.get('/api/playlists/pl-m', () => HttpResponse.json(playlist)))
     renderApp('/playlists/pl-m', { role: 'user' })
 
     expect(await screen.findByRole('link', { name: 'Airbag' })).toHaveAttribute(
@@ -437,17 +458,14 @@ describe('a playlist of songs', () => {
 
   it('marks a song MusicBrainz does not know, offers a matched one and shows where a request stands [spec: music/playlists/unmatched-shown]', async () => {
     const asked: unknown[] = []
+    playlist = {
+      ...playlist,
+      entries: [
+        { ...songs[0], held: false },
+        { ...songs[1], held: false, musicbrainz: 'not_found' },
+      ],
+    }
     server.use(
-      http.get('/api/library/music/collections/pl-m', () =>
-        HttpResponse.json({
-          ...collection({ id: 'pl-m', title: 'Commut', trackCount: 2 }),
-          automaticRequests: { enabled: false, checkedAt: null },
-          tracks: [
-            musicTrack(R1, 'Airbag', { status: 'matched', recordingKey: R1, albumKey: RELEASE }),
-            musicTrack(R2, 'Paranoid Android', { status: 'not_found', recordingKey: null, albumKey: null }),
-          ],
-        }),
-      ),
       http.post('/api/requests', async ({ request }) => {
         asked.push(await request.json())
         return HttpResponse.json({ id: 'req-1' }, { status: 201 })
@@ -456,7 +474,8 @@ describe('a playlist of songs', () => {
     renderApp('/playlists/pl-m', { role: 'user' })
 
     expect(await screen.findByText('Not on MusicBrainz')).toBeInTheDocument()
-    const get = await screen.findByRole('button', { name: 'Request' })
+    const row = within(screen.getByText('Airbag').closest('li') as HTMLElement)
+    const get = row.getByRole('button', { name: 'Request' })
     await waitFor(() => expect(get).toBeEnabled())
     fireEvent.click(get)
     await waitFor(() => expect(asked).toEqual([{ mediaKey: R1 }]))
@@ -464,14 +483,8 @@ describe('a playlist of songs', () => {
 
   it('downloads a song through the music source [spec: music/get/playlist-song-from-source]', async () => {
     const asked: unknown[] = []
+    playlist = { ...playlist, entries: [{ ...songs[0], held: false }] }
     server.use(
-      http.get('/api/library/music/collections/pl-m', () =>
-        HttpResponse.json({
-          ...collection({ id: 'pl-m', title: 'Commut', trackCount: 1 }),
-          automaticRequests: { enabled: false, checkedAt: null },
-          tracks: [musicTrack(R1, 'Airbag', { status: 'matched', recordingKey: R1, albumKey: RELEASE })],
-        }),
-      ),
       http.post('/api/downloads', async ({ request }) => {
         asked.push(await request.json())
         return HttpResponse.json(
@@ -488,45 +501,3 @@ describe('a playlist of songs', () => {
     await waitFor(() => expect(asked).toEqual([{ resourceRef: `music-track:${R1}` }]))
   })
 })
-
-function collection(overrides: Partial<MusicCollectionSummary> & Pick<MusicCollectionSummary, 'id' | 'title'>) {
-  return {
-    kind: 'playlist' as const,
-    provider: 'netease',
-    externalId: overrides.id,
-    description: null,
-    coverUrl: null,
-    ownerName: 'saltbo',
-    trackCount: 0,
-    libraryAddedAt: '2026-11-01T00:00:00.000Z',
-    remoteUpdatedAt: null,
-    lastSyncedAt: '2026-12-01T00:00:00.000Z',
-    createdAt: '2026-11-01T00:00:00.000Z',
-    updatedAt: '2026-12-01T00:00:00.000Z',
-    ...overrides,
-  }
-}
-
-function musicTrack(mediaKey: string, title: string, musicbrainz: MusicLibraryTrack['musicbrainz']): MusicLibraryTrack {
-  return {
-    id: mediaKey,
-    provider: 'netease',
-    externalId: mediaKey,
-    mediaKey,
-    title,
-    artists: ['Radiohead'],
-    release: null,
-    coverUrl: null,
-    durationMs: 383_000,
-    isrcs: [],
-    musicbrainz,
-    downloadStatus: 'available',
-    downloadReason: null,
-    downloadProviderCode: '200',
-    downloadCheckedAt: null,
-    position: 1,
-    addedAt: null,
-    held: false,
-    request: null,
-  }
-}

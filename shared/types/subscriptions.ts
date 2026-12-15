@@ -115,16 +115,6 @@ export interface ConnectorProviderSummary {
   capabilities: ConnectorCapability[]
 }
 
-export interface MusicAutomaticRequests {
-  enabled: boolean
-  checkedAt: string | null
-}
-
-export interface MusicAutomaticRequestsResult {
-  automaticRequests: MusicAutomaticRequests
-  requested: number
-  unmatched: number
-}
 export const SUBSCRIPTION_SUBJECTS = ['artist', 'author', 'series'] as const
 export type SubscriptionSubject = (typeof SUBSCRIPTION_SUBJECTS)[number]
 export const SUBSCRIPTION_MODES = ['notify', 'auto'] as const

@@ -64,10 +64,8 @@ function songDeps(save: (...args: never[]) => Promise<void> = async () => undefi
       findByMediaKey: async (mediaKey: string) => (mediaKey === song.mediaKey ? song : null),
       get: async (id: string) => (id === song.id ? song : null),
     },
-    songListsRepo: {
-      list: async (userId: string) => (userId === member ? [{ id: 'liked' }] : []),
-      has: async (_listId: string, itemIds: string[]) => new Set(itemIds.filter((id) => id === song.id)),
-    },
+    memberStateRepo: { marksOf: async () => new Map() },
+    playlistsRepo: { holdsSong: async (userId: string, itemId: string) => userId === member && itemId === song.id },
     songAvailabilityRepo: { save },
   }
 }

@@ -4,7 +4,6 @@ export { runConnectorSyncJob, syncEnabledConnectors } from './usecases/connector
 export type { Deps as SubscriptionsDeps } from './usecases/deps'
 export { countedListLinks, runImportListSyncJob, syncDueImportLists } from './usecases/import-lists'
 export { matchMusicTracks } from './usecases/music-matching'
-export { disablePlaylistRequests, enablePlaylistRequests, PlaylistRequestsError } from './usecases/playlist-requests'
 export { checkSubscriptions } from './usecases/subscription-check'
 export { getSubscription } from './usecases/subscriptions'
 export {

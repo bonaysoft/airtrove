@@ -163,6 +163,34 @@ export function createMemberStateRepo(db: Db): MemberStateRepo {
         })
     },
 
+    async favoriteSongs(userId, window) {
+      const favorite = and(
+        eq(jfUserPlayback.userId, userId),
+        live,
+        isNotNull(jfUserPlayback.favoritedAt),
+        eq(jfMediaItems.type, 'Audio'),
+        liveItem,
+      )
+      const query = db
+        .select({ itemId: jfUserPlayback.itemId, favoritedAt: jfUserPlayback.favoritedAt })
+        .from(jfUserPlayback)
+        .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfUserPlayback.itemId))
+        .where(favorite)
+        .orderBy(desc(jfUserPlayback.favoritedAt), asc(jfUserPlayback.itemId))
+      const [rows, [counted]] = await Promise.all([
+        window ? query.limit(window.limit).offset(window.offset) : query,
+        db
+          .select({ value: count() })
+          .from(jfUserPlayback)
+          .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfUserPlayback.itemId))
+          .where(favorite),
+      ])
+      return {
+        rows: rows.map((row) => ({ itemId: row.itemId, favoritedAt: row.favoritedAt as number })),
+        total: counted?.value ?? 0,
+      }
+    },
+
     async listMarkedTitles() {
       const rows = await db
         .selectDistinct({ type: jfMediaItems.type, keyId: keyIdOf })

@@ -1,6 +1,6 @@
 import { rowsPerStatement } from '@server/db/client'
 import { jfCustomListItems, jfCustomLists, jfMediaItems } from '@server/db/schema'
-import type { CatalogEntries } from '@server/modules/library'
+import type { CatalogEntries, SongsRepo } from '@server/modules/library'
 import { generateId } from '@tftt/airfin-core'
 import { and, asc, count, desc, eq, exists, inArray, isNull, not, or } from 'drizzle-orm'
 import { AUDIO_ITEM_TYPES } from '../domain/collections'
@@ -14,7 +14,7 @@ const ENTRIES_PER_INSERT = rowsPerStatement(6)
 const liveList = isNull(jfCustomLists.deletedAt)
 const liveEntry = isNull(jfCustomListItems.deletedAt)
 
-export function createPlaylistsRepo(db: Db, catalogEntries: CatalogEntries): PlaylistsRepo {
+export function createPlaylistsRepo(db: Db, catalogEntries: CatalogEntries, songsRepo: SongsRepo): PlaylistsRepo {
   const entriesOf = async (listIds: string[]) => {
     const rows: Array<{ listId: string; entryId: string; itemId: string }> = []
     for (let start = 0; start < listIds.length; start += IDS_PER_STATEMENT) {
@@ -57,8 +57,7 @@ export function createPlaylistsRepo(db: Db, catalogEntries: CatalogEntries): Pla
     return last ? last.position + 1 : 0
   }
 
-  const insertEntries = async (id: string, itemIds: string[], from: number) => {
-    const now = Date.now()
+  const insertEntries = async (id: string, itemIds: readonly string[], from: number, now = Date.now()) => {
     const rows = itemIds.map((itemId, index) => ({
       id: generateId(),
       listId: id,
@@ -181,6 +180,55 @@ export function createPlaylistsRepo(db: Db, catalogEntries: CatalogEntries): Pla
       )
       const [first, ...rest] = [...updates, touch(id)]
       await db.batch([first as NonNullable<typeof first>, ...rest])
+    },
+
+    async rename(id, name) {
+      await db.update(jfCustomLists).set({ name, updatedAt: Date.now() }).where(eq(jfCustomLists.id, id))
+    },
+
+    async replace(id, itemIds) {
+      const now = Date.now()
+      await db
+        .update(jfCustomListItems)
+        .set({ deletedAt: now, updatedAt: now })
+        .where(and(eq(jfCustomListItems.listId, id), liveEntry))
+      await insertEntries(id, itemIds, 0, now)
+      await touch(id)
+    },
+
+    async songs(id) {
+      const rows = await db
+        .select({
+          entryId: jfCustomListItems.id,
+          itemId: jfCustomListItems.itemId,
+          addedAt: jfCustomListItems.createdAt,
+        })
+        .from(jfCustomListItems)
+        .where(and(eq(jfCustomListItems.listId, id), liveEntry))
+        .orderBy(asc(jfCustomListItems.position), asc(jfCustomListItems.createdAt))
+      const songs = new Map((await songsRepo.list(rows.map((row) => row.itemId))).map((song) => [song.id, song]))
+      return rows.flatMap((row) => {
+        const song = songs.get(row.itemId)
+        return song ? [{ entryId: row.entryId, song, addedAt: row.addedAt }] : []
+      })
+    },
+
+    async holdsSong(userId, itemId) {
+      const [found] = await db
+        .select({ id: jfCustomListItems.id })
+        .from(jfCustomListItems)
+        .innerJoin(jfCustomLists, eq(jfCustomLists.id, jfCustomListItems.listId))
+        .where(
+          and(
+            eq(jfCustomListItems.itemId, itemId),
+            liveEntry,
+            eq(jfCustomLists.kind, 'Playlist'),
+            eq(jfCustomLists.ownerUserId, userId),
+            liveList,
+          ),
+        )
+        .limit(1)
+      return Boolean(found)
     },
 
     async findTitleItems(title) {

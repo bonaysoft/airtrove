@@ -1,44 +1,18 @@
-import { removeFavoriteSong, setFavoriteSong, songItem } from '@server/modules/shelf/usecases/song-lists'
+import { ResourceNotFoundError } from '@server/kernel/errors'
 import {
   connectorRecord,
   createMemoryConnectorsRepo,
   createMemorySubscriptionsRepo,
+  subscriptionRecord,
 } from '@server/modules/subscriptions/testing'
-import { memorySongAvailability, memorySongLists, memorySongs } from '@server/test-support/memory-music'
-import type { MusicFavoriteTrackInput } from '@shared/types/shelf'
+import { memoryPlaylists, memorySongAvailability, memorySongs } from '@server/test-support/memory-music'
 import { describe, expect, it, vi } from 'vitest'
-import { getFavoriteSongs, getMusicCollection, listOpenBookRequests } from './composed-pages'
+import { listOpenBookRequests, readPlaylistPage } from './composed-pages'
 import type { Deps } from './deps'
 
-const neteaseSong: MusicFavoriteTrackInput = {
-  provider: 'netease',
-  externalId: '42',
-  mediaKey: 'netease:track:42',
-  title: 'Favorite Track',
-  artists: ['Artist'],
-  release: {
-    id: 'release-1',
-    provider: 'netease',
-    externalId: 'album-1',
-    title: 'Album',
-    artists: ['Artist'],
-    releaseDate: '2024-01-01',
-    releaseType: 'album',
-    providerReleaseType: 'Album',
-    coverUrl: null,
-    discNumber: 1,
-    trackNumber: 1,
-  },
-  coverUrl: null,
-  durationMs: 180_000,
-  isrcs: [],
-}
-
-function createDeps() {
-  const songs = memorySongs([
-    { id: 'held-song', provider: 'musicbrainz', externalId: 'rec-held', title: 'Held', held: true },
-  ])
-  const lists = memorySongLists(songs)
+function createDeps(requests: Array<{ id: string; mediaKey: string; status: string }> = []) {
+  const songs = memorySongs()
+  const playlists = memoryPlaylists(songs)
   const connectors = createMemoryConnectorsRepo([
     connectorRecord({
       id: 'connector-1',
@@ -62,79 +36,35 @@ function createDeps() {
   const availability = memorySongAvailability()
   const deps = {
     songsRepo: songs.repo,
-    songListsRepo: lists.repo,
+    playlistsRepo: playlists.repo,
     connectorsRepo: connectors,
     subscriptionsRepo: subscriptions,
     songAvailabilityRepo: availability.repo,
     musicSourcesRepo: {
       findByPlatform: async (platform: string) => (platform === 'netease' ? { id: 'source-1' } : null),
     },
-    requestsRepo: { listForRequester: async () => [] },
+    requestsRepo: {
+      listForRequester: async (_userId: string, keys: string[]) =>
+        requests.filter((request) => keys.includes(request.mediaKey)),
+    },
   } as unknown as Deps
-  return { deps, songs, lists, subscriptions, availability }
+  return { deps, songs, playlists, subscriptions, availability }
 }
 
-async function like(deps: Deps, track: MusicFavoriteTrackInput, selected: boolean) {
-  await setFavoriteSong(deps, 'user-1', track, selected)
-  return getFavoriteSongs(deps, 'user-1')
-}
+const recording = 'musicbrainz:recording:6c1f2e0a-0000-4000-8000-000000000001'
+const album = 'musicbrainz:release-group:6c1f2e0a-0000-4000-8000-000000000002'
 
-describe('the item of a song a member likes', () => {
-  it('names a MusicBrainz recording the songs do not know by the item the music kind makes for it', async () => {
-    const { deps } = createDeps()
-    const itemOf = vi.fn(async () => 'track-item')
-    const withKinds = { ...deps, mediaKinds: { music: { library: { itemOf } } } } as unknown as Deps
-    const recording = 'musicbrainz:recording:rec-new'
-    expect(await songItem(withKinds, { mediaKey: recording })).toBe('track-item')
-    expect(itemOf).toHaveBeenCalledWith(withKinds, recording)
-  })
-})
-
-describe('liked songs', () => {
-  it('makes the list on the first like, and likes a song once, one entry at a time', async () => {
-    const { deps, lists } = createDeps()
-    expect(await getFavoriteSongs(deps, 'user-1')).toBeNull()
-
-    const first = await like(deps, neteaseSong, true)
-    const second = await like(deps, neteaseSong, true)
-
-    expect(first).toMatchObject({ kind: 'favorites', provider: 'library', trackCount: 1 })
-    expect(second?.tracks).toHaveLength(1)
-    expect(second?.tracks[0]).toMatchObject({
-      mediaKey: 'netease:track:42',
-      held: false,
-      release: { externalId: 'album-1', title: 'Album', trackNumber: 1 },
-    })
-    expect([...lists.entries.values()].flat()).toHaveLength(1)
-  })
-
-  it('keeps the list and takes out an unliked song', async () => {
-    const { deps } = createDeps()
-    await like(deps, neteaseSong, true)
-
-    const result = await like(deps, neteaseSong, false)
-
-    expect(result).toMatchObject({ kind: 'favorites', trackCount: 0 })
-    expect(result?.tracks).toEqual([])
-  })
-
-  it('likes a MusicBrainz song on the item the catalog knows, and shows it held [spec: music/playlists/song-filed]', async () => {
-    const { deps } = createDeps()
-    const liked = await like(
-      deps,
-      { ...neteaseSong, provider: 'musicbrainz', externalId: 'rec-held', mediaKey: 'musicbrainz:recording:rec-held' },
-      true,
-    )
-    expect(liked?.tracks.map((track) => [track.id, track.held])).toEqual([['held-song', true]])
-  })
-
-  it('opens the list with each song request and its source answer', async () => {
-    const { deps, availability } = createDeps()
-    const liked = await like(deps, neteaseSong, true)
-    const songId = liked?.tracks[0]?.id as string
+describe('a playlist page', () => {
+  it('reads a synced playlist in one answer: each song with its request and source answer, and where it syncs from', async () => {
+    const { deps, songs, playlists, subscriptions, availability } = createDeps([
+      { id: 'request-1', mediaKey: recording, status: 'pending' },
+    ])
+    const matched = songs.add({ provider: 'netease', externalId: '1', title: 'Matched' })
+    await songs.repo.setMatch(matched.id, { recordingKey: recording, albumKey: album, checkedAt: 1 }, 1)
+    const unmatched = songs.add({ provider: 'netease', externalId: '2', title: 'Unmatched' })
     await availability.repo.save('source-1', [
       {
-        itemId: songId,
+        itemId: unmatched.id,
         status: 'unavailable',
         reason: 'membership_required',
         providerCode: '-10',
@@ -142,23 +72,42 @@ describe('liked songs', () => {
         checkedAt: 5,
       },
     ])
+    const list = await playlists.repo.create({
+      ownerUserId: 'user-1',
+      name: 'Road trip',
+      itemIds: [matched.id, unmatched.id],
+    })
+    await subscriptions.subscribe(
+      subscriptionRecord({
+        userId: 'user-1',
+        source: 'playlist',
+        sourceKey: 'netease:p-1',
+        connectorId: 'connector-1',
+        listId: list.id,
+        checkedAt: Date.parse('2026-12-01T00:00:00.000Z'),
+      }),
+    )
 
-    const details = await getMusicCollection(deps, 'user-1', liked?.id as string)
+    const page = await readPlaylistPage(deps, 'user-1', list.id)
 
+    expect(page.source).toEqual({ provider: 'netease', ownerName: 'Me', lastSyncedAt: '2026-12-01T00:00:00.000Z' })
     expect(
-      details?.tracks.map((item) => [item.mediaKey, item.request, item.downloadStatus, item.downloadReason]),
-    ).toEqual([[neteaseSong.mediaKey, null, 'unavailable', 'membership_required']])
-    expect(details?.automaticRequests).toEqual({ enabled: false, checkedAt: null })
-    expect(await getMusicCollection(deps, 'user-2', liked?.id as string)).toBeNull()
+      page.entries.map((entry) =>
+        entry.kind === 'track' ? [entry.title, entry.musicbrainz, entry.request, entry.availability] : entry,
+      ),
+    ).toEqual([
+      ['Matched', 'matched', { id: 'request-1', stage: 'pending' }, { status: 'unknown', reason: null }],
+      ['Unmatched', 'pending', null, { status: 'unavailable', reason: 'membership_required' }],
+    ])
   })
 
-  it('removes a liked song by media key and permits repeated removal', async () => {
-    const { deps } = createDeps()
-    await removeFavoriteSong(deps, 'user-1', neteaseSong.mediaKey)
-    await like(deps, neteaseSong, true)
-    await removeFavoriteSong(deps, 'user-1', neteaseSong.mediaKey)
-    await removeFavoriteSong(deps, 'user-1', neteaseSong.mediaKey)
-    expect((await getFavoriteSongs(deps, 'user-1'))?.tracks).toEqual([])
+  it('reads a playlist nobody syncs without a source, and keeps one of another member out of reach', async () => {
+    const { deps, songs, playlists } = createDeps()
+    const song = songs.add({ provider: 'musicbrainz', externalId: 'rec-1', title: 'Held', held: true })
+    const list = await playlists.repo.create({ ownerUserId: 'user-1', name: 'Mine', itemIds: [song.id] })
+
+    expect(await readPlaylistPage(deps, 'user-1', list.id)).toMatchObject({ name: 'Mine', source: null })
+    await expect(readPlaylistPage(deps, 'user-2', list.id)).rejects.toBeInstanceOf(ResourceNotFoundError)
   })
 })
 

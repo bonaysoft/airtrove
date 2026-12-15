@@ -1,15 +1,10 @@
 import { zValidator } from '@hono/zod-validator'
-import { boundedCollection, idParamsSchema, pageQuery, pageResponse, pageSlice, problem } from '@server/kernel/http'
+import { boundedCollection, pageQuery, pageResponse, pageSlice, problem } from '@server/kernel/http'
 import { bookLibraryLinks, musicLibraryLinks } from '@server/modules/library'
 import { BookProviderError, calendarRangeDays } from '@server/modules/metadata'
 import { requestRepresentation } from '@server/modules/requests'
 import { getLibraryBook, listLibraryBooks } from '@server/modules/shelf'
-import {
-  disablePlaylistRequests,
-  enablePlaylistRequests,
-  getSubscription,
-  PlaylistRequestsError,
-} from '@server/modules/subscriptions'
+import { getSubscription } from '@server/modules/subscriptions'
 import { bookAuthorKey, isBookMediaKey } from '@shared/book-address'
 import {
   BOOK_LIBRARY_FORMATS,
@@ -28,11 +23,10 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import { listCalendarEntries } from '../usecases/calendar'
 import {
-  getFavoriteSongs,
-  getMusicCollection,
   heldBooksByAuthor,
   listOpenBookRequests,
   readMusicPageState,
+  readPlaylistPage,
 } from '../usecases/composed-pages'
 import type { ViewsEnv } from './env'
 
@@ -48,8 +42,6 @@ const calendarQuerySchema = z
     path: ['to'],
     message: `The range may cover at most ${CALENDAR_MAX_RANGE_DAYS} days`,
   })
-
-const playlistRequestsSchema = z.object({}).strict()
 
 const bookKeyParamsSchema = z.object({
   mediaKey: z.string().trim().refine(isBookMediaKey, 'A book identifier is required'),
@@ -101,42 +93,17 @@ export function registerMusicPageRoutes(routes: Hono<ViewsEnv>) {
       })
     },
   )
-  routes.get('/library/music/collections/:id', zValidator('param', idParamsSchema), async (c) => {
-    const item = await getMusicCollection(c.get('deps'), c.get('user').id, c.req.valid('param').id)
-    if (!item) return c.json({ error: 'Music collection not found.' }, 404)
-    return c.json(item)
-  })
+}
 
-  routes.put(
-    '/library/music/collections/:id/automatic-requests',
-    zValidator('param', idParamsSchema),
-    zValidator('json', playlistRequestsSchema),
+export function registerPlaylistPageRoutes(routes: Hono<ViewsEnv>) {
+  routes.get(
+    '/playlists/:playlistId',
+    zValidator('param', z.object({ playlistId: z.string().trim().min(1).max(200) })),
     async (c) => {
-      try {
-        const item = await enablePlaylistRequests(c.get('deps'), c.get('user').id, c.req.valid('param').id)
-        return c.json(item, 202)
-      } catch (error) {
-        const status = error instanceof PlaylistRequestsError ? error.status : 500
-        return c.json({ error: error instanceof Error ? error.message : 'Automatic requests failed.' }, status)
-      }
+      c.header('Cache-Control', 'private, no-store')
+      return c.json(await readPlaylistPage(c.get('deps'), c.get('user').id, c.req.valid('param').playlistId))
     },
   )
-
-  routes.delete('/library/music/collections/:id/automatic-requests', zValidator('param', idParamsSchema), async (c) => {
-    try {
-      await disablePlaylistRequests(c.get('deps'), c.get('user').id, c.req.valid('param').id)
-      return c.body(null, 204)
-    } catch (error) {
-      const status = error instanceof PlaylistRequestsError ? error.status : 500
-      return c.json({ error: error instanceof Error ? error.message : 'Automatic requests failed.' }, status)
-    }
-  })
-
-  routes.get('/library/music/favorites', async (c) => {
-    const item = await getFavoriteSongs(c.get('deps'), c.get('user').id)
-    if (!item) return c.json({ error: 'Favorite music collection not found.' }, 404)
-    return c.json(item)
-  })
 }
 
 export function registerBookPageRoutes(routes: Hono<ViewsEnv>) {

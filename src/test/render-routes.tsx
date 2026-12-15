@@ -90,7 +90,6 @@ export function renderRoutes(
             },
       ),
     ),
-    http.get('/api/library/music/collections', () => HttpResponse.json(paged({ items: [] }))),
   )
   if (!serves('/api/requests')) {
     server.use(

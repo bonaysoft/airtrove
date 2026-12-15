@@ -8,15 +8,13 @@ import type {
   SongRecord,
   SongsRepo,
 } from '@server/modules/library'
-import {
-  type ItemMark,
-  type ListedSongsRepo,
-  likedSongsListId,
-  type MarkedWork,
-  type MemberStateRepo,
-  type PlayStateRepo,
-  type SongList,
-  type SongListsRepo,
+import type {
+  ItemMark,
+  ListedSongsRepo,
+  MarkedWork,
+  MemberStateRepo,
+  PlaylistsRepo,
+  PlayStateRepo,
 } from '@server/modules/shelf'
 import { parseMediaKey } from '@shared/media-key'
 
@@ -154,88 +152,129 @@ export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, '
   }
 }
 
-export function memorySongLists(songs: ReturnType<typeof memorySongs>) {
-  const lists = new Map<string, SongList & { ownerUserId: string; deleted: boolean }>()
+export function memoryPlaylists(songs: ReturnType<typeof memorySongs>) {
+  const lists = new Map<string, { id: string; name: string; ownerUserId: string; at: number; deleted: boolean }>()
   const entries = new Map<string, Array<{ entryId: string; itemId: string; addedAt: number }>>()
   let next = 1
   const live = (id: string) => {
     const list = lists.get(id)
     return list && !list.deleted ? list : null
   }
-  const touch = (listId: string) => {
+  const listed = (listId: string) => {
     for (const entry of entries.get(listId) ?? []) songs.listed.add(entry.itemId)
   }
-  const make = (id: string, userId: string, name: string) => {
-    const now = Date.now()
-    const list = { id, name, ownerUserId: userId, createdAt: now, updatedAt: now, deleted: false }
-    lists.set(id, list)
-    entries.set(id, [])
-    return list
+  const put = (listId: string, itemIds: readonly string[]) => {
+    const kept = entries.get(listId) ?? []
+    entries.set(listId, [
+      ...kept,
+      ...itemIds.map((itemId) => ({ entryId: `entry-${next++}`, itemId, addedAt: Date.now() })),
+    ])
+    listed(listId)
   }
-  const view = ({ id, name, createdAt, updatedAt }: SongList) => ({ id, name, createdAt, updatedAt })
-  const repo: SongListsRepo = {
-    async likedSongs(userId) {
-      const id = await likedSongsListId(userId)
-      const found = live(id)
-      if (found) return view(found)
-      return view(make(id, userId, 'Liked songs'))
+  const record = (list: { id: string; name: string; ownerUserId: string; at: number }) => ({
+    id: list.id,
+    name: list.name,
+    ownerUserId: list.ownerUserId,
+    createdAt: new Date(list.at).toISOString(),
+    updatedAt: new Date(list.at).toISOString(),
+  })
+  const withEntries = async (list: { id: string; name: string; ownerUserId: string; at: number }) => {
+    const known = new Map(
+      (await songs.repo.list((entries.get(list.id) ?? []).map((e) => e.itemId))).map((s) => [s.id, s]),
+    )
+    return {
+      ...record(list),
+      entries: (entries.get(list.id) ?? []).flatMap((entry) => {
+        const song = known.get(entry.itemId)
+        return song ? [{ entryId: entry.entryId, item: catalogSong(song) }] : []
+      }),
+    }
+  }
+  const repo: PlaylistsRepo = {
+    async listVisible(userId, _filter, window) {
+      const own = [...lists.values()].filter((list) => !list.deleted && list.ownerUserId === userId)
+      const page = own.slice(window.offset, window.offset + window.limit)
+      return { items: await Promise.all(page.map(withEntries)), total: own.length }
     },
-    async get(userId, id) {
+    async get(id) {
       const list = live(id)
-      return list && list.ownerUserId === userId ? view(list) : null
+      return list ? withEntries(list) : null
     },
-    async list(userId) {
-      return [...lists.values()]
-        .filter((list) => !list.deleted && list.ownerUserId === userId)
-        .map((list) => ({ ...view(list), songCount: entries.get(list.id)?.length ?? 0 }))
-    },
-    async create(userId, name) {
-      return { id: make(`list-${next++}`, userId, name).id }
-    },
-    async rename(id, name) {
-      const list = live(id)
-      if (list) list.name = name
+    async create({ ownerUserId, name, itemIds }) {
+      const list = { id: `list-${next++}`, name, ownerUserId, at: Date.now(), deleted: false }
+      lists.set(list.id, list)
+      entries.set(list.id, [])
+      put(list.id, itemIds)
+      return record(list)
     },
     async delete(id) {
       const list = live(id)
       if (list) list.deleted = true
       entries.set(id, [])
     },
-    async entries(listId) {
-      if (!live(listId)) return []
-      const loaded = await songs.repo.list((entries.get(listId) ?? []).map((entry) => entry.itemId))
-      const byId = new Map(loaded.map((song) => [song.id, song]))
-      return (entries.get(listId) ?? []).flatMap((entry) => {
-        const song = byId.get(entry.itemId)
+    async append(id, itemIds) {
+      put(id, itemIds)
+    },
+    async removeEntry(id, entryId) {
+      const kept = (entries.get(id) ?? []).filter((entry) => entry.entryId !== entryId)
+      const removed = kept.length !== (entries.get(id) ?? []).length
+      entries.set(id, kept)
+      return removed
+    },
+    async reorder(id, entryIds) {
+      const byId = new Map((entries.get(id) ?? []).map((entry) => [entry.entryId, entry]))
+      entries.set(
+        id,
+        entryIds.flatMap((entryId) => byId.get(entryId) ?? []),
+      )
+    },
+    async rename(id, name) {
+      const list = live(id)
+      if (list) list.name = name
+    },
+    async replace(id, itemIds) {
+      entries.set(id, [])
+      put(id, itemIds)
+    },
+    async songs(id) {
+      if (!live(id)) return []
+      const known = new Map((await songs.repo.list((entries.get(id) ?? []).map((e) => e.itemId))).map((s) => [s.id, s]))
+      return (entries.get(id) ?? []).flatMap((entry) => {
+        const song = known.get(entry.itemId)
         return song ? [{ entryId: entry.entryId, song, addedAt: entry.addedAt }] : []
       })
     },
-    async add(listId, itemId) {
-      const list = entries.get(listId) ?? []
-      if (!list.some((entry) => entry.itemId === itemId))
-        list.push({ entryId: `entry-${next++}`, itemId, addedAt: Date.now() })
-      entries.set(listId, list)
-      touch(listId)
-    },
-    async remove(listId, itemId) {
-      const list = entries.get(listId) ?? []
-      const kept = list.filter((entry) => entry.itemId !== itemId)
-      entries.set(listId, kept)
-      return kept.length !== list.length
-    },
-    async replace(listId, itemIds) {
-      entries.set(
-        listId,
-        itemIds.map((itemId) => ({ entryId: `entry-${next++}`, itemId, addedAt: Date.now() })),
+    async holdsSong(userId, itemId) {
+      return [...lists.values()].some(
+        (list) =>
+          !list.deleted &&
+          list.ownerUserId === userId &&
+          (entries.get(list.id) ?? []).some((entry) => entry.itemId === itemId),
       )
-      touch(listId)
     },
-    async has(listId, itemIds) {
-      const present = new Set((entries.get(listId) ?? []).map((entry) => entry.itemId))
-      return new Set(itemIds.filter((id) => present.has(id)))
+    async findTitleItems() {
+      return []
     },
   }
   return { repo, lists, entries }
+}
+
+function catalogSong(song: SongRecord) {
+  return {
+    itemId: song.id,
+    type: 'Audio',
+    tmdbId: null,
+    title: song.title,
+    episodeTitle: null,
+    seasonNumber: null,
+    episodeNumber: null,
+    year: null,
+    overview: null,
+    rating: null,
+    posterPath: song.coverUrl,
+    backdropPath: null,
+    runtimeTicks: song.durationMs === null ? null : song.durationMs * 10_000,
+  }
 }
 
 export function memorySongAvailability() {
@@ -295,6 +334,12 @@ export function memoryMemberState(works: MarkedWork[] = [], workOf?: (itemId: st
       const own = of(userId)
       const mark = own.get(itemId) ?? { favoritedAt: null, playedAt: null, updatedAt: now }
       own.set(itemId, { ...mark, favoritedAt, updatedAt: now })
+    },
+    async favoriteSongs(userId, window) {
+      const rows = [...of(userId)]
+        .flatMap(([itemId, mark]) => (mark.favoritedAt === null ? [] : [{ itemId, favoritedAt: mark.favoritedAt }]))
+        .sort((a, b) => b.favoritedAt - a.favoritedAt || a.itemId.localeCompare(b.itemId))
+      return { rows: window ? rows.slice(window.offset, window.offset + window.limit) : rows, total: rows.length }
     },
     async listMarkedTitles() {
       const titles = new Map<string, { kind: 'movie' | 'tv'; tmdbId: number }>()

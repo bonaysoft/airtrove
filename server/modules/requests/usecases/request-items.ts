@@ -1,4 +1,4 @@
-import { isSongListedBy, saveLibraryState } from '@server/modules/shelf'
+import { isSongKeptBy, saveLibraryState } from '@server/modules/shelf'
 import { getMediaKeyLibraryKind, musicRequestTarget, parseMediaKey } from '@shared/media-key'
 import { RequestItemInvalidError } from '../errors'
 import type { RequestRecord } from '../ports'
@@ -27,7 +27,7 @@ async function playlistRequestTarget(deps: Deps, actor: RequestActor, input: Cre
     return input
   }
   const song = await deps.songsRepo.findByMediaKey(input.mediaKey)
-  if (!song || !(await isSongListedBy(deps, actor.userId, song.id))) {
+  if (!song || !(await isSongKeptBy(deps, actor.userId, song.id))) {
     throw new RequestItemInvalidError('This track is not in your music lists.')
   }
   const { status, recordingKey, albumKey } = song.musicbrainz

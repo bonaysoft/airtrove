@@ -3,7 +3,12 @@ import { registerAvailabilityRoutes } from './availability'
 import { registerBookCoverRoutes, registerBookRoutes } from './books'
 import { registerResourceApiRoutes } from './catalog-items'
 import { registerChartRoutes } from './charts'
-import { registerBookPageRoutes, registerCalendarRoutes, registerMusicPageRoutes } from './composed-pages'
+import {
+  registerBookPageRoutes,
+  registerCalendarRoutes,
+  registerMusicPageRoutes,
+  registerPlaylistPageRoutes,
+} from './composed-pages'
 import { registerEditionRoutes } from './edition'
 import type { ViewsEnv } from './env'
 import { registerMediaRoutes } from './media'
@@ -30,6 +35,7 @@ export const searchRoutes = routesOf(registerSearchRoutes)
 export const chartRoutes = routesOf(registerChartRoutes)
 export const musicPageRoutes = routesOf(registerMusicPageRoutes)
 export const bookPageRoutes = routesOf(registerBookPageRoutes)
+export const playlistPageRoutes = routesOf(registerPlaylistPageRoutes)
 export const bookCoverRoutes = routesOf(registerBookCoverRoutes)
 export const calendarRoutes = routesOf(registerCalendarRoutes)
 export const availabilityRoutes = routesOf(registerAvailabilityRoutes)

@@ -7,8 +7,8 @@ import {
 } from '@server/modules/library'
 import { parseMusicBrainzArtistKey, parseMusicBrainzMediaKey } from '@shared/media-key'
 import type { MusicPageState } from '@shared/types/views'
-import { likedSongsListId } from '../domain/liked-songs'
 import type { ShelfDeps } from './deps'
+import { listFavoriteSongs } from './songs'
 
 export type MusicLibraryPageState = Pick<
   MusicPageState,
@@ -53,6 +53,5 @@ async function savedAlbumKeys(deps: ShelfDeps, userId: string): Promise<string[]
 }
 
 async function likedSongs(deps: ShelfDeps, userId: string): Promise<string[]> {
-  const entries = await deps.songListsRepo.entries(await likedSongsListId(userId))
-  return entries.map((entry) => entry.song.mediaKey)
+  return (await listFavoriteSongs(deps, userId, null)).items.map((song) => song.mediaKey)
 }

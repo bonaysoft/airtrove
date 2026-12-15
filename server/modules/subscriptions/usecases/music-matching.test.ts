@@ -4,9 +4,6 @@ import { MusicProviderError } from '@server/modules/metadata'
 import { describe, expect, it, vi } from 'vitest'
 import type { Deps } from './deps'
 import { matchMusicTracks } from './music-matching'
-import { checkRequestingPlaylists } from './playlist-requests'
-
-vi.mock('./playlist-requests', () => ({ checkRequestingPlaylists: vi.fn(async () => undefined) }))
 
 const NOW = new Date('2026-12-04T00:00:00.000Z')
 
@@ -76,16 +73,6 @@ describe('matchMusicTracks [spec: music/playlists/songs-matched, music/playlists
       },
       NOW.getTime(),
     )
-  })
-
-  it('then checks each playlist with automatic requests, also when no song was left to match [spec: music/playlists/auto-request-matched]', async () => {
-    const f = fixture([song('1', 'Paranoid Android')], async () => ({ recording: 'rec-1', releaseGroup: 'rg-1' }))
-    await matchMusicTracks(f.deps, NOW)
-    expect(checkRequestingPlaylists).toHaveBeenCalledWith(f.deps)
-
-    vi.mocked(checkRequestingPlaylists).mockClear()
-    await matchMusicTracks(fixture([], async () => null).deps, NOW)
-    expect(checkRequestingPlaylists).toHaveBeenCalledOnce()
   })
 
   it('asks MusicBrainz once per song and leaves the rest for the next run when it cannot answer', async () => {

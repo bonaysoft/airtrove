@@ -174,7 +174,7 @@ export async function deleteConnector(deps: Deps, userId: string, id: string) {
   if (deleted) {
     for (const subscription of subscriptions) {
       await deps.subscriptionsRepo.remove(subscription.id)
-      if (subscription.listId) await deps.songListsRepo.delete(subscription.listId)
+      if (subscription.listId) await deps.playlistsRepo.delete(subscription.listId)
     }
   }
   return deleted
@@ -447,7 +447,7 @@ async function choosePlaylists(deps: Deps, connector: ConnectorRecord, chosen: S
   for (const playlist of connector.playlists) {
     const subscription = current.get(playlist.externalId)
     if (chosen.has(playlist.id) && !subscription) {
-      const list = await deps.songListsRepo.create(connector.userId, playlist.title)
+      const list = await deps.playlistsRepo.create({ ownerUserId: connector.userId, name: playlist.title, itemIds: [] })
       await deps.subscriptionsRepo.create({
         id: generateUuidV7(now),
         userId: connector.userId,
@@ -478,7 +478,7 @@ async function choosePlaylists(deps: Deps, connector: ConnectorRecord, chosen: S
   for (const [externalId, subscription] of current) {
     if (chosenExternalIds.has(externalId)) continue
     await deps.subscriptionsRepo.remove(subscription.id)
-    if (subscription.listId) await deps.songListsRepo.delete(subscription.listId)
+    if (subscription.listId) await deps.playlistsRepo.delete(subscription.listId)
   }
 }
 
@@ -553,7 +553,7 @@ async function syncMusicPlaylists(
     const remote = listed.get(playlistExternalId(subscription.sourceKey))
     if (!remote) {
       await deps.subscriptionsRepo.remove(subscription.id)
-      await deps.songListsRepo.delete(subscription.listId)
+      await deps.playlistsRepo.delete(subscription.listId)
       continue
     }
     chosen.push({ subscription, title: remote.title, tracks: await session.listTracks(remote.externalId) })
@@ -570,11 +570,12 @@ async function syncMusicPlaylists(
     const listId = subscription.listId as string
     const itemIds = await deps.songsRepo.record(songs.slice(offset, offset + tracks.length))
     offset += tracks.length
-    const current = (await deps.songListsRepo.entries(listId)).map((entry) => entry.song.id)
-    if (current.join() !== itemIds.join()) await deps.songListsRepo.replace(listId, itemIds)
-    const list = await deps.songListsRepo.get(connector.userId, listId)
-    if (list && list.name !== title) await deps.songListsRepo.rename(listId, title)
-    if (subscription.title !== title) await deps.subscriptionsRepo.update(subscription.id, { title }, Date.now())
+    const current = (await deps.playlistsRepo.songs(listId)).map((entry) => entry.song.id)
+    if (current.join() !== itemIds.join()) await deps.playlistsRepo.replace(listId, itemIds)
+    if (subscription.title !== title) {
+      await deps.playlistsRepo.rename(listId, title)
+      await deps.subscriptionsRepo.update(subscription.id, { title }, Date.now())
+    }
   }
   await refreshMusicSourceAvailability(deps, env, platform.id)
   for (const { subscription } of chosen) await checkSubscription(deps, env, subscription)

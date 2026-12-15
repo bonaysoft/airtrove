@@ -1,81 +1,55 @@
 import type { MusicLibraryLinks, SongRecord } from '@server/modules/library'
 import type { RequestRecord } from '@server/modules/requests'
 import { requestStage } from '@server/modules/requests'
-import {
-  type ListSource,
-  likedSongsListId,
-  readMusicLibraryState,
-  readSongList,
-  type SongFetchState,
-  songListSummary,
-  songListTrack,
-} from '@server/modules/shelf'
-import { getSubscription, type SyncedPlaylist, syncedPlaylistOfList } from '@server/modules/subscriptions'
+import { readMusicLibraryState, readPlaylist } from '@server/modules/shelf'
+import { getSubscription, syncedPlaylistOfList } from '@server/modules/subscriptions'
 import { parseMusicBrainzArtistKey } from '@shared/media-key'
 import type { LibraryBook } from '@shared/types/library'
 import type { MusicTrackRequest } from '@shared/types/requests'
-import type { MusicCollectionDetails } from '@shared/types/views'
+import type { MusicAvailabilityReason, MusicDownloadStatus } from '@shared/types/shelf'
+import type { PlaylistPage } from '@shared/types/views'
 import type { Deps } from './deps'
 
-const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString())
+interface SongAvailability {
+  status: MusicDownloadStatus
+  reason: MusicAvailabilityReason | null
+}
 
-export async function getMusicCollection(
-  deps: Deps,
-  userId: string,
-  listId: string,
-): Promise<MusicCollectionDetails | null> {
-  const read = await readSongList(deps, userId, listId)
-  if (!read) return null
-  const likedId = await likedSongsListId(userId)
-  const playlist = await syncedPlaylistOfList(deps, userId, listId)
-  if (!playlist && listId !== likedId) return null
-  const { list, entries } = read
-  const [fetchStates, requests] = await Promise.all([
-    fetchStatesOf(
-      deps,
-      entries.map((entry) => entry.song),
-    ),
-    requestsByKey(
-      deps,
-      userId,
-      entries.flatMap((entry) => (entry.song.musicbrainz.recordingKey ? [entry.song.musicbrainz.recordingKey] : [])),
-    ),
+export async function readPlaylistPage(deps: Deps, userId: string, playlistId: string): Promise<PlaylistPage> {
+  const { playlist, songs } = await readPlaylist(deps, userId, playlistId)
+  const recordingKeys = [...songs.values()].flatMap((song) =>
+    song.musicbrainz.recordingKey ? [song.musicbrainz.recordingKey] : [],
+  )
+  const [synced, availability, requests] = await Promise.all([
+    playlist.media === 'music' ? syncedPlaylistOfList(deps, userId, playlist.id) : null,
+    availabilityOf(deps, [...songs.values()]),
+    requestsByKey(deps, userId, recordingKeys),
   ])
-  const requesting = playlist?.subscription.action === 'request'
   return {
-    ...songListSummary(list, entries.length, sourceOf(playlist)),
-    automaticRequests: {
-      enabled: requesting,
-      checkedAt: requesting ? iso(playlist.subscription.checkedAt) : null,
-    },
-    tracks: entries.map((entry, position) => {
-      const recordingKey = entry.song.musicbrainz.recordingKey
-      const request = recordingKey ? (requests.get(recordingKey) ?? null) : null
-      return songListTrack(entry, position, fetchStates.get(entry.song.id), request)
+    ...playlist,
+    entries: playlist.entries.map((entry) => {
+      if (entry.kind !== 'track') return entry
+      const song = songs.get(entry.entryId)
+      const recordingKey = song?.musicbrainz.recordingKey
+      return {
+        ...entry,
+        request: recordingKey ? (requests.get(recordingKey) ?? null) : null,
+        availability: (song && availability.get(song.id)) ?? { status: 'unknown', reason: null },
+      }
     }),
+    source: synced
+      ? {
+          provider: synced.provider,
+          ownerName: synced.ownerName,
+          lastSyncedAt:
+            synced.subscription.checkedAt === null ? null : new Date(synced.subscription.checkedAt).toISOString(),
+        }
+      : null,
   }
 }
 
-export async function getFavoriteSongs(deps: Deps, userId: string): Promise<MusicCollectionDetails | null> {
-  return getMusicCollection(deps, userId, await likedSongsListId(userId))
-}
-
-function sourceOf(playlist: SyncedPlaylist | null): ListSource | null {
-  if (!playlist) return null
-  return {
-    provider: playlist.provider,
-    externalId: playlist.externalId,
-    title: playlist.title,
-    description: playlist.description,
-    coverUrl: playlist.coverUrl,
-    ownerName: playlist.ownerName,
-    remoteUpdatedAt: playlist.remoteUpdatedAt,
-    syncedAt: playlist.subscription.checkedAt,
-  }
-}
-
-async function fetchStatesOf(deps: Deps, songs: SongRecord[]): Promise<Map<string, SongFetchState>> {
-  const found = new Map<string, SongFetchState>()
+async function availabilityOf(deps: Deps, songs: SongRecord[]): Promise<Map<string, SongAvailability>> {
+  const found = new Map<string, SongAvailability>()
   const byProvider = new Map<string, SongRecord[]>()
   for (const song of songs) byProvider.set(song.provider, [...(byProvider.get(song.provider) ?? []), song])
   for (const [provider, group] of byProvider) {
@@ -86,7 +60,7 @@ async function fetchStatesOf(deps: Deps, songs: SongRecord[]): Promise<Map<strin
       source.id,
       group.map((song) => song.id),
     )
-    for (const [itemId, answer] of answers) found.set(itemId, answer)
+    for (const [itemId, answer] of answers) found.set(itemId, { status: answer.status, reason: answer.reason })
   }
   return found
 }

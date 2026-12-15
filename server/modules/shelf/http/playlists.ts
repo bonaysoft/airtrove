@@ -7,7 +7,6 @@ import {
   addPlaylistTitles,
   createPlaylist,
   deletePlaylist,
-  getPlaylist,
   getPlaylistEntry,
   listPlaylists,
   movePlaylistEntry,
@@ -55,11 +54,6 @@ export function registerPlaylistRoutes(routes: Hono<ShelfEnv>) {
     const playlist = await createPlaylist(c.get('deps'), c.get('user').id, c.req.valid('json'))
     c.header('Location', new URL(`/api/playlists/${playlist.id}`, c.req.url).toString())
     return c.json(playlist, 201)
-  })
-
-  routes.get('/playlists/:playlistId', zValidator('param', playlistParamsSchema), async (c) => {
-    c.header('Cache-Control', 'private, no-store')
-    return c.json(await getPlaylist(c.get('deps'), c.get('user').id, c.req.valid('param').playlistId))
   })
 
   routes.delete('/playlists/:playlistId', zValidator('param', playlistParamsSchema), async (c) => {

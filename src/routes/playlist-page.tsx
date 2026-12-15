@@ -1,32 +1,16 @@
 import type { RequestStage } from '@shared/types/requests'
-import type {
-  MusicAvailabilityReason,
-  MusicLibraryTrack,
-  PlaylistDetails,
-  PlaylistEntry,
-  PlaylistTrackEntry,
-} from '@shared/types/shelf'
-import type { MusicCollectionDetails } from '@shared/types/views'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  Download,
-  Ellipsis,
-  GripVertical,
-  LoaderCircle,
-  Play,
-  RadioTower,
-  Shuffle,
-  Star,
-  Trash2,
-  X,
-} from 'lucide-react'
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import type { MusicAvailabilityReason } from '@shared/types/shelf'
+import type { PlaylistPage as PlaylistPageData, PlaylistPageEntry, PlaylistPageTrack } from '@shared/types/views'
+import { useQueryClient } from '@tanstack/react-query'
+import { Download, Ellipsis, GripVertical, LoaderCircle, Play, Shuffle, Star, Trash2, X } from 'lucide-react'
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { PlaylistCountLine, PlaylistThumb } from '@/components/collections/playlist-dialogs'
 import { albumPath, songPath } from '@/components/music/music-format'
-import { useRequestComposer } from '@/components/requests/request-composer'
+import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
+import { quotaRefusal } from '@/components/requests/request-status'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -39,7 +23,6 @@ import {
 } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
 import { useMusicPlayer } from '@/contexts/music-player'
 import { findMusicPlatformUiModule } from '@/features/music-platforms/registry'
 import {
@@ -47,9 +30,10 @@ import {
   useMovePlaylistEntry,
   usePlaylist,
   useRemovePlaylistEntry,
+  useRequestPlaylist,
 } from '@/hooks/use-collection-queries'
 import { useLibraryTracksOf } from '@/hooks/use-music-queries'
-import { ApiError, disablePlaylistRequests, enablePlaylistRequests, getMusicCollection } from '@/lib/api'
+import { ApiError } from '@/lib/api'
 import { startLocalDownload } from '@/lib/local-download'
 import { queueItems, startQueue } from '@/lib/play-queue'
 import { queryKeys } from '@/lib/query-keys'
@@ -58,15 +42,15 @@ import { brandClassName, primaryClassName, TopBar } from '@/routes/title-page'
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
-function videoEntry(entry: PlaylistEntry) {
+function videoEntry(entry: PlaylistPageEntry) {
   return entry.kind === 'movie' || entry.kind === 'episode' ? entry : null
 }
 
-function trackEntry(entry: PlaylistEntry): entry is PlaylistTrackEntry {
+function trackEntry(entry: PlaylistPageEntry): entry is PlaylistPageTrack {
   return entry.kind === 'track'
 }
 
-function entryLabel(entry: PlaylistEntry, t: Translate): string {
+function entryLabel(entry: PlaylistPageEntry, t: Translate): string {
   const video = videoEntry(entry)
   if (!video) return entry.title
   if (video.kind !== 'episode') return video.title
@@ -91,7 +75,7 @@ function formatClock(seconds: number | null): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-function entryHref(entry: PlaylistEntry): string | null {
+function entryHref(entry: PlaylistPageEntry): string | null {
   if (entry.kind === 'movie') return `/movies/${entry.tmdbId}`
   if (entry.kind === 'episode')
     return `/series/${entry.tmdbId}${entry.seasonNumber !== null ? `?s=${entry.seasonNumber}` : ''}`
@@ -126,21 +110,35 @@ export function PlaylistPage() {
   return <PlaylistView playlist={playlist.data} />
 }
 
-function PlaylistView({ playlist }: { playlist: PlaylistDetails }) {
-  const { t } = useTranslation()
+function requestable(entry: PlaylistPageEntry): boolean {
+  return trackEntry(entry) && !entry.held && entry.musicbrainz === 'matched' && entry.request === null
+}
+
+function PlaylistView({ playlist }: { playlist: PlaylistPageData }) {
+  const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const [deleting, setDeleting] = useState(false)
   const remove = useDeletePlaylist()
   const player = useMusicPlayer()
   const music = playlist.media === 'music'
 
-  const sync = useQuery({
-    queryKey: queryKeys.music.collection(playlist.id),
-    queryFn: () => getMusicCollection(playlist.id),
-    enabled: music,
-    retry: false,
-  })
-  const tracks = new Map((sync.data?.tracks ?? []).map((track) => [track.mediaKey, track]))
+  const request = useRequestPlaylist(playlist.id)
+  const missing = playlist.entries.filter(requestable).length
+  const refusal = request.error ? quotaRefusal(request.error, t, i18n.language) : null
+
+  function requestMissing() {
+    request.mutate(undefined, {
+      onSuccess: ({ requested, remaining }) =>
+        toast.success(
+          remaining > 0
+            ? t('playlistRequestedMore', { count: requested, remaining })
+            : t('playlistRequested', { count: requested }),
+        ),
+      onError: (error) => {
+        if (!quotaRefusal(error, t, i18n.language)) toast.error(error.message)
+      },
+    })
+  }
   const recordingKeys = playlist.entries.flatMap((entry) => (trackEntry(entry) ? [entry.mediaKey] : []))
   const libraryTracks = useLibraryTracksOf(recordingKeys, music)
 
@@ -188,7 +186,7 @@ function PlaylistView({ playlist }: { playlist: PlaylistDetails }) {
             <PlaylistCountLine playlist={playlist} />
             {duration ? ` · ${t('playlistRuntime', { duration })}` : null}
           </div>
-          {sync.data ? <PlaylistSource collection={sync.data} /> : null}
+          {playlist.source ? <PlaylistSource source={playlist.source} /> : null}
           <div className="mt-[22px] flex items-center gap-3">
             <button
               type="button"
@@ -208,6 +206,21 @@ function PlaylistView({ playlist }: { playlist: PlaylistDetails }) {
               <Shuffle className="size-[18px]" aria-hidden="true" />
               {t('playlistShuffle')}
             </button>
+            {missing > 0 ? (
+              <button
+                type="button"
+                disabled={request.isPending}
+                onClick={requestMissing}
+                className="inline-flex h-[52px] items-center gap-[9px] rounded-xl bg-glass-hover px-[22px] font-bold text-[16px] text-ink whitespace-nowrap transition-colors hover:bg-glass disabled:opacity-50 max-sm:flex-1 max-sm:px-3.5 max-sm:justify-center"
+              >
+                {request.isPending ? (
+                  <LoaderCircle className="size-[18px] animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="size-[18px]" aria-hidden="true" />
+                )}
+                {t('titleGet')}
+              </button>
+            ) : null}
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -232,13 +245,14 @@ function PlaylistView({ playlist }: { playlist: PlaylistDetails }) {
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
+          <RequestRefusal message={refusal} className="mt-3" />
         </div>
       </header>
 
       {playlist.entries.length === 0 ? (
         <p className="px-4 pt-6 text-[15px] text-ink-2 sm:px-[56px]">{t('playlistEmpty')}</p>
       ) : (
-        <PlaylistEntries playlist={playlist} tracks={tracks} />
+        <PlaylistEntries playlist={playlist} />
       )}
 
       <Dialog open={deleting} onOpenChange={(next) => (remove.isPending ? null : setDeleting(next))}>
@@ -275,49 +289,19 @@ function PlaylistView({ playlist }: { playlist: PlaylistDetails }) {
   )
 }
 
-function PlaylistSource({ collection }: { collection: MusicCollectionDetails }) {
+function PlaylistSource({ source }: { source: NonNullable<PlaylistPageData['source']> }) {
   const { t, i18n } = useTranslation()
-  const queryClient = useQueryClient()
-  const switchId = useId()
-  const platform = findMusicPlatformUiModule(collection.provider)
-  const provider = platform ? t(platform.titleKey) : collection.provider
-  const check = useMutation({
-    mutationFn: async (enabled: boolean) => {
-      if (enabled) await enablePlaylistRequests(collection.id)
-      else await disablePlaylistRequests(collection.id)
-    },
-    onSuccess: async (_item, enabled) => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.music.collection(collection.id) })
-      toast.success(enabled ? t('playlistRequestsEnabled') : t('playlistRequestsDisabled'))
-    },
-    onError: (error) => toast.error(error instanceof Error ? error.message : t('playlistRequestsEnableFailed')),
-  })
-
+  const platform = findMusicPlatformUiModule(source.provider)
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-2 text-[13px] text-ink-3">
-      <span>{provider}</span>
-      {collection.ownerName ? <span>· {collection.ownerName}</span> : null}
+      <span>{platform ? t(platform.titleKey) : source.provider}</span>
+      {source.ownerName ? <span>· {source.ownerName}</span> : null}
       <span>
         · {t('lastSynced')}{' '}
-        {collection.lastSyncedAt
-          ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(collection.lastSyncedAt))
+        {source.lastSyncedAt
+          ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(source.lastSyncedAt))
           : t('neverSynced')}
       </span>
-      {collection.kind === 'playlist' ? (
-        <label
-          htmlFor={switchId}
-          className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-glass px-2.5 py-1 text-ink-2"
-        >
-          <RadioTower className="size-3.5" aria-hidden="true" />
-          {t('automaticRequest')}
-          <Switch
-            id={switchId}
-            checked={collection.automaticRequests.enabled}
-            disabled={check.isPending}
-            onCheckedChange={(enabled) => check.mutate(enabled)}
-          />
-        </label>
-      ) : null}
     </div>
   )
 }
@@ -332,7 +316,7 @@ interface Drag {
   height: number
 }
 
-function PlaylistEntries({ playlist, tracks }: { playlist: PlaylistDetails; tracks: Map<string, MusicLibraryTrack> }) {
+function PlaylistEntries({ playlist }: { playlist: PlaylistPageData }) {
   const { t } = useTranslation()
   const move = useMovePlaylistEntry(playlist.id)
   const removeEntry = useRemovePlaylistEntry(playlist.id)
@@ -414,7 +398,6 @@ function PlaylistEntries({ playlist, tracks }: { playlist: PlaylistDetails; trac
           const href = entryHref(entry)
           const label = entryLabel(entry, t)
           const video = videoEntry(entry)
-          const track = trackEntry(entry) ? tracks.get(entry.mediaKey) : undefined
           return (
             <li
               key={entry.entryId}
@@ -523,7 +506,7 @@ function PlaylistEntries({ playlist, tracks }: { playlist: PlaylistDetails; trac
               <div className="flex items-center gap-2.5 text-[13px] text-ink-3">
                 {entry.kind === 'track' ? (
                   <>
-                    {track ? <TrackState track={track} collectionId={playlist.id} /> : null}
+                    <TrackState track={entry} playlistId={playlist.id} />
                     <span className="tabular-nums">{formatClock(entry.durationSeconds)}</span>
                   </>
                 ) : (
@@ -562,17 +545,17 @@ function PlaylistEntries({ playlist, tracks }: { playlist: PlaylistDetails; trac
   )
 }
 
-function TrackState({ track, collectionId }: { track: MusicLibraryTrack; collectionId: string }) {
+function TrackState({ track, playlistId }: { track: PlaylistPageTrack; playlistId: string }) {
   const { t } = useTranslation()
   const { requestItem, pending } = useRequestComposer()
   const queryClient = useQueryClient()
   const [downloading, setDownloading] = useState(false)
 
   if (track.held) return <Badge variant="secondary">{t('musicTrackHeld')}</Badge>
-  if (track.musicbrainz.status !== 'matched') {
+  if (track.musicbrainz !== 'matched') {
     return (
-      <span className={track.musicbrainz.status === 'not_found' ? 'text-destructive' : undefined}>
-        {track.musicbrainz.status === 'not_found' ? t('musicNotOnMusicBrainz') : t('musicMatchingMusicBrainz')}
+      <span className={track.musicbrainz === 'not_found' ? 'text-destructive' : undefined}>
+        {track.musicbrainz === 'not_found' ? t('musicNotOnMusicBrainz') : t('musicMatchingMusicBrainz')}
       </span>
     )
   }
@@ -596,7 +579,7 @@ function TrackState({ track, collectionId }: { track: MusicLibraryTrack; collect
           requestItem(
             { mediaKey: track.mediaKey, kind: 'music', title: track.title },
             {
-              onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.music.collection(collectionId) }),
+              onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.playlists.detail(playlistId) }),
             },
           )
         }
@@ -607,11 +590,11 @@ function TrackState({ track, collectionId }: { track: MusicLibraryTrack; collect
         type="button"
         variant="ghost"
         size="icon-sm"
-        disabled={downloading || track.downloadStatus === 'unavailable'}
+        disabled={downloading || track.availability.status === 'unavailable'}
         title={
-          track.downloadStatus === 'unavailable'
-            ? track.downloadReason
-              ? t(musicAvailabilityReasonKeys[track.downloadReason])
+          track.availability.status === 'unavailable'
+            ? track.availability.reason
+              ? t(musicAvailabilityReasonKeys[track.availability.reason])
               : t('musicTrackUnavailable')
             : t('downloadToLocal')
         }

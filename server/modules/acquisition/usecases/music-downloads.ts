@@ -1,7 +1,7 @@
 import type { Env } from '@server/env'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import type { SongRecord } from '@server/modules/library'
-import { isSongListedBy } from '@server/modules/shelf'
+import { isSongKeptBy } from '@server/modules/shelf'
 import {
   buildMusicDownloadFilename,
   buildMusicDownloadSubdirectory,
@@ -55,7 +55,7 @@ export class MusicSourceNotConfiguredError extends MusicDownloadError {
 
 export async function resolveLocalMusicDownload(deps: Deps, env: Env, userId: string, mediaKey: string) {
   const song = await deps.songsRepo.findByMediaKey(mediaKey)
-  const track = song && (await isSongListedBy(deps, userId, song.id)) ? downloadableSong(song) : null
+  const track = song && (await isSongKeptBy(deps, userId, song.id)) ? downloadableSong(song) : null
   if (!track) throw new MusicDownloadError('Music track was not found in the library.', 404)
   if (!musicPlatformCanDownload(deps.musicPlatforms.get(track.provider))) {
     throw new MusicDownloadError('This music provider does not support direct downloads.', 400)

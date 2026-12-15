@@ -11,7 +11,6 @@ import { createMemberRowsRepo } from './repos/member-rows'
 import { createMemberStateRepo } from './repos/member-state'
 import { createPlayStateRepo } from './repos/play-state'
 import { createPlaylistsRepo } from './repos/playlists'
-import { createSongListsRepo } from './repos/song-lists'
 
 export function createShelf(
   db: ReturnType<typeof createDb>,
@@ -23,9 +22,8 @@ export function createShelf(
     memberStateRepo: createMemberStateRepo(db),
     playStateRepo: createPlayStateRepo(db),
     bookAnnotationsRepo: createBookAnnotationsRepo(db),
-    songListsRepo: createSongListsRepo(db, library.songsRepo),
     listedSongsRepo: createListedSongsRepo(db, library.songsRepo),
-    playlistsRepo: createPlaylistsRepo(db, library.catalogEntries),
+    playlistsRepo: createPlaylistsRepo(db, library.catalogEntries, library.songsRepo),
     collectionsRepo: createCollectionsRepo(db, library.catalogEntries),
     collectionsRebuild: createCollectionsRebuild(db, plugins, fetchFn),
     albumCoversRepo: createAlbumCoversRepo(db),

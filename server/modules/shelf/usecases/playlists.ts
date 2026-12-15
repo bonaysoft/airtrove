@@ -1,15 +1,15 @@
 import type { PageOf, PageWindow } from '@server/kernel/domain/page-window'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
-import { imageUrl } from '@server/modules/library'
+import { imageUrl, type SongRecord } from '@server/modules/library'
 import { defineEvent } from '@server/modules/platform'
 import type { PlaylistDetails, PlaylistEntry, PlaylistMedia, PlaylistSummary, PlaylistTitle } from '@shared/types/shelf'
 import { AUDIO_ITEM_TYPES, moveEntry } from '../domain/collections'
 import { TICKS_PER_SECOND } from '../domain/play-state'
 import type { PlaylistEntryRecord, PlaylistFilter, PlaylistRecord } from '../ports'
 import type { ShelfDeps } from './deps'
+import { songTrack } from './songs'
 
 type StoredPlaylist = PlaylistRecord & { entries: PlaylistEntryRecord[] }
-type TrackSource = Awaited<ReturnType<ShelfDeps['songListsRepo']['entries']>>[number]['song']
 
 export const playlistRemoved = defineEvent<{ listId: string; userId: string }>('playlist.removed')
 
@@ -24,6 +24,14 @@ export async function listPlaylists(
 }
 
 export async function getPlaylist(deps: ShelfDeps, userId: string, id: string): Promise<PlaylistDetails> {
+  return (await readPlaylist(deps, userId, id)).playlist
+}
+
+export async function readPlaylist(
+  deps: ShelfDeps,
+  userId: string,
+  id: string,
+): Promise<{ playlist: PlaylistDetails; songs: ReadonlyMap<string, SongRecord> }> {
   return detailsOf(deps, await visiblePlaylist(deps, userId, id))
 }
 
@@ -127,14 +135,17 @@ function summary(playlist: StoredPlaylist): PlaylistSummary {
   }
 }
 
-async function detailsOf(deps: ShelfDeps, playlist: StoredPlaylist): Promise<PlaylistDetails> {
+async function detailsOf(
+  deps: ShelfDeps,
+  playlist: StoredPlaylist,
+): Promise<{ playlist: PlaylistDetails; songs: ReadonlyMap<string, SongRecord> }> {
   const songs =
     media(playlist) === 'music'
-      ? new Map((await deps.songListsRepo.entries(playlist.id)).map((entry) => [entry.entryId, entry.song]))
-      : new Map<string, TrackSource>()
-  const entries = playlist.entries.map((entry) => {
+      ? new Map((await deps.playlistsRepo.songs(playlist.id)).map((entry) => [entry.entryId, entry.song]))
+      : new Map<string, SongRecord>()
+  const entries = playlist.entries.map((entry): PlaylistEntry => {
     const song = songs.get(entry.entryId)
-    if (song) return trackEntry(entry.entryId, song)
+    if (song) return { entryId: entry.entryId, kind: 'track', ...songTrack(song) }
     const video = videoEntry(entry)
     return video ?? { entryId: entry.entryId, kind: 'other' as const, title: entry.item.title }
   })
@@ -142,9 +153,12 @@ async function detailsOf(deps: ShelfDeps, playlist: StoredPlaylist): Promise<Pla
     entry.kind === 'other' || entry.durationSeconds === null ? [] : [entry.durationSeconds],
   )
   return {
-    ...summary(playlist),
-    entries,
-    durationSeconds: duration.length > 0 ? duration.reduce((total, seconds) => total + seconds, 0) : null,
+    playlist: {
+      ...summary(playlist),
+      entries,
+      durationSeconds: duration.length > 0 ? duration.reduce((total, seconds) => total + seconds, 0) : null,
+    },
+    songs,
   }
 }
 
@@ -182,19 +196,5 @@ function videoEntry({ entryId, item }: PlaylistEntryRecord): PlaylistEntry | nul
     posterUrl: imageUrl(item.posterPath, 'w185'),
     backdropUrl: imageUrl(item.backdropPath, 'w780'),
     durationSeconds: item.runtimeTicks ? Math.round(item.runtimeTicks / TICKS_PER_SECOND) : null,
-  }
-}
-
-function trackEntry(entryId: string, song: TrackSource): PlaylistEntry {
-  return {
-    entryId,
-    kind: 'track',
-    mediaKey: song.mediaKey,
-    title: song.title,
-    artists: song.artists,
-    album: song.album ? { mediaKey: song.musicbrainz.albumKey, title: song.album.title } : null,
-    coverUrl: imageUrl(song.coverUrl, 'w500'),
-    durationSeconds: song.durationMs === null ? null : Math.round(song.durationMs / 1000),
-    held: song.held,
   }
 }

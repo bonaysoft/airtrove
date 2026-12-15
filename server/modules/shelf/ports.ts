@@ -75,7 +75,17 @@ export interface PlaylistsRepo {
   append(id: string, itemIds: string[]): Promise<void>
   removeEntry(id: string, entryId: string): Promise<boolean>
   reorder(id: string, entryIds: string[]): Promise<void>
+  rename(id: string, name: string): Promise<void>
+  replace(id: string, itemIds: readonly string[]): Promise<void>
+  songs(id: string): Promise<PlaylistSong[]>
+  holdsSong(userId: string, itemId: string): Promise<boolean>
   findTitleItems(title: PlaylistTitle): Promise<string[]>
+}
+
+export interface PlaylistSong {
+  entryId: string
+  song: SongRecord
+  addedAt: number
 }
 
 export type PlayTitle =
@@ -165,36 +175,13 @@ export interface MemberStateRepo {
   ): Promise<{ rows: MarkedWork[]; total: number }>
   marksOf(userId: string, itemIds: readonly string[]): Promise<Map<string, ItemMark>>
   setFavorite(userId: string, itemId: string, favoritedAt: number | null, now: number): Promise<void>
+  favoriteSongs(
+    userId: string,
+    window: PageWindow | null,
+  ): Promise<{ rows: Array<{ itemId: string; favoritedAt: number }>; total: number }>
   listMarkedTitles(): Promise<Array<{ kind: 'movie' | 'tv'; tmdbId: number }>>
   placesOf(userId: string, itemIds: readonly string[]): Promise<Map<string, BookPlace & { updatedAt: number }>>
   savePlace(userId: string, itemId: string, place: BookPlace, finished: boolean, now: number): Promise<void>
-}
-
-export interface ListEntry {
-  entryId: string
-  song: SongRecord
-  addedAt: number
-}
-
-export interface SongList {
-  id: string
-  name: string
-  createdAt: number
-  updatedAt: number
-}
-
-export interface SongListsRepo {
-  likedSongs(userId: string): Promise<SongList>
-  get(userId: string, id: string): Promise<SongList | null>
-  list(userId: string): Promise<Array<SongList & { songCount: number }>>
-  create(userId: string, name: string): Promise<{ id: string }>
-  rename(id: string, name: string): Promise<void>
-  delete(id: string): Promise<void>
-  entries(listId: string): Promise<ListEntry[]>
-  add(listId: string, itemId: string): Promise<void>
-  remove(listId: string, itemId: string): Promise<boolean>
-  replace(listId: string, itemIds: readonly string[]): Promise<void>
-  has(listId: string, itemIds: readonly string[]): Promise<Set<string>>
 }
 
 export interface MemberRowsRepo {
@@ -220,7 +207,6 @@ export interface Shelf {
   memberStateRepo: MemberStateRepo
   playStateRepo: PlayStateRepo
   bookAnnotationsRepo: BookAnnotationsRepo
-  songListsRepo: SongListsRepo
   listedSongsRepo: ListedSongsRepo
   playlistsRepo: PlaylistsRepo
   collectionsRepo: CollectionsRepo
