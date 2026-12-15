@@ -54,6 +54,19 @@ Feature: Requests
     When an administrator starts a download from that request and the download completes
     Then the request becomes completed
 
+  @requests/fulfilment-failure @unit
+  Scenario: A member can tell when fulfilment fails before the download starts
+    Given an approved request whose fulfilment fails before starting a download
+    When the member checks the request after a failed attempt
+    Then the request shows a failure and explains that the download could not start
+    And a later successful attempt clears the failure
+
+  @requests/fulfilment-failure-message @web
+  Scenario: A member sees a fulfilment failure in their language
+    Given an approved request whose download could not start
+    When the member opens their requests
+    Then the request shows the failure message in their language
+
   @requests/reopens-without-file @unit
   Scenario: A completed request reopens when the library no longer holds what it got
     Given a completed request whose file is removed from the library

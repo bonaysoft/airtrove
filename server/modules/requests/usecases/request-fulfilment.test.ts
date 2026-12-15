@@ -1,4 +1,5 @@
 import type { Env } from '@server/env'
+import { MetadataBusyError } from '@server/kernel/errors'
 import {
   type DownloadRecord,
   DownloadStreamError,
@@ -38,7 +39,7 @@ import {
   scheduleFulfilment,
   settleRequestForDownload,
 } from './request-fulfilment'
-import { createRequest } from './requests'
+import { createRequest, requestStage } from './requests'
 
 vi.mock('@server/modules/metadata', async (original) => ({
   ...(await original<typeof import('@server/modules/metadata')>()),
@@ -309,6 +310,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
   vi.mocked(startStreamingDownload).mockReset()
+  vi.mocked(fulfilSongRequest).mockClear()
 })
 
 describe('automatic fulfilment', () => {
@@ -925,6 +927,79 @@ describe('books got whole [spec: books/get-whole]', () => {
 })
 
 describe('manual fulfilment and retries', () => {
+  it('records an unexpected failure while leaving the request open to retry [spec: requests/fulfilment-failure]', async () => {
+    const { deps, put, record } = createDeps()
+    await put(requestRecord({ mediaKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111' }))
+    const error = new Error('The music source could not resolve the requested track.')
+    vi.mocked(fulfilSongRequest).mockRejectedValueOnce(error).mockRejectedValueOnce(error)
+
+    for (const now of [NOW, NOW + 300_000]) {
+      await expect(fulfilRequest(deps, env, 'request-1', now)).rejects.toBe(error)
+      const failed = (await record('request-1'))!
+      expect(requestStage(failed)).toBe('failed')
+      expect(failed).toMatchObject({ status: 'approved', fulfilmentMessage: 'start-failed', lastSearchedAt: now })
+      expect(failed.nextSearchAt).toBeGreaterThan(now)
+    }
+
+    vi.mocked(fulfilSongRequest).mockImplementationOnce(async (run) => {
+      await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: run.now, nextSearchAt: null })
+      return { kind: 'started', downloadIds: ['song-download'] }
+    })
+    expect((await fulfilRequest(deps, env, 'request-1', NOW + 600_000)).kind).toBe('started')
+    expect(await record('request-1')).toMatchObject({ fulfilment: null, fulfilmentMessage: null })
+  })
+
+  it('replaces an old waiting reason when a scheduled attempt fails', async () => {
+    const { deps, put, record } = createDeps()
+    await put(
+      requestRecord({
+        mediaKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111',
+        fulfilment: 'waiting',
+        fulfilmentMessage: 'no-release',
+        nextSearchAt: NOW,
+      }),
+    )
+    vi.mocked(fulfilSongRequest).mockRejectedValueOnce(new Error('Source unavailable.'))
+
+    await fulfilDueRequests(deps, env, NOW)
+
+    expect(await record('request-1')).toMatchObject({ fulfilment: 'failed', fulfilmentMessage: 'start-failed' })
+  })
+
+  it('preserves the waiting reason when a scheduled attempt hits the metadata cooldown', async () => {
+    const { deps, put, record } = createDeps()
+    await put(
+      requestRecord({
+        mediaKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111',
+        fulfilment: 'waiting',
+        fulfilmentMessage: 'no-release',
+        nextSearchAt: NOW,
+      }),
+    )
+    vi.mocked(fulfilSongRequest).mockRejectedValueOnce(new MetadataBusyError(60))
+
+    await fulfilDueRequests(deps, env, NOW)
+
+    const waiting = (await record('request-1'))!
+    expect(waiting).toMatchObject({ fulfilment: 'waiting', fulfilmentMessage: 'no-release' })
+    expect(waiting.nextSearchAt).toBeGreaterThan(NOW)
+  })
+
+  it('leaves metadata cooldowns and newer request state alone', async () => {
+    const { deps, put, record, requestsRepo } = createDeps()
+    await put(requestRecord({ mediaKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111' }))
+    vi.mocked(fulfilSongRequest).mockRejectedValueOnce(new MetadataBusyError(60))
+    await expect(fulfilRequest(deps, env, 'request-1')).rejects.toBeInstanceOf(MetadataBusyError)
+    expect(await record('request-1')).toMatchObject({ fulfilment: null, fulfilmentMessage: null })
+
+    vi.mocked(fulfilSongRequest).mockImplementationOnce(async () => {
+      await requestsRepo.transition('request-1', 'approved', { status: 'completed' }, NOW + 1)
+      throw new Error('The earlier attempt failed.')
+    })
+    await expect(fulfilRequest(deps, env, 'request-1')).rejects.toThrow('The earlier attempt failed.')
+    expect(await record('request-1')).toMatchObject({ status: 'completed', fulfilment: null, fulfilmentMessage: null })
+  })
+
   it('searches again now when the requester retries a waiting request', async () => {
     const { deps, put, searches } = createDeps()
     await put(requestRecord({ fulfilment: 'waiting', fulfilmentMessage: 'no-release', nextSearchAt: NOW + DAY }))

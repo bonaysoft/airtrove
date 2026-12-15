@@ -107,9 +107,9 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
       Object.assign(row, patch, { updatedAt: now })
       return toRow(row)
     },
-    async setFulfilment(id, { fulfilmentDetail, ...patch }, now) {
+    async setFulfilment(id, { fulfilmentDetail, ...patch }, now, expectedUpdatedAt) {
       const row = rows.get(id)
-      if (row && row.deletedAt === null)
+      if (row && row.deletedAt === null && (expectedUpdatedAt === undefined || row.updatedAt === expectedUpdatedAt))
         Object.assign(row, patch, { fulfilmentDetail: fulfilmentDetail ?? null, updatedAt: now })
     },
     async withdrawForSubscription(subscriptionId, now) {

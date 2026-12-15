@@ -4,6 +4,7 @@ import type { RequestSummary } from '@shared/types/requests'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { beforeEach, describe, expect, it } from 'vitest'
+import i18n from '@/i18n'
 import { globalSearchHandler } from '@/test/global-search'
 import { server } from '@/test/msw'
 import { renderApp } from '@/test/render-app'
@@ -16,7 +17,7 @@ function stageOf(item: RequestSummary): RequestSummary['stage'] {
   if (item.status === 'pending' || item.status === 'rejected') return item.status
   if (item.download && !terminal.has(item.download.status)) return 'downloading'
   if (item.status === 'completed') return 'completed'
-  if (item.download?.status === 'failed') return 'failed'
+  if (item.download?.status === 'failed' || item.stage === 'failed') return 'failed'
   return item.fulfilmentMessage ? 'waiting' : 'searching'
 }
 
@@ -406,6 +407,34 @@ describe('requests', () => {
       expect(downloaded).toEqual([{ resourceRef: pickedRef, storageId: STORAGE_ID, requestId: 'request-waiting' }]),
     )
     expect(await screen.findByText('Download started. The request completes when it finishes.')).toBeInTheDocument()
+  })
+
+  it('shows a failed song request in the member’s language [spec: requests/fulfilment-failure-message]', async () => {
+    server.use(http.put('/api/account/interface-language', () => new HttpResponse(null, { status: 204 })))
+    serveRequests([
+      requestFixture({
+        kind: 'music',
+        mediaKey: 'musicbrainz:recording:11111111-1111-4111-8111-111111111111',
+        title: '一首歌',
+        status: 'approved',
+        stage: 'failed',
+        fulfilmentMessage: 'start-failed',
+      }),
+    ]).as('user')
+    const previous = localStorage.getItem('language')
+    localStorage.setItem('language', 'zh-CN')
+    await i18n.changeLanguage('zh-CN')
+    const view = renderApp('/requests', { role: 'user' })
+    try {
+      const card = await screen.findByRole('listitem', { name: '一首歌' })
+      expect(await within(card).findByText('下载没能开始')).toBeInTheDocument()
+      expect(within(card).getByText('获取失败')).toBeInTheDocument()
+    } finally {
+      view.unmount()
+      if (previous === null) localStorage.removeItem('language')
+      else localStorage.setItem('language', previous)
+      await i18n.changeLanguage('en-US')
+    }
   })
 
   it('offers no release search for a request the music sources fetch instead', async () => {

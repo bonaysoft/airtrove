@@ -29,7 +29,7 @@ export function createRequestsRepo(rows: RequestRows, items: RequestItems): Requ
       return { items: await withItems(page.items), total: page.total }
     },
     transition: async (id, from, patch, now) => one(await rows.transition(id, from, patch, now)),
-    setFulfilment: (id, patch, now) => rows.setFulfilment(id, patch, now),
+    setFulfilment: (id, patch, now, expectedUpdatedAt) => rows.setFulfilment(id, patch, now, expectedUpdatedAt),
     withdrawForSubscription: (subscriptionId, now) => rows.withdrawForSubscription(subscriptionId, now),
     withdrawForMember: (userId, now) => rows.withdrawForMember(userId, now),
     adoptForSubscription: (subscriptionId, requestIds, now) =>

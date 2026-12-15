@@ -92,7 +92,7 @@ export interface RequestRows {
     patch: { status: RequestStatus; rejectionReason?: string | null },
     now: number,
   ): Promise<RequestRow | null>
-  setFulfilment(id: string, patch: RequestFulfilmentPatch, now: number): Promise<void>
+  setFulfilment(id: string, patch: RequestFulfilmentPatch, now: number, expectedUpdatedAt?: number): Promise<void>
   withdrawForSubscription(subscriptionId: string, now: number): Promise<string[]>
   withdrawForMember(userId: string, now: number): Promise<string[]>
   adoptForSubscription(subscriptionId: string, requestIds: readonly string[], now: number): Promise<void>
@@ -126,7 +126,7 @@ export interface RequestsRepo {
     patch: { status: RequestStatus; rejectionReason?: string | null },
     now: number,
   ): Promise<RequestRecord | null>
-  setFulfilment(id: string, patch: RequestFulfilmentPatch, now: number): Promise<void>
+  setFulfilment(id: string, patch: RequestFulfilmentPatch, now: number, expectedUpdatedAt?: number): Promise<void>
   withdrawForSubscription(subscriptionId: string, now: number): Promise<string[]>
   withdrawForMember(userId: string, now: number): Promise<string[]>
   adoptForSubscription(subscriptionId: string, requestIds: readonly string[], now: number): Promise<void>

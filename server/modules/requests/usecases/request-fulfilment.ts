@@ -1,5 +1,5 @@
 import type { Env } from '@server/env'
-import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
+import { MetadataBusyError, ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import type { SearchPlan } from '@server/modules/acquisition'
 import {
   type DownloadRecord,
@@ -100,16 +100,30 @@ export async function fulfilRequest(
 ): Promise<FulfilmentOutcome> {
   const request = await deps.requestsRepo.get(requestId)
   if (!request || (request.status !== 'approved' && request.status !== 'completed')) return { kind: 'skipped' }
-  const run = await createRun(deps, env, request, now)
-  const kind = kindOfRequest(deps.mediaKinds.request, request)
+  let run: FulfilmentRun | undefined
   try {
+    run = await createRun(deps, env, request, now)
+    const kind = kindOfRequest(deps.mediaKinds.request, request)
     if (request.status === 'completed') return await kind.followUp(run)
     if (await run.completeIfHeld()) return { kind: 'skipped' }
     return await kind.fulfil(run)
   } catch (error) {
     const failure = failureOf(error)
-    if (!failure) throw error
-    return run.settle(failure, now + Math.min(run.interval, START_RETRY_MS))
+    if (failure && run) return run.settle(failure, now + Math.min(run.interval, START_RETRY_MS))
+    if (request.status === 'approved' && !(error instanceof MetadataBusyError)) {
+      await deps.requestsRepo.setFulfilment(
+        request.id,
+        {
+          fulfilment: 'failed',
+          fulfilmentMessage: 'start-failed',
+          lastSearchedAt: now,
+          nextSearchAt: now + START_RETRY_MS,
+        },
+        now,
+        request.updatedAt,
+      )
+    }
+    throw error
   }
 }
 
@@ -126,6 +140,7 @@ export async function fulfilDueRequests(deps: Deps, env: Env, now = Date.now()):
           message: error instanceof Error ? error.message : String(error),
         }),
       )
+      if (request.status === 'approved' && !(error instanceof MetadataBusyError)) continue
       await deps.requestsRepo.setFulfilment(
         request.id,
         {
@@ -135,6 +150,7 @@ export async function fulfilDueRequests(deps: Deps, env: Env, now = Date.now()):
           nextSearchAt: now + START_RETRY_MS,
         },
         now,
+        request.updatedAt,
       )
     }
   }

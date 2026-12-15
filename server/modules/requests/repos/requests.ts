@@ -134,7 +134,7 @@ export function createRequestRows(db: Db): RequestRows {
       return rows[0] ? get(rows[0].id) : null
     },
 
-    async setFulfilment(id, { fulfilmentDetail, ...patch }, now) {
+    async setFulfilment(id, { fulfilmentDetail, ...patch }, now, expectedUpdatedAt) {
       await db
         .update(requests)
         .set({
@@ -143,7 +143,13 @@ export function createRequestRows(db: Db): RequestRows {
           fulfilmentRejectionsJson: fulfilmentDetail ? JSON.stringify(fulfilmentDetail.rejections) : null,
           updatedAt: now,
         })
-        .where(and(eq(requests.id, id), isNull(requests.deletedAt)))
+        .where(
+          and(
+            eq(requests.id, id),
+            isNull(requests.deletedAt),
+            expectedUpdatedAt === undefined ? undefined : eq(requests.updatedAt, expectedUpdatedAt),
+          ),
+        )
     },
 
     async withdrawForSubscription(subscriptionId, now) {
