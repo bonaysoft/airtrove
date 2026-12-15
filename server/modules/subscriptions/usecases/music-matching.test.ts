@@ -39,20 +39,22 @@ function fixture(
   tracks: SongRecord[],
   answer: (query: MusicIdQuery) => Answer | Promise<never>,
   provider: (title: string) => ProviderMatch | Promise<never> = () => null,
+  match: (queries: MusicIdQuery[]) => Promise<Answer[]> = (queries) =>
+    Promise.all(queries.map(async (query) => answer(query))),
 ) {
   const listToMatch = vi.fn(async () => tracks)
   const setMatch = vi.fn(async () => undefined)
   const resumeFiling = vi.fn(async () => undefined)
   const providerMatch = vi.fn(async (input: { title: string }) => provider(input.title))
-  const match = vi.fn(async (queries: MusicIdQuery[]) => Promise.all(queries.map(async (query) => answer(query))))
+  const matchMock = vi.fn(match)
   const deps = {
     songsRepo: { setMatch },
     listedSongsRepo: { listToMatch },
-    musicIds: { match },
+    musicIds: { match: matchMock },
     downloadUploadsRepo: { resumeFiling },
     musicProvider: { match: providerMatch },
   } as unknown as Deps
-  return { deps, listToMatch, setMatch, match, providerMatch, resumeFiling }
+  return { deps, listToMatch, setMatch, match: matchMock, providerMatch, resumeFiling }
 }
 
 const checked = (songKey: string | null, albumKey: string | null) => [
@@ -139,6 +141,43 @@ describe('matchMusicTracks [spec: music/playlists/songs-identified, music/playli
     await expect(matchMusicTracks(f.deps, NOW)).rejects.toBeInstanceOf(MetadataBusyError)
     expect(f.match).toHaveBeenCalledOnce()
     expect(f.setMatch).not.toHaveBeenCalled()
+  })
+
+  it('records every song AirMeta answered before a batch slower than its read timeout was dropped [spec: music/playlists/songs-identified]', async () => {
+    const tracks = Array.from({ length: 12 }, (_, index) => song(String(index), `Song ${index}`))
+    const f = fixture(
+      tracks,
+      () => undefined,
+      () => null,
+      (queries) =>
+        queries.length === tracks.length
+          ? Promise.resolve(queries.map(() => undefined))
+          : Promise.resolve(queries.map(() => identified('am-song', 'am-album'))),
+    )
+
+    expect(await matchMusicTracks(f.deps, NOW)).toEqual({ matched: 12, notFound: 0 })
+    expect(f.match.mock.calls.length).toBeGreaterThan(1)
+    expect(f.match.mock.calls.flatMap(([queries]) => queries as MusicIdQuery[])).toHaveLength(12)
+    expect(f.setMatch).toHaveBeenCalledTimes(12)
+  })
+
+  it('keeps the songs one chunk answered when a later chunk is dropped, leaving them due again', async () => {
+    const tracks = Array.from({ length: 12 }, (_, index) => song(String(index), `Song ${index}`))
+    let calls = 0
+    const f = fixture(
+      tracks,
+      () => undefined,
+      () => null,
+      (queries) => {
+        calls += 1
+        return Promise.resolve(
+          calls === 2 ? queries.map(() => undefined) : queries.map(() => identified('am-song', 'am-album')),
+        )
+      },
+    )
+
+    expect(await matchMusicTracks(f.deps, NOW)).toEqual({ matched: 10, notFound: 0 })
+    expect(f.setMatch).toHaveBeenCalledTimes(10)
   })
 
   it('asks AirMeta by title for a song from a service it does not catalog', async () => {

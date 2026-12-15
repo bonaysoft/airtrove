@@ -4,9 +4,13 @@ import { airMetaKey } from '@shared/media-key'
 import type { Deps } from './deps'
 
 const MATCH_BATCH = 50
+const MATCH_CHUNK = 10
 const RECHECK_AFTER_MS = 7 * 24 * 60 * 60 * 1000
 
 type Identified = { song: string; album: string } | null
+type MusicIds = NonNullable<Deps['musicIds']>
+type MusicIdQuery = Parameters<MusicIds['match']>[0][number]
+type MusicIdAnswer = Awaited<ReturnType<MusicIds['match']>>[number]
 
 export async function matchMusicTracks(
   deps: Deps,
@@ -15,28 +19,20 @@ export async function matchMusicTracks(
 ): Promise<{ matched: number; notFound: number }> {
   const tracks = await deps.listedSongsRepo.listToMatch(now.getTime() - RECHECK_AFTER_MS, limit)
   if (tracks.length === 0) return { matched: 0, notFound: 0 }
-  const byId = deps.musicIds
-    ? await deps.musicIds
-        .match(
-          tracks.flatMap((track) =>
-            isCatalog(track.provider)
-              ? [
-                  {
-                    source: track.provider,
-                    type: 'track' as const,
-                    id: track.externalId,
-                    title: track.title,
-                    ...(track.artists[0] ? { artist: track.artists[0] } : {}),
-                  },
-                ]
-              : [],
-          ),
-        )
-        .catch((error: unknown) => {
-          if (error instanceof MetadataBusyError) throw error
-          return []
-        })
-    : []
+  const queries = tracks.flatMap((track) =>
+    isCatalog(track.provider)
+      ? [
+          {
+            source: track.provider,
+            type: 'track' as const,
+            id: track.externalId,
+            title: track.title,
+            ...(track.artists[0] ? { artist: track.artists[0] } : {}),
+          },
+        ]
+      : [],
+  )
+  const byId = deps.musicIds ? await matchCatalog(deps.musicIds, queries) : []
   const answers = new Map<string, Identified | undefined>()
   let position = 0
   for (const track of tracks) {
@@ -86,6 +82,26 @@ export async function matchMusicTracks(
   }
   await deps.downloadUploadsRepo?.resumeFiling(matchedKeys)
   return { matched, notFound }
+}
+
+async function matchCatalog(musicIds: MusicIds, queries: MusicIdQuery[]): Promise<MusicIdAnswer[]> {
+  const chunks = queries.length === 0 ? [[]] : chunked(queries, MATCH_CHUNK)
+  const answers: MusicIdAnswer[] = []
+  for (const chunk of chunks) {
+    try {
+      answers.push(...(await musicIds.match(chunk)))
+    } catch (error: unknown) {
+      if (error instanceof MetadataBusyError) throw error
+      answers.push(...chunk.map(() => undefined))
+    }
+  }
+  return answers
+}
+
+function chunked<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = []
+  for (let start = 0; start < items.length; start += size) chunks.push(items.slice(start, start + size))
+  return chunks
 }
 
 function isCatalog(provider: string): provider is MusicCatalogSource {
