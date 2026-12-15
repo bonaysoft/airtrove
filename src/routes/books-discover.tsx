@@ -65,7 +65,6 @@ type BookList =
 export function BooksDiscoverPage() {
   const { t, i18n } = useTranslation()
   const [params, setParams] = useSearchParams()
-  const query = params.get('q')?.trim() ?? ''
   const subject = pick(params.get('subject'), ['', ...SUBJECT_KEYS], '')
   const charts = isChineseLanguage(i18n.language) ? CHARTS : (['trending'] as const)
   const chart: BookChart | '' = subject ? '' : pick(params.get('chart'), ['', ...charts], '')
@@ -93,7 +92,6 @@ export function BooksDiscoverPage() {
     )
   }
 
-  if (query) return <BookSearchResults query={query} />
   const list: BookList = subject
     ? { kind: 'subject', subject }
     : chart === 'douban-top250' || chart === 'douban-new'
@@ -367,45 +365,6 @@ function BookListGrid({ list, language }: { list: BookList; language: string }) 
       <div ref={sentinel} className="flex min-h-10 items-center justify-center pb-10 text-[13px] text-ink-3">
         {isFetchingNextPage ? t('loadingMore') : null}
       </div>
-    </>
-  )
-}
-
-function BookSearchResults({ query }: { query: string }) {
-  const { t } = useTranslation()
-  const held = useHeldBooks()
-  const search = useBookSearch(query, { mode: 'trending', period: 'weekly', pageSize: PAGE_SIZE })
-  const items = search.data?.pages.flatMap((page) => page.results) ?? []
-  const sentinel = useRef<HTMLDivElement | null>(null)
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = search
-
-  useEffect(() => {
-    const node = sentinel.current
-    if (!node || !hasNextPage) return
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting) && !isFetchingNextPage) void fetchNextPage()
-    })
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage])
-
-  return (
-    <>
-      <BooksHeader tab="discover" />
-      <FilterBar>
-        <span className="font-semibold text-[15px] text-ink">{t('musicSearchResults', { query })}</span>
-      </FilterBar>
-      {search.isPending ? <PosterGridSkeleton /> : null}
-      {search.error ? <EmptyList>{t('bookDiscoverFailed')}</EmptyList> : null}
-      {search.data && items.length === 0 ? <EmptyList>{t('bookDiscoverEmpty')}</EmptyList> : null}
-      {items.length > 0 ? (
-        <PosterGrid label={t('filmsTabDiscover')}>
-          {items.map((item) => (
-            <DiscoverPoster key={item.mediaKey} item={item} held={held} />
-          ))}
-        </PosterGrid>
-      ) : null}
-      <div ref={sentinel} aria-hidden="true" className="h-px" />
     </>
   )
 }

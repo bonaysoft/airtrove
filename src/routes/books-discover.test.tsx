@@ -117,6 +117,15 @@ async function interfaceLanguage(language: 'en-US' | 'zh-CN') {
 }
 
 describe('Books → Discover', () => {
+  it('shows its lists, not a results view of its own, when its address carries a search [spec: search/palette-only]', async () => {
+    await interfaceLanguage('en-US')
+    serveLists()
+    renderApp('/books/discover?q=dune', { role: 'user' })
+
+    expect(await screen.findByRole('region', { name: 'Trending on Open Library' })).toBeInTheDocument()
+    expect(screen.queryByText('Results for “dune”')).toBeNull()
+  })
+
   it("shows Open Library's trending books first, what the member is reading and each subject as rails, without Douban's lists in English [spec: books/discover-rails-and-grid]", async () => {
     await interfaceLanguage('en-US')
     serveLists()

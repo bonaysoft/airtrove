@@ -8,6 +8,12 @@ Feature: Global search
     Then the search palette opens
     And Escape closes it
 
+  @search/palette-only @web
+  Scenario: Searching is done in the search palette only
+    Given a member on the music or books pages
+    Then no page sends them to a search field of its own
+    And an address that carries a search opens the page itself, not a results view only the address reaches
+
   @search/grouped-results @web
   Scenario: Results are grouped by kind with counts
     Given the search palette is open
