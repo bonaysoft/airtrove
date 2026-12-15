@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { dateLocale } from '@/components/requests/request-status'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
@@ -169,13 +170,12 @@ function MusicSourceRow({
   return (
     <section aria-label={title} className="rounded-[14px] bg-glass px-5 py-[18px]">
       <div className="flex flex-wrap items-center gap-3.5">
-        {item.avatarUrl ? (
-          <img src={item.avatarUrl} alt="" className="size-10 shrink-0 rounded-full object-cover" />
-        ) : (
-          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-glass-hover text-ink-2">
+        <Avatar size="lg">
+          {item.avatarUrl ? <AvatarImage src={item.avatarUrl} alt="" referrerPolicy="no-referrer" /> : null}
+          <AvatarFallback className="bg-glass-hover text-ink-2">
             <Music2 className="size-[18px]" aria-hidden="true" />
-          </span>
-        )}
+          </AvatarFallback>
+        </Avatar>
         <div className="min-w-0 flex-1">
           <b className="block truncate font-semibold text-[15px] text-ink">{title}</b>
           <small className="block truncate text-[13px] text-ink-3">{item.displayName || item.externalAccountId}</small>

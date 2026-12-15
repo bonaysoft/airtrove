@@ -1,3 +1,4 @@
+import { accountAvatar } from '../account-avatar'
 import { accountFromCookies, decodeCookie, finishMusicWebLogin, webAccount } from '../music-web-session'
 import { wechatQrUrl, wechatSignIn } from '../wechat-sign-in'
 
@@ -27,11 +28,15 @@ export const kuwoAuth = wechatSignIn(
       COOKIE_NAMES,
       'wapi.kuwo.cn',
       id,
-      fields.get('uname') ?? fields.get('username') ?? '',
+      fields.get('uname3')?.trim() || fields.get('uname')?.trim() || fields.get('username')?.trim() || '',
     )
     const account = webAccount(credentials)
     return account && (credentials?.cookies.sid || credentials?.cookies.websid)
-      ? { status: 'connected', credentials, account }
+      ? {
+          status: 'connected',
+          credentials,
+          account: { ...account, avatarUrl: accountAvatar(fields.get('pic3'), ['kuwo.cn', 'qlogo.cn']) },
+        }
       : { status: 'expired' }
   },
 )

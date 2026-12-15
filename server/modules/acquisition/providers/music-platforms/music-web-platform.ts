@@ -135,6 +135,7 @@ export function musicWebPlatform(
   title: string,
   accountAuth: MusicPlatformAuth,
   resolveFull: WebResolve,
+  readAccount = webAccount,
 ): MusicPlatform {
   return {
     id,
@@ -156,7 +157,7 @@ export function musicWebPlatform(
         listPlaylists: async () => [],
         listTracks: async () => [],
         getReleases: async () => [],
-        account: async () => webAccount(credentials),
+        account: async () => readAccount(credentials),
         checkTrackAvailability: async (trackIds) => {
           const results: MusicTrackAvailabilityCheckResult['results'] = new Map()
           for (const trackId of new Set(trackIds)) {

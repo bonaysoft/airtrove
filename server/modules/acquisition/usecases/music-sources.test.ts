@@ -2,7 +2,7 @@ import type { Env } from '@server/env'
 import { encryptConnectorCredentials } from '@server/modules/platform/domain/connector-credentials'
 import { memorySongAvailability, memorySongs } from '@server/test-support/memory-music'
 import { describe, expect, it, vi } from 'vitest'
-import type { MusicSourceRecord, MusicTrackAvailabilityCheckResult } from '../ports'
+import type { ConnectedMusicAccount, MusicSourceRecord, MusicTrackAvailabilityCheckResult } from '../ports'
 import type { Deps } from './deps'
 import {
   checkMusicSourceHealth,
@@ -38,14 +38,15 @@ async function sourceRecord(overrides: Partial<MusicSourceRecord> = {}): Promise
 function fixture(
   source: MusicSourceRecord | null,
   session: {
-    account?: () => Promise<unknown>
+    account?: () => Promise<ConnectedMusicAccount | null>
     membershipExpired?: () => Promise<boolean>
     checkTrackAvailability?: (ids: string[]) => Promise<MusicTrackAvailabilityCheckResult>
   } = {},
 ) {
   const opened: unknown[] = []
-  const update = vi.fn(async (_id: string, patch: Partial<MusicSourceRecord>) =>
-    source ? { ...source, ...patch } : null,
+  const update = vi.fn(
+    async (_id: string, patch: Partial<MusicSourceRecord>, _now: number, _expectedCredentials?: string) =>
+      source ? { ...source, ...patch } : null,
   )
   const songs = memorySongs(
     ['t1', 't2', 'unlisted'].map((id) => ({ id, provider: 'netease', externalId: `remote-${id}`, title: id })),
@@ -76,7 +77,9 @@ function fixture(
           open: (credentials: unknown) => {
             opened.push(credentials)
             return {
-              account: session.account ?? (async () => ({ externalAccountId: '7' })),
+              account:
+                session.account ??
+                (async () => ({ externalAccountId: '7', displayName: 'Household VIP', avatarUrl: null })),
               membershipExpired: session.membershipExpired,
               checkTrackAvailability: session.checkTrackAvailability ?? vi.fn(),
             }
@@ -142,6 +145,7 @@ describe('music sources', () => {
       'source-1',
       expect.objectContaining({ status: 'reauth_required', healthCheckedAt: expect.any(Number) }),
       expect.any(Number),
+      expect.any(String),
     )
 
     const unreachable = fixture(await sourceRecord(), {
@@ -155,6 +159,36 @@ describe('music sources', () => {
     })
 
     await expect(checkMusicSourceHealth(fixture(null).deps, env, 'missing')).rejects.toThrow('not found')
+  })
+
+  it('refreshes the displayed account profile [spec: music/get/source-account-profile]', async () => {
+    const source = await sourceRecord()
+    const profile = {
+      externalAccountId: source.externalAccountId,
+      displayName: 'Listener',
+      avatarUrl: 'https://img.test/avatar',
+    }
+    const f = fixture(source, { account: async () => profile })
+    await checkMusicSourceHealth(f.deps, env, source.id)
+    expect(f.update.mock.calls[0]?.[1]).toMatchObject({
+      displayName: profile.displayName,
+      avatarUrl: profile.avatarUrl,
+      status: 'connected',
+    })
+    expect(f.update.mock.calls[0]?.[3]).toBe(source.credentialsEncrypted)
+
+    const withoutAvatar = fixture(
+      { ...source, avatarUrl: profile.avatarUrl },
+      {
+        account: async () => ({ ...profile, avatarUrl: null }),
+      },
+    )
+    await checkMusicSourceHealth(withoutAvatar.deps, env, source.id)
+    expect(withoutAvatar.update.mock.calls[0]?.[1].avatarUrl).toBe(profile.avatarUrl)
+
+    const differentAccount = fixture(source, { account: async () => ({ ...profile, externalAccountId: '99' }) })
+    await checkMusicSourceHealth(differentAccount.deps, env, source.id)
+    expect(differentAccount.update.mock.calls[0]?.[1]).not.toHaveProperty('displayName')
   })
 })
 

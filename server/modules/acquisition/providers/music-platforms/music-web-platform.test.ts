@@ -47,7 +47,7 @@ describe('Kugou [spec: music/get/kugou-music-source]', () => {
         new Response(null, {
           headers: {
             'Set-Cookie':
-              'KuGoo=KugooID=42&t=fake-session&NickName=Kugou%20listener; Domain=.kugou.com; Path=/; Secure',
+              'KuGoo=KugooID=42&t=fake-session&NickName=%u97F3%u4E50%20listener&Pic=20261215test.jpg; Domain=.kugou.com; Path=/; Secure',
           },
         }),
       )
@@ -62,9 +62,26 @@ describe('Kugou [spec: music/get/kugou-music-source]', () => {
     )
     await expect(auth?.continue(result.state, { action: 'poll', input: {} })).resolves.toMatchObject({
       status: 'connected',
-      account: { externalAccountId: '42', displayName: 'Kugou listener' },
+      account: {
+        externalAccountId: '42',
+        displayName: '音乐 listener',
+        avatarUrl: 'https://imgessl.kugou.com/kugouicon/165/20261215/20261215test.jpg',
+      },
     })
     expect(new URL(String(fetch.mock.calls[3]?.[0])).searchParams.get('code')).toBe('fake-code')
+  })
+
+  it('reads the nickname and avatar from a saved Kugou session', async () => {
+    const cookies = {
+      KuGoo: 'KugooID=42&t=fake-session&NickName=%u0034%u0032&Pic=http%3A%2F%2Fimge.kugou.com%2Fkugouicon%2Ftest.jpg',
+    }
+    await expect(
+      kugouMusicPlatform.open({ ...KUGOU_ACCOUNT, name: '%u0034%u0032', cookies }).account(),
+    ).resolves.toEqual({
+      externalAccountId: '42',
+      displayName: '42',
+      avatarUrl: 'https://imge.kugou.com/kugouicon/test.jpg',
+    })
   })
 
   it.each([
@@ -226,7 +243,9 @@ describe('Kuwo [spec: music/get/kuwo-music-source]', () => {
           headers: [
             ['Set-Cookie', 'userid=42; Domain=.kuwo.cn; Path=/; Secure'],
             ['Set-Cookie', 'websid=fake-session; Domain=.kuwo.cn; Path=/; Secure'],
-            ['Set-Cookie', 'uname=Kuwo%20listener; Domain=.kuwo.cn; Path=/; Secure'],
+            ['Set-Cookie', 'username=42; Domain=.kuwo.cn; Path=/; Secure'],
+            ['Set-Cookie', 'uname3=Kuwo%20listener; Domain=.kuwo.cn; Path=/; Secure'],
+            ['Set-Cookie', 'pic3=https%3A%2F%2Fthirdwx.qlogo.cn%2Ftest%2F132; Domain=.kuwo.cn; Path=/; Secure'],
           ],
         }),
       )
@@ -236,8 +255,12 @@ describe('Kuwo [spec: music/get/kuwo-music-source]', () => {
     if (result?.status !== 'pending') throw new Error('Expected a pending sign-in.')
     await expect(auth?.continue(result.state, { action: 'poll', input: {} })).resolves.toEqual({
       status: 'connected',
-      credentials: { ...KUWO_ACCOUNT, cookies: { ...KUWO_ACCOUNT.cookies, uname: 'Kuwo%20listener' } },
-      account: { externalAccountId: '42', displayName: 'Kuwo listener', avatarUrl: null },
+      credentials: { ...KUWO_ACCOUNT, cookies: { ...KUWO_ACCOUNT.cookies, username: '42' } },
+      account: {
+        externalAccountId: '42',
+        displayName: 'Kuwo listener',
+        avatarUrl: 'https://thirdwx.qlogo.cn/test/132',
+      },
     })
     expect(String(fetch.mock.calls[3]?.[0])).toBe('https://i.kuwo.cn/US_NEW/kuwo/login_by_weixin_web?code=fake-code')
     expect(new Headers(fetch.mock.calls[3]?.[1]?.headers).get('cookie')).toBe('JSESSIONID=temporary')

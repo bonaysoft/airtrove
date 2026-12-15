@@ -206,6 +206,13 @@ Feature: Getting music
     Then the account can be used to request the complete file for a confirmed Kuwo track ID
     And a truncated file is skipped
 
+  @music/get/source-account-profile @unit
+  Scenario: An administrator can identify the account connected to a music source
+    Given an administrator has connected a music source
+    When the service supplies an account nickname and avatar at sign-in or during a connection check
+    Then Music sources shows the nickname and avatar for that account
+    And a missing avatar does not prevent sign-in
+
   @music/get/album-sources-in-order @unit
   Scenario: The music sources fill only the album tracks the indexers did not supply
     Given a requested album and several configured music sources

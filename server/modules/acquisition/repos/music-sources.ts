@@ -68,12 +68,18 @@ export function createMusicSourcesRepo(db: Db): MusicSourcesRepo {
       return saved
     },
 
-    async update(id, patch, now) {
+    async update(id, patch, now, expectedCredentials) {
       const { enabled, ...rest } = patch
       const rows = await db
         .update(musicSources)
         .set({ ...rest, ...(enabled === undefined ? {} : { isEnabled: enabled }), updatedAt: now })
-        .where(and(eq(musicSources.id, id), live))
+        .where(
+          and(
+            eq(musicSources.id, id),
+            live,
+            expectedCredentials === undefined ? undefined : eq(musicSources.credentialsEncrypted, expectedCredentials),
+          ),
+        )
         .returning()
       return rows[0] ? toRecord(rows[0]) : null
     },

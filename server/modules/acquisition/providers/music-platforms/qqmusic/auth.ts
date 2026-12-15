@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MusicResourceUnavailableError } from '../../../ports'
+import { accountAvatar } from '../account-avatar'
 import { wechatQrUrl, wechatSignIn } from '../wechat-sign-in'
 import {
   exchangeQqMusicWechatCode,
@@ -12,7 +13,7 @@ import {
 const QQ_MUSIC_WECHAT_APP = 'wx48db31d50e334801'
 
 const loginFields = z.record(z.string(), z.unknown())
-const profileResult = z.object({ info: z.object({ nick: z.string().trim().min(1) }) })
+const profileResult = z.object({ info: z.object({ nick: z.string().trim().min(1), logo: z.unknown().optional() }) })
 
 function normalizeMusicId(value: unknown): string | undefined {
   if (typeof value !== 'string' && !(typeof value === 'number' && Number.isSafeInteger(value))) return undefined
@@ -26,7 +27,12 @@ export async function readQqMusicAccount(account: QqMusicCredentials | null) {
       await qqMusicCall('music.UserInfo.userInfoServer', 'GetLoginUserInfo', {}, account),
     )
     if (!result.success) throw new Error('QQ Music returned an unexpected account profile.')
-    return { externalAccountId: account.musicId, displayName: result.data.info.nick, avatarUrl: null }
+    const { nick, logo } = result.data.info
+    return {
+      externalAccountId: account.musicId,
+      displayName: nick,
+      avatarUrl: accountAvatar(logo, ['qq.com', 'qlogo.cn']),
+    }
   } catch (error) {
     if (error instanceof MusicResourceUnavailableError && error.availability.reason === 'authentication_required') {
       return null

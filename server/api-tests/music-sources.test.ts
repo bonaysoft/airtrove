@@ -30,6 +30,13 @@ describe('music sources repository in D1', () => {
       updatedAt: 3_000,
     })
 
+    const lateProfile = { displayName: 'Previous listener', avatarUrl: 'https://img.test/previous' }
+    expect(await repo.update(first.id, lateProfile, 3_100, first.credentialsEncrypted)).toBeNull()
+    expect(await repo.get(first.id)).toEqual(again)
+
+    const profile = { displayName: 'Current listener', avatarUrl: 'https://img.test/current' }
+    expect(await repo.update(first.id, profile, 3_200, again.credentialsEncrypted)).toMatchObject(profile)
+
     expect(await repo.update(first.id, { enabled: false, priority: 4 }, 4_000)).toMatchObject({
       enabled: false,
       priority: 4,

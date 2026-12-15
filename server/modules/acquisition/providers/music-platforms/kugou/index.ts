@@ -7,7 +7,7 @@ import {
   webMusicUnavailable,
 } from '../music-web-platform'
 import type { MusicWebCredentials } from '../music-web-session'
-import { kugouAuth } from './auth'
+import { kugouAuth, readKugouAccount } from './auth'
 
 const ORIGIN = 'https://www.kugou.com'
 const NAME = 'Kugou'
@@ -54,4 +54,4 @@ async function resolveKugou(account: MusicWebCredentials, trackId: string, durat
   return musicWebAudio(url, NAME, ORIGIN, (length) => length === filesize)
 }
 
-export const kugouMusicPlatform = musicWebPlatform('kugou', NAME, kugouAuth, resolveKugou)
+export const kugouMusicPlatform = musicWebPlatform('kugou', NAME, kugouAuth, resolveKugou, readKugouAccount)

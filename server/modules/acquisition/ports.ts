@@ -356,8 +356,14 @@ export interface MusicSourcesRepo {
   }): Promise<MusicSourceRecord>
   update(
     id: string,
-    patch: Partial<Pick<MusicSourceRecord, 'enabled' | 'priority' | 'status' | 'healthMessage' | 'healthCheckedAt'>>,
+    patch: Partial<
+      Pick<
+        MusicSourceRecord,
+        'enabled' | 'priority' | 'status' | 'healthMessage' | 'healthCheckedAt' | 'displayName' | 'avatarUrl'
+      >
+    >,
     now: number,
+    expectedCredentials?: string,
   ): Promise<MusicSourceRecord | null>
   delete(id: string, now: number): Promise<boolean>
 }

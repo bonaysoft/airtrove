@@ -27,7 +27,7 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
       .mockResolvedValueOnce(new Response('window.wx_errcode=404;'))
       .mockResolvedValueOnce(new Response("window.wx_errcode=405;window.wx_code='fake-code';"))
       .mockResolvedValueOnce(rpc({ musicid: 1234, musickey: ACCOUNT.musicKey }))
-      .mockResolvedValueOnce(rpc({ info: { nick: 'Listener' } }))
+      .mockResolvedValueOnce(rpc({ info: { nick: 'Listener', logo: 'https://pic6.y.qq.com/qqmusic/avatar/test/140' } }))
     vi.stubGlobal('fetch', fetch)
     const auth = qqMusicPlatform.accountAuth
     if (!auth) throw new Error('QQ Music does not have account sign-in.')
@@ -42,7 +42,11 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
     expect(fetch).toHaveBeenCalledTimes(2)
     await expect(auth.continue(started.state, { action: 'poll', input: {} })).resolves.toEqual({
       status: 'connected',
-      account: { externalAccountId: '1234', displayName: 'Listener', avatarUrl: null },
+      account: {
+        externalAccountId: '1234',
+        displayName: 'Listener',
+        avatarUrl: 'https://pic6.y.qq.com/qqmusic/avatar/test/140',
+      },
       credentials: ACCOUNT,
     })
     const options = fetch.mock.calls[3]?.[1]
@@ -60,6 +64,20 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
     expect(await qqMusicPlatform.open(ACCOUNT).account()).toBeNull()
     expect((await qqMusicPlatform.open(null).checkTrackAvailability([SONG_MID])).interrupted).toMatchObject({
       reason: 'authentication_required',
+    })
+  })
+
+  it('keeps the account usable when the avatar is outside the service CDN', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValue(rpc({ info: { nick: 'Listener', logo: 'https://pic6.y.qq.com.other.test/avatar' } })),
+    )
+    await expect(qqMusicPlatform.open(ACCOUNT).account()).resolves.toEqual({
+      externalAccountId: ACCOUNT.musicId,
+      displayName: 'Listener',
+      avatarUrl: null,
     })
   })
 

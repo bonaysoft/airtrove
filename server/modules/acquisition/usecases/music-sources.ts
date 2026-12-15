@@ -63,20 +63,32 @@ export async function checkMusicSourceHealth(deps: Deps, env: Env, id: string): 
   const now = Date.now()
   let status: MusicSourceStatus = 'connected'
   let message: string | null = null
+  let profile: Pick<MusicSourceRecord, 'displayName' | 'avatarUrl'> | undefined
   try {
     const opened = await openSource(deps, env, source)
-    if (!opened || !(await opened.session.account())) {
+    const account = await opened?.session.account()
+    if (!opened || !account) {
       status = 'reauth_required'
       message = SIGN_IN_LOST
-    } else if (await opened.session.membershipExpired?.()) {
-      status = 'error'
-      message = MEMBERSHIP_EXPIRED
+    } else {
+      if (account.externalAccountId === source.externalAccountId) {
+        profile = { displayName: account.displayName, avatarUrl: account.avatarUrl ?? source.avatarUrl }
+      }
+      if (await opened.session.membershipExpired?.()) {
+        status = 'error'
+        message = MEMBERSHIP_EXPIRED
+      }
     }
   } catch (error) {
     status = 'error'
     message = error instanceof Error ? error.message : 'The music service could not be reached.'
   }
-  await deps.musicSourcesRepo.update(id, { status, healthMessage: message, healthCheckedAt: now }, now)
+  await deps.musicSourcesRepo.update(
+    id,
+    { ...profile, status, healthMessage: message, healthCheckedAt: now },
+    now,
+    source.credentialsEncrypted,
+  )
   return { status, message, checkedAt: new Date(now).toISOString() }
 }
 
