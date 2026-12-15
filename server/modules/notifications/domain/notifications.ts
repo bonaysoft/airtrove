@@ -179,6 +179,15 @@ export function renderNotification(
   return payload.link ? { ...message, text: `${message.text}\n${payload.link}` } : message
 }
 
+const MAX_LISTED_NEW_WORKS = 5
+
+function newWorksSummary(payload: NotificationPayload): { count: number; listed: string[]; more: number } {
+  const works = payload.works ?? []
+  const count = Math.max(payload.count ?? 0, works.length) || 1
+  const listed = works.slice(0, MAX_LISTED_NEW_WORKS)
+  return { count, listed, more: count - listed.length }
+}
+
 function renderZh(event: Event, payload: NotificationPayload): NotificationMessage {
   const name = zhTitle(payload)
   switch (event) {
@@ -202,12 +211,14 @@ function renderZh(event: Event, payload: NotificationPayload): NotificationMessa
         title: '关注的作者有新书',
         text: `${payload.author ?? '你关注的作者'}出了新书${name}，已开始获取。`,
       }
-    case 'new-works':
+    case 'new-works': {
       if (payload.followed === 'series') return { title: '追的剧有新一季', text: `${name}开播了。` }
+      const { count, listed, more } = newWorksSummary(payload)
       return {
         title: payload.followed === 'author' ? '关注的作者有新书' : '关注的艺人有新作',
-        text: `${payload.title ?? '你关注的人'}有 ${payload.works?.length ?? payload.count ?? 1} 部新作${zhWorks(payload.works)}。`,
+        text: `${payload.title ?? '你关注的人'}有 ${count} 部新作${zhWorks(listed, more)}。`,
       }
+    }
     case 'fulfilment-failed':
       return { title: '自动获取失败', text: `${name}没有自动找到能用的资源，需要你手动挑一个。` }
     case 'download-failed':
@@ -250,8 +261,10 @@ function zhTitle(payload: NotificationPayload): string {
   return payload.seasonNumber != null ? `${base}第 ${payload.seasonNumber} 季` : base
 }
 
-function zhWorks(works: string[] | undefined): string {
-  return works?.length ? `：${works.map((work) => `《${work}》`).join('、')}` : ''
+function zhWorks(works: string[], more: number): string {
+  if (!works.length) return ''
+  const names = works.map((work) => `《${work}》`).join('、')
+  return `：${names}${more > 0 ? `和另外 ${more} 部` : ''}`
 }
 
 function zhEpisodes(episodes: number[] | undefined): string {
@@ -300,10 +313,10 @@ function renderEn(event: Event, payload: NotificationPayload): NotificationMessa
       }
     case 'new-works': {
       if (payload.followed === 'series') return { title: 'New season', text: `${name} has started airing.` }
-      const count = payload.works?.length ?? payload.count ?? 1
+      const { count, listed, more } = newWorksSummary(payload)
       return {
         title: payload.followed === 'author' ? 'New books' : 'New releases',
-        text: `${payload.title ?? 'Someone you follow'} has ${count} new ${count === 1 ? 'work' : 'works'}${payload.works?.length ? `: ${payload.works.join(', ')}` : ''}.`,
+        text: `${payload.title ?? 'Someone you follow'} has ${count} new ${count === 1 ? 'work' : 'works'}${enWorks(listed, more)}.`,
       }
     }
     case 'fulfilment-failed':
@@ -345,6 +358,11 @@ function renderEn(event: Event, payload: NotificationPayload): NotificationMessa
         text: `A background task run by hand failed${payload.steps?.length ? `: ${payload.steps.length === 1 ? '1 step' : `${payload.steps.length} steps`} went wrong` : ''}. See Background tasks.`,
       }
   }
+}
+
+function enWorks(works: string[], more: number): string {
+  if (!works.length) return ''
+  return `: ${works.join(', ')}${more > 0 ? ` and ${more} more` : ''}`
 }
 
 function enTitle(payload: NotificationPayload): string {

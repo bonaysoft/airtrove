@@ -231,6 +231,28 @@ describe('an artist follow [spec: follows/artist-new-albums]', () => {
     })
   })
 
+  it('sends the full count and first five titles when a check finds more than five new works', async () => {
+    const f = setup()
+    f.albums.value = Array.from({ length: 7 }, (_, i) => album(`n${i + 1}`, '2026-06-20'))
+    await f.follow({ source: 'artist' })
+
+    await checkSubscriptions(f.deps, null, FOLLOWED + SUBSCRIPTION_CHECK_MS)
+    expect(notify).toHaveBeenCalledWith(
+      f.deps,
+      {
+        event: 'new-works',
+        requesterId: 'alice',
+        payload: {
+          title: 'Radiohead',
+          count: 7,
+          works: ['Album n1', 'Album n2', 'Album n3', 'Album n4', 'Album n5'],
+          followed: 'artist',
+        },
+      },
+      FOLLOWED + SUBSCRIPTION_CHECK_MS,
+    )
+  })
+
   it('that requests asks for each new album as the member, under approval [spec: music/artists/airmeta-follow]', async () => {
     const f = setup()
     f.albums.value = [

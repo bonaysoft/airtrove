@@ -86,6 +86,50 @@ describe('notification messages', () => {
     )
   })
 
+  it('gives the full count and lists the first five works when more than five are new [spec: notifications/new-works-over-five]', () => {
+    const five = ['A', 'B', 'C', 'D', 'E']
+    expect(
+      renderNotification('new-works', { title: 'Le Guin', followed: 'author', count: 21, works: five }, 'en'),
+    ).toEqual({
+      title: 'New books',
+      text: 'Le Guin has 21 new works: A, B, C, D, E and 16 more.',
+    })
+    expect(
+      renderNotification('new-works', { title: 'Le Guin', followed: 'author', count: 21, works: five }, 'zh'),
+    ).toEqual({
+      title: '关注的作者有新书',
+      text: 'Le Guin有 21 部新作：《A》、《B》、《C》、《D》、《E》和另外 16 部。',
+    })
+    expect(
+      renderNotification('new-works', { title: 'Radiohead', followed: 'artist', works: [...five, 'F'] }, 'en'),
+    ).toEqual({
+      title: 'New releases',
+      text: 'Radiohead has 6 new works: A, B, C, D, E and 1 more.',
+    })
+    expect(
+      renderNotification('new-works', { title: 'Radiohead', followed: 'artist', works: [...five, 'F'] }, 'zh').text,
+    ).toBe('Radiohead有 6 部新作：《A》、《B》、《C》、《D》、《E》和另外 1 部。')
+    expect(
+      renderNotification('new-works', { title: 'Radiohead', followed: 'artist', count: 5, works: five }, 'en').text,
+    ).toBe('Radiohead has 5 new works: A, B, C, D, E.')
+    expect(
+      renderNotification('new-works', { title: 'Radiohead', followed: 'artist', count: 5, works: five }, 'zh').text,
+    ).toBe('Radiohead有 5 部新作：《A》、《B》、《C》、《D》、《E》。')
+    expect(renderNotification('new-works', { title: 'Le Guin', followed: 'author', count: 3 }, 'en').text).toBe(
+      'Le Guin has 3 new works.',
+    )
+    expect(renderNotification('new-works', { title: 'Le Guin', followed: 'author', count: 3 }, 'zh').text).toBe(
+      'Le Guin有 3 部新作。',
+    )
+    expect(renderNotification('new-works', { followed: 'artist' }, 'en').text).toBe(
+      'Someone you follow has 1 new work.',
+    )
+    expect(renderNotification('new-works', { followed: 'artist' }, 'zh').text).toBe('你关注的人有 1 部新作。')
+    expect(
+      renderNotification('new-works', { title: 'Le Guin', followed: 'author', works: ['A', 'B'] }, 'en').text,
+    ).toBe('Le Guin has 2 new works: A, B.')
+  })
+
   it('names the reason, the episodes and the failing subject', () => {
     expect(renderNotification('request-rejected', { ...film, reason: '画质不好' }, 'zh').text).toBe(
       '《Dune》的请求被拒绝了：画质不好',

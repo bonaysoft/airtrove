@@ -60,6 +60,13 @@ Feature: Notifications
     Then the member gets one "new works" message naming them, on the channels that take it
     And member channels saved before the event existed take it
 
+  @notifications/new-works-over-five @unit
+  Scenario: A new-works notification with more than five works states the full count and lists the first five
+    Given a followed artist or author with more than five new works
+    When the new-works notification is written in English or Chinese
+    Then it gives the total number of new works, names the first five, and states how many more there are
+    And five or fewer new works list every title without a remainder
+
   @notifications/new-episodes-hourly @unit
   Scenario: New episodes of one series within an hour arrive as one message
     Given a member following a season
