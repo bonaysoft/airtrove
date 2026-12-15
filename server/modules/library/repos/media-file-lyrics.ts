@@ -1,5 +1,5 @@
 import { jfMediaFiles, mediaFileLyrics } from '@server/db/schema'
-import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm'
+import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm'
 import type { KeptLyrics, TrackLyricsRepo } from '../ports'
 import { chunks, type Db } from './jf'
 
@@ -46,6 +46,22 @@ export function createTrackLyricsRepo(db: Db): TrackLyricsRepo {
         .insert(mediaFileLyrics)
         .values({ fileId, ...values, createdAt: kept.checkedAt })
         .onConflictDoUpdate({ target: mediaFileLyrics.fileId, set: values })
+    },
+    async itemsWithout(itemIds) {
+      const without = new Set<string>()
+      for (const chunk of chunks([...new Set(itemIds)])) {
+        const rows = await db
+          .select({ itemId: jfMediaFiles.itemId })
+          .from(mediaFileLyrics)
+          .innerJoin(jfMediaFiles, eq(jfMediaFiles.id, mediaFileLyrics.fileId))
+          .where(
+            and(inArray(jfMediaFiles.itemId, chunk), isNull(mediaFileLyrics.deletedAt), isNull(jfMediaFiles.deletedAt)),
+          )
+          .groupBy(jfMediaFiles.itemId)
+          .having(sql`sum(${mediaFileLyrics.state} <> 'missing') = 0`)
+        for (const row of rows) without.add(row.itemId)
+      }
+      return without
     },
     async forgetBeside(storageId, stems, now) {
       const onStorage = db

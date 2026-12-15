@@ -700,6 +700,7 @@ export interface TrackLyricsRepo {
   get(fileId: string): Promise<KeptLyrics | null>
   keep(fileId: string, stem: string, kept: KeptLyrics): Promise<void>
   forgetBeside(storageId: string, stems: readonly string[], now: number): Promise<void>
+  itemsWithout(itemIds: readonly string[]): Promise<Set<string>>
 }
 
 export interface Library {

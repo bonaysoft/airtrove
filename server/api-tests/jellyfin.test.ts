@@ -11,6 +11,7 @@ import {
   bookKey,
   type CatalogKey,
   movieKey,
+  PROVIDERS,
   refreshLibraryMetadata,
   searchSubtitles,
 } from '@server/modules/library'
@@ -451,6 +452,65 @@ describe('built-in Jellyfin server', () => {
     expect(revoked.status).toBe(204)
     expect((await client.request('/Users/Me')).status).toBe(401)
     expect((await jellyfinClient('tv-2').signIn(person.name, appPassword.password)).status).toBe(401)
+  })
+
+  it('serves the lyrics of a song to a Jellyfin client [spec: music/lyrics/jellyfin]', async () => {
+    const recording = 'bb417a2d-761d-4be5-b8b2-6445f1237844'
+    const silent = crypto.randomUUID()
+    stubUpstreams({}, (url, request) => {
+      const range = /^bytes=(\d+)-(\d+)$/u.exec(request.headers.get('range') ?? '')
+      if (url.origin === MOCK_S3_ORIGIN && url.pathname.endsWith('.flac') && range) {
+        const [start, end] = [Number(range[1]), Number(range[2])]
+        return new Response(new Uint8Array(end - start + 1), {
+          status: 206,
+          headers: { 'content-range': `bytes ${start}-${end}/100` },
+        })
+      }
+      const asked = url.pathname.match(/^\/api\/music\/recordings\/([^/]+)\/lyrics$/u)
+      if (!asked) return null
+      if (asked[1] === silent) return new Response(null, { status: 404 })
+      return Response.json({
+        recording,
+        source: 'netease',
+        sourceId: '287057',
+        synced: true,
+        text: '[00:01.00]逆光',
+        checkedAt: new Date().toISOString(),
+      })
+    })
+    const { admin, storage } = await configureInstance()
+    const song = (id: string, title: string) =>
+      fileObject(
+        {
+          collection: 'music',
+          mediaInfo: { durationMs: 300000 },
+          items: [
+            {
+              key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: id },
+              card: { title, details: { creators: ['孙燕姿'] } },
+            },
+          ],
+        },
+        { storageId: storage.id, objectKey: `library/Music/${title}.flac` },
+      )
+    const sung = await song(recording, 'Backlight')
+    const quiet = await song(silent, 'Quiet')
+    const appPassword = await createAppPassword(admin.cookie)
+    const client = jellyfinClient('finamp-1')
+    const { userId } = await client.signIn(admin.name, appPassword.password)
+    const hasLyrics = async (itemId: string) => {
+      const res = await client.request(`/Users/${userId}/Items/${itemId}`)
+      expect(res.status).toBe(200)
+      return ((await res.json()) as { HasLyrics?: boolean }).HasLyrics
+    }
+
+    expect(await hasLyrics(quiet.itemId)).toBe(true)
+    const lyrics = await client.request(`/Audio/${sung.itemId}/Lyrics`)
+    expect(lyrics.status).toBe(200)
+    expect(await lyrics.json()).toEqual({ Metadata: { IsSynced: true }, Lyrics: [{ Text: '逆光', Start: 10_000_000 }] })
+    expect((await client.request(`/Audio/${quiet.itemId}/Lyrics`)).status).toBe(404)
+    expect(await hasLyrics(sung.itemId)).toBe(true)
+    expect(await hasLyrics(quiet.itemId)).toBe(false)
   })
 
   it('gives a client a GUID user id that it can send back in any notation [spec: jellyfin/guid-user-id]', async () => {

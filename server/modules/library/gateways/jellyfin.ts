@@ -1,3 +1,4 @@
+import { ResourceNotFoundError } from '@server/kernel/errors'
 import {
   type Identity,
   type MediaServerUser,
@@ -9,6 +10,7 @@ import type {
   AuthAdapter,
   JellyfinClientInfo,
   JellyfinUser,
+  LyricsProvider,
   PlayTarget,
   StorageProvider,
   StorageRegistry,
@@ -16,6 +18,7 @@ import type {
 import { FETCHED_SUBTITLE_STORAGE_ID } from '../domain/subtitle-search'
 import type { LibraryDeps } from '../usecases/deps'
 import { storedFilePlayback } from '../usecases/library-files'
+import { readTrackLyrics } from '../usecases/lyrics'
 
 export type JellyfinGatewayDeps = LibraryDeps & Pick<Identity, 'appPasswordsRepo'>
 
@@ -38,6 +41,20 @@ export function createJellyfinAuth(deps: JellyfinGatewayDeps): AuthAdapter {
     },
     async logout(token) {
       await signOutAppPasswordSession(deps, token)
+    },
+  }
+}
+
+export function createJellyfinLyrics(deps: JellyfinGatewayDeps, credentialsSecret: string): LyricsProvider {
+  return {
+    missing: (itemIds) => deps.trackLyricsRepo.itemsWithout(itemIds),
+    async read(fileId) {
+      try {
+        return { text: (await readTrackLyrics(deps, credentialsSecret, fileId)).text }
+      } catch (error) {
+        if (error instanceof ResourceNotFoundError) return null
+        throw error
+      }
     },
   }
 }

@@ -31,6 +31,13 @@ Feature: Song lyrics
     Then they get the lyrics, whether they are synced and where they came from
     And a song with no lyrics is answered as not found
 
+  @music/lyrics/jellyfin @api
+  Scenario: A Jellyfin client reads a song's lyrics
+    Given a song the library holds with lyrics, and one with none
+    When a Jellyfin client lists them and asks for their lyrics
+    Then the song with lyrics reports them and serves them as timed lines
+    And the song known to have none reports none and is answered as not found
+
   @music/lyrics/follow-playback @web
   Scenario: The player's lyrics follow the song
     Given a member playing a song
