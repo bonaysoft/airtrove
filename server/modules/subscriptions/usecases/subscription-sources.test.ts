@@ -662,6 +662,31 @@ describe('the source readers', () => {
       SUBSCRIPTION_SOURCE_READERS.playlist.read(deps, null, [record('playlist', 'netease:1')], NOW),
     ).resolves.toEqual(empty)
   })
+
+  it('reads the songs of a synced playlist to mark, never to request, and counts the unmatched ones', async () => {
+    const { deps } = setup()
+    const song = (id: string, status: 'matched' | 'pending') => ({ song: { id, title: id, musicbrainz: { status } } })
+    const songs = vi.fn(async () => [song('s1', 'matched'), song('s2', 'pending')])
+    const playlist = subscriptionRecord({
+      userId: 'user-1',
+      source: 'playlist',
+      sourceKey: 'netease:1',
+      listId: 'list-1',
+    })
+    const read = await SUBSCRIPTION_SOURCE_READERS.playlist.read(
+      { ...deps, playlistsRepo: { ...deps.playlistsRepo, songs } } as unknown as Deps,
+      null,
+      [playlist],
+      NOW,
+    )
+    expect(songs).toHaveBeenCalledWith('list-1')
+    expect(read).toMatchObject({ complete: true, unmatched: 1 })
+    expect(read?.works.map((work) => [work.itemId, work.request, work.isNew(playlist)])).toEqual([
+      ['s1', null, true],
+      ['s2', null, true],
+    ])
+    expect(SUBSCRIPTION_SOURCE_READERS.playlist.requestsPerCheck).toBe(0)
+  })
 })
 
 describe('list links', () => {

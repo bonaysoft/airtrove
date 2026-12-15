@@ -18,6 +18,7 @@ import {
 
 const ALBUM = 'musicbrainz:release-group:89ad4ac3-39f7-470e-963a-56509c546377'
 const BOOK = 'isbn:book:9780140328721'
+const SONG = 'musicbrainz:recording:9f9cf187-d6f9-437f-9d98-d59cdbd52757'
 
 function work(input: Partial<MarkedWork> & Pick<MarkedWork, 'itemId' | 'type' | 'mediaKey'>): MarkedWork {
   return {
@@ -257,6 +258,21 @@ describe('library resource state identity', () => {
         mediaKey: 'musicbrainz:release-group:00000000-0000-4000-8000-000000000000',
       }),
     ).resolves.toBe(false)
+  })
+
+  it('likes a song as a favorite once, and unlikes it [spec: music/library/liked-songs-are-favorites]', async () => {
+    const songKey = testMediaKinds.music.library.itemKey(SONG) as CatalogKey
+    const { deps, memberState } = markDeps([songKey])
+    const itemId = catalogItemId(songKey)
+
+    const first = await saveLibraryState(deps, 'user-1', { kind: 'music', mediaKey: SONG })
+    const again = await saveLibraryState(deps, 'user-1', { kind: 'music', mediaKey: SONG })
+    expect(again.savedAt).toBe(first.savedAt)
+    expect(memberState.marks.get('user-1')?.get(itemId)?.favoritedAt).toBe(Date.parse(first.savedAt as string))
+
+    await expect(deleteLibraryState(deps, 'user-1', { kind: 'music', mediaKey: SONG })).resolves.toBe(true)
+    expect(memberState.marks.get('user-1')?.get(itemId)?.favoritedAt).toBeNull()
+    await expect(deleteLibraryState(deps, 'user-1', { kind: 'music', mediaKey: SONG })).resolves.toBe(false)
   })
 })
 
