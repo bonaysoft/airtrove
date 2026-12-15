@@ -471,14 +471,12 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # gremlins runs git diff from the module's directory, so diff.relative makes the paths it compares
-  # relative to the module, as its own are.
   mutation-go:
     name: mutation (go)
     runs-on: ubuntu-latest
     env:
       COVERAGE_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-      GREMLINS_VERSION: v0.6.0
+      GREMLINS_VERSION: v0.8.0
     defaults:
       run:
         working-directory: downloader
@@ -490,20 +488,18 @@ jobs:
       - id: scope
         name: Check whether to run Gremlins
         run: |
-          if ! git diff --quiet "$COVERAGE_DIFF_BASE" -- . ':(exclude)*_test.go'; then
-            echo "diff-relative=true" >> "$GITHUB_OUTPUT"
-          elif ! git diff --quiet "$COVERAGE_DIFF_BASE" -- ':(top).github/workflows/ci.yml'; then
-            # Keep the workflow diff visible: Gremlins tests every mutant when its diff is empty.
-            echo "diff-relative=false" >> "$GITHUB_OUTPUT"
+          if ! git diff --quiet "$COVERAGE_DIFF_BASE" -- . ':(exclude)*_test.go' \
+            ':(top).github/workflows/ci.yml' ':(top).github/workflows/mutation.yml'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - if: steps.scope.outputs.diff-relative != ''
+      - if: steps.scope.outputs.run == 'true'
         uses: actions/setup-go@v5
         with:
-          go-version-file: downloader/go.mod
+          go-version: '1.27.x'
           cache: false
 
-      - if: steps.scope.outputs.diff-relative != ''
+      - if: steps.scope.outputs.run == 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -513,10 +509,10 @@ jobs:
           key: go-mutation-${{ runner.os }}-${{ env.GREMLINS_VERSION }}-${{ hashFiles('downloader/go.sum') }}-${{ hashFiles('downloader/**/*.go') }}
           restore-keys: go-mutation-${{ runner.os }}-${{ env.GREMLINS_VERSION }}-${{ hashFiles('downloader/go.sum') }}-
 
-      - if: steps.scope.outputs.diff-relative != ''
+      - if: steps.scope.outputs.run == 'true'
         run: test -x ~/go/bin/gremlins || go install "github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}"
 
-      - if: steps.scope.outputs.diff-relative != ''
+      - if: steps.scope.outputs.run == 'true'
         name: gremlins
         run: |
           mkdir -p ../reports/mutation
@@ -525,12 +521,8 @@ jobs:
             echo "::error::Gremlins did not write a non-empty mutation report."
             exit 1
           fi
-        env:
-          GIT_CONFIG_COUNT: 1
-          GIT_CONFIG_KEY_0: diff.relative
-          GIT_CONFIG_VALUE_0: ${{ steps.scope.outputs.diff-relative }}
 
-      - if: steps.scope.outputs.diff-relative != ''
+      - if: steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: mutation-go
