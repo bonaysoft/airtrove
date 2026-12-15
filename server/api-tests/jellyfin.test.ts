@@ -1892,14 +1892,73 @@ describe('built-in Jellyfin server', () => {
     }
     const songs = await playlist('Songs', track?.Id as string)
     const films = await playlist('Films', film?.Id as string)
+    const empty = await client.request(`/Playlists?Name=Empty&MediaType=Audio&UserId=${userId}`, {
+      method: 'POST',
+      body: '{}',
+    })
+    expect(empty.status).toBe(200)
+    const emptyId = ((await empty.json()) as { Id: string }).Id
 
     const listed = (await read<{ Items: Item[] }>(`/Users/${userId}/Items?IncludeItemTypes=Playlist&Recursive=true`))
       .Items
     expect(
       Object.fromEntries(
-        listed.filter((item) => item.Id === songs || item.Id === films).map((item) => [item.Name, item.MediaType]),
+        listed.filter((item) => [songs, films, emptyId].includes(item.Id)).map((item) => [item.Name, item.MediaType]),
       ),
-    ).toEqual({ Songs: 'Audio', Films: 'Video' })
+    ).toEqual({ Songs: 'Audio', Films: 'Video', Empty: 'Audio' })
+    expect((await read<{ Items: Item[] }>(`/Playlists/${songs}/Items?UserId=${userId}`)).Items).toEqual([
+      expect.objectContaining({ Id: track?.Id, Album: 'OK Computer', AlbumArtist: 'Radiohead' }),
+    ])
+  })
+
+  it('lists the music genres with a cover and opens one to its songs [spec: jellyfin/music-genres]', async () => {
+    stubUpstreams()
+    const instance = await configureInstance()
+    const releaseGroup = crypto.randomUUID()
+    const cover = `https://coverartarchive.org/release-group/${releaseGroup}/front-500.jpg`
+    await fileObject(
+      {
+        collection: 'music',
+        items: [
+          { key: artistKey(crypto.randomUUID()), card: { title: 'Radiohead' } },
+          {
+            key: albumKey(releaseGroup),
+            card: { title: 'OK Computer', year: 1997, details: { genres: ['Alternative Rock'], posterPath: cover } },
+          },
+          {
+            key: albumTrackKey(releaseGroup, 1, 1),
+            indexNumber: 1,
+            parentIndexNumber: 1,
+            card: { title: 'Airbag' },
+          },
+        ],
+      },
+      { storageId: instance.storage.id, objectKey: 'Music/Radiohead/OK Computer (1997)/01 Airbag.flac' },
+    )
+
+    const appPassword = await createAppPassword(instance.admin.cookie)
+    const client = jellyfinClient(`genres-${crypto.randomUUID().slice(0, 4)}`)
+    const { userId } = await client.signIn(instance.admin.name, appPassword.password)
+    const read = async <T>(path: string) => {
+      const res = await client.request(path)
+      expect(res.status, path).toBe(200)
+      return (await res.json()) as T
+    }
+    type Item = JellyfinItem & { Genres?: string[]; ImageTags?: Record<string, string> }
+
+    const genres = (await read<{ Items: Item[] }>(`/MusicGenres?UserId=${userId}&Recursive=true&SortBy=SortName`)).Items
+    expect(genres).toEqual([
+      expect.objectContaining({ Name: 'Alternative Rock', Type: 'MusicGenre', ImageTags: { Primary: 'front-500' } }),
+    ])
+    const songs = (
+      await read<{ Items: Item[] }>(
+        `/Users/${userId}/Items?GenreIds=${genres[0]?.Id}&IncludeItemTypes=Audio&Recursive=true`,
+      )
+    ).Items
+    expect(songs).toEqual([expect.objectContaining({ Name: 'Airbag', Genres: ['Alternative Rock'] })])
+    const image = await client.request(`/Items/${genres[0]?.Id}/Images/Primary`, { redirect: 'manual' })
+    expect(image.status).toBe(302)
+    expect(image.headers.get('location')).toBe(cover)
   })
 
   it('leaves the SPA and /api to their own handlers', async () => {

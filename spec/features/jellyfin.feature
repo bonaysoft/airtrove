@@ -58,6 +58,13 @@ Feature: Jellyfin
     Then it reads the track's length from the file, so it can show the length and count a play to the end
     And a track the library held before it read lengths gets its length too, keeping its plays
 
+  @jellyfin/music-genres @api
+  Scenario: A music client browses by genre
+    Given the library holds an album filed under a genre, with a cover, whose tracks name no genre
+    When a Jellyfin music client lists the music genres
+    Then it finds the genre as a music genre showing the album's cover
+    And opening the genre lists the album's tracks, each carrying the genre
+
   @jellyfin/saved-is-favourite @api
   Scenario: Saved in Airtrove is Favourite in a Jellyfin client
     Given a member saved a film the library holds
