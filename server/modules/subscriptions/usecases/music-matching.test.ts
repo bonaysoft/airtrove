@@ -1,5 +1,6 @@
 import { MetadataBusyError } from '@server/kernel/errors'
 import type { SongRecord } from '@server/modules/library'
+import { MusicProviderError } from '@server/modules/metadata'
 import { describe, expect, it, vi } from 'vitest'
 import type { Deps } from './deps'
 import { matchMusicTracks } from './music-matching'
@@ -32,19 +33,26 @@ function identified(song: string, album: string): MusicIdMatch {
   return { airmeta: { song, album, artist: 'am-artist' }, title: null, artist: null }
 }
 
-function fixture(tracks: SongRecord[], answer: (query: MusicIdQuery) => Answer | Promise<never>) {
+type ProviderMatch = Awaited<ReturnType<Deps['musicProvider']['match']>>
+
+function fixture(
+  tracks: SongRecord[],
+  answer: (query: MusicIdQuery) => Answer | Promise<never>,
+  provider: (title: string) => ProviderMatch | Promise<never> = () => null,
+) {
   const listToMatch = vi.fn(async () => tracks)
   const setMatch = vi.fn(async () => undefined)
   const resumeFiling = vi.fn(async () => undefined)
+  const providerMatch = vi.fn(async (input: { title: string }) => provider(input.title))
   const match = vi.fn(async (queries: MusicIdQuery[]) => Promise.all(queries.map(async (query) => answer(query))))
   const deps = {
     songsRepo: { setMatch },
     listedSongsRepo: { listToMatch },
     musicIds: { match },
     downloadUploadsRepo: { resumeFiling },
-    musicProvider: { match: vi.fn() },
+    musicProvider: { match: providerMatch },
   } as unknown as Deps
-  return { deps, listToMatch, setMatch, match, resumeFiling }
+  return { deps, listToMatch, setMatch, match, providerMatch, resumeFiling }
 }
 
 const checked = (songKey: string | null, albumKey: string | null) => [
@@ -130,6 +138,40 @@ describe('matchMusicTracks [spec: music/playlists/songs-identified, music/playli
 
     await expect(matchMusicTracks(f.deps, NOW)).rejects.toBeInstanceOf(MetadataBusyError)
     expect(f.match).toHaveBeenCalledOnce()
+    expect(f.setMatch).not.toHaveBeenCalled()
+  })
+
+  it('asks AirMeta by title for a song from a service it does not catalog', async () => {
+    const local = { ...song('l1', 'Airbag'), provider: 'navidrome', album: { title: 'OK Computer' } } as SongRecord
+    const unknown = { ...song('l2', 'Unknown Demo'), provider: 'navidrome' }
+    const f = fixture(
+      [local, unknown],
+      () => undefined,
+      (title) => (title === 'Airbag' ? { song: 'mb-rec-a', album: 'mb-rg-a' } : null),
+    )
+
+    expect(await matchMusicTracks(f.deps, NOW)).toEqual({ matched: 1, notFound: 1 })
+    expect(f.match).toHaveBeenCalledWith([])
+    expect(f.providerMatch).toHaveBeenCalledWith({
+      title: 'Airbag',
+      artist: '周深',
+      album: 'OK Computer',
+      durationMs: 383_000,
+    })
+    expect(f.setMatch).toHaveBeenNthCalledWith(1, 'l1', ...checked('airmeta:song:mb-rec-a', 'airmeta:album:mb-rg-a'))
+    expect(f.setMatch).toHaveBeenNthCalledWith(2, 'l2', ...checked(null, null))
+  })
+
+  it('stops asking by title once AirMeta cannot answer, leaving the rest for the next run', async () => {
+    const tracks = [song('l1', 'Airbag'), song('l2', 'Let Down')].map((track) => ({ ...track, provider: 'navidrome' }))
+    const f = fixture(
+      tracks,
+      () => undefined,
+      () => Promise.reject(new MusicProviderError('unavailable', 502, 'upstream')),
+    )
+
+    expect(await matchMusicTracks(f.deps, NOW)).toEqual({ matched: 0, notFound: 0 })
+    expect(f.providerMatch).toHaveBeenCalledOnce()
     expect(f.setMatch).not.toHaveBeenCalled()
   })
 

@@ -97,4 +97,21 @@ describe('requesting a work from its page', () => {
     )
     expect(createRequest).toHaveBeenCalledTimes(1)
   })
+  it('refuses a playlist track AirMeta has not identified yet, so nothing is requested under the service id', async () => {
+    const deps = fakeDeps()
+    vi.mocked(deps.playlistsRepo.holdsSong).mockResolvedValue(true)
+    for (const identity of [
+      { status: 'pending', songKey: null, albumKey: null },
+      { status: 'not_found', songKey: null, albumKey: null },
+      { status: 'matched', songKey, albumKey: null },
+    ]) {
+      vi.mocked(deps.songsRepo.findByMediaKey).mockResolvedValue({ id: 'track-1', identity } as Awaited<
+        ReturnType<Deps['songsRepo']['findByMediaKey']>
+      >)
+      await expect(requestItem(deps, member, { mediaKey: 'netease:track:1' })).rejects.toThrow(
+        'This track has not been identified yet.',
+      )
+    }
+    expect(createRequest).not.toHaveBeenCalled()
+  })
 })
