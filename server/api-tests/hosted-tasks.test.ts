@@ -838,6 +838,25 @@ describe('routing, pause and resume', () => {
     again.ws.close(1000, 'done')
   })
 
+  it('gives a running download back to its node when the node restarts before its old session is seen closing [spec: downloads/tasks/reconnect]', async () => {
+    const instance = await hostedInstance()
+    const node = await joinHostedNode(instance, 'node-a')
+    const download = await createDownload(instance)
+    expect(await node.claim(download.id)).toMatchObject({ type: 'task.assign', downloadId: download.id })
+    node.ws.send(
+      JSON.stringify({ type: 'task.progress', downloadId: download.id, downloadedBytes: 8, downloadBps: 9000 }),
+    )
+    await expect.poll(async () => (await readDownload(instance, download.id)).status).toBe('running')
+
+    const restarted = await openSession(instance.downloaderId, node.key)
+    expect(await restarted.claim(download.id)).toMatchObject({ type: 'task.assign', downloadId: download.id })
+    restarted.ws.send(JSON.stringify({ type: 'task.progress', downloadId: download.id, downloadedBytes: 12 }))
+    await expect
+      .poll(async () => readDownload(instance, download.id))
+      .toMatchObject({ status: 'running', progress: { downloadedBytes: 12 } })
+    for (const session of [node, restarted]) session.ws.close(1000, 'done')
+  })
+
   it('queues a started download again when its node cannot reach the instance yet, and starts it once the node can claim it [spec: downloads/hosted/waits-again-without-node]', async () => {
     const instance = await hostedInstance()
     const node = await joinHostedNode(instance, 'node-a')

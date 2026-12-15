@@ -171,13 +171,17 @@ export async function claimHostedTask(
       if (resumed) return taskAssignment(env, resumed, resumed.spec.stream)
       continue
     }
-    if (!CLAIMABLE_STATUSES.includes(current.status)) return refused('not-waiting')
     if (current.downloaderNodeId && current.downloaderNodeId !== claim.nodeId) return refused('not-waiting')
+    const runningOnRestartedNode =
+      current.downloaderNodeId === claim.nodeId && ON_NODE_STATUSES.includes(current.status)
+    if (!runningOnRestartedNode && !CLAIMABLE_STATUSES.includes(current.status)) return refused('not-waiting')
     const claimed = await deps.downloadsRepo.update(current.userId, current.id, current.updatedAt, {
       status: 'submitted',
       stage: 'downloading',
       queueReason: null,
       downloaderNodeId: claim.nodeId,
+      downloadBps: 0,
+      storageUploadBps: 0,
       error: null,
     })
     if (claimed) return taskAssignment(env, claimed, claimed.spec.stream)

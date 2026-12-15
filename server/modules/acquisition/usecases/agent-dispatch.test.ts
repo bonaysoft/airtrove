@@ -342,10 +342,26 @@ describe('claims of hosted tasks', () => {
     expect(await claimHostedTask(t.deps, env, claim('d1', 'node-a', 'own-1'))).toEqual(refused('d1', 'not-hosted-node'))
     expect(await claimHostedTask(t.deps, env, claim('d2'))).toEqual(refused('d2', 'not-waiting'))
     expect(await claimHostedTask(t.deps, env, claim('missing'))).toEqual(refused('missing', 'not-waiting'))
-    expect(await claimHostedTask(t.deps, env, claim('d1', 'node-a'))).toEqual(refused('d1', 'not-waiting'))
+    expect(await claimHostedTask(t.deps, env, claim('d1', 'node-b'))).toEqual(refused('d1', 'not-waiting'))
 
     const self = await setup({ downloader: downloader({ kind: 'agent' }) })
     expect(await claimHostedTask(self.deps, env, claim())).toEqual(refused('d1', 'not-hosted-node'))
+  })
+
+  it('gives a restarted node back the download it was running, and gets it back with its speeds cleared', async () => {
+    const t = await setup({
+      downloads: [download({ status: 'running', downloaderNodeId: 'node-a', downloadBps: 10, storageUploadBps: 5 })],
+    })
+    expect(await claimHostedTask(t.deps, env, claim('d1', 'node-a'))).toMatchObject({
+      type: 'task.assign',
+      downloadId: 'd1',
+    })
+    expect(t.rows.get('d1')).toMatchObject({
+      status: 'submitted',
+      downloaderNodeId: 'node-a',
+      downloadBps: 0,
+      storageUploadBps: 0,
+    })
   })
 })
 
