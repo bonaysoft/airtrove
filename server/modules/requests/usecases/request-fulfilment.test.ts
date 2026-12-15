@@ -846,7 +846,8 @@ describe('works named in Chinese [spec: requests/other-names]', () => {
     deps.composedBooks = {
       read: async () =>
         bookWork({
-          title: '活着',
+          title: 'Huo zhe',
+          localizedTitle: '活着',
           names: [
             { value: '活着', locale: null, primary: true },
             { value: 'To Live', locale: 'en', primary: true },
