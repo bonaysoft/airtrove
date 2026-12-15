@@ -81,6 +81,7 @@ export async function taskAssignment(
       title: record.spec.title,
     },
     ...(stream ? { stream } : {}),
+    acceptsTags: true,
     issuedAt: Date.now(),
   }
 }

@@ -9,7 +9,8 @@ const RELEASE_GROUP = 'b1392450-e666-3926-a536-22c65f834433'
 const RELEASE = '0b6b4ba0-d36f-47bd-b4ea-6a5b91842d29'
 const ARTIST = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
 const ALBUM_KEY = `musicbrainz:release-group:${RELEASE_GROUP}`
-const TRACK_FILE = '02 - Paranoid Android.flac'
+const TRACK_FILE = 'track02.flac'
+const FILED_TRACK = '02 - Paranoid Android.flac'
 const TRACK_SECONDS = 40
 
 test.describe.configure({ timeout: 4 * 60_000 })
@@ -21,6 +22,12 @@ function makeTrack(workDir: string, name: string, seconds: number): Video {
     '-v', 'error', '-y',
     '-f', 'lavfi', '-i', `sine=frequency=440:duration=${seconds}`,
     '-c:a', 'flac',
+    '-metadata', 'album=OK Computer',
+    '-metadata', 'album_artist=Radiohead',
+    '-metadata', 'artist=Radiohead',
+    '-metadata', 'title=Paranoid Android',
+    '-metadata', 'track=2',
+    '-metadata', 'disc=1',
     path,
   ], { encoding: 'utf8' })
   if (ffmpeg.status !== 0) throw new Error(`ffmpeg failed: ${ffmpeg.error ?? ffmpeg.stderr}`)
@@ -193,7 +200,7 @@ test('a member gets an album, it downloads into the library and plays in the min
     )
     .toBe('completed')
   expect(outside.searched.some((query) => query.includes('OK Computer'))).toBe(true)
-  expect(outside.objects.has(`/s3/media/library/Music/Radiohead/OK Computer (1997)/${TRACK_FILE}`)).toBe(true)
+  expect(outside.objects.has(`/s3/media/library/Music/Radiohead/OK Computer (1997)/${FILED_TRACK}`)).toBe(true)
 
   await page.reload()
   const play = page.getByRole('button', { name: 'Play', exact: true })

@@ -87,6 +87,7 @@ type TaskAssign struct {
 	UploadBaseURL string       `json:"uploadBaseUrl"`
 	Resource      TaskResource `json:"resource"`
 	Stream        *TaskStream  `json:"stream,omitempty"`
+	AcceptsTags   bool         `json:"acceptsTags,omitempty"`
 	IssuedAt      int64        `json:"issuedAt"`
 }
 
@@ -146,9 +147,20 @@ type TaskControl struct {
 }
 
 type ManifestFile struct {
-	Path      string `json:"path"`
-	SizeBytes int64  `json:"sizeBytes"`
-	FileIdx   *int   `json:"fileIdx,omitempty"`
+	Path       string    `json:"path"`
+	SizeBytes  int64     `json:"sizeBytes"`
+	FileIdx    *int      `json:"fileIdx,omitempty"`
+	Tags       *FileTags `json:"tags,omitempty"`
+	DurationMs *int64    `json:"durationMs,omitempty"`
+}
+
+type FileTags struct {
+	Album       string `json:"album,omitempty"`
+	AlbumArtist string `json:"albumArtist,omitempty"`
+	Artist      string `json:"artist,omitempty"`
+	Title       string `json:"title,omitempty"`
+	DiscNumber  int    `json:"discNumber,omitempty"`
+	TrackNumber int    `json:"trackNumber,omitempty"`
 }
 
 type ManifestRequest struct {

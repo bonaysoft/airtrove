@@ -1,9 +1,9 @@
 import type { Env } from '@server/env'
 import { NoArchivableFilesError } from '@server/kernel/errors'
 import { Hono } from 'hono'
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { NoMatchingFilesError } from '../usecases/download-uploads'
-import { mapUploadError } from './download-uploads'
+import { manifestSchema, mapUploadError } from './download-uploads'
 import type { AcquisitionEnv } from './env'
 
 it('marks only a verified manifest mismatch for the downloader to report as a rejected source', async () => {
@@ -21,4 +21,44 @@ it('marks only a verified manifest mismatch for the downloader to report as a re
     detail: 'No files in this download match the requested work.',
   })
   expect(body).toMatchObject({ leftOutFiles: [{ path: 'extra.mkv', reason: 'extra-video' }] })
+})
+
+describe('a manifest with and without tags [spec: downloads/nodes/report-tags]', () => {
+  const tags = {
+    album: 'Abbey Road',
+    albumArtist: 'The Beatles',
+    artist: 'The Beatles',
+    title: 'Something',
+    discNumber: 1,
+    trackNumber: 2,
+  }
+
+  it('accepts the files a node that reports no tags submits, unchanged', () => {
+    const files = [
+      { path: 'a/01.flac', sizeBytes: 10, fileIdx: 0 },
+      { path: 'a/cover.jpg', sizeBytes: 5 },
+    ]
+    expect(manifestSchema.parse({ files }).files).toEqual(files)
+  })
+
+  it('takes the tags and duration a node read from each file', () => {
+    const parsed = manifestSchema.parse({
+      files: [{ path: 'a/x.flac', sizeBytes: 10, fileIdx: 0, tags, durationMs: 182_000 }],
+    })
+    expect(parsed.files[0]).toEqual({ path: 'a/x.flac', sizeBytes: 10, fileIdx: 0, tags, durationMs: 182_000 })
+  })
+
+  it('ignores tags that do not validate rather than refusing the download', () => {
+    const parsed = manifestSchema.parse({
+      files: [
+        { path: 'a/x.flac', sizeBytes: 10, tags: { ...tags, trackNumber: 0 }, durationMs: -1 },
+        { path: 'a/y.flac', sizeBytes: 10, tags: { ...tags, title: 'x'.repeat(2000) } },
+      ],
+    })
+    expect(parsed.files.map((f) => [f.tags, f.durationMs])).toEqual([
+      [undefined, undefined],
+      [undefined, undefined],
+    ])
+    expect(manifestSchema.safeParse({ files: [{ path: 'a/x.flac', sizeBytes: 10, unknown: 1 }] }).success).toBe(false)
+  })
 })

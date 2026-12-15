@@ -21,7 +21,21 @@ import type { AcquisitionEnv } from './env'
 const downloadIdParamSchema = z.object({ downloadId: z.string().uuid() })
 const uploadParamsSchema = z.object({ downloadId: z.string().uuid(), uploadId: z.string().uuid() })
 
-const manifestSchema = z
+const tagText = z.string().trim().min(1).max(1024).optional()
+const tagNumber = z.number().int().positive().max(9999).optional()
+
+const fileTagsSchema = z
+  .object({
+    album: tagText,
+    albumArtist: tagText,
+    artist: tagText,
+    title: tagText,
+    discNumber: tagNumber,
+    trackNumber: tagNumber,
+  })
+  .strict()
+
+export const manifestSchema = z
   .object({
     files: z
       .array(
@@ -30,6 +44,8 @@ const manifestSchema = z
             path: z.string().trim().min(1).max(1024),
             sizeBytes: z.number().int().positive(),
             fileIdx: z.number().int().min(0).nullable().optional(),
+            tags: fileTagsSchema.optional().catch(undefined),
+            durationMs: z.number().int().positive().optional().catch(undefined),
           })
           .strict(),
       )

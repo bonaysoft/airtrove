@@ -53,6 +53,7 @@ func (u *archivedUpload) bytes() []byte {
 type uploadAPI struct {
 	mu                    sync.Mutex
 	manifest              []protocol.ManifestFile
+	rawManifest           []byte
 	uploads               []*archivedUpload
 	openAtFirstCompletion int
 }
@@ -67,8 +68,9 @@ func (a *uploadAPI) handle(base string) http.HandlerFunc {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
+			a.rawManifest, _ = io.ReadAll(r.Body)
 			var req protocol.ManifestRequest
-			_ = json.NewDecoder(r.Body).Decode(&req)
+			_ = json.Unmarshal(a.rawManifest, &req)
 			a.manifest = req.Files
 			kept := make([]protocol.ManifestFile, 0, len(req.Files))
 			for _, f := range req.Files {
@@ -208,45 +210,13 @@ func TestRunnerArchivesEveryEpisodeOfASeasonPack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	info := metainfo.Info{PieceLength: 16 << 10}
-	if err := info.BuildFromFilePath(root); err != nil {
-		t.Fatal(err)
-	}
-	wantIdx := map[string]int{}
-	for i, f := range info.Files {
-		wantIdx[f.Path[len(f.Path)-1]] = i
-	}
-	infoBytes, err := bencode.Marshal(info)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	api := &uploadAPI{}
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	mi := metainfo.MetaInfo{InfoBytes: infoBytes, UrlList: []string{srv.URL + "/seed/"}}
-	var torrentFile bytes.Buffer
-	if err := mi.Write(&torrentFile); err != nil {
-		t.Fatal(err)
-	}
-	mux.Handle("/seed/", http.StripPrefix("/seed/", http.FileServer(http.Dir(seedDir))))
-	mux.HandleFunc("/pack.torrent", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(torrentFile.Bytes()) })
+	wantIdx := serveTorrentOf(t, mux, srv.URL, seedDir, root)
 	mux.HandleFunc("/", api.handle(srv.URL))
-
-	torrentEngine, err := engine.NewTorrent(engine.TorrentConfig{
-		DownloadDir:  t.TempDir(),
-		PollInterval: 20 * time.Millisecond,
-		Configure: func(cfg *torrent.ClientConfig) {
-			cfg.NoDHT, cfg.DisableTrackers, cfg.DisablePEX, cfg.DisableIPv6 = true, true, true, true
-			cfg.ListenHost = func(string) string { return "127.0.0.1" }
-			cfg.ListenPort = 0
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer torrentEngine.Close()
+	torrentEngine := newTestTorrentEngine(t)
 
 	r, sender, baseDir := newArchiveRunner(t, &engine.Router{Torrent: torrentEngine})
 	r.OnTaskAssign(context.Background(), protocol.TaskAssign{
@@ -289,4 +259,46 @@ func TestRunnerArchivesEveryEpisodeOfASeasonPack(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(baseDir, "dl")); !os.IsNotExist(err) {
 		t.Fatalf("task dir left behind: %v", err)
 	}
+}
+
+func serveTorrentOf(t *testing.T, mux *http.ServeMux, base, seedDir, root string) map[string]int {
+	t.Helper()
+	info := metainfo.Info{PieceLength: 16 << 10}
+	if err := info.BuildFromFilePath(root); err != nil {
+		t.Fatal(err)
+	}
+	fileIdx := map[string]int{}
+	for i, f := range info.Files {
+		fileIdx[strings.Join(f.Path, "/")] = i
+	}
+	infoBytes, err := bencode.Marshal(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mi := metainfo.MetaInfo{InfoBytes: infoBytes, UrlList: []string{base + "/seed/"}}
+	var torrentFile bytes.Buffer
+	if err := mi.Write(&torrentFile); err != nil {
+		t.Fatal(err)
+	}
+	mux.Handle("/seed/", http.StripPrefix("/seed/", http.FileServer(http.Dir(seedDir))))
+	mux.HandleFunc("/pack.torrent", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(torrentFile.Bytes()) })
+	return fileIdx
+}
+
+func newTestTorrentEngine(t *testing.T) *engine.TorrentEngine {
+	t.Helper()
+	torrentEngine, err := engine.NewTorrent(engine.TorrentConfig{
+		DownloadDir:  t.TempDir(),
+		PollInterval: 20 * time.Millisecond,
+		Configure: func(cfg *torrent.ClientConfig) {
+			cfg.NoDHT, cfg.DisableTrackers, cfg.DisablePEX, cfg.DisableIPv6 = true, true, true, true
+			cfg.ListenHost = func(string) string { return "127.0.0.1" }
+			cfg.ListenPort = 0
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { torrentEngine.Close() })
+	return torrentEngine
 }

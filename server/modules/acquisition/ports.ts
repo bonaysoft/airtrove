@@ -433,6 +433,7 @@ export interface AgentTaskAssignment {
     title?: string
   }
   stream?: { fileIdx: number }
+  acceptsTags: true
   issuedAt: number
 }
 

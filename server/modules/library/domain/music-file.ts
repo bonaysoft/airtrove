@@ -89,27 +89,44 @@ export function readTrackTitle(fileName: string): string {
 
 const POSITION_ONLY = /^(?:track[\s._-]*)?(?:\d{1,2}[-.])?\d{1,3}$/iu
 
+interface PlaceOptions {
+  artists?: readonly string[]
+  recording?: { key: string; title: string }
+  allowNumber?: boolean
+}
+
 export function placeAudioFile(
   path: string,
   tracks: readonly AlbumTrack[],
-  {
-    artists = [],
-    recording,
-    allowNumber = false,
-  }: {
-    artists?: readonly string[]
-    recording?: { key: string; title: string }
-    allowNumber?: boolean
-  } = {},
+  options: PlaceOptions = {},
 ): (AlbumTrack & { format: string }) | null {
   const fileName = fileNameOf(path)
   const stem = stemOf(fileName).normalize('NFKC').replaceAll('_', ' ').trim()
-  const position = readTrackPosition(path)
   const numbered = POSITION_ONLY.test(stem)
-  if (numbered && !allowNumber) return null
+  if (numbered && !options.allowNumber) return null
   const title = stem
     .replace(/^(.+?\s+[-–—]\s+)\d{1,3}\s+[-–—]\s+(?=\S)/u, '$1')
     .replace(/^(?:track[\s.-]*)?(?:\d{1,2}[-.])?\d{1,3}(?:\s*[-–—.)]\s*|\s+)(?=\S)/iu, '')
+  const track = pickTrack(title, readTrackPosition(path), numbered, tracks, options)
+  return track ? { ...track, format: audioFormat(fileName) } : null
+}
+
+export function placeTaggedAudio(
+  tags: { title: string; discNumber?: number; trackNumber?: number },
+  tracks: readonly AlbumTrack[],
+  options: Omit<PlaceOptions, 'allowNumber'> = {},
+): AlbumTrack | null {
+  const position = tags.trackNumber ? { discNumber: tags.discNumber ?? null, trackNumber: tags.trackNumber } : null
+  return pickTrack(tags.title.normalize('NFKC').trim(), position, false, tracks, options)
+}
+
+function pickTrack(
+  title: string,
+  position: { discNumber: number | null; trackNumber: number } | null,
+  numbered: boolean,
+  tracks: readonly AlbumTrack[],
+  { artists = [], recording }: PlaceOptions,
+): AlbumTrack | null {
   const atPosition = (track: AlbumTrack) =>
     position !== null &&
     track.trackNumber === position.trackNumber &&
@@ -123,5 +140,5 @@ export function placeAudioFile(
     (track) => !recording || track.recordingKey === recording.key,
   )
   const candidates = !numbered && matching.length === 1 ? matching : matching.filter(atPosition)
-  return candidates.length === 1 ? { ...candidates[0]!, format: audioFormat(fileName) } : null
+  return candidates.length === 1 ? candidates[0]! : null
 }

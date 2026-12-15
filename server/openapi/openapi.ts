@@ -6841,6 +6841,25 @@ function schemas() {
                 minimum: 0,
                 description: "The file's position in its torrent's info dictionary (padding files included).",
               },
+              tags: {
+                type: 'object',
+                additionalProperties: false,
+                description:
+                  "The tags the node read from the file's content. Airtrove identifies a file by them first; tags that do not validate are ignored.",
+                properties: {
+                  album: { type: 'string', minLength: 1, maxLength: 1024 },
+                  albumArtist: { type: 'string', minLength: 1, maxLength: 1024 },
+                  artist: { type: 'string', minLength: 1, maxLength: 1024 },
+                  title: { type: 'string', minLength: 1, maxLength: 1024 },
+                  discNumber: { type: 'integer', minimum: 1, maximum: 9999 },
+                  trackNumber: { type: 'integer', minimum: 1, maximum: 9999 },
+                },
+              },
+              durationMs: {
+                type: 'integer',
+                minimum: 1,
+                description: "The file's playing time the node read from its content, in milliseconds.",
+              },
             },
           },
         },

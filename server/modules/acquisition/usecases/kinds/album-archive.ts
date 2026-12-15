@@ -1,5 +1,11 @@
 import { NoArchivableFilesError } from '@server/kernel/errors'
-import { type AlbumTrack, albumTrackPath, placeAudioFile, readsBackAsAlbumTrack } from '@server/modules/library'
+import {
+  type AlbumTrack,
+  albumTrackPath,
+  placeAudioFile,
+  placeTaggedAudio,
+  readsBackAsAlbumTrack,
+} from '@server/modules/library'
 import { namesWantedPerformance } from '@shared/indexer-search'
 import type { LeftOutReason } from '@shared/types/acquisition'
 import type { ResolvedStorageDirectories } from '@shared/types/storage'
@@ -8,6 +14,7 @@ import {
   type ArchiveWork,
   containsPhrase,
   extensionOf,
+  type FileTags,
   type Identified,
   nameKey,
 } from '../archive'
@@ -36,28 +43,31 @@ export function albumWork(album: Album): ArchiveWork & Album {
   }
 }
 
+const DURATION_TOLERANCE_MS = 10_000
+const DURATION_TOLERANCE_SHARE = 0.05
+
 function identifyTrack(file: ArchiveCandidate, album: Album, dirs: ResolvedStorageDirectories): Identified {
   const left = (reason: LeftOutReason) => ({ file, reason })
-  const source = file.path
-  const ext = extensionOf(source)
+  const ext = extensionOf(file.path)
   if (ext === 'm4b') return left('wrong-format')
-  if (album.recordingKey && source !== album.releaseTitle) return left('no-track-match')
-  const song = album.sourceSong
-  const track = placeAudioFile(source, album.tracks, {
-    artists: song ? [...album.creators, ...song.artists, song.artists.join(', ')] : album.creators,
-    recording: album.recordingKey && song ? { key: album.recordingKey, title: song.title } : undefined,
-  })
-  if (!track || (album.recordingKey && track.recordingKey !== album.recordingKey)) return left('no-track-match')
+  const tags = albumTags(file.tags)
+  const found = tags ? trackByTags(tags, album) : trackByNames(file.path, album)
+  if (typeof found === 'string') return left(found)
+  const track = found
+  if (farFromDuration(file.durationMs, track.durationMs)) return left('duration-mismatch')
   const names = [...album.titles, track.title]
-  if (!namesWantedPerformance(source, names, nameKey) || !namesWantedPerformance(album.releaseTitle, names, nameKey))
+  const named = tags ? [tags.title, tags.album] : [file.path]
+  if (![...named, album.releaseTitle].every((text) => namesWantedPerformance(text, names, nameKey)))
     return left('performance-mismatch')
-  const folders = source.split('/').slice(0, -1)
-  const discFolder = folders.at(-1)?.match(/^(?:disc|cd|disk)[\s._-]*(\d{1,2})\b/iu)
-  if (discFolder) {
-    if (Number(discFolder[1]) !== track.discNumber) return left('disc-mismatch')
-    folders.pop()
+  if (!tags) {
+    const folders = file.path.split('/').slice(0, -1)
+    const discFolder = folders.at(-1)?.match(/^(?:disc|cd|disk)[\s._-]*(\d{1,2})\b/iu)
+    if (discFolder) {
+      if (Number(discFolder[1]) !== track.discNumber) return left('disc-mismatch')
+      folders.pop()
+    }
+    if (!album.recordingKey && !identifiesAlbum(album, folders)) return left('folder-not-album')
   }
-  if (!album.recordingKey && !identifiesAlbum(album, folders)) return left('folder-not-album')
   const { discNumber, trackNumber } = track
   const multiDisc = album.tracks.some((t) => t.discNumber !== 1)
   const work = {
@@ -71,6 +81,44 @@ function identifyTrack(file: ArchiveCandidate, album: Album, dirs: ResolvedStora
   const path = albumTrackPath(work, ext, dirs)
   if (!readsBackAsAlbumTrack(path, work, dirs)) throw new NoArchivableFilesError()
   return { file, path, position: `${discNumber}/${trackNumber}` }
+}
+
+type AlbumTags = FileTags & { album: string; title: string }
+
+function albumTags(tags: FileTags | undefined): AlbumTags | null {
+  return tags?.album && tags.title ? { ...tags, album: tags.album, title: tags.title } : null
+}
+
+function trackArtists(album: Album): string[] {
+  const song = album.sourceSong
+  return song ? [...album.creators, ...song.artists, song.artists.join(', ')] : album.creators
+}
+
+function recordingOf(album: Album): { key: string; title: string } | undefined {
+  return album.recordingKey && album.sourceSong ? { key: album.recordingKey, title: album.sourceSong.title } : undefined
+}
+
+function trackByTags(tags: AlbumTags, album: Album): AlbumTrack | LeftOutReason {
+  if (!album.recordingKey) {
+    const artists = [tags.albumArtist, tags.artist].filter((name): name is string => Boolean(name))
+    if (!hasAlbumTitle(album, tags.album) || !artists.some((name) => hasAlbumCreator(album, name)))
+      return 'tags-not-album'
+  }
+  const track = placeTaggedAudio(tags, album.tracks, { artists: trackArtists(album), recording: recordingOf(album) })
+  if (!track || (album.recordingKey && track.recordingKey !== album.recordingKey)) return 'no-track-match'
+  return track
+}
+
+function trackByNames(path: string, album: Album): AlbumTrack | LeftOutReason {
+  if (album.recordingKey && path !== album.releaseTitle) return 'no-track-match'
+  const track = placeAudioFile(path, album.tracks, { artists: trackArtists(album), recording: recordingOf(album) })
+  if (!track || (album.recordingKey && track.recordingKey !== album.recordingKey)) return 'no-track-match'
+  return track
+}
+
+function farFromDuration(fileMs: number | undefined, trackMs: number | null): boolean {
+  if (fileMs === undefined || trackMs === null) return false
+  return Math.abs(fileMs - trackMs) > Math.max(DURATION_TOLERANCE_MS, trackMs * DURATION_TOLERANCE_SHARE)
 }
 
 function identifiesAlbum(album: Album, folders: string[]): boolean {

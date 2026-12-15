@@ -291,3 +291,114 @@ describe('one archive pipeline [spec: downloads/tasks/archive-one-pipeline]', ()
     })
   })
 })
+
+describe('an album filed by its tags [spec: music/get/album-filed-by-tags]', () => {
+  const tracks = [
+    { title: 'Come Together', discNumber: 1, trackNumber: 1, durationMs: 259_000, recordingKey: 'rec-1' },
+    { title: 'Something', discNumber: 1, trackNumber: 2, durationMs: 182_000, recordingKey: 'rec-2' },
+    { title: "Maxwell's Silver Hammer", discNumber: 1, trackNumber: 3, durationMs: 207_000, recordingKey: 'rec-3' },
+    { title: 'Oh! Darling', discNumber: 1, trackNumber: 4, durationMs: 206_000, recordingKey: 'rec-4' },
+    { title: 'Octopus’s Garden', discNumber: 1, trackNumber: 5, durationMs: 170_000, recordingKey: 'rec-5' },
+  ]
+  const abbeyRoad = {
+    title: 'Abbey Road',
+    artist: 'The Beatles',
+    year: 1969,
+    titles: ['Abbey Road'],
+    creators: ['The Beatles'],
+    releaseTitle: 'Release 1969 [FLAC]',
+    tracks,
+    recordingKey: null,
+  }
+  const tagged = (path: string, title: string, trackNumber: number, durationMs?: number, album = 'Abbey Road') => ({
+    ...file(path),
+    tags: { album, albumArtist: 'The Beatles', artist: 'The Beatles', title, discNumber: 1, trackNumber },
+    durationMs,
+  })
+  const files: DownloadedFile[] = [
+    tagged('Release 1969 [FLAC]/a/track_a.flac', 'Come Together', 1, 259_400),
+    tagged("Release 1969 [FLAC]/a/03 - Maxwell's Silver Hammer.flac", 'Something', 2, 181_000),
+    tagged('Release 1969 [FLAC]/a/b.flac', "Maxwell's Silver Hammer", 3, 30_000),
+    tagged('Release 1969 [FLAC]/a/live.flac', 'Come Together', 1, undefined, 'Abbey Road (Live)'),
+    tagged('Release 1969 [FLAC]/a/other.flac', 'Get Back', 1, undefined, 'Let It Be'),
+    file('Release 1969 [FLAC]/a/04 - Oh! Darling.flac'),
+    file('The Beatles - Abbey Road (1969)/05 - Octopus’s Garden.flac'),
+    file('Release 1969 [FLAC]/a/cover.jpg'),
+  ]
+
+  it('places each file on the track its tags name, whatever its folders and names say', () => {
+    const plan = planArchive(files, albumWork(abbeyRoad))
+    expect(plan.placements.map((p) => [p.sourcePath, p.path])).toEqual([
+      ['Release 1969 [FLAC]/a/track_a.flac', 'Music/The Beatles/Abbey Road (1969)/01 - Come Together.flac'],
+      [
+        "Release 1969 [FLAC]/a/03 - Maxwell's Silver Hammer.flac",
+        'Music/The Beatles/Abbey Road (1969)/02 - Something.flac',
+      ],
+      [
+        'The Beatles - Abbey Road (1969)/05 - Octopus’s Garden.flac',
+        'Music/The Beatles/Abbey Road (1969)/05 - Octopus’s Garden.flac',
+      ],
+    ])
+    expect(plan.leftOut).toEqual(
+      expect.arrayContaining([
+        { path: 'Release 1969 [FLAC]/a/b.flac', reason: 'duration-mismatch' },
+        { path: 'Release 1969 [FLAC]/a/live.flac', reason: 'performance-mismatch' },
+        { path: 'Release 1969 [FLAC]/a/other.flac', reason: 'tags-not-album' },
+        { path: 'Release 1969 [FLAC]/a/04 - Oh! Darling.flac', reason: 'folder-not-album' },
+        { path: 'Release 1969 [FLAC]/a/cover.jpg', reason: 'not-media' },
+      ]),
+    )
+    expect(plan.leftOut).toHaveLength(5)
+  })
+
+  it('keeps a file within ten seconds or five percent of its track, and leaves out one beyond both', () => {
+    const at = (durationMs: number) =>
+      planArchive([tagged('x/1.flac', 'Come Together', 1, durationMs)], albumWork(abbeyRoad)).leftOut
+    expect(at(259_000 + 12_950)).toEqual([])
+    expect(at(259_000 - 12_950)).toEqual([])
+    expect(at(259_000 + 13_000)).toEqual([{ path: 'x/1.flac', reason: 'duration-mismatch' }])
+    const short = { ...abbeyRoad, tracks: [{ ...tracks[0]!, durationMs: 60_000 }] }
+    expect(planArchive([tagged('x/1.flac', 'Come Together', 1, 70_000)], albumWork(short)).leftOut).toEqual([])
+    expect(planArchive([tagged('x/1.flac', 'Come Together', 1, 70_001)], albumWork(short)).leftOut).toEqual([
+      { path: 'x/1.flac', reason: 'duration-mismatch' },
+    ])
+    expect(
+      planArchive([file('The Beatles - Abbey Road/01 - Come Together.flac')], albumWork(abbeyRoad)).placements,
+    ).toHaveLength(1)
+  })
+
+  it('takes the artist from the track artist when the album artist is missing, and a tag position on the right disc', () => {
+    const twoDiscs = {
+      ...abbeyRoad,
+      tracks: [...tracks, { ...tracks[0]!, title: 'Come Together', discNumber: 2, recordingKey: 'rec-6' }],
+    }
+    const plan = planArchive(
+      [
+        {
+          ...file('x/1.flac'),
+          tags: {
+            album: 'Abbey Road (Super Deluxe)',
+            artist: 'The Beatles',
+            title: 'Come Together',
+            discNumber: 2,
+            trackNumber: 1,
+          },
+        },
+      ],
+      albumWork(twoDiscs),
+    )
+    expect(plan.placements.map((p) => p.path)).toEqual([
+      'Music/The Beatles/Abbey Road (1969)/CD 2/01 - Come Together.flac',
+    ])
+  })
+
+  it('files a single song from a tagged album release by its tags', () => {
+    const plan = planArchive(
+      files,
+      albumWork({ ...abbeyRoad, recordingKey: 'rec-2', sourceSong: { title: 'Something', artists: ['The Beatles'] } }),
+    )
+    expect(plan.placements.map((p) => p.sourcePath)).toEqual([
+      "Release 1969 [FLAC]/a/03 - Maxwell's Silver Hammer.flac",
+    ])
+  })
+})

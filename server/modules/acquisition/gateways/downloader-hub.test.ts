@@ -46,6 +46,7 @@ describe('createDownloaderHubGateway', () => {
         manifestUrl: 'https://app.test/api/downloads/d-1/manifest',
         uploadBaseUrl: 'https://app.test/api/downloads/d-1/uploads',
         resource: { sourceType: 'magnet', uri: 'magnet:?xt=urn:btih:123' },
+        acceptsTags: true,
         issuedAt: 1,
       }),
     ).toEqual({ delivered: true, queued: false })
@@ -68,6 +69,7 @@ describe('createDownloaderHubGateway', () => {
         manifestUrl: 'https://app.test/api/downloads/d-1/manifest',
         uploadBaseUrl: 'https://app.test/api/downloads/d-1/uploads',
         resource: { sourceType: 'magnet', uri: 'magnet:?xt=urn:btih:123' },
+        acceptsTags: true,
         issuedAt: 1,
       }),
     ).rejects.toThrow('DownloaderHub dispatch failed')

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bonaysoft/airtrove/downloader/internal/engine"
+	"github.com/bonaysoft/airtrove/downloader/internal/mediatags"
 	"github.com/bonaysoft/airtrove/downloader/internal/protocol"
 	"github.com/bonaysoft/airtrove/downloader/internal/uploader"
 )
@@ -588,7 +589,12 @@ func (r *Runner) archive(ctx context.Context, assign protocol.TaskAssign, upload
 		}
 		rel = filepath.ToSlash(rel)
 		local[rel] = f.Path
-		files = append(files, protocol.ManifestFile{Path: rel, SizeBytes: f.SizeBytes, FileIdx: f.FileIndex})
+		file := protocol.ManifestFile{Path: rel, SizeBytes: f.SizeBytes, FileIdx: f.FileIndex}
+		if assign.AcceptsTags {
+			facts := mediatags.Read(f.Path)
+			file.Tags, file.DurationMs = facts.Tags, facts.DurationMs
+		}
+		files = append(files, file)
 	}
 	entries, err := r.uploader.SubmitManifest(ctx, assign.ManifestURL, assign.UploadToken, files)
 	if err != nil {

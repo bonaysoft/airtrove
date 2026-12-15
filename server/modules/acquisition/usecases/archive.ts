@@ -3,10 +3,21 @@ import { normalizeTitle } from '@shared/media-names'
 import type { LeftOutFile, LeftOutReason } from '@shared/types/acquisition'
 import type { ResolvedStorageDirectories, StorageDirectories } from '@shared/types/storage'
 
+export interface FileTags {
+  album?: string
+  albumArtist?: string
+  artist?: string
+  title?: string
+  discNumber?: number
+  trackNumber?: number
+}
+
 export interface DownloadedFile {
   path: string
   sizeBytes: number
   fileIdx: number | null
+  tags?: FileTags
+  durationMs?: number
 }
 
 export type FileClass = 'video' | 'audio' | 'book'

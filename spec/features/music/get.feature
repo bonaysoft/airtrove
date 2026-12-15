@@ -45,6 +45,14 @@ Feature: Getting music
     And bonus tracks, extra discs and non-audio files are left out rather than failing the upload
     And a download whose files do not match the album is still refused
 
+  @music/get/album-filed-by-tags @unit
+  Scenario: An album whose files carry tags is filed by its tags, whatever its folders are called
+    Given an album whose tracks are listed in the catalog
+    When a release downloads whose audio files carry album, artist, disc, track and title tags, in folders that name neither the album nor the artist
+    Then each file is placed on the track its tags name
+    And a file whose duration is far from its track's is left out with that reason
+    And a file without tags is identified by its names as before
+
   @music/get/track-by-number-only @unit
   Scenario: Automatic filing requires evidence of the recording beyond a track number
     Given an album in the library whose tracks are known

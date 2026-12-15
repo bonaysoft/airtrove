@@ -355,6 +355,8 @@ export const LEFT_OUT_REASONS = [
   'names-another-work',
   'no-episode-number',
   'no-track-match',
+  'tags-not-album',
+  'duration-mismatch',
   'performance-mismatch',
   'disc-mismatch',
   'folder-not-album',
