@@ -128,6 +128,7 @@ export interface LibraryCatalog {
   filedPaths(storageId: string, paths: readonly string[]): Promise<Set<string>>
   filesOf(storageId: string): Promise<LibraryFileRecord[]>
   markFileSeen(storageId: string, key: string, seenAt: number): Promise<void>
+  backfillAudioRuntimes?(storageId: string, after?: string): Promise<{ updated: number; next?: string }>
   markUnchangedSeen?(
     storageId: string,
     entries: readonly { key: string; revision: string }[],

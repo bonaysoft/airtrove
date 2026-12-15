@@ -10,6 +10,7 @@ import {
   artistKey,
   bookKey,
   type CatalogKey,
+  type FilePlacement,
   movieKey,
   PROVIDERS,
   refreshLibraryMetadata,
@@ -164,6 +165,17 @@ function stubUpstreams(
     }
     return new Response('Unhandled mock S3 route', { status: 404 })
   })
+}
+
+function flacFile(seconds: number): Uint8Array {
+  const bytes = new Uint8Array(4096)
+  const view = new DataView(bytes.buffer)
+  bytes.set([0x66, 0x4c, 0x61, 0x43, 0x80, 0, 0, 34])
+  view.setUint16(8, 4096)
+  view.setUint16(10, 4096)
+  view.setBigUint64(18, (48_000n << 44n) | (15n << 36n) | BigInt(seconds * 48_000))
+  bytes.set([0xff, 0xf8, 0xca, 0x08, 0x00, 0x28], 42)
+  return bytes
 }
 
 function tmdb(url: URL): Response {
@@ -511,6 +523,77 @@ describe('built-in Jellyfin server', () => {
     expect((await client.request(`/Audio/${quiet.itemId}/Lyrics`)).status).toBe(404)
     expect(await hasLyrics(sung.itemId)).toBe(true)
     expect(await hasLyrics(quiet.itemId)).toBe(false)
+  })
+
+  it('reads the length of a track from its file and fills it in for tracks filed earlier [spec: jellyfin/track-duration]', async () => {
+    const flac = flacFile(215)
+    const ranges: string[] = []
+    stubUpstreams({}, (url, request) => {
+      const range = /^bytes=(\d+)-(\d+)$/u.exec(request.headers.get('range') ?? '')
+      if (url.origin !== MOCK_S3_ORIGIN || !url.pathname.endsWith('.flac') || !range) return null
+      ranges.push(range[0])
+      const [start, end] = [Number(range[1]), Number(range[2])]
+      return new Response(flac.slice(start, end + 1), {
+        status: 206,
+        headers: { 'content-range': `bytes ${start}-${end}/${flac.length}` },
+      })
+    })
+    const { admin, storage } = await configureInstance()
+    const track = (title: string): FilePlacement => ({
+      collection: 'music',
+      items: [
+        {
+          key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: crypto.randomUUID() },
+          card: { title, details: { creators: ['Airtrove Fixture'] } },
+        },
+      ],
+    })
+    const objectKey = (title: string) => `library/Music/${title}.flac`
+    const earlier = await fileObject(track('Earlier'), {
+      storageId: storage.id,
+      objectKey: objectKey('Earlier'),
+      sizeBytes: flac.length,
+    })
+    const filed = await createDeps(testEnv).libraryCatalog.file(track('Filed'), {
+      storageId: storage.id,
+      key: objectKey('Filed'),
+      path: objectKey('Filed'),
+      name: 'Filed.flac',
+      sizeBytes: flac.length,
+    })
+    expect(ranges.length).toBeGreaterThan(0)
+
+    const appPassword = await createAppPassword(admin.cookie)
+    const client = jellyfinClient(`finamp-${crypto.randomUUID().slice(0, 4)}`)
+    const { userId } = await client.signIn(admin.name, appPassword.password)
+    const read = async (itemId: string) => {
+      const res = await client.request(`/Users/${userId}/Items/${itemId}`)
+      expect(res.status).toBe(200)
+      return (await res.json()) as { Id: string; RunTimeTicks?: number; UserData: { Played: boolean } }
+    }
+    expect(await read(filed.itemId)).toMatchObject({ RunTimeTicks: 215 * 10_000_000 })
+    const before = await read(earlier.itemId)
+    expect(before.RunTimeTicks).toBeUndefined()
+    expect((await client.request(`/Users/${userId}/PlayedItems/${before.Id}`, { method: 'POST' })).status).toBe(200)
+
+    const repair = await app.fetch(
+      new Request('https://app.test/api/background-tasks/repair-library-index/runs', {
+        method: 'POST',
+        headers: { cookie: admin.cookie },
+      }),
+      { ...testEnv, JOBS: { send: async () => undefined } },
+    )
+    expect(repair.status).toBe(201)
+    const { id } = (await repair.json()) as { id: string }
+    const deps = createDeps(testEnv)
+    await runJob(deps, id, jobHandlers(testEnv, deps))
+    expect((await deps.jobsRepo.get(id))?.status).toBe('succeeded')
+
+    expect(await read(earlier.itemId)).toMatchObject({
+      Id: before.Id,
+      RunTimeTicks: 215 * 10_000_000,
+      UserData: { Played: true },
+    })
   })
 
   it('gives a client a GUID user id that it can send back in any notation [spec: jellyfin/guid-user-id]', async () => {

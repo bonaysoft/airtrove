@@ -1,5 +1,5 @@
 import type { createDb } from '@server/db/client'
-import type { PluginRegistry } from '@tftt/airfin-core'
+import type { PluginRegistry, StorageRegistry } from '@tftt/airfin-core'
 import type { Library } from './index'
 import { createBookLibraryRepo } from './repos/books'
 import { createLibraryCatalog } from './repos/catalog'
@@ -18,9 +18,13 @@ import { createLibraryVideoItems, createMediaFilesRepo } from './repos/video'
 export { createJellyfinAuth, createJellyfinLyrics, createJellyfinStorageRegistry } from './gateways/jellyfin'
 export { LIBRARIES } from './repos/catalog'
 
-export function createLibrary(db: ReturnType<typeof createDb>, plugins: PluginRegistry): Library {
+export function createLibrary(
+  db: ReturnType<typeof createDb>,
+  plugins: PluginRegistry,
+  storage?: StorageRegistry,
+): Library {
   return {
-    libraryCatalog: createLibraryCatalog(db),
+    libraryCatalog: createLibraryCatalog(db, storage),
     libraryVideoItems: createLibraryVideoItems(db),
     itemCards: createItemCardsRepo(db),
     scannedFiles,

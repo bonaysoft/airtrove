@@ -226,7 +226,9 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
     env.EMAIL && env.settings.mailFrom ? createCloudflareMailer(env.EMAIL, env.settings.mailFrom) : undefined
   const acquisition = createAcquisition(db, secretSealer, env.DOWNLOADER_HUB, live)
   const plugins = createPlugins()
-  const library = createLibrary(db, plugins)
+  const library = createLibrary(db, plugins, {
+    get: (storageId) => createJellyfinStorageRegistry(deps, () => storageCredentialsSecret(env)).get(storageId),
+  })
   const shelf = createShelf(db, library, metadataTransport.fetch, plugins)
   const { requestsRepo } = createRequests(db, library.libraryCatalog, live)
   const subscriptions = createSubscriptions(db)
@@ -327,7 +329,7 @@ export async function createJellyfinDeps(env: Env): Promise<JellyfinDeps> {
   return {
     db: createDb(env),
     auth: createJellyfinAuth(deps),
-    storage: createJellyfinStorageRegistry(deps, storageCredentialsSecret(env)),
+    storage: createJellyfinStorageRegistry(deps, () => storageCredentialsSecret(env)),
     cache,
     tmdb: await jellyfinTmdbClient(deps, cache, metadata.fetch),
     server: { id: await jellyfinServerId(env), name: 'Airtrove', language: 'zh-CN' },

@@ -19,6 +19,7 @@ import { FETCHED_SUBTITLE_STORAGE_ID } from '../domain/subtitle-search'
 import type { LibraryDeps } from '../usecases/deps'
 import { storedFilePlayback } from '../usecases/library-files'
 import { readTrackLyrics } from '../usecases/lyrics'
+import { readStoredRange } from './stored-file-range'
 
 export type JellyfinGatewayDeps = LibraryDeps & Pick<Identity, 'appPasswordsRepo'>
 
@@ -59,16 +60,20 @@ export function createJellyfinLyrics(deps: JellyfinGatewayDeps, credentialsSecre
   }
 }
 
-export function createJellyfinStorageRegistry(deps: JellyfinGatewayDeps, credentialsSecret: string): StorageRegistry {
+export function createJellyfinStorageRegistry(
+  deps: JellyfinGatewayDeps,
+  credentialsSecret: () => string,
+): StorageRegistry {
   return {
     get(storageId) {
       if (storageId === FETCHED_SUBTITLE_STORAGE_ID) return fetchedSubtitleStorage(deps)
       const playTarget = async (key: string): Promise<PlayTarget> => {
-        const access = await storedFilePlayback(deps, credentialsSecret, storageId, key)
+        const access = await storedFilePlayback(deps, credentialsSecret(), storageId, key)
         return access.kind === 'redirect'
           ? { mode: 'redirect', url: access.location }
           : { mode: 'proxy', url: access.request.url, headers: access.request.headers }
       }
+      const rangeTargets = new Map<string, Promise<PlayTarget>>()
       return {
         storageId,
         getPlayTarget: playTarget,
@@ -78,6 +83,14 @@ export function createJellyfinStorageRegistry(deps: JellyfinGatewayDeps, credent
           if (!response.ok)
             throw new Error(`Reading ${key} from storage ${storageId} failed with HTTP ${response.status}.`)
           return response.text()
+        },
+        async readRange(key, offset, length) {
+          let target = rangeTargets.get(key)
+          if (!target) {
+            target = playTarget(key)
+            rangeTargets.set(key, target)
+          }
+          return readStoredRange(await target, offset, length)
         },
       }
     },

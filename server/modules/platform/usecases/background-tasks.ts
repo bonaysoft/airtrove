@@ -75,6 +75,7 @@ const tasks = {
     maintenance: [
       'backfill-library-files',
       'backfill-music-artwork',
+      'backfill-audio-runtimes',
       'recover-storage-scans',
       'retry-unidentified-files',
     ],

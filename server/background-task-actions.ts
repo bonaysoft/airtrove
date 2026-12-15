@@ -6,7 +6,7 @@ import {
   rerouteQueuedDownloads,
   sealStoredCredentials,
 } from '@server/modules/acquisition'
-import { refreshLibraryMetadata, retryUnidentifiedFiles } from '@server/modules/library'
+import { backfillAudioRuntimes, refreshLibraryMetadata, retryUnidentifiedFiles } from '@server/modules/library'
 import { deliverDueNotifications, purgeInbox } from '@server/modules/notifications'
 import type { BackgroundTaskMode, BackgroundTaskStep } from '@server/modules/platform'
 import { checkInstanceHealth, fulfilDueRequests, retellWithdrawals } from '@server/modules/requests'
@@ -64,6 +64,7 @@ const actions: Record<BackgroundTaskStep, (context: ActionContext) => Promise<un
   'purge-inbox': ({ deps }) => purgeInbox(deps),
   'backfill-library-files': ({ deps }) => refileUnfiledUploads(deps),
   'backfill-music-artwork': ({ deps }) => backfillMusicArtwork(deps),
+  'backfill-audio-runtimes': ({ deps }) => backfillAudioRuntimes(deps),
   'recover-storage-scans': ({ deps }) => recoverJobs(deps, 'storage_scan'),
   'retry-unidentified-files': ({ deps, storageSecret }) => retryUnidentifiedFiles(deps, storageSecret()),
   'refresh-zpan-sessions': ({ deps, storageSecret }) => refreshZpanSessions(deps, storageSecret()),

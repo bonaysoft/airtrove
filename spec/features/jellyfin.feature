@@ -44,6 +44,13 @@ Feature: Jellyfin
     Then it finds a music library with the album under its artist, and a books library with the book and the audiobook
     And the album's tracks play in track order
 
+  @jellyfin/track-duration @api
+  Scenario: A Jellyfin client knows how long each track is
+    Given the library holds a track whose details give no length
+    When a Jellyfin client reads the track
+    Then it reads the track's length from the file, so it can show the length and count a play to the end
+    And a track the library held before it read lengths gets its length too, keeping its plays
+
   @jellyfin/saved-is-favourite @api
   Scenario: Saved in Airtrove is Favourite in a Jellyfin client
     Given a member saved a film the library holds

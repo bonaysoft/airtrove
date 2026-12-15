@@ -548,7 +548,7 @@ const resources = {
         },
         'repair-library-index': {
           name: '修复媒体库索引',
-          description: '补齐影视、音乐和图书的文件记录，并继续中断的存储扫描。',
+          description: '补齐影视、音乐和图书的文件记录和歌曲时长，并继续中断的存储扫描。',
         },
         'refresh-library-metadata': {
           name: '更新影视资料',
@@ -3373,7 +3373,8 @@ const resources = {
         },
         'repair-library-index': {
           name: 'Repair the library index',
-          description: 'Fills missing film, music and book file records and resumes interrupted storage scans.',
+          description:
+            'Fills missing film, music and book file records and track durations, and resumes interrupted storage scans.',
         },
         'refresh-library-metadata': {
           name: 'Refresh film and series details',

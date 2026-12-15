@@ -1,5 +1,5 @@
 import { jfLibraries, jfMediaFiles, jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
-import { type ItemKey, MediaCatalog } from '@tftt/airfin-core'
+import { type ItemKey, MediaCatalog, type StorageRegistry } from '@tftt/airfin-core'
 import type { MediaInfo, MediaItemRow } from '@tftt/airfin-core/schema'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import {
@@ -32,8 +32,8 @@ export const LIBRARIES: Record<LibraryCollection, { id: string; name: string }> 
 }
 const LIBRARY_STORAGE_ID = 'library'
 
-export function createLibraryCatalog(db: Db): LibraryCatalog & { catalog: MediaCatalog } {
-  const catalog = new MediaCatalog(db)
+export function createLibraryCatalog(db: Db, storage?: StorageRegistry): LibraryCatalog & { catalog: MediaCatalog } {
+  const catalog = new MediaCatalog(db, { storage })
   let librariesReady: Promise<void> | null = null
 
   const librariesInsert = () => {
@@ -154,6 +154,8 @@ export function createLibraryCatalog(db: Db): LibraryCatalog & { catalog: MediaC
     },
 
     getFile,
+
+    backfillAudioRuntimes: (storageId, after) => catalog.backfillAudioRuntimes(storageId, after),
 
     async filedPaths(storageId, paths) {
       const filed = new Set<string>()

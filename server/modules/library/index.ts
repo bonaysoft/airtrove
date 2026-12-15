@@ -60,6 +60,7 @@ export type {
 } from './ports'
 export { SubtitleCredentialsRejectedError } from './ports'
 export type { MemoryLibraryCatalog } from './testing'
+export { backfillAudioRuntimes } from './usecases/audio-runtimes'
 export { type BookLibraryLinks, bookFormatItem, getHeldBook, listHeldBooks, toProgress } from './usecases/book-files'
 export type { LibraryDeps } from './usecases/deps'
 export {

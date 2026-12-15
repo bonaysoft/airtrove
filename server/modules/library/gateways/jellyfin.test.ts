@@ -81,7 +81,7 @@ describe('Jellyfin host adapters', () => {
 
   it('redirects playback to the storage link and reads small files through it', async () => {
     const { deps } = await fakeDeps()
-    const provider = createJellyfinStorageRegistry(deps, SECRET).get('storage-1')
+    const provider = createJellyfinStorageRegistry(deps, () => SECRET).get('storage-1')
     expect(provider?.storageId).toBe('storage-1')
     expect(await provider?.getPlayTarget('Movies/A.mkv')).toEqual({
       mode: 'redirect',
@@ -122,7 +122,7 @@ describe('Jellyfin host adapters', () => {
         },
       },
     } as unknown as Deps
-    const provider = createJellyfinStorageRegistry(drive, SECRET).get('storage-1')
+    const provider = createJellyfinStorageRegistry(drive, () => SECRET).get('storage-1')
     expect(await provider?.getPlayTarget('Movies/A.mkv')).toEqual({
       mode: 'proxy',
       url: 'https://drive.test/Movies/A.mkv',
@@ -135,6 +135,35 @@ describe('Jellyfin host adapters', () => {
       headers: { Authorization: 'Bearer drive' },
     })
   })
+
+  it('reads exactly the byte range a scan asks for, and nothing from a storage that ignores ranges', async () => {
+    const { deps } = await fakeDeps()
+    const provider = createJellyfinStorageRegistry(deps, () => SECRET).get('storage-1')
+    const ranges: (string | null)[] = []
+    let answer = (range: string) => {
+      const [start, end] = range.slice('bytes='.length).split('-').map(Number)
+      return new Response(new Uint8Array(end - start + 1).fill(7), {
+        status: 206,
+        headers: { 'content-range': `bytes ${start}-${end}/1000` },
+      })
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string, init?: RequestInit) => {
+        expect(input).toBe('https://cdn.test/Music/A.flac')
+        const range = new Headers(init?.headers).get('range')
+        ranges.push(range)
+        return answer(range ?? '')
+      }),
+    )
+    expect(await provider?.readRange?.('Music/A.flac', 10, 4)).toEqual(new Uint8Array([7, 7, 7, 7]))
+    expect(ranges).toEqual(['bytes=10-13'])
+
+    answer = () => new Response(new Uint8Array(1000))
+    expect(await provider?.readRange?.('Music/A.flac', 0, 4)).toBeNull()
+    answer = () => new Response(new Uint8Array(8), { status: 206 })
+    expect(await provider?.readRange?.('Music/A.flac', 0, 4)).toBeNull()
+  })
 })
 
 describe('fetched subtitles in the Jellyfin storage registry', () => {
@@ -145,7 +174,7 @@ describe('fetched subtitles in the Jellyfin storage registry', () => {
           id === 'sub-1' ? { id, content: '1\n00:00:01,000 --> 00:00:02,000\n你好\n' } : null,
       },
     } as unknown as Deps
-    const storage = createJellyfinStorageRegistry(deps, SECRET).get('fetched-subtitles')
+    const storage = createJellyfinStorageRegistry(deps, () => SECRET).get('fetched-subtitles')
     expect(storage?.storageId).toBe('fetched-subtitles')
     await expect(storage?.readSmallFile('sub-1')).resolves.toContain('你好')
     await expect(storage?.readSmallFile('gone')).rejects.toThrow('no longer exists')
