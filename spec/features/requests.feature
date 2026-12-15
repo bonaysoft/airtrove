@@ -141,6 +141,14 @@ Feature: Requests
     When the requester cancels it
     Then the download is cancelled and the request is withdrawn
 
+  @requests/cancel-every-download @api
+  Scenario: Cancelling a season request stops every download started for it
+    Given a season request with a season pack and single episodes downloading for it
+    And another request for the same series with its own download
+    When the requester cancels the season request
+    Then every download started for it is cancelled and the request is withdrawn
+    And the other request's download keeps running
+
   @requests/season-airs @unit
   Scenario: A season request fetches episodes as they air and completes when the season ends
     Given a season request with aired episodes that are not in the library

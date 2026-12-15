@@ -1,7 +1,7 @@
 import { zValidator } from '@hono/zod-validator'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { pageRepresentation, problem, type RequestEnv, setPageLinks } from '@server/kernel/http'
-import { cancelDownload, IndexerNotConfiguredError, IndexerSearchError } from '@server/modules/acquisition'
+import { cancelDownloadsOfRequest, IndexerNotConfiguredError, IndexerSearchError } from '@server/modules/acquisition'
 import { BookProviderError, MusicProviderError } from '@server/modules/metadata'
 import { BOOK_FORMATS } from '@shared/types/library'
 import {
@@ -140,8 +140,8 @@ export function registerRequestRoutes(routes: Hono<RequestsEnv>) {
   routes.put('/requests/:requestId/cancellation', zValidator('param', requestParamsSchema), async (c) => {
     try {
       const deps = c.get('deps')
-      await cancelRequest(deps, actor(c), c.req.valid('param').requestId, (ownerId, downloadId) =>
-        cancelDownload(deps, ownerId, downloadId),
+      await cancelRequest(deps, actor(c), c.req.valid('param').requestId, (requestId) =>
+        cancelDownloadsOfRequest(deps, requestId),
       )
       return c.body(null, 204)
     } catch (error) {

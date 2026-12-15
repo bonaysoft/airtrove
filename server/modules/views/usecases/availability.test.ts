@@ -90,7 +90,6 @@ function request(overrides: Partial<RequestRecord> = {}): RequestRecord {
     rejectionReason: null,
     downloadId: null,
     download: null,
-    downloadOwnerId: null,
     subscriptionId: null,
     fulfilment: null,
     fulfilmentMessage: null,

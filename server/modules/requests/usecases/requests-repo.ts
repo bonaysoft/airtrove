@@ -82,7 +82,6 @@ function toRecord(row: RequestRow, item: CatalogItemView | undefined): RequestRe
     },
     download,
     downloadId: download?.id ?? null,
-    downloadOwnerId: download?.userId ?? null,
     release: download?.title
       ? {
           title: download.title,

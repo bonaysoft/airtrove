@@ -9,6 +9,7 @@ import type { Deps } from './deps'
 import { issueTorrentResourceRef } from './download-resource-ref'
 import {
   cancelDownload,
+  cancelDownloadsOfRequest,
   cancelLongPausedDownloads,
   createDownload,
   deleteDownload,
@@ -616,6 +617,42 @@ describe('agent download dispatch and cancellation', () => {
       },
     )
     expect(unknownHub.status).toBe('submissionUnknown')
+  })
+})
+
+describe('cancelDownloadsOfRequest', () => {
+  it('cancels every unfinished download of the request under its own owner and leaves finished ones', async () => {
+    const rows = new Map<string, DownloadRecord>(
+      [
+        { ...download(), id: 'pack', userId: 'admin', status: 'running' as const },
+        { ...download(), id: 'episode', userId: 'other-admin', status: 'queued' as const },
+        { ...download(), id: 'done', userId: 'admin', status: 'completed' as const },
+      ].map((row) => [row.id, row]),
+    )
+    const cancelTask = vi.fn(async () => ({ delivered: true }))
+    const deps = {
+      downloadsRepo: {
+        listForRequest: async (requestId: string) => (requestId === 'request-1' ? [...rows.values()] : []),
+        get: async (userId: string, id: string) => (rows.get(id)?.userId === userId ? rows.get(id) : null),
+        update: async (_userId: string, id: string, _at: string, patch: Partial<DownloadRecord>) => {
+          const updated = { ...(rows.get(id) as DownloadRecord), ...patch }
+          rows.set(id, updated)
+          return updated
+        },
+      },
+      downloadersRepo: { get: async () => ({ id: 'downloader-1', kind: 'agent' }) },
+      downloaderHub: { cancelTask, releaseStream: async () => undefined },
+      streamBuffer: { deleteDownload: async () => undefined },
+    } as never as Deps
+
+    await cancelDownloadsOfRequest(deps, 'request-1')
+
+    expect([...rows.values()].map((row) => [row.id, row.status])).toEqual([
+      ['pack', 'canceled'],
+      ['episode', 'canceled'],
+      ['done', 'completed'],
+    ])
+    expect(cancelTask.mock.calls.map((call) => (call as unknown[])[1])).toEqual(['pack', 'episode'])
   })
 })
 

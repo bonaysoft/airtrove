@@ -260,7 +260,7 @@ describe('requests', () => {
     requestsRepo.store.addDownload(asked.id, { id: 'download-1', userId: 'admin', status: 'running' })
     await expect(cancelRequest(deps, bob, asked.id, cancel)).rejects.toBeInstanceOf(ResourceNotFoundError)
     await cancelRequest(deps, alice, asked.id, cancel)
-    expect(cancel).toHaveBeenCalledWith('admin', 'download-1')
+    expect(cancel).toHaveBeenCalledWith(asked.id)
     expect(await requestsRepo.get(asked.id)).toBeNull()
     expect(deps.events.publish).toHaveBeenCalledWith({ name: 'request.withdrawn', payload: { requestId: asked.id } })
 
@@ -269,7 +269,7 @@ describe('requests', () => {
     requestsRepo.store.addDownload(again.id, { id: 'download-2', userId: 'alice', status: 'failed' })
     vi.spyOn(requestsRepo, 'withdraw').mockResolvedValueOnce(false)
     await expect(cancelRequest(deps, admin, again.id, cancel)).rejects.toBeInstanceOf(RequestStateConflictError)
-    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(cancel).toHaveBeenCalledTimes(2)
   })
 
   it('says where a request stands in one value', async () => {

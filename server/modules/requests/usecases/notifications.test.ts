@@ -139,7 +139,6 @@ function request(overrides: Partial<RequestRecord> = {}): RequestRecord {
     rejectionReason: null,
     downloadId: 'dl-1',
     download: null,
-    downloadOwnerId: null,
     display: { title: 'Dune', year: '2021', imageUrl: null },
     subscriptionId: null,
     fulfilment: null,

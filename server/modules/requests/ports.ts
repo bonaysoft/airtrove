@@ -50,7 +50,6 @@ export interface RequestRecord extends Omit<RequestRow, 'download'> {
   display: RequestDisplay
   download: RequestDownloadRecord | null
   downloadId: string | null
-  downloadOwnerId: string | null
   release: { title: string; indexerId: string | null; grade: string | null } | null
 }
 

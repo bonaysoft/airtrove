@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test'
 import { app } from '@server/app'
 import { createDeps } from '@server/composition'
-import { downloadCompleted, downloadFailed } from '@server/modules/acquisition'
+import { createDownload, downloadCompleted, downloadFailed } from '@server/modules/acquisition'
 import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
 import { fileFiled } from '@server/modules/library'
 import { encryptConnectorPayload } from '@server/modules/platform'
@@ -775,6 +775,40 @@ describe('requests API', () => {
     const download = (await (await api(`/api/downloads/${downloadId}`, admin)).json()) as { status: string }
     expect(download.status).toBe('canceled')
     expect((await api(`/api/requests/${asked.id}/cancellation`, alice, { method: 'PUT' })).status).toBe(404)
+    agent.close(1000, 'done')
+  })
+
+  it('cancelling a season request cancels every download started for it and no other [spec: requests/cancel-every-download]', async () => {
+    const season = async (seasonNumber: number) => {
+      const asked = (await (await request(alice, { mediaKey: 'tmdb:tv:7095', seasonNumber })).json()) as RequestBody
+      await api(`/api/requests/${asked.id}/approval`, admin, { method: 'PUT' })
+      return asked
+    }
+    const asked = await season(2)
+    const other = await season(3)
+    const { downloaderId, storageId } = await configureDownloads(admin)
+    const agent = await connectAgent(admin, downloaderId)
+    const deps = createDeps(testEnv)
+    const start = async (requestId: string, title: string, hash: string) => {
+      const release = { title, magnetUrl: `magnet:?xt=urn:btih:${hash.repeat(40)}` } as IndexerSearchItem
+      const ref = await issueTorrentResourceRef(RESOURCE_REF_SECRET, admin.userId, 'tmdb:tv:7095', release)
+      const actor = { userId: admin.userId, isAdmin: true }
+      return (await createDownload(deps, testEnv, actor, `cancel-all-${hash}`, { ...ref, storageId, requestId })).id
+    }
+    const pack = await start(asked.id, 'Show.7095.S02.1080p.WEB-DL', 'a')
+    const episodes = [
+      await start(asked.id, 'Show.7095.S02E05.1080p.WEB-DL', 'b'),
+      await start(asked.id, 'Show.7095.S02E06.1080p.WEB-DL', 'c'),
+    ]
+    const untouched = await start(other.id, 'Show.7095.S03.1080p.WEB-DL', 'd')
+    const statusOf = async (id: string) =>
+      ((await (await api(`/api/downloads/${id}`, admin)).json()) as { status: string }).status
+
+    expect((await api(`/api/requests/${asked.id}/cancellation`, alice, { method: 'PUT' })).status).toBe(204)
+    expect((await api(`/api/requests/${asked.id}`, alice)).status).toBe(404)
+    for (const id of [pack, ...episodes]) expect(await statusOf(id)).toBe('canceled')
+    expect(await statusOf(untouched)).not.toBe('canceled')
+    expect((await api(`/api/requests/${other.id}?include=download`, alice)).status).toBe(200)
     agent.close(1000, 'done')
   })
 

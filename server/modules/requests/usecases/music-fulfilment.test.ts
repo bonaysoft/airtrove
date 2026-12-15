@@ -48,7 +48,6 @@ function request(mediaKey: string, overrides: Partial<RequestRecord> = {}): Requ
     rejectionReason: null,
     downloadId: null,
     download: null,
-    downloadOwnerId: null,
     display: { title: 'x', year: null, imageUrl: null },
     subscriptionId: null,
     fulfilment: null,

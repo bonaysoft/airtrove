@@ -185,13 +185,13 @@ export async function cancelRequest(
   deps: Deps,
   actor: RequestActor,
   id: string,
-  cancel: (ownerId: string, downloadId: string) => Promise<unknown>,
+  cancelDownloads: (requestId: string) => Promise<unknown>,
 ): Promise<void> {
   const request = await getRequest(deps, actor, id)
-  if (request.status !== 'approved' || !request.download || !request.downloadOwnerId) {
+  if (request.status !== 'approved' || !request.download) {
     throw new RequestStateConflictError('Only a downloading request can be cancelled.')
   }
-  if (!TERMINAL_DOWNLOAD.has(request.download.status)) await cancel(request.downloadOwnerId, request.download.id)
+  await cancelDownloads(request.id)
   if (!(await deps.requestsRepo.withdraw(id, request.requestedByUserId, Date.now(), ['approved']))) {
     throw new RequestStateConflictError('Only a downloading request can be cancelled.')
   }

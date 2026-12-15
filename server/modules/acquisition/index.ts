@@ -76,6 +76,7 @@ export {
 export { countedDownloadNodes, followLicense, ManagedDownloaderError, recordNodePresence } from './usecases/downloaders'
 export {
   cancelDownload,
+  cancelDownloadsOfRequest,
   cancelLongPausedDownloads,
   createDownload,
   type DownloadReconciliationMessage,

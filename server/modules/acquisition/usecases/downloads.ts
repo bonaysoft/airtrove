@@ -332,6 +332,12 @@ export async function cancelLongPausedDownloads(deps: Deps, env: Env, now = Date
 
 const PAUSE_LIMIT_REASON = 'Paused longer than the pause limit.'
 
+export async function cancelDownloadsOfRequest(deps: Deps, requestId: string): Promise<void> {
+  for (const download of await deps.downloadsRepo.listForRequest(requestId)) {
+    if (!isTerminal(download.status)) await cancelDownload(deps, download.userId, download.id)
+  }
+}
+
 export async function cancelDownload(deps: Deps, userId: string, id: string, reason?: string): Promise<DownloadRecord> {
   const current = await ownedDownload(deps, userId, id)
   if (current.cancellationCreatedAt) return current
