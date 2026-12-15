@@ -276,6 +276,7 @@ async function representation(c: Context<AcquisitionEnv>, item: DownloadRecord) 
         ? 'The submission result is not confirmed. Check the remote client before creating another task.'
         : publicDownloadError(item.error)
       : null,
+    leftOutFiles: item.leftOutFiles,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     completedAt: item.completedAt,

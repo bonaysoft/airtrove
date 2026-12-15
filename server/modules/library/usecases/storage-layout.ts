@@ -51,6 +51,16 @@ export function filmPath(film: TitledWork, extension: string, directories: Resol
   return `${shelfPath(directories.movie, 'Movies')}/${name} [tmdbid-${film.tmdbId}]/${name}.${extension}`
 }
 
+export function filmPartPath(
+  film: TitledWork,
+  part: number,
+  extension: string,
+  directories: ResolvedStorageDirectories,
+): string {
+  const name = titleWithYear(film.title, film.year)
+  return `${shelfPath(directories.movie, 'Movies')}/${name} [tmdbid-${film.tmdbId}]/${name} - pt${part}.${extension}`
+}
+
 export function episodePath(
   series: TitledWork,
   episode: EpisodeNumber,

@@ -13,6 +13,7 @@ import type {
   IndexerKind,
   IndexerMediaKind,
   IndexerSearchItem,
+  LeftOutFile,
   MusicDownloadQuality,
   MusicSourceStatus,
   NodePublicKey,
@@ -83,6 +84,7 @@ export interface DownloadsRepo {
   countByIndexerSince(since: string): Promise<Record<string, number>>
   listOnNode(downloaderNodeId: string, statuses: readonly DownloadStatus[]): Promise<DownloadRecord[]>
   failUnfinished(downloaderId: string, error: string, now: string): Promise<DownloadRecord[]>
+  recordLeftOutFiles(id: string, files: LeftOutFile[]): Promise<void>
   listAll(
     filter: AdminDownloadFilter & { statuses?: readonly DownloadStatus[]; page: number; pageSize: number },
   ): Promise<{ items: OwnedDownloadRecord[]; total: number }>

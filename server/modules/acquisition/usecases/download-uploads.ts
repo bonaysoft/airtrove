@@ -10,16 +10,15 @@ import {
 } from '@server/kernel/errors'
 import { hashSecret } from '@server/modules/identity'
 import { resolveStorageConfig, type StorageGateway } from '@server/modules/storage'
-import type { DownloadUploadSession } from '@shared/types/acquisition'
+import type { DownloadUploadSession, LeftOutFile } from '@shared/types/acquisition'
 import type { DownloadUploadPartGrant, StorageKind } from '@shared/types/storage'
 import type { DownloadRecord, DownloadUploadPartRecord, DownloadUploadRecord } from '../ports'
-import type { DownloadedFile } from './archive-layout'
+import { type DownloadedFile, planArchive } from './archive'
 import type { Deps } from './deps'
 import { downloadArchivedOf, downloadCompletedOf } from './download-events'
 import { releaseDownloadStream } from './download-streams'
 import { type DownloadUploadTokenClaims, UploadTokenScopeMismatchError } from './download-upload-token'
 import { archiveSubject } from './kinds'
-import { planDownloadArchive } from './named-archive'
 
 const DEFAULT_PART_SIZE_BYTES = 8 * 1024 * 1024
 const MAX_PART_SIZE_BYTES = 100 * 1024 * 1024
@@ -29,6 +28,10 @@ const UPLOAD_SESSION_TTL_MS = 24 * 60 * 60 * 1000
 
 export class NoMatchingFilesError extends NoArchivableFilesError {
   override message = 'No files in this download match the requested work.'
+
+  constructor(readonly leftOutFiles: LeftOutFile[]) {
+    super()
+  }
 }
 
 export interface DownloadManifestInput {
@@ -63,12 +66,10 @@ export async function submitDownloadManifest(
 
   const { record: storage, config } = await resolveStorageConfig(deps, credentialsSecret, claims.storageId)
   const directories = config.options.directories
-  const subject = await archiveSubject(deps.mediaKinds.acquisition, deps, download, directories)
-  const placements = planDownloadArchive(input.files, subject, directories)
-  if (placements.length === 0) {
-    if (subject.kind === 'album' || subject.kind === 'book') throw new NoMatchingFilesError()
-    throw new NoArchivableFilesError()
-  }
+  const work = await archiveSubject(deps.mediaKinds.acquisition, deps, download, directories)
+  const { placements, leftOut } = planArchive(input.files, work, directories)
+  await deps.downloadsRepo.recordLeftOutFiles(download.id, leftOut)
+  if (placements.length === 0) throw new NoMatchingFilesError(leftOut)
   const gateway = requireStorageGateway(deps, config.kind)
   const prefix = config.prefix?.replace(/^\/+|\/+$/gu, '')
   const entries: DownloadManifestEntry[] = []

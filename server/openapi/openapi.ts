@@ -37,6 +37,7 @@ import {
   AVAILABILITY_STATES,
   INDEXER_KINDS,
   INDEXER_MEDIA_KINDS,
+  LEFT_OUT_REASONS,
   MUSIC_SOURCE_STATUSES,
 } from '@shared/types/acquisition'
 import {
@@ -5096,6 +5097,7 @@ function schemas() {
         'progress',
         'result',
         'error',
+        'leftOutFiles',
         'createdAt',
         'updatedAt',
         'completedAt',
@@ -5163,11 +5165,35 @@ function schemas() {
           properties: { objectId: nullableString, name: nullableString, targetFolder: nullableString },
         },
         error: nullableString,
+        leftOutFiles: {
+          type: 'array',
+          description: 'The files of the download Airtrove did not archive, each with why, as of its last manifest.',
+          items: { $ref: '#/components/schemas/LeftOutFile' },
+        },
         createdAt: dateTime,
         updatedAt: dateTime,
         completedAt: nullableDateTime,
         links,
       },
+    },
+    LeftOutFile: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['path', 'reason'],
+      properties: {
+        path: { type: 'string', description: 'The path the node reported, inside the download.' },
+        reason: { type: 'string', enum: [...LEFT_OUT_REASONS] },
+      },
+    },
+    NoMatchingFilesProblem: {
+      allOf: [
+        { $ref: '#/components/schemas/Problem' },
+        {
+          type: 'object',
+          required: ['leftOutFiles'],
+          properties: { leftOutFiles: { type: 'array', items: { $ref: '#/components/schemas/LeftOutFile' } } },
+        },
+      ],
     },
     DownloadCollection: collection('#/components/schemas/RemoteDownload'),
     DownloadSuspension: {
@@ -8730,6 +8756,10 @@ function downloadManifestPath() {
       responses: {
         '200': success('#/components/schemas/DownloadManifest'),
         ...errors,
+        '409': {
+          ...problemResponse('no-matching-files: no file of the download was archived; leftOutFiles says why for each'),
+          content: { 'application/problem+json': { schema: { $ref: '#/components/schemas/NoMatchingFilesProblem' } } },
+        },
       },
     },
   }

@@ -1,7 +1,19 @@
 import { NoArchivableFilesError } from '@server/kernel/errors'
 import { audiobookGroupKey, parseAudioPath, readAlbumGuess, readBookGuess } from '@tftt/airfin-core'
 import { describe, expect, it } from 'vitest'
-import { type ArchiveSubject, planDownloadArchive } from './named-archive'
+import { planArchive } from './archive'
+import { type Album, albumWork } from './kinds/album-archive'
+import { type Book, bookWork } from './kinds/book-archive'
+
+type ArchiveSubject = ({ kind: 'album' } & Album) | ({ kind: 'book' } & Book)
+
+function planDownloadArchive(
+  files: Parameters<typeof planArchive>[0],
+  subject: ArchiveSubject,
+  directories: typeof dirs,
+) {
+  return planArchive(files, subject.kind === 'album' ? albumWork(subject) : bookWork(subject), directories).placements
+}
 
 const dirs = { music: 'Library/Records', ebook: 'Library/Books', audiobook: 'Library/Spoken' }
 const book = {

@@ -1,6 +1,7 @@
 import type { createDb } from '@server/db/client'
 import { downloads, user } from '@server/db/schema'
 import { FINISHED_DOWNLOAD_STATUSES } from '@shared/downloads'
+import type { LeftOutFile } from '@shared/types/acquisition'
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, notInArray, type SQL, sql } from 'drizzle-orm'
 import type { AdminDownloadFilter, DownloadRecord, DownloadStatus, DownloadsRepo } from '../ports'
 
@@ -146,7 +147,7 @@ export function createDownloadsRepo(db: Db): DownloadsRepo {
       return { items: items.map(mapDownload), total: totals[0]?.value ?? 0 }
     },
     async update(userId, id, expectedUpdatedAt, patch) {
-      const { spec, ...values } = patch
+      const { spec, leftOutFiles: _leftOutFiles, ...values } = patch
       const updatedAt = nextRevision(expectedUpdatedAt)
       const rows = await db
         .update(downloads)
@@ -161,6 +162,15 @@ export function createDownloadsRepo(db: Db): DownloadsRepo {
         )
         .returning()
       return rows[0] ? mapDownload(rows[0]) : null
+    },
+    async recordLeftOutFiles(id, files) {
+      await db
+        .update(downloads)
+        .set({
+          leftOutFilesJson: JSON.stringify(files),
+          updatedAt: sql`max(${Date.now()}, ${downloads.updatedAt} + 1)`,
+        })
+        .where(and(eq(downloads.id, id), live()))
     },
     async forgetRequester(requestId) {
       await db.update(downloads).set({ forUserId: null }).where(eq(downloads.requestId, requestId))
@@ -337,9 +347,10 @@ function isoOrNull(value: number | null): string | null {
 }
 
 function mapDownload(row: typeof downloads.$inferSelect): DownloadRecord {
-  const { specJson, deletedAt: _deletedAt, ...rest } = row
+  const { specJson, leftOutFilesJson, deletedAt: _deletedAt, ...rest } = row
   return {
     ...rest,
+    leftOutFiles: JSON.parse(leftOutFilesJson) as LeftOutFile[],
     stage: row.status === 'canceled' ? null : row.stage,
     spec: JSON.parse(specJson) as DownloadRecord['spec'],
     createdAt: new Date(row.createdAt).toISOString(),
@@ -351,10 +362,11 @@ function mapDownload(row: typeof downloads.$inferSelect): DownloadRecord {
 }
 
 function toRow(record: DownloadRecord): typeof downloads.$inferInsert {
-  const { spec, ...row } = record
+  const { spec, leftOutFiles, ...row } = record
   return {
     ...row,
     specJson: JSON.stringify(spec),
+    leftOutFilesJson: JSON.stringify(leftOutFiles),
     createdAt: Date.parse(record.createdAt),
     updatedAt: Date.parse(record.updatedAt),
     completedAt: msOrNull(record.completedAt),

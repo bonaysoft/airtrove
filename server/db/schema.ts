@@ -312,6 +312,7 @@ export const downloads = sqliteTable(
     resultName: text('result_name'),
     resultTargetFolder: text('result_target_folder'),
     error: text('error'),
+    leftOutFilesJson: text('left_out_files_json').notNull().default('[]'),
     suspensionCreatedAt: integer('suspension_created_at'),
     cancellationCreatedAt: integer('cancellation_created_at'),
     downloaderNodeId: text('downloader_node_id').references(() => downloaderNodes.id, { onDelete: 'set null' }),

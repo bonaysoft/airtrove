@@ -1,8 +1,10 @@
 import type { LibraryKind } from '@server/modules/library'
 import { resolveSourceTarget } from '@server/modules/metadata'
+import { uniqueStrings } from '@shared/indexer-search'
 import { parseTmdbMediaKey } from '@shared/media-key'
 import { type VideoSearchPlan, type VideoWanted, videoSearchPlan } from '../video-release-search'
 import type { AcquisitionKind, AcquisitionKindDeps, TitleCardRead } from './kind'
+import { episodesWork, filmWork } from './video-archive'
 
 export interface VideoAcquisitionKind extends AcquisitionKind {
   releasePlan(
@@ -24,12 +26,16 @@ export function createVideoAcquisitionKind(library: LibraryKind, titleCard: Titl
       const named = await resolveSourceTarget(deps, 'tmdb')
         .then((source) => deps.mediaProvider.details(source, media.kind, media.tmdbId, 'US'))
         .then(
-          (details) => ({ title: details.englishTitle || details.title, year: Number(details.releaseYear) || null }),
-          () => ({ title: releaseTitle || download.id, year: null }),
+          (details) => ({
+            title: details.englishTitle || details.title,
+            year: Number(details.releaseYear) || null,
+            titles: uniqueStrings([details.title, details.originalTitle, details.englishTitle, ...details.aliases]),
+          }),
+          () => ({ title: releaseTitle || download.id, year: null, titles: [] }),
         )
       return media.kind === 'movie'
-        ? { kind: 'movie', tmdbId: media.tmdbId, ...named }
-        : { kind: 'series', tmdbId: media.tmdbId, releaseTitle, ...named }
+        ? filmWork({ tmdbId: media.tmdbId, ...named })
+        : episodesWork({ tmdbId: media.tmdbId, releaseTitle, title: named.title, year: named.year })
     },
 
     async searchPlan(deps, work, wanted) {

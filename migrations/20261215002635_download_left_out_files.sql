@@ -1,0 +1,1 @@
+ALTER TABLE `downloads` ADD `left_out_files_json` text DEFAULT '[]' NOT NULL;

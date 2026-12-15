@@ -1,6 +1,6 @@
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import type { DownloadStatus } from '@shared/downloads'
-import type { CreateDownloadInput } from '@shared/types/acquisition'
+import type { CreateDownloadInput, LeftOutFile } from '@shared/types/acquisition'
 import type { HostedQueueReason } from '@shared/types/platform'
 
 export interface DownloadSpec {
@@ -37,6 +37,7 @@ export interface DownloadRecord {
   resultName: string | null
   resultTargetFolder: string | null
   error: string | null
+  leftOutFiles: LeftOutFile[]
   suspensionCreatedAt: string | null
   cancellationCreatedAt: string | null
   downloaderNodeId: string | null
@@ -85,6 +86,7 @@ export function newDownloadRecord(input: NewDownloadInput, now = new Date()): Do
     resultName: null,
     resultTargetFolder: null,
     error: null,
+    leftOutFiles: [],
     suspensionCreatedAt: null,
     cancellationCreatedAt: null,
     downloaderNodeId: null,

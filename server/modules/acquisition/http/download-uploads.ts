@@ -293,7 +293,7 @@ export function mapUploadError(c: Context<AcquisitionEnv>, error: unknown) {
     return problem(c, 403, 'forbidden', error.message)
   }
   if (error instanceof NoMatchingFilesError) {
-    return problem(c, 409, 'no-matching-files', error.message)
+    return problem(c, 409, 'no-matching-files', error.message, undefined, { leftOutFiles: error.leftOutFiles })
   }
   if (error instanceof IdempotencyConflictError) {
     return problem(c, 422, 'idempotency-conflict', error.message)

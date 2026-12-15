@@ -78,6 +78,7 @@ async function createUploadDeps() {
     resultObjectId: null,
     resultName: null,
     resultTargetFolder: null,
+    leftOutFiles: [],
     error: null,
     suspensionCreatedAt: null,
     cancellationCreatedAt: null,
@@ -120,6 +121,9 @@ async function createUploadDeps() {
         if (userId !== download.userId || id !== download.id || expectedUpdatedAt !== download.updatedAt) return null
         download = { ...download, ...patch, updatedAt: new Date(Date.parse(expectedUpdatedAt) + 1).toISOString() }
         return download
+      },
+      async recordLeftOutFiles(id: string, leftOutFiles: DownloadRecord['leftOutFiles']) {
+        if (id === download.id) download = { ...download, leftOutFiles }
       },
     },
     storagesRepo: {
@@ -424,7 +428,9 @@ describe('download upload usecases', () => {
     Object.assign(deps, {
       mediaSourcesRepo: { findEnabled: async () => null },
       metadataCloud: { baseUrl: () => 'https://tmdb.example.test', providers: async () => ['tmdb'] },
-      mediaProvider: { details: async () => ({ title: '寻龙记', englishTitle: 'Sintel', releaseYear: '2010' }) },
+      mediaProvider: {
+        details: async () => ({ title: '寻龙记', englishTitle: 'Sintel', releaseYear: '2010', aliases: [] }),
+      },
     })
 
     const { upload } = await submitOne(deps)

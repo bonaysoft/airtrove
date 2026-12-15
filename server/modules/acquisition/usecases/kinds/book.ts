@@ -3,6 +3,7 @@ import { type BookLibraryKind, bookCard, bookKey, downloadBookFormat } from '@se
 import { creditNames } from '@server/modules/metadata'
 import type { ReleaseSubject } from '@shared/fulfilment-rules'
 import { uniqueStrings } from '@shared/indexer-search'
+import { bookWork } from './book-archive'
 import type { AcquisitionKind } from './kind'
 
 export function createBookAcquisitionKind(library: BookLibraryKind): AcquisitionKind {
@@ -22,8 +23,7 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
           .describe({ collection: 'books', items: [{ key, card: bookCard(book), fresh: true }] })
           .catch(() => undefined)
       }
-      return {
-        kind: 'book',
+      return bookWork({
         format,
         title: book.title,
         author,
@@ -36,7 +36,7 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
         ]),
         creators: uniqueStrings([...book.authors, ...creditNames(book.authorRefs ?? [])]),
         releaseTitle: download.spec.title ?? '',
-      }
+      })
     },
 
     async searchPlan(deps, work, { bookFormat }) {

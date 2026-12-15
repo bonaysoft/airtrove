@@ -11,12 +11,14 @@ it('marks only a verified manifest mismatch for the downloader to report as a re
   app.get('/', (c) => {
     const unavailable = new NoArchivableFilesError()
     expect(() => mapUploadError(c, unavailable)).toThrow(unavailable)
-    return mapUploadError(c, new NoMatchingFilesError())
+    return mapUploadError(c, new NoMatchingFilesError([{ path: 'extra.mkv', reason: 'extra-video' }]))
   })
   const response = await app.request('/', {}, { PUBLIC_APP_ORIGIN: 'https://app.test' } as Env)
   expect(response.status).toBe(409)
-  expect(await response.json()).toMatchObject({
+  const body = await response.json()
+  expect(body).toMatchObject({
     type: 'https://app.test/problems/no-matching-files',
     detail: 'No files in this download match the requested work.',
   })
+  expect(body).toMatchObject({ leftOutFiles: [{ path: 'extra.mkv', reason: 'extra-video' }] })
 })

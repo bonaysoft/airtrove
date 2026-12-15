@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ad9a1de3-6ed3-478e-8fb2-a3f8af98bd2d",
-  "prevId": "3743111f-db9d-4c3d-946b-fc57b450f19a",
+  "id": "e42e5ea6-85f9-4733-9c2d-670457fd645e",
+  "prevId": "ad9a1de3-6ed3-478e-8fb2-a3f8af98bd2d",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -1550,6 +1550,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "left_out_files_json": {
+          "name": "left_out_files_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
         },
         "suspension_created_at": {
           "name": "suspension_created_at",

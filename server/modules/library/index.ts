@@ -93,6 +93,7 @@ export {
   audiobookPath,
   ebookPath,
   episodePath,
+  filmPartPath,
   filmPath,
   folderFilePath,
   readsBackAsAlbumTrack,

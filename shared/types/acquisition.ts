@@ -345,6 +345,33 @@ export interface DownloaderInput {
   enabled: boolean
 }
 
+export const LEFT_OUT_REASONS = [
+  'unsafe-path',
+  'junk',
+  'not-media',
+  'wrong-format',
+  'extra-video',
+  'episode-in-film',
+  'names-another-work',
+  'no-episode-number',
+  'no-track-match',
+  'performance-mismatch',
+  'disc-mismatch',
+  'folder-not-album',
+  'not-this-book',
+  'outside-folder',
+  'duplicate-position',
+  'chapter-gap',
+  'chapter-count-mismatch',
+] as const
+
+export type LeftOutReason = (typeof LEFT_OUT_REASONS)[number]
+
+export interface LeftOutFile {
+  path: string
+  reason: LeftOutReason
+}
+
 export type DownloadTaskStatus = DownloadStatus
 
 export interface DownloadTaskSummary {
@@ -386,6 +413,7 @@ export interface DownloadSummary extends Omit<DownloadTaskSummary, 'sourceUri' |
   pollingRequired: boolean
   resourceKey: string
   resourceKind: 'search_result' | 'music_track'
+  leftOutFiles: LeftOutFile[]
 }
 
 export interface DownloadFile {

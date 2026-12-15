@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest'
+import { type ArchiveWork, type DownloadedFile, planArchive } from './archive'
+import { albumWork } from './kinds/album-archive'
+import { bookWork } from './kinds/book-archive'
+import { folderWork } from './kinds/folder-archive'
+import { episodesWork, filmWork } from './kinds/video-archive'
+
+const file = (path: string, sizeBytes = 100, fileIdx: number | null = null): DownloadedFile => ({
+  path,
+  sizeBytes,
+  fileIdx,
+})
+
+const sintel = filmWork({ title: 'Sintel', year: 2010, tmdbId: 45745, titles: ['Sintel', '辛特尔'] })
+
+function place(files: DownloadedFile[], work: ArchiveWork, directories?: Record<string, string>) {
+  return planArchive(files, work, directories).placements
+}
+
+describe('planArchive', () => {
+  it('lays a film out by its title and year, leaving samples and extras behind', () => {
+    const placements = place(
+      [
+        file('Sintel.2010.1080p/Sintel.2010.1080p.mkv', 900, 0),
+        file('Sintel.2010.1080p/Sample/sample.mkv', 10, 1),
+        file('Sintel.2010.1080p/Sintel.2010.1080p.nfo', 1, 2),
+        file('Sintel.2010.1080p/.DS_Store', 1, 3),
+      ],
+      sintel,
+    )
+
+    expect(placements).toEqual([
+      {
+        sourcePath: 'Sintel.2010.1080p/Sintel.2010.1080p.mkv',
+        path: 'Movies/Sintel (2010) [tmdbid-45745]/Sintel (2010).mkv',
+        fileName: 'Sintel (2010).mkv',
+        contentType: 'video/x-matroska',
+        sizeBytes: 900,
+        fileIdx: 0,
+      },
+    ])
+  })
+
+  it('names each part of a film by its part, and leaves a video with no part out', () => {
+    const plan = planArchive(
+      [file('CD2/film.avi', 400), file('CD1/film.avi', 500), file('Film.Part.3.avi', 300), file('making-of.avi', 50)],
+      filmWork({ title: 'Film', year: null, tmdbId: 7, titles: ['Film'] }),
+    )
+
+    expect(plan.placements.map((placement) => [placement.sourcePath, placement.path])).toEqual([
+      ['CD1/film.avi', 'Movies/Film [tmdbid-7]/Film - pt1.avi'],
+      ['CD2/film.avi', 'Movies/Film [tmdbid-7]/Film - pt2.avi'],
+      ['Film.Part.3.avi', 'Movies/Film [tmdbid-7]/Film - pt3.avi'],
+    ])
+    expect(plan.leftOut).toEqual([{ path: 'making-of.avi', reason: 'extra-video' }])
+  })
+
+  it('lays a season pack out by episode, in episode order', () => {
+    const placements = place(
+      [file('Show.S01/Show.S01E02.mkv', 100, 1), file('Show.S01/Show.S01E01.mkv', 200, 0)],
+      episodesWork({ title: 'Show: Reborn', year: 2020, tmdbId: 1399, releaseTitle: 'Show.S01.1080p' }),
+    )
+
+    expect(placements.map((placement) => placement.path)).toEqual([
+      'Series/Show Reborn (2020) [tmdbid-1399]/Season 01/Show Reborn (2020) - S01E01.mkv',
+      'Series/Show Reborn (2020) [tmdbid-1399]/Season 01/Show Reborn (2020) - S01E02.mkv',
+    ])
+  })
+
+  it('keeps an episode numbered only by its absolute number in the season its release names', () => {
+    const plan = planArchive(
+      [file('[Group] Show - 05 (1080p).mkv'), file('Show.S02/Finale.mkv')],
+      episodesWork({ title: 'Show', year: null, tmdbId: 1, releaseTitle: 'Show S02 1080p' }),
+    )
+
+    expect(plan.placements.map((placement) => placement.path)).toEqual([
+      'Series/Show [tmdbid-1]/Season 02/[Group] Show - 05 (1080p).mkv',
+    ])
+    expect(plan.leftOut).toEqual([{ path: 'Show.S02/Finale.mkv', reason: 'no-episode-number' }])
+  })
+
+  it('keeps the files of other downloads under their folder by their paths inside the release', () => {
+    const placements = place(
+      [file('Album/02 - Two.flac'), file('Album/01 - One.flac'), file('Album/cover.jpg')],
+      folderWork('Downloads/Artist/Album'),
+    )
+
+    expect(placements.map((placement) => placement.path)).toEqual([
+      'Downloads/Artist/Album/01 - One.flac',
+      'Downloads/Artist/Album/02 - Two.flac',
+    ])
+  })
+
+  it('keeps unverified generic files out of default and configured media shelves', () => {
+    for (const folder of ['music/Artist', 'BOOKS/Audio/Author', 'Ebooks/Author']) {
+      expect(place([file('stray.flac'), file('stray.epub')], folderWork(folder), { audiobook: 'Books/Audio' })).toEqual(
+        [],
+      )
+    }
+  })
+
+  it('ignores a path that climbs out of the download', () => {
+    expect(planArchive([file('../escape.mkv')], sintel)).toEqual({
+      placements: [],
+      leftOut: [{ path: '../escape.mkv', reason: 'unsafe-path' }],
+    })
+  })
+
+  it('places films and series under custom storage directories, including shared folders', () => {
+    const dirs = { movie: 'Video/Library', tv: 'Video/Library' }
+    const movie = place([file('Sintel.2010.mkv', 500, 0)], sintel, dirs)
+    const series = place(
+      [file('Show.S01E01.mkv', 500, 0)],
+      episodesWork({ title: 'Show', year: 2020, tmdbId: 1399, releaseTitle: 'Show.S01' }),
+      dirs,
+    )
+    expect(movie[0].path).toBe('Video/Library/Sintel (2010) [tmdbid-45745]/Sintel (2010).mkv')
+    expect(series[0].path).toBe('Video/Library/Show (2020) [tmdbid-1399]/Season 01/Show (2020) - S01E01.mkv')
+  })
+
+  it('refuses a film release whose film names another film of another year, and keeps one named by an alias', () => {
+    const other = file('Big.Buck.Bunny.2008.1080p/Big.Buck.Bunny.2008.1080p.mkv', 900)
+    expect(planArchive([other, file('readme.txt', 1)], sintel)).toEqual({
+      placements: [],
+      leftOut: [
+        { path: 'readme.txt', reason: 'not-media' },
+        { path: other.path, reason: 'names-another-work' },
+      ],
+    })
+    expect(place([file('辛特尔.2008.mkv', 900)], sintel)).toHaveLength(1)
+    expect(place([file('Big.Buck.Bunny.2011.mkv', 900)], sintel)).toHaveLength(1)
+  })
+})
+
+describe('one archive pipeline [spec: downloads/tasks/archive-one-pipeline]', () => {
+  const track = { title: 'Airbag', discNumber: 1, trackNumber: 1, durationMs: null, recordingKey: null }
+  const works = {
+    film: sintel,
+    season: episodesWork({ title: 'Show', year: 2020, tmdbId: 1399, releaseTitle: 'Show S01' }),
+    album: albumWork({
+      title: 'OK Computer',
+      artist: 'Radiohead',
+      year: 1997,
+      titles: ['OK Computer'],
+      creators: ['Radiohead'],
+      releaseTitle: 'Radiohead - OK Computer (1997) [FLAC]',
+      tracks: [track, { ...track, title: 'Paranoid Android', trackNumber: 2 }],
+      recordingKey: null,
+    }),
+    book: bookWork({
+      format: 'ebook',
+      author: 'Jane Austen',
+      title: 'Pride and Prejudice',
+      year: 1813,
+      titles: ['Pride and Prejudice'],
+      creators: ['Jane Austen'],
+      releaseTitle: 'Jane Austen - Pride and Prejudice',
+    }),
+  }
+  const downloads: Record<keyof typeof works, DownloadedFile[]> = {
+    film: [
+      file('Sintel.2010/Sintel.2010.mkv', 900),
+      file('Sintel.2010/Behind.The.Scenes.mkv', 90),
+      file('Sintel.2010/Show.S01E01.mkv', 300),
+      file('Sintel.2010/Sintel.2010.nfo', 1),
+    ],
+    season: [
+      file('Show.S01/Show.S01E01.mkv', 500),
+      file('Show.S01/Show.S01E02.mkv', 500),
+      file('Show.S01/Show.S01E02.REPACK.mkv', 400),
+      file('Show.S01/Bloopers.mkv', 50),
+    ],
+    album: [
+      file('Radiohead - OK Computer (1997) [FLAC]/01 - Airbag.flac'),
+      file('Radiohead - OK Computer (1997) [FLAC]/02 - Paranoid Android.flac'),
+      file('Radiohead - OK Computer (1997) [FLAC]/03 - Polyethylene.flac'),
+      file('Radiohead - OK Computer (1997) [FLAC]/cover.jpg'),
+    ],
+    book: [file('Jane Austen - Pride and Prejudice.epub'), file('Jane Austen - Emma.epub')],
+  }
+
+  it.each(
+    Object.keys(works) as Array<keyof typeof works>,
+  )('places or leaves out every file of a %s, each with its reason', (kind) => {
+    const plan = planArchive(downloads[kind], works[kind])
+
+    expect(plan.placements.length).toBeGreaterThan(0)
+    expect(plan.leftOut.length).toBeGreaterThan(0)
+    expect(
+      [...plan.placements.map((placed) => placed.sourcePath), ...plan.leftOut.map(({ path }) => path)].sort(),
+    ).toEqual(downloads[kind].map(({ path }) => path).sort())
+  })
+
+  it('says why each file was left out', () => {
+    expect(planArchive(downloads.film, works.film).leftOut).toEqual([
+      { path: 'Sintel.2010/Sintel.2010.nfo', reason: 'not-media' },
+      { path: 'Sintel.2010/Show.S01E01.mkv', reason: 'episode-in-film' },
+      { path: 'Sintel.2010/Behind.The.Scenes.mkv', reason: 'extra-video' },
+    ])
+    expect(planArchive(downloads.season, works.season).leftOut).toEqual([
+      { path: 'Show.S01/Show.S01E02.REPACK.mkv', reason: 'duplicate-position' },
+      { path: 'Show.S01/Bloopers.mkv', reason: 'no-episode-number' },
+    ])
+    expect(planArchive(downloads.album, works.album).leftOut).toEqual([
+      { path: 'Radiohead - OK Computer (1997) [FLAC]/cover.jpg', reason: 'not-media' },
+      { path: 'Radiohead - OK Computer (1997) [FLAC]/03 - Polyethylene.flac', reason: 'no-track-match' },
+    ])
+    expect(planArchive(downloads.book, works.book).leftOut).toEqual([
+      { path: 'Jane Austen - Emma.epub', reason: 'not-this-book' },
+    ])
+  })
+
+  it('refuses a download with no file placed, naming each file and why', () => {
+    const plan = planArchive([file('Extras.mkv'), file('notes.txt')], works.season)
+    expect(plan).toEqual({
+      placements: [],
+      leftOut: [
+        { path: 'notes.txt', reason: 'not-media' },
+        { path: 'Extras.mkv', reason: 'no-episode-number' },
+      ],
+    })
+    expect(
+      planArchive(
+        [file('Radiohead - OK Computer/01 - Airbag.flac'), file('Radiohead - OK Computer/01 - Airbag.mp3')],
+        works.album,
+      ),
+    ).toEqual({
+      placements: [],
+      leftOut: [
+        { path: 'Radiohead - OK Computer/01 - Airbag.mp3', reason: 'duplicate-position' },
+        { path: 'Radiohead - OK Computer/01 - Airbag.flac', reason: 'duplicate-position' },
+      ],
+    })
+  })
+})

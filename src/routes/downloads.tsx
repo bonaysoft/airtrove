@@ -1,4 +1,4 @@
-import type { DownloadSummary, DownloadTaskStatus } from '@shared/types/acquisition'
+import type { DownloadSummary, DownloadTaskStatus, LeftOutFile } from '@shared/types/acquisition'
 import type { MediaKind } from '@shared/types/common'
 import {
   AlertTriangle,
@@ -386,7 +386,27 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
           <div className="absolute inset-y-0 left-0 bg-ready" style={{ width: `${progress.upload.value}%` }} />
         </div>
       </div>
+      {task.leftOutFiles.length ? <LeftOutFiles files={task.leftOutFiles} /> : null}
     </article>
+  )
+}
+
+function LeftOutFiles({ files }: { files: LeftOutFile[] }) {
+  const { t } = useTranslation()
+  return (
+    <details className="mt-2 rounded-lg bg-card px-3 py-2 text-sm ring-1 ring-foreground/10">
+      <summary className="cursor-pointer text-muted-foreground">
+        {t('downloadLeftOutCount', { count: files.length })}
+      </summary>
+      <ul aria-label={t('downloadLeftOutTitle')} className="mt-2 space-y-1.5">
+        {files.map((file) => (
+          <li key={file.path} className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-3">
+            <span className="min-w-0 break-all font-mono text-xs">{file.path}</span>
+            <span className="shrink-0 text-muted-foreground text-xs">{t(`downloadLeftOutReason_${file.reason}`)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 

@@ -375,6 +375,7 @@ function record(): DownloadRecord {
     resultObjectId: null,
     resultName: null,
     resultTargetFolder: null,
+    leftOutFiles: [],
     error: null,
     suspensionCreatedAt: null,
     cancellationCreatedAt: null,

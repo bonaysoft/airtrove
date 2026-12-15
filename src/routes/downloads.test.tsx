@@ -31,6 +31,7 @@ function download(id: string, patch: Record<string, unknown>) {
     progress: { downloadedBytes: 10, storageUploadedBytes: 0, totalBytes: 100, downloadBps: 1, storageUploadBps: 0 },
     result: null,
     error: null,
+    leftOutFiles: [],
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
     completedAt: null,

@@ -319,6 +319,7 @@ async function insertRunningStream(userId: string, downloaderId: string, infoHas
     resultObjectId: null,
     resultName: null,
     resultTargetFolder: null,
+    leftOutFiles: [],
     error: null,
     suspensionCreatedAt: null,
     cancellationCreatedAt: null,

@@ -5,7 +5,7 @@ import type { BookFormat } from '@shared/types/library'
 import type { MediaSearchItem } from '@shared/types/metadata'
 import type { StorageDirectories } from '@shared/types/storage'
 import type { DownloadRecord, IndexerSearchInput } from '../../ports'
-import type { ArchiveSubject } from '../named-archive'
+import type { ArchiveWork } from '../archive'
 
 export type AcquisitionKindDeps = LibraryKindDeps & { itemCards: ItemCardsRepo }
 
@@ -33,7 +33,7 @@ export interface AcquisitionKind {
     deps: AcquisitionKindDeps,
     download: DownloadRecord,
     directories?: StorageDirectories | null,
-  ): Promise<ArchiveSubject | null>
+  ): Promise<ArchiveWork | null>
   searchPlan(
     deps: AcquisitionKindDeps,
     work: { mediaKey: string; seasonNumber: number | null },

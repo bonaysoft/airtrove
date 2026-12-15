@@ -58,6 +58,7 @@ function download(overrides: Partial<DownloadRecord> = {}): DownloadRecord {
     resultObjectId: null,
     resultName: null,
     resultTargetFolder: null,
+    leftOutFiles: [],
     error: null,
     suspensionCreatedAt: null,
     cancellationCreatedAt: null,

@@ -3,6 +3,7 @@ import { isAlbumKey, type MusicLibraryKind } from '@server/modules/library'
 import { creditNames, readMusicAlbum } from '@server/modules/metadata'
 import type { ReleaseSubject } from '@shared/fulfilment-rules'
 import { uniqueStrings } from '@shared/indexer-search'
+import { albumWork } from './album-archive'
 import type { AcquisitionKind } from './kind'
 
 export function createMusicAcquisitionKind(library: MusicLibraryKind): AcquisitionKind {
@@ -54,8 +55,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
         throw new NoArchivableFilesError()
       }
       if (!catalog.known) await library.describeAlbum(deps, catalog).catch(() => undefined)
-      return {
-        kind: 'album',
+      return albumWork({
         title: album.title,
         artist: album.artist,
         year: album.releaseYear ? Number(album.releaseYear) : null,
@@ -69,7 +69,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
         tracks,
         recordingKey,
         sourceSong,
-      }
+      })
     },
 
     async searchPlan(deps, work) {

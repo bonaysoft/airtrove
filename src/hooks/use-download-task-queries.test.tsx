@@ -138,5 +138,6 @@ function task(status: DownloadSummary['status']): DownloadSummary {
     downloadBps: 0,
     storageUploadBps: 0,
     errorMessage: null,
+    leftOutFiles: [],
   }
 }

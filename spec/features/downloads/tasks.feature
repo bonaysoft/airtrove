@@ -30,6 +30,34 @@ Feature: Download tasks
     Then each episode is stored under the series' title and year, in its season's folder, named by its episode
     And the download completes only once both are stored
 
+  @downloads/tasks/archive-one-pipeline @unit
+  Scenario: Every kind of download is archived by identifying each file against the work
+    Given finished downloads of a film, a season pack, an album and a book
+    When each is archived
+    Then every file is either placed on the work it was identified as, or left out with the reason it was not
+    And a download with no file placed is refused, naming each file left out and why
+
+  @downloads/tasks/film-main-feature @api
+  Scenario: A film release stores the film and leaves other videos out
+    Given a node that downloaded a film release holding the film, a featurette outside an extras folder and an episode-named video
+    When the download finishes
+    Then only the film is stored under its title and year, and the download lists the other videos as left out with their reasons
+    And a film split into parts such as CD1 and CD2 stores each part
+    And a release whose film file names another film of another year is refused
+
+  @downloads/tasks/episodes-need-numbers @api
+  Scenario: A season pack stores only the videos that carry an episode
+    Given a node that downloaded a series release holding two numbered episodes and a video with no episode number
+    When the download finishes
+    Then the two episodes are stored in their season's folder and the unnumbered video is listed as left out
+    And an anime release numbered by absolute episode is still stored
+
+  @downloads/tasks/left-out-files @e2e
+  Scenario: A download's details say which files were left out and why
+    Given a finished or refused download that left files out
+    When a member opens its details
+    Then each file left out is listed with its reason in the member's language
+
   @downloads/tasks/reconnect @api
   Scenario: A download returns to its node after the node restarts
     Given a download running on a node

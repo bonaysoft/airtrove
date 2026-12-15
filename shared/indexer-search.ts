@@ -193,10 +193,14 @@ export function normalizeReleaseText(value: string): string {
 const PERFORMANCE_MARKER =
   /\b(?:instrumentals?|karaoke|backing\s?tracks?|off\s?vocal|acapp?ella|sing\s?along|live|remix(?:es|ed)?|acoustic)\b|伴奏|纯音乐|去人声|卡拉\s?OK|现场|混音|不插电/giu
 
-export function namesWantedPerformance(title: string, titles: readonly string[]): boolean {
-  const markers = normalizeReleaseText(title).match(PERFORMANCE_MARKER)
+export function namesWantedPerformance(
+  title: string,
+  titles: readonly string[],
+  normalize: (value: string) => string = normalizeReleaseText,
+): boolean {
+  const markers = normalize(title).match(PERFORMANCE_MARKER)
   if (!markers) return true
-  const wanted = new Set(titles.flatMap((name) => normalizeReleaseText(name).match(PERFORMANCE_MARKER) ?? []))
+  const wanted = new Set(titles.flatMap((name) => normalize(name).match(PERFORMANCE_MARKER) ?? []))
   return markers.every((marker) => wanted.has(marker))
 }
 

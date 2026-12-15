@@ -26659,7 +26659,22 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict"
+            "description": "no-matching-files: no file of the download was archived; leftOutFiles says why for each",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoMatchingFilesProblem"
+                }
+              }
+            }
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType"
@@ -42081,6 +42096,7 @@
           "progress",
           "result",
           "error",
+          "leftOutFiles",
           "createdAt",
           "updatedAt",
           "completedAt",
@@ -42276,6 +42292,13 @@
               "null"
             ]
           },
+          "leftOutFiles": {
+            "type": "array",
+            "description": "The files of the download Airtrove did not archive, each with why, as of its last manifest.",
+            "items": {
+              "$ref": "#/components/schemas/LeftOutFile"
+            }
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -42299,6 +42322,63 @@
             }
           }
         }
+      },
+      "LeftOutFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "reason"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The path the node reported, inside the download."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "unsafe-path",
+              "junk",
+              "not-media",
+              "wrong-format",
+              "extra-video",
+              "episode-in-film",
+              "names-another-work",
+              "no-episode-number",
+              "no-track-match",
+              "performance-mismatch",
+              "disc-mismatch",
+              "folder-not-album",
+              "not-this-book",
+              "outside-folder",
+              "duplicate-position",
+              "chapter-gap",
+              "chapter-count-mismatch"
+            ]
+          }
+        }
+      },
+      "NoMatchingFilesProblem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Problem"
+          },
+          {
+            "type": "object",
+            "required": [
+              "leftOutFiles"
+            ],
+            "properties": {
+              "leftOutFiles": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LeftOutFile"
+                }
+              }
+            }
+          }
+        ]
       },
       "DownloadCollection": {
         "type": "object",
