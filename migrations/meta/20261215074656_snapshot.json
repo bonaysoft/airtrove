@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e42e5ea6-85f9-4733-9c2d-670457fd645e",
-  "prevId": "ad9a1de3-6ed3-478e-8fb2-a3f8af98bd2d",
+  "id": "de2a7570-9ad8-44e3-86b4-1a07367f7e42",
+  "prevId": "e42e5ea6-85f9-4733-9c2d-670457fd645e",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -3938,6 +3938,132 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
+    },
+    "media_file_lyrics": {
+      "name": "media_file_lyrics",
+      "columns": {
+        "file_id": {
+          "name": "file_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "stem": {
+          "name": "stem",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "synced": {
+          "name": "synced",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "translation": {
+          "name": "translation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "retry_at": {
+          "name": "retry_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "media_file_lyrics_stem_idx": {
+          "name": "media_file_lyrics_stem_idx",
+          "columns": [
+            "stem"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "media_file_lyrics_file_id_jf_media_files_id_fk": {
+          "name": "media_file_lyrics_file_id_jf_media_files_id_fk",
+          "tableFrom": "media_file_lyrics",
+          "tableTo": "jf_media_files",
+          "columnsFrom": [
+            "file_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "media_file_lyrics_state_check": {
+          "name": "media_file_lyrics_state_check",
+          "value": "\"media_file_lyrics\".\"state\" IN ('found', 'missing', 'failed')"
+        },
+        "media_file_lyrics_source_check": {
+          "name": "media_file_lyrics_source_check",
+          "value": "\"media_file_lyrics\".\"source\" IN ('sidecar', 'tags', 'netease', 'qqmusic', 'kugou', 'kuwo', 'lrclib')"
+        }
+      }
     },
     "media_file_revisions": {
       "name": "media_file_revisions",

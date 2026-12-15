@@ -1,4 +1,5 @@
 import type { HealthStatus, MediaKind } from '@shared/types/common'
+import type { LyricsSource, TrackLyrics } from '@shared/types/library'
 import type {
   BookDetails,
   BookEditionSummary,
@@ -253,6 +254,12 @@ export interface MusicDetailProvider {
   artist(mbid: string, language: string): Promise<Omit<MusicArtistDetails, 'albums'>>
   similar(mbid: string): Promise<NonNullable<MusicArtistDetails['similarArtists']>>
   topTracks(mbid: string): Promise<NonNullable<MusicArtistDetails['topTracks']>>
+}
+
+export type RecordingLyrics = Omit<TrackLyrics, 'source'> & { source: Exclude<LyricsSource, 'sidecar' | 'tags'> }
+
+export interface RecordingLyricsProvider {
+  lyrics(recordingMbid: string): Promise<RecordingLyrics | null>
 }
 
 export interface ArtistAlbumsProvider {
@@ -539,6 +546,7 @@ export interface Metadata {
   listenBrainzCharts?: ListenBrainzChartProvider
   musicIds?: MusicIdMap
   platformTrackIds?: PlatformTrackIdMap
+  recordingLyrics: RecordingLyricsProvider
   filmIds?: FilmIdMap
   airTimes: AirTimeProvider
   animeEpisodes: AnimeEpisodeProvider

@@ -31,6 +31,7 @@ const OWNERS: Record<string, string> = {
   storage_scan_snapshot_entries: 'library',
   fetched_subtitles: 'library',
   subtitle_searches: 'library',
+  media_file_lyrics: 'library',
   book_annotations: 'shelf',
   song_matches: 'library',
   jf_libraries: 'library',

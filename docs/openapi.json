@@ -11222,6 +11222,90 @@
         }
       }
     },
+    "/music-library/tracks/{trackId}/lyrics": {
+      "get": {
+        "operationId": "getLibraryTrackLyrics",
+        "summary": "Read the lyrics of a song the drive holds",
+        "tags": [
+          "library"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "trackId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackLyrics"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/music-library/albums/{mediaKey}": {
       "get": {
         "operationId": "getLibraryAlbum",
@@ -39481,6 +39565,41 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "TrackLyrics": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A song's lyrics: from a sidecar .lrc beside its file, from its tags, or from AirMeta by its MusicBrainz recording. Synced lyrics are LRC; plain lyrics are text.",
+        "required": [
+          "source",
+          "synced",
+          "text"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "sidecar",
+              "tags",
+              "netease",
+              "qqmusic",
+              "kugou",
+              "kuwo",
+              "lrclib"
+            ]
+          },
+          "synced": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "translation": {
+            "type": "string",
+            "minLength": 1
           }
         }
       },

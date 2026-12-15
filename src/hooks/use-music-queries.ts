@@ -12,6 +12,7 @@ import {
   getMusicPageState,
   getMusicRecording,
   getMusicSourceItem,
+  getTrackLyrics,
   listLibraryAlbums,
   listLibraryArtists,
   listLibraryTracks,
@@ -22,6 +23,16 @@ import {
 } from '@/lib/api'
 import { pollUnlessLive } from '@/lib/live'
 import { queryKeys } from '@/lib/query-keys'
+
+export function useTrackLyrics(trackId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.music.drive.lyrics(trackId ?? ''),
+    queryFn: () => getTrackLyrics(trackId as string),
+    enabled: trackId !== null,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  })
+}
 
 export function useLibraryAlbums(input: { genre?: string; sort: MusicLibraryAlbumSort }) {
   return useInfiniteQuery({

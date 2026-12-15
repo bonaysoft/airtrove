@@ -3,6 +3,7 @@ import type { SecretSealer, SiteSettings } from '@server/modules/platform'
 import { createAirMetaArtistAlbums } from './gateways/airmeta-artist-albums'
 import { createAirMetaBooks } from './gateways/airmeta-books'
 import { createAirMetaFilmIds } from './gateways/airmeta-film-ids'
+import { createAirMetaRecordingLyrics } from './gateways/airmeta-lyrics'
 import { createAirMetaMusicCharts } from './gateways/airmeta-music-charts'
 import { createAirMetaMusicDetail } from './gateways/airmeta-music-detail'
 import { createAirMetaMusicIds, createAirMetaPlatformTrackIds } from './gateways/airmeta-music-ids'
@@ -71,6 +72,7 @@ export function createMetadata(
     listenBrainzCharts: charts.listenBrainz,
     musicIds: createAirMetaMusicIds(metadataCloud),
     platformTrackIds: createAirMetaPlatformTrackIds(metadataCloud),
+    recordingLyrics: createAirMetaRecordingLyrics(transport.origin, transport.fetch),
     filmIds: createAirMetaFilmIds(metadataCloud),
     airTimes: createTvmazeAirTimes(transport),
     animeEpisodes: createAniZipEpisodes(transport),

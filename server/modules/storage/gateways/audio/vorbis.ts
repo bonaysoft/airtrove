@@ -1,6 +1,6 @@
 import type { Buffer } from 'node:buffer'
 import type { AudioSample } from './sample'
-import { type AudioEvidence, addTag, duration } from './tags'
+import { type AudioEvidence, addTag, duration, LYRICS_BYTES } from './tags'
 
 function comments(tags: AudioEvidence, data: Buffer) {
   if (data.length < 8) return
@@ -12,7 +12,7 @@ function comments(tags: AudioEvidence, data: Buffer) {
     const length = data.readUInt32LE(offset)
     offset += 4
     if (offset + length > data.length) return
-    if (length <= 4096) {
+    if (length <= LYRICS_BYTES) {
       const entry = data.toString('utf8', offset, offset + length)
       const separator = entry.indexOf('=')
       if (separator > 0) addTag(tags, entry.slice(0, separator), entry.slice(separator + 1))
@@ -36,7 +36,7 @@ export async function readFlac(file: AudioSample, tags: AudioEvidence) {
     offset += 4
     if (offset + length > file.size) return
     if ((block[0] & 127) === 4) {
-      const data = await file.read(offset, Math.min(length, 32 * 1024))
+      const data = await file.read(offset, Math.min(length, LYRICS_BYTES))
       if (data) comments(tags, data)
       return
     }

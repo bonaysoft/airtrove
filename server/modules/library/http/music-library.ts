@@ -11,6 +11,7 @@ import {
 } from '@shared/types/library'
 import type { Hono } from 'hono'
 import { z } from 'zod'
+import { readTrackLyrics } from '../usecases/lyrics'
 import {
   getLibraryAlbum,
   listLibraryArtists,
@@ -75,6 +76,13 @@ export function registerMusicLibraryRoutes(routes: Hono<LibraryEnv>) {
   routes.get('/music-library/albums/:mediaKey', zValidator('param', albumKeyParamsSchema), async (c) => {
     const album = await getLibraryAlbum(c.get('deps'), c.req.valid('param').mediaKey, musicLibraryLinks(c))
     return album ? c.json(album) : problem(c, 404, 'not-found', 'The library holds none of this album')
+  })
+  routes.get('/music-library/tracks/:trackId/lyrics', async (c) => {
+    const params = trackParamsSchema.safeParse(c.req.param())
+    if (!params.success) return problem(c, 404, 'not-found', 'Track not found')
+    const lyrics = await readTrackLyrics(c.get('deps'), credentialsSecret(c), params.data.trackId)
+    c.header('Cache-Control', 'private, max-age=3600')
+    return c.json(lyrics)
   })
   routes.on(['GET', 'HEAD'], '/music-library/tracks/:trackId/stream', async (c) => {
     const params = trackParamsSchema.safeParse(c.req.param())

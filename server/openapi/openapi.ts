@@ -784,6 +784,13 @@ const sessionOperations: SessionOperation[] = [
   ],
   [
     'get',
+    '/music-library/tracks/{trackId}/lyrics',
+    'getLibraryTrackLyrics',
+    'Read the lyrics of a song the drive holds',
+    'library',
+  ],
+  [
+    'get',
     '/music-library/albums/{mediaKey}',
     'getLibraryAlbum',
     "Get an album's tracks in the drive, in order",
@@ -1126,6 +1133,7 @@ const sessionResponseSchemaByOperation: Record<string, string> = {
   listLibraryArtists: 'LibraryArtistPage',
   listLibraryTracks: 'LibraryTrackPage',
   getLibraryAlbum: 'LibraryAlbumDetails',
+  getLibraryTrackLyrics: 'TrackLyrics',
   getMusicPageState: 'MusicPageState',
   listLibraryBooks: 'LibraryBookPage',
   getLibraryBook: 'LibraryBookResponse',
@@ -1237,6 +1245,7 @@ function sessionPathParameter(operationId: string, name: string) {
   const catalog = catalogPathParameter(operationId, name)
   if (catalog) return catalog
   if (name === 'fileId' && /BookAnnotations?$/u.test(operationId)) return pathParameter(name, libraryFileId)
+  if (name === 'trackId') return pathParameter(name, libraryFileId)
   if (name === 'discNumber' || name === 'trackNumber' || name === 'episodeNumber')
     return pathParameter(name, { type: 'integer', minimum: 1 })
   if (name === 'seasonNumber') return pathParameter(name, { type: 'integer', minimum: 0 })
@@ -4140,6 +4149,19 @@ function schemas() {
         artistAlbums: { type: 'array', items: { $ref: '#/components/schemas/LibraryAlbum' } },
         savedAlbumKeys: { type: 'array', items: { type: 'string' } },
         favoriteKeys: { type: 'array', items: { type: 'string' } },
+      },
+    },
+    TrackLyrics: {
+      type: 'object',
+      additionalProperties: false,
+      description:
+        "A song's lyrics: from a sidecar .lrc beside its file, from its tags, or from AirMeta by its MusicBrainz recording. Synced lyrics are LRC; plain lyrics are text.",
+      required: ['source', 'synced', 'text'],
+      properties: {
+        source: { type: 'string', enum: ['sidecar', 'tags', 'netease', 'qqmusic', 'kugou', 'kuwo', 'lrclib'] },
+        synced: { type: 'boolean' },
+        text: { type: 'string', minLength: 1 },
+        translation: { type: 'string', minLength: 1 },
       },
     },
     LibraryAlbumDetails: {

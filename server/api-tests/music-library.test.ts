@@ -369,6 +369,65 @@ describe('music library', { timeout: 30_000 }, () => {
     expect(await heldAlbumKeys(createDeps(testEnv), [ALBUM_KEY])).toEqual(new Set())
   })
 
+  it('serves the lyrics of a song the library holds and keeps them [spec: music/lyrics/served]', async () => {
+    stubUpstreams()
+    const upstream = globalThis.fetch
+    const lyricReads: string[] = []
+    const silent = crypto.randomUUID()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      const asked = url.pathname.match(/^\/api\/music\/recordings\/([^/]+)\/lyrics$/)
+      if (!asked) return upstream(input, init)
+      lyricReads.push(asked[1] as string)
+      if (asked[1] === silent) return new Response(null, { status: 404 })
+      return Response.json({
+        recording: PARANOID_RECORDING,
+        source: 'netease',
+        sourceId: '287057',
+        synced: true,
+        text: '[00:01.00]Please could you stop the noise',
+        checkedAt: new Date().toISOString(),
+      })
+    })
+    const {
+      admin: { cookie },
+      storage,
+    } = await configureStorage()
+    const song = (recording: string, name: string) =>
+      fileObject(
+        {
+          collection: 'music',
+          mediaInfo: { durationMs: 383000 },
+          items: [
+            {
+              key: { type: 'Audio', provider: PROVIDERS.standaloneRecording, externalId: recording },
+              card: { title: name, details: { creators: ['Radiohead'] } },
+            },
+          ],
+        },
+        { storageId: storage.id, objectKey: `library/Music/${name}.flac` },
+      )
+    const paranoid = await song(PARANOID_RECORDING, 'Paranoid Android')
+    const quiet = await song(silent, 'Quiet')
+    const lyrics = { source: 'netease', synced: true, text: '[00:01.00]Please could you stop the noise' }
+    for (let read = 0; read < 2; read++) {
+      const answer = await apiFetch(`/api/music-library/tracks/${paranoid.id}/lyrics`, { cookie })
+      expect(answer.status).toBe(200)
+      expect(await answer.json()).toEqual(lyrics)
+    }
+    for (let read = 0; read < 2; read++) {
+      const answer = await apiFetch(`/api/music-library/tracks/${quiet.id}/lyrics`, { cookie })
+      expect(answer.status).toBe(404)
+    }
+    expect(lyricReads).toEqual([PARANOID_RECORDING, silent])
+    await createDeps(testEnv).trackLyricsRepo.forgetBeside(storage.id, ['library/music/paranoid android'], Date.now())
+    expect((await apiFetch(`/api/music-library/tracks/${paranoid.id}/lyrics`, { cookie })).status).toBe(200)
+    expect(lyricReads).toEqual([PARANOID_RECORDING, silent, PARANOID_RECORDING])
+    expect((await apiFetch(`/api/music-library/tracks/${'0'.repeat(32)}/lyrics`, { cookie })).status).toBe(404)
+    expect((await apiFetch(`/api/music-library/tracks/nope/lyrics`, { cookie })).status).toBe(404)
+    expect((await apiFetch(`/api/music-library/tracks/${paranoid.id}/lyrics`)).status).toBe(401)
+  })
+
   it('requests an album the library does not hold by reading its details once [spec: requests/reads-work-once]', async () => {
     const { musicbrainzRequests } = stubUpstreams()
     const member = await signIn('music-requester', 'user')

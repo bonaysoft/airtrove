@@ -6,6 +6,7 @@ import {
   MUSIC_LIBRARY_ALBUM_ORDER_BY,
   type MusicLibraryAlbumSort,
   type Paged,
+  type TrackLyrics,
 } from '@shared/types/library'
 import type { MusicArtistDetails } from '@shared/types/metadata'
 import { ApiError, apiRequest, query } from './client'
@@ -58,6 +59,18 @@ export async function getLibraryAlbum(albumKey: string): Promise<LibraryAlbumDet
     return await apiRequest<LibraryAlbumDetails>(
       `/api/music-library/albums/${encodeURIComponent(albumKey)}`,
       'Failed to load the album.',
+    )
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null
+    throw error
+  }
+}
+
+export async function getTrackLyrics(trackId: string): Promise<TrackLyrics | null> {
+  try {
+    return await apiRequest<TrackLyrics>(
+      `/api/music-library/tracks/${encodeURIComponent(trackId)}/lyrics`,
+      'Failed to load the lyrics.',
     )
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null

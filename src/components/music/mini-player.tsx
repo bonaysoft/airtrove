@@ -1,5 +1,5 @@
-import { Heart, ListMusic, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { Heart, ListMusic, MicVocal, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { BookMiniPlayer } from '@/components/books/book-mini-player'
@@ -7,6 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/compon
 import { useMusicPlayer } from '@/contexts/music-player'
 import { libraryTrackFavorite, useFavoriteSongs } from '@/hooks/use-music-queries'
 import { cn } from '@/lib/utils'
+import { LyricsPanel } from './lyrics-panel'
 import { AlbumCover } from './music-chrome'
 import { albumPath, formatClock, songPath } from './music-format'
 
@@ -14,6 +15,7 @@ export function MiniPlayer() {
   const { t } = useTranslation()
   const player = useMusicPlayer()
   const favorites = useFavoriteSongs(undefined, Boolean(player.current))
+  const [lyricsOpen, setLyricsOpen] = useState(false)
   const track = player.current
   if (player.book) return <BookMiniPlayer />
   if (!track) return null
@@ -24,87 +26,93 @@ export function MiniPlayer() {
   const share = player.duration > 0 ? Math.min(1, player.position / player.duration) : 0
 
   return (
-    <section
-      aria-label={t('musicNowPlaying')}
-      className="fixed right-2 bottom-2 left-2 z-40 grid h-[68px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-line bg-[color-mix(in_srgb,var(--ground-raise)_92%,transparent)] pr-2.5 pl-2 shadow-[0_20px_50px_color-mix(in_srgb,var(--shadow)_50%,transparent)] backdrop-blur-[24px] sm:right-4 sm:bottom-4 sm:left-4 sm:h-[72px] sm:pr-[18px] sm:pl-2.5 md:grid-cols-[auto_minmax(0,260px)_auto_1fr_auto] md:gap-5 lg:left-[248px]"
-    >
-      {track.albumKey !== null ? (
-        <Link to={albumPath(track.albumKey)} className="shrink-0" aria-label={track.albumTitle}>
-          {cover}
-        </Link>
-      ) : (
-        cover
-      )}
-      <div className="min-w-0">
-        <b className="block truncate font-semibold text-[14px] text-ink md:font-bold md:text-[24px] md:leading-tight">
-          {song ? (
-            <Link to={song} className="hover:underline">
-              {track.title}
-            </Link>
-          ) : (
-            track.title
-          )}
-        </b>
-        <small className="mt-[3px] block truncate text-[12px] text-ink-3">
-          {[track.artist, track.albumTitle].filter(Boolean).join(' · ')}
-        </small>
-      </div>
-      <div className="flex items-center gap-1.5">
-        <RoundButton label={t('musicPrevious')} onClick={player.previous} className="max-sm:hidden">
-          <SkipBack className="size-[18px] fill-current" />
-        </RoundButton>
-        <button
-          type="button"
-          aria-label={player.playing ? t('musicPause') : t('musicPlay')}
-          onClick={player.toggle}
-          className="grid size-[42px] place-items-center rounded-full bg-brand text-brand-ink transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
-        >
-          {player.playing ? (
-            <Pause className="size-[18px] fill-current" />
-          ) : (
-            <Play className="ml-0.5 size-[18px] fill-current" />
-          )}
-        </button>
-        <RoundButton label={t('musicNext')} onClick={player.next}>
-          <SkipForward className="size-[18px] fill-current" />
-        </RoundButton>
-      </div>
-      <div className="flex items-center gap-2.5 text-[12px] text-ink-3 tabular-nums max-md:hidden">
-        <span>{formatClock(player.position)}</span>
-        <input
-          type="range"
-          aria-label={t('musicSeek')}
-          min={0}
-          max={Math.max(1, Math.round(player.duration))}
-          step={1}
-          value={Math.round(player.position)}
-          onChange={(event) => player.seek(Number(event.target.value))}
-          style={{ ['--share' as string]: `${share * 100}%` }}
-          className="music-range h-1 flex-1"
-        />
-        <span>{formatClock(player.duration)}</span>
-      </div>
-      <div className="flex gap-1 max-md:hidden">
-        <SquareButton
-          label={liked ? t('musicUnlikeSong') : t('musicLikeSong')}
-          pressed={liked}
-          onClick={() => favorites.toggle(favorite)}
-        >
-          <Heart className={cn('size-[18px]', liked && 'fill-current')} />
-        </SquareButton>
-        <QueueMenu />
-        <VolumeMenu />
-        <SquareButton label={t('musicClosePlayer')} onClick={player.close}>
-          <X className="size-[18px]" />
-        </SquareButton>
-      </div>
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-4 bottom-1 h-0.5 overflow-hidden rounded-full bg-glass md:hidden"
+    <>
+      {lyricsOpen ? <LyricsPanel onClose={() => setLyricsOpen(false)} /> : null}
+      <section
+        aria-label={t('musicNowPlaying')}
+        className="fixed right-2 bottom-2 left-2 z-40 grid h-[68px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-line bg-[color-mix(in_srgb,var(--ground-raise)_92%,transparent)] pr-2.5 pl-2 shadow-[0_20px_50px_color-mix(in_srgb,var(--shadow)_50%,transparent)] backdrop-blur-[24px] sm:right-4 sm:bottom-4 sm:left-4 sm:h-[72px] sm:pr-[18px] sm:pl-2.5 md:grid-cols-[auto_minmax(0,260px)_auto_1fr_auto] md:gap-5 lg:left-[248px]"
       >
-        <span className="block h-full bg-ink-2" style={{ width: `${share * 100}%` }} />
-      </span>
-    </section>
+        {track.albumKey !== null ? (
+          <Link to={albumPath(track.albumKey)} className="shrink-0" aria-label={track.albumTitle}>
+            {cover}
+          </Link>
+        ) : (
+          cover
+        )}
+        <div className="min-w-0">
+          <b className="block truncate font-semibold text-[14px] text-ink md:font-bold md:text-[24px] md:leading-tight">
+            {song ? (
+              <Link to={song} className="hover:underline">
+                {track.title}
+              </Link>
+            ) : (
+              track.title
+            )}
+          </b>
+          <small className="mt-[3px] block truncate text-[12px] text-ink-3">
+            {[track.artist, track.albumTitle].filter(Boolean).join(' · ')}
+          </small>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <RoundButton label={t('musicPrevious')} onClick={player.previous} className="max-sm:hidden">
+            <SkipBack className="size-[18px] fill-current" />
+          </RoundButton>
+          <button
+            type="button"
+            aria-label={player.playing ? t('musicPause') : t('musicPlay')}
+            onClick={player.toggle}
+            className="grid size-[42px] place-items-center rounded-full bg-brand text-brand-ink transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
+          >
+            {player.playing ? (
+              <Pause className="size-[18px] fill-current" />
+            ) : (
+              <Play className="ml-0.5 size-[18px] fill-current" />
+            )}
+          </button>
+          <RoundButton label={t('musicNext')} onClick={player.next}>
+            <SkipForward className="size-[18px] fill-current" />
+          </RoundButton>
+          <RoundButton label={t('musicLyrics')} pressed={lyricsOpen} onClick={() => setLyricsOpen((open) => !open)}>
+            <MicVocal className="size-[18px]" />
+          </RoundButton>
+        </div>
+        <div className="flex items-center gap-2.5 text-[12px] text-ink-3 tabular-nums max-md:hidden">
+          <span>{formatClock(player.position)}</span>
+          <input
+            type="range"
+            aria-label={t('musicSeek')}
+            min={0}
+            max={Math.max(1, Math.round(player.duration))}
+            step={1}
+            value={Math.round(player.position)}
+            onChange={(event) => player.seek(Number(event.target.value))}
+            style={{ ['--share' as string]: `${share * 100}%` }}
+            className="music-range h-1 flex-1"
+          />
+          <span>{formatClock(player.duration)}</span>
+        </div>
+        <div className="flex gap-1 max-md:hidden">
+          <SquareButton
+            label={liked ? t('musicUnlikeSong') : t('musicLikeSong')}
+            pressed={liked}
+            onClick={() => favorites.toggle(favorite)}
+          >
+            <Heart className={cn('size-[18px]', liked && 'fill-current')} />
+          </SquareButton>
+          <QueueMenu />
+          <VolumeMenu />
+          <SquareButton label={t('musicClosePlayer')} onClick={player.close}>
+            <X className="size-[18px]" />
+          </SquareButton>
+        </div>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-4 bottom-1 h-0.5 overflow-hidden rounded-full bg-glass md:hidden"
+        >
+          <span className="block h-full bg-ink-2" style={{ width: `${share * 100}%` }} />
+        </span>
+      </section>
+    </>
   )
 }
 
@@ -176,11 +184,13 @@ function VolumeMenu() {
 
 function RoundButton({
   label,
+  pressed,
   onClick,
   className,
   children,
 }: {
   label: string
+  pressed?: boolean
   onClick: () => void
   className?: string
   children: ReactNode
@@ -190,9 +200,11 @@ function RoundButton({
       type="button"
       aria-label={label}
       title={label}
+      aria-pressed={pressed}
       onClick={onClick}
       className={cn(
         'grid size-9 place-items-center rounded-full text-ink-2 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-brand',
+        pressed && 'text-brand',
         className,
       )}
     >

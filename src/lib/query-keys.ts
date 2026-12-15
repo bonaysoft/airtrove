@@ -144,6 +144,7 @@ export const queryKeys = {
       artists: ['music', 'drive', 'artists'] as const,
       tracks: ['music', 'drive', 'tracks'] as const,
       album: (albumKey: string) => ['music', 'drive', 'album', albumKey] as const,
+      lyrics: (trackId: string) => ['music', 'drive', 'lyrics', trackId] as const,
     },
     artist: (artistKey: string) => ['music', 'artist', artistKey] as const,
     recording: (mediaKey: string) => ['music', 'recording', mediaKey] as const,

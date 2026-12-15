@@ -77,7 +77,7 @@ function fakeScanFiles() {
 }
 
 const scannedFiles: ScannedFiles = {
-  classify: (path) => (path.endsWith('.nfo') ? 'other' : path.endsWith('.srt') ? 'subtitle' : 'movies'),
+  classify: (path) => (/\.(nfo|lrc)$/i.test(path) ? 'other' : path.endsWith('.srt') ? 'subtitle' : 'movies'),
   read: (_type, path) =>
     path.endsWith('.nfo')
       ? null
@@ -161,6 +161,25 @@ const filedFile = (id: string, path: string, updatedAt: number): LibraryFileReco
 })
 
 describe('storage scans', () => {
+  it('forgets the lyrics kept for songs beside a sidecar .lrc the scan finds [spec: music/lyrics/kept]', async () => {
+    const { deps, storage } = await depsWith([
+      { files: [file('Music/A/Song.LRC'), file('Music/A/Song.flac'), file('Music/A/Other.lrc')], cursor: null },
+      { files: [file('Music/A/Song.flac')], cursor: null },
+    ])
+    const forgetBeside = vi.fn(async () => {})
+    Object.assign(deps, { trackLyricsRepo: { forgetBeside } })
+    const scan = await createStorageScan(deps, { storageId: storage.id, requestedByUserId: 'admin' })
+    await processStorageScan(deps, scan.id)
+    expect(forgetBeside).toHaveBeenCalledExactlyOnceWith(
+      storage.id,
+      ['music/a/song', 'music/a/other'],
+      expect.any(Number),
+    )
+    const again = await createStorageScan(deps, { storageId: storage.id, requestedByUserId: 'admin' })
+    await processStorageScan(deps, again.id)
+    expect(forgetBeside).toHaveBeenCalledTimes(1)
+  })
+
   it('skips only confirmed unchanged files and supports a full refresh [spec: library/scan-incremental]', async () => {
     const old = { ...file('Movies/Old.mkv'), revision: 'v1' }
     const page = { files: [old], cursor: null }

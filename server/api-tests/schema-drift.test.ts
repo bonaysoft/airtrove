@@ -25,6 +25,7 @@ const OWN_TABLES = [
   'storage_scan_snapshot_entries',
   'fetched_subtitles',
   'subtitle_searches',
+  'media_file_lyrics',
   'book_annotations',
   'song_matches',
   'indexers',

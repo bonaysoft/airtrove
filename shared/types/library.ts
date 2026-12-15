@@ -53,6 +53,16 @@ export type LibraryTrack = {
   | { albumKey: null; albumTitle: string | null; recordingKey: string }
 )
 
+export const LYRICS_SOURCES = ['sidecar', 'tags', 'netease', 'qqmusic', 'kugou', 'kuwo', 'lrclib'] as const
+export type LyricsSource = (typeof LYRICS_SOURCES)[number]
+
+export interface TrackLyrics {
+  source: LyricsSource
+  synced: boolean
+  text: string
+  translation?: string
+}
+
 export interface LibraryAlbumDetails {
   album: LibraryAlbum
   tracks: LibraryTrack[]

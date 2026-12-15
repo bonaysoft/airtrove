@@ -6,6 +6,7 @@ import { createLibraryCatalog } from './repos/catalog'
 import { createCatalogEntries } from './repos/catalog-entries'
 import { createFetchedSubtitlesRepo } from './repos/fetched-subtitles'
 import { createItemCardsRepo } from './repos/item-cards'
+import { createTrackLyricsRepo } from './repos/media-file-lyrics'
 import { createMediaSegmentsGateway } from './repos/media-segments'
 import { createMusicLibraryRepo } from './repos/music'
 import { scannedFiles } from './repos/scanned-files'
@@ -32,6 +33,7 @@ export function createLibrary(db: ReturnType<typeof createDb>, plugins: PluginRe
     subtitlesRepo: createSubtitlesRepo(db),
     fetchedSubtitlesRepo: createFetchedSubtitlesRepo(db),
     unidentifiedFilesRepo: createUnidentifiedFilesRepo(db),
+    trackLyricsRepo: createTrackLyricsRepo(db),
   }
 }
 export { openAiCompatibleTranslator } from './gateways/subtitle-translator'

@@ -16,6 +16,7 @@ import {
 import { HEALTH_STATUSES } from '@shared/types/common'
 import { APP_PASSWORD_KINDS } from '@shared/types/identity'
 import {
+  LYRICS_SOURCES,
   STORAGE_SCAN_COLLECTION_TYPES,
   STORAGE_SCAN_FILE_REASONS,
   STORAGE_SCAN_FILE_STATUSES,
@@ -839,6 +840,33 @@ export const fetchedSubtitles = sqliteTable(
     check('fetched_subtitles_format_check', oneOf(table.format, SUBTITLE_FORMATS)),
     index('fetched_subtitles_file_idx').on(table.fileId),
     index('fetched_subtitles_origin_created_idx').on(table.origin, table.createdAt),
+  ],
+)
+
+export const MEDIA_FILE_LYRICS_STATES = ['found', 'missing', 'failed'] as const
+
+export const mediaFileLyrics = sqliteTable(
+  'media_file_lyrics',
+  {
+    fileId: text('file_id')
+      .primaryKey()
+      .references(() => jfMediaFiles.id, { onDelete: 'cascade' }),
+    stem: text('stem').notNull(),
+    state: text('state', { enum: MEDIA_FILE_LYRICS_STATES }).notNull(),
+    source: text('source', { enum: LYRICS_SOURCES }),
+    synced: integer('synced', { mode: 'boolean' }).notNull().default(false),
+    text: text('text'),
+    translation: text('translation'),
+    checkedAt: integer('checked_at').notNull(),
+    retryAt: integer('retry_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [
+    check('media_file_lyrics_state_check', oneOf(table.state, MEDIA_FILE_LYRICS_STATES)),
+    check('media_file_lyrics_source_check', oneOf(table.source, LYRICS_SOURCES)),
+    index('media_file_lyrics_stem_idx').on(table.stem),
   ],
 )
 

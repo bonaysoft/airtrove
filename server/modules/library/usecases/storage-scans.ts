@@ -12,6 +12,7 @@ import {
 } from '@server/modules/storage'
 import type { StorageScanCollectionType, StorageScanStatus } from '@shared/types/library'
 import type { StorageDirectories } from '@shared/types/storage'
+import { isLyricsFile, lyricsStem } from '../domain/lyrics'
 import type { ScannedFiles } from '../ports'
 import type { StorageScanDeps } from './files'
 import { locateFile } from './kinds'
@@ -246,6 +247,8 @@ export async function runStorageScanJob(
   const revisions: { key: string; revision: string | null; fileId?: string; updatedAt?: number }[] = []
   let lastReport = now()
   try {
+    const sidecars = files.filter((file) => isLyricsFile(file.key)).map((file) => lyricsStem(file.key))
+    if (sidecars.length) await deps.trackLyricsRepo.forgetBeside(storageId, sidecars, now())
     await prefetchCandidates(deps, musicFilesIn(deps.scannedFiles, files, root, directories), memo)
     for (let offset = 0; offset < files.length; offset += 4) {
       const batch = files

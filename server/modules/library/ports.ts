@@ -12,6 +12,7 @@ import type {
   StorageScanFileStatus,
   SubtitleLanguage,
   SubtitleMissingItem,
+  TrackLyrics,
 } from '@shared/types/library'
 import type { BookAuthorRef, CalendarMovieRelease, SubtitleSourceId } from '@shared/types/metadata'
 import type { StorageDirectories, StorageScanFileMedia } from '@shared/types/storage'
@@ -691,6 +692,16 @@ export interface SubtitleTranslator {
   ): Promise<string[]>
 }
 
+export type KeptLyrics =
+  | { state: 'found'; lyrics: TrackLyrics; checkedAt: number }
+  | { state: 'missing' | 'failed'; checkedAt: number; retryAt: number }
+
+export interface TrackLyricsRepo {
+  get(fileId: string): Promise<KeptLyrics | null>
+  keep(fileId: string, stem: string, kept: KeptLyrics): Promise<void>
+  forgetBeside(storageId: string, stems: readonly string[], now: number): Promise<void>
+}
+
 export interface Library {
   libraryCatalog: LibraryCatalog
   libraryVideoItems: LibraryVideoItems
@@ -705,4 +716,5 @@ export interface Library {
   subtitlesRepo: SubtitlesRepo
   fetchedSubtitlesRepo: FetchedSubtitlesRepo
   unidentifiedFilesRepo: UnidentifiedFilesRepo
+  trackLyricsRepo: TrackLyricsRepo
 }

@@ -1,5 +1,5 @@
 import type { AudioSample } from './sample'
-import { type AudioEvidence, addTag, duration } from './tags'
+import { type AudioEvidence, addTag, duration, LYRICS_BYTES } from './tags'
 
 interface Box {
   type: string
@@ -32,6 +32,7 @@ const fields = new Map([
   ['©nam', 'title'],
   ['©ART', 'artist'],
   ['©alb', 'album'],
+  ['©lyr', 'lyrics'],
   ['----', 'custom'],
 ])
 
@@ -41,7 +42,7 @@ async function items(file: AudioSample, tags: AudioEvidence, list: Box) {
     if (!field) continue
     for await (const part of boxes(file, item)) {
       const size = part.end - part.start
-      if (size <= 4 || size > 4096) continue
+      if (size <= 4 || size > (field === 'lyrics' ? LYRICS_BYTES : 4096)) continue
       const data = await file.read(part.start, size)
       if (!data) return
       if (field === 'custom' && part.type === 'name' && data.toString('utf8', 4).toUpperCase() === 'ISRC')

@@ -381,3 +381,43 @@ it('propagates stream failure after receiving a partial response', async () => {
   vi.stubGlobal('fetch', async () => new Response(body, { status: 206 }))
   await expect(readAudioEvidence(gateway, config, file)).rejects.toThrow('connection dropped')
 })
+
+describe('lyrics written in the tags [spec: music/lyrics/embedded-tags]', () => {
+  const lrc = Array.from({ length: 240 }, (_, i) => `[00:${String(i % 60).padStart(2, '0')}.00]第${i}行歌词`).join('\n')
+
+  it('reads a long Vorbis LYRICS comment, keeping its lines, and UNSYNCEDLYRICS when it is the only one', async () => {
+    expect(Buffer.byteLength(lrc)).toBeGreaterThan(4096)
+    const synced = await inspect(flac(block(132, comments('TITLE=Song', `LYRICS=${lrc.replaceAll('\n', '\r\n')}\r\n`))))
+    expect(synced.result).toMatchObject({ title: 'Song', lyrics: lrc })
+    const plain = await inspect(flac(block(132, comments('UNSYNCEDLYRICS=line one\nline two', 'LYRICS='))))
+    expect(plain.result.lyrics).toBe('line one\nline two')
+    const binary = await inspect(flac(block(132, comments('LYRICS=bad\u0001bytes'))))
+    expect(binary.result.lyrics).toBeUndefined()
+  })
+
+  it('reads an ID3 USLT frame past the cover, after its language and description, in UTF-8 and UTF-16', async () => {
+    const utf8 = id3(4, join(frame('APIC', audio), frame('USLT', join('\x03chi', 'desc\0', lrc))))
+    expect((await inspect(join(utf8, mp3('none')), 'music.mp3')).result.lyrics).toBe(lrc)
+    const utf16 = id3(
+      3,
+      frame(
+        'USLT',
+        join('\x01eng', Buffer.from('﻿d', 'utf16le'), Buffer.alloc(2), Buffer.from('﻿plain words', 'utf16le')),
+        3,
+      ),
+    )
+    expect((await inspect(join(utf16, mp3('none')), 'music.mp3')).result.lyrics).toBe('plain words')
+    const latin = id3(2, join('ULT', number(13, 3), '\0eng\0la la la'))
+    expect((await inspect(join(latin, mp3('none')), 'music.mp3')).result.lyrics).toBe('la la la')
+    const malformed = id3(4, frame('USLT', join('\x01engx')))
+    expect((await inspect(join(malformed, mp3('none')), 'music.mp3')).result.lyrics).toBeUndefined()
+  })
+
+  it('reads an MP4 ©lyr atom longer than other text atoms', async () => {
+    const text = (value: string) => atom('data', number(1), number(0), Buffer.from(value))
+    const list = atom('ilst', atom('©nam', text('Night')), atom('©lyr', text(lrc)))
+    const moov = atom('moov', atom('udta', atom('meta', number(0), list)))
+    const { result } = await inspect(join(atom('ftyp', Buffer.from('M4A ')), moov, audio), 'track.m4a')
+    expect(result).toEqual({ title: 'Night', lyrics: lrc })
+  })
+})
