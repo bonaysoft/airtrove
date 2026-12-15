@@ -98,6 +98,13 @@ Feature: Requests
     And a source rejected for containing the wrong files is not automatically chosen again for that request
     And when none of them is of that work, the request waits as it does when nothing acceptable was found
 
+  @requests/other-names @unit
+  Scenario: A work named in Chinese is also searched by its other names
+    Given an album or a book whose title or creator is written in Chinese
+    When its request is searched
+    Then the indexers are also asked for it by the Latin names the catalog knows for its creator and title, and in the other Chinese script
+    And a release that names it in any of those names, in either Chinese script, fulfils it
+
   @requests/release-not-another-version @unit
   Scenario: An album request requires the requested version
     Given an album someone asked for

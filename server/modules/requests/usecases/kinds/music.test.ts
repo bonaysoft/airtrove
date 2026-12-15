@@ -304,7 +304,7 @@ describe('music kind', () => {
         kind: 'music',
         subject: {
           titles: ['OK Computer', 'OK 電腦', 'OK 电脑'],
-          creators: ['Radiohead', '电台司令', 'Thom Yorke'],
+          creators: ['Radiohead', '电台司令', 'Thom Yorke', '電臺司令'],
           year: '1997',
           imdbId: null,
           tmdbId: null,

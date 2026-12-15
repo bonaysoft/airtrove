@@ -2,7 +2,8 @@ import { NoArchivableFilesError } from '@server/kernel/errors'
 import { type BookLibraryKind, bookCard, bookKey, downloadBookFormat } from '@server/modules/library'
 import { creditNames } from '@server/modules/metadata'
 import type { ReleaseSubject } from '@shared/fulfilment-rules'
-import { uniqueStrings } from '@shared/indexer-search'
+import { otherNameQueries, writtenVariants } from '@shared/release-names'
+import type { BookDetails } from '@shared/types/metadata'
 import { bookWork } from './book-archive'
 import type { AcquisitionKind } from './kind'
 
@@ -28,13 +29,7 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
         title: book.title,
         author,
         year: book.firstPublishYear,
-        titles: uniqueStrings([
-          book.title,
-          book.originalTitle,
-          ...(book.aliases ?? []),
-          ...(book.names ?? []).map((n) => n.value),
-        ]),
-        creators: uniqueStrings([...book.authors, ...creditNames(book.authorRefs ?? [])]),
+        ...bookNames(book),
         releaseTitle: download.spec.title ?? '',
       })
     },
@@ -43,17 +38,22 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
       const book = await library.read(deps, work.mediaKey)
       const query = [book.title, book.authors[0]].filter(Boolean).join(' ')
       const subject: ReleaseSubject = {
-        titles: uniqueStrings([
-          book.title,
-          book.originalTitle,
-          ...book.aliases,
-          ...(book.names ?? []).map(({ value }) => value),
-        ]),
-        creators: uniqueStrings([...book.authors, ...creditNames(book.authorRefs ?? [])]),
+        ...bookNames(book),
         year: book.firstPublishYear ? String(book.firstPublishYear) : null,
         imdbId: null,
         tmdbId: null,
       }
+      const others = otherNameQueries({
+        title: book.title,
+        creator: book.authors[0] ?? null,
+        titleNames: [
+          ...(book.originalTitle ? [{ value: book.originalTitle }] : []),
+          ...(book.aliases ?? []).map((value) => ({ value })),
+          ...(book.names ?? []),
+        ],
+        creatorNames: book.authorRefs?.[0]?.names ?? [],
+        order: 'title-creator',
+      })
       const display = {
         title: book.title,
         year: book.firstPublishYear ? String(book.firstPublishYear) : null,
@@ -65,7 +65,7 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
           mediaKind: 'book',
           target: { kind: 'book', bookFormat: 'audiobook', subject },
           inputs: [
-            { query, searchType: 'search', categories: [3030] },
+            ...[query, ...others].map((text) => ({ query: text, searchType: 'search' as const, categories: [3030] })),
             { query: `${query} audiobook`, searchType: 'search' },
           ],
           unreleased: false,
@@ -76,11 +76,27 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
         mediaKind: 'book',
         target: { kind: 'book', bookFormat: 'ebook', subject },
         inputs: [
-          { query, searchType: 'booksearch', categories: [7000, 7020] },
+          ...[query, ...others].map((text) => ({
+            query: text,
+            searchType: 'booksearch' as const,
+            categories: [7000, 7020],
+          })),
           { query, searchType: 'booksearch' },
         ],
         unreleased: false,
       }
     },
+  }
+}
+
+function bookNames(book: BookDetails): { titles: string[]; creators: string[] } {
+  return {
+    titles: writtenVariants([
+      book.title,
+      book.originalTitle,
+      ...(book.aliases ?? []),
+      ...(book.names ?? []).map(({ value }) => value),
+    ]),
+    creators: writtenVariants([...book.authors, ...creditNames(book.authorRefs ?? [])]),
   }
 }

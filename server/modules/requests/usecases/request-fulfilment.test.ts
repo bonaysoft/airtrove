@@ -782,6 +782,85 @@ describe('automatic fulfilment', () => {
   })
 })
 
+describe('works named in Chinese [spec: requests/other-names]', () => {
+  const ALBUM = 'musicbrainz:release-group:15c7b543-68e6-3e03-a07d-b5e94752327e'
+  const chineseAlbum = (title: string, artist: string, overrides: Record<string, unknown> = {}) => ({
+    title,
+    artist,
+    artists: [{ id: null, name: artist, joinPhrase: '' }],
+    aliases: [],
+    releaseYear: '2000',
+    coverArt: {},
+    ...overrides,
+  })
+
+  it('finds a Chinese album by the Latin names of its artist and title', async () => {
+    const { deps, put, record, searches } = createDeps({
+      releases: {
+        '孫燕姿 我要的幸福': [release('Nine Inch Nails - Nine Inch Noize (2026) [Flac 24-48]')],
+        'Stefanie Sun My Desired Happiness': [
+          release('(Album) [20001207] 孫燕姿(Stefanie Sun) - 我要的幸福(My Desired Happiness) [FLAC]'),
+        ],
+      },
+    })
+    vi.mocked(deps.musicDetail.album).mockResolvedValue(
+      chineseAlbum('我要的幸福', '孫燕姿', {
+        names: [{ value: '我要的幸福', locale: null, primary: true }],
+        aliases: [{ name: 'My Desired Happiness', locale: 'en', primary: true, type: 'Release group name' }],
+        artists: [
+          {
+            id: null,
+            name: '孫燕姿',
+            joinPhrase: '',
+            names: [
+              { value: '孫燕姿', locale: null, primary: true },
+              { value: 'Stefanie Sun', locale: 'en', primary: true },
+            ],
+          },
+        ],
+      }) as never,
+    )
+    await put(requestRecord({ id: 'album', mediaKey: ALBUM }))
+
+    expect((await fulfilRequest(deps, env, 'album')).kind).toBe('started')
+    expect(searches.map((search) => search.query)).toEqual(['孫燕姿 我要的幸福', 'Stefanie Sun My Desired Happiness'])
+    expect((await record('album'))?.release?.title).toContain('My Desired Happiness')
+  })
+
+  it('takes a release that writes the album in the other Chinese script', async () => {
+    const { deps, put, record, searches } = createDeps({
+      releases: { '林俊傑 進階': [release('林俊傑 - 進階 (2020) [FLAC]')] },
+    })
+    vi.mocked(deps.musicDetail.album).mockResolvedValue(chineseAlbum('进阶', '林俊杰') as never)
+    await put(requestRecord({ id: 'album', mediaKey: ALBUM }))
+
+    expect((await fulfilRequest(deps, env, 'album')).kind).toBe('started')
+    expect(searches.map((search) => search.query)).toEqual(['林俊杰 进阶', '林俊傑 進階'])
+    expect((await record('album'))?.release?.title).toBe('林俊傑 - 進階 (2020) [FLAC]')
+  })
+
+  it('finds a Chinese book by the Latin names of its title and author', async () => {
+    const { deps, put, record } = createDeps({
+      releases: { 'To Live Yu Hua': [release('Yu Hua - To Live.epub')] },
+    })
+    deps.composedBooks = {
+      read: async () =>
+        bookWork({
+          title: '活着',
+          names: [
+            { value: '活着', locale: null, primary: true },
+            { value: 'To Live', locale: 'en', primary: true },
+          ],
+          authors: [{ id: 'OL528199A', name: '余华', names: [{ value: 'Yu Hua', locale: null, primary: null }] }],
+        }),
+    } as never
+    await put(requestRecord({ id: 'book', mediaKey: 'openlibrary:work:OL3240289W' }))
+
+    expect((await fulfilRequest(deps, env, 'book')).kind).toBe('started')
+    expect((await record('book'))?.release?.title).toBe('Yu Hua - To Live.epub')
+  })
+})
+
 describe('books got whole [spec: books/get-whole]', () => {
   const DUNE = 'openlibrary:work:OL893415W'
   const arrived = (at: number) => ({ id: 'download-0', status: 'completed', completedAt: new Date(at).toISOString() })

@@ -2,7 +2,8 @@ import { NoArchivableFilesError } from '@server/kernel/errors'
 import { isAlbumKey, type MusicLibraryKind } from '@server/modules/library'
 import { creditNames, readMusicAlbum } from '@server/modules/metadata'
 import type { ReleaseSubject } from '@shared/fulfilment-rules'
-import { uniqueStrings } from '@shared/indexer-search'
+import { otherNameQueries, writtenVariants } from '@shared/release-names'
+import type { MusicAlbumDetails } from '@shared/types/metadata'
 import { albumWork } from './album-archive'
 import type { AcquisitionKind } from './kind'
 
@@ -64,12 +65,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
         title: album.title,
         artist: album.artist,
         year: album.releaseYear ? Number(album.releaseYear) : null,
-        titles: uniqueStrings([
-          album.title,
-          ...(album.names ?? []).map((n) => n.value),
-          ...(album.aliases ?? []).map((a) => a.name),
-        ]),
-        creators: uniqueStrings([album.artist, ...creditNames(album.artists)]),
+        ...albumNames(album),
         releaseTitle: download.spec.title ?? '',
         tracks,
         recordingKey,
@@ -82,26 +78,46 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
       const album = await readMusicAlbum(deps, work.mediaKey)
       const query = [album.artist, album.title].filter(Boolean).join(' ')
       const subject: ReleaseSubject = {
-        titles: uniqueStrings([
-          album.title,
-          ...(album.names ?? []).map(({ value }) => value),
-          ...album.aliases.map((alias) => alias.name),
-        ]),
-        creators: uniqueStrings([album.artist, ...creditNames(album.artists)]),
+        ...albumNames(album),
         year: album.releaseYear,
         imdbId: null,
         tmdbId: null,
       }
+      const others = otherNameQueries({
+        title: album.title,
+        creator: album.artist ?? null,
+        titleNames: [
+          ...(album.names ?? []),
+          ...(album.aliases ?? []).map(({ name, ...alias }) => ({ value: name, ...alias })),
+        ],
+        creatorNames: album.artists.flatMap(({ names }) => names ?? []),
+        order: 'creator-title',
+      })
       return {
         display: { title: album.title, year: album.releaseYear, imageUrl: album.coverArt.frontThumbnailUrl ?? null },
         mediaKind: 'music',
         target: { kind: 'music', subject },
         inputs: [
-          { query, searchType: 'audiosearch', categories: [3000, 3040] },
+          ...[query, ...others].map((text) => ({
+            query: text,
+            searchType: 'audiosearch' as const,
+            categories: [3000, 3040],
+          })),
           { query, searchType: 'audiosearch' },
         ],
         unreleased: false,
       }
     },
+  }
+}
+
+function albumNames(album: MusicAlbumDetails): { titles: string[]; creators: string[] } {
+  return {
+    titles: writtenVariants([
+      album.title,
+      ...(album.names ?? []).map(({ value }) => value),
+      ...(album.aliases ?? []).map(({ name }) => name),
+    ]),
+    creators: writtenVariants([album.artist, ...creditNames(album.artists)]),
   }
 }
