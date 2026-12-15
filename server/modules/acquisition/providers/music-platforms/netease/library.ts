@@ -103,20 +103,6 @@ export async function listTracks(credentials: string[], playlistId: string): Pro
   return tracks
 }
 
-const SONG_SEARCH_LIMIT = 30
-
-export async function searchSongs(credentials: string[], query: string): Promise<ImportedMusicTrack[]> {
-  const response = await eapiRequest<{ code?: number; message?: string; result?: { songs?: NeteaseSong[] } }>(
-    '/api/cloudsearch/pc',
-    { s: query, type: 1, limit: SONG_SEARCH_LIMIT, offset: 0, total: true },
-    credentials,
-  )
-  if (response.body.code !== undefined && response.body.code !== 200) {
-    throw new Error(neteaseError('Netease search failed', response.body))
-  }
-  return (response.body.result?.songs ?? []).map(toTrack).filter((item) => item !== null)
-}
-
 export async function getReleases(credentials: string[], releaseIds: string[]): Promise<ImportedMusicRelease[]> {
   const uniqueReleaseIds = [...new Set(releaseIds)]
   if (uniqueReleaseIds.some((id) => !/^\d+$/.test(id))) throw new Error('Netease release id is invalid.')

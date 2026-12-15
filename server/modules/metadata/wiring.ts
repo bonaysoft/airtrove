@@ -5,7 +5,7 @@ import { createAirMetaBooks } from './gateways/airmeta-books'
 import { createAirMetaFilmIds } from './gateways/airmeta-film-ids'
 import { createAirMetaMusicCharts } from './gateways/airmeta-music-charts'
 import { createAirMetaMusicDetail } from './gateways/airmeta-music-detail'
-import { createAirMetaMusicIds } from './gateways/airmeta-music-ids'
+import { createAirMetaMusicIds, createAirMetaPlatformTrackIds } from './gateways/airmeta-music-ids'
 import {
   createAirMetaMultiSearch,
   createAirMetaMusicAlbumBatch,
@@ -70,6 +70,7 @@ export function createMetadata(
     spotifyCharts: charts.spotify,
     listenBrainzCharts: charts.listenBrainz,
     musicIds: createAirMetaMusicIds(metadataCloud),
+    platformTrackIds: createAirMetaPlatformTrackIds(metadataCloud),
     filmIds: createAirMetaFilmIds(metadataCloud),
     airTimes: createTvmazeAirTimes(transport),
     animeEpisodes: createAniZipEpisodes(transport),

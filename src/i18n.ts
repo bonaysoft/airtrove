@@ -358,7 +358,7 @@ const resources = {
       metadataSources: '来源',
       metadataSourceProvides_tmdb: '电影 · 剧集 · 动画 · 影人',
       metadataAddonProvides_airmeta:
-        '音乐和图书的榜单、搜索及详情汇集 Deezer、Apple Music、kworb.net 的 Spotify 榜单、ListenBrainz、Google Books、维基百科和维基数据、豆瓣、Open Library、MusicBrainz、Cover Art Archive 和 fanart.tv；豆瓣和 Letterboxd 的电影经它对应到 TMDB',
+        '音乐和图书的榜单、搜索及详情汇集 Deezer、Apple Music、kworb.net 的 Spotify 榜单、ListenBrainz、网易云音乐、Google Books、维基百科和维基数据、豆瓣、Open Library、MusicBrainz、Cover Art Archive 和 fanart.tv；豆瓣和 Letterboxd 的电影经它对应到 TMDB，网易云音乐的歌曲经它对应到 MusicBrainz',
       metadataAddonProvides_omdb: 'IMDb、烂番茄、Metacritic 评分',
       metadataAddonProvides_fanart: '透明片名 Logo、背景图、光盘图、艺术家照片',
       metadataAddonProvides_mdblist: 'Letterboxd、Trakt 等站点的汇总评分',
@@ -3162,7 +3162,7 @@ const resources = {
       metadataSources: 'Sources',
       metadataSourceProvides_tmdb: 'Films · Series · Anime · People',
       metadataAddonProvides_airmeta:
-        'Music and book charts, search and details from Deezer, Apple Music, Spotify charts via kworb.net, ListenBrainz, Google Books, Wikipedia and Wikidata, Douban, Open Library, MusicBrainz, Cover Art Archive and fanart.tv; Douban and Letterboxd films matched to TMDB',
+        'Music and book charts, search and details from Deezer, Apple Music, Spotify charts via kworb.net, ListenBrainz, NetEase Cloud Music, Google Books, Wikipedia and Wikidata, Douban, Open Library, MusicBrainz, Cover Art Archive and fanart.tv; Douban and Letterboxd films matched to TMDB, and NetEase Cloud Music songs to MusicBrainz',
       metadataAddonProvides_omdb: 'IMDb, Rotten Tomatoes and Metacritic scores',
       metadataAddonProvides_fanart: 'Title logos, backgrounds, disc art, artist photos',
       metadataAddonProvides_mdblist: 'Scores gathered from Letterboxd, Trakt and more',

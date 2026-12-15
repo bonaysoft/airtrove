@@ -1,4 +1,11 @@
-import type { MetadataCloud, MusicIdMap, MusicIdMatch, MusicIdQuery } from '../ports'
+import type {
+  MetadataCloud,
+  MusicIdMap,
+  MusicIdMatch,
+  MusicIdQuery,
+  PlatformTrackIdMap,
+  RecordingPlatformTracks,
+} from '../ports'
 
 interface IdsAnswer {
   musicbrainz?: { recording?: unknown; releaseGroup?: unknown; artist?: unknown } | null
@@ -40,6 +47,33 @@ export function createAirMetaMusicIds(cloud: Pick<MetadataCloud, 'batch'>): Musi
         if (result.status !== 200) return undefined
         return toMatch(result.body as IdsAnswer | null)
       })
+    },
+  }
+}
+
+function toPlatformTracks(body: unknown): RecordingPlatformTracks | undefined {
+  const sources = (body as { sources?: unknown } | null)?.sources
+  if (!sources || typeof sources !== 'object') return undefined
+  const tracks: RecordingPlatformTracks = {}
+  for (const [platform, answer] of Object.entries(sources as Record<string, unknown>)) {
+    const { state, ids } = (answer ?? {}) as { state?: unknown; ids?: unknown }
+    if (state !== 'checked' && state !== 'unavailable') continue
+    const trackIds = (Array.isArray(ids) ? ids : []).flatMap((id: { type?: unknown; id?: unknown }) =>
+      id?.type === 'track' && typeof id.id === 'string' && id.id ? [id.id] : [],
+    )
+    tracks[platform] = { state, trackIds }
+  }
+  return tracks
+}
+
+export function createAirMetaPlatformTrackIds(cloud: Pick<MetadataCloud, 'batch'>): PlatformTrackIdMap {
+  return {
+    async forRecording(recordingMbid, options) {
+      const [result] = await cloud.batch(
+        [{ provider: 'ids', path: `musicbrainz/recording/${encodeURIComponent(recordingMbid)}` }],
+        options,
+      )
+      return result?.status === 200 ? toPlatformTracks(result.body) : undefined
     },
   }
 }

@@ -1,6 +1,6 @@
 import type { MusicPlatform, MusicPlatformSession } from '../../../ports'
 import { neteaseAuth, readAccount } from './auth'
-import { findProfile, getReleases, listPlaylists, listTracks, searchSongs } from './library'
+import { findProfile, getReleases, listPlaylists, listTracks } from './library'
 import { checkTrackAvailability, resolveResource } from './resource'
 
 export { encryptEapi, encryptXeapi } from './crypto'
@@ -16,7 +16,6 @@ export const neteaseMusicPlatform: MusicPlatform = {
       listPlaylists: (profileId) => listPlaylists(cookies, profileId),
       listTracks: (playlistId) => listTracks(cookies, playlistId),
       getReleases: (releaseIds) => getReleases(cookies, releaseIds),
-      searchSongs: (query) => searchSongs(cookies, query),
       account: () => readAccount(cookies),
       checkTrackAvailability: (trackIds) => checkTrackAvailability(cookies, trackIds),
       resolve: (input) => resolveResource(cookies, input),

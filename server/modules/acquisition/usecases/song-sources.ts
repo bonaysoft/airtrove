@@ -1,6 +1,5 @@
 import type { Env } from '@server/env'
-import { matchSourceSong } from '@server/modules/metadata'
-import { buildMusicBrainzMediaKey } from '@shared/media-key'
+import { buildMediaKey, buildMusicBrainzMediaKey } from '@shared/media-key'
 import { type DownloadRecord, MusicResourceUnavailableError, type WantedSong } from '../ports'
 import type { Deps } from './deps'
 import { downloadableSong, startSourceSongDownload } from './music-downloads'
@@ -14,46 +13,51 @@ export async function startSongFromSources(
   idempotencyKey: string,
   excluded?: ReadonlySet<string>,
 ): Promise<DownloadRecord | null> {
+  const sources = await openMusicSources(deps, env)
+  if (sources.length === 0 || !deps.platformTrackIds) return null
+  const confirmed = await deps.platformTrackIds.forRecording(song.recordingMbid).catch(() => undefined)
+  if (!confirmed) return null
   const recordingKey = buildMusicBrainzMediaKey('recording', song.recordingMbid)
-  for (const source of await openMusicSources(deps, env)) {
-    const found = await source.session
-      .searchSongs([song.title, song.artists[0]].filter(Boolean).join(' '))
-      .catch(() => [])
-    const match = matchSourceSong(
-      { title: song.title, artists: song.artists, lengthMs: song.lengthMs, disambiguation: song.disambiguation },
-      found.filter((item) => !excluded?.has(item.mediaKey)),
-    )
-    if (!match) continue
-    const known = await deps.songsRepo.findByMediaKey(match.mediaKey)
-    if (known?.musicbrainz.recordingKey && known.musicbrainz.recordingKey !== recordingKey) continue
-    const [itemId] = await deps.songsRepo.record([
-      {
-        provider: match.provider,
-        externalId: match.externalId,
-        title: match.title,
-        artists: match.artists,
-        coverUrl: match.coverUrl,
-        durationMs: match.durationMs,
-        album: null,
-      },
-    ])
-    const now = Date.now()
-    await deps.songsRepo.setMatch(itemId as string, { recordingKey, albumKey: song.albumKey, checkedAt: now }, now)
-    const recorded = await deps.songsRepo.get(itemId as string)
-    if (!recorded) continue
-    const track = downloadableSong(recorded)
-    try {
-      return await startSourceSongDownload(deps, env, {
-        userId: request.requestedByUserId,
-        source,
-        track,
-        idempotencyKey,
-        requestId: request.id,
-        forUserId: request.requestedByUserId,
-      })
-    } catch (error) {
-      if (error instanceof MusicResourceUnavailableError) continue
-      throw error
+  for (const source of sources) {
+    const platform = source.platform.id
+    for (const trackId of confirmed[platform]?.trackIds ?? []) {
+      const mediaKey = buildMediaKey({ provider: platform, resourceType: 'track', id: trackId })
+      if (excluded?.has(mediaKey)) continue
+      const known = await deps.songsRepo.findByMediaKey(mediaKey)
+      if (known?.musicbrainz.recordingKey && known.musicbrainz.recordingKey !== recordingKey) continue
+      const itemId =
+        known?.id ??
+        (
+          await deps.songsRepo.record([
+            {
+              provider: platform,
+              externalId: trackId,
+              title: song.title,
+              artists: song.artists,
+              coverUrl: null,
+              durationMs: song.lengthMs,
+              album: null,
+            },
+          ])
+        )[0]
+      if (!itemId) continue
+      const now = Date.now()
+      await deps.songsRepo.setMatch(itemId, { recordingKey, albumKey: song.albumKey, checkedAt: now }, now)
+      const recorded = await deps.songsRepo.get(itemId)
+      if (!recorded) continue
+      try {
+        return await startSourceSongDownload(deps, env, {
+          userId: request.requestedByUserId,
+          source,
+          track: downloadableSong(recorded),
+          idempotencyKey,
+          requestId: request.id,
+          forUserId: request.requestedByUserId,
+        })
+      } catch (error) {
+        if (error instanceof MusicResourceUnavailableError) continue
+        throw error
+      }
     }
   }
   return null

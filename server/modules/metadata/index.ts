@@ -7,7 +7,6 @@ export {
 } from './domain/calendar'
 export { patchStringMap } from './domain/connection-patch'
 export { creditNames } from './domain/credit-names'
-export { matchSourceSong } from './domain/music-match'
 export { resetMetadataCloudListings } from './gateways/metadata-cloud'
 export { metadataRoutes } from './http/sources'
 export {
@@ -25,7 +24,9 @@ export {
   type MusicChartQuery,
   type MusicCountryChartQuery,
   MusicProviderError,
+  type PlatformTrackIdMap,
   type RecordingEvidence,
+  type RecordingPlatformTracks,
   type SourceTarget,
   type SpotifyChartQuery,
   type SubtitleSourceCredentials,

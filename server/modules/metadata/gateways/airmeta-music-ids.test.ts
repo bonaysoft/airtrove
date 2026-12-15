@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { MetadataRead } from '../ports'
-import { createAirMetaMusicIds } from './airmeta-music-ids'
+import { createAirMetaMusicIds, createAirMetaPlatformTrackIds } from './airmeta-music-ids'
 
 describe("AirMeta's music ids", () => {
   it('reads /api/lookup/id-mappings for each item in one batch, with the hints it has', async () => {
@@ -60,5 +60,55 @@ describe("AirMeta's music ids", () => {
     await expect(ids.match([])).resolves.toEqual([])
     expect(batch).not.toHaveBeenCalled()
     await expect(ids.match([{ source: 'deezer', type: 'track', id: '1' }])).rejects.toThrow('503')
+  })
+})
+
+describe("AirMeta's catalog ids of a recording [spec: music/get/song-from-source]", () => {
+  const REC = 'bb417a2d-761d-4be5-b8b2-6445f1237844'
+
+  it('reads the reverse id mapping of the recording, and keeps each catalog song id it confirmed, in order', async () => {
+    const batch = vi.fn(async (_reads: MetadataRead[]) => [
+      {
+        status: 200,
+        body: {
+          musicbrainz: { type: 'recording', id: REC },
+          sources: {
+            netease: {
+              state: 'checked',
+              checkedAt: '2026-12-15T04:12:31.029Z',
+              ids: [
+                { type: 'track', id: '287057', release: 'r', disc: 1, position: 2, via: 'album' },
+                { type: 'album', id: '28520' },
+                { type: 'track', id: '' },
+                null,
+                { type: 'track', id: '1820001' },
+              ],
+            },
+            qqmusic: { state: 'unavailable', checkedAt: null, ids: [] },
+            kugou: { state: 'pending' },
+            kuwo: { state: 'checked', ids: 'none' },
+          },
+        },
+      },
+    ])
+    const tracks = await createAirMetaPlatformTrackIds({ batch }).forRecording(REC)
+    expect(batch.mock.calls[0]?.[0]).toEqual([{ provider: 'ids', path: `musicbrainz/recording/${REC}` }])
+    expect(tracks).toEqual({
+      netease: { state: 'checked', trackIds: ['287057', '1820001'] },
+      qqmusic: { state: 'unavailable', trackIds: [] },
+      kuwo: { state: 'checked', trackIds: [] },
+    })
+  })
+
+  it('answers nothing when AirMeta does not answer with a mapping', async () => {
+    for (const result of [
+      { status: 503, body: null },
+      { status: 200, body: null },
+      { status: 200, body: { sources: 1 } },
+    ]) {
+      const ids = createAirMetaPlatformTrackIds({ batch: vi.fn(async () => [result]) })
+      expect(await ids.forRecording(REC)).toBeUndefined()
+    }
+    expect(await createAirMetaPlatformTrackIds({ batch: vi.fn(async () => []) }).forRecording(REC)).toBeUndefined()
   })
 })

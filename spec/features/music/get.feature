@@ -79,9 +79,11 @@ Feature: Getting music
   Scenario: A song request is fetched from the music sources
     Given an approved request for a song
     When it is fulfilled
-    Then the music sources that are on are searched in their order, and the first song with the same title, artist, length and version that a source serves in full is downloaded
+    Then AirMeta is asked which song ids each music service is confirmed to hold for the song's MusicBrainz recording, and no music service is searched by text
+    And the music sources that are on are tried in their order, and the first confirmed song a source serves in full is downloaded
+    And a song a synced playlist already holds is downloaded by its stored id, under its own name
     And the song is filed under its MusicBrainz album, and its download completes the request
-    And a song the library holds completes the request at once, and one no source has waits and is searched again
+    And a song the library holds completes the request at once, and one with no confirmed id in any source, or that AirMeta cannot answer for, waits and is asked again
     And a member's own connected account is never used to fetch audio
 
   @music/get/album-from-source @unit

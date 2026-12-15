@@ -1,4 +1,5 @@
 import type { MediaFilesRepo, SongsRepo } from '@server/modules/library'
+import type { PlatformTrackIdMap } from '@server/modules/metadata'
 import type { Events, Licensing, Platform } from '@server/modules/platform'
 import type { Shelf } from '@server/modules/shelf'
 import type { StorageDeps, StoredFileProxy } from '@server/modules/storage'
@@ -25,6 +26,7 @@ export type Deps = Acquisition &
     streamBuffer: StreamBuffer
     downloadSourceContent: DownloadSourceContentGateway
     musicPlatforms: ReadonlyMap<string, MusicPlatform>
+    platformTrackIds?: PlatformTrackIdMap
     events: Events
     defer?: (work: () => Promise<void>) => void
   }

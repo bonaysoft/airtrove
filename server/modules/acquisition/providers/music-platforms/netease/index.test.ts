@@ -592,38 +592,3 @@ describe('Netease music resource resolver', () => {
     ).rejects.toThrow('Netease only returned a trial preview for this track.')
   })
 })
-
-describe('Netease song search [spec: music/get/song-from-source]', () => {
-  it('searches songs on the web search and maps them as tracks', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            code: 200,
-            result: {
-              songs: [
-                { id: 186001, name: '晴天', ar: [{ name: '周杰伦' }], al: { id: 18905, name: '叶惠美' }, dt: 269_000 },
-              ],
-            },
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        ),
-      ),
-    )
-
-    const songs = await neteaseMusicPlatform.open(['MUSIC_U=session']).searchSongs('晴天 周杰伦')
-
-    expect(songs).toEqual([
-      expect.objectContaining({
-        externalId: '186001',
-        mediaKey: 'netease:track:186001',
-        title: '晴天',
-        artists: ['周杰伦'],
-        durationMs: 269_000,
-        release: expect.objectContaining({ externalId: '18905', title: '叶惠美' }),
-      }),
-    ])
-    expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/eapi/cloudsearch/pc')
-  })
-})

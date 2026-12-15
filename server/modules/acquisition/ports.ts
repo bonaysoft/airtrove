@@ -580,7 +580,6 @@ export interface MusicPlatformSession {
   listPlaylists(profileId: string): Promise<ImportedMusicPlaylist[]>
   listTracks(playlistId: string): Promise<ImportedMusicTrack[]>
   getReleases(releaseIds: string[]): Promise<ImportedMusicRelease[]>
-  searchSongs(query: string): Promise<ImportedMusicTrack[]>
   account(): Promise<MusicPlatformProfile | null>
   checkTrackAvailability(trackIds: string[]): Promise<MusicTrackAvailabilityCheckResult>
   resolve(input: { trackId: string; quality: MusicDownloadQuality }): Promise<ResolvedMusicResource>
