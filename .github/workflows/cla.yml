@@ -21,6 +21,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          lock-pullrequest-aftermerge: false
           path-to-document: https://github.com/bonaysoft/airtrove/blob/main/.github/CLA.md
           path-to-signatures: signatures/cla.json
           branch: cla-signatures
