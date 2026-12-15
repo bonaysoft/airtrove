@@ -134,6 +134,14 @@ Feature: Library
     And the folder is filed on the album whose title or alias matches it
     And a folder whose title matches neither a title nor an alias of that artist's albums stays unidentified
 
+  @library/scan-album-folder-title-variants @unit
+  Scenario: A scan files an album whose folder writes the title differently from the catalog
+    Given an album folder whose title differs from the title of one of the credited artist's albums only by edition words such as "同名专辑" or "新歌+精选", a number written in digits or in Chinese, spaces and punctuation, "and" for "&", or 妳 for 你
+    When an administrator scans the storage and the folder's title matches no album of that artist exactly
+    Then the folder is filed on that album
+    And a folder that names another album of the same artist, such as its live album, stays unidentified
+    And a folder whose title could be either of two of the artist's albums stays unidentified
+
   @library/standalone-recording @api
   Scenario: A song can enter the library without making an album available
     Given a stored song whose album cannot be confirmed

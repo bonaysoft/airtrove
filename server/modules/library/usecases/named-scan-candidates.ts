@@ -1,9 +1,16 @@
 import { creditNames } from '@server/modules/metadata'
 import type { StorageScanFileCandidate, StorageScanFileGuess } from '@shared/types/library'
 import type { BookSearchItem, CatalogName, MusicAlbumSearchItem } from '@shared/types/metadata'
-import { type CandidateName, type RankedCandidate, rankAlbumCandidates, rankBookCandidates } from '@tftt/airfin-core'
+import {
+  type AlbumCandidateSource,
+  type CandidateName,
+  type RankedCandidate,
+  rankAlbumCandidates,
+  rankBookCandidates,
+} from '@tftt/airfin-core'
 import { MAX_SCAN_CANDIDATES, titleReason } from '../domain/scan-match'
 import type { ScanGuess } from '../ports'
+import { namesAlbumLoosely } from './album-folder-title'
 
 export function unambiguousMatch(guess: ScanGuess, found: readonly StorageScanFileCandidate[]) {
   const best = found.find((candidate) => candidate.best)
@@ -54,7 +61,7 @@ export function rankScanAlbums(
     artist: album.artist,
     artists: creditNames(album.artists),
   }))
-  return rankAlbumCandidates(guess, sources)
+  return rankAlbumsByFolderTitle(guess, sources)
     .slice(0, MAX_SCAN_CANDIDATES)
     .map((ranked, index) => {
       const { reason, best } = scanRank(guess, ranked, index)
@@ -65,6 +72,20 @@ export function rankScanAlbums(
         best: best && Boolean(guess.creator || ranked.yearMatched),
       }
     })
+}
+
+function rankAlbumsByFolderTitle(guess: StorageScanFileGuess, sources: readonly AlbumCandidateSource[]) {
+  const ranked = rankAlbumCandidates(guess, sources)
+  const artist = guess.creator
+  if (!artist || ranked[0]?.matchedName) return ranked
+  const loose = ranked.flatMap(({ candidate, creditMatched }) => {
+    const name = creditMatched && candidate.names.find(({ value }) => namesAlbumLoosely(guess.title, value, artist))
+    return name ? [{ id: candidate.id, name }] : []
+  })
+  if (loose.length === 0) return ranked
+  const reranked = rankAlbumCandidates({ ...guess, title: loose[0]!.name.value }, sources)
+  const named = new Set(reranked.filter(({ matchedName }) => matchedName).map(({ candidate }) => candidate.id))
+  return loose.every(({ id }) => named.has(id)) ? reranked : ranked
 }
 
 export function rankScanBooks(guess: ScanGuess, results: readonly BookSearchItem[]): StorageScanFileCandidate[] {
