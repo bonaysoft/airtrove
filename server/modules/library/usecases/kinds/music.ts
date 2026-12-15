@@ -4,6 +4,7 @@ import { namesWantedPerformance } from '@shared/indexer-search'
 import { buildMusicBrainzMediaKey, parseMusicBrainzArtistKey, parseMusicBrainzMediaKey } from '@shared/media-key'
 import type { MusicAlbumDetails, MusicRecordingDetails } from '@shared/types/metadata'
 import { normalizeMatchName } from '@tftt/airfin-core'
+import { alignAlbumTracks } from '../../domain/album-edition'
 import { albumKey, albumTrackKey, artistKey, type ExternalId, PROVIDERS } from '../../domain/item-keys'
 import { type AlbumTrack, isAudioFile, placeAudioFile, readAudioResolution } from '../../domain/music-file'
 import { fileNameOf } from '../../domain/scan-path'
@@ -152,7 +153,12 @@ export function createMusicLibraryKind(
       return this.describeAlbum(deps, await albumOf(deps, mediaKey))
     },
 
-    async refresh() {},
+    async refresh(deps, item) {
+      const details = await reads.musicAlbum(deps, item.mediaKey)
+      if (details.degraded) throw new MetadataIncompleteError('Complete album details are unavailable.')
+      await alignAlbum(deps, item.mediaKey, await albumOf(deps, item.mediaKey, details))
+      await deps.libraryCatalog.refreshCard(item.key, {})
+    },
 
     album: albumOf,
 
@@ -198,6 +204,20 @@ function placeTrack(
       ...(resolution.sampleRateHz !== null ? { sampleRate: resolution.sampleRateHz } : {}),
     },
   }
+}
+
+async function alignAlbum(deps: Deps, mediaKey: string, album: CatalogAlbum): Promise<void> {
+  const held = await deps.musicLibraryRepo.albumTrackItems(mediaKey)
+  if (!held) return
+  const { items, missing } = alignAlbumTracks(held.items, album.tracks)
+  await deps.musicLibraryRepo.alignAlbumTracks(held.albumItemId, album.releaseGroupMbid, items)
+  const [first, ...rest] = missing
+  if (!first) return
+  await deps.libraryCatalog.describe({
+    collection: 'music',
+    items: [...albumNodes(album), trackNode(album, first)],
+    siblings: rest.map((track) => trackNode(album, track)),
+  })
 }
 
 async function identifyScannedAlbum(deps: Deps, source: Extract<FileSource, { from: 'scan' }>) {

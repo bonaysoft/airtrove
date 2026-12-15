@@ -8,6 +8,10 @@ export function musicNameKey(name: string): string {
   return normalizeMatchName(name.normalize('NFKC').replace(BRACKETED, '').replaceAll('&', 'and'))
 }
 
+export function trackNameKey(name: string): string {
+  return normalizeMatchName(name.normalize('NFKC'))
+}
+
 export function sameMusicName(a: string | null | undefined, b: string | null | undefined): boolean {
   if (!a || !b) return false
   const key = musicNameKey(a)

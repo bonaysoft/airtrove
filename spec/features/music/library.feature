@@ -17,6 +17,13 @@ Feature: Music library
     Then it offers Play and Shuffle and shows each held track's quality
     And the track the drive does not hold cannot play
 
+  @music/library/album-edition-changed @api
+  Scenario: An album whose track list changes edition keeps its files on the new track list
+    Given an album the library holds, filed on the tracks of one edition
+    When the album's track list changes to another edition and the library's metadata refresh reaches the album
+    Then each held file whose song the new track list has shows on that track, held rather than offered to request
+    And only the files whose song the new track list lacks show below it
+
   @music/library/album-records @web
   Scenario: An album's record shows whether the library holds it
     Given album covers on Home, Discover, Library, Saved, an album page's other albums and an artist's discography

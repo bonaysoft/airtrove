@@ -17,6 +17,7 @@ import type {
 import type { BookAuthorRef, CalendarMovieRelease, SubtitleSourceId } from '@shared/types/metadata'
 import type { StorageDirectories, StorageScanFileMedia } from '@shared/types/storage'
 import type { Guess } from '@tftt/airfin-core'
+import type { AlbumTrackItem, AlignedTrackItem } from './domain/album-edition'
 import type { CatalogItemType, CatalogKey, ExternalId } from './domain/item-keys'
 import type { AlbumTrack } from './domain/music-file'
 import type { SubtitleCandidateInfo } from './domain/subtitle-search'
@@ -266,6 +267,8 @@ export interface MusicLibraryRepo {
   albumGenres(): Promise<string[]>
   heldAlbumKeys(albumKeys: readonly string[]): Promise<string[]>
   updateAlbumCover(itemId: string, coverUrl: string | null): Promise<void>
+  albumTrackItems(albumKey: string): Promise<{ albumItemId: string; items: AlbumTrackItem[] } | null>
+  alignAlbumTracks(albumItemId: string, releaseGroupMbid: string, items: readonly AlignedTrackItem[]): Promise<void>
 }
 
 export interface BookLibraryBookRecord {

@@ -1,9 +1,10 @@
-import { jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
-import { buildTmdbMediaKey } from '@shared/media-key'
+import { jfMediaFiles, jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
+import { buildMusicBrainzMediaKey, buildTmdbMediaKey } from '@shared/media-key'
 import { MediaCatalog } from '@tftt/airfin-core'
 import { and, asc, between, eq, gt, inArray, isNotNull, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import {
+  albumKey,
   BOOK_ITEM_PROVIDERS,
   bookKey,
   bookOfExternalId,
@@ -18,7 +19,12 @@ import { chunks, type Db, externalIdOf, IDS_PER_STATEMENT, itemsByExternalIds, l
 
 const WORKS = ['Movie', 'Series', 'Book', 'AudioBook'] as const
 
-const WORK_PROVIDERS = [PROVIDERS.tmdbMovie, PROVIDERS.tmdbTv, ...BOOK_ITEM_PROVIDERS]
+const WORK_PROVIDERS = [
+  PROVIDERS.tmdbMovie,
+  PROVIDERS.tmdbTv,
+  PROVIDERS.musicbrainzReleaseGroup,
+  ...BOOK_ITEM_PROVIDERS,
+]
 
 const workIdOf = sql<string | null>`(select "wid"."provider" || char(9) || "wid"."external_id"
   from ${jfMediaItemExternalIds} as "wid"
@@ -30,6 +36,13 @@ const workIdOf = sql<string | null>`(select "wid"."provider" || char(9) || "wid"
   order by "wid"."created_at", "wid"."id" limit 1)`
 
 const series = alias(jfMediaItems, 'series_item')
+
+const heldAlbum = and(
+  eq(jfMediaItems.type, 'MusicAlbum'),
+  sql`exists (select 1 from ${jfMediaItems} as "track"
+    join ${jfMediaFiles} as "track_file" on "track_file"."item_id" = "track"."id" and "track_file"."deleted_at" is null
+    where "track"."parent_id" = ${jfMediaItems}."id" and "track"."deleted_at" is null)`,
+)
 
 export function createItemCardsRepo(db: Db): ItemCardsRepo {
   return {
@@ -124,7 +137,7 @@ export function createItemCardsRepo(db: Db): ItemCardsRepo {
         .where(
           and(
             liveItem,
-            or(work, heldEpisode),
+            or(work, heldEpisode, heldAlbum),
             itemIds ? inArray(jfMediaItems.id, itemIds.slice(0, IDS_PER_STATEMENT)) : due,
           ),
         )
@@ -147,6 +160,11 @@ export function createItemCardsRepo(db: Db): ItemCardsRepo {
         }
         if (provider === PROVIDERS.tmdbTv && tmdbId > 0) {
           return [{ ...base, key: seriesKey(tmdbId), mediaKey: buildTmdbMediaKey('tv', tmdbId) }]
+        }
+        if (provider === PROVIDERS.musicbrainzReleaseGroup) {
+          return [
+            { ...base, key: albumKey(externalId), mediaKey: buildMusicBrainzMediaKey('release-group', externalId) },
+          ]
         }
         const book = bookOfExternalId({ provider, externalId })
         if (!book) return []

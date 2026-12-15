@@ -1,8 +1,10 @@
-import { jfMediaFiles, jfMediaItems, storages } from '@server/db/schema'
+import { jfMediaFiles, jfMediaItemExternalIds, jfMediaItems, storages } from '@server/db/schema'
 import { buildMusicBrainzArtistKey, buildMusicBrainzMediaKey, parseMusicBrainzMediaKey } from '@shared/media-key'
-import { MediaCatalog } from '@tftt/airfin-core'
+import { generateId, MediaCatalog, makeSortTitle } from '@tftt/airfin-core'
 import { and, asc, countDistinct, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm'
+import type { BatchItem } from 'drizzle-orm/batch'
 import { alias } from 'drizzle-orm/sqlite-core'
+import type { AlignedTrackItem } from '../domain/album-edition'
 import { PROVIDERS } from '../domain/item-keys'
 import type { AlbumTrack } from '../domain/music-file'
 import type { FileMediaInfo, MusicLibraryAlbumRecord, MusicLibraryRepo, MusicLibraryTrackRow } from '../ports'
@@ -12,6 +14,7 @@ const albumItem = alias(jfMediaItems, 'album_item')
 const artistItem = alias(jfMediaItems, 'artist_item')
 
 const TICKS_PER_MS = 10_000
+const TRACK_POSITION = /^\d+\/\d+$/
 
 async function albumItemOf(db: Db, albumKey: string): Promise<string | null> {
   const key = parseMusicBrainzMediaKey(albumKey)
@@ -313,6 +316,135 @@ export function createMusicLibraryRepo(db: Db): MusicLibraryRepo {
 
     async updateAlbumCover(itemId, coverUrl) {
       await new MediaCatalog(db).refreshItem(itemId, coverUrl ? { details: { posterPath: coverUrl } } : {})
+    },
+
+    async albumTrackItems(albumKey) {
+      const albumItemId = await albumItemOf(db, albumKey)
+      if (!albumItemId) return null
+      const rows = await db
+        .select({
+          id: jfMediaItems.id,
+          discNumber: jfMediaItems.parentIndexNumber,
+          trackNumber: jfMediaItems.indexNumber,
+          title: jfMediaItems.title,
+          recording: albumRecording,
+        })
+        .from(jfMediaItems)
+        .where(and(eq(jfMediaItems.parentId, albumItemId), eq(jfMediaItems.type, 'Audio'), liveItem))
+        .orderBy(asc(jfMediaItems.parentIndexNumber), asc(jfMediaItems.indexNumber), asc(jfMediaItems.id))
+      const held = new Set<string>()
+      for (const chunk of chunks(rows.map((row) => row.id))) {
+        const files = await db
+          .selectDistinct({ itemId: jfMediaFiles.itemId })
+          .from(jfMediaFiles)
+          .where(and(inArray(jfMediaFiles.itemId, chunk), isNull(jfMediaFiles.deletedAt)))
+        for (const file of files) held.add(file.itemId)
+      }
+      return {
+        albumItemId,
+        items: rows.map((row) => ({
+          id: row.id,
+          discNumber: row.discNumber ?? 1,
+          trackNumber: row.trackNumber,
+          title: row.title,
+          recordingKey: row.recording ? buildMusicBrainzMediaKey('recording', row.recording) : null,
+          held: held.has(row.id),
+        })),
+      }
+    },
+
+    async alignAlbumTracks(albumItemId, releaseGroupMbid, items) {
+      const now = Date.now()
+      const prefix = `${releaseGroupMbid}/`
+      const positionKey = (item: AlignedTrackItem) =>
+        item.trackNumber === null ? null : `${prefix}${item.discNumber}/${item.trackNumber}`
+      const byItem = new Map(items.map((item) => [item.id, item]))
+      const keys = []
+      for (const chunk of chunks([...byItem.keys()])) {
+        keys.push(
+          ...(await db
+            .select({
+              id: jfMediaItemExternalIds.id,
+              itemId: jfMediaItemExternalIds.itemId,
+              externalId: jfMediaItemExternalIds.externalId,
+            })
+            .from(jfMediaItemExternalIds)
+            .where(
+              and(
+                inArray(jfMediaItemExternalIds.itemId, chunk),
+                eq(jfMediaItemExternalIds.provider, PROVIDERS.musicbrainzAlbumTrack),
+                isNull(jfMediaItemExternalIds.deletedAt),
+              ),
+            )),
+        )
+      }
+      const stale = keys.filter(
+        (key) =>
+          key.externalId.startsWith(prefix) &&
+          TRACK_POSITION.test(key.externalId.slice(prefix.length)) &&
+          key.externalId !== positionKey(byItem.get(key.itemId) as AlignedTrackItem),
+      )
+      const staleIds = new Set(stale.map((key) => key.id))
+      const wanted = items.flatMap((item) => {
+        const externalId = positionKey(item)
+        return externalId && item.recordingKey === null ? [{ itemId: item.id, externalId }] : []
+      })
+      const claimed = new Set<string>()
+      for (const chunk of chunks(wanted.map((key) => key.externalId))) {
+        const rows = await db
+          .select({ id: jfMediaItemExternalIds.id, externalId: jfMediaItemExternalIds.externalId })
+          .from(jfMediaItemExternalIds)
+          .where(
+            and(
+              eq(jfMediaItemExternalIds.provider, PROVIDERS.musicbrainzAlbumTrack),
+              inArray(jfMediaItemExternalIds.externalId, chunk),
+              isNull(jfMediaItemExternalIds.deletedAt),
+            ),
+          )
+        for (const row of rows) if (!staleIds.has(row.id)) claimed.add(row.externalId)
+      }
+      const changed = items.filter((item) => item.changed)
+      const statements: BatchItem<'sqlite'>[] = [
+        ...chunks(changed.map((item) => item.id)).map((ids) =>
+          db
+            .update(jfMediaItems)
+            .set({ indexNumber: null })
+            .where(and(inArray(jfMediaItems.id, ids), eq(jfMediaItems.parentId, albumItemId))),
+        ),
+        ...changed.map((item) =>
+          db
+            .update(jfMediaItems)
+            .set({
+              parentIndexNumber: item.discNumber,
+              indexNumber: item.trackNumber,
+              title: item.title,
+              sortTitle: makeSortTitle(item.title),
+              ...(item.durationMs != null ? { runtimeTicks: item.durationMs * TICKS_PER_MS } : {}),
+              updatedAt: now,
+            })
+            .where(and(eq(jfMediaItems.id, item.id), eq(jfMediaItems.parentId, albumItemId))),
+        ),
+        ...chunks([...staleIds]).map((ids) =>
+          db
+            .update(jfMediaItemExternalIds)
+            .set({ deletedAt: now, updatedAt: now })
+            .where(inArray(jfMediaItemExternalIds.id, ids)),
+        ),
+        ...wanted
+          .filter((key) => !claimed.has(key.externalId))
+          .map((key) =>
+            db.insert(jfMediaItemExternalIds).values({
+              id: generateId(),
+              itemId: key.itemId,
+              provider: PROVIDERS.musicbrainzAlbumTrack,
+              externalId: key.externalId,
+              createdAt: now,
+              updatedAt: now,
+            }),
+          ),
+      ]
+      const [first, ...rest] = statements
+      if (first) await db.batch([first, ...rest])
     },
   }
 }
