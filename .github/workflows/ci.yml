@@ -488,21 +488,22 @@ jobs:
           fetch-depth: 0
 
       - id: scope
-        name: Changed Go sources
+        name: Check whether to run Gremlins
         run: |
-          if git diff --quiet "$COVERAGE_DIFF_BASE" -- . ':(exclude)*_test.go'; then
-            echo "changed=" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+          if ! git diff --quiet "$COVERAGE_DIFF_BASE" -- . ':(exclude)*_test.go'; then
+            echo "diff-relative=true" >> "$GITHUB_OUTPUT"
+          elif ! git diff --quiet "$COVERAGE_DIFF_BASE" -- ':(top).github/workflows/ci.yml'; then
+            # Keep the workflow diff visible: Gremlins tests every mutant when its diff is empty.
+            echo "diff-relative=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - if: steps.scope.outputs.changed
+      - if: steps.scope.outputs.diff-relative != ''
         uses: actions/setup-go@v5
         with:
           go-version-file: downloader/go.mod
           cache: false
 
-      - if: steps.scope.outputs.changed
+      - if: steps.scope.outputs.diff-relative != ''
         uses: actions/cache@v4
         with:
           path: |
@@ -512,22 +513,29 @@ jobs:
           key: go-mutation-${{ runner.os }}-${{ env.GREMLINS_VERSION }}-${{ hashFiles('downloader/go.sum') }}-${{ hashFiles('downloader/**/*.go') }}
           restore-keys: go-mutation-${{ runner.os }}-${{ env.GREMLINS_VERSION }}-${{ hashFiles('downloader/go.sum') }}-
 
-      - if: steps.scope.outputs.changed
+      - if: steps.scope.outputs.diff-relative != ''
         run: test -x ~/go/bin/gremlins || go install "github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}"
 
-      - if: steps.scope.outputs.changed
+      - if: steps.scope.outputs.diff-relative != ''
         name: gremlins
-        run: ~/go/bin/gremlins unleash --diff "$COVERAGE_DIFF_BASE" --timeout-coefficient 30 --output ../reports/mutation/gremlins.json
+        run: |
+          mkdir -p ../reports/mutation
+          ~/go/bin/gremlins unleash --diff "$COVERAGE_DIFF_BASE" --timeout-coefficient 30 --output ../reports/mutation/gremlins.json
+          if ! test -s ../reports/mutation/gremlins.json; then
+            echo "::error::Gremlins did not write a non-empty mutation report."
+            exit 1
+          fi
         env:
           GIT_CONFIG_COUNT: 1
           GIT_CONFIG_KEY_0: diff.relative
-          GIT_CONFIG_VALUE_0: true
+          GIT_CONFIG_VALUE_0: ${{ steps.scope.outputs.diff-relative }}
 
-      - if: steps.scope.outputs.changed
+      - if: steps.scope.outputs.diff-relative != ''
         uses: actions/upload-artifact@v4
         with:
           name: mutation-go
           path: reports/mutation/gremlins.json
+          if-no-files-found: error
           overwrite: true
           retention-days: 1
 
