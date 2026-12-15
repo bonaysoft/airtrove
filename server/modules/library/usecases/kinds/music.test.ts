@@ -79,3 +79,113 @@ describe('the item of an album or a song', () => {
     expect(find).not.toHaveBeenCalled()
   })
 })
+
+describe('refreshing a held album', () => {
+  const albumItem = { key: { type: 'MusicAlbum', provider: 'musicbrainz-release-group', externalId: GROUP } }
+  const details = (degraded: boolean) => ({
+    releaseGroupMbid: GROUP,
+    title: 'OK Computer',
+    artist: 'Radiohead',
+    artists: [],
+    releaseYear: '1997',
+    genres: [],
+    preferredRelease: { mbid: GROUP },
+    coverArt: {},
+    degraded,
+    media: [
+      {
+        position: 1,
+        tracks: [
+          { position: 1, title: 'Airbag', recordingMediaKey: 'musicbrainz:recording:airbag', lengthMs: 1000 },
+          { position: 2, title: 'Paranoid Android', recordingMediaKey: SONG_KEY, lengthMs: 2000 },
+        ],
+      },
+    ],
+  })
+
+  function refreshing(items: unknown[] | null) {
+    const { kind, deps, reads, describe } = setup({})
+    const albumTrackItems = vi.fn(async () => (items ? { albumItemId: 'album-item', items } : null))
+    const alignAlbumTracks = vi.fn(async () => {})
+    const refreshCard = vi.fn(async () => true)
+    Object.assign(deps.musicLibraryRepo, { albumTrackItems, alignAlbumTracks })
+    Object.assign(deps.libraryCatalog, { refreshCard })
+    return { kind, deps, reads, describe, alignAlbumTracks, refreshCard }
+  }
+
+  it('moves its track items onto the listed edition and adds the tracks no item takes', async () => {
+    const held = {
+      id: 'held',
+      discNumber: 1,
+      trackNumber: 1,
+      title: 'Paranoid Android',
+      recordingKey: SONG_KEY,
+      held: true,
+    }
+    const { kind, deps, reads, describe, alignAlbumTracks, refreshCard } = refreshing([held])
+    reads.musicAlbum.mockResolvedValue(details(false))
+
+    await kind.refresh(deps, { ...albumItem, itemId: 'album-item', mediaKey: ALBUM_KEY, refreshedAt: 1 } as never)
+
+    expect(alignAlbumTracks).toHaveBeenCalledWith('album-item', GROUP, [
+      expect.objectContaining({ id: 'held', trackNumber: 2, changed: true }),
+    ])
+    expect(describe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collection: 'music',
+        items: expect.arrayContaining([
+          expect.objectContaining({ indexNumber: 1, card: expect.objectContaining({ title: 'Airbag' }) }),
+        ]),
+        siblings: [],
+      }),
+    )
+    expect(refreshCard).toHaveBeenCalledWith(albumItem.key, {})
+  })
+
+  it('adds nothing when every listed track has its item', async () => {
+    const items = [
+      {
+        id: 'a',
+        discNumber: 1,
+        trackNumber: 1,
+        title: 'Airbag',
+        recordingKey: 'musicbrainz:recording:airbag',
+        held: true,
+      },
+      { id: 'b', discNumber: 1, trackNumber: 2, title: 'Paranoid Android', recordingKey: SONG_KEY, held: true },
+    ]
+    const { kind, deps, reads, describe, alignAlbumTracks } = refreshing(items)
+    reads.musicAlbum.mockResolvedValue(details(false))
+
+    await kind.refresh(deps, { ...albumItem, itemId: 'album-item', mediaKey: ALBUM_KEY, refreshedAt: 1 } as never)
+
+    expect(alignAlbumTracks).toHaveBeenCalledOnce()
+    expect(describe).not.toHaveBeenCalled()
+  })
+
+  it('leaves the album as it is when the answer is incomplete or the catalog no longer holds it', async () => {
+    const degraded = refreshing([])
+    degraded.reads.musicAlbum.mockResolvedValue(details(true))
+    await expect(
+      degraded.kind.refresh(degraded.deps, {
+        ...albumItem,
+        itemId: 'album-item',
+        mediaKey: ALBUM_KEY,
+        refreshedAt: 1,
+      } as never),
+    ).rejects.toBeInstanceOf(MetadataIncompleteError)
+    expect(degraded.alignAlbumTracks).not.toHaveBeenCalled()
+    expect(degraded.refreshCard).not.toHaveBeenCalled()
+
+    const gone = refreshing(null)
+    gone.reads.musicAlbum.mockResolvedValue(details(false))
+    await gone.kind.refresh(gone.deps, {
+      ...albumItem,
+      itemId: 'album-item',
+      mediaKey: ALBUM_KEY,
+      refreshedAt: 1,
+    } as never)
+    expect(gone.alignAlbumTracks).not.toHaveBeenCalled()
+    expect(gone.refreshCard).toHaveBeenCalledOnce()
+  })
+})
