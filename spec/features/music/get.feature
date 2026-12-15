@@ -45,6 +45,14 @@ Feature: Getting music
     And bonus tracks, extra discs and non-audio files are left out rather than failing the upload
     And a download whose files do not match the album is still refused
 
+  @music/get/album-format-disc-folders @unit
+  Scenario: A release with a format folder and a roman-numeral disc folder is read by its release folder
+    Given an album whose standard tracks are listed in the catalog
+    When a release downloads whose untagged tracks sit in a disc folder such as CD I or CD1 under a format folder such as 320, MP3, FLAC or 24bit
+    Then each file matching one of the album's tracks is filed under the album, as when the disc folder sits right under the release folder
+    And the tracks of a disc the album does not have, such as CD II of a bonus disc, are left out
+    And a folder that is neither a disc nor a format folder is still read as the album's folder, so a release that names another album is still refused
+
   @music/get/album-filed-by-tags @unit
   Scenario: An album whose files carry tags is filed by its tags, whatever its folders are called
     Given an album whose tracks are listed in the catalog

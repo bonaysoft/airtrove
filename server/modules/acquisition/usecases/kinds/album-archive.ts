@@ -131,13 +131,36 @@ function trackByNames(file: ArchiveCandidate, album: Album): AlbumTrack | LeftOu
   if (![file.path, album.releaseTitle].every((text) => namesWantedPerformance(text, names, nameKey)))
     return 'performance-mismatch'
   const folders = file.path.split('/').slice(0, -1)
-  const discFolder = folders.at(-1)?.match(/^(?:disc|cd|disk)[\s._-]*(\d{1,2})\b/iu)
-  if (discFolder) {
-    if (Number(discFolder[1]) !== track.discNumber) return 'disc-mismatch'
+  for (let name = folders.at(-1); name !== undefined; name = folders.at(-1)) {
+    const disc = discOfFolder(name)
+    if (disc !== null && disc !== track.discNumber) return 'disc-mismatch'
+    if (disc === null && !isFormatFolder(name)) break
     folders.pop()
   }
   if (!album.recordingKey && !identifiesAlbum(album, folders)) return 'folder-not-album'
   return track
+}
+
+const ROMAN_DISCS = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii', 'xiii', 'xiv', 'xv']
+
+function discOfFolder(name: string): number | null {
+  const number = name.match(/^(?:disc|cd|disk)[\s._-]*(\d{1,2}|[ivx]+)\b/iu)?.[1]?.toLowerCase()
+  if (number === undefined) return null
+  if (/^\d+$/u.test(number)) return Number(number)
+  const roman = ROMAN_DISCS.indexOf(number)
+  return roman === -1 ? null : roman + 1
+}
+
+const FORMAT_TOKEN =
+  /^(?:flac|alac|ape|wv|wav|aiff|dsd|dsf|mp3|aac|m4a|ogg|opus|lossless|hires|v0|v2|cbr|vbr|kbps|bits?|khz|(?:128|160|192|224|256|320)(?:k|kbps)?|(?:16|24|32)(?:bits?)?|(?:44\.1|48|88\.2|96|176\.4|192)(?:k|khz)?)$/u
+
+function isFormatFolder(name: string): boolean {
+  const tokens = name
+    .toLowerCase()
+    .replace(/hi[\s_-]?res/gu, 'hires')
+    .split(/[\s_,+()[\]-]+/u)
+    .filter(Boolean)
+  return tokens.length > 0 && tokens.every((token) => FORMAT_TOKEN.test(token))
 }
 
 function farFromDuration(fileMs: number | undefined, trackMs: number | null): boolean {

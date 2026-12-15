@@ -224,6 +224,64 @@ describe('music and book archive paths', () => {
     ).toEqual([])
   })
 
+  it('reads the release folder through format folders and roman-numeral disc folders [spec: music/get/album-format-disc-folders]', () => {
+    const root = 'Radiohead OK Computer OKNOTOK 1997 2017 2CD 320'
+    const okComputer: ArchiveSubject = {
+      ...album,
+      titles: ['OK Computer', 'OK Computer: OKNOTOK 1997 2017'],
+      releaseTitle: root,
+      tracks: [track, { ...track, title: 'Paranoid Android', trackNumber: 2 }],
+    }
+    const filed = (ext: string) => [`Library/Records/Radiohead/OK Computer (1997)/01 - Airbag.${ext}`]
+
+    expect(
+      paths(
+        okComputer,
+        `${root}/320/CD I/01 Airbag.mp3`,
+        `${root}/320/CD I/02 Paranoid Android.mp3`,
+        `${root}/320/CD I/folder.jpg`,
+        `${root}/320/CD II/01 I Promise.mp3`,
+        `${root}/320/CD II/02 Airbag (Live).mp3`,
+      ),
+    ).toEqual([...filed('mp3'), 'Library/Records/Radiohead/OK Computer (1997)/02 - Paranoid Android.mp3'])
+    for (const folders of [
+      '320/CD1',
+      '320/CD I',
+      'CD I',
+      'CD.I',
+      'Disc I',
+      'MP3/CD 1',
+      'MP3 320/Disc I',
+      '320 kbps/CD1',
+      'V0/CD 1',
+      'MP3',
+      'CD1/320',
+    ]) {
+      expect(paths(okComputer, `${root}/${folders}/01 Airbag.mp3`), folders).toEqual(filed('mp3'))
+    }
+    for (const folders of ['FLAC/CD I', '24bit/CD 1', 'FLAC 24-96/CD1', '24bit 96kHz/Disc 1', 'Hi-Res FLAC']) {
+      expect(paths(okComputer, `${root}/${folders}/01 Airbag.flac`), folders).toEqual(filed('flac'))
+    }
+
+    for (const bad of [
+      `${root}/320/CD II/01 Airbag.mp3`,
+      `${root}/CD II/01 Airbag.mp3`,
+      `${root}/MP3/Disc IV/01 Airbag.mp3`,
+      `${root}/320/CD 2/01 Airbag.mp3`,
+      `${root}/2/01 Airbag.mp3`,
+      `${root}/Bonus/CD I/01 Airbag.mp3`,
+      `${root}/320/Kid A/01 Airbag.mp3`,
+      `${root}/CD IIII/01 Airbag.mp3`,
+      `${root}/CD Image/01 Airbag.mp3`,
+      'Other Artist - OK Computer/320/CD I/01 Airbag.mp3',
+      'Radiohead/Kid A/320/CD I/01 Airbag.mp3',
+      'OK Computer/OK Computer/FLAC/01 Airbag.flac',
+    ]) {
+      expect(paths(okComputer, bad), bad).toEqual([])
+    }
+    expect(paths({ ...okComputer, releaseTitle: 'Unknown' }, 'Kid A/320/CD I/01 Airbag.mp3')).toEqual([])
+  })
+
   it('rejects unrelated music even if the requested album, artist or track number is present [spec: music/get/track-by-number-only]', () => {
     expect(
       paths(
