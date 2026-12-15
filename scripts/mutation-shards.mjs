@@ -10,9 +10,8 @@ function secondsPerMutant(file) {
   if (file.startsWith('server/modules/library/domain/')) return 1.6
   switch (unitOf(file)) {
     case 'server/modules/library':
-      return 0.65
     case 'server/modules/acquisition':
-      return 0.5
+      return 0.65
     case 'server/modules/requests':
       return 0.7
     case 'shared':
