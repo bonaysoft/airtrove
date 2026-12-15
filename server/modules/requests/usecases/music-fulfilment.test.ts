@@ -1,4 +1,5 @@
 import type { Env } from '@server/env'
+import { MetadataBusyError } from '@server/kernel/errors'
 import { type DownloadRecord, startSongFromSources } from '@server/modules/acquisition'
 import { MusicResourceUnavailableError, type MusicSourceRecord } from '@server/modules/acquisition/ports'
 import { startSourceSongDownload } from '@server/modules/acquisition/usecases/music-downloads'
@@ -481,6 +482,20 @@ describe('song requests [spec: music/get/song-from-source]', () => {
     })
   })
 
+  it('tries the song again soon, not as no-release, when AirMeta cannot answer the reverse lookup [spec: music/get/song-from-source]', async () => {
+    const f = await fixture()
+    f.forSong.mockRejectedValueOnce(new MetadataBusyError(60))
+    const run = f.run(`airmeta:song:mb-${REC}`, NOW, 3_600_000)
+    expect(await fulfilSongRequest(run)).toEqual({ kind: 'skipped' })
+    expect(run.note).toHaveBeenCalledWith({
+      fulfilment: null,
+      fulfilmentMessage: null,
+      lastSearchedAt: NOW,
+      nextSearchAt: NOW + 30 * 60 * 1000,
+    })
+    expect(startSourceSongDownload).not.toHaveBeenCalled()
+  })
+
   it('does not take a source song a playlist identified as another song, nor change its identity', async () => {
     const f = await fixture({ known: { songKey: 'airmeta:song:mb-someone-else' } })
     const outcome = await fulfilSongRequest(f.run(`airmeta:song:mb-${REC}`, NOW, 3_600_000))
@@ -572,6 +587,17 @@ describe('albums no indexer has [spec: music/get/album-from-source]', () => {
     f.forSong.mockClear()
     await fulfilAlbumFromSources(f.run(`airmeta:album:mb-${RG}`, step, 1))
     expect(f.forSong.mock.calls[0]?.[0]).toBe(`mb-${REC2}`)
+  })
+
+  it('fills the rest and retries a song whose reverse lookup is busy [spec: music/get/album-from-source]', async () => {
+    const f = await fixture({
+      confirmed: {
+        [REC2]: { netease: { state: 'checked', trackIds: ['2'] } },
+      },
+    })
+    f.forSong.mockRejectedValueOnce(new MetadataBusyError(60))
+    const outcome = await fulfilAlbumFromSources(f.run(`airmeta:album:mb-${RG}`, 0, 1))
+    expect(outcome).toEqual({ kind: 'started', downloadIds: [`download-request:request-1:song:mb-${REC2}:0`] })
   })
 
   it('completes the album once the library holds every song', async () => {

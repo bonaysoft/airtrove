@@ -1,3 +1,4 @@
+import { MetadataBusyError } from '@server/kernel/errors'
 import type { DownloadRecord } from '@server/modules/acquisition'
 import { askOnce, creditNames, readMusicAlbum, readMusicRecording } from '@server/modules/metadata'
 import { airMetaIdOf, airMetaKey } from '@shared/media-key'
@@ -22,7 +23,13 @@ export async function fulfilSongRequest(run: FulfilmentRun): Promise<FulfilmentO
   const song = await wantedSong(deps, request.mediaKey, request.sourceTrackId)
   if (song === 'busy') return later(run)
   if (!song) return wait(run, 'no-release', now + interval)
-  const download = await run.startSong(song, `request:${request.id}:${now}`)
+  let download: DownloadRecord | null
+  try {
+    download = await run.startSong(song, `request:${request.id}:${now}`)
+  } catch (error) {
+    if (error instanceof MetadataBusyError) return later(run)
+    throw error
+  }
   if (!download) return wait(run, 'no-release', now + interval)
   await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
   return { kind: 'started', downloadIds: [download.id] }
@@ -106,7 +113,16 @@ export async function fulfilAlbumFromSources(
   const rotated = [...pending.slice(offset), ...pending.slice(0, offset)]
   for (const song of rotated.slice(0, SONG_SEARCHES_PER_RUN)) {
     if (started.length >= SONGS_PER_RUN) break
-    const download = await run.startSong(song, `request:${request.id}:song:${airMetaIdOf(song.songKey, 'song')}:${now}`)
+    let download: DownloadRecord | null
+    try {
+      download = await run.startSong(song, `request:${request.id}:song:${airMetaIdOf(song.songKey, 'song')}:${now}`)
+    } catch (error) {
+      if (error instanceof MetadataBusyError) {
+        unserved += 1
+        continue
+      }
+      throw error
+    }
     if (download) started.push(download.id)
     else unserved += 1
   }

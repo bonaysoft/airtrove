@@ -1,4 +1,5 @@
 import type { Env } from '@server/env'
+import { MetadataBusyError } from '@server/kernel/errors'
 import type { RecordingPlatformTracks } from '@server/modules/metadata'
 import { airMetaIdOf, buildMediaKey } from '@shared/media-key'
 import { type DownloadRecord, MusicResourceUnavailableError, type WantedSong } from '../ports'
@@ -18,7 +19,12 @@ export async function startSongFromSources(
   if (sources.length === 0) return null
   const songKey = song.songKey
   const songId = airMetaIdOf(songKey, 'song')
-  const confirmed = songId ? await deps.platformTrackIds?.forSong(songId).catch(() => undefined) : undefined
+  const confirmed = songId
+    ? await deps.platformTrackIds?.forSong(songId).catch((error: unknown) => {
+        if (error instanceof MetadataBusyError) throw error
+        return undefined
+      })
+    : undefined
   for (const source of sources) {
     const platform = source.platform.id
     for (const trackId of candidatesOf(song, platform, confirmed?.[platform])) {

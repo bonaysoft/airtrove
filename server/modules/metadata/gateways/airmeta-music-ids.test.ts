@@ -1,5 +1,6 @@
+import { MetadataBusyError } from '@server/kernel/errors'
 import { describe, expect, it, vi } from 'vitest'
-import type { MetadataRead } from '../ports'
+import type { MetadataRead, MetadataReadResult } from '../ports'
 import { createAirMetaMusicIds, createAirMetaPlatformTrackIds } from './airmeta-music-ids'
 
 describe("AirMeta's music ids", () => {
@@ -106,9 +107,8 @@ describe("AirMeta's catalog ids of a song [spec: music/get/song-from-source]", (
     })
   })
 
-  it('answers nothing when AirMeta does not answer with a mapping', async () => {
+  it('answers nothing when AirMeta answers with no mapping', async () => {
     for (const result of [
-      { status: 503, body: null },
       { status: 200, body: null },
       { status: 200, body: { sources: 1 } },
     ]) {
@@ -116,5 +116,22 @@ describe("AirMeta's catalog ids of a song [spec: music/get/song-from-source]", (
       expect(await ids.forSong(SONG)).toBeUndefined()
     }
     expect(await createAirMetaPlatformTrackIds({ batch: vi.fn(async () => []) }).forSong(SONG)).toBeUndefined()
+  })
+
+  it('is busy when AirMeta does not answer the reverse lookup', async () => {
+    const unanswered: MetadataReadResult[] = [
+      { status: 503, body: null },
+      { status: 503, body: { type: 'https://airmeta.tftt.cc/problems/upstream-busy' } },
+      { status: 429, body: null, retryAfterSeconds: 45 },
+      { status: 502, body: null, unanswered: true },
+    ]
+    for (const result of unanswered) {
+      const ids = createAirMetaPlatformTrackIds({ batch: vi.fn(async () => [result]) })
+      await expect(ids.forSong(SONG)).rejects.toBeInstanceOf(MetadataBusyError)
+    }
+    const limited = createAirMetaPlatformTrackIds({
+      batch: vi.fn(async () => [{ status: 429, body: null, retryAfterSeconds: 45 }]),
+    })
+    await expect(limited.forSong(SONG)).rejects.toMatchObject({ retryAfterSeconds: 45 })
   })
 })

@@ -1,3 +1,4 @@
+import { DEFAULT_METADATA_RETRY_AFTER_SECONDS, MetadataBusyError } from '@server/kernel/errors'
 import type {
   MetadataCloud,
   MusicIdMap,
@@ -78,7 +79,10 @@ export function createAirMetaPlatformTrackIds(cloud: Pick<MetadataCloud, 'batch'
         [{ provider: 'ids', path: `airmeta/song/${encodeURIComponent(songId)}` }],
         options,
       )
-      return result?.status === 200 ? toPlatformTracks(result.body) : undefined
+      if (!result) return undefined
+      if (result.status === 200) return toPlatformTracks(result.body)
+      if (result.status === 404) return undefined
+      throw new MetadataBusyError(result.retryAfterSeconds ?? DEFAULT_METADATA_RETRY_AFTER_SECONDS)
     },
   }
 }
