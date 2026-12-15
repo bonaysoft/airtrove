@@ -1769,6 +1769,83 @@ describe('built-in Jellyfin server', () => {
     ).toEqual(['AudioBook', 'Book'])
   })
 
+  it('serves AirMeta portraits for existing artists after metadata refresh [spec: jellyfin/artist-portraits]', async () => {
+    const portrait = 'https://cdn.test/portishead.jpg'
+    const artists = [
+      { mbid: crypto.randomUUID(), name: 'Portishead', photo: portrait },
+      { mbid: crypto.randomUUID(), name: 'Unknown band', photo: null },
+    ]
+    stubUpstreams({}, (url) => {
+      const artist = artists.find(({ mbid }) => url.pathname === `/api/music/artists/${mbid}`)
+      return artist
+        ? Response.json({
+            mbid: artist.mbid,
+            requestedId: artist.mbid,
+            name: artist.name,
+            type: 'Group',
+            country: null,
+            disambiguation: null,
+            beginYear: null,
+            endYear: null,
+            genres: [],
+            imageUrl: artist.photo,
+            thumbnailUrl: null,
+            imageSource: artist.photo ? 'deezer' : null,
+            backgroundUrl: null,
+            biography: null,
+            links: { deezerId: null, wikidataId: null },
+            members: [],
+            groups: [],
+            listens: null,
+            degraded: false,
+          })
+        : null
+    })
+    const instance = await configureInstance()
+    for (const artist of artists) {
+      const releaseGroup = crypto.randomUUID()
+      await fileObject(
+        {
+          collection: 'music',
+          items: [
+            { key: artistKey(artist.mbid), card: { title: artist.name } },
+            { key: albumKey(releaseGroup), card: { title: 'Album' }, fresh: true },
+            { key: albumTrackKey(releaseGroup, 1, 1), card: { title: 'Song' } },
+          ],
+        },
+        { storageId: instance.storage.id, objectKey: `Music/${artist.name}/Album/Song.flac` },
+      )
+    }
+    const appPassword = await createAppPassword(instance.admin.cookie)
+    const client = jellyfinClient('artist-portraits')
+    const { userId } = await client.signIn(instance.admin.name, appPassword.password)
+    const listArtists = async (endpoint: string) => {
+      const res = await client.request(`${endpoint}?UserId=${userId}`)
+      expect(res.status).toBe(200)
+      return ((await res.json()) as { Items: Array<JellyfinItem & { ImageTags: Record<string, string> }> }).Items
+    }
+    const [portishead, missing] = await listArtists('/Artists')
+    expect(portishead.ImageTags).toEqual({})
+
+    await expect(refreshLibraryMetadata(createDeps(testEnv), CREDENTIALS_SECRET)).resolves.toEqual({
+      refreshed: 2,
+      failed: 0,
+    })
+
+    for (const endpoint of ['/Artists', '/Artists/AlbumArtists']) {
+      expect(
+        (await listArtists(endpoint)).map(({ Id, Name, Type, ImageTags }) => ({ Id, Name, Type, ImageTags })),
+      ).toEqual([
+        { Id: portishead.Id, Name: 'Portishead', Type: 'MusicArtist', ImageTags: { Primary: 'portishead' } },
+        { Id: missing.Id, Name: 'Unknown band', Type: 'MusicArtist', ImageTags: {} },
+      ])
+    }
+    const image = await client.request(`/Items/${portishead.Id}/Images/Primary`)
+    expect(image.status).toBe(302)
+    expect(image.headers.get('Location')).toBe(portrait)
+    expect((await client.request(`/Items/${missing.Id}/Images/Primary`)).status).toBe(404)
+  })
+
   it('reads as a Jellyfin server to a client that checks the address first [spec: jellyfin/client-accepts-the-address]', async () => {
     const publicInfo = await jellyfinClient('address-probe').request('/System/Info/Public')
     expect(publicInfo.status).toBe(200)

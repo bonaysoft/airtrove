@@ -1,10 +1,11 @@
 import { jfMediaFiles, jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
-import { buildMusicBrainzMediaKey, buildTmdbMediaKey } from '@shared/media-key'
+import { buildMusicBrainzArtistKey, buildMusicBrainzMediaKey, buildTmdbMediaKey } from '@shared/media-key'
 import { MediaCatalog } from '@tftt/airfin-core'
 import { and, asc, between, eq, gt, inArray, isNotNull, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import {
   albumKey,
+  artistKey,
   BOOK_ITEM_PROVIDERS,
   bookKey,
   bookOfExternalId,
@@ -22,6 +23,7 @@ const WORKS = ['Movie', 'Series', 'Book', 'AudioBook'] as const
 const WORK_PROVIDERS = [
   PROVIDERS.tmdbMovie,
   PROVIDERS.tmdbTv,
+  PROVIDERS.musicbrainzArtist,
   PROVIDERS.musicbrainzReleaseGroup,
   ...BOOK_ITEM_PROVIDERS,
 ]
@@ -36,6 +38,12 @@ const workIdOf = sql<string | null>`(select "wid"."provider" || char(9) || "wid"
   order by "wid"."created_at", "wid"."id" limit 1)`
 
 const series = alias(jfMediaItems, 'series_item')
+
+const heldArtist = and(
+  eq(jfMediaItems.type, 'MusicArtist'),
+  isNotNull(jfMediaItems.addedAt),
+  isNotNull(externalIdOf(jfMediaItems.id, PROVIDERS.musicbrainzArtist)),
+)
 
 const heldAlbum = and(
   eq(jfMediaItems.type, 'MusicAlbum'),
@@ -137,7 +145,7 @@ export function createItemCardsRepo(db: Db): ItemCardsRepo {
         .where(
           and(
             liveItem,
-            or(work, heldEpisode, heldAlbum),
+            or(work, heldEpisode, heldArtist, heldAlbum),
             itemIds ? inArray(jfMediaItems.id, itemIds.slice(0, IDS_PER_STATEMENT)) : due,
           ),
         )
@@ -160,6 +168,9 @@ export function createItemCardsRepo(db: Db): ItemCardsRepo {
         }
         if (provider === PROVIDERS.tmdbTv && tmdbId > 0) {
           return [{ ...base, key: seriesKey(tmdbId), mediaKey: buildTmdbMediaKey('tv', tmdbId) }]
+        }
+        if (provider === PROVIDERS.musicbrainzArtist) {
+          return [{ ...base, key: artistKey(externalId), mediaKey: buildMusicBrainzArtistKey(externalId) }]
         }
         if (provider === PROVIDERS.musicbrainzReleaseGroup) {
           return [

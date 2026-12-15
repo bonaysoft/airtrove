@@ -44,6 +44,13 @@ Feature: Jellyfin
     Then it finds a music library with the album under its artist, and a books library with the book and the audiobook
     And the album's tracks play in track order
 
+  @jellyfin/artist-portraits @api
+  Scenario: Music artists have portraits in Jellyfin
+    Given the library already holds music by two artists and AirMeta has a portrait for one of them
+    When Airtrove refreshes the library's metadata
+    Then the Jellyfin artist and album artist lists show that artist's portrait
+    And the other artist still appears with no portrait
+
   @jellyfin/track-duration @api
   Scenario: A Jellyfin client knows how long each track is
     Given the library holds a track whose details give no length

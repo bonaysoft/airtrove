@@ -1,5 +1,5 @@
 import { MetadataIncompleteError, ResourceUpstreamError } from '@server/kernel/errors'
-import { creditNames } from '@server/modules/metadata'
+import { creditNames, resolveMusicLanguage } from '@server/modules/metadata'
 import { namesWantedPerformance } from '@shared/indexer-search'
 import { buildMusicBrainzMediaKey, parseMusicBrainzArtistKey, parseMusicBrainzMediaKey } from '@shared/media-key'
 import type { MusicAlbumDetails, MusicRecordingDetails } from '@shared/types/metadata'
@@ -154,6 +154,13 @@ export function createMusicLibraryKind(
     },
 
     async refresh(deps, item) {
+      if (item.key.type === 'MusicArtist') {
+        const language = await resolveMusicLanguage(deps)
+        const { photoUrl, degraded } = await deps.musicDetail.artist(item.key.externalId, language)
+        if (!photoUrl && degraded) throw new MetadataIncompleteError('The artist portrait is temporarily unavailable.')
+        await deps.libraryCatalog.refreshCard(item.key, photoUrl ? { details: { posterPath: photoUrl } } : {})
+        return
+      }
       const details = await reads.musicAlbum(deps, item.mediaKey)
       if (details.degraded) throw new MetadataIncompleteError('Complete album details are unavailable.')
       await alignAlbum(deps, item.mediaKey, await albumOf(deps, item.mediaKey, details))

@@ -1,5 +1,6 @@
 import { MetadataIncompleteError, ResourceUpstreamError } from '@server/kernel/errors'
 import { describe, expect, it, vi } from 'vitest'
+import { artistKey } from '../../domain/item-keys'
 import type { LibraryKindDeps } from './kind'
 import { createMusicLibraryKind } from './music'
 
@@ -77,6 +78,50 @@ describe('the item of an album or a song', () => {
     const { kind, deps, find } = setup({})
     await expect(kind.itemOf(deps, 'tmdb:movie:1')).rejects.toThrow('Not an album or song key')
     expect(find).not.toHaveBeenCalled()
+  })
+})
+
+describe('refreshing a held artist', () => {
+  const item = { key: artistKey(GROUP), itemId: 'artist', mediaKey: `musicbrainz:artist:${GROUP}`, refreshedAt: null }
+  const photoUrl = 'https://cdn.test/portishead.jpg'
+
+  function refreshing() {
+    const { kind, deps, reads } = setup({})
+    const refreshCard = vi.fn(async () => true)
+    const artist = vi.fn()
+    Object.assign(deps, { musicDetail: { artist }, siteSettings: { get: vi.fn(async () => null) } })
+    Object.assign(deps.libraryCatalog, { refreshCard })
+    return { kind, deps, reads, artist, refreshCard }
+  }
+
+  it.each([false, true])('uses a known portrait when degraded is %s', async (degraded) => {
+    const { kind, deps, reads, artist, refreshCard } = refreshing()
+    artist.mockResolvedValue({ photoUrl, degraded })
+
+    await kind.refresh(deps, item)
+
+    expect(artist).toHaveBeenCalledWith(GROUP, expect.any(String))
+    expect(refreshCard).toHaveBeenCalledWith(item.key, { details: { posterPath: photoUrl } })
+    expect(reads.musicAlbum).not.toHaveBeenCalled()
+  })
+
+  it('keeps existing artwork when AirMeta has no portrait', async () => {
+    const { kind, deps, artist, refreshCard } = refreshing()
+    artist.mockResolvedValue({ photoUrl: null, degraded: false })
+
+    await kind.refresh(deps, item)
+
+    expect(refreshCard).toHaveBeenCalledWith(item.key, {})
+  })
+
+  it('leaves a temporary gap for the refresh job to retry', async () => {
+    const { kind, deps, artist, refreshCard } = refreshing()
+    artist.mockResolvedValue({ photoUrl: null, degraded: true })
+
+    await expect(kind.refresh(deps, item)).rejects.toThrow(
+      new MetadataIncompleteError('The artist portrait is temporarily unavailable.'),
+    )
+    expect(refreshCard).not.toHaveBeenCalled()
   })
 })
 
