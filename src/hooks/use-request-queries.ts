@@ -106,15 +106,20 @@ function useRequestMutation<T, R = unknown>(mutationFn: (input: T) => Promise<R>
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn,
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.requests.root }),
-        queryClient.invalidateQueries({ queryKey: ['music', 'drive', 'page'] }),
+    onSettled: () => {
+      for (const queryKey of [
+        queryKeys.requests.root,
+        queryKeys.downloadTasksRoot,
+        queryKeys.library.root,
+        ['music', 'library'],
+      ]) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
+      return Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.availability.root }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.downloadTasksRoot }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.library.root }),
-        queryClient.invalidateQueries({ queryKey: ['music', 'library'] }),
-      ]),
+        queryClient.invalidateQueries({ queryKey: ['music', 'drive', 'page'] }),
+      ])
+    },
   })
 }
 

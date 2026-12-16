@@ -7,6 +7,7 @@ Feature: Requests
     Given an authenticated regular user
     When they choose Request on a film's page or use New request
     Then the request appears in their list as pending
+    And the page confirms it once the work shows as requested, without waiting for their lists to reload
     And requesting the same item again while it is open is refused with a message
 
   @requests/one-per-work @unit
