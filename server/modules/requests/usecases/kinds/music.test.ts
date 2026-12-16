@@ -332,6 +332,7 @@ describe('song search [spec: music/get/song-from-indexers]', () => {
       mediaKind: 'music',
       target: {
         kind: 'music',
+        musicUnit: 'song',
         subject: {
           titles: ['偏執狂安卓', '偏执狂安卓'],
           creators: ['Radiohead', 'Thom Yorke'],

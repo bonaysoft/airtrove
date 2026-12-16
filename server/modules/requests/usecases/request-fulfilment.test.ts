@@ -1229,6 +1229,28 @@ describe('music requests fetched song by song [spec: music/get/album-song-by-son
   })
 })
 
+describe('an album never taken from one of its songs [spec: music/get/album-not-taken-from-one-song]', () => {
+  const ALBUM = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
+
+  it('passes over the release of its title song and fetches the album song by song', async () => {
+    vi.mocked(fulfilAlbumSongBySong).mockResolvedValueOnce({ kind: 'started', downloadIds: ['song-1'] })
+    const titleSong = release('Joni Mitchell - Blue [FLAC]', {
+      id: 'airindex-blue',
+      protocol: 'http',
+      downloadUrl: 'https://index.test/dl/blue',
+      seeders: null,
+      infoHash: null,
+      track: 'Blue',
+    })
+    const { deps, put } = createDeps({ releases: { 'Joni Mitchell Blue': [titleSong] } })
+    await put(requestRecord({ mediaKey: ALBUM }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['song-1'] })
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+    expect(fulfilAlbumSongBySong).toHaveBeenCalled()
+  })
+})
+
 describe('song requests through the indexers [spec: music/get/song-from-indexers]', () => {
   it('starts the file release an indexer lists for the song, filed as its track on its AirMeta album', async () => {
     const SONG = 'airmeta:song:mb-11111111-1111-4111-8111-111111111111'

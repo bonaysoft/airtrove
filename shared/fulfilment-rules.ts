@@ -205,6 +205,8 @@ export interface FulfilmentTarget {
   episodeNumber?: number | null
   episodeCount?: number | null
   bookFormat?: 'ebook' | 'audiobook' | null
+  /** [spec: music/get/album-not-taken-from-one-song] */
+  musicUnit?: 'album' | 'song' | null
   subject?: ReleaseSubject | null
 }
 
@@ -311,6 +313,7 @@ export function judgeRelease(
     return verdict('no-magnet', null)
   if (target.kind === 'music') {
     const format = musicFormat(release.title)
+    if (target.musicUnit === 'album' && release.track) return verdict('single-song', format)
     if (target.subject) {
       if (!releaseNamesSubject(release, target.subject, target.kind)) return verdict('wrong-title', format)
       if (!namesWantedPerformance(release.title, target.subject.titles)) return verdict('wrong-version', format)

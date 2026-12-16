@@ -89,6 +89,7 @@ export function parseTorznabFeed(xml: string): IndexerSearchItem[] {
     const peers = number(attr('peers'))
     const title = text(body, 'title') ?? 'Untitled release'
     const guid = text(body, 'guid')
+    const track = attr('track')
     items.push({
       id: guid ?? attr('infohash') ?? magnetUrl ?? downloadUrl ?? crypto.randomUUID(),
       downloadTarget: null,
@@ -111,6 +112,7 @@ export function parseTorznabFeed(xml: string): IndexerSearchItem[] {
       imdbId: number(attr('imdbid') ?? attr('imdb')),
       tmdbId: number(attr('tmdbid')),
       tvdbId: number(attr('tvdbid')),
+      ...(track ? { track } : {}),
     })
   }
   return items

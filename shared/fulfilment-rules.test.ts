@@ -455,6 +455,34 @@ describe('HTTP releases [spec: indexing/http-release]', () => {
   })
 })
 
+describe('one song of an album [spec: music/get/album-not-taken-from-one-song]', () => {
+  const subject = { titles: ['Blue'], creators: ['Joni Mitchell'], year: '1971', imdbId: null, tmdbId: null }
+  const titleSong = release('Joni Mitchell - Blue [FLAC]', {
+    protocol: 'http',
+    downloadUrl: 'https://index.test/dl/blue',
+    infoHash: null,
+    track: 'Blue',
+  })
+
+  it('turns a release of one song down for an album, with a reason of its own', () => {
+    const album = { kind: 'music' as const, musicUnit: 'album' as const, subject }
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, album, titleSong)).toMatchObject({
+      accepted: false,
+      reason: 'single-song',
+    })
+    expect(pickRelease(DEFAULT_FULFILMENT_RULES, album, [titleSong])).toBeNull()
+  })
+
+  it('still takes a whole album release, and the song release for its song', () => {
+    const album = { kind: 'music' as const, musicUnit: 'album' as const, subject }
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, album, release('Joni Mitchell - Blue (1971) [FLAC]')).accepted).toBe(
+      true,
+    )
+    const song = { kind: 'music' as const, musicUnit: 'song' as const, subject }
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, song, titleSong).accepted).toBe(true)
+  })
+})
+
 describe('rejection summary', () => {
   it('counts what a search found and lists why the rules turned it down, most common first', () => {
     const wanted = rules({ minSeeders: 10 })

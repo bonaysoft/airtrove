@@ -123,6 +123,13 @@ Feature: Getting music
     And a song no indexer lists does not hold up the rest
     And the request is completed once the library holds every song of the album
 
+  @music/get/album-not-taken-from-one-song @unit
+  Scenario: A release of one song is never taken for its album
+    Given an approved request for an album, and an indexer that lists one of its songs under the album's name
+    When it is fulfilled
+    Then that song's release is not chosen as the album
+    And the album is fetched song by song, as when no indexer lists it whole
+
   @music/get/song-release-search @web
   Scenario: An administrator searches the indexers by hand for a song, as for any title
     Given an administrator on a song's page, or on a song request that is waiting

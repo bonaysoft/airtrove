@@ -34995,6 +34995,10 @@
               "integer",
               "null"
             ]
+          },
+          "track": {
+            "type": "string",
+            "description": "The song the release holds, when its indexer lists one song."
           }
         }
       },
@@ -45516,7 +45520,8 @@
                     "tier-not-wanted",
                     "dubbed",
                     "no-chinese-subtitles",
-                    "format-not-wanted"
+                    "format-not-wanted",
+                    "single-song"
                   ]
                 }
               }

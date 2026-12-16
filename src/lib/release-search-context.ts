@@ -158,7 +158,7 @@ export function getMusicReleaseSearchContext(
     media: input.item,
     displayQuery: input.query,
     search: input,
-    fulfilmentTarget: { kind: 'music' } satisfies FulfilmentTarget,
+    fulfilmentTarget: { kind: 'music', musicUnit: 'album' } satisfies FulfilmentTarget,
   }
 
   return {
@@ -217,7 +217,7 @@ export function getSongReleaseSearchContext(song: SongReleaseSearchSubject): Rel
     media: item,
     displayQuery: query,
     search: input,
-    fulfilmentTarget: { kind: 'music' } satisfies FulfilmentTarget,
+    fulfilmentTarget: { kind: 'music', musicUnit: 'song' } satisfies FulfilmentTarget,
   }
   return { ...context, fingerprint: getSearchFingerprint(context) }
 }

@@ -92,7 +92,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
       return {
         display: { title: album.title, year: album.releaseYear, imageUrl: album.coverArt.frontThumbnailUrl ?? null },
         mediaKind: 'music',
-        target: { kind: 'music', subject },
+        target: { kind: 'music', musicUnit: 'album', subject },
         inputs: [
           ...[query, ...others].map((text) => ({
             query: text,
@@ -115,6 +115,7 @@ export function songSearchPlan(song: WantedSong): SearchPlan | null {
     mediaKind: 'music',
     target: {
       kind: 'music',
+      musicUnit: 'song',
       subject: {
         titles: writtenVariants([song.title]),
         creators: writtenVariants(song.artists),

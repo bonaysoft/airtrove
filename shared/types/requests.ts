@@ -39,6 +39,7 @@ export const REJECTION_REASONS = [
   'dubbed',
   'no-chinese-subtitles',
   'format-not-wanted',
+  'single-song',
 ] as const
 export type RejectionReason = (typeof REJECTION_REASONS)[number]
 
