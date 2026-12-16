@@ -115,7 +115,10 @@ Before code reads a new one:
 and `metadata-cloud.test.ts` when a provider has no row (spec
 `metadata/source-listed-before-use`).
 
-## Gates (all must pass; CI runs them)
+## Gates
+
+CI runs every gate below on each PR. Locally, run only the tests `bstack-lint --affected`
+lists for the change, because the full `pnpm test` takes minutes and CI repeats it anyway.
 
 - `pnpm lint` — Biome.
 - `bstack-lint` — the bstack handbook's rules and the project's in `spec/rules/`, the
