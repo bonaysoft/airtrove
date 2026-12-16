@@ -46,14 +46,7 @@ export function createDownloadsRepo(db: Db): DownloadsRepo {
       const rows = await db
         .select()
         .from(downloads)
-        .where(
-          and(
-            inArray(downloads.status, [...statuses]),
-            eq(downloads.resourceKind, 'release'),
-            inArray(downloads.resourceKey, [...mediaKeys]),
-            live(),
-          ),
-        )
+        .where(and(inArray(downloads.status, [...statuses]), inArray(downloads.resourceKey, [...mediaKeys]), live()))
         .orderBy(desc(downloads.createdAt), desc(downloads.id))
       return rows.map(mapDownload)
     },

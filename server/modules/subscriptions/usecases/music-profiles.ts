@@ -1,23 +1,14 @@
-import type { Env } from '@server/env'
-import type { MusicPlatform } from '@server/modules/acquisition'
-import { openPublicMusicSession } from '@server/modules/acquisition'
 import type { ConnectorSummary, MusicProfileConnectorInput, MusicProfileSummary } from '@shared/types/subscriptions'
+import type { MusicProfileSource } from '../ports'
 import { enqueueConnectorSync, toConnectorSummary } from './connectors'
 import type { Deps } from './deps'
 
 export class MusicProfilesUnsupportedError extends Error {}
 export class MusicProfileNotFoundError extends Error {}
 
-export async function findMusicProfiles(
-  deps: Deps,
-  env: Env,
-  platformId: string,
-  query: string,
-): Promise<MusicProfileSummary[]> {
-  const platform = profilePlatform(deps, platformId)
-  const session = await openPublicMusicSession(deps, env, platform)
-  return (await session.findProfile(query)).map((profile) => ({
-    platform: platform.id,
+export async function findMusicProfiles(deps: Deps, platform: string, query: string): Promise<MusicProfileSummary[]> {
+  return (await profileSource(deps, platform).findProfile(query)).map((profile) => ({
+    platform,
     profileId: profile.externalAccountId,
     displayName: profile.displayName,
     avatarUrl: profile.avatarUrl,
@@ -26,18 +17,16 @@ export async function findMusicProfiles(
 
 export async function linkMusicProfile(
   deps: Deps,
-  env: Env,
   userId: string,
   input: MusicProfileConnectorInput,
 ): Promise<ConnectorSummary> {
-  const platform = profilePlatform(deps, input.kind)
-  const session = await openPublicMusicSession(deps, env, platform)
-  const profile = (await session.findProfile(input.profileId)).find(
+  const platform = input.kind
+  const profile = (await profileSource(deps, platform).findProfile(input.profileId)).find(
     (item) => item.externalAccountId === input.profileId,
   )
-  if (!profile) throw new MusicProfileNotFoundError(`${platform.id} has no profile ${input.profileId}.`)
-  const current = await deps.connectorsRepo.findByKind(userId, platform.id)
-  const record = await deps.connectorsRepo.save(userId, platform.id, {
+  if (!profile) throw new MusicProfileNotFoundError(`${platform} has no profile ${input.profileId}.`)
+  const current = await deps.connectorsRepo.findByKind(userId, platform)
+  const record = await deps.connectorsRepo.save(userId, platform, {
     externalAccountId: profile.externalAccountId,
     displayName: profile.displayName,
     avatarUrl: profile.avatarUrl,
@@ -50,10 +39,8 @@ export async function linkMusicProfile(
   return toConnectorSummary(deps, record)
 }
 
-function profilePlatform(deps: Deps, id: string): MusicPlatform {
-  const platform = deps.musicPlatforms.get(id)
-  if (!platform?.capabilities.includes('profiles')) {
-    throw new MusicProfilesUnsupportedError(`${id} has no public profiles to link.`)
-  }
-  return platform
+function profileSource(deps: Deps, platform: string): MusicProfileSource {
+  const source = deps.musicProfileSources.get(platform)
+  if (!source) throw new MusicProfilesUnsupportedError(`${platform} has no public profiles to link.`)
+  return source
 }

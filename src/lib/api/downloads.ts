@@ -1,11 +1,11 @@
-import type { DownloadFile, DownloadPage, LocalDownload } from '@shared/types/acquisition'
+import type { DownloadFile, DownloadPage, DownloadWorkLabel, LocalDownload } from '@shared/types/acquisition'
 import { apiRequest, jsonBody, query } from './client'
 
 export async function listDownloadTasks(input: {
   status?: string
   page: number
   pageSize: number
-  include?: 'media'
+  include?: 'work'
   language?: string
 }): Promise<DownloadPage> {
   const result = await apiRequest<{
@@ -50,12 +50,14 @@ export function createDownload(input: {
   downloaderId?: string
   storageId?: string
   requestId?: string
+  work?: DownloadWorkLabel
 }): Promise<unknown>
 export function createDownload(input: {
   resourceRef: string
   downloaderId?: string
   storageId?: string
   requestId?: string
+  work?: DownloadWorkLabel
 }): Promise<unknown> {
   const init = jsonBody(input)
   if (input.downloaderId !== undefined || input.storageId !== undefined) {

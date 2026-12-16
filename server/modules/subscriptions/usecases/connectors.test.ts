@@ -4,14 +4,8 @@ import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { metadataCooldownGate, whileMetadataIdle } from '@server/modules/metadata'
 import { inboxDeps } from '@server/modules/notifications/testing'
 import { createMemorySiteSettings, enqueueJob, type JobHandlers, recoverJobs, runJob } from '@server/modules/platform'
-import { encryptConnectorCredentials } from '@server/modules/platform/domain/connector-credentials'
 import { createMemoryJobQueue, createMemoryJobsRepo, createMemoryLeases } from '@server/modules/platform/testing'
-import {
-  memoryCoverCollage,
-  memoryPlaylists,
-  memorySongAvailability,
-  memorySongs,
-} from '@server/test-support/memory-music'
+import { memoryCoverCollage, memoryPlaylists, memorySongs } from '@server/test-support/memory-music'
 import type { ConnectorPlaylist } from '@shared/types/subscriptions'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectorRecord } from '../ports'
@@ -79,20 +73,6 @@ afterEach(() => {
 
 const env = {} as Env
 
-function neteasePlatform(
-  input: { auth?: Record<string, unknown>; session?: Record<string, unknown>; opened?: unknown[] } = {},
-) {
-  return {
-    id: 'netease',
-    capabilities: ['profiles', 'download'],
-
-    open: (credentials: unknown) => {
-      input.opened?.push(credentials)
-      return input.session ?? {}
-    },
-  }
-}
-
 function offered(externalId: string, title = `Playlist ${externalId}`): ConnectorPlaylist {
   return {
     id: `id-${externalId}`,
@@ -120,7 +100,7 @@ function fixture(connectors: ConnectorRecord[] = [DOUBAN], extra: Record<string,
     listedSongsRepo: songs.listedRepo,
     playlistsRepo: lists.repo,
     coverCollage: memoryCoverCollage(),
-    musicPlatforms: new Map([['netease', neteasePlatform()]]),
+    musicProfileSources: new Map([['netease', {}]]),
     ...extra,
   } as never as Deps
   return { deps, connectors: connectorsRepo, subscriptions: subscriptionsRepo, lists }
@@ -347,17 +327,13 @@ describe('syncConnector', () => {
   })
 
   it('never asks a linked profile to sign in, and says when the profile no longer exists', async () => {
-    const opened: unknown[] = []
     const listPlaylists = vi.fn()
     let findProfile = async (): Promise<unknown[]> => {
       throw new Error('Netease session expired, login required')
     }
     const netease = connectorRecord({ id: 'connector-2', userId: 'user-1', kind: 'netease', externalAccountId: '404' })
     const f = fixture([netease], {
-      musicSourcesRepo: { findByPlatform: async () => null },
-      musicPlatforms: new Map([
-        ['netease', neteasePlatform({ opened, session: { findProfile: () => findProfile(), listPlaylists } })],
-      ]),
+      musicProfileSources: new Map([['netease', { findProfile: () => findProfile(), listPlaylists }]]),
     })
 
     await expect(syncConnector(f.deps, env, 'user-1', netease.id)).rejects.toThrow()
@@ -370,7 +346,6 @@ describe('syncConnector', () => {
       lastError: 'This profile no longer exists. Link your profile again.',
     })
     expect(listPlaylists).not.toHaveBeenCalled()
-    expect(opened).toEqual([null, null])
   })
 
   it('fails when the connector is not configured', async () => {
@@ -379,7 +354,7 @@ describe('syncConnector', () => {
   })
 
   it('synchronizes tracks only for selected Netease playlists, without member credentials [spec: music/playlists/platform-cover]', async () => {
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const secret = 'test-connector-secret-with-32-chars!'
     const remotePlaylists = ['remote-1', 'remote-2', 'remote-3'].map((externalId, index) => ({
       externalId,
@@ -397,100 +372,54 @@ describe('syncConnector', () => {
       externalAccountId: '32953014',
       playlists: [offered('remote-1'), offered('gone')],
     })
-    const availability = memorySongAvailability()
     const fetchedTrackPlaylists: string[] = []
-    const availabilityChecks: string[][] = []
-    const availabilityAccounts: unknown[] = []
     const getReleases = vi.fn(async () => [
       {
         externalId: 'album-1',
         title: 'Canonical Album',
         artists: ['Album Artist'],
         releaseDate: '2024-03-02',
-        releaseType: 'album',
-        providerReleaseType: 'Album',
         coverUrl: 'https://img.test/album.jpg',
       },
     ])
-    const openedWith: unknown[] = []
     const f = fixture([netease], {
-      musicIndex: { url: 'https://index.test' },
-      musicSourcesRepo: {
-        findByPlatform: async () => ({
-          indexOrigin: 'https://index.test',
-          externalAccountId: '7',
-          id: 'source-1',
-          platform: 'netease',
-          enabled: true,
-          status: 'connected',
-          credentialsEncrypted: await encryptConnectorCredentials(secret, ['MUSIC_U=instance-account']),
-        }),
-        update: async () => null,
-      },
-      musicPlatforms: new Map([
+      musicProfileSources: new Map([
         [
           'netease',
-          neteasePlatform({
-            opened: openedWith,
-            session: {
-              findProfile: async (input: string) => [
-                { externalAccountId: input, displayName: 'Music Fan', avatarUrl: null },
-              ],
-              listPlaylists: async (profileId: string) => {
-                expect(profileId).toBe('32953014')
-                return remotePlaylists
-              },
-              listTracks: async (playlistId: string) => {
-                fetchedTrackPlaylists.push(playlistId)
-                return [
-                  {
-                    provider: 'netease' as const,
-                    externalId: `track-${playlistId}`,
-                    mediaKey: `netease:track:${playlistId}`,
-                    title: `Track ${playlistId}`,
-                    artists: ['Artist'],
-                    release: {
-                      provider: 'netease',
-                      externalId: 'album-1',
-                      title: 'Compact Album Name',
-                      artists: [],
-                      releaseDate: null,
-                      releaseType: 'unknown',
-                      providerReleaseType: null,
-                      coverUrl: null,
-                      metadataUpdatedAt: null,
-                      discNumber: 1,
-                      trackNumber: 2,
-                    },
-                    coverUrl: null,
-                    durationMs: null,
-                    isrcs: [],
-                  },
-                ]
-              },
-              getReleases,
-              checkTrackAvailability: async (trackIds: string[]) => {
-                availabilityChecks.push(trackIds)
-                availabilityAccounts.push(openedWith.at(-1))
-                return {
-                  results: new Map([
-                    [
-                      trackIds[0] ?? '',
-                      { status: 'available' as const, reason: null, providerCode: '200', providerDetails: {} },
-                    ],
-                  ]),
-                  interrupted: {
-                    reason: 'rate_limited' as const,
-                    providerCode: '429',
-                    message: 'Netease request failed: 429',
-                  },
-                }
-              },
+          {
+            findProfile: async (input: string) => [
+              { externalAccountId: input, displayName: 'Music Fan', avatarUrl: null },
+            ],
+            listPlaylists: async (profileId: string) => {
+              expect(profileId).toBe('32953014')
+              return remotePlaylists
             },
-          }),
+            listTracks: async (playlistId: string) => {
+              fetchedTrackPlaylists.push(playlistId)
+              return [
+                {
+                  provider: 'netease',
+                  externalId: `track-${playlistId}`,
+                  title: `Track ${playlistId}`,
+                  artists: ['Artist'],
+                  release: {
+                    externalId: 'album-1',
+                    title: 'Compact Album Name',
+                    artists: [],
+                    releaseDate: null,
+                    coverUrl: null,
+                    discNumber: 1,
+                    trackNumber: 2,
+                  },
+                  coverUrl: null,
+                  durationMs: null,
+                },
+              ]
+            },
+            getReleases,
+          },
         ],
       ]),
-      songAvailabilityRepo: availability.repo,
     })
     const chosen = [await choose(f, netease, 'remote-1'), await choose(f, netease, 'remote-2')]
     const dropped = await choose(f, netease, 'gone')
@@ -545,29 +474,6 @@ describe('syncConnector', () => {
       coverUrl: `https://airtrove.test/api/playlist-covers/${chosenLists[1]}/${encodeURIComponent('https://img.test/album.jpg')}.jpg`,
     })
     expect(await f.subscriptions.get(chosen[0]?.id as string)).toMatchObject({ title: 'Playlist 1' })
-    expect(openedWith[0]).toEqual({ externalAccountId: '7' })
-    expect(availabilityChecks).toEqual([['track-remote-1', 'track-remote-2']])
-    expect(availabilityAccounts).toEqual([{ externalAccountId: '7' }])
-    const [first, second] = synced.map((entries) => entries[0]?.song.id as string)
-    expect([...(await availability.repo.forItems('source-1', [first as string, second as string])).values()]).toEqual([
-      {
-        itemId: first,
-        status: 'available',
-        reason: null,
-        providerCode: '200',
-        providerDetails: {},
-        checkedAt: expect.any(Number),
-      },
-      {
-        itemId: second,
-        status: 'unknown',
-        reason: 'rate_limited',
-        providerCode: '429',
-        providerDetails: {},
-        checkedAt: expect.any(Number),
-      },
-    ])
-    expect(warning).toHaveBeenCalledWith(expect.stringContaining('music_source.availability.interrupted'))
     expect(result).toEqual({
       capability: 'music.playlists.read',
       playlists: 3,

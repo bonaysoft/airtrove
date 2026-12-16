@@ -1,19 +1,15 @@
-import { readEpisode } from '@server/kernel/domain/media-file'
-import { titleCards } from '@server/modules/library'
 import {
   DOWNLOAD_TASK_GROUP_STATUSES,
   DOWNLOAD_TASK_GROUPS,
   type DownloadTaskGroup,
 } from '@shared/download-task-groups'
 import { parseTmdbMediaKey } from '@shared/media-key'
-import { releaseSeasons } from '@shared/release-season'
 import type {
   AdminDownloadTask,
   AdminDownloadTaskDetails,
   AdminDownloadTaskPage,
   AdminDownloadTaskWatch,
 } from '@shared/types/acquisition'
-import type { MediaSearchItem } from '@shared/types/metadata'
 import { downloadEpisodes, isStreamableNow, type TorrentFile } from '../domain/availability'
 import type {
   AdminDownloadFilter,
@@ -21,7 +17,7 @@ import type {
   DownloadRequestView,
   DownloadStatus,
   OwnedDownloadRecord,
-  TaskRequests,
+  TaskViews,
 } from '../ports'
 import type { Deps } from './deps'
 import { pausable } from './downloads'
@@ -36,7 +32,7 @@ export interface NodeTaskQuery extends AdminDownloadFilter {
 
 export async function listNodeTasks(
   deps: Deps,
-  requests: TaskRequests,
+  requests: TaskViews,
   query: NodeTaskQuery,
 ): Promise<AdminDownloadTaskPage> {
   const filter: AdminDownloadFilter = { downloaderId: query.downloaderId, requesterId: query.requesterId }
@@ -68,7 +64,7 @@ export async function listNodeTasks(
 
 export async function getNodeTask(
   deps: Deps,
-  requests: TaskRequests,
+  requests: TaskViews,
   id: string,
 ): Promise<AdminDownloadTaskDetails | null> {
   const record = await deps.downloadsRepo.findOwnedById(id)
@@ -82,7 +78,7 @@ export async function getNodeTask(
     storage: storage ? { id: storage.id, name: storage.name } : null,
     destination: record.resultTargetFolder ?? record.spec.targetFolder ?? null,
     ...torrent,
-    watch: watchTarget(record, described.request, described.task.media, torrentFiles),
+    watch: watchTarget(record, described.request, described.task.work, torrentFiles),
   }
 }
 
@@ -115,15 +111,15 @@ async function torrentContents(
 function watchTarget(
   record: DownloadRecord,
   request: DownloadRequestView | null,
-  media: AdminDownloadTask['media'],
+  work: AdminDownloadTask['work'],
   files: TorrentFile[] | null,
 ): AdminDownloadTaskWatch | null {
   if (!isStreamableNow({ status: record.status, sourceType: record.spec.sourceType })) return null
-  const mediaKey = request?.mediaKey ?? (record.resourceKind === 'release' ? record.resourceKey : null)
+  const mediaKey = request?.mediaKey ?? record.resourceKey
   const title = mediaKey ? parseTmdbMediaKey(mediaKey) : null
   if (!title) return null
   if (title.kind === 'movie') return { kind: 'movie', tmdbId: title.tmdbId }
-  const seasonNumber = media?.seasonNumber
+  const seasonNumber = work?.seasonNumber
   if (seasonNumber == null) return null
   const held = downloadEpisodes(record.spec.title ?? null, files, seasonNumber)
   if (held.wholeSeason) return null
@@ -132,38 +128,14 @@ function watchTarget(
   return { kind: 'episode', tmdbId: title.tmdbId, seasonNumber, episodeNumber: Math.min(...episodes) }
 }
 
-type TitleSummary = Pick<MediaSearchItem, 'title' | 'releaseYear' | 'posterUrl'>
-
-async function startedTitles(deps: Deps, records: DownloadRecord[]): Promise<Map<string, TitleSummary>> {
-  const refs = records.flatMap((record) => {
-    const title = record.resourceKind === 'release' && parseTmdbMediaKey(record.resourceKey)
-    return title ? [title] : []
-  })
-  return titleCards(deps, refs).catch(() => new Map<string, TitleSummary>())
-}
-
-function startedMedia(record: DownloadRecord, titles: Map<string, TitleSummary>): AdminDownloadTask['media'] {
-  const summary = record.resourceKind === 'release' ? titles.get(record.resourceKey) : undefined
-  if (!summary) return null
-  const name = record.spec.title ?? record.resultName ?? ''
-  const seasons = releaseSeasons(name)
-  const tv = parseTmdbMediaKey(record.resourceKey)?.kind === 'tv'
-  return {
-    title: summary.title,
-    year: summary.releaseYear,
-    imageUrl: summary.posterUrl,
-    seasonNumber: tv ? (readEpisode(name)?.seasonNumber ?? (seasons.length === 1 ? (seasons[0] ?? null) : null)) : null,
-  }
-}
-
 async function describeTasks(
   deps: Deps,
-  taskRequests: TaskRequests,
+  taskViews: TaskViews,
   records: OwnedDownloadRecord[],
 ): Promise<Array<{ task: AdminDownloadTask; request: DownloadRequestView | null }>> {
   if (records.length === 0) return []
   const [requests, downloaders, indexers] = await Promise.all([
-    taskRequests.listByDownloads(records.map((record) => record.id)),
+    taskViews.listByDownloads(records.map((record) => record.id)),
     deps.downloadersRepo.list(),
     deps.indexersRepo.list(),
   ])
@@ -173,9 +145,14 @@ async function describeTasks(
     const request = record.requestId ? requestById.get(record.requestId) : undefined
     if (request) requestByDownload.set(record.id, request)
   }
-  const titles = await startedTitles(
-    deps,
-    records.filter((record) => !requestByDownload.has(record.id)),
+  const works = await taskViews.worksOf(
+    records.map((record) => ({
+      id: record.id,
+      resourceKey: record.resourceKey,
+      name: record.spec.title ?? record.resultName ?? '',
+      label: record.spec.work ?? null,
+      request: requestByDownload.get(record.id) ?? null,
+    })),
   )
   const downloaderNames = new Map(
     downloaders.map((downloader) => [downloader.id, downloader.description ?? downloader.node?.nodeName ?? null]),
@@ -204,17 +181,10 @@ async function describeTasks(
             imageUrl: request.display.imageUrl,
             seasonNumber: request.seasonNumber,
             indexer: record.indexerId ? (indexerNames.get(record.indexerId) ?? null) : null,
-            grade: record.spec.title ? taskRequests.releaseGrade(request.kind, record.spec.title) : null,
+            grade: record.spec.title ? taskViews.releaseGrade(request.kind, record.spec.title) : null,
           }
         : null,
-      media: request
-        ? {
-            title: request.display.title,
-            year: request.display.year,
-            imageUrl: request.display.imageUrl,
-            seasonNumber: request.seasonNumber,
-          }
-        : startedMedia(record, titles),
+      work: works.get(record.id) ?? null,
       infoHash: record.infoHash,
       totalBytes: record.totalBytes,
       downloadedBytes: record.downloadedBytes,

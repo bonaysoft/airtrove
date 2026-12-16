@@ -62,7 +62,7 @@ function asJudgeable(item: TorrentFull): IndexerSearchItem {
     seeders: item.seeders,
     leechers: item.leechers,
     files: item.files,
-    protocol: null,
+    protocol: item.sourceType === 'http' ? 'http' : null,
     publishDate: item.publishDate,
     downloadUrl: null,
     magnetUrl: null,

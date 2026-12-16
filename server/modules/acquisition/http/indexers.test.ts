@@ -3,7 +3,7 @@ import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { Hono } from 'hono'
 import { describe, expect, it } from 'vitest'
 import type { AcquisitionEnv } from './env'
-import { registerTorrentRoutes, serializeTorrent } from './torrents'
+import { isDownloadableRelease, registerTorrentRoutes, serializeTorrent } from './torrents'
 
 const secret = 'torrent-serialization-test-secret'
 const item: IndexerSearchItem = {
@@ -65,5 +65,23 @@ describe('torrent serialization', () => {
 
     expect(candidate.resourceRef).toMatch(/^torrent-ref:v1:/)
     expect(candidate.resourceRefExpiresAt).toEqual(expect.any(String))
+  })
+
+  it('keeps a release the index serves as a file, marked as a direct download without seeders [spec: indexing/http-release]', async () => {
+    const file: IndexerSearchItem = {
+      ...item,
+      title: 'Radiohead - Airbag [FLAC]',
+      protocol: 'http',
+      seeders: null,
+      leechers: null,
+      infoHash: null,
+      downloadUrl: 'https://airindex.test/dl/token',
+    }
+    expect(isDownloadableRelease(file)).toBe(true)
+    expect(isDownloadableRelease({ ...file, downloadUrl: 'ftp://airindex.test/dl/token' })).toBe(false)
+    expect(isDownloadableRelease({ ...file, protocol: 'usenet' })).toBe(false)
+    expect(isDownloadableRelease(item)).toBe(true)
+    const candidate = await serializeTorrent(secret, 'user-1', 'airmeta:song:am-1', file, 'music', 'full')
+    expect(candidate).toMatchObject({ sourceType: 'http', availability: { tier: 'direct' } })
   })
 })

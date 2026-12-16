@@ -34,8 +34,6 @@ export async function startStack(): Promise<Stack> {
       PUBLIC_APP_ORIGIN: origin,
       CRYPTO_SECRET: E2E_CRYPTO_SECRET,
       AIRMETA_ORIGIN: outsideOrigin,
-      MUSIC_INDEX_URL: `http://127.0.0.1:${outside.port}`,
-      MUSIC_INDEX_KEY: 'music-index-fixture',
       AIRMETA_LISTING_CACHE: 'off',
       CLOUD_ORIGIN: `http://localhost:${cloud.port}`,
       LICENSE_RULES_KEY: FAKE_RULES_KEY.public,
@@ -121,11 +119,6 @@ async function prepareDatabase(persist: string) {
         db.prepare('INSERT INTO d1_migrations (name) VALUES (?)').bind(migration.name),
       ])
     }
-    await db
-      .prepare(
-        "INSERT INTO site_settings (key, value, created_at, updated_at) VALUES ('music_auto_tagging', 'true', 0, 0)",
-      )
-      .run()
   } finally {
     await proxy.dispose()
   }

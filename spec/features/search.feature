@@ -59,9 +59,15 @@ Feature: Global search
     When a member searches within one kind
     Then only that kind is searched
 
+  @search/release-search-admin-only @api
+  Scenario: Only an administrator searches releases by hand
+    Given a member who is not an administrator
+    When they search the indexers for releases, open a release found by a search, or download one to a storage or to their device
+    Then each is refused, and no title, book, album, song or request page offers them a release search
+
   @search/release-search-dialog @web
   Scenario: A release search runs and shows its results in a dialog
-    Given a member on a title, book or album page
+    Given an administrator on a title, book, album or song page
     When they search for releases
     Then a dialog opens at once and shows the search's progress, then its results, in place
     And closing the dialog ends the search, and nothing tells them of it later
@@ -69,7 +75,7 @@ Feature: Global search
 
   @search/matches-tab @web
   Scenario: A search puts what the rules pick before everything found
-    Given a member searching for releases
+    Given an administrator searching for releases
     When the results arrive
     Then the Matches tab shows only the releases the fulfilment rules accept, in the order those rules would choose
     And the All tab shows every result, marking each one the rules turn down with its reason
@@ -78,7 +84,7 @@ Feature: Global search
   @search/release-download-choices @web
   Scenario: A release is downloaded locally or stored in a chosen storage from one menu
     Given a release found by a search, and a storage
-    When the member opens the release's Download menu
+    When the administrator opens the release's Download menu
     Then it offers to download it locally, and each storage by name, and names no download node
-    And downloading it locally hands the browser the torrent file or the magnet link, and stores nothing
+    And downloading it locally hands the browser the torrent file, the magnet link or the release's file, and stores nothing
     And choosing a storage makes that storage the download's own

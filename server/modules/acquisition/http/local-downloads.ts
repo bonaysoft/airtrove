@@ -1,13 +1,12 @@
 import { ResourceConflictError } from '@server/kernel/errors'
 import { problem } from '@server/kernel/http'
+import { sanitizeDownloadPathComponent } from '@shared/download-metadata'
 import type { DownloadSourceType, LocalDownload } from '@shared/types/acquisition'
 import type { Context, Hono } from 'hono'
 import { InvalidDownloadResourceRefError } from '../usecases/download-resource-ref'
 import { InvalidLocalDownloadTicketError, readLocalDownloadTicket } from '../usecases/local-download-ticket'
 import { LocalDownloadUnavailableError, localDownloadSecret } from '../usecases/local-downloads'
-import { MusicDownloadError } from '../usecases/music-downloads'
 import type { AcquisitionEnv } from './env'
-import { deliverMusicResource, musicDownloadProblem } from './music-downloads'
 
 export function registerPublicLocalDownloadRoutes(routes: Hono<AcquisitionEnv>) {
   routes.get('/downloads/:id/content', async (c) => {
@@ -15,10 +14,11 @@ export function registerPublicLocalDownloadRoutes(routes: Hono<AcquisitionEnv>) 
       const source = await readLocalDownloadTicket(localDownloadSecret(c.env), c.req.param('id'))
       if (source.sourceType === 'magnet') return problem(c, 404, 'not-found', 'This source has no file content')
       if (source.sourceType === 'http') {
-        if (!source.music) throw new InvalidLocalDownloadTicketError()
-        const { resource, tags } = source.music
-        const filename = source.filename
-        return await deliverMusicResource('GET', resource, filename, tags, c.env.settings.musicAutoTagging)
+        const file = await c.get('deps').downloadSourceContent.file(source.uri)
+        const filename = file.filename ? sanitizeDownloadPathComponent(file.filename, source.filename, 180) : null
+        const headers = fileHeaders(filename ?? source.filename, file.contentType ?? 'application/octet-stream')
+        if (file.contentLength !== null) headers.set('Content-Length', String(file.contentLength))
+        return new Response(file.body, { headers })
       }
       const bytes = await c.get('deps').downloadSourceContent.torrent(source.uri)
       const headers = fileHeaders(source.filename, 'application/x-bittorrent')
@@ -75,7 +75,6 @@ export function localDownloadError(c: Context<AcquisitionEnv>, error: unknown): 
   if (error instanceof InvalidDownloadResourceRefError) return problem(c, 422, 'invalid-resource-ref', error.message)
   if (error instanceof InvalidLocalDownloadTicketError) return problem(c, 410, 'download-source-expired', error.message)
   if (error instanceof ResourceConflictError) return problem(c, 409, 'download-source-unavailable', error.message)
-  if (error instanceof MusicDownloadError) return musicDownloadProblem(c, error)
   if (error instanceof LocalDownloadUnavailableError)
     return problem(c, 502, 'download-source-unavailable', error.message)
   throw error

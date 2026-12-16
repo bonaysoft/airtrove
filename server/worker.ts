@@ -5,11 +5,7 @@ import { LiveHub } from '@server/durable-objects/live-hub'
 import type { Env, RawEnv } from '@server/env'
 import { jobHandlers } from '@server/job-handlers'
 import { MetadataPendingError } from '@server/kernel/errors'
-import {
-  type DownloadReconciliationMessage,
-  migrateMusicSources,
-  processDownloadReconciliation,
-} from '@server/modules/acquisition'
+import { type DownloadReconciliationMessage, processDownloadReconciliation } from '@server/modules/acquisition'
 import { metadataCooldownUntil, noteMetadataBusy } from '@server/modules/metadata'
 import { deliverNotification, type NotificationDeliveryMessage } from '@server/modules/notifications'
 import { FREQUENT_CRON, type JobMessage, runCronTasks, runJob } from '@server/modules/platform'
@@ -46,7 +42,6 @@ export default {
       resolveBackgroundEnv(rawEnv).then(async (env) => {
         if (!env) return
         const deps = createDeps(env)
-        await migrateMusicSources(deps, env)
         const frequent = controller.cron === FREQUENT_CRON
         return runCronTasks(deps, jobHandlers(env, deps), frequent ? 'frequent' : 'maintenance')
       }),

@@ -8209,861 +8209,6 @@
         "description": "Bounded collection, returned whole: One entry per indexer an administrator configured."
       }
     },
-    "/music-index": {
-      "get": {
-        "operationId": "getMusicIndex",
-        "summary": "Check the configured music index and its sources",
-        "tags": [
-          "configuration"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MusicIndex"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "x-local-role": "admin"
-      }
-    },
-    "/music-index/connections": {
-      "post": {
-        "operationId": "createMusicIndexConnection",
-        "summary": "Connect a verified account at the configured music index",
-        "tags": [
-          "configuration"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "Location": {
-                "$ref": "#/components/headers/Location"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MusicSource"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "x-local-role": "admin",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MusicIndexConnectionInput"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/music-index-tracks": {
-      "get": {
-        "operationId": "listMusicIndexTracks",
-        "summary": "Find recordings by name on the configured music index",
-        "tags": [
-          "configuration"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 160
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MusicIndexTrackCollection"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "x-local-role": "admin",
-        "description": "Bounded collection, returned whole: The music index returns its top matches only."
-      }
-    },
-    "/music-index-downloads": {
-      "post": {
-        "operationId": "createMusicIndexDownload",
-        "summary": "Get a short-lived local download for a selected recording",
-        "tags": [
-          "downloads"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "Location": {
-                "$ref": "#/components/headers/Location"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LocalDownload"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "x-local-role": "admin",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MusicIndexRequestInput"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/music-index-requests": {
-      "post": {
-        "operationId": "createMusicIndexRequest",
-        "summary": "Request a recording from current music index results",
-        "tags": [
-          "requests"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "Location": {
-                "$ref": "#/components/headers/Location"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Request"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "x-local-role": "admin",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MusicIndexRequestInput"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/music-sources": {
-      "get": {
-        "operationId": "listMusicSources",
-        "summary": "List music sources",
-        "tags": [
-          "configuration"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MusicSourceCollection"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "x-local-role": "admin",
-        "description": "Bounded collection, returned whole: Configured by an administrator."
-      }
-    },
-    "/music-sources/{id}": {
-      "get": {
-        "operationId": "getMusicSource",
-        "summary": "Get a music source",
-        "tags": [
-          "configuration"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "ETag": {
-                "$ref": "#/components/headers/ETag"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MusicSource"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "x-local-role": "admin"
-      },
-      "patch": {
-        "operationId": "updateMusicSource",
-        "summary": "Update a music source",
-        "tags": [
-          "configuration"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          {
-            "$ref": "#/components/parameters/ConditionalIfMatch"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MusicSource"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "x-local-role": "admin",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/merge-patch+json": {
-              "schema": {
-                "$ref": "#/components/schemas/MusicSourcePatch"
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "deleteMusicSource",
-        "summary": "Delete a music source",
-        "tags": [
-          "configuration"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          {
-            "$ref": "#/components/parameters/ConditionalIfMatch"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Resource deleted",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "x-local-role": "admin"
-      }
-    },
-    "/music-sources/{id}/health": {
-      "get": {
-        "operationId": "getMusicSourceHealth",
-        "summary": "Check now that a music source's sign-in still works",
-        "tags": [
-          "configuration"
-        ],
-        "security": [
-          {
-            "accountSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MusicSourceHealthCheck"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationError"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "502": {
-            "$ref": "#/components/responses/BadGateway"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "x-local-role": "admin"
-      }
-    },
     "/fulfilment-rules": {
       "get": {
         "operationId": "getFulfilmentRules",
@@ -14717,126 +13862,6 @@
         }
       }
     },
-    "/music/tracks/{id}/content": {
-      "get": {
-        "operationId": "getSignedMusicContent",
-        "summary": "Read music track content with a temporary access key",
-        "tags": [
-          "downloads"
-        ],
-        "security": [],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "key",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 32,
-              "maxLength": 256
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Music content returned directly",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            },
-            "content": {
-              "audio/mpeg": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "307": {
-            "description": "Temporary redirect to music content",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "Location": {
-                "$ref": "#/components/headers/Location"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/PublicBadRequest"
-          },
-          "500": {
-            "$ref": "#/components/responses/PublicInternalError"
-          }
-        }
-      },
-      "head": {
-        "operationId": "headSignedMusicContent",
-        "summary": "Inspect music track content with a temporary access key",
-        "tags": [
-          "downloads"
-        ],
-        "security": [],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "key",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 32,
-              "maxLength": 256
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Music content metadata",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/PublicBadRequest"
-          },
-          "500": {
-            "$ref": "#/components/responses/PublicInternalError"
-          }
-        }
-      }
-    },
     "/book-covers/douban": {
       "get": {
         "operationId": "getDoubanBookCover",
@@ -14926,7 +13951,7 @@
     "/torrents": {
       "get": {
         "operationId": "listTorrents",
-        "summary": "Query available BitTorrent resources",
+        "summary": "Search the indexers for releases (administrators)",
         "tags": [
           "torrents"
         ],
@@ -15078,7 +14103,7 @@
     "/torrents/{torrentId}": {
       "get": {
         "operationId": "getTorrent",
-        "summary": "Get a cached torrent and a user-bound download reference",
+        "summary": "Get a release found by a search and a user-bound download reference (administrators)",
         "tags": [
           "torrents"
         ],
@@ -15214,7 +14239,7 @@
             "schema": {
               "type": "string",
               "enum": [
-                "media"
+                "work"
               ]
             }
           },
@@ -15290,7 +14315,7 @@
       },
       "post": {
         "operationId": "createDownload",
-        "summary": "Create a download from an opaque resource reference",
+        "summary": "Create a download from an opaque resource reference (administrators)",
         "description": "Supply downloaderId to create a remote task (Idempotency-Key required). Omit downloaderId to prepare a local download without creating a remote task. For kind=magnet open href through the system; for kind=file save the proxied attachment and let the system open it. File href values hide the original torrent site. Local metadata and file capabilities expire after five minutes; the magnet URI itself does not. A local response does not imply that a client started or finished. Local downloads are not included in the remote task list.",
         "tags": [
           "downloads"
@@ -34670,8 +33695,7 @@
               "type": "string",
               "enum": [
                 "library.import",
-                "music.playlists.read",
-                "music.tracks.download"
+                "music.playlists.read"
               ]
             }
           }
@@ -35063,118 +34087,6 @@
               "null"
             ],
             "format": "uri"
-          }
-        }
-      },
-      "MusicIndexTrackCollection": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "items",
-          "pagination"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MusicIndexTrack"
-            }
-          },
-          "pagination": {
-            "type": "object",
-            "required": [
-              "page",
-              "pageSize",
-              "totalItems",
-              "totalPages"
-            ],
-            "description": "A bounded collection, returned whole as its one page.",
-            "properties": {
-              "page": {
-                "type": "integer",
-                "const": 1
-              },
-              "pageSize": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "The number of items, all on this page."
-              },
-              "totalItems": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "totalPages": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 1
-              }
-            }
-          }
-        }
-      },
-      "MusicIndexTrack": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "source",
-          "id",
-          "title",
-          "artists",
-          "album",
-          "durationMs"
-        ],
-        "properties": {
-          "source": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "artists": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "album": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "durationMs": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        }
-      },
-      "MusicIndexRequestInput": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "q",
-          "source",
-          "id"
-        ],
-        "properties": {
-          "q": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 160
-          },
-          "source": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "id": {
-            "type": "string",
-            "pattern": "^[a-zA-Z0-9_-]{1,100}$"
           }
         }
       },
@@ -35767,6 +34679,7 @@
           "tier": {
             "type": "string",
             "enum": [
+              "direct",
               "high",
               "medium",
               "low",
@@ -36035,6 +34948,7 @@
           "sourceType": {
             "type": "string",
             "enum": [
+              "http",
               "magnet",
               "torrent_url"
             ]
@@ -39465,7 +38379,7 @@
       "PlaylistPageTrack": {
         "type": "object",
         "additionalProperties": false,
-        "description": "A song of the playlist, with its request and whether its source can fetch it.",
+        "description": "A song of the playlist, with its request.",
         "required": [
           "entryId",
           "kind",
@@ -39477,8 +38391,7 @@
           "durationSeconds",
           "held",
           "identity",
-          "request",
-          "availability"
+          "request"
         ],
         "properties": {
           "entryId": {
@@ -39576,44 +38489,6 @@
                   "downloading",
                   "completed",
                   "rejected"
-                ]
-              }
-            }
-          },
-          "availability": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "status",
-              "reason"
-            ],
-            "properties": {
-              "status": {
-                "type": "string",
-                "enum": [
-                  "available",
-                  "unavailable",
-                  "unknown"
-                ]
-              },
-              "reason": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "enum": [
-                  "membership_required",
-                  "purchase_required",
-                  "trial_only",
-                  "region_restricted",
-                  "removed_or_unlicensed",
-                  "authentication_required",
-                  "risk_control",
-                  "rate_limited",
-                  "provider_unavailable",
-                  "provider_error",
-                  "malformed_response",
-                  null
                 ]
               }
             }
@@ -40172,242 +39047,6 @@
                 "maximum": 1
               }
             }
-          }
-        }
-      },
-      "MusicSource": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "A music service account the administrator signed in once; it fetches songs for every member.",
-        "required": [
-          "id",
-          "platform",
-          "externalAccountId",
-          "displayName",
-          "avatarUrl",
-          "status",
-          "enabled",
-          "priority",
-          "healthMessage",
-          "healthCheckedAt",
-          "createdAt",
-          "updatedAt"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "platform": {
-            "type": "string"
-          },
-          "externalAccountId": {
-            "type": "string"
-          },
-          "displayName": {
-            "type": "string"
-          },
-          "avatarUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "connected",
-              "reauth_required",
-              "error"
-            ]
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "priority": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 99,
-            "description": "Lower is searched first."
-          },
-          "healthMessage": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "healthCheckedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "MusicSourceCollection": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "items",
-          "pagination"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MusicSource"
-            }
-          },
-          "pagination": {
-            "type": "object",
-            "required": [
-              "page",
-              "pageSize",
-              "totalItems",
-              "totalPages"
-            ],
-            "description": "A bounded collection, returned whole as its one page.",
-            "properties": {
-              "page": {
-                "type": "integer",
-                "const": 1
-              },
-              "pageSize": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "The number of items, all on this page."
-              },
-              "totalItems": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "totalPages": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 1
-              }
-            }
-          }
-        }
-      },
-      "MusicSourcePatch": {
-        "type": "object",
-        "additionalProperties": false,
-        "minProperties": 1,
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "priority": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 99
-          }
-        }
-      },
-      "MusicIndex": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "url",
-          "status",
-          "sources"
-        ],
-        "properties": {
-          "url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "connected",
-              "unconfigured",
-              "error"
-            ]
-          },
-          "sources": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "id",
-                "name",
-                "connected"
-              ],
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "connected": {
-                  "type": "boolean"
-                }
-              }
-            }
-          }
-        }
-      },
-      "MusicIndexConnectionInput": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "platform"
-        ],
-        "properties": {
-          "platform": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          }
-        }
-      },
-      "MusicSourceHealthCheck": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "status",
-          "message",
-          "checkedAt"
-        ],
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "connected",
-              "reauth_required",
-              "error"
-            ]
-          },
-          "message": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "checkedAt": {
-            "type": "string",
-            "format": "date-time"
           }
         }
       },
@@ -42018,6 +40657,121 @@
             "type": "string",
             "format": "uuid",
             "description": "Administrators only: the approved request this remote release download fulfils. The release must be for the requested item and, for a season request, its title must name that season (alone or in a range); otherwise 409 request-season-mismatch. The request completes when the download completes."
+          },
+          "work": {
+            "$ref": "#/components/schemas/DownloadWorkLabel"
+          }
+        }
+      },
+      "DownloadWorkLabel": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The work a release search looked for, kept on the download so the downloads list names it before the library holds it.",
+        "required": [
+          "title",
+          "creators",
+          "imageUrl"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "creators": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "imageUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri",
+            "maxLength": 2000
+          }
+        }
+      },
+      "DownloadWork": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The work a download is for, composed on the server from what the instance holds.",
+        "required": [
+          "kind",
+          "mediaKey",
+          "title",
+          "creators",
+          "year",
+          "imageUrl",
+          "backdropUrl",
+          "overview",
+          "seasonNumber",
+          "episodeNumber"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "film",
+              "series",
+              "episode",
+              "book",
+              "album",
+              "song"
+            ]
+          },
+          "mediaKey": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "creators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "year": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "imageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "backdropUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seasonNumber": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "episodeNumber": {
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         }
       },
@@ -42166,8 +40920,8 @@
           "links"
         ],
         "properties": {
-          "media": {
-            "$ref": "#/components/schemas/ScreenTitleSummary"
+          "work": {
+            "$ref": "#/components/schemas/DownloadWork"
           },
           "id": {
             "type": "string",
@@ -42179,8 +40933,7 @@
           "resourceKind": {
             "type": "string",
             "enum": [
-              "torrent",
-              "music_track"
+              "torrent"
             ]
           },
           "resourceKey": {
@@ -43912,7 +42665,6 @@
           "site",
           "mail",
           "trakt",
-          "musicAutoTagging",
           "stremioLiveStreamLimit",
           "pauseLimitMinutes"
         ],
@@ -43985,9 +42737,6 @@
               }
             }
           },
-          "musicAutoTagging": {
-            "type": "boolean"
-          },
           "stremioLiveStreamLimit": {
             "type": "integer",
             "minimum": 1,
@@ -44034,9 +42783,6 @@
                 "writeOnly": true
               }
             }
-          },
-          "musicAutoTagging": {
-            "type": "boolean"
           },
           "stremioLiveStreamLimit": {
             "type": "integer",
@@ -45867,7 +44613,7 @@
           "downloaderName",
           "requester",
           "request",
-          "media",
+          "work",
           "infoHash",
           "totalBytes",
           "downloadedBytes",
@@ -45918,8 +44664,7 @@
           "resourceKind": {
             "type": "string",
             "enum": [
-              "release",
-              "music_track"
+              "release"
             ]
           },
           "resourceKey": {
@@ -46008,41 +44753,11 @@
               }
             ]
           },
-          "media": {
-            "description": "The film or series it downloads: what its request asked for, or else the title it was started for (a Stremio stream, say).",
+          "work": {
+            "description": "The work it downloads, as the instance holds it: its catalog entry, else its request, else what the release search named.",
             "oneOf": [
               {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "title",
-                  "year",
-                  "imageUrl",
-                  "seasonNumber"
-                ],
-                "properties": {
-                  "title": {
-                    "type": "string"
-                  },
-                  "year": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "imageUrl": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "seasonNumber": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  }
-                }
+                "$ref": "#/components/schemas/DownloadWork"
               },
               {
                 "type": "null"
@@ -46194,7 +44909,7 @@
           "downloaderName",
           "requester",
           "request",
-          "media",
+          "work",
           "infoHash",
           "totalBytes",
           "downloadedBytes",
@@ -46250,8 +44965,7 @@
           "resourceKind": {
             "type": "string",
             "enum": [
-              "release",
-              "music_track"
+              "release"
             ]
           },
           "resourceKey": {
@@ -46340,41 +45054,11 @@
               }
             ]
           },
-          "media": {
-            "description": "The film or series it downloads: what its request asked for, or else the title it was started for (a Stremio stream, say).",
+          "work": {
+            "description": "The work it downloads, as the instance holds it: its catalog entry, else its request, else what the release search named.",
             "oneOf": [
               {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "title",
-                  "year",
-                  "imageUrl",
-                  "seasonNumber"
-                ],
-                "properties": {
-                  "title": {
-                    "type": "string"
-                  },
-                  "year": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "imageUrl": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "seasonNumber": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  }
-                }
+                "$ref": "#/components/schemas/DownloadWork"
               },
               {
                 "type": "null"

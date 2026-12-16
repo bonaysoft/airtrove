@@ -9,7 +9,7 @@ import {
 } from '@server/kernel/errors'
 import { hashSecret } from '@server/modules/identity'
 import { getDownloadResourceDirectory, parseDownloadResourceType } from '@shared/download-metadata'
-import { HOSTED_DOWNLOADER_KIND } from '@shared/types/acquisition'
+import { type DownloadWorkLabel, HOSTED_DOWNLOADER_KIND } from '@shared/types/acquisition'
 import { newDownloadRecord } from '../domain/download'
 import {
   type DownloadActor,
@@ -33,6 +33,7 @@ export interface CreateDownloadRequest {
   storageId?: string
   requestId?: string
   forUserId?: string
+  work?: DownloadWorkLabel
 }
 
 export interface DownloadReconciliationMessage {
@@ -87,6 +88,7 @@ export async function createDownload(
     category: resolvedInput.category,
     tags: resolvedInput.tags,
     targetFolder: getDownloadResourceDirectory(resolvedInput.category, storage.options?.directories) ?? '',
+    ...(input.work && { work: input.work }),
   }
   if (!deps.downloaderGateways[downloader.kind].supportedSourceTypes.includes(spec.sourceType)) {
     throw new ResourceConflictError('The selected downloader does not support this resource.')
@@ -147,9 +149,6 @@ export async function retryDownload(
   if (current.status !== 'failed' && current.status !== 'canceled') {
     throw new ResourceConflictError('Only a failed or canceled download can be retried.')
   }
-  if (current.resourceKind !== 'release') {
-    throw new ResourceConflictError('Only a release download can be retried; download the track again instead.')
-  }
   const downloaderId = input.downloaderId ?? current.downloaderId
   if (!(await deps.downloadersRepo.getEnabled(downloaderId))) {
     throw new ResourceConflictError(
@@ -179,10 +178,7 @@ async function submitDownloadRecord(deps: Deps, env: Env, record: DownloadRecord
   try {
     return await startDownloadTask(deps, env, record)
   } catch (error) {
-    if (
-      error instanceof DownloadSubmissionUnknownError ||
-      (record.resourceKind === 'release' && !(error instanceof DownloadSubmissionRejectedError))
-    ) {
+    if (error instanceof DownloadSubmissionUnknownError || !(error instanceof DownloadSubmissionRejectedError)) {
       const unknown = await markSubmissionUnknown(deps, record, error)
       await deps.downloadReconciliationQueue?.enqueue({ userId, downloadId: record.id }, 30)
       return unknown
@@ -214,7 +210,7 @@ export async function processDownloadReconciliation(
 ): Promise<number | null> {
   const current = await deps.downloadsRepo.get(message.userId, message.downloadId)
   if (!current || isTerminal(current.status)) return null
-  if (current.resourceKind === 'release' && ['submitting', 'submissionUnknown'].includes(current.status)) {
+  if (['submitting', 'submissionUnknown'].includes(current.status)) {
     await recoverDownloadSubmission(deps, env, current)
   }
   return null

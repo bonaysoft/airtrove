@@ -35,10 +35,10 @@ import {
 import { SEARCH_STREAM_TYPE, searchLineSchema, searchQuerySchema } from '@shared/global-search'
 import {
   AVAILABILITY_STATES,
+  DOWNLOAD_WORK_KINDS,
   INDEXER_KINDS,
   INDEXER_MEDIA_KINDS,
   LEFT_OUT_REASONS,
-  MUSIC_SOURCE_STATUSES,
 } from '@shared/types/acquisition'
 import {
   LIBRARY_TITLE_KINDS,
@@ -68,14 +68,7 @@ import {
   REQUEST_STAGES,
   REQUEST_STATUSES,
 } from '@shared/types/requests'
-import {
-  LIBRARY_MARK_ORDERS,
-  MUSIC_AVAILABILITY_REASONS,
-  MUSIC_DOWNLOAD_STATUSES,
-  PLAYLIST_KINDS,
-  PLAYLIST_MEDIA,
-  PLAYLIST_ORDERS,
-} from '@shared/types/shelf'
+import { LIBRARY_MARK_ORDERS, PLAYLIST_KINDS, PLAYLIST_MEDIA, PLAYLIST_ORDERS } from '@shared/types/shelf'
 import {
   AUTHOR_FOLLOW_FORMATS,
   IMPORT_LIST_FREQUENCIES,
@@ -101,9 +94,9 @@ const publicErrors = {
 }
 const operationSummaries: Record<string, string> = {
   listMedia: 'Search the configured media catalog',
-  getTorrent: 'Get an available torrent',
+  getTorrent: 'Get a release found by a search (administrators)',
   listDownloads: 'List remote downloads owned by the caller',
-  createDownload: 'Create a download from an opaque resource reference',
+  createDownload: 'Create a download from an opaque resource reference (administrators)',
   getDownload: 'Get an owned download',
 }
 
@@ -203,7 +196,6 @@ export function openapiDocument(config: { resourceUrl: string }) {
           },
         },
       },
-      '/music/tracks/{id}/content': musicContentPath(),
       '/book-covers/douban': doubanCoverPath(),
       '/downloaders': {
         ...sessionPaths['/downloaders'],
@@ -230,7 +222,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/torrents': {
         get: {
           operationId: 'listTorrents',
-          summary: 'Query available BitTorrent resources',
+          summary: 'Search the indexers for releases (administrators)',
           tags: ['torrents'],
           security: sessionSecurity,
           parameters: [...torrentQueryParameters(), ...paginationParameters()],
@@ -240,7 +232,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/torrents/{torrentId}': {
         get: {
           operationId: 'getTorrent',
-          summary: 'Get a cached torrent and a user-bound download reference',
+          summary: 'Get a release found by a search and a user-bound download reference (administrators)',
           tags: ['torrents'],
           security: sessionSecurity,
           parameters: [
@@ -261,7 +253,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
           parameters: [
             ...parameters,
             { name: 'status', in: 'query', schema: { $ref: '#/components/schemas/DownloadStatus' } },
-            queryParameter('include', { type: 'string', enum: ['media'] }),
+            queryParameter('include', { type: 'string', enum: ['work'] }),
             queryParameter('language', { type: 'string', minLength: 2 }),
             { $ref: '#/components/parameters/Page' },
             { $ref: '#/components/parameters/PageSize' },
@@ -633,58 +625,6 @@ const sessionOperations: SessionOperation[] = [
     'configuration',
     'admin',
   ],
-  [
-    'get',
-    '/music-index',
-    'getMusicIndex',
-    'Check the configured music index and its sources',
-    'configuration',
-    'admin',
-  ],
-  [
-    'post',
-    '/music-index/connections',
-    'createMusicIndexConnection',
-    'Connect a verified account at the configured music index',
-    'configuration',
-    'admin',
-  ],
-  [
-    'get',
-    '/music-index-tracks',
-    'listMusicIndexTracks',
-    'Find recordings by name on the configured music index',
-    'configuration',
-    'admin',
-  ],
-  [
-    'post',
-    '/music-index-downloads',
-    'createMusicIndexDownload',
-    'Get a short-lived local download for a selected recording',
-    'downloads',
-    'admin',
-  ],
-  [
-    'post',
-    '/music-index-requests',
-    'createMusicIndexRequest',
-    'Request a recording from current music index results',
-    'requests',
-    'admin',
-  ],
-  ['get', '/music-sources', 'listMusicSources', 'List music sources', 'configuration', 'admin'],
-  ['get', '/music-sources/{id}', 'getMusicSource', 'Get a music source', 'configuration', 'admin'],
-  ['patch', '/music-sources/{id}', 'updateMusicSource', 'Update a music source', 'configuration', 'admin'],
-  ['delete', '/music-sources/{id}', 'deleteMusicSource', 'Delete a music source', 'configuration', 'admin'],
-  [
-    'get',
-    '/music-sources/{id}/health',
-    'getMusicSourceHealth',
-    "Check now that a music source's sign-in still works",
-    'configuration',
-    'admin',
-  ],
   ['get', '/fulfilment-rules', 'getFulfilmentRules', 'Read the fulfilment rules', 'configuration', 'admin'],
   ['put', '/fulfilment-rules', 'replaceFulfilmentRules', 'Replace the fulfilment rules', 'configuration', 'admin'],
   [
@@ -1043,8 +983,6 @@ function sessionSuccessStatus(operationId: string, method: SessionOperation[0]) 
     deleteConnector: '204',
     deleteImportList: '204',
     deleteIndexer: '204',
-    deleteMusicSource: '204',
-    createMusicIndexConnection: '201',
     deleteMember: '204',
     deleteMemberInvitation: '204',
     deletePlaylist: '204',
@@ -1081,9 +1019,6 @@ const sessionResponseSchemaByOperation: Record<string, string> = {
   listConnectors: 'ConnectorCollection',
   createConnector: 'Connector',
   getConnector: 'Connector',
-  listMusicIndexTracks: 'MusicIndexTrackCollection',
-  createMusicIndexDownload: 'LocalDownload',
-  createMusicIndexRequest: 'Request',
   listMusicProfiles: 'MusicProfileCollection',
   updateConnector: 'Connector',
   createTraktLogin: 'TraktLogin',
@@ -1105,12 +1040,6 @@ const sessionResponseSchemaByOperation: Record<string, string> = {
   createIndexer: 'Indexer',
   updateIndexer: 'Indexer',
   listIndexerActivity: 'IndexerActivityCollection',
-  getMusicIndex: 'MusicIndex',
-  createMusicIndexConnection: 'MusicSource',
-  listMusicSources: 'MusicSourceCollection',
-  getMusicSource: 'MusicSource',
-  updateMusicSource: 'MusicSource',
-  getMusicSourceHealth: 'MusicSourceHealthCheck',
 
   getFulfilmentRules: 'FulfilmentRules',
   replaceFulfilmentRules: 'FulfilmentRules',
@@ -1174,12 +1103,8 @@ const sessionRequestSchemaByOperation: Record<string, string> = {
   updateImportList: '#/components/schemas/ImportListPatch',
   createConnectorSyncJob: '#/components/schemas/ConnectorSyncJobInput',
   replaceConnectorPlaylistSelection: '#/components/schemas/PlaylistSelectionInput',
-  createMusicIndexDownload: '#/components/schemas/MusicIndexRequestInput',
-  createMusicIndexRequest: '#/components/schemas/MusicIndexRequestInput',
   createIndexer: '#/components/schemas/IndexerInput',
   updateIndexer: '#/components/schemas/IndexerPatch',
-  updateMusicSource: '#/components/schemas/MusicSourcePatch',
-  createMusicIndexConnection: '#/components/schemas/MusicIndexConnectionInput',
   replaceFulfilmentRules: '#/components/schemas/FulfilmentRules',
   replaceBookProgress: '#/components/schemas/BookProgressInput',
   createBookAnnotation: '#/components/schemas/BookAnnotationInput',
@@ -1336,7 +1261,6 @@ function sessionQueryParameters(operationId: string): object[] {
       queryParameter('requestedKey', { type: 'string' }),
       queryParameter('artistKey', { type: 'string' }),
     ],
-    listMusicIndexTracks: [queryParameter('q', { type: 'string', minLength: 1, maxLength: 160 }, true)],
     listMusicProfiles: [
       {
         ...queryParameter('platform', { type: 'string', minLength: 1 }, true),
@@ -1553,42 +1477,6 @@ function doubanCoverPath() {
   }
 }
 
-function musicContentPath() {
-  const parameters = [
-    pathParameter('id'),
-    { name: 'key', in: 'query', required: true, schema: { type: 'string', minLength: 32, maxLength: 256 } },
-  ]
-  return {
-    get: {
-      operationId: 'getSignedMusicContent',
-      summary: 'Read music track content with a temporary access key',
-      tags: ['downloads'],
-      security: [],
-      parameters,
-      responses: {
-        '200': {
-          description: 'Music content returned directly',
-          headers: headers(),
-          content: { 'audio/mpeg': { schema: { type: 'string', format: 'binary' } } },
-        },
-        '307': {
-          description: 'Temporary redirect to music content',
-          headers: { ...headers(), Location: { $ref: '#/components/headers/Location' } },
-        },
-        ...publicErrors,
-      },
-    },
-    head: {
-      operationId: 'headSignedMusicContent',
-      summary: 'Inspect music track content with a temporary access key',
-      tags: ['downloads'],
-      security: [],
-      parameters,
-      responses: { '200': { description: 'Music content metadata', headers: headers() }, ...publicErrors },
-    },
-  }
-}
-
 type OpenApiOperation = {
   parameters?: object[]
   responses?: Record<string, { headers?: Record<string, unknown> } & Record<string, unknown>>
@@ -1625,8 +1513,6 @@ export const BOUNDED_COLLECTIONS: Record<string, string> = {
   '/indexers': 'Configured by an administrator.',
   '/indexer-activity': 'One entry per indexer an administrator configured.',
 
-  '/music-index-tracks': 'The music index returns its top matches only.',
-  '/music-sources': 'Configured by an administrator.',
   '/members': 'Created by an administrator, and within the edition limit.',
   '/media-sources': 'Configured by an administrator.',
   '/metadata/addons': 'The metadata add-ons are defined in code.',
@@ -1786,7 +1672,7 @@ function schemas() {
     },
     stage: { type: ['string', 'null'], enum: ['downloading', 'uploading', null] },
     name: { type: 'string', description: 'The release name.' },
-    resourceKind: { type: 'string', enum: ['release', 'music_track'] },
+    resourceKind: { type: 'string', enum: ['release'] },
     resourceKey: { type: 'string' },
     downloaderId: { type: 'string' },
     downloaderName: { type: 'string' },
@@ -1816,23 +1702,10 @@ function schemas() {
         { type: 'null' },
       ],
     },
-    media: {
+    work: {
       description:
-        'The film or series it downloads: what its request asked for, or else the title it was started for (a Stremio stream, say).',
-      oneOf: [
-        {
-          type: 'object',
-          additionalProperties: false,
-          required: ['title', 'year', 'imageUrl', 'seasonNumber'],
-          properties: {
-            title: { type: 'string' },
-            year: nullableString,
-            imageUrl: nullableString,
-            seasonNumber: { type: ['integer', 'null'] },
-          },
-        },
-        { type: 'null' },
-      ],
+        'The work it downloads, as the instance holds it: its catalog entry, else its request, else what the release search named.',
+      oneOf: [{ $ref: '#/components/schemas/DownloadWork' }, { type: 'null' }],
     },
     infoHash: nullableString,
     totalBytes: nullableInteger,
@@ -2630,7 +2503,7 @@ function schemas() {
         authModes: { type: 'array', items: { type: 'string' } },
         capabilities: {
           type: 'array',
-          items: { type: 'string', enum: ['library.import', 'music.playlists.read', 'music.tracks.download'] },
+          items: { type: 'string', enum: ['library.import', 'music.playlists.read'] },
         },
       },
     },
@@ -2767,30 +2640,6 @@ function schemas() {
         profileId: { type: 'string' },
         displayName: { type: 'string' },
         avatarUrl: { type: ['string', 'null'], format: 'uri' },
-      },
-    },
-    MusicIndexTrackCollection: items('#/components/schemas/MusicIndexTrack'),
-    MusicIndexTrack: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['source', 'id', 'title', 'artists', 'album', 'durationMs'],
-      properties: {
-        source: { type: 'string' },
-        id: { type: 'string' },
-        title: { type: 'string' },
-        artists: { type: 'array', items: { type: 'string' } },
-        album: { type: ['string', 'null'] },
-        durationMs: { type: ['integer', 'null'] },
-      },
-    },
-    MusicIndexRequestInput: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['q', 'source', 'id'],
-      properties: {
-        q: { type: 'string', minLength: 1, maxLength: 160 },
-        source: { type: 'string', minLength: 1, maxLength: 64 },
-        id: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,100}$' },
       },
     },
     MusicProfileCollection: items('#/components/schemas/MusicProfile'),
@@ -2984,7 +2833,7 @@ function schemas() {
       type: 'object',
       additionalProperties: false,
       required: ['tier'],
-      properties: { tier: { type: 'string', enum: ['high', 'medium', 'low', 'none', 'unknown'] } },
+      properties: { tier: { type: 'string', enum: ['direct', 'high', 'medium', 'low', 'none', 'unknown'] } },
     },
     Torrent: {
       type: 'object',
@@ -3046,7 +2895,7 @@ function schemas() {
         seeders: { type: ['integer', 'null'], minimum: 0 },
         leechers: { type: ['integer', 'null'], minimum: 0 },
         files: { type: ['integer', 'null'], minimum: 0 },
-        sourceType: { type: 'string', enum: ['magnet', 'torrent_url'] },
+        sourceType: { type: 'string', enum: ['http', 'magnet', 'torrent_url'] },
         infoUrl: { type: ['string', 'null'], format: 'uri' },
         categories: { type: 'array', items: { type: 'string' } },
         categoryIds: { type: 'array', items: { type: 'integer' } },
@@ -4077,8 +3926,8 @@ function schemas() {
     PlaylistPageTrack: {
       type: 'object',
       additionalProperties: false,
-      description: 'A song of the playlist, with its request and whether its source can fetch it.',
-      required: ['entryId', 'kind', ...SONG_TRACK_REQUIRED, 'request', 'availability'],
+      description: 'A song of the playlist, with its request.',
+      required: ['entryId', 'kind', ...SONG_TRACK_REQUIRED, 'request'],
       properties: {
         entryId: { type: 'string', description: 'The entry itself (a Jellyfin PlaylistItemId).' },
         kind: { const: 'track' },
@@ -4089,15 +3938,6 @@ function schemas() {
           required: ['id', 'stage'],
           description: "The member's own request for the recording, when there is one.",
           properties: { id: { type: 'string' }, stage: { type: 'string', enum: [...REQUEST_STAGES] } },
-        },
-        availability: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['status', 'reason'],
-          properties: {
-            status: { type: 'string', enum: [...MUSIC_DOWNLOAD_STATUSES] },
-            reason: { type: ['string', 'null'], enum: [...MUSIC_AVAILABILITY_REASONS, null] },
-          },
         },
       },
     },
@@ -4260,83 +4100,6 @@ function schemas() {
       },
     },
     IndexerCollection: items('#/components/schemas/Indexer'),
-    MusicSource: {
-      type: 'object',
-      additionalProperties: false,
-      description: 'A music service account the administrator signed in once; it fetches songs for every member.',
-      required: [
-        'id',
-        'platform',
-        'externalAccountId',
-        'displayName',
-        'avatarUrl',
-        'status',
-        'enabled',
-        'priority',
-        'healthMessage',
-        'healthCheckedAt',
-        'createdAt',
-        'updatedAt',
-      ],
-      properties: {
-        id: { type: 'string', format: 'uuid' },
-        platform: { type: 'string' },
-        externalAccountId: { type: 'string' },
-        displayName: { type: 'string' },
-        avatarUrl: { type: ['string', 'null'], format: 'uri' },
-        status: { type: 'string', enum: [...MUSIC_SOURCE_STATUSES] },
-        enabled: { type: 'boolean' },
-        priority: { type: 'integer', minimum: 1, maximum: 99, description: 'Lower is searched first.' },
-        healthMessage: { type: ['string', 'null'] },
-        healthCheckedAt: { anyOf: [dateTime, { type: 'null' }] },
-        createdAt: dateTime,
-        updatedAt: dateTime,
-      },
-    },
-    MusicSourceCollection: items('#/components/schemas/MusicSource'),
-    MusicSourcePatch: {
-      type: 'object',
-      additionalProperties: false,
-      minProperties: 1,
-      properties: {
-        enabled: { type: 'boolean' },
-        priority: { type: 'integer', minimum: 1, maximum: 99 },
-      },
-    },
-    MusicIndex: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['url', 'status', 'sources'],
-      properties: {
-        url: { type: ['string', 'null'], format: 'uri' },
-        status: { type: 'string', enum: ['connected', 'unconfigured', 'error'] },
-        sources: {
-          type: 'array',
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['id', 'name', 'connected'],
-            properties: { id: { type: 'string' }, name: { type: 'string' }, connected: { type: 'boolean' } },
-          },
-        },
-      },
-    },
-    MusicIndexConnectionInput: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['platform'],
-      properties: { platform: { type: 'string', minLength: 1, maxLength: 64 } },
-    },
-    MusicSourceHealthCheck: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['status', 'message', 'checkedAt'],
-      properties: {
-        status: { type: 'string', enum: [...MUSIC_SOURCE_STATUSES] },
-        message: { type: ['string', 'null'] },
-        checkedAt: dateTime,
-      },
-    },
     IndexerInput: {
       type: 'object',
       additionalProperties: false,
@@ -4943,6 +4706,48 @@ function schemas() {
           description:
             'Administrators only: the approved request this remote release download fulfils. The release must be for the requested item and, for a season request, its title must name that season (alone or in a range); otherwise 409 request-season-mismatch. The request completes when the download completes.',
         },
+        work: { $ref: '#/components/schemas/DownloadWorkLabel' },
+      },
+    },
+    DownloadWorkLabel: {
+      type: 'object',
+      additionalProperties: false,
+      description:
+        'The work a release search looked for, kept on the download so the downloads list names it before the library holds it.',
+      required: ['title', 'creators', 'imageUrl'],
+      properties: {
+        title: { type: 'string', minLength: 1, maxLength: 300 },
+        creators: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 200 } },
+        imageUrl: { type: ['string', 'null'], format: 'uri', maxLength: 2000 },
+      },
+    },
+    DownloadWork: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'The work a download is for, composed on the server from what the instance holds.',
+      required: [
+        'kind',
+        'mediaKey',
+        'title',
+        'creators',
+        'year',
+        'imageUrl',
+        'backdropUrl',
+        'overview',
+        'seasonNumber',
+        'episodeNumber',
+      ],
+      properties: {
+        kind: { type: 'string', enum: [...DOWNLOAD_WORK_KINDS] },
+        mediaKey: { type: 'string' },
+        title: { type: 'string' },
+        creators: { type: 'array', items: { type: 'string' } },
+        year: { type: ['string', 'null'] },
+        imageUrl: { type: ['string', 'null'] },
+        backdropUrl: { type: ['string', 'null'] },
+        overview: { type: ['string', 'null'] },
+        seasonNumber: { type: ['integer', 'null'] },
+        episodeNumber: { type: ['integer', 'null'] },
       },
     },
     LocalDownload: {
@@ -5019,10 +4824,10 @@ function schemas() {
         'links',
       ],
       properties: {
-        media: { $ref: '#/components/schemas/ScreenTitleSummary' },
+        work: { $ref: '#/components/schemas/DownloadWork' },
         id: { type: 'string', format: 'uuid' },
         resourceRef: { type: 'string' },
-        resourceKind: { type: 'string', enum: ['torrent', 'music_track'] },
+        resourceKind: { type: 'string', enum: ['torrent'] },
         resourceKey: { type: 'string' },
         downloaderId: { type: 'string', format: 'uuid' },
         downloaderName: { type: 'string' },
@@ -5574,7 +5379,7 @@ function schemas() {
     InstanceSettings: {
       type: 'object',
       additionalProperties: false,
-      required: ['site', 'mail', 'trakt', 'musicAutoTagging', 'stremioLiveStreamLimit', 'pauseLimitMinutes'],
+      required: ['site', 'mail', 'trakt', 'stremioLiveStreamLimit', 'pauseLimitMinutes'],
       properties: {
         site: {
           type: 'object',
@@ -5600,7 +5405,6 @@ function schemas() {
           required: ['clientId', 'configured'],
           properties: { clientId: { type: ['string', 'null'] }, configured: { type: 'boolean' } },
         },
-        musicAutoTagging: { type: 'boolean' },
         stremioLiveStreamLimit: { type: 'integer', minimum: 1, maximum: 20 },
         pauseLimitMinutes: {
           type: 'integer',
@@ -5622,7 +5426,6 @@ function schemas() {
           required: ['clientId'],
           properties: { clientId: { type: 'string' }, clientSecret: { type: 'string', writeOnly: true } },
         },
-        musicAutoTagging: { type: 'boolean' },
         stremioLiveStreamLimit: { type: 'integer', minimum: 1, maximum: 20 },
         pauseLimitMinutes: {
           type: 'integer',

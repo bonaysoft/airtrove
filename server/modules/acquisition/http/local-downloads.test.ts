@@ -1,5 +1,4 @@
 import type { Env } from '@server/env'
-import { encryptConnectorCredentials } from '@server/modules/platform/domain/connector-credentials'
 import type { Deps } from '@server/modules/views/usecases/deps'
 import type { IndexerSearchItem, LocalDownload } from '@shared/types/acquisition'
 import { Hono } from 'hono'
@@ -15,24 +14,13 @@ const secret = 'local-download-source-test-secret'
 const env = {
   PUBLIC_APP_ORIGIN: 'https://app.test',
   authSecret: 'unit-test-better-auth-secret-0123456789abcdef',
-  settings: { mailFrom: null, trakt: null, musicAutoTagging: false, stremioLiveStreamLimit: 2 },
+  settings: { mailFrom: null, trakt: null, stremioLiveStreamLimit: 2 },
   downloadResourceRefSecret: secret,
   connectorCredentialsSecret: secret,
 } as Env
 const torrent = new TextEncoder().encode('d4:infod4:name4:testee')
 
 afterEach(() => vi.unstubAllGlobals())
-
-function listedSong(track: { id: string; mediaKey: string; source: { mediaKey: string } }) {
-  return {
-    songsRepo: {
-      findByMediaKey: async (mediaKey: string) =>
-        mediaKey === track.mediaKey || mediaKey === track.source.mediaKey ? track : null,
-    },
-    memberStateRepo: { marksOf: async () => new Map() },
-    playlistsRepo: { holdsSong: async (userId: string, itemId: string) => userId === 'user-1' && itemId === track.id },
-  }
-}
 
 function fixture(userId = 'user-1', extraDeps: Partial<Deps> = {}) {
   const gateway = { torrent: vi.fn(async () => torrent) }
@@ -68,93 +56,40 @@ function fixture(userId = 'user-1', extraDeps: Partial<Deps> = {}) {
 }
 
 describe('local download source HTTP contract', () => {
-  it('delivers owned music as an attachment without exposing the provider URL or requiring a downloader', async () => {
-    const track = {
-      id: 'track-1',
-      mediaKey: 'airmeta:song:am-1',
-      source: { provider: 'netease', externalId: '123', mediaKey: 'netease:track:123' },
-      title: 'Song',
-      artists: ['Artist'],
-      album: null,
-      coverUrl: null,
-    }
-    const encrypted = await encryptConnectorCredentials(secret, ['MUSIC_U=fake-session'])
-    const musicDeps = {
-      ...listedSong(track),
-      songAvailabilityRepo: { save: async () => undefined },
-      musicSourcesRepo: {
-        findByPlatform: async () => ({
-          id: 'source-1',
-          indexOrigin: 'https://index.test',
-          externalAccountId: '7',
-          platform: 'netease',
-          enabled: true,
-          status: 'connected',
-          credentialsEncrypted: encrypted,
-        }),
-      },
-      musicIndex: { url: 'https://index.test' },
-      musicPlatforms: new Map([
-        [
-          'netease',
-          {
-            capabilities: ['download'],
-            open: () => ({
-              resolve: async () => ({
-                url: 'https://private-cdn.test/song.mp3',
-                headers: { referer: 'https://music.test/' },
-                quality: 'exhigh',
-                extension: 'mp3',
-                contentType: 'audio/mpeg',
-                contentLength: 5,
-              }),
-            }),
-          },
-        ],
-      ]),
-    } as unknown as Partial<Deps>
-    const fetch = vi.fn(async () => new Response('audio', { headers: { 'content-type': 'audio/mpeg' } }))
-    vi.stubGlobal('fetch', fetch)
-    const f = fixture('user-1', musicDeps)
-    const created = await f.create('music-track:netease:track:123')
+  it('hands the browser a file release through its own link, keeping the index link out of it [spec: indexing/http-release-to-device]', async () => {
+    const link = 'https://airindex.test/dl/flac-token'
+    const issued = await issueTorrentResourceRef(secret, 'user-1', 'airmeta:song:am-1', {
+      ...release(link),
+      title: 'Radiohead - Airbag [FLAC]',
+      protocol: 'http',
+      seeders: null,
+      downloadTarget: 'music',
+    })
+    expect(issued.sourceType).toBe('http')
+    const file = vi.fn(async () => ({
+      body: new Response('audio').body as ReadableStream<Uint8Array>,
+      contentType: 'audio/flac',
+      contentLength: 5,
+      filename: '../Radiohead - Airbag.flac',
+    }))
+    const f = fixture('user-1')
+    Object.assign(f.gateway, { file })
+    const created = await f.create(issued.resourceRef)
     expect(created.status).toBe(201)
     const source = (await created.json()) as LocalDownload
-    expect(source.kind).toBe('file')
-    if (source.kind !== 'file') throw new Error('Expected a file link')
-    expect(source.filename).toMatch(/\.mp3$/)
-    expect(JSON.stringify(source)).not.toContain('private-cdn')
+    expect(source).toMatchObject({ kind: 'file', filename: 'Radiohead - Airbag [FLAC]' })
+    expect(JSON.stringify(source)).not.toContain('airindex')
     const response = await f.request(`/downloads/${source.id}/content`)
     expect(response.status).toBe(200)
     expect(await response.text()).toBe('audio')
-    expect(response.headers.has('location')).toBe(false)
-    expect(response.headers.get('content-disposition')).toContain('.mp3')
-    expect(fetch).toHaveBeenCalledWith(
-      'https://private-cdn.test/song.mp3',
-      expect.objectContaining({ redirect: 'manual' }),
+    expect(response.headers.get('content-type')).toBe('audio/flac')
+    expect(response.headers.get('content-length')).toBe('5')
+    expect(response.headers.get('content-disposition')).toBe(
+      `attachment; filename*=UTF-8''${encodeURIComponent('.._Radiohead - Airbag.flac')}`,
     )
-    fetch.mockResolvedValueOnce(Response.redirect('https://elsewhere.test'))
-    expect((await f.request(`/downloads/${source.id}/content`)).status).toBe(502)
-    expect((await fixture('other-user', musicDeps).create('music-track:netease:track:123')).status).toBe(404)
-  })
-
-  it('answers that no music source is set up when the service has none', async () => {
-    const track = {
-      id: 'track-1',
-      mediaKey: 'airmeta:song:am-1',
-      source: { provider: 'netease', externalId: '123', mediaKey: 'netease:track:123' },
-    }
-    const f = fixture('user-1', {
-      ...listedSong(track),
-      musicSourcesRepo: { findByPlatform: async () => null },
-      musicIndex: { url: 'https://index.test' },
-      musicPlatforms: new Map([['netease', { capabilities: ['download'], open: vi.fn() }]]),
-    } as unknown as Partial<Deps>)
-    const response = await f.create('music-track:netease:track:123')
-    expect(response.status).toBe(409)
-    expect(await response.json()).toMatchObject({
-      type: expect.stringMatching(/\/problems\/music-source-not-configured$/),
-      title: 'No music source is set up',
-    })
+    expect(file).toHaveBeenCalledWith(link)
+    expect(f.gateway.torrent).not.toHaveBeenCalled()
+    expect((await fixture('other-user').create(issued.resourceRef)).status).toBe(422)
   })
 
   it('returns the exact magnet without requiring any configured downloader', async () => {

@@ -34,7 +34,7 @@ Feature: Instance
 
   @instance/settings-apply-at-once @api
   Scenario: A saved instance setting applies from the next request
-    Given an administrator who saves the mail sender, the Trakt app, music tags and the Stremio stream limit
+    Given an administrator who saves the mail sender, the Trakt app and the Stremio stream limit
     When the next request comes in
     Then it uses them, without a redeploy
 

@@ -13,7 +13,6 @@ import { AdminBar, AdminMain, adminButtonClass, adminButtonLightClass, DotLabel 
 import { BrandMark } from '@/components/app-shell/app-sidebar'
 import { dateLocale } from '@/components/requests/request-status'
 import { Input } from '@/components/ui/input'
-import { Switch } from '@/components/ui/switch'
 import { CertificateCardModal } from '@/features/license/certificate-card-modal'
 import { PendingClaim, useCloudClaim, useLicenseSync } from '@/features/license/cloud-account'
 import { useEdition } from '@/features/license/pro-gate'
@@ -363,7 +362,6 @@ function SiteSettings({ settings }: { settings: InstanceSettings }) {
       </SettingsGroup>
       <SettingsGroup id="site-integrations-heading" title={t('siteIntegrationsTitle')}>
         <TraktRow key={`${settings.trakt.clientId}:${settings.trakt.configured}`} settings={settings} />
-        <MusicTaggingRow settings={settings} />
         <StremioLimitRow settings={settings} />
       </SettingsGroup>
       <SettingsGroup id="site-downloads-heading" title={t('siteDownloadsTitle')}>
@@ -770,26 +768,6 @@ function TraktRow({ settings }: { settings: InstanceSettings }) {
             </FormActions>
           </form>
         ) : null
-      }
-    />
-  )
-}
-
-function MusicTaggingRow({ settings }: { settings: InstanceSettings }) {
-  const { t } = useTranslation()
-  const save = useSaveSetting()
-  return (
-    <SettingRow
-      title={t('musicTaggingLabel')}
-      titleFor="music-tagging"
-      description={t('musicTaggingHint')}
-      action={
-        <Switch
-          id="music-tagging"
-          checked={settings.musicAutoTagging}
-          disabled={save.isPending}
-          onCheckedChange={(musicAutoTagging) => save.mutate({ musicAutoTagging })}
-        />
       }
     />
   )

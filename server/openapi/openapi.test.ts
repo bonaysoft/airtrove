@@ -189,8 +189,7 @@ describe('resource OpenAPI contract', () => {
     expect(paths['/downloads/{downloadId}/suspension']).toHaveProperty('delete')
     expect(paths['/downloads/{downloadId}/cancellation']).toHaveProperty('put')
 
-    expect(paths['/music/tracks/{id}/content']).toHaveProperty('get')
-    expect(paths['/music/tracks/{id}/content']).toHaveProperty('head')
+    expect(paths).not.toHaveProperty('/music/tracks/{id}/content')
 
     expect(parameter(paths['/catalog/movies/{id}'].get, 'id').schema).toEqual({ type: 'integer', minimum: 1 })
     expect(parameter(paths['/catalog/series/{id}/seasons/{seasonNumber}'].get, 'seasonNumber').schema).toEqual({

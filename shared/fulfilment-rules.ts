@@ -338,7 +338,7 @@ export function judgeRelease(
     return verdict('wrong-season', tier, playable)
   }
   if (hasExcludedWord(release.title, video.excludedWords)) return verdict('excluded-word', tier, playable)
-  if (!releaseHttpLink(release) && (release.seeders ?? 0) < video.minSeeders)
+  if (!isFileRelease(release) && (release.seeders ?? 0) < video.minSeeders)
     return verdict('too-few-seeders', tier, playable)
   if (video.maxSizeGb !== null && release.size !== null) {
     const episodes = target.kind === 'tv' && isSeasonPack(release.title) ? target.episodeCount : 1
@@ -448,8 +448,12 @@ export function releaseMagnet(release: IndexerSearchItem): { uri: string; infoHa
   return null
 }
 
+export function isFileRelease(release: Pick<IndexerSearchItem, 'protocol'>): boolean {
+  return release.protocol === 'http'
+}
+
 export function releaseHttpLink(release: Pick<IndexerSearchItem, 'protocol' | 'downloadUrl'>): string | null {
-  if (release.protocol !== 'http' || !release.downloadUrl) return null
+  if (!isFileRelease(release) || !release.downloadUrl) return null
   return /^https?:\/\//i.test(release.downloadUrl) ? release.downloadUrl : null
 }
 
@@ -480,7 +484,7 @@ function judgeMusic(
   verdict: (reason: RejectionReason | null, grade: string | null) => ReleaseVerdict,
 ): ReleaseVerdict {
   const format = musicFormat(release.title)
-  if (!releaseHttpLink(release) && (release.seeders ?? 0) < rules.minSeeders) return verdict('too-few-seeders', format)
+  if (!isFileRelease(release) && (release.seeders ?? 0) < rules.minSeeders) return verdict('too-few-seeders', format)
   if (!format || !rules.formats.includes(format)) return verdict('format-not-wanted', format)
   return verdict(null, format)
 }

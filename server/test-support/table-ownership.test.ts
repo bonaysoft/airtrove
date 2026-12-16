@@ -46,8 +46,6 @@ const OWNERS: Record<string, string> = {
   jf_custom_list_items: 'shelf',
   indexers: 'acquisition',
   indexer_checks: 'acquisition',
-  music_sources: 'acquisition',
-  music_source_availabilities: 'acquisition',
   release_searches: 'acquisition',
   downloaders: 'acquisition',
   downloader_nodes: 'acquisition',

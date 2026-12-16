@@ -29,7 +29,6 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useProGate } from '@/features/license/pro-gate'
-import { MusicSourcesTab } from '@/features/music-sources'
 import { useIndexers } from '@/hooks/use-admin-queries'
 import {
   checkIndexerHealth,
@@ -87,9 +86,8 @@ export function IndexersPage() {
   const [searchParams] = useSearchParams()
   const location = useLocation()
   const tabParam = searchParams.get('tab')
-  const tab = tabParam === 'rules' || tabParam === 'sources' ? tabParam : 'list'
+  const tab = tabParam === 'rules' ? tabParam : 'list'
   const [createOpen, setCreateOpen] = useState(false)
-  const [addSourceOpen, setAddSourceOpen] = useState(false)
   const gate = useProGate()
   const openCreate = (open: boolean) => {
     if (open && !gate.allowsMore('indexers')) return
@@ -106,11 +104,6 @@ export function IndexersPage() {
               label={t('indexingTabs')}
               items={[
                 { to: location.pathname, label: t('indexingTabIndexers'), active: tab === 'list' },
-                {
-                  to: `${location.pathname}?tab=sources`,
-                  label: t('indexingTabMusicSources'),
-                  active: tab === 'sources',
-                },
                 { to: `${location.pathname}?tab=rules`, label: t('indexingTabRules'), active: tab === 'rules' },
               ]}
             />
@@ -124,23 +117,12 @@ export function IndexersPage() {
                 <Plus className="size-4" aria-hidden="true" />
                 {t('addIndexer')}
               </button>
-            ) : tab === 'sources' ? (
-              <button
-                type="button"
-                className="inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-[10px] bg-glass px-3 font-medium text-[14px] text-ink hover:bg-glass-hover"
-                onClick={() => setAddSourceOpen(true)}
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                <span className="max-sm:sr-only">{t('addMusicSource')}</span>
-              </button>
             ) : null}
           </>
         }
       />
       {tab === 'rules' ? (
         <RulesTab />
-      ) : tab === 'sources' ? (
-        <MusicSourcesTab addOpen={addSourceOpen} setAddOpen={setAddSourceOpen} />
       ) : (
         <IndexersTab createOpen={createOpen} setCreateOpen={openCreate} onProRequired={gate.explains} />
       )}

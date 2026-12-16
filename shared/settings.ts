@@ -93,8 +93,6 @@ export interface SiteSettingValues {
   site_origin: string
   mail_from: string
   trakt_app: TraktApp
-  music_auto_tagging: boolean
-  music_source_proxies: Record<string, string>
   stremio_live_stream_limit: number
   downloader_order: string[]
   storage_routing: StorageRouting
@@ -117,7 +115,6 @@ export const SECRET_SITE_SETTING_KEYS = [
   'trakt_app',
   'subtitle_translation_key',
   'cloud_registration_key',
-  'music_source_proxies',
 ] as const satisfies readonly SiteSettingKey[]
 
 const stringRecord = <T extends z.ZodType>(value: T) => z.record(z.string(), value)
@@ -127,8 +124,6 @@ export const siteSettingSchemas: { [K in SiteSettingKey]: z.ZodType<SiteSettingV
   site_origin: z.string().min(1),
   mail_from: z.string().min(1),
   trakt_app: z.object({ clientId: z.string().min(1), clientSecret: z.string().min(1) }),
-  music_auto_tagging: z.boolean(),
-  music_source_proxies: stringRecord(z.string().min(1)),
   stremio_live_stream_limit: z.number().int().min(1).max(MAX_STREMIO_LIVE_STREAM_LIMIT),
   downloader_order: z.array(z.string()),
   storage_routing: z

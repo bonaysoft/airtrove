@@ -1,12 +1,13 @@
 import { zValidator } from '@hono/zod-validator'
 import { problem, requireAdminMiddleware, setPageLinks } from '@server/kernel/http'
-import { getNodeTask, listNodeTasks, publicDownloadError, type TaskRequests } from '@server/modules/acquisition'
+import { getNodeTask, listNodeTasks, publicDownloadError, type TaskViews } from '@server/modules/acquisition'
 import { releaseGrade } from '@server/modules/requests'
 import { DOWNLOAD_TASK_GROUPS } from '@shared/download-task-groups'
 import type { AdminDownloadTask } from '@shared/types/acquisition'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Deps } from '../usecases/deps'
+import { downloadWorks } from '../usecases/download-works'
 import type { ViewsEnv } from './env'
 
 const listQuerySchema = z.object({
@@ -23,7 +24,7 @@ export function registerNodeTaskRoutes(routes: Hono<ViewsEnv>) {
   routes.get('/node-tasks', requireAdminMiddleware, zValidator('query', listQuerySchema), async (c) => {
     const deps = c.get('deps')
     const query = c.req.valid('query')
-    const page = await listNodeTasks(deps, taskRequests(deps), query)
+    const page = await listNodeTasks(deps, taskViews(deps), query)
     const filter = Object.entries({
       group: query.group,
       downloaderId: query.downloaderId,
@@ -40,14 +41,18 @@ export function registerNodeTaskRoutes(routes: Hono<ViewsEnv>) {
 
   routes.get('/node-tasks/:downloadId', requireAdminMiddleware, zValidator('param', paramsSchema), async (c) => {
     const deps = c.get('deps')
-    const task = await getNodeTask(deps, taskRequests(deps), c.req.valid('param').downloadId)
+    const task = await getNodeTask(deps, taskViews(deps), c.req.valid('param').downloadId)
     if (!task) return problem(c, 404, 'not-found', 'Download not found')
     return c.json(redacted(task))
   })
 }
 
-function taskRequests(deps: Deps): TaskRequests {
-  return { listByDownloads: (downloadIds) => deps.requestsRepo.listByDownloads(downloadIds), releaseGrade }
+function taskViews(deps: Deps): TaskViews {
+  return {
+    listByDownloads: (downloadIds) => deps.requestsRepo.listByDownloads(downloadIds),
+    releaseGrade,
+    worksOf: (downloads) => downloadWorks(deps, downloads),
+  }
 }
 
 function redacted<T extends AdminDownloadTask>(task: T): T {

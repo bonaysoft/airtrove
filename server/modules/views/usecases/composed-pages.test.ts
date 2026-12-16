@@ -5,7 +5,7 @@ import {
   createMemorySubscriptionsRepo,
   subscriptionRecord,
 } from '@server/modules/subscriptions/testing'
-import { memoryPlaylists, memorySongAvailability, memorySongs } from '@server/test-support/memory-music'
+import { memoryPlaylists, memorySongs } from '@server/test-support/memory-music'
 import { describe, expect, it, vi } from 'vitest'
 import { listOpenBookRequests, readPlaylistPage } from './composed-pages'
 import type { Deps } from './deps'
@@ -33,45 +33,30 @@ function createDeps(requests: Array<{ id: string; mediaKey: string; status: stri
     }),
   ])
   const subscriptions = createMemorySubscriptionsRepo()
-  const availability = memorySongAvailability()
   const deps = {
     songsRepo: songs.repo,
     playlistsRepo: playlists.repo,
     connectorsRepo: connectors,
     subscriptionsRepo: subscriptions,
-    songAvailabilityRepo: availability.repo,
-    musicSourcesRepo: {
-      findByPlatform: async (platform: string) => (platform === 'netease' ? { id: 'source-1' } : null),
-    },
     requestsRepo: {
       listForRequester: async (_userId: string, keys: string[]) =>
         requests.filter((request) => keys.includes(request.mediaKey)),
     },
   } as unknown as Deps
-  return { deps, songs, playlists, subscriptions, availability }
+  return { deps, songs, playlists, subscriptions }
 }
 
 const recording = 'musicbrainz:recording:6c1f2e0a-0000-4000-8000-000000000001'
 const album = 'musicbrainz:release-group:6c1f2e0a-0000-4000-8000-000000000002'
 
 describe('a playlist page', () => {
-  it('reads a synced playlist in one answer: each song with its request and source answer, and where it syncs from', async () => {
-    const { deps, songs, playlists, subscriptions, availability } = createDeps([
+  it('reads a synced playlist in one answer: each song with its request, and where it syncs from', async () => {
+    const { deps, songs, playlists, subscriptions } = createDeps([
       { id: 'request-1', mediaKey: recording, status: 'pending' },
     ])
     const matched = songs.add({ provider: 'netease', externalId: '1', title: 'Matched' })
     await songs.repo.identify(matched.id, { songKey: recording, albumKey: album }, 1)
     const unmatched = songs.add({ provider: 'netease', externalId: '2', title: 'Unmatched' })
-    await availability.repo.save('source-1', [
-      {
-        itemId: unmatched.id,
-        status: 'unavailable',
-        reason: 'membership_required',
-        providerCode: '-10',
-        providerDetails: {},
-        checkedAt: 5,
-      },
-    ])
     const list = await playlists.repo.create({
       ownerUserId: 'user-1',
       name: 'Road trip',
@@ -92,12 +77,10 @@ describe('a playlist page', () => {
 
     expect(page.source).toEqual({ provider: 'netease', ownerName: 'Me', lastSyncedAt: '2026-12-01T00:00:00.000Z' })
     expect(
-      page.entries.map((entry) =>
-        entry.kind === 'track' ? [entry.title, entry.identity, entry.request, entry.availability] : entry,
-      ),
+      page.entries.map((entry) => (entry.kind === 'track' ? [entry.title, entry.identity, entry.request] : entry)),
     ).toEqual([
-      ['Matched', 'matched', { id: 'request-1', stage: 'pending' }, { status: 'unknown', reason: null }],
-      ['Unmatched', 'pending', null, { status: 'unavailable', reason: 'membership_required' }],
+      ['Matched', 'matched', { id: 'request-1', stage: 'pending' }],
+      ['Unmatched', 'pending', null],
     ])
   })
 

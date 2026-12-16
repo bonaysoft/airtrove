@@ -11,9 +11,7 @@ export async function requestItem(deps: Deps, actor: RequestActor, input: Create
 
 async function playlistRequestTarget(deps: Deps, actor: RequestActor, input: CreateRequestInput) {
   const ref = parseMediaKey(input.mediaKey)
-  if (ref?.resourceType !== 'track' || !deps.musicPlatforms.get(ref.provider)?.capabilities.includes('profiles')) {
-    return input
-  }
+  if (ref?.resourceType !== 'track') return input
   const song = await deps.songsRepo.findByMediaKey(input.mediaKey)
   if (!song || !(await isSongKeptBy(deps, actor.userId, song.id))) {
     throw new RequestItemInvalidError('This track is not in your music lists.')

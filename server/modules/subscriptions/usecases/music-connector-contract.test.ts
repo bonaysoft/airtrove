@@ -1,7 +1,7 @@
 import type { Env } from '@server/env'
-import type { MusicPlatform } from '@server/modules/acquisition'
-import { memoryPlaylists, memorySongAvailability, memorySongs } from '@server/test-support/memory-music'
+import { memoryPlaylists, memorySongs } from '@server/test-support/memory-music'
 import { describe, expect, it, vi } from 'vitest'
+import type { MusicProfileSource } from '../ports'
 import {
   connectorRecord,
   createMemoryConnectorsRepo,
@@ -15,7 +15,7 @@ import { checkSubscription } from './subscription-check'
 vi.mock('./subscription-check', () => ({ checkSubscription: vi.fn(async () => undefined) }))
 
 describe('music connector contract', () => {
-  it('synchronizes a second provider through the registry without provider-specific branches', async () => {
+  it('synchronizes a second provider through its profile source without provider-specific branches', async () => {
     const secret = 'fake-provider-secret-at-least-32-characters'
     const connector = connectorRecord({
       id: 'connector-fake',
@@ -39,57 +39,41 @@ describe('music connector contract', () => {
         title: 'Playlist',
       }),
     )
-    const platform = {
-      id: 'fake-music',
-      capabilities: ['profiles', 'download'],
-
-      open: (credentials: unknown) => {
-        expect(credentials).toBeNull()
-        return {
-          findProfile: async (input: string) => [{ externalAccountId: input, displayName: 'Fake', avatarUrl: null }],
-          listPlaylists: async (profileId: string) => {
-            expect(profileId).toBe('account-1')
-            return [
-              {
-                externalId: 'playlist-1',
-                title: 'Playlist',
-                description: null,
-                coverUrl: null,
-                ownerName: null,
-                trackCount: 1,
-                remoteUpdatedAt: null,
-              },
-            ]
+    const source: MusicProfileSource = {
+      findProfile: async (input: string) => [{ externalAccountId: input, displayName: 'Fake', avatarUrl: null }],
+      listPlaylists: async (profileId: string) => {
+        expect(profileId).toBe('account-1')
+        return [
+          {
+            externalId: 'playlist-1',
+            title: 'Playlist',
+            description: null,
+            coverUrl: null,
+            ownerName: null,
+            trackCount: 1,
+            remoteUpdatedAt: null,
           },
-          listTracks: async () => [
-            {
-              provider: 'fake-music',
-              externalId: 'track-1',
-              mediaKey: 'fake-music:track:track-1',
-              title: 'Track',
-              artists: ['Artist'],
-              release: null,
-              coverUrl: null,
-              durationMs: null,
-              isrcs: [],
-            },
-          ],
-          getReleases: async () => [],
-          checkTrackAvailability: async () => ({ results: new Map(), interrupted: null }),
-          resolve: async () => {
-            throw new Error('Not used by sync.')
-          },
-        }
+        ]
       },
-    } as never as MusicPlatform
+      listTracks: async () => [
+        {
+          provider: 'fake-music',
+          externalId: 'track-1',
+          title: 'Track',
+          artists: ['Artist'],
+          release: null,
+          coverUrl: null,
+          durationMs: null,
+        },
+      ],
+      getReleases: async () => [],
+    }
     const deps = {
       connectorsRepo: connectors,
       subscriptionsRepo: subscriptions,
-      musicPlatforms: new Map([['fake-music', platform]]),
+      musicProfileSources: new Map([['fake-music', source]]),
       songsRepo: songs.repo,
       playlistsRepo: lists.repo,
-      songAvailabilityRepo: memorySongAvailability().repo,
-      musicSourcesRepo: { findByPlatform: async () => null },
     } as never as Deps
 
     await expect(

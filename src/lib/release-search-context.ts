@@ -2,8 +2,8 @@ import type { FulfilmentTarget } from '@shared/fulfilment-rules'
 import type { ReleaseMatchCriteria, ResourceDownloadSearchInput } from '@shared/indexer-search'
 import { uniqueStrings } from '@shared/indexer-search'
 import { seasonSearchToken } from '@shared/release-season'
-import type { DownloadSearchTarget } from '@shared/types/acquisition'
-import type { BookDetails, MediaDetails, MusicAlbumDetails } from '@shared/types/metadata'
+import type { DownloadSearchTarget, DownloadWorkLabel } from '@shared/types/acquisition'
+import type { BookDetails, MediaDetails, MusicAlbumDetails, MusicRecordingDetails } from '@shared/types/metadata'
 import type { ReleaseSearchMedia } from '@/components/release-search-dialog'
 
 export type ReleaseSearchContext =
@@ -167,6 +167,61 @@ export function getMusicReleaseSearchContext(
   }
 }
 
+export interface SongReleaseSearchSubject {
+  mediaKey: string
+  title: string
+  artists: string[]
+  coverUrl: string | null
+}
+
+export function songReleaseSubject(recording: MusicRecordingDetails): SongReleaseSearchSubject {
+  const cover = recording.album?.coverArt
+  return {
+    mediaKey: recording.mediaKey,
+    title: recording.title,
+    artists: recording.artists.map((artist) => artist.name),
+    coverUrl: cover ? (cover.frontThumbnailUrl ?? cover.frontUrl) : null,
+  }
+}
+
+export function getSongReleaseSearchContext(song: SongReleaseSearchSubject): ReleaseSearchContext {
+  const artists = uniqueStrings(song.artists.filter(Boolean))
+  const query = [artists[0], song.title].filter(Boolean).join(' ')
+  const item: ReleaseSearchMedia = {
+    id: 0,
+    kind: 'movie',
+    title: song.title,
+    originalTitle: song.title,
+    overview: artists.join(', '),
+    posterUrl: song.coverUrl,
+    backdropUrl: null,
+    releaseYear: null,
+    rating: null,
+    genres: [],
+    downloadCategory: 'media:music',
+  }
+  const input: ResourceReleaseSearchInput = {
+    target: 'music',
+    ...(song.mediaKey ? { mediaKey: song.mediaKey } : {}),
+    query,
+    item,
+    title: song.title,
+    aliases: [],
+    creators: artists,
+    year: null,
+    formats: ['flac', 'mp3', 'lossless'],
+    narrator: null,
+  }
+  const context = {
+    mode: 'resource' as const,
+    media: item,
+    displayQuery: query,
+    search: input,
+    fulfilmentTarget: { kind: 'music' } satisfies FulfilmentTarget,
+  }
+  return { ...context, fingerprint: getSearchFingerprint(context) }
+}
+
 function mediaFulfilmentTarget(media: MediaDetails, search: MediaReleaseSearchInput): FulfilmentTarget {
   const kind: 'movie' | 'tv' = search.kind === 'tv' ? 'tv' : 'movie'
   const seasonNumber = search.seasonNumber ?? null
@@ -242,4 +297,11 @@ function toMusicReleaseMedia(album: MusicAlbumDetails): ReleaseSearchMedia {
 function normalizeImdbId(value: string | null): string | undefined {
   if (!value) return undefined
   return /^tt\d+$/i.test(value) ? value.toLowerCase() : undefined
+}
+
+export function downloadWorkLabel(context: ReleaseSearchContext): DownloadWorkLabel {
+  const { media } = context
+  return context.mode === 'resource'
+    ? { title: context.search.title || media.title, creators: context.search.creators ?? [], imageUrl: media.posterUrl }
+    : { title: media.title, creators: [], imageUrl: media.posterUrl }
 }

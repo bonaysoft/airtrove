@@ -23,7 +23,7 @@ export function isDownloadFinished(status: DownloadStatus): boolean {
   return (FINISHED_DOWNLOAD_STATUSES as readonly DownloadStatus[]).includes(status)
 }
 
-export const DOWNLOAD_RESOURCE_KINDS = ['release', 'music_track'] as const
+export const DOWNLOAD_RESOURCE_KINDS = ['release'] as const
 export type DownloadResourceKind = (typeof DOWNLOAD_RESOURCE_KINDS)[number]
 
 export const DOWNLOAD_STAGES = ['downloading', 'uploading'] as const

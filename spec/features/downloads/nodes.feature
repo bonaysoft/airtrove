@@ -71,7 +71,7 @@ Feature: Download nodes
 
   @downloads/nodes/web-download-named-by-its-link @unit
   Scenario: A web download is named by the link it was given, even through a redirect
-    Given a web download whose link redirects to a CDN, as a song from a music source does
+    Given a web download whose link redirects to a CDN, as the link of a song an indexer serves as a file may
     When a node downloads it
     Then the file it holds has the name and format the link gave, such as the song's name with the audio's own format
     And the CDN's path and extension do not become the file's name

@@ -98,7 +98,7 @@ export function registerConnectorRoutes(routes: Hono<SubscriptionsEnv>) {
       const item =
         input.kind === 'douban'
           ? await saveDoubanConnector(c.get('deps'), c.get('user').id, input as z.infer<typeof doubanConnectorSchema>)
-          : await linkMusicProfile(c.get('deps'), c.env, c.get('user').id, input)
+          : await linkMusicProfile(c.get('deps'), c.get('user').id, input)
       c.header('Location', new URL(`/api/connectors/${item.id}`, c.req.url).toString())
       return c.json(item, 201)
     } catch (error) {
@@ -109,7 +109,7 @@ export function registerConnectorRoutes(routes: Hono<SubscriptionsEnv>) {
   routes.get('/music-profiles', zValidator('query', musicProfileQuerySchema), async (c) => {
     const { platform, q } = c.req.valid('query')
     try {
-      return c.json(boundedCollection(await findMusicProfiles(c.get('deps'), c.env, platform, q)))
+      return c.json(boundedCollection(await findMusicProfiles(c.get('deps'), platform, q)))
     } catch (error) {
       return musicProfileProblem(c, error)
     }

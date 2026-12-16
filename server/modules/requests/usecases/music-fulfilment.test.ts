@@ -334,7 +334,6 @@ describe('albums no indexer lists whole [spec: music/get/album-song-by-song]', (
     expect(fillingSongBySong([])).toBe(false)
     expect(fillingSongBySong([download('release', 'running')])).toBe(false)
     expect(fillingSongBySong([download('release', 'failed', { songKey: SONG })])).toBe(true)
-    expect(fillingSongBySong([download('music_track', 'failed')])).toBe(true)
     expect(fillingSongBySong([download('release', 'completed')])).toBe(true)
   })
 })

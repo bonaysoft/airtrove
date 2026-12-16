@@ -7,10 +7,7 @@ import {
   ResourceUpstreamError,
   StaleWriteError,
 } from '@server/kernel/errors'
-import { isAdministrator, problem, setPageLinks } from '@server/kernel/http'
-import { titleCards } from '@server/modules/library'
-import { DOWNLOAD_STATUSES } from '@shared/downloads'
-import { parseTmdbMediaKey } from '@shared/media-key'
+import { isAdministrator, problem } from '@server/kernel/http'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { type DownloadRecord, RequestRefusedDownloadError } from '../ports'
@@ -20,7 +17,6 @@ import {
   createDownload,
   deleteDownload,
   getDownload,
-  listDownloads,
   managingUserId,
   pausable,
   resumeDownload,
@@ -29,10 +25,8 @@ import {
 } from '../usecases/downloads'
 import { isLocalDownloadId, readLocalDownloadTicket } from '../usecases/local-download-ticket'
 import { localDownloadSecret, prepareLocalDownload } from '../usecases/local-downloads'
-import { MusicDownloadError } from '../usecases/music-downloads'
 import type { AcquisitionEnv } from './env'
 import { localDownloadError, localDownloadRepresentation } from './local-downloads'
-import { musicDownloadProblem } from './music-downloads'
 
 const retryBodySchema = z.object({ downloaderId: z.string().uuid().optional() })
 
@@ -41,48 +35,17 @@ const createSchema = z
     resourceRef: z.string().trim().min(1).max(8_000),
     downloaderId: z.string().uuid().optional(),
     storageId: z.string().uuid().optional(),
+    work: z
+      .object({
+        title: z.string().trim().min(1).max(300),
+        creators: z.array(z.string().trim().min(1).max(200)).max(20),
+        imageUrl: z.string().url().max(2_000).nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
-const listSchema = z.object({
-  status: z.enum(DOWNLOAD_STATUSES).optional(),
-  page: z.coerce.number().int().positive().default(1),
-  pageSize: z.coerce.number().int().min(1).max(50).default(20),
-  include: z.literal('media').optional(),
-  language: z.string().trim().min(2).optional(),
-})
-
 export function registerDownloadRoutes(routes: Hono<AcquisitionEnv>) {
-  routes.get('/downloads', async (c) => {
-    const parsed = listSchema.safeParse(c.req.query())
-    if (!parsed.success) return problem(c, 422, 'validation-error', 'Request validation failed')
-    const { include, language: _language, ...pagination } = parsed.data
-    const userId = c.get('principal').userId
-    const deps = c.get('deps')
-    const result = await listDownloads(deps, userId, pagination)
-    const titles =
-      include === 'media'
-        ? result.items.flatMap((item) => {
-            const title = parseTmdbMediaKey(item.resourceKey)
-            return title ? [title] : []
-          })
-        : []
-    const cards = await titleCards(deps, titles)
-    setPageLinks(c, parsed.data, result.total)
-    return c.json({
-      items: await Promise.all(
-        result.items.map(async (item) => {
-          const media = cards.get(item.resourceKey)
-          return { ...(await representation(c, item)), ...(media && { media }) }
-        }),
-      ),
-      pagination: {
-        ...pagination,
-        totalItems: result.total,
-        totalPages: Math.ceil(result.total / parsed.data.pageSize),
-      },
-    })
-  })
-
   routes.post('/downloads', async (c) => {
     const parsed = createSchema.safeParse(await safeJson(c))
     if (!parsed.success) return problem(c, 422, 'validation-error', 'Request validation failed')
@@ -319,6 +282,10 @@ function cancellationRepresentation(c: Context<AcquisitionEnv>, item: DownloadRe
   }
 }
 
+export function downloadRepresentation(c: Context, item: DownloadRecord) {
+  return representation(c as Context<AcquisitionEnv>, item)
+}
+
 export async function createdDownload(c: Context, item: DownloadRecord): Promise<Response> {
   const context = c as Context<AcquisitionEnv>
   context.header('Location', `${requestOrigin(context)}/api/downloads/${item.id}`)
@@ -332,7 +299,6 @@ export function downloadProblem(c: Context, error: unknown): Response {
 }
 
 function resourceError(c: Context<AcquisitionEnv>, error: unknown): Response {
-  if (error instanceof MusicDownloadError) return musicDownloadProblem(c, error)
   if (error instanceof InvalidDownloadResourceRefError)
     return problem(c, 422, 'invalid-resource-ref', 'The download resource reference is invalid', error.message)
   if (error instanceof IdempotencyConflictError)

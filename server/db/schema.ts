@@ -11,7 +11,6 @@ import {
   DOWNLOADER_KINDS,
   INDEXER_CHECK_KINDS,
   INDEXER_KINDS,
-  MUSIC_SOURCE_STATUSES,
 } from '@shared/types/acquisition'
 import { HEALTH_STATUSES } from '@shared/types/common'
 import { APP_PASSWORD_KINDS } from '@shared/types/identity'
@@ -39,7 +38,7 @@ import {
 } from '@shared/types/notifications'
 import { HOSTED_ATTACHMENT_STATUSES, HOSTED_QUEUE_REASONS } from '@shared/types/platform'
 import { REQUEST_FULFILMENT_STATES, REQUEST_STATUSES } from '@shared/types/requests'
-import { BOOK_ANNOTATION_COLORS, MUSIC_AVAILABILITY_REASONS, MUSIC_DOWNLOAD_STATUSES } from '@shared/types/shelf'
+import { BOOK_ANNOTATION_COLORS } from '@shared/types/shelf'
 import { STORAGE_KINDS } from '@shared/types/storage'
 import type { ConnectorPlaylist, SubscriptionCheckResult } from '@shared/types/subscriptions'
 import {
@@ -603,63 +602,6 @@ export const connectorLoginAttempts = sqliteTable(
     check('connector_login_attempts_purpose_check', oneOf(table.purpose, CONNECTOR_LOGIN_PURPOSES)),
     check('connector_login_attempts_status_check', oneOf(table.status, CONNECTOR_LOGIN_STATUSES)),
     index('connector_login_attempts_user_idx').on(table.userId),
-  ],
-)
-
-export const musicSources = sqliteTable(
-  'music_sources',
-  {
-    id: text('id').primaryKey(),
-    platform: text('platform').notNull(),
-    externalAccountId: text('external_account_id').notNull(),
-    displayName: text('display_name').notNull().default(''),
-    avatarUrl: text('avatar_url'),
-    credentialsEncrypted: text('credentials_encrypted').notNull(),
-    indexOrigin: text('index_origin'),
-    status: text('status', { enum: MUSIC_SOURCE_STATUSES }).notNull().default('connected'),
-    isEnabled: integer('is_enabled', { mode: 'boolean' }).notNull().default(true),
-    priority: integer('priority').notNull().default(1),
-    healthMessage: text('health_message'),
-    healthCheckedAt: integer('health_checked_at'),
-    createdAt: integer('created_at').notNull(),
-    updatedAt: integer('updated_at').notNull(),
-    deletedAt: integer('deleted_at'),
-  },
-  (table) => [
-    uniqueIndex('music_sources_platform_live_idx').on(table.platform).where(sql`${table.deletedAt} IS NULL`),
-    check('music_sources_status_check', oneOf(table.status, MUSIC_SOURCE_STATUSES)),
-  ],
-)
-
-export const musicSourceAvailabilities = sqliteTable(
-  'music_source_availabilities',
-  {
-    id: text('id').primaryKey(),
-    musicSourceId: text('music_source_id')
-      .notNull()
-      .references(() => musicSources.id, { onDelete: 'cascade' }),
-    itemId: text('item_id')
-      .notNull()
-      .references(() => jfMediaItems.id, { onDelete: 'cascade' }),
-    status: text('status', { enum: MUSIC_DOWNLOAD_STATUSES }).notNull(),
-    reason: text('reason', { enum: MUSIC_AVAILABILITY_REASONS }),
-    providerCode: text('provider_code'),
-    providerDetailsJson: text('provider_details_json').notNull().default('{}'),
-    checkedAt: integer('checked_at'),
-    createdAt: integer('created_at').notNull(),
-    updatedAt: integer('updated_at').notNull(),
-    deletedAt: integer('deleted_at'),
-  },
-  (table) => [
-    check('music_source_availabilities_status_check', oneOf(table.status, MUSIC_DOWNLOAD_STATUSES)),
-    check(
-      'music_source_availabilities_reason_check',
-      sql`${table.reason} IS NULL OR ${oneOf(table.reason, MUSIC_AVAILABILITY_REASONS)}`,
-    ),
-    uniqueIndex('music_source_availabilities_source_item_live_idx')
-      .on(table.musicSourceId, table.itemId)
-      .where(sql`${table.deletedAt} IS NULL`),
-    index('music_source_availabilities_item_idx').on(table.itemId),
   ],
 )
 

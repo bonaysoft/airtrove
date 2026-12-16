@@ -260,7 +260,6 @@ describe('a playlist', () => {
 })
 
 describe('a playlist of songs', () => {
-  const AVAILABLE = { status: 'available' as const, reason: null }
   const STREAM = 'https://app.test/api/file.mp3'
   const RELEASE = 'airmeta:album:mb-1a2b3c4d-0000-4000-8000-000000000001'
 
@@ -303,7 +302,6 @@ describe('a playlist of songs', () => {
     held: true,
     identity: 'matched' as const,
     request: null,
-    availability: AVAILABLE,
     ...(index === 100 ? {} : {}),
   }))
 
@@ -447,7 +445,6 @@ describe('a playlist of songs', () => {
           held: false,
           identity: 'not_found',
           request: null,
-          availability: AVAILABLE,
         },
       ],
     }
@@ -497,23 +494,13 @@ describe('a playlist of songs', () => {
     await waitFor(() => expect(asked).toEqual([{ mediaKey: 'netease:track:1' }]))
   })
 
-  it('downloads a song through the music source [spec: music/get/playlist-song-from-source]', async () => {
-    const asked: unknown[] = []
+  it('offers no download of a song of its own on a playlist, only its request [spec: music/get/no-song-device-download]', async () => {
     playlist = { ...playlist, entries: [{ ...songs[0], held: false }] }
-    server.use(
-      http.post('/api/downloads', async ({ request }) => {
-        asked.push(await request.json())
-        return HttpResponse.json(
-          { id: 'local-1', kind: 'file', href: '/api/downloads/local-1/content', filename: 'a.mp3', links: {} },
-          { status: 201 },
-        )
-      }),
-    )
-    renderApp('/playlists/pl-m', { role: 'user' })
+    renderApp('/playlists/pl-m', { role: 'admin' })
 
-    const download = await screen.findByRole('button', { name: 'Download locally' })
-    await waitFor(() => expect(download).toBeEnabled())
-    fireEvent.click(download)
-    await waitFor(() => expect(asked).toEqual([{ resourceRef: `music-track:${R1}` }]))
+    const row = within((await screen.findByText('Airbag')).closest('li') as HTMLElement)
+    expect(row.getByRole('button', { name: 'Request' })).toBeInTheDocument()
+    expect(row.queryByRole('button', { name: 'Download locally' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Download locally' })).toBeNull()
   })
 })

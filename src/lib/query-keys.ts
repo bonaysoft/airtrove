@@ -94,7 +94,6 @@ export const queryKeys = {
     continueWatching: (limit: number, language: string) => ['playback', 'continue-watching', limit, language] as const,
   },
   indexers: ['indexers'] as const,
-  musicSources: ['music-sources'] as const,
   mediaSources: ['media-sources'] as const,
   metadata: {
     addons: ['metadata', 'addons'] as const,

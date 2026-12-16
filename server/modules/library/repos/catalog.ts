@@ -281,17 +281,18 @@ export function createLibraryCatalog(db: Db, storage?: StorageRegistry): Library
 
 async function itemViews(db: Db, ids: readonly string[]): Promise<Map<string, CatalogItemView>> {
   const items = await itemsById(db, ids)
-  const seriesIds = [...items.values()].flatMap((item) =>
-    item.type === 'Season' && item.parentId ? [item.parentId] : [],
+  const parentIds = [...items.values()].flatMap((item) =>
+    (item.type === 'Season' || item.type === 'Audio') && item.parentId ? [item.parentId] : [],
   )
-  const series = await itemsById(db, seriesIds)
-  const externalIds = await externalIdsOf(db, [...items.keys(), ...series.keys()])
+  const parents = await itemsById(db, parentIds)
+  const externalIds = await externalIdsOf(db, [...items.keys(), ...parentIds])
   const views = new Map<string, CatalogItemView>()
   for (const item of items.values()) {
-    const show = item.type === 'Season' && item.parentId ? series.get(item.parentId) : undefined
+    const parent = item.parentId ? parents.get(item.parentId) : undefined
+    const show = item.type === 'Season' ? parent : undefined
     const top = show ?? item
     const details = item.details ?? {}
-    const poster = details.posterPath ?? show?.details?.posterPath ?? null
+    const poster = details.posterPath ?? parent?.details?.posterPath ?? null
     views.set(item.id, {
       id: item.id,
       type: item.type as CatalogItemType,
@@ -300,7 +301,7 @@ async function itemViews(db: Db, ids: readonly string[]): Promise<Map<string, Ca
       title: top.title,
       year: item.year !== null ? String(item.year) : top.year !== null ? String(top.year) : null,
       imageUrl: poster ? imageUrl(poster) : null,
-      creators: details.creators ?? [],
+      creators: details.creators ?? parent?.details?.creators ?? [],
     })
   }
   return views

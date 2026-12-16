@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import i18n from '@/i18n'
 import { globalSearchHandler } from '@/test/global-search'
 import { server } from '@/test/msw'
+import { fileRelease } from '@/test/releases'
 import { renderApp } from '@/test/render-app'
 
 type Role = 'admin' | 'user'
@@ -437,24 +438,57 @@ describe('requests', () => {
     }
   })
 
-  it('offers no release search for a request the music sources fetch instead', async () => {
+  it('an administrator searches the indexers by hand for a song request, as for any request [spec: music/get/song-release-search]', async () => {
+    const songKey = 'airmeta:song:01a27b53-b461-7caa-a89c-92572d2c3d23'
     serveRequests([
       requestFixture({
         id: 'request-song',
         kind: 'music',
-        mediaKey: 'musicbrainz:recording:11111111-1111-1111-1111-111111111111',
+        mediaKey: songKey,
         title: 'Paranoid Android',
         status: 'approved',
         stage: 'waiting',
         fulfilmentMessage: 'no-release',
       }),
     ]).as('admin')
+    const searched: URLSearchParams[] = []
+    server.use(
+      http.get('/api/catalog/recordings/:key', ({ params }) =>
+        HttpResponse.json({
+          mediaKey: params.key,
+          idAliases: [],
+          externalIds: [],
+          title: 'Paranoid Android',
+          artists: [{ id: null, name: 'Radiohead', joinPhrase: '' }],
+          durationMs: 387000,
+          isrcs: [],
+          albumEditions: [],
+          album: null,
+          links: {},
+        }),
+      ),
+      http.get('/api/fulfilment-rules', () => HttpResponse.json(DEFAULT_FULFILMENT_RULES)),
+      http.get('/api/storages', () =>
+        HttpResponse.json({ items: [storage()], pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } }),
+      ),
+      http.get('/api/torrents', ({ request }) => {
+        searched.push(new URL(request.url).searchParams)
+        return HttpResponse.json({
+          items: [fileRelease('Radiohead - Paranoid Android [FLAC]')],
+          pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
+        })
+      }),
+    )
     renderApp('/admin/requests?tab=attention', { role: 'admin' })
 
     const table = await screen.findByRole('table')
     const row = await within(table).findByRole('row', { name: 'Paranoid Android' })
-    expect(within(row).queryByRole('button', { name: 'Search by hand' })).toBeNull()
-    expect(within(row).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    fireEvent.click(within(row).getByRole('button', { name: 'Search by hand' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Paranoid Android' })
+    expect(await within(dialog).findByText('Radiohead - Paranoid Android [FLAC]')).toBeInTheDocument()
+    expect(searched[0]?.get('q')).toBe('Radiohead Paranoid Android')
+    expect(searched[0]?.get('target')).toBe('music')
+    expect(searched[0]?.get('mediaKey')).toBe(songKey)
   })
 
   it('says so and closes when the work cannot be read for a manual search', async () => {

@@ -1,34 +1,9 @@
 import type { DownloadStatus } from '../downloads'
-import type { MediaSearchItem } from './metadata'
 import type { HostedAttachment, HostedQueueReason } from './platform'
 import type { DownloadUploadPartGrant } from './storage'
 
-export type ConnectorCapability = 'library.import' | 'music.playlists.read' | 'music.tracks.download'
+export type ConnectorCapability = 'library.import' | 'music.playlists.read'
 export type ConnectorAuthMode = string
-
-export const MUSIC_SOURCE_STATUSES = ['connected', 'reauth_required', 'error'] as const
-export type MusicSourceStatus = (typeof MUSIC_SOURCE_STATUSES)[number]
-
-export interface MusicSourceSummary {
-  id: string
-  platform: string
-  externalAccountId: string
-  displayName: string
-  avatarUrl: string | null
-  status: MusicSourceStatus
-  enabled: boolean
-  priority: number
-  healthMessage: string | null
-  healthCheckedAt: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-export interface MusicSourceHealthCheck {
-  status: MusicSourceStatus
-  message: string | null
-  checkedAt: string
-}
 
 export interface ConnectorAuthField {
   name: string
@@ -63,8 +38,6 @@ export type ConnectorAuthChallenge =
       interval: number
       expiresAt: string
     }
-
-export type MusicDownloadQuality = 'standard' | 'exhigh' | 'lossless' | 'hires'
 
 export type DownloadSearchTarget = 'music' | 'ebook' | 'audiobook'
 
@@ -111,7 +84,7 @@ export interface Torrent {
     warnings: Array<'lowQualitySource' | 'screenerSource'>
   }
   availability: {
-    tier: 'high' | 'medium' | 'low' | 'none' | 'unknown'
+    tier: 'direct' | 'high' | 'medium' | 'low' | 'none' | 'unknown'
   }
   links: {
     self: string
@@ -127,7 +100,7 @@ export interface TorrentFull extends Torrent {
   seeders: number | null
   leechers: number | null
   files: number | null
-  sourceType: 'magnet' | 'torrent_url'
+  sourceType: DownloadSourceType
   infoUrl: string | null
   categories: string[]
   categoryIds: number[]
@@ -401,8 +374,30 @@ export interface DownloadTaskPage {
   pageSize: number
 }
 
+export const DOWNLOAD_WORK_KINDS = ['film', 'series', 'episode', 'book', 'album', 'song'] as const
+export type DownloadWorkKind = (typeof DOWNLOAD_WORK_KINDS)[number]
+
+export interface DownloadWorkLabel {
+  title: string
+  creators: string[]
+  imageUrl: string | null
+}
+
+export interface DownloadWork {
+  kind: DownloadWorkKind
+  mediaKey: string
+  title: string
+  creators: string[]
+  year: string | null
+  imageUrl: string | null
+  backdropUrl: string | null
+  overview: string | null
+  seasonNumber: number | null
+  episodeNumber: number | null
+}
+
 export interface DownloadSummary extends Omit<DownloadTaskSummary, 'sourceUri' | 'downloaderKind'> {
-  media?: MediaSearchItem
+  work?: DownloadWork
   downloaderKind: DownloaderKind | null
   queueReason?: HostedQueueReason
   managementSupported: boolean
@@ -410,7 +405,7 @@ export interface DownloadSummary extends Omit<DownloadTaskSummary, 'sourceUri' |
   submissionRecoverySupported: boolean
   pollingRequired: boolean
   resourceKey: string
-  resourceKind: 'search_result' | 'music_track'
+  resourceKind: 'search_result'
   leftOutFiles: LeftOutFile[]
 }
 
@@ -452,7 +447,7 @@ export interface AdminDownloadTask {
   status: DownloadTaskStatus
   stage: 'downloading' | 'uploading' | null
   name: string
-  resourceKind: 'release' | 'music_track'
+  resourceKind: 'release'
   resourceKey: string
   downloaderId: string
   downloaderName: string
@@ -466,7 +461,7 @@ export interface AdminDownloadTask {
     indexer: string | null
     grade: string | null
   } | null
-  media: { title: string; year: string | null; imageUrl: string | null; seasonNumber: number | null } | null
+  work: DownloadWork | null
   infoHash: string | null
   totalBytes: number | null
   downloadedBytes: number

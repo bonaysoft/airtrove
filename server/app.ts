@@ -26,10 +26,8 @@ import {
   downloadUploadRoutes,
   indexerRoutes,
   ManagedDownloaderError,
-  musicSourceRoutes,
   publicDownloaderSessionRoutes,
   publicLocalDownloadRoutes,
-  publicMusicDownloadRoutes,
   streamPieceRoutes,
   torrentRoutes,
 } from './modules/acquisition'
@@ -84,6 +82,7 @@ import {
   calendarRoutes,
   catalogRoutes,
   chartRoutes,
+  downloadListRoutes,
   editionRoutes,
   memberRoutes,
   musicPageRoutes,
@@ -135,7 +134,6 @@ routes.get('/', (c) =>
 routes.get('/health', (c) => c.json({ ok: true, name: 'airtrove' }))
 routes.route('/', publicContractRoutes)
 routes.use('*', withDependencies)
-routes.route('/', publicMusicDownloadRoutes)
 routes.route('/', publicLocalDownloadRoutes)
 routes.route('/', publicDownloaderSessionRoutes)
 routes.route('/', downloadUploadRoutes)
@@ -146,13 +144,9 @@ routes.use('*', requireAuthMiddleware)
 routes.use('/indexers/*', requireAdminMiddleware)
 routes.use('/indexers', requireAdminMiddleware)
 routes.use('/indexer-activity', requireAdminMiddleware)
-routes.use('/music-index-tracks', requireAdminMiddleware)
-routes.use('/music-index-downloads', requireAdminMiddleware)
-routes.use('/music-index-requests', requireAdminMiddleware)
-routes.use('/music-sources', requireAdminMiddleware)
-routes.use('/music-sources/*', requireAdminMiddleware)
-routes.use('/music-index', requireAdminMiddleware)
-routes.use('/music-index/*', requireAdminMiddleware)
+routes.use('/torrents', requireAdminMiddleware)
+routes.use('/torrents/*', requireAdminMiddleware)
+routes.on('POST', '/downloads', requireAdminMiddleware)
 routes.use('/fulfilment-rules', requireAdminMiddleware)
 routes.use('/fulfilment-rules/*', requireAdminMiddleware)
 routes.use('/request-policies/*', requireAdminMiddleware)
@@ -178,7 +172,6 @@ routes.route('/', bookCoverRoutes)
 routes.route('/', connectorRoutes)
 routes.route('/', importListRoutes)
 routes.route('/', indexerRoutes)
-routes.route('/', musicSourceRoutes)
 
 routes.route('/', torrentRoutes)
 routes.route('/', libraryRoutes)
@@ -202,6 +195,7 @@ routes.route('/', storageRoutes)
 routes.route('/', requestDownloadRoutes)
 routes.route('/', downloadRoutes)
 routes.route('/', nodeTaskRoutes)
+routes.route('/', downloadListRoutes)
 routes.route('/', downloadStreamRoutes)
 routes.route('/', requestRoutes)
 routes.route('/', fulfilmentRuleRoutes)

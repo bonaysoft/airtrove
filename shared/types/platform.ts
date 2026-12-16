@@ -2,7 +2,6 @@ export interface InstanceSettings {
   site: { origin: string | null; source: 'environment' | 'setting' | null }
   mail: { available: boolean; from: string | null }
   trakt: { clientId: string | null; configured: boolean }
-  musicAutoTagging: boolean
   stremioLiveStreamLimit: number
   pauseLimitMinutes: number
 }
@@ -27,7 +26,6 @@ export interface InstanceSettingsPatch {
   siteOrigin?: string
   mailFrom?: string | null
   trakt?: { clientId: string; clientSecret?: string } | null
-  musicAutoTagging?: boolean
   stremioLiveStreamLimit?: number
   pauseLimitMinutes?: number
 }

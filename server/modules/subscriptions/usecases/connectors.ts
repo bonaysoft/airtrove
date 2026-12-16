@@ -2,18 +2,6 @@ import type { Env } from '@server/env'
 import type { PageOf, PageWindow } from '@server/kernel/domain/page-window'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { MetadataBusyError, ResourceConflictError, ResourceNotFoundError, StaleWriteError } from '@server/kernel/errors'
-import type {
-  ImportedMusicRelease,
-  ImportedMusicTrack,
-  MusicPlatform,
-  MusicPlatformSession,
-} from '@server/modules/acquisition'
-import {
-  getMusicPlatform,
-  musicPlatformConnectorDefinition,
-  openPublicMusicSession,
-  refreshMusicSourceAvailability,
-} from '@server/modules/acquisition'
 import { hashSecret } from '@server/modules/identity'
 import type { SongInput } from '@server/modules/library'
 import { noteMetadataBusy } from '@server/modules/metadata'
@@ -27,6 +15,7 @@ import {
   latestJob,
 } from '@server/modules/platform'
 import { givePlaylistCover, songInput } from '@server/modules/shelf'
+import type { ConnectorAuthMode, ConnectorCapability } from '@shared/types/acquisition'
 import type { MusicCollectionSummary } from '@shared/types/shelf'
 import {
   type ConnectorSummary,
@@ -38,7 +27,13 @@ import {
   type LibraryImportSyncResult,
   type MusicPlaylistSyncResult,
 } from '@shared/types/subscriptions'
-import type { ConnectorRecord, SubscriptionRecord } from '../ports'
+import type {
+  ConnectorRecord,
+  MusicPlaylistTrack,
+  MusicProfileSource,
+  MusicRelease,
+  SubscriptionRecord,
+} from '../ports'
 import type { Deps } from './deps'
 import { checkSubscription } from './subscription-check'
 import { playlistExternalId, playlistKey } from './synced-playlists'
@@ -49,6 +44,16 @@ const CONNECTOR_DEFINITIONS = {
 } as const
 
 const FILM_CONNECTORS = new Set(['douban', 'trakt'])
+
+export function musicConnectorDefinition(
+  _deps: Deps,
+  _kind: string,
+): { authModes: ConnectorAuthMode[]; capabilities: ConnectorCapability[] } {
+  return {
+    authModes: ['profile'],
+    capabilities: ['music.playlists.read'],
+  }
+}
 
 export function connectorPolicy(
   record: Pick<ConnectorRecord, 'kind' | 'settings'>,
@@ -396,7 +401,7 @@ async function replaceConnectorPlaylistSelection(
   selectedPlaylistIds: string[],
 ) {
   const connector = await deps.connectorsRepo.get(userId, connectorId)
-  if (!connector || FILM_CONNECTORS.has(connector.kind) || !deps.musicPlatforms.has(connector.kind)) {
+  if (!connector || FILM_CONNECTORS.has(connector.kind) || !deps.musicProfileSources.has(connector.kind)) {
     throw new ResourceNotFoundError('Music connector was not found.')
   }
   const knownIds = new Set(connector.playlists.map((item) => item.id))
@@ -423,7 +428,7 @@ async function replaceConnectorPlaylistSelection(
 
 export async function getConnectorPlaylistSelection(deps: Deps, userId: string, connectorId: string) {
   const connector = await deps.connectorsRepo.get(userId, connectorId)
-  if (!connector || FILM_CONNECTORS.has(connector.kind) || !deps.musicPlatforms.has(connector.kind))
+  if (!connector || FILM_CONNECTORS.has(connector.kind) || !deps.musicProfileSources.has(connector.kind))
     throw new ResourceNotFoundError('Music connector was not found.')
   return {
     selectedPlaylistIds: (await deps.subscriptionsRepo.listForConnector(connectorId))
@@ -527,8 +532,7 @@ async function syncMusicPlaylists(
   connector: ConnectorRecord,
   forceRefresh: boolean,
 ): Promise<MusicPlaylistSyncResult> {
-  const platform = getMusicPlatform(deps, connector.kind)
-  const session = await openPublicMusicSession(deps, env, platform)
+  const session = musicProfileSource(deps, connector.kind)
   const profile = await session.findProfile(connector.externalAccountId)
   if (!profile.some((item) => item.externalAccountId === connector.externalAccountId)) {
     throw new MusicProfileGoneError()
@@ -552,7 +556,7 @@ async function syncMusicPlaylists(
     subscription: SubscriptionRecord
     title: string
     coverUrl: string | null
-    tracks: ImportedMusicTrack[]
+    tracks: MusicPlaylistTrack[]
   }> = []
   for (const subscription of await deps.subscriptionsRepo.listForConnector(connector.id)) {
     if (subscription.source !== 'playlist' || !subscription.listId) continue
@@ -571,7 +575,7 @@ async function syncMusicPlaylists(
   }
   const songs = await withAlbums(
     deps,
-    platform,
+    connector.kind,
     session,
     chosen.flatMap((item) => item.tracks),
     forceRefresh,
@@ -589,7 +593,6 @@ async function syncMusicPlaylists(
       await deps.subscriptionsRepo.update(subscription.id, { title }, Date.now())
     }
   }
-  await refreshMusicSourceAvailability(deps, env, platform.id)
   for (const { subscription } of chosen) await checkSubscription(deps, env, subscription)
   return {
     capability: 'music.playlists.read',
@@ -599,25 +602,29 @@ async function syncMusicPlaylists(
   }
 }
 
+function musicProfileSource(deps: Deps, kind: string): MusicProfileSource {
+  const source = deps.musicProfileSources.get(kind)
+  if (!source) throw new Error(`Unsupported music platform: ${kind}.`)
+  return source
+}
+
 async function withAlbums(
   deps: Deps,
-  platform: MusicPlatform,
-  session: MusicPlatformSession,
-  tracks: ImportedMusicTrack[],
+  platform: string,
+  session: MusicProfileSource,
+  tracks: MusicPlaylistTrack[],
   force: boolean,
 ): Promise<SongInput[]> {
   const albumIds = [...new Set(tracks.flatMap((track) => (track.release ? [track.release.externalId] : [])))]
   if (albumIds.length === 0) return tracks.map((track) => songInput(track))
   const since = force ? Date.now() : Date.now() - MUSIC_RELEASE_METADATA_TTL_MS
-  const albums = new Map<string, ImportedMusicRelease & { refreshed: boolean }>()
-  for (const album of await deps.songsRepo.listFreshAlbums(platform.id, albumIds, since)) {
+  const albums = new Map<string, MusicRelease & { refreshed: boolean }>()
+  for (const album of await deps.songsRepo.listFreshAlbums(platform, albumIds, since)) {
     albums.set(album.externalId, {
       externalId: album.externalId,
       title: album.title,
       artists: album.artists,
       releaseDate: album.releaseDate,
-      releaseType: 'unknown',
-      providerReleaseType: null,
       coverUrl: album.coverUrl,
       refreshed: false,
     })
@@ -626,7 +633,7 @@ async function withAlbums(
   for (const album of await session.getReleases(missingIds)) albums.set(album.externalId, { ...album, refreshed: true })
   const unresolvedIds = missingIds.filter((id) => !albums.has(id))
   if (unresolvedIds.length > 0) {
-    throw new Error(`${platform.id} did not return release metadata for ${unresolvedIds.join(', ')}.`)
+    throw new Error(`${platform} did not return release metadata for ${unresolvedIds.join(', ')}.`)
   }
   return tracks.map((track) => {
     const input = songInput(track)
@@ -656,7 +663,7 @@ export function toConnectorSummary(
   const definition =
     record.kind === 'douban' || record.kind === 'trakt'
       ? CONNECTOR_DEFINITIONS[record.kind]
-      : musicPlatformConnectorDefinition(getMusicPlatform(deps, record.kind))
+      : musicConnectorDefinition(deps, record.kind)
   return {
     id: record.id,
     kind: record.kind,

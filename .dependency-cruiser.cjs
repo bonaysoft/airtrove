@@ -186,13 +186,6 @@ module.exports = {
       to: { circular: true },
     },
     {
-      name: 'netease-platform-is-isolated',
-      comment: 'A music platform may not import another platform or the platform registry.',
-      severity: 'error',
-      from: { path: '^server/modules/acquisition/providers/music-platforms/netease' },
-      to: { path: '^server/modules/acquisition/providers/music-platforms/(?!netease(?:/|$))' },
-    },
-    {
       name: 'netease-platform-ui-is-isolated',
       comment: 'A music platform UI may not import another platform UI or the platform UI registry.',
       severity: 'error',

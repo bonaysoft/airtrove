@@ -226,7 +226,7 @@ function TaskRow({ task, selected, onSelect }: { task: AdminDownloadTask; select
         onClick={onSelect}
         className="grid w-full grid-cols-[36px_minmax(0,1fr)] items-center gap-3.5 px-4 py-3 text-left hover:bg-glass aria-pressed:bg-glass-hover sm:grid-cols-[36px_minmax(0,1fr)_150px_90px]"
       >
-        <Poster url={task.media?.imageUrl ?? null} className="h-[54px] w-9 rounded-[5px]" />
+        <Poster url={task.work?.imageUrl ?? null} className="h-[54px] w-9 rounded-[5px]" />
         <div className="min-w-0">
           <b className="block truncate font-semibold text-[14px] text-ink">
             {taskName(task)}
@@ -335,7 +335,7 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
   return (
     <div className="flex flex-col gap-3.5">
       <div className="flex gap-3">
-        <Poster url={task.media?.imageUrl ?? null} className="h-[78px] w-[52px] shrink-0 rounded-md" />
+        <Poster url={task.work?.imageUrl ?? null} className="h-[78px] w-[52px] shrink-0 rounded-md" />
         <div className="min-w-0">
           <b className="block font-semibold text-[15px] text-ink">{taskName(task)}</b>
           <small className="mt-1 block text-[12px] text-ink-3">

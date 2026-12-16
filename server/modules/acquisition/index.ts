@@ -15,7 +15,7 @@ export {
 export type { DownloadRecord } from './domain/download'
 export type { StreamFile, StreamLayout } from './domain/download-stream'
 export { credentialsSecret, respondWithStream, streamError, viewer } from './http/download-streams'
-export { createdDownload, downloadProblem, publicDownloadError } from './http/downloads'
+export { createdDownload, downloadProblem, downloadRepresentation, publicDownloadError } from './http/downloads'
 export { localDownloadRepresentation } from './http/local-downloads'
 export {
   downloaderRoutes,
@@ -23,10 +23,8 @@ export {
   downloadStreamRoutes,
   downloadUploadRoutes,
   indexerRoutes,
-  musicSourceRoutes,
   publicDownloaderSessionRoutes,
   publicLocalDownloadRoutes,
-  publicMusicDownloadRoutes,
   streamPieceRoutes,
   torrentRoutes,
 } from './http/routes'
@@ -35,20 +33,14 @@ export {
   type DownloadActor,
   type DownloaderHubStatus,
   type DownloaderNodePresence,
+  type DownloadWorkSource,
   type FulfilmentSearchOutcome,
-  type ImportedMusicRelease,
-  type ImportedMusicTrack,
   IndexerNotConfiguredError,
   IndexerSearchError,
-  isMusicSourceBusy,
-  type MusicPlatform,
-  type MusicPlatformSession,
   RequestRefusedDownloadError,
-  type SongAvailability,
-  type SongAvailabilityRepo,
   type StreamPieceWait,
   type StreamPieceWaitResult,
-  type TaskRequests,
+  type TaskViews,
   type WantedSong,
 } from './ports'
 export {
@@ -65,7 +57,6 @@ export {
   downloadCompleted,
   downloadFailed,
   downloadFailedOf,
-  sourceSongFilingKey,
 } from './usecases/download-events'
 export { resolveTorrentResourceRef } from './usecases/download-resource-ref'
 export { rerouteQueuedDownloads } from './usecases/download-routing'
@@ -79,7 +70,6 @@ export {
   type StreamTiming,
   startStreamingDownload,
 } from './usecases/download-streams'
-export { retrySourceSongFiling, stopSourceSongFiling } from './usecases/download-uploads'
 export { countedDownloadNodes, followLicense, ManagedDownloaderError, recordNodePresence } from './usecases/downloaders'
 export {
   cancelDownload,
@@ -89,6 +79,7 @@ export {
   type DownloadReconciliationMessage,
   forgetMember,
   forgetRequester,
+  listDownloads,
   processDownloadReconciliation,
   recoverDownloadReconciliations,
   resumeDownload,
@@ -101,19 +92,5 @@ export type { AcquisitionKind, AcquisitionKindDeps, SearchPlan, TitleCardRead } 
 export { createMusicAcquisitionKind, songSearchPlan } from './usecases/kinds/music'
 export { createVideoAcquisitionKind, type VideoAcquisitionKind } from './usecases/kinds/video'
 export { resetLiveEventThrottle } from './usecases/live-events'
-export { prepareIndexDownload } from './usecases/local-downloads'
-export {
-  getMusicPlatform,
-  musicPlatformCanDownload,
-  musicPlatformConnectorDefinition,
-} from './usecases/music-platforms'
-export {
-  migrateMusicSources,
-  moveSongAvailability,
-  openPublicMusicSession,
-  refreshMusicSourceAvailability,
-  toMusicSourceSummary,
-} from './usecases/music-sources'
 export { getNodeTask, listNodeTasks } from './usecases/node-tasks'
-export { startSongFromSources } from './usecases/song-sources'
 export { refileUnfiledUploads } from './usecases/unfiled-uploads'

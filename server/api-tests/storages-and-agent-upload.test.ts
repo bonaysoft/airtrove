@@ -1,5 +1,7 @@
 import { env } from 'cloudflare:test'
 import { app } from '@server/app'
+import { createDeps } from '@server/composition'
+import { createDownload } from '@server/modules/acquisition'
 import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockGoogleDrive, GOOGLE_CLIENT } from './google-drive-oauth'
@@ -1600,12 +1602,16 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(storageDetail.status).toBe(200)
     expect(await storageDetail.json()).not.toHaveProperty('endpoint')
 
+    const starter = await createAuthedUser('shared-starter', 'admin')
     const assignment = nextWsMessage(ws)
     const created = await apiFetch('/api/downloads', {
       method: 'POST',
-      cookie: user.cookie,
+      cookie: starter.cookie,
       headers: { 'Idempotency-Key': `dl-${crypto.randomUUID()}` },
-      body: JSON.stringify({ resourceRef: (await torrentRef(user.userId)).resourceRef, downloaderId: downloader.id }),
+      body: JSON.stringify({
+        resourceRef: (await torrentRef(starter.userId)).resourceRef,
+        downloaderId: downloader.id,
+      }),
     })
     expect(created.status).toBe(201)
     expect(await created.json()).toMatchObject({ downloaderId: downloader.id, storageId: storage.id })
@@ -1613,10 +1619,10 @@ describe('storages and agent upload end-to-end slice', () => {
     ws.close(1000, 'done')
   })
 
-  it('lets a regular user who configured nothing download on the shared downloader [spec: downloads/tasks/shared-downloaders]', async () => {
+  it('lets an administrator who configured nothing download on the shared downloader [spec: downloads/tasks/shared-downloaders]', async () => {
     installMockS3()
     const { downloader, ws } = await configureSharedAgent()
-    const user = await createAuthedUser('shared-downloader-user', 'user')
+    const user = await createAuthedUser('shared-downloader-user', 'admin')
 
     const assignment = nextWsMessage(ws)
     const created = await apiFetch('/api/downloads', {
@@ -1667,19 +1673,33 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(archiveRes.status).toBe(201)
     const archive = (await archiveRes.json()) as { id: string; isDefault: boolean }
     expect(archive.isDefault).toBe(false)
-    const user = await createAuthedUser('storage-choice-user', 'user')
+    const user = await createAuthedUser('storage-choice-user', 'admin')
 
     const assignment = nextWsMessage(ws)
     const created = await apiFetch('/api/downloads', {
       method: 'POST',
       cookie: user.cookie,
       headers: { 'Idempotency-Key': `dl-${crypto.randomUUID()}` },
-      body: JSON.stringify({ resourceRef: (await torrentRef(user.userId)).resourceRef, storageId: archive.id }),
+      body: JSON.stringify({
+        resourceRef: (await torrentRef(user.userId)).resourceRef,
+        storageId: archive.id,
+        work: { title: 'Fight Club', creators: ['David Fincher'], imageUrl: 'https://images.example/fight-club.jpg' },
+      }),
     })
     expect(created.status).toBe(201)
     const download = (await created.json()) as { id: string; status: string; downloaderId: string; storageId: string }
     expect(download.downloaderId).toBe(downloader.id)
     expect(download.storageId).toBe(archive.id)
+    const listed = (await (await apiFetch('/api/downloads?include=work', { cookie: user.cookie })).json()) as {
+      items: Array<{ id: string; work?: unknown }>
+    }
+    expect(listed.items.find((item) => item.id === download.id)?.work).toMatchObject({
+      kind: 'film',
+      mediaKey: 'tmdb:movie:550',
+      title: 'Fight Club',
+      creators: ['David Fincher'],
+      imageUrl: 'https://images.example/fight-club.jpg',
+    })
     expect(JSON.parse(await assignment)).toMatchObject({
       type: 'task.assign',
       downloadId: download.id,
@@ -1736,14 +1756,13 @@ describe('storages and agent upload end-to-end slice', () => {
     await waitFor(async () => (frames.includes('pong') ? true : null))
 
     const assignment = nextWsMessage(ws)
-    const created = await apiFetch('/api/downloads', {
-      method: 'POST',
-      cookie: user.cookie,
-      headers: { 'Idempotency-Key': `dl-${crypto.randomUUID()}` },
-      body: JSON.stringify({ resourceRef: (await torrentRef(user.userId)).resourceRef, downloaderId: downloader.id }),
-    })
-    expect(created.status).toBe(201)
-    const download = (await created.json()) as { id: string }
+    const download = await createDownload(
+      createDeps(testEnv()),
+      testEnv(),
+      { userId: user.userId, isAdmin: false },
+      `dl-${crypto.randomUUID()}`,
+      { resourceRef: (await torrentRef(user.userId)).resourceRef, downloaderId: downloader.id },
+    )
     await assignment
 
     ws.send(JSON.stringify({ type: 'task.progress', downloadId: download.id, downloadedBytes: 2, totalBytes: 12 }))
@@ -1792,7 +1811,7 @@ describe('storages and agent upload end-to-end slice', () => {
   it('marks a download canceled with the reason of the task.abort its node sends', async () => {
     installMockS3()
     const { downloader, ws } = await configureSharedAgent()
-    const user = await createAuthedUser('aborted-download-user', 'user')
+    const user = await createAuthedUser('aborted-download-user', 'admin')
 
     const assignment = nextWsMessage(ws)
     const created = await apiFetch('/api/downloads', {
@@ -1823,6 +1842,44 @@ describe('storages and agent upload end-to-end slice', () => {
       error: 'quota_exceeded',
     })
     ws.close(1000, 'done')
+  })
+
+  it('refuses a member every release search and every download from a release [spec: search/release-search-admin-only]', async () => {
+    installMockS3()
+    const { storage, downloader, ws } = await configureSharedAgent()
+    ws.close(1000, 'done')
+    const member = await createAuthedUser('release-member', 'user')
+    const admin = await createAuthedUser('release-admin', 'admin')
+    const ref = (await torrentRef(member.userId)).resourceRef
+    const remote = { 'Idempotency-Key': `dl-${crypto.randomUUID()}` }
+
+    const attempts: Array<[string, string, RequestInit?]> = [
+      ['GET', '/api/torrents?q=Fight+Club'],
+      ['GET', '/api/torrents/indexer-item-shared'],
+      [
+        'POST',
+        '/api/downloads',
+        { headers: remote, body: JSON.stringify({ resourceRef: ref, storageId: storage.id }) },
+      ],
+      [
+        'POST',
+        '/api/downloads',
+        { headers: remote, body: JSON.stringify({ resourceRef: ref, downloaderId: downloader.id }) },
+      ],
+      ['POST', '/api/downloads', { body: JSON.stringify({ resourceRef: ref }) }],
+    ]
+    for (const [method, path, init] of attempts) {
+      const response = await apiFetch(path, { ...init, method, cookie: member.cookie })
+      expect({ method, path, status: response.status }).toEqual({ method, path, status: 403 })
+    }
+    expect(await apiFetch('/api/downloads', { cookie: member.cookie })).toHaveProperty('status', 200)
+
+    const local = await apiFetch('/api/downloads', {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: JSON.stringify({ resourceRef: (await torrentRef(admin.userId)).resourceRef }),
+    })
+    expect(local.status).toBe(201)
   })
 
   it('refuses storage and downloader changes from regular users [spec: auth/admin-only]', async () => {

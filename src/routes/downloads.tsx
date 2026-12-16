@@ -1,5 +1,4 @@
-import type { DownloadSummary, DownloadTaskStatus, LeftOutFile } from '@shared/types/acquisition'
-import type { MediaKind } from '@shared/types/common'
+import type { DownloadSummary, DownloadTaskStatus, DownloadWork, LeftOutFile } from '@shared/types/acquisition'
 import {
   AlertTriangle,
   BrushCleaning,
@@ -36,9 +35,7 @@ import {
   useRetryDownload,
 } from '@/hooks/use-download-task-queries'
 import { useCancelNodeTask } from '@/hooks/use-node-task-queries'
-import { useBookDetails, useMusicAlbumDetails } from '@/hooks/use-resource-queries'
 import { getTmdbLanguage } from '@/i18n'
-import { getDownloadCatalogResource, getDownloadMedia } from '@/lib/download-resource'
 import { cn, formatBytes } from '@/lib/utils'
 
 const skeletonKeys = ['download-skeleton-1', 'download-skeleton-2', 'download-skeleton-3', 'download-skeleton-4']
@@ -185,21 +182,17 @@ function parseFileIdx(value: string | null): number | null {
 }
 
 function isPlayable(task: DownloadSummary): boolean {
-  if (task.sourceType === 'http' || task.resourceKind === 'music_track') return false
+  if (task.sourceType === 'http') return false
   return task.status === 'running' || task.status === 'submitted' || task.status === 'completed'
 }
 
 function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () => void }) {
   const { t } = useTranslation()
-  const media = getDownloadMedia(task)
-  const resource = getDownloadCatalogResource(task)
-  const resourceDetails = useDownloadResourceDetails(resource)
-  const posterMedia = task.media
-  const imageUrl = resourceDetails.imageUrl ?? posterMedia?.backdropUrl ?? posterMedia?.posterUrl
-  const displayTitle = resourceDetails.title ?? posterMedia?.title ?? getDisplayTitle(task.name)
-  const mediaMeta =
-    resourceDetails.meta ?? getMediaMeta(posterMedia?.kind ?? media?.kind ?? null, posterMedia?.releaseYear ?? null, t)
-  const overview = resourceDetails.description ?? posterMedia?.overview ?? null
+  const work = task.work
+  const imageUrl = work?.backdropUrl ?? work?.imageUrl
+  const displayTitle = work?.title ?? getDisplayTitle(task.name)
+  const mediaMeta = work ? getWorkMeta(work, t) : null
+  const overview = work?.overview ?? null
   const progress = getProgress(task)
   const status = getStatusMeta(task.status, t)
   const primaryProgress = getPrimaryProgress(task.status, progress)
@@ -341,23 +334,21 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
               <Trash2 className="size-3.5" />
               {t('remove')}
             </Button>
-            {task.resourceKind === 'music_track' ? null : (
-              <Button
-                type="button"
-                size="sm"
-                className="gap-1.5 rounded-full shadow-lg"
-                aria-label={t('retryDownloadTitle', { title: displayTitle })}
-                disabled={retry.isPending || remove.isPending}
-                onClick={handleRetry}
-              >
-                {retry.isPending ? (
-                  <LoaderCircle className="size-3.5 animate-spin" />
-                ) : (
-                  <RotateCcw className="size-3.5" />
-                )}
-                {t('retry')}
-              </Button>
-            )}
+            <Button
+              type="button"
+              size="sm"
+              className="gap-1.5 rounded-full shadow-lg"
+              aria-label={t('retryDownloadTitle', { title: displayTitle })}
+              disabled={retry.isPending || remove.isPending}
+              onClick={handleRetry}
+            >
+              {retry.isPending ? (
+                <LoaderCircle className="size-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="size-3.5" />
+              )}
+              {t('retry')}
+            </Button>
           </div>
         ) : null}
         <div className="absolute inset-x-0 bottom-1.5 max-w-2xl p-4 text-ink sm:p-5">
@@ -408,39 +399,6 @@ function LeftOutFiles({ files }: { files: LeftOutFile[] }) {
       </ul>
     </details>
   )
-}
-
-function useDownloadResourceDetails(resource: ReturnType<typeof getDownloadCatalogResource>) {
-  const music = useMusicAlbumDetails(resource?.mediaKey ?? '', { enabled: resource?.kind === 'music' })
-  const book = useBookDetails(resource?.mediaKey ?? '', { enabled: resource?.kind === 'book' })
-
-  if (resource?.kind === 'music' && music.data) {
-    return {
-      title: music.data.title,
-      imageUrl: music.data.coverArt.frontUrl ?? music.data.coverArt.frontThumbnailUrl,
-      meta: [music.data.artist, music.data.releaseYear, music.data.primaryType].filter(Boolean).join(' / ') || null,
-      description: music.data.disambiguation,
-    }
-  }
-
-  if (resource?.kind === 'book' && book.data) {
-    return {
-      title: book.data.title,
-      imageUrl: book.data.coverUrl,
-      meta:
-        [book.data.authors.join(', '), book.data.firstPublishYear ? String(book.data.firstPublishYear) : null]
-          .filter(Boolean)
-          .join(' / ') || null,
-      description: book.data.description,
-    }
-  }
-
-  return {
-    title: null,
-    imageUrl: null,
-    meta: null,
-    description: null,
-  }
 }
 
 function getStatusMeta(status: DownloadTaskStatus, t: (key: string) => string) {
@@ -524,9 +482,19 @@ function formatTaskSize(value: number | null, t: (key: string) => string) {
   return value ? formatBytes(value) : t('unknownSize')
 }
 
-function getMediaMeta(kind: MediaKind | null, releaseYear: string | null, t: (key: string) => string) {
-  const parts = [kind ? t(kind === 'movie' ? 'movie' : 'tv') : null, releaseYear].filter(Boolean)
-  return parts.length > 0 ? parts.join(' / ') : null
+function getWorkMeta(work: DownloadWork, t: (key: string) => string) {
+  const parts =
+    work.kind === 'film' || work.kind === 'series' || work.kind === 'episode'
+      ? [t(work.kind === 'film' ? 'movie' : 'tv'), episodeLabel(work), work.year]
+      : [work.creators.join(', '), work.year]
+  const shown = parts.filter(Boolean)
+  return shown.length > 0 ? shown.join(' / ') : null
+}
+
+function episodeLabel({ seasonNumber, episodeNumber }: DownloadWork) {
+  if (seasonNumber === null) return null
+  const season = `S${String(seasonNumber).padStart(2, '0')}`
+  return episodeNumber === null ? season : `${season}E${String(episodeNumber).padStart(2, '0')}`
 }
 
 function getDisplayTitle(name: string) {

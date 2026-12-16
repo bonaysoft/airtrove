@@ -5,7 +5,6 @@ import {
   DownloadStreamError,
   IndexerNotConfiguredError,
   probeEnabledIndexers,
-  retrySourceSongFiling,
   startStreamingDownload,
 } from '@server/modules/acquisition'
 import type { IndexerRecord } from '@server/modules/acquisition/ports'
@@ -29,7 +28,6 @@ import type { Deps } from './deps'
 import { MISSING_FORMAT_SEARCH_MS } from './kinds/book'
 import { fulfilAlbumSongBySong, fulfilSongRequest } from './music-fulfilment'
 import {
-  failRequestFiling,
   fulfilDueRequests,
   fulfilRequest,
   getFulfilmentRules,
@@ -50,7 +48,6 @@ vi.mock('@server/modules/metadata', async (original) => ({
 }))
 vi.mock('@server/modules/acquisition/usecases/download-uploads', async (original) => ({
   ...(await original<typeof import('@server/modules/acquisition/usecases/download-uploads')>()),
-  retrySourceSongFiling: vi.fn(async () => undefined),
 }))
 
 vi.mock('@server/modules/acquisition/usecases/download-streams', async (original) => ({
@@ -1320,31 +1317,6 @@ describe('a completed request whose files are gone [spec: requests/reopens-witho
     await reopenRequestOfRemovedFile(deps, { itemId })
     expect(await record('request-3')).toMatchObject({ status: 'completed' })
   })
-})
-
-it('surfaces filing exhaustion on the request and retries the archived song instead of searching', async () => {
-  const { deps, put, record } = createDeps()
-  await put(
-    requestRecord({
-      mediaKey: 'airmeta:song:am-song',
-      download: { id: 'archived-song', status: 'completed' },
-    }),
-  )
-  deps.downloadsRepo.findById = vi.fn(async (id) => ({ id, requestId: 'request-1' }) as DownloadRecord)
-  const enqueue = vi.fn(async () => undefined)
-  deps.requestFulfilmentQueue = { enqueue }
-
-  await failRequestFiling(deps, 'archived-song')
-  const failed = await record('request-1')
-  expect(failed).toMatchObject({ fulfilment: 'failed', fulfilmentMessage: 'filing-failed', nextSearchAt: null })
-  expect(requestStage(failed as RequestRecord)).toBe('failed')
-  await retryFulfilment(deps, env, { userId: 'member', isAdmin: false }, 'request-1')
-  expect(retrySourceSongFiling).toHaveBeenCalledExactlyOnceWith(deps, 'archived-song')
-  expect(enqueue).not.toHaveBeenCalled()
-  expect(await record('request-1')).toMatchObject({ fulfilment: null, fulfilmentMessage: null })
-
-  await scheduleFulfilment(deps, env, 'another-song', true)
-  expect(enqueue).toHaveBeenCalledExactlyOnceWith({ requestId: 'another-song', directSong: true })
 })
 
 describe('a request for a book catalogued only under a legacy external id', () => {

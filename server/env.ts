@@ -1,12 +1,10 @@
 import type { StorageRouting } from '@shared/types/storage'
 
-type OptionalVars = 'PUBLIC_APP_ORIGIN' | 'CRYPTO_SECRET' | 'EMAIL' | 'MUSIC_INDEX_URL' | 'MUSIC_INDEX_KEY'
+type OptionalVars = 'PUBLIC_APP_ORIGIN' | 'CRYPTO_SECRET' | 'EMAIL'
 
 export type RawEnv = Omit<Cloudflare.Env, OptionalVars> & {
   PUBLIC_APP_ORIGIN?: string
   CRYPTO_SECRET?: string
-  MUSIC_INDEX_URL?: string
-  MUSIC_INDEX_KEY?: string
   AIRMETA_ORIGIN?: string
   AIRMETA_LISTING_CACHE?: string
   CLOUD_ORIGIN?: string
@@ -19,7 +17,6 @@ export type RawEnv = Omit<Cloudflare.Env, OptionalVars> & {
 export interface RuntimeSettings {
   mailFrom: string | null
   trakt: { clientId: string; clientSecret: string } | null
-  musicAutoTagging: boolean
   stremioLiveStreamLimit: number
   downloaderOrder: string[]
   storageRouting: StorageRouting

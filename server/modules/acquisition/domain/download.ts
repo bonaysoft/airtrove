@@ -1,6 +1,6 @@
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import type { DownloadStatus } from '@shared/downloads'
-import type { CreateDownloadInput, LeftOutFile } from '@shared/types/acquisition'
+import type { CreateDownloadInput, DownloadWorkLabel, LeftOutFile } from '@shared/types/acquisition'
 import type { HostedQueueReason } from '@shared/types/platform'
 
 export interface DownloadSpec {
@@ -13,6 +13,7 @@ export interface DownloadSpec {
   targetFolder?: string
   stream?: { fileIdx: number }
   songKey?: string
+  work?: DownloadWorkLabel
 }
 
 export interface DownloadRecord {
@@ -21,7 +22,7 @@ export interface DownloadRecord {
   idempotencyKey: string
   requestHash: string
   resourceRef: string
-  resourceKind: 'release' | 'music_track'
+  resourceKind: 'release'
   resourceKey: string
   downloaderId: string
   storageId: string | null
@@ -97,5 +98,3 @@ export function newDownloadRecord(input: NewDownloadInput, now = new Date()): Do
     completedAt: null,
   }
 }
-
-export const SOURCE_SONG_FILING_JOB_PREFIX = 'library.file-source-song:'

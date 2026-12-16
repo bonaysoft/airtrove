@@ -7,25 +7,18 @@ import type {
   DownloaderInput,
   DownloaderKind,
   DownloadUploadStatus,
+  DownloadWork,
+  DownloadWorkLabel,
   IndexerInput,
   IndexerKind,
   IndexerMediaKind,
   IndexerSearchItem,
   LeftOutFile,
-  MusicDownloadQuality,
-  MusicSourceStatus,
   NodePublicKey,
 } from '@shared/types/acquisition'
 import type { RequestKind } from '@shared/types/common'
 import type { MusicExternalId } from '@shared/types/metadata'
 import type { HostedAttachment } from '@shared/types/platform'
-import type {
-  MusicAvailabilityReason,
-  MusicDownloadStatus,
-  MusicLibraryRelease,
-  MusicLibraryTrack,
-  MusicReleaseKind,
-} from '@shared/types/shelf'
 import type { DownloadRecord } from './domain/download'
 import type { StreamLayout } from './domain/download-stream'
 
@@ -309,91 +302,6 @@ export interface IndexersRepo extends FailureStreaks {
   setHealth(id: string, health: ConnectorHealthPatch): Promise<IndexerRecord | null>
 }
 
-export interface MusicIndex {
-  url: string | null
-  configured: boolean
-  sources(): Promise<Array<{ id: string; name: string; connected: boolean; profile: ConnectedMusicAccount | null }>>
-  importAccount(id: string, account: unknown, proxy?: string): Promise<ConnectedMusicAccount>
-  search(q: string): Promise<
-    Array<{
-      source: string
-      id: string
-      title: string
-      artists: string[]
-      album: string | null
-      durationMs: number | null
-    }>
-  >
-}
-
-export interface MusicSourceRecord {
-  indexOrigin: string | null
-  id: string
-  platform: string
-  externalAccountId: string
-  displayName: string
-  avatarUrl: string | null
-  credentialsEncrypted: string
-  status: MusicSourceStatus
-  enabled: boolean
-  priority: number
-  healthMessage: string | null
-  healthCheckedAt: number | null
-  createdAt: number
-  updatedAt: number
-}
-
-export interface SongAvailability {
-  itemId: string
-  status: MusicDownloadStatus
-  reason: MusicAvailabilityReason | null
-  providerCode: string | null
-  providerDetails: Record<string, string | number | boolean | null>
-  checkedAt: number | null
-}
-
-export interface SongAvailabilityRepo {
-  forItems(musicSourceId: string, itemIds: readonly string[]): Promise<Map<string, SongAvailability>>
-  save(musicSourceId: string, answers: readonly SongAvailability[]): Promise<void>
-  clear(musicSourceId: string): Promise<void>
-  moveItem(fromItemId: string, toItemId: string, now: number): Promise<void>
-}
-
-export interface MusicSourcesRepo {
-  list(): Promise<MusicSourceRecord[]>
-  get(id: string): Promise<MusicSourceRecord | null>
-  findByPlatform(platform: string): Promise<MusicSourceRecord | null>
-  save(input: {
-    id: string
-    platform: string
-    externalAccountId: string
-    displayName: string
-    avatarUrl: string | null
-    credentialsEncrypted: string
-    indexOrigin?: string
-    now: number
-  }): Promise<MusicSourceRecord>
-  update(
-    id: string,
-    patch: Partial<
-      Pick<
-        MusicSourceRecord,
-        | 'indexOrigin'
-        | 'enabled'
-        | 'priority'
-        | 'status'
-        | 'healthMessage'
-        | 'healthCheckedAt'
-        | 'displayName'
-        | 'avatarUrl'
-      >
-    >,
-    now: number,
-    expectedCredentials?: string,
-  ): Promise<MusicSourceRecord | null>
-  delete(id: string, now: number): Promise<boolean>
-}
-
 export interface DownloadReconciliationQueue {
   enqueue(input: { userId: string; downloadId: string }, delaySeconds?: number): Promise<void>
 }
@@ -511,144 +419,19 @@ export interface Acquisition {
   indexersRepo: IndexersRepo
   indexerChecksRepo?: IndexerChecksRepo
   indexerGateways: Record<IndexerKind, IndexerGateway>
-  musicSourcesRepo: MusicSourcesRepo
-  songAvailabilityRepo: SongAvailabilityRepo
   releaseSearchesRepo: ReleaseSearchesRepo
 }
 
-export interface MusicReleaseInput extends Omit<MusicLibraryRelease, 'id' | 'discNumber' | 'trackNumber'> {
-  discNumber: number | null
-  trackNumber: number | null
-  metadataUpdatedAt?: string | null
-}
-
-export interface MusicTrackInput
-  extends Omit<
-    MusicLibraryTrack,
-    | 'id'
-    | 'position'
-    | 'addedAt'
-    | 'downloadStatus'
-    | 'downloadReason'
-    | 'downloadProviderCode'
-    | 'downloadCheckedAt'
-    | 'request'
-    | 'release'
-    | 'identity'
-    | 'held'
-  > {
-  release: MusicReleaseInput | null
-  addedAt?: string | null
-}
-
-export type MusicAvailabilityProviderDetails = Record<string, string | number | boolean | null>
-
-export interface ImportedMusicPlaylist {
-  externalId: string
-  title: string
-  description: string | null
-  coverUrl: string | null
-  ownerName: string | null
-  trackCount: number
-  remoteUpdatedAt: string | null
-}
-
-export interface ImportedMusicTrack extends MusicTrackInput {}
-
-export interface ImportedMusicRelease {
-  externalId: string
-  title: string
-  artists: string[]
-  releaseDate: string | null
-  releaseType: MusicReleaseKind
-  providerReleaseType: string | null
-  coverUrl: string | null
-}
-
-export interface ConnectedMusicAccount {
-  externalAccountId: string
-  displayName: string
-  avatarUrl: string | null
-}
-
-export type MusicPlatformCapability = 'profiles' | 'download'
-
-export type MusicPlatformProfile = ConnectedMusicAccount
-
-export interface MusicPlatformSession {
-  findProfile(input: string): Promise<MusicPlatformProfile[]>
-  listPlaylists(profileId: string): Promise<ImportedMusicPlaylist[]>
-  listTracks(playlistId: string): Promise<ImportedMusicTrack[]>
-  getReleases(releaseIds: string[]): Promise<ImportedMusicRelease[]>
-  account(): Promise<MusicPlatformProfile | null>
-  membershipExpired?(): Promise<boolean>
-  checkTrackAvailability(trackIds: string[]): Promise<MusicTrackAvailabilityCheckResult>
-  resolve(input: {
-    trackId: string
-    quality: MusicDownloadQuality
-    durationMs?: number | null
-  }): Promise<ResolvedMusicResource>
-}
-
-export interface MusicPlatform {
-  id: string
-  capabilities: readonly MusicPlatformCapability[]
-  open(account: { externalAccountId: string } | null): MusicPlatformSession
-}
-
-export interface MusicTrackAvailabilityCheckResult {
-  results: Map<string, MusicTrackAvailabilityResult>
-  interrupted: MusicAvailabilityInterruption | null
-}
-
-export interface MusicTrackAvailabilityResult {
-  status: MusicDownloadStatus
-  reason: MusicAvailabilityReason | null
-  providerCode: string | null
-  providerDetails: MusicAvailabilityProviderDetails
-}
-
-export interface MusicAvailabilityInterruption {
-  reason: Extract<
-    MusicAvailabilityReason,
-    'authentication_required' | 'risk_control' | 'rate_limited' | 'provider_error'
-  >
-  providerCode: string | null
-  message: string
-}
-
-export function isMusicSourceBusy(error: unknown): boolean {
-  if (!(error instanceof MusicResourceUnavailableError)) return false
-  const { reason } = error.availability
-  return reason === 'risk_control' || reason === 'rate_limited'
-}
-
-export interface ResolvedMusicResource {
-  url: string
-  headers: Record<string, string>
-  quality: MusicDownloadQuality
-  extension: string
+export interface DownloadSourceFile {
+  body: ReadableStream<Uint8Array>
   contentType: string | null
   contentLength: number | null
+  filename: string | null
 }
 
 export interface DownloadSourceContentGateway {
   torrent(uri: string): Promise<Uint8Array<ArrayBuffer>>
-}
-
-export class MusicResourceUnavailableError extends Error {
-  constructor(
-    message: string,
-    public readonly availability: MusicTrackAvailabilityResult = {
-      status: 'unavailable',
-      reason: 'provider_unavailable',
-      providerCode: null,
-      providerDetails: {},
-    },
-  ) {
-    super(message)
-    this.name = 'MusicResourceUnavailableError'
-  }
+  file(uri: string): Promise<DownloadSourceFile>
 }
 
 export interface StreamBuffer {
@@ -690,9 +473,18 @@ export interface DownloadRequestView {
   display: { title: string; year: string | null; imageUrl: string | null }
 }
 
-export interface TaskRequests {
+export interface DownloadWorkSource {
+  id: string
+  resourceKey: string
+  name: string
+  label: DownloadWorkLabel | null
+  request: Pick<DownloadRequestView, 'mediaKey' | 'seasonNumber' | 'display'> | null
+}
+
+export interface TaskViews {
   listByDownloads(downloadIds: readonly string[]): Promise<DownloadRequestView[]>
   releaseGrade(kind: RequestKind, title: string): string | null
+  worksOf(downloads: readonly DownloadWorkSource[]): Promise<Map<string, DownloadWork>>
 }
 
 export type DownloadRefusal = 'forbidden' | 'season-mismatch' | 'not-fulfillable'

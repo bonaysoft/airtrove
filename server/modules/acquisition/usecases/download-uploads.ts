@@ -15,7 +15,7 @@ import type { DownloadUploadPartGrant, StorageKind } from '@shared/types/storage
 import type { DownloadRecord, DownloadUploadPartRecord, DownloadUploadRecord } from '../ports'
 import { type DownloadedFile, planArchive } from './archive'
 import type { Deps } from './deps'
-import { downloadArchivedOf, downloadCompletedOf, downloadFailedOf, sourceSongFilingKey } from './download-events'
+import { downloadArchivedOf, downloadCompletedOf, downloadFailedOf } from './download-events'
 import { releaseDownloadStream } from './download-streams'
 import { type DownloadUploadTokenClaims, UploadTokenScopeMismatchError } from './download-upload-token'
 import { archiveSubject } from './kinds'
@@ -410,27 +410,7 @@ function requireStorageGateway(deps: Deps, kind: StorageKind) {
 }
 
 async function publishArchivedFile(deps: Deps, download: DownloadRecord, upload: DownloadUploadRecord) {
-  const event = downloadArchivedOf(archivedFile(download, upload))
-  if (sourceSongFilingKey(download.resourceKey, download.id) && deps.defer) {
-    deps.defer(() => deps.events.publish(event))
-    return
-  }
-  await deps.events.publish(event)
-}
-
-export async function stopSourceSongFiling(deps: Deps, file: ArchivedFile): Promise<void> {
-  const uploads = requireDownloadUploadsRepo(deps)
-  const archived = (await uploads.listByDownload(file.downloadId)).find((upload) => upload.objectKey === file.objectKey)
-  if (archived) await uploads.deferFiling(archived.id, Number.MAX_SAFE_INTEGER)
-}
-
-export async function retrySourceSongFiling(deps: Deps, downloadId: string): Promise<void> {
-  const download = await deps.downloadsRepo.findById(downloadId)
-  if (download?.resourceKind !== 'music_track') throw new ResourceNotFoundError('Song download not found.')
-  const uploads = await requireDownloadUploadsRepo(deps).listByDownload(downloadId)
-  for (const upload of uploads) {
-    if (upload.status === 'completed') await publishArchivedFile(deps, download, upload)
-  }
+  await deps.events.publish(downloadArchivedOf(archivedFile(download, upload)))
 }
 
 function archivedFile(download: DownloadRecord, upload: DownloadUploadRecord): ArchivedFile {

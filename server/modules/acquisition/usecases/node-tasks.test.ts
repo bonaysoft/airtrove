@@ -1,9 +1,8 @@
-import { createMemorySiteSettings } from '@server/modules/platform'
 import { releaseGrade } from '@server/modules/requests'
-import { memoryItemCards } from '@server/test-support/item-cards'
 import { downloadTaskGroup } from '@shared/download-task-groups'
+import type { DownloadWork } from '@shared/types/acquisition'
 import { describe, expect, it, vi } from 'vitest'
-import type { OwnedDownloadRecord, TaskRequests } from '../ports'
+import type { DownloadWorkSource, OwnedDownloadRecord, TaskViews } from '../ports'
 import type { Deps } from './deps'
 import { managingUserId } from './downloads'
 import { getNodeTask, listNodeTasks } from './node-tasks'
@@ -91,14 +90,40 @@ function deps(overrides: Record<string, unknown> = {}) {
       })),
     },
     ...overrides,
-  } as { requestsRepo: { listByDownloads: (ids: readonly string[]) => Promise<unknown[]> } }
+  } as {
+    requestsRepo: { listByDownloads: (ids: readonly string[]) => Promise<unknown[]> }
+    worksOf?: TaskViews['worksOf']
+  }
   return {
     ...built,
-    taskRequests: { listByDownloads: built.requestsRepo.listByDownloads, releaseGrade },
+    taskViews: {
+      listByDownloads: built.requestsRepo.listByDownloads,
+      releaseGrade,
+      worksOf:
+        built.worksOf ??
+        (async (downloads: DownloadWorkSource[]) =>
+          new Map(downloads.map((download) => [download.id, work(download)]))),
+    },
   } as never as Deps
 }
 
-const requestsOf = (d: Deps) => (d as unknown as { taskRequests: TaskRequests }).taskRequests
+function work(download: DownloadWorkSource, overrides: Partial<DownloadWork> = {}): DownloadWork {
+  return {
+    kind: 'series',
+    mediaKey: download.request?.mediaKey ?? download.resourceKey,
+    title: download.request?.display.title ?? download.name,
+    creators: [],
+    year: null,
+    imageUrl: null,
+    backdropUrl: null,
+    overview: null,
+    seasonNumber: download.request?.seasonNumber ?? null,
+    episodeNumber: null,
+    ...overrides,
+  }
+}
+
+const requestsOf = (d: Deps) => (d as unknown as { taskViews: TaskViews }).taskViews
 const withRequests = (d: Deps) => [d, requestsOf(d)] as const
 
 describe('listNodeTasks', () => {
@@ -237,24 +262,19 @@ describe('getNodeTask', () => {
     expect(await getNodeTask(single, requestsOf(single), 'dl-run')).toMatchObject({ watch: null })
   })
 
-  it('names and pictures a download with no request by the title it was started for, as Stremio starts them [spec: downloads/tasks/started-from-stremio-shows-title]', async () => {
-    const summary = vi.fn()
-    const stremio = deps({
+  it('shows each download as the work its views give it, and watches the season that work names [spec: downloads/tasks/started-from-stremio-shows-title]', async () => {
+    const worksOf = vi.fn(
+      async (downloads: readonly DownloadWorkSource[]) =>
+        new Map(
+          downloads.map((download) => [
+            download.id,
+            work(download, { kind: 'episode', title: '人生切割术', seasonNumber: 2, episodeNumber: 7 }),
+          ]),
+        ),
+    )
+    const d = deps({
       requestsRepo: { listByDownloads: vi.fn(async () => []) },
-      mediaSourcesRepo: { findEnabled: async () => null },
-      metadataCloud: { baseUrl: () => 'https://tmdb.app.test', providers: async () => ['tmdb'] },
-      mediaProvider: { summary },
-      itemCards: memoryItemCards([
-        {
-          kind: 'movie',
-          id: 872585,
-          title: '奥本海默',
-          releaseYear: '2023',
-          posterUrl: 'https://image.test/872585.jpg',
-        },
-        { kind: 'tv', id: 95396, title: '人生切割术', releaseYear: '2022', posterUrl: 'https://image.test/95396.jpg' },
-      ]),
-      siteSettings: createMemorySiteSettings(),
+      worksOf,
       downloaderHub: {
         getStreamLayout: vi.fn(async () => ({
           pieceCount: 1,
@@ -263,28 +283,16 @@ describe('getNodeTask', () => {
         })),
       },
     })
-    stremio.downloadsRepo.listAll = vi.fn(async () => ({
-      items: [
-        record({ id: 'film', resourceKey: 'tmdb:movie:872585' }),
-        record({ id: 'episode', resourceKey: 'tmdb:tv:95396', spec: { title: 'Severance.S02E07.2160p' } as never }),
-        record({ id: 'other', resourceKey: 'btih:abc' }),
-      ],
-      total: 3,
-    }))
-    const { items } = await listNodeTasks(stremio, requestsOf(stremio), { page: 1, pageSize: 30 })
-    expect(items.map((task) => task.media)).toEqual([
-      { title: '奥本海默', year: '2023', imageUrl: 'https://image.test/872585.jpg', seasonNumber: null },
-      { title: '人生切割术', year: '2022', imageUrl: 'https://image.test/95396.jpg', seasonNumber: 2 },
-      null,
-    ])
-    expect(summary).not.toHaveBeenCalled()
-    stremio.downloadsRepo.findOwnedById = vi.fn(async () =>
+    d.downloadsRepo.findOwnedById = vi.fn(async () =>
       record({ resourceKey: 'tmdb:tv:95396', spec: { title: 'Severance.S02E07.2160p' } as never }),
     )
-    expect(await getNodeTask(stremio, requestsOf(stremio), 'dl-run')).toMatchObject({
-      media: { title: '人生切割术', seasonNumber: 2 },
+    expect(await getNodeTask(d, requestsOf(d), 'dl-run')).toMatchObject({
+      work: { kind: 'episode', title: '人生切割术', seasonNumber: 2 },
       watch: { kind: 'episode', tmdbId: 95396, seasonNumber: 2, episodeNumber: 7 },
     })
+    expect(worksOf).toHaveBeenCalledWith([
+      { id: 'dl-run', resourceKey: 'tmdb:tv:95396', name: 'Severance.S02E07.2160p', label: null, request: null },
+    ])
   })
 
   it('offers nothing to watch when the download cannot stream now or matches no film or season', async () => {
@@ -296,10 +304,6 @@ describe('getNodeTask', () => {
     expect(await getNodeTask(tv, requestsOf(tv), 'dl-run')).toMatchObject({ watch: null })
 
     const plain = deps({ requestsRepo: { listByDownloads: vi.fn(async () => []) } })
-    expect(await getNodeTask(plain, requestsOf(plain), 'dl-run')).toMatchObject({ watch: null })
-    plain.downloadsRepo.findOwnedById = vi.fn(async () =>
-      record({ resourceKind: 'magnet', resourceKey: 'tmdb:movie:1' } as never),
-    )
     expect(await getNodeTask(plain, requestsOf(plain), 'dl-run')).toMatchObject({ watch: null })
 
     const http = deps({ requestsRepo: { listByDownloads: vi.fn(async () => []) } })

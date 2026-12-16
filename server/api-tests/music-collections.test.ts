@@ -15,7 +15,6 @@ import { sessionCookie, sessionInsert } from './sessions'
 
 const USER_ID = 'music-test-user'
 const CONNECTOR_ID = 'music-test-connector'
-const SOURCE_ID = 'music-test-source'
 const OTHER_USER_ID = 'music-test-other-user'
 const OTHER_CONNECTOR_ID = 'music-test-other-connector'
 
@@ -33,9 +32,6 @@ beforeEach(async () => {
     env.DB.prepare(
       'INSERT INTO connectors (id, user_id, kind, external_account_id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ).bind(CONNECTOR_ID, USER_ID, 'netease', 'netease-user', 'Netease User', now, now),
-    env.DB.prepare(
-      'INSERT INTO music_sources (id, platform, external_account_id, credentials_encrypted, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).bind(SOURCE_ID, 'netease', 'instance-account', 'v1.sealed', Date.now(), Date.now()),
   ])
 })
 
@@ -186,7 +182,7 @@ describe('songs, lists and synced playlists in D1', () => {
     expect(await deps.playlistsRepo.holdsSong('someone-else', extra as string)).toBe(false)
   })
 
-  it('keeps one answer per music source and song, which every member sees', async () => {
+  it('shows a synced playlist only to the member it belongs to', async () => {
     const now = Date.now()
     await env.DB.batch([
       env.DB.prepare(
@@ -203,34 +199,9 @@ describe('songs, lists and synced playlists in D1', () => {
     await deps.playlistsRepo.replace(mine.listId, [seven as string])
     await deps.playlistsRepo.replace(theirs.listId, [seven as string, eight as string])
 
-    const listed = await deps.listedSongsRepo.listListed('netease', null, 500)
-    const due = listed.filter((song) => ['track-7', 'track-8'].includes(song.source?.externalId as string))
-    expect(due.map((song) => song.source?.externalId).sort()).toEqual(['track-7', 'track-8'])
-    await deps.songAvailabilityRepo.save(
-      SOURCE_ID,
-      due.map((song) => ({
-        itemId: song.id,
-        status: song.source?.externalId === 'track-7' ? ('available' as const) : ('unavailable' as const),
-        reason: song.source?.externalId === 'track-7' ? null : ('membership_required' as const),
-        providerCode: '200',
-        providerDetails: song.source?.externalId === 'track-7' ? {} : ({ fee: 1 } as Record<string, number>),
-        checkedAt: 1_000,
-      })),
-    )
-
-    const availability = async (userId: string, listId: string) =>
-      (await readPlaylistPage(deps, userId, listId)).entries.map((entry) => (entry as PlaylistPageTrack).availability)
-    expect(await availability(USER_ID, mine.listId)).toEqual([{ status: 'available', reason: null }])
-    expect(await availability(OTHER_USER_ID, theirs.listId)).toEqual([
-      { status: 'available', reason: null },
-      { status: 'unavailable', reason: 'membership_required' },
-    ])
+    expect((await readPlaylistPage(deps, USER_ID, mine.listId)).entries).toHaveLength(1)
+    expect((await readPlaylistPage(deps, OTHER_USER_ID, theirs.listId)).entries).toHaveLength(2)
     await expect(readPlaylistPage(deps, USER_ID, theirs.listId)).rejects.toThrow('Playlist not found.')
-
-    await env.DB.prepare('UPDATE music_sources SET deleted_at = ? WHERE id = ?').bind(Date.now(), SOURCE_ID).run()
-    expect(await availability(USER_ID, mine.listId)).toEqual([{ status: 'unknown', reason: null }])
-    await deps.songAvailabilityRepo.clear(SOURCE_ID)
-    expect(await deps.songAvailabilityRepo.forItems(SOURCE_ID, [seven as string])).toEqual(new Map())
   })
 
   it('lists songs the library lacks beside those it holds, and says which are held', async () => {

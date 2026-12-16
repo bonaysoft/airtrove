@@ -4,16 +4,16 @@ Feature: Download tasks
   Admin › Downloads › Tasks. A download can be paused, resumed, retried and removed.
 
   @downloads/tasks/shared-downloaders @api
-  Scenario: A member downloads on the administrator's nodes and storage without setting anything up
+  Scenario: Another administrator downloads on the shared nodes and storage without setting anything up
     Given an administrator has added a download node and a default storage
-    And a member who has set up nothing
-    When the member starts a download
-    Then it runs on the administrator's node and is stored in the default storage
+    And another administrator who has set up nothing
+    When that administrator starts a download
+    Then it runs on the shared node and is stored in the default storage, and every member sees the shared downloaders
 
   @downloads/tasks/stored-where-asked @api
   Scenario: A download started for a storage runs on the node the instance picks
     Given an administrator with a storage and a download node that is online
-    When a member starts a download for that storage, naming no node
+    When an administrator starts a download for that storage, naming no node
     Then it runs on the node the instance picks and is stored in that storage
     And while no node is online it is refused, saying that none is
 
@@ -114,21 +114,6 @@ Feature: Download tasks
     Given a download in any status
     When the member reads its status
     Then the status uses the member's selected language
-
-  @downloads/tasks/summary-and-filters @web
-  Scenario: The Downloads page sums up and filters the downloads
-    Given a member with active, completed and failed downloads
-    When they open Downloads
-    Then the header shows how many downloads are active and the current speed
-    And each state filter shows its count and narrows the list
-    And clearing completed removes the completed downloads
-
-  @downloads/tasks/every-members-downloads @api
-  Scenario: Administrators see every member's downloads, with who asked for each
-    Given downloads of several members on several nodes, one fulfilling another member's request
-    When an administrator lists them, by state, node or requester
-    Then each names its node, its requester and the request it fulfils, with how many each state holds
-    And an administrator may remove another member's finished download
 
   @downloads/tasks/cancel-stage @api
   Scenario: A cancelled download has no transfer stage

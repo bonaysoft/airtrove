@@ -1,5 +1,4 @@
 import type { RequestStage } from '@shared/types/requests'
-import type { MusicAvailabilityReason } from '@shared/types/shelf'
 import type { PlaylistPage as PlaylistPageData, PlaylistPageEntry, PlaylistPageTrack } from '@shared/types/views'
 import { useQueryClient } from '@tanstack/react-query'
 import { Download, Ellipsis, GripVertical, LoaderCircle, Play, Shuffle, Star, Trash2, X } from 'lucide-react'
@@ -34,7 +33,6 @@ import {
 } from '@/hooks/use-collection-queries'
 import { useLibraryTracksOf } from '@/hooks/use-music-queries'
 import { ApiError } from '@/lib/api'
-import { startLocalDownload } from '@/lib/local-download'
 import { queueItems, startQueue } from '@/lib/play-queue'
 import { queryKeys } from '@/lib/query-keys'
 import { cn } from '@/lib/utils'
@@ -548,7 +546,6 @@ function TrackState({ track, playlistId }: { track: PlaylistPageTrack; playlistI
   const { t } = useTranslation()
   const { requestItem, pending } = useRequestComposer()
   const queryClient = useQueryClient()
-  const [downloading, setDownloading] = useState(false)
 
   if (track.held) return <Badge variant="secondary">{t('musicTrackHeld')}</Badge>
   if (track.request) {
@@ -579,28 +576,6 @@ function TrackState({ track, playlistId }: { track: PlaylistPageTrack; playlistI
       >
         {t('titleGet')}
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        disabled={downloading || track.availability.status === 'unavailable'}
-        title={
-          track.availability.status === 'unavailable'
-            ? track.availability.reason
-              ? t(musicAvailabilityReasonKeys[track.availability.reason])
-              : t('musicTrackUnavailable')
-            : t('downloadToLocal')
-        }
-        aria-label={t('downloadToLocal')}
-        onClick={() => {
-          setDownloading(true)
-          void startLocalDownload(`music-track:${track.mediaKey}`)
-            .catch((error) => toast.error(error instanceof Error ? error.message : t('downloadSubmitFailed')))
-            .finally(() => setDownloading(false))
-        }}
-      >
-        {downloading ? <LoaderCircle className="animate-spin" /> : <Download />}
-      </Button>
     </span>
   )
 }
@@ -614,20 +589,6 @@ const requestStageKeys = {
   failed: 'requestLineFailed',
   rejected: 'requestLineRejected',
 } as const satisfies Record<RequestStage, string>
-
-const musicAvailabilityReasonKeys = {
-  membership_required: 'musicAvailabilityReason_membership_required',
-  purchase_required: 'musicAvailabilityReason_purchase_required',
-  trial_only: 'musicAvailabilityReason_trial_only',
-  region_restricted: 'musicAvailabilityReason_region_restricted',
-  removed_or_unlicensed: 'musicAvailabilityReason_removed_or_unlicensed',
-  authentication_required: 'musicAvailabilityReason_authentication_required',
-  risk_control: 'musicAvailabilityReason_risk_control',
-  rate_limited: 'musicAvailabilityReason_rate_limited',
-  provider_unavailable: 'musicAvailabilityReason_provider_unavailable',
-  provider_error: 'musicAvailabilityReason_provider_error',
-  malformed_response: 'musicAvailabilityReason_malformed_response',
-} as const satisfies Record<MusicAvailabilityReason, string>
 
 function EntryLink({ href, children }: { href: string | null; children: ReactNode }) {
   return href ? (

@@ -1,7 +1,6 @@
 import { env } from 'cloudflare:test'
 import { app } from '@server/app'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { onePage } from './pagination'
 import { sessionCookie, sessionInsert } from './sessions'
 import { addTmdbSource } from './tmdb-source'
 
@@ -332,58 +331,6 @@ describe('admin-managed connectors', () => {
     expect(deleted.status).toBe(204)
   })
 
-  it('lets only administrators see and change music sources', async () => {
-    const cookie = await setupAdmin()
-    expect(await (await request('/api/music-sources', { cookie })).json()).toEqual({
-      items: [],
-      pagination: onePage(0),
-    })
-    expect(await (await request('/api/music-index', { cookie })).json()).toMatchObject({
-      status: 'unconfigured',
-      sources: [],
-    })
-    expect(
-      (
-        await request('/api/music-index/connections', {
-          cookie,
-          method: 'POST',
-          body: JSON.stringify({ platform: 'netease', url: 'https://untrusted.test' }),
-        })
-      ).status,
-    ).toBe(422)
-    expect((await request('/api/music-source-sign-ins', { cookie, method: 'POST' })).status).toBe(404)
-    const missing = await request('/api/music-sources/0190a5e0-0000-7000-8000-000000000000', {
-      method: 'PATCH',
-      cookie,
-      headers: { 'Content-Type': 'application/merge-patch+json' },
-      body: JSON.stringify({ enabled: false }),
-    })
-    expect(missing.status).toBe(404)
-    expect(missing.headers.get('content-type')).toContain('application/problem+json')
-
-    await env.DB.prepare("UPDATE users SET role = 'user'").run()
-    const refused = [
-      await request('/api/music-sources', { cookie }),
-      await request('/api/music-index', { cookie }),
-      await request('/api/music-sources/any', {
-        method: 'PATCH',
-        cookie,
-        headers: { 'Content-Type': 'application/merge-patch+json' },
-        body: JSON.stringify({ enabled: false }),
-      }),
-      await request('/api/music-sources/any', { method: 'DELETE', cookie }),
-      await request('/api/music-sources/any/health', { cookie }),
-      await request('/api/music-index/connections', {
-        method: 'POST',
-        cookie,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ platform: 'netease', method: 'qr', input: {} }),
-      }),
-      await request('/api/music-index-tracks?q=Song', { cookie }),
-    ]
-    expect(refused.map((response) => response.status)).toEqual([403, 403, 403, 403, 403, 403, 403])
-  })
-
   it('hides admin routes from non-admin users [spec: auth/admin-only]', async () => {
     const cookie = await setupAdmin()
     const enabledKnaben = await request('/api/indexers', {
@@ -402,13 +349,10 @@ describe('admin-managed connectors', () => {
 
     expect((await request('/api/media-sources', { cookie })).status).toBe(403)
     expect((await request('/api/indexers', { cookie })).status).toBe(403)
-    expect((await request('/api/music-sources', { cookie })).status).toBe(403)
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Response.json({ hits: [] })),
     )
-    const search = await request('/api/torrents?mediaKey=tmdb%3Amovie%3A438631&q=dune', { cookie })
-    expect(search.status).toBe(200)
-    expect(await search.json()).toMatchObject({ items: [] })
+    expect((await request('/api/torrents?mediaKey=tmdb%3Amovie%3A438631&q=dune', { cookie })).status).toBe(403)
   })
 })

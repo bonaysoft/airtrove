@@ -9,6 +9,7 @@ import {
   registerMusicPageRoutes,
   registerPlaylistPageRoutes,
 } from './composed-pages'
+import { registerDownloadListRoutes } from './downloads'
 import { registerEditionRoutes } from './edition'
 import type { ViewsEnv } from './env'
 import { registerMediaRoutes } from './media'
@@ -40,6 +41,7 @@ export const bookCoverRoutes = routesOf(registerBookCoverRoutes)
 export const calendarRoutes = routesOf(registerCalendarRoutes)
 export const availabilityRoutes = routesOf(registerAvailabilityRoutes)
 export const nodeTaskRoutes = routesOf(registerNodeTaskRoutes)
+export const downloadListRoutes = routesOf(registerDownloadListRoutes)
 export const memberRoutes = routesOf(registerMemberRoutes)
 export const editionRoutes = routesOf(registerEditionRoutes)
 export const onboardingRoutes = routesOf(registerOnboardingRoutes)

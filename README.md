@@ -80,13 +80,9 @@ After creating the administrator, follow the onboarding page: connect a cloud ac
 
 Password-reset and notification mail goes out through [Cloudflare Email Service](https://developers.cloudflare.com/email-service/): onboard your sending domain, then set the sender address in Admin › Instance. [Accounts](docs/accounts.md) covers account settings and upgrading an instance from external OIDC.
 
-### Music index
+### Music
 
-Music sources are optional. Before adding a key, set `MUSIC_INDEX_URL` in the Worker configuration to the HTTPS origin of an index you trust with your music accounts. Replace the upstream deployment's URL when self-hosting. Set `MUSIC_INDEX_KEY` with `pnpm exec wrangler secret put MUSIC_INDEX_KEY` and deploy. Never put the key in the URL. Without a key no connection or transfer runs.
-
-On upgrade, the next scheduled run transfers existing sources to this origin using a key authorized for imports. It checks the remote account ID before switching each source. If the index already has another account, resolve the mismatch there. The original encrypted data stays in place for rollback to the previous Worker. Changing the origin after a transfer does not send the old credentials again.
-
-In Admin → Music sources, open the index to manage accounts and then connect the desired platforms. Search by song name and choose a recording to request it for the library or download it directly to your device.
+Music is found through indexers, like films and books. A music index that speaks Torznab, such as AirIndex, is added in Admin → Indexing as a Torznab indexer for music. Its releases can be files served over HTTP rather than torrents. A download node fetches them, and Airtrove files them into the library. An instance that set `MUSIC_INDEX_URL` and `MUSIC_INDEX_KEY` adds that index here instead, and can delete the secret with `pnpm exec wrangler secret delete MUSIC_INDEX_KEY`.
 
 ### Updating
 
