@@ -1551,18 +1551,17 @@ describe('Music addresses', () => {
         }),
       ),
     )
-    const PAGE = { timeout: 5_000 }
     const { router } = renderApp(`/music/albums/${MERGED}`, { role: 'user' })
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/music/albums/${OK}`), PAGE)
-    expect(await screen.findByRole('heading', { level: 1, name: 'OK Computer' }, PAGE)).toBeInTheDocument()
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/music/albums/${OK}`))
+    expect(await screen.findByRole('heading', { level: 1, name: 'OK Computer' })).toBeInTheDocument()
 
     await act(() => router.navigate(`/music/songs/${MERGED}`))
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/music/songs/${PARANOID}`), PAGE)
-    expect(await screen.findByRole('heading', { level: 1, name: 'Paranoid Android' }, PAGE)).toBeInTheDocument()
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/music/songs/${PARANOID}`))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Paranoid Android' })).toBeInTheDocument()
 
     await act(() => router.navigate(`/music/artists/${MERGED}`))
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/music/artists/${RADIOHEAD_ID}`), PAGE)
-    expect(await screen.findByRole('heading', { level: 1, name: 'Radiohead' }, PAGE)).toBeInTheDocument()
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/music/artists/${RADIOHEAD_ID}`))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Radiohead' })).toBeInTheDocument()
   })
 
   it("opens music AirMeta has not identified yet by its service's id [spec: music/discover/not-yet-in-musicbrainz]", async () => {

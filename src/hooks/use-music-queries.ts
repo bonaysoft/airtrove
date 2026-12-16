@@ -254,11 +254,16 @@ export function useMusicPageState(mediaKey: string | null, requestedKey?: string
   })
 }
 
-export function useCanonicalMusicAddress(requestedKey: string, answeredKey: string | null, path: string | null) {
+export function useCanonicalMusicAddress(
+  requestedKey: string,
+  answeredKey: string | null,
+  path: string | null,
+): boolean {
   const navigate = useNavigate()
   const { search, state } = useLocation()
   const target = answeredKey && answeredKey !== requestedKey && path ? `${path}${search}` : null
   useEffect(() => {
     if (target) navigate(target, { replace: true, state })
   }, [navigate, target, state])
+  return target !== null
 }

@@ -71,9 +71,9 @@ export function MusicAlbumPage({ mediaKey: key }: { mediaKey: string }) {
   const state = useMusicPageState(albumKey, key, artistKey ?? undefined).data ?? null
   const request = state?.request ?? null
   const held = state?.heldAlbum ?? null
-  useCanonicalMusicAddress(key, albumKey, albumKey ? albumPath(albumKey) : null)
+  const moving = useCanonicalMusicAddress(key, albumKey, albumKey ? albumPath(albumKey) : null)
 
-  if (details.isPending) return <AlbumSkeleton />
+  if (details.isPending || moving) return <AlbumSkeleton />
   if (!album || !albumKey) {
     return (
       <>
@@ -519,7 +519,7 @@ export function MusicArtistPage({ artistKey: key }: { artistKey: string }) {
   const details = useMusicArtist(key)
   const artist = details.data ?? null
   const state = useMusicPageState(artist?.mediaKey ?? null, key).data ?? null
-  useCanonicalMusicAddress(key, artist?.mediaKey ?? null, artist ? artistPath(artist.mediaKey) : null)
+  const moving = useCanonicalMusicAddress(key, artist?.mediaKey ?? null, artist ? artistPath(artist.mediaKey) : null)
   useMarkFollowSeen(state?.follow)
   const playAlbum = usePlayAlbum()
   const mine = state?.artistAlbums ?? []
@@ -537,7 +537,7 @@ export function MusicArtistPage({ artistKey: key }: { artistKey: string }) {
   const { isAdmin } = useAuth()
   const missing = albumEntries.filter((entry) => !entry.held && !entry.request).length
 
-  if (details.isPending) return <AlbumSkeleton />
+  if (details.isPending || moving) return <AlbumSkeleton />
   if (!artist) {
     return (
       <>

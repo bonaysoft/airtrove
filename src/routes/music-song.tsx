@@ -22,14 +22,14 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
   const recording = useMusicRecording(mediaKey)
   const song = recording.data ?? null
   const state = useMusicPageState(song?.mediaKey ?? null, mediaKey).data
-  useCanonicalMusicAddress(mediaKey, song?.mediaKey ?? null, songPath(song?.mediaKey))
+  const moving = useCanonicalMusicAddress(mediaKey, song?.mediaKey ?? null, songPath(song?.mediaKey))
   const request = state?.request ?? null
   const held = state?.tracks[0] ?? null
   const player = useMusicPlayer()
   const { requestItem, pending, refusalFor } = useRequestComposer()
   const navigate = useNavigate()
 
-  if (recording.isPending) return <AlbumSkeleton />
+  if (recording.isPending || moving) return <AlbumSkeleton />
   if (!song) {
     return (
       <>
