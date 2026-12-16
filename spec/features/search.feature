@@ -81,6 +81,13 @@ Feature: Global search
     And the All tab shows every result, marking each one the rules turn down with its reason
     And when nothing passes the rules, the Matches tab sums up why and offers the All tab and the rules page
 
+  @search/single-song-release-details @web
+  Scenario: A single song found by a release search says where it comes from and how long it is
+    Given a release search that finds one song an index serves as a file
+    When the administrator reads its result
+    Then it names the source the index gives, or the indexer's own name, rather than the protocol
+    And it shows the song's length, and its size and date only when the index gives them, with no count of files
+
   @search/release-download-choices @web
   Scenario: A release is downloaded locally or stored in a chosen storage from one menu
     Given a release found by a search, and a storage

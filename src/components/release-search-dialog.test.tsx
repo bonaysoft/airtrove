@@ -125,6 +125,33 @@ describe('ReleaseSearchDialog content', () => {
     expect(screen.getAllByText('1 / 3 complete, 2 requests running').length).toBeGreaterThan(0)
   })
 
+  it('shows a single song by its source and length, without unknowns [spec: search/single-song-release-details]', () => {
+    mockDesktopMedia(false)
+    const song: TorrentFull = {
+      ...release,
+      id: 'song-1',
+      title: 'Zhou Shen - Big Fish [FLAC]',
+      indexer: 'netease',
+      size: null,
+      files: null,
+      publishDate: null,
+      seeders: null,
+      leechers: null,
+      sourceType: 'http',
+      track: 'Big Fish',
+      durationMs: 316_000,
+    }
+    renderReleaseSearchDialog({ items: [song], loading: false, progress: null })
+    fireEvent.click(screen.getByRole('tab', { name: /^All/ }))
+
+    expect(screen.getByText('netease')).toBeInTheDocument()
+    expect(screen.getByText('5:16')).toBeInTheDocument()
+    expect(screen.getByText('File download')).toBeInTheDocument()
+    expect(screen.queryByText('Unknown size')).toBeNull()
+    expect(screen.queryByText('Unknown files')).toBeNull()
+    expect(screen.queryByText('Unknown date')).toBeNull()
+  })
+
   it('puts what the rules pick before everything found [spec: search/matches-tab]', () => {
     mockDesktopMedia(false)
     const rejected: TorrentFull = {

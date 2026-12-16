@@ -67,6 +67,7 @@ export interface IndexerSearchItem {
   tvdbId: number | null
   /** [spec: music/get/album-not-taken-from-one-song] */
   track?: string
+  durationMs?: number
 }
 
 export interface Torrent {
@@ -111,6 +112,7 @@ export interface TorrentFull extends Torrent {
   tmdbId: number | null
   tvdbId: number | null
   track?: string
+  durationMs?: number
 }
 
 export const INDEXER_KINDS = ['prowlarr', 'knaben', 'jackett', 'torznab', 'yts', 'torrentscsv', 'subsplease'] as const

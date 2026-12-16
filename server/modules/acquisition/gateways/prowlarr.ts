@@ -123,7 +123,7 @@ function toIndexerSearchItem(item: ProwlarrSearchItem, baseUrl: string): Indexer
     downloadTarget: null,
     title: item.title || 'Untitled release',
     fileName: item.fileName || null,
-    indexer: item.indexer || 'Unknown',
+    indexer: item.indexer || '',
     size: typeof item.size === 'number' ? item.size : null,
     seeders: typeof item.seeders === 'number' ? item.seeders : null,
     leechers: typeof item.leechers === 'number' ? item.leechers : null,

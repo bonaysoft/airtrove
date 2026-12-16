@@ -75,5 +75,6 @@ function asJudgeable(item: TorrentFull): IndexerSearchItem {
     tmdbId: item.tmdbId,
     tvdbId: item.tvdbId,
     ...(item.track ? { track: item.track } : {}),
+    ...(item.durationMs ? { durationMs: item.durationMs } : {}),
   }
 }

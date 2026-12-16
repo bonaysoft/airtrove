@@ -90,12 +90,13 @@ export function parseTorznabFeed(xml: string): IndexerSearchItem[] {
     const title = text(body, 'title') ?? 'Untitled release'
     const guid = text(body, 'guid')
     const track = attr('track')
+    const durationMs = number(attr('durationms'))
     items.push({
       id: guid ?? attr('infohash') ?? magnetUrl ?? downloadUrl ?? crypto.randomUUID(),
       downloadTarget: null,
       title,
       fileName: null,
-      indexer: text(body, 'jackettindexer') ?? 'Torznab',
+      indexer: text(body, 'jackettindexer') ?? attr('source') ?? '',
       size: number(attr('size')) ?? number(text(body, 'size')),
       seeders,
       leechers: peers !== null && seeders !== null ? Math.max(0, peers - seeders) : null,
@@ -113,6 +114,7 @@ export function parseTorznabFeed(xml: string): IndexerSearchItem[] {
       tmdbId: number(attr('tmdbid')),
       tvdbId: number(attr('tvdbid')),
       ...(track ? { track } : {}),
+      ...(durationMs ? { durationMs } : {}),
     })
   }
   return items

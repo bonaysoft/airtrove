@@ -2903,6 +2903,7 @@ function schemas() {
         tmdbId: { type: ['integer', 'null'] },
         tvdbId: { type: ['integer', 'null'] },
         track: { type: 'string', description: 'The song the release holds, when its indexer lists one song.' },
+        durationMs: { type: 'integer', minimum: 1, description: 'How long the song is, when its indexer says.' },
       },
     },
     TorrentCollection: {

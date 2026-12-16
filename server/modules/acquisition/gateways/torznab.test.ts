@@ -47,6 +47,8 @@ describe('Torznab indexers [spec: indexing/torznab]', () => {
         <torznab:attr name="category" value="3000" />
         <torznab:attr name="track" value="Paranoid Android" />
         <torznab:attr name="album" value="OK Computer" />
+        <torznab:attr name="source" value="netease" />
+        <torznab:attr name="durationms" value="383000" />
       </item>
       <item><title>Bare release</title><link>magnet:?xt=urn:btih:${'1'.repeat(40)}</link></item>
     </channel></rss>`)
@@ -59,9 +61,13 @@ describe('Torznab indexers [spec: indexing/torznab]', () => {
       seeders: null,
       categoryIds: [3000],
       track: 'Paranoid Android',
+      indexer: 'netease',
+      durationMs: 383000,
     })
     expect(torrent?.protocol).toBe('torrent')
     expect(torrent).not.toHaveProperty('track')
+    expect(torrent).not.toHaveProperty('durationMs')
+    expect(torrent?.indexer).toBe('')
   })
 
   it('reads each item as a release, keeping the API key out of links', () => {

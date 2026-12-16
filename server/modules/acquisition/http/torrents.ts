@@ -216,6 +216,7 @@ export async function serializeTorrent(
     tmdbId: item.tmdbId,
     tvdbId: item.tvdbId,
     ...(item.track ? { track: item.track } : {}),
+    ...(item.durationMs ? { durationMs: item.durationMs } : {}),
   }
 }
 

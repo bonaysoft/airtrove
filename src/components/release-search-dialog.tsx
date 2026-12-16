@@ -27,6 +27,7 @@ import type { ReactNode } from 'react'
 import { createContext, useContext, useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { formatClock } from '@/components/music/music-format'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -1330,11 +1331,25 @@ function ReleaseRow({
                 </span>
               </>
             )}
-            <span className="text-muted-foreground">{formatBytes(item.size)}</span>
-            <span className="text-muted-foreground">
-              {item.files !== null ? t('filesCount', { count: item.files }) : t('unknownFiles')}
-            </span>
-            <span className="text-muted-foreground">{formatReleaseDate(item.publishDate, i18n.language, t)}</span>
+            {item.track ? (
+              <>
+                {item.durationMs ? (
+                  <span className="text-muted-foreground">{formatClock(item.durationMs / 1000)}</span>
+                ) : null}
+                {item.size ? <span className="text-muted-foreground">{formatBytes(item.size)}</span> : null}
+                {item.publishDate ? (
+                  <span className="text-muted-foreground">{formatReleaseDate(item.publishDate, i18n.language, t)}</span>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <span className="text-muted-foreground">{item.size ? formatBytes(item.size) : t('unknownSize')}</span>
+                <span className="text-muted-foreground">
+                  {item.files !== null ? t('filesCount', { count: item.files }) : t('unknownFiles')}
+                </span>
+                <span className="text-muted-foreground">{formatReleaseDate(item.publishDate, i18n.language, t)}</span>
+              </>
+            )}
             {item.categories.length > 0 ? (
               <span className="text-muted-foreground">{item.categories.slice(0, 2).join(' / ')}</span>
             ) : null}

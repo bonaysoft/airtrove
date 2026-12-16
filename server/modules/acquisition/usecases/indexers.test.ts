@@ -97,6 +97,23 @@ describe('searchIndexers', () => {
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 
+  it('names a release by its indexer when the indexer does not name where it found it', async () => {
+    const named: IndexerRecord = { ...indexer, description: 'My index' }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json([
+          { guid: 'unnamed', title: 'Song [FLAC]' },
+          { guid: 'named', title: 'Dune 2021 1080p', indexer: 'Tracker' },
+        ]),
+      ),
+    )
+
+    const results = await searchIndexers(createDepsWithIndexers([named]), 'video', { query: 'Dune 2021' })
+
+    expect(results.map((item) => item.indexer)).toEqual(['My index', 'Tracker'])
+  })
+
   it('degrades Knaben rate limit errors with a boundary log without blocking Prowlarr', async () => {
     const knaben: IndexerRecord = {
       id: 'knaben-1',
