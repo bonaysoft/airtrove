@@ -28,8 +28,8 @@ describe('Netease request encryption', () => {
   })
 
   it('seals a WEAPI payload twice, the second time under a random key it wraps with RSA', async () => {
-    vi.spyOn(crypto, 'getRandomValues').mockImplementation(<T extends ArrayBufferView | null>(array: T) => {
-      if (array instanceof Uint8Array) array.fill(0)
+    vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+      new Uint8Array(array.buffer, array.byteOffset, array.byteLength).fill(0)
       return array
     })
 
