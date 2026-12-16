@@ -100,3 +100,10 @@ Feature: Indexing
     Then such a release is acceptable without seeders, graded by the format or quality its title names, and still matched by its title
     And it is downloaded from its link on a download node
     And a release whose files were refused is not chosen again
+
+  @indexing/file-index-serves-songs @api
+  Scenario: An index added as a Torznab indexer serves songs as file downloads
+    Given an index of songs, added on Indexers as a Torznab indexer, that lists each song once per format as a file to download
+    When a member's song request is fulfilled
+    Then the indexer is searched for the song, the best format the rules want is picked without seeders
+    And a download node is given the file's link to download, with no magnet

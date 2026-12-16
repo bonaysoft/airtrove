@@ -115,13 +115,6 @@ Feature: Getting music
     Then the single audio file is filed under the song's AirMeta album, on the song's track
     And a release with more than one audio file, or for a song the album does not list, is refused
 
-  @music/get/song-from-airindex @api
-  Scenario: An index added as a Torznab indexer serves songs as file downloads
-    Given an index of songs, added on Indexers as a Torznab indexer, that lists each song once per format as a file to download
-    When a member's song request is fulfilled
-    Then the indexer is searched for the song, the best format the rules want is picked without seeders
-    And a download node is given the file's link to download, with no magnet
-
   @music/get/song-filed-from-an-indexer @e2e
   Scenario: A song a member gets from a music indexer is downloaded and filed on its album
     Given a music indexer that serves songs as files and a download node with storage
