@@ -600,17 +600,19 @@ describe('download upload usecases', () => {
     }
   })
 
-  it('uploads a signed source song by its synced name without waiting for library filing', async () => {
+  it('uploads a signed source song named by its CDN object path under its synced title', async () => {
     const details = vi.fn(async () => {
       throw new Error('AirMeta is unavailable')
     })
     const { deps, getDownload, setDownload } = await albumDownload(details)
-    const title = '01-02 Paranoid Android.flac'
+    const title = '01-05 醉赤壁.flac'
+    const cdnName =
+      'obj%2Fwo3DlMOGwrbDjj7DisKw%2F20891628281%2Fce0d%2F7dea%2Fd016%2Fd265209b321b2358d7ccacbc5c8c8854.flac'
     setDownload({
       resourceKind: 'music_track',
       resourceKey: 'netease:track:501',
       resourceRef: 'music-track:netease:track:501',
-      spec: { ...getDownload().spec, sourceType: 'http', title, targetSubdirectory: 'Radiohead/OK Computer' },
+      spec: { ...getDownload().spec, sourceType: 'http', title, targetSubdirectory: '林俊杰/JJ陆' },
     })
     const defer = vi.fn<(work: () => Promise<void>) => void>()
     deps.defer = defer
@@ -621,8 +623,11 @@ describe('download upload usecases', () => {
     await expect(manifest(deps, title, 'other.flac')).rejects.toMatchObject({
       leftOutFiles: expect.arrayContaining([{ path: title, reason: 'duplicate-position' }]),
     })
-    await expect(manifest(deps, 'other.flac')).rejects.toMatchObject({
-      leftOutFiles: [{ path: 'other.flac', reason: 'no-track-match' }],
+    await expect(manifest(deps, cdnName, 'cover.jpg')).rejects.toMatchObject({
+      leftOutFiles: expect.arrayContaining([{ path: cdnName, reason: 'duplicate-position' }]),
+    })
+    await expect(manifest(deps, 'other.mp3')).rejects.toMatchObject({
+      leftOutFiles: [{ path: 'other.mp3', reason: 'wrong-format' }],
     })
     setDownload({ spec: { ...getDownload().spec, title: 'not-a-song.m4b' } })
     await expect(manifest(deps, 'not-a-song.m4b')).rejects.toMatchObject({
@@ -630,10 +635,11 @@ describe('download upload usecases', () => {
     })
     setDownload({ spec: { ...getDownload().spec, title, targetSubdirectory: '../unsafe' } })
     await expect(manifest(deps, title)).rejects.toBeInstanceOf(NoArchivableFilesError)
-    setDownload({ spec: { ...getDownload().spec, title, targetSubdirectory: 'Radiohead/OK Computer' } })
+    setDownload({ spec: { ...getDownload().spec, title, targetSubdirectory: '林俊杰/JJ陆' } })
 
-    const [entry] = await manifest(deps, title)
-    expect(entry.upload.objectKey).toBe(`media/Music/Radiohead/OK Computer/${title}`)
+    const [entry] = await manifest(deps, cdnName)
+    expect(entry.sourcePath).toBe(cdnName)
+    expect(entry.upload.objectKey).toBe(`media/Music/林俊杰/JJ陆/${title}`)
     await completeDownloadUpload(deps, SECRET, claims, 'download-1', entry.upload.id, [
       { partNumber: 1, etag: '"part"' },
     ])

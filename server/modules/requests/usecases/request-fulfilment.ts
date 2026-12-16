@@ -210,6 +210,15 @@ function unmatchedFiles(error: string | null): boolean {
   return error?.includes('/problems/no-matching-files"') ?? false
 }
 
+function rejectedSyncedSongName(download: DownloadRecord): boolean {
+  return (
+    download.spec.sourceType === 'http' &&
+    Boolean(download.spec.targetSubdirectory) &&
+    download.leftOutFiles.length === 1 &&
+    download.leftOutFiles[0]?.reason === 'no-track-match'
+  )
+}
+
 export async function retryUnmatchedDownload(
   deps: Deps,
   download: { downloadId: string; requestId: string | null; error: string | null },
@@ -368,7 +377,9 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       : []
   const hashes = new Set(rejected.flatMap((download) => (download.infoHash ? [download.infoHash.toLowerCase()] : [])))
   const tracks = new Set(
-    rejected.filter((download) => download.resourceKind === 'music_track').map((download) => download.resourceKey),
+    rejected
+      .filter((download) => download.resourceKind === 'music_track' && !rejectedSyncedSongName(download))
+      .map((download) => download.resourceKey),
   )
   const candidates = (releases: IndexerSearchItem[]) =>
     hashes.size === 0 ? releases : releases.filter((release) => !hashes.has(releaseMagnet(release)?.infoHash ?? ''))

@@ -39,7 +39,7 @@ export interface ArchiveWork {
   readonly kind: 'movie' | 'series' | 'album' | 'book' | 'files'
   readonly accept: readonly FileClass[]
   readonly duplicates: 'refuse' | 'keep-first' | 'leave-out-all'
-  identify(files: ArchiveCandidate[], directories: ResolvedStorageDirectories): Identified[]
+  identify(files: ArchiveCandidate[], directories: ResolvedStorageDirectories, fileCount: number): Identified[]
   check?(placed: Array<Extract<Identified, { path: string }>>): LeftOutReason | null
 }
 
@@ -116,7 +116,7 @@ export function planArchive(
     else candidates.push(candidate)
   }
 
-  const identified = work.identify(candidates, resolveStorageDirectories(directories))
+  const identified = work.identify(candidates, resolveStorageDirectories(directories), files.length)
   const claims = new Map<string, number>()
   for (const result of identified) {
     if ('position' in result) claims.set(result.position, (claims.get(result.position) ?? 0) + 1)

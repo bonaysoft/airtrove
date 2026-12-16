@@ -6,6 +6,7 @@ import {
   IndexerNotConfiguredError,
   probeEnabledIndexers,
   retrySourceSongFiling,
+  startSongFromSources,
   startStreamingDownload,
 } from '@server/modules/acquisition'
 import type { IndexerRecord } from '@server/modules/acquisition/ports'
@@ -56,6 +57,11 @@ vi.mock('@server/modules/acquisition/usecases/download-uploads', async (original
 vi.mock('@server/modules/acquisition/usecases/download-streams', async (original) => ({
   ...(await original<typeof import('@server/modules/acquisition/usecases/download-streams')>()),
   startStreamingDownload: vi.fn(),
+}))
+
+vi.mock('@server/modules/acquisition/usecases/song-sources', async (original) => ({
+  ...(await original<typeof import('@server/modules/acquisition/usecases/song-sources')>()),
+  startSongFromSources: vi.fn(async () => null),
 }))
 
 vi.mock('./music-fulfilment', async (original) => ({
@@ -1099,6 +1105,54 @@ describe('manual fulfilment and retries', () => {
     expect(searches).toHaveLength(1)
     await expect(retryFulfilment(deps, env, { userId: 'stranger', isAdmin: false }, 'request-1')).rejects.toThrow(
       'not found',
+    )
+  })
+
+  it.each([
+    { sourceType: 'http', targetSubdirectory: '林俊杰/JJ陆', reasons: ['no-track-match'], excluded: false },
+    { sourceType: 'http', targetSubdirectory: '林俊杰/JJ陆', reasons: ['wrong-format'], excluded: true },
+    { sourceType: 'http', targetSubdirectory: '林俊杰/JJ陆', reasons: ['no-track-match', 'not-media'], excluded: true },
+    { sourceType: 'http', targetSubdirectory: undefined, reasons: ['no-track-match'], excluded: true },
+    { sourceType: 'magnet', targetSubdirectory: '林俊杰/JJ陆', reasons: ['no-track-match'], excluded: true },
+  ])('recovers the original source after a filename-only failure ($sourceType, $targetSubdirectory, $reasons)', async ({
+    sourceType,
+    targetSubdirectory,
+    reasons,
+    excluded,
+  }) => {
+    const { deps, put, downloads } = createDeps()
+    const song = {
+      songKey: 'airmeta:song:am-song',
+      albumKey: 'airmeta:album:am-album',
+      title: '醉赤壁',
+      artists: ['林俊杰'],
+      lengthMs: null,
+      disambiguation: null,
+      originalTrack: { platform: 'netease', trackId: '20891628281' },
+    }
+    const resourceKey = 'netease:track:20891628281'
+    await put(requestRecord({ mediaKey: song.songKey, download: { id: 'failed', status: 'failed' } }))
+    Object.assign(downloads[0]!, {
+      error: NO_MATCH,
+      resourceKind: 'music_track',
+      resourceKey,
+      spec: { sourceType, targetSubdirectory, title: '01-05 醉赤壁.flac' },
+      leftOutFiles: reasons.map((reason) => ({ path: 'obj%2Fcdn.flac', reason })),
+    })
+    vi.mocked(fulfilSongRequest).mockImplementationOnce(async (run) => {
+      await run.startSong(song, 'retry')
+      return { kind: 'skipped' }
+    })
+
+    await retryFulfilment(deps, env, { userId: 'member', isAdmin: false }, 'request-1')
+
+    expect(startSongFromSources).toHaveBeenLastCalledWith(
+      deps,
+      env,
+      expect.objectContaining({ id: 'request-1' }),
+      song,
+      'retry',
+      new Set(excluded ? [resourceKey] : []),
     )
   })
 

@@ -26,15 +26,16 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
         ) {
           if (!title || title !== baseName(title) || !isValidDownloadSubdirectory(targetSubdirectory))
             throw new NoArchivableFilesError()
+          const expectedExtension = extensionOf(title)
           return {
             kind: 'album',
             accept: ['audio'],
             duplicates: 'refuse',
-            identify: (files, directories) =>
+            identify: (files, directories, fileCount) =>
               files.map((file) => {
-                if (files.length > 1) return { file, reason: 'duplicate-position' }
-                if (baseName(file.path) !== title) return { file, reason: 'no-track-match' }
-                if (extensionOf(file.path) === 'm4b') return { file, reason: 'wrong-format' }
+                if (fileCount > 1) return { file, reason: 'duplicate-position' }
+                const extension = extensionOf(file.path)
+                if (extension === 'm4b' || extension !== expectedExtension) return { file, reason: 'wrong-format' }
                 return { file, path: `${directories.music}/${targetSubdirectory}/${title}`, position: 'track' }
               }),
           }

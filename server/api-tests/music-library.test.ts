@@ -709,12 +709,13 @@ describe('music library', { timeout: 30_000 }, () => {
     const { downloadId, uploadToken } = JSON.parse(await assignment) as { downloadId: string; uploadToken: string }
     const auth = { Authorization: `Bearer ${uploadToken}` }
     const runtime = { ...testEnv, ...(await resolveRuntimeEnv(testEnv)) }
+    const cdnName = 'obj%2Fwo3DlMOGwrbDjj7DisKw%2F20891628281%2Fd265209b321b2358d7ccacbc5c8c8854.flac'
     const manifestResponse = await apiFetch(
       `/api/downloads/${downloadId}/manifest`,
       {
         method: 'PUT',
         headers: auth,
-        body: JSON.stringify({ files: [{ path: '01-02 Paranoid Android.flac', sizeBytes: 6, fileIdx: 0 }] }),
+        body: JSON.stringify({ files: [{ path: cdnName, sizeBytes: 6, fileIdx: 0 }] }),
       },
       runtime,
     )
