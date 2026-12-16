@@ -17,6 +17,20 @@ jobs:
     if: github.repository == 'bonaysoft/airtrove' && (github.event_name == 'pull_request_target' || github.event.comment.body == 'recheck' || github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA')
     runs-on: ubuntu-latest
     steps:
+      # Commits made through Realmroot are authored `<agent> <agent>@agents.realmroot.dev`
+      # and link to no GitHub account, so the action knows them only by author name.
+      # Allow every such author whose name is the address's local part; anything else
+      # (a comma or `*` in a name) is left to the CLA as usual.
+      - name: Allow Realmroot agents
+        id: agents
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/commits" \
+            --jq '.[] | .commit.author | select(.email | test("^[a-z0-9][a-z0-9-]*@agents\\.realmroot\\.dev$")) | select(.name == (.email | split("@")[0])) | .name' \
+            | sort -u | paste -sd, -)
+          echo "names=$names" >> "$GITHUB_OUTPUT"
       - uses: contributor-assistant/github-action@v2.6.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -25,4 +39,4 @@ jobs:
           path-to-document: https://github.com/bonaysoft/airtrove/blob/main/.github/CLA.md
           path-to-signatures: signatures/cla.json
           branch: cla-signatures
-          allowlist: saltbo,edith,jarvis,nova,nora,bot*
+          allowlist: saltbo,bot*,${{ steps.agents.outputs.names }}
