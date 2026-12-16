@@ -241,6 +241,55 @@ export interface TraktGateway {
   library(accessToken: string): Promise<TraktLibrary>
 }
 
+export interface MusicProfile {
+  externalAccountId: string
+  displayName: string
+  avatarUrl: string | null
+}
+
+export interface MusicPlaylist {
+  externalId: string
+  title: string
+  description: string | null
+  coverUrl: string | null
+  ownerName: string | null
+  trackCount: number
+  remoteUpdatedAt: string | null
+}
+
+export interface MusicPlaylistTrack {
+  provider: string
+  externalId: string
+  title: string
+  artists: string[]
+  coverUrl: string | null
+  durationMs: number | null
+  release: {
+    externalId: string
+    title: string
+    artists: string[]
+    releaseDate: string | null
+    coverUrl: string | null
+    discNumber: number | null
+    trackNumber: number | null
+  } | null
+}
+
+export interface MusicRelease {
+  externalId: string
+  title: string
+  artists: string[]
+  releaseDate: string | null
+  coverUrl: string | null
+}
+
+export interface MusicProfileSource {
+  findProfile(input: string): Promise<MusicProfile[]>
+  listPlaylists(profileId: string): Promise<MusicPlaylist[]>
+  listTracks(playlistId: string): Promise<MusicPlaylistTrack[]>
+  getReleases(releaseIds: string[]): Promise<MusicRelease[]>
+}
+
 export interface Subscriptions {
   subscriptionsRepo: SubscriptionsRepo
   connectorsRepo: ConnectorsRepo

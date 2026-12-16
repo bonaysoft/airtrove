@@ -47,6 +47,7 @@ function traktDeps(trakt: Partial<TraktGateway> | null, library: TraktLibrary = 
   const deps = {
     trakt: trakt === null ? undefined : gateway,
     musicPlatforms: new Map(),
+    musicProfileSources: new Map(),
     connectorLoginAttemptsRepo: {
       create: async (record: ConnectorLoginAttemptRecord) => void attempts.set(record.id, record),
       get: async (userId: string, id: string) => {

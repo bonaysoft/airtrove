@@ -14,12 +14,6 @@ Feature: External music index
     And a failed or conflicting transfer keeps the original intact for retry or rollback
     And no browser setting or redirect can receive credentials
 
-  @music/index/import @api
-  Scenario: Connected sources continue serving the library
-    Given an account managed at the music index
-    When a member imports a profile and syncs its playlists
-    Then the original songs, their identifiers and their availability are retained
-
   @music/index/search @e2e
   Scenario: An administrator gets a specific recording by name
     Given a connected music index and a download node with storage

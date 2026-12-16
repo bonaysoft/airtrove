@@ -107,6 +107,7 @@ import {
   createSubscriptions,
   createTraktGateway,
   doubanLibraryImporter,
+  neteaseProfiles,
 } from './modules/subscriptions/wiring'
 import type { ViewsDeps } from './modules/views'
 import { type TraceContext, traceCarrier } from './observability/trace'
@@ -297,6 +298,7 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
     libraryImporters: { douban: doubanLibraryImporter },
     importListFetcher: createImportListFetcher(),
     trakt: env.settings.trakt ? createTraktGateway(env.settings.trakt) : undefined,
+    musicProfileSources: new Map([['netease', neteaseProfiles]]),
     musicPlatforms: createMusicPlatformRegistry(env),
     musicIndex: musicIndex(env),
     ...createNotifications(db, mailer, {
