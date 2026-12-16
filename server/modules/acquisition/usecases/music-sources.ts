@@ -1,13 +1,15 @@
 import type { Env } from '@server/env'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
-import { ResourceNotFoundError } from '@server/kernel/errors'
+import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { ConnectorCredentialsUnreadableError, decryptConnectorPayload } from '@server/modules/platform'
 import type {
   MusicSourceHealthCheck,
   MusicSourcePlatformSummary,
+  MusicSourceProxy,
   MusicSourceStatus,
   MusicSourceSummary,
 } from '@shared/types/acquisition'
+import { describeMusicProxy, type MusicProxy, parseMusicProxy } from '../domain/music-proxy'
 import type {
   ConnectedMusicAccount,
   MusicPlatform,
@@ -27,7 +29,7 @@ const ACCOUNT_REFUSALS: Record<string, string> = {
   membership:
     'The account has no membership, so the service refuses its paid songs at every quality. Other sources fetch them.',
   region:
-    'The service refuses to play songs to the account from this server, even free ones, so this source fetches none.',
+    'The service refuses to play songs to the account from this server, even free ones, so this source fetches none. A proxy in mainland China lets it through.',
 }
 
 export interface OpenMusicSource {
@@ -68,8 +70,55 @@ export async function updateMusicSource(
 }
 
 export async function deleteMusicSource(deps: Deps, id: string): Promise<void> {
+  const source = await requireSource(deps, id)
   if (!(await deps.musicSourcesRepo.delete(id, Date.now()))) throw new ResourceNotFoundError('Music source not found.')
   await deps.songAvailabilityRepo.clear(id)
+  await saveProxy(deps, source.platform, null)
+}
+
+export async function getMusicSourceProxy(deps: Deps, id: string): Promise<MusicSourceProxy> {
+  const source = await requireSource(deps, id)
+  const proxy = await readProxy(deps, source.platform)
+  return toMusicSourceProxy(Boolean(deps.musicPlatforms.get(source.platform)?.acceptsProxy), proxy)
+}
+
+export async function setMusicSourceProxy(deps: Deps, id: string, url: string | null): Promise<MusicSourceProxy> {
+  const source = await requireSource(deps, id)
+  if (!deps.musicPlatforms.get(source.platform)?.acceptsProxy) {
+    throw new ResourceConflictError('This music service does not support a proxy.')
+  }
+  const proxy = url === null ? null : parseMusicProxy(url)
+  if (url !== null && !proxy) throw new ResourceConflictError('The proxy must be an http:// or socks5:// address.')
+  await saveProxy(deps, source.platform, url === null ? null : url.trim())
+  await deps.songAvailabilityRepo.clear(source.id)
+  if (isAccountRefusal(source.healthMessage)) {
+    const now = Date.now()
+    await deps.musicSourcesRepo.update(source.id, { healthMessage: null, healthCheckedAt: now }, now)
+  }
+  return toMusicSourceProxy(true, proxy)
+}
+
+async function readProxy(deps: Deps, platform: string): Promise<MusicProxy | null> {
+  const value = (await deps.siteSettings.get('music_source_proxies'))?.[platform]
+  return value ? parseMusicProxy(value) : null
+}
+
+async function saveProxy(deps: Deps, platform: string, url: string | null): Promise<void> {
+  const proxies = (await deps.siteSettings.get('music_source_proxies')) ?? {}
+  if (url === null && !(platform in proxies)) return
+  const { [platform]: _replaced, ...others } = proxies
+  const next = url === null ? others : { ...others, [platform]: url }
+  const now = Date.now()
+  if (Object.keys(next).length === 0) await deps.siteSettings.delete(['music_source_proxies'], now)
+  else await deps.siteSettings.set('music_source_proxies', next, now)
+}
+
+function toMusicSourceProxy(supported: boolean, proxy: MusicProxy | null): MusicSourceProxy {
+  return {
+    supported,
+    url: proxy ? describeMusicProxy(proxy) : null,
+    authenticated: Boolean(proxy && (proxy.username || proxy.password)),
+  }
 }
 
 export async function checkMusicSourceHealth(deps: Deps, env: Env, id: string): Promise<MusicSourceHealthCheck> {
@@ -295,7 +344,8 @@ async function openSource(deps: Deps, env: Env, source: MusicSourceRecord): Prom
     await markSignInLost(deps, source)
     return null
   }
-  return { source, platform, session: platform.open(credentials) }
+  const proxy = platform.acceptsProxy ? await readProxy(deps, platform.id) : null
+  return { source, platform, session: platform.open(credentials, { proxy }) }
 }
 
 async function markSignInLost(deps: Deps, source: MusicSourceRecord): Promise<void> {

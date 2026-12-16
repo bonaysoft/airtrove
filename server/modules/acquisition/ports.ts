@@ -29,6 +29,7 @@ import type {
 } from '@shared/types/shelf'
 import type { DownloadRecord } from './domain/download'
 import type { StreamLayout } from './domain/download-stream'
+import type { MusicProxy } from './domain/music-proxy'
 
 export type { FailureStreak, FailureStreaks } from '@server/kernel/health'
 export type { HostedUsageRecord } from '@server/modules/platform'
@@ -596,11 +597,16 @@ export interface MusicPlatformSession {
   }): Promise<ResolvedMusicResource>
 }
 
+export interface MusicPlatformConnection {
+  proxy: MusicProxy | null
+}
+
 export interface MusicPlatform {
   id: string
   capabilities: readonly MusicPlatformCapability[]
   accountAuth?: MusicPlatformAuth
-  open(account: unknown | null): MusicPlatformSession
+  acceptsProxy?: boolean
+  open(account: unknown | null, connection?: MusicPlatformConnection): MusicPlatformSession
 }
 
 export interface MusicTrackAvailabilityCheckResult {

@@ -1,17 +1,21 @@
 import type { Env } from '@server/env'
 import { encryptConnectorCredentials } from '@server/modules/platform/domain/connector-credentials'
+import { createMemorySiteSettings } from '@server/modules/platform/testing'
 import { memorySongAvailability, memorySongs } from '@server/test-support/memory-music'
+import type { SiteSettingValues } from '@shared/settings'
 import { describe, expect, it, vi } from 'vitest'
 import type { ConnectedMusicAccount, MusicSourceRecord, MusicTrackAvailabilityCheckResult } from '../ports'
 import type { Deps } from './deps'
 import {
   checkMusicSourceHealth,
   deleteMusicSource,
+  getMusicSourceProxy,
   listMusicSourcePlatforms,
   listMusicSources,
   moveSongAvailability,
   recordMusicSourceAnswer,
   refreshMusicSourceAvailability,
+  setMusicSourceProxy,
   updateMusicSource,
 } from './music-sources'
 
@@ -44,8 +48,11 @@ function fixture(
     membershipExpired?: () => Promise<boolean>
     checkTrackAvailability?: (ids: string[]) => Promise<MusicTrackAvailabilityCheckResult>
   } = {},
+  settings: Partial<SiteSettingValues> = {},
 ) {
   const opened: unknown[] = []
+  const connections: unknown[] = []
+  const siteSettings = createMemorySiteSettings(settings)
   const update = vi.fn(
     async (_id: string, patch: Partial<MusicSourceRecord>, _now: number, _expectedCredentials?: string) =>
       source ? { ...source, ...patch } : null,
@@ -69,6 +76,7 @@ function fixture(
     songsRepo: songs.repo,
     listedSongsRepo: songs.listedRepo,
     songAvailabilityRepo: availability.repo,
+    siteSettings,
     musicPlatforms: new Map([
       [
         'netease',
@@ -76,8 +84,10 @@ function fixture(
           id: 'netease',
           capabilities: ['profiles', 'download'],
           accountAuth: { modes: ['qr', 'sms'] },
-          open: (credentials: unknown) => {
+          acceptsProxy: true,
+          open: (credentials: unknown, connection: unknown) => {
             opened.push(credentials)
+            connections.push(connection)
             return {
               account:
                 session.account ??
@@ -91,7 +101,7 @@ function fixture(
       ['profiles-only', { id: 'profiles-only', capabilities: ['profiles'], accountAuth: { modes: ['qr'] } }],
     ]),
   } as unknown as Deps
-  return { deps, update, opened, save, clear, availability }
+  return { deps, update, opened, connections, save, clear, availability, siteSettings }
 }
 
 describe('music sources', () => {
@@ -389,5 +399,68 @@ describe('moveSongAvailability [spec: music/playlists/one-song]', () => {
       ['platform', 'song'],
       ['platform', 'song'],
     ])
+  })
+})
+
+describe('music source proxy [spec: music/get/qq-music-source]', () => {
+  const region =
+    'The service refuses to play songs to the account from this server, even free ones, so this source fetches none. A proxy in mainland China lets it through.'
+
+  it("sends a source's requests through the proxy set on it, shows it without its password, and retries refused songs", async () => {
+    const f = fixture(
+      await sourceRecord({ healthMessage: region }),
+      {},
+      { music_source_proxies: { kugou: 'http://other:8080' } },
+    )
+    expect(await getMusicSourceProxy(f.deps, 'source-1')).toEqual({ supported: true, url: null, authenticated: false })
+
+    expect(await setMusicSourceProxy(f.deps, 'source-1', ' socks5://listener:s%40cret@203.0.113.9:1080 ')).toEqual({
+      supported: true,
+      url: 'socks5://203.0.113.9:1080',
+      authenticated: true,
+    })
+    expect(await f.siteSettings.get('music_source_proxies')).toEqual({
+      kugou: 'http://other:8080',
+      netease: 'socks5://listener:s%40cret@203.0.113.9:1080',
+    })
+    expect(f.clear).toHaveBeenCalledWith('source-1')
+    expect(f.update).toHaveBeenCalledWith(
+      'source-1',
+      { healthMessage: null, healthCheckedAt: expect.any(Number) },
+      expect.any(Number),
+    )
+
+    await checkMusicSourceHealth(f.deps, env, 'source-1')
+    expect(f.connections.at(-1)).toEqual({
+      proxy: { protocol: 'socks5', hostname: '203.0.113.9', port: 1080, username: 'listener', password: 's@cret' },
+    })
+
+    expect(await setMusicSourceProxy(f.deps, 'source-1', null)).toEqual({
+      supported: true,
+      url: null,
+      authenticated: false,
+    })
+    await checkMusicSourceHealth(f.deps, env, 'source-1')
+    expect(f.connections.at(-1)).toEqual({ proxy: null })
+    expect(await f.siteSettings.get('music_source_proxies')).toEqual({ kugou: 'http://other:8080' })
+  })
+
+  it('refuses a proxy the service cannot use or an address that is not a proxy, and forgets it with the source', async () => {
+    const f = fixture(await sourceRecord())
+    await expect(setMusicSourceProxy(f.deps, 'source-1', 'https://203.0.113.9')).rejects.toThrow('http:// or socks5://')
+    const other = fixture(await sourceRecord({ platform: 'profiles-only' }))
+    await expect(setMusicSourceProxy(other.deps, 'source-1', 'http://203.0.113.9:8080')).rejects.toThrow(
+      'does not support a proxy',
+    )
+    expect(await getMusicSourceProxy(other.deps, 'source-1')).toMatchObject({ supported: false })
+
+    await setMusicSourceProxy(f.deps, 'source-1', 'http://203.0.113.9')
+    expect(await getMusicSourceProxy(f.deps, 'source-1')).toEqual({
+      supported: true,
+      url: 'http://203.0.113.9:80',
+      authenticated: false,
+    })
+    await deleteMusicSource(f.deps, 'source-1')
+    expect(await f.siteSettings.get('music_source_proxies')).toBeNull()
   })
 })

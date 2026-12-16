@@ -379,6 +379,37 @@ describe('admin-managed connectors', () => {
     expect(refused.map((response) => response.status)).toEqual([403, 403, 403, 403, 403, 403, 403])
   })
 
+  it('keeps the proxy of a music source sealed and shows administrators only its address [spec: music/get/qq-music-source]', async () => {
+    const cookie = await setupAdmin()
+    const id = '0190a5e0-0000-7000-8000-0000000000aa'
+    await env.DB.prepare(
+      `INSERT INTO music_sources (id, platform, external_account_id, credentials_encrypted, created_at, updated_at)
+       VALUES (?, 'qqmusic', '1234', 'v1.sealed', 1, 1)`,
+    )
+      .bind(id)
+      .run()
+    const proxy = (init?: RequestInit) => request(`/api/music-sources/${id}/proxy`, { cookie, ...init })
+    const put = (url: string) => proxy({ method: 'PUT', body: JSON.stringify({ url }) })
+
+    expect(await (await proxy()).json()).toEqual({ supported: true, url: null, authenticated: false })
+    expect((await put('https://proxy.example')).status).toBe(422)
+    const saved = await put('socks5://listener:secret@203.0.113.9:1080')
+    expect(await saved.json()).toEqual({ supported: true, url: 'socks5://203.0.113.9:1080', authenticated: true })
+    const stored = await env.DB.prepare(
+      "SELECT value, value_encrypted FROM site_settings WHERE key = 'music_source_proxies'",
+    ).first<{ value: string | null; value_encrypted: string | null }>()
+    expect(stored?.value).toBeNull()
+    expect(stored?.value_encrypted).toMatch(/^v1\./u)
+    expect(stored?.value_encrypted).not.toContain('secret')
+    expect(await (await proxy()).json()).toMatchObject({ url: 'socks5://203.0.113.9:1080' })
+    expect((await proxy({ method: 'DELETE' })).status).toBe(204)
+    expect(await (await proxy()).json()).toEqual({ supported: true, url: null, authenticated: false })
+
+    await env.DB.prepare("UPDATE users SET role = 'user'").run()
+    const refused = [await proxy(), await put('http://203.0.113.9:8080'), await proxy({ method: 'DELETE' })]
+    expect(refused.map((response) => response.status)).toEqual([403, 403, 403])
+  })
+
   it('hides admin routes from non-admin users [spec: auth/admin-only]', async () => {
     const cookie = await setupAdmin()
     const enabledKnaben = await request('/api/indexers', {

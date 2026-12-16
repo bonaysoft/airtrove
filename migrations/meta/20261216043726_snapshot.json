@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4f3a331b-5278-4927-8d28-66b50e6da7cc",
-  "prevId": "7089532a-1d72-48e6-bb17-d81df1358dbc",
+  "id": "b462abb6-925c-4efc-a322-f0d0d135efe4",
+  "prevId": "4f3a331b-5278-4927-8d28-66b50e6da7cc",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -5487,7 +5487,7 @@
       "checkConstraints": {
         "site_settings_key_check": {
           "name": "site_settings_key_check",
-          "value": "\"site_settings\".\"key\" IN ('instance_secret', 'site_origin', 'mail_from', 'trakt_app', 'music_auto_tagging', 'stremio_live_stream_limit', 'downloader_order', 'storage_routing', 'pause_limit_minutes', 'metadata_busy_until', 'item_sweep_after', 'fulfilment_rules', 'metadata_preferences', 'subtitle_preferences', 'subtitle_translation_key', 'notification_routes', 'cloud_registration', 'cloud_registration_key', 'license_certificate_image')"
+          "value": "\"site_settings\".\"key\" IN ('instance_secret', 'site_origin', 'mail_from', 'trakt_app', 'music_auto_tagging', 'music_source_proxies', 'stremio_live_stream_limit', 'downloader_order', 'storage_routing', 'pause_limit_minutes', 'metadata_busy_until', 'item_sweep_after', 'fulfilment_rules', 'metadata_preferences', 'subtitle_preferences', 'subtitle_translation_key', 'notification_routes', 'cloud_registration', 'cloud_registration_key', 'license_certificate_image')"
         },
         "site_settings_value_check": {
           "name": "site_settings_value_check",

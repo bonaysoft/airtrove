@@ -1,12 +1,13 @@
 import { z } from 'zod'
 import { MusicResourceUnavailableError } from '../../../ports'
 import { accountAvatar } from '../account-avatar'
+import { directFetch } from '../proxy-fetch'
 import { wechatQrUrl, wechatSignIn } from '../wechat-sign-in'
 import {
   exchangeQqMusicWechatCode,
   musicCredentials,
   QQ_MUSIC_ORIGIN,
-  type QqMusicCredentials,
+  type QqMusicConnection,
   qqMusicCall,
 } from './client'
 
@@ -20,11 +21,12 @@ function normalizeMusicId(value: unknown): string | undefined {
   return String(value).replace(/^o?0*/, '')
 }
 
-export async function readQqMusicAccount(account: QqMusicCredentials | null) {
+export async function readQqMusicAccount(connection: QqMusicConnection) {
+  const { account } = connection
   if (!account) return null
   try {
     const result = profileResult.safeParse(
-      await qqMusicCall('music.UserInfo.userInfoServer', 'GetLoginUserInfo', {}, account),
+      await qqMusicCall('music.UserInfo.userInfoServer', 'GetLoginUserInfo', {}, connection),
     )
     if (!result.success) throw new Error('QQ Music returned an unexpected account profile.')
     const { nick, logo } = result.data.info
@@ -78,7 +80,7 @@ export const qqMusicAuth = wechatSignIn(
       )
       return { status: 'failed' }
     }
-    const account = await readQqMusicAccount(credentials.data)
+    const account = await readQqMusicAccount({ account: credentials.data, send: directFetch })
     if (!account) return { status: 'failed' }
     return { status: 'connected', credentials: credentials.data, account }
   },

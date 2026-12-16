@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { parseMusicProxy } from '../../../domain/music-proxy'
+import { MusicProxyError, proxyFetch } from '../proxy-fetch'
 import { qqMusicPlatform } from '.'
+
+vi.mock('../proxy-fetch', async (original) => ({
+  ...(await original<typeof import('../proxy-fetch')>()),
+  proxyFetch: vi.fn(),
+}))
 
 const SONG_MID = '000vEqEm3Jy8Ot'
 const MEDIA_MID = '003iXply4YrS4W'
@@ -166,6 +173,33 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
     expect(new Headers(vkey?.headers).get('cookie')).toContain(`uin=${ACCOUNT.musicId};`)
     expect(new Headers(fetch.mock.calls[2]?.[1]?.headers).get('cookie')).toBeNull()
     expect(new Headers(fetch.mock.calls[3]?.[1]?.headers).get('cookie')).toBeNull()
+  })
+
+  it('asks QQ Music through the proxy set on the source and fetches the song file directly', async () => {
+    const proxied = vi.fn<typeof globalThis.fetch>()
+    proxied.mockResolvedValueOnce(rpc(details)).mockResolvedValueOnce(rpc(playback)).mockResolvedValueOnce(rpc(cdn))
+    vi.mocked(proxyFetch).mockReturnValue(proxied)
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response('x', { status: 206, headers: { 'Content-Range': 'bytes 0-0/100000' } }))
+    vi.stubGlobal('fetch', fetch)
+    const proxy = parseMusicProxy('socks5://203.0.113.9:1080')
+
+    await expect(
+      qqMusicPlatform.open(ACCOUNT, { proxy }).resolve({ trackId: SONG_MID, quality: 'standard' }),
+    ).resolves.toMatchObject({ url: `${CDN}${FILE}?vkey=fake` })
+    expect(proxyFetch).toHaveBeenCalledWith(proxy)
+    expect(proxied.mock.calls.map(([url]) => url)).toEqual([
+      'https://u.y.qq.com/cgi-bin/musicu.fcg',
+      'https://u.y.qq.com/cgi-bin/musicu.fcg',
+      'https://u.y.qq.com/cgi-bin/musicu.fcg',
+    ])
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(new URL(`${CDN}${FILE}?vkey=fake`), expect.anything())
+
+    proxied.mockRejectedValueOnce(new MusicProxyError('The proxy refused the user name or password.'))
+    await expect(qqMusicPlatform.open(ACCOUNT, { proxy }).account()).rejects.toThrow(
+      'QQ Music did not answer through the proxy. The proxy refused the user name or password.',
+    )
   })
 
   it('refuses a preview and a file with fewer bytes than the full song', async () => {

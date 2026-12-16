@@ -185,3 +185,53 @@ describe('Music sources [spec: music/get/sources-set-up]', () => {
     expect(screen.queryByText('Music sources')).not.toBeInTheDocument()
   })
 })
+
+describe('Music source proxy', () => {
+  it('sends QQ Music through a proxy in mainland China and back to a direct connection', async () => {
+    const qq: MusicSourceSummary = { ...netease, id: '0190a5e0-0000-7000-8000-000000000002', platform: 'qqmusic' }
+    serveSources([netease, qq])
+    const sent: unknown[] = []
+    let current = { supported: true, url: null as string | null, authenticated: false }
+    server.use(
+      http.get('/api/music-sources/:id/proxy', () => HttpResponse.json(current)),
+      http.put('/api/music-sources/:id/proxy', async ({ request }) => {
+        sent.push(await request.json())
+        current = { supported: true, url: 'socks5://203.0.113.9:1080', authenticated: true }
+        return HttpResponse.json(current)
+      }),
+      http.delete('/api/music-sources/:id/proxy', () => {
+        sent.push(null)
+        current = { supported: true, url: null, authenticated: false }
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    renderApp('/admin/indexers?tab=sources')
+
+    const row = await screen.findByRole('region', { name: 'QQ Music' })
+    expect(
+      within(await screen.findByRole('region', { name: 'Netease Cloud Music' })).queryByRole('button', {
+        name: 'Proxy',
+      }),
+    ).not.toBeInTheDocument()
+    fireEvent.click(within(row).getByRole('button', { name: 'Proxy' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Proxy for QQ Music' })
+    expect(await within(dialog).findByText('Requests go directly now')).toBeVisible()
+    const address = within(dialog).getByLabelText('Proxy address')
+    fireEvent.change(address, { target: { value: 'https://203.0.113.9' } })
+    expect(within(dialog).getByText('Enter an address starting with http:// or socks5://')).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled()
+    fireEvent.change(address, { target: { value: 'socks5://listener:secret@203.0.113.9:1080' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(sent).toEqual([{ url: 'socks5://listener:secret@203.0.113.9:1080' }]))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Proxy' }))
+    const reopened = await screen.findByRole('dialog', { name: 'Proxy for QQ Music' })
+    expect(
+      await within(reopened).findByText('Now through socks5://203.0.113.9:1080, with a user name and password'),
+    ).toBeVisible()
+    expect(within(reopened).getByLabelText('Proxy address')).toHaveValue('')
+    fireEvent.click(within(reopened).getByRole('button', { name: 'Connect directly' }))
+    await waitFor(() => expect(sent).toEqual([{ url: 'socks5://listener:secret@203.0.113.9:1080' }, null]))
+  })
+})

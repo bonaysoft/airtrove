@@ -95,6 +95,7 @@ export const queryKeys = {
   },
   indexers: ['indexers'] as const,
   musicSources: ['music-sources'] as const,
+  musicSourceProxy: (id: string) => ['music-sources', id, 'proxy'] as const,
   mediaSources: ['media-sources'] as const,
   metadata: {
     addons: ['metadata', 'addons'] as const,

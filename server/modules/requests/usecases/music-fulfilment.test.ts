@@ -516,7 +516,7 @@ describe('song requests [spec: music/get/song-from-source]', () => {
     await fulfilSongRequest(f.run(`airmeta:song:mb-${REC}`, NOW, 3_600_000))
     const tried = vi.mocked(startSourceSongDownload).mock.calls.map(([, , input]) => input.source.source.id)
     expect(tried).toEqual(['s-first', 's-second'])
-    expect(f.open).toHaveBeenCalledWith(['MUSIC_U=x'])
+    expect(f.open).toHaveBeenCalledWith(['MUSIC_U=x'], { proxy: null })
     expect(f.deps.connectorsRepo.listEnabled).not.toHaveBeenCalled()
     expect(f.deps.connectorsRepo.findByKind).not.toHaveBeenCalled()
   })

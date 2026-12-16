@@ -29,6 +29,7 @@ import {
 } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 import { cn } from '@/lib/utils'
+import { MusicSourceProxyDialog } from './proxy-dialog'
 import { QrSignIn } from './qr-sign-in'
 
 dayjs.extend(relativeTime)
@@ -237,6 +238,9 @@ function MusicSourceRow({
             t('musicSourceServesEveryone')}
         </span>
         <div className="flex items-center gap-2">
+          {findMusicPlatformUiModule(item.platform)?.proxy ? (
+            <MusicSourceProxyDialog item={item} title={title} />
+          ) : null}
           {SIGN_INS[item.platform] ? (
             <Button
               type="button"

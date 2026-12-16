@@ -1,4 +1,9 @@
-import type { MusicSourceHealthCheck, MusicSourcePlatformSummary, MusicSourceSummary } from '@shared/types/acquisition'
+import type {
+  MusicSourceHealthCheck,
+  MusicSourcePlatformSummary,
+  MusicSourceProxy,
+  MusicSourceSummary,
+} from '@shared/types/acquisition'
 import type { MusicSourceSignIn } from '@shared/types/subscriptions'
 import { apiRequest, mergePatch } from './client'
 
@@ -21,6 +26,23 @@ export async function updateMusicSource(id: string, input: { enabled?: boolean; 
 
 export async function deleteMusicSource(id: string) {
   return apiRequest<void>(`/api/music-sources/${id}`, 'Failed to remove the music source.', { method: 'DELETE' })
+}
+
+export async function getMusicSourceProxy(id: string) {
+  return apiRequest<MusicSourceProxy>(`/api/music-sources/${id}/proxy`, 'Failed to load the proxy.', {
+    cache: 'no-store',
+  })
+}
+
+export async function replaceMusicSourceProxy(id: string, url: string) {
+  return apiRequest<MusicSourceProxy>(`/api/music-sources/${id}/proxy`, 'Failed to save the proxy.', {
+    method: 'PUT',
+    body: JSON.stringify({ url }),
+  })
+}
+
+export async function deleteMusicSourceProxy(id: string) {
+  return apiRequest<void>(`/api/music-sources/${id}/proxy`, 'Failed to remove the proxy.', { method: 'DELETE' })
 }
 
 export async function checkMusicSourceHealth(id: string) {

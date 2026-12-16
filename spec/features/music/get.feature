@@ -195,7 +195,8 @@ Feature: Getting music
     And the song file is asked for with the account's session, so a session QQ Music rejects for playback requires sign-in again
     And a preview or a file of a different song is refused
     And a song QQ Music refuses the signed-in account is recorded as needing a membership when it is paid, and as refused to the server's region when it is free
-    And the source states a membership or region refusal until the next sign-in, the region refusal taking precedence
+    And the source states a membership or region refusal until the next sign-in or proxy change, the region refusal taking precedence
+    And the administrator can send the source's requests to QQ Music through an HTTP or SOCKS5 proxy in mainland China, kept sealed and shown without its password, while the song file is fetched directly
 
   @music/get/qq-music-source-failure @web
   Scenario: The administrator sees when QQ Music could not finish an approved sign-in

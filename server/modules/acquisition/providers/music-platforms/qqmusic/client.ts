@@ -5,6 +5,7 @@ import {
   type MusicTrackAvailabilityResult,
 } from '../../../ports'
 import { decodeCookie, readLoginCookie } from '../music-web-session'
+import { directFetch, type MusicFetch, MusicProxyError } from '../proxy-fetch'
 
 const MUSIC_API = 'https://u.y.qq.com/cgi-bin/musicu.fcg'
 export const QQ_MUSIC_ORIGIN = 'https://y.qq.com'
@@ -16,6 +17,11 @@ export const musicCredentials = z.object({
   expiresAt: z.number().int().nullable(),
 })
 export type QqMusicCredentials = z.infer<typeof musicCredentials>
+
+export interface QqMusicConnection {
+  account: QqMusicCredentials | null
+  send: MusicFetch
+}
 
 const rpcAnswer = z.object({
   code: z.number().int(),
@@ -44,10 +50,10 @@ export async function qqMusicCall(
   module: string,
   method: string,
   param: Record<string, unknown>,
-  account: QqMusicCredentials | null,
+  connection: QqMusicConnection,
   client: Exclude<QqMusicClient, 'web-login'> = 'web',
 ): Promise<unknown> {
-  return (await requestQqMusic(module, method, param, account, client)).data
+  return (await requestQqMusic(module, method, param, connection, client)).data
 }
 
 export async function exchangeQqMusicWechatCode(code: string, appId: string) {
@@ -55,7 +61,7 @@ export async function exchangeQqMusicWechatCode(code: string, appId: string) {
     'music.login.LoginServer',
     'Login',
     { code, strAppid: appId },
-    null,
+    { account: null, send: directFetch },
     'web-login',
   )
   const cookies = new Map<string, string>()
@@ -73,8 +79,8 @@ async function requestQqMusic(
   module: string,
   method: string,
   param: Record<string, unknown>,
-  account: QqMusicCredentials | null,
-  client: QqMusicClient = 'web',
+  { account, send }: QqMusicConnection,
+  client: QqMusicClient,
 ) {
   if (account?.expiresAt && account.expiresAt <= Date.now()) throw signedOut()
   const headers = new Headers({
@@ -92,14 +98,17 @@ async function requestQqMusic(
   const comm = client === 'app' ? appComm(account) : webComm(account, client === 'web-login')
   let response: Response
   try {
-    response = await fetch(MUSIC_API, {
+    response = await send(MUSIC_API, {
       method: 'POST',
       headers,
       body: JSON.stringify({ comm, req: { module, method, param } }),
       redirect: 'manual',
       signal: AbortSignal.timeout(10_000),
     })
-  } catch {
+  } catch (error) {
+    if (error instanceof MusicProxyError) {
+      throw qqMusicUnavailable('provider_error', `QQ Music did not answer through the proxy. ${error.message}`)
+    }
     throw qqMusicUnavailable('provider_error', 'QQ Music did not answer.')
   }
   if (response.status === 401) throw signedOut(response.status)

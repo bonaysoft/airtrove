@@ -4,4 +4,5 @@ export const qqMusicUi = {
   kind: 'qqmusic',
   Icon: Music2,
   titleKey: 'qqMusic',
+  proxy: true,
 }

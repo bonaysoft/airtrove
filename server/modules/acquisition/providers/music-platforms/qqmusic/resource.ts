@@ -6,7 +6,7 @@ import {
   type MusicTrackAvailabilityCheckResult,
   type ResolvedMusicResource,
 } from '../../../ports'
-import { type QqMusicCredentials, qqMusicCall, qqMusicUnavailable, signedOut, songMid } from './client'
+import { type QqMusicConnection, qqMusicCall, qqMusicUnavailable, signedOut, songMid } from './client'
 
 const NO_PERMISSION = 104003
 
@@ -45,14 +45,15 @@ const playback = z.object({
 })
 
 export async function resolveQqMusicTrack(
-  account: QqMusicCredentials | null,
+  connection: QqMusicConnection,
   { trackId, quality }: { trackId: string; quality: MusicDownloadQuality },
 ): Promise<ResolvedMusicResource> {
+  const { account } = connection
   if (!account) throw signedOut()
   if (!songMid.safeParse(trackId).success)
     throw qqMusicUnavailable('provider_unavailable', 'The QQ Music song MID is invalid.')
   const details = songDetail.safeParse(
-    await qqMusicCall('music.pf_song_detail_svr', 'get_song_detail_yqq', { song_mid: trackId }, account),
+    await qqMusicCall('music.pf_song_detail_svr', 'get_song_detail_yqq', { song_mid: trackId }, connection),
   )
   if (!details.success || details.data.track_info.mid !== trackId) {
     throw qqMusicUnavailable('malformed_response', 'QQ Music did not confirm the requested song.')
@@ -69,7 +70,7 @@ export async function resolveQqMusicTrack(
       'music.vkey.GetVkey',
       'UrlGetVkey',
       { guid, uin: account.musicId, songmid: [trackId], songtype: [0], filename: [filename], ctx: 0 },
-      account,
+      connection,
       'app',
     ),
   )
@@ -86,7 +87,7 @@ export async function resolveQqMusicTrack(
       'music.audioCdnDispatch.cdnDispatch',
       'GetCdnDispatch',
       { guid, uid: '0', use_new_domain: 1, use_ipv6: 1 },
-      null,
+      { ...connection, account: null },
       'app',
     ),
   )
@@ -178,13 +179,13 @@ async function verifyCompleteFile(url: URL, expectedSize: number): Promise<void>
 }
 
 export async function checkQqMusicTracks(
-  account: QqMusicCredentials | null,
+  connection: QqMusicConnection,
   trackIds: string[],
 ): Promise<MusicTrackAvailabilityCheckResult> {
   const results: MusicTrackAvailabilityCheckResult['results'] = new Map()
   for (const trackId of new Set(trackIds)) {
     try {
-      await resolveQqMusicTrack(account, { trackId, quality: 'standard' })
+      await resolveQqMusicTrack(connection, { trackId, quality: 'standard' })
       results.set(trackId, { status: 'available', reason: null, providerCode: '200', providerDetails: {} })
     } catch (error) {
       if (!(error instanceof MusicResourceUnavailableError)) throw error

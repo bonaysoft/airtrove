@@ -24,6 +24,12 @@ export interface MusicSourceSummary {
   updatedAt: string
 }
 
+export interface MusicSourceProxy {
+  supported: boolean
+  url: string | null
+  authenticated: boolean
+}
+
 export interface MusicSourcePlatformSummary {
   platform: string
   authModes: ConnectorAuthMode[]
