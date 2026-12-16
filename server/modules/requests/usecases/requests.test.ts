@@ -1,3 +1,4 @@
+import type { Env } from '@server/env'
 import { MetadataBusyError, ResourceNotFoundError } from '@server/kernel/errors'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
