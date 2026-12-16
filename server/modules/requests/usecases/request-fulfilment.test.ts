@@ -1110,6 +1110,7 @@ describe('manual fulfilment and retries', () => {
 
   it.each([
     { sourceType: 'http', targetSubdirectory: '林俊杰/JJ陆', reasons: ['no-track-match'], excluded: false },
+    { sourceType: 'http', targetSubdirectory: '林俊杰/JJ陆', reasons: ['not-media'], excluded: false },
     { sourceType: 'http', targetSubdirectory: '林俊杰/JJ陆', reasons: ['wrong-format'], excluded: true },
     { sourceType: 'http', targetSubdirectory: '林俊杰/JJ陆', reasons: ['no-track-match', 'not-media'], excluded: true },
     { sourceType: 'http', targetSubdirectory: undefined, reasons: ['no-track-match'], excluded: true },

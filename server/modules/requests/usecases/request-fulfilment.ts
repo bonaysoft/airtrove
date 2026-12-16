@@ -211,11 +211,12 @@ function unmatchedFiles(error: string | null): boolean {
 }
 
 function rejectedSyncedSongName(download: DownloadRecord): boolean {
+  const reason = download.leftOutFiles[0]?.reason
   return (
     download.spec.sourceType === 'http' &&
     Boolean(download.spec.targetSubdirectory) &&
     download.leftOutFiles.length === 1 &&
-    download.leftOutFiles[0]?.reason === 'no-track-match'
+    (reason === 'no-track-match' || reason === 'not-media')
   )
 }
 
