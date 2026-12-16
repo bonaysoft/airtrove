@@ -35,10 +35,6 @@ function fixture(input: { profiles?: MusicProfile[]; current?: ConnectorRecord |
   const jobsRepo = createMemoryJobsRepo()
   const deps = {
     musicProfileSources: new Map([['netease', { findProfile }]]),
-    musicPlatforms: new Map([
-      ['netease', { id: 'netease', capabilities: ['profiles', 'download'] }],
-      ['download-only', { id: 'download-only', capabilities: ['download'] }],
-    ]),
     connectorsRepo: { findByKind: async () => input.current ?? null, get: async () => ({ id: 'connector-1' }), save },
     jobsRepo,
     jobQueue: { send: enqueue },

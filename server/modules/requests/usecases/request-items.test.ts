@@ -35,7 +35,6 @@ function fakeDeps() {
     mediaKinds: plainlyRequested(),
     events: { publish: vi.fn(async () => undefined) },
     musicDetail: { album: vi.fn(), recording: vi.fn() },
-    musicPlatforms: new Map([['netease', { capabilities: ['profiles'] }]]),
     songsRepo: { findByMediaKey: vi.fn() },
     memberStateRepo: { marksOf: vi.fn(async () => new Map()) },
     playlistsRepo: { holdsSong: vi.fn(async () => false) },
