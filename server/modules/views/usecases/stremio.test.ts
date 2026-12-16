@@ -921,7 +921,6 @@ function download(input: Partial<DownloadRecord>): DownloadRecord {
     idempotencyKey: 'key',
     requestHash: 'hash',
     resourceRef: 'magnet:?xt=urn:btih:x',
-    resourceKind: 'release',
     resourceKey: 'tmdb:movie:45745',
     downloaderId: 'downloader-1',
     storageId: 'storage-1',

@@ -63,7 +63,6 @@ function download(patch: Partial<DownloadRecord> = {}): DownloadRecord {
     idempotencyKey: 'key-1',
     requestHash: 'hash',
     resourceRef: 'ref',
-    resourceKind: 'release',
     resourceKey: 'tmdb:movie:550',
     downloaderId: 'hosted-1',
     storageId: 'storage-1',

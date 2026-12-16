@@ -172,7 +172,6 @@ function createDeps(
     id: string
     requestId: string
     status: string
-    resourceKind: 'release'
     spec: { title?: string }
     completedAt: string | null
   }> = []
@@ -181,7 +180,6 @@ function createDeps(
       id: download.id,
       requestId,
       status: download.status,
-      resourceKind: 'release',
       spec: { title: download.title },
       completedAt: download.completedAt ?? null,
     })
@@ -908,8 +906,8 @@ describe('books got whole [spec: books/get-whole]', () => {
     })
     await put(requestRecord({ id: 'book', mediaKey: DUNE, download: { id: 'failed', status: 'failed' } }))
     vi.mocked(deps.downloadsRepo.listForRequest).mockResolvedValue([
-      { resourceKind: 'release', status: 'failed', infoHash: retryable, error: 'connection reset' },
-      { resourceKind: 'release', status: 'failed', infoHash: rejected.toUpperCase(), error: NO_MATCH },
+      { status: 'failed', infoHash: retryable, error: 'connection reset' },
+      { status: 'failed', infoHash: rejected.toUpperCase(), error: NO_MATCH },
     ] as DownloadRecord[])
     await retryUnmatchedDownload(deps, { downloadId: 'failed', requestId: 'book', error: NO_MATCH })
     expect((await record('book'))?.nextSearchAt).toBe(NOW)
@@ -924,7 +922,7 @@ describe('books got whole [spec: books/get-whole]', () => {
     const { deps, put, record } = createDeps({ releases: { 'Dune Frank Herbert': [rejected] } })
     await put(requestRecord({ mediaKey: DUNE, bookFormat: 'audiobook', download: { id: 'bad', status: 'failed' } }))
     vi.mocked(deps.downloadsRepo.listForRequest).mockResolvedValue([
-      { resourceKind: 'release', status: 'failed', infoHash: rejected.infoHash, error: NO_MATCH },
+      { status: 'failed', infoHash: rejected.infoHash, error: NO_MATCH },
     ] as DownloadRecord[])
     await retryFulfilment(deps, env, { userId: 'member', isAdmin: false }, 'request-1')
     expect(await record('request-1')).toMatchObject({ fulfilmentMessage: 'no-release', nextSearchAt: NOW + DAY })

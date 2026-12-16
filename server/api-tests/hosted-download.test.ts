@@ -267,8 +267,8 @@ describe('hosted download', () => {
     const finished = crypto.randomUUID()
     const insert = (id: string, status: string) =>
       env.DB.prepare(
-        `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_kind, resource_key, downloader_id, spec_json, status, created_at, updated_at)
-         VALUES (?, ?, ?, 'hash', 'ref', 'release', 'tmdb:movie:550', ?, '{"sourceType":"magnet","uri":"magnet:?xt=urn:btih:0000000000000000000000000000000000000000"}', ?, ?, ?)`,
+        `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_key, downloader_id, spec_json, status, created_at, updated_at)
+         VALUES (?, ?, ?, 'hash', 'ref', 'tmdb:movie:550', ?, '{"sourceType":"magnet","uri":"magnet:?xt=urn:btih:0000000000000000000000000000000000000000"}', ?, ?, ?)`,
       ).bind(id, userId, `key-${id}`, hosted.id, status, now, now)
     await env.DB.batch([insert(running, 'running'), insert(finished, 'completed')])
 

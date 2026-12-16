@@ -63,10 +63,10 @@ async function insertDownload(row: DownloadRow): Promise<string> {
   const id = crypto.randomUUID()
   const now = row.updatedAt ?? new Date().toISOString()
   await env.DB.prepare(
-    `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_kind, resource_key,
+    `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_key,
        downloader_id, info_hash, spec_json, status, downloaded_bytes, total_bytes, download_bps, error,
        created_at, updated_at, completed_at)
-     VALUES (?, ?, ?, 'hash', 'ref', 'release', 'tmdb:movie:1', ?, 'b3f1c2', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, 'hash', 'ref', 'tmdb:movie:1', ?, 'b3f1c2', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,

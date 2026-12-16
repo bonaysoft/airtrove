@@ -450,7 +450,6 @@ function download(): DownloadRecord {
     idempotencyKey: 'request-1',
     requestHash: 'hash-1',
     resourceRef: 'torrent-ref:v1:opaque',
-    resourceKind: 'release',
     resourceKey: 'tmdb:movie:550',
     downloaderId: 'downloader-1',
     storageId: null,

@@ -209,7 +209,6 @@ async function createDirectDownload(instance: Instance) {
     idempotencyKey: `direct-${crypto.randomUUID()}`,
     requestHash: 'direct',
     resourceRef: 'torrent-ref:test',
-    resourceKind: 'release',
     resourceKey: 'test:release',
     downloaderId: instance.downloaderId,
     storageId: instance.storageId,

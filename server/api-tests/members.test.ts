@@ -249,9 +249,9 @@ describe('members API', () => {
          VALUES ('downloader-1', 'agent', 'agent://one', ?, ?, ?)`,
       ).bind(await encryptConnectorPayload(env.connectorCredentialsSecret, {}), now, now),
       env.DB.prepare(
-        `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_kind, resource_key,
+        `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_key,
            downloader_id, spec_json, status, for_user_id, created_at, updated_at)
-         VALUES ('download-1', ?, 'key-1', 'hash-1', 'ref-1', 'release', 'tmdb:movie:9001', 'downloader-1', '{}',
+         VALUES ('download-1', ?, 'key-1', 'hash-1', 'ref-1', 'tmdb:movie:9001', 'downloader-1', '{}',
            'completed', ?, ?, ?)`,
       ).bind(adminId, memberId, now, now),
     ])

@@ -16,7 +16,6 @@ const base: DownloadRecord = {
   idempotencyKey: 'key',
   requestHash: 'hash',
   resourceRef: 'ref',
-  resourceKind: 'release',
   resourceKey: 'tmdb:movie:1',
   downloaderId: 'downloader-1',
   storageId: null,

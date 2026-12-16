@@ -348,7 +348,6 @@ export async function startStreamingDownload(
     idempotencyKey,
     requestHash,
     resourceRef: source.resourceRef,
-    resourceKind: 'release',
     resourceKey: input.mediaKey ?? source.resourceKey,
     downloaderId: downloader.id,
     storageId: storage.id,

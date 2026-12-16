@@ -62,7 +62,6 @@ async function createUploadDeps() {
     idempotencyKey: 'dl-idem-1',
     requestHash: 'hash',
     resourceRef: 'torrent-ref:v1:abc',
-    resourceKind: 'release',
     resourceKey: 'tmdb:movie:1',
     downloaderId: 'downloader-1',
     storageId: 'storage-1',

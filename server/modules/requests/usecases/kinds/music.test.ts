@@ -222,7 +222,7 @@ describe('music kind', () => {
 
   it('requires the artist and a track list from the catalog before archiving an album', async () => {
     const download = (resourceKey: string) =>
-      ({ id: 'd', resourceKind: 'release', resourceKey, spec: { title: 'OKC' } }) as unknown as DownloadRecord
+      ({ id: 'd', resourceKey, spec: { title: 'OKC' } }) as unknown as DownloadRecord
     const plain = fakeDeps(async () => album({ releaseYear: null, artist: null, artists: [] }))
     await expect(music.acquisition.archiveSubject(plain.deps, download(ALBUM_KEY))).rejects.toBeInstanceOf(
       NoArchivableFilesError,
@@ -241,7 +241,7 @@ describe('music kind', () => {
   })
 
   it('uses complete album details even if caching fails, and refuses incomplete details for a known album', async () => {
-    const download = { id: 'd', resourceKind: 'release', resourceKey: ALBUM_KEY, spec: { title: 'OKC' } }
+    const download = { id: 'd', resourceKey: ALBUM_KEY, spec: { title: 'OKC' } }
     const { deps, described } = fakeDeps()
     described.mockRejectedValueOnce(new Error('D1 down') as never)
     expect(await music.acquisition.archiveSubject(deps, download as unknown as DownloadRecord)).toMatchObject({
@@ -534,7 +534,7 @@ describe('music requests', () => {
     }
     const downloading = {
       ...base,
-      downloads: async () => [{ resourceKind: 'release', status: 'running', spec: {} } as DownloadRecord],
+      downloads: async () => [{ status: 'running', spec: {} } as DownloadRecord],
     } as never
     expect(await music.request.fulfil(downloading)).toEqual({ kind: 'skipped' })
     expect(note).toHaveBeenCalledWith(expect.objectContaining({ nextSearchAt: null }))

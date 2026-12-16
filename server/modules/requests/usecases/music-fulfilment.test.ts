@@ -220,7 +220,7 @@ describe('song requests [spec: music/get/song-from-indexers]', () => {
   })
 
   it('leaves a song alone while its download runs, and one whose filing failed', async () => {
-    const f = fixture({ downloads: [{ status: 'running', resourceKind: 'release', spec: { songKey: SONG } as never }] })
+    const f = fixture({ downloads: [{ status: 'running', spec: { songKey: SONG } as never }] })
     const downloading = f.run(SONG, NOW)
     expect(await fulfilSongRequest(downloading)).toEqual({ kind: 'skipped' })
     expect(downloading.note).toHaveBeenCalledWith(expect.objectContaining({ nextSearchAt: null }))
@@ -278,7 +278,7 @@ describe('playlist songs [spec: music/playlists/request-by-synced-id, music/play
 
 describe('albums no indexer lists whole [spec: music/get/album-song-by-song]', () => {
   it('searches for each song the library does not hold and that is not on its way, and starts its release', async () => {
-    const f = fixture({ downloads: [{ status: 'running', resourceKind: 'release', spec: { songKey: SONG } as never }] })
+    const f = fixture({ downloads: [{ status: 'running', spec: { songKey: SONG } as never }] })
     const run = f.run(ALBUM, NOW)
 
     expect(await fulfilAlbumSongBySong(run)).toEqual({
@@ -329,11 +329,10 @@ describe('albums no indexer lists whole [spec: music/get/album-song-by-song]', (
   })
 
   it('fills an album song by song once a song release started or a release left songs out', () => {
-    const download = (resourceKind: string, status: string, spec = {}) =>
-      ({ resourceKind, status, spec }) as DownloadRecord
+    const download = (status: string, spec = {}) => ({ status, spec }) as DownloadRecord
     expect(fillingSongBySong([])).toBe(false)
-    expect(fillingSongBySong([download('release', 'running')])).toBe(false)
-    expect(fillingSongBySong([download('release', 'failed', { songKey: SONG })])).toBe(true)
-    expect(fillingSongBySong([download('release', 'completed')])).toBe(true)
+    expect(fillingSongBySong([download('running')])).toBe(false)
+    expect(fillingSongBySong([download('failed', { songKey: SONG })])).toBe(true)
+    expect(fillingSongBySong([download('completed')])).toBe(true)
   })
 })

@@ -447,7 +447,6 @@ export interface AdminDownloadTask {
   status: DownloadTaskStatus
   stage: 'downloading' | 'uploading' | null
   name: string
-  resourceKind: 'release'
   resourceKey: string
   downloaderId: string
   downloaderName: string

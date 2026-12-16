@@ -359,7 +359,6 @@ function record(): DownloadRecord {
     idempotencyKey: 'key-1',
     requestHash: 'hash-1',
     resourceRef: 'torrent-ref:v1:opaque',
-    resourceKind: 'release',
     resourceKey: 'tmdb:movie:45745',
     downloaderId: 'downloader-1',
     storageId: 'storage-1',
@@ -639,7 +638,6 @@ describe('starting a stream on a connected downloader', () => {
     const started = await startStreamingDownload(deps, env, actor, 'k', input)
     expect(started).toMatchObject({
       status: 'submitted',
-      resourceKind: 'release',
       resourceRef: 'http-release:airindex-1',
       resourceKey: 'airmeta:album:ok-computer',
       infoHash: null,

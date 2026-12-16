@@ -22,7 +22,6 @@ export interface DownloadRecord {
   idempotencyKey: string
   requestHash: string
   resourceRef: string
-  resourceKind: 'release'
   resourceKey: string
   downloaderId: string
   storageId: string | null
@@ -59,7 +58,6 @@ export type NewDownloadInput = Pick<
   | 'idempotencyKey'
   | 'requestHash'
   | 'resourceRef'
-  | 'resourceKind'
   | 'resourceKey'
   | 'downloaderId'
   | 'storageId'

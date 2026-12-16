@@ -65,9 +65,9 @@ async function insertDownload(input: {
 }): Promise<string> {
   const id = crypto.randomUUID()
   await env.DB.prepare(
-    `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_kind, resource_key,
+    `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_key,
        downloader_id, info_hash, spec_json, status, downloaded_bytes, request_id, created_at, updated_at)
-     VALUES (?, ?, ?, 'hash', 'ref', 'release', ?, ?, NULL, ?, 'running', 0, ?, ?, ?)`,
+     VALUES (?, ?, ?, 'hash', 'ref', ?, ?, NULL, ?, 'running', 0, ?, ?, ?)`,
   )
     .bind(
       id,

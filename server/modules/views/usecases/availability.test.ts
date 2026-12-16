@@ -42,7 +42,6 @@ function download(overrides: Partial<DownloadRecord> = {}): DownloadRecord {
     idempotencyKey: 'key',
     requestHash: 'hash',
     resourceRef: 'ref',
-    resourceKind: 'release',
     resourceKey: 'tmdb:movie:603',
     downloaderId: 'downloader-1',
     storageId: 'storage-1',

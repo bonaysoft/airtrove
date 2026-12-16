@@ -44607,7 +44607,6 @@
           "status",
           "stage",
           "name",
-          "resourceKind",
           "resourceKey",
           "downloaderId",
           "downloaderName",
@@ -44660,12 +44659,6 @@
           "name": {
             "type": "string",
             "description": "The release name."
-          },
-          "resourceKind": {
-            "type": "string",
-            "enum": [
-              "release"
-            ]
           },
           "resourceKey": {
             "type": "string"
@@ -44903,7 +44896,6 @@
           "status",
           "stage",
           "name",
-          "resourceKind",
           "resourceKey",
           "downloaderId",
           "downloaderName",
@@ -44961,12 +44953,6 @@
           "name": {
             "type": "string",
             "description": "The release name."
-          },
-          "resourceKind": {
-            "type": "string",
-            "enum": [
-              "release"
-            ]
           },
           "resourceKey": {
             "type": "string"

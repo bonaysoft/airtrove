@@ -385,8 +385,8 @@ describe('requests API', () => {
       })
     const download = (id: string, status: string, requestId: string) =>
       env.DB.prepare(
-        `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_kind, resource_key, downloader_id, spec_json, status, request_id, created_at, updated_at)
-         VALUES (?, ?, ?, 'hash', 'ref', 'release', ?, 'unfollow-node', '{}', ?, ?, ?, ?)`,
+        `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_key, downloader_id, spec_json, status, request_id, created_at, updated_at)
+         VALUES (?, ?, ?, 'hash', 'ref', ?, 'unfollow-node', '{}', ?, ?, ?, ?)`,
       ).bind(id, alice.userId, id, id, status, requestId, now, now)
     await env.DB.batch([
       env.DB.prepare(

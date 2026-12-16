@@ -195,7 +195,7 @@ async function representation(c: Context<AcquisitionEnv>, item: DownloadRecord) 
   return {
     id: item.id,
     resourceRef: item.resourceRef,
-    resourceKind: item.resourceKind === 'release' ? 'torrent' : item.resourceKind,
+    resourceKind: 'torrent' as const,
     resourceKey: item.resourceKey,
     downloaderId: item.downloaderId,
     downloaderName: downloader?.description ?? downloader?.kind ?? item.downloaderId,

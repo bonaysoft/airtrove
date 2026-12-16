@@ -1672,7 +1672,6 @@ function schemas() {
     },
     stage: { type: ['string', 'null'], enum: ['downloading', 'uploading', null] },
     name: { type: 'string', description: 'The release name.' },
-    resourceKind: { type: 'string', enum: ['release'] },
     resourceKey: { type: 'string' },
     downloaderId: { type: 'string' },
     downloaderName: { type: 'string' },

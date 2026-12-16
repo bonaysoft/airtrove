@@ -98,7 +98,6 @@ export async function createDownload(
     idempotencyKey,
     requestHash,
     resourceRef: input.resourceRef,
-    resourceKind: 'release',
     resourceKey: release.mediaKey ?? '',
     downloaderId: downloader.id,
     storageId: targetStorageId,

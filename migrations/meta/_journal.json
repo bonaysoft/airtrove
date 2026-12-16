@@ -253,6 +253,13 @@
       "when": 1797434651674,
       "tag": "20261216152411_drop_music_track_downloads",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797440916800,
+      "tag": "20261216170836_drop_download_resource_kind",
+      "breakpoints": true
     }
   ]
 }

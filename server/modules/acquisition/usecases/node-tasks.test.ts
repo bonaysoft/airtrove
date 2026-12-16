@@ -13,7 +13,6 @@ function record(overrides: Partial<OwnedDownloadRecord>): OwnedDownloadRecord {
     userId: 'admin',
     ownerName: 'Admin',
     downloaderId: 'nas',
-    resourceKind: 'release',
     resourceKey: 'release-1',
     spec: { title: 'Oppenheimer.2023.1080p' },
     status: 'running',

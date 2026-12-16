@@ -302,7 +302,6 @@ async function insertRunningStream(userId: string, downloaderId: string, infoHas
     idempotencyKey: `stremio:${infoHash}:1`,
     requestHash: 'hash',
     resourceRef: `magnet:?xt=urn:btih:${infoHash}`,
-    resourceKind: 'release',
     resourceKey: 'tmdb:movie:45745',
     downloaderId,
     storageId: null,

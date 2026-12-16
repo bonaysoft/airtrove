@@ -10,7 +10,6 @@ describe('safe download representations', () => {
     const record = {
       id: 'download-1',
       userId: 'owner',
-      resourceKind: 'release',
       resourceKey: 'tmdb:movie:550',
       downloaderId: 'downloader-1',
       status: 'completed',

@@ -110,7 +110,6 @@ function taskFields(overrides: Partial<AdminDownloadTask>): AdminDownloadTask {
     status: 'running',
     stage: 'downloading',
     name: 'Oppenheimer.2023.1080p.WEB-DL.DDP5.1.H.264-FLUX',
-    resourceKind: 'release',
     resourceKey: 'release-1',
     downloaderId: nas.id,
     downloaderName: '家里的 NAS',

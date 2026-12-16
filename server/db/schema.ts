@@ -1,4 +1,4 @@
-import { DOWNLOAD_RESOURCE_KINDS, DOWNLOAD_STAGES, DOWNLOAD_STATUSES } from '@shared/downloads'
+import { DOWNLOAD_STAGES, DOWNLOAD_STATUSES } from '@shared/downloads'
 import { JOB_KINDS, JOB_STATUSES } from '@shared/jobs'
 import {
   METADATA_SOURCE_HEALTH_STATUSES,
@@ -294,7 +294,6 @@ export const downloads = sqliteTable(
     idempotencyKey: text('idempotency_key').notNull(),
     requestHash: text('request_hash').notNull(),
     resourceRef: text('resource_ref').notNull(),
-    resourceKind: text('resource_kind', { enum: DOWNLOAD_RESOURCE_KINDS }).notNull(),
     resourceKey: text('resource_key').notNull(),
     downloaderId: text('downloader_id')
       .notNull()
@@ -329,7 +328,6 @@ export const downloads = sqliteTable(
   },
   (table) => [
     check('downloads_status_check', oneOf(table.status, DOWNLOAD_STATUSES)),
-    check('downloads_resource_kind_check', oneOf(table.resourceKind, DOWNLOAD_RESOURCE_KINDS)),
     check('downloads_stage_check', sql`${table.stage} IS NULL OR ${oneOf(table.stage, DOWNLOAD_STAGES)}`),
     check(
       'downloads_queue_reason_check',

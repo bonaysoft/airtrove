@@ -166,7 +166,6 @@ async function describeTasks(
       status: record.status,
       stage: record.stage,
       name: record.spec.title ?? record.resultName ?? record.resourceKey,
-      resourceKind: record.resourceKind,
       resourceKey: record.resourceKey,
       downloaderId: record.downloaderId,
       downloaderName: downloaderNames.get(record.downloaderId) ?? record.downloaderId,

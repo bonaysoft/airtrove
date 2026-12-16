@@ -10,7 +10,6 @@ function download(id: string, patch: Record<string, unknown>) {
   return {
     id,
     resourceRef: 'torrent-ref:v1:opaque',
-    resourceKind: 'torrent',
     resourceKey: 'btih:sintel',
     downloaderId: 'downloader-1',
     downloaderName: 'Agent',

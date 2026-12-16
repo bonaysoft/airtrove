@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5cb9532a-d0c2-4094-baa0-f0aa16997284",
-  "prevId": "00f8cf0d-e659-4c90-ac30-0db114a13e3b",
+  "id": "4319a6cd-6602-4f6e-9494-8c85eff44943",
+  "prevId": "5cb9532a-d0c2-4094-baa0-f0aa16997284",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -1428,13 +1428,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "resource_kind": {
-          "name": "resource_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
         "resource_key": {
           "name": "resource_key",
           "type": "text",
@@ -1796,10 +1789,6 @@
         "downloads_status_check": {
           "name": "downloads_status_check",
           "value": "\"downloads\".\"status\" IN ('queued', 'submitting', 'submissionUnknown', 'submitted', 'running', 'pausing', 'paused', 'resuming', 'completed', 'failed', 'canceled')"
-        },
-        "downloads_resource_kind_check": {
-          "name": "downloads_resource_kind_check",
-          "value": "\"downloads\".\"resource_kind\" IN ('release')"
         },
         "downloads_stage_check": {
           "name": "downloads_stage_check",
