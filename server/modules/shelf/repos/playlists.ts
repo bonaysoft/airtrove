@@ -227,6 +227,14 @@ export function createPlaylistsRepo(db: Db, catalogEntries: CatalogEntries, song
       })
     },
 
+    async listIds() {
+      const rows = await db
+        .select({ id: jfCustomLists.id })
+        .from(jfCustomLists)
+        .where(and(eq(jfCustomLists.kind, 'Playlist'), liveList))
+      return rows.map((row) => row.id)
+    },
+
     async holdsSong(userId, itemId) {
       const [found] = await db
         .select({ id: jfCustomListItems.id })

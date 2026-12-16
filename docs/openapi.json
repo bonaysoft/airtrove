@@ -17642,6 +17642,91 @@
         }
       }
     },
+    "/playlist-covers/{playlistId}/{file}": {
+      "get": {
+        "operationId": "getPlaylistCover",
+        "summary": "Read a playlist's cover",
+        "description": "The square cover drawn from the covers of a playlist's first four different entries, two by two, which is also the playlist's Primary image in Jellyfin clients. It needs no sign-in, as a Jellyfin client follows the redirect to it without its token, and it shows only covers. The file name changes with the covers it is drawn from, so a response is kept for good.",
+        "tags": [
+          "library"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "playlistId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}\\.jpg$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cover",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "The collage cannot be drawn now, so the first cover is shown for the hour",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PublicBadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/PublicInternalError"
+          }
+        }
+      }
+    },
     "/library/titles": {
       "get": {
         "operationId": "listLibraryTitles",

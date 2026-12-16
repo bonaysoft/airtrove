@@ -1,5 +1,6 @@
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import type { CatalogEntry, SongRecord } from '@server/modules/library'
+import { memoryCoverCollage } from '@server/test-support/memory-music'
 import type { PlaylistTitle } from '@shared/types/shelf'
 import { describe, expect, it, vi } from 'vitest'
 import type { PlaylistEntryRecord, PlaylistRecord, PlaylistSong } from '../ports'
@@ -113,10 +114,15 @@ function depsWith(
     reorder: vi.fn(async () => undefined),
     findTitleItems: vi.fn(async (title: PlaylistTitle) => titles[`${title.kind}:${title.tmdbId}`] ?? []),
     songs: vi.fn(async () => songs),
+    setCover: vi.fn(async (id: string, coverUrl: string | null) => {
+      const playlist = stored.find((item) => item.id === id)
+      if (playlist) playlist.coverUrl = coverUrl
+    }),
   }
   const events = { publish: vi.fn(async () => undefined) }
   const deps = {
     playlistsRepo: repo,
+    coverCollage: memoryCoverCollage(),
     events,
   } as never as Deps
   return { deps, repo, events }

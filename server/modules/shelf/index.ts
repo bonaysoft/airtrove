@@ -5,8 +5,10 @@ export {
   markRoutes,
   playlistRoutes,
   playStateRoutes,
+  publicPlaylistCoverRoutes,
 } from './http/routes'
 export type {
+  CoverCollage,
   ItemMark,
   ListedSongsRepo,
   MarkedWork,
@@ -23,5 +25,6 @@ export type { ShelfDeps } from './usecases/deps'
 export { saveLibraryState, setWatchedState } from './usecases/member-state'
 export { forgetMember, moveSongRows } from './usecases/members'
 export { readMusicLibraryState } from './usecases/music-page-state'
+export { givePlaylistCover, refreshPlaylistCovers } from './usecases/playlist-cover'
 export { playlistRemoved, readPlaylist } from './usecases/playlists'
 export { isSongKeptBy, songInput } from './usecases/songs'

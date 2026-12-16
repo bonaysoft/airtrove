@@ -338,6 +338,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/media-files/{fileId}/play-addresses': playAddressPath(),
       '/play-addresses/{ticket}': playPath('getPlayAddress'),
       '/play-addresses/{ticket}/{fileName}': playPath('getNamedPlayAddress'),
+      '/playlist-covers/{playlistId}/{file}': playlistCoverPath(),
       '/library/titles': libraryTitlesPath(),
       '/library/recent-titles': recentLibraryTitlesPath(),
       '/availability': titleAvailabilityPath(),
@@ -7292,6 +7293,37 @@ function playAddressPath() {
       security: sessionSecurity,
       parameters: [...parameters, pathParameter('fileId', libraryFileId)],
       responses: { '201': success('#/components/schemas/PlayAddress'), ...errors },
+    },
+  }
+}
+
+function playlistCoverPath() {
+  return {
+    get: {
+      operationId: 'getPlaylistCover',
+      summary: "Read a playlist's cover",
+      description:
+        "The square cover drawn from the covers of a playlist's first four different entries, two by two, which is also the playlist's Primary image in Jellyfin clients. It needs no sign-in, as a Jellyfin client follows the redirect to it without its token, and it shows only covers. The file name changes with the covers it is drawn from, so a response is kept for good.",
+      tags: ['library'],
+      security: [],
+      parameters: [
+        ...parameters,
+        pathParameter('playlistId', { type: 'string', minLength: 1, maxLength: 200 }),
+        pathParameter('file', { type: 'string', pattern: '^[0-9a-f]{16}\\.jpg$' }),
+      ],
+      responses: {
+        '200': {
+          description: 'The cover',
+          headers: headers(),
+          content: { 'image/jpeg': { schema: { type: 'string', format: 'binary' } } },
+        },
+        '302': {
+          description: 'The collage cannot be drawn now, so the first cover is shown for the hour',
+          headers: { ...headers(), Location: { schema: { type: 'string', format: 'uri' } } },
+        },
+        '404': { $ref: '#/components/responses/NotFound' },
+        ...publicErrors,
+      },
     },
   }
 }

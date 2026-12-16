@@ -247,7 +247,10 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
   const library = createLibrary(db, plugins, {
     get: (storageId) => createJellyfinStorageRegistry(deps, () => storageCredentialsSecret(env)).get(storageId),
   })
-  const shelf = createShelf(db, library, metadataTransport.fetch, plugins)
+  const shelf = createShelf(db, library, metadataTransport.fetch, plugins, {
+    images: env.IMAGES,
+    origin: env.PUBLIC_APP_ORIGIN,
+  })
   const { requestsRepo } = createRequests(db, library.libraryCatalog, live)
   const subscriptions = createSubscriptions(db)
   const deps: AppDeps = {

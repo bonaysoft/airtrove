@@ -1,6 +1,7 @@
 import type { createDb } from '@server/db/client'
 import type { Library } from '@server/modules/library'
 import type { PluginRegistry } from '@tftt/airfin-core'
+import { createCoverCollage } from './gateways/cover-collage'
 import type { Shelf } from './index'
 import { createAlbumCoversRepo } from './repos/album-covers'
 import { createBookAnnotationsRepo } from './repos/book-annotations'
@@ -17,6 +18,7 @@ export function createShelf(
   library: Pick<Library, 'songsRepo' | 'catalogEntries'>,
   fetchFn: typeof fetch | undefined,
   plugins: PluginRegistry,
+  collage: { images: ImagesBinding | undefined; origin: string | undefined },
 ): Shelf {
   return {
     memberStateRepo: createMemberStateRepo(db),
@@ -28,5 +30,6 @@ export function createShelf(
     collectionsRebuild: createCollectionsRebuild(db, plugins, fetchFn),
     albumCoversRepo: createAlbumCoversRepo(db),
     memberRowsRepo: createMemberRowsRepo(db),
+    coverCollage: createCoverCollage(collage),
   }
 }

@@ -78,6 +78,7 @@ export interface PlaylistsRepo {
   reorder(id: string, entryIds: string[]): Promise<void>
   rename(id: string, name: string): Promise<void>
   setCover(id: string, coverUrl: string | null): Promise<void>
+  listIds(): Promise<string[]>
   replace(id: string, itemIds: readonly string[]): Promise<void>
   songs(id: string): Promise<PlaylistSong[]>
   holdsSong(userId: string, itemId: string): Promise<boolean>
@@ -205,6 +206,12 @@ export interface AlbumCoversRepo {
   listDue(due: { retryBefore: number; refreshBefore: number }, limit: number): Promise<DueAlbumCover[]>
 }
 
+export interface CoverCollage {
+  addressOf(listId: string, sources: readonly string[]): Promise<string | null>
+  isAddressOf(url: string, listId: string): boolean
+  compose(sources: readonly string[]): Promise<Response | null>
+}
+
 export interface Shelf {
   memberStateRepo: MemberStateRepo
   playStateRepo: PlayStateRepo
@@ -215,4 +222,5 @@ export interface Shelf {
   collectionsRebuild: CollectionsRebuild
   albumCoversRepo: AlbumCoversRepo
   memberRowsRepo: MemberRowsRepo
+  coverCollage: CoverCollage
 }

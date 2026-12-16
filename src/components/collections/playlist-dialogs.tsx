@@ -182,22 +182,13 @@ export function PlaylistCountLine({ playlist }: { playlist: Pick<PlaylistSummary
   return <>{parts.length > 0 ? parts.join(' · ') : t('playlistEmptyCount')}</>
 }
 
-export function PlaylistThumb({
-  covers,
-  square = false,
-  className,
-}: {
-  covers: string[]
-  square?: boolean
-  className?: string
-}) {
+export function PlaylistThumb({ covers, className }: { covers: string[]; className?: string }) {
   const cells = covers.length <= 1 ? covers : Array.from({ length: 4 }, (_, index) => covers[index % covers.length])
   return (
     <span
       data-theme="dark"
       className={cn(
-        'grid shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-md bg-ground-raise',
-        square ? 'aspect-square' : 'aspect-video',
+        'grid aspect-square shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-md bg-ground-raise',
         className,
       )}
     >

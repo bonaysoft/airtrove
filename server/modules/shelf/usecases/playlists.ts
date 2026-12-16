@@ -7,6 +7,7 @@ import { AUDIO_ITEM_TYPES, moveEntry } from '../domain/collections'
 import { TICKS_PER_SECOND } from '../domain/play-state'
 import type { PlaylistEntryRecord, PlaylistFilter, PlaylistRecord } from '../ports'
 import type { ShelfDeps } from './deps'
+import { refreshPlaylistCover } from './playlist-cover'
 import { songTrack } from './songs'
 
 type StoredPlaylist = PlaylistRecord & { entries: PlaylistEntryRecord[] }
@@ -42,6 +43,7 @@ export async function createPlaylist(
 ): Promise<PlaylistDetails> {
   const itemIds = await titleItems(deps, input.titles)
   const created = await deps.playlistsRepo.create({ ownerUserId: userId, name: input.name, itemIds })
+  await refreshPlaylistCover(deps, created.id)
   return getPlaylist(deps, userId, created.id)
 }
 
@@ -59,6 +61,7 @@ export async function addPlaylistTitles(
 ): Promise<{ playlist: PlaylistDetails; added: PlaylistEntry[] }> {
   const before = new Set((await visiblePlaylist(deps, userId, id)).entries.map((entry) => entry.entryId))
   await deps.playlistsRepo.append(id, await titleItems(deps, titles))
+  await refreshPlaylistCover(deps, id)
   const playlist = await getPlaylist(deps, userId, id)
   return { playlist, added: playlist.entries.filter((entry) => !before.has(entry.entryId)) }
 }
@@ -77,6 +80,7 @@ export async function getPlaylistEntry(
 export async function removePlaylistEntry(deps: ShelfDeps, userId: string, id: string, entryId: string): Promise<void> {
   await visiblePlaylist(deps, userId, id)
   if (!(await deps.playlistsRepo.removeEntry(id, entryId))) throw new ResourceNotFoundError('Playlist entry not found.')
+  await refreshPlaylistCover(deps, id)
 }
 
 export async function movePlaylistEntry(
@@ -91,6 +95,7 @@ export async function movePlaylistEntry(
   const from = order.indexOf(entryId)
   if (from < 0) throw new ResourceNotFoundError('Playlist entry not found.')
   await deps.playlistsRepo.reorder(id, moveEntry(order, from, index))
+  await refreshPlaylistCover(deps, id)
   return getPlaylist(deps, userId, id)
 }
 

@@ -6,7 +6,12 @@ import { inboxDeps } from '@server/modules/notifications/testing'
 import { createMemorySiteSettings, enqueueJob, type JobHandlers, recoverJobs, runJob } from '@server/modules/platform'
 import { encryptConnectorCredentials } from '@server/modules/platform/domain/connector-credentials'
 import { createMemoryJobQueue, createMemoryJobsRepo, createMemoryLeases } from '@server/modules/platform/testing'
-import { memoryPlaylists, memorySongAvailability, memorySongs } from '@server/test-support/memory-music'
+import {
+  memoryCoverCollage,
+  memoryPlaylists,
+  memorySongAvailability,
+  memorySongs,
+} from '@server/test-support/memory-music'
 import type { ConnectorPlaylist } from '@shared/types/subscriptions'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectorRecord } from '../ports'
@@ -114,6 +119,7 @@ function fixture(connectors: ConnectorRecord[] = [DOUBAN], extra: Record<string,
     songsRepo: songs.repo,
     listedSongsRepo: songs.listedRepo,
     playlistsRepo: lists.repo,
+    coverCollage: memoryCoverCollage(),
     musicPlatforms: new Map([['netease', neteasePlatform()]]),
     ...extra,
   } as never as Deps
@@ -532,7 +538,9 @@ describe('syncConnector', () => {
       name: 'Playlist 1',
       coverUrl: 'https://img.test/list-1.jpg',
     })
-    expect(await lists.repo.get(chosenLists[1] as string)).toMatchObject({ coverUrl: null })
+    expect(await lists.repo.get(chosenLists[1] as string)).toMatchObject({
+      coverUrl: `https://airtrove.test/api/playlist-covers/${chosenLists[1]}/${encodeURIComponent('https://img.test/album.jpg')}.jpg`,
+    })
     expect(await f.subscriptions.get(chosen[0]?.id as string)).toMatchObject({ title: 'Playlist 1' })
     expect(openedWith[0]).toEqual(['MUSIC_U=instance-account'])
     expect(availabilityChecks).toEqual([['track-remote-1', 'track-remote-2']])

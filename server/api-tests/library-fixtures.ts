@@ -20,7 +20,7 @@ export function testLibrary() {
 }
 
 export function testShelf() {
-  return createShelf(createDb(env), testLibrary(), undefined, createPlugins())
+  return createShelf(createDb(env), testLibrary(), undefined, createPlugins(), { images: undefined, origin: undefined })
 }
 
 export async function fileObject(

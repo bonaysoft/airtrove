@@ -62,3 +62,7 @@ new_sqlite_classes = ["LiveHub"]
 [[r2_buckets]]
 binding = "STREAM_BUFFER"
 bucket_name = "airtrove-stream-buffer"
+
+# Draws a playlist's cover from the covers of what it holds, two by two, as Jellyfin does.
+[images]
+binding = "IMAGES"

@@ -26,7 +26,7 @@ import {
   type JobOutcome,
   latestJob,
 } from '@server/modules/platform'
-import { songInput } from '@server/modules/shelf'
+import { givePlaylistCover, songInput } from '@server/modules/shelf'
 import type { MusicCollectionSummary } from '@shared/types/shelf'
 import {
   type ConnectorSummary,
@@ -448,7 +448,7 @@ async function choosePlaylists(deps: Deps, connector: ConnectorRecord, chosen: S
     const subscription = current.get(playlist.externalId)
     if (chosen.has(playlist.id) && !subscription) {
       const list = await deps.playlistsRepo.create({ ownerUserId: connector.userId, name: playlist.title, itemIds: [] })
-      await deps.playlistsRepo.setCover(list.id, playlist.coverUrl)
+      await givePlaylistCover(deps, list.id, playlist.coverUrl)
       await deps.subscriptionsRepo.create({
         id: generateUuidV7(now),
         userId: connector.userId,
@@ -579,11 +579,11 @@ async function syncMusicPlaylists(
   let offset = 0
   for (const { subscription, title, coverUrl, tracks } of chosen) {
     const listId = subscription.listId as string
-    await deps.playlistsRepo.setCover(listId, coverUrl)
     const itemIds = await deps.songsRepo.record(songs.slice(offset, offset + tracks.length))
     offset += tracks.length
     const current = (await deps.playlistsRepo.songs(listId)).map((entry) => entry.song.id)
     if (current.join() !== itemIds.join()) await deps.playlistsRepo.replace(listId, itemIds)
+    await givePlaylistCover(deps, listId, coverUrl)
     if (subscription.title !== title) {
       await deps.playlistsRepo.rename(listId, title)
       await deps.subscriptionsRepo.update(subscription.id, { title }, Date.now())

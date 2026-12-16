@@ -92,7 +92,7 @@ export function PlaylistPage() {
     return (
       <div className="relative px-4 pt-24 sm:px-[56px]">
         <TopBar />
-        <Skeleton className="aspect-video w-full max-w-[360px] rounded-[14px] bg-glass" />
+        <Skeleton className="aspect-square w-full max-w-[360px] rounded-[14px] bg-glass" />
         <Skeleton className="mt-6 h-10 w-64 bg-glass" />
       </div>
     )
@@ -172,7 +172,6 @@ function PlaylistView({ playlist }: { playlist: PlaylistPageData }) {
       <header className="grid items-end gap-6 px-4 pt-20 pb-6 sm:grid-cols-[360px_1fr] sm:gap-9 sm:px-[56px] sm:pt-24">
         <PlaylistThumb
           covers={playlist.covers}
-          square={music}
           className="w-full max-w-[360px] rounded-[14px] shadow-[0_18px_40px_color-mix(in_srgb,var(--shadow)_50%,transparent)]"
         />
         <div className="min-w-0">

@@ -163,6 +163,7 @@ it('runs one repair job for the library, including unfinished scans', async () =
   expect(steps()).toEqual([
     'backfill-library-files',
     'backfill-music-artwork',
+    'refresh-playlist-covers',
     'backfill-audio-runtimes',
     'recover-storage-scans',
     'retry-unidentified-files',
@@ -308,7 +309,12 @@ describe('background work while AirMeta is busy [spec: metadata/busy-pauses-back
     const accepted = await queueBackgroundTask(deps, 'repair-library-index', now)
     if (accepted.kind !== 'accepted') throw new Error('The run was not accepted.')
     await runJob(deps, accepted.run.id, handlers, () => now)
-    expect(steps()).toEqual(['backfill-library-files', 'backfill-audio-runtimes', 'recover-storage-scans'])
+    expect(steps()).toEqual([
+      'backfill-library-files',
+      'refresh-playlist-covers',
+      'backfill-audio-runtimes',
+      'recover-storage-scans',
+    ])
     expect(await gate.until()).toBe(now + 120_000)
     expect((await task('repair-library-index', now))?.run).toMatchObject({ status: 'deferred', failure: null })
     expect(deps.jobsRepo.rows.get(accepted.run.id)).toMatchObject({ status: 'queued', runAfter: now + 120_000 })

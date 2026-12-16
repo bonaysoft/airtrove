@@ -18,6 +18,14 @@ Feature: Playlists
     And it reads the playlist of films as a video playlist
     And it reads an empty playlist it created for audio as an audio playlist
 
+  @playlists/collage-cover @unit
+  Scenario: A playlist's cover is drawn from what it holds, the same on the web and in Jellyfin clients
+    Given a member's playlist that no music platform gave a cover
+    When its entries change, or Jellyfin clients change it, or a song's album cover arrives
+    Then its cover is one square image of the covers of its first four different entries, two by two
+    And a song without a cover of its own is shown by its album's cover, and fewer covers repeat in order
+    And the web and Jellyfin clients show that same image, which anyone with its address can load
+
   @playlists/private @unit
   Scenario: A playlist belongs to the member who made it
     Given a playlist another member made

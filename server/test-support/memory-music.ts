@@ -9,6 +9,7 @@ import type {
   SongsRepo,
 } from '@server/modules/library'
 import type {
+  CoverCollage,
   ItemMark,
   ListedSongsRepo,
   MarkedWork,
@@ -276,6 +277,9 @@ export function memoryPlaylists(songs: ReturnType<typeof memorySongs>) {
         return song ? [{ entryId: entry.entryId, song, addedAt: entry.addedAt }] : []
       })
     },
+    async listIds() {
+      return [...lists.values()].filter((list) => !list.deleted).map((list) => list.id)
+    },
     async holdsSong(userId, itemId) {
       return [...lists.values()].some(
         (list) =>
@@ -488,4 +492,18 @@ export function markedTitles(memberState: ReturnType<typeof memoryMemberState>, 
       return [...marks().keys()].map(mediaKeyOf)
     },
   }
+}
+
+export function memoryCoverCollage(origin: string | null = 'https://airtrove.test') {
+  const prefix = (listId: string) => `${origin}/api/playlist-covers/${listId}/`
+  const collage: CoverCollage = {
+    async addressOf(listId, sources) {
+      return origin ? `${prefix(listId)}${encodeURIComponent(sources.join('|'))}.jpg` : null
+    },
+    isAddressOf: (url, listId) => url.startsWith(prefix(listId)),
+    async compose(sources) {
+      return sources.length > 0 ? new Response(sources.join('|'), { headers: { 'Content-Type': 'image/jpeg' } }) : null
+    },
+  }
+  return collage
 }

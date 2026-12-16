@@ -73,6 +73,7 @@ import {
   markRoutes,
   playlistRoutes,
   playStateRoutes,
+  publicPlaylistCoverRoutes,
 } from './modules/shelf'
 import { storageRoutes, ZpanAuthorizationError } from './modules/storage'
 import { connectorRoutes, importListRoutes, musicSourceSignInRoutes, subscriptionRoutes } from './modules/subscriptions'
@@ -140,6 +141,7 @@ routes.route('/', publicDownloaderSessionRoutes)
 routes.route('/', downloadUploadRoutes)
 routes.route('/', streamPieceRoutes)
 routes.route('/', publicPlayRoutes)
+routes.route('/', publicPlaylistCoverRoutes)
 routes.use('*', requireAuthMiddleware)
 routes.use('/indexers/*', requireAdminMiddleware)
 routes.use('/indexers', requireAdminMiddleware)

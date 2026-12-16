@@ -17,7 +17,7 @@ import type { Env } from './env'
 import { purgeRemovedMembers } from './modules/identity'
 import { searchSubtitles } from './modules/library'
 import { recoverJobs, syncLicense } from './modules/platform'
-import { backfillMusicArtwork, reconcileCollections } from './modules/shelf'
+import { backfillMusicArtwork, reconcileCollections, refreshPlaylistCovers } from './modules/shelf'
 import { refreshZpanSessions } from './modules/storage'
 import { sweepUnneededWorks } from './modules/views'
 import type { TraceContext } from './observability/trace'
@@ -58,6 +58,7 @@ const actions: Record<BackgroundTaskStep, (context: ActionContext) => Promise<un
   'purge-inbox': ({ deps }) => purgeInbox(deps),
   'backfill-library-files': ({ deps }) => refileUnfiledUploads(deps),
   'backfill-music-artwork': ({ deps }) => backfillMusicArtwork(deps),
+  'refresh-playlist-covers': ({ deps }) => refreshPlaylistCovers(deps),
   'backfill-audio-runtimes': ({ deps }) => backfillAudioRuntimes(deps),
   'recover-storage-scans': ({ deps }) => recoverJobs(deps, 'storage_scan'),
   'retry-unidentified-files': ({ deps, storageSecret }) => retryUnidentifiedFiles(deps, storageSecret()),
