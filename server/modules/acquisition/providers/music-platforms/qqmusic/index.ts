@@ -1,7 +1,6 @@
 import type { MusicPlatform } from '../../../ports'
-import { directFetch, proxyFetch } from '../proxy-fetch'
 import { qqMusicAuth, readQqMusicAccount } from './auth'
-import { musicCredentials, type QqMusicConnection } from './client'
+import { musicCredentials, qqMusicConnection } from './client'
 import { checkQqMusicTracks, resolveQqMusicTrack } from './resource'
 
 export const qqMusicPlatform: MusicPlatform = {
@@ -10,10 +9,7 @@ export const qqMusicPlatform: MusicPlatform = {
   accountAuth: qqMusicAuth,
   acceptsProxy: true,
   open(value, options) {
-    const connection: QqMusicConnection = {
-      account: musicCredentials.safeParse(value).data ?? null,
-      send: options?.proxy ? proxyFetch(options.proxy) : directFetch,
-    }
+    const connection = qqMusicConnection(musicCredentials.safeParse(value).data ?? null, options?.proxy ?? null)
     return {
       findProfile: async () => [],
       listPlaylists: async () => [],

@@ -40667,7 +40667,7 @@
           "url": {
             "type": "string",
             "maxLength": 2048,
-            "description": "An http:// (HTTP CONNECT) or socks5:// proxy, optionally with a user name and password."
+            "description": "An http:// (forward) or socks5:// proxy, optionally with a user name and password. Requests through it are plain HTTP."
           }
         }
       },

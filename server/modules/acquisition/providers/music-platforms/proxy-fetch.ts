@@ -24,16 +24,13 @@ async function workerSockets(): Promise<SocketConnect> {
 export function proxyFetch(proxy: MusicProxy, loadConnect: () => Promise<SocketConnect> = workerSockets): MusicFetch {
   return async (input, init) => {
     const url = new URL(input)
-    if (url.protocol !== 'https:') throw new MusicProxyError('Only HTTPS requests go through the proxy.')
+    if (url.protocol !== 'http:') throw new MusicProxyError('The proxy carries plain HTTP requests only.')
     const body = init.body ?? ''
     if (typeof body !== 'string') throw new MusicProxyError('The proxy sends text bodies only.')
     const signal = init.signal ?? undefined
     signal?.throwIfAborted()
     const connect = await loadConnect()
-    let socket = connect(
-      { hostname: proxy.hostname, port: proxy.port },
-      { secureTransport: 'starttls', allowHalfOpen: false },
-    )
+    const socket = connect({ hostname: proxy.hostname, port: proxy.port }, { allowHalfOpen: false })
     let abort: () => void = () => undefined
     const aborted = new Promise<never>((_, reject) => {
       abort = () => {
@@ -43,9 +40,16 @@ export function proxyFetch(proxy: MusicProxy, loadConnect: () => Promise<SocketC
       signal?.addEventListener('abort', abort, { once: true })
     })
     const exchange = async () => {
-      await openTunnel(socket, proxy, url.hostname, Number(url.port || 443))
-      socket = socket.startTls({ expectedServerHostname: url.hostname })
-      return send(socket, url, init, body)
+      const writer = socket.writable.getWriter()
+      const reader = new ByteReader(socket.readable.getReader())
+      try {
+        if (proxy.protocol === 'socks5') await socksConnect(writer, reader, proxy, url.hostname, Number(url.port || 80))
+        await writer.write(request(proxy, url, init, body))
+        return await readResponse(reader, init.method ?? 'GET')
+      } finally {
+        writer.releaseLock()
+        reader.release()
+      }
     }
     try {
       return await Promise.race([exchange(), aborted])
@@ -57,19 +61,6 @@ export function proxyFetch(proxy: MusicProxy, loadConnect: () => Promise<SocketC
       signal?.removeEventListener('abort', abort)
       await socket.close().catch(() => undefined)
     }
-  }
-}
-
-async function openTunnel(socket: Socket, proxy: MusicProxy, hostname: string, port: number): Promise<void> {
-  const writer = socket.writable.getWriter()
-  const reader = new ByteReader(socket.readable.getReader())
-  try {
-    if (proxy.protocol === 'socks5') await socksConnect(writer, reader, proxy, hostname, port)
-    else await httpConnect(writer, reader, proxy, hostname, port)
-    if (reader.pending) throw new MusicProxyError('The proxy sent data before the connection was secured.')
-  } finally {
-    writer.releaseLock()
-    reader.release()
   }
 }
 
@@ -103,26 +94,7 @@ async function socksConnect(
   await reader.exactly(addressLength + 2)
 }
 
-async function httpConnect(
-  writer: WritableStreamDefaultWriter,
-  reader: ByteReader,
-  proxy: MusicProxy,
-  hostname: string,
-  port: number,
-): Promise<void> {
-  const authority = `${hostname.includes(':') ? `[${hostname}]` : hostname}:${port}`
-  const lines = [`CONNECT ${authority} HTTP/1.1`, `Host: ${authority}`]
-  if (proxy.username || proxy.password) {
-    const pair = encoder.encode(`${proxy.username}:${proxy.password}`)
-    lines.push(`Proxy-Authorization: Basic ${btoa(String.fromCharCode(...pair))}`)
-  }
-  await writer.write(encoder.encode(`${lines.join('\r\n')}\r\n\r\n`))
-  const status = readStatus(decoder.decode(await reader.until(BLANK_LINE, MAX_HEAD_BYTES)))
-  if (status === 407) throw new MusicProxyError('The proxy refused the user name or password.')
-  if (status < 200 || status > 299) throw new MusicProxyError(`The proxy could not reach ${hostname} (HTTP ${status}).`)
-}
-
-async function send(socket: Socket, url: URL, init: RequestInit, body: string): Promise<Response> {
+function request(proxy: MusicProxy, url: URL, init: RequestInit, body: string): Bytes {
   const method = init.method ?? 'GET'
   const payload = encoder.encode(body)
   const headers = new Headers(init.headers)
@@ -130,24 +102,22 @@ async function send(socket: Socket, url: URL, init: RequestInit, body: string): 
   headers.set('Connection', 'close')
   headers.set('Accept-Encoding', 'identity')
   if (method !== 'GET' && method !== 'HEAD') headers.set('Content-Length', String(payload.length))
-  let head = `${method} ${url.pathname}${url.search} HTTP/1.1\r\n`
+  if (proxy.protocol === 'http' && (proxy.username || proxy.password)) {
+    const pair = encoder.encode(`${proxy.username}:${proxy.password}`)
+    headers.set('Proxy-Authorization', `Basic ${btoa(String.fromCharCode(...pair))}`)
+  }
+  const target = proxy.protocol === 'http' ? url.href : `${url.pathname}${url.search}`
+  let head = `${method} ${target} HTTP/1.1\r\n`
   headers.forEach((value, name) => {
     head += `${name}: ${value}\r\n`
   })
-  const writer = socket.writable.getWriter()
-  await writer.write(concat(encoder.encode(`${head}\r\n`), payload))
-  writer.releaseLock()
-  const reader = new ByteReader(socket.readable.getReader())
-  try {
-    return await readResponse(reader, method)
-  } finally {
-    reader.release()
-  }
+  return concat(encoder.encode(`${head}\r\n`), payload)
 }
 
 async function readResponse(reader: ByteReader, method: string): Promise<Response> {
   const [statusLine = '', ...fields] = decoder.decode(await reader.until(BLANK_LINE, MAX_HEAD_BYTES)).split('\r\n')
   const status = readStatus(statusLine)
+  if (status === 407) throw new MusicProxyError('The proxy refused the user name or password.')
   if (status < 200 || status > 599) throw new MusicProxyError(`The server answered with HTTP ${status}.`)
   const headers = new Headers()
   for (const field of fields) {
