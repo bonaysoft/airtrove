@@ -329,7 +329,7 @@ describe('account refusals [spec: music/get/qq-music-source]', () => {
     status: 'unavailable' as const,
     reason,
     providerCode: '104003',
-    providerDetails: { sessionAccepted: true, accountRefusal },
+    providerDetails: { paid: true, accountRefusal },
   })
 
   it('shows on the source that the service refuses the account, and keeps it through a connection check', async () => {

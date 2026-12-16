@@ -33,7 +33,6 @@ const songDetail = z.object({
 })
 const cdnDispatch = z.object({ sip: z.array(z.string()) })
 const playback = z.object({
-  uin: z.union([z.string(), z.number()]).optional(),
   midurlinfo: z.array(
     z.object({
       songmid: songMid,
@@ -80,7 +79,7 @@ export async function resolveQqMusicTrack(
     throw qqMusicUnavailable('trial_only', 'QQ Music did not authorize the complete song.')
   }
   if (!item?.purl || item.result !== 0) {
-    throw refusal(account, item?.result, answer.data.uin, details.data.track_info.pay)
+    throw refusal(item?.result, details.data.track_info.pay)
   }
   const cdn = cdnDispatch.safeParse(
     await qqMusicCall(
@@ -111,25 +110,14 @@ export async function resolveQqMusicTrack(
 }
 
 function refusal(
-  account: QqMusicCredentials,
   code: number | undefined,
-  answeredUin: string | number | undefined,
   pay: { pay_play?: number; pay_month?: number } | undefined,
 ): MusicResourceUnavailableError {
   if (code !== NO_PERMISSION) {
     return qqMusicUnavailable('provider_unavailable', 'QQ Music did not authorize the complete song.', code)
   }
-  const sessionAccepted = String(answeredUin ?? '').replace(/^o?0*/, '') === account.musicId
   const paid = pay?.pay_play === 1 || pay?.pay_month === 1
-  const details: MusicAvailabilityProviderDetails = { sessionAccepted, paid }
-  if (!sessionAccepted) {
-    return qqMusicUnavailable(
-      'provider_unavailable',
-      'QQ Music did not accept the account session for playback.',
-      code,
-      details,
-    )
-  }
+  const details: MusicAvailabilityProviderDetails = { paid }
   if (paid) {
     return qqMusicUnavailable(
       'membership_required',
@@ -140,7 +128,7 @@ function refusal(
   }
   return qqMusicUnavailable(
     'region_restricted',
-    "QQ Music refuses even its free songs to the account from this server's network.",
+    'QQ Music refuses even its free songs to the signed-in account from this server.',
     code,
     { ...details, accountRefusal: 'region' },
   )

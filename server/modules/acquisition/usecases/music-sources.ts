@@ -26,7 +26,8 @@ const SONGS_REFUSED = 'The music service refused the last song request. '
 const ACCOUNT_REFUSALS: Record<string, string> = {
   membership:
     'The account has no membership, so the service refuses its paid songs at every quality. Other sources fetch them.',
-  region: "The service refuses to play songs, even free ones, to this server's network, so this source fetches none.",
+  region:
+    'The service refuses to play songs to the account from this server, even free ones, so this source fetches none.',
 }
 
 export interface OpenMusicSource {

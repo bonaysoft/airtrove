@@ -194,7 +194,7 @@ Feature: Getting music
     And a song request can use the confirmed QQ Music song MID when the source serves its complete audio file
     And the song file is asked for with the account's session, so a session QQ Music rejects for playback requires sign-in again
     And a preview or a file of a different song is refused
-    And a song QQ Music refuses the account is recorded as needing a membership when it is paid, as refused to the server's region when it is free, and as unavailable when QQ Music took no session
+    And a song QQ Music refuses the signed-in account is recorded as needing a membership when it is paid, and as refused to the server's region when it is free
     And the source states a membership or region refusal until the next sign-in, the region refusal taking precedence
 
   @music/get/qq-music-source-failure @web
