@@ -624,7 +624,7 @@ describe('a request recorded before its work is described', () => {
     warn.mockRestore()
   })
 
-  it('is withdrawn when describing shows the work already has an open request', async () => {
+  it('is refused, and its member told, when describing shows the work already has an open request', async () => {
     const { deps } = createDeps()
     const second = await createRequest(deps, bob, { mediaKey: 'tmdb:movie:9' })
     await describeRequest(deps, second)
@@ -643,6 +643,12 @@ describe('a request recorded before its work is described', () => {
       subscriptionId: null,
     })
     await expect(describeRequest(deps, racing as NonNullable<typeof racing>)).resolves.toBeNull()
-    expect(await deps.requestsRepo.get('racing')).toBeNull()
+    const refused = await deps.requestsRepo.get('racing')
+    expect(refused).toMatchObject({
+      status: 'rejected',
+      rejectionReason: 'This item has already been requested.',
+      itemId: (await deps.requestsRepo.get(second.id))?.itemId,
+    })
+    expect(notifyRequest).toHaveBeenLastCalledWith(deps, 'request-rejected', refused)
   })
 })

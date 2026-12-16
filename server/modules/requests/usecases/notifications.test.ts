@@ -526,6 +526,24 @@ describe('sending notifications', () => {
     expect(repo.deliveries.size).toBe(1)
   })
 
+  it('names a request refused before its work could be named as an unknown title', async () => {
+    const { deps, sent } = setup()
+    await bindAlice(deps, ['request-rejected'])
+    await notifyRequest(
+      deps,
+      'request-rejected',
+      request({
+        status: 'rejected',
+        itemId: null,
+        rejectionReason: 'The metadata service does not know this work.',
+        display: { title: '', year: null, imageUrl: null },
+      }),
+    )
+    expect(sent.map((item) => item.text)).toEqual([
+      '《未知》的请求被拒绝了：The metadata service does not know this work.',
+    ])
+  })
+
   it('tells the requester and the administrators about a failed download', async () => {
     const { deps, sent } = setup({ requests: [request(), request({ id: 'req-2' })] })
     await bindAlice(deps, ['download-failed'])

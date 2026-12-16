@@ -147,11 +147,10 @@ export function createRequestRows(db: Db): RequestRows {
           .set({ itemId, nextSearchAt, updatedAt: now })
           .where(live)
           .returning({ id: requests.id })
-        return rows.length === 1
+        return rows.length === 1 ? 'described' : 'gone'
       } catch (error) {
         if (!isUniqueViolation(error)) throw error
-        await db.update(requests).set({ deletedAt: now, updatedAt: now }).where(live)
-        return false
+        return 'already-open'
       }
     },
 

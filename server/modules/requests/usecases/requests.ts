@@ -51,6 +51,8 @@ export function requestKind(mediaKey: string): RequestKind {
   return kind
 }
 
+const ALREADY_REQUESTED = 'This item has already been requested.'
+
 export async function createRequest(
   deps: Deps,
   actor: RequestActor,
@@ -78,7 +80,7 @@ export async function createRequest(
   })
   if (!created) {
     const open = await deps.requestsRepo.findOpenAsked(asked.workKey)
-    throw new RequestAlreadyOpenError('This item has already been requested.', open?.id ?? null)
+    throw new RequestAlreadyOpenError(ALREADY_REQUESTED, open?.id ?? null)
   }
   await enqueueRequest(deps, { requestId: created.id, directSong: Boolean(input.sourceTrackId) })
   return created
@@ -92,7 +94,7 @@ async function refuseOpenRequest(deps: Deps, mediaKey: string, key: CatalogKey):
       : []
   for (const itemId of new Set([...(held ? [held] : []), ...equivalent])) {
     const open = await deps.requestsRepo.findOpen(itemId)
-    if (open) throw new RequestAlreadyOpenError('This item has already been requested.', open.id)
+    if (open) throw new RequestAlreadyOpenError(ALREADY_REQUESTED, open.id)
   }
 }
 
@@ -189,14 +191,24 @@ export async function describeRequest(
     }
     return null
   }
-  if (!(await deps.requestsRepo.describe(request.id, itemId, now, request.status === 'approved' ? now : null))) {
+  const described = await deps.requestsRepo.describe(
+    request.id,
+    itemId,
+    now,
+    request.status === 'approved' ? now : null,
+  )
+  if (described === 'already-open') {
+    const patch = { status: 'rejected' as const, rejectionReason: ALREADY_REQUESTED, itemId }
+    const rejected = await deps.requestsRepo.transition(request.id, request.status, patch, now)
+    if (rejected) await notifyRequest(deps, 'request-rejected', rejected)
     return null
   }
-  const described = await deps.requestsRepo.get(request.id)
-  if (!described) return null
-  if (asked.markOnDescribe) await markRequested(deps, described)
-  if (described.status === 'pending') await notifyRequest(deps, 'request-pending', described)
-  return described
+  if (described === 'gone') return null
+  const record = await deps.requestsRepo.get(request.id)
+  if (!record) return null
+  if (asked.markOnDescribe) await markRequested(deps, record)
+  if (record.status === 'pending') await notifyRequest(deps, 'request-pending', record)
+  return record
 }
 
 function refusalOf(error: unknown): string | null {

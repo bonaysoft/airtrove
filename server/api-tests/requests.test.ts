@@ -256,6 +256,23 @@ describe('requests API', () => {
     })
   })
 
+  it('refuses a request whose work turns out to hold another open request once described [spec: requests/reads-work-once]', async () => {
+    const created = await request(alice, { mediaKey: 'tmdb:movie:9031' })
+    expect(created.status).toBe(201)
+    const { id } = (await created.json()) as RequestBody
+    const itemId = await requestedItemId('tmdb:movie:9031', 'Film 9031')
+    await insertRequest({ id: crypto.randomUUID(), userId: bob.userId, itemId, status: 'pending' }).run()
+
+    await describeRequests(testEnv)
+
+    expect(await (await api(`/api/requests/${id}`, alice)).json()).toMatchObject({
+      status: 'rejected',
+      rejectionReason: 'This item has already been requested.',
+    })
+    const row = await env.DB.prepare('SELECT item_id, deleted_at FROM requests WHERE id = ?').bind(id).first()
+    expect(row).toEqual({ item_id: itemId, deleted_at: null })
+  })
+
   it('a work has one open request, which every member sees where it stands', async () => {
     const first = await request(alice, { mediaKey: 'tmdb:movie:9010' })
     expect(first.status).toBe(201)

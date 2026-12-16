@@ -70,7 +70,7 @@ interface HealthCheck {
 }
 
 function requestPayload(request: RequestRecord): NotificationPayload {
-  return { title: request.display.title, year: request.display.year, seasonNumber: request.seasonNumber }
+  return { title: request.display.title || undefined, year: request.display.year, seasonNumber: request.seasonNumber }
 }
 
 export async function notifyRequest(

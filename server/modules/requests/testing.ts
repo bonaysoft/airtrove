@@ -98,13 +98,10 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
     },
     async describe(id, itemId, now, nextSearchAt) {
       const row = rows.get(id)
-      if (!row || row.deletedAt !== null || row.itemId) return false
-      if (isOpen(row) && live().some((other) => other.itemId === itemId && isOpen(other))) {
-        Object.assign(row, { deletedAt: now, updatedAt: now })
-        return false
-      }
+      if (!row || row.deletedAt !== null || row.itemId) return 'gone'
+      if (isOpen(row) && live().some((other) => other.itemId === itemId && isOpen(other))) return 'already-open'
       Object.assign(row, { itemId, nextSearchAt, updatedAt: now })
-      return true
+      return 'described'
     },
     async completedForItem(itemId) {
       const item = items?.get(itemId)

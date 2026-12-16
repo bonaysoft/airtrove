@@ -22,6 +22,8 @@ export interface RequestDownloadRecord extends RequestDownload {
   completedAt: number | null
 }
 
+export type RequestDescribed = 'described' | 'already-open' | 'gone'
+
 export interface RequestAsked {
   workKey: string
   mediaKey: string
@@ -94,7 +96,7 @@ export interface RequestRows {
   get(id: string): Promise<RequestRow | null>
   findOpen(itemId: string): Promise<RequestRow | null>
   findOpenAsked(workKey: string): Promise<RequestRow | null>
-  describe(id: string, itemId: string, now: number, nextSearchAt: number | null): Promise<boolean>
+  describe(id: string, itemId: string, now: number, nextSearchAt: number | null): Promise<RequestDescribed>
   completedForItem(itemId: string): Promise<RequestRow[]>
   list(input: RequestListInput): Promise<{ items: RequestRow[]; total: number }>
   transition(
@@ -137,7 +139,7 @@ export interface RequestsRepo {
   get(id: string): Promise<RequestRecord | null>
   findOpen(itemId: string): Promise<RequestRecord | null>
   findOpenAsked(workKey: string): Promise<RequestRecord | null>
-  describe(id: string, itemId: string, now: number, nextSearchAt: number | null): Promise<boolean>
+  describe(id: string, itemId: string, now: number, nextSearchAt: number | null): Promise<RequestDescribed>
   completedForItem(itemId: string): Promise<RequestRecord[]>
   list(input: RequestListInput): Promise<{ items: RequestRecord[]; total: number }>
   transition(

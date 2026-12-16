@@ -35,7 +35,7 @@ Feature: Requests
     And the work's details are then read once in the background, after which the request names it, the work is marked on the member's list without being read again, and the request waits for approval or looks for a release as before
     And while the work is being described, asking for it again is refused as already open, and the work shows as requested
     And when the metadata service is busy or cannot read the work, describing it is tried again later
-    And a request for a work the metadata service does not know is refused, with that reason
+    And a request for a work the metadata service does not know, or that turns out to have another open request once described, is refused with that reason, and its member is told, naming an unknown work as such
 
   @requests/unidentified-item @unit
   Scenario: Requests for works the catalog cannot name yet are left out of My requests
