@@ -85,12 +85,15 @@ describe('local download source HTTP contract', () => {
       musicSourcesRepo: {
         findByPlatform: async () => ({
           id: 'source-1',
+          indexOrigin: 'https://index.test',
+          externalAccountId: '7',
           platform: 'netease',
           enabled: true,
           status: 'connected',
           credentialsEncrypted: encrypted,
         }),
       },
+      musicIndex: { url: 'https://index.test' },
       musicPlatforms: new Map([
         [
           'netease',
@@ -125,6 +128,12 @@ describe('local download source HTTP contract', () => {
     expect(await response.text()).toBe('audio')
     expect(response.headers.has('location')).toBe(false)
     expect(response.headers.get('content-disposition')).toContain('.mp3')
+    expect(fetch).toHaveBeenCalledWith(
+      'https://private-cdn.test/song.mp3',
+      expect.objectContaining({ redirect: 'manual' }),
+    )
+    fetch.mockResolvedValueOnce(Response.redirect('https://elsewhere.test'))
+    expect((await f.request(`/downloads/${source.id}/content`)).status).toBe(502)
     expect((await fixture('other-user', musicDeps).create('music-track:netease:track:123')).status).toBe(404)
   })
 
@@ -137,6 +146,7 @@ describe('local download source HTTP contract', () => {
     const f = fixture('user-1', {
       ...listedSong(track),
       musicSourcesRepo: { findByPlatform: async () => null },
+      musicIndex: { url: 'https://index.test' },
       musicPlatforms: new Map([['netease', { capabilities: ['download'], open: vi.fn() }]]),
     } as unknown as Partial<Deps>)
     const response = await f.create('music-track:netease:track:123')

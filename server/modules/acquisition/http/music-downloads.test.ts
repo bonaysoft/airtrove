@@ -1,7 +1,7 @@
 import { parseBuffer } from 'music-metadata'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MusicFileTags } from '../music-tags'
-import { deliverMusicResource, redirectMusicResource } from './music-downloads'
+import { deliverMusicResource } from './music-downloads'
 
 const tags: MusicFileTags = {
   title: 'Track',
@@ -19,42 +19,42 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('music download redirect', () => {
-  it('redirects the downloader to the resolved provider URL without proxying bytes', () => {
-    const response = redirectMusicResource(
-      {
-        url: 'https://m701.music.126.net/audio.mp3',
-        headers: { Referer: 'https://music.163.com/' },
-        quality: 'exhigh',
-        extension: 'mp3',
-        contentType: 'audio/mpeg',
-        contentLength: 4096,
-      },
-      'Artist - Track.mp3',
+describe('music download delivery', () => {
+  it.each([206, 302])('rejects incomplete or redirected audio (%i) with tagging disabled', async (status) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('part', { status }))
+    await expect(deliverMusicResource('GET', resource(), 'track.mp3', tags, false)).rejects.toMatchObject({
+      status: 502,
+    })
+  })
+  it('rejects a length mismatch', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('part', { headers: { 'Content-Length': '4' } }))
+    await expect(deliverMusicResource('GET', resource(), 'track.mp3', tags, true)).rejects.toMatchObject({
+      status: 502,
+    })
+  })
+  it('does not follow an audio ticket to another host [spec: music/index/refusal]', async () => {
+    const outbound = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.redirect('https://elsewhere.example/'))
+    await expect(deliverMusicResource('GET', resource(), 'Artist - Track.mp3', tags, true)).rejects.toThrow(
+      'complete recording',
     )
+    expect(outbound).toHaveBeenCalledExactlyOnceWith(resource().url, { headers: {}, redirect: 'manual' })
+  })
 
-    expect(response.status).toBe(307)
-    expect(response.headers.get('location')).toBe('https://m701.music.126.net/audio.mp3')
+  it('streams the recording privately when automatic tagging is disabled', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Uint8Array(4096)))
+    const response = await deliverMusicResource('GET', resource(), 'track.mp3', tags, false)
+    expect(response.status).toBe(200)
+    expect(response.headers.has('Location')).toBe(false)
     expect(response.headers.get('cache-control')).toBe('private, no-store')
-    expect(response.headers.get('referer')).toBeNull()
-    expect(response.body).toBeNull()
+    expect((await response.arrayBuffer()).byteLength).toBe(4096)
   })
-
-  it('keeps redirecting when automatic tagging is disabled', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch')
-    const response = await deliverMusicResource('GET', resource(), 'Artist - Track.mp3', tags, false)
-
-    expect(response.status).toBe(307)
-    expect(fetchSpy).not.toHaveBeenCalled()
-  })
-
   it('returns resolved metadata without a body for HEAD', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
     const response = await deliverMusicResource('HEAD', resource(), 'Artist - Track.mp3', tags, true)
 
     expect(response.status).toBe(200)
     expect(response.body).toBeNull()
-    expect(response.headers.get('location')).toBe('https://m701.music.126.net/audio.mp3')
+    expect(response.headers.has('location')).toBe(false)
     expect(response.headers.get('content-type')).toBe('audio/mpeg')
     expect(response.headers.get('content-length')).toBe('4096')
     expect(fetchSpy).not.toHaveBeenCalled()
@@ -135,7 +135,7 @@ describe('music download redirect', () => {
       'GET',
       {
         ...resource(),
-        url: 'https://m701.music.126.net/audio.flac',
+        url: 'https://index.example/dl/other',
         extension: 'flac',
         contentType: 'audio/flac',
         contentLength: null,
@@ -212,8 +212,8 @@ describe('music download redirect', () => {
 
 function resource() {
   return {
-    url: 'https://m701.music.126.net/audio.mp3',
-    headers: { Referer: 'https://music.163.com/' },
+    url: 'https://index.example/dl/grant',
+    headers: {},
     quality: 'exhigh' as const,
     extension: 'mp3',
     contentType: 'audio/mpeg',

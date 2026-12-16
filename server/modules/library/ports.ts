@@ -525,6 +525,7 @@ export interface SongSource {
 }
 
 export interface SongRecord {
+  originalAlbum?: string
   id: string
   mediaKey: string
   source: SongSource | null
@@ -542,6 +543,7 @@ export interface SongRecord {
 }
 
 export interface SongInput {
+  originalAlbum?: string
   provider: string
   externalId: string
   title: string

@@ -9,7 +9,6 @@ export interface MusicPlatformUiModule {
   kind: string
   Icon: LucideIcon
   titleKey: string
-  proxy?: boolean
   profiles?: {
     glyphKey: string
     descriptionKey: string

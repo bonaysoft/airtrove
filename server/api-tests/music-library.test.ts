@@ -35,6 +35,8 @@ const directSearchJobs: Array<{ type: string; requestId: string; directSong: tru
 
 const testEnv = {
   ...env,
+  MUSIC_INDEX_URL: 'https://index.test',
+  MUSIC_INDEX_KEY: 'test-key',
   downloadResourceRefSecret: RESOURCE_REF_SECRET,
   JOBS: {
     ...env.JOBS,
@@ -142,7 +144,18 @@ function stubUpstreams(songIdentity?: () => Response, resolveTrack?: () => Respo
       return Response.json(artistAnswer(ARTIST_ID, 'Radiohead', { imageUrl: ARTIST_PHOTO }))
     if (url.pathname.endsWith('/api/mirrors/providers')) return new Response('down', { status: 503 })
     if (url.pathname === '/api/lookup/id-mappings/netease/track/501' && songIdentity) return songIdentity()
-    if (url.pathname === '/weapi/song/enhance/player/url/v1' && resolveTrack) return resolveTrack()
+    if (url.pathname === '/v1/sources')
+      return Response.json({
+        sources: [
+          {
+            id: 'netease',
+            name: 'NetEase',
+            connected: true,
+            profile: { externalAccountId: 'account-1', displayName: 'Instance source', avatarUrl: null },
+          },
+        ],
+      })
+    if (url.pathname === '/v1/netease/resolve' && resolveTrack) return resolveTrack()
     if (url.pathname === '/api/lookup/batch-reads') {
       const { requests } = (await request.json()) as { requests: Array<{ path: string }> }
       return Response.json(
@@ -813,10 +826,12 @@ describe('music library', { timeout: 30_000 }, () => {
       .mockImplementation(() => Response.json({ airmeta: { song: PARANOID_SONG, album: ALBUM_ID, artist: ARTIST_ID } }))
     const netease = vi.fn(() =>
       Response.json({
-        code: 200,
-        data: [
-          { id: 501, code: 200, url: 'https://media.music.126.net/501.flac', level: 'hires', type: 'flac', size: 6 },
-        ],
+        url: 'https://index.test/dl/501',
+        headers: {},
+        quality: 'hires',
+        extension: 'flac',
+        contentType: 'audio/flac',
+        contentLength: 6,
       }),
     )
     stubUpstreams(identity, netease)
@@ -828,6 +843,7 @@ describe('music library', { timeout: 30_000 }, () => {
       id: crypto.randomUUID(),
       platform: 'netease',
       externalAccountId: 'account-1',
+      indexOrigin: 'https://index.test',
       displayName: 'Instance source',
       avatarUrl: null,
       credentialsEncrypted: await encryptConnectorPayload(testEnv.connectorCredentialsSecret, ['MUSIC_U=test']),

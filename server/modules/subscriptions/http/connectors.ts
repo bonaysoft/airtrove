@@ -1,5 +1,5 @@
 import { zValidator } from '@hono/zod-validator'
-import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
+import { ResourceNotFoundError } from '@server/kernel/errors'
 import {
   boundedCollection,
   idParamsSchema,
@@ -9,16 +9,10 @@ import {
   problem,
   requireMergePatch,
 } from '@server/kernel/http'
-import { IMPORT_POLICIES, type MusicSourceSignIn } from '@shared/types/subscriptions'
+import { IMPORT_POLICIES } from '@shared/types/subscriptions'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import {
-  getConnectorChallengeResponse,
-  getMusicSourceSignIn,
-  listConnectorProviders,
-  startMusicSourceSignIn,
-  submitConnectorChallengeResponse,
-} from '../usecases/connector-auth'
+import { listConnectorProviders } from '../usecases/connector-auth'
 import {
   ConnectorNotFoundError,
   ConnectorPolicyUnsupportedError,
@@ -250,69 +244,4 @@ function musicProfileProblem(c: Context<SubscriptionsEnv>, error: unknown) {
   if (error instanceof MusicProfileNotFoundError)
     return problem(c, 422, 'music-profile-not-found', 'No profile has this id on the service.')
   throw error
-}
-
-const signInInputSchema = z.record(z.string(), z.string()).default({})
-
-const signInSchema = z.object({
-  platform: z.string().trim().min(1),
-  method: z.string().trim().min(1),
-  input: signInInputSchema,
-})
-
-const challengeResponseSchema = z.object({ input: signInInputSchema }).strict()
-
-export function registerMusicSourceSignInRoutes(routes: Hono<SubscriptionsEnv>) {
-  routes.post('/music-source-sign-ins', zValidator('json', signInSchema), async (c) => {
-    const result = await startMusicSourceSignIn(c.get('deps'), c.env, c.get('user').id, c.req.valid('json'))
-    c.header('Location', new URL(`/api/music-source-sign-ins/${result.attempt.id}`, c.req.url).toString())
-    return c.json(signInRepresentation(c, result), 201)
-  })
-
-  routes.get('/music-source-sign-ins/:id', zValidator('param', idParamsSchema), async (c) => {
-    c.header('Cache-Control', 'no-store')
-    const result = await getMusicSourceSignIn(c.get('deps'), c.get('user').id, c.req.valid('param').id)
-    return c.json(signInRepresentation(c, result))
-  })
-
-  routes.put(
-    '/music-source-sign-ins/:id/challenge-response',
-    zValidator('param', idParamsSchema),
-    zValidator('json', challengeResponseSchema),
-    async (c) => {
-      try {
-        const result = await submitConnectorChallengeResponse(
-          c.get('deps'),
-          c.env,
-          c.get('user').id,
-          c.req.valid('param').id,
-          c.req.valid('json').input,
-        )
-        const self = new URL(c.req.url).toString()
-        c.header('Location', self)
-        return c.json(
-          { ...result.response, links: { self, signIn: self.replace(/\/challenge-response$/, '') } },
-          result.created ? 201 : 200,
-        )
-      } catch (error) {
-        if (error instanceof ResourceConflictError) return problem(c, 409, 'challenge-response-conflict', error.message)
-        throw error
-      }
-    },
-  )
-
-  routes.get('/music-source-sign-ins/:id/challenge-response', zValidator('param', idParamsSchema), async (c) => {
-    const response = await getConnectorChallengeResponse(c.get('deps'), c.get('user').id, c.req.valid('param').id)
-    const self = new URL(c.req.url).toString()
-    return c.json({ ...response, links: { self, signIn: self.replace(/\/challenge-response$/, '') } })
-  })
-}
-
-function signInRepresentation(c: Context<SubscriptionsEnv>, result: MusicSourceSignIn) {
-  const self = new URL(`/api/music-source-sign-ins/${result.attempt.id}`, c.req.url).toString()
-  return {
-    ...result.attempt,
-    source: result.source,
-    links: { self, challengeResponse: `${self}/challenge-response` },
-  }
 }

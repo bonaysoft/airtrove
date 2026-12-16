@@ -1,7 +1,6 @@
 Feature: Getting music
   A member gets an album or a song by requesting its AirMeta album or song, the way a film is got.
-  The request fulfils itself from the indexers and from the music sources, music service accounts
-  the administrator signs in once, and what downloads is filed in the library under its AirMeta
+  The request fulfils itself from the indexers and from the music sources, accounts managed at the configured music index, and what downloads is filed in the library under its AirMeta
   album.
 
   @music/get/album-plays-once-downloaded @e2e
@@ -121,9 +120,9 @@ Feature: Getting music
     And the request is completed once the library holds every song of the album
 
   @music/get/sources-set-up @web
-  Scenario: The administrator signs in a music service as the instance's music source
-    Given an administrator on the music sources next to the indexers
-    When they add NetEase Cloud Music and sign in to its paid account
+  Scenario: The administrator enables a connected service as a music source
+    Given an administrator on Music sources
+    When they choose a service already connected at the index
     Then the source is listed with its account, its health, its priority and whether it is on
 
   @music/get/source-availability @unit
@@ -183,22 +182,16 @@ Feature: Getting music
     And a downloader task contains no music service credentials
 
   @music/get/qq-music-source @unit
-  Scenario: An administrator can connect their QQ Music account
-    Given an administrator with a QQ Music account linked to WeChat
-    When they confirm the QQ Music sign-in from Music sources
-    Then the account is listed as connected, and an expired session requires sign-in again
-    And a song request can use the confirmed QQ Music song MID when the source serves its complete audio file
-    And the song file is asked for with the account's session, so a session QQ Music rejects for playback requires sign-in again
-    And a preview or a file of a different song is refused
-    And a song QQ Music refuses the signed-in account is recorded as needing a membership when it is paid, and as refused to the server's region when it is free
-    And the source states a membership or region refusal until the next sign-in or proxy change, the region refusal taking precedence
-    And the administrator can send the source's requests to QQ Music through an HTTP or SOCKS5 proxy in mainland China, kept sealed and shown without its password, while the song file is fetched directly
+  Scenario: An administrator can use a QQ Music account from the index
+    Given an administrator has connected QQ Music at the index
+    When a song request uses its confirmed song MID
+    Then only complete audio is accepted and the source shows membership or region refusals
 
   @music/get/qq-music-source-failure @web
-  Scenario: The administrator sees when QQ Music could not finish an approved sign-in
-    Given an administrator has confirmed the QQ Music sign-in in WeChat
-    When QQ Music returns no usable account session
-    Then the music source dialog shows that sign-in failed and lets the administrator generate a new code
+  Scenario: An administrator can see that QQ Music needs a sign-in at the index
+    Given QQ Music is disconnected at the index
+    When the administrator tries to add a music source
+    Then the service shows that it is disconnected and directs the administrator to the index
 
   @music/get/retired-source-hidden @unit
   Scenario: A music source of a service Airtrove no longer offers is not listed
@@ -207,16 +200,15 @@ Feature: Getting music
     Then the source is not listed and no song is fetched through it
 
   @music/get/kuwo-music-source @unit
-  Scenario: An administrator can connect their Kuwo Music account
-    Given an administrator with a Kuwo Music account linked to WeChat
-    When they confirm the Kuwo Music sign-in from Music sources
-    Then the account can be used to request the complete file for a confirmed Kuwo track ID
-    And a truncated file is skipped
+  Scenario: An administrator can use Kuwo Music through the music index
+    Given an administrator has connected Kuwo Music at the index
+    When a request uses a confirmed Kuwo track ID
+    Then only a complete authorized recording can be used
 
   @music/get/source-account-profile @unit
   Scenario: An administrator can identify the account connected to a music source
     Given an administrator has connected a music source
-    When the service supplies an account nickname and avatar at sign-in or during a connection check
+    When the service supplies an account nickname and avatar at the music index or during a connection check
     Then Music sources shows the nickname and avatar for that account
     And a missing avatar does not prevent sign-in
 

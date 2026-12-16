@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "47cfc0a9-cb42-45f1-8759-c7616012f080",
-  "prevId": "6f054f32-1247-4e22-ad03-d550edeae519",
+  "id": "9cfdc39d-8922-4600-b687-f0695e1d8e7a",
+  "prevId": "47cfc0a9-cb42-45f1-8759-c7616012f080",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -4461,6 +4461,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "index_origin": {
+          "name": "index_origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "status": {

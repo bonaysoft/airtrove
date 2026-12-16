@@ -5,23 +5,22 @@ import { LiveHub } from '@server/durable-objects/live-hub'
 import type { Env, RawEnv } from '@server/env'
 import { jobHandlers } from '@server/job-handlers'
 import { MetadataPendingError } from '@server/kernel/errors'
-import { type DownloadReconciliationMessage, processDownloadReconciliation } from '@server/modules/acquisition'
+import {
+  type DownloadReconciliationMessage,
+  migrateMusicSources,
+  processDownloadReconciliation,
+} from '@server/modules/acquisition'
 import { metadataCooldownUntil, noteMetadataBusy } from '@server/modules/metadata'
 import { deliverNotification, type NotificationDeliveryMessage } from '@server/modules/notifications'
 import { FREQUENT_CRON, type JobMessage, runCronTasks, runJob } from '@server/modules/platform'
 import { fulfilRequest, type RequestFulfilmentMessage } from '@server/modules/requests'
-import { type ConnectorLoginPollMessage, processConnectorLoginPoll } from '@server/modules/subscriptions'
+
 import { continueTrace } from '@server/observability/trace'
 import { isJellyfinPath, jellyfinApp, jellyfinWebResponse } from './jellyfin'
 
 export { DownloaderHub, LiveHub }
 
-type QueueMessage =
-  | JobMessage
-  | DownloadReconciliationMessage
-  | ConnectorLoginPollMessage
-  | RequestFulfilmentMessage
-  | NotificationDeliveryMessage
+type QueueMessage = JobMessage | DownloadReconciliationMessage | RequestFulfilmentMessage | NotificationDeliveryMessage
 
 export default {
   async fetch(request: Request, env: RawEnv, ctx: ExecutionContext): Promise<Response> {
@@ -44,9 +43,10 @@ export default {
   },
   async scheduled(controller: ScheduledController, rawEnv: RawEnv, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(
-      resolveBackgroundEnv(rawEnv).then((env) => {
+      resolveBackgroundEnv(rawEnv).then(async (env) => {
         if (!env) return
         const deps = createDeps(env)
+        await migrateMusicSources(deps, env)
         const frequent = controller.cron === FREQUENT_CRON
         return runCronTasks(deps, jobHandlers(env, deps), frequent ? 'frequent' : 'maintenance')
       }),
@@ -80,16 +80,7 @@ export default {
         continue
       }
       if (readsMetadata(message.body) && (await deferWhileMetadataBusy(env, tracedDeps, message))) continue
-      if ('type' in message.body && message.body.type === 'connector_login_poll') {
-        const delay = await processConnectorLoginPoll(tracedDeps, env, message.body)
-        if (delay)
-          await tracedDeps.connectorLoginQueue.enqueue(
-            { userId: message.body.userId, attemptId: message.body.attemptId },
-            delay,
-          )
-        message.ack()
-        continue
-      }
+
       if ('type' in message.body && message.body.type === 'notification_delivery') {
         try {
           await deliverNotification(tracedDeps, message.body.deliveryId)

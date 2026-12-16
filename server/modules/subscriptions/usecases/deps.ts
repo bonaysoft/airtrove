@@ -12,7 +12,7 @@ export type Deps = RequestsDeps & {
   subscriptionsRepo: SubscriptionsRepo
   connectorsRepo: ConnectorsRepo
   connectorLoginAttemptsRepo: ConnectorLoginAttemptsRepo
-  connectorLoginQueue: { enqueue(input: { userId: string; attemptId: string }, delaySeconds?: number): Promise<void> }
+
   libraryImporters: { douban: LibraryEntryImporter }
   importListFetcher: ImportListFetcher
   trakt?: TraktGateway

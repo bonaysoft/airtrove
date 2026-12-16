@@ -1,22 +1,10 @@
 import type { Env } from '@server/env'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
-import { ConnectorCredentialsUnreadableError, decryptConnectorPayload } from '@server/modules/platform'
-import type {
-  MusicSourceHealthCheck,
-  MusicSourcePlatformSummary,
-  MusicSourceProxy,
-  MusicSourceStatus,
-  MusicSourceSummary,
-} from '@shared/types/acquisition'
-import { describeMusicProxy, type MusicProxy, parseMusicProxy } from '../domain/music-proxy'
-import type {
-  ConnectedMusicAccount,
-  MusicPlatform,
-  MusicPlatformSession,
-  MusicSourceRecord,
-  MusicTrackAvailabilityResult,
-} from '../ports'
+import { decryptConnectorPayload, encryptConnectorPayload } from '@server/modules/platform'
+import type { MusicSourceHealthCheck, MusicSourceStatus, MusicSourceSummary } from '@shared/types/acquisition'
+
+import type { MusicPlatform, MusicPlatformSession, MusicSourceRecord, MusicTrackAvailabilityResult } from '../ports'
 import type { Deps } from './deps'
 import { musicPlatformCanDownload } from './music-platforms'
 
@@ -36,12 +24,6 @@ export interface OpenMusicSource {
   source: MusicSourceRecord
   platform: MusicPlatform
   session: MusicPlatformSession
-}
-
-export function listMusicSourcePlatforms(deps: Deps): MusicSourcePlatformSummary[] {
-  return [...deps.musicPlatforms.values()]
-    .filter((platform) => platform.accountAuth && musicPlatformCanDownload(platform))
-    .map((platform) => ({ platform: platform.id, authModes: [...(platform.accountAuth?.modes ?? [])] }))
 }
 
 export async function moveSongAvailability(
@@ -72,73 +54,133 @@ export async function updateMusicSource(
 }
 
 export async function deleteMusicSource(deps: Deps, id: string): Promise<void> {
-  const source = await requireSource(deps, id)
   if (!(await deps.musicSourcesRepo.delete(id, Date.now()))) throw new ResourceNotFoundError('Music source not found.')
   await deps.songAvailabilityRepo.clear(id)
-  await saveProxy(deps, source.platform, null)
 }
 
-export async function getMusicSourceProxy(deps: Deps, id: string): Promise<MusicSourceProxy> {
-  const source = await requireSource(deps, id)
-  const proxy = await readProxy(deps, source.platform)
-  return toMusicSourceProxy(Boolean(deps.musicPlatforms.get(source.platform)?.acceptsProxy), proxy)
-}
-
-export async function setMusicSourceProxy(deps: Deps, id: string, url: string | null): Promise<MusicSourceProxy> {
-  const source = await requireSource(deps, id)
-  if (!deps.musicPlatforms.get(source.platform)?.acceptsProxy) {
-    throw new ResourceConflictError('This music service does not support a proxy.')
+export async function getMusicIndex({ musicIndex }: Deps) {
+  const { url, configured } = musicIndex
+  if (!configured) return { url, status: 'unconfigured' as const, sources: [] }
+  try {
+    const sources = (await musicIndex.sources()).map(({ id, name, connected }) => ({ id, name, connected }))
+    return { url, status: 'connected' as const, sources }
+  } catch {
+    return { url, status: 'error' as const, sources: [] }
   }
-  const proxy = url === null ? null : parseMusicProxy(url)
-  if (url !== null && !proxy) throw new ResourceConflictError('The proxy must be an http:// or socks5:// address.')
-  await saveProxy(deps, source.platform, url === null ? null : url.trim())
-  await deps.songAvailabilityRepo.clear(source.id)
-  if (isAccountRefusal(source.healthMessage)) {
-    const now = Date.now()
-    await deps.musicSourcesRepo.update(source.id, { healthMessage: null, healthCheckedAt: now }, now)
+}
+
+async function transfer(deps: Deps, env: Env, source: MusicSourceRecord, platform: MusicPlatform, origin: string) {
+  if (!source.externalAccountId) return null
+  const index = deps.musicIndex
+  const remote = (await index.sources()).find((item) => item.id === source.platform)
+  if (!remote) return 'This platform is missing from the music index.'
+  let profile = remote.profile
+  if (!remote.connected) {
+    const proxy = (await deps.siteSettings.get('music_source_proxies'))?.[source.platform]
+    const account = await decryptConnectorPayload(env.connectorCredentialsSecret, source.credentialsEncrypted)
+    profile = await index.importAccount(source.platform, account, proxy)
   }
-  return toMusicSourceProxy(true, proxy)
-}
-
-async function readProxy(deps: Deps, platform: string): Promise<MusicProxy | null> {
-  const value = (await deps.siteSettings.get('music_source_proxies'))?.[platform]
-  return value ? parseMusicProxy(value) : null
-}
-
-async function saveProxy(deps: Deps, platform: string, url: string | null): Promise<void> {
-  const proxies = (await deps.siteSettings.get('music_source_proxies')) ?? {}
-  if (url === null && !(platform in proxies)) return
-  const { [platform]: _replaced, ...others } = proxies
-  const next = url === null ? others : { ...others, [platform]: url }
+  if (!profile || profile.externalAccountId !== source.externalAccountId) return null
+  const live = await platform.open({ externalAccountId: source.externalAccountId }).account()
+  if (!live || live.externalAccountId !== source.externalAccountId) return null
   const now = Date.now()
-  if (Object.keys(next).length === 0) await deps.siteSettings.delete(['music_source_proxies'], now)
-  else await deps.siteSettings.set('music_source_proxies', next, now)
+  return deps.musicSourcesRepo.update(
+    source.id,
+    {
+      indexOrigin: origin,
+      status: 'connected',
+      displayName: live.displayName,
+      avatarUrl: live.avatarUrl ?? source.avatarUrl,
+      healthCheckedAt: now,
+      healthMessage: null,
+    },
+    now,
+    source.credentialsEncrypted,
+  )
 }
 
-function toMusicSourceProxy(supported: boolean, proxy: MusicProxy | null): MusicSourceProxy {
-  return {
-    supported,
-    url: proxy ? describeMusicProxy(proxy) : null,
-    authenticated: Boolean(proxy && (proxy.username || proxy.password)),
+export async function migrateMusicSources(deps: Deps, env: Env) {
+  const { url, configured } = deps.musicIndex
+  if (!configured || !url) return
+  for (const source of await deps.musicSourcesRepo.list()) {
+    const platform = deps.musicPlatforms.get(source.platform)
+    if (source.indexOrigin || !platform || source.status === 'reauth_required') continue
+    const saved = await transfer(deps, env, source, platform, url).catch(
+      () => 'Music index transfer failed. Airtrove will retry.',
+    )
+    if (!saved || typeof saved === 'string') {
+      const now = Date.now()
+      await deps.musicSourcesRepo.update(
+        source.id,
+        {
+          indexOrigin: null,
+          status: 'error',
+          healthCheckedAt: now,
+          healthMessage: saved ?? 'Could not verify the original account at the music index. Check the account there.',
+        },
+        now,
+        source.credentialsEncrypted,
+      )
+    }
   }
 }
 
-export async function checkMusicSourceHealth(deps: Deps, env: Env, id: string): Promise<MusicSourceHealthCheck> {
+export async function connectMusicSource(deps: Deps, env: Env, id: string) {
+  const index = deps.musicIndex
+  const platform = deps.musicPlatforms.get(id)
+  if (!index.configured || !index.url || !platform)
+    throw new ResourceConflictError('Check the music index configuration.')
+  const current = await deps.musicSourcesRepo.findByPlatform(id)
+  if (current && !current.indexOrigin) {
+    const saved = await transfer(deps, env, current, platform, index.url).catch(
+      () => 'Music index transfer failed. Airtrove will retry.',
+    )
+    if (typeof saved === 'string') throw new ResourceConflictError(saved)
+    if (!saved) throw new ResourceConflictError('Could not verify the original account at the music index.')
+    return toMusicSourceSummary(saved)
+  }
+  const remote = (await index.sources()).find((item) => item.id === id && item.connected)?.profile
+  if (!remote || (current && current.externalAccountId !== remote.externalAccountId)) {
+    throw new ResourceConflictError('Check the connected account at the music index.')
+  }
+  const profile = await platform.open({ externalAccountId: remote.externalAccountId }).account()
+  if (profile?.externalAccountId !== remote.externalAccountId)
+    throw new ResourceConflictError('Check the music index account.')
+  const saved = await deps.musicSourcesRepo.save({
+    id: current?.id ?? generateUuidV7(),
+    platform: id,
+    externalAccountId: profile.externalAccountId,
+    displayName: profile.displayName,
+    avatarUrl: profile.avatarUrl,
+    indexOrigin: index.url,
+    credentialsEncrypted:
+      current?.credentialsEncrypted ?? (await encryptConnectorPayload(env.connectorCredentialsSecret, null)),
+    now: Date.now(),
+  })
+  await deps.songAvailabilityRepo.clear(saved.id)
+  return toMusicSourceSummary(saved)
+}
+
+export async function checkMusicSourceHealth(deps: Deps, _env: Env, id: string): Promise<MusicSourceHealthCheck> {
   const source = await requireSource(deps, id)
   const now = Date.now()
+  if (!source.indexOrigin)
+    return {
+      status: 'error',
+      message: 'Account transfer to the music index is pending.',
+      checkedAt: new Date(now).toISOString(),
+    }
   let status: MusicSourceStatus = 'connected'
   let message: string | null = null
   let profile: Pick<MusicSourceRecord, 'displayName' | 'avatarUrl'> | undefined
   try {
-    const opened = await openSource(deps, env, source)
+    const opened = openSource(deps, source)
     const account = await opened?.session.account()
-    if (!opened || !account) {
+    if (!opened || !account || account.externalAccountId !== source.externalAccountId) {
       status = 'reauth_required'
       message = SIGN_IN_LOST
     } else {
-      if (account.externalAccountId === source.externalAccountId) {
-        profile = { displayName: account.displayName, avatarUrl: account.avatarUrl ?? source.avatarUrl }
-      }
+      profile = { displayName: account.displayName, avatarUrl: account.avatarUrl ?? source.avatarUrl }
       if (await opened.session.membershipExpired?.()) {
         status = 'error'
         message = MEMBERSHIP_EXPIRED
@@ -162,38 +204,24 @@ export async function checkMusicSourceHealth(deps: Deps, env: Env, id: string): 
   return { status, message, checkedAt: new Date(now).toISOString() }
 }
 
-export async function saveSignedInMusicSource(
-  deps: Deps,
-  platform: MusicPlatform,
-  account: ConnectedMusicAccount,
-  credentialsEncrypted: string,
-): Promise<MusicSourceSummary> {
-  const saved = await deps.musicSourcesRepo.save({
-    id: generateUuidV7(),
-    platform: platform.id,
-    externalAccountId: account.externalAccountId,
-    displayName: account.displayName,
-    avatarUrl: account.avatarUrl,
-    credentialsEncrypted,
-    now: Date.now(),
-  })
-  return toMusicSourceSummary(saved)
-}
-
-export async function openMusicSources(deps: Deps, env: Env, excludedPlatform?: string): Promise<OpenMusicSource[]> {
+export async function openMusicSources(deps: Deps, _env: Env, excludedPlatform?: string): Promise<OpenMusicSource[]> {
   const opened: OpenMusicSource[] = []
   for (const source of await deps.musicSourcesRepo.list()) {
     if (source.platform === excludedPlatform || !usable(deps, source)) continue
-    const open = await openSource(deps, env, source)
+    const open = openSource(deps, source)
     if (open) opened.push(open)
   }
   return opened
 }
 
-export async function openPlatformMusicSource(deps: Deps, env: Env, platform: string): Promise<OpenMusicSource | null> {
+export async function openPlatformMusicSource(
+  deps: Deps,
+  _env: Env,
+  platform: string,
+): Promise<OpenMusicSource | null> {
   const source = await deps.musicSourcesRepo.findByPlatform(platform)
   if (!source || !usable(deps, source)) return null
-  return openSource(deps, env, source)
+  return openSource(deps, source)
 }
 
 export async function openPublicMusicSession(
@@ -335,19 +363,10 @@ function usable(deps: Deps, source: MusicSourceRecord): boolean {
   )
 }
 
-async function openSource(deps: Deps, env: Env, source: MusicSourceRecord): Promise<OpenMusicSource | null> {
+function openSource(deps: Deps, source: MusicSourceRecord): OpenMusicSource | null {
   const platform = deps.musicPlatforms.get(source.platform)
-  if (!platform) return null
-  let credentials: unknown
-  try {
-    credentials = await decryptConnectorPayload(env.connectorCredentialsSecret, source.credentialsEncrypted)
-  } catch (error) {
-    if (!(error instanceof ConnectorCredentialsUnreadableError)) throw error
-    await markSignInLost(deps, source)
-    return null
-  }
-  const proxy = platform.acceptsProxy ? await readProxy(deps, platform.id) : null
-  return { source, platform, session: platform.open(credentials, { proxy }) }
+  if (!platform || !source.indexOrigin || source.indexOrigin !== deps.musicIndex.url) return null
+  return { source, platform, session: platform.open({ externalAccountId: source.externalAccountId }) }
 }
 
 async function markSignInLost(deps: Deps, source: MusicSourceRecord): Promise<void> {

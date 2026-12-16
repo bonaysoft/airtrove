@@ -44,6 +44,7 @@ export function createMusicSourcesRepo(db: Db): MusicSourcesRepo {
         externalAccountId: input.externalAccountId,
         displayName: input.displayName,
         avatarUrl: input.avatarUrl,
+        indexOrigin: input.indexOrigin ?? null,
         credentialsEncrypted: input.credentialsEncrypted,
         status: 'connected' as const,
         healthMessage: null,
@@ -77,6 +78,7 @@ export function createMusicSourcesRepo(db: Db): MusicSourcesRepo {
           and(
             eq(musicSources.id, id),
             live,
+            patch.indexOrigin !== undefined ? isNull(musicSources.indexOrigin) : undefined,
             expectedCredentials === undefined ? undefined : eq(musicSources.credentialsEncrypted, expectedCredentials),
           ),
         )
@@ -102,6 +104,7 @@ function toRecord(row: typeof musicSources.$inferSelect): MusicSourceRecord {
     externalAccountId: row.externalAccountId,
     displayName: row.displayName,
     avatarUrl: row.avatarUrl,
+    indexOrigin: row.indexOrigin,
     credentialsEncrypted: row.credentialsEncrypted,
     status: row.status,
     enabled: row.isEnabled,

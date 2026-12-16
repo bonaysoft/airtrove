@@ -1,4 +1,4 @@
-import type { ConnectorAuthChallenge, ConnectorAuthMode, ConnectorCapability, MusicSourceSummary } from './acquisition'
+import type { ConnectorAuthMode, ConnectorCapability } from './acquisition'
 
 export type ConnectorKind = string
 export const CONNECTOR_STATUSES = ['connected', 'reauth_required', 'error'] as const
@@ -6,11 +6,6 @@ export type ConnectorStatus = (typeof CONNECTOR_STATUSES)[number]
 
 export const CONNECTOR_LOGIN_PURPOSES = ['connector', 'music_source'] as const
 export type ConnectorLoginPurpose = (typeof CONNECTOR_LOGIN_PURPOSES)[number]
-
-export interface MusicSourceSignIn {
-  attempt: ConnectorLoginAttempt
-  source: MusicSourceSummary | null
-}
 
 export interface MusicProfileSummary {
   platform: string
@@ -99,15 +94,6 @@ export interface ConnectorSummary {
 
 export const CONNECTOR_LOGIN_STATUSES = ['pending', 'connected', 'expired', 'failed'] as const
 export type ConnectorLoginStatus = (typeof CONNECTOR_LOGIN_STATUSES)[number]
-
-export interface ConnectorLoginAttempt {
-  id: string
-  kind: ConnectorKind
-  method: ConnectorAuthMode
-  status: ConnectorLoginStatus
-  challenge: ConnectorAuthChallenge | null
-  expiresAt: string
-}
 
 export interface ConnectorProviderSummary {
   kind: ConnectorKind

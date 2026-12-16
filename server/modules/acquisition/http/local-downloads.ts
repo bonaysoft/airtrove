@@ -18,16 +18,7 @@ export function registerPublicLocalDownloadRoutes(routes: Hono<AcquisitionEnv>) 
         if (!source.music) throw new InvalidLocalDownloadTicketError()
         const { resource, tags } = source.music
         const filename = source.filename
-        const delivered = await deliverMusicResource('GET', resource, filename, tags, c.env.settings.musicAutoTagging)
-        if (delivered.status === 200) return delivered
-        const upstream = await fetch(resource.url, { headers: resource.headers, redirect: 'follow' })
-        if (!upstream.ok || !upstream.body) {
-          await upstream.body?.cancel()
-          throw new LocalDownloadUnavailableError('The music file could not be downloaded.')
-        }
-        return new Response(upstream.body, {
-          headers: fileHeaders(filename, resource.contentType ?? 'application/octet-stream'),
-        })
+        return await deliverMusicResource('GET', resource, filename, tags, c.env.settings.musicAutoTagging)
       }
       const bytes = await c.get('deps').downloadSourceContent.torrent(source.uri)
       const headers = fileHeaders(source.filename, 'application/x-bittorrent')

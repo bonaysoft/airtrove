@@ -8,14 +8,14 @@ import type { ConnectedMusicAccount, MusicSourceRecord, MusicTrackAvailabilityCh
 import type { Deps } from './deps'
 import {
   checkMusicSourceHealth,
+  connectMusicSource,
   deleteMusicSource,
-  getMusicSourceProxy,
-  listMusicSourcePlatforms,
+  getMusicIndex,
   listMusicSources,
+  migrateMusicSources,
   moveSongAvailability,
   recordMusicSourceAnswer,
   refreshMusicSourceAvailability,
-  setMusicSourceProxy,
   updateMusicSource,
 } from './music-sources'
 
@@ -29,6 +29,7 @@ async function sourceRecord(overrides: Partial<MusicSourceRecord> = {}): Promise
     externalAccountId: '7',
     displayName: 'Household VIP',
     avatarUrl: null,
+    indexOrigin: 'https://index.test',
     credentialsEncrypted: await encryptConnectorCredentials(secret, ['MUSIC_U=paid-account']),
     status: 'connected',
     enabled: true,
@@ -51,7 +52,7 @@ function fixture(
   settings: Partial<SiteSettingValues> = {},
 ) {
   const opened: unknown[] = []
-  const connections: unknown[] = []
+
   const siteSettings = createMemorySiteSettings(settings)
   const update = vi.fn(
     async (_id: string, patch: Partial<MusicSourceRecord>, _now: number, _expectedCredentials?: string) =>
@@ -66,6 +67,7 @@ function fixture(
   const save = vi.spyOn(availability.repo, 'save')
   const clear = vi.spyOn(availability.repo, 'clear')
   const deps = {
+    musicIndex: { url: 'https://index.test' },
     musicSourcesRepo: {
       list: async () => (source ? [source] : []),
       get: async () => source,
@@ -83,11 +85,10 @@ function fixture(
         {
           id: 'netease',
           capabilities: ['profiles', 'download'],
-          accountAuth: { modes: ['qr', 'sms'] },
-          acceptsProxy: true,
-          open: (credentials: unknown, connection: unknown) => {
+
+          open: (credentials: unknown) => {
             opened.push(credentials)
-            connections.push(connection)
+
             return {
               account:
                 session.account ??
@@ -98,16 +99,15 @@ function fixture(
           },
         },
       ],
-      ['profiles-only', { id: 'profiles-only', capabilities: ['profiles'], accountAuth: { modes: ['qr'] } }],
+      ['profiles-only', { id: 'profiles-only', capabilities: ['profiles'] }],
     ]),
   } as unknown as Deps
-  return { deps, update, opened, connections, save, clear, availability, siteSettings }
+  return { deps, update, opened, save, clear, availability, siteSettings }
 }
 
 describe('music sources', () => {
   it('offers the services that download songs with an account, and lists sources with their health', async () => {
     const f = fixture(await sourceRecord({ healthCheckedAt: Date.parse('2026-12-04T01:00:00.000Z') }))
-    expect(listMusicSourcePlatforms(f.deps)).toEqual([{ platform: 'netease', authModes: ['qr', 'sms'] }])
     const [listed] = await listMusicSources(f.deps)
     expect(listed).toEqual({
       id: 'source-1',
@@ -152,7 +152,7 @@ describe('music sources', () => {
       status: 'connected',
       message: null,
     })
-    expect(healthy.opened).toEqual([['MUSIC_U=paid-account']])
+    expect(healthy.opened).toEqual([{ externalAccountId: '7' }])
 
     const signedOut = fixture(await sourceRecord(), { account: async () => null })
     expect(await checkMusicSourceHealth(signedOut.deps, env, 'source-1')).toMatchObject({
@@ -298,7 +298,7 @@ describe('instance-wide availability [spec: music/get/source-availability]', () 
     const f = fixture(await sourceRecord(), { checkTrackAvailability: check })
     await refreshMusicSourceAvailability(f.deps, env, 'netease')
 
-    expect(f.opened).toEqual([['MUSIC_U=paid-account']])
+    expect(f.opened).toEqual([{ externalAccountId: '7' }])
     expect(check).toHaveBeenCalledWith(['remote-t1', 'remote-t2'])
     expect(f.save).toHaveBeenCalledWith('source-1', [
       expect.objectContaining({ itemId: 't1', status: 'available' }),
@@ -407,65 +407,203 @@ describe('moveSongAvailability [spec: music/playlists/one-song]', () => {
   })
 })
 
-describe('music source proxy [spec: music/get/qq-music-source]', () => {
-  const region =
-    'The service refuses to play songs to the account from this server, even free ones, so this source fetches none. A proxy in mainland China lets it through.'
-
-  it("sends a source's requests through the proxy set on it, shows it without its password, and retries refused songs", async () => {
+describe('music index cutover [spec: music/index/transfer]', () => {
+  const profile = { externalAccountId: '7', displayName: 'Listener', avatarUrl: null }
+  const remote = { id: 'netease', name: 'NetEase', connected: true, profile }
+  const url = 'https://index.test'
+  function setup(source: MusicSourceRecord | null, live: ConnectedMusicAccount | null = profile) {
     const f = fixture(
-      await sourceRecord({ healthMessage: region }),
-      {},
-      { music_source_proxies: { kugou: 'http://other:8080' } },
+      source,
+      { account: async () => live },
+      { music_source_proxies: { netease: 'http://proxy.test:1234' } },
     )
-    expect(await getMusicSourceProxy(f.deps, 'source-1')).toEqual({ supported: true, url: null, authenticated: false })
-
-    expect(await setMusicSourceProxy(f.deps, 'source-1', ' socks5://listener:s%40cret@203.0.113.9:1080 ')).toEqual({
-      supported: true,
-      url: 'socks5://203.0.113.9:1080',
-      authenticated: true,
+    const sources = vi.fn<Deps['musicIndex']['sources']>(async () => [remote])
+    const importAccount = vi.fn(async () => profile)
+    f.deps.musicIndex = { url, configured: true, sources, importAccount, search: vi.fn() }
+    const save = vi.fn(async (input: Parameters<Deps['musicSourcesRepo']['save']>[0]) => sourceRecord(input))
+    f.deps.musicSourcesRepo.save = save
+    return { ...f, sources, importAccount, save }
+  }
+  it('imports once with the existing proxy, verifies the live identity, and retains the encrypted original', async () => {
+    const source = await sourceRecord({ indexOrigin: null, enabled: false, priority: 9 })
+    const f = setup(source)
+    expect(await checkMusicSourceHealth(f.deps, env, source.id)).toMatchObject({
+      status: 'error',
+      message: 'Account transfer to the music index is pending.',
+      checkedAt: expect.any(String),
     })
-    expect(await f.siteSettings.get('music_source_proxies')).toEqual({
-      kugou: 'http://other:8080',
-      netease: 'socks5://listener:s%40cret@203.0.113.9:1080',
-    })
-    expect(f.clear).toHaveBeenCalledWith('source-1')
+    expect(f.update).not.toHaveBeenCalled()
+    f.sources.mockResolvedValue([{ ...remote, connected: false, profile: null }])
+    await migrateMusicSources(f.deps, env)
+    expect(f.importAccount).toHaveBeenCalledWith('netease', ['MUSIC_U=paid-account'], 'http://proxy.test:1234')
+    expect(f.opened).toEqual([{ externalAccountId: '7' }])
     expect(f.update).toHaveBeenCalledWith(
-      'source-1',
-      { healthMessage: null, healthCheckedAt: expect.any(Number) },
+      source.id,
+      expect.objectContaining({ indexOrigin: url, status: 'connected' }),
       expect.any(Number),
+      source.credentialsEncrypted,
     )
-
-    await checkMusicSourceHealth(f.deps, env, 'source-1')
-    expect(f.connections.at(-1)).toEqual({
-      proxy: { protocol: 'socks5', hostname: '203.0.113.9', port: 1080, username: 'listener', password: 's@cret' },
-    })
-
-    expect(await setMusicSourceProxy(f.deps, 'source-1', null)).toEqual({
-      supported: true,
-      url: null,
-      authenticated: false,
-    })
-    await checkMusicSourceHealth(f.deps, env, 'source-1')
-    expect(f.connections.at(-1)).toEqual({ proxy: null })
-    expect(await f.siteSettings.get('music_source_proxies')).toEqual({ kugou: 'http://other:8080' })
+    const patch = f.update.mock.calls[0]?.[1]
+    Object.assign(source, patch)
+    expect(source).toMatchObject({ enabled: false, priority: 9 })
+    expect(patch).not.toHaveProperty('credentialsEncrypted')
+    await migrateMusicSources(f.deps, env)
+    expect(f.importAccount).toHaveBeenCalledOnce()
+    expect(f.update).toHaveBeenCalledOnce()
   })
-
-  it('refuses a proxy the service cannot use or an address that is not a proxy, and forgets it with the source', async () => {
-    const f = fixture(await sourceRecord())
-    await expect(setMusicSourceProxy(f.deps, 'source-1', 'https://203.0.113.9')).rejects.toThrow('http:// or socks5://')
-    const other = fixture(await sourceRecord({ platform: 'profiles-only' }))
-    await expect(setMusicSourceProxy(other.deps, 'source-1', 'http://203.0.113.9:8080')).rejects.toThrow(
-      'does not support a proxy',
+  it('resumes after remote success without opening the backup, but rejects a conflicting identity', async () => {
+    const source = await sourceRecord({ indexOrigin: null, credentialsEncrypted: 'unreadable' })
+    const f = setup(source)
+    await expect(connectMusicSource(f.deps, env, 'netease')).resolves.toMatchObject({ externalAccountId: '7' })
+    expect(f.importAccount).not.toHaveBeenCalled()
+    f.sources.mockResolvedValue([{ ...remote, profile: { ...profile, externalAccountId: '8' } }])
+    await expect(connectMusicSource(f.deps, env, 'netease')).rejects.toThrow('verify')
+    expect(f.update).toHaveBeenCalledOnce()
+    expect(f.importAccount).not.toHaveBeenCalled()
+  })
+  it('never cuts over on a failed live check, corrupt ciphertext or concurrent change', async () => {
+    const source = await sourceRecord({ indexOrigin: null })
+    const f = setup(source, null)
+    await migrateMusicSources(f.deps, env)
+    expect(f.update.mock.calls[0]?.[1]).toMatchObject({ status: 'error' })
+    expect(f.update.mock.calls[0]?.[1]).toMatchObject({ indexOrigin: null })
+    f.sources.mockResolvedValue([{ ...remote, connected: false, profile: null }])
+    source.credentialsEncrypted = 'bad'
+    await migrateMusicSources(f.deps, env)
+    expect(f.importAccount).not.toHaveBeenCalled()
+    expect(f.update.mock.calls[1]?.[1].healthMessage).toBe('Music index transfer failed. Airtrove will retry.')
+    await expect(connectMusicSource(f.deps, env, 'netease')).rejects.toThrow(
+      'Music index transfer failed. Airtrove will retry.',
     )
-    expect(await getMusicSourceProxy(other.deps, 'source-1')).toMatchObject({ supported: false })
-
-    await setMusicSourceProxy(f.deps, 'source-1', 'http://203.0.113.9')
-    expect(await getMusicSourceProxy(f.deps, 'source-1')).toEqual({
-      supported: true,
-      url: 'http://203.0.113.9:80',
-      authenticated: false,
+    const race = setup(source)
+    race.update.mockResolvedValue(null)
+    await expect(connectMusicSource(race.deps, env, 'netease')).rejects.toThrow('verify')
+  })
+  it('shows only non-sensitive index status and connects a newly managed account', async () => {
+    const f = setup(null)
+    expect(await getMusicIndex(f.deps)).toEqual({
+      url,
+      status: 'connected',
+      sources: [{ id: 'netease', name: 'NetEase', connected: true }],
     })
-    await deleteMusicSource(f.deps, 'source-1')
-    expect(await f.siteSettings.get('music_source_proxies')).toBeNull()
+    const connected = await connectMusicSource(f.deps, env, 'netease')
+    expect(connected.externalAccountId).toBe('7')
+    expect(connected).not.toHaveProperty('credentialsEncrypted')
+    expect(f.clear).toHaveBeenCalledWith(connected.id)
+    expect(f.save.mock.calls[0]?.[0].indexOrigin).toBe(url)
+    f.sources.mockRejectedValue(new Error('sensitive'))
+    expect(await getMusicIndex(f.deps)).toEqual({ url, status: 'error', sources: [] })
+    f.deps.musicIndex.configured = false
+    expect(await getMusicIndex(f.deps)).toEqual({ url, status: 'unconfigured', sources: [] })
+    await migrateMusicSources(f.deps, env)
+    await expect(connectMusicSource(f.deps, env, 'netease')).rejects.toThrow('configuration')
+  })
+  it('refuses to replace a source with another account and cannot attach an unverified one', async () => {
+    const f = setup(await sourceRecord({ externalAccountId: '8' }))
+    await expect(connectMusicSource(f.deps, env, 'netease')).rejects.toThrow('connected account')
+    expect(f.save).not.toHaveBeenCalled()
+    await expect(connectMusicSource(setup(null, null).deps, env, 'netease')).rejects.toThrow('account')
+    const current = await sourceRecord()
+    const same = setup(current)
+    await connectMusicSource(same.deps, env, 'netease')
+    expect(same.save.mock.calls[0]?.[0].credentialsEncrypted).toBe(current.credentialsEncrypted)
+  })
+  it('does not touch an unconfigured index, transferred, retired or signed-out accounts', async () => {
+    const source = await sourceRecord({ indexOrigin: null })
+    const f = setup(source)
+    for (const overrides of [
+      { configured: false, url },
+      { configured: true, url: null },
+    ]) {
+      Object.assign(f.deps.musicIndex, overrides)
+      await migrateMusicSources(f.deps, env)
+      await expect(connectMusicSource(f.deps, env, 'netease')).rejects.toThrow('configuration')
+    }
+    Object.assign(f.deps.musicIndex, { configured: true, url })
+    f.deps.musicSourcesRepo.list = async () => [
+      await sourceRecord(),
+      { ...source, platform: 'retired' },
+      { ...source, status: 'reauth_required' },
+    ]
+    await migrateMusicSources(f.deps, env)
+    expect(f.update).not.toHaveBeenCalled()
+    expect(f.sources).not.toHaveBeenCalled()
+    expect(f.opened).toEqual([])
+  })
+  it('requires a matching source, profile and current account before switching', async () => {
+    const source = await sourceRecord({ indexOrigin: null })
+    const f = setup(source, { ...profile, externalAccountId: 'other' })
+    f.sources.mockResolvedValue([{ ...remote, id: 'other' }])
+    await expect(connectMusicSource(f.deps, env, 'netease')).rejects.toThrow(
+      'This platform is missing from the music index.',
+    )
+    for (const answer of [[{ ...remote, profile: null }], [remote]]) {
+      f.sources.mockResolvedValue(answer)
+      await expect(connectMusicSource(f.deps, env, 'netease')).rejects.toThrow('verify')
+    }
+    expect(f.opened).toEqual([{ externalAccountId: '7' }])
+    source.externalAccountId = ''
+    await migrateMusicSources(f.deps, env)
+    expect(f.sources).toHaveBeenCalledTimes(3)
+    expect(f.update).toHaveBeenCalledExactlyOnceWith(
+      source.id,
+      {
+        indexOrigin: null,
+        status: 'error',
+        healthCheckedAt: expect.any(Number),
+        healthMessage: 'Could not verify the original account at the music index. Check the account there.',
+      },
+      expect.any(Number),
+      source.credentialsEncrypted,
+    )
+  })
+  it('preserves the old picture if absent and imports without a proxy', async () => {
+    const source = await sourceRecord({ indexOrigin: null, avatarUrl: 'https://img.test/old.jpg' })
+    const f = setup(source)
+    f.deps.siteSettings = createMemorySiteSettings()
+    f.sources.mockResolvedValue([
+      { ...remote, id: 'other' },
+      { ...remote, profile: null, connected: false },
+    ])
+    const result = await connectMusicSource(f.deps, env, 'netease')
+    expect(result.avatarUrl).toBe(source.avatarUrl)
+    expect(f.importAccount).toHaveBeenCalledWith('netease', ['MUSIC_U=paid-account'], undefined)
+    expect(f.update).toHaveBeenCalledExactlyOnceWith(
+      source.id,
+      {
+        indexOrigin: url,
+        status: 'connected',
+        displayName: 'Listener',
+        avatarUrl: source.avatarUrl,
+        healthMessage: null,
+        healthCheckedAt: expect.any(Number),
+      },
+      expect.any(Number),
+      source.credentialsEncrypted,
+    )
+  })
+  it('requires the selected service to be connected and passes its identity to the session', async () => {
+    const f = setup(null)
+    f.sources.mockResolvedValue([
+      { ...remote, id: 'other' },
+      { ...remote, connected: false },
+    ])
+    await expect(connectMusicSource(f.deps, env, 'netease')).rejects.toThrow('connected account')
+    expect(f.opened).toEqual([])
+    f.sources.mockResolvedValue([remote])
+    const result = await connectMusicSource(f.deps, env, 'netease')
+    expect(result.id).toMatch(/^[a-f0-9-]{36}$/)
+    expect(f.opened).toEqual([{ externalAccountId: '7' }])
+  })
+  it('never opens a legacy, retired or differently bound account for audio', async () => {
+    for (const indexOrigin of [null, 'https://another.test']) {
+      const f = setup(await sourceRecord({ indexOrigin }))
+      if (!indexOrigin) f.deps.musicIndex.url = null
+      await refreshMusicSourceAvailability(f.deps, env, 'netease')
+      expect(f.opened).toEqual([])
+    }
+    const f = setup(await sourceRecord({ platform: 'retired' }))
+    expect(await checkMusicSourceHealth(f.deps, env, 'source-1')).toMatchObject({ status: 'reauth_required' })
+    expect(f.opened).toEqual([])
   })
 })

@@ -66,3 +66,8 @@ bucket_name = "airtrove-stream-buffer"
 # Draws a playlist's cover from the covers of what it holds, two by two, as Jellyfin does.
 [images]
 binding = "IMAGES"
+
+# Only an operator can choose this origin. The integration stays off without
+# the matching MUSIC_INDEX_KEY Worker secret. Set your own origin before enabling it.
+[vars]
+MUSIC_INDEX_URL = "https://airindex.tftt.cc"

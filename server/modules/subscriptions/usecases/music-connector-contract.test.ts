@@ -42,7 +42,7 @@ describe('music connector contract', () => {
     const platform = {
       id: 'fake-music',
       capabilities: ['profiles', 'download'],
-      accountAuth: { modes: ['qr'] },
+
       open: (credentials: unknown) => {
         expect(credentials).toBeNull()
         return {

@@ -76,7 +76,7 @@ import {
   publicPlaylistCoverRoutes,
 } from './modules/shelf'
 import { storageRoutes, ZpanAuthorizationError } from './modules/storage'
-import { connectorRoutes, importListRoutes, musicSourceSignInRoutes, subscriptionRoutes } from './modules/subscriptions'
+import { connectorRoutes, importListRoutes, subscriptionRoutes } from './modules/subscriptions'
 import {
   availabilityRoutes,
   bookCoverRoutes,
@@ -146,11 +146,13 @@ routes.use('*', requireAuthMiddleware)
 routes.use('/indexers/*', requireAdminMiddleware)
 routes.use('/indexers', requireAdminMiddleware)
 routes.use('/indexer-activity', requireAdminMiddleware)
+routes.use('/music-index-tracks', requireAdminMiddleware)
+routes.use('/music-index-downloads', requireAdminMiddleware)
+routes.use('/music-index-requests', requireAdminMiddleware)
 routes.use('/music-sources', requireAdminMiddleware)
 routes.use('/music-sources/*', requireAdminMiddleware)
-routes.use('/music-source-platforms', requireAdminMiddleware)
-routes.use('/music-source-sign-ins', requireAdminMiddleware)
-routes.use('/music-source-sign-ins/*', requireAdminMiddleware)
+routes.use('/music-index', requireAdminMiddleware)
+routes.use('/music-index/*', requireAdminMiddleware)
 routes.use('/fulfilment-rules', requireAdminMiddleware)
 routes.use('/fulfilment-rules/*', requireAdminMiddleware)
 routes.use('/request-policies/*', requireAdminMiddleware)
@@ -177,7 +179,7 @@ routes.route('/', connectorRoutes)
 routes.route('/', importListRoutes)
 routes.route('/', indexerRoutes)
 routes.route('/', musicSourceRoutes)
-routes.route('/', musicSourceSignInRoutes)
+
 routes.route('/', torrentRoutes)
 routes.route('/', libraryRoutes)
 routes.route('/', markRoutes)

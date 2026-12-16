@@ -41,6 +41,18 @@ describe('music sources repository in D1', () => {
       enabled: false,
       priority: 4,
     })
+    const indexOrigin = 'https://index.test'
+    expect(await repo.update(first.id, { indexOrigin }, 4100, first.credentialsEncrypted)).toBeNull()
+    expect(await repo.update(first.id, { indexOrigin }, 4200, again.credentialsEncrypted)).toMatchObject({
+      indexOrigin,
+      enabled: false,
+      priority: 4,
+      credentialsEncrypted: again.credentialsEncrypted,
+    })
+    expect(
+      await repo.update(first.id, { indexOrigin: null, status: 'error' }, 4300, again.credentialsEncrypted),
+    ).toBeNull()
+    expect(await repo.get(first.id)).toMatchObject({ indexOrigin, status: 'connected' })
     expect(await repo.delete(first.id, 5_000)).toBe(true)
     expect(await repo.delete(first.id, 5_000)).toBe(false)
     expect(await repo.list()).toEqual([])

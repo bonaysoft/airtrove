@@ -3,8 +3,6 @@ import type { FailureStreaks } from '@server/kernel/health'
 import type { HostedUsageRecord } from '@server/modules/platform'
 import type { DownloadStatus } from '@shared/downloads'
 import type {
-  ConnectorAuthChallenge,
-  ConnectorAuthMode,
   CreateDownloadInput,
   DownloaderInput,
   DownloaderKind,
@@ -30,7 +28,6 @@ import type {
 } from '@shared/types/shelf'
 import type { DownloadRecord } from './domain/download'
 import type { StreamLayout } from './domain/download-stream'
-import type { MusicProxy } from './domain/music-proxy'
 
 export type { FailureStreak, FailureStreaks } from '@server/kernel/health'
 export type { HostedUsageRecord } from '@server/modules/platform'
@@ -312,7 +309,25 @@ export interface IndexersRepo extends FailureStreaks {
   setHealth(id: string, health: ConnectorHealthPatch): Promise<IndexerRecord | null>
 }
 
+export interface MusicIndex {
+  url: string | null
+  configured: boolean
+  sources(): Promise<Array<{ id: string; name: string; connected: boolean; profile: ConnectedMusicAccount | null }>>
+  importAccount(id: string, account: unknown, proxy?: string): Promise<ConnectedMusicAccount>
+  search(q: string): Promise<
+    Array<{
+      source: string
+      id: string
+      title: string
+      artists: string[]
+      album: string | null
+      durationMs: number | null
+    }>
+  >
+}
+
 export interface MusicSourceRecord {
+  indexOrigin: string | null
   id: string
   platform: string
   externalAccountId: string
@@ -355,6 +370,7 @@ export interface MusicSourcesRepo {
     displayName: string
     avatarUrl: string | null
     credentialsEncrypted: string
+    indexOrigin?: string
     now: number
   }): Promise<MusicSourceRecord>
   update(
@@ -362,7 +378,14 @@ export interface MusicSourcesRepo {
     patch: Partial<
       Pick<
         MusicSourceRecord,
-        'enabled' | 'priority' | 'status' | 'healthMessage' | 'healthCheckedAt' | 'displayName' | 'avatarUrl'
+        | 'indexOrigin'
+        | 'enabled'
+        | 'priority'
+        | 'status'
+        | 'healthMessage'
+        | 'healthCheckedAt'
+        | 'displayName'
+        | 'avatarUrl'
       >
     >,
     now: number,
@@ -548,37 +571,6 @@ export interface ConnectedMusicAccount {
   avatarUrl: string | null
 }
 
-export interface ConnectorAuthStartInput {
-  method: string
-  input: Record<string, string>
-}
-
-export interface ConnectorAuthContinueInput {
-  action: string
-  input: Record<string, string>
-}
-
-export type ConnectorAuthTransition =
-  | {
-      status: 'pending'
-      state: unknown
-      challenge: ConnectorAuthChallenge
-    }
-  | {
-      status: 'connected'
-      credentials: unknown
-      account: ConnectedMusicAccount
-    }
-  | {
-      status: 'expired' | 'failed'
-    }
-
-export interface MusicPlatformAuth {
-  modes: readonly ConnectorAuthMode[]
-  start(input: ConnectorAuthStartInput): Promise<ConnectorAuthTransition>
-  continue(state: unknown, input: ConnectorAuthContinueInput): Promise<ConnectorAuthTransition>
-}
-
 export type MusicPlatformCapability = 'profiles' | 'download'
 
 export type MusicPlatformProfile = ConnectedMusicAccount
@@ -598,16 +590,10 @@ export interface MusicPlatformSession {
   }): Promise<ResolvedMusicResource>
 }
 
-export interface MusicPlatformConnection {
-  proxy: MusicProxy | null
-}
-
 export interface MusicPlatform {
   id: string
   capabilities: readonly MusicPlatformCapability[]
-  accountAuth?: MusicPlatformAuth
-  acceptsProxy?: boolean
-  open(account: unknown | null, connection?: MusicPlatformConnection): MusicPlatformSession
+  open(account: { externalAccountId: string } | null): MusicPlatformSession
 }
 
 export interface MusicTrackAvailabilityCheckResult {

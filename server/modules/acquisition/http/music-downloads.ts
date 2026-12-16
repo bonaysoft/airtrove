@@ -41,22 +41,22 @@ export function musicDownloadProblem(c: Context<AcquisitionEnv>, error: MusicDow
     : problem(c, error.status, 'music-download-unavailable', 'The music download is unavailable')
 }
 
-export function redirectMusicResource(resource: ResolvedMusicResource, filename: string): Response {
-  return new Response(null, {
-    status: 307,
-    headers: {
-      Location: resource.url,
-      'Cache-Control': 'private, no-store',
-      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
-      'Referrer-Policy': 'no-referrer',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  })
+async function fetchRecording(resource: ResolvedMusicResource) {
+  const response = await fetch(resource.url, { headers: resource.headers, redirect: 'manual' })
+  const length = parseContentLength(response.headers.get('content-length'))
+  if (
+    response.status !== 200 ||
+    !response.body ||
+    (length !== null && resource.contentLength !== null && length !== resource.contentLength)
+  ) {
+    await response.body?.cancel()
+    throw new MusicDownloadError('The music index did not supply a complete recording.', 502)
+  }
+  return { body: response.body, contentLength: length ?? resource.contentLength }
 }
 
-export function inspectMusicResource(resource: ResolvedMusicResource, filename: string): Response {
+function inspectMusicResource(resource: ResolvedMusicResource, filename: string): Response {
   const headers = new Headers({
-    Location: resource.url,
     'Cache-Control': 'private, no-store',
     'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
     'Content-Type': resource.contentType ?? contentTypeFor(resource.extension),
@@ -75,39 +75,29 @@ export async function deliverMusicResource(
   autoTaggingEnabled: boolean,
 ): Promise<Response> {
   if (method === 'HEAD') return inspectMusicResource(resource, filename)
-  if (!autoTaggingEnabled || !supportsMusicFileTagging(resource.extension)) {
-    return redirectMusicResource(resource, filename)
+  const original = await fetchRecording(resource)
+  let prepared: { body: ReadableStream<Uint8Array>; contentLength: number | null } = original
+  if (autoTaggingEnabled && supportsMusicFileTagging(resource.extension)) {
+    const tagged = await prepareMusicFile(
+      original.body,
+      resource.extension,
+      tags,
+      original.contentLength,
+      fetchNeteaseMusicCover,
+    )
+    prepared = tagged.body ? { body: tagged.body, contentLength: tagged.contentLength } : await fetchRecording(resource)
   }
-
-  const upstream = await fetch(resource.url, {
-    headers: resource.headers,
-    redirect: 'follow',
-  })
-  if (!upstream.ok || !upstream.body) {
-    await upstream.body?.cancel()
-    throw new Error(`Music resource returned HTTP ${upstream.status}.`)
-  }
-
-  const upstreamLength = parseContentLength(upstream.headers.get('content-length')) ?? resource.contentLength
-  const prepared = await prepareMusicFile(
-    upstream.body,
-    resource.extension,
-    tags,
-    upstreamLength,
-    fetchNeteaseMusicCover,
-  )
-  if (!prepared.changed || !prepared.body) return redirectMusicResource(resource, filename)
-
   const body =
-    prepared.contentLength === null ? prepared.body : pipeToFixedLengthStream(prepared.body, prepared.contentLength)
+    prepared === original || prepared.contentLength === null
+      ? prepared.body
+      : pipeToFixedLengthStream(prepared.body, prepared.contentLength)
   return new Response(body, {
     status: 200,
     headers: {
       'Accept-Ranges': 'none',
       'Cache-Control': 'private, no-store',
       'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
-      'Content-Type':
-        resource.contentType ?? upstream.headers.get('content-type') ?? contentTypeFor(resource.extension),
+      'Content-Type': resource.contentType ?? contentTypeFor(resource.extension),
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
     },

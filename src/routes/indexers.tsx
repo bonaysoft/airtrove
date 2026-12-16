@@ -131,7 +131,7 @@ export function IndexersPage() {
                 onClick={() => setAddSourceOpen(true)}
               >
                 <Plus className="size-4" aria-hidden="true" />
-                {t('addMusicSource')}
+                <span className="max-sm:sr-only">{t('addMusicSource')}</span>
               </button>
             ) : null}
           </>

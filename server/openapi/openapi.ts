@@ -525,7 +525,16 @@ type SessionOperation = readonly [
   path: string,
   operationId: string,
   summary: string,
-  tag: 'catalog' | 'charts' | 'torrents' | 'library' | 'connectors' | 'configuration' | 'downloads' | 'system',
+  tag:
+    | 'catalog'
+    | 'charts'
+    | 'requests'
+    | 'torrents'
+    | 'library'
+    | 'connectors'
+    | 'configuration'
+    | 'downloads'
+    | 'system',
   policy?: 'admin' | 'public',
 ]
 
@@ -626,10 +635,42 @@ const sessionOperations: SessionOperation[] = [
   ],
   [
     'get',
-    '/music-source-platforms',
-    'listMusicSourcePlatforms',
-    'List the music services that can be signed in as a music source',
+    '/music-index',
+    'getMusicIndex',
+    'Check the configured music index and its sources',
     'configuration',
+    'admin',
+  ],
+  [
+    'post',
+    '/music-index/connections',
+    'createMusicIndexConnection',
+    'Connect a verified account at the configured music index',
+    'configuration',
+    'admin',
+  ],
+  [
+    'get',
+    '/music-index-tracks',
+    'listMusicIndexTracks',
+    'Find recordings by name on the configured music index',
+    'configuration',
+    'admin',
+  ],
+  [
+    'post',
+    '/music-index-downloads',
+    'createMusicIndexDownload',
+    'Get a short-lived local download for a selected recording',
+    'downloads',
+    'admin',
+  ],
+  [
+    'post',
+    '/music-index-requests',
+    'createMusicIndexRequest',
+    'Request a recording from current music index results',
+    'requests',
     'admin',
   ],
   ['get', '/music-sources', 'listMusicSources', 'List music sources', 'configuration', 'admin'],
@@ -638,65 +679,9 @@ const sessionOperations: SessionOperation[] = [
   ['delete', '/music-sources/{id}', 'deleteMusicSource', 'Delete a music source', 'configuration', 'admin'],
   [
     'get',
-    '/music-sources/{id}/proxy',
-    'getMusicSourceProxy',
-    "Read the proxy a music source's requests go through",
-    'configuration',
-    'admin',
-  ],
-  [
-    'put',
-    '/music-sources/{id}/proxy',
-    'replaceMusicSourceProxy',
-    "Send a music source's requests through a proxy",
-    'configuration',
-    'admin',
-  ],
-  [
-    'delete',
-    '/music-sources/{id}/proxy',
-    'deleteMusicSourceProxy',
-    "Send a music source's requests directly again",
-    'configuration',
-    'admin',
-  ],
-  [
-    'get',
     '/music-sources/{id}/health',
     'getMusicSourceHealth',
     "Check now that a music source's sign-in still works",
-    'configuration',
-    'admin',
-  ],
-  [
-    'post',
-    '/music-source-sign-ins',
-    'createMusicSourceSignIn',
-    'Sign a music service account in as a music source',
-    'configuration',
-    'admin',
-  ],
-  [
-    'get',
-    '/music-source-sign-ins/{id}',
-    'getMusicSourceSignIn',
-    'Get a music source sign-in',
-    'configuration',
-    'admin',
-  ],
-  [
-    'put',
-    '/music-source-sign-ins/{id}/challenge-response',
-    'replaceMusicSourceChallengeResponse',
-    'Replace a music source sign-in challenge response',
-    'configuration',
-    'admin',
-  ],
-  [
-    'get',
-    '/music-source-sign-ins/{id}/challenge-response',
-    'getMusicSourceChallengeResponse',
-    'Get a music source sign-in challenge response',
     'configuration',
     'admin',
   ],
@@ -1012,13 +997,7 @@ function sessionApiPaths() {
         headers: { ...headers(), Location: { $ref: '#/components/headers/Location' } },
       }
     }
-    if (operationId === 'replaceMusicSourceChallengeResponse') {
-      ;(operation.responses as Record<string, unknown>)['201'] = {
-        ...success('#/components/schemas/MusicSourceChallengeResponse'),
-        description: 'Challenge response accepted',
-        headers: { ...headers(), Location: { $ref: '#/components/headers/Location' } },
-      }
-    }
+
     if (policy === 'admin') operation['x-local-role'] = 'admin'
     if (operationId === 'createMemberInvitation') {
       operation.description =
@@ -1065,7 +1044,7 @@ function sessionSuccessStatus(operationId: string, method: SessionOperation[0]) 
     deleteImportList: '204',
     deleteIndexer: '204',
     deleteMusicSource: '204',
-    deleteMusicSourceProxy: '204',
+    createMusicIndexConnection: '201',
     deleteMember: '204',
     deleteMemberInvitation: '204',
     deletePlaylist: '204',
@@ -1102,6 +1081,9 @@ const sessionResponseSchemaByOperation: Record<string, string> = {
   listConnectors: 'ConnectorCollection',
   createConnector: 'Connector',
   getConnector: 'Connector',
+  listMusicIndexTracks: 'MusicIndexTrackCollection',
+  createMusicIndexDownload: 'LocalDownload',
+  createMusicIndexRequest: 'Request',
   listMusicProfiles: 'MusicProfileCollection',
   updateConnector: 'Connector',
   createTraktLogin: 'TraktLogin',
@@ -1123,17 +1105,13 @@ const sessionResponseSchemaByOperation: Record<string, string> = {
   createIndexer: 'Indexer',
   updateIndexer: 'Indexer',
   listIndexerActivity: 'IndexerActivityCollection',
-  listMusicSourcePlatforms: 'MusicSourcePlatformCollection',
+  getMusicIndex: 'MusicIndex',
+  createMusicIndexConnection: 'MusicSource',
   listMusicSources: 'MusicSourceCollection',
   getMusicSource: 'MusicSource',
   updateMusicSource: 'MusicSource',
   getMusicSourceHealth: 'MusicSourceHealthCheck',
-  getMusicSourceProxy: 'MusicSourceProxy',
-  replaceMusicSourceProxy: 'MusicSourceProxy',
-  createMusicSourceSignIn: 'MusicSourceSignIn',
-  getMusicSourceSignIn: 'MusicSourceSignIn',
-  replaceMusicSourceChallengeResponse: 'MusicSourceChallengeResponse',
-  getMusicSourceChallengeResponse: 'MusicSourceChallengeResponse',
+
   getFulfilmentRules: 'FulfilmentRules',
   replaceFulfilmentRules: 'FulfilmentRules',
   getFulfilmentRulesPreview: 'FulfilmentRulesPreview',
@@ -1196,12 +1174,12 @@ const sessionRequestSchemaByOperation: Record<string, string> = {
   updateImportList: '#/components/schemas/ImportListPatch',
   createConnectorSyncJob: '#/components/schemas/ConnectorSyncJobInput',
   replaceConnectorPlaylistSelection: '#/components/schemas/PlaylistSelectionInput',
+  createMusicIndexDownload: '#/components/schemas/MusicIndexRequestInput',
+  createMusicIndexRequest: '#/components/schemas/MusicIndexRequestInput',
   createIndexer: '#/components/schemas/IndexerInput',
   updateIndexer: '#/components/schemas/IndexerPatch',
   updateMusicSource: '#/components/schemas/MusicSourcePatch',
-  replaceMusicSourceProxy: '#/components/schemas/MusicSourceProxyInput',
-  createMusicSourceSignIn: '#/components/schemas/MusicSourceSignInInput',
-  replaceMusicSourceChallengeResponse: '#/components/schemas/ConnectorLoginResponseInput',
+  createMusicIndexConnection: '#/components/schemas/MusicIndexConnectionInput',
   replaceFulfilmentRules: '#/components/schemas/FulfilmentRules',
   replaceBookProgress: '#/components/schemas/BookProgressInput',
   createBookAnnotation: '#/components/schemas/BookAnnotationInput',
@@ -1358,6 +1336,7 @@ function sessionQueryParameters(operationId: string): object[] {
       queryParameter('requestedKey', { type: 'string' }),
       queryParameter('artistKey', { type: 'string' }),
     ],
+    listMusicIndexTracks: [queryParameter('q', { type: 'string', minLength: 1, maxLength: 160 }, true)],
     listMusicProfiles: [
       {
         ...queryParameter('platform', { type: 'string', minLength: 1 }, true),
@@ -1645,7 +1624,8 @@ export const BOUNDED_COLLECTIONS: Record<string, string> = {
     'The best matches the music platform returns for the query in one answer; this search is not paged.',
   '/indexers': 'Configured by an administrator.',
   '/indexer-activity': 'One entry per indexer an administrator configured.',
-  '/music-source-platforms': 'The music platforms are defined in code.',
+
+  '/music-index-tracks': 'The music index returns its top matches only.',
   '/music-sources': 'Configured by an administrator.',
   '/members': 'Created by an administrator, and within the edition limit.',
   '/media-sources': 'Configured by an administrator.',
@@ -2789,75 +2769,31 @@ function schemas() {
         avatarUrl: { type: ['string', 'null'], format: 'uri' },
       },
     },
-    MusicProfileCollection: items('#/components/schemas/MusicProfile'),
-    ConnectorLoginResponseInput: {
+    MusicIndexTrackCollection: items('#/components/schemas/MusicIndexTrack'),
+    MusicIndexTrack: {
       type: 'object',
       additionalProperties: false,
-      required: ['input'],
-      properties: { input: stringMap },
+      required: ['source', 'id', 'title', 'artists', 'album', 'durationMs'],
+      properties: {
+        source: { type: 'string' },
+        id: { type: 'string' },
+        title: { type: 'string' },
+        artists: { type: 'array', items: { type: 'string' } },
+        album: { type: ['string', 'null'] },
+        durationMs: { type: ['integer', 'null'] },
+      },
     },
-    ConnectorAuthChallenge: {
-      oneOf: [
-        {
-          type: 'object',
-          additionalProperties: false,
-          required: ['type', 'url', 'purpose', 'progress', 'expiresAt'],
-          properties: {
-            type: { type: 'string', const: 'qr' },
-            url: { type: 'string', format: 'uri' },
-            format: { type: 'string', const: 'image', description: 'The URL serves the QR image directly.' },
-            purpose: { type: 'string', enum: ['login', 'verification'] },
-            progress: { type: 'string', enum: ['waiting_scan', 'waiting_confirmation'] },
-            expiresAt: dateTime,
-          },
-        },
-        {
-          type: 'object',
-          additionalProperties: false,
-          required: ['type', 'action', 'fields', 'expiresAt'],
-          properties: {
-            type: { type: 'string', const: 'form' },
-            action: { type: 'string' },
-            fields: {
-              type: 'array',
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                required: ['name', 'type', 'required'],
-                properties: {
-                  name: { type: 'string' },
-                  type: { type: 'string', enum: ['text', 'password'] },
-                  required: { type: 'boolean' },
-                },
-              },
-            },
-            expiresAt: dateTime,
-          },
-        },
-        {
-          type: 'object',
-          additionalProperties: false,
-          required: ['type', 'url', 'expiresAt'],
-          properties: {
-            type: { type: 'string', const: 'redirect' },
-            url: { type: 'string', format: 'uri' },
-            expiresAt: dateTime,
-          },
-        },
-        {
-          type: 'object',
-          additionalProperties: false,
-          required: ['type', 'url', 'userCode', 'interval', 'expiresAt'],
-          properties: {
-            type: { type: 'string', const: 'device' },
-            url: { type: 'string', format: 'uri' },
-            userCode: { type: 'string' },
-            interval: { type: 'integer', minimum: 1 },
-            expiresAt: dateTime,
-          },
-        },
-      ],
+    MusicIndexRequestInput: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['q', 'source', 'id'],
+      properties: {
+        q: { type: 'string', minLength: 1, maxLength: 160 },
+        source: { type: 'string', minLength: 1, maxLength: 64 },
+        id: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,100}$' },
+      },
     },
+    MusicProfileCollection: items('#/components/schemas/MusicProfile'),
     ConnectorPatch: {
       type: 'object',
       additionalProperties: false,
@@ -4367,38 +4303,29 @@ function schemas() {
         priority: { type: 'integer', minimum: 1, maximum: 99 },
       },
     },
-    MusicSourcePlatform: {
+    MusicIndex: {
       type: 'object',
       additionalProperties: false,
-      required: ['platform', 'authModes'],
+      required: ['url', 'status', 'sources'],
       properties: {
-        platform: { type: 'string' },
-        authModes: { type: 'array', items: { type: 'string' } },
-      },
-    },
-    MusicSourcePlatformCollection: items('#/components/schemas/MusicSourcePlatform'),
-    MusicSourceProxy: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['supported', 'url', 'authenticated'],
-      properties: {
-        supported: { type: 'boolean' },
-        url: { type: ['string', 'null'], description: 'The proxy address without its user name or password.' },
-        authenticated: { type: 'boolean' },
-      },
-    },
-    MusicSourceProxyInput: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['url'],
-      properties: {
-        url: {
-          type: 'string',
-          maxLength: 2048,
-          description:
-            'An http:// (forward) or socks5:// proxy, optionally with a user name and password. Requests through it are plain HTTP.',
+        url: { type: ['string', 'null'], format: 'uri' },
+        status: { type: 'string', enum: ['connected', 'unconfigured', 'error'] },
+        sources: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['id', 'name', 'connected'],
+            properties: { id: { type: 'string' }, name: { type: 'string' }, connected: { type: 'boolean' } },
+          },
         },
       },
+    },
+    MusicIndexConnectionInput: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['platform'],
+      properties: { platform: { type: 'string', minLength: 1, maxLength: 64 } },
     },
     MusicSourceHealthCheck: {
       type: 'object',
@@ -4408,41 +4335,6 @@ function schemas() {
         status: { type: 'string', enum: [...MUSIC_SOURCE_STATUSES] },
         message: { type: ['string', 'null'] },
         checkedAt: dateTime,
-      },
-    },
-    MusicSourceSignInInput: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['platform', 'method', 'input'],
-      properties: {
-        platform: { type: 'string', minLength: 1 },
-        method: { type: 'string', minLength: 1 },
-        input: stringMap,
-      },
-    },
-    MusicSourceSignIn: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['id', 'kind', 'method', 'status', 'challenge', 'expiresAt', 'source', 'links'],
-      properties: {
-        id: { type: 'string', format: 'uuid' },
-        kind: { type: 'string', description: 'The music service being signed in.' },
-        method: { type: 'string' },
-        status: { type: 'string', enum: ['pending', 'connected', 'expired', 'failed'] },
-        challenge: { anyOf: [{ $ref: '#/components/schemas/ConnectorAuthChallenge' }, { type: 'null' }] },
-        expiresAt: dateTime,
-        source: { anyOf: [{ $ref: '#/components/schemas/MusicSource' }, { type: 'null' }] },
-        links: { type: 'object', additionalProperties: { type: 'string', format: 'uri' } },
-      },
-    },
-    MusicSourceChallengeResponse: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['attemptId', 'submittedAt', 'links'],
-      properties: {
-        attemptId: { type: 'string', format: 'uuid' },
-        submittedAt: dateTime,
-        links: { type: 'object', additionalProperties: { type: 'string', format: 'uri' } },
       },
     },
     IndexerInput: {

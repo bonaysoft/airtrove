@@ -15,6 +15,8 @@ const CREDENTIALS_SECRET = '0123456789abcdef0123456789abcdef'
 const RESOURCE_REF_SECRET = 'fedcba9876543210fedcba9876543210'
 const testEnv = {
   ...env,
+  MUSIC_INDEX_URL: 'https://index.test',
+  MUSIC_INDEX_KEY: 'test-key',
   connectorCredentialsSecret: CREDENTIALS_SECRET,
   downloadResourceRefSecret: RESOURCE_REF_SECRET,
   DOWNLOADER_HUB: undefined,
@@ -31,7 +33,7 @@ it('serves a song’s signed address while its download runs, and refuses it onc
       "INSERT INTO downloaders (id, kind, endpoint, credentials_encrypted, created_at, updated_at) VALUES ('node', 'agent', '', ?, ?, ?)",
     ).bind(await encryptConnectorPayload(CREDENTIALS_SECRET, {}), now, now),
     env.DB.prepare(
-      "INSERT INTO music_sources (id, platform, external_account_id, credentials_encrypted, created_at, updated_at) VALUES ('source-1', 'netease', '42', ?, ?, ?)",
+      "INSERT INTO music_sources (id, platform, external_account_id, index_origin, credentials_encrypted, created_at, updated_at) VALUES ('source-1', 'netease', '42', 'https://index.test', ?, ?, ?)",
     ).bind(await encryptConnectorCredentials(CREDENTIALS_SECRET, ['MUSIC_U=instance-account']), now, now),
   ])
   const resolve = vi.fn(async () => ({

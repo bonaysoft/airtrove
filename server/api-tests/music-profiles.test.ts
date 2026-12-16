@@ -3,7 +3,7 @@ import { app } from '@server/app'
 import type { Env } from '@server/env'
 import worker from '@server/worker'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type FakeNetease, fakeNetease } from './netease-fake'
+import { type FakeMusicIndex, fakeMusicIndex } from './music-index-fake'
 import { onePage } from './pagination'
 import { sessionCookie, sessionInsert } from './sessions'
 
@@ -12,6 +12,8 @@ type Session = { userId: string; cookie: string }
 const sent: Array<Record<string, unknown>> = []
 const testEnv = {
   ...env,
+  MUSIC_INDEX_URL: 'https://index.test',
+  MUSIC_INDEX_KEY: 'test-key',
   JOBS: {
     send: async (message: Record<string, unknown>) => {
       sent.push(message)
@@ -55,18 +57,18 @@ const find = (session: Session, q: string, platform = 'netease') =>
 
 describe('music profile links', () => {
   let member: Session
-  let netease: FakeNetease
+  let netease: FakeMusicIndex
 
   beforeEach(async () => {
     sent.length = 0
-    netease = fakeNetease()
+    netease = fakeMusicIndex()
     vi.stubGlobal('fetch', netease.fetch)
     member = await signIn('Member')
   })
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it('links a NetEase profile by link, id or nickname with no sign-in, and syncs its public playlists', async () => {
+  it('links a NetEase profile by link, id or nickname with no sign-in, and syncs its public playlists [spec: music/index/import]', async () => {
     const providers = (await (await api('/api/connectors/providers', member)).json()) as {
       items: Array<{ kind: string; authModes: string[] }>
     }
@@ -89,7 +91,7 @@ describe('music profile links', () => {
     }
     const searched = (await (await find(member, 'Listener')).json()) as { items: Array<{ profileId: string }> }
     expect(searched.items.map((item) => item.profileId)).toEqual(['32953014', '2'])
-    expect(netease.cookies.every((cookie) => !cookie.includes('MUSIC_U'))).toBe(true)
+    expect(netease.cookies.every((cookie) => !cookie)).toBe(true)
 
     expect((await find(member, 'x', 'qq')).status).toBe(422)
     expect((await api('/api/music-profiles?platform=netease', member)).status).toBe(422)

@@ -5,7 +5,6 @@ import { MusicResourceUnavailableError, type MusicSourceRecord } from '@server/m
 import { startSourceSongDownload } from '@server/modules/acquisition/usecases/music-downloads'
 import type { SongInput, SongRecord } from '@server/modules/library'
 import { MusicProviderError, type RecordingPlatformTracks } from '@server/modules/metadata'
-import { encryptConnectorCredentials } from '@server/modules/platform/domain/connector-credentials'
 import type { Deps } from '@server/modules/subscriptions/usecases/deps'
 import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -26,8 +25,7 @@ vi.mock('@server/modules/acquisition/usecases/music-downloads', async (original)
   })),
 }))
 
-const SECRET = 'music-fulfilment-test-secret-at-least-32-chars'
-const env = { connectorCredentialsSecret: SECRET } as unknown as Env
+const env = {} as Env
 const NOW = Date.parse('2026-12-04T00:00:00.000Z')
 const DAY = 24 * 60 * 60 * 1000
 const NEXT_SEARCH = NOW + 30 * 60 * 1000
@@ -93,7 +91,6 @@ async function fixture(
     original?: SongRecord
   } = {},
 ) {
-  const credentialsEncrypted = await encryptConnectorCredentials(SECRET, ['MUSIC_U=x'])
   const confirmed = options.confirmed ?? {
     [REC]: { netease: { state: 'checked', trackIds: ['1'] }, qq: { state: 'checked', trackIds: ['1'] } },
     [REC2]: { netease: { state: 'checked', trackIds: ['2'] } },
@@ -105,7 +102,8 @@ async function fixture(
       enabled: true,
       status: 'connected',
       priority: 1,
-      credentialsEncrypted,
+      indexOrigin: 'https://music.test',
+      externalAccountId: '42',
       ...item,
     }))
     .sort((a, b) => a.priority - b.priority)
@@ -205,6 +203,7 @@ async function fixture(
       findAlbum: vi.fn(async () => null),
     },
     connectorsRepo: { listEnabled: vi.fn(async () => []), findByKind: vi.fn(), get: vi.fn() },
+    musicIndex: { url: 'https://music.test' },
     musicSourcesRepo: {
       list: vi.fn(async () => sources),
       findByPlatform: vi.fn(async (id: string) => sources.find((source) => source.platform === id)),
@@ -517,12 +516,12 @@ describe('song requests [spec: music/get/song-from-source]', () => {
     await fulfilSongRequest(f.run(`airmeta:song:mb-${REC}`, NOW, 3_600_000))
     const tried = vi.mocked(startSourceSongDownload).mock.calls.map(([, , input]) => input.source.source.id)
     expect(tried).toEqual(['s-first', 's-second'])
-    expect(f.open).toHaveBeenCalledWith(['MUSIC_U=x'], { proxy: null })
+    expect(f.open).toHaveBeenCalledWith({ externalAccountId: '42' })
     expect(f.deps.connectorsRepo.listEnabled).not.toHaveBeenCalled()
     expect(f.deps.connectorsRepo.findByKind).not.toHaveBeenCalled()
   })
 
-  it('skips sources that are off, signed out or cannot download, and marks one whose sign-in cannot be read', async () => {
+  it('skips disabled, signed-out and read-only sources, and never opens old credentials during fulfilment', async () => {
     const f = await fixture({
       sources: [
         { id: 's-off', platform: 'netease', enabled: false },
@@ -543,33 +542,19 @@ describe('song requests [spec: music/get/song-from-source]', () => {
     ])
 
     vi.mocked(startSourceSongDownload).mockClear()
-    const unreadable = await fixture({
+    const unverified = await fixture({
       sources: [
-        {
-          id: 's-old-secret',
-          platform: 'qq',
-          priority: 1,
-          credentialsEncrypted: await encryptConnectorCredentials('an-older-connector-secret-of-32-characters', [
-            'MUSIC_U=x',
-          ]),
-        },
-        { id: 's-netease', platform: 'netease', priority: 2 },
+        { id: 's-not-migrated', platform: 'qq', priority: 1, indexOrigin: null },
+        { id: 's-wrong-index', platform: 'qq', priority: 2, indexOrigin: 'https://old.test' },
+        { id: 's-netease', platform: 'netease', priority: 3, credentialsEncrypted: 'v0.bad' },
       ],
     })
-    await fulfilSongRequest(unreadable.run(`airmeta:song:mb-${REC}`, NOW, 3_600_000))
+    await fulfilSongRequest(unverified.run(`airmeta:song:mb-${REC}`, NOW, 3_600_000))
     expect(vi.mocked(startSourceSongDownload).mock.calls.map(([, , input]) => input.source.source.id)).toEqual([
       's-netease',
     ])
-    expect(unreadable.deps.musicSourcesRepo.update).toHaveBeenCalledWith(
-      's-old-secret',
-      expect.objectContaining({ status: 'reauth_required' }),
-      expect.any(Number),
-    )
-
-    const malformed = await fixture({ sources: [{ id: 's-bad', credentialsEncrypted: 'v0.bad' }] })
-    await expect(fulfilSongRequest(malformed.run(`airmeta:song:mb-${REC}`, NOW, 3_600_000))).rejects.toThrow(
-      'unsupported format',
-    )
+    expect(unverified.open).toHaveBeenCalledExactlyOnceWith({ externalAccountId: '42' })
+    expect(unverified.deps.musicSourcesRepo.update).not.toHaveBeenCalled()
   })
 
   it('passes a source AirMeta confirmed no id in, and fetches the song from the next', async () => {

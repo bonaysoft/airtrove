@@ -1,9 +1,9 @@
 import type { MusicSourceSummary } from '@shared/types/acquisition'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
-import { LoaderCircle, Music2, RefreshCw } from 'lucide-react'
-import { type ComponentType, useCallback, useState } from 'react'
+import { ExternalLink, LoaderCircle, Music2, RefreshCw } from 'lucide-react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
@@ -16,56 +16,19 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { findMusicPlatformUiModule } from '@/features/music-platforms/registry'
-import { type MusicSignInApi, NeteaseSignIn } from '@/features/music-sign-in/netease'
 import {
   checkMusicSourceHealth,
+  connectMusicSource,
   deleteMusicSource,
-  getMusicSourceSignIn,
-  listMusicSourcePlatforms,
+  getMusicIndex,
   listMusicSources,
-  startMusicSourceSignIn,
-  submitMusicSourceChallengeResponse,
   updateMusicSource,
 } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 import { cn } from '@/lib/utils'
-import { MusicSourceProxyDialog } from './proxy-dialog'
-import { QrSignIn } from './qr-sign-in'
+import { SongSearch } from './song-search'
 
 dayjs.extend(relativeTime)
-
-type SignInComponent = ComponentType<{ api: MusicSignInApi; active: boolean; onConnected: () => Promise<void> }>
-
-const SIGN_INS: Record<string, SignInComponent> = {
-  netease: NeteaseSignIn,
-  qqmusic: withQrDescription('qqMusicQrDescription'),
-  kuwo: withQrDescription('kuwoMusicQrDescription'),
-}
-
-function withQrDescription(descriptionKey: string): SignInComponent {
-  return function WechatSignIn(props) {
-    const { t } = useTranslation()
-    return <QrSignIn {...props} description={t(descriptionKey)} />
-  }
-}
-
-function signInApi(platform: string): MusicSignInApi {
-  return {
-    key: `music-source-${platform}`,
-    start: async (method, input) => {
-      const result = await startMusicSourceSignIn(platform, method, input)
-      return { attempt: result.attempt, done: Boolean(result.source) }
-    },
-    get: async (attemptId) => {
-      const result = await getMusicSourceSignIn(attemptId)
-      return { attempt: result.attempt, done: Boolean(result.source) }
-    },
-    submit: async (attemptId, input) => {
-      const result = await submitMusicSourceChallengeResponse(attemptId, input)
-      return { attempt: result.attempt, done: Boolean(result.source) }
-    },
-  }
-}
 
 function usePlatformTitle() {
   const { t } = useTranslation()
@@ -79,27 +42,106 @@ export function MusicSourcesTab({ addOpen, setAddOpen }: { addOpen: boolean; set
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const sources = useQuery({ queryKey: queryKeys.musicSources, queryFn: async () => (await listMusicSources()).items })
-  const [signInPlatform, setSignInPlatform] = useState<string | null>(null)
+  const platformTitle = usePlatformTitle()
+  const index = useQuery({ queryKey: [...queryKeys.musicSources, 'index'], queryFn: getMusicIndex, retry: false })
   const refresh = useCallback(() => queryClient.invalidateQueries({ queryKey: queryKeys.musicSources }), [queryClient])
   const items = sources.data ?? []
+  const add = useMutation({
+    mutationFn: connectMusicSource,
+    onSuccess: async () => {
+      await refresh()
+      setAddOpen(false)
+      toast.success(t('musicSourceConnected'))
+    },
+  })
+  const connected = !index.isError && index.data?.status === 'connected'
+  const manage = index.data?.url && (
+    <a
+      href={index.data.url}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 text-sm text-ink hover:underline"
+    >
+      {t('musicIndexManage')} <ExternalLink className="size-4" aria-hidden="true" />
+    </a>
+  )
+  const issue = !index.isLoading && !connected && (
+    <p role="alert" className="text-sm text-danger">
+      {t(index.data?.status === 'unconfigured' ? 'musicIndexSetup' : 'musicIndexFailed')}
+    </p>
+  )
 
   return (
     <main className="mx-auto flex w-full min-w-0 max-w-[1180px] flex-col gap-3.5 px-4 pt-4 pb-14 sm:px-6 lg:px-8">
-      <AddMusicSourceDialog
-        open={addOpen || signInPlatform !== null}
-        platform={signInPlatform}
+      <section className="rounded-[14px] bg-glass px-5 py-[18px]">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="font-semibold text-[15px]">{t('musicIndexTitle')}</h2>
+          <span className="min-w-0 truncate text-sm text-ink-3">{index.data?.url}</span>
+          {connected && (
+            <span className="inline-flex items-center gap-2 text-sm text-ink-2">
+              <i className="size-2 rounded-full bg-ready" />
+              {t('musicSourceStatus_connected')}
+            </span>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            {manage}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t('checkConnectionOf', { name: t('musicIndexTitle') })}
+              disabled={index.isFetching}
+              onClick={() => void refresh()}
+            >
+              <RefreshCw className={cn(index.isFetching && 'animate-spin')} />
+            </Button>
+          </div>
+        </div>
+        {issue}
+        {connected && <SongSearch />}
+      </section>
+      <Dialog
+        open={addOpen}
         onOpenChange={(open) => {
-          if (open) return
-          setAddOpen(false)
-          setSignInPlatform(null)
+          setAddOpen(open)
+          add.reset()
         }}
-        onConnected={async () => {
-          await refresh()
-          setAddOpen(false)
-          setSignInPlatform(null)
-          toast.success(t('musicSourceConnected'))
-        }}
-      />
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('addMusicSource')}</DialogTitle>
+            <DialogDescription>{t('addMusicSourceDescription')}</DialogDescription>
+          </DialogHeader>
+          {issue}
+          {manage}
+          {index.isLoading && <Skeleton className="h-12 w-full" />}
+          {connected &&
+            index.data?.sources.map((source) => {
+              const added = items.some((item) => item.platform === source.id)
+              const title = platformTitle(source.id)
+              return (
+                <Button
+                  key={source.id}
+                  type="button"
+                  variant="outline"
+                  className="justify-between"
+                  disabled={added || !source.connected || add.isPending || !sources.data}
+                  onClick={() => add.mutate(source.id)}
+                >
+                  {title === source.id ? source.name : title}
+                  <span>
+                    {!source.connected ? t('musicIndexDisconnected') : added ? t('musicIndexAdded') : t('connect')}
+                  </span>
+                </Button>
+              )
+            })}
+          {add.error && (
+            <p role="alert" className="text-danger text-sm">
+              {add.error.message}
+            </p>
+          )}
+        </DialogContent>
+      </Dialog>
       {sources.isLoading ? <Skeleton className="h-24 w-full rounded-[14px]" /> : null}
       {sources.isError ? (
         <p className="text-destructive text-sm">
@@ -120,21 +162,13 @@ export function MusicSourcesTab({ addOpen, setAddOpen }: { addOpen: boolean; set
         </Empty>
       ) : null}
       {items.map((item) => (
-        <MusicSourceRow key={item.id} item={item} onChanged={refresh} onSignIn={setSignInPlatform} />
+        <MusicSourceRow key={item.id} item={item} onChanged={refresh} />
       ))}
     </main>
   )
 }
 
-function MusicSourceRow({
-  item,
-  onChanged,
-  onSignIn,
-}: {
-  item: MusicSourceSummary
-  onChanged: () => Promise<unknown>
-  onSignIn: (platform: string) => void
-}) {
+function MusicSourceRow({ item, onChanged }: { item: MusicSourceSummary; onChanged: () => Promise<unknown> }) {
   const { t, i18n } = useTranslation()
   const platformTitle = usePlatformTitle()
   const title = platformTitle(item.platform)
@@ -237,19 +271,6 @@ function MusicSourceRow({
             t('musicSourceServesEveryone')}
         </span>
         <div className="flex items-center gap-2">
-          {findMusicPlatformUiModule(item.platform)?.proxy ? (
-            <MusicSourceProxyDialog item={item} title={title} />
-          ) : null}
-          {SIGN_INS[item.platform] ? (
-            <Button
-              type="button"
-              variant={signedOut ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => onSignIn(item.platform)}
-            >
-              {t('musicSourceSignInAgain')}
-            </Button>
-          ) : null}
           <ConfirmDeleteButton
             label={t('removeMusicSource')}
             title={t('removeMusicSourceTitle', { name: title })}
@@ -264,81 +285,5 @@ function MusicSourceRow({
         </div>
       </div>
     </section>
-  )
-}
-
-function AddMusicSourceDialog({
-  open,
-  platform,
-  onOpenChange,
-  onConnected,
-}: {
-  open: boolean
-  platform: string | null
-  onOpenChange: (open: boolean) => void
-  onConnected: () => Promise<void>
-}) {
-  const { t } = useTranslation()
-  const platformTitle = usePlatformTitle()
-  const [chosen, setChosen] = useState<string | null>(null)
-  const platforms = useQuery({
-    queryKey: [...queryKeys.musicSources, 'platforms'] as const,
-    queryFn: async () => (await listMusicSourcePlatforms()).items,
-    enabled: open,
-  })
-  const selected = platform ?? chosen
-  const SignIn = selected ? SIGN_INS[selected] : undefined
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) setChosen(null)
-        onOpenChange(next)
-      }}
-    >
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{selected ? platformTitle(selected) : t('addMusicSource')}</DialogTitle>
-          <DialogDescription>
-            {selected ? t('musicSourceSignInDescription') : t('addMusicSourceDescription')}
-          </DialogDescription>
-        </DialogHeader>
-        {selected && SignIn ? (
-          <SignIn
-            api={signInApi(selected)}
-            active={open}
-            onConnected={async () => {
-              setChosen(null)
-              await onConnected()
-            }}
-          />
-        ) : (
-          <div className="flex flex-col gap-2">
-            {platforms.isLoading ? <Skeleton className="h-14 w-full" /> : null}
-            {platforms.data
-              ?.filter((item) => SIGN_INS[item.platform])
-              .map((item) => {
-                const module = findMusicPlatformUiModule(item.platform)
-                const Icon = module?.Icon ?? Music2
-                return (
-                  <button
-                    key={item.platform}
-                    type="button"
-                    className="flex items-center gap-3 rounded-lg border p-3 text-left hover:bg-glass-hover"
-                    onClick={() => setChosen(item.platform)}
-                  >
-                    <Icon className="size-5 text-ink-2" aria-hidden="true" />
-                    <span className="min-w-0 flex-1">
-                      <b className="block font-medium text-sm">{platformTitle(item.platform)}</b>
-                      <small className="block text-muted-foreground text-xs">{t('musicSourcePaidAccountHint')}</small>
-                    </span>
-                  </button>
-                )
-              })}
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
   )
 }

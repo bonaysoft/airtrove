@@ -5,29 +5,13 @@ import type { Deps } from './deps'
 import { parseMusicTrackResourceRef, resolveTorrentResourceRef } from './download-resource-ref'
 import { resolveDownloadSource } from './downloaders'
 import { issueLocalDownloadTicket } from './local-download-ticket'
-import { resolveLocalMusicDownload } from './music-downloads'
+import { resolveIndexMusicDownload, resolveLocalMusicDownload } from './music-downloads'
 
 export async function prepareLocalDownload(deps: Deps, env: Env, userId: string, resourceRef: string) {
   const secret = localDownloadSecret(env)
   const musicKey = parseMusicTrackResourceRef(resourceRef)
   if (musicKey) {
-    const { filename, resource, tags } = await resolveLocalMusicDownload(deps, env, userId, musicKey)
-    const ticket = await issueLocalDownloadTicket(secret, {
-      userId,
-      resourceRef,
-      sourceType: 'http',
-      uri: '',
-      filename,
-      mediaType: resource.contentType ?? 'application/octet-stream',
-      music: { resource, tags },
-    })
-    return {
-      ...ticket,
-      sourceType: 'http' as const,
-      uri: '',
-      filename,
-      mediaType: resource.contentType ?? 'application/octet-stream',
-    }
+    return musicTicket(secret, userId, resourceRef, await resolveLocalMusicDownload(deps, env, userId, musicKey))
   }
   const release = await resolveTorrentResourceRef(secret, userId, resourceRef)
   let source: Awaited<ReturnType<typeof resolveDownloadSource>>
@@ -56,4 +40,37 @@ export class LocalDownloadUnavailableError extends Error {}
 
 export function localDownloadSecret(env: Env): string {
   return env.downloadResourceRefSecret
+}
+
+export async function prepareIndexDownload(
+  deps: Deps,
+  env: Env,
+  userId: string,
+  track: Awaited<ReturnType<Deps['musicIndex']['search']>>[number],
+) {
+  return musicTicket(localDownloadSecret(env), userId, '', await resolveIndexMusicDownload(deps, env, track))
+}
+
+async function musicTicket(
+  secret: string,
+  userId: string,
+  resourceRef: string,
+  { filename, resource, tags }: Awaited<ReturnType<typeof resolveLocalMusicDownload>>,
+) {
+  const ticket = await issueLocalDownloadTicket(secret, {
+    userId,
+    resourceRef,
+    sourceType: 'http',
+    uri: '',
+    filename,
+    mediaType: resource.contentType ?? 'application/octet-stream',
+    music: { resource, tags },
+  })
+  return {
+    ...ticket,
+    sourceType: 'http' as const,
+    uri: '',
+    filename,
+    mediaType: resource.contentType ?? 'application/octet-stream',
+  }
 }

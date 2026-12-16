@@ -1,7 +1,7 @@
 import type { MusicSourceSummary } from '@shared/types/acquisition'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { server } from '@/test/msw'
 import { renderApp } from '@/test/render-app'
 
@@ -23,13 +23,21 @@ const netease: MusicSourceSummary = {
 function serveSources(initial: MusicSourceSummary[]) {
   let items = [...initial]
   const patches: unknown[] = []
-  const signIns: unknown[] = []
+  const connections: unknown[] = []
   server.use(
+    http.get('/api/edition', () => HttpResponse.json({ edition: 'community', usage: [] })),
     http.get('/api/indexers', () => HttpResponse.json({ items: [] })),
     http.get('/api/indexer-activity', () => HttpResponse.json({ items: [] })),
     http.get('/api/music-sources', () => HttpResponse.json({ items })),
-    http.get('/api/music-source-platforms', () =>
-      HttpResponse.json({ items: [{ platform: 'netease', authModes: ['qr', 'sms'] }] }),
+    http.get('/api/music-index', () =>
+      HttpResponse.json({
+        url: 'https://index.example',
+        status: 'connected',
+        sources: [
+          { id: 'netease', name: 'NetEase', connected: true },
+          { id: 'qqmusic', name: 'QQ Music', connected: false },
+        ],
+      }),
     ),
     http.patch('/api/music-sources/:id', async ({ params, request }) => {
       const patch = (await request.json()) as Partial<MusicSourceSummary>
@@ -41,60 +49,33 @@ function serveSources(initial: MusicSourceSummary[]) {
       items = items.filter((item) => item.id !== params.id)
       return new HttpResponse(null, { status: 204 })
     }),
-    http.post('/api/music-source-sign-ins', async ({ request }) => {
-      signIns.push(await request.json())
-      return HttpResponse.json(
-        {
-          id: '0190a5e0-0000-7000-8000-0000000000aa',
-          kind: 'netease',
-          method: 'qr',
-          status: 'pending',
-          challenge: {
-            type: 'qr',
-            url: 'https://music.163.com/login?codekey=abc',
-            purpose: 'login',
-            progress: 'waiting_scan',
-            expiresAt: '2099-01-01T00:00:00.000Z',
-          },
-          expiresAt: '2099-01-01T00:00:00.000Z',
-          source: null,
-          links: {},
-        },
-        { status: 201 },
-      )
-    }),
-    http.get('/api/music-source-sign-ins/:id', () => {
+    http.post('/api/music-index/connections', async ({ request }) => {
+      connections.push(await request.json())
       items = [netease]
-      return HttpResponse.json({
-        id: '0190a5e0-0000-7000-8000-0000000000aa',
-        kind: 'netease',
-        method: 'qr',
-        status: 'connected',
-        challenge: null,
-        expiresAt: '2099-01-01T00:00:00.000Z',
-        source: netease,
-        links: {},
-      })
+      return HttpResponse.json(netease, { status: 201 })
     }),
   )
-  return { patches, signIns }
+  return { patches, connections }
 }
 
 describe('Music sources [spec: music/get/sources-set-up]', () => {
-  it('signs NetEase in as the instance music source next to the indexers', async () => {
+  it('enables an account already signed in at the index [spec: music/index/connection]', async () => {
     const served = serveSources([])
     renderApp('/admin/indexers?tab=sources')
 
     expect(await screen.findByText('No music sources yet')).toBeVisible()
-    expect(screen.queryByText(/One paid account signed in here/)).not.toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Manage platform accounts' })).toHaveAttribute(
+      'href',
+      'https://index.example',
+    )
+    expect(screen.getByRole('button', { name: 'Check the connection of Music index' })).toBeEnabled()
     expect(screen.queryByText(/Add a music service's paid account/)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Add music source' })[0] as HTMLElement)
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(await within(dialog).findByRole('button', { name: /Netease Cloud Music/ }))
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Generate login QR code' }))
 
-    await waitFor(() => expect(served.signIns).toEqual([{ platform: 'netease', method: 'qr', input: {} }]))
+    await waitFor(() => expect(served.connections).toEqual([{ platform: 'netease' }]))
     const row = await screen.findByRole('region', { name: 'Netease Cloud Music' }, { timeout: 5_000 })
     expect(within(row).getByText('Household VIP')).toBeVisible()
     expect(within(row).getByText('Working')).toBeVisible()
@@ -102,56 +83,94 @@ describe('Music sources [spec: music/get/sources-set-up]', () => {
     expect(within(row).getByRole('switch', { name: 'Use Netease Cloud Music' })).toBeChecked()
   })
 
-  it.each([
-    'pending',
-    'failed',
-  ] as const)('shows the %s QQ Music sign-in result [spec: music/get/qq-music-source-failure]', async (status) => {
-    const served = serveSources([])
-    const imageUrl = 'https://open.weixin.qq.com/connect/qrcode/fake-qq-qr'
-    const expiresAt = '2099-01-01T00:00:00.000Z'
-    const attempt = {
-      id: '0190a5e0-0000-7000-8000-0000000000ab',
-      kind: 'qqmusic',
-      method: 'qr',
-      status: 'pending',
-      challenge: {
-        type: 'qr',
-        format: 'image',
-        url: imageUrl,
-        purpose: 'login',
-        progress: 'waiting_scan',
-        expiresAt,
-      },
-      expiresAt,
-      source: null,
-      links: {},
-    }
-    server.use(
-      http.get('/api/music-source-platforms', () =>
-        HttpResponse.json({ items: [{ platform: 'qqmusic', authModes: ['qr'] }] }),
-      ),
-      http.post('/api/music-source-sign-ins', async ({ request }) => {
-        served.signIns.push(await request.json())
-        return HttpResponse.json(attempt, { status: 201 })
-      }),
-      http.get('/api/music-source-sign-ins/:id', () =>
-        HttpResponse.json(status === 'failed' ? { ...attempt, status, challenge: null } : attempt),
-      ),
-    )
+  it('shows a signed out service without collecting sign-in details [spec: music/get/qq-music-source-failure]', async () => {
+    serveSources([])
     renderApp('/admin/indexers?tab=sources')
     fireEvent.click((await screen.findAllByRole('button', { name: 'Add music source' }))[0] as HTMLElement)
     const dialog = await screen.findByRole('dialog')
-    fireEvent.click(await within(dialog).findByRole('button', { name: /QQ Music/ }))
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Generate login QR code' }))
+    const qq = await within(dialog).findByRole('button', { name: /QQ Music/ })
+    expect(qq).toBeDisabled()
+    expect(qq).toHaveTextContent('Signed out')
+    expect(within(dialog).getByRole('link', { name: 'Manage platform accounts' })).toHaveAttribute(
+      'href',
+      'https://index.example',
+    )
+    expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument()
+  })
 
-    if (status === 'failed') {
-      expect(await within(dialog).findByRole('alert')).toHaveTextContent('The scan was confirmed')
-      expect(within(dialog).getByRole('button', { name: 'Try again' })).toBeVisible()
-      expect(within(dialog).queryByText('The QR code expired.')).not.toBeInTheDocument()
-    } else {
-      expect(await within(dialog).findByRole('img')).toHaveAttribute('src', imageUrl)
+  it.each([
+    ['error', 'Could not connect to the music index'],
+    ['unconfigured', 'MUSIC_INDEX_URL'],
+  ])('explains an index connection in state %s', async (status, hint) => {
+    serveSources([])
+    server.use(http.get('/api/music-index', () => HttpResponse.json({ url: null, status, sources: [] })))
+    renderApp('/admin/indexers?tab=sources')
+    expect(await screen.findByRole('alert')).toHaveTextContent(hint)
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+  })
+
+  it('requests the selected recording, keeps the submitted query and shows a failed request on the row', async () => {
+    serveSources([netease])
+    const requests: unknown[] = []
+    server.use(
+      http.get('/api/music-index-tracks', ({ request }) => {
+        const title = new URL(request.url).searchParams.get('q')
+        return HttpResponse.json({
+          items: ['Original', 'Live'].map((album, id) => ({
+            source: 'netease',
+            id: String(id),
+            title,
+            album,
+            artists: ['Band'],
+            durationMs: 181000,
+          })),
+        })
+      }),
+      http.post('/api/music-index-requests', async ({ request }) => {
+        requests.push(await request.json())
+        return HttpResponse.json({ detail: 'Recording unavailable' }, { status: 409 })
+      }),
+    )
+    renderApp('/admin/indexers?tab=sources')
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'A & B' } })
+    fireEvent.submit(screen.getByRole('form', { name: 'Search by song name' }))
+    const row = (await screen.findByText('Band · Live · 3:01')).closest('li')
+    if (!row) throw new Error('Missing search result')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Other title' } })
+    fireEvent.click(within(row).getByRole('button', { name: 'Request download' }))
+    expect(await within(row).findByRole('alert')).toHaveTextContent('Recording unavailable')
+    expect(requests).toEqual([{ source: 'netease', id: '1', q: 'A & B' }])
+  })
+
+  it('downloads a song locally without a node or library request', async () => {
+    serveSources([netease])
+    const downloads: unknown[] = []
+    const href = '/api/downloads/local-1/content'
+    server.use(
+      http.get('/api/music-index-tracks', () =>
+        HttpResponse.json({
+          items: [{ source: 'netease', id: '19', title: 'Home', artists: ['Band'], album: null, durationMs: null }],
+        }),
+      ),
+      http.post('/api/music-index-downloads', async ({ request }) => {
+        downloads.push(await request.json())
+        return HttpResponse.json({ kind: 'file', href, filename: 'Home.flac' }, { status: 201 })
+      }),
+    )
+    const opened: string[] = []
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.pathname)
+      expect(this.referrerPolicy).toBe('no-referrer')
+    })
+    try {
+      renderApp('/admin/indexers?tab=sources&q=Home')
+      fireEvent.click(await screen.findByRole('button', { name: 'Download locally' }))
+      await waitFor(() => expect(opened).toEqual([href]))
+      expect(downloads).toEqual([{ source: 'netease', id: '19', q: 'Home' }])
+      expect(screen.getByRole('button', { name: 'Request download' })).toBeEnabled()
+    } finally {
+      click.mockRestore()
     }
-    expect(served.signIns).toEqual([{ platform: 'qqmusic', method: 'qr', input: {} }])
   })
 
   it('turns a source off, reorders it, shows one that must be signed in again, and removes it', async () => {
@@ -163,7 +182,7 @@ describe('Music sources [spec: music/get/sources-set-up]', () => {
     const row = await screen.findByRole('region', { name: 'Netease Cloud Music' })
     expect(within(row).getByText('Sign in again', { selector: 'span' })).toBeVisible()
     expect(within(row).getByText(/The sign-in expired/)).toBeVisible()
-    expect(within(row).getByRole('button', { name: 'Sign in again' })).toBeVisible()
+    expect(within(row).getByText(/Sign in again at the music index/)).toBeVisible()
 
     fireEvent.click(within(row).getByRole('switch', { name: 'Use Netease Cloud Music' }))
     await waitFor(() => expect(served.patches).toContainEqual({ enabled: false }))
@@ -183,55 +202,5 @@ describe('Music sources [spec: music/get/sources-set-up]', () => {
     renderApp('/admin/indexers?tab=sources', { role: 'user' })
     await waitFor(() => expect(screen.queryByText('Household VIP')).not.toBeInTheDocument())
     expect(screen.queryByText('Music sources')).not.toBeInTheDocument()
-  })
-})
-
-describe('Music source proxy', () => {
-  it('sends QQ Music through a proxy in mainland China and back to a direct connection', async () => {
-    const qq: MusicSourceSummary = { ...netease, id: '0190a5e0-0000-7000-8000-000000000002', platform: 'qqmusic' }
-    serveSources([netease, qq])
-    const sent: unknown[] = []
-    let current = { supported: true, url: null as string | null, authenticated: false }
-    server.use(
-      http.get('/api/music-sources/:id/proxy', () => HttpResponse.json(current)),
-      http.put('/api/music-sources/:id/proxy', async ({ request }) => {
-        sent.push(await request.json())
-        current = { supported: true, url: 'socks5://203.0.113.9:1080', authenticated: true }
-        return HttpResponse.json(current)
-      }),
-      http.delete('/api/music-sources/:id/proxy', () => {
-        sent.push(null)
-        current = { supported: true, url: null, authenticated: false }
-        return new HttpResponse(null, { status: 204 })
-      }),
-    )
-    renderApp('/admin/indexers?tab=sources')
-
-    const row = await screen.findByRole('region', { name: 'QQ Music' })
-    expect(
-      within(await screen.findByRole('region', { name: 'Netease Cloud Music' })).queryByRole('button', {
-        name: 'Proxy',
-      }),
-    ).not.toBeInTheDocument()
-    fireEvent.click(within(row).getByRole('button', { name: 'Proxy' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Proxy for QQ Music' })
-    expect(await within(dialog).findByText('Requests go directly now')).toBeVisible()
-    const address = within(dialog).getByLabelText('Proxy address')
-    fireEvent.change(address, { target: { value: 'https://203.0.113.9' } })
-    expect(within(dialog).getByText('Enter an address starting with http:// or socks5://')).toBeVisible()
-    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled()
-    fireEvent.change(address, { target: { value: 'socks5://listener:secret@203.0.113.9:1080' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(sent).toEqual([{ url: 'socks5://listener:secret@203.0.113.9:1080' }]))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-
-    fireEvent.click(within(row).getByRole('button', { name: 'Proxy' }))
-    const reopened = await screen.findByRole('dialog', { name: 'Proxy for QQ Music' })
-    expect(
-      await within(reopened).findByText('Now through socks5://203.0.113.9:1080, with a user name and password'),
-    ).toBeVisible()
-    expect(within(reopened).getByLabelText('Proxy address')).toHaveValue('')
-    fireEvent.click(within(reopened).getByRole('button', { name: 'Connect directly' }))
-    await waitFor(() => expect(sent).toEqual([{ url: 'socks5://listener:secret@203.0.113.9:1080' }, null]))
   })
 })

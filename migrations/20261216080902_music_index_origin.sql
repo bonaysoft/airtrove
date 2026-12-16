@@ -1,0 +1,1 @@
+ALTER TABLE `music_sources` ADD `index_origin` text;

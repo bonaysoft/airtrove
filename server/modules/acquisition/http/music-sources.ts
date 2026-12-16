@@ -2,15 +2,14 @@ import { zValidator } from '@hono/zod-validator'
 import { boundedCollection, idParamsSchema, requireMergePatch } from '@server/kernel/http'
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { parseMusicProxy } from '../domain/music-proxy'
+
 import {
   checkMusicSourceHealth,
+  connectMusicSource,
   deleteMusicSource,
+  getMusicIndex,
   getMusicSource,
-  getMusicSourceProxy,
-  listMusicSourcePlatforms,
   listMusicSources,
-  setMusicSourceProxy,
   updateMusicSource,
 } from '../usecases/music-sources'
 import type { AcquisitionEnv } from './env'
@@ -20,17 +19,20 @@ const musicSourcePatchSchema = z
   .strict()
   .refine((value) => value.enabled !== undefined || value.priority !== undefined)
 
-const musicSourceProxySchema = z
-  .object({
-    url: z
-      .string()
-      .max(2048)
-      .refine((value) => parseMusicProxy(value) !== null, 'Use an http:// or socks5:// proxy address.'),
-  })
-  .strict()
-
 export function registerMusicSourceRoutes(routes: Hono<AcquisitionEnv>) {
-  routes.get('/music-source-platforms', (c) => c.json(boundedCollection(listMusicSourcePlatforms(c.get('deps')))))
+  routes.get('/music-index', async (c) => {
+    c.header('Cache-Control', 'private, no-store')
+    return c.json(await getMusicIndex(c.get('deps')))
+  })
+  routes.post(
+    '/music-index/connections',
+    zValidator('json', z.object({ platform: z.string().min(1).max(64) }).strict()),
+    async (c) => {
+      const source = await connectMusicSource(c.get('deps'), c.env, c.req.valid('json').platform)
+      c.header('Location', new URL(`/api/music-sources/${source.id}`, c.req.url).href)
+      return c.json(source, 201)
+    },
+  )
 
   routes.get('/music-sources', async (c) => {
     c.header('Cache-Control', 'private, no-store')
@@ -55,23 +57,6 @@ export function registerMusicSourceRoutes(routes: Hono<AcquisitionEnv>) {
 
   routes.delete('/music-sources/:id', zValidator('param', idParamsSchema), async (c) => {
     await deleteMusicSource(c.get('deps'), c.req.valid('param').id)
-    return c.body(null, 204)
-  })
-
-  routes.get('/music-sources/:id/proxy', zValidator('param', idParamsSchema), async (c) => {
-    c.header('Cache-Control', 'private, no-store')
-    return c.json(await getMusicSourceProxy(c.get('deps'), c.req.valid('param').id))
-  })
-
-  routes.put(
-    '/music-sources/:id/proxy',
-    zValidator('param', idParamsSchema),
-    zValidator('json', musicSourceProxySchema),
-    async (c) => c.json(await setMusicSourceProxy(c.get('deps'), c.req.valid('param').id, c.req.valid('json').url)),
-  )
-
-  routes.delete('/music-sources/:id/proxy', zValidator('param', idParamsSchema), async (c) => {
-    await setMusicSourceProxy(c.get('deps'), c.req.valid('param').id, null)
     return c.body(null, 204)
   })
 

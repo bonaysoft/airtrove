@@ -4,7 +4,16 @@ import { type ItemKey, MediaCatalog } from '@tftt/airfin-core'
 import type { MediaItemRow } from '@tftt/airfin-core/schema'
 import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import { albumKey, PROVIDERS, platformAlbumKey, platformOfProvider, platformSongKey } from '../domain/item-keys'
-import type { SongAlbum, SongIdentified, SongIdentity, SongInput, SongRecord, SongSource, SongsRepo } from '../ports'
+import type {
+  CardDetails,
+  SongAlbum,
+  SongIdentified,
+  SongIdentity,
+  SongInput,
+  SongRecord,
+  SongSource,
+  SongsRepo,
+} from '../ports'
 import { chunks, type Db, IDS_PER_STATEMENT, itemsByExternalIds, liveItem } from './jf'
 
 const TICKS_PER_MS = 10_000
@@ -66,7 +75,9 @@ export function createSongsRepo(db: Db): SongsRepo {
       const parentIds = parent ? (ids.get(parent.id) ?? []) : []
       const airmetaAlbum = parentIds.find((id) => id.provider === PROVIDERS.airmetaAlbum)
       const platformAlbum = source && parentIds.find((id) => id.provider === `${source.provider}-album`)
+      const originalAlbum = (item.details as CardDetails).originalAlbum
       const card = {
+        ...(originalAlbum ? { originalAlbum } : {}),
         title: item.title,
         artists: item.details.creators ?? [],
         coverUrl: item.details.posterPath ?? parent?.details.posterPath ?? null,
@@ -205,6 +216,7 @@ export function createSongsRepo(db: Db): SongsRepo {
           ...(song.durationMs !== null ? { runtimeTicks: song.durationMs * TICKS_PER_MS } : {}),
           details: {
             creators: song.artists,
+            ...(song.originalAlbum ? { originalAlbum: song.originalAlbum } : {}),
             ...(song.coverUrl ? { posterPath: song.coverUrl } : {}),
           },
         }

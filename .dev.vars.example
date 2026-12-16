@@ -12,3 +12,7 @@ PUBLIC_APP_ORIGIN=
 # makes it up. Session cookies, encrypted credentials and download references each use a secret derived
 # from it, so changing it signs everyone out and makes stored credentials unreadable.
 CRYPTO_SECRET=
+
+# Optional trusted music index. Use a separate index and key for local development.
+MUSIC_INDEX_URL=
+MUSIC_INDEX_KEY=

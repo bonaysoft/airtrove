@@ -26,10 +26,28 @@ import { musicPlatformCanDownload } from './music-platforms'
 import { type OpenMusicSource, openPlatformMusicSource, recordMusicSourceAnswer } from './music-sources'
 import { pickTargetStorage } from './storage-routing'
 
-export type DownloadableSong = Omit<SongRecord, 'source'> & { source: SongSource; release: SongRecord['album'] }
+export type DownloadableSong = Omit<SongRecord, 'source'> & {
+  source: SongSource
+  release: Parameters<typeof buildMusicFileTags>[0]['release']
+}
+
+function releaseFromTitle(title: string | undefined | null, artists: string[]) {
+  return title
+    ? {
+        title,
+        artists,
+        trackNumber: null,
+        discNumber: null,
+        releaseDate: null,
+        coverUrl: null,
+      }
+    : null
+}
 
 export function downloadableSong(song: SongRecord): DownloadableSong | null {
-  return song.source ? { ...song, source: song.source, release: song.album } : null
+  if (!song.source) return null
+  const release = song.album ?? releaseFromTitle(song.originalAlbum, song.artists)
+  return { ...song, source: song.source, release }
 }
 
 const MUSIC_DOWNLOAD_ADDRESS_TTL_MS = 24 * 60 * 60 * 1000
@@ -57,6 +75,30 @@ export async function resolveLocalMusicDownload(deps: Deps, env: Env, userId: st
   const song = await deps.songsRepo.findByMediaKey(mediaKey)
   const track = song && (await isSongKeptBy(deps, userId, song.id)) ? downloadableSong(song) : null
   if (!track) throw new MusicDownloadError('Music track was not found in the library.', 404)
+  return resolveLocalTrack(deps, env, track)
+}
+
+export function resolveIndexMusicDownload(
+  deps: Deps,
+  env: Env,
+  track: Awaited<ReturnType<Deps['musicIndex']['search']>>[number],
+) {
+  return resolveLocalTrack(deps, env, {
+    source: { provider: track.source, externalId: track.id },
+    title: track.title,
+    artists: track.artists,
+    durationMs: track.durationMs,
+    coverUrl: null,
+    release: releaseFromTitle(track.album, track.artists),
+  })
+}
+
+type LocalTrack = Pick<DownloadableSong, 'title' | 'artists' | 'durationMs' | 'coverUrl' | 'release'> & {
+  id?: string
+  source: Pick<SongSource, 'provider' | 'externalId'>
+}
+
+async function resolveLocalTrack(deps: Deps, env: Env, track: LocalTrack) {
   const platform = track.source.provider
   if (!musicPlatformCanDownload(deps.musicPlatforms.get(platform))) {
     throw new MusicDownloadError('This music provider does not support direct downloads.', 400)
@@ -203,11 +245,12 @@ export async function resolveMusicTrackDownload(
 async function setTrackAvailability(
   deps: Deps,
   { source }: OpenMusicSource,
-  trackId: string,
+  trackId: string | undefined,
   availability: MusicTrackAvailabilityResult,
   message: string | null = null,
 ): Promise<void> {
-  await deps.songAvailabilityRepo.save(source.id, [{ itemId: trackId, ...availability, checkedAt: Date.now() }])
+  if (trackId)
+    await deps.songAvailabilityRepo.save(source.id, [{ itemId: trackId, ...availability, checkedAt: Date.now() }])
   await recordMusicSourceAnswer(deps, source, availability, message)
 }
 
@@ -226,7 +269,7 @@ function availabilityFromError(error: unknown): MusicTrackAvailabilityResult {
 
 function resolveTrackResource(
   { source, session }: OpenMusicSource,
-  track: DownloadableSong,
+  track: LocalTrack,
   quality: MusicDownloadQuality,
 ): Promise<ResolvedMusicResource> {
   if (track.source.provider !== source.platform)
@@ -236,7 +279,7 @@ function resolveTrackResource(
 
 async function resolvePreferredTrackResource(
   source: OpenMusicSource,
-  track: DownloadableSong,
+  track: LocalTrack,
   preferredQuality: MusicDownloadQuality,
   fallbackDelayMs = 0,
 ): Promise<ResolvedMusicResource> {

@@ -16,6 +16,7 @@ export type { DownloadRecord } from './domain/download'
 export type { StreamFile, StreamLayout } from './domain/download-stream'
 export { credentialsSecret, respondWithStream, streamError, viewer } from './http/download-streams'
 export { createdDownload, downloadProblem, publicDownloadError } from './http/downloads'
+export { localDownloadRepresentation } from './http/local-downloads'
 export {
   downloaderRoutes,
   downloadRoutes,
@@ -31,9 +32,6 @@ export {
 } from './http/routes'
 export {
   type AgentTaskAssignment,
-  type ConnectorAuthContinueInput,
-  type ConnectorAuthStartInput,
-  type ConnectorAuthTransition,
   type DownloadActor,
   type DownloaderHubStatus,
   type DownloaderNodePresence,
@@ -102,16 +100,17 @@ export type { AcquisitionKind, AcquisitionKindDeps, SearchPlan, TitleCardRead } 
 export { createMusicAcquisitionKind } from './usecases/kinds/music'
 export { createVideoAcquisitionKind, type VideoAcquisitionKind } from './usecases/kinds/video'
 export { resetLiveEventThrottle } from './usecases/live-events'
+export { prepareIndexDownload } from './usecases/local-downloads'
 export {
   getMusicPlatform,
   musicPlatformCanDownload,
   musicPlatformConnectorDefinition,
 } from './usecases/music-platforms'
 export {
+  migrateMusicSources,
   moveSongAvailability,
   openPublicMusicSession,
   refreshMusicSourceAvailability,
-  saveSignedInMusicSource,
   toMusicSourceSummary,
 } from './usecases/music-sources'
 export { getNodeTask, listNodeTasks } from './usecases/node-tasks'

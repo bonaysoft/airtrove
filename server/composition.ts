@@ -25,6 +25,7 @@ import {
   createMusicPlatformRegistry,
   createStreamBuffer,
   downloadSourceContentGateway,
+  musicIndex,
 } from './modules/acquisition/wiring'
 import { memberPurged, memberRemoved } from './modules/identity'
 import { createCloudflareMailer, createIdentity } from './modules/identity/wiring'
@@ -258,14 +259,6 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
     ...createIdentity(db, config, mailer),
     ...createMetadata(db, platform, metadataTransport, { cacheListing: config.metadataListingCache !== false }),
     ...acquisition,
-    connectorLoginQueue: {
-      async enqueue(input, delaySeconds) {
-        await env.JOBS.send(
-          { type: 'connector_login_poll', ...input, ...traceCarrier(trace) },
-          delaySeconds ? { delaySeconds } : undefined,
-        )
-      },
-    },
     downloadSourceContent: downloadSourceContentGateway,
     defer,
     requestsRepo,
@@ -304,7 +297,8 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
     libraryImporters: { douban: doubanLibraryImporter },
     importListFetcher: createImportListFetcher(),
     trakt: env.settings.trakt ? createTraktGateway(env.settings.trakt) : undefined,
-    musicPlatforms: createMusicPlatformRegistry(),
+    musicPlatforms: createMusicPlatformRegistry(env),
+    musicIndex: musicIndex(env),
     ...createNotifications(db, mailer, {
       async enqueue(deliveryId, delaySeconds) {
         const message: NotificationDeliveryMessage = {

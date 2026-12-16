@@ -171,7 +171,7 @@ export function registerRequestRoutes(routes: Hono<RequestsEnv>) {
   })
 }
 
-function actor(c: Context<RequestsEnv>): RequestActor {
+export function actor(c: Context<RequestsEnv>): RequestActor {
   const principal = c.get('principal')
   return { userId: principal.userId, isAdmin: principal.role === 'admin' }
 }
@@ -219,7 +219,7 @@ export function requestRepresentation<E extends RequestEnv>(
   }
 }
 
-function requestError(c: Context<RequestsEnv>, error: unknown): Response {
+export function requestError(c: Context<RequestsEnv>, error: unknown): Response {
   if (error instanceof RequestItemInvalidError) {
     return problem(c, 422, 'request-item-invalid', 'The item cannot be requested', error.message)
   }

@@ -51,7 +51,7 @@ If you already run a NAS with Plex or Jellyfin and want to keep it, HolyArrs fit
 
 **Discover and request.** Films, series and anime come from TMDB, and music and books from AirMeta, which composes MusicBrainz, ListenBrainz, Open Library, Douban and more, with charts, genres, people, artist pages and a calendar of what airs next. A request the member's policy approves is fulfilled without anyone touching it. Following an artist, author or series tells you of new works, or requests them.
 
-**Get it into your drive.** Hosted download nodes fetch each file and upload it straight into your storage with short-lived grants, never holding storage credentials. Torrent search is opt-in: a new instance has no indexer until the administrator adds one. Albums no indexer has can be fetched song by song from a music service the administrator signs in.
+**Get it into your drive.** Hosted download nodes fetch each file and upload it straight into your storage with short-lived grants, never holding storage credentials. Torrent search is opt-in: a new instance has no indexer until the administrator adds one. Albums no indexer has can be fetched song by song from an account connected at the music index.
 
 **An organized library.** Everything arrives identified by the title it was requested as and laid out for media servers. Several versions of a title (4K, 1080p) are kept as versions, and identical copies in different storages are one version with several locations. Films get subtitles fetched and fitted to their version, and metadata is refreshed in the background.
 
@@ -79,6 +79,14 @@ Open the Worker's address as soon as it is deployed, because whoever visits firs
 After creating the administrator, follow the onboarding page: connect a cloud account to switch on the official hosted downloader (or join a self-hosted download node), add an indexer, and add a storage. Metadata sources and members are set up in Admin once the three steps are done.
 
 Password-reset and notification mail goes out through [Cloudflare Email Service](https://developers.cloudflare.com/email-service/): onboard your sending domain, then set the sender address in Admin › Instance. [Accounts](docs/accounts.md) covers account settings and upgrading an instance from external OIDC.
+
+### Music index
+
+Music sources are optional. Before adding a key, set `MUSIC_INDEX_URL` in the Worker configuration to the HTTPS origin of an index you trust with your music accounts. Replace the upstream deployment's URL when self-hosting. Set `MUSIC_INDEX_KEY` with `pnpm exec wrangler secret put MUSIC_INDEX_KEY` and deploy. Never put the key in the URL. Without a key no connection or transfer runs.
+
+On upgrade, the next scheduled run transfers existing sources to this origin using a key authorized for imports. It checks the remote account ID before switching each source. If the index already has another account, resolve the mismatch there. The original encrypted data stays in place for rollback to the previous Worker. Changing the origin after a transfer does not send the old credentials again.
+
+In Admin → Music sources, open the index to manage accounts and then connect the desired platforms. Search by song name and choose a recording to request it for the library or download it directly to your device.
 
 ### Updating
 

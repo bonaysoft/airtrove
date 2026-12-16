@@ -46,6 +46,7 @@ function fixture(
   const enqueue = vi.fn(async (_jobId: string) => undefined)
   const jobsRepo = createMemoryJobsRepo()
   const deps = {
+    musicIndex: { url: 'https://index.test' },
     musicPlatforms: new Map([
       [
         'netease',
@@ -109,6 +110,7 @@ describe('music profiles', () => {
         externalAccountId: '7',
         displayName: 'Household VIP',
         avatarUrl: null,
+        indexOrigin: 'https://index.test',
         credentialsEncrypted: await encryptConnectorPayload(secret, ['MUSIC_U=household']),
         status: 'connected',
         enabled: true,
@@ -120,7 +122,7 @@ describe('music profiles', () => {
       },
     })
     await findMusicProfiles(f.deps, env, 'netease', 'https://music.163.com/#/user/home?id=32953014')
-    expect(f.opened).toEqual([['MUSIC_U=household']])
+    expect(f.opened).toEqual([{ externalAccountId: '7' }])
   })
 
   it('refuses a service without public profiles', async () => {

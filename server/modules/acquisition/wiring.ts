@@ -48,4 +48,4 @@ export function createAcquisition(
 }
 export { downloadSourceContentGateway } from './gateways/download-source-content'
 export { createStreamBuffer } from './gateways/stream-buffer'
-export { createMusicPlatformRegistry } from './providers/music-platforms/registry'
+export { createMusicPlatformRegistry, musicIndex } from './providers/music-platforms/registry'

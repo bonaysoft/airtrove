@@ -23,7 +23,7 @@ export async function startSongFromSources(
     return startSourceSongDownload(deps, env, {
       userId: request.requestedByUserId,
       source,
-      track: { ...downloadable, release },
+      track: { ...downloadable, release: release ?? downloadable.release },
       idempotencyKey,
       requestId: request.id,
       forUserId: request.requestedByUserId,

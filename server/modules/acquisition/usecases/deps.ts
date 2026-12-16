@@ -7,6 +7,7 @@ import type {
   Acquisition,
   DownloadReconciliationQueue,
   DownloadSourceContentGateway,
+  MusicIndex,
   MusicPlatform,
   StreamBuffer,
 } from '../ports'
@@ -25,6 +26,7 @@ export type Deps = Acquisition &
     downloadReconciliationQueue?: DownloadReconciliationQueue
     streamBuffer: StreamBuffer
     downloadSourceContent: DownloadSourceContentGateway
+    musicIndex: MusicIndex
     musicPlatforms: ReadonlyMap<string, MusicPlatform>
     platformTrackIds?: PlatformTrackIdMap
     events: Events

@@ -85,7 +85,7 @@ function neteasePlatform(
   return {
     id: 'netease',
     capabilities: ['profiles', 'download'],
-    accountAuth: { modes: ['qr', 'sms'], ...input.auth },
+
     open: (credentials: unknown) => {
       input.opened?.push(credentials)
       return input.session ?? {}
@@ -414,8 +414,11 @@ describe('syncConnector', () => {
     ])
     const openedWith: unknown[] = []
     const f = fixture([netease], {
+      musicIndex: { url: 'https://index.test' },
       musicSourcesRepo: {
         findByPlatform: async () => ({
+          indexOrigin: 'https://index.test',
+          externalAccountId: '7',
           id: 'source-1',
           platform: 'netease',
           enabled: true,
@@ -542,9 +545,9 @@ describe('syncConnector', () => {
       coverUrl: `https://airtrove.test/api/playlist-covers/${chosenLists[1]}/${encodeURIComponent('https://img.test/album.jpg')}.jpg`,
     })
     expect(await f.subscriptions.get(chosen[0]?.id as string)).toMatchObject({ title: 'Playlist 1' })
-    expect(openedWith[0]).toEqual(['MUSIC_U=instance-account'])
+    expect(openedWith[0]).toEqual({ externalAccountId: '7' })
     expect(availabilityChecks).toEqual([['track-remote-1', 'track-remote-2']])
-    expect(availabilityAccounts).toEqual([['MUSIC_U=instance-account']])
+    expect(availabilityAccounts).toEqual([{ externalAccountId: '7' }])
     const [first, second] = synced.map((entries) => entries[0]?.song.id as string)
     expect([...(await availability.repo.forItems('source-1', [first as string, second as string])).values()]).toEqual([
       {
