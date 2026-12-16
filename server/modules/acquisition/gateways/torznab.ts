@@ -27,16 +27,23 @@ export const torznabIndexerGateway: IndexerGateway = {
   },
 
   async resolveDownloadSource(config, uri) {
-    const url = new URL(uri)
-    const apiKey = config.credentials.apiKey
-    if (apiKey) url.searchParams.set(url.pathname.includes('/dl/') ? 'jackett_apikey' : 'apikey', apiKey)
     try {
-      return await resolveProwlarrProxyDownloadUrl(url.toString())
+      return await resolveProwlarrProxyDownloadUrl(keyed(config.credentials.apiKey, uri))
     } catch (error) {
       const message = error instanceof Error ? error.message.replace(/Prowlarr/g, 'Torznab') : String(error)
       throw new Error(`Torznab download URL request failed: ${message}`, { cause: error })
     }
   },
+
+  fileUrl(config, uri) {
+    return keyed(config.credentials.apiKey, uri)
+  },
+}
+
+function keyed(apiKey: string | undefined, uri: string): string {
+  const url = new URL(uri)
+  if (apiKey) url.searchParams.set(url.pathname.includes('/dl/') ? 'jackett_apikey' : 'apikey', apiKey)
+  return url.toString()
 }
 
 export async function searchTorznab(

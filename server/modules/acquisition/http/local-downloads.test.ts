@@ -92,6 +92,38 @@ describe('local download source HTTP contract', () => {
     expect((await fixture('other-user').create(issued.resourceRef)).status).toBe(422)
   })
 
+  it('fetches a file release for the device with the key of the indexer that serves it [spec: indexing/http-release-keyed]', async () => {
+    const link = 'https://airindex.test/dl/flac-token'
+    const issued = await issueTorrentResourceRef(secret, 'user-1', 'airmeta:song:am-1', {
+      ...release(link),
+      protocol: 'http',
+      seeders: null,
+      downloadTarget: 'music',
+    })
+    const file = vi.fn(async () => ({
+      body: new Response('audio').body as ReadableStream<Uint8Array>,
+      contentType: 'audio/flac',
+      contentLength: 5,
+      filename: null,
+    }))
+    const indexer = {
+      id: 'airindex',
+      kind: 'torznab',
+      config: { endpoint: 'https://airindex.test/api', credentials: { apiKey: 'k' } },
+    }
+    const f = fixture('user-1', {
+      indexersRepo: { listEnabled: async () => [indexer] },
+      indexerGateways: {
+        torznab: { matchesDownloadUrl: () => true, fileUrl: (_config: unknown, uri: string) => `${uri}?apikey=k` },
+      },
+    } as unknown as Partial<Deps>)
+    Object.assign(f.gateway, { file })
+    const source = (await (await f.create(issued.resourceRef)).json()) as LocalDownload
+    expect(JSON.stringify(source)).not.toContain('apikey')
+    expect((await f.request(`/downloads/${source.id}/content`)).status).toBe(200)
+    expect(file).toHaveBeenCalledWith(`${link}?apikey=k`)
+  })
+
   it('returns the exact magnet without requiring any configured downloader', async () => {
     const issued = await issueTorrentResourceRef(secret, 'user-1', 'tmdb:movie:550', release('magnet:?xt=urn:btih:abc'))
     const f = fixture()

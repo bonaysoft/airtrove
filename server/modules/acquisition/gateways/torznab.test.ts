@@ -157,3 +157,23 @@ describe('Torznab indexers [spec: indexing/torznab]', () => {
     expect(new URL(String(fetch.mock.calls[0]?.[0])).searchParams.has('apikey')).toBe(false)
   })
 })
+
+describe('Torznab file links [spec: indexing/http-release-keyed]', () => {
+  it('puts the indexer key back on a file link, by the name its path asks for', () => {
+    const config = { endpoint: 'https://indexer.test/api', credentials: { apiKey: 'k' }, options: {} }
+    expect(
+      new URL(torznabIndexerGateway.fileUrl?.(config, 'https://indexer.test/file?id=1') ?? '').searchParams.get(
+        'apikey',
+      ),
+    ).toBe('k')
+    expect(
+      new URL(torznabIndexerGateway.fileUrl?.(config, 'https://indexer.test/dl/token') ?? '').searchParams.get(
+        'jackett_apikey',
+      ),
+    ).toBe('k')
+    const keyless = { ...config, credentials: {} }
+    expect(torznabIndexerGateway.fileUrl?.(keyless, 'https://indexer.test/dl/token')).toBe(
+      'https://indexer.test/dl/token',
+    )
+  })
+})

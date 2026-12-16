@@ -15,7 +15,7 @@ export async function prepareLocalDownload(deps: Deps, env: Env, userId: string,
       userId,
       resourceRef: '',
       sourceType: 'http',
-      uri: release.uri,
+      uri: (await resolveDownloadSource(deps, { sourceType: 'http', uri: release.uri })).uri,
       filename,
     })
     return { ...ticket, sourceType: 'http' as const, uri: '', filename }

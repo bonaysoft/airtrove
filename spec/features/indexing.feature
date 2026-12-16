@@ -114,3 +114,10 @@ Feature: Indexing
     When an administrator downloads it to their device from the release search
     Then the browser gets the file through Airtrove's own link, named by the name the index gives it
     And the index's link and key never reach the browser
+
+  @indexing/http-release-keyed @unit
+  Scenario: A file served by an indexer that needs its key is fetched with the key
+    Given a Torznab indexer whose links need its key, serving a release as a file
+    When the release is downloaded on a download node or to a device
+    Then the file is asked for with the indexer's key, as a torrent file from it is
+    And the key is not in the release search's results

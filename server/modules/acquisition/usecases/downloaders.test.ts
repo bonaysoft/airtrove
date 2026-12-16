@@ -161,6 +161,7 @@ function createSubmitDeps(options: {
   resolved?: ResolvedDownloadSource | null
   resolveError?: Error
   indexers?: IndexerRecord[]
+  fileUrl?: (config: unknown, uri: string) => string
 }) {
   const submit = vi.fn(async () => undefined)
   const deps = {
@@ -180,6 +181,7 @@ function createSubmitDeps(options: {
           if (options.resolveError) throw options.resolveError
           return options.resolved ?? null
         },
+        ...(options.fileUrl ? { fileUrl: options.fileUrl } : {}),
       },
     },
   }
@@ -215,6 +217,7 @@ describe('submitDownload', () => {
   it('rejects sources the downloader does not support', async () => {
     const deps = {
       downloadersRepo: { getEnabled: async () => downloader },
+      indexersRepo: { listEnabled: async () => [] },
       downloaderGateways: { agent: { supportedSourceTypes: ['magnet', 'torrent_url'], submit: vi.fn() } },
     } as never as Deps
 
@@ -242,6 +245,24 @@ describe('submitDownload', () => {
       uri: 'magnet:?xt=urn:btih:resolved',
       sourceType: 'magnet',
     })
+  })
+
+  it('fetches a file release with the key of the indexer that serves it [spec: indexing/http-release-keyed]', async () => {
+    const httpInput = { ...torrentUrlInput, sourceType: 'http' as const, uri: 'https://indexer.test/dl/song' }
+    const keyed = createSubmitDeps({ matches: true, fileUrl: (_config, uri) => `${uri}?apikey=k` })
+    await submitDownload(keyed.deps, httpInput)
+    expect(keyed.submit).toHaveBeenCalledWith(downloader.config, {
+      ...httpInput,
+      uri: 'https://indexer.test/dl/song?apikey=k',
+    })
+
+    const unmatched = createSubmitDeps({ matches: false, fileUrl: () => 'never' })
+    await submitDownload(unmatched.deps, httpInput)
+    expect(unmatched.submit).toHaveBeenCalledWith(downloader.config, httpInput)
+
+    const keyless = createSubmitDeps({ matches: true })
+    await submitDownload(keyless.deps, httpInput)
+    expect(keyless.submit).toHaveBeenCalledWith(downloader.config, httpInput)
   })
 
   it('fails when matching indexers exist but none can resolve the url', async () => {

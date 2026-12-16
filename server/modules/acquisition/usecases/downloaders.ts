@@ -142,12 +142,17 @@ export async function resolveDownloadSource(
   deps: Deps,
   input: ResolvedDownloadSource,
 ): Promise<ResolvedDownloadSource> {
-  if (input.sourceType !== 'torrent_url') return input
+  if (input.sourceType !== 'torrent_url' && input.sourceType !== 'http') return input
 
   const records = await deps.indexersRepo.listEnabled()
   const matchingIndexers = records.filter((indexer) =>
     deps.indexerGateways[indexer.kind].matchesDownloadUrl(indexer.config, input.uri),
   )
+  if (input.sourceType === 'http') {
+    const [indexer] = matchingIndexers
+    const fileUrl = indexer && deps.indexerGateways[indexer.kind].fileUrl
+    return fileUrl ? { sourceType: 'http', uri: fileUrl(indexer.config, input.uri) } : input
+  }
   if (matchingIndexers.length === 0) return input
 
   for (const indexer of matchingIndexers) {

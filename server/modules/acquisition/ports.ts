@@ -142,6 +142,7 @@ export interface IndexerGateway {
   probe(config: ConnectorConfig): Promise<void>
   matchesDownloadUrl(config: ConnectorConfig, uri: string): boolean
   resolveDownloadSource(config: ConnectorConfig, uri: string): Promise<ResolvedDownloadSource | null>
+  fileUrl?(config: ConnectorConfig, uri: string): string
 }
 
 export interface FulfilmentSearchOutcome<T> {
