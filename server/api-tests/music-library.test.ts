@@ -619,6 +619,39 @@ describe('music library', { timeout: 30_000 }, () => {
     expect((await submit()).status).toBe(201)
   })
 
+  it('retries missing portraits and legacy album covers daily [spec: music/library/retry-artwork]', async () => {
+    stubUpstreams()
+    const { member } = await archiveAlbum(await configureInstance(), [
+      'Radiohead - OK Computer [FLAC]/01 - Airbag.flac',
+    ])
+    await env.DB.prepare(`UPDATE jf_media_items SET refreshed_at = ?, details = json_set(details, '$.posterPath',
+      CASE WHEN type = 'MusicAlbum' THEN ? ELSE NULL END) WHERE type IN ('MusicArtist','MusicAlbum')`)
+      .bind(Date.now() - 86_401_000, composedAlbum.fallbackImageUrl)
+      .run()
+    const cover = 'https://p1.music.126.net/new.jpg'
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(input instanceof Request ? input.url : String(input)).pathname
+      if (path === `/api/music/artists/${ARTIST_ID}`)
+        return Response.json({
+          ...artistAnswer(ARTIST_ID, 'Radiohead', { imageUrl: ARTIST_PHOTO }),
+          imageSource: 'qqmusic',
+        })
+      if (path === `/api/music/albums/${ALBUM_ID}`)
+        return Response.json({ ...composedAlbum, imageUrl: cover, coverSource: 'netease' })
+      return new Response(null, { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const deps = createDeps(testEnv)
+    await refreshLibraryMetadata(deps, '')
+    expect(await read(member.cookie, '/api/music-library/artists')).toMatchObject({
+      items: [{ coverUrl: ARTIST_PHOTO }],
+    })
+    expect(await read(member.cookie, '/api/music-library/albums')).toMatchObject({ items: [{ coverUrl: cover }] })
+    fetch.mockClear()
+    await refreshLibraryMetadata(deps, '')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('files an album download under Music and lists it by album, artist and song [spec: music/library/artist-shows-their-photo]', async () => {
     const { musicbrainzRequests } = stubUpstreams()
     const instance = await configureInstance()

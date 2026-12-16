@@ -293,6 +293,14 @@ describe('refreshing a held album', () => {
     expect(refreshCard).toHaveBeenCalledWith(albumItem.key, {})
   })
 
+  it('saves a replacement even without new tracks [spec: music/library/refresh-unchanged-artwork]', async () => {
+    const { kind, deps, reads, refreshCard } = refreshing([])
+    const frontUrl = 'https://images.example/replacement.jpg'
+    reads.musicAlbum.mockResolvedValue({ ...details(false), media: [], coverArt: { frontUrl } })
+    await kind.refresh(deps, { ...albumItem, itemId: 'album-item', mediaKey: ALBUM_KEY, refreshedAt: 1 } as never)
+    expect(refreshCard).toHaveBeenCalledWith(albumItem.key, { details: { posterPath: frontUrl } })
+  })
+
   it('adds nothing when every listed track has its item', async () => {
     const items = [
       {

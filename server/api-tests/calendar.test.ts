@@ -104,7 +104,7 @@ async function refresh(itemIds: string[], episodes: ScheduledEpisode[], releases
         }),
       },
     },
-    { before: now, airingBefore: now },
+    { before: now, dailyBefore: now },
     10,
     itemIds,
   )

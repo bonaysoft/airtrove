@@ -3,7 +3,7 @@ import { withMusicBrainzId } from '@shared/music-external-ids'
 import type { MusicMedium, MusicReleaseSummary } from '@shared/types/metadata'
 import { z } from 'zod'
 import { type MusicDetailProvider, type MusicProvider, MusicProviderError } from '../ports'
-import { readAirMetaAnswer } from './airmeta-covers'
+import { musicArtworkCatalogs, readAirMetaAnswer } from './airmeta-covers'
 import { answersAddress, catalogNames, musicAliases, musicBrainzAliases, readsAirMeta } from './airmeta-names'
 import type { components } from './airmeta-openapi'
 import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
@@ -43,7 +43,10 @@ const detail = images.extend({
   requestedId: z.string(),
   degraded: z.boolean(),
   fallbackImageUrl: str,
-  coverSource: z.enum(['deezer', 'caa']).nullable().optional(),
+  coverSource: z
+    .enum(['deezer', 'caa', ...musicArtworkCatalogs])
+    .nullable()
+    .optional(),
 })
 const album = readsAirMeta<components['schemas']['Album']>()(
   detail.extend({
@@ -103,7 +106,7 @@ const artist = images.extend({
   endYear: num,
   genres: z.array(z.string()),
   backgroundUrl: str,
-  imageSource: z.enum(['deezer', 'fanart']).nullable(),
+  imageSource: z.enum(['deezer', 'fanart', ...musicArtworkCatalogs]).nullable(),
   biography: z.object({ summary: z.string(), url: z.string(), language: z.string() }).nullable(),
   links: z.object({ deezerId: str, wikidataId: str }),
   members: z.array(related),

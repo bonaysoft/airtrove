@@ -43,7 +43,7 @@ export async function followSeries(deps: LibraryDeps, subjectKey: string): Promi
 
 export interface RefreshWindow {
   before: number
-  airingBefore: number
+  dailyBefore: number
 }
 
 export async function refreshItemCards(
@@ -93,7 +93,7 @@ export function refreshTitleSoon(deps: LibraryDeps, mediaKey: string): void {
       const card = (await deps.itemCards.titleCards([title])).get(mediaKey)
       if (!card) return
       const now = Date.now()
-      await refreshItemCards(deps, { before: now, airingBefore: now }, 1, [card.itemId])
+      await refreshItemCards(deps, { before: now, dailyBefore: now }, 1, [card.itemId])
     } catch (error) {
       console.warn(
         JSON.stringify({
@@ -147,5 +147,5 @@ function kindOf(deps: LibraryDeps, item: DueItem) {
 function retryAt(item: DueItem, window: RefreshWindow, error: unknown): number {
   const delay = error instanceof UpstreamNotFoundError ? DAY_MS : HOUR_MS
   const airing = item.key.type === 'Series' || item.key.type === 'Episode'
-  return (airing ? window.airingBefore : window.before) + delay
+  return (airing || item.retryArtwork ? window.dailyBefore : window.before) + delay
 }

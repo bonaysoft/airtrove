@@ -182,8 +182,9 @@ export function createMusicLibraryKind(
       }
       const details = await reads.musicAlbum(deps, item.mediaKey)
       if (details.degraded) throw new MetadataIncompleteError('Complete album details are unavailable.')
-      await alignAlbum(deps, item.mediaKey, await albumOf(deps, item.mediaKey, details))
-      await deps.libraryCatalog.refreshCard(item.key, {})
+      const album = await albumOf(deps, item.mediaKey, details)
+      await alignAlbum(deps, item.mediaKey, album)
+      await deps.libraryCatalog.refreshCard(item.key, album.coverUrl ? { details: { posterPath: album.coverUrl } } : {})
     },
 
     album: albumOf,

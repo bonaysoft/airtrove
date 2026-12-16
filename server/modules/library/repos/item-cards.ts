@@ -112,25 +112,29 @@ export function createItemCardsRepo(db: Db): ItemCardsRepo {
       return cards
     },
 
-    async listDue({ before, airingBefore, itemIds }, limit) {
+    async listDue({ before, dailyBefore, itemIds }, limit) {
       const work = and(inArray(jfMediaItems.type, [...WORKS]), isNull(jfMediaItems.parentId))
       const heldEpisode = and(
         eq(jfMediaItems.type, 'Episode'),
         isNotNull(jfMediaItems.addedAt),
         isNotNull(jfMediaItems.parentIndexNumber),
       )
+      const poster = sql`json_extract(${jfMediaItems.details}, '$.posterPath')`
+      const retryArtwork = sql<number>`(${jfMediaItems.type} in ('MusicArtist', 'MusicAlbum') and
+        (${poster} is null or ${poster} like 'https://coverartarchive.org/%'))`
       const due = or(
+        and(retryArtwork, lt(jfMediaItems.refreshedAt, dailyBefore)),
         isNull(jfMediaItems.refreshedAt),
         lt(jfMediaItems.refreshedAt, before),
         and(
           eq(jfMediaItems.type, 'Series'),
           eq(jfMediaItems.status, 'Continuing'),
-          lt(jfMediaItems.refreshedAt, airingBefore),
+          lt(jfMediaItems.refreshedAt, dailyBefore),
         ),
         and(
           eq(jfMediaItems.type, 'Episode'),
           eq(series.status, 'Continuing'),
-          lt(jfMediaItems.refreshedAt, airingBefore),
+          lt(jfMediaItems.refreshedAt, dailyBefore),
         ),
       ) as SQL
       const rows = await db
@@ -140,6 +144,7 @@ export function createItemCardsRepo(db: Db): ItemCardsRepo {
           refreshedAt: jfMediaItems.refreshedAt,
           season: jfMediaItems.parentIndexNumber,
           episode: jfMediaItems.indexNumber,
+          retryArtwork,
           workId: workIdOf,
           seriesTmdbId: externalIdOf(series.id, PROVIDERS.tmdbTv),
         })
@@ -173,10 +178,24 @@ export function createItemCardsRepo(db: Db): ItemCardsRepo {
           return [{ ...base, key: seriesKey(tmdbId), mediaKey: buildTmdbMediaKey('tv', tmdbId) }]
         }
         if (provider === PROVIDERS.airmetaArtist) {
-          return [{ ...base, key: artistKey(externalId), mediaKey: airMetaKey('artist', externalId) }]
+          return [
+            {
+              ...base,
+              retryArtwork: Boolean(row.retryArtwork),
+              key: artistKey(externalId),
+              mediaKey: airMetaKey('artist', externalId),
+            },
+          ]
         }
         if (provider === PROVIDERS.airmetaAlbum) {
-          return [{ ...base, key: albumKey(externalId), mediaKey: airMetaKey('album', externalId) }]
+          return [
+            {
+              ...base,
+              retryArtwork: Boolean(row.retryArtwork),
+              key: albumKey(externalId),
+              mediaKey: airMetaKey('album', externalId),
+            },
+          ]
         }
         const book = bookOfExternalId({ provider, externalId }) ?? legacyBookOfExternalId({ provider, externalId })
         if (!book) return []

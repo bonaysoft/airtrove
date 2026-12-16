@@ -362,7 +362,7 @@ describe('metadata preferences', () => {
     const now = new Date('2026-12-02T12:00:00.000Z')
     await expect(refreshLibraryMetadata(deps, 'secret', now)).resolves.toEqual({ refreshed: 0, failed: 0 })
     expect(itemCards.listDue).toHaveBeenCalledWith(
-      { before: Date.parse('2026-12-01T12:00:00.000Z'), airingBefore: Date.parse('2026-12-01T12:00:00.000Z') },
+      { before: Date.parse('2026-12-01T12:00:00.000Z'), dailyBefore: Date.parse('2026-12-01T12:00:00.000Z') },
       40,
     )
     expect(await siteSettings.get('metadata_preferences')).toMatchObject({
@@ -394,7 +394,7 @@ describe('metadata preferences', () => {
     const now = new Date('2026-12-02T12:00:00.000Z')
     await refreshLibraryMetadata(deps, 'secret', now)
     expect(itemCards.listDue).toHaveBeenCalledWith(
-      { before: Date.parse('2026-11-02T12:00:00.000Z'), airingBefore: Date.parse('2026-12-01T12:00:00.000Z') },
+      { before: Date.parse('2026-11-02T12:00:00.000Z'), dailyBefore: Date.parse('2026-12-01T12:00:00.000Z') },
       40,
     )
   })
@@ -598,7 +598,7 @@ describe('metadata preferences', () => {
     expect(result).toMatchObject({ kind: 'accepted', run: { status: 'queued', trigger: 'manual', queuedAt: now } })
     expect((await getMetadataPreferences(deps)).refreshRequestedAt).toBe(new Date(now).toISOString())
     await refreshLibraryMetadata(deps, 'secret', new Date(now + 1))
-    expect(itemCards.listDue).toHaveBeenCalledWith({ before: now, airingBefore: now }, 40)
+    expect(itemCards.listDue).toHaveBeenCalledWith({ before: now, dailyBefore: now }, 40)
   })
 
   it("keeps each member's own display language, and clears it back to the instance's", async () => {

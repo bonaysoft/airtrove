@@ -1,3 +1,4 @@
+import { artistProfile } from '@server/test-support/airmeta-artist'
 import { describe, expect, it, vi } from 'vitest'
 import { createAirMetaMusicDetail } from './airmeta-music-detail'
 
@@ -25,6 +26,45 @@ function fixture(body: unknown) {
 }
 
 describe('AirMeta music detail', () => {
+  it.each([
+    'netease',
+    'qqmusic',
+    'kugou',
+    'kuwo',
+  ])('reads %s artwork by stable ID [spec: music/library/catalog-artwork]', async (source) => {
+    const imageUrl = 'https://images.example/art.jpg'
+    const artist = fixture({ ...artistProfile(mbid, 'Artist', imageUrl), ...detail, imageUrl, imageSource: source })
+    const album = fixture({
+      ...detail,
+      imageUrl,
+      coverSource: source,
+      disambiguation: null,
+      genres: [],
+      releaseGroup: null,
+      title: 'Album',
+      aliases: [],
+      artist: 'Artist',
+      artists: [],
+      firstReleaseDate: '2001',
+      primaryType: null,
+      secondaryTypes: [],
+      preferredRelease: null,
+      editions: [],
+      backImageUrl: null,
+      discs: [],
+      tracks: [],
+    })
+    await expect(artist.provider.artist(id, 'zh-CN')).resolves.toMatchObject({
+      id: canonical,
+      photoUrl: imageUrl,
+      imageSource: source,
+    })
+    await expect(album.provider.album(id)).resolves.toMatchObject({
+      albumId: canonical,
+      coverArt: { frontUrl: imageUrl },
+    })
+  })
+
   it('reads the album and maps its preferred edition, covers, discs and tracks', async () => {
     const { provider, fetch } = fixture({
       ...detail,

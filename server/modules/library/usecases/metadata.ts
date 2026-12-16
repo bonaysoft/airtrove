@@ -93,7 +93,7 @@ export async function refreshLibraryMetadata(
     Math.max(now.getTime() - REFRESH_INTERVAL_MS[interval], requested)
   const { refreshed, failed, due } = await refreshItemCards(
     deps,
-    { before: notBefore(preferences.refreshInterval), airingBefore: notBefore('daily') },
+    { before: notBefore(preferences.refreshInterval), dailyBefore: notBefore('daily') },
     REFRESH_BATCH_LIMIT,
   )
   if (due < REFRESH_BATCH_LIMIT && failed === 0 && refreshed === due) {

@@ -70,3 +70,23 @@ Feature: Music library
     When Airtrove reads it from AirMeta and a member's page shows it
     Then the page loads the cover from AirMeta, which keeps it at Cloudflare's edge, instead of following the archive's redirects
     And a cover on any other site, or an archive address that names no image, loads from where it is
+
+  @music/library/catalog-artwork @unit
+  Scenario: An artist and their releases show artwork from a matched music catalog
+    Given AirMeta supplies a portrait and album covers from NetEase, QQ Music, Kugou or Kuwo
+    When a listener opens the artist, discography or album
+    Then each shows the supplied artwork and keeps its AirMeta identity
+
+  @music/library/refresh-unchanged-artwork @unit
+  Scenario: A better cover reaches the library even when every track stays in place
+    Given a held album with an old cover link that no longer works
+    When the regular metadata refresh receives a replacement cover with the same tracks
+    Then the library keeps the new cover on that album
+    And an incomplete answer never erases the previous cover
+
+  @music/library/retry-artwork @api
+  Scenario: A library picks up late artwork without a manual rescan
+    Given a held artist without a photo and an album with a direct Cover Art Archive link
+    When a day has passed and background maintenance runs
+    Then the library can pick up their new artwork before the normal refresh interval
+    And a second run that day leaves the updated artwork alone

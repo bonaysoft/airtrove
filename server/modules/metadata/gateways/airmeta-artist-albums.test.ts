@@ -92,6 +92,18 @@ const discography: components['schemas']['ArtistAlbums'] = {
 const unidentified = { ...discography.items[1], releaseGroup: null, airmetaId: null, title: 'Not identified yet' }
 
 describe('AirMeta artist albums', () => {
+  it.each([
+    'netease',
+    'qqmusic',
+    'kugou',
+    'kuwo',
+  ])('reads %s covers [spec: music/library/catalog-artwork]', async (coverSource) => {
+    const release = { ...discography.items[0], coverSource, deezer: null }
+    const fetch = async () => Response.json({ ...discography, items: [release] })
+    const result = await createAirMetaArtistAlbums(origin, fetch).read(artistId)
+    expect(result.albums).toMatchObject([{ albumId: release.airmetaId, coverArt: { frontUrl: release.imageUrl } }])
+  })
+
   it("reads an artist's whole discography with each release's kind, listens and cover in one request [spec: music/artists/discography]", async () => {
     const fetch = vi.fn(async () => Response.json({ ...discography, items: [...discography.items, unidentified] }))
     const result = await createAirMetaArtistAlbums(origin, fetch).read(artistId)

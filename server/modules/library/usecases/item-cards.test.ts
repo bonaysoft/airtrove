@@ -6,14 +6,14 @@ import { memoryItemCards } from '@server/test-support/item-cards'
 import { testMediaKinds } from '@server/test-support/media-kinds'
 import { memoryMemberState } from '@server/test-support/memory-music'
 import { describe, expect, it, vi } from 'vitest'
-import { bookKey, type CatalogKey, movieKey } from '../domain/item-keys'
+import { artistKey, bookKey, type CatalogKey, movieKey } from '../domain/item-keys'
 import type { DueItem, UnreferencedItem } from '../ports'
 import { createMemoryLibraryCatalog } from '../testing'
 import type { LibraryDeps as Deps } from './deps'
 import { describeTitleSoon, listUnneededWorks, refreshItemCards, refreshTitleSoon, removeWorks } from './item-refresh'
 import { titleCard, titleCards } from './title-cards'
 
-const window = { before: 1_000, airingBefore: 2_000 }
+const window = { before: 1_000, dailyBefore: 2_000 }
 
 function depsWith(overrides: Record<string, unknown> = {}) {
   const jobs: Array<() => Promise<void>> = []
@@ -79,6 +79,18 @@ describe('cards on items', () => {
 })
 
 describe('the card refresher', () => {
+  it('backs off a failed portrait read against the daily cutoff', async () => {
+    const id = '01a27b53-b461-7caa-a89c-92572d2c3d23'
+    const artist = vi.fn(async () => ({ photoUrl: null, degraded: true }))
+    const { deps, itemCards } = depsWith({ musicDetail: { artist } })
+    itemCards.listDue.mockResolvedValueOnce([
+      { itemId: 'artist', key: artistKey(id), mediaKey: `airmeta:artist:${id}`, refreshedAt: null, retryArtwork: true },
+    ])
+    await expect(refreshItemCards(deps, window, 10)).resolves.toEqual({ refreshed: 0, failed: 1, due: 1 })
+    expect(artist).toHaveBeenCalledOnce()
+    expect(itemCards.deferRefresh).toHaveBeenCalledWith('artist', window.dailyBefore + 3_600_000)
+  })
+
   it('puts a work the source does not have off for a day', async () => {
     const { deps, itemCards, mediaProvider } = depsWith()
     itemCards.listDue.mockResolvedValueOnce([

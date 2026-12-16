@@ -1,3 +1,5 @@
+export const musicArtworkCatalogs = ['netease', 'qqmusic', 'kugou', 'kuwo'] as const
+
 const ARCHIVE = 'https://coverartarchive.org/'
 const SIZE = '(-(250|500|1200))?'
 const MBID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'

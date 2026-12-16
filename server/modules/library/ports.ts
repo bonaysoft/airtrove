@@ -593,6 +593,7 @@ export interface TitleCardRecord {
 }
 
 export interface DueItem {
+  retryArtwork?: boolean
   itemId: string
   key: CatalogKey
   mediaKey: string
@@ -632,7 +633,7 @@ export interface ItemCardsRepo {
   titleCards(titles: ReadonlyArray<{ kind: 'movie' | 'tv'; tmdbId: number }>): Promise<Map<string, TitleCardRecord>>
   bookCards(mediaKeys: readonly string[]): Promise<Map<string, BookCardRecord>>
   listDue(
-    filter: { before: number; airingBefore: number; itemIds?: readonly string[] },
+    filter: { before: number; dailyBefore: number; itemIds?: readonly string[] },
     limit: number,
   ): Promise<DueItem[]>
   deferRefresh(itemId: string, refreshedAt: number): Promise<void>

@@ -361,7 +361,7 @@ export interface MusicArtistDetails {
   backgroundUrl: string | null
   requestedId?: string
   degraded?: boolean
-  imageSource?: 'deezer' | 'fanart' | null
+  imageSource?: 'deezer' | 'fanart' | 'netease' | 'qqmusic' | 'kugou' | 'kuwo' | null
   sourceLinks?: { deezerId: string | null; wikidataId: string | null }
   similarArtists?: {
     id: string | null

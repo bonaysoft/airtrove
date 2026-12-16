@@ -2,7 +2,7 @@ import { airMetaKey } from '@shared/media-key'
 import { z } from 'zod'
 import type { ArtistAlbumsProvider } from '../ports'
 import { MusicProviderError } from '../ports'
-import { readAirMetaAnswer } from './airmeta-covers'
+import { musicArtworkCatalogs, readAirMetaAnswer } from './airmeta-covers'
 import { answersAddress, musicBrainzAliases, namesWithAliases, readsAirMeta } from './airmeta-names'
 import type { components } from './airmeta-openapi'
 import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
@@ -33,7 +33,7 @@ const discography = readsAirMeta<components['schemas']['ArtistAlbums']>()(
           imageUrl: nullableUrl,
           thumbnailUrl: nullableUrl,
           fallbackImageUrl: nullableUrl,
-          coverSource: z.literal('deezer').nullable(),
+          coverSource: z.enum(['deezer', ...musicArtworkCatalogs]).nullable(),
           deezer: z.object({ albumId: z.string() }).nullable(),
         }),
       )
