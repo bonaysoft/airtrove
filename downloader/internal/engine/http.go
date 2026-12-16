@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const defaultHTTPFileName = "download"
@@ -202,18 +203,49 @@ func httpURL(raw string) (*url.URL, error) {
 	return parsed, nil
 }
 
+// [spec: downloads/nodes/web-download-name-fits]
 func fileNameFor(resp *http.Response, source *url.URL) string {
 	if name := dispositionName(resp); name != "" {
-		return name
+		return fitFileName(name)
 	}
 	final := source
 	if resp.Request != nil && resp.Request.URL != nil {
 		final = resp.Request.URL
 	}
-	if name := safeFileName(path.Base(final.Path)); name != "" {
+	if name := safeFileName(path.Base(final.Path)); name != "" && len(name) <= linuxMaxFileNameBytes {
 		return name
 	}
-	return defaultHTTPFileName
+	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	return defaultHTTPFileName + contentExtensions[mediaType]
+}
+
+const linuxMaxFileNameBytes = 255
+
+var contentExtensions = map[string]string{
+	"audio/flac":           ".flac",
+	"audio/x-flac":         ".flac",
+	"audio/mpeg":           ".mp3",
+	"audio/mp4":            ".m4a",
+	"audio/x-m4a":          ".m4a",
+	"audio/ogg":            ".ogg",
+	"audio/wav":            ".wav",
+	"audio/x-wav":          ".wav",
+	"video/mp4":            ".mp4",
+	"video/x-matroska":     ".mkv",
+	"application/epub+zip": ".epub",
+	"application/pdf":      ".pdf",
+}
+
+func fitFileName(name string) string {
+	if len(name) <= linuxMaxFileNameBytes {
+		return name
+	}
+	ext := filepath.Ext(name)
+	cut := linuxMaxFileNameBytes - len(ext)
+	for cut > 0 && !utf8.RuneStart(name[cut]) {
+		cut--
+	}
+	return name[:cut] + ext
 }
 
 // [spec: downloads/nodes/web-download-named-by-its-link]

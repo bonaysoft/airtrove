@@ -5,10 +5,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func servePayload(t *testing.T, payload []byte, headers map[string]string) (*httptest.Server, *[]string) {
@@ -94,6 +96,69 @@ func TestHTTPKeepsTheNameARedirectGives(t *testing.T) {
 	}
 	if res.Files[0].Path != filepath.Join(dir, "王野 - 亲爱的.mp3") {
 		t.Fatalf("path = %s", res.Files[0].Path)
+	}
+}
+
+// [spec: downloads/nodes/web-download-name-fits]
+func TestHTTPSavesALinkWhoseTokenIsNoFileName(t *testing.T) {
+	server, _ := servePayload(t, []byte("flac"), map[string]string{
+		"Content-Type":        "audio/flac",
+		"Content-Disposition": `attachment; filename*=UTF-8''%E7%88%B1%E7%8E%B0%E5%9C%A8%E7%9A%84%E6%88%91%20(%E5%9B%BD).flac`,
+	})
+	dir := t.TempDir()
+	res, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{
+		SourceType: "http", URI: server.URL + "/dl/" + strings.Repeat("zRZta-ZmQMI26JMZ.", 40), Dir: dir,
+	}, Callbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Files[0].Path != filepath.Join(dir, "download.flac") {
+		t.Fatalf("path = %s", res.Files[0].Path)
+	}
+}
+
+// [spec: downloads/nodes/web-download-name-fits]
+func TestHTTPShortensALongNameKeepingItsFormat(t *testing.T) {
+	title := strings.Repeat("亲爱的你怎么不在我身边", 10)
+	server, _ := servePayload(t, []byte("flac"), map[string]string{
+		"Content-Disposition": `attachment; filename*=UTF-8''` + url.PathEscape(title+".flac"),
+	})
+	dir := t.TempDir()
+	res, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{
+		SourceType: "http", URI: server.URL + "/dl/token", Dir: dir,
+	}, Callbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Base(res.Files[0].Path)
+	if len(name) > 255 || !strings.HasSuffix(name, ".flac") || !strings.HasPrefix(title, strings.TrimSuffix(name, ".flac")) || !utf8.ValidString(name) {
+		t.Fatalf("name = %q (%d bytes)", name, len(name))
+	}
+}
+
+// [spec: downloads/nodes/web-download-name-fits]
+func TestHTTPKeepsANameThatJustFits(t *testing.T) {
+	fits := strings.Repeat("a", 250) + ".flac"
+	for _, tc := range []struct{ uri, disposition, want string }{
+		{uri: "/dl/" + fits, want: fits},
+		{uri: "/dl/a" + fits, want: "download.flac"},
+		{uri: "/dl/token", disposition: `attachment; filename="` + fits + `"`, want: fits},
+	} {
+		headers := map[string]string{"Content-Type": "audio/flac"}
+		if tc.disposition != "" {
+			headers["Content-Disposition"] = tc.disposition
+		}
+		server, _ := servePayload(t, []byte("flac"), headers)
+		dir := t.TempDir()
+		res, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{
+			SourceType: "http", URI: server.URL + tc.uri, Dir: dir,
+		}, Callbacks{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := filepath.Base(res.Files[0].Path); got != tc.want {
+			t.Fatalf("%s: name = %q", tc.uri, got)
+		}
 	}
 }
 

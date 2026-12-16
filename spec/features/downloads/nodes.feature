@@ -75,3 +75,10 @@ Feature: Download nodes
     When a node downloads it
     Then the file it holds has the name and format the link gave, such as the song's name with the audio's own format
     And the CDN's path and extension do not become the file's name
+
+  @downloads/nodes/web-download-name-fits @unit
+  Scenario: A web download is saved under a name the disk accepts, however long its link or title
+    Given a web download whose link ends in a token longer than a file name may be, and whose own name cannot be read
+    When a node downloads it
+    Then the file is saved, under a short name with the format its content type gives
+    And a name the link gives that is longer than a file name may be is shortened, keeping its format
