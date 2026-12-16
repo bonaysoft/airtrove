@@ -111,8 +111,34 @@ describe('cover collage [spec: playlists/collage-cover]', () => {
     expect(warn.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
       { event: 'playlist_cover.collage_unavailable', reason: 'no-binding' },
       { event: 'playlist_cover.collage_unavailable', reason: 'images-error', code: 9422, error: 'Error: quota' },
+      { event: 'playlist_cover.cover_unreadable', source: 'https://c/x', error: 'HTTP 404' },
       { event: 'playlist_cover.collage_unavailable', reason: 'no-cover-readable' },
     ])
+  })
+
+  it('reads a NetEase cover at the size of a cell, as NetEase serves it, and leaves out a cover too large to draw', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const netease = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('n'))
+    const binding = recordingImages()
+    const collage = createCoverCollage({
+      images: binding.images,
+      origin: undefined,
+      fetchFn: covers({ 'https://c/huge': 'x'.repeat(1024 * 1024 + 1), 'https://c/1': '1' }),
+    })
+
+    await collage.compose(['http://p1.music.126.net/a.jpg', 'https://c/huge', 'https://c/1'])
+    await binding.settled()
+
+    const [url, init] = netease.mock.calls[0] ?? []
+    expect(String(url)).toBe('https://p1.music.126.net/a.jpg?param=300y300')
+    expect(init?.headers).toMatchObject({ Referer: 'https://music.163.com/' })
+    expect(init?.signal).toBeInstanceOf(AbortSignal)
+    expect(binding.drawn[0]?.draws.map(({ image }) => image.input)).toEqual(['n', '1', 'n', '1'])
+    expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toEqual({
+      event: 'playlist_cover.cover_unreadable',
+      source: 'https://c/huge',
+      error: 'over 1048576 bytes',
+    })
   })
 
   it('serves a collage at an address that changes with its covers, under the instance origin', async () => {

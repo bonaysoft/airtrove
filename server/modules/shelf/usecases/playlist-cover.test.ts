@@ -51,6 +51,7 @@ describe('playlist collage [spec: playlists/collage-cover]', () => {
         entry('b', null),
         entry('c', 'https://p1.music.126.net/a.jpg'),
         entry('d', '/poster.jpg'),
+        entry('book', '/api/book-covers/douban?url=x'),
         entry('e', 'https://p1.music.126.net/e.jpg'),
         entry('f', 'https://p1.music.126.net/f.jpg'),
         entry('g', 'https://p1.music.126.net/g.jpg'),

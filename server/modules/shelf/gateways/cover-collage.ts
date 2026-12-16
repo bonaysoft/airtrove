@@ -1,3 +1,4 @@
+import { fetchNeteaseCoverBytes, isNeteaseCoverUrl, readResponseBytes } from '@server/modules/library'
 import type { CoverCollage } from '../ports'
 
 const SIDE = 600
@@ -8,6 +9,10 @@ const CELLS = [
   { left: 0, top: CELL },
   { left: CELL, top: CELL },
 ]
+
+const COVER_BYTES = 1024 * 1024
+const COVER_TIMEOUT_MS = 5000
+const NETEASE_COVER_DIMENSIONS = [CELL, 200, 130]
 
 export const PLAYLIST_COVERS_PATH = '/api/playlist-covers'
 
@@ -53,8 +58,32 @@ export function createCoverCollage(input: {
 }
 
 async function read(fetchFn: typeof fetch, source: string): Promise<ArrayBuffer | null> {
-  const response = await fetchFn(source)
-  return response.ok ? response.arrayBuffer() : null
+  const signal = AbortSignal.timeout(COVER_TIMEOUT_MS)
+  try {
+    if (isNeteaseCoverUrl(source)) {
+      return buffer(
+        await fetchNeteaseCoverBytes(source, { dimensions: NETEASE_COVER_DIMENSIONS, maxBytes: COVER_BYTES, signal }),
+      )
+    }
+    const response = await fetchFn(source, { signal })
+    if (!response.ok) {
+      await response.body?.cancel()
+      return unreadable(source, `HTTP ${response.status}`)
+    }
+    const bytes = await readResponseBytes(response, COVER_BYTES)
+    return bytes ? buffer(bytes) : unreadable(source, `over ${COVER_BYTES} bytes`)
+  } catch (error) {
+    return unreadable(source, String(error))
+  }
+}
+
+function buffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+}
+
+function unreadable(source: string, error: string): null {
+  console.warn(JSON.stringify({ event: 'playlist_cover.cover_unreadable', source, error }))
+  return null
 }
 
 function stream(bytes: ArrayBuffer): ReadableStream<Uint8Array> {

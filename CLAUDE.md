@@ -99,8 +99,9 @@ TMDB and fanart.tv stay on while a connection is available.
 Sources that need no credentials stay on while available unless they change what titles show.
 Bangumi starts off. Douban Book starts on when available. Both have switches.
 Image URLs in metadata answers, such as TMDB images,
-Cover Art Archive artwork and Open Library covers, need no separate declaration. Declare
-services Airtrove’s server fetches itself, such as the Douban cover proxy.
+Cover Art Archive artwork and Open Library covers, need no separate declaration, whether a
+browser loads them or Airtrove's server reads them as stored, as for a playlist collage. Declare a
+service Airtrove's server calls to reach another host, such as the Douban cover proxy.
 Before code reads a new one:
 
 1. Add its provider id to `MetadataProviderId` and map it in `METADATA_PROVIDER_SOURCES`

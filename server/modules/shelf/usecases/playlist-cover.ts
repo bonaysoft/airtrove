@@ -2,10 +2,12 @@ import { type CatalogEntry, imageUrl } from '@server/modules/library'
 import type { ShelfDeps } from './deps'
 
 export const COLLAGE_CELLS = 4
+const AIRTROVE_PATH = '/api/'
 
 export function collageSources(entries: readonly { item: CatalogEntry }[]): string[] {
   const sources: string[] = []
   for (const { item } of entries) {
+    if (item.posterPath?.startsWith(AIRTROVE_PATH)) continue
     const url = imageUrl(item.posterPath, 'w342')
     if (url && !sources.includes(url)) sources.push(url)
     if (sources.length === COLLAGE_CELLS) break

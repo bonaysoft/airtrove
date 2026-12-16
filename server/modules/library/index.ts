@@ -22,6 +22,7 @@ export {
 export { type LibraryResourceIdentity, toLibraryResource } from './domain/library-resource'
 export { isAnimation } from './domain/library-title'
 export { type AlbumTrack, placeAudioFile, placeTaggedAudio } from './domain/music-file'
+export { fetchNeteaseCoverBytes, isNeteaseCoverUrl, readResponseBytes } from './gateways/cover-bytes'
 export { bookLibraryLinks } from './http/book-library'
 export { playTicketSecret } from './http/media-files'
 export { musicLibraryLinks } from './http/music-library'
