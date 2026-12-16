@@ -78,7 +78,7 @@ export function PlaylistsPage() {
             ? Array.from({ length: 3 }, (_, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: placeholders have no identity
                 <div key={index}>
-                  <Skeleton className="aspect-video w-full rounded-[10px] bg-glass" />
+                  <Skeleton className="aspect-square w-full rounded-[10px] bg-glass" />
                   <Skeleton className="mt-2.5 h-4 w-1/2 bg-glass" />
                 </div>
               ))
