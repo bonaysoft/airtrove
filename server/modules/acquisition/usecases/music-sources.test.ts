@@ -9,6 +9,7 @@ import {
   deleteMusicSource,
   listMusicSourcePlatforms,
   listMusicSources,
+  recordMusicSourceAnswer,
   refreshMusicSourceAvailability,
   updateMusicSource,
 } from './music-sources'
@@ -276,5 +277,59 @@ describe('instance-wide availability [spec: music/get/source-availability]', () 
       expect.objectContaining({ status: 'reauth_required', healthMessage: expect.stringContaining('Sign in') }),
       expect.any(Number),
     )
+  })
+})
+
+describe('account refusals [spec: music/get/qq-music-source]', () => {
+  const refused = (accountRefusal: string, reason: 'membership_required' | 'region_restricted') => ({
+    status: 'unavailable' as const,
+    reason,
+    providerCode: '104003',
+    providerDetails: { sessionAccepted: true, accountRefusal },
+  })
+
+  it('shows on the source that the service refuses the account, and keeps it through a connection check', async () => {
+    const f = fixture(await sourceRecord(), {
+      checkTrackAvailability: async () => ({
+        results: new Map([
+          ['remote-t1', refused('membership', 'membership_required')],
+          ['remote-t2', refused('region', 'region_restricted')],
+        ]),
+        interrupted: null,
+      }),
+    })
+    await refreshMusicSourceAvailability(f.deps, env, 'netease')
+    expect(f.update).toHaveBeenCalledExactlyOnceWith(
+      'source-1',
+      { healthMessage: expect.stringContaining('even free ones'), healthCheckedAt: expect.any(Number) },
+      expect.any(Number),
+    )
+
+    const noted = fixture(await sourceRecord({ healthMessage: f.update.mock.calls[0]?.[1].healthMessage }))
+    expect(await checkMusicSourceHealth(noted.deps, env, 'source-1')).toMatchObject({
+      status: 'connected',
+      message: expect.stringContaining('even free ones'),
+    })
+  })
+
+  it('says the account lacks a membership unless a wider refusal or an expiry already explains it', async () => {
+    const f = fixture(await sourceRecord())
+    await recordMusicSourceAnswer(f.deps, await sourceRecord(), refused('membership', 'membership_required'))
+    expect(f.update).toHaveBeenCalledExactlyOnceWith(
+      'source-1',
+      { healthMessage: expect.stringContaining('no membership'), healthCheckedAt: expect.any(Number) },
+      expect.any(Number),
+    )
+    const shown = f.update.mock.calls[0]?.[1].healthMessage ?? null
+    f.update.mockClear()
+    for (const healthMessage of [shown, 'The music source membership has expired. Renew it to fetch member tracks.']) {
+      await recordMusicSourceAnswer(
+        f.deps,
+        await sourceRecord({ healthMessage }),
+        refused('membership', 'membership_required'),
+      )
+    }
+    await recordMusicSourceAnswer(f.deps, await sourceRecord(), { ...refused('other', 'membership_required') })
+    expect(f.update).not.toHaveBeenCalled()
   })
 })

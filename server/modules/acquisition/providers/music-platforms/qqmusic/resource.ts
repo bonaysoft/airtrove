@@ -1,11 +1,14 @@
 import type { MusicDownloadQuality } from '@shared/types/acquisition'
 import { z } from 'zod'
 import {
+  type MusicAvailabilityProviderDetails,
   MusicResourceUnavailableError,
   type MusicTrackAvailabilityCheckResult,
   type ResolvedMusicResource,
 } from '../../../ports'
 import { type QqMusicCredentials, qqMusicCall, qqMusicUnavailable, signedOut, songMid } from './client'
+
+const NO_PERMISSION = 104003
 
 const FILES = {
   standard: { prefix: 'M500', extension: 'mp3', contentType: 'audio/mpeg', size: 'size_128mp3' },
@@ -25,9 +28,11 @@ const songDetail = z.object({
       size_flac: size,
       size_hires: size.optional(),
     }),
+    pay: z.object({ pay_play: z.number().int(), pay_month: z.number().int() }).partial().optional(),
   }),
 })
 const playback = z.object({
+  uin: z.union([z.string(), z.number()]).optional(),
   sip: z.array(z.string()),
   midurlinfo: z.array(
     z.object({
@@ -81,7 +86,7 @@ export async function resolveQqMusicTrack(
     throw qqMusicUnavailable('trial_only', 'QQ Music did not authorize the complete song.')
   }
   if (!item?.purl || item.result !== 0) {
-    throw qqMusicUnavailable('provider_unavailable', 'QQ Music did not authorize the complete song.', item?.result)
+    throw refusal(account, item?.result, answer.data.uin, details.data.track_info.pay)
   }
   const audioUrl = answer.data.sip
     .flatMap((base) => {
@@ -99,6 +104,42 @@ export async function resolveQqMusicTrack(
     contentType: format.contentType,
     contentLength: expectedSize,
   }
+}
+
+function refusal(
+  account: QqMusicCredentials,
+  code: number | undefined,
+  answeredUin: string | number | undefined,
+  pay: { pay_play?: number; pay_month?: number } | undefined,
+): MusicResourceUnavailableError {
+  if (code !== NO_PERMISSION) {
+    return qqMusicUnavailable('provider_unavailable', 'QQ Music did not authorize the complete song.', code)
+  }
+  const sessionAccepted = String(answeredUin ?? '').replace(/^o?0*/, '') === account.musicId
+  const paid = pay?.pay_play === 1 || pay?.pay_month === 1
+  const details: MusicAvailabilityProviderDetails = { sessionAccepted, paid }
+  if (!sessionAccepted) {
+    return qqMusicUnavailable(
+      'provider_unavailable',
+      'QQ Music did not accept the account session for playback.',
+      code,
+      details,
+    )
+  }
+  if (paid) {
+    return qqMusicUnavailable(
+      'membership_required',
+      'QQ Music refuses this paid song to an account without a membership, at every quality.',
+      code,
+      { ...details, accountRefusal: 'membership' },
+    )
+  }
+  return qqMusicUnavailable(
+    'region_restricted',
+    "QQ Music refuses even its free songs to the account from this server's network.",
+    code,
+    { ...details, accountRefusal: 'region' },
+  )
 }
 
 function qqMusicAudioUrl(path: string, base: string): URL | null {

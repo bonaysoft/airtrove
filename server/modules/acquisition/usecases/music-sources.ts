@@ -22,6 +22,11 @@ export const MUSIC_AVAILABILITY_TTL_MS = 6 * 60 * 60 * 1000
 const MUSIC_AVAILABILITY_CHECK_PAGE_SIZE = 500
 const SIGN_IN_LOST = 'The sign-in no longer works. Sign in to the account again.'
 const MEMBERSHIP_EXPIRED = 'The music source membership has expired. Renew it to fetch member tracks.'
+const ACCOUNT_REFUSALS: Record<string, string> = {
+  membership:
+    'The account has no membership, so the service refuses its paid songs at every quality. Other sources fetch them.',
+  region: "The service refuses to play songs, even free ones, to this server's network, so this source fetches none.",
+}
 
 export interface OpenMusicSource {
   source: MusicSourceRecord
@@ -77,6 +82,8 @@ export async function checkMusicSourceHealth(deps: Deps, env: Env, id: string): 
       if (await opened.session.membershipExpired?.()) {
         status = 'error'
         message = MEMBERSHIP_EXPIRED
+      } else if (isAccountRefusal(source.healthMessage)) {
+        message = source.healthMessage
       }
     }
   } catch (error) {
@@ -148,7 +155,28 @@ export async function recordMusicSourceAnswer(
       { status: 'error', healthMessage: MEMBERSHIP_EXPIRED, healthCheckedAt: now },
       now,
     )
+  } else {
+    await noteAccountRefusal(deps, source, source.healthMessage, availability)
   }
+}
+
+async function noteAccountRefusal(
+  deps: Deps,
+  source: MusicSourceRecord,
+  current: string | null,
+  availability: Pick<MusicTrackAvailabilityResult, 'providerDetails'>,
+): Promise<string | null> {
+  const kind = availability.providerDetails.accountRefusal
+  const refusal = typeof kind === 'string' ? ACCOUNT_REFUSALS[kind] : undefined
+  if (!refusal || current === refusal || current === ACCOUNT_REFUSALS.region) return current
+  if (kind === 'membership' && current === MEMBERSHIP_EXPIRED) return current
+  const now = Date.now()
+  await deps.musicSourcesRepo.update(source.id, { healthMessage: refusal, healthCheckedAt: now }, now)
+  return refusal
+}
+
+function isAccountRefusal(message: string | null): message is string {
+  return message !== null && Object.values(ACCOUNT_REFUSALS).includes(message)
 }
 
 export async function refreshMusicSourceAvailability(deps: Deps, env: Env, platform: string): Promise<void> {
@@ -158,6 +186,7 @@ export async function refreshMusicSourceAvailability(deps: Deps, env: Env, platf
   const staleBefore = Date.now() - MUSIC_AVAILABILITY_TTL_MS
   let checkedTracks = 0
   let membershipReported = source.healthMessage === MEMBERSHIP_EXPIRED
+  let healthMessage = source.healthMessage
   let after: string | null = null
   while (true) {
     const listed = await deps.listedSongsRepo.listListed(source.platform, after, MUSIC_AVAILABILITY_CHECK_PAGE_SIZE)
@@ -193,6 +222,10 @@ export async function refreshMusicSourceAvailability(deps: Deps, env: Env, platf
         await recordMusicSourceAnswer(deps, source, expired)
         membershipReported = true
       }
+    }
+    for (const kind of ['region', 'membership']) {
+      const refused = [...result.results.values()].find((answer) => answer.providerDetails.accountRefusal === kind)
+      if (refused) healthMessage = await noteAccountRefusal(deps, source, healthMessage, refused)
     }
     if (result.interrupted) {
       if (result.interrupted.reason === 'authentication_required') await markSignInLost(deps, source)
