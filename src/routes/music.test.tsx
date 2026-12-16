@@ -1526,7 +1526,7 @@ describe('Music addresses', () => {
   it.each([
     [`/music/songs/${PARANOID}`, `recording/${PARANOID_MBID}`],
     [`/music/albums/${OK}`, `release-group/${OK_MBID}`],
-  ])('opens the matching MusicBrainz link for %s [spec: music/discover/external-ids]', async (path, target) => {
+  ])('opens the matching MusicBrainz link for %s [spec: music/discover/musicbrainz-links]', async (path, target) => {
     serveLibrary()
     serveSongs()
     const open = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
@@ -1536,7 +1536,7 @@ describe('Music addresses', () => {
     expect(open.mock.contexts[0]).toHaveAttribute('href', `https://musicbrainz.org/${target}`)
   })
 
-  it('hides MusicBrainz when only the source or type matches [spec: music/discover/external-ids]', async () => {
+  it('hides MusicBrainz when only the source or type matches [spec: music/discover/musicbrainz-links]', async () => {
     serveLibrary()
     serveSongs()
     renderApp(`/music/songs/${LUCKY}`, { role: 'user' })

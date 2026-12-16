@@ -39,7 +39,7 @@ describe('resource OpenAPI contract', () => {
     expect(paths['/downloads'].post.security).toEqual([{ accountSession: [] }])
   })
 
-  it('describes external ids on music details, tracks and credits [spec: music/discover/external-ids]', () => {
+  it('describes external ids on music details, tracks and credits', () => {
     const schemas = document.components.schemas
     const externalIds = { $ref: '#/components/schemas/MusicExternalIds' }
     expect(schemas.MusicExternalIds).toMatchObject({
