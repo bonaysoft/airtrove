@@ -4,16 +4,16 @@ Feature: Download tasks
   Admin › Downloads › Tasks. A download can be paused, resumed, retried and removed.
 
   @downloads/tasks/shared-downloaders @api
-  Scenario: A member downloads on the administrator's nodes and storage without setting anything up
+  Scenario: Another administrator downloads on the shared nodes and storage without setting anything up
     Given an administrator has added a download node and a default storage
-    And a member who has set up nothing
-    When the member starts a download
-    Then it runs on the administrator's node and is stored in the default storage
+    And another administrator who has set up nothing
+    When that administrator starts a download
+    Then it runs on the shared node and is stored in the default storage, and every member sees the shared downloaders
 
   @downloads/tasks/stored-where-asked @api
   Scenario: A download started for a storage runs on the node the instance picks
     Given an administrator with a storage and a download node that is online
-    When a member starts a download for that storage, naming no node
+    When an administrator starts a download for that storage, naming no node
     Then it runs on the node the instance picks and is stored in that storage
     And while no node is online it is refused, saying that none is
 
