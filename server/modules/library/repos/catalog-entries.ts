@@ -20,6 +20,14 @@ export function createCatalogEntries(db: Db): CatalogEntries {
 
 async function toCatalogEntries(db: Db, items: MediaItemRow[]): Promise<CatalogEntry[]> {
   const ids = [...new Set(items.map((item) => (item.type === 'Episode' && item.rootId ? item.rootId : item.id)))]
+  const albumIds = [
+    ...new Set(items.flatMap((item) => (item.type === 'Audio' && item.parentId ? [item.parentId] : []))),
+  ]
+  const albums = new Map<string, MediaItemRow>()
+  for (const chunk of chunks(albumIds)) {
+    for (const row of await db.select().from(jfMediaItems).where(inArray(jfMediaItems.id, chunk)))
+      albums.set(row.id, row)
+  }
   const tops = new Map<string, { item: MediaItemRow; tmdbId: number | null }>()
   for (const chunk of chunks(ids)) {
     const rows = await db
@@ -33,6 +41,7 @@ async function toCatalogEntries(db: Db, items: MediaItemRow[]): Promise<CatalogE
     const show = episode && item.rootId ? tops.get(item.rootId)?.item : undefined
     const details = item.details ?? {}
     const showDetails = show?.details ?? {}
+    const album = item.type === 'Audio' && item.parentId ? albums.get(item.parentId) : undefined
     return {
       itemId: item.id,
       type: item.type,
@@ -44,7 +53,7 @@ async function toCatalogEntries(db: Db, items: MediaItemRow[]): Promise<CatalogE
       year: item.year ?? show?.year ?? null,
       overview: details.overview ?? showDetails.overview ?? null,
       rating: item.communityRating ?? show?.communityRating ?? null,
-      posterPath: showDetails.posterPath ?? details.posterPath ?? null,
+      posterPath: showDetails.posterPath ?? details.posterPath ?? album?.details?.posterPath ?? null,
       backdropPath: details.stillPath ?? details.backdropPath ?? showDetails.backdropPath ?? null,
       runtimeTicks: item.runtimeTicks,
     }
