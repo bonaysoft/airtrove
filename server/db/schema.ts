@@ -614,7 +614,6 @@ export const musicSources = sqliteTable(
     externalAccountId: text('external_account_id').notNull(),
     displayName: text('display_name').notNull().default(''),
     avatarUrl: text('avatar_url'),
-    credentialsEncrypted: text('credentials_encrypted').notNull(),
     indexOrigin: text('index_origin'),
     status: text('status', { enum: MUSIC_SOURCE_STATUSES }).notNull().default('connected'),
     isEnabled: integer('is_enabled', { mode: 'boolean' }).notNull().default(true),

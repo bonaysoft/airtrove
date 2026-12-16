@@ -8,7 +8,7 @@ const account = (externalAccountId: string, now: number) => ({
   externalAccountId,
   displayName: `Account ${externalAccountId}`,
   avatarUrl: null,
-  credentialsEncrypted: `v1.sealed-${externalAccountId}`,
+  indexOrigin: 'https://index.test',
   now,
 })
 
@@ -25,34 +25,17 @@ describe('music sources repository in D1', () => {
       externalAccountId: '8',
       status: 'connected',
       healthMessage: null,
-      credentialsEncrypted: 'v1.sealed-8',
       createdAt: 1_000,
       updatedAt: 3_000,
     })
 
-    const lateProfile = { displayName: 'Previous listener', avatarUrl: 'https://img.test/previous' }
-    expect(await repo.update(first.id, lateProfile, 3_100, first.credentialsEncrypted)).toBeNull()
-    expect(await repo.get(first.id)).toEqual(again)
-
     const profile = { displayName: 'Current listener', avatarUrl: 'https://img.test/current' }
-    expect(await repo.update(first.id, profile, 3_200, again.credentialsEncrypted)).toMatchObject(profile)
+    expect(await repo.update(first.id, profile, 3_200)).toMatchObject(profile)
 
     expect(await repo.update(first.id, { enabled: false, priority: 4 }, 4_000)).toMatchObject({
       enabled: false,
       priority: 4,
     })
-    const indexOrigin = 'https://index.test'
-    expect(await repo.update(first.id, { indexOrigin }, 4100, first.credentialsEncrypted)).toBeNull()
-    expect(await repo.update(first.id, { indexOrigin }, 4200, again.credentialsEncrypted)).toMatchObject({
-      indexOrigin,
-      enabled: false,
-      priority: 4,
-      credentialsEncrypted: again.credentialsEncrypted,
-    })
-    expect(
-      await repo.update(first.id, { indexOrigin: null, status: 'error' }, 4300, again.credentialsEncrypted),
-    ).toBeNull()
-    expect(await repo.get(first.id)).toMatchObject({ indexOrigin, status: 'connected' })
     expect(await repo.delete(first.id, 5_000)).toBe(true)
     expect(await repo.delete(first.id, 5_000)).toBe(false)
     expect(await repo.list()).toEqual([])

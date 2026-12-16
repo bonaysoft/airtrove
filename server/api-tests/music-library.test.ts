@@ -5,7 +5,7 @@ import { jobHandlers } from '@server/job-handlers'
 import { refileUnfiledUploads, sourceSongFilingKey } from '@server/modules/acquisition'
 import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
 import { heldAlbumKeys, PROVIDERS, refreshLibraryMetadata } from '@server/modules/library'
-import { encryptConnectorPayload, latestJob, runJob } from '@server/modules/platform'
+import { latestJob, runJob } from '@server/modules/platform'
 import worker from '@server/worker'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { LibraryAlbum, LibraryAlbumDetails, LibraryArtist, LibraryTrack } from '@shared/types/library'
@@ -846,7 +846,6 @@ describe('music library', { timeout: 30_000 }, () => {
       indexOrigin: 'https://index.test',
       displayName: 'Instance source',
       avatarUrl: null,
-      credentialsEncrypted: await encryptConnectorPayload(testEnv.connectorCredentialsSecret, ['MUSIC_U=test']),
       now: Date.now(),
     })
     const [trackId, unknownId] = await deps.songsRepo.record([

@@ -5,10 +5,7 @@ import { cancelDownload } from '@server/modules/acquisition'
 import { newDownloadRecord } from '@server/modules/acquisition/domain/download'
 import { signMusicDownloadKey } from '@server/modules/acquisition/usecases/music-download-address'
 import { resolveMusicTrackDownload } from '@server/modules/acquisition/usecases/music-downloads'
-import {
-  encryptConnectorCredentials,
-  encryptConnectorPayload,
-} from '@server/modules/platform/domain/connector-credentials'
+import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
 import { expect, it, vi } from 'vitest'
 
 const CREDENTIALS_SECRET = '0123456789abcdef0123456789abcdef'
@@ -33,8 +30,8 @@ it('serves a song’s signed address while its download runs, and refuses it onc
       "INSERT INTO downloaders (id, kind, endpoint, credentials_encrypted, created_at, updated_at) VALUES ('node', 'agent', '', ?, ?, ?)",
     ).bind(await encryptConnectorPayload(CREDENTIALS_SECRET, {}), now, now),
     env.DB.prepare(
-      "INSERT INTO music_sources (id, platform, external_account_id, index_origin, credentials_encrypted, created_at, updated_at) VALUES ('source-1', 'netease', '42', 'https://index.test', ?, ?, ?)",
-    ).bind(await encryptConnectorCredentials(CREDENTIALS_SECRET, ['MUSIC_U=instance-account']), now, now),
+      "INSERT INTO music_sources (id, platform, external_account_id, index_origin, created_at, updated_at) VALUES ('source-1', 'netease', '42', 'https://index.test', ?, ?)",
+    ).bind(now, now),
   ])
   const resolve = vi.fn(async () => ({
     url: 'https://m701.music.126.net/sunrise.mp3',

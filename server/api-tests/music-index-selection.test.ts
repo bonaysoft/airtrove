@@ -1,7 +1,5 @@
 import { env } from 'cloudflare:test'
 import { app } from '@server/app'
-import { createDeps } from '@server/composition'
-import { encryptConnectorPayload } from '@server/modules/platform'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { sessionCookie, sessionInsert } from './sessions'
 
@@ -110,51 +108,4 @@ it('delivers a local file without a node, provider headers or cross-origin redir
   audio.mockImplementationOnce(() => Response.redirect('https://other.test'))
   expect((await call(info.href)).status).toBe(502)
   expect(audio).toHaveBeenCalledTimes(2)
-})
-
-it('transfers the original account in the Worker once and retains a rollback copy in D1', async () => {
-  const deps = createDeps(runEnv)
-  const credentialsEncrypted = await encryptConnectorPayload(runEnv.connectorCredentialsSecret, ['fixture-session'])
-  const source = await deps.musicSourcesRepo.save({
-    id: crypto.randomUUID(),
-    platform: song.source,
-    ...profile,
-    credentialsEncrypted,
-    now: Date.now(),
-  })
-  let imports = 0
-  let connected = false
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const req = new Request(input, init)
-    const url = new URL(req.url)
-    expect(url.origin).toBe(origin)
-    expect(req.redirect).toBe('manual')
-    expect(req.headers.get('authorization')).toBe('Bearer test-key')
-    if (url.pathname === '/v1/sources')
-      return Response.json({
-        sources: [{ id: song.source, name: 'Music', connected, profile: connected ? profile : null }],
-      })
-    if (url.pathname === '/v1/netease/import') {
-      expect(await req.json()).toEqual({ account: ['fixture-session'] })
-      imports++
-      connected = true
-      return Response.json({ account: profile })
-    }
-    if (url.pathname === '/v1/netease/account') return Response.json(profile)
-    return new Response(null, { status: 404 })
-  })
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await call('/api/music-index/connections', { platform: song.source })
-    expect(response.status).toBe(201)
-    const body = await response.text()
-    expect(body).not.toContain('fixture-session')
-    expect(body).not.toContain(credentialsEncrypted)
-    expect(JSON.parse(body)).toMatchObject({
-      id: source.id,
-      externalAccountId: profile.externalAccountId,
-      status: 'connected',
-    })
-    expect(await deps.musicSourcesRepo.get(source.id)).toMatchObject({ indexOrigin: origin, credentialsEncrypted })
-  }
-  expect(imports).toBe(1)
 })

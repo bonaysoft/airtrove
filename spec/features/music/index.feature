@@ -6,14 +6,6 @@ Feature: External music index
     Then they see the connection and platform health, can enable sources and can open the index to manage accounts
     And a missing or failed connection explains what to configure without revealing secrets
 
-  @music/index/transfer @unit
-  Scenario: Existing music accounts move once without losing a library
-    Given an instance with encrypted music accounts and an operator-trusted migration destination
-    When the instance starts processing its scheduled work
-    Then each usable account is transferred once and used remotely only after its identity matches
-    And a failed or conflicting transfer keeps the original intact for retry or rollback
-    And no browser setting or redirect can receive credentials
-
   @music/index/import @api
   Scenario: Connected sources continue serving the library
     Given an account managed at the music index

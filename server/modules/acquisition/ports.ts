@@ -313,7 +313,6 @@ export interface MusicIndex {
   url: string | null
   configured: boolean
   sources(): Promise<Array<{ id: string; name: string; connected: boolean; profile: ConnectedMusicAccount | null }>>
-  importAccount(id: string, account: unknown, proxy?: string): Promise<ConnectedMusicAccount>
   search(q: string): Promise<
     Array<{
       source: string
@@ -333,7 +332,6 @@ export interface MusicSourceRecord {
   externalAccountId: string
   displayName: string
   avatarUrl: string | null
-  credentialsEncrypted: string
   status: MusicSourceStatus
   enabled: boolean
   priority: number
@@ -369,8 +367,7 @@ export interface MusicSourcesRepo {
     externalAccountId: string
     displayName: string
     avatarUrl: string | null
-    credentialsEncrypted: string
-    indexOrigin?: string
+    indexOrigin: string
     now: number
   }): Promise<MusicSourceRecord>
   update(
@@ -378,18 +375,10 @@ export interface MusicSourcesRepo {
     patch: Partial<
       Pick<
         MusicSourceRecord,
-        | 'indexOrigin'
-        | 'enabled'
-        | 'priority'
-        | 'status'
-        | 'healthMessage'
-        | 'healthCheckedAt'
-        | 'displayName'
-        | 'avatarUrl'
+        'enabled' | 'priority' | 'status' | 'healthMessage' | 'healthCheckedAt' | 'displayName' | 'avatarUrl'
       >
     >,
     now: number,
-    expectedCredentials?: string,
   ): Promise<MusicSourceRecord | null>
   delete(id: string, now: number): Promise<boolean>
 }

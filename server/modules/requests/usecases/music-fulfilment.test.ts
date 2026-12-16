@@ -544,9 +544,8 @@ describe('song requests [spec: music/get/song-from-source]', () => {
     vi.mocked(startSourceSongDownload).mockClear()
     const unverified = await fixture({
       sources: [
-        { id: 's-not-migrated', platform: 'qq', priority: 1, indexOrigin: null },
         { id: 's-wrong-index', platform: 'qq', priority: 2, indexOrigin: 'https://old.test' },
-        { id: 's-netease', platform: 'netease', priority: 3, credentialsEncrypted: 'v0.bad' },
+        { id: 's-netease', platform: 'netease', priority: 3 },
       ],
     })
     await fulfilSongRequest(unverified.run(`airmeta:song:mb-${REC}`, NOW, 3_600_000))

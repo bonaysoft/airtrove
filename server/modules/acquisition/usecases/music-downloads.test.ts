@@ -81,7 +81,6 @@ const musicSource: MusicSourceRecord = {
   externalAccountId: '42',
   displayName: 'Instance account',
   avatarUrl: null,
-  credentialsEncrypted: 'encrypted-credentials',
   status: 'connected',
   enabled: true,
   priority: 1,
