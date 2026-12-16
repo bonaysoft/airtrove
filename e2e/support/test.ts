@@ -68,20 +68,21 @@ interface WorkerFixtures {
   adminState: string | undefined
 }
 
+export function stackFixture() {
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright reads a fixture's dependencies from its first parameter
+  return async ({}, use: (stack: Stack) => Promise<void>) => {
+    const stack = await startStack()
+    try {
+      await use(stack)
+    } finally {
+      await stack.stop()
+    }
+  }
+}
+
 export const test = base.extend<object, WorkerFixtures>({
   freshInstance: [false, { scope: 'worker', option: true }],
-  stack: [
-    // biome-ignore lint/correctness/noEmptyPattern: Playwright reads a fixture's dependencies from its first parameter
-    async ({}, use) => {
-      const stack = await startStack()
-      try {
-        await use(stack)
-      } finally {
-        await stack.stop()
-      }
-    },
-    { scope: 'worker' },
-  ],
+  stack: [stackFixture(), { scope: 'worker' }],
   adminState: [
     async ({ stack, freshInstance, playwright }, use) => {
       if (freshInstance) {

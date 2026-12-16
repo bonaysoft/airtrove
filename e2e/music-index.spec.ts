@@ -5,6 +5,9 @@ import { parseBuffer } from 'music-metadata'
 import type { HeldPort } from './support/held-port'
 import { ensurePro } from './support/pro'
 import { addS3Storage, expect, joinNode, test } from './support/stream-fixtures'
+import { stackFixture } from './support/test'
+
+test.use({ stack: [stackFixture(), { scope: 'worker' }] })
 
 function indexAndStorage(outside: HeldPort) {
   const generated = spawnSync('ffmpeg', [
