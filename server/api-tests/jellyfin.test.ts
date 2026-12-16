@@ -2825,6 +2825,30 @@ describe('collections and playlists shared with Jellyfin clients', () => {
     expect((await apiFetch(`/api/playlists/${Id}`, { method: 'DELETE', cookie })).status).toBe(204)
     expect(await listItems(client, userId, 'Playlist')).toEqual([expect.objectContaining({ Name: 'Weekend' })])
   })
+
+  it('reports the last path segment of an absolute playlist cover as its Primary tag, and serves it [spec: playlists/cover-tag]', async () => {
+    const { client, userId } = await libraryWithFilms()
+    const ABSOLUTE_COVER = 'https://img.example/playlist-covers/pl-cover/fb892e4afe819c1b.jpg'
+    const ABSOLUTE_TAG = 'fb892e4afe819c1b'
+
+    const [film] = await listItems(client, userId, 'Movie')
+    const created = await client.request(`/Playlists?Name=${encodeURIComponent('Covers')}&Ids=${film?.Id}`, {
+      method: 'POST',
+      body: '{}',
+    })
+    expect(created.status).toBe(200)
+    const playlistId = ((await created.json()) as { Id: string }).Id
+
+    await testShelf().playlistsRepo.setCover(playlistId, ABSOLUTE_COVER)
+
+    const detail = await client.request(`/Users/${userId}/Items/${playlistId}`)
+    expect(detail.status).toBe(200)
+    expect(((await detail.json()) as { ImageTags: Record<string, string> }).ImageTags.Primary).toBe(ABSOLUTE_TAG)
+
+    const image = await client.request(`/Items/${playlistId}/Images/Primary`, { redirect: 'manual' })
+    expect(image.status).toBe(302)
+    expect(image.headers.get('location')).toBe(ABSOLUTE_COVER)
+  })
 })
 
 function composedAlbum(releaseGroup: string, artist = crypto.randomUUID()) {

@@ -18,6 +18,13 @@ Feature: Playlists
     And it reads the playlist of films as a video playlist
     And it reads an empty playlist it created for audio as an audio playlist
 
+  @playlists/cover-tag @api
+  Scenario: A playlist's cover tag matches an item's in Jellyfin clients
+    Given a member's playlist with a cover stored as an absolute address
+    When a Jellyfin client reads the playlist
+    Then it reads the cover's last path segment as the image tag, as it does for an item
+    And the playlist's image route still serves the cover
+
   @playlists/collage-cover @unit
   Scenario: A playlist's cover is drawn from what it holds, the same on the web and in Jellyfin clients
     Given a member's playlist that no music platform gave a cover
