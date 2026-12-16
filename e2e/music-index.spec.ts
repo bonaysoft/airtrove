@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { parseBuffer } from 'music-metadata'
 import type { HeldPort } from './support/held-port'
 import { ensurePro } from './support/pro'
 import { addS3Storage, expect, joinNode, test } from './support/stream-fixtures'
@@ -187,13 +188,10 @@ test('an administrator requests one recording from the music index and the node 
     .toBe('completed')
   expect(new Set(outside.resolved)).toEqual(new Set(['691']))
   const file = outside.files.get('/s3/media/library/Music/One Band/Home/One Band - Night Ride.flac')
-  expect(file?.equals(bytes)).toBe(true)
-  const tags = spawnSync(
-    'ffprobe',
-    ['-v', 'error', '-show_entries', 'format_tags=title,artist,album', '-of', 'default=nw=1:nk=1', 'pipe:0'],
-    { input: file, encoding: 'utf8' },
-  )
-  expect(tags.stdout.trim().split('\n').sort()).toEqual(['Home', 'Night Ride', 'One Band'])
+  if (!file) throw new Error('The selected recording was not stored at its expected path.')
+  expect(file.equals(bytes)).toBe(true)
+  const { common } = await parseBuffer(file, { mimeType: 'audio/flac', size: file.length })
+  expect(common).toMatchObject({ title: 'Night Ride', artist: 'One Band', album: 'Home' })
   await expect
     .poll(
       async () => {
