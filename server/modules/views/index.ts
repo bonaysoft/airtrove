@@ -5,6 +5,7 @@ export {
   calendarRoutes,
   catalogRoutes,
   chartRoutes,
+  downloadListRoutes,
   editionRoutes,
   memberRoutes,
   musicPageRoutes,

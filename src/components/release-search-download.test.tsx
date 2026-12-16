@@ -1,8 +1,9 @@
 import { DEFAULT_FULFILMENT_RULES, type FulfilmentTarget } from '@shared/fulfilment-rules'
-import type { TorrentFull } from '@shared/types/acquisition'
+import type { DownloadWorkLabel, TorrentFull } from '@shared/types/acquisition'
 import type { StorageChoice } from '@shared/types/storage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReleaseSearchDialog, type ReleaseSearchMedia } from '@/components/release-search-dialog'
+import { downloadWorkLabel, getSongReleaseSearchContext } from '@/lib/release-search-context'
 import '@/i18n'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
@@ -103,6 +104,41 @@ describe('a release found by a search', () => {
     expect(submitted).toEqual([{ resourceRef: RESOURCE_REF }])
   })
 
+  it("stores a song's download with the song's title, artists and cover, for the Downloads page to show [spec: downloads/list/song-shown]", async () => {
+    serveStorages([storage(ARCHIVE_STORAGE_ID, 'Archive', true)])
+    const submitted: unknown[] = []
+    server.use(
+      http.post('/api/downloads', async ({ request }) => {
+        submitted.push(await request.json())
+        return HttpResponse.json({ id: 'remote-task', status: 'submitted' }, { status: 201 })
+      }),
+    )
+    const song = getSongReleaseSearchContext({
+      mediaKey: 'airmeta:song:01JSONG0000000000000000000',
+      title: 'Lucky Day',
+      artists: ['Utada Hikaru', 'Shiina Ringo'],
+      coverUrl: 'https://images.example/album-cover.jpg',
+    })
+
+    renderDialog([release], downloadWorkLabel(song))
+    expect(await screen.findByText(RELEASE_TITLE)).toBeInTheDocument()
+    await chooseFromDownloadMenu('Archive')
+
+    await waitFor(() =>
+      expect(submitted).toEqual([
+        {
+          resourceRef: RESOURCE_REF,
+          storageId: ARCHIVE_STORAGE_ID,
+          work: {
+            title: 'Lucky Day',
+            creators: ['Utada Hikaru', 'Shiina Ringo'],
+            imageUrl: 'https://images.example/album-cover.jpg',
+          },
+        },
+      ]),
+    )
+  })
+
   it('offers the storages by name, the default one first, and names no download node [spec: search/release-download-choices]', async () => {
     serveStorages([storage(ARCHIVE_STORAGE_ID, 'Archive', false), storage(DOWNLOADS_STORAGE_ID, 'Downloads', true)])
 
@@ -136,7 +172,7 @@ async function chooseFromDownloadMenu(choice: string) {
   fireEvent.click(await screen.findByRole('menuitem', { name: choice }))
 }
 
-function renderDialog(items: TorrentFull[] = [release]) {
+function renderDialog(items: TorrentFull[] = [release], work?: DownloadWorkLabel) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
@@ -151,6 +187,7 @@ function renderDialog(items: TorrentFull[] = [release]) {
         rules={DEFAULT_FULFILMENT_RULES}
         rulesLoading={false}
         target={bookTarget}
+        work={work}
       />
     </QueryClientProvider>,
   )

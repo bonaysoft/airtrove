@@ -15,7 +15,7 @@ export {
 export type { DownloadRecord } from './domain/download'
 export type { StreamFile, StreamLayout } from './domain/download-stream'
 export { credentialsSecret, respondWithStream, streamError, viewer } from './http/download-streams'
-export { createdDownload, downloadProblem, publicDownloadError } from './http/downloads'
+export { createdDownload, downloadProblem, downloadRepresentation, publicDownloadError } from './http/downloads'
 export { localDownloadRepresentation } from './http/local-downloads'
 export {
   downloaderRoutes,
@@ -33,13 +33,14 @@ export {
   type DownloadActor,
   type DownloaderHubStatus,
   type DownloaderNodePresence,
+  type DownloadWorkSource,
   type FulfilmentSearchOutcome,
   IndexerNotConfiguredError,
   IndexerSearchError,
   RequestRefusedDownloadError,
   type StreamPieceWait,
   type StreamPieceWaitResult,
-  type TaskRequests,
+  type TaskViews,
   type WantedSong,
 } from './ports'
 export {
@@ -78,6 +79,7 @@ export {
   type DownloadReconciliationMessage,
   forgetMember,
   forgetRequester,
+  listDownloads,
   processDownloadReconciliation,
   recoverDownloadReconciliations,
   resumeDownload,

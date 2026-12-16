@@ -7,6 +7,8 @@ import type {
   DownloaderInput,
   DownloaderKind,
   DownloadUploadStatus,
+  DownloadWork,
+  DownloadWorkLabel,
   IndexerInput,
   IndexerKind,
   IndexerMediaKind,
@@ -471,9 +473,18 @@ export interface DownloadRequestView {
   display: { title: string; year: string | null; imageUrl: string | null }
 }
 
-export interface TaskRequests {
+export interface DownloadWorkSource {
+  id: string
+  resourceKey: string
+  name: string
+  label: DownloadWorkLabel | null
+  request: Pick<DownloadRequestView, 'mediaKey' | 'seasonNumber' | 'display'> | null
+}
+
+export interface TaskViews {
   listByDownloads(downloadIds: readonly string[]): Promise<DownloadRequestView[]>
   releaseGrade(kind: RequestKind, title: string): string | null
+  worksOf(downloads: readonly DownloadWorkSource[]): Promise<Map<string, DownloadWork>>
 }
 
 export type DownloadRefusal = 'forbidden' | 'season-mismatch' | 'not-fulfillable'

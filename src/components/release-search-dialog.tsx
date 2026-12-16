@@ -5,7 +5,7 @@ import {
   type IndexerReleaseAnalysis,
   type ReleaseSourceTier,
 } from '@shared/release-analysis'
-import type { TorrentFull } from '@shared/types/acquisition'
+import type { DownloadWorkLabel, TorrentFull } from '@shared/types/acquisition'
 import type { MediaSearchItem } from '@shared/types/metadata'
 import type { StorageChoice } from '@shared/types/storage'
 import dayjs from 'dayjs'
@@ -24,7 +24,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -87,6 +87,8 @@ interface ReleaseSearchContentProps {
   requestId?: string
 }
 
+const DownloadWorkContext = createContext<DownloadWorkLabel | undefined>(undefined)
+
 export function ReleaseSearchDialog({
   media,
   query,
@@ -105,6 +107,7 @@ export function ReleaseSearchDialog({
   rulesFailed = false,
   target,
   requestId,
+  work,
 }: {
   media: ReleaseSearchMedia
   query: string
@@ -123,29 +126,32 @@ export function ReleaseSearchDialog({
   rulesFailed?: boolean
   target: FulfilmentTarget
   requestId?: string
+  work?: DownloadWorkLabel
 }) {
   const isDesktop = useIsDesktop()
   useFixedBodyScrollLock(!isDesktop)
 
   const content = (
-    <ReleaseSearchContent
-      media={media}
-      query={query}
-      items={items}
-      loading={loading}
-      error={error}
-      progress={progress}
-      onSearch={onSearch}
-      canSearchMore={canSearchMore}
-      onSearchMore={onSearchMore}
-      onConfigureIndexers={onConfigureIndexers}
-      onConfigureRules={onConfigureRules}
-      rules={rules}
-      rulesLoading={rulesLoading}
-      rulesFailed={rulesFailed}
-      target={target}
-      requestId={requestId}
-    />
+    <DownloadWorkContext.Provider value={work}>
+      <ReleaseSearchContent
+        media={media}
+        query={query}
+        items={items}
+        loading={loading}
+        error={error}
+        progress={progress}
+        onSearch={onSearch}
+        canSearchMore={canSearchMore}
+        onSearchMore={onSearchMore}
+        onConfigureIndexers={onConfigureIndexers}
+        onConfigureRules={onConfigureRules}
+        rules={rules}
+        rulesLoading={rulesLoading}
+        rulesFailed={rulesFailed}
+        target={target}
+        requestId={requestId}
+      />
+    </DownloadWorkContext.Provider>
   )
 
   if (isDesktop) {
@@ -1251,6 +1257,7 @@ function ReleaseRow({
 }) {
   const { i18n, t } = useTranslation()
   const [submitting, setSubmitting] = useState<string | null>(null)
+  const work = useContext(DownloadWorkContext)
   const title = item.fileName || item.title
 
   async function handleLocalDownload() {
@@ -1274,7 +1281,7 @@ function ReleaseRow({
       await createDownload({
         resourceRef: candidate.resourceRef,
         storageId: storage.id,
-        ...(requestId ? { requestId } : {}),
+        ...(requestId ? { requestId } : work ? { work } : {}),
       })
       toast.success(t(requestId ? 'requestDownloadSubmitted' : 'downloadSubmitted'))
     } catch (error) {

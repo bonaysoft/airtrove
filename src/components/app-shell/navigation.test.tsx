@@ -129,7 +129,7 @@ describe('app navigation', () => {
     expect(activeItems(screen.getByRole('list', { name: 'Main navigation' }))).toEqual(['Films & Series'])
   })
 
-  it('summarises, filters and clears completed downloads from the header [spec: downloads/tasks/summary-and-filters]', async () => {
+  it('summarises, filters and clears completed downloads from the header [spec: downloads/list/summary-and-filters]', async () => {
     let tasks = [
       download('running-1', 'running', 512),
       download('completed-1', 'completed', 0),

@@ -82,6 +82,7 @@ import {
   calendarRoutes,
   catalogRoutes,
   chartRoutes,
+  downloadListRoutes,
   editionRoutes,
   memberRoutes,
   musicPageRoutes,
@@ -194,6 +195,7 @@ routes.route('/', storageRoutes)
 routes.route('/', requestDownloadRoutes)
 routes.route('/', downloadRoutes)
 routes.route('/', nodeTaskRoutes)
+routes.route('/', downloadListRoutes)
 routes.route('/', downloadStreamRoutes)
 routes.route('/', requestRoutes)
 routes.route('/', fulfilmentRuleRoutes)

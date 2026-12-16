@@ -2,7 +2,7 @@ import type { FulfilmentTarget } from '@shared/fulfilment-rules'
 import type { ReleaseMatchCriteria, ResourceDownloadSearchInput } from '@shared/indexer-search'
 import { uniqueStrings } from '@shared/indexer-search'
 import { seasonSearchToken } from '@shared/release-season'
-import type { DownloadSearchTarget } from '@shared/types/acquisition'
+import type { DownloadSearchTarget, DownloadWorkLabel } from '@shared/types/acquisition'
 import type { BookDetails, MediaDetails, MusicAlbumDetails, MusicRecordingDetails } from '@shared/types/metadata'
 import type { ReleaseSearchMedia } from '@/components/release-search-dialog'
 
@@ -297,4 +297,11 @@ function toMusicReleaseMedia(album: MusicAlbumDetails): ReleaseSearchMedia {
 function normalizeImdbId(value: string | null): string | undefined {
   if (!value) return undefined
   return /^tt\d+$/i.test(value) ? value.toLowerCase() : undefined
+}
+
+export function downloadWorkLabel(context: ReleaseSearchContext): DownloadWorkLabel {
+  const { media } = context
+  return context.mode === 'resource'
+    ? { title: context.search.title || media.title, creators: context.search.creators ?? [], imageUrl: media.posterUrl }
+    : { title: media.title, creators: [], imageUrl: media.posterUrl }
 }

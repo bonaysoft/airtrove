@@ -115,21 +115,6 @@ Feature: Download tasks
     When the member reads its status
     Then the status uses the member's selected language
 
-  @downloads/tasks/summary-and-filters @web
-  Scenario: The Downloads page sums up and filters the downloads
-    Given a member with active, completed and failed downloads
-    When they open Downloads
-    Then the header shows how many downloads are active and the current speed
-    And each state filter shows its count and narrows the list
-    And clearing completed removes the completed downloads
-
-  @downloads/tasks/every-members-downloads @api
-  Scenario: Administrators see every member's downloads, with who asked for each
-    Given downloads of several members on several nodes, one fulfilling another member's request
-    When an administrator lists them, by state, node or requester
-    Then each names its node, its requester and the request it fulfils, with how many each state holds
-    And an administrator may remove another member's finished download
-
   @downloads/tasks/cancel-stage @api
   Scenario: A cancelled download has no transfer stage
     Given a download with a transfer stage

@@ -88,7 +88,7 @@ async function insertDownload(row: DownloadRow): Promise<string> {
 }
 
 describe('Admin › Downloads (node tasks)', () => {
-  it('lists every user’s downloads with requester, request and group counts, filtered by node and requester [spec: downloads/tasks/every-members-downloads]', async () => {
+  it('lists every user’s downloads with requester, request and group counts, filtered by node and requester [spec: downloads/list/every-members-downloads]', async () => {
     const admin = await signIn('Admin', 'admin')
     const mum = await signIn('妈妈', 'user')
     const nas = await createDownloader(admin, 'NAS')
@@ -192,7 +192,7 @@ describe('Admin › Downloads (node tasks)', () => {
     expect(downloaders.items.find((item) => item.id === office)?.activity?.weekBytes).toBe(3000)
   })
 
-  it('lets only administrators list every download, and lets them remove another user’s finished download [spec: downloads/tasks/every-members-downloads]', async () => {
+  it('lets only administrators list every download, and lets them remove another user’s finished download [spec: downloads/list/every-members-downloads]', async () => {
     const admin = await signIn('Admin', 'admin')
     const user = await signIn('小林', 'user')
     const downloaderId = await createDownloader(admin, 'NAS')

@@ -34,9 +34,9 @@ export function taskTitle(task: AdminDownloadTask): string {
 }
 
 export function taskName(task: AdminDownloadTask): string {
-  if (!task.media) return task.name
-  const season = task.media.seasonNumber
-  return season === null ? task.media.title : `${task.media.title} S${String(season).padStart(2, '0')}`
+  if (!task.work) return task.name
+  const season = task.work.seasonNumber
+  return season === null ? task.work.title : `${task.work.title} S${String(season).padStart(2, '0')}`
 }
 
 export function minutesLeft(task: { totalBytes: number | null; downloadedBytes: number; downloadBps: number }) {
