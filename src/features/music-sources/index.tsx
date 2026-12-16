@@ -38,7 +38,6 @@ type SignInComponent = ComponentType<{ api: MusicSignInApi; active: boolean; onC
 const SIGN_INS: Record<string, SignInComponent> = {
   netease: NeteaseSignIn,
   qqmusic: withQrDescription('qqMusicQrDescription'),
-  kugou: withQrDescription('kugouMusicQrDescription'),
   kuwo: withQrDescription('kuwoMusicQrDescription'),
 }
 

@@ -342,10 +342,9 @@ describe('admin-managed connectors', () => {
       items: [
         { platform: 'netease', authModes: ['qr', 'sms'] },
         { platform: 'qqmusic', authModes: ['qr'] },
-        { platform: 'kugou', authModes: ['qr'] },
         { platform: 'kuwo', authModes: ['qr'] },
       ],
-      pagination: onePage(4),
+      pagination: onePage(3),
     })
     const missing = await request('/api/music-sources/0190a5e0-0000-7000-8000-000000000000', {
       method: 'PATCH',

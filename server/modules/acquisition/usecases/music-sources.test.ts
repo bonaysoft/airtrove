@@ -115,6 +115,11 @@ describe('music sources', () => {
     expect(JSON.stringify(listed)).not.toContain('v1.')
   })
 
+  it('does not list a source of a service Airtrove no longer offers [spec: music/get/retired-source-hidden]', async () => {
+    const f = fixture(await sourceRecord({ platform: 'retired' }))
+    expect(await listMusicSources(f.deps)).toEqual([])
+  })
+
   it('turns a source off, reorders it and removes it, and answers not found for an unknown one', async () => {
     const f = fixture(await sourceRecord())
     expect(await updateMusicSource(f.deps, 'source-1', { enabled: false, priority: 3 })).toMatchObject({
