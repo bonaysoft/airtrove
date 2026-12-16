@@ -130,12 +130,11 @@ Feature: Getting music
     Then the indexers are searched by the song's artist and title, and the releases are shown as for a film, a book or an album
     And a release they download is filed on the song, and completes the request it was picked for
 
-  @music/get/playlist-song-to-device @web
-  Scenario: A member downloads a playlist song to their device through the release search
-    Given a member on a playlist
-    When they choose to download one of its songs to their device
-    Then the indexers are searched for the song by its artist and title, as for any release
-    And the release they pick downloads to the device through Airtrove, which keeps the index's link out of the browser
+  @music/get/no-song-device-download @web
+  Scenario: A song has no download of its own, apart from the release search
+    Given a member on a playlist, a song's page or an album
+    When they look for a way to download a song to their device
+    Then there is none apart from the release search an administrator runs, as for a film or a book
 
   @music/get/airmeta-edition @unit
   Scenario: Browse an individual album edition

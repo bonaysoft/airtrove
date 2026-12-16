@@ -13951,7 +13951,7 @@
     "/torrents": {
       "get": {
         "operationId": "listTorrents",
-        "summary": "Query available BitTorrent resources",
+        "summary": "Search the indexers for releases (administrators)",
         "tags": [
           "torrents"
         ],
@@ -14103,7 +14103,7 @@
     "/torrents/{torrentId}": {
       "get": {
         "operationId": "getTorrent",
-        "summary": "Get a cached torrent and a user-bound download reference",
+        "summary": "Get a release found by a search and a user-bound download reference (administrators)",
         "tags": [
           "torrents"
         ],
@@ -14315,7 +14315,7 @@
       },
       "post": {
         "operationId": "createDownload",
-        "summary": "Create a download from an opaque resource reference",
+        "summary": "Create a download from an opaque resource reference (administrators)",
         "description": "Supply downloaderId to create a remote task (Idempotency-Key required). Omit downloaderId to prepare a local download without creating a remote task. For kind=magnet open href through the system; for kind=file save the proxied attachment and let the system open it. File href values hide the original torrent site. Local metadata and file capabilities expire after five minutes; the magnet URI itself does not. A local response does not imply that a client started or finished. Local downloads are not included in the remote task list.",
         "tags": [
           "downloads"

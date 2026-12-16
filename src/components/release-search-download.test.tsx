@@ -8,6 +8,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { server } from '@/test/msw'
+import { fileRelease } from '@/test/releases'
 
 const RESOURCE_REF = 'torrent-ref:v1:opaque'
 const DOWNLOADS_STORAGE_ID = '90000000-0000-4000-8000-000000000001'
@@ -65,6 +66,43 @@ describe('a release found by a search', () => {
     ])
   })
 
+  it("downloads a release served as a file locally through Airtrove's link, showing no seeders [spec: search/release-download-choices]", async () => {
+    serveStorages([])
+    const submitted: unknown[] = []
+    server.use(
+      http.post('/api/downloads', async ({ request }) => {
+        submitted.push(await request.json())
+        return HttpResponse.json(
+          {
+            id: 'local:file',
+            kind: 'file',
+            href: '/api/downloads/local:file/content',
+            mediaType: 'application/epub+zip',
+            filename: 'Matilda.epub',
+            expiresAt: '2099-01-01T00:00:00.000Z',
+            links: { self: '/api/downloads/local:file' },
+          },
+          { status: 201 },
+        )
+      }),
+    )
+    const opened: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.getAttribute('href') ?? '')
+    })
+
+    renderDialog([
+      fileRelease(RELEASE_TITLE, { downloadTarget: 'ebook', categories: ['Books'], resourceRef: RESOURCE_REF }),
+    ])
+    expect(await screen.findByText(RELEASE_TITLE)).toBeInTheDocument()
+    expect(screen.getByText('File download')).toBeInTheDocument()
+    expect(screen.queryByText(/seeders/i)).toBeNull()
+
+    await chooseFromDownloadMenu('Download locally')
+    await waitFor(() => expect(opened).toEqual(['/api/downloads/local:file/content']))
+    expect(submitted).toEqual([{ resourceRef: RESOURCE_REF }])
+  })
+
   it('offers the storages by name, the default one first, and names no download node [spec: search/release-download-choices]', async () => {
     serveStorages([storage(ARCHIVE_STORAGE_ID, 'Archive', false), storage(DOWNLOADS_STORAGE_ID, 'Downloads', true)])
 
@@ -98,14 +136,14 @@ async function chooseFromDownloadMenu(choice: string) {
   fireEvent.click(await screen.findByRole('menuitem', { name: choice }))
 }
 
-function renderDialog() {
+function renderDialog(items: TorrentFull[] = [release]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
       <ReleaseSearchDialog
         media={media}
         query="Matilda Roald Dahl 1988 ebook"
-        items={[release]}
+        items={items}
         loading={false}
         error={null}
         onClose={() => {}}

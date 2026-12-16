@@ -1,4 +1,3 @@
-import { airMetaIdOf } from '@shared/media-key'
 import type { RequestStage } from '@shared/types/requests'
 import type { PlaylistPage as PlaylistPageData, PlaylistPageEntry, PlaylistPageTrack } from '@shared/types/views'
 import { useQueryClient } from '@tanstack/react-query'
@@ -9,7 +8,6 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { PlaylistCountLine, PlaylistThumb } from '@/components/collections/playlist-dialogs'
 import { albumPath, songPath } from '@/components/music/music-format'
-import { SongReleaseDialog } from '@/components/music/song-release-dialog'
 import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
 import { quotaRefusal } from '@/components/requests/request-status'
 import { Badge } from '@/components/ui/badge'
@@ -548,7 +546,6 @@ function TrackState({ track, playlistId }: { track: PlaylistPageTrack; playlistI
   const { t } = useTranslation()
   const { requestItem, pending } = useRequestComposer()
   const queryClient = useQueryClient()
-  const [searching, setSearching] = useState(false)
 
   if (track.held) return <Badge variant="secondary">{t('musicTrackHeld')}</Badge>
   if (track.request) {
@@ -579,27 +576,6 @@ function TrackState({ track, playlistId }: { track: PlaylistPageTrack; playlistI
       >
         {t('titleGet')}
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        title={t('downloadToLocal')}
-        aria-label={t('downloadToLocal')}
-        onClick={() => setSearching(true)}
-      >
-        <Download />
-      </Button>
-      {searching ? (
-        <SongReleaseDialog
-          song={{
-            mediaKey: airMetaIdOf(track.mediaKey, 'song') ? track.mediaKey : '',
-            title: track.title,
-            artists: track.artists,
-            coverUrl: track.coverUrl,
-          }}
-          onClose={() => setSearching(false)}
-        />
-      ) : null}
     </span>
   )
 }

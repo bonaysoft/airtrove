@@ -88,9 +88,9 @@ const publicErrors = {
 }
 const operationSummaries: Record<string, string> = {
   listMedia: 'Search the configured media catalog',
-  getTorrent: 'Get an available torrent',
+  getTorrent: 'Get a release found by a search (administrators)',
   listDownloads: 'List remote downloads owned by the caller',
-  createDownload: 'Create a download from an opaque resource reference',
+  createDownload: 'Create a download from an opaque resource reference (administrators)',
   getDownload: 'Get an owned download',
 }
 
@@ -216,7 +216,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/torrents': {
         get: {
           operationId: 'listTorrents',
-          summary: 'Query available BitTorrent resources',
+          summary: 'Search the indexers for releases (administrators)',
           tags: ['torrents'],
           security: sessionSecurity,
           parameters: [...torrentQueryParameters(), ...paginationParameters()],
@@ -226,7 +226,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/torrents/{torrentId}': {
         get: {
           operationId: 'getTorrent',
-          summary: 'Get a cached torrent and a user-bound download reference',
+          summary: 'Get a release found by a search and a user-bound download reference (administrators)',
           tags: ['torrents'],
           security: sessionSecurity,
           parameters: [

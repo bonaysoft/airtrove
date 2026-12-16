@@ -353,8 +353,6 @@ describe('admin-managed connectors', () => {
       'fetch',
       vi.fn(async () => Response.json({ hits: [] })),
     )
-    const search = await request('/api/torrents?mediaKey=tmdb%3Amovie%3A438631&q=dune', { cookie })
-    expect(search.status).toBe(200)
-    expect(await search.json()).toMatchObject({ items: [] })
+    expect((await request('/api/torrents?mediaKey=tmdb%3Amovie%3A438631&q=dune', { cookie })).status).toBe(403)
   })
 })

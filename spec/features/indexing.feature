@@ -111,6 +111,6 @@ Feature: Indexing
   @indexing/http-release-to-device @unit
   Scenario: A release served as a file downloads to the device through Airtrove
     Given a release an indexer serves as a file at a web link
-    When a member downloads it to their device from the release search
+    When an administrator downloads it to their device from the release search
     Then the browser gets the file through Airtrove's own link, named by the name the index gives it
     And the index's link and key never reach the browser

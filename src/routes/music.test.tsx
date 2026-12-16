@@ -1531,12 +1531,21 @@ describe('Music addresses', () => {
     expect(searched[0]?.get('mediaKey')).toBe(paranoidKey)
   })
 
-  it('offers a member no release search on a song page', async () => {
+  it("offers a member no download of a song, neither on the song's page nor on its album [spec: music/get/no-song-device-download]", async () => {
     serveLibrary()
     serveSongs()
-    renderApp(`/music/songs/${PARANOID}`, { role: 'user' })
+    const { router } = renderApp(`/music/songs/${LUCKY}`, { role: 'user' })
     fireEvent.click(await screen.findByRole('button', { name: 'More' }))
     expect(await screen.findByRole('menuitem', { name: 'Go to album' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Search releases' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Download locally' })).not.toBeInTheDocument()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+
+    await act(() => router.navigate(`/music/albums/${OK}`))
+    expect(await screen.findByText('Lucky')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Download locally' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+    expect(await screen.findByRole('menu')).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: 'Search releases' })).not.toBeInTheDocument()
   })
 
