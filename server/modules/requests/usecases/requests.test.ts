@@ -2,10 +2,12 @@ import { ResourceNotFoundError } from '@server/kernel/errors'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
 import { createMemorySiteSettings } from '@server/modules/platform'
+import { memoryPlaylists, memorySongs } from '@server/test-support/memory-music'
 import { plainlyRequested } from '@server/test-support/requested-items'
 import { describe, expect, it, vi } from 'vitest'
 import { createMemoryRequestsRepo } from '../testing'
 import type { Deps } from './deps'
+import { requestPlaylist } from './playlist-requests'
 import {
   approveRequest,
   assertRequestFulfillable,
@@ -46,6 +48,57 @@ function createDeps() {
 }
 
 describe('requests', () => {
+  it('enqueues all 54 approved songs on a playlist before the request returns', async () => {
+    const { deps } = createDeps()
+    const enqueue = vi.fn<NonNullable<Deps['requestFulfilmentQueue']>['enqueue']>(async () => undefined)
+    deps.requestFulfilmentQueue = { enqueue }
+    deps.userSettings = createMemoryUserSettings({
+      [alice.userId]: {
+        request_policy: { autoApprove: true, weeklyQuotas: { movie: null, tv: null, music: null, book: null } },
+      },
+    })
+    const songs = memorySongs(
+      Array.from({ length: 54 }, (_, index) => ({ provider: 'netease', externalId: String(index + 1) })),
+    )
+    const playlists = memoryPlaylists(songs)
+    deps.playlistsRepo = playlists.repo
+    const list = await playlists.repo.create({
+      ownerUserId: alice.userId,
+      name: '54 songs',
+      itemIds: Array.from({ length: 54 }, (_, index) => `song-${index + 1}`),
+    })
+
+    await expect(requestPlaylist(deps, alice, list.id)).resolves.toEqual({ requested: 54, remaining: 0 })
+    const rows = (await deps.requestsRepo.list({ page: 1, pageSize: 54 })).items
+    expect(rows).toHaveLength(54)
+    expect(enqueue).toHaveBeenCalledTimes(54)
+    expect(enqueue.mock.calls.flat()).toEqual(
+      expect.arrayContaining(rows.map(({ id }) => ({ requestId: id, directSong: true }))),
+    )
+  })
+
+  it('keeps an approved request immediately due if its queue send fails', async () => {
+    const { deps } = createDeps()
+    const enqueue = vi.fn(async () => {
+      throw new Error('Queue is unavailable')
+    })
+    deps.requestFulfilmentQueue = { enqueue }
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const created = await createRequest(deps, admin, { mediaKey: 'tmdb:movie:1' }, 100)
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith({ requestId: created.id })
+    expect(await deps.requestsRepo.listDue(100, 20)).toMatchObject([{ id: created.id, nextSearchAt: 100 }])
+    expect(error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('request.fulfilment.enqueue_failed'))
+    error.mockRestore()
+  })
+
+  it('refuses a second request for an AirMeta song already requested under its source catalog item', async () => {
+    const { deps, libraryCatalog } = createDeps()
+    const source = await createRequest(deps, admin, { mediaKey: 'netease:track:501', sourceTrackId: 'track-501' })
+    const mediaKey = 'airmeta:song:am-song'
+    vi.spyOn(libraryCatalog, 'itemIdsOf').mockResolvedValue(new Map([[mediaKey, [source.itemId]]]))
+    await expect(createRequest(deps, admin, { mediaKey })).rejects.toMatchObject({ openRequestId: source.id })
+  })
+
   it("refuses a member's request beyond their weekly quota for its kind [spec: users/weekly-quota]", async () => {
     const { deps } = createDeps()
     const quotas = { movie: 1, tv: null, music: null, book: 0 }

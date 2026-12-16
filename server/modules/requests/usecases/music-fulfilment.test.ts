@@ -246,6 +246,27 @@ beforeEach(() => {
 })
 
 describe('playlist requests [spec: music/playlists/request-with-original, music/playlists/request-by-synced-id]', () => {
+  it.each([
+    'unavailable',
+    'pending',
+  ] as const)('retries NetEase provider_unavailable at Retry-After while another catalog is %s', async (state) => {
+    vi.mocked(startSourceSongDownload).mockRejectedValueOnce(new MusicResourceUnavailableError('Provider unavailable.'))
+    const f = await fixture({
+      original: ORIGINAL,
+      sources: [{ id: 'netease' }, { id: 'qq', platform: 'qq', priority: 2 }],
+      confirmed: { [REC]: { qq: { state, trackIds: [], retryAfterSeconds: 47 } } },
+    })
+    const run = f.run(ORIGINAL.mediaKey, NOW, 3_600_000, { sourceTrackId: ORIGINAL.id })
+    await expect(fulfilSongRequest(run)).rejects.toMatchObject({ name: 'MetadataPendingError', retryAfterSeconds: 47 })
+    expect(run.note).toHaveBeenCalledExactlyOnceWith({
+      fulfilment: null,
+      fulfilmentMessage: null,
+      lastSearchedAt: NOW,
+      nextSearchAt: NOW + 47_000,
+    })
+    expect(startSourceSongDownload).toHaveBeenCalledOnce()
+  })
+
   it('uses track 287319 even if reverse mappings and recording details are unavailable', async () => {
     const f = await fixture({
       original: { ...ORIGINAL, identity: { status: 'pending', songKey: null, albumKey: null } },

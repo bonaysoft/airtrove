@@ -5,8 +5,6 @@ import type { RequestActor } from '../ports'
 import type { Deps } from './deps'
 import { createRequest } from './requests'
 
-export const SONGS_REQUESTED_PER_CALL = 50
-
 export async function requestPlaylist(deps: Deps, actor: RequestActor, playlistId: string): Promise<PlaylistRequests> {
   const playlist = await deps.playlistsRepo.get(playlistId)
   if (!playlist || playlist.ownerUserId !== actor.userId) throw new ResourceNotFoundError('Playlist not found.')
@@ -28,7 +26,7 @@ export async function requestPlaylist(deps: Deps, actor: RequestActor, playlistI
   )
   let requested = 0
   let openElsewhere = 0
-  for (const song of missing.slice(0, SONGS_REQUESTED_PER_CALL)) {
+  for (const song of missing) {
     try {
       await createRequest(deps, actor, song)
       requested += 1

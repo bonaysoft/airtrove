@@ -77,13 +77,18 @@ export function createAirMetaMusicIds(
   }
 }
 
-function toPlatformTracks(body: unknown): RecordingPlatformTracks | undefined {
+function toPlatformTracks(body: unknown, retryAfterSeconds: number | undefined): RecordingPlatformTracks | undefined {
   const sources = (body as { sources?: unknown } | null)?.sources
   if (!sources || typeof sources !== 'object') return undefined
   const tracks: RecordingPlatformTracks = {}
   for (const [platform, answer] of Object.entries(sources as Record<string, unknown>)) {
-    const { state, ids } = (answer ?? {}) as { state?: unknown; ids?: unknown }
-    if (state !== 'checked' && state !== 'unavailable') continue
+    const { state, ids, retryAfter } = (answer ?? {}) as { state?: unknown; ids?: unknown; retryAfter?: number }
+    if (state !== 'checked' && state !== 'unavailable') {
+      if (state === 'pending' || state === 'not_searched') {
+        tracks[platform] = { state: 'pending', trackIds: [], retryAfterSeconds: retryAfter ?? retryAfterSeconds }
+      }
+      continue
+    }
     const trackIds: string[] = []
     const editions: NonNullable<RecordingPlatformTracks[string]['editions']> = {}
     for (const entry of Array.isArray(ids) ? ids : []) {
@@ -94,7 +99,14 @@ function toPlatformTracks(body: unknown): RecordingPlatformTracks | undefined {
       const releaseMbid = text(id.release)
       if (releaseGroupMbid || releaseMbid) editions[id.id] = { releaseGroupMbid, releaseMbid }
     }
-    tracks[platform] = { state, trackIds, ...(Object.keys(editions).length ? { editions } : {}) }
+    tracks[platform] = {
+      state,
+      trackIds,
+      ...(Object.keys(editions).length ? { editions } : {}),
+      ...(state === 'unavailable' && (retryAfter ?? retryAfterSeconds) !== undefined
+        ? { retryAfterSeconds: retryAfter ?? retryAfterSeconds }
+        : {}),
+    }
   }
   return tracks
 }
@@ -107,7 +119,7 @@ export function createAirMetaPlatformTrackIds(cloud: Pick<MetadataCloud, 'batch'
         options,
       )
       if (!result) return undefined
-      if (result.status === 200) return toPlatformTracks(result.body)
+      if (result.status === 200) return toPlatformTracks(result.body, result.retryAfterSeconds)
       if (result.status === 404) return undefined
       const delay = result.retryAfterSeconds ?? DEFAULT_METADATA_RETRY_AFTER_SECONDS
       if (result.status === 202 && (result.body as { state?: unknown } | null)?.state === 'pending')

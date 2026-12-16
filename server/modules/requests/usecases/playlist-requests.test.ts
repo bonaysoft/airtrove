@@ -3,7 +3,7 @@ import type { SongRecord } from '@server/modules/library'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RequestAlreadyOpenError, RequestQuotaExceededError } from '../errors'
 import type { Deps } from './deps'
-import { requestPlaylist, SONGS_REQUESTED_PER_CALL } from './playlist-requests'
+import { requestPlaylist } from './playlist-requests'
 import { createRequest } from './requests'
 
 vi.mock('./requests', async (actual) => ({
@@ -90,13 +90,13 @@ describe('requesting a playlist [spec: music/playlists/request-by-synced-id]', (
       composed(10),
       song(2),
       { ...composed(11), held: true },
-      ...Array.from({ length: SONGS_REQUESTED_PER_CALL }, (_, index) => composed(20 + index)),
+      ...Array.from({ length: 54 }, (_, index) => composed(20 + index)),
     ]
     const { deps } = fixture(many)
 
     await expect(requestPlaylist(deps, member, 'list-1')).resolves.toEqual({
-      requested: SONGS_REQUESTED_PER_CALL,
-      remaining: 2,
+      requested: 56,
+      remaining: 0,
     })
     const asked = vi.mocked(createRequest).mock.calls.map(([, actor, input]) => [actor, input.mediaKey])
     expect(asked.slice(0, 2)).toEqual([
@@ -108,14 +108,18 @@ describe('requesting a playlist [spec: music/playlists/request-by-synced-id]', (
     expect(asked.map(([, key]) => key)).not.toContain('airmeta:song:am-01a27b53-b461-7caa-a89c-000000000011')
   })
 
-  it('makes at most a call’s worth of requests and says how many are left', async () => {
-    const many = Array.from({ length: SONGS_REQUESTED_PER_CALL + 3 }, (_, index) => song(index + 1))
+  it('passes all 54 songs of a requested playlist to request creation without waiting for another run', async () => {
+    const many = Array.from({ length: 54 }, (_, index) => song(index + 1))
     const { deps } = fixture(many)
 
     await expect(requestPlaylist(deps, member, 'list-1')).resolves.toEqual({
-      requested: SONGS_REQUESTED_PER_CALL,
-      remaining: 3,
+      requested: 54,
+      remaining: 0,
     })
+    expect(createRequest).toHaveBeenCalledTimes(54)
+    expect(vi.mocked(createRequest).mock.calls.map(([, , input]) => input.sourceTrackId)).toEqual(
+      many.map(({ id }) => id),
+    )
   })
 
   it('stops at the weekly quota, and refuses with it when nothing could be requested', async () => {

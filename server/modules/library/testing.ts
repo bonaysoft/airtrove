@@ -5,6 +5,7 @@ import {
   catalogKeyOf,
   type ExternalId,
   mediaKeyOfIds,
+  sourceSongKeyOf,
 } from './domain/item-keys'
 import type { CatalogCard, CatalogItemView, CatalogNode, LibraryCatalog, LibraryFileRecord } from './ports'
 
@@ -219,7 +220,7 @@ export function createMemoryLibraryCatalog(): MemoryLibraryCatalog {
     async itemIdsOf(mediaKeys) {
       const found = new Map<string, string[]>()
       for (const mediaKey of mediaKeys) {
-        const key = catalogKeyOf(mediaKey)
+        const key = catalogKeyOf(mediaKey) ?? sourceSongKeyOf(mediaKey)
         if (!key) continue
         const audiobook = key.type === 'Book' ? bookKey(mediaKey, 'audiobook') : null
         const named = [find(key), audiobook ? find(audiobook) : null].filter((item): item is MemoryItem => !!item)

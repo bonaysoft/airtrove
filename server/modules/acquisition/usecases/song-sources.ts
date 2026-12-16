@@ -1,5 +1,5 @@
 import type { Env } from '@server/env'
-import { MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
+import { DEFAULT_METADATA_RETRY_AFTER_SECONDS, MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
 import { identifySourceSong, type SongRecord } from '@server/modules/library'
 import type { RecordingPlatformTracks } from '@server/modules/metadata'
 import { airMetaIdOf, buildMediaKey } from '@shared/media-key'
@@ -51,9 +51,14 @@ export async function startSongFromSources(
     if (error instanceof MetadataBusyError || error instanceof MetadataPendingError) throw error
     return undefined
   })
+  let waitSeconds = 0
   for (const source of sources) {
     const platform = source.platform.id
-    for (const trackId of candidatesOf(song, confirmed?.[platform])) {
+    const answer = confirmed?.[platform]
+    if (original && answer?.state !== 'checked') {
+      waitSeconds = Math.max(waitSeconds, answer?.retryAfterSeconds ?? DEFAULT_METADATA_RETRY_AFTER_SECONDS)
+    }
+    for (const trackId of candidatesOf(song, answer)) {
       const mediaKey = buildMediaKey({ provider: platform, resourceType: 'track', id: trackId })
       if (excluded?.has(mediaKey)) continue
       const known = await deps.songsRepo.findByMediaKey(mediaKey)
@@ -86,6 +91,7 @@ export async function startSongFromSources(
       }
     }
   }
+  if (waitSeconds > 0) throw new MetadataPendingError(waitSeconds)
   return null
 }
 

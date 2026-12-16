@@ -429,6 +429,20 @@ describe('music requests', () => {
     expect(detailsSpy).toHaveBeenCalledOnce()
     expect(recording).not.toHaveBeenCalled()
   })
+  it('uses the synced track immediately and picks its known AirMeta item when the catalog already has it', async () => {
+    const libraryCatalog = createMemoryLibraryCatalog()
+    const { deps, detailsSpy } = fakeDeps(async () => album())
+    Object.assign(deps, { libraryCatalog })
+    const sourceTrackId = 'track-501'
+    await expect(music.request.describeRequested(deps, { mediaKey: 'netease:track:501', sourceTrackId })).resolves.toBe(
+      sourceTrackId,
+    )
+    await expect(music.request.describeRequested(deps, { mediaKey: SONG, sourceTrackId })).resolves.toBe(sourceTrackId)
+    const canonical = await libraryCatalog.put(music.library.itemKey(SONG)!, { title: 'Paranoid Android' })
+    await expect(music.request.describeRequested(deps, { mediaKey: SONG, sourceTrackId })).resolves.toBe(canonical)
+    expect(detailsSpy).not.toHaveBeenCalled()
+  })
+
   const albumWithSong = () =>
     album({
       media: [

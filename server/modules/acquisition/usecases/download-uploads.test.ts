@@ -16,6 +16,8 @@ import {
   createDownloadUploadPartGrants,
   getDownloadUpload,
   NoMatchingFilesError,
+  retrySourceSongFiling,
+  stopSourceSongFiling,
   submitDownloadManifest,
 } from './download-uploads'
 
@@ -596,6 +598,57 @@ describe('download upload usecases', () => {
       await expect(submission).rejects.not.toBeInstanceOf(NoMatchingFilesError)
       expect(storageGateway.createMultipartUpload).not.toHaveBeenCalled()
     }
+  })
+
+  it('uploads a signed source song by its synced name without waiting for library filing', async () => {
+    const details = vi.fn(async () => {
+      throw new Error('AirMeta is unavailable')
+    })
+    const { deps, getDownload, setDownload } = await albumDownload(details)
+    const title = '01-02 Paranoid Android.flac'
+    setDownload({
+      resourceKind: 'music_track',
+      resourceKey: 'netease:track:501',
+      resourceRef: 'music-track:netease:track:501',
+      spec: { ...getDownload().spec, sourceType: 'http', title, targetSubdirectory: 'Radiohead/OK Computer' },
+    })
+    const defer = vi.fn<(work: () => Promise<void>) => void>()
+    deps.defer = defer
+    deps.downloadsRepo.findById = vi.fn(async (id) => (id === 'download-1' ? getDownload() : null))
+    const deferFiling = vi.fn(async () => undefined)
+    if (deps.downloadUploadsRepo) deps.downloadUploadsRepo.deferFiling = deferFiling
+
+    await expect(manifest(deps, title, 'other.flac')).rejects.toMatchObject({
+      leftOutFiles: expect.arrayContaining([{ path: title, reason: 'duplicate-position' }]),
+    })
+    await expect(manifest(deps, 'other.flac')).rejects.toMatchObject({
+      leftOutFiles: [{ path: 'other.flac', reason: 'no-track-match' }],
+    })
+    setDownload({ spec: { ...getDownload().spec, title: 'not-a-song.m4b' } })
+    await expect(manifest(deps, 'not-a-song.m4b')).rejects.toMatchObject({
+      leftOutFiles: [{ path: 'not-a-song.m4b', reason: 'wrong-format' }],
+    })
+    setDownload({ spec: { ...getDownload().spec, title, targetSubdirectory: '../unsafe' } })
+    await expect(manifest(deps, title)).rejects.toBeInstanceOf(NoArchivableFilesError)
+    setDownload({ spec: { ...getDownload().spec, title, targetSubdirectory: 'Radiohead/OK Computer' } })
+
+    const [entry] = await manifest(deps, title)
+    expect(entry.upload.objectKey).toBe(`media/Music/Radiohead/OK Computer/${title}`)
+    await completeDownloadUpload(deps, SECRET, claims, 'download-1', entry.upload.id, [
+      { partNumber: 1, etag: '"part"' },
+    ])
+    expect(getDownload().status).toBe('completed')
+    expect(details).not.toHaveBeenCalled()
+    expect(published.map(({ name }) => name)).toEqual(['download.completed'])
+    const [publish] = defer.mock.calls[0]
+    await publish()
+    expect(published[1]).toMatchObject({ name: 'download.archived', payload: { fileName: title } })
+
+    await stopSourceSongFiling(deps, published[1].payload as never)
+    expect(deferFiling).toHaveBeenCalledExactlyOnceWith(entry.upload.id, Number.MAX_SAFE_INTEGER)
+    await retrySourceSongFiling(deps, 'download-1')
+    expect(defer).toHaveBeenCalledTimes(2)
+    await expect(retrySourceSongFiling(deps, 'missing')).rejects.toThrow('Song download not found.')
   })
 
   it('files a source song only AirMeta knows under its AirMeta album on its disc and place [spec: music/playlists/song-filed]', async () => {

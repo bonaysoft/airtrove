@@ -58,11 +58,12 @@ export async function throwIfMetadataBusy(
   if (!servedByAirMeta(response, requestUrl, origin)) return
   if (response.status === 202 && (await pendingBody(response.clone().json()))) {
     await response.body?.cancel()
-    throw new MetadataPendingError(retryAfterSeconds(response.headers.get('Retry-After')))
+    throw new MetadataPendingError(retryAfterSeconds(response.headers.get('Retry-After'), Infinity))
   }
   const busy =
-    response.status === 503 && new URL(requestUrl).pathname.startsWith('/api/lookup/id-mappings/')
-      ? new MetadataBusyError(retryAfterSeconds(response.headers.get('Retry-After')))
+    (response.status === 429 || response.status === 503) &&
+    new URL(requestUrl).pathname.startsWith('/api/lookup/id-mappings/')
+      ? new MetadataBusyError(retryAfterSeconds(response.headers.get('Retry-After'), Infinity))
       : await metadataBusyError(response)
   if (!busy) return
   await response.body?.cancel()
@@ -79,10 +80,10 @@ async function pendingBody(json: Promise<unknown>): Promise<boolean> {
   return body?.state === 'pending'
 }
 
-function retryAfterSeconds(header: string | number | null): number {
+function retryAfterSeconds(header: string | number | null, maximum = MAX_RETRY_AFTER_SECONDS): number {
   const seconds = Number(header)
   return header && Number.isFinite(seconds) && seconds > 0
-    ? Math.min(Math.ceil(seconds), MAX_RETRY_AFTER_SECONDS)
+    ? Math.min(Math.ceil(seconds), maximum)
     : DEFAULT_METADATA_RETRY_AFTER_SECONDS
 }
 
@@ -104,7 +105,8 @@ export function createMetadataCloud(
     batch: async (reads, options) => {
       const results = await readBatches(origin, fetchImpl, reads, options?.signal, options?.timeoutMs)
       const busySeconds = results.reduce(
-        (max, result) => (result.status === 202 ? max : Math.max(max, result.retryAfterSeconds ?? 0)),
+        (max, result) =>
+          result.status === 202 || result.status === 200 ? max : Math.max(max, result.retryAfterSeconds ?? 0),
         0,
       )
       options?.signal?.throwIfAborted()
@@ -230,7 +232,14 @@ async function readBatch(
       answer?.headers?.['Retry-After'] ??
       answer?.headers?.['retry-after'] ??
       response.headers.get('Retry-After')
-    return { status, body, ...(busy ? { retryAfterSeconds: retryAfterSeconds(retry) } : {}) }
+    const reverseDelay = musicIdRead && status === 200 && retry !== null
+    return {
+      status,
+      body,
+      ...(busy || reverseDelay
+        ? { retryAfterSeconds: retryAfterSeconds(retry, pending || musicIdRead ? Infinity : undefined) }
+        : {}),
+    }
   })
 }
 

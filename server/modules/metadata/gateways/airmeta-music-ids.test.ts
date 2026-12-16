@@ -105,6 +105,7 @@ describe("AirMeta's catalog ids of a song [spec: music/get/song-from-source]", (
       },
       qqmusic: { state: 'unavailable', trackIds: [] },
       kuwo: { state: 'checked', trackIds: [] },
+      kugou: { state: 'pending', trackIds: [], retryAfterSeconds: undefined },
     })
   })
 
@@ -144,20 +145,53 @@ describe('pending song identity', () => {
 
   it.each([202, 429, 503])('honors Retry-After on single and batched reads with status %i', async (status) => {
     const body = status === 202 ? { state: 'pending' } : { status }
+    const delay = 1200
     const onBusy = vi.fn()
-    const send = vi.fn(async (url: string | URL) =>
-      new URL(url).pathname === keyPath
-        ? Response.json(body, { status, headers: { 'Retry-After': '23' } })
-        : Response.json({ responses: [{ status, body, retryAfter: 23 }] }, { status: 201 }),
-    )
+    const send = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      return url.pathname === keyPath
+        ? Response.json(body, { status, headers: { 'Retry-After': String(delay) } })
+        : Response.json({ responses: [{ status, body, retryAfter: delay }] }, { status: 201 })
+    })
     const ids = createAirMetaMusicIds(createMetadataCloud(origin, send, Date.now, { onBusy }), { origin, fetch: send })
     const errorType = status === 202 ? MetadataPendingError : MetadataBusyError
     await expect(ids.get(query)).rejects.toBeInstanceOf(errorType)
-    await expect(ids.get(query)).rejects.toMatchObject({ retryAfterSeconds: 23 })
+    await expect(ids.get(query)).rejects.toMatchObject({ retryAfterSeconds: delay })
     expect(new URL(send.mock.calls[0]?.[0] as URL).pathname).toBe(keyPath)
-    await expect(ids.match([query])).rejects.toEqual(new errorType(23))
+    await expect(ids.match([query])).rejects.toEqual(new errorType(delay))
     if (status === 202) expect(onBusy).not.toHaveBeenCalled()
-    else expect(onBusy).toHaveBeenCalledExactlyOnceWith(23)
+    else expect(onBusy).toHaveBeenCalledExactlyOnceWith(delay)
+  })
+
+  it('carries a batch Retry-After onto pending or unsearched reverse catalogs', async () => {
+    const onBusy = vi.fn()
+    const send = vi.fn<typeof fetch>(async () =>
+      Response.json(
+        {
+          responses: [
+            {
+              status: 200,
+              headers: { 'retry-after': '47' },
+              body: {
+                sources: {
+                  netease: { state: 'checked', ids: [] },
+                  qqmusic: { state: 'unavailable', ids: [] },
+                  kuwo: { state: 'not_searched' },
+                },
+              },
+            },
+          ],
+        },
+        { status: 201 },
+      ),
+    )
+    const ids = createAirMetaPlatformTrackIds(createMetadataCloud(origin, send, Date.now, { onBusy }))
+    await expect(ids.forSong('am-song')).resolves.toEqual({
+      netease: { state: 'checked', trackIds: [] },
+      qqmusic: { state: 'unavailable', trackIds: [], retryAfterSeconds: 47 },
+      kuwo: { state: 'pending', trackIds: [], retryAfterSeconds: 47 },
+    })
+    expect(onBusy).not.toHaveBeenCalled()
   })
 
   it('reads known identities and distinguishes missing tracks from an unavailable endpoint', async () => {
