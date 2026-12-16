@@ -197,9 +197,9 @@ describe('searching for a song in music sources [spec: music/get/song-from-sourc
   })
 
   it.each([
-    { ...song, identity: { status: 'pending', songKey: null, albumKey: null } },
-    { ...song, identity: { ...song.identity, songKey: song.mediaKey } },
-  ] as const)('returns the temporary refusal when the original track has no AirMeta identity', async (original) => {
+    ['pending', { ...song, identity: { status: 'pending', songKey: null, albumKey: null } }],
+    ['provider-only', { ...song, identity: { ...song.identity, songKey: song.mediaKey } }],
+  ] as const)('returns the temporary refusal when the original track identity is %s', async (_identity, original) => {
     const refusal = new MusicResourceUnavailableError('Rate limited.', {
       status: 'unknown',
       reason: 'rate_limited',
