@@ -113,7 +113,12 @@ describe('The cloud gateway', () => {
       downloaderId: 'dl-1',
       joinCode: 'akj_code',
     })
-    const task = (downloadId: string) => ({ serviceEndpoint: fake.serviceEndpoint, attachmentId, downloadId })
+    const task = (downloadId: string) => ({
+      serviceEndpoint: fake.serviceEndpoint,
+      attachmentId,
+      downloadId,
+      class: 'torrent' as const,
+    })
 
     expect(await cloud.submitTask(key, task('d1'))).toEqual({ downloadId: 'd1', status: 'queued', reason: 'pool-full' })
 

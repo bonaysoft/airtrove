@@ -177,7 +177,7 @@ export function createCloud(origin: string, fetchImpl: typeof fetch = (input, in
     },
 
     async submitTask(key, task) {
-      const json = await send(key, 'POST', tasksUrl(task), { downloadId: task.downloadId })
+      const json = await send(key, 'POST', tasksUrl(task), { downloadId: task.downloadId, class: task.class })
       return parse(taskStateSchema, json, 'task')
     },
 
@@ -197,7 +197,9 @@ function tasksUrl(task: HostedTaskRef): string {
 }
 
 export async function signInstanceProof(privateJwk: JsonWebKey, method: string, url: URL | string): Promise<string> {
-  const { origin, pathname } = new URL(url)
+  const target = url instanceof URL ? url : URL.parse(url)
+  if (!target) throw new CloudUnavailableError(`The proof URL is invalid: ${String(url)}`)
+  const { origin, pathname } = target
   return new SignJWT({ htm: method.toUpperCase(), htu: origin + pathname, jti: crypto.randomUUID() })
     .setProtectedHeader({ typ: 'dpop+jwt', alg: 'EdDSA', jwk: publicJwk(privateJwk) })
     .setIssuedAt()

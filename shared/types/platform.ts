@@ -46,6 +46,8 @@ export interface HostedAttachment {
 export const HOSTED_QUEUE_REASONS = ['account-limit', 'pool-full'] as const
 export type HostedQueueReason = (typeof HOSTED_QUEUE_REASONS)[number]
 
+export type HostedTaskClass = 'direct' | 'torrent'
+
 export const HOSTED_DOWNLOAD_SERVICE = 'hosted_download'
 
 export interface InstanceLicense {

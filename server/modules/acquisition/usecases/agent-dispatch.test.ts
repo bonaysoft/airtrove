@@ -196,6 +196,7 @@ describe('resuming a paused hosted download (ADR 0014 decision 8)', () => {
       serviceEndpoint: SERVICE,
       attachmentId: 'att_1',
       downloadId: 'd1',
+      class: 'torrent',
     })
 
     const starting = await setup({ downloads: [paused], state: { downloadId: 'd1', status: 'starting' } })
@@ -216,7 +217,31 @@ describe('hosted downloads go through the cloud queue (ADR 0014)', () => {
     expect(t.assignTask).not.toHaveBeenCalled()
     expect(t.cloud.submitTask).toHaveBeenCalledWith(
       { privateJwk: { kty: 'OKP', crv: 'Ed25519', x: 'x', d: 'd' }, thumbprint: 'instance-key' },
-      { serviceEndpoint: SERVICE, attachmentId: 'att_1', downloadId: 'd1' },
+      { serviceEndpoint: SERVICE, attachmentId: 'att_1', downloadId: 'd1', class: 'torrent' },
+    )
+  })
+
+  it('submits a direct task for an http download and a torrent task for any other source', async () => {
+    const direct = await setup({
+      downloads: [download({ spec: { sourceType: 'http', uri: 'https://app.test/track', title: 'Track' } })],
+    })
+    const directRecord = direct.rows.get('d1') as DownloadRecord
+    expect(await submitHostedDownload(direct.deps, downloader(), directRecord)).toMatchObject({ status: 'queued' })
+    expect(direct.cloud.submitTask).toHaveBeenCalledWith(
+      { privateJwk: { kty: 'OKP', crv: 'Ed25519', x: 'x', d: 'd' }, thumbprint: 'instance-key' },
+      { serviceEndpoint: SERVICE, attachmentId: 'att_1', downloadId: 'd1', class: 'direct' },
+    )
+
+    const torrent = await setup({
+      downloads: [
+        download({ spec: { sourceType: 'torrent_url', uri: 'https://app.test/a.torrent', title: 'Release' } }),
+      ],
+    })
+    const torrentRecord = torrent.rows.get('d1') as DownloadRecord
+    expect(await submitHostedDownload(torrent.deps, downloader(), torrentRecord)).toMatchObject({ status: 'queued' })
+    expect(torrent.cloud.submitTask).toHaveBeenCalledWith(
+      { privateJwk: { kty: 'OKP', crv: 'Ed25519', x: 'x', d: 'd' }, thumbprint: 'instance-key' },
+      { serviceEndpoint: SERVICE, attachmentId: 'att_1', downloadId: 'd1', class: 'torrent' },
     )
   })
 

@@ -60,6 +60,12 @@ Feature: Hosted download
     Then it is accepted and shown as queued with the reason, and nothing downloads yet
     And once its turn comes a hosted node takes it and it runs
 
+  @downloads/hosted/direct-counted-apart @api
+  Scenario: A direct hosted download starts while the account's torrents hold all their places
+    Given an instance with hosted download whose account runs as many torrent downloads as it may at once
+    When a member starts a song download, which the instance submits as a direct task
+    Then it starts at once, because direct downloads are counted apart from torrents
+
   @downloads/hosted/runs-only-on-hosted-nodes @api
   Scenario: A hosted download starts only on a hosted node, and only while it waits
     Given a hosted download waiting for its turn

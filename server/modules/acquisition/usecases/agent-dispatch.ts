@@ -3,7 +3,7 @@ import type { Env } from '@server/env'
 import { ResourceConflictError, ResourceUpstreamError } from '@server/kernel/errors'
 import type { HostedTaskRef, InstanceKey } from '@server/modules/platform'
 import { HOSTED_DOWNLOADER_KIND } from '@shared/types/acquisition'
-import { HOSTED_DOWNLOAD_SERVICE } from '@shared/types/platform'
+import { HOSTED_DOWNLOAD_SERVICE, type HostedTaskClass } from '@shared/types/platform'
 import {
   type AgentTaskAssignment,
   type DownloaderRecord,
@@ -91,7 +91,7 @@ export async function submitHostedDownload(
   downloader: DownloaderRecord,
   record: DownloadRecord,
 ): Promise<DownloadRecord> {
-  const { key, task } = await hostedTask(deps, downloader, record.id)
+  const { key, task } = await hostedTask(deps, downloader, record)
   const state = await deps.licensing.cloud.submitTask(key, task)
   const updated = await deps.downloadsRepo.update(record.userId, record.id, record.updatedAt, {
     status: state.status === 'queued' ? 'queued' : 'submitted',
@@ -108,7 +108,7 @@ export async function resumeHostedDownload(
   downloader: DownloaderRecord,
   record: DownloadRecord,
 ): Promise<DownloadRecord> {
-  const { key, task } = await hostedTask(deps, downloader, record.id)
+  const { key, task } = await hostedTask(deps, downloader, record)
   const state = await deps.licensing.cloud.resumeTask(key, task)
   const updated = await deps.downloadsRepo.update(record.userId, record.id, record.updatedAt, {
     status: state.status === 'queued' ? 'queued' : 'submitted',
@@ -124,7 +124,7 @@ export async function withdrawHostedDownload(deps: Deps, record: DownloadRecord)
   const downloader = await deps.downloadersRepo.get(record.downloaderId)
   if (downloader?.kind !== HOSTED_DOWNLOADER_KIND || record.downloaderNodeId) return
   try {
-    const { key, task } = await hostedTask(deps, downloader, record.id)
+    const { key, task } = await hostedTask(deps, downloader, record)
     await deps.licensing.cloud.withdrawTask(key, task)
   } catch (error) {
     console.warn('Could not withdraw the hosted task', error)
@@ -233,7 +233,7 @@ export async function requeueNodeDownloads(
 async function hostedTask(
   deps: Deps,
   downloader: DownloaderRecord,
-  downloadId: string,
+  record: DownloadRecord,
 ): Promise<{ key: InstanceKey; task: HostedTaskRef }> {
   const { cloud_registration: registration, cloud_registration_key: key } = await deps.siteSettings.getMany([
     'cloud_registration',
@@ -244,5 +244,17 @@ async function hostedTask(
   if (!key || !service || !attachmentId) {
     throw new DownloadSubmissionRejectedError('Hosted download is not attached to the cloud.')
   }
-  return { key, task: { serviceEndpoint: service.endpoint, attachmentId, downloadId } }
+  return {
+    key,
+    task: {
+      serviceEndpoint: service.endpoint,
+      attachmentId,
+      downloadId: record.id,
+      class: hostedTaskClass(record.spec.sourceType),
+    },
+  }
+}
+
+function hostedTaskClass(sourceType: DownloadRecord['spec']['sourceType']): HostedTaskClass {
+  return sourceType === 'http' ? 'direct' : 'torrent'
 }

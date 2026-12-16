@@ -12,6 +12,7 @@ import type {
   HostedAttachment,
   HostedQueueReason,
   HostedRefusal,
+  HostedTaskClass,
   LatestRelease,
   LiveEvent,
 } from '@shared/types/platform'
@@ -156,6 +157,7 @@ export interface HostedTaskRef {
   serviceEndpoint: string
   attachmentId: string
   downloadId: string
+  class: HostedTaskClass
 }
 
 export interface HostedTaskState {

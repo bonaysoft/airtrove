@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-03
+- Amended: 2026-12-16 (each hosted task names its class)
 
 ## Context
 
@@ -11,6 +12,7 @@ The instance sent a hosted task straight to its node, which started at once, and
 
 1. **The instance routes each download to one of its downloaders; the cloud decides when a hosted task starts.** A download names its downloader or goes to the first online one in the order the administrator sets. A hosted task waits until the cloud starts it, and the instance keeps no count of hosted capacity. [rule: app/routing-is-the-instances]
 2. **A hosted node runs a task only by claiming it from the instance**, which answers with the task or a refusal and records the claiming node on the download. The download's stream reads, pause and cancel go to that node, so one hosted downloader can use several nodes.
+3. **A hosted task names its class: `direct` for a download whose spec is `sourceType: 'http'` (music tracks today), `torrent` otherwise.** The cloud counts each account's tasks per class, so a direct download never waits behind torrents. A submit without a class is a torrent, so the order of deploys does not matter.
 
 ## Consequences
 

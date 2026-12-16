@@ -62,6 +62,7 @@ export interface FakeTask {
   attachmentId: string
   downloadId: string
   accountId: string
+  class: 'direct' | 'torrent'
   status: 'queued' | 'starting' | 'running' | 'paused'
   reason?: 'account-limit' | 'pool-full'
   nodeId?: string
@@ -269,7 +270,10 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
     for (const task of waiting) {
       const limit = limitsOf(task.accountId)?.['hosted_download.concurrent_tasks'] ?? Number.POSITIVE_INFINITY
       const busy = [...tasks.values()].filter(
-        (other) => other.accountId === task.accountId && (other.status === 'starting' || other.status === 'running'),
+        (other) =>
+          other.accountId === task.accountId &&
+          other.class === task.class &&
+          (other.status === 'starting' || other.status === 'running'),
       ).length
       if (busy >= limit) {
         task.reason = 'account-limit'
@@ -567,7 +571,7 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
       }
       const pathDownloadId = taskRoute[2] ? decodeURIComponent(taskRoute[2]) : undefined
       if (request.method === 'POST' && !pathDownloadId) {
-        const body = (await request.json().catch(() => ({}))) as { downloadId?: string }
+        const body = (await request.json().catch(() => ({}))) as { downloadId?: string; class?: string }
         if (!body.downloadId) return problem(422, 'validation-error', 'downloadId is required.')
         const key = taskKey(attachmentId, body.downloadId)
         const existing = tasks.get(key)
@@ -576,6 +580,7 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
             attachmentId,
             downloadId: body.downloadId,
             accountId: instance.account.id,
+            class: parseTaskClass(body.class),
             status: 'queued',
             arrival: arrivals++,
           })
@@ -692,6 +697,10 @@ export const FAKE_RULES_KEY = {
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+function parseTaskClass(value: unknown): FakeTask['class'] {
+  return value === 'direct' || value === 'torrent' ? value : 'torrent'
 }
 
 function problem(status: number, type: string, detail: string) {

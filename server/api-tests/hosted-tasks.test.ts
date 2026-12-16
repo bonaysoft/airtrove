@@ -6,6 +6,8 @@ import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/do
 import { openLiveStream, StreamQueuedError } from '@server/modules/views/usecases/stremio'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createFakeCloud, type FakeCloud, type FakeNodeFrame } from '../../scripts/fake-cloud/cloud'
+import { newDownloadRecord } from '../modules/acquisition/domain/download'
+import { startDownloadTask } from '../modules/acquisition/usecases/agent-dispatch'
 import { type NodeKey, nodeKey, nodeProof } from './node-session'
 import { sessionCookie, sessionInsert } from './sessions'
 
@@ -200,6 +202,31 @@ async function readDownload(instance: Instance, id: string) {
   return (await response.json()) as { id: string; status: string; queueReason?: string; downloaderId: string }
 }
 
+async function createDirectDownload(instance: Instance) {
+  const deps = createDeps(env)
+  const record = newDownloadRecord({
+    userId: instance.admin.userId,
+    idempotencyKey: `direct-${crypto.randomUUID()}`,
+    requestHash: 'direct',
+    resourceRef: 'music-track:test',
+    resourceKind: 'music_track',
+    resourceKey: 'test:track',
+    downloaderId: instance.downloaderId,
+    storageId: instance.storageId,
+    infoHash: null,
+    spec: {
+      sourceType: 'http',
+      uri: `https://app.test/api/music/tracks/test/content`,
+      title: 'Track.mp3',
+      category: 'media:music',
+      tags: [],
+    },
+    isAutoRouted: false,
+  })
+  await deps.downloadsRepo.create(record)
+  return startDownloadTask(deps, env, record)
+}
+
 const started = (node: HostedNode, downloadId: string) =>
   node.frames.some((frame) => frame.type === 'task.start' && frame.downloadId === downloadId)
 
@@ -235,6 +262,26 @@ describe('hosted tasks in the cloud queue', () => {
     node.ws.send(JSON.stringify({ type: 'task.progress', downloadId: second.id, downloadedBytes: 4, totalBytes: 16 }))
     await expect.poll(async () => (await readDownload(instance, second.id)).status).toBe('running')
     expect(await readDownload(instance, second.id)).not.toHaveProperty('queueReason')
+    node.ws.close(1000, 'done')
+  })
+
+  it('starts a direct download while the account’s torrent places are full [spec: downloads/hosted/direct-counted-apart]', async () => {
+    const instance = await hostedInstance()
+    const node = await joinHostedNode(instance, 'node-a')
+
+    const torrent = await createDownload(instance)
+    expect(torrent).toMatchObject({ status: 'submitted' })
+    expect(started(node, torrent.id)).toBe(true)
+
+    const direct = await createDirectDownload(instance)
+    expect(direct).toMatchObject({ status: 'submitted' })
+    expect(started(node, direct.id)).toBe(true)
+    expect(await readDownload(instance, direct.id)).not.toHaveProperty('queueReason')
+
+    const waiting = await createDownload(instance)
+    expect(waiting).toMatchObject({ status: 'queued', queueReason: 'account-limit' })
+    expect(started(node, waiting.id)).toBe(false)
+
     node.ws.close(1000, 'done')
   })
 
