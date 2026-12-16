@@ -600,6 +600,65 @@ describe('download upload usecases', () => {
     }
   })
 
+  it('refuses a synced source song and ends its download failed', async () => {
+    const details = vi.fn(async () => {
+      throw new Error('AirMeta is unavailable')
+    })
+    const { deps, getDownload, setDownload } = await albumDownload(details)
+    const title = '01-05 醉赤壁.flac'
+    const cdnName =
+      'obj%2Fwo3DlMOGwrbDjj7DisKw%2F20891628281%2Fce0d%2F7dea%2Fd016%2Fd265209b321b2358d7ccacbc5c8c8854.flac'
+    setDownload({
+      resourceKind: 'music_track',
+      resourceKey: 'netease:track:501',
+      resourceRef: 'music-track:netease:track:501',
+      spec: { ...getDownload().spec, sourceType: 'http', title, targetSubdirectory: '林俊杰/JJ陆' },
+    })
+
+    await expect(manifest(deps, title, 'other.flac')).rejects.toMatchObject({
+      leftOutFiles: expect.arrayContaining([{ path: title, reason: 'duplicate-position' }]),
+    })
+    expect(getDownload().status).toBe('failed')
+    expect(getDownload().error).toContain('no-matching-files')
+    expect(published.at(-1)).toMatchObject({ name: 'download.failed' })
+
+    setDownload({ status: 'running' })
+    await expect(manifest(deps, cdnName, 'cover.jpg')).rejects.toMatchObject({
+      leftOutFiles: expect.arrayContaining([{ path: cdnName, reason: 'duplicate-position' }]),
+    })
+
+    setDownload({ status: 'running', spec: { ...getDownload().spec, title: 'not-a-song.m4b' } })
+    await expect(manifest(deps, 'not-a-song.m4b')).rejects.toMatchObject({
+      leftOutFiles: [{ path: 'not-a-song.m4b', reason: 'wrong-format' }],
+    })
+    expect(getDownload().status).toBe('failed')
+
+    setDownload({ status: 'running', spec: { ...getDownload().spec, title, targetSubdirectory: '../unsafe' } })
+    await expect(manifest(deps, title)).rejects.toBeInstanceOf(NoArchivableFilesError)
+    expect(getDownload().status).toBe('running')
+  })
+
+  it('files a synced source song by its resolved format even when the CDN names it .data', async () => {
+    const details = vi.fn(async () => {
+      throw new Error('AirMeta is unavailable')
+    })
+    const { deps, getDownload, setDownload } = await albumDownload(details)
+    const title = '王野 - 亲爱的.mp3'
+    const dataName =
+      'obj%2FwoDDmMOBw6PClWzCnMK-%2F22001996770%2F03b7%2F2f9d%2F724a%2F9fc9089a079c2f43a047b52bc43335f0.data'
+    setDownload({
+      resourceKind: 'music_track',
+      resourceKey: 'netease:track:447079654',
+      resourceRef: 'music-track:netease:track:447079654',
+      spec: { ...getDownload().spec, sourceType: 'http', title, targetSubdirectory: '王野/亲爱的' },
+    })
+
+    const [entry] = await manifest(deps, dataName)
+    expect(entry.sourcePath).toBe(dataName)
+    expect(entry.upload.contentType).toBe('audio/mpeg')
+    expect(entry.upload.objectKey).toBe('media/Music/王野/亲爱的/王野 - 亲爱的.mp3')
+  })
+
   it('uploads a signed source song named by its CDN object path under its synced title', async () => {
     const details = vi.fn(async () => {
       throw new Error('AirMeta is unavailable')
@@ -619,23 +678,6 @@ describe('download upload usecases', () => {
     deps.downloadsRepo.findById = vi.fn(async (id) => (id === 'download-1' ? getDownload() : null))
     const deferFiling = vi.fn(async () => undefined)
     if (deps.downloadUploadsRepo) deps.downloadUploadsRepo.deferFiling = deferFiling
-
-    await expect(manifest(deps, title, 'other.flac')).rejects.toMatchObject({
-      leftOutFiles: expect.arrayContaining([{ path: title, reason: 'duplicate-position' }]),
-    })
-    await expect(manifest(deps, cdnName, 'cover.jpg')).rejects.toMatchObject({
-      leftOutFiles: expect.arrayContaining([{ path: cdnName, reason: 'duplicate-position' }]),
-    })
-    await expect(manifest(deps, 'other.mp3')).rejects.toMatchObject({
-      leftOutFiles: [{ path: 'other.mp3', reason: 'wrong-format' }],
-    })
-    setDownload({ spec: { ...getDownload().spec, title: 'not-a-song.m4b' } })
-    await expect(manifest(deps, 'not-a-song.m4b')).rejects.toMatchObject({
-      leftOutFiles: [{ path: 'not-a-song.m4b', reason: 'wrong-format' }],
-    })
-    setDownload({ spec: { ...getDownload().spec, title, targetSubdirectory: '../unsafe' } })
-    await expect(manifest(deps, title)).rejects.toBeInstanceOf(NoArchivableFilesError)
-    setDownload({ spec: { ...getDownload().spec, title, targetSubdirectory: '林俊杰/JJ陆' } })
 
     const [entry] = await manifest(deps, cdnName)
     expect(entry.sourcePath).toBe(cdnName)
@@ -692,6 +734,7 @@ describe('download upload usecases', () => {
       spec: { ...getDownload().spec, title: '周杰伦 - 晴天.flac' },
     })
     await expect(manifest(deps, '周杰伦 - 懦夫.flac')).rejects.toBeInstanceOf(NoMatchingFilesError)
+    setDownload({ status: 'running' })
     const [entry] = await manifest(deps, '周杰伦 - 晴天.flac')
     expect(details).toHaveBeenCalledWith('am-01a27b62-3357-7afc-a8f4-40381b5ded59')
     expect(entry.upload.objectKey).toBe('media/Music/周杰伦/叶惠美 (2003)/CD 2/02 - 晴天.flac')
@@ -711,6 +754,7 @@ describe('download upload usecases', () => {
     identity.status = 'matched'
     await expect(manifest(deps, '01 Airbag.flac')).rejects.toBeInstanceOf(NoMatchingFilesError)
     expect(storageGateway.createMultipartUpload).not.toHaveBeenCalled()
+    setDownload({ status: 'running' })
     const [entry] = await manifest(deps, '01-02 Paranoid Android.flac')
     expect(entry.upload.objectKey).toBe('media/Music/Radiohead/OK Computer (1997)/02 - Paranoid Android.flac')
   })
@@ -727,6 +771,7 @@ describe('download upload usecases', () => {
       spec: { ...getDownload().spec, title: '电台司令 - 偏执狂安卓.flac' },
     })
     await expect(manifest(deps, 'Other Artist - 偏执狂安卓.flac')).rejects.toBeInstanceOf(NoMatchingFilesError)
+    setDownload({ status: 'running' })
     const [entry] = await manifest(deps, '电台司令 - 偏执狂安卓.flac')
     expect(entry.upload.objectKey).toBe('media/Music/Radiohead/OK Computer (1997)/02 - Paranoid Android.flac')
   })
@@ -751,9 +796,9 @@ describe('download upload usecases', () => {
     const issued = getDownload()
     setDownload({ resourceRef: 'music-track:netease:track:2' })
     await expect(manifest(deps, path)).rejects.toBeInstanceOf(NoMatchingFilesError)
-    setDownload({ resourceRef: issued.resourceRef, spec: { ...issued.spec, sourceType: 'magnet' } })
+    setDownload({ status: 'running', resourceRef: issued.resourceRef, spec: { ...issued.spec, sourceType: 'magnet' } })
     await expect(manifest(deps, path)).rejects.toBeInstanceOf(NoMatchingFilesError)
-    setDownload({ spec: issued.spec })
+    setDownload({ status: 'running', spec: issued.spec })
 
     const entries = await manifest(deps, 'cover.jpg', path)
     expect(entries).toMatchObject([
@@ -768,6 +813,7 @@ describe('download upload usecases', () => {
         { path: 'another.flac', reason: 'duplicate-position' },
       ],
     })
+    setDownload({ status: 'running' })
     await expect(manifest(deps, 'song.m4b')).rejects.toMatchObject({
       leftOutFiles: [{ path: 'song.m4b', reason: 'wrong-format' }],
     })
@@ -802,7 +848,7 @@ describe('download upload usecases', () => {
   })
 
   it('rejects an unrelated book before contacting storage, including on metadata failure', async () => {
-    const { deps, storageGateway } = await bookDownload('media:ebook')
+    const { deps, storageGateway, setDownload } = await bookDownload('media:ebook')
     getBook.mockResolvedValueOnce({ title: '活着', authors: ['余华'], firstPublishYear: 2012, aliases: [] })
     await expect(manifest(deps, '余华/活着 (2012)/Dungeon Crawler Carl by Matt Dinniman.epub')).rejects.toBeInstanceOf(
       NoArchivableFilesError,
@@ -811,6 +857,7 @@ describe('download upload usecases', () => {
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ ...book, degraded: true })
       .mockResolvedValueOnce({ ...book, authors: [] })
+    setDownload({ status: 'running' })
     for (let i = 0; i < 3; i++)
       await expect(manifest(deps, 'Pride and Prejudice by Jane Austen.epub')).rejects.toBeInstanceOf(
         NoArchivableFilesError,

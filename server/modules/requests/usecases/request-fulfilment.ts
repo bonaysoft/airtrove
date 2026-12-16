@@ -207,7 +207,7 @@ async function settleDownload(deps: Deps, request: RequestRecord, releaseTitle: 
 }
 
 function unmatchedFiles(error: string | null): boolean {
-  return error?.includes('/problems/no-matching-files"') ?? false
+  return error?.includes('/problems/no-matching-files') ?? false
 }
 
 function rejectedSyncedSongName(download: DownloadRecord): boolean {

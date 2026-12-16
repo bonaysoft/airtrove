@@ -15,7 +15,7 @@ import type { DownloadUploadPartGrant, StorageKind } from '@shared/types/storage
 import type { DownloadRecord, DownloadUploadPartRecord, DownloadUploadRecord } from '../ports'
 import { type DownloadedFile, planArchive } from './archive'
 import type { Deps } from './deps'
-import { downloadArchivedOf, downloadCompletedOf, sourceSongFilingKey } from './download-events'
+import { downloadArchivedOf, downloadCompletedOf, downloadFailedOf, sourceSongFilingKey } from './download-events'
 import { releaseDownloadStream } from './download-streams'
 import { type DownloadUploadTokenClaims, UploadTokenScopeMismatchError } from './download-upload-token'
 import { archiveSubject } from './kinds'
@@ -69,7 +69,10 @@ export async function submitDownloadManifest(
   const work = await archiveSubject(deps.mediaKinds.acquisition, deps, download, directories)
   const { placements, leftOut } = planArchive(input.files, work, directories)
   await deps.downloadsRepo.recordLeftOutFiles(download.id, leftOut)
-  if (placements.length === 0) throw new NoMatchingFilesError(leftOut)
+  if (placements.length === 0) {
+    await failDownloadOnRefusal(deps, claims.userId, download.id, uploadsRepo)
+    throw new NoMatchingFilesError(leftOut)
+  }
   const gateway = requireStorageGateway(deps, config.kind)
   const prefix = config.prefix?.replace(/^\/+|\/+$/gu, '')
   const entries: DownloadManifestEntry[] = []
@@ -245,6 +248,27 @@ export async function completeDownloadUpload(
 const ENDED_STATUSES: ReadonlyArray<DownloadRecord['status']> = ['completed', 'canceled', 'failed']
 
 const COMPLETE_ATTEMPTS = 5
+
+// ! End the download on the Worker: the agent's task.failed can be lost on a reconnect.
+// ! A refusal is only terminal before anything uploaded, so a refused replay keeps the download retryable.
+async function failDownloadOnRefusal(
+  deps: Deps,
+  userId: string,
+  downloadId: string,
+  uploadsRepo: NonNullable<Deps['downloadUploadsRepo']>,
+): Promise<void> {
+  const current = await deps.downloadsRepo.get(userId, downloadId)
+  if (!current || ENDED_STATUSES.includes(current.status)) return
+  const uploads = await uploadsRepo.listByDownload(downloadId)
+  if (uploads.some((upload) => upload.status !== 'canceled')) return
+  const failed = await deps.downloadsRepo.update(userId, current.id, current.updatedAt, {
+    status: 'failed',
+    error: 'No files in this download match the requested work (/problems/no-matching-files).',
+    downloadBps: 0,
+    storageUploadBps: 0,
+  })
+  if (failed) await deps.events.publish(downloadFailedOf(failed))
+}
 
 async function completeDownloadIfArchived(
   deps: Deps,

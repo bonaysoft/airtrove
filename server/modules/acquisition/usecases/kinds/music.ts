@@ -5,7 +5,7 @@ import { isValidDownloadSubdirectory } from '@shared/download-metadata'
 import type { ReleaseSubject } from '@shared/fulfilment-rules'
 import { otherNameQueries, writtenVariants } from '@shared/release-names'
 import type { MusicAlbumDetails } from '@shared/types/metadata'
-import { baseName, extensionOf } from '../archive'
+import { baseName, contentTypeForExtension, extensionOf } from '../archive'
 import { albumWork } from './album-archive'
 import type { AcquisitionKind } from './kind'
 
@@ -26,16 +26,19 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
         ) {
           if (!title || title !== baseName(title) || !isValidDownloadSubdirectory(targetSubdirectory))
             throw new NoArchivableFilesError()
-          const expectedExtension = extensionOf(title)
+          const resolvedExtension = extensionOf(title)
           return {
             kind: 'album',
             accept: ['audio'],
             duplicates: 'refuse',
+            resolvedFormat: {
+              fileClass: 'audio',
+              contentType: contentTypeForExtension(resolvedExtension, 'audio') ?? 'audio/mpeg',
+            },
             identify: (files, directories, fileCount) =>
               files.map((file) => {
                 if (fileCount > 1) return { file, reason: 'duplicate-position' }
-                const extension = extensionOf(file.path)
-                if (extension === 'm4b' || extension !== expectedExtension) return { file, reason: 'wrong-format' }
+                if (resolvedExtension === 'm4b') return { file, reason: 'wrong-format' }
                 return { file, path: `${directories.music}/${targetSubdirectory}/${title}`, position: 'track' }
               }),
           }

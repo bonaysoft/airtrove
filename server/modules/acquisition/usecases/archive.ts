@@ -39,6 +39,8 @@ export interface ArchiveWork {
   readonly kind: 'movie' | 'series' | 'album' | 'book' | 'files'
   readonly accept: readonly FileClass[]
   readonly duplicates: 'refuse' | 'keep-first' | 'leave-out-all'
+  // ! The resolved format wins over the file's own name (a CDN may call an mp3 `.data`).
+  readonly resolvedFormat?: { readonly fileClass: FileClass; readonly contentType: string }
   identify(files: ArchiveCandidate[], directories: ResolvedStorageDirectories, fileCount: number): Identified[]
   check?(placed: Array<Extract<Identified, { path: string }>>): LeftOutReason | null
 }
@@ -111,7 +113,7 @@ export function planArchive(
   const leftOut: LeftOutFile[] = []
   const candidates: ArchiveCandidate[] = []
   for (const file of files) {
-    const candidate = archiveCandidate(file, work.accept)
+    const candidate = archiveCandidate(file, work.accept, work.resolvedFormat)
     if ('reason' in candidate) leftOut.push(candidate)
     else candidates.push(candidate)
   }
@@ -155,13 +157,22 @@ export function planArchive(
 function archiveCandidate(
   file: DownloadedFile,
   accept: readonly FileClass[],
+  resolvedFormat?: ArchiveWork['resolvedFormat'],
 ): ArchiveCandidate | (LeftOutFile & { reason: LeftOutReason }) {
   const path = normalizePath(file.path)
   if (!path) return { path: file.path, reason: 'unsafe-path' }
   if (isJunk(path)) return { path, reason: 'junk' }
-  const contentType = contentTypeOf(path, accept)
+  const contentType = resolvedContentTypeOf(resolvedFormat, accept) ?? contentTypeOf(path, accept)
   if (!contentType) return { path, reason: 'not-media' }
   return { ...file, path, contentType }
+}
+
+function resolvedContentTypeOf(
+  resolvedFormat: ArchiveWork['resolvedFormat'],
+  accept: readonly FileClass[],
+): string | null {
+  if (!resolvedFormat || !accept.includes(resolvedFormat.fileClass)) return null
+  return resolvedFormat.contentType
 }
 
 function normalizePath(path: string): string | null {
@@ -186,6 +197,10 @@ function contentTypeOf(path: string, accept: readonly FileClass[]): string | nul
     if (typeof contentType === 'string') return contentType
   }
   return null
+}
+
+export function contentTypeForExtension(extension: string, fileClass: FileClass): string | null {
+  return contentTypes[fileClass][extension.toLowerCase()] ?? null
 }
 
 export const nameKey = normalizeTitle
