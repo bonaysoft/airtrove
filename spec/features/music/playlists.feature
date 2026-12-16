@@ -34,6 +34,13 @@ Feature: Synced playlists
     When a member opens a synced playlist
     Then each song is shown as held, requested, downloading or missing, never as "not matched"
 
+  @music/playlists/in-jellyfin @unit
+  Scenario: A synced playlist plays in Jellyfin clients the songs the library holds
+    Given a member's synced playlist, some of whose songs the library holds
+    When a Jellyfin client lists the playlist's items
+    Then each held song is listed in the playlist's order as the library's song, with its file, and plays
+    And a song the library does not hold yet is left out, and appears once it is filed
+
   @music/playlists/request-button @web
   Scenario: A playlist offers one Request while it has songs to request
     Given a playlist with songs the library is missing

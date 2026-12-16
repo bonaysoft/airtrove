@@ -42,6 +42,7 @@ import {
   createJellyfinLyrics,
   createJellyfinStorageRegistry,
   createLibrary,
+  createPlaylistItemResolver,
   createSubtitleProviders,
   openAiCompatibleTranslator,
 } from './modules/library/wiring'
@@ -335,10 +336,11 @@ export function storageCredentialsSecret(env: Env): string {
 
 export async function createJellyfinDeps(env: Env): Promise<JellyfinDeps> {
   const deps = createDeps(env)
+  const db = createDb(env)
   const cache = new MemoryCache()
   const metadata = createMetadataTransport(metadataWiring(readConfig(env), () => readInstanceIdentity(deps)))
   return {
-    db: createDb(env),
+    db,
     auth: createJellyfinAuth(deps),
     storage: createJellyfinStorageRegistry(deps, () => storageCredentialsSecret(env)),
     cache,
@@ -346,6 +348,7 @@ export async function createJellyfinDeps(env: Env): Promise<JellyfinDeps> {
     server: { id: await jellyfinServerId(env), name: 'Airtrove', language: 'zh-CN' },
     plugins: createPlugins(),
     lyrics: createJellyfinLyrics(deps, storageCredentialsSecret(env)),
+    resolvePlaylistItems: createPlaylistItemResolver(db),
   }
 }
 

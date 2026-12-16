@@ -21,6 +21,7 @@ import { runJob } from '@server/modules/platform'
 import { reconcileCollections } from '@server/modules/shelf'
 import { bookWork } from '@server/test-support/composed-books'
 import worker from '@server/worker'
+import { airMetaKey } from '@shared/media-key'
 import type { CreatedAppPassword } from '@shared/types/identity'
 import type { StorageScan, StorageScanFile, StorageScanFileCandidate, StorageUsageReport } from '@shared/types/library'
 import type { CollectionDetails, Collections, PlaylistDetails, Playlists } from '@shared/types/shelf'
@@ -2581,6 +2582,94 @@ describe('web playback and Jellyfin clients', () => {
 })
 
 describe('collections and playlists shared with Jellyfin clients', () => {
+  it('lists and plays the filed library songs of a synced playlist in order', async () => {
+    stubUpstreams()
+    const { storage } = await configureInstance()
+    const member = await signIn('listener', 'user')
+    const { songsRepo } = testLibrary()
+    const { playlistsRepo } = testShelf()
+    const [second, waiting, first] = await songsRepo.record(
+      ['second', 'waiting', 'first'].map((externalId) => ({
+        provider: 'netease',
+        externalId,
+        title: `Synced ${externalId}`,
+        artists: [],
+        coverUrl: null,
+        durationMs: null,
+        album: null,
+      })),
+    )
+    const albumId = mb(crypto.randomUUID())
+    const slots = [
+      { sourceId: second, songId: mb(crypto.randomUUID()), title: 'Second', position: 2 },
+      { sourceId: waiting, songId: mb(crypto.randomUUID()), title: 'Waiting', position: 3 },
+      { sourceId: first, songId: mb(crypto.randomUUID()), title: 'First', position: 1 },
+    ]
+    for (const song of slots) {
+      await songsRepo.identify(
+        song.sourceId,
+        { songKey: airMetaKey('song', song.songId), albumKey: airMetaKey('album', albumId) },
+        Date.now(),
+      )
+    }
+    const list = await playlistsRepo.create({
+      ownerUserId: member.userId,
+      name: 'Synced',
+      itemIds: [second, waiting, first],
+    })
+    const file = (song: (typeof slots)[number]) =>
+      fileObject(
+        {
+          collection: 'music',
+          items: [
+            { key: albumKey(albumId), card: { title: 'Filed album' } },
+            {
+              key: albumTrackKey(albumId, 1, song.position),
+              card: { title: song.title },
+              externalIds: [{ provider: PROVIDERS.airmetaSong, externalId: song.songId }],
+              indexNumber: song.position,
+              parentIndexNumber: 1,
+            },
+          ],
+        },
+        { storageId: storage.id, objectKey: `Music/Filed album/${song.title}.flac` },
+      )
+    const firstFile = await file(slots[2])
+    const secondFile = await file(slots[0])
+    const password = await createAppPassword(member.cookie)
+    const client = jellyfinClient('synced-playlist')
+    const session = await client.signIn(member.name, password.password)
+    expect(session.status).toBe(200)
+    const userItems = `/Users/${session.userId}/Items`
+    const read = async <T>(path: string): Promise<T> => {
+      const response = await client.request(path)
+      expect(response.status).toBe(200)
+      return (await response.json()) as T
+    }
+    const entries = `/Playlists/${list.id}/Items?UserId=${session.userId}`
+    const expectItems = async (path: string, ids: string[]) => {
+      const result = await read<{ Items: JellyfinItem[]; TotalRecordCount: number }>(path)
+      expect(result.TotalRecordCount).toBe(ids.length)
+      expect(result.Items.map((item) => item.Id)).toEqual(ids)
+    }
+    await expectItems(entries, [secondFile.itemId, firstFile.itemId])
+    await expectItems(`${userItems}?ParentId=${list.id}`, [secondFile.itemId, firstFile.itemId])
+    expect(await read(`${userItems}/${list.id}`)).toMatchObject({ ChildCount: 2 })
+    for (const filed of [secondFile, firstFile]) {
+      const playback = await client.request(`/Items/${filed.itemId}/PlaybackInfo`, { method: 'POST', body: '{}' })
+      expect(playback.status).toBe(200)
+      const { MediaSources } = (await playback.json()) as { MediaSources: Array<{ DirectStreamUrl: string }> }
+      const stream = await client.request(MediaSources[0].DirectStreamUrl)
+      expect(stream.status).toBe(302)
+      expect(decodeURIComponent(new URL(stream.headers.get('Location') ?? '').pathname)).toContain(filed.key)
+    }
+    const waitingFile = await file(slots[1])
+    await expectItems(entries, [secondFile.itemId, waitingFile.itemId, firstFile.itemId])
+    expect(await listItems(client, session.userId as string, 'Playlist')).toEqual([
+      expect.objectContaining({ Id: list.id, ChildCount: 3 }),
+    ])
+  })
+
   async function libraryWithFilms() {
     stubUpstreams()
     const instance = await configureInstance()

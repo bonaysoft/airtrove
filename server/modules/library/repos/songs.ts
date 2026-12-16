@@ -1,7 +1,7 @@
 import { jfMediaItemExternalIds, jfMediaItems, songIdentities } from '@server/db/schema'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { airMetaIdOf, airMetaKey, buildMediaKey, parseAirMetaKey, parseMediaKey } from '@shared/media-key'
-import { type ItemKey, MediaCatalog } from '@tftt/airfin-core'
+import { type ItemKey, type JellyfinDatabase, MediaCatalog } from '@tftt/airfin-core'
 import type { MediaItemRow } from '@tftt/airfin-core/schema'
 import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { PROVIDERS, platformAlbumKey, platformOfProvider, platformSongKey } from '../domain/item-keys'
@@ -32,15 +32,7 @@ export function createSongsRepo(db: Db): SongsRepo {
       }
     }
     const ids = await externalIds(db, [...items.keys(), ...parentIds])
-    const matches = new Map<string, typeof songIdentities.$inferSelect>()
-    for (const chunk of chunks([...items.keys()])) {
-      for (const row of await db
-        .select()
-        .from(songIdentities)
-        .where(and(inArray(songIdentities.itemId, chunk), liveMatch))) {
-        matches.set(row.itemId, row)
-      }
-    }
+    const matches = await identitiesOf(db, [...items.keys()])
     const matchedSongs = [...matches.values()].flatMap((match) => {
       const id = match.songKey ? airMetaIdOf(match.songKey, 'song') : null
       return id ? [id] : []
@@ -205,6 +197,38 @@ export function createSongsRepo(db: Db): SongsRepo {
   }
 }
 
+export function createPlaylistItemResolver(db: JellyfinDatabase) {
+  return async (itemIds: readonly string[]): Promise<ReadonlyMap<string, string>> => {
+    const identities = await identitiesOf(db, [...new Set(itemIds)])
+    const songs = [...identities.values()].flatMap(({ itemId, songKey }) => {
+      const songId = airMetaIdOf(songKey, 'song')
+      return songId ? [{ itemId, songId }] : []
+    })
+    const held = await heldSongsOf(
+      db,
+      songs.map(({ songId }) => songId),
+    )
+    const resolved = new Map<string, string>()
+    for (const { itemId, songId } of songs) {
+      const libraryItemId = held.get(songId)
+      if (libraryItemId !== undefined) resolved.set(itemId, libraryItemId)
+    }
+    return resolved
+  }
+}
+
+async function identitiesOf(db: JellyfinDatabase, itemIds: readonly string[]) {
+  const identities = new Map<string, typeof songIdentities.$inferSelect>()
+  for (const chunk of chunks(itemIds)) {
+    const rows = await db
+      .select()
+      .from(songIdentities)
+      .where(and(inArray(songIdentities.itemId, chunk), liveMatch))
+    for (const row of rows) identities.set(row.itemId, row)
+  }
+  return identities
+}
+
 function albumCard(album: NonNullable<SongInput['album']>) {
   return {
     title: album.title,
@@ -251,11 +275,11 @@ async function externalIds(
   return out
 }
 
-async function heldSongsOf(db: Db, songIds: readonly string[]): Promise<Set<string>> {
-  const held = new Set<string>()
+async function heldSongsOf(db: JellyfinDatabase, songIds: readonly string[]): Promise<Map<string, string>> {
+  const held = new Map<string, string>()
   for (const chunk of chunks([...new Set(songIds)])) {
     const rows = await db
-      .select({ externalId: jfMediaItemExternalIds.externalId })
+      .select({ externalId: jfMediaItemExternalIds.externalId, itemId: jfMediaItems.id })
       .from(jfMediaItemExternalIds)
       .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfMediaItemExternalIds.itemId))
       .where(
@@ -267,7 +291,10 @@ async function heldSongsOf(db: Db, songIds: readonly string[]): Promise<Set<stri
           isNotNull(jfMediaItems.addedAt),
         ),
       )
-    for (const row of rows) held.add(row.externalId)
+      .orderBy(sql`${jfMediaItemExternalIds.provider} = ${PROVIDERS.airmetaSong} DESC`, asc(jfMediaItems.id))
+    for (const row of rows) {
+      if (!held.has(row.externalId)) held.set(row.externalId, row.itemId)
+    }
   }
   return held
 }
