@@ -42,6 +42,7 @@ export {
   type ImportedMusicTrack,
   IndexerNotConfiguredError,
   IndexerSearchError,
+  isMusicSourceBusy,
   type MusicPlatform,
   type MusicPlatformSession,
   RequestRefusedDownloadError,

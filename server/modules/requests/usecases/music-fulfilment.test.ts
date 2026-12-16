@@ -29,6 +29,8 @@ vi.mock('@server/modules/acquisition/usecases/music-downloads', async (original)
 const SECRET = 'music-fulfilment-test-secret-at-least-32-chars'
 const env = { connectorCredentialsSecret: SECRET } as unknown as Env
 const NOW = Date.parse('2026-12-04T00:00:00.000Z')
+const DAY = 24 * 60 * 60 * 1000
+const NEXT_SEARCH = NOW + 30 * 60 * 1000
 const REC = '11111111-1111-4111-8111-111111111111'
 const REC2 = '22222222-2222-4222-8222-222222222222'
 const RG = '33333333-3333-4333-8333-333333333333'
@@ -243,6 +245,91 @@ async function fixture(
 
 beforeEach(() => {
   vi.mocked(startSourceSongDownload).mockClear()
+})
+
+function temporarilyUnavailable(reason: 'risk_control' | 'rate_limited') {
+  return new MusicResourceUnavailableError('Temporarily refused by source.', {
+    status: 'unknown',
+    reason,
+    providerCode: null,
+    providerDetails: {},
+  })
+}
+
+describe('temporary source refusals [spec: music/get/song-from-source]', () => {
+  it.each([
+    'risk_control',
+    'rate_limited',
+  ] as const)('retries a song after %s without trying another id on that source', async (reason) => {
+    vi.mocked(startSourceSongDownload).mockRejectedValueOnce(temporarilyUnavailable(reason))
+    const f = await fixture({ confirmed: { [REC]: { netease: { state: 'checked', trackIds: ['1', '2'] } } } })
+    const run = f.run(`airmeta:song:mb-${REC}`, NOW, DAY, { fulfilment: 'waiting', fulfilmentMessage: 'no-release' })
+
+    expect(await fulfilSongRequest(run)).toEqual({ kind: 'skipped' })
+    expect(run.note).toHaveBeenCalledExactlyOnceWith({
+      fulfilment: null,
+      fulfilmentMessage: null,
+      lastSearchedAt: NOW,
+      nextSearchAt: NEXT_SEARCH,
+    })
+    expect(startSourceSongDownload).toHaveBeenCalledOnce()
+  })
+
+  it('retries a playlist song after its original source refuses the request', async () => {
+    vi.mocked(startSourceSongDownload).mockRejectedValueOnce(temporarilyUnavailable('risk_control'))
+    const f = await fixture({ original: ORIGINAL })
+    const run = f.run(ORIGINAL.mediaKey, NOW, DAY, { sourceTrackId: ORIGINAL.id })
+
+    expect(await fulfilSongRequest(run)).toEqual({ kind: 'skipped' })
+    expect(run.note).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ nextSearchAt: NEXT_SEARCH }))
+    expect(startSourceSongDownload).toHaveBeenCalledOnce()
+  })
+
+  it('completes a playlist request if the song is already held when the source refuses it', async () => {
+    vi.mocked(startSourceSongDownload).mockRejectedValueOnce(temporarilyUnavailable('risk_control'))
+    const f = await fixture({ original: ORIGINAL })
+    const run = f.run(ORIGINAL.mediaKey, NOW, DAY, { sourceTrackId: ORIGINAL.id })
+    run.completeIfHeld.mockResolvedValueOnce(true)
+
+    expect(await fulfilSongRequest(run)).toEqual({ kind: 'skipped' })
+    expect(run.completeIfHeld).toHaveBeenCalledOnce()
+    expect(run.note).not.toHaveBeenCalled()
+  })
+
+  it('downloads from another source when it can serve the song now', async () => {
+    vi.mocked(startSourceSongDownload).mockRejectedValueOnce(temporarilyUnavailable('rate_limited'))
+    const f = await fixture({ sources: [{ id: 'first' }, { id: 'second', platform: 'qq', priority: 2 }] })
+    const run = f.run(`airmeta:song:mb-${REC}`, NOW, DAY)
+
+    expect(await fulfilSongRequest(run)).toMatchObject({ kind: 'started' })
+    expect(vi.mocked(startSourceSongDownload).mock.calls.map(([, , input]) => input.source.source.id)).toEqual([
+      'first',
+      'second',
+    ])
+    expect(run.note).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ nextSearchAt: null }))
+  })
+
+  it.each([
+    true,
+    false,
+  ])('defers the rest of an album after a refusal (download started: %s) [spec: music/get/album-from-source]', async (started) => {
+    const downloads = vi.mocked(startSourceSongDownload)
+    if (started) downloads.mockResolvedValueOnce({ id: 'started-song' } as DownloadRecord)
+    downloads.mockRejectedValueOnce(temporarilyUnavailable('rate_limited'))
+    const f = await fixture()
+    const run = f.run(`airmeta:album:mb-${RG}`, NOW, DAY)
+
+    expect(await fulfilAlbumFromSources(run)).toEqual(
+      started ? { kind: 'started', downloadIds: ['started-song'] } : { kind: 'skipped' },
+    )
+    expect(run.note).toHaveBeenCalledExactlyOnceWith({
+      fulfilment: null,
+      fulfilmentMessage: null,
+      lastSearchedAt: NOW,
+      nextSearchAt: NEXT_SEARCH,
+    })
+    expect(downloads).toHaveBeenCalledTimes(started ? 2 : 1)
+  })
 })
 
 describe('playlist requests [spec: music/playlists/request-with-original, music/playlists/request-by-synced-id]', () => {

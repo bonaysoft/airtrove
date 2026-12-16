@@ -107,6 +107,7 @@ Feature: Getting music
     And a song a synced playlist already holds is downloaded by its stored id, under its own name
     And the song is filed under its AirMeta album, and its download completes the request
     And a song the library holds completes the request at once, and one with no confirmed id in any source, or that AirMeta cannot answer for, waits and is asked again
+    And if a source temporarily refuses the song for risk control or rate limiting and no other source serves it, the request is due to search again in 30 minutes without marking the song as having no release
     And a member's own connected account is never used to fetch audio
 
   @music/get/source-track-cdn-name @unit

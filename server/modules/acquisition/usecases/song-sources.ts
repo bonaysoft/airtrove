@@ -3,7 +3,7 @@ import { DEFAULT_METADATA_RETRY_AFTER_SECONDS, MetadataBusyError, MetadataPendin
 import { identifySourceSong, type SongRecord } from '@server/modules/library'
 import type { RecordingPlatformTracks } from '@server/modules/metadata'
 import { airMetaIdOf, buildMediaKey } from '@shared/media-key'
-import { type DownloadRecord, MusicResourceUnavailableError, type WantedSong } from '../ports'
+import { type DownloadRecord, isMusicSourceBusy, MusicResourceUnavailableError, type WantedSong } from '../ports'
 import type { Deps } from './deps'
 import { downloadableSong, startSourceSongDownload } from './music-downloads'
 import { type OpenMusicSource, openMusicSources, openPlatformMusicSource } from './music-sources'
@@ -25,6 +25,20 @@ export async function startSongFromSources(
       requestId: request.id,
       forUserId: request.requestedByUserId,
     })
+  let interrupted: MusicResourceUnavailableError | undefined
+  const handleUnavailable = (error: unknown) => {
+    if (!(error instanceof MusicResourceUnavailableError)) throw error
+    if (isMusicSourceBusy(error)) {
+      interrupted ??= error
+      return true
+    }
+    return error.availability.reason === 'authentication_required'
+  }
+  const noDownload = (waitSeconds = 0) => {
+    if (interrupted) throw interrupted
+    if (waitSeconds > 0) throw new MetadataPendingError(waitSeconds)
+    return null
+  }
   const original = song.originalTrack
   const originalKey =
     original && buildMediaKey({ provider: original.platform, resourceType: 'track', id: original.trackId })
@@ -35,18 +49,18 @@ export async function startSongFromSources(
       try {
         return await start(source, track)
       } catch (error) {
-        if (!(error instanceof MusicResourceUnavailableError)) throw error
+        handleUnavailable(error)
       }
     }
   }
 
   const sources = await openMusicSources(deps, env, original?.platform)
-  if (sources.length === 0) return null
+  if (sources.length === 0) return noDownload()
   const identity = track ? await identifySourceSong(deps, track) : song
-  if (!identity?.albumKey) return null
+  if (!identity?.albumKey) return noDownload()
   const { songKey, albumKey } = identity
   const songId = airMetaIdOf(songKey, 'song')
-  if (!songId) return null
+  if (!songId) return noDownload()
   const confirmed = await deps.platformTrackIds?.forSong(songId).catch((error: unknown) => {
     if (error instanceof MetadataBusyError || error instanceof MetadataPendingError) throw error
     return undefined
@@ -85,14 +99,11 @@ export async function startSongFromSources(
       try {
         return await start(source, recorded, track?.album ?? recorded.album)
       } catch (error) {
-        if (!(error instanceof MusicResourceUnavailableError)) throw error
-        const { reason } = error.availability
-        if (reason === 'authentication_required' || reason === 'risk_control' || reason === 'rate_limited') break
+        if (handleUnavailable(error)) break
       }
     }
   }
-  if (waitSeconds > 0) throw new MetadataPendingError(waitSeconds)
-  return null
+  return noDownload(waitSeconds)
 }
 
 function candidatesOf(song: WantedSong, answer: RecordingPlatformTracks[string] | undefined) {

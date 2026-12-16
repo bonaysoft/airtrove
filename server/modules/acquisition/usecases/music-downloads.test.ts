@@ -1,11 +1,12 @@
 import type { Env } from '@server/env'
 import type { SongRecord } from '@server/modules/library'
+import type { RecordingPlatformTracks } from '@server/modules/metadata'
 import { encryptConnectorCredentials } from '@server/modules/platform/domain/connector-credentials'
-import type { Deps } from '@server/modules/views/usecases/deps'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DownloadRecord } from '../domain/download'
-import { MusicResourceUnavailableError, type MusicSourceRecord } from '../ports'
+import { isMusicSourceBusy, MusicResourceUnavailableError, type MusicSourceRecord, type WantedSong } from '../ports'
 import { startDownloadTask } from './agent-dispatch'
+import type { Deps } from './deps'
 import { rerouteQueuedDownloads } from './download-routing'
 import { signMusicDownloadKey } from './music-download-address'
 import {
@@ -14,6 +15,7 @@ import {
   resolveMusicTrackDownload,
   startSourceSongDownload,
 } from './music-downloads'
+import { startSongFromSources } from './song-sources'
 
 vi.mock('./agent-dispatch', () => ({ startDownloadTask: vi.fn(async (_deps, _env, record) => record) }))
 vi.mock('./download-routing', () => ({
@@ -100,21 +102,148 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function musicPlatforms(resolve: (...args: never[]) => unknown) {
-  return new Map([
-    [
-      'netease',
+function musicPlatforms(resolve: (...args: never[]) => unknown, ids = ['netease']) {
+  return new Map(
+    ids.map((id) => [
+      id,
       {
-        id: 'netease',
+        id,
         capabilities: ['profiles', 'download'],
         accountAuth: { modes: ['qr', 'sms'] },
         open: (credentials: unknown) => ({
           resolve: (input: unknown) => resolve(credentials as never, input as never),
         }),
       },
-    ],
-  ])
+    ]),
+  )
 }
+
+async function sourceSearch(resolve: (...args: never[]) => unknown, original: SongRecord = song, fallback = false) {
+  const credentialsEncrypted = await encryptConnectorCredentials(secret, ['MUSIC_U=instance-account'])
+  const source = { ...musicSource, credentialsEncrypted }
+  const platforms = musicPlatforms(resolve, fallback ? ['netease', 'qq'] : ['netease'])
+  const findByMediaKey = async (key: string) => {
+    if (key === original.mediaKey) return original
+    if (key === 'netease:track:456') return { ...song, id: 'track-2', externalId: '456', mediaKey: key }
+    return null
+  }
+  const forSong = vi.fn<() => Promise<RecordingPlatformTracks>>(async () => ({
+    netease: { state: 'checked', trackIds: ['123', '456'] },
+  }))
+  const deps = {
+    ...songDeps(),
+    musicSourcesRepo: {
+      list: async () => (fallback ? [source, { ...source, platform: 'qq', id: 'source-qq' }] : [source]),
+      findByPlatform: async () => source,
+      update: async () => null,
+    },
+    downloadsRepo: { findByIdempotency: async () => null },
+    musicPlatforms: platforms,
+    platformTrackIds: { forSong },
+    songsRepo: {
+      findByMediaKey,
+      get: (id: string) => findByMediaKey(id === 'track-1' ? song.mediaKey : 'netease:track:456'),
+      identify: async () => undefined,
+    },
+  } as unknown as Deps
+  const wanted: WantedSong = {
+    songKey: 'airmeta:song:mb-r-1',
+    albumKey: 'airmeta:album:mb-rg-1',
+    title: song.title,
+    artists: song.artists,
+    lengthMs: song.durationMs,
+    disambiguation: null,
+  }
+  return {
+    forSong,
+    start: (fromPlaylist = false) =>
+      startSongFromSources(
+        deps,
+        env,
+        { id: 'request-1', requestedByUserId: 'member-1' },
+        fromPlaylist
+          ? { ...wanted, originalTrack: { platform: original.provider, trackId: original.externalId } }
+          : wanted,
+        'request-1',
+      ),
+  }
+}
+
+describe('searching for a song in music sources [spec: music/get/song-from-source]', () => {
+  it.each([
+    ['risk_control', ['123']],
+    ['rate_limited', ['123']],
+    ['authentication_required', ['123']],
+    ['provider_unavailable', ['123', '456']],
+  ] as const)('handles %s before deciding whether to try another track ID', async (reason, ids) => {
+    const refusal = new MusicResourceUnavailableError('Source refused track.', {
+      status: 'unknown',
+      reason,
+      providerCode: null,
+      providerDetails: {},
+    })
+    const resolve = vi.fn(async (_credentials: unknown, _input: { trackId: string }) => {
+      throw refusal
+    })
+    const search = await sourceSearch(resolve as never)
+
+    if (reason === 'risk_control' || reason === 'rate_limited') {
+      await expect(search.start()).rejects.toBe(refusal)
+    } else {
+      await expect(search.start()).resolves.toBeNull()
+    }
+    expect([...new Set(resolve.mock.calls.map(([, input]) => input.trackId))]).toEqual(ids)
+    if (ids.length === 1) expect(resolve).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    { ...song, identity: { status: 'pending', songKey: null, albumKey: null } },
+    { ...song, identity: { ...song.identity, songKey: song.mediaKey } },
+  ] as const)('returns the temporary refusal when the original track has no AirMeta identity', async (original) => {
+    const refusal = new MusicResourceUnavailableError('Rate limited.', {
+      status: 'unknown',
+      reason: 'rate_limited',
+      providerCode: '429',
+      providerDetails: {},
+    })
+    const search = await sourceSearch(vi.fn().mockRejectedValue(refusal), original, true)
+
+    await expect(search.start(true)).rejects.toBe(refusal)
+    expect(search.forSong).not.toHaveBeenCalled()
+  })
+
+  it('returns the temporary refusal without a lookup when the original is the only source', async () => {
+    const refusal = new MusicResourceUnavailableError('Risk control.', {
+      status: 'unknown',
+      reason: 'risk_control',
+      providerCode: '20010',
+      providerDetails: {},
+    })
+    const search = await sourceSearch(vi.fn().mockRejectedValue(refusal))
+
+    await expect(search.start(true)).rejects.toBe(refusal)
+    expect(search.forSong).not.toHaveBeenCalled()
+  })
+
+  it('waits for a pending match when the original source has no playable audio', async () => {
+    const search = await sourceSearch(
+      vi.fn().mockRejectedValue(new MusicResourceUnavailableError('VIP only.')),
+      song,
+      true,
+    )
+    search.forSong.mockResolvedValueOnce({ qq: { state: 'pending', trackIds: [], retryAfterSeconds: 47 } })
+
+    await expect(search.start(true)).rejects.toMatchObject({ name: 'MetadataPendingError', retryAfterSeconds: 47 })
+  })
+
+  it('propagates an unexpected download failure', async () => {
+    const failure = new Error('Download store unavailable.')
+    const search = await sourceSearch(vi.fn().mockRejectedValue(failure))
+
+    await expect(search.start()).rejects.toBe(failure)
+    expect(isMusicSourceBusy(failure)).toBe(false)
+  })
+})
 
 describe('music downloads', () => {
   it('downloads a source song for a request from Airtrove at a signed address, at its best quality [spec: music/get/song-from-source]', async () => {

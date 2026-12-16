@@ -623,6 +623,12 @@ export interface MusicAvailabilityInterruption {
   message: string
 }
 
+export function isMusicSourceBusy(error: unknown): boolean {
+  if (!(error instanceof MusicResourceUnavailableError)) return false
+  const { reason } = error.availability
+  return reason === 'risk_control' || reason === 'rate_limited'
+}
+
 export interface ResolvedMusicResource {
   url: string
   headers: Record<string, string>

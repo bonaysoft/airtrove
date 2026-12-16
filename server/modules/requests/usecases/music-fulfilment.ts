@@ -1,5 +1,5 @@
 import { MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
-import type { DownloadRecord } from '@server/modules/acquisition'
+import { type DownloadRecord, isMusicSourceBusy } from '@server/modules/acquisition'
 import { askOnce, creditNames, readMusicAlbum, readMusicRecording } from '@server/modules/metadata'
 import { airMetaIdOf, airMetaKey } from '@shared/media-key'
 import type { FulfilmentMessage } from '@shared/types/requests'
@@ -34,6 +34,10 @@ export async function fulfilSongRequest(run: FulfilmentRun): Promise<FulfilmentO
       `request:${request.id}:${request.sourceTrackId ? (newest?.id ?? 'first') : now}`,
     )
   } catch (error) {
+    if (isMusicSourceBusy(error)) {
+      if (request.sourceTrackId && (await run.completeIfHeld())) return { kind: 'skipped' }
+      return retrySources(run)
+    }
     if (error instanceof MetadataBusyError || error instanceof MetadataPendingError) {
       if (!request.sourceTrackId) return later(run)
       await run.note({
@@ -136,6 +140,10 @@ export async function fulfilAlbumFromSources(
     try {
       download = await run.startSong(song, `request:${request.id}:song:${airMetaIdOf(song.songKey, 'song')}:${now}`)
     } catch (error) {
+      if (isMusicSourceBusy(error)) {
+        if (started.length === 0) return retrySources(run)
+        break
+      }
       if (error instanceof MetadataBusyError) {
         unserved += 1
         continue
@@ -173,6 +181,16 @@ async function later(run: FulfilmentRun): Promise<FulfilmentOutcome> {
     fulfilmentMessage: request.fulfilmentMessage,
     lastSearchedAt: now,
     nextSearchAt: now + SONG_PROGRESS_CHECK_MS,
+  })
+  return { kind: 'skipped' }
+}
+
+async function retrySources(run: FulfilmentRun): Promise<FulfilmentOutcome> {
+  await run.note({
+    fulfilment: null,
+    fulfilmentMessage: null,
+    lastSearchedAt: run.now,
+    nextSearchAt: run.now + SONG_PROGRESS_CHECK_MS,
   })
   return { kind: 'skipped' }
 }
