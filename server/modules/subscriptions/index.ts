@@ -7,6 +7,7 @@ export { checkSubscriptions } from './usecases/subscription-check'
 export { getSubscription } from './usecases/subscriptions'
 export {
   listSyncedPlaylists,
+  moveSongFollows,
   removeSyncedPlaylist,
   type SyncedPlaylist,
   syncedPlaylistOfList,

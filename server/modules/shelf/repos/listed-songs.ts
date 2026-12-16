@@ -35,7 +35,10 @@ export function createListedSongsRepo(db: Db, songs: SongsRepo): ListedSongsRepo
         )
         .orderBy(asc(jfMediaItems.id))
         .limit(limit)
-      return songs.list(rows.map((row) => row.id))
+      return songs.list(
+        rows.map((row) => row.id),
+        provider,
+      )
     },
   }
 }

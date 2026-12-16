@@ -135,6 +135,16 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
       for (const row of withdrawn) Object.assign(row, { deletedAt: now, updatedAt: now })
       return withdrawn.map((row) => row.id)
     },
+    async moveItem(fromItemId, toItemId, now) {
+      for (const row of rows.values())
+        if (row.sourceTrackId === fromItemId) Object.assign(row, { sourceTrackId: toItemId })
+      const held = live().some((row) => row.itemId === toItemId && isOpen(row))
+      const withdrawn = held ? live().filter((row) => row.itemId === fromItemId && isOpen(row)) : []
+      for (const row of withdrawn) Object.assign(row, { deletedAt: now, updatedAt: now })
+      for (const row of rows.values())
+        if (row.itemId === fromItemId) Object.assign(row, { itemId: toItemId, updatedAt: now })
+      return withdrawn.map((row) => row.id)
+    },
     async adoptForSubscription(subscriptionId, requestIds, now) {
       for (const row of live())
         if (requestIds.includes(row.id) && row.subscriptionId === null)

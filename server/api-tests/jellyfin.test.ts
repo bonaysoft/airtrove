@@ -2582,7 +2582,7 @@ describe('web playback and Jellyfin clients', () => {
 })
 
 describe('collections and playlists shared with Jellyfin clients', () => {
-  it('lists and plays the filed library songs of a synced playlist in order', async () => {
+  it('lists and plays the filed library songs of a synced playlist in order [spec: music/playlists/in-jellyfin]', async () => {
     stubUpstreams()
     const { storage } = await configureInstance()
     const member = await signIn('listener', 'user')
@@ -2636,6 +2636,7 @@ describe('collections and playlists shared with Jellyfin clients', () => {
       )
     const firstFile = await file(slots[2])
     const secondFile = await file(slots[0])
+    expect([firstFile.itemId, secondFile.itemId]).toEqual([first, second])
     const password = await createAppPassword(member.cookie)
     const client = jellyfinClient('synced-playlist')
     const session = await client.signIn(member.name, password.password)
@@ -2664,6 +2665,7 @@ describe('collections and playlists shared with Jellyfin clients', () => {
       expect(decodeURIComponent(new URL(stream.headers.get('Location') ?? '').pathname)).toContain(filed.key)
     }
     const waitingFile = await file(slots[1])
+    expect(waitingFile.itemId).toBe(waiting)
     await expectItems(entries, [secondFile.itemId, waitingFile.itemId, firstFile.itemId])
     expect(await listItems(client, session.userId as string, 'Playlist')).toEqual([
       expect.objectContaining({ Id: list.id, ChildCount: 3 }),

@@ -81,6 +81,7 @@ export interface SubscriptionsRepo {
   findByList(listId: string): Promise<SubscriptionRecord | null>
   listForConnector(connectorId: string): Promise<SubscriptionRecord[]>
   keptItems(itemIds: readonly string[]): Promise<Set<string>>
+  moveItem(fromItemId: string, toItemId: string, now: number): Promise<void>
   subscribe(record: SubscriptionRecord): Promise<SubscriptionRecord>
   create(record: SubscriptionRecord): Promise<SubscriptionRecord | null>
   update(id: string, patch: SubscriptionPatch, now: number): Promise<SubscriptionRecord | null>

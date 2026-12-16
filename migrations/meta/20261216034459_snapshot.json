@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7089532a-1d72-48e6-bb17-d81df1358dbc",
-  "prevId": "241a16c7-7fa9-461f-b7b0-1fc590ebd18a",
+  "id": "4f3a331b-5278-4927-8d28-66b50e6da7cc",
+  "prevId": "7089532a-1d72-48e6-bb17-d81df1358dbc",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -5494,96 +5494,6 @@
           "value": "(\"site_settings\".\"value\" IS NULL) <> (\"site_settings\".\"value_encrypted\" IS NULL)"
         }
       }
-    },
-    "song_identities": {
-      "name": "song_identities",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "item_id": {
-          "name": "item_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "song_key": {
-          "name": "song_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "album_key": {
-          "name": "album_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "song_identities_item_live_idx": {
-          "name": "song_identities_item_live_idx",
-          "columns": [
-            "item_id"
-          ],
-          "isUnique": true,
-          "where": "\"song_identities\".\"deleted_at\" IS NULL"
-        },
-        "song_identities_song_live_idx": {
-          "name": "song_identities_song_live_idx",
-          "columns": [
-            "song_key"
-          ],
-          "isUnique": false,
-          "where": "\"song_identities\".\"deleted_at\" IS NULL"
-        }
-      },
-      "foreignKeys": {
-        "song_identities_item_id_jf_media_items_id_fk": {
-          "name": "song_identities_item_id_jf_media_items_id_fk",
-          "tableFrom": "song_identities",
-          "tableTo": "jf_media_items",
-          "columnsFrom": [
-            "item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
     },
     "storage_scan_snapshot_entries": {
       "name": "storage_scan_snapshot_entries",

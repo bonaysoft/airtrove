@@ -17,7 +17,6 @@ import { createLibraryVideoItems, createMediaFilesRepo } from './repos/video'
 
 export { createJellyfinAuth, createJellyfinLyrics, createJellyfinStorageRegistry } from './gateways/jellyfin'
 export { LIBRARIES } from './repos/catalog'
-export { createPlaylistItemResolver } from './repos/songs'
 
 export function createLibrary(
   db: ReturnType<typeof createDb>,

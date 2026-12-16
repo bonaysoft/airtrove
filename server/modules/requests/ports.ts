@@ -96,6 +96,7 @@ export interface RequestRows {
   setFulfilment(id: string, patch: RequestFulfilmentPatch, now: number, expectedUpdatedAt?: number): Promise<void>
   withdrawForSubscription(subscriptionId: string, now: number): Promise<string[]>
   withdrawForMember(userId: string, now: number): Promise<string[]>
+  moveItem(fromItemId: string, toItemId: string, now: number): Promise<string[]>
   adoptForSubscription(subscriptionId: string, requestIds: readonly string[], now: number): Promise<void>
   listDue(now: number, limit: number): Promise<RequestRow[]>
   listForRequester(
@@ -130,6 +131,7 @@ export interface RequestsRepo {
   setFulfilment(id: string, patch: RequestFulfilmentPatch, now: number, expectedUpdatedAt?: number): Promise<void>
   withdrawForSubscription(subscriptionId: string, now: number): Promise<string[]>
   withdrawForMember(userId: string, now: number): Promise<string[]>
+  moveItem(fromItemId: string, toItemId: string, now: number): Promise<string[]>
   adoptForSubscription(subscriptionId: string, requestIds: readonly string[], now: number): Promise<void>
   listDue(now: number, limit: number): Promise<RequestRecord[]>
   listForRequester(

@@ -517,11 +517,16 @@ export interface SongAlbum {
   refreshedAt: number | null
 }
 
-export interface SongRecord {
-  id: string
+export interface SongSource {
   provider: string
   externalId: string
   mediaKey: string
+}
+
+export interface SongRecord {
+  id: string
+  mediaKey: string
+  source: SongSource | null
   title: string
   artists: string[]
   album: SongAlbum | null
@@ -557,15 +562,21 @@ export interface SongInput {
 export interface SongIdentity {
   songKey: string
   albumKey: string
+  album?: { title: string; artists: string[] }
+}
+
+export interface SongIdentified {
+  itemId: string
+  mergedFrom: string | null
 }
 
 export interface SongsRepo {
   record(songs: readonly SongInput[]): Promise<string[]>
-  list(itemIds: readonly string[]): Promise<SongRecord[]>
+  list(itemIds: readonly string[], via?: string): Promise<SongRecord[]>
   get(itemId: string): Promise<SongRecord | null>
   findByMediaKey(mediaKey: string): Promise<SongRecord | null>
   listFreshAlbums(provider: string, externalIds: readonly string[], since: number): Promise<SongAlbum[]>
-  identify(itemId: string, identity: SongIdentity, now: number): Promise<void>
+  identify(itemId: string, identity: SongIdentity, now: number): Promise<SongIdentified>
 }
 
 export interface TitleCardRecord {

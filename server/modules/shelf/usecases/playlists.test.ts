@@ -67,9 +67,8 @@ const ENTRIES: PlaylistEntryRecord[] = [
 
 const SONG: SongRecord = {
   id: 'a1',
-  provider: 'netease',
-  externalId: 'n1',
-  mediaKey: 'netease:track:n1',
+  source: { provider: 'netease', externalId: 'n1', mediaKey: 'netease:track:n1' },
+  mediaKey: 'airmeta:song:am-01a27b53-b461-7caa-a89c-92572d2c3d23',
   title: '夜曲',
   artists: ['周杰伦'],
   album: {

@@ -358,6 +358,10 @@ describe('a playlist of songs', () => {
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (this: HTMLMediaElement) {
       this.dispatchEvent(new Event('pause'))
     })
+    playlist = {
+      ...playlist,
+      source: { provider: 'netease', ownerName: 'saltbo', lastSyncedAt: '2026-12-01T00:00:00.000Z' },
+    }
     renderApp('/playlists/pl-m', { role: 'user' })
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Commut' })).toBeInTheDocument()

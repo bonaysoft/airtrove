@@ -661,25 +661,6 @@ export const musicSourceAvailabilities = sqliteTable(
   ],
 )
 
-export const songIdentities = sqliteTable(
-  'song_identities',
-  {
-    id: text('id').primaryKey(),
-    itemId: text('item_id')
-      .notNull()
-      .references(() => jfMediaItems.id, { onDelete: 'cascade' }),
-    songKey: text('song_key').notNull(),
-    albumKey: text('album_key').notNull(),
-    createdAt: integer('created_at').notNull(),
-    updatedAt: integer('updated_at').notNull(),
-    deletedAt: integer('deleted_at'),
-  },
-  (table) => [
-    uniqueIndex('song_identities_item_live_idx').on(table.itemId).where(sql`${table.deletedAt} IS NULL`),
-    index('song_identities_song_live_idx').on(table.songKey).where(sql`${table.deletedAt} IS NULL`),
-  ],
-)
-
 export const storages = sqliteTable(
   'storages',
   {

@@ -1,7 +1,7 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import type { Identity } from '@server/modules/identity'
 import type { Metadata } from '@server/modules/metadata'
-import type { Platform } from '@server/modules/platform'
+import type { Events, Platform } from '@server/modules/platform'
 import type {
   BookFormat,
   StorageScanCollectionType,
@@ -28,6 +28,7 @@ export type LibraryKindDeps = Pick<Platform, 'siteSettings'> &
     scannedFiles: ScannedFiles
     musicLibraryRepo: MusicLibraryRepo
     songsRepo: SongsRepo
+    events: Events
   }
 
 export interface LibraryKindReads {

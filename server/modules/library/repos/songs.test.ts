@@ -1,92 +1,184 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
-import { jfMediaItemExternalIds, jfMediaItems, songIdentities } from '@server/db/schema'
+import { jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
 import { airMetaKey } from '@shared/media-key'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/sqlite-proxy'
 import { expect, it } from 'vitest'
 import { PROVIDERS } from '../domain/item-keys'
-import { createPlaylistItemResolver } from './songs'
+import type { SongInput } from '../ports'
+import type { Db } from './jf'
+import { createSongsRepo } from './songs'
 
-it('resolves a source song to its library item once the library holds it [spec: music/playlists/in-jellyfin]', async () => {
-  using sqlite = new DatabaseSync(':memory:')
+const SONG = 'mb-00000000-0000-4000-8000-000000000001'
+const OTHER = 'mb-00000000-0000-4000-8000-000000000002'
+const ALBUM = 'mb-00000000-0000-4000-8000-000000000003'
+const identity = (song: string) => ({ songKey: airMetaKey('song', song), albumKey: airMetaKey('album', ALBUM) })
+
+function migrated() {
+  const sqlite = new DatabaseSync(':memory:')
   const migrations = new URL('../../../../migrations/', import.meta.url)
   for (const file of readdirSync(migrations)
     .filter((name) => name.endsWith('.sql'))
     .sort()) {
     sqlite.exec(readFileSync(new URL(file, migrations), 'utf8'))
   }
-  const db = drizzle(async (sql, params, method) => {
+  const run = async (sql: string, params: unknown[], method: string) => {
     const statement = sqlite.prepare(sql)
     if (method === 'run') {
       statement.run(...(params as SQLInputValue[]))
-      return { rows: [] }
+      return { rows: [] as unknown[] }
     }
     statement.setReturnArrays(true)
-    return { rows: statement.all(...(params as SQLInputValue[])) }
-  })
-  const lifecycle = { createdAt: 1, updatedAt: 1 }
-  const second = 'mb-00000000-0000-4000-8000-000000000001'
-  const waiting = 'mb-00000000-0000-4000-8000-000000000002'
-  const album = 'mb-00000000-0000-4000-8000-000000000003'
-  await db.insert(jfMediaItems).values(
-    [
-      { id: 'source-second', addedAt: null },
-      { id: 'source-waiting', addedAt: null },
-      { id: 'source-deleted-match', addedAt: null },
-      { id: 'filed-album-track', addedAt: 1 },
-      { id: 'filed-standalone', addedAt: 1 },
-      { id: 'catalog-only', addedAt: null },
-      { id: 'removed-track', addedAt: 1, deletedAt: 2 },
-    ].map((item) => ({
-      ...item,
-      ...lifecycle,
-      type: 'Audio' as const,
-      title: item.id,
-      sortTitle: item.id,
-      details: {},
-    })),
-  )
-  await db.insert(jfMediaItemExternalIds).values([
-    { id: 'album', itemId: 'filed-album-track', provider: PROVIDERS.airmetaSong, externalId: second, ...lifecycle },
-    {
-      id: 'standalone',
-      itemId: 'filed-standalone',
-      provider: PROVIDERS.airmetaStandaloneSong,
-      externalId: second,
-      ...lifecycle,
-    },
-    {
-      id: 'waiting',
-      itemId: 'catalog-only',
-      provider: PROVIDERS.airmetaStandaloneSong,
-      externalId: waiting,
-      ...lifecycle,
-    },
-    {
-      id: 'removed',
-      itemId: 'removed-track',
-      provider: PROVIDERS.airmetaSong,
-      externalId: waiting,
-      ...lifecycle,
-    },
-  ])
-  await db.insert(songIdentities).values(
-    [
-      { id: 'second', itemId: 'source-second', songKey: airMetaKey('song', second) },
-      { id: 'waiting', itemId: 'source-waiting', songKey: airMetaKey('song', waiting) },
-      { id: 'stale', itemId: 'source-deleted-match', songKey: airMetaKey('song', second), deletedAt: 2 },
-    ].map((identity) => ({ ...identity, ...lifecycle, albumKey: airMetaKey('album', album) })),
-  )
+    return { rows: statement.all(...(params as SQLInputValue[])) as unknown[] }
+  }
+  const db = drizzle(run as never, async (queries) => {
+    const results: { rows: unknown[] }[] = []
+    for (const q of queries) results.push(await run(q.sql, q.params, q.method))
+    return results as never
+  }) as unknown as Db
+  return { sqlite, db, [Symbol.dispose]: () => sqlite.close() }
+}
 
-  const resolve = createPlaylistItemResolver(db)
-  const ids = ['source-second', 'source-waiting', 'source-deleted-match', 'unmatched']
-  expect(await resolve(ids)).toEqual(new Map([['source-second', 'filed-album-track']]))
-  await db.update(jfMediaItems).set({ addedAt: 2 }).where(eq(jfMediaItems.id, 'catalog-only'))
-  expect(await resolve(ids)).toEqual(
-    new Map([
-      ['source-second', 'filed-album-track'],
-      ['source-waiting', 'catalog-only'],
-    ]),
-  )
+const netease = (externalId: string, overrides: Partial<SongInput> = {}): SongInput => ({
+  provider: 'netease',
+  externalId,
+  title: `NetEase ${externalId}`,
+  artists: ['Artist'],
+  coverUrl: null,
+  durationMs: 180_000,
+  album: {
+    externalId: 'album-1',
+    title: 'NetEase album',
+    artists: ['Artist'],
+    releaseDate: null,
+    coverUrl: null,
+    discNumber: 1,
+    trackNumber: Number(externalId),
+    refreshed: true,
+  },
+  ...overrides,
+})
+
+const live = (db: Db, itemId: string) =>
+  db
+    .select()
+    .from(jfMediaItems)
+    .where(and(eq(jfMediaItems.id, itemId), isNull(jfMediaItems.deletedAt)))
+
+async function idsOf(db: Db, itemId: string) {
+  const rows = await db
+    .select()
+    .from(jfMediaItemExternalIds)
+    .where(and(eq(jfMediaItemExternalIds.itemId, itemId), isNull(jfMediaItemExternalIds.deletedAt)))
+  return rows.map((row) => `${row.provider}:${row.externalId}`).sort()
+}
+
+it('makes the synced song the AirMeta song, found by either id, and keeps it when synced again [spec: music/playlists/one-song]', async () => {
+  using database = migrated()
+  const songs = createSongsRepo(database.db)
+  const [itemId] = await songs.record([netease('1')])
+  expect(await songs.get(itemId as string)).toMatchObject({
+    mediaKey: 'netease:track:1',
+    source: { provider: 'netease', externalId: '1', mediaKey: 'netease:track:1' },
+    identity: { status: 'pending', songKey: null, albumKey: null },
+  })
+
+  expect(await songs.identify(itemId as string, identity(SONG), 1)).toEqual({
+    itemId,
+    mergedFrom: null,
+  })
+  const identified = await songs.get(itemId as string)
+  expect(identified).toMatchObject({
+    id: itemId,
+    mediaKey: airMetaKey('song', SONG),
+    source: { provider: 'netease', externalId: '1', mediaKey: 'netease:track:1' },
+    identity: { status: 'matched', songKey: airMetaKey('song', SONG), albumKey: airMetaKey('album', ALBUM) },
+  })
+  expect(await idsOf(database.db, itemId as string)).toEqual([`airmeta-song:${SONG}`, 'netease-track:1'])
+  expect((await songs.findByMediaKey(airMetaKey('song', SONG)))?.id).toBe(itemId)
+  expect(await songs.findByMediaKey('netease:track:1')).toMatchObject({
+    id: itemId,
+    mediaKey: airMetaKey('song', SONG),
+  })
+
+  const items = () => database.sqlite.prepare("select count(*) as n from jf_media_items where type = 'Audio'").get()
+  const before = items()
+  expect(await songs.record([netease('1', { title: 'Renamed on NetEase' })])).toEqual([itemId])
+  expect(items()).toEqual(before)
+  expect(await songs.get(itemId as string)).toMatchObject({
+    title: 'NetEase 1',
+    album: { provider: 'airmeta', title: 'NetEase album' },
+  })
+
+  expect(await songs.identify(itemId as string, identity(SONG), 2)).toEqual({ itemId, mergedFrom: null })
+  expect(items()).toEqual(before)
+})
+
+it('folds a synced song into the item that already is the AirMeta song, and syncs onto it [spec: music/playlists/one-song]', async () => {
+  using database = migrated()
+  const { db, sqlite } = database
+  const songs = createSongsRepo(db)
+  const lifecycle = { createdAt: 1, updatedAt: 1 }
+  await db.insert(jfMediaItems).values({
+    id: 'library-song',
+    type: 'Audio',
+    title: 'Held song',
+    sortTitle: 'held song',
+    details: {},
+    addedAt: 5,
+    ...lifecycle,
+  })
+  await db
+    .insert(jfMediaItemExternalIds)
+    .values({ id: 'x1', itemId: 'library-song', provider: PROVIDERS.airmetaSong, externalId: SONG, ...lifecycle })
+
+  const [itemId] = await songs.record([netease('1')])
+  expect((await songs.get(itemId as string))?.held).toBe(false)
+  expect(await songs.identify(itemId as string, identity(SONG), 3)).toEqual({
+    itemId: 'library-song',
+    mergedFrom: itemId,
+  })
+  expect(await live(db, itemId as string)).toEqual([])
+  expect(await idsOf(db, 'library-song')).toEqual([`airmeta-song:${SONG}`, 'netease-track:1'])
+
+  const song = await songs.findByMediaKey('netease:track:1')
+  expect(song).toMatchObject({
+    id: 'library-song',
+    mediaKey: airMetaKey('song', SONG),
+    title: 'Held song',
+    held: true,
+    source: { provider: 'netease', externalId: '1' },
+  })
+  expect(await songs.get('library-song')).toMatchObject({ held: true })
+
+  const items = () => sqlite.prepare('select count(*) as n from jf_media_items where deleted_at is null').get()
+  const before = items()
+  expect(await songs.record([netease('1')])).toEqual(['library-song'])
+  expect(items()).toEqual(before)
+  expect(await songs.get('library-song')).toMatchObject({ title: 'Held song', held: true })
+})
+
+it('folds a second platform track of one song into the first, which keeps both as aliases [spec: music/playlists/one-song]', async () => {
+  using database = migrated()
+  const songs = createSongsRepo(database.db)
+  const [first, second, other] = await songs.record([netease('1'), netease('2'), netease('3')])
+  await songs.identify(first as string, identity(SONG), 1)
+  expect(await songs.identify(second as string, identity(SONG), 2)).toEqual({ itemId: first, mergedFrom: second })
+  await songs.identify(other as string, identity(OTHER), 3)
+
+  expect(await idsOf(database.db, first as string)).toEqual([
+    `airmeta-song:${SONG}`,
+    'netease-track:1',
+    'netease-track:2',
+  ])
+  expect(await songs.findByMediaKey('netease:track:2')).toMatchObject({
+    id: first,
+    mediaKey: airMetaKey('song', SONG),
+    source: { externalId: '2' },
+  })
+  expect(await songs.list([first as string], 'netease')).toMatchObject([{ source: { externalId: '1' } }])
+  const [firstSong, otherSong] = [await songs.get(first as string), await songs.get(other as string)]
+  expect(otherSong?.album?.id).toBe(firstSong?.album?.id)
+  expect(await songs.get(second as string)).toBeNull()
 })

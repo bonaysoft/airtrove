@@ -108,6 +108,7 @@ export {
   musicPlatformConnectorDefinition,
 } from './usecases/music-platforms'
 export {
+  moveSongAvailability,
   openPublicMusicSession,
   refreshMusicSourceAvailability,
   saveSignedInMusicSource,

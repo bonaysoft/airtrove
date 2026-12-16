@@ -31,16 +31,13 @@ const hasKeyedItem = sql`exists (
       select 1 from jf_media_item_external_ids e
       where e.item_id = item.id and e.deleted_at is null and e.provider = 'airmeta-album'
     ))
-    or (item.type = 'Audio' and (
-      exists (select 1 from song_identities s where s.item_id = item.id and s.deleted_at is null)
-      or exists (
-        select 1 from jf_media_item_external_ids e
-        where e.item_id = item.id and e.deleted_at is null
-          and (e.provider in ('airmeta-song', 'airmeta-standalone-song')
-            or (e.provider like '%-track'
-              and e.provider not like 'musicbrainz-%'
-              and e.provider not like 'airmeta-%'))
-      )
+    or (item.type = 'Audio' and exists (
+      select 1 from jf_media_item_external_ids e
+      where e.item_id = item.id and e.deleted_at is null
+        and (e.provider in ('airmeta-song', 'airmeta-standalone-song')
+          or (e.provider like '%-track'
+            and e.provider not like 'musicbrainz-%'
+            and e.provider not like 'airmeta-%'))
     ))
     or (item.type in ('Book', 'AudioBook') and exists (
       select 1 from jf_media_item_external_ids e
@@ -223,6 +220,27 @@ export function createRequestRows(db: Db): RequestRows {
         .where(and(eq(requests.requestedByUserId, userId), isNull(requests.deletedAt), open))
         .returning({ id: requests.id })
       return rows.map((row) => row.id)
+    },
+
+    async moveItem(fromItemId, toItemId, now) {
+      await db
+        .update(requests)
+        .set({ sourceTrackId: toItemId, updatedAt: now })
+        .where(eq(requests.sourceTrackId, fromItemId))
+      const [held] = await db
+        .select({ id: requests.id })
+        .from(requests)
+        .where(and(eq(requests.itemId, toItemId), isNull(requests.deletedAt), open))
+        .limit(1)
+      const withdrawn = held
+        ? await db
+            .update(requests)
+            .set({ deletedAt: now, updatedAt: now })
+            .where(and(eq(requests.itemId, fromItemId), isNull(requests.deletedAt), open))
+            .returning({ id: requests.id })
+        : []
+      await db.update(requests).set({ itemId: toItemId, updatedAt: now }).where(eq(requests.itemId, fromItemId))
+      return withdrawn.map((row) => row.id)
     },
 
     async adoptForSubscription(subscriptionId, requestIds, now) {

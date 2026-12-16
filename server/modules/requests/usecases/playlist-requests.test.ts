@@ -19,9 +19,8 @@ const member = { userId: 'member', isAdmin: false }
 function song(n: number, overrides: Partial<SongRecord> = {}): SongRecord {
   return {
     id: `track-${n}`,
-    provider: 'netease',
-    externalId: String(n),
-    mediaKey: `netease:track:${n}`,
+    mediaKey: `airmeta:song:mb-${n}`,
+    source: { provider: 'netease', externalId: String(n), mediaKey: `netease:track:${n}` },
     title: `Song ${n}`,
     artists: [],
     album: null,
@@ -61,7 +60,7 @@ describe('requesting a playlist [spec: music/playlists/request-by-synced-id]', (
         song(1),
         song(1, { id: 'track-1-again' }),
         song(2, { held: true }),
-        song(3, { identity: { status: 'not_found', songKey: null, albumKey: null } }),
+        song(3, { mediaKey: 'netease:track:3', identity: { status: 'not_found', songKey: null, albumKey: null } }),
         song(4),
         song(5),
       ],
@@ -79,6 +78,7 @@ describe('requesting a playlist [spec: music/playlists/request-by-synced-id]', (
   it('requests every missing song as the member, whether or not MusicBrainz holds it', async () => {
     const composed = (n: number) =>
       song(n, {
+        mediaKey: `airmeta:song:am-01a27b53-b461-7caa-a89c-0000000000${n}`,
         identity: {
           status: 'matched',
           songKey: `airmeta:song:am-01a27b53-b461-7caa-a89c-0000000000${n}`,

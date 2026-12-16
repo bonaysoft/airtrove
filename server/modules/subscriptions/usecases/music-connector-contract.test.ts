@@ -95,9 +95,9 @@ describe('music connector contract', () => {
     await expect(
       syncConnector(deps, { connectorCredentialsSecret: secret } as Env, 'user-1', connector.id, 'manual'),
     ).resolves.toEqual({ capability: 'music.playlists.read', playlists: 1, selectedPlaylists: 1, tracks: 1 })
-    expect((await lists.repo.songs(list.id)).map((entry) => [entry.song.provider, entry.song.externalId])).toEqual([
-      ['fake-music', 'track-1'],
-    ])
+    expect(
+      (await lists.repo.songs(list.id)).map((entry) => [entry.song.source?.provider, entry.song.source?.externalId]),
+    ).toEqual([['fake-music', 'track-1']])
     expect((await connectors.get('user-1', connector.id))?.playlists.map((playlist) => playlist.trackCount)).toEqual([
       1,
     ])

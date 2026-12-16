@@ -159,6 +159,15 @@ export function createMemorySubscriptionsRepo(admins: ReadonlySet<string> = new 
       }
       handled.set(subscriptionId, known)
     },
+    async moveItem(fromItemId, toItemId, now) {
+      for (const row of rows) if (row.itemId === fromItemId) Object.assign(row, { itemId: toItemId, updatedAt: now })
+      for (const known of handled.values()) {
+        const moved = known.get(fromItemId)
+        if (!moved) continue
+        known.delete(fromItemId)
+        if (!known.has(toItemId)) known.set(toItemId, { ...moved, itemId: toItemId })
+      }
+    },
     async forgetItemsExcept(subscriptionId, itemIds) {
       const keep = new Set(itemIds)
       const known = handled.get(subscriptionId)

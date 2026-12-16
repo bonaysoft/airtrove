@@ -15,6 +15,7 @@ import {
   followLicense,
   forgetMember as forgetDownloadsMember,
   forgetRequester,
+  moveSongAvailability,
   sourceSongFilingKey,
   stopSourceSongFiling,
   type TitleCardRead,
@@ -34,6 +35,7 @@ import {
   fileFiled,
   fileRemoved,
   type LibraryKindReads,
+  songMerged,
   titleCard,
   videoLibraryKind,
 } from './modules/library'
@@ -42,7 +44,6 @@ import {
   createJellyfinLyrics,
   createJellyfinStorageRegistry,
   createLibrary,
-  createPlaylistItemResolver,
   createSubtitleProviders,
   openAiCompatibleTranslator,
 } from './modules/library/wiring'
@@ -86,6 +87,7 @@ import {
   createVideoRequestKind,
   failRequestFiling,
   type MediaKinds,
+  moveSongRequests,
   notifyDownloadFailed,
   type RequestFulfilmentMessage,
   reopenRequestOfRemovedFile,
@@ -95,10 +97,10 @@ import {
   withdrawRequestsOfMember,
 } from './modules/requests'
 import { createRequests } from './modules/requests/wiring'
-import { forgetMember, playlistRemoved } from './modules/shelf'
+import { forgetMember, moveSongRows, playlistRemoved } from './modules/shelf'
 import { createShelf } from './modules/shelf/wiring'
 import { createGoogleDriveOAuth, createOneDriveOAuth, createStorage, createZpanOAuth } from './modules/storage/wiring'
-import { removeSyncedPlaylist } from './modules/subscriptions'
+import { moveSongFollows, removeSyncedPlaylist } from './modules/subscriptions'
 import {
   createImportListFetcher,
   createSubscriptions,
@@ -150,6 +152,10 @@ export function eventSubscribers(deps: AppDeps, credentialsSecret: () => string)
       removeSyncedPlaylist(deps, removed.listId),
     ),
     on(memberPurged, 'acquisition.forget-member', (purged) => forgetDownloadsMember(deps, purged)),
+    on(songMerged, 'shelf.move-song-rows', (merged) => moveSongRows(deps, merged)),
+    on(songMerged, 'requests.move-song-requests', (merged) => moveSongRequests(deps, merged)),
+    on(songMerged, 'subscriptions.move-song-follows', (merged) => moveSongFollows(deps, merged)),
+    on(songMerged, 'acquisition.move-song-availability', (merged) => moveSongAvailability(deps, merged)),
   ]
 }
 
@@ -348,7 +354,6 @@ export async function createJellyfinDeps(env: Env): Promise<JellyfinDeps> {
     server: { id: await jellyfinServerId(env), name: 'Airtrove', language: 'zh-CN' },
     plugins: createPlugins(),
     lyrics: createJellyfinLyrics(deps, storageCredentialsSecret(env)),
-    resolvePlaylistItems: createPlaylistItemResolver(db),
   }
 }
 

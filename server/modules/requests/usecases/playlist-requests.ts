@@ -11,12 +11,11 @@ export async function requestPlaylist(deps: Deps, actor: RequestActor, playlistI
   const wanted = new Map<string, { mediaKey: string; albumKey?: string; sourceTrackId: string }>()
   const keys = new Set<string>()
   for (const { song } of await deps.playlistsRepo.songs(playlistId)) {
-    const { songKey, albumKey } = song.identity
-    const mediaKey = songKey ?? song.mediaKey
+    const { mediaKey } = song
+    const { albumKey } = song.identity
     if (song.held || wanted.has(mediaKey)) continue
     wanted.set(mediaKey, { mediaKey, ...(albumKey ? { albumKey } : {}), sourceTrackId: song.id })
     keys.add(mediaKey)
-    keys.add(song.mediaKey)
   }
   const asked = await deps.requestsRepo.listForRequester(actor.userId, [...keys])
   const askedKeys = new Set(asked.map((request) => request.mediaKey))

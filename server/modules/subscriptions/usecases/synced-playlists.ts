@@ -2,6 +2,13 @@ import type { ConnectorPlaylist } from '@shared/types/subscriptions'
 import type { ConnectorRecord, SubscriptionRecord } from '../ports'
 import type { Deps } from './deps'
 
+export async function moveSongFollows(
+  deps: Pick<Deps, 'subscriptionsRepo'>,
+  merged: { fromItemId: string; toItemId: string },
+): Promise<void> {
+  await deps.subscriptionsRepo.moveItem(merged.fromItemId, merged.toItemId, Date.now())
+}
+
 export interface SyncedPlaylist extends ConnectorPlaylist {
   subscription: SubscriptionRecord
   provider: string

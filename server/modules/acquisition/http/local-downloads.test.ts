@@ -23,9 +23,12 @@ const torrent = new TextEncoder().encode('d4:infod4:name4:testee')
 
 afterEach(() => vi.unstubAllGlobals())
 
-function listedSong(track: { id: string; mediaKey: string }) {
+function listedSong(track: { id: string; mediaKey: string; source: { mediaKey: string } }) {
   return {
-    songsRepo: { findByMediaKey: async (mediaKey: string) => (mediaKey === track.mediaKey ? track : null) },
+    songsRepo: {
+      findByMediaKey: async (mediaKey: string) =>
+        mediaKey === track.mediaKey || mediaKey === track.source.mediaKey ? track : null,
+    },
     memberStateRepo: { marksOf: async () => new Map() },
     playlistsRepo: { holdsSong: async (userId: string, itemId: string) => userId === 'user-1' && itemId === track.id },
   }
@@ -68,9 +71,8 @@ describe('local download source HTTP contract', () => {
   it('delivers owned music as an attachment without exposing the provider URL or requiring a downloader', async () => {
     const track = {
       id: 'track-1',
-      provider: 'netease',
-      externalId: '123',
-      mediaKey: 'netease:track:123',
+      mediaKey: 'airmeta:song:am-1',
+      source: { provider: 'netease', externalId: '123', mediaKey: 'netease:track:123' },
       title: 'Song',
       artists: ['Artist'],
       album: null,
@@ -127,7 +129,11 @@ describe('local download source HTTP contract', () => {
   })
 
   it('answers that no music source is set up when the service has none', async () => {
-    const track = { id: 'track-1', provider: 'netease', externalId: '123', mediaKey: 'netease:track:123' }
+    const track = {
+      id: 'track-1',
+      mediaKey: 'airmeta:song:am-1',
+      source: { provider: 'netease', externalId: '123', mediaKey: 'netease:track:123' },
+    }
     const f = fixture('user-1', {
       ...listedSong(track),
       musicSourcesRepo: { findByPlatform: async () => null },

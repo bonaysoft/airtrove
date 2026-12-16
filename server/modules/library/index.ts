@@ -56,8 +56,11 @@ export type {
   MediaFileRecord,
   MediaFilesRepo,
   MediaSegment,
+  SongIdentified,
+  SongIdentity,
   SongInput,
   SongRecord,
+  SongSource,
   SongsRepo,
   TitleCardRecord,
   UnreferencedItem,
@@ -92,7 +95,7 @@ export {
   type MusicLibraryLinks,
 } from './usecases/music-files'
 export { retryUnidentifiedFiles } from './usecases/retry-unidentified'
-export { identifySourceSong } from './usecases/source-song-identity'
+export { identifySong, identifySourceSong, songMerged } from './usecases/source-song-identity'
 export {
   albumTrackPath,
   audiobookChapterPath,

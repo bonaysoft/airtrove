@@ -17,7 +17,7 @@ interface SongAvailability {
 
 export async function readPlaylistPage(deps: Deps, userId: string, playlistId: string): Promise<PlaylistPage> {
   const { playlist, songs } = await readPlaylist(deps, userId, playlistId)
-  const songKeys = [...songs.values()].map((song) => song.identity.songKey ?? song.mediaKey)
+  const songKeys = [...songs.values()].map((song) => song.mediaKey)
   const [synced, availability, requests] = await Promise.all([
     playlist.media === 'music' ? syncedPlaylistOfList(deps, userId, playlist.id) : null,
     availabilityOf(deps, [...songs.values()]),
@@ -28,10 +28,9 @@ export async function readPlaylistPage(deps: Deps, userId: string, playlistId: s
     entries: playlist.entries.map((entry) => {
       if (entry.kind !== 'track') return entry
       const song = songs.get(entry.entryId)
-      const songKey = song?.identity.songKey ?? entry.mediaKey
       return {
         ...entry,
-        request: songKey ? (requests.get(songKey) ?? null) : null,
+        request: requests.get(entry.mediaKey) ?? null,
         availability: (song && availability.get(song.id)) ?? { status: 'unknown', reason: null },
       }
     }),
@@ -49,7 +48,9 @@ export async function readPlaylistPage(deps: Deps, userId: string, playlistId: s
 async function availabilityOf(deps: Deps, songs: SongRecord[]): Promise<Map<string, SongAvailability>> {
   const found = new Map<string, SongAvailability>()
   const byProvider = new Map<string, SongRecord[]>()
-  for (const song of songs) byProvider.set(song.provider, [...(byProvider.get(song.provider) ?? []), song])
+  for (const song of songs) {
+    if (song.source) byProvider.set(song.source.provider, [...(byProvider.get(song.source.provider) ?? []), song])
+  }
   for (const [provider, group] of byProvider) {
     if (provider === 'musicbrainz') continue
     const source = await deps.musicSourcesRepo.findByPlatform(provider)

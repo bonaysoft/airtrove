@@ -78,6 +78,7 @@ describe('requesting a work from its page', () => {
     const deps = fakeDeps()
     vi.mocked(deps.songsRepo.findByMediaKey).mockResolvedValue({
       id: 'track-287319',
+      mediaKey: songKey,
       identity: { status: 'matched', songKey: songKey, albumKey },
     } as Awaited<ReturnType<Deps['songsRepo']['findByMediaKey']>>)
     vi.mocked(deps.playlistsRepo.holdsSong).mockResolvedValue(true)

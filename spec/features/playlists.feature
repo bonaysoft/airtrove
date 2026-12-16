@@ -55,10 +55,10 @@ Feature: Playlists
 
   @playlists/songs-play @web
   Scenario: A playlist of songs plays all, shuffles, reorders and removes
-    Given a member's playlist of songs the library has
+    Given a member's playlist of songs the library has, added by hand or synced from a music platform
     When they open it
     Then Play all plays them in order in the player, and Shuffle plays them in a random order
-    And each entry opens its song's page
+    And each identified entry opens its AirMeta song page, whichever platform it came from
     And dragging an entry changes its place, and removing one takes it out of the playlist
 
   @playlists/add-from-title @web

@@ -145,8 +145,8 @@ describe('songs, lists and synced playlists in D1', () => {
         return [track.title, track.identity, track.request !== null]
       }),
     ).toEqual([
-      ['287319', 'matched', true],
-      ['287320', 'matched', true],
+      ['Paranoid Android', 'matched', true],
+      ['Subterranean Homesick Alien', 'matched', true],
       ['287321', 'pending', true],
     ])
   })
@@ -174,7 +174,7 @@ describe('songs, lists and synced playlists in D1', () => {
 
     await deps.playlistsRepo.replace(listId, itemIds)
     const songs = await deps.playlistsRepo.songs(listId)
-    expect(songs.map((entry) => entry.song.externalId)).toEqual(
+    expect(songs.map((entry) => entry.song.source?.externalId)).toEqual(
       Array.from({ length: 30 }, (_, index) => `large-${index}`),
     )
 
@@ -204,16 +204,16 @@ describe('songs, lists and synced playlists in D1', () => {
     await deps.playlistsRepo.replace(theirs.listId, [seven as string, eight as string])
 
     const listed = await deps.listedSongsRepo.listListed('netease', null, 500)
-    const due = listed.filter((song) => ['track-7', 'track-8'].includes(song.externalId))
-    expect(due.map((song) => song.externalId).sort()).toEqual(['track-7', 'track-8'])
+    const due = listed.filter((song) => ['track-7', 'track-8'].includes(song.source?.externalId as string))
+    expect(due.map((song) => song.source?.externalId).sort()).toEqual(['track-7', 'track-8'])
     await deps.songAvailabilityRepo.save(
       SOURCE_ID,
       due.map((song) => ({
         itemId: song.id,
-        status: song.externalId === 'track-7' ? ('available' as const) : ('unavailable' as const),
-        reason: song.externalId === 'track-7' ? null : ('membership_required' as const),
+        status: song.source?.externalId === 'track-7' ? ('available' as const) : ('unavailable' as const),
+        reason: song.source?.externalId === 'track-7' ? null : ('membership_required' as const),
         providerCode: '200',
-        providerDetails: song.externalId === 'track-7' ? {} : ({ fee: 1 } as Record<string, number>),
+        providerDetails: song.source?.externalId === 'track-7' ? {} : ({ fee: 1 } as Record<string, number>),
         checkedAt: 1_000,
       })),
     )
@@ -262,7 +262,7 @@ describe('songs, lists and synced playlists in D1', () => {
     )
     const { listId } = await chosenPlaylist(deps, USER_ID, CONNECTOR_ID, 'held-mix')
     const [held, missing] = await deps.songsRepo.record([songInput('paranoid'), songInput('not-held')])
-    await deps.songsRepo.identify(
+    const identified = await deps.songsRepo.identify(
       held as string,
       {
         songKey: `airmeta:song:${mb(recording)}`,
@@ -270,7 +270,8 @@ describe('songs, lists and synced playlists in D1', () => {
       },
       1_000,
     )
-    await deps.playlistsRepo.replace(listId, [held as string, missing as string])
+    expect(identified.mergedFrom).toBe(held)
+    await deps.playlistsRepo.replace(listId, [identified.itemId, missing as string])
 
     const list = await readPlaylistPage(deps, USER_ID, listId)
     expect(
@@ -279,7 +280,7 @@ describe('songs, lists and synced playlists in D1', () => {
         return [track.title, track.held, track.identity]
       }),
     ).toEqual([
-      ['paranoid', true, 'matched'],
+      ['Paranoid Android', true, 'matched'],
       ['not-held', false, 'pending'],
     ])
   })

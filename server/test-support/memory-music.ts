@@ -18,26 +18,27 @@ import type {
 } from '@server/modules/shelf'
 import { parseMediaKey } from '@shared/media-key'
 
-type StoredSong = Omit<SongRecord, 'held' | 'identity'> & {
-  held: boolean
-  match: { songKey: string | null; albumKey: string | null } | null
-}
+type Platform = { provider: string; externalId: string }
+type StoredSong = Omit<SongRecord, 'held' | 'identity' | 'source' | 'mediaKey'> &
+  Platform & {
+    held: boolean
+    aliases: Platform[]
+    match: { songKey: string | null; albumKey: string | null } | null
+  }
+type SongSeed = Partial<Omit<SongRecord, 'source' | 'mediaKey'>> & Platform & { mediaKey?: string }
 
-export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, 'provider' | 'externalId'>> = []) {
+const platformKey = ({ provider, externalId }: Platform) => `${provider}:track:${externalId}`
+
+export function memorySongs(seed: SongSeed[] = []) {
   const songs = new Map<string, StoredSong>()
   let next = 1
-  const add = (input: Partial<SongRecord> & Pick<SongRecord, 'provider' | 'externalId'>) => {
+  const add = (input: SongSeed) => {
     const id = input.id ?? `song-${next++}`
-    const mediaKey =
-      input.mediaKey ??
-      (input.provider === 'airmeta'
-        ? `airmeta:song:${input.externalId}`
-        : `${input.provider}:track:${input.externalId}`)
     const stored: StoredSong = {
       id,
       provider: input.provider,
       externalId: input.externalId,
-      mediaKey,
+      aliases: [],
       title: input.title ?? input.externalId,
       artists: input.artists ?? [],
       album: input.album ?? null,
@@ -53,30 +54,37 @@ export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, '
     return stored
   }
   for (const song of seed) add(song)
-  const toRecord = (song: StoredSong): SongRecord => {
-    const { match, ...rest } = song
+  const toRecord = (song: StoredSong, via?: Platform): SongRecord => {
+    const airmeta = song.provider === 'airmeta'
+    const platform = via ?? (airmeta ? song.aliases[0] : song)
+    const songKey = song.match?.songKey ?? (airmeta ? `airmeta:song:${song.externalId}` : null)
     return {
-      ...rest,
-      identity: match
-        ? {
-            status: match.songKey ? 'matched' : 'not_found',
-            songKey: match.songKey,
-            albumKey: match.albumKey,
-          }
-        : {
-            status: song.provider === 'airmeta' ? 'matched' : 'pending',
-            songKey: song.provider === 'airmeta' ? song.mediaKey : null,
-            albumKey: null,
-          },
+      id: song.id,
+      mediaKey: songKey ?? platformKey(song),
+      source: platform ? { ...platform, mediaKey: platformKey(platform) } : null,
+      title: song.title,
+      artists: song.artists,
+      album: song.album,
+      coverUrl: song.coverUrl,
+      durationMs: song.durationMs,
+      held: song.held,
+      identity: songKey
+        ? { status: 'matched', songKey, albumKey: song.match?.albumKey ?? null }
+        : song.match
+          ? { status: 'not_found', songKey: null, albumKey: song.match.albumKey }
+          : { status: 'pending', songKey: null, albumKey: null },
     }
   }
-  const byKey = (mediaKey: string) => [...songs.values()].find((song) => song.mediaKey === mediaKey)
+  const named = (song: StoredSong, key: string) => {
+    if (toRecord(song).mediaKey === key) return true
+    return [song, ...song.aliases].some((platform) => platform.provider !== 'airmeta' && platformKey(platform) === key)
+  }
+  const byKey = (mediaKey: string) => [...songs.values()].find((song) => named(song, mediaKey))
   const listedIds = new Set<string>()
   const repo: SongsRepo = {
     async record(inputs: readonly SongInput[]) {
       return inputs.map((input) => {
-        const mediaKey = `${input.provider}:track:${input.externalId}`
-        const found = byKey(mediaKey)
+        const found = byKey(platformKey(input))
         const album = input.album
           ? {
               id: `album:${input.provider}:${input.album.externalId}`,
@@ -92,16 +100,18 @@ export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, '
             }
           : null
         if (found) {
-          Object.assign(found, { title: input.title, artists: input.artists, album: album ?? found.album })
+          if (!found.match)
+            Object.assign(found, { title: input.title, artists: input.artists, album: album ?? found.album })
           return found.id
         }
-        return add({ ...input, mediaKey, album }).id
+        return add({ ...input, album }).id
       })
     },
-    async list(itemIds) {
+    async list(itemIds, via) {
       return itemIds.flatMap((id) => {
         const song = songs.get(id)
-        return song ? [toRecord(song)] : []
+        const platform = via ? [song, ...(song?.aliases ?? [])].find((p) => p?.provider === via) : undefined
+        return song ? [toRecord(song, platform)] : []
       })
     },
     async get(itemId) {
@@ -111,7 +121,12 @@ export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, '
     async findByMediaKey(mediaKey) {
       if (!parseMediaKey(mediaKey)) return null
       const song = byKey(mediaKey)
-      return song ? toRecord(song) : null
+      const via =
+        song &&
+        [song, ...song.aliases].find(
+          (platform) => platform.provider !== 'airmeta' && platformKey(platform) === mediaKey,
+        )
+      return song ? toRecord(song, via) : null
     },
     async listFreshAlbums(provider, externalIds, since) {
       const albums = new Map<string, NonNullable<SongRecord['album']>>()
@@ -124,7 +139,17 @@ export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, '
     },
     async identify(itemId, match) {
       const song = songs.get(itemId)
-      if (song) song.match = { ...match }
+      if (!song) return { itemId, mergedFrom: null }
+      const holder = [...songs.values()].find(
+        (other) => other.id !== itemId && toRecord(other).identity.songKey === match.songKey,
+      )
+      if (holder) {
+        holder.aliases.push({ provider: song.provider, externalId: song.externalId }, ...song.aliases)
+        songs.delete(itemId)
+        return { itemId: holder.id, mergedFrom: itemId }
+      }
+      song.match = { songKey: match.songKey, albumKey: match.albumKey }
+      return { itemId, mergedFrom: null }
     },
   }
   const listedRepo: ListedSongsRepo = {
@@ -133,13 +158,13 @@ export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, '
         .filter((song) => listedIds.has(song.id) && song.provider === provider && (after === null || song.id > after))
         .sort((a, b) => a.id.localeCompare(b.id))
         .slice(0, limit)
-        .map(toRecord)
+        .map((song) => toRecord(song))
     },
   }
   return {
     repo,
     listedRepo,
-    add: (input: Partial<SongRecord> & Pick<SongRecord, 'provider' | 'externalId'>) => toRecord(add(input)),
+    add: (input: SongSeed) => toRecord(add(input)),
     song: (id: string) => songs.get(id),
     listed: listedIds,
   }
@@ -284,6 +309,14 @@ export function memorySongAvailability() {
     },
     async clear(musicSourceId) {
       answers.delete(musicSourceId)
+    },
+    async moveItem(fromItemId, toItemId) {
+      for (const source of answers.values()) {
+        const moved = source.get(fromItemId)
+        if (!moved) continue
+        source.delete(fromItemId)
+        if (!source.has(toItemId)) source.set(toItemId, { ...moved, itemId: toItemId })
+      }
     },
   }
   return { repo, answers }

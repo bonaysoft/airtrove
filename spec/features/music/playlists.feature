@@ -34,6 +34,19 @@ Feature: Synced playlists
     When a member opens a synced playlist
     Then each song is shown as held, requested, downloading or missing, never as "not matched"
 
+  @music/playlists/one-song @unit
+  Scenario: A synced song is the AirMeta song once AirMeta knows it
+    Given a member's synced playlist with a song AirMeta has identified
+    When the playlist is read on the web, in a Jellyfin client, or synced again
+    Then its entry is that AirMeta song, with the same song page, held state, requests and plays as the song reached any other way
+    And syncing the playlist again lands on that song without asking AirMeta again, and adds no second copy of it
+
+  @music/playlists/kept-on-upgrade @unit
+  Scenario: Playlists synced before the upgrade keep their songs
+    Given playlists synced and songs identified before this version
+    When the instance upgrades
+    Then every playlist keeps its songs in their order, and each song keeps its held state, its requests and its favorite mark
+
   @music/playlists/in-jellyfin @unit
   Scenario: A synced playlist plays in Jellyfin clients the songs the library holds
     Given a member's synced playlist, some of whose songs the library holds

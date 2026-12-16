@@ -68,6 +68,23 @@ export function createSongAvailabilityRepo(db: Db): SongAvailabilityRepo {
       }
     },
 
+    async moveItem(fromItemId, toItemId, now) {
+      await db.batch([
+        db
+          .delete(musicSourceAvailabilities)
+          .where(
+            and(
+              eq(musicSourceAvailabilities.itemId, fromItemId),
+              sql`exists (select 1 from ${musicSourceAvailabilities} as "kept" where "kept"."music_source_id" = ${musicSourceAvailabilities.musicSourceId} and "kept"."item_id" = ${toItemId} and "kept"."deleted_at" is null)`,
+            ),
+          ),
+        db
+          .update(musicSourceAvailabilities)
+          .set({ itemId: toItemId, updatedAt: now })
+          .where(eq(musicSourceAvailabilities.itemId, fromItemId)),
+      ])
+    },
+
     async clear(musicSourceId) {
       await db.delete(musicSourceAvailabilities).where(eq(musicSourceAvailabilities.musicSourceId, musicSourceId))
     },

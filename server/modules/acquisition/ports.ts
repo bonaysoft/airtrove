@@ -339,6 +339,7 @@ export interface SongAvailabilityRepo {
   forItems(musicSourceId: string, itemIds: readonly string[]): Promise<Map<string, SongAvailability>>
   save(musicSourceId: string, answers: readonly SongAvailability[]): Promise<void>
   clear(musicSourceId: string): Promise<void>
+  moveItem(fromItemId: string, toItemId: string, now: number): Promise<void>
 }
 
 export interface MusicSourcesRepo {
@@ -674,6 +675,7 @@ export interface WantedSong {
   musicbrainzReleaseGroup?: string | null
   releaseMbid?: string | null
   originalTrack?: { platform: string; trackId: string }
+  albumTitle?: string | null
   title: string
   artists: string[]
   lengthMs: number | null

@@ -499,7 +499,7 @@ describe('syncConnector', () => {
 
     expect(fetchedTrackPlaylists).toEqual(['remote-1', 'remote-2'])
     const synced = await Promise.all(chosenLists.map((listId) => lists.repo.songs(listId)))
-    expect(synced.map((entries) => entries.map((entry) => entry.song.externalId))).toEqual([
+    expect(synced.map((entries) => entries.map((entry) => entry.song.source?.externalId))).toEqual([
       ['track-remote-1'],
       ['track-remote-2'],
     ])

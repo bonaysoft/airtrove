@@ -1,6 +1,6 @@
 import type { Env } from '@server/env'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
-import type { SongRecord } from '@server/modules/library'
+import type { SongRecord, SongSource } from '@server/modules/library'
 import { isSongKeptBy } from '@server/modules/shelf'
 import {
   buildMusicDownloadFilename,
@@ -26,10 +26,10 @@ import { musicPlatformCanDownload } from './music-platforms'
 import { type OpenMusicSource, openPlatformMusicSource, recordMusicSourceAnswer } from './music-sources'
 import { pickTargetStorage } from './storage-routing'
 
-export type DownloadableSong = SongRecord & { release: SongRecord['album'] }
+export type DownloadableSong = Omit<SongRecord, 'source'> & { source: SongSource; release: SongRecord['album'] }
 
-export function downloadableSong(song: SongRecord): DownloadableSong {
-  return { ...song, release: song.album }
+export function downloadableSong(song: SongRecord): DownloadableSong | null {
+  return song.source ? { ...song, source: song.source, release: song.album } : null
 }
 
 const MUSIC_DOWNLOAD_ADDRESS_TTL_MS = 24 * 60 * 60 * 1000
@@ -57,11 +57,12 @@ export async function resolveLocalMusicDownload(deps: Deps, env: Env, userId: st
   const song = await deps.songsRepo.findByMediaKey(mediaKey)
   const track = song && (await isSongKeptBy(deps, userId, song.id)) ? downloadableSong(song) : null
   if (!track) throw new MusicDownloadError('Music track was not found in the library.', 404)
-  if (!musicPlatformCanDownload(deps.musicPlatforms.get(track.provider))) {
+  const platform = track.source.provider
+  if (!musicPlatformCanDownload(deps.musicPlatforms.get(platform))) {
     throw new MusicDownloadError('This music provider does not support direct downloads.', 400)
   }
-  const source = await openPlatformMusicSource(deps, env, track.provider)
-  if (!source) throw new MusicSourceNotConfiguredError(track.provider)
+  const source = await openPlatformMusicSource(deps, env, platform)
+  if (!source) throw new MusicSourceNotConfiguredError(platform)
   try {
     const resource = await resolvePreferredTrackResource(source, track, DEFAULT_MUSIC_DOWNLOAD_QUALITY)
     await setTrackAvailability(deps, source, track.id, availableResult())
@@ -119,9 +120,9 @@ export async function startSourceSongDownload(
       userId,
       idempotencyKey,
       requestHash: idempotencyKey,
-      resourceRef: `music-track:${track.mediaKey}`,
+      resourceRef: `music-track:${track.source.mediaKey}`,
       resourceKind: 'music_track',
-      resourceKey: track.mediaKey,
+      resourceKey: track.source.mediaKey,
       downloaderId: downloader.id,
       storageId: storage.id,
       infoHash: null,
@@ -164,23 +165,26 @@ export async function resolveMusicTrackDownload(
   if (grant.expiresAt <= Date.now()) throw new MusicDownloadError('Music download key has expired.', 410)
 
   const song = await deps.songsRepo.get(trackId)
-  const track = song ? downloadableSong(song) : null
-  if (!track) throw new MusicDownloadError('Music track was not found.', 404)
+  if (!song) throw new MusicDownloadError('Music track was not found.', 404)
   const download = await deps.downloadsRepo.findById(grant.downloadId)
   if (
     download?.resourceKind !== 'music_track' ||
-    download.resourceKey !== track.mediaKey ||
     isDownloadFinished(download.status) ||
     download.cancellationCreatedAt
   ) {
     throw new MusicDownloadError('Music download key is invalid.', 401)
   }
-  if (!musicPlatformCanDownload(deps.musicPlatforms.get(track.provider))) {
+  const named =
+    song.source?.mediaKey === download.resourceKey ? song : await deps.songsRepo.findByMediaKey(download.resourceKey)
+  const track = named?.id === song.id ? downloadableSong(named) : null
+  if (!track) throw new MusicDownloadError('Music download key is invalid.', 401)
+  const platform = track.source.provider
+  if (!musicPlatformCanDownload(deps.musicPlatforms.get(platform))) {
     throw new MusicDownloadError('This music provider does not support direct downloads.', 400)
   }
 
-  const source = await openPlatformMusicSource(deps, env, track.provider)
-  if (!source) throw new MusicSourceNotConfiguredError(track.provider)
+  const source = await openPlatformMusicSource(deps, env, platform)
+  if (!source) throw new MusicSourceNotConfiguredError(platform)
 
   try {
     const resource = await resolveTrackResource(source, track, grant.quality)
@@ -225,8 +229,9 @@ function resolveTrackResource(
   track: DownloadableSong,
   quality: MusicDownloadQuality,
 ): Promise<ResolvedMusicResource> {
-  if (track.provider !== source.platform) throw new Error(`The ${source.platform} source cannot fetch this song.`)
-  return session.resolve({ trackId: track.externalId, quality, durationMs: track.durationMs })
+  if (track.source.provider !== source.platform)
+    throw new Error(`The ${source.platform} source cannot fetch this song.`)
+  return session.resolve({ trackId: track.source.externalId, quality, durationMs: track.durationMs })
 }
 
 async function resolvePreferredTrackResource(

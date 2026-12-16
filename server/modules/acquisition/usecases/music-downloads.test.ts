@@ -32,9 +32,8 @@ const env = {
 
 const song: SongRecord = {
   id: 'track-1',
-  provider: 'netease',
-  externalId: '123',
-  mediaKey: 'netease:track:123',
+  mediaKey: 'airmeta:song:mb-r-1',
+  source: { provider: 'netease', externalId: '123', mediaKey: 'netease:track:123' },
   title: 'Track Name',
   artists: ['Artist'],
   album: {
@@ -58,12 +57,13 @@ const song: SongRecord = {
     albumKey: 'airmeta:album:mb-rg-1',
   },
 }
-const track = downloadableSong(song)
+const track = downloadableSong(song) as NonNullable<ReturnType<typeof downloadableSong>>
 
 function songDeps(save: (...args: never[]) => Promise<void> = async () => undefined, member = 'user-1') {
   return {
     songsRepo: {
-      findByMediaKey: async (mediaKey: string) => (mediaKey === song.mediaKey ? song : null),
+      findByMediaKey: async (mediaKey: string) =>
+        mediaKey === song.mediaKey || mediaKey === song.source?.mediaKey ? song : null,
       get: async (id: string) => (id === song.id ? song : null),
     },
     memberStateRepo: { marksOf: async () => new Map() },
@@ -123,8 +123,14 @@ async function sourceSearch(resolve: (...args: never[]) => unknown, original: So
   const source = { ...musicSource, credentialsEncrypted }
   const platforms = musicPlatforms(resolve, fallback ? ['netease', 'qq'] : ['netease'])
   const findByMediaKey = async (key: string) => {
-    if (key === original.mediaKey) return original
-    if (key === 'netease:track:456') return { ...song, id: 'track-2', externalId: '456', mediaKey: key }
+    if (key === original.source?.mediaKey || key === original.mediaKey) return original
+    if (key === 'netease:track:456')
+      return {
+        ...song,
+        id: 'track-2',
+        mediaKey: key,
+        source: { provider: 'netease', externalId: '456', mediaKey: key },
+      }
     return null
   }
   const forSong = vi.fn<() => Promise<RecordingPlatformTracks>>(async () => ({
@@ -143,7 +149,7 @@ async function sourceSearch(resolve: (...args: never[]) => unknown, original: So
     songsRepo: {
       findByMediaKey,
       get: (id: string) => findByMediaKey(id === 'track-1' ? song.mediaKey : 'netease:track:456'),
-      identify: async () => undefined,
+      identify: async (itemId: string) => ({ itemId, mergedFrom: null }),
     },
   } as unknown as Deps
   const wanted: WantedSong = {
@@ -162,7 +168,7 @@ async function sourceSearch(resolve: (...args: never[]) => unknown, original: So
         env,
         { id: 'request-1', requestedByUserId: 'member-1' },
         fromPlaylist
-          ? { ...wanted, originalTrack: { platform: original.provider, trackId: original.externalId } }
+          ? { ...wanted, originalTrack: { platform: 'netease', trackId: original.source?.externalId as string } }
           : wanted,
         'request-1',
       ),
@@ -198,7 +204,7 @@ describe('searching for a song in music sources [spec: music/get/song-from-sourc
 
   it.each([
     ['pending', { ...song, identity: { status: 'pending', songKey: null, albumKey: null } }],
-    ['provider-only', { ...song, identity: { ...song.identity, songKey: song.mediaKey } }],
+    ['provider-only', { ...song, identity: { ...song.identity, songKey: song.source?.mediaKey as string } }],
   ] as const)('returns the temporary refusal when the original track identity is %s', async (_identity, original) => {
     const refusal = new MusicResourceUnavailableError('Rate limited.', {
       status: 'unknown',
@@ -279,7 +285,7 @@ describe('music downloads', () => {
       userId: 'requester-1',
       idempotencyKey: 'request:r1:1',
       resourceKind: 'music_track',
-      resourceKey: track.mediaKey,
+      resourceKey: track.source.mediaKey,
       downloaderId: 'downloader-1',
       storageId: 'storage-1',
       spec: { sourceType: 'http', category: 'media:music', title: '01-03 Track Name.mp3' },
@@ -374,7 +380,9 @@ describe('music downloads', () => {
 
   it('downloads only a song in one of the member’s lists', async () => {
     const deps = { ...songDeps(undefined, 'someone-else'), musicPlatforms: new Map() } as unknown as Deps
-    await expect(resolveLocalMusicDownload(deps, env, 'user-1', track.mediaKey)).rejects.toMatchObject({ status: 404 })
+    await expect(resolveLocalMusicDownload(deps, env, 'user-1', track.source.mediaKey)).rejects.toMatchObject({
+      status: 404,
+    })
   })
 
   it('rejects unsupported local providers before resolving audio', async () => {
@@ -382,7 +390,9 @@ describe('music downloads', () => {
       ...songDeps(),
       musicPlatforms: new Map(),
     } as unknown as Deps
-    await expect(resolveLocalMusicDownload(deps, env, 'user-1', track.mediaKey)).rejects.toMatchObject({ status: 400 })
+    await expect(resolveLocalMusicDownload(deps, env, 'user-1', track.source.mediaKey)).rejects.toMatchObject({
+      status: 400,
+    })
   })
 
   it('fetches a playlist song through the music source of its service, never the member sign-in', async () => {
@@ -402,7 +412,7 @@ describe('music downloads', () => {
       musicPlatforms: musicPlatforms(resolve as never),
     } as unknown as Deps
 
-    const result = await resolveLocalMusicDownload(deps, env, 'user-1', track.mediaKey)
+    const result = await resolveLocalMusicDownload(deps, env, 'user-1', track.source.mediaKey)
 
     expect(result.filename).toBe('01-03 Track Name.flac')
     expect(resolve).toHaveBeenCalledWith(['MUSIC_U=instance-account'], {
@@ -421,7 +431,7 @@ describe('music downloads', () => {
     }
     for (const source of [null, { ...musicSource, enabled: false }, { ...musicSource, status: 'reauth_required' }]) {
       const deps = { ...base, musicSourcesRepo: { findByPlatform: async () => source } } as unknown as Deps
-      await expect(resolveLocalMusicDownload(deps, env, 'user-1', track.mediaKey)).rejects.toMatchObject({
+      await expect(resolveLocalMusicDownload(deps, env, 'user-1', track.source.mediaKey)).rejects.toMatchObject({
         status: 409,
         problemType: 'music-source-not-configured',
       })
@@ -438,7 +448,9 @@ describe('music downloads', () => {
         throw new Error('Provider unavailable')
       }),
     } as unknown as Deps
-    await expect(resolveLocalMusicDownload(deps, env, 'user-1', track.mediaKey)).rejects.toMatchObject({ status: 502 })
+    await expect(resolveLocalMusicDownload(deps, env, 'user-1', track.source.mediaKey)).rejects.toMatchObject({
+      status: 502,
+    })
     expect(availability).toHaveBeenCalledWith('source-1', [
       expect.objectContaining({ itemId: track.id, status: 'unknown', reason: 'provider_error' }),
     ])
@@ -449,7 +461,7 @@ describe('music downloads', () => {
     const download = {
       id: 'download-1',
       resourceKind: 'music_track',
-      resourceKey: track.mediaKey,
+      resourceKey: track.source.mediaKey,
       status: 'running',
       spec: { title: '01-03 Track Name.mp3' },
     }
@@ -524,7 +536,12 @@ describe('music downloads', () => {
   })
 
   it("stops serving a song's address as soon as its download is canceled", async () => {
-    const download = { id: 'download-1', resourceKind: 'music_track', resourceKey: track.mediaKey, status: 'running' }
+    const download = {
+      id: 'download-1',
+      resourceKind: 'music_track',
+      resourceKey: track.source.mediaKey,
+      status: 'running',
+    }
     const resolve = vi.fn()
     const deps = {
       downloadsRepo: { findById: async () => ({ ...download, status: 'canceled' }) },

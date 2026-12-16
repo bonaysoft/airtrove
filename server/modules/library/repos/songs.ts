@@ -1,21 +1,34 @@
-import { jfMediaItemExternalIds, jfMediaItems, songIdentities } from '@server/db/schema'
-import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
+import { jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
 import { airMetaIdOf, airMetaKey, buildMediaKey, parseAirMetaKey, parseMediaKey } from '@shared/media-key'
-import { type ItemKey, type JellyfinDatabase, MediaCatalog } from '@tftt/airfin-core'
+import { type ItemKey, MediaCatalog } from '@tftt/airfin-core'
 import type { MediaItemRow } from '@tftt/airfin-core/schema'
-import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
-import { PROVIDERS, platformAlbumKey, platformOfProvider, platformSongKey } from '../domain/item-keys'
-import type { SongAlbum, SongInput, SongRecord, SongsRepo } from '../ports'
+import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
+import { albumKey, PROVIDERS, platformAlbumKey, platformOfProvider, platformSongKey } from '../domain/item-keys'
+import type { SongAlbum, SongIdentified, SongIdentity, SongInput, SongRecord, SongSource, SongsRepo } from '../ports'
 import { chunks, type Db, IDS_PER_STATEMENT, itemsByExternalIds, liveItem } from './jf'
 
 const TICKS_PER_MS = 10_000
 const songProviders: string[] = [PROVIDERS.airmetaSong, PROVIDERS.airmetaStandaloneSong]
-const liveMatch = isNull(songIdentities.deletedAt)
+type ExternalIdRow = { provider: string; externalId: string }
+
+const isPlatformTrack = (id: ExternalIdRow) =>
+  id.provider.endsWith('-track') && platformOfProvider(id.provider) !== null
+const sourceOf = (id: ExternalIdRow): SongSource => {
+  const platform = platformOfProvider(id.provider) as string
+  return {
+    provider: platform,
+    externalId: id.externalId,
+    mediaKey: buildMediaKey({ provider: platform, resourceType: 'track', id: id.externalId }),
+  }
+}
 
 export function createSongsRepo(db: Db): SongsRepo {
   const catalog = new MediaCatalog(db)
 
-  const load = async (itemIds: readonly string[]): Promise<SongRecord[]> => {
+  const load = async (
+    itemIds: readonly string[],
+    via?: string | ReadonlyMap<string, ExternalIdRow>,
+  ): Promise<SongRecord[]> => {
     const items = new Map<string, MediaItemRow>()
     for (const chunk of chunks([...new Set(itemIds)])) {
       const rows = await db
@@ -32,75 +45,149 @@ export function createSongsRepo(db: Db): SongsRepo {
       }
     }
     const ids = await externalIds(db, [...items.keys(), ...parentIds])
-    const matches = await identitiesOf(db, [...items.keys()])
-    const matchedSongs = [...matches.values()].flatMap((match) => {
-      const id = match.songKey ? airMetaIdOf(match.songKey, 'song') : null
-      return id ? [id] : []
-    })
-    const heldSongs = await heldSongsOf(db, [
-      ...matchedSongs,
-      ...[...ids.values()].flatMap((row) =>
+    const heldSongs = await heldSongsOf(
+      db,
+      [...ids.values()].flatMap((row) =>
         row.filter((id) => songProviders.includes(id.provider)).map((id) => id.externalId),
       ),
-    ])
+    )
 
     return itemIds.flatMap((itemId): SongRecord[] => {
       const item = items.get(itemId)
       if (!item) return []
       const own = ids.get(item.id) ?? []
+      const song = own.find((id) => songProviders.includes(id.provider))
+      const platformTrack =
+        (typeof via === 'string' ? own.find((id) => id.provider === `${via}-track`) : via?.get(item.id)) ??
+        own.find(isPlatformTrack)
+      if (!song && !platformTrack) return []
+      const source = platformTrack && isPlatformTrack(platformTrack) ? sourceOf(platformTrack) : null
       const parent = item.parentId ? (parents.get(item.parentId) ?? null) : null
       const parentIds = parent ? (ids.get(parent.id) ?? []) : []
-      const service = own.find((id) => platformOfProvider(id.provider))
-      const song = own.find((id) => songProviders.includes(id.provider))
+      const airmetaAlbum = parentIds.find((id) => id.provider === PROVIDERS.airmetaAlbum)
+      const platformAlbum = source && parentIds.find((id) => id.provider === `${source.provider}-album`)
       const card = {
         title: item.title,
         artists: item.details.creators ?? [],
         coverUrl: item.details.posterPath ?? parent?.details.posterPath ?? null,
         durationMs: item.runtimeTicks === null ? null : Math.round(item.runtimeTicks / TICKS_PER_MS),
       }
-      if (service) {
-        const platform = platformOfProvider(service.provider) as string
-        const albumId = parentIds.find((id) => id.provider === `${platform}-album`)
-        const match = matches.get(item.id)
-        const songId = match?.songKey ? airMetaIdOf(match.songKey, 'song') : null
-        return [
-          {
-            id: item.id,
-            provider: platform,
-            externalId: service.externalId,
-            mediaKey: buildMediaKey({ provider: platform, resourceType: 'track', id: service.externalId }),
-            ...card,
-            album: parent && albumId ? toAlbum(parent, platform, albumId.externalId, item) : null,
-            held: songId ? heldSongs.has(songId) : false,
-            identity: match
-              ? { status: 'matched', songKey: match.songKey, albumKey: match.albumKey }
-              : { status: 'pending', songKey: null, albumKey: null },
-          },
-        ]
-      }
-      if (!song) return []
-      const album = parentIds.find((id) => id.provider === PROVIDERS.airmetaAlbum)
-      const songKey = airMetaKey('song', song.externalId)
-      const albumKey = album ? airMetaKey('album', album.externalId) : null
       return [
         {
           id: item.id,
-          provider: 'airmeta',
-          externalId: song.externalId,
-          mediaKey: songKey,
+          mediaKey: song ? airMetaKey('song', song.externalId) : (source as SongSource).mediaKey,
+          source,
           ...card,
-          album: parent && album ? toAlbum(parent, 'airmeta', album.externalId, item) : null,
-          held: heldSongs.has(song.externalId),
-          identity: { status: 'matched', songKey, albumKey },
+          album:
+            parent && airmetaAlbum
+              ? toAlbum(parent, 'airmeta', airmetaAlbum.externalId, item)
+              : parent && source && platformAlbum
+                ? toAlbum(parent, source.provider, platformAlbum.externalId, item)
+                : null,
+          held: song ? heldSongs.has(song.externalId) : false,
+          identity: song
+            ? {
+                status: 'matched',
+                songKey: airMetaKey('song', song.externalId),
+                albumKey: airmetaAlbum ? airMetaKey('album', airmetaAlbum.externalId) : null,
+              }
+            : { status: 'pending', songKey: null, albumKey: null },
         },
       ]
     })
+  }
+
+  const holderOf = async (songId: string): Promise<string | null> => {
+    for (const provider of songProviders) {
+      const itemId = (await itemsByExternalIds(db, provider, [songId])).get(songId)
+      if (itemId) return itemId
+    }
+    return null
+  }
+
+  const claimsAirMeta = async (itemId: string): Promise<boolean> => {
+    const [row] = await db
+      .select({ id: jfMediaItemExternalIds.id })
+      .from(jfMediaItemExternalIds)
+      .where(
+        and(
+          eq(jfMediaItemExternalIds.itemId, itemId),
+          inArray(jfMediaItemExternalIds.provider, [...songProviders, PROVIDERS.airmetaAlbum]),
+          isNull(jfMediaItemExternalIds.deletedAt),
+        ),
+      )
+      .limit(1)
+    return Boolean(row)
+  }
+
+  const slotTaken = async (parentId: string, itemId: string, disc: number, track: number): Promise<boolean> => {
+    const [row] = await db
+      .select({ id: jfMediaItems.id })
+      .from(jfMediaItems)
+      .where(
+        and(
+          eq(jfMediaItems.parentId, parentId),
+          eq(jfMediaItems.type, 'Audio'),
+          eq(jfMediaItems.parentIndexNumber, disc),
+          eq(jfMediaItems.indexNumber, track),
+          ne(jfMediaItems.id, itemId),
+          liveItem,
+        ),
+      )
+      .limit(1)
+    return Boolean(row)
+  }
+
+  const placeUnderAlbum = async (item: MediaItemRow, identity: SongIdentity, now: number): Promise<void> => {
+    const albumId = airMetaIdOf(identity.albumKey, 'album')
+    if (!albumId) return
+    let album = (await itemsByExternalIds(db, PROVIDERS.airmetaAlbum, [albumId])).get(albumId) ?? null
+    if (!album) {
+      const parent = item.parentId
+        ? ((await db.select().from(jfMediaItems).where(eq(jfMediaItems.id, item.parentId)))[0] ?? null)
+        : null
+      const named =
+        parent?.type === 'MusicAlbum'
+          ? {
+              title: parent.title,
+              ...(parent.premiereDate ? { premiereDate: parent.premiereDate } : {}),
+              ...(parent.year !== null ? { year: parent.year } : {}),
+              details: parent.details,
+            }
+          : identity.album
+            ? { title: identity.album.title, details: { creators: identity.album.artists } }
+            : null
+      if (!named) return
+      album = (await catalog.findOrCreateItem(albumKey(albumId) as ItemKey, { card: named })).id
+    }
+    if (item.parentId === album) return
+    const [target] = await db.select().from(jfMediaItems).where(eq(jfMediaItems.id, album))
+    if (!target) return
+    const numbered = target.libraryId !== null && item.parentIndexNumber !== null && item.indexNumber !== null
+    const keep =
+      numbered && !(await slotTaken(target.id, item.id, item.parentIndexNumber as number, item.indexNumber as number))
+    await db
+      .update(jfMediaItems)
+      .set({
+        parentId: target.id,
+        rootId: target.rootId ?? target.id,
+        ...(target.libraryId ? { libraryId: target.libraryId } : {}),
+        ...(keep ? {} : { indexNumber: null, parentIndexNumber: null }),
+        updatedAt: now,
+      })
+      .where(eq(jfMediaItems.id, item.id))
   }
 
   return {
     async record(songs) {
       const itemIds: string[] = []
       for (const song of songs) {
+        const songKey = platformSongKey(song.provider, song.externalId) as ItemKey
+        const known = await catalog.findItem(songKey)
+        if (known && (await claimsAirMeta(known.id))) {
+          itemIds.push(known.id)
+          continue
+        }
         let parentId: string | undefined
         if (song.album) {
           const album = await catalog.findOrCreateItem(
@@ -109,7 +196,8 @@ export function createSongsRepo(db: Db): SongsRepo {
               card: albumCard(song.album),
             },
           )
-          if (song.album.refreshed) await catalog.refreshItem(album.id, albumCard(song.album))
+          if (song.album.refreshed && !(await claimsAirMeta(album.id)))
+            await catalog.refreshItem(album.id, albumCard(song.album))
           parentId = album.id
         }
         const card = {
@@ -120,12 +208,14 @@ export function createSongsRepo(db: Db): SongsRepo {
             ...(song.coverUrl ? { posterPath: song.coverUrl } : {}),
           },
         }
-        const item = await catalog.findOrCreateItem(platformSongKey(song.provider, song.externalId) as ItemKey, {
-          card,
-          parentId,
-          ...(song.album?.trackNumber ? { indexNumber: song.album.trackNumber } : {}),
-          ...(song.album?.discNumber ? { parentIndexNumber: song.album.discNumber } : {}),
-        })
+        const item =
+          known ??
+          (await catalog.findOrCreateItem(songKey, {
+            card,
+            parentId,
+            ...(song.album?.trackNumber ? { indexNumber: song.album.trackNumber } : {}),
+            ...(song.album?.discNumber ? { parentIndexNumber: song.album.discNumber } : {}),
+          }))
         if (item.title !== card.title || item.runtimeTicks !== (card.runtimeTicks ?? null)) {
           await catalog.refreshItem(item.id, card)
         }
@@ -134,7 +224,7 @@ export function createSongsRepo(db: Db): SongsRepo {
       return itemIds
     },
 
-    list: load,
+    list: (itemIds, via) => load(itemIds, via),
 
     async get(itemId) {
       return (await load([itemId]))[0] ?? null
@@ -143,17 +233,14 @@ export function createSongsRepo(db: Db): SongsRepo {
     async findByMediaKey(mediaKey) {
       const song = parseAirMetaKey(mediaKey)
       const parts = parseMediaKey(mediaKey)
-      const key =
-        song?.kind === 'song'
-          ? { provider: PROVIDERS.airmetaSong, id: song.id }
-          : !song && parts?.resourceType === 'track'
-            ? { provider: `${parts.provider}-track`, id: parts.id }
-            : null
-      if (!key) return null
-      let itemId = (await itemsByExternalIds(db, key.provider, [key.id])).get(key.id)
-      if (!itemId && key.provider === PROVIDERS.airmetaSong)
-        itemId = (await itemsByExternalIds(db, PROVIDERS.airmetaStandaloneSong, [key.id])).get(key.id)
-      return itemId ? ((await load([itemId]))[0] ?? null) : null
+      if (song?.kind === 'song') {
+        const itemId = await holderOf(song.id)
+        return itemId ? ((await load([itemId]))[0] ?? null) : null
+      }
+      if (song || parts?.resourceType !== 'track') return null
+      const alias = { provider: `${parts.provider}-track`, externalId: parts.id }
+      const itemId = (await itemsByExternalIds(db, alias.provider, [alias.externalId])).get(alias.externalId)
+      return itemId ? ((await load([itemId], new Map([[itemId, alias]])))[0] ?? null) : null
     },
 
     async listFreshAlbums(provider, externalIds, since) {
@@ -180,53 +267,50 @@ export function createSongsRepo(db: Db): SongsRepo {
       return fresh
     },
 
-    async identify(itemId, identity, now) {
-      const values = {
-        ...identity,
-        updatedAt: now,
-      }
-      await db
-        .insert(songIdentities)
-        .values({ id: generateUuidV7(now), itemId, ...values, createdAt: now })
-        .onConflictDoUpdate({
-          target: songIdentities.itemId,
-          targetWhere: sql`${songIdentities.deletedAt} IS NULL`,
-          set: values,
-        })
-    },
+    identify,
   }
-}
 
-export function createPlaylistItemResolver(db: JellyfinDatabase) {
-  return async (itemIds: readonly string[]): Promise<ReadonlyMap<string, string>> => {
-    const identities = await identitiesOf(db, [...new Set(itemIds)])
-    const songs = [...identities.values()].flatMap(({ itemId, songKey }) => {
-      const songId = airMetaIdOf(songKey, 'song')
-      return songId ? [{ itemId, songId }] : []
-    })
-    const held = await heldSongsOf(
-      db,
-      songs.map(({ songId }) => songId),
-    )
-    const resolved = new Map<string, string>()
-    for (const { itemId, songId } of songs) {
-      const libraryItemId = held.get(songId)
-      if (libraryItemId !== undefined) resolved.set(itemId, libraryItemId)
-    }
-    return resolved
-  }
-}
-
-async function identitiesOf(db: JellyfinDatabase, itemIds: readonly string[]) {
-  const identities = new Map<string, typeof songIdentities.$inferSelect>()
-  for (const chunk of chunks(itemIds)) {
-    const rows = await db
+  async function identify(itemId: string, identity: SongIdentity, now: number): Promise<SongIdentified> {
+    const songId = airMetaIdOf(identity.songKey, 'song')
+    if (!songId) throw new Error(`${identity.songKey} is not an AirMeta song.`)
+    const [item] = await db
       .select()
-      .from(songIdentities)
-      .where(and(inArray(songIdentities.itemId, chunk), liveMatch))
-    for (const row of rows) identities.set(row.itemId, row)
+      .from(jfMediaItems)
+      .where(and(eq(jfMediaItems.id, itemId), eq(jfMediaItems.type, 'Audio'), liveItem))
+    if (!item) return { itemId: (await holderOf(songId)) ?? itemId, mergedFrom: null }
+    const own = (await externalIds(db, [item.id])).get(item.id) ?? []
+    const claimed = own.find((id) => songProviders.includes(id.provider))
+    if (claimed && claimed.externalId !== songId) return { itemId, mergedFrom: null }
+
+    const holder = claimed ? itemId : await holderOf(songId)
+    if (holder && holder !== itemId) {
+      await db.batch([
+        db
+          .update(jfMediaItemExternalIds)
+          .set({ itemId: holder, updatedAt: now })
+          .where(and(eq(jfMediaItemExternalIds.itemId, itemId), isNull(jfMediaItemExternalIds.deletedAt))),
+        db.update(jfMediaItems).set({ deletedAt: now, updatedAt: now }).where(eq(jfMediaItems.id, itemId)),
+      ])
+      return { itemId: holder, mergedFrom: itemId }
+    }
+    if (!claimed) {
+      await db
+        .insert(jfMediaItemExternalIds)
+        .values({
+          id: crypto.randomUUID(),
+          itemId,
+          provider: PROVIDERS.airmetaSong,
+          externalId: songId,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing()
+      const raced = await holderOf(songId)
+      if (raced && raced !== itemId) return identify(itemId, identity, now)
+    }
+    if (!own.some((id) => id.provider === PROVIDERS.airmetaStandaloneSong)) await placeUnderAlbum(item, identity, now)
+    return { itemId, mergedFrom: null }
   }
-  return identities
 }
 
 function albumCard(album: NonNullable<SongInput['album']>) {
@@ -275,7 +359,7 @@ async function externalIds(
   return out
 }
 
-async function heldSongsOf(db: JellyfinDatabase, songIds: readonly string[]): Promise<Map<string, string>> {
+async function heldSongsOf(db: Db, songIds: readonly string[]): Promise<Map<string, string>> {
   const held = new Map<string, string>()
   for (const chunk of chunks([...new Set(songIds)])) {
     const rows = await db

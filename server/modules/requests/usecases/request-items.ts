@@ -30,8 +30,8 @@ async function playlistRequestTarget(deps: Deps, actor: RequestActor, input: Cre
   if (!song || !(await isSongKeptBy(deps, actor.userId, song.id))) {
     throw new RequestItemInvalidError('This track is not in your music lists.')
   }
-  const { songKey, albumKey } = song.identity
-  return { ...input, mediaKey: songKey ?? input.mediaKey, ...(albumKey ? { albumKey } : {}), sourceTrackId: song.id }
+  const { albumKey } = song.identity
+  return { ...input, mediaKey: song.mediaKey, ...(albumKey ? { albumKey } : {}), sourceTrackId: song.id }
 }
 
 async function markRequested(deps: Deps, userId: string, request: RequestRecord): Promise<void> {

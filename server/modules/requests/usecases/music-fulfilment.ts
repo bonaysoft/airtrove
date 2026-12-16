@@ -62,9 +62,12 @@ async function wantedSong(deps: Deps, songKey: string, sourceTrackId?: string): 
     const track = await deps.songsRepo.get(sourceTrackId)
     if (track) {
       return {
-        songKey: track.identity.songKey ?? songKey,
+        songKey: track.mediaKey,
         albumKey: track.identity.albumKey,
-        originalTrack: { platform: track.provider, trackId: track.externalId },
+        ...(track.source
+          ? { originalTrack: { platform: track.source.provider, trackId: track.source.externalId } }
+          : {}),
+        albumTitle: track.album?.title ?? null,
         title: track.title,
         artists: track.artists,
         lengthMs: track.durationMs,
@@ -79,6 +82,7 @@ async function wantedSong(deps: Deps, songKey: string, sourceTrackId?: string): 
   return {
     songKey,
     albumKey: recording.album.mediaKey,
+    albumTitle: recording.album.title,
     title: recording.title,
     artists: creditNames(recording.artists),
     lengthMs: recording.durationMs,
@@ -106,6 +110,7 @@ export async function fulfilAlbumFromSources(
             {
               songKey: track.songKey,
               albumKey,
+              albumTitle: album.title,
               musicbrainzReleaseGroup: album.musicbrainzReleaseGroup,
               releaseMbid: album.releaseMbid,
               title: track.title,

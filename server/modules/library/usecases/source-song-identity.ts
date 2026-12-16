@@ -1,23 +1,39 @@
 import { DEFAULT_METADATA_RETRY_AFTER_SECONDS, MetadataPendingError } from '@server/kernel/errors'
 import { type Metadata, MUSIC_CATALOG_SOURCES, type MusicCatalogSource } from '@server/modules/metadata'
+import { defineEvent, type Events } from '@server/modules/platform'
 import { airMetaKey } from '@shared/media-key'
 import type { SongIdentity, SongRecord, SongsRepo } from '../ports'
 
+export const songMerged = defineEvent<{ fromItemId: string; toItemId: string }>('song.merged')
+
+export async function identifySong(
+  deps: { songsRepo: SongsRepo; events: Events },
+  itemId: string,
+  identity: SongIdentity,
+): Promise<string> {
+  const identified = await deps.songsRepo.identify(itemId, identity, Date.now())
+  if (identified.mergedFrom) {
+    await deps.events.publish(songMerged({ fromItemId: identified.mergedFrom, toItemId: identified.itemId }))
+  }
+  return identified.itemId
+}
+
 export async function identifySourceSong(
-  deps: Pick<Metadata, 'musicIds'> & { songsRepo: SongsRepo },
+  deps: Pick<Metadata, 'musicIds'> & { songsRepo: SongsRepo; events: Events },
   track: SongRecord,
 ): Promise<SongIdentity | null> {
   const { songKey, albumKey } = track.identity
   if (songKey && albumKey) return { songKey, albumKey }
-  const source = MUSIC_CATALOG_SOURCES.find((name): name is MusicCatalogSource => name === track.provider)
-  if (!source || !deps.musicIds) return null
-  const answer = await deps.musicIds.get({ source, type: 'track', id: track.externalId })
+  const { source } = track
+  const catalogSource = MUSIC_CATALOG_SOURCES.find((name): name is MusicCatalogSource => name === source?.provider)
+  if (!source || !catalogSource || !deps.musicIds) return null
+  const answer = await deps.musicIds.get({ source: catalogSource, type: 'track', id: source.externalId })
   if (!answer?.airmeta?.song || !answer.airmeta.album)
     throw new MetadataPendingError(DEFAULT_METADATA_RETRY_AFTER_SECONDS)
   const identity = {
     songKey: airMetaKey('song', answer.airmeta.song),
     albumKey: airMetaKey('album', answer.airmeta.album),
   }
-  await deps.songsRepo.identify(track.id, identity, Date.now())
+  await identifySong(deps, track.id, identity)
   return identity
 }

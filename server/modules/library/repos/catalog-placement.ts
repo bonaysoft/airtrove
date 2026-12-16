@@ -31,6 +31,7 @@ interface Writes {
   items: Row[]
   ids: ExternalIdRow[]
   refreshed: Array<{ id: string; at: number }>
+  adopted: Row[]
 }
 
 type ExternalIdRow = typeof jfMediaItemExternalIds.$inferInsert
@@ -88,7 +89,7 @@ function plan(
   now: number,
 ): { needs: Needs } | { placed: Row[]; writes: Writes } {
   const needs: Needs = { ids: new Map(), children: new Map(), slots: new Map() }
-  const writes: Writes = { items: [], ids: [], refreshed: [] }
+  const writes: Writes = { items: [], ids: [], refreshed: [], adopted: [] }
   const created = new Set<string>()
   const ids = new Map<string, Row>()
   const children = new Map<string, Row>()
@@ -192,6 +193,40 @@ function plan(
       sortTitle: pad(seasonNumber),
     })
 
+  const adopt = (row: Row, parent: Found<Row | null>, node: CatalogNode, indexNumber?: number): Found<Row> => {
+    const now = current(row) as Row
+    if (now.libraryId !== null || (now.type !== 'Audio' && now.type !== 'MusicAlbum')) return now
+    if (parent === UNKNOWN) return UNKNOWN
+    let numbers: Pick<Row, 'indexNumber' | 'parentIndexNumber'> = {
+      indexNumber: now.indexNumber,
+      parentIndexNumber: now.parentIndexNumber,
+    }
+    if (now.type === 'Audio' && parent && indexNumber != null && node.parentIndexNumber != null) {
+      const taken = slot(parent.id, node.parentIndexNumber, indexNumber)
+      if (taken === UNKNOWN) return UNKNOWN
+      if (!taken || taken.item.id === now.id) numbers = { indexNumber, parentIndexNumber: node.parentIndexNumber }
+    }
+    const card = node.card ? cardColumns(node.card) : null
+    const next: Row = {
+      ...now,
+      ...(card
+        ? {
+            ...card,
+            sortTitle: now.type === 'Audio' ? makeSortTitle(card.title) : card.sortTitle,
+            details: { ...now.details, ...card.details },
+          }
+        : {}),
+      ...numbers,
+      libraryId,
+      parentId: parent ? parent.id : now.parentId,
+      rootId: parent ? (parent.rootId ?? parent.id) : now.rootId,
+      updatedAt: Date.now(),
+    }
+    patched.set(row.id, next)
+    writes.adopted.push(next)
+    return next
+  }
+
   const findOrCreate = (
     key: CatalogKey,
     node: CatalogNode,
@@ -231,14 +266,14 @@ function plan(
     if (existing === UNKNOWN) return UNKNOWN
     if (existing) {
       claimUnusedIds(existing, node.externalIds ?? [])
-      return existing
+      return adopt(existing, parent, node, indexNumber)
     }
     for (const alias of node.aliases ?? []) {
       const merged = byId(key.type, alias)
       if (merged === UNKNOWN) return UNKNOWN
       if (merged) {
         claimUnusedIds(merged, [key, ...(node.externalIds ?? [])])
-        return merged
+        return adopt(merged, parent, node, indexNumber)
       }
     }
     if (!node.card) return fail(`A new ${key.type} needs a card`)
@@ -277,7 +312,8 @@ function plan(
       if (recording) {
         const existing = byId('Audio', recording)
         if (existing === UNKNOWN || parent === UNKNOWN) return UNKNOWN
-        if (existing?.parentId === parent.id) return existing
+        if (existing && (existing.parentId === parent.id || (existing.libraryId === null && existing.addedAt === null)))
+          return adopt(existing, parent, node, indexNumber)
         key = { ...key, externalId: `${parent.id}/recording/${recording.externalId}` }
         newScope = created.has(parent.id)
         const named = byId('Audio', key, newScope)
@@ -421,6 +457,7 @@ async function write(db: Db, writes: Writes, prelude: BatchItem<'sqlite'>[]): Pr
     ...writes.refreshed.map(({ id, at }) =>
       db.update(jfMediaItems).set({ refreshedAt: at }).where(eq(jfMediaItems.id, id)),
     ),
+    ...writes.adopted.map(({ id, ...row }) => db.update(jfMediaItems).set(row).where(eq(jfMediaItems.id, id))),
   ]
   const [first, ...rest] = statements
   if (first) await db.batch([first, ...rest])

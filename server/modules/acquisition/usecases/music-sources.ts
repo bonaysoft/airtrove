@@ -42,6 +42,13 @@ export function listMusicSourcePlatforms(deps: Deps): MusicSourcePlatformSummary
     .map((platform) => ({ platform: platform.id, authModes: [...(platform.accountAuth?.modes ?? [])] }))
 }
 
+export async function moveSongAvailability(
+  deps: Pick<Deps, 'songAvailabilityRepo'>,
+  merged: { fromItemId: string; toItemId: string },
+): Promise<void> {
+  await deps.songAvailabilityRepo.moveItem(merged.fromItemId, merged.toItemId, Date.now())
+}
+
 export async function listMusicSources(deps: Deps): Promise<MusicSourceSummary[]> {
   return (await deps.musicSourcesRepo.list()).map(toMusicSourceSummary)
 }
@@ -209,17 +216,19 @@ export async function refreshMusicSourceAvailability(deps: Deps, env: Env, platf
       source.id,
       listed.map((song) => song.id),
     )
-    const candidates = listed.filter((song) => {
+    const candidates = listed.flatMap((song) => {
       const checkedAt = answers.get(song.id)?.checkedAt ?? null
-      return checkedAt === null || checkedAt <= staleBefore
+      return song.source && (checkedAt === null || checkedAt <= staleBefore)
+        ? [{ id: song.id, trackId: song.source.externalId }]
+        : []
     })
     if (candidates.length === 0) continue
-    const result = await session.checkTrackAvailability(candidates.map((track) => track.externalId))
+    const result = await session.checkTrackAvailability(candidates.map((track) => track.trackId))
     const checkedAt = Date.now()
     await deps.songAvailabilityRepo.save(
       source.id,
       candidates.map((track) => {
-        const availability = result.results.get(track.externalId) ?? {
+        const availability = result.results.get(track.trackId) ?? {
           status: 'unknown' as const,
           reason: result.interrupted?.reason ?? 'malformed_response',
           providerCode: result.interrupted?.providerCode ?? null,

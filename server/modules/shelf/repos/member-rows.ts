@@ -9,6 +9,7 @@ import {
   jfUserPreferences,
 } from '@server/db/schema'
 import { and, eq, gt, inArray, isNotNull, isNull, or } from 'drizzle-orm'
+import type { BatchItem } from 'drizzle-orm/batch'
 import type { MemberRowsRepo } from '../ports'
 import type { Db } from './jf'
 
@@ -45,6 +46,62 @@ export function createMemberRowsRepo(db: Db): MemberRowsRepo {
         }
       }
       return kept
+    },
+
+    async moveItem(fromItemId, toItemId, now) {
+      const [moving, held] = await Promise.all([
+        db.select().from(jfUserPlayback).where(eq(jfUserPlayback.itemId, fromItemId)),
+        db.select().from(jfUserPlayback).where(eq(jfUserPlayback.itemId, toItemId)),
+      ])
+      const target = new Map(held.map((row) => [row.userId, row]))
+      const states = moving.flatMap((row) => {
+        const same = target.get(row.userId)
+        if (!same) {
+          return [
+            db
+              .update(jfUserPlayback)
+              .set({ itemId: toItemId })
+              .where(and(eq(jfUserPlayback.userId, row.userId), eq(jfUserPlayback.itemId, fromItemId))),
+          ]
+        }
+        const live = row.deletedAt === null ? row : null
+        const kept = same.deletedAt === null ? same : null
+        const both = [live, kept].filter((state) => state !== null)
+        return [
+          db
+            .update(jfUserPlayback)
+            .set({
+              positionTicks: Math.max(0, ...both.map((state) => state.positionTicks)),
+              textPosition: kept?.textPosition ?? live?.textPosition ?? null,
+              isPlayed: both.some((state) => state.isPlayed),
+              favoritedAt: both.reduce<number | null>(
+                (earliest, state) =>
+                  state.favoritedAt === null ? earliest : Math.min(earliest ?? state.favoritedAt, state.favoritedAt),
+                null,
+              ),
+              playCount: both.reduce((sum, state) => sum + state.playCount, 0),
+              lastPlayedAt: both.reduce<number | null>(
+                (latest, state) =>
+                  state.lastPlayedAt === null ? latest : Math.max(latest ?? state.lastPlayedAt, state.lastPlayedAt),
+                null,
+              ),
+              deletedAt: both.length > 0 ? null : same.deletedAt,
+              updatedAt: now,
+            })
+            .where(and(eq(jfUserPlayback.userId, row.userId), eq(jfUserPlayback.itemId, toItemId))),
+          db
+            .delete(jfUserPlayback)
+            .where(and(eq(jfUserPlayback.userId, row.userId), eq(jfUserPlayback.itemId, fromItemId))),
+        ]
+      })
+      await db.batch([
+        db
+          .update(jfCustomListItems)
+          .set({ itemId: toItemId, updatedAt: now })
+          .where(eq(jfCustomListItems.itemId, fromItemId)),
+        db.update(jfPlaybackHistory).set({ itemId: toItemId }).where(eq(jfPlaybackHistory.itemId, fromItemId)),
+        ...states,
+      ] as unknown as [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]])
     },
 
     async deleteMember(userId) {

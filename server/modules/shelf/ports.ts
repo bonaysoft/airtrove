@@ -187,6 +187,7 @@ export interface MemberStateRepo {
 export interface MemberRowsRepo {
   keptItems(itemIds: readonly string[]): Promise<Set<string>>
   deleteMember(userId: string): Promise<void>
+  moveItem(fromItemId: string, toItemId: string, now: number): Promise<void>
 }
 
 export interface ListedSongsRepo {

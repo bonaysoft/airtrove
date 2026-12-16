@@ -33,7 +33,6 @@ const OWNERS: Record<string, string> = {
   subtitle_searches: 'library',
   media_file_lyrics: 'library',
   book_annotations: 'shelf',
-  song_identities: 'library',
   jf_libraries: 'library',
   jf_media_items: 'library',
   jf_media_item_external_ids: 'library',

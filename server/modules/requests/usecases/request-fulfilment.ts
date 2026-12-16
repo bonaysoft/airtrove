@@ -332,8 +332,7 @@ async function createView(deps: Deps, request: RequestRecord, now: number): Prom
     note: (patch) => deps.requestsRepo.setFulfilment(request.id, patch, now),
     async completeIfHeld() {
       const source = request.sourceTrackId ? await deps.songsRepo.get(request.sourceTrackId) : null
-      const songKey = source?.identity.songKey ?? request.mediaKey
-      const songId = source && airMetaIdOf(songKey, 'song')
+      const songId = source && airMetaIdOf(source.mediaKey, 'song')
       const catalogItem = songId ? await deps.libraryCatalog.find(songItemKey(songId)) : null
       const itemId = catalogItem ?? request.itemId
       const [held] = await deps.libraryCatalog.holdsItems([itemId])

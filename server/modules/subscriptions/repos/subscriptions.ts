@@ -125,6 +125,26 @@ export function createSubscriptionsRepo(db: Db): SubscriptionsRepo {
       return kept
     },
 
+    async moveItem(fromItemId, toItemId, now) {
+      await db.batch([
+        db
+          .update(subscriptionItems)
+          .set({ deletedAt: now, updatedAt: now })
+          .where(
+            and(
+              eq(subscriptionItems.itemId, fromItemId),
+              liveItem,
+              sql`exists (select 1 from ${subscriptionItems} as "kept" where "kept"."subscription_id" = ${subscriptionItems.subscriptionId} and "kept"."item_id" = ${toItemId} and "kept"."deleted_at" is null)`,
+            ),
+          ),
+        db
+          .update(subscriptionItems)
+          .set({ itemId: toItemId, updatedAt: now })
+          .where(eq(subscriptionItems.itemId, fromItemId)),
+        db.update(subscriptions).set({ itemId: toItemId, updatedAt: now }).where(eq(subscriptions.itemId, fromItemId)),
+      ])
+    },
+
     async subscribe(record) {
       const [row] = await db
         .insert(subscriptions)

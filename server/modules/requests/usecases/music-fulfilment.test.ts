@@ -37,9 +37,8 @@ const RG = '33333333-3333-4333-8333-333333333333'
 const ARTIST = '44444444-4444-4444-8444-444444444444'
 const ORIGINAL: SongRecord = {
   id: 'original-track',
-  provider: 'netease',
-  externalId: '287319',
-  mediaKey: 'netease:track:287319',
+  mediaKey: `airmeta:song:mb-${REC}`,
+  source: { provider: 'netease', externalId: '287319', mediaKey: 'netease:track:287319' },
   title: 'Song on the playlist',
   artists: ['Radiohead'],
   album: null,
@@ -114,6 +113,26 @@ async function fixture(
   const downloads = Object.keys(options.coming ?? {}).map(
     (resourceKey) => ({ resourceKind: 'music_track', resourceKey, status: 'running' }) as DownloadRecord,
   )
+  const recorded = new Set<string>()
+  const recordOf = (id: string) =>
+    options.original?.id === id
+      ? options.original
+      : {
+          id,
+          mediaKey: `netease:track:${id.replace('track-', '')}`,
+          source: {
+            provider: 'netease',
+            externalId: id.replace('track-', ''),
+            mediaKey: `netease:track:${id.replace('track-', '')}`,
+          },
+          title: 'Song',
+          artists: [],
+          album: null,
+          coverUrl: null,
+          durationMs: null,
+          held: false,
+          identity: { status: 'matched', songKey: null, albumKey: null },
+        }
   const deps = {
     platformTrackIds: { forSong },
     musicDetail: {
@@ -195,33 +214,31 @@ async function fixture(
       ['qq', { id: 'qq', ...platform }],
       ['profiles-only', { id: 'profiles-only', capabilities: ['profiles'], open }],
     ]),
+    events: { publish: vi.fn(async () => undefined) },
     songsRepo: {
-      record: vi.fn(async (inputs: SongInput[]) => inputs.map((input) => `track-${input.externalId}`)),
-      identify: vi.fn(async () => undefined),
-      get: vi.fn(async (id: string) =>
-        options.original?.id === id
-          ? options.original
-          : {
-              id,
-              provider: 'netease',
-              externalId: id.replace('track-', ''),
-              mediaKey: `netease:track:${id.replace('track-', '')}`,
-              title: 'Song',
-              artists: [],
-              album: null,
-              coverUrl: null,
-              durationMs: null,
-              held: false,
-              identity: { status: 'matched', songKey: null, albumKey: null },
-            },
+      record: vi.fn(async (inputs: SongInput[]) =>
+        inputs.map((input) => {
+          recorded.add(`${input.provider}:track:${input.externalId}`)
+          return `track-${input.externalId}`
+        }),
       ),
+      identify: vi.fn(async (itemId: string) => ({ itemId, mergedFrom: null })),
+      get: vi.fn(async (id: string) => recordOf(id)),
       findByMediaKey: vi.fn(async (mediaKey: string) => {
-        if (options.original?.mediaKey === mediaKey) return options.original
+        if (options.original?.source?.mediaKey === mediaKey || options.original?.mediaKey === mediaKey)
+          return options.original
         const coming = options.coming?.[mediaKey]
         if (coming) return { identity: { status: 'matched', albumKey: null, songKey: coming } }
+        if (recorded.has(mediaKey)) return recordOf(`track-${mediaKey.split(':').at(-1)}`)
         if (!options.known) return null
         const { id, songKey } = options.known
-        return { ...(id ? { id } : {}), identity: { status: 'matched', albumKey: null, songKey } }
+        const [provider, , externalId] = mediaKey.split(':')
+        return {
+          ...(id ? { id } : {}),
+          mediaKey: songKey,
+          source: { provider, externalId, mediaKey },
+          identity: { status: 'matched', albumKey: null, songKey },
+        }
       }),
     },
   } as unknown as Deps
@@ -356,15 +373,21 @@ describe('playlist requests [spec: music/playlists/request-with-original, music/
 
   it('uses track 287319 even if reverse mappings and recording details are unavailable', async () => {
     const f = await fixture({
-      original: { ...ORIGINAL, identity: { status: 'pending', songKey: null, albumKey: null } },
+      original: {
+        ...ORIGINAL,
+        mediaKey: 'netease:track:287319',
+        identity: { status: 'pending', songKey: null, albumKey: null },
+      },
     })
-    const run = f.run(ORIGINAL.mediaKey, NOW, 3_600_000, { sourceTrackId: ORIGINAL.id })
+    const run = f.run('netease:track:287319', NOW, 3_600_000, { sourceTrackId: ORIGINAL.id })
 
     expect(await fulfilSongRequest(run)).toMatchObject({ kind: 'started' })
     expect(startSourceSongDownload).toHaveBeenCalledWith(
       f.deps,
       env,
-      expect.objectContaining({ track: expect.objectContaining({ externalId: '287319' }) }),
+      expect.objectContaining({
+        track: expect.objectContaining({ source: expect.objectContaining({ externalId: '287319' }) }),
+      }),
     )
     expect(f.deps.musicDetail?.recording).not.toHaveBeenCalled()
     expect(f.forSong).not.toHaveBeenCalled()

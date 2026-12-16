@@ -1,6 +1,6 @@
 import type { Env } from '@server/env'
 import { DEFAULT_METADATA_RETRY_AFTER_SECONDS, MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
-import { identifySourceSong, type SongRecord } from '@server/modules/library'
+import { identifySong, identifySourceSong, type SongRecord } from '@server/modules/library'
 import type { RecordingPlatformTracks } from '@server/modules/metadata'
 import { airMetaIdOf, buildMediaKey } from '@shared/media-key'
 import { type DownloadRecord, isMusicSourceBusy, MusicResourceUnavailableError, type WantedSong } from '../ports'
@@ -16,15 +16,18 @@ export async function startSongFromSources(
   idempotencyKey: string,
   excluded?: ReadonlySet<string>,
 ): Promise<DownloadRecord | null> {
-  const start = (source: OpenMusicSource, track: SongRecord, release = track.album) =>
-    startSourceSongDownload(deps, env, {
+  const start = (source: OpenMusicSource, track: SongRecord, release = track.album) => {
+    const downloadable = downloadableSong(track)
+    if (!downloadable) throw new Error(`${track.mediaKey} has no platform track to download.`)
+    return startSourceSongDownload(deps, env, {
       userId: request.requestedByUserId,
       source,
-      track: { ...downloadableSong(track), release },
+      track: { ...downloadable, release },
       idempotencyKey,
       requestId: request.id,
       forUserId: request.requestedByUserId,
     })
+  }
   let interrupted: MusicResourceUnavailableError | undefined
   const handleUnavailable = (error: unknown) => {
     if (!(error instanceof MusicResourceUnavailableError)) throw error
@@ -43,8 +46,8 @@ export async function startSongFromSources(
   const originalKey =
     original && buildMediaKey({ provider: original.platform, resourceType: 'track', id: original.trackId })
   const track = originalKey ? await deps.songsRepo.findByMediaKey(originalKey) : null
-  if (track && !excluded?.has(track.mediaKey)) {
-    const source = await openPlatformMusicSource(deps, env, track.provider)
+  if (track?.source && !excluded?.has(track.source.mediaKey)) {
+    const source = await openPlatformMusicSource(deps, env, track.source.provider)
     if (source) {
       try {
         return await start(source, track)
@@ -77,7 +80,7 @@ export async function startSongFromSources(
       if (excluded?.has(mediaKey)) continue
       const known = await deps.songsRepo.findByMediaKey(mediaKey)
       if (known?.identity.songKey && known.identity.songKey !== songKey) continue
-      const itemId =
+      const recordedId =
         known?.id ??
         (
           await deps.songsRepo.record([
@@ -92,9 +95,13 @@ export async function startSongFromSources(
             },
           ])
         )[0]
-      if (!itemId) continue
-      await deps.songsRepo.identify(itemId, { songKey, albumKey }, Date.now())
-      const recorded = await deps.songsRepo.get(itemId)
+      if (!recordedId) continue
+      await identifySong(deps, recordedId, {
+        songKey,
+        albumKey,
+        ...(song.albumTitle ? { album: { title: song.albumTitle, artists: song.artists } } : {}),
+      })
+      const recorded = await deps.songsRepo.findByMediaKey(mediaKey)
       if (!recorded) continue
       try {
         return await start(source, recorded, track?.album ?? recorded.album)
