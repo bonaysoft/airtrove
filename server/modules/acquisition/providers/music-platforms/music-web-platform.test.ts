@@ -172,14 +172,54 @@ describe('Kugou [spec: music/get/kugou-music-source]', () => {
       contentLength: 4_704_000,
       extension: 'mp3',
     })
-    expect(new URL(String(fetch.mock.calls[0]?.[0])).searchParams.get('hash')).toBe(HASH)
+    const asked = new URL(String(fetch.mock.calls[0]?.[0])).searchParams
+    expect(asked.get('hash')).toBe(HASH)
+    expect(asked.get('mid')).toMatch(/^[0-9a-f]{32}$/)
+    expect(asked.get('dfid')).toBe('-')
+    expect(asked.get('appid')).toBe('1014')
+    expect(asked.get('platid')).toBe('4')
     expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('cookie')).toContain('fake-session')
     expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).get('cookie')).toBeNull()
   })
 
+  it('sends the same device id for a session and another for another sign-in', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ status: 0, err_code: 20010, data: [] }))
+    vi.stubGlobal('fetch', fetch)
+    const sessions = [
+      KUGOU_ACCOUNT,
+      KUGOU_ACCOUNT,
+      { ...KUGOU_ACCOUNT, cookies: { KuGoo: 'KugooID=42&t=other-session' } },
+    ]
+    for (const account of sessions) {
+      await expect(
+        kugouMusicPlatform.open(account).resolve({ trackId: HASH, quality: 'standard' }),
+      ).rejects.toMatchObject({ availability: { status: 'unknown', reason: 'provider_error', providerCode: '20010' } })
+    }
+    const mids = fetch.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('mid'))
+    expect(mids[0]).toBe(mids[1])
+    expect(mids[2]).not.toBe(mids[0])
+  })
+
+  it('reports a song held for a human check as risk control, naming the check', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async () =>
+        Response.json({ status: 0, err_code: 30020, data: { 'SSA-CODE': 'event', 'SSA-HMID': 'mid', privilege: 0 } }),
+      ),
+    )
+    const session = kugouMusicPlatform.open(KUGOU_ACCOUNT)
+    await expect(session.checkTrackAvailability([HASH])).resolves.toMatchObject({
+      interrupted: {
+        reason: 'risk_control',
+        providerCode: '30020',
+        message: expect.stringContaining('human verification'),
+      },
+    })
+  })
+
   it('returns upstream refusals and previews as unavailable', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>()
-    fetch.mockResolvedValueOnce(Response.json({ status: 0, err_code: 20010, data: [] })).mockResolvedValueOnce(
+    fetch.mockResolvedValueOnce(Response.json({ status: 0, err_code: 30020, data: [] })).mockResolvedValueOnce(
       Response.json({
         status: 1,
         data: {

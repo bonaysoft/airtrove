@@ -227,6 +227,50 @@ describe('instance-wide availability [spec: music/get/source-availability]', () 
     )
   })
 
+  it('shows a refusal of songs on a signed-in source until a song is served again [spec: music/get/source-refusal-health]', async () => {
+    const refusal = 'Kugou asks for a human verification check before it serves songs to this account.'
+    const source = await sourceRecord()
+    let answer: MusicTrackAvailabilityCheckResult = {
+      results: new Map(),
+      interrupted: { reason: 'risk_control', providerCode: '30020', message: refusal },
+    }
+    const f = fixture(source, { checkTrackAvailability: async () => answer })
+    await refreshMusicSourceAvailability(f.deps, env, 'netease')
+    expect(f.update).toHaveBeenCalledExactlyOnceWith(
+      'source-1',
+      expect.objectContaining({ status: 'error', healthMessage: expect.stringContaining(refusal) }),
+      expect.any(Number),
+    )
+    expect((await f.availability.repo.forItems('source-1', ['t1'])).get('t1')).toMatchObject({
+      status: 'unknown',
+      reason: 'risk_control',
+      providerCode: '30020',
+    })
+
+    f.update.mockClear()
+    expect(await checkMusicSourceHealth(f.deps, env, 'source-1')).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining(refusal),
+    })
+
+    f.update.mockClear()
+    await f.availability.repo.clear('source-1')
+    answer = {
+      results: new Map([
+        ['remote-t1', { status: 'available', reason: null, providerCode: '200', providerDetails: {} }],
+      ]),
+      interrupted: null,
+    }
+    await refreshMusicSourceAvailability(f.deps, env, 'netease')
+    expect(f.update).toHaveBeenCalledExactlyOnceWith(
+      'source-1',
+      expect.objectContaining({ status: 'connected', healthMessage: null }),
+      expect.any(Number),
+    )
+    f.update.mockClear()
+    expect(await checkMusicSourceHealth(f.deps, env, 'source-1')).toMatchObject({ status: 'connected', message: null })
+  })
+
   it("checks every member's synced songs once, with the source's account", async () => {
     const check = vi.fn(async (ids: string[]) => ({
       results: new Map(

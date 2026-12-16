@@ -71,7 +71,7 @@ export async function resolveLocalMusicDownload(deps: Deps, env: Env, userId: st
       tags: buildMusicFileTags(track),
     }
   } catch (error) {
-    await setTrackAvailability(deps, source, track.id, availabilityFromError(error))
+    await setTrackAvailability(deps, source, track.id, availabilityFromError(error), refusalMessage(error))
     throw toResolutionError(error)
   }
 }
@@ -96,7 +96,7 @@ export async function startSourceSongDownload(
     resource = await resolvePreferredTrackResource(source, track, DEFAULT_MUSIC_DOWNLOAD_QUALITY)
     await setTrackAvailability(deps, source, track.id, availableResult())
   } catch (error) {
-    await setTrackAvailability(deps, source, track.id, availabilityFromError(error))
+    await setTrackAvailability(deps, source, track.id, availabilityFromError(error), refusalMessage(error))
     throw error
   }
   const downloader = await pickAutomaticDownloader(deps, env.settings.downloaderOrder)
@@ -191,7 +191,7 @@ export async function resolveMusicTrackDownload(
       tags: buildMusicFileTags(track),
     }
   } catch (error) {
-    await setTrackAvailability(deps, source, track.id, availabilityFromError(error))
+    await setTrackAvailability(deps, source, track.id, availabilityFromError(error), refusalMessage(error))
     throw toResolutionError(error)
   }
 }
@@ -201,13 +201,18 @@ async function setTrackAvailability(
   { source }: OpenMusicSource,
   trackId: string,
   availability: MusicTrackAvailabilityResult,
+  message: string | null = null,
 ): Promise<void> {
   await deps.songAvailabilityRepo.save(source.id, [{ itemId: trackId, ...availability, checkedAt: Date.now() }])
-  await recordMusicSourceAnswer(deps, source, availability)
+  await recordMusicSourceAnswer(deps, source, availability, message)
 }
 
 function availableResult(): MusicTrackAvailabilityResult {
   return { status: 'available', reason: null, providerCode: '200', providerDetails: {} }
+}
+
+function refusalMessage(error: unknown): string | null {
+  return error instanceof MusicResourceUnavailableError ? error.message : null
 }
 
 function availabilityFromError(error: unknown): MusicTrackAvailabilityResult {

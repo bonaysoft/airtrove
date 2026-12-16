@@ -156,6 +156,13 @@ Feature: Getting music
     When the administrator checks its connection or a song check confirms the expiry
     Then the source explains that its membership expired and does not ask for another sign-in
 
+  @music/get/source-refusal-health @unit
+  Scenario: An administrator can see when a signed-in music source refuses songs
+    Given a music source whose sign-in works
+    When the service refuses a song as risk control, such as Kugou holding it for a human verification check
+    Then the source shows the refusal and its reason instead of looking connected, and a connection check keeps it
+    And a song the source serves again clears it
+
   @music/get/playlist-song-from-source @web
   Scenario: Downloading a playlist song uses the music source of its service
     Given a member on a synced NetEase playlist
@@ -198,6 +205,7 @@ Feature: Getting music
     Given an administrator with a Kugou Music account linked to WeChat
     When they confirm the Kugou Music sign-in from Music sources
     Then the account can be used to request the complete file for a confirmed Kugou file hash
+    And the request carries the device id that Kugou's web player sends with a song request
     And a preview or an upstream refusal is skipped
 
   @music/get/kuwo-music-source @unit
