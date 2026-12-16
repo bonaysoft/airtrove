@@ -181,6 +181,7 @@ export interface MusicIdMatch {
 }
 
 export interface MusicIdMap {
+  get(query: MusicIdQuery): Promise<MusicIdMatch | null>
   match(queries: MusicIdQuery[], options?: MetadataReadOptions): Promise<(MusicIdMatch | null | undefined)[]>
 }
 

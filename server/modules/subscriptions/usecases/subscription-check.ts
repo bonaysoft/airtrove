@@ -271,16 +271,9 @@ async function requestWorks(
       continue
     }
     try {
-      const created = await createRequest(deps, actor, { ...target, subscriptionId: subscription.id })
+      await createRequest(deps, actor, { ...target, subscriptionId: subscription.id }, now)
       made += 1
       states.set(work.itemId, 'requested')
-      if (created.status === 'approved') {
-        await deps.requestsRepo.setFulfilment(
-          created.id,
-          { fulfilment: null, fulfilmentMessage: null, lastSearchedAt: null, nextSearchAt: now },
-          now,
-        )
-      }
       if (reader.tellsOfRequests && fresh.has(work)) await tellOfRequestedWork(deps, subscription, work, now)
     } catch (error) {
       if (error instanceof RequestQuotaExceededError) {

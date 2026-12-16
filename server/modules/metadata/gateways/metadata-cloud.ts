@@ -1,4 +1,4 @@
-import { DEFAULT_METADATA_RETRY_AFTER_SECONDS, MetadataBusyError } from '@server/kernel/errors'
+import { DEFAULT_METADATA_RETRY_AFTER_SECONDS, MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
 import type { MetadataCloud, MetadataProviderId, MetadataRead, MetadataReadOptions, MetadataReadResult } from '../ports'
 import { AIRMETA_ORIGIN, type MetadataDestination } from './airmeta-transport'
 
@@ -56,7 +56,14 @@ export async function throwIfMetadataBusy(
 ): Promise<void> {
   const origin = typeof destination === 'string' ? destination : destination.origin
   if (!servedByAirMeta(response, requestUrl, origin)) return
-  const busy = await metadataBusyError(response)
+  if (response.status === 202 && (await pendingBody(response.clone().json()))) {
+    await response.body?.cancel()
+    throw new MetadataPendingError(retryAfterSeconds(response.headers.get('Retry-After')))
+  }
+  const busy =
+    response.status === 503 && new URL(requestUrl).pathname.startsWith('/api/lookup/id-mappings/')
+      ? new MetadataBusyError(retryAfterSeconds(response.headers.get('Retry-After')))
+      : await metadataBusyError(response)
   if (!busy) return
   await response.body?.cancel()
   throw busy
@@ -67,7 +74,12 @@ function servedByAirMeta(response: Response, requestUrl: URL | string, origin: s
   return answered === origin || answered.startsWith(`${origin}/`)
 }
 
-function retryAfterSeconds(header: string | null): number {
+async function pendingBody(json: Promise<unknown>): Promise<boolean> {
+  const body = (await json.catch(() => null)) as { state?: unknown } | null
+  return body?.state === 'pending'
+}
+
+function retryAfterSeconds(header: string | number | null): number {
   const seconds = Number(header)
   return header && Number.isFinite(seconds) && seconds > 0
     ? Math.min(Math.ceil(seconds), MAX_RETRY_AFTER_SECONDS)
@@ -91,7 +103,10 @@ export function createMetadataCloud(
     },
     batch: async (reads, options) => {
       const results = await readBatches(origin, fetchImpl, reads, options?.signal, options?.timeoutMs)
-      const busySeconds = results.reduce((max, result) => Math.max(max, result.retryAfterSeconds ?? 0), 0)
+      const busySeconds = results.reduce(
+        (max, result) => (result.status === 202 ? max : Math.max(max, result.retryAfterSeconds ?? 0)),
+        0,
+      )
       options?.signal?.throwIfAborted()
       if (busySeconds > 0) await reportBusy(options?.onBusy ?? onBusy, busySeconds)
       return results
@@ -193,13 +208,29 @@ async function readBatch(
   const payload = (await response.json()) as { responses?: unknown }
   const answers = Array.isArray(payload.responses) ? payload.responses : []
   return reads.map((_, index) => {
-    const answer = answers[index] as { status?: unknown; body?: unknown } | undefined
+    const answer = answers[index] as
+      | {
+          status?: unknown
+          body?: unknown
+          retryAfter?: number
+          retryAfterSeconds?: number
+          headers?: Record<string, string>
+        }
+      | undefined
     const status = typeof answer?.status === 'number' ? answer.status : 502
-    return {
-      status,
-      body: answer?.body ?? null,
-      ...(fromAirMeta && status === 429 ? { retryAfterSeconds: DEFAULT_METADATA_RETRY_AFTER_SECONDS } : {}),
-    }
+    const body = answer?.body ?? null
+    const pending = status === 202 && (body as { state?: unknown } | null)?.state === 'pending'
+    const read = reads[index]
+    const musicIdRead =
+      read?.provider === 'ids' && (read.path.includes('/track/') || read.path.startsWith('airmeta/song/'))
+    const busy = fromAirMeta && (pending || status === 429 || (status === 503 && musicIdRead))
+    const retry =
+      answer?.retryAfter ??
+      answer?.retryAfterSeconds ??
+      answer?.headers?.['Retry-After'] ??
+      answer?.headers?.['retry-after'] ??
+      response.headers.get('Retry-After')
+    return { status, body, ...(busy ? { retryAfterSeconds: retryAfterSeconds(retry) } : {}) }
   })
 }
 

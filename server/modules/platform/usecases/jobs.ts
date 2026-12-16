@@ -38,6 +38,7 @@ export interface NewJob<Payload> {
   kind: JobKind
   dedupeKey?: string
   payload: Payload
+  progress?: unknown
   requestedByUserId?: string | null
   runAfter?: number
 }
@@ -52,7 +53,7 @@ export async function enqueueJob<Payload>(
     kind: input.kind,
     dedupeKey: input.dedupeKey ?? null,
     payload: input.payload,
-    progress: null,
+    progress: input.progress ?? null,
     status: 'queued',
     attempts: 0,
     runAfter: input.runAfter ?? now,

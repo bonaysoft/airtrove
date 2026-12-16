@@ -82,7 +82,6 @@ export function registerRequestRoutes(routes: Hono<RequestsEnv>) {
   routes.post('/requests', zValidator('json', createSchema), async (c) => {
     try {
       const item = await requestItem(c.get('deps'), actor(c), c.req.valid('json'))
-      if (item.status === 'approved') await scheduleFulfilment(c.get('deps'), c.env, item.id)
       c.header('Location', requestHref(c, item.id))
       return c.json(requestRepresentation(c, item, false), 201)
     } catch (error) {
@@ -128,7 +127,7 @@ export function registerRequestRoutes(routes: Hono<RequestsEnv>) {
   routes.put('/requests/:requestId/approval', zValidator('param', requestParamsSchema), async (c) => {
     try {
       const item = await approveRequest(c.get('deps'), actor(c), c.req.valid('param').requestId)
-      if (!item.downloadId) await scheduleFulfilment(c.get('deps'), c.env, item.id)
+      if (!item.downloadId) await scheduleFulfilment(c.get('deps'), c.env, item.id, item.sourceTrackId !== undefined)
       return c.json(requestRepresentation(c, item, false))
     } catch (error) {
       return requestError(c, error)

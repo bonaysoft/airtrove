@@ -1,4 +1,11 @@
-import { airMetaKey, buildTmdbMediaKey, parseAirMetaKey, parseTmdbMediaKey } from '@shared/media-key'
+import {
+  airMetaKey,
+  buildMediaKey,
+  buildTmdbMediaKey,
+  parseAirMetaKey,
+  parseMediaKey,
+  parseTmdbMediaKey,
+} from '@shared/media-key'
 import type { BookFormat } from '@shared/types/library'
 
 export const PROVIDERS = {
@@ -154,6 +161,13 @@ export function catalogKeyOf(mediaKey: string): CatalogKey | null {
   return bookKey(mediaKey, 'ebook')
 }
 
+export function sourceSongKeyOf(mediaKey: string): CatalogKey | null {
+  const source = parseMediaKey(mediaKey)
+  return source?.resourceType === 'track' && platformOfProvider(`${source.provider}-track`)
+    ? platformSongKey(source.provider, source.id)
+    : null
+}
+
 export function mediaKeyOfIds(type: CatalogItemType, ids: readonly ExternalId[]): string | null {
   const id = (provider: string) => ids.find((candidate) => candidate.provider === provider)?.externalId
   switch (type) {
@@ -165,10 +179,16 @@ export function mediaKeyOfIds(type: CatalogItemType, ids: readonly ExternalId[])
       return keyed(id(PROVIDERS.airmetaArtist), (value) => airMetaKey('artist', value))
     case 'MusicAlbum':
       return keyed(id(PROVIDERS.airmetaAlbum), (value) => airMetaKey('album', value))
-    case 'Audio':
-      return keyed(id(PROVIDERS.airmetaSong) ?? id(PROVIDERS.airmetaStandaloneSong), (value) =>
-        airMetaKey('song', value),
-      )
+    case 'Audio': {
+      const song = id(PROVIDERS.airmetaSong) ?? id(PROVIDERS.airmetaStandaloneSong)
+      if (song) return airMetaKey('song', song)
+      for (const { provider, externalId } of ids) {
+        const platform = platformOfProvider(provider)
+        if (platform && provider.endsWith('-track'))
+          return buildMediaKey({ provider: platform, resourceType: 'track', id: externalId })
+      }
+      return null
+    }
     case 'Person':
       return keyed(id(PROVIDERS.airmetaAuthor), (value) => airMetaKey('author', value))
     case 'Book':

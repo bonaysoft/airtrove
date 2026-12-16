@@ -6,12 +6,15 @@ export {
   bookKey,
   type CatalogItemType,
   type CatalogKey,
+  catalogKeyOf,
   episodeKey,
   MARKED_WORK_TYPES,
   type MarkedWorkType,
   movieKey,
   PROVIDERS,
   seriesKey,
+  songItemKey,
+  sourceSongKeyOf,
   WORK_KEY_PROVIDERS,
   workMediaKey,
 } from './domain/item-keys'
@@ -88,6 +91,7 @@ export {
   type MusicLibraryLinks,
 } from './usecases/music-files'
 export { retryUnidentifiedFiles } from './usecases/retry-unidentified'
+export { identifySourceSong } from './usecases/source-song-identity'
 export {
   albumTrackPath,
   audiobookChapterPath,

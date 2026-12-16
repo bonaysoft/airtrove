@@ -23,6 +23,7 @@ export const FULFILMENT_MESSAGES = [
   'no-downloader',
   'no-storage',
   'start-failed',
+  'filing-failed',
 ] as const
 export type FulfilmentMessage = (typeof FULFILMENT_MESSAGES)[number]
 

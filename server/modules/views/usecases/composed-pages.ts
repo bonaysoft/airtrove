@@ -17,7 +17,7 @@ interface SongAvailability {
 
 export async function readPlaylistPage(deps: Deps, userId: string, playlistId: string): Promise<PlaylistPage> {
   const { playlist, songs } = await readPlaylist(deps, userId, playlistId)
-  const songKeys = [...songs.values()].flatMap((song) => (song.identity.songKey ? [song.identity.songKey] : []))
+  const songKeys = [...songs.values()].map((song) => song.identity.songKey ?? song.mediaKey)
   const [synced, availability, requests] = await Promise.all([
     playlist.media === 'music' ? syncedPlaylistOfList(deps, userId, playlist.id) : null,
     availabilityOf(deps, [...songs.values()]),
@@ -28,7 +28,7 @@ export async function readPlaylistPage(deps: Deps, userId: string, playlistId: s
     entries: playlist.entries.map((entry) => {
       if (entry.kind !== 'track') return entry
       const song = songs.get(entry.entryId)
-      const songKey = song?.identity.songKey
+      const songKey = song?.identity.songKey ?? entry.mediaKey
       return {
         ...entry,
         request: songKey ? (requests.get(songKey) ?? null) : null,

@@ -423,7 +423,6 @@ export interface DownloadUploadsRepo {
   listUnfiled(now: number, limit: number): Promise<Array<ArchivedFile & { uploadId: string }>>
   infoHashesOf(files: ReadonlyArray<{ storageId: string; objectKey: string }>): Promise<string[]>
   deferFiling(uploadId: string, retryAt: number): Promise<void>
-  resumeFiling(resourceKeys: readonly string[]): Promise<void>
 }
 
 export interface AgentTaskAssignment {
@@ -665,7 +664,7 @@ export interface StreamBuffer {
 
 export interface WantedSong {
   songKey: string
-  albumKey: string
+  albumKey: string | null
   musicbrainzReleaseGroup?: string | null
   releaseMbid?: string | null
   originalTrack?: { platform: string; trackId: string }

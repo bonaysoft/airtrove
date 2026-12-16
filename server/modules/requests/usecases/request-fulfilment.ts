@@ -1,15 +1,22 @@
 import type { Env } from '@server/env'
-import { MetadataBusyError, ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
+import {
+  MetadataBusyError,
+  MetadataPendingError,
+  ResourceConflictError,
+  ResourceNotFoundError,
+} from '@server/kernel/errors'
 import type { SearchPlan } from '@server/modules/acquisition'
 import {
   type DownloadRecord,
   DownloadStreamError,
   IndexerNotConfiguredError,
   IndexerSearchError,
+  retrySourceSongFiling,
   searchIndexersInPriority,
   startSongFromSources,
   startStreamingDownload,
 } from '@server/modules/acquisition'
+import { songItemKey } from '@server/modules/library'
 import { assertProFeature } from '@server/modules/platform'
 import {
   DEFAULT_FULFILMENT_RULES,
@@ -21,6 +28,7 @@ import {
   releaseMagnet,
   summarizeRejections,
 } from '@shared/fulfilment-rules'
+import { airMetaIdOf } from '@shared/media-key'
 import type { IndexerMediaKind, IndexerSearchItem } from '@shared/types/acquisition'
 import type { FulfilmentMessage } from '@shared/types/requests'
 import type { RequestRecord } from '../ports'
@@ -38,6 +46,7 @@ const ACTIVE_DOWNLOAD = new Set(['queued', 'submitting', 'submitted', 'submissio
 export interface RequestFulfilmentMessage {
   type: 'request_fulfilment'
   requestId: string
+  directSong?: true
   traceparent?: string
 }
 
@@ -84,9 +93,9 @@ export async function previewCandidates(deps: Deps, kind: IndexerMediaKind): Pro
   }
 }
 
-export async function scheduleFulfilment(deps: Deps, env: Env, requestId: string): Promise<void> {
+export async function scheduleFulfilment(deps: Deps, env: Env, requestId: string, directSong = false): Promise<void> {
   if (deps.requestFulfilmentQueue) {
-    await deps.requestFulfilmentQueue.enqueue({ requestId })
+    await deps.requestFulfilmentQueue.enqueue({ requestId, ...(directSong ? { directSong: true } : {}) })
     return
   }
   await fulfilRequest(deps, env, requestId)
@@ -110,7 +119,11 @@ export async function fulfilRequest(
   } catch (error) {
     const failure = failureOf(error)
     if (failure && run) return run.settle(failure, now + Math.min(run.interval, START_RETRY_MS))
-    if (request.status === 'approved' && !(error instanceof MetadataBusyError)) {
+    if (
+      request.status === 'approved' &&
+      !(error instanceof MetadataBusyError) &&
+      !(error instanceof MetadataPendingError)
+    ) {
       await deps.requestsRepo.setFulfilment(
         request.id,
         {
@@ -140,7 +153,7 @@ export async function fulfilDueRequests(deps: Deps, env: Env, now = Date.now()):
           message: error instanceof Error ? error.message : String(error),
         }),
       )
-      if (request.status === 'approved' && !(error instanceof MetadataBusyError)) continue
+      if (request.status === 'approved' && (!(error instanceof MetadataBusyError) || request.sourceTrackId)) continue
       await deps.requestsRepo.setFulfilment(
         request.id,
         {
@@ -171,6 +184,7 @@ async function settleDownload(deps: Deps, request: RequestRecord, releaseTitle: 
   const run = await createView(deps, request, now)
   if (request.status === 'approved') {
     if (await run.completeIfHeld()) return
+    if (request.itemType === 'Audio' && request.sourceTrackId) return
     await run.note({
       fulfilment: request.fulfilment,
       fulfilmentMessage: request.fulfilmentMessage,
@@ -237,6 +251,24 @@ export async function reopenRequestOfRemovedFile(deps: Deps, removed: { itemId: 
   }
 }
 
+export async function failRequestFiling(deps: Deps, downloadId: string): Promise<void> {
+  const download = await deps.downloadsRepo.findById(downloadId)
+  const request = download?.requestId ? await deps.requestsRepo.get(download.requestId) : null
+  if (request?.status !== 'approved' || request.downloadId !== downloadId) return
+  const now = Date.now()
+  await deps.requestsRepo.setFulfilment(
+    request.id,
+    {
+      fulfilment: 'failed',
+      fulfilmentMessage: 'filing-failed',
+      lastSearchedAt: request.lastSearchedAt,
+      nextSearchAt: null,
+    },
+    now,
+    request.updatedAt,
+  )
+}
+
 export async function completeRequestOfFiledFile(deps: Deps, filed: { downloadId: string | null }): Promise<void> {
   if (!filed.downloadId) return
   const download = await deps.downloadsRepo.findById(filed.downloadId)
@@ -265,7 +297,11 @@ export async function retryFulfilment(
     { fulfilment: null, fulfilmentMessage: null, lastSearchedAt: request.lastSearchedAt, nextSearchAt: null },
     Date.now(),
   )
-  await scheduleFulfilment(deps, env, request.id)
+  if (request.fulfilmentMessage === 'filing-failed' && request.downloadId) {
+    await retrySourceSongFiling(deps, request.downloadId)
+  } else {
+    await scheduleFulfilment(deps, env, request.id, request.sourceTrackId !== undefined)
+  }
   return liveRequest(deps, requestId)
 }
 
@@ -285,10 +321,20 @@ async function createView(deps: Deps, request: RequestRecord, now: number): Prom
     },
     note: (patch) => deps.requestsRepo.setFulfilment(request.id, patch, now),
     async completeIfHeld() {
-      const [held] = await deps.libraryCatalog.holdsItems([request.itemId])
+      const source = request.sourceTrackId ? await deps.songsRepo.get(request.sourceTrackId) : null
+      const songKey = source?.identity.songKey ?? request.mediaKey
+      const songId = source && airMetaIdOf(songKey, 'song')
+      const catalogItem = songId ? await deps.libraryCatalog.find(songItemKey(songId)) : null
+      const itemId = catalogItem ?? request.itemId
+      const [held] = await deps.libraryCatalog.holdsItems([itemId])
       const also = kind.alsoCompletedBy(request)
       if (!held && !(also.length > 0 && (await deps.libraryCatalog.holds(also)).some(Boolean))) return false
-      const completed = await deps.requestsRepo.transition(request.id, 'approved', { status: 'completed' }, now)
+      const completed = await deps.requestsRepo.transition(
+        request.id,
+        'approved',
+        { status: 'completed', ...(itemId === request.itemId ? {} : { itemId }) },
+        now,
+      )
       if (!completed) return false
       await deps.requestsRepo.setFulfilment(
         request.id,

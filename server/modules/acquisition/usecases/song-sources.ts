@@ -1,11 +1,12 @@
 import type { Env } from '@server/env'
-import { MetadataBusyError } from '@server/kernel/errors'
+import { MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
+import { identifySourceSong, type SongRecord } from '@server/modules/library'
 import type { RecordingPlatformTracks } from '@server/modules/metadata'
 import { airMetaIdOf, buildMediaKey } from '@shared/media-key'
 import { type DownloadRecord, MusicResourceUnavailableError, type WantedSong } from '../ports'
 import type { Deps } from './deps'
 import { downloadableSong, startSourceSongDownload } from './music-downloads'
-import { openMusicSources } from './music-sources'
+import { type OpenMusicSource, openMusicSources, openPlatformMusicSource } from './music-sources'
 
 export async function startSongFromSources(
   deps: Deps,
@@ -15,19 +16,44 @@ export async function startSongFromSources(
   idempotencyKey: string,
   excluded?: ReadonlySet<string>,
 ): Promise<DownloadRecord | null> {
-  const sources = await openMusicSources(deps, env)
+  const start = (source: OpenMusicSource, track: SongRecord, release = track.album) =>
+    startSourceSongDownload(deps, env, {
+      userId: request.requestedByUserId,
+      source,
+      track: { ...downloadableSong(track), release },
+      idempotencyKey,
+      requestId: request.id,
+      forUserId: request.requestedByUserId,
+    })
+  const original = song.originalTrack
+  const originalKey =
+    original && buildMediaKey({ provider: original.platform, resourceType: 'track', id: original.trackId })
+  const track = originalKey ? await deps.songsRepo.findByMediaKey(originalKey) : null
+  if (track && !excluded?.has(track.mediaKey)) {
+    const source = await openPlatformMusicSource(deps, env, track.provider)
+    if (source) {
+      try {
+        return await start(source, track)
+      } catch (error) {
+        if (!(error instanceof MusicResourceUnavailableError)) throw error
+      }
+    }
+  }
+
+  const sources = await openMusicSources(deps, env, original?.platform)
   if (sources.length === 0) return null
-  const songKey = song.songKey
+  const identity = track ? await identifySourceSong(deps, track) : song
+  if (!identity?.albumKey) return null
+  const { songKey, albumKey } = identity
   const songId = airMetaIdOf(songKey, 'song')
-  const confirmed = songId
-    ? await deps.platformTrackIds?.forSong(songId).catch((error: unknown) => {
-        if (error instanceof MetadataBusyError) throw error
-        return undefined
-      })
-    : undefined
+  if (!songId) return null
+  const confirmed = await deps.platformTrackIds?.forSong(songId).catch((error: unknown) => {
+    if (error instanceof MetadataBusyError || error instanceof MetadataPendingError) throw error
+    return undefined
+  })
   for (const source of sources) {
     const platform = source.platform.id
-    for (const trackId of candidatesOf(song, platform, confirmed?.[platform])) {
+    for (const trackId of candidatesOf(song, confirmed?.[platform])) {
       const mediaKey = buildMediaKey({ provider: platform, resourceType: 'track', id: trackId })
       if (excluded?.has(mediaKey)) continue
       const known = await deps.songsRepo.findByMediaKey(mediaKey)
@@ -48,24 +74,11 @@ export async function startSongFromSources(
           ])
         )[0]
       if (!itemId) continue
-      const original = song.originalTrack?.platform === platform && song.originalTrack.trackId === trackId
-      if (original && known?.identity.songKey !== songKey) continue
-      const needsMatch = !original
-      if (needsMatch) {
-        const now = Date.now()
-        await deps.songsRepo.setMatch(itemId, { songKey, albumKey: song.albumKey, checkedAt: now }, now)
-      }
-      const recorded = needsMatch ? await deps.songsRepo.get(itemId) : known
+      await deps.songsRepo.identify(itemId, { songKey, albumKey }, Date.now())
+      const recorded = await deps.songsRepo.get(itemId)
       if (!recorded) continue
       try {
-        return await startSourceSongDownload(deps, env, {
-          userId: request.requestedByUserId,
-          source,
-          track: downloadableSong(recorded),
-          idempotencyKey,
-          requestId: request.id,
-          forUserId: request.requestedByUserId,
-        })
+        return await start(source, recorded, track?.album ?? recorded.album)
       } catch (error) {
         if (!(error instanceof MusicResourceUnavailableError)) throw error
         const { reason } = error.availability
@@ -76,7 +89,7 @@ export async function startSongFromSources(
   return null
 }
 
-function candidatesOf(song: WantedSong, platform: string, answer: RecordingPlatformTracks[string] | undefined) {
+function candidatesOf(song: WantedSong, answer: RecordingPlatformTracks[string] | undefined) {
   const group = song.musicbrainzReleaseGroup
   const rank = (id: string) => {
     const edition = answer?.editions?.[id]
@@ -84,6 +97,5 @@ function candidatesOf(song: WantedSong, platform: string, answer: RecordingPlatf
     return group && edition?.releaseGroupMbid === group ? 1 : 2
   }
   const ids = [...(answer?.trackIds ?? [])].sort((a, b) => rank(a) - rank(b))
-  if (song.originalTrack?.platform === platform) ids.unshift(song.originalTrack.trackId)
   return new Set(ids)
 }

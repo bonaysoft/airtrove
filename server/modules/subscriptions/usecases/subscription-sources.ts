@@ -410,9 +410,7 @@ async function titleWorks(deps: Deps, listed: ListedTitle[], part: Part): Promis
 async function readPlaylist(deps: Deps, subscription: SubscriptionRecord): Promise<SourceRead> {
   if (!subscription.listId) return { works: [], complete: true, unmatched: 0 }
   const entries = await deps.playlistsRepo.songs(subscription.listId)
-  let unmatched = 0
   const works = entries.map(({ song }): SubscribedWork => {
-    if (song.identity.status !== 'matched') unmatched += 1
     return {
       itemId: song.id,
       title: song.title,
@@ -423,7 +421,7 @@ async function readPlaylist(deps: Deps, subscription: SubscriptionRecord): Promi
       isNew: () => true,
     }
   })
-  return { works, complete: true, unmatched }
+  return { works, complete: true, unmatched: 0 }
 }
 
 async function itemFor(deps: Deps, key: CatalogKey, describe: () => Promise<string[]>): Promise<string> {

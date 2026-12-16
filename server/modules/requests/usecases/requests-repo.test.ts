@@ -62,8 +62,8 @@ describe('requests read with their items [spec: requests/one-per-work]', () => {
       { fulfilment: 'waiting', fulfilmentMessage: 'no-release', lastSearchedAt: 1, nextSearchAt: 5 },
       1,
     )
-    expect((await repo.listDue(5, 10)).map((request) => request.id)).toEqual(['r2'])
-    expect(await repo.listDue(4, 10)).toEqual([])
+    expect((await repo.listDue(5, 10)).map((request) => request.id)).toEqual(['r1', 'r2'])
+    expect((await repo.listDue(4, 10)).map((request) => request.id)).toEqual(['r1'])
     expect((await repo.transition('r1', 'approved', { status: 'completed' }, 3))?.status).toBe('completed')
     expect((await repo.list({ page: 1, pageSize: 10, status: 'completed' })).total).toBe(1)
   })

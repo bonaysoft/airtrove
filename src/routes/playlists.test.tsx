@@ -397,7 +397,7 @@ describe('a playlist of songs', () => {
     expect(screen.queryByRole('switch')).toBeNull()
   })
 
-  it('requests the missing matched songs with one press [spec: music/playlists/request-button]', async () => {
+  it('requests the missing songs with one press [spec: music/playlists/request-button]', async () => {
     const pressed: string[] = []
     playlist = {
       ...playlist,
@@ -409,7 +409,7 @@ describe('a playlist of songs', () => {
     server.use(
       http.post('/api/playlists/pl-m/requests', () => {
         pressed.push('pl-m')
-        return HttpResponse.json({ requested: 1, remaining: 0 })
+        return HttpResponse.json({ requested: 2, remaining: 0 })
       }),
     )
     renderApp('/playlists/pl-m', { role: 'user' })
@@ -417,7 +417,7 @@ describe('a playlist of songs', () => {
     const buttons = await screen.findAllByRole('button', { name: 'Request' })
     fireEvent.click(buttons[0])
     await waitFor(() => expect(pressed).toEqual(['pl-m']))
-    expect(await screen.findByText('Requested 1 songs')).toBeInTheDocument()
+    expect(await screen.findByText('Requested 2 songs')).toBeInTheDocument()
   })
 
   it('offers no playlist request when every song is held [spec: music/playlists/request-button]', async () => {
@@ -456,13 +456,21 @@ describe('a playlist of songs', () => {
     expect(screen.getByText('Unknown Demo').closest('a')).toBeNull()
   })
 
-  it('shows a song AirMeta has not identified yet, and offers an identified one, whether or not MusicBrainz holds it', async () => {
+  it('shows missing, held, requested and downloading songs', async () => {
     const asked: unknown[] = []
     playlist = {
       ...playlist,
       entries: [
-        { ...songs[0], held: false },
-        { ...songs[1], held: false, identity: 'not_found' },
+        { ...songs[0], held: false, identity: 'pending', mediaKey: 'netease:track:1' },
+        songs[1],
+        { ...songs[1], entryId: 'e3', title: 'Requested demo', held: false, request: { id: 'r1', stage: 'pending' } },
+        {
+          ...songs[1],
+          entryId: 'e4',
+          title: 'Downloading demo',
+          held: false,
+          request: { id: 'r2', stage: 'downloading' },
+        },
       ],
     }
     server.use(
@@ -473,12 +481,16 @@ describe('a playlist of songs', () => {
     )
     renderApp('/playlists/pl-m', { role: 'user' })
 
-    expect(await screen.findByText('Not identified yet')).toBeInTheDocument()
+    expect(await screen.findByText('Missing')).toBeInTheDocument()
+    expect(screen.getByText('In library')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for approval')).toBeInTheDocument()
+    expect(screen.getByText('Arriving')).toBeInTheDocument()
+    expect(screen.queryByText('Not identified yet')).toBeNull()
     const row = within(screen.getByText('Airbag').closest('li') as HTMLElement)
     const get = row.getByRole('button', { name: 'Request' })
     await waitFor(() => expect(get).toBeEnabled())
     fireEvent.click(get)
-    await waitFor(() => expect(asked).toEqual([{ mediaKey: R1 }]))
+    await waitFor(() => expect(asked).toEqual([{ mediaKey: 'netease:track:1' }]))
   })
 
   it('downloads a song through the music source [spec: music/get/playlist-song-from-source]', async () => {

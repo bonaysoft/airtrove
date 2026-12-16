@@ -187,7 +187,7 @@ export async function resolveMusicTrackDownload(
     await setTrackAvailability(deps, source, track.id, availableResult())
     return {
       resource,
-      filename: buildMusicDownloadFilename(track, resource.extension),
+      filename: download.spec.title ?? buildMusicDownloadFilename(track, resource.extension),
       tags: buildMusicFileTags(track),
     }
   } catch (error) {

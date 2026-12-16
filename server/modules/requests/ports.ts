@@ -90,7 +90,7 @@ export interface RequestRows {
   transition(
     id: string,
     from: RequestStatus,
-    patch: { status: RequestStatus; rejectionReason?: string | null },
+    patch: { status: RequestStatus; rejectionReason?: string | null; itemId?: string },
     now: number,
   ): Promise<RequestRow | null>
   setFulfilment(id: string, patch: RequestFulfilmentPatch, now: number, expectedUpdatedAt?: number): Promise<void>
@@ -124,7 +124,7 @@ export interface RequestsRepo {
   transition(
     id: string,
     from: RequestStatus,
-    patch: { status: RequestStatus; rejectionReason?: string | null },
+    patch: { status: RequestStatus; rejectionReason?: string | null; itemId?: string },
     now: number,
   ): Promise<RequestRecord | null>
   setFulfilment(id: string, patch: RequestFulfilmentPatch, now: number, expectedUpdatedAt?: number): Promise<void>

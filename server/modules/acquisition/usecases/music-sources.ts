@@ -110,10 +110,10 @@ export async function saveSignedInMusicSource(
   return toMusicSourceSummary(saved)
 }
 
-export async function openMusicSources(deps: Deps, env: Env): Promise<OpenMusicSource[]> {
+export async function openMusicSources(deps: Deps, env: Env, excludedPlatform?: string): Promise<OpenMusicSource[]> {
   const opened: OpenMusicSource[] = []
   for (const source of await deps.musicSourcesRepo.list()) {
-    if (!usable(deps, source)) continue
+    if (source.platform === excludedPlatform || !usable(deps, source)) continue
     const open = await openSource(deps, env, source)
     if (open) opened.push(open)
   }

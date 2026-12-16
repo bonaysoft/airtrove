@@ -70,7 +70,7 @@ export function createMetadata(
     musicCountryCharts: charts.appleMusic,
     spotifyCharts: charts.spotify,
     listenBrainzCharts: charts.listenBrainz,
-    musicIds: createAirMetaMusicIds(metadataCloud),
+    musicIds: createAirMetaMusicIds(metadataCloud, transport),
     platformTrackIds: createAirMetaPlatformTrackIds(metadataCloud),
     recordingLyrics: createAirMetaRecordingLyrics(transport.origin, transport.fetch),
     filmIds: createAirMetaFilmIds(metadataCloud),

@@ -1,9 +1,9 @@
 import type { Env } from '@server/env'
-import { MetadataBusyError } from '@server/kernel/errors'
+import { MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
 import { metadataCooldownUntil, noteMetadataBusy } from '@server/modules/metadata'
 import { fulfilRequest } from '@server/modules/requests/usecases/request-fulfilment'
 import worker from '@server/worker'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@server/composition', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@server/composition')>()),
@@ -70,6 +70,8 @@ describe('worker fetch routing', () => {
 })
 
 describe('queued work while AirMeta is busy [spec: metadata/busy-pauses-background-work]', () => {
+  beforeEach(() => vi.clearAllMocks())
+
   function queued() {
     const send = vi.fn(async () => undefined)
     const { env } = createEnv()
@@ -106,6 +108,18 @@ describe('queued work while AirMeta is busy [spec: metadata/busy-pauses-backgrou
     expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 43_200 })
     expect(other.ack).toHaveBeenCalledOnce()
     expect(batch.retryAll).not.toHaveBeenCalled()
+  })
+
+  it('starts a synced song independently of the AirMeta cooldown and requeues an individual metadata wait', async () => {
+    const { env, message, batch, send } = queued()
+    Object.assign(message.body, { directSong: true })
+    vi.mocked(fulfilRequest).mockRejectedValueOnce(new MetadataPendingError(17))
+    await worker.queue(batch, env)
+    expect(fulfilRequest).toHaveBeenCalledOnce()
+    expect(metadataCooldownUntil).not.toHaveBeenCalled()
+    expect(noteMetadataBusy).not.toHaveBeenCalled()
+    expect(send).toHaveBeenCalledExactlyOnceWith(message.body, { delaySeconds: 17 })
+    expect(message.ack).toHaveBeenCalledOnce()
   })
 
   it('defers the message, spending no retry, when its work is told AirMeta is busy', async () => {

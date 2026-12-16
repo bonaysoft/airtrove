@@ -5,7 +5,7 @@ import type { MusicSourceItem } from '@shared/types/views'
 import type { Deps } from './deps'
 
 export async function getMusicSourceItem(
-  deps: Pick<Deps, 'musicIds'>,
+  deps: { musicIds?: Pick<NonNullable<Deps['musicIds']>, 'match'> },
   source: MusicIdSource,
   type: MusicIdType,
   id: string,

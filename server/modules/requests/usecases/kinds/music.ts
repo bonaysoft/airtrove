@@ -1,6 +1,6 @@
 import { ResourceUpstreamError } from '@server/kernel/errors'
 import { type AcquisitionKind, IndexerNotConfiguredError } from '@server/modules/acquisition'
-import type { MusicLibraryKind } from '@server/modules/library'
+import { type MusicLibraryKind, sourceSongKeyOf } from '@server/modules/library'
 import { isPro } from '@server/modules/platform'
 import { type FulfilmentRules, formatRank, isUpgrade, MUSIC_FORMATS } from '@shared/fulfilment-rules'
 import { musicRequestTarget } from '@shared/media-key'
@@ -28,20 +28,25 @@ export function createMusicRequestKind(library: MusicLibraryKind, acquisition: A
     requestKinds: ['music'],
     preview: { requestKind: 'music', mediaKey: null },
 
-    requestedItem({ mediaKey, seasonNumber, bookFormat }) {
-      const target = musicRequestTarget(mediaKey)
+    requestedItem({ mediaKey, seasonNumber, bookFormat, sourceTrackId }) {
+      const target = sourceTrackId ? 'song' : musicRequestTarget(mediaKey)
       if (!target) return null
       if (target === 'artist') throw new RequestItemInvalidError('An artist is followed, not requested.')
       if (seasonNumber !== undefined) throw new RequestItemInvalidError('Only a series takes a season.')
       if (bookFormat) throw new RequestItemInvalidError('Only a book takes a format.')
-      return library.itemKey(mediaKey)
+      return library.itemKey(mediaKey) ?? sourceSongKeyOf(mediaKey)
     },
 
-    async describeRequested(deps, { mediaKey, albumKey: matched }) {
+    async describeRequested(deps, { mediaKey, sourceTrackId, albumKey }) {
+      if (sourceTrackId) {
+        if (musicRequestTarget(mediaKey) !== 'song') return sourceTrackId
+        const ids = (await deps.libraryCatalog.itemIdsOf([mediaKey])).get(mediaKey)
+        return ids?.[0] ?? sourceTrackId
+      }
       if (musicRequestTarget(mediaKey) === 'song') {
-        if (matched) {
-          const itemId = await library.describeTrackOn(deps, matched, mediaKey)
-          if (itemId) return itemId
+        if (albumKey) {
+          const track = await library.describeTrackOn(deps, albumKey, mediaKey)
+          if (track) return track
         }
         const song = await library.recording(deps, mediaKey)
         if (!song.album) throw new RequestItemInvalidError('MusicBrainz lists this song on no album.')
@@ -57,13 +62,11 @@ export function createMusicRequestKind(library: MusicLibraryKind, acquisition: A
     },
 
     async requestPlans(deps, request) {
-      return musicRequestTarget(request.mediaKey) === 'song'
-        ? []
-        : [await acquisition.searchPlan(deps, request, { bookFormat: 'ebook' })]
+      return request.itemType === 'Audio' ? [] : [await acquisition.searchPlan(deps, request, { bookFormat: 'ebook' })]
     },
 
     async fulfil(run) {
-      if (musicRequestTarget(run.request.mediaKey) === 'song') return fulfilSongRequest(run)
+      if (run.request.itemType === 'Audio') return fulfilSongRequest(run)
       const downloads = await run.downloads()
       const [newest] = downloads
       if (newest?.resourceKind === 'release' && ACTIVE_DOWNLOAD.has(newest.status)) {
@@ -100,7 +103,7 @@ export function createMusicRequestKind(library: MusicLibraryKind, acquisition: A
         await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt })
         return { kind: 'skipped' } as const
       }
-      if (musicRequestTarget(request.mediaKey) === 'song') return stop()
+      if (request.itemType === 'Audio') return stop()
       if (!rules.automation.upgrade || (await this.followUpAt(run)) === null) return stop()
       if (!(await isPro(run.deps))) return stop()
       const current = request.release?.grade ?? null
@@ -115,7 +118,7 @@ export function createMusicRequestKind(library: MusicLibraryKind, acquisition: A
     },
 
     async followUpAt({ request, rules, now, interval }) {
-      if (musicRequestTarget(request.mediaKey) === 'song') return null
+      if (request.itemType === 'Audio') return null
       return rules.automation.upgrade &&
         isUpgrade(rules, 'music', request.release?.grade ?? null, rules.automation.upgradeCeiling.music)
         ? now + interval

@@ -190,7 +190,6 @@ export interface MemberRowsRepo {
 }
 
 export interface ListedSongsRepo {
-  listToMatch(staleBefore: number, limit: number): Promise<SongRecord[]>
   listListed(provider: string, after: string | null, limit: number): Promise<SongRecord[]>
 }
 

@@ -62,7 +62,7 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
         fulfilmentMessage: null,
         fulfilmentDetail: null,
         lastSearchedAt: null,
-        nextSearchAt: null,
+        nextSearchAt: input.status === 'approved' ? input.createdAt : null,
         nextAirDate: null,
         updatedAt: input.createdAt,
         deletedAt: null,

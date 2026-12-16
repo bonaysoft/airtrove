@@ -15,6 +15,8 @@ import {
   followLicense,
   forgetMember as forgetDownloadsMember,
   forgetRequester,
+  sourceSongFilingKey,
+  stopSourceSongFiling,
   type TitleCardRead,
 } from './modules/acquisition'
 import {
@@ -81,6 +83,7 @@ import {
   createBookRequestKind,
   createMusicRequestKind,
   createVideoRequestKind,
+  failRequestFiling,
   type MediaKinds,
   notifyDownloadFailed,
   type RequestFulfilmentMessage,
@@ -123,6 +126,14 @@ export function eventSubscribers(deps: AppDeps, credentialsSecret: () => string)
       (file) => fileDownloadedFile(deps, credentialsSecret(), file),
       {
         readsMetadata: true,
+        retry: {
+          key: (file) => sourceSongFilingKey(file.mediaKey, file.downloadId),
+          maxReschedules: 10,
+          exhausted: async (file) => {
+            await stopSourceSongFiling(deps, file)
+            await failRequestFiling(deps, file.downloadId)
+          },
+        },
       },
     ),
     on(fileFiled, 'requests.complete-request-of-filed-file', (filed) => completeRequestOfFiledFile(deps, filed)),

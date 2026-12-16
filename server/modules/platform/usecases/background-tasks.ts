@@ -91,11 +91,6 @@ const tasks = {
     frequent: ['rebuild-collections'],
     maintenance: ['rebuild-collections'],
   },
-  'match-music': {
-    area: 'library',
-    canRunManually: true,
-    frequent: ['match-music'],
-  },
   'refresh-service-access': {
     area: 'system',
     canRunManually: false,
@@ -106,7 +101,6 @@ const tasks = {
 const METADATA_STEPS: ReadonlySet<BackgroundTaskStep> = new Set<BackgroundTaskStep>([
   'fulfil-requests',
   'rebuild-collections',
-  'match-music',
   'check-subscriptions',
   'sync-connectors',
   'backfill-library-files',

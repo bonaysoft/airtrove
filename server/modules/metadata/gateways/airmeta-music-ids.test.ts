@@ -1,7 +1,8 @@
-import { MetadataBusyError } from '@server/kernel/errors'
+import { MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
 import { describe, expect, it, vi } from 'vitest'
 import type { MetadataRead, MetadataReadResult } from '../ports'
 import { createAirMetaMusicIds, createAirMetaPlatformTrackIds } from './airmeta-music-ids'
+import { createMetadataCloud } from './metadata-cloud'
 
 describe("AirMeta's music ids", () => {
   it('reads /api/lookup/id-mappings for each item in one batch, with the hints it has, and answers its AirMeta ids', async () => {
@@ -133,5 +134,43 @@ describe("AirMeta's catalog ids of a song [spec: music/get/song-from-source]", (
       batch: vi.fn(async () => [{ status: 429, body: null, retryAfterSeconds: 45 }]),
     })
     await expect(limited.forSong(SONG)).rejects.toMatchObject({ retryAfterSeconds: 45 })
+  })
+})
+
+describe('pending song identity', () => {
+  const query = { source: 'netease', type: 'track', id: '501' } as const
+  const origin = 'https://metadata.example'
+  const keyPath = '/api/lookup/id-mappings/netease/track/501'
+
+  it.each([202, 429, 503])('honors Retry-After on single and batched reads with status %i', async (status) => {
+    const body = status === 202 ? { state: 'pending' } : { status }
+    const onBusy = vi.fn()
+    const send = vi.fn(async (url: string | URL) =>
+      new URL(url).pathname === keyPath
+        ? Response.json(body, { status, headers: { 'Retry-After': '23' } })
+        : Response.json({ responses: [{ status, body, retryAfter: 23 }] }, { status: 201 }),
+    )
+    const ids = createAirMetaMusicIds(createMetadataCloud(origin, send, Date.now, { onBusy }), { origin, fetch: send })
+    const errorType = status === 202 ? MetadataPendingError : MetadataBusyError
+    await expect(ids.get(query)).rejects.toBeInstanceOf(errorType)
+    await expect(ids.get(query)).rejects.toMatchObject({ retryAfterSeconds: 23 })
+    expect(new URL(send.mock.calls[0]?.[0] as URL).pathname).toBe(keyPath)
+    await expect(ids.match([query])).rejects.toEqual(new errorType(23))
+    if (status === 202) expect(onBusy).not.toHaveBeenCalled()
+    else expect(onBusy).toHaveBeenCalledExactlyOnceWith(23)
+  })
+
+  it('reads known identities and distinguishes missing tracks from an unavailable endpoint', async () => {
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ airmeta: { song: 'am-song', album: 'am-album' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 502 }))
+      .mockResolvedValueOnce(Response.json(null))
+    const ids = createAirMetaMusicIds({ batch: vi.fn() }, { origin, fetch: send })
+    await expect(ids.get(query)).resolves.toMatchObject({ airmeta: { song: 'am-song', album: 'am-album' } })
+    await expect(ids.get(query)).resolves.toBeNull()
+    await expect(ids.get(query)).rejects.toEqual(new MetadataPendingError(60))
+    await expect(ids.get(query)).resolves.toBeNull()
   })
 })

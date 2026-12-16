@@ -60,7 +60,7 @@ describe('a playlist page', () => {
       { id: 'request-1', mediaKey: recording, status: 'pending' },
     ])
     const matched = songs.add({ provider: 'netease', externalId: '1', title: 'Matched' })
-    await songs.repo.setMatch(matched.id, { songKey: recording, albumKey: album, checkedAt: 1 }, 1)
+    await songs.repo.identify(matched.id, { songKey: recording, albumKey: album }, 1)
     const unmatched = songs.add({ provider: 'netease', externalId: '2', title: 'Unmatched' })
     await availability.repo.save('source-1', [
       {
@@ -98,6 +98,24 @@ describe('a playlist page', () => {
     ).toEqual([
       ['Matched', 'matched', { id: 'request-1', stage: 'pending' }, { status: 'unknown', reason: null }],
       ['Unmatched', 'pending', null, { status: 'unavailable', reason: 'membership_required' }],
+    ])
+  })
+
+  it('reports requests for synced songs before AirMeta has identified them [spec: music/playlists/held]', async () => {
+    const { deps, songs, playlists } = createDeps([{ id: 'request-1', mediaKey: 'netease:track:1', status: 'pending' }])
+    const requested = songs.add({ provider: 'netease', externalId: '1' })
+    const missing = songs.add({ provider: 'netease', externalId: '2' })
+    const held = songs.add({ provider: 'netease', externalId: '3', held: true })
+    const list = await playlists.repo.create({
+      ownerUserId: 'user-1',
+      name: 'Mine',
+      itemIds: [requested.id, missing.id, held.id],
+    })
+    const page = await readPlaylistPage(deps, 'user-1', list.id)
+    expect(page.entries).toMatchObject([
+      { mediaKey: requested.mediaKey, held: false, request: { id: 'request-1', stage: 'pending' } },
+      { mediaKey: missing.mediaKey, held: false, request: null },
+      { mediaKey: held.mediaKey, held: true, request: null },
     ])
   })
 

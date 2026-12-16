@@ -111,7 +111,7 @@ export function PlaylistPage() {
 }
 
 function requestable(entry: PlaylistPageEntry): boolean {
-  return trackEntry(entry) && !entry.held && entry.identity === 'matched' && entry.request === null
+  return trackEntry(entry) && !entry.held && entry.request === null
 }
 
 function PlaylistView({ playlist }: { playlist: PlaylistPageData }) {
@@ -552,7 +552,6 @@ function TrackState({ track, playlistId }: { track: PlaylistPageTrack; playlistI
   const [downloading, setDownloading] = useState(false)
 
   if (track.held) return <Badge variant="secondary">{t('musicTrackHeld')}</Badge>
-  if (track.identity !== 'matched') return <span>{t('musicNotIdentified')}</span>
   if (track.request) {
     return (
       <Badge
@@ -564,6 +563,7 @@ function TrackState({ track, playlistId }: { track: PlaylistPageTrack; playlistI
   }
   return (
     <span className="flex items-center gap-1.5">
+      <span>{t('musicTrackMissing')}</span>
       <Button
         type="button"
         variant="outline"

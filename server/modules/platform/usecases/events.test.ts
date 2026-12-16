@@ -1,4 +1,4 @@
-import { MetadataBusyError } from '@server/kernel/errors'
+import { MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Job } from '../ports'
 import { createMemoryJobQueue, createMemoryJobsRepo } from '../testing'
@@ -160,6 +160,46 @@ describe('events', () => {
     clock += 120_000
     await runJob(deps, String(job?.id), handlers, () => clock)
     expect(deps.jobsRepo.rows.get(String(job?.id))).toMatchObject({ status: 'succeeded' })
+  })
+
+  it('reschedules only the pending track delivery and reports exhaustion', async () => {
+    const { deps } = fixture()
+    let now = NOW
+    const exhausted = vi.fn(async () => undefined)
+    const handle = vi.fn(async ({ itemId }: { itemId: string }) => {
+      if (itemId === 'pending') throw new MetadataPendingError(13)
+    })
+    const subscribers = [
+      on(itemSaved, 'file', handle, {
+        readsMetadata: true,
+        retry: { key: ({ itemId }) => itemId, maxReschedules: 2, exhausted },
+      }),
+    ]
+    const cooldown = { until: async () => null, note: vi.fn(async () => true) }
+    const events = createEvents(
+      deps,
+      () => subscribers,
+      () => now,
+      cooldown,
+    )
+    const pending = itemSaved({ itemId: 'pending', userId: 'u1' })
+    await events.publish(pending)
+    await events.publish(pending)
+    await events.publish(itemSaved({ itemId: 'other', userId: 'u1' }))
+    const [job] = deliveries(deps.jobsRepo.rows)
+    expect(deliveries(deps.jobsRepo.rows)).toHaveLength(1)
+    expect(job).toMatchObject({ runAfter: now + 13_000, progress: 1 })
+    expect(deps.jobQueue.sent).toEqual([{ jobId: job?.id, delaySeconds: 13 }])
+    expect(handle).toHaveBeenLastCalledWith({ itemId: 'other', userId: 'u1' })
+    const handlers = { event_delivery: eventDeliveryHandler(subscribers, cooldown, () => now) } as never
+    now += 13_000
+    await runJob(deps, String(job?.id), handlers, () => now)
+    expect(deps.jobsRepo.rows.get(String(job?.id))).toMatchObject({ runAfter: now + 13_000, progress: 2 })
+    now += 13_000
+    await runJob(deps, String(job?.id), handlers, () => now)
+    expect(deps.jobsRepo.rows.get(String(job?.id))).toMatchObject({ status: 'failed' })
+    expect(exhausted).toHaveBeenCalledExactlyOnceWith(pending.payload)
+    expect(cooldown.note).not.toHaveBeenCalled()
   })
 
   it('runs a retried delivery that reads AirMeta only once its cooldown ends', async () => {

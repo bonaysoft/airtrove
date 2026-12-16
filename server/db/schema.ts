@@ -661,25 +661,22 @@ export const musicSourceAvailabilities = sqliteTable(
   ],
 )
 
-export const songMatches = sqliteTable(
-  'song_matches',
+export const songIdentities = sqliteTable(
+  'song_identities',
   {
     id: text('id').primaryKey(),
     itemId: text('item_id')
       .notNull()
       .references(() => jfMediaItems.id, { onDelete: 'cascade' }),
-    songKey: text('recording_key'),
-    albumKey: text('album_key'),
-    checkedAt: integer('checked_at').notNull(),
+    songKey: text('song_key').notNull(),
+    albumKey: text('album_key').notNull(),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
     deletedAt: integer('deleted_at'),
   },
   (table) => [
-    uniqueIndex('song_matches_item_live_idx').on(table.itemId).where(sql`${table.deletedAt} IS NULL`),
-    index('song_matches_not_found_idx')
-      .on(table.checkedAt)
-      .where(sql`${table.songKey} IS NULL AND ${table.deletedAt} IS NULL`),
+    uniqueIndex('song_identities_item_live_idx').on(table.itemId).where(sql`${table.deletedAt} IS NULL`),
+    index('song_identities_song_live_idx').on(table.songKey).where(sql`${table.deletedAt} IS NULL`),
   ],
 )
 

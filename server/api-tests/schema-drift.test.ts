@@ -27,7 +27,7 @@ const OWN_TABLES = [
   'subtitle_searches',
   'media_file_lyrics',
   'book_annotations',
-  'song_matches',
+  'song_identities',
   'indexers',
   'indexer_checks',
   'music_sources',

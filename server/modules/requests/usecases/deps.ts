@@ -13,5 +13,7 @@ export type Deps = Platform &
   AcquisitionDeps & {
     requestsRepo: RequestsRepo
     mediaKinds: MediaKinds
-    requestFulfilmentQueue?: { enqueue(input: { requestId: string }, delaySeconds?: number): Promise<void> }
+    requestFulfilmentQueue?: {
+      enqueue(input: { requestId: string; directSong?: true }, delaySeconds?: number): Promise<void>
+    }
   }

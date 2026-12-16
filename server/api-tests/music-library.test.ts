@@ -1,10 +1,12 @@
 import { env } from 'cloudflare:test'
 import { app } from '@server/app'
-import { createDeps } from '@server/composition'
-import { refileUnfiledUploads } from '@server/modules/acquisition'
+import { createDeps, resolveRuntimeEnv } from '@server/composition'
+import { jobHandlers } from '@server/job-handlers'
+import { refileUnfiledUploads, sourceSongFilingKey } from '@server/modules/acquisition'
 import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
 import { heldAlbumKeys, PROVIDERS } from '@server/modules/library'
-import { matchMusicTracks } from '@server/modules/subscriptions/usecases/music-matching'
+import { encryptConnectorPayload, latestJob, runJob } from '@server/modules/platform'
+import worker from '@server/worker'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { LibraryAlbum, LibraryAlbumDetails, LibraryArtist, LibraryTrack } from '@shared/types/library'
 import type { FavoriteSong } from '@shared/types/shelf'
@@ -27,13 +29,17 @@ const PARANOID_RECORDING = 'a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a11'
 const PARANOID_SONG = mb(PARANOID_RECORDING)
 const PARANOID_KEY = `airmeta:song:${PARANOID_SONG}`
 
+const directSearchJobs: Array<{ type: string; requestId: string; directSong: true }> = []
+
 const testEnv = {
   ...env,
   downloadResourceRefSecret: RESOURCE_REF_SECRET,
   JOBS: {
     ...env.JOBS,
-    async send(message: { type?: string }, options?: QueueSendOptions) {
+    async send(message: { type?: string; requestId?: string; directSong?: boolean }, options?: QueueSendOptions) {
       if (message.type === 'request_fulfilment') {
+        if (message.directSong && message.requestId)
+          directSearchJobs.push({ type: message.type, requestId: message.requestId, directSong: true })
         return { metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } } }
       }
       return env.JOBS.send(message, options)
@@ -43,11 +49,11 @@ const testEnv = {
 
 afterEach(() => vi.unstubAllGlobals())
 
-function apiFetch(path: string, init?: RequestInit & { cookie?: string }) {
+function apiFetch(path: string, init?: RequestInit & { cookie?: string }, runtime = testEnv) {
   const headers = new Headers(init?.headers)
   if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
   if (init?.cookie) headers.set('cookie', init.cookie)
-  return app.fetch(new Request(`https://app.test${path}`, { ...init, headers, redirect: 'manual' }), testEnv)
+  return app.fetch(new Request(`https://app.test${path}`, { ...init, headers, redirect: 'manual' }), runtime)
 }
 
 async function signIn(label: string, role: 'admin' | 'user') {
@@ -120,7 +126,7 @@ const composedAlbum = {
   fallbackImageUrl: `https://coverartarchive.org/release-group/${RELEASE_GROUP}/front`,
 }
 
-function stubUpstreams() {
+function stubUpstreams(songIdentity?: () => Response, resolveTrack?: () => Response) {
   const musicbrainzRequests: string[] = []
   const originalFetch = globalThis.fetch
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -131,6 +137,8 @@ function stubUpstreams() {
       return Response.json(composedAlbum)
     }
     if (url.pathname.endsWith('/api/mirrors/providers')) return new Response('down', { status: 503 })
+    if (url.pathname === '/api/lookup/id-mappings/netease/track/501' && songIdentity) return songIdentity()
+    if (url.pathname === '/weapi/song/enhance/player/url/v1' && resolveTrack) return resolveTrack()
     if (url.pathname === '/api/lookup/batch-reads') {
       const { requests } = (await request.json()) as { requests: Array<{ path: string }> }
       return Response.json(
@@ -618,34 +626,60 @@ describe('music library', { timeout: 30_000 }, () => {
     instance.ws.close(1000, 'done')
   })
 
-  it('files a Netease song once AirMeta identifies it, on its AirMeta album track', async () => {
-    stubUpstreams()
-    const instance = await configureInstance()
-    const archived = await archiveAlbum(instance, ['Radiohead/OK Computer (1997)/02 - Paranoid Android.flac'])
-    const songKey = `netease:track:${crypto.randomUUID()}`
-    await env.DB.prepare(
-      `UPDATE downloads SET resource_kind = 'music_track', resource_key = ?, spec_json = json_set(spec_json, '$.category', 'media:music') WHERE id = ?`,
+  it('files a downloaded NetEase song after the single-track Retry-After expires [spec: music/playlists/filed-when-known]', async () => {
+    const identity = vi
+      .fn()
+      .mockImplementationOnce(() =>
+        Response.json({ state: 'pending' }, { status: 202, headers: { 'Retry-After': '31' } }),
+      )
+      .mockImplementationOnce(() =>
+        Response.json({ state: 'pending' }, { status: 202, headers: { 'Retry-After': '19' } }),
+      )
+      .mockImplementation(() => Response.json({ airmeta: { song: PARANOID_SONG, album: ALBUM_ID, artist: ARTIST_ID } }))
+    const netease = vi.fn(() =>
+      Response.json({
+        code: 200,
+        data: [
+          { id: 501, code: 200, url: 'https://media.music.126.net/501.flac', level: 'hires', type: 'flac', size: 6 },
+        ],
+      }),
     )
-      .bind(songKey, archived.downloadId)
-      .run()
-    await unfile(archived.objectKeys)
-
-    const member = await signIn('netease-listener', 'user')
+    stubUpstreams(identity, netease)
+    const instance = await configureInstance()
+    const member = instance.admin
     const deps = createDeps(testEnv)
-    const unknownKey = `netease:track:${crypto.randomUUID()}`
-    const itemIds = await deps.songsRepo.record([
+    const songKey = 'netease:track:501'
+    await deps.musicSourcesRepo.save({
+      id: crypto.randomUUID(),
+      platform: 'netease',
+      externalAccountId: 'account-1',
+      displayName: 'Instance source',
+      avatarUrl: null,
+      credentialsEncrypted: await encryptConnectorPayload(testEnv.connectorCredentialsSecret, ['MUSIC_U=test']),
+      now: Date.now(),
+    })
+    const [trackId, unknownId] = await deps.songsRepo.record([
       {
         provider: 'netease',
-        externalId: songKey.slice('netease:track:'.length),
+        externalId: '501',
         title: 'Paranoid Android',
         artists: ['Radiohead'],
         coverUrl: null,
         durationMs: 383_400,
-        album: null,
+        album: {
+          externalId: '100',
+          title: 'OK Computer (NetEase edition)',
+          artists: ['Radiohead'],
+          releaseDate: '1997-05-21',
+          coverUrl: null,
+          discNumber: 1,
+          trackNumber: 2,
+          refreshed: true,
+        },
       },
       {
         provider: 'netease',
-        externalId: unknownKey.slice('netease:track:'.length),
+        externalId: '502',
         title: '无人知晓',
         artists: ['Nobody'],
         coverUrl: null,
@@ -653,24 +687,93 @@ describe('music library', { timeout: 30_000 }, () => {
         album: null,
       },
     ])
-    for (const itemId of itemIds) await deps.memberStateRepo.setFavorite(member.userId, itemId, Date.now(), Date.now())
+    for (const id of [trackId, unknownId])
+      await deps.memberStateRepo.setFavorite(member.userId, id, Date.now(), Date.now())
+    const list = await deps.playlistsRepo.create({ ownerUserId: member.userId, name: 'NetEase', itemIds: [trackId] })
+    directSearchJobs.length = 0
+    const requestStarted = Date.now()
+    const asked = await apiFetch(`/api/playlists/${list.id}/requests`, { method: 'POST', cookie: member.cookie })
+    expect(await asked.json()).toEqual({ requested: 1, remaining: 0 })
+    const [search] = directSearchJobs
+    expect(directSearchJobs).toEqual([{ type: 'request_fulfilment', requestId: expect.any(String), directSong: true }])
+    const ack = vi.fn()
+    const assignment = nextWsMessage(instance.ws)
+    await worker.queue(
+      { messages: [{ body: search, ack, retry: vi.fn() }] } as unknown as Parameters<typeof worker.queue>[0],
+      testEnv,
+    )
+    expect(ack).toHaveBeenCalledOnce()
+    expect(netease).toHaveBeenCalledOnce()
+    expect(identity).not.toHaveBeenCalled()
+    expect(Date.now() - requestStarted).toBeLessThan(60_000)
+    const { downloadId, uploadToken } = JSON.parse(await assignment) as { downloadId: string; uploadToken: string }
+    const auth = { Authorization: `Bearer ${uploadToken}` }
+    const runtime = { ...testEnv, ...(await resolveRuntimeEnv(testEnv)) }
+    const manifestResponse = await apiFetch(
+      `/api/downloads/${downloadId}/manifest`,
+      {
+        method: 'PUT',
+        headers: auth,
+        body: JSON.stringify({ files: [{ path: '01-02 Paranoid Android.flac', sizeBytes: 6, fileIdx: 0 }] }),
+      },
+      runtime,
+    )
+    expect(manifestResponse.status).toBe(200)
+    expect(identity).not.toHaveBeenCalled()
+    const manifest = (await manifestResponse.json()) as {
+      files: Array<{ upload: { id: string; objectKey: string; parts: Array<{ url: string }> } }>
+    }
+    const upload = manifest.files[0]?.upload
+    expect(upload?.objectKey).toBe(
+      'library/Music/Radiohead/OK Computer (NetEase edition) (1997)/01-02 Paranoid Android.flac',
+    )
+    const part = await fetch(upload?.parts[0].url as string, { method: 'PUT', body: 'abcdef' })
+    const completion = await apiFetch(
+      `/api/downloads/${downloadId}/uploads/${upload?.id}/completion`,
+      {
+        method: 'PUT',
+        headers: auth,
+        body: JSON.stringify({ parts: [{ partNumber: 1, etag: part.headers.get('ETag') }] }),
+      },
+      runtime,
+    )
+    expect(completion.status).toBe(201)
+    expect(await deps.downloadsRepo.findById(downloadId)).toMatchObject({ status: 'completed' })
+    expect(identity).toHaveBeenCalledOnce()
+    const key = sourceSongFilingKey(songKey, downloadId) as string
+    const queued = await latestJob(deps, 'event_delivery', key)
+    expect(queued).toMatchObject({ status: 'queued' })
+    const jobs = jobHandlers(testEnv, deps)
+    const jobId = queued?.id as string
+    const now = Date.now()
+    expect(queued).toMatchObject({ id: jobId, status: 'queued', progress: 1 })
+    expect(queued?.runAfter).toBeGreaterThanOrEqual(now + 30_000)
+    await runJob(deps, jobId, jobs, () => (queued?.runAfter ?? now) - 1)
+    expect(identity).toHaveBeenCalledTimes(1)
+    expect(
+      (await read<{ items: LibraryTrack[] }>(member.cookie, '/api/music-library/tracks')).items,
+    ).not.toContainEqual(expect.objectContaining({ songKey: PARANOID_KEY }))
+    await runJob(deps, jobId, jobs, () => queued?.runAfter ?? now)
+    const secondRetry = await latestJob(deps, 'event_delivery', key)
+    expect(secondRetry).toMatchObject({ id: jobId, status: 'queued', progress: 2 })
+    await runJob(deps, jobId, jobs, () => secondRetry?.runAfter ?? now)
+    expect(identity).toHaveBeenCalledTimes(3)
+    expect(await latestJob(deps, 'event_delivery', key)).toMatchObject({ id: jobId, status: 'succeeded' })
+    expect(await deps.requestsRepo.get(search?.requestId as string)).toMatchObject({
+      status: 'completed',
+      mediaKey: PARANOID_KEY,
+      sourceTrackId: trackId,
+    })
 
-    await refileUnfiledUploads(deps)
-    const before = await read<{ items: LibraryTrack[] }>(member.cookie, '/api/music-library/tracks')
-    expect(before.items.filter((track) => track.title === 'Paranoid Android' && track.format === 'flac')).toEqual([])
-
-    expect(await matchMusicTracks(deps, new Date(), 500)).toMatchObject({ matched: 1 })
     const liked = async () =>
       (await read<{ items: FavoriteSong[] }>(member.cookie, '/api/library/music/favorites')).items.sort((a, b) =>
         a.title.localeCompare(b.title),
       )
     expect((await liked()).map((song) => [song.title, song.identity])).toEqual([
       ['Paranoid Android', 'matched'],
-      ['无人知晓', 'not_found'],
+      ['无人知晓', 'pending'],
     ])
-    expect(await matchMusicTracks(deps, new Date(), 500)).toEqual({ matched: 0, notFound: 0 })
 
-    await refileUnfiledUploads(deps)
     const songs = await read<{ items: LibraryTrack[] }>(member.cookie, '/api/music-library/tracks')
     const filed = songs.items.find((track) => track.title === 'Paranoid Android' && track.format === 'flac')
     expect(filed).toMatchObject({

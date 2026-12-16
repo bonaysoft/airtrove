@@ -1,9 +1,11 @@
 import { NoArchivableFilesError } from '@server/kernel/errors'
 import { isAlbumKey, type MusicLibraryKind } from '@server/modules/library'
 import { creditNames, readMusicAlbum } from '@server/modules/metadata'
+import { isValidDownloadSubdirectory } from '@shared/download-metadata'
 import type { ReleaseSubject } from '@shared/fulfilment-rules'
 import { otherNameQueries, writtenVariants } from '@shared/release-names'
 import type { MusicAlbumDetails } from '@shared/types/metadata'
+import { baseName, extensionOf } from '../archive'
 import { albumWork } from './album-archive'
 import type { AcquisitionKind } from './kind'
 
@@ -16,6 +18,27 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
       let songKey: string | null = null
       let sourceSong: { title: string; artists: string[] } | undefined
       if (download.resourceKind === 'music_track') {
+        const { title, sourceType, targetSubdirectory } = download.spec
+        if (
+          sourceType === 'http' &&
+          download.resourceRef === `music-track:${download.resourceKey}` &&
+          targetSubdirectory
+        ) {
+          if (!title || title !== baseName(title) || !isValidDownloadSubdirectory(targetSubdirectory))
+            throw new NoArchivableFilesError()
+          return {
+            kind: 'album',
+            accept: ['audio'],
+            duplicates: 'refuse',
+            identify: (files, directories) =>
+              files.map((file) => {
+                if (files.length > 1) return { file, reason: 'duplicate-position' }
+                if (baseName(file.path) !== title) return { file, reason: 'no-track-match' }
+                if (extensionOf(file.path) === 'm4b') return { file, reason: 'wrong-format' }
+                return { file, path: `${directories.music}/${targetSubdirectory}/${title}`, position: 'track' }
+              }),
+          }
+        }
         const song = await deps.songsRepo.findByMediaKey(download.resourceKey)
         const match = song?.identity
         if (match?.status !== 'matched' || !match.albumKey || !isAlbumKey(match.albumKey) || !match.songKey)

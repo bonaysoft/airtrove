@@ -185,6 +185,7 @@ async function fixture(
     connectorsRepo: { listEnabled: vi.fn(async () => []), findByKind: vi.fn(), get: vi.fn() },
     musicSourcesRepo: {
       list: vi.fn(async () => sources),
+      findByPlatform: vi.fn(async (id: string) => sources.find((source) => source.platform === id)),
       update: vi.fn(async () => null),
     },
     musicPlatforms: new Map([
@@ -194,7 +195,7 @@ async function fixture(
     ]),
     songsRepo: {
       record: vi.fn(async (inputs: SongInput[]) => inputs.map((input) => `track-${input.externalId}`)),
-      setMatch: vi.fn(async () => undefined),
+      identify: vi.fn(async () => undefined),
       get: vi.fn(async (id: string) =>
         options.original?.id === id
           ? options.original
@@ -244,11 +245,12 @@ beforeEach(() => {
   vi.mocked(startSourceSongDownload).mockClear()
 })
 
-describe('playlist requests [spec: music/playlists/request-with-original]', () => {
+describe('playlist requests [spec: music/playlists/request-with-original, music/playlists/request-by-synced-id]', () => {
   it('uses track 287319 even if reverse mappings and recording details are unavailable', async () => {
-    const f = await fixture({ original: ORIGINAL })
-    f.forSong.mockRejectedValueOnce(new Error('AirMeta could not answer'))
-    const run = f.run(`airmeta:song:mb-${REC}`, NOW, 3_600_000, { sourceTrackId: ORIGINAL.id })
+    const f = await fixture({
+      original: { ...ORIGINAL, identity: { status: 'pending', songKey: null, albumKey: null } },
+    })
+    const run = f.run(ORIGINAL.mediaKey, NOW, 3_600_000, { sourceTrackId: ORIGINAL.id })
 
     expect(await fulfilSongRequest(run)).toMatchObject({ kind: 'started' })
     expect(startSourceSongDownload).toHaveBeenCalledWith(
@@ -257,7 +259,8 @@ describe('playlist requests [spec: music/playlists/request-with-original]', () =
       expect.objectContaining({ track: expect.objectContaining({ externalId: '287319' }) }),
     )
     expect(f.deps.musicDetail?.recording).not.toHaveBeenCalled()
-    expect(f.deps.songsRepo.setMatch).not.toHaveBeenCalled()
+    expect(f.forSong).not.toHaveBeenCalled()
+    expect(f.deps.songsRepo.identify).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -281,7 +284,7 @@ describe('playlist requests [spec: music/playlists/request-with-original]', () =
     expect(f.deps.songsRepo.record).toHaveBeenCalledExactlyOnceWith([
       expect.objectContaining({ provider: 'qq', externalId: 'qq-confirmed' }),
     ])
-    expect(f.deps.songsRepo.setMatch).not.toHaveBeenCalledWith(ORIGINAL.id, expect.anything(), expect.anything())
+    expect(f.deps.songsRepo.identify).not.toHaveBeenCalledWith(ORIGINAL.id, expect.anything(), expect.anything())
   })
 })
 
@@ -358,7 +361,7 @@ describe('song requests [spec: music/get/song-from-source]', () => {
         durationMs: 383_500,
       }),
     ])
-    expect(f.deps.songsRepo.setMatch).toHaveBeenCalledWith(
+    expect(f.deps.songsRepo.identify).toHaveBeenCalledWith(
       'track-1',
       expect.objectContaining({
         songKey: `airmeta:song:mb-${REC}`,
@@ -508,7 +511,7 @@ describe('song requests [spec: music/get/song-from-source]', () => {
     const outcome = await fulfilSongRequest(f.run(`airmeta:song:mb-${REC}`, NOW, 3_600_000))
     expect(outcome).toEqual({ kind: 'started', downloadIds: [`download-request:request-1:${NOW}`] })
     expect(f.deps.songsRepo.record).not.toHaveBeenCalled()
-    expect(f.deps.songsRepo.setMatch).toHaveBeenCalledWith('track-1', expect.anything(), expect.any(Number))
+    expect(f.deps.songsRepo.identify).toHaveBeenCalledWith('track-1', expect.anything(), expect.any(Number))
   })
 })
 

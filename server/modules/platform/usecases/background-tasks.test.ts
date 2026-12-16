@@ -28,7 +28,7 @@ function fixture(cooldown: MetadataCooldownGate = idle) {
 it('lists both schedules for a shared task with its latest runs', async () => {
   const { deps, handlers, task } = fixture()
   const now = Date.UTC(2026, 11, 4, 7, 10)
-  expect(await listBackgroundTasks(deps, now)).toHaveLength(12)
+  expect(await listBackgroundTasks(deps, now)).toHaveLength(11)
   expect(await task('rebuild-collections', now)).toEqual({
     id: 'rebuild-collections',
     area: 'library',
@@ -126,7 +126,7 @@ it('continues sibling steps and later tasks after a scheduled failure', async ()
   const { deps, execute, handlers, task } = fixture()
   execute.mockRejectedValueOnce(new TypeError('upstream failed'))
   await runCronTasks(deps, handlers, 'frequent')
-  expect(execute).toHaveBeenCalledTimes(11)
+  expect(execute).toHaveBeenCalledTimes(10)
   expect(execute).toHaveBeenNthCalledWith(1, 'probe-indexers', 'frequent', expect.any(Object))
   expect(execute).toHaveBeenNthCalledWith(2, 'check-instance-health', 'frequent', expect.any(Object))
   expect((await task('check-service-health'))?.run).toMatchObject({
@@ -134,7 +134,6 @@ it('continues sibling steps and later tasks after a scheduled failure', async ()
     trigger: 'scheduled',
     failure: 'execution',
   })
-  expect((await task('match-music'))?.run).toMatchObject({ status: 'succeeded', failure: null })
 })
 
 it('tells the administrators when a run one of them started fails, and not when a scheduled one does [spec: notifications/background-task-failed]', async () => {
@@ -240,7 +239,6 @@ it('leaves a task whose run still holds its lease, and takes the run over once t
 const METADATA_STEPS = [
   'fulfil-requests',
   'rebuild-collections',
-  'match-music',
   'check-subscriptions',
   'sync-connectors',
   'backfill-library-files',
@@ -264,7 +262,7 @@ describe('background work while AirMeta is busy [spec: metadata/busy-pauses-back
     expect(airMetaReads).toEqual([])
     expect(execute).toHaveBeenCalledWith('probe-indexers', 'frequent', expect.any(Object))
     expect(execute).toHaveBeenCalledWith('purge-expired-leases', 'maintenance', expect.any(Object))
-    for (const taskId of ['refresh-library-metadata', 'check-subscriptions', 'match-music']) {
+    for (const taskId of ['refresh-library-metadata', 'check-subscriptions']) {
       expect((await task(taskId, now))?.run).toMatchObject({ status: 'deferred', failure: null, finishedAt: null })
       expect(await queueBackgroundTask(deps, taskId, now)).toEqual({ kind: 'busy' })
     }

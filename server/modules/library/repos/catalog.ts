@@ -1,4 +1,4 @@
-import { jfLibraries, jfMediaFiles, jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
+import { jfLibraries, jfMediaFiles, jfMediaItemExternalIds, jfMediaItems, songIdentities } from '@server/db/schema'
 import { type ItemKey, MediaCatalog, type StorageRegistry } from '@tftt/airfin-core'
 import type { MediaInfo, MediaItemRow } from '@tftt/airfin-core/schema'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
@@ -10,6 +10,7 @@ import {
   type ExternalId,
   mediaKeyOfIds,
   PROVIDERS,
+  sourceSongKeyOf,
 } from '../domain/item-keys'
 import type {
   CatalogItemView,
@@ -233,7 +234,7 @@ export function createLibraryCatalog(db: Db, storage?: StorageRegistry): Library
 
     async itemIdsOf(mediaKeys) {
       const keys = mediaKeys.flatMap((mediaKey) => {
-        const key = catalogKeyOf(mediaKey)
+        const key = catalogKeyOf(mediaKey) ?? sourceSongKeyOf(mediaKey)
         if (!key || key.type === 'Season' || key.type === 'Episode') return []
         const named = key
         const audiobook = key.type === 'Book' ? bookKey(mediaKey, 'audiobook') : null
@@ -264,6 +265,16 @@ export function createLibraryCatalog(db: Db, storage?: StorageRegistry): Library
           if (mediaKey) ids.set(mediaKey, [...(ids.get(mediaKey) ?? []), season.id])
         }
       }
+      const songs = keys.filter(({ key }) => key.provider === PROVIDERS.airmetaSong).map(({ mediaKey }) => mediaKey)
+      for (const chunk of chunks([...new Set(songs)])) {
+        const linked = await db
+          .select({ songKey: songIdentities.songKey, itemId: songIdentities.itemId })
+          .from(songIdentities)
+          .innerJoin(jfMediaItems, eq(jfMediaItems.id, songIdentities.itemId))
+          .where(and(inArray(songIdentities.songKey, chunk), isNull(songIdentities.deletedAt), liveItem))
+          .orderBy(songIdentities.itemId)
+        for (const { songKey, itemId } of linked) ids.set(songKey, [...(ids.get(songKey) ?? []), itemId])
+      }
       return ids
     },
 
@@ -282,6 +293,14 @@ async function itemViews(db: Db, ids: readonly string[]): Promise<Map<string, Ca
   )
   const series = await itemsById(db, seriesIds)
   const externalIds = await externalIdsOf(db, [...items.keys(), ...series.keys()])
+  const identities = new Map<string, string>()
+  for (const chunk of chunks([...items.values()].filter((item) => item.type === 'Audio').map((item) => item.id))) {
+    const linked = await db
+      .select({ itemId: songIdentities.itemId, songKey: songIdentities.songKey })
+      .from(songIdentities)
+      .where(and(inArray(songIdentities.itemId, chunk), isNull(songIdentities.deletedAt)))
+    for (const { itemId, songKey } of linked) identities.set(itemId, songKey)
+  }
   const views = new Map<string, CatalogItemView>()
   for (const item of items.values()) {
     const show = item.type === 'Season' && item.parentId ? series.get(item.parentId) : undefined
@@ -291,7 +310,7 @@ async function itemViews(db: Db, ids: readonly string[]): Promise<Map<string, Ca
     views.set(item.id, {
       id: item.id,
       type: item.type as CatalogItemType,
-      mediaKey: mediaKeyOfIds(top.type as CatalogItemType, externalIds.get(top.id) ?? []),
+      mediaKey: identities.get(top.id) ?? mediaKeyOfIds(top.type as CatalogItemType, externalIds.get(top.id) ?? []),
       seasonNumber: item.type === 'Season' ? item.indexNumber : null,
       title: top.title,
       year: item.year !== null ? String(item.year) : top.year !== null ? String(top.year) : null,

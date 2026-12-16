@@ -10,12 +10,7 @@ import { backfillAudioRuntimes, refreshLibraryMetadata, retryUnidentifiedFiles }
 import { deliverDueNotifications, purgeInbox } from '@server/modules/notifications'
 import type { BackgroundTaskMode, BackgroundTaskStep } from '@server/modules/platform'
 import { checkInstanceHealth, fulfilDueRequests, retellWithdrawals } from '@server/modules/requests'
-import {
-  checkSubscriptions,
-  matchMusicTracks,
-  syncDueImportLists,
-  syncEnabledConnectors,
-} from '@server/modules/subscriptions'
+import { checkSubscriptions, syncDueImportLists, syncEnabledConnectors } from '@server/modules/subscriptions'
 import { RECORDED_JOB_KINDS } from '@shared/jobs'
 import { type AppDeps, createDeps, storageCredentialsSecret } from './composition'
 import type { Env } from './env'
@@ -44,7 +39,6 @@ const actions: Record<BackgroundTaskStep, (context: ActionContext) => Promise<un
   'recover-event-deliveries': ({ deps }) => recoverJobs(deps, 'event_delivery'),
   'cancel-paused-downloads': ({ deps, env }) => cancelLongPausedDownloads(deps, env),
   'reroute-downloads': ({ deps, env }) => rerouteQueuedDownloads(deps, env),
-  'match-music': ({ deps }) => matchMusicTracks(deps),
   'check-subscriptions': async ({ deps, env }) => {
     await checkSubscriptions(deps, env)
     await syncDueImportLists(deps)

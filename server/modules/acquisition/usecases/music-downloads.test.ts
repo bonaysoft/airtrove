@@ -317,7 +317,13 @@ describe('music downloads', () => {
 
   it("fetches a signed address through its service's music source while its download runs", async () => {
     const encrypted = await encryptConnectorCredentials(secret, ['MUSIC_U=instance-account'])
-    const download = { id: 'download-1', resourceKind: 'music_track', resourceKey: track.mediaKey, status: 'running' }
+    const download = {
+      id: 'download-1',
+      resourceKind: 'music_track',
+      resourceKey: track.mediaKey,
+      status: 'running',
+      spec: { title: '01-03 Track Name.mp3' },
+    }
     const resolve = vi.fn(async () => ({
       url: 'https://m701.music.126.net/a.mp3',
       headers: {},

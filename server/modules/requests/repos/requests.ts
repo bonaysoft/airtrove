@@ -65,6 +65,7 @@ export function createRequestRows(db: Db): RequestRows {
           sourceTrackId: input.sourceTrackId,
           createdAt: input.createdAt,
           updatedAt: input.createdAt,
+          nextSearchAt: input.status === 'approved' ? input.createdAt : null,
         })
         .onConflictDoNothing()
         .returning({ id: requests.id })
@@ -103,7 +104,11 @@ export function createRequestRows(db: Db): RequestRows {
       if (input.group === 'attention') {
         filters.push(
           eq(requests.status, 'approved'),
-          or(and(isNull(downloads.id), isNotNull(requests.fulfilment)), eq(downloads.status, 'failed')) as SQL,
+          or(
+            and(isNull(downloads.id), isNotNull(requests.fulfilment)),
+            eq(downloads.status, 'failed'),
+            eq(requests.fulfilmentMessage, 'filing-failed'),
+          ) as SQL,
         )
       }
       const where = and(...filters)
@@ -129,7 +134,11 @@ export function createRequestRows(db: Db): RequestRows {
     async transition(id, from, patch, now) {
       const rows = await db
         .update(requests)
-        .set({ ...patch, updatedAt: now })
+        .set({
+          ...patch,
+          ...(from === 'pending' && patch.status === 'approved' ? { nextSearchAt: now } : {}),
+          updatedAt: now,
+        })
         .where(and(eq(requests.id, id), eq(requests.status, from), isNull(requests.deletedAt)))
         .returning({ id: requests.id })
       return rows[0] ? get(rows[0].id) : null

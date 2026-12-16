@@ -16,6 +16,13 @@ export class NoArchivableFilesError extends ResourceConflictError {
 
 export const DEFAULT_METADATA_RETRY_AFTER_SECONDS = 60
 
+export class MetadataPendingError extends Error {
+  constructor(readonly retryAfterSeconds: number) {
+    super(`This metadata is pending; try again in ${retryAfterSeconds} s.`)
+    this.name = 'MetadataPendingError'
+  }
+}
+
 export class MetadataBusyError extends Error {
   constructor(readonly retryAfterSeconds: number) {
     super(`The metadata service is busy; try again in ${retryAfterSeconds} s.`)

@@ -1,4 +1,9 @@
-import { MetadataIncompleteError, ResourceUpstreamError } from '@server/kernel/errors'
+import {
+  DEFAULT_METADATA_RETRY_AFTER_SECONDS,
+  MetadataIncompleteError,
+  MetadataPendingError,
+  ResourceUpstreamError,
+} from '@server/kernel/errors'
 import { creditNames, resolveMusicLanguage } from '@server/modules/metadata'
 import { namesWantedPerformance } from '@shared/indexer-search'
 import { airMetaIdOf, airMetaKey } from '@shared/media-key'
@@ -6,11 +11,12 @@ import type { MusicAlbumDetails, MusicRecordingDetails } from '@shared/types/met
 import { normalizeMatchName } from '@tftt/airfin-core'
 import { alignAlbumTracks } from '../../domain/album-edition'
 import { albumKey, albumTrackKey, artistKey, type ExternalId, PROVIDERS, songItemKey } from '../../domain/item-keys'
-import { type AlbumTrack, isAudioFile, placeAudioFile, readAudioResolution } from '../../domain/music-file'
+import { type AlbumTrack, audioFormat, isAudioFile, placeAudioFile, readAudioResolution } from '../../domain/music-file'
 import { fileNameOf } from '../../domain/scan-path'
 import type { CatalogNode, FilePlacement } from '../../ports'
 import { unambiguousMatch } from '../named-scan-candidates'
 import { scanCandidates } from '../scan-candidates'
+import { identifySourceSong } from '../source-song-identity'
 import { standaloneRecording } from '../standalone-recording'
 import { readAlbumPath } from '../storage-layout'
 import type { FileSource, LibraryKind, LibraryKindDeps, LibraryKindReads, ScanMemo } from './kind'
@@ -117,6 +123,19 @@ export function createMusicLibraryKind(
       if (!target) return null
       const details = await filingDetails(deps, target.albumKey)
       const album = await albumOf(deps, target.albumKey, details)
+      if (target.songKey) {
+        const track = album.tracks.find((entry) => entry.songKey === target.songKey)
+        if (!track) throw new MetadataPendingError(DEFAULT_METADATA_RETRY_AFTER_SECONDS)
+        const resolution = readAudioResolution(audioFormat(file.fileName), file.releaseTitle, file.objectKey)
+        return {
+          collection: 'music',
+          ...albumPlacement(album, track),
+          mediaInfo: {
+            ...(resolution.bitDepth !== null ? { bitDepth: resolution.bitDepth } : {}),
+            ...(resolution.sampleRateHz !== null ? { sampleRate: resolution.sampleRateHz } : {}),
+          },
+        }
+      }
       const artists = [details.artist ?? '', ...creditNames(details.artists)]
       const guess = readAlbumPath(file.objectKey, '')
       const titles = [
@@ -130,7 +149,7 @@ export function createMusicLibraryKind(
         !artists.some((artist) => normalizeMatchName(artist) === normalizeMatchName(guess.creator!))
       )
         return null
-      return placeTrack(album, file.objectKey, file.releaseTitle, { artists, recording: target.recording })
+      return placeTrack(album, file.objectKey, file.releaseTitle, { artists })
     },
 
     itemKey(mediaKey) {
@@ -356,17 +375,10 @@ function trackNode(
   }
 }
 
-async function musicFileTarget(
-  deps: Deps,
-  mediaKey: string,
-): Promise<{ albumKey: string; recording?: { key: string; title: string } } | null> {
+async function musicFileTarget(deps: Deps, mediaKey: string): Promise<{ albumKey: string; songKey?: string } | null> {
   if (isAlbumKey(mediaKey)) return { albumKey: mediaKey }
   const track = await deps.songsRepo.findByMediaKey(mediaKey)
-  if (track?.identity.status !== 'matched' || !track.identity.albumKey || !track.identity.songKey) return null
-  return {
-    albumKey: track.identity.albumKey,
-    recording: { key: track.identity.songKey, title: track.title },
-  }
+  return track ? identifySourceSong(deps, track) : null
 }
 
 async function readAlbum(

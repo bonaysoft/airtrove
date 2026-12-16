@@ -1,7 +1,6 @@
 Feature: Synced playlists
-  A music connector such as NetEase Cloud Music only brings in the member's playlists. Each song is
-  identified by its AirMeta song, whether or not MusicBrainz holds it, and can be requested and filed
-  in the library.
+  A music connector such as NetEase Cloud Music brings in the member's playlists. A song can be
+  requested by its original track id and is filed in the library under its AirMeta album.
 
   @music/playlists/synced @web
   Scenario: Playlists synced from NetEase are in Mine → Playlists
@@ -16,21 +15,24 @@ Feature: Synced playlists
     When they link their NetEase profile
     Then the profile is kept with its name and picture and no credentials, and its public playlists sync
 
-  @music/playlists/songs-identified @unit
-  Scenario: Every song of a synced playlist gets its AirMeta song
-    Given a member whose NetEase playlists are synced
-    When their songs are identified
-    Then each song is tied to its AirMeta song and album, whether or not MusicBrainz holds it
-    And a live, instrumental or remixed version is its own song
-    And a song AirMeta cannot answer yet is tried again later, and shown as not identified yet
+  @music/playlists/request-by-synced-id @unit
+  Scenario: A synced playlist song is requested and downloaded by the id it was synced with
+    Given a member's synced NetEase playlist whose songs AirMeta may or may not know yet
+    When the member requests the playlist, or one of its songs
+    Then every song the library does not hold is requested, none skipped for not being known to AirMeta
+    And each request starts its search at once, and downloads from NetEase by the song's synced id
+    And the other music sources are asked only when NetEase cannot serve it
 
-  @music/playlists/request-missing @unit
-  Scenario: Requesting a playlist requests every song the library is missing
-    Given a playlist with songs that are held and songs that are missing, some of which MusicBrainz does not hold
-    When the member requests the playlist
-    Then each missing song they have not already requested is requested as the member, under their approval and weekly quota
-    And at most 50 are requested at a time, and what is left is counted
-    And no song is skipped because MusicBrainz does not hold it
+  @music/playlists/filed-when-known @unit
+  Scenario: A downloaded song is filed under its AirMeta album when AirMeta knows it
+    Given a playlist song downloaded while AirMeta answers "not known yet"
+    Then its file waits and filing is tried again at AirMeta's Retry-After
+    And once AirMeta answers, it is filed under its AirMeta album and plays from Music → Library
+
+  @music/playlists/held @unit
+  Scenario: A playlist shows which songs the library holds
+    When a member opens a synced playlist
+    Then each song is shown as held, requested, downloading or missing, never as "not matched"
 
   @music/playlists/request-button @web
   Scenario: A playlist offers one Request while it has songs to request
@@ -50,12 +52,6 @@ Feature: Synced playlists
     Given a song filed, requested and on a playlist under its AirMeta id while MusicBrainz lacked it
     When AirMeta later attaches a MusicBrainz recording to it, or merges it with another id
     Then its file, its request, its playlist entry and its plays stay where they are, under the same page
-
-  @music/playlists/airmeta-match @unit
-  Scenario: Identify a playlist song
-    When the background job checks a playlist track
-    Then AirMeta supplies the song and album using the known track facts
-    And a temporary metadata failure leaves the track eligible for retry
 
   @music/playlists/request-with-original @unit
   Scenario: A playlist request retains the service's original track

@@ -61,7 +61,13 @@ export {
 } from './usecases/agent-dispatch'
 export { sealStoredCredentials } from './usecases/credential-sealing'
 export type { Deps as AcquisitionDeps } from './usecases/deps'
-export { downloadArchived, downloadCompleted, downloadFailed, downloadFailedOf } from './usecases/download-events'
+export {
+  downloadArchived,
+  downloadCompleted,
+  downloadFailed,
+  downloadFailedOf,
+  sourceSongFilingKey,
+} from './usecases/download-events'
 export { resolveTorrentResourceRef } from './usecases/download-resource-ref'
 export { rerouteQueuedDownloads } from './usecases/download-routing'
 export {
@@ -73,6 +79,7 @@ export {
   type StreamTiming,
   startStreamingDownload,
 } from './usecases/download-streams'
+export { retrySourceSongFiling, stopSourceSongFiling } from './usecases/download-uploads'
 export { countedDownloadNodes, followLicense, ManagedDownloaderError, recordNodePresence } from './usecases/downloaders'
 export {
   cancelDownload,

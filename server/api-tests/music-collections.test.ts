@@ -90,11 +90,7 @@ describe('songs, lists and synced playlists in D1', () => {
       [trackId, songKey],
       [otherId, otherKey],
     ] as const) {
-      await deps.songsRepo.setMatch(
-        id,
-        { songKey: key, albumKey: `airmeta:album:${mb(group)}`, checkedAt: 1_000 },
-        1_000,
-      )
+      await deps.songsRepo.identify(id, { songKey: key, albumKey: `airmeta:album:${mb(group)}` }, 1_000)
     }
     for (const [position, title, mbid] of [
       [2, 'Paranoid Android', recording],
@@ -133,7 +129,7 @@ describe('songs, lists and synced playlists in D1', () => {
       app.request(`https://app.test/api/playlists/${listId}/requests`, { method: 'POST', headers: { cookie } }, env)
     const first = await requestPlaylist()
     expect(first.status).toBe(200)
-    expect(await first.json()).toEqual({ requested: 1, remaining: 0 })
+    expect(await first.json()).toEqual({ requested: 2, remaining: 0 })
     expect(await deps.requestsRepo.listForRequester(USER_ID, [songKey])).toHaveLength(1)
     const [made] = await deps.requestsRepo.listForRequester(USER_ID, [otherKey])
     expect(made).toMatchObject({ sourceTrackId: otherId })
@@ -151,7 +147,7 @@ describe('songs, lists and synced playlists in D1', () => {
     ).toEqual([
       ['287319', 'matched', true],
       ['287320', 'matched', true],
-      ['287321', 'pending', false],
+      ['287321', 'pending', true],
     ])
   })
 
@@ -266,12 +262,11 @@ describe('songs, lists and synced playlists in D1', () => {
     )
     const { listId } = await chosenPlaylist(deps, USER_ID, CONNECTOR_ID, 'held-mix')
     const [held, missing] = await deps.songsRepo.record([songInput('paranoid'), songInput('not-held')])
-    await deps.songsRepo.setMatch(
+    await deps.songsRepo.identify(
       held as string,
       {
         songKey: `airmeta:song:${mb(recording)}`,
         albumKey: `airmeta:album:${mb(releaseGroup)}`,
-        checkedAt: 1_000,
       },
       1_000,
     )

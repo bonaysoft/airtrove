@@ -20,7 +20,7 @@ import { parseMediaKey } from '@shared/media-key'
 
 type StoredSong = Omit<SongRecord, 'held' | 'identity'> & {
   held: boolean
-  match: { songKey: string | null; albumKey: string | null; checkedAt: number } | null
+  match: { songKey: string | null; albumKey: string | null } | null
 }
 
 export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, 'provider' | 'externalId'>> = []) {
@@ -46,7 +46,7 @@ export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, '
       held: input.held ?? false,
       match:
         input.identity && input.identity.status !== 'pending'
-          ? { songKey: input.identity.songKey, albumKey: input.identity.albumKey, checkedAt: 0 }
+          ? { songKey: input.identity.songKey, albumKey: input.identity.albumKey }
           : null,
     }
     songs.set(id, stored)
@@ -122,19 +122,12 @@ export function memorySongs(seed: Array<Partial<SongRecord> & Pick<SongRecord, '
       }
       return [...albums.values()]
     },
-    async setMatch(itemId, match) {
+    async identify(itemId, match) {
       const song = songs.get(itemId)
       if (song) song.match = { ...match }
     },
   }
   const listedRepo: ListedSongsRepo = {
-    async listToMatch(staleBefore, limit) {
-      return [...songs.values()]
-        .filter((song) => listedIds.has(song.id) && song.provider !== 'airmeta')
-        .filter((song) => !song.match || (song.match.songKey === null && song.match.checkedAt <= staleBefore))
-        .slice(0, limit)
-        .map(toRecord)
-    },
     async listListed(provider, after, limit) {
       return [...songs.values()]
         .filter((song) => listedIds.has(song.id) && song.provider === provider && (after === null || song.id > after))

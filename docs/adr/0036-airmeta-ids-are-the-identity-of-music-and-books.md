@@ -14,6 +14,8 @@ ADR 0016 made MusicBrainz the identity of music, and books used Open Library, Do
 3. **A song, album or book is requestable whether or not MusicBrainz or Open Library holds it.** Acquisition asks AirMeta for the source ids of the AirMeta song it wants.
 4. **Rows are found by an answer's id and its aliases**, so an AirMeta merge never strands a row and Airtrove never rewrites identity.
 
+5. **A synced song is requested and downloaded by the id it was synced with, before AirMeta need know it.** Its request names the synced song. It takes the AirMeta song id when AirMeta answers, and dedupes on that id from then on. Its file is filed under the AirMeta album once AirMeta knows the song. Until then the file waits, and filing is tried again at AirMeta's `Retry-After`. No scheduled job matches songs, and a request starts its search when it is made.
+
 ## Consequences
 
 - Music and book identity never migrates again; upstream catalogs only enrich what an id answers.

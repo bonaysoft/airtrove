@@ -1,16 +1,16 @@
-import { jfMediaItemExternalIds, jfMediaItems, songMatches } from '@server/db/schema'
+import { jfMediaItemExternalIds, jfMediaItems, songIdentities } from '@server/db/schema'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { airMetaIdOf, airMetaKey, buildMediaKey, parseAirMetaKey, parseMediaKey } from '@shared/media-key'
 import { type ItemKey, MediaCatalog } from '@tftt/airfin-core'
 import type { MediaItemRow } from '@tftt/airfin-core/schema'
-import { and, asc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { PROVIDERS, platformAlbumKey, platformOfProvider, platformSongKey } from '../domain/item-keys'
 import type { SongAlbum, SongInput, SongRecord, SongsRepo } from '../ports'
 import { chunks, type Db, IDS_PER_STATEMENT, itemsByExternalIds, liveItem } from './jf'
 
 const TICKS_PER_MS = 10_000
 const songProviders: string[] = [PROVIDERS.airmetaSong, PROVIDERS.airmetaStandaloneSong]
-const liveMatch = isNull(songMatches.deletedAt)
+const liveMatch = isNull(songIdentities.deletedAt)
 
 export function createSongsRepo(db: Db): SongsRepo {
   const catalog = new MediaCatalog(db)
@@ -32,12 +32,12 @@ export function createSongsRepo(db: Db): SongsRepo {
       }
     }
     const ids = await externalIds(db, [...items.keys(), ...parentIds])
-    const matches = new Map<string, typeof songMatches.$inferSelect>()
+    const matches = new Map<string, typeof songIdentities.$inferSelect>()
     for (const chunk of chunks([...items.keys()])) {
       for (const row of await db
         .select()
-        .from(songMatches)
-        .where(and(inArray(songMatches.itemId, chunk), liveMatch))) {
+        .from(songIdentities)
+        .where(and(inArray(songIdentities.itemId, chunk), liveMatch))) {
         matches.set(row.itemId, row)
       }
     }
@@ -81,9 +81,7 @@ export function createSongsRepo(db: Db): SongsRepo {
             album: parent && albumId ? toAlbum(parent, platform, albumId.externalId, item) : null,
             held: songId ? heldSongs.has(songId) : false,
             identity: match
-              ? match.songKey && match.albumKey
-                ? { status: 'matched', songKey: match.songKey, albumKey: match.albumKey }
-                : { status: 'not_found', songKey: null, albumKey: null }
+              ? { status: 'matched', songKey: match.songKey, albumKey: match.albumKey }
               : { status: 'pending', songKey: null, albumKey: null },
           },
         ]
@@ -190,21 +188,19 @@ export function createSongsRepo(db: Db): SongsRepo {
       return fresh
     },
 
-    async setMatch(itemId, match, now) {
+    async identify(itemId, identity, now) {
       const values = {
-        songKey: match.songKey,
-        albumKey: match.albumKey,
-        checkedAt: match.checkedAt,
+        ...identity,
         updatedAt: now,
       }
-      const [existing] = await db
-        .update(songMatches)
-        .set(values)
-        .where(and(eq(songMatches.itemId, itemId), liveMatch))
-        .returning({ id: songMatches.id })
-      if (!existing) {
-        await db.insert(songMatches).values({ id: generateUuidV7(now), itemId, ...values, createdAt: now })
-      }
+      await db
+        .insert(songIdentities)
+        .values({ id: generateUuidV7(now), itemId, ...values, createdAt: now })
+        .onConflictDoUpdate({
+          target: songIdentities.itemId,
+          targetWhere: sql`${songIdentities.deletedAt} IS NULL`,
+          set: values,
+        })
     },
   }
 }

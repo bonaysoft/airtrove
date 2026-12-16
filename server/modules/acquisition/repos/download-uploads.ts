@@ -1,6 +1,7 @@
 import type { createDb } from '@server/db/client'
-import { type DownloadUploadRow, downloads, downloadUploads, jfMediaFiles } from '@server/db/schema'
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
+import { type DownloadUploadRow, downloads, downloadUploads, jfMediaFiles, jobs } from '@server/db/schema'
+import { and, asc, desc, eq, isNull, lte, notExists, or, sql } from 'drizzle-orm'
+import { SOURCE_SONG_FILING_JOB_PREFIX } from '../domain/download'
 import type { DownloadUploadPartRecord, DownloadUploadRecord, DownloadUploadsRepo } from '../ports'
 
 type Db = ReturnType<typeof createDb>
@@ -130,6 +131,18 @@ export function createDownloadUploadsRepo(db: Db): DownloadUploadsRepo {
             eq(downloadUploads.status, 'completed'),
             isNull(downloadUploads.deletedAt),
             isNull(jfMediaFiles.id),
+            notExists(
+              db
+                .select({ id: jobs.id })
+                .from(jobs)
+                .where(
+                  and(
+                    eq(jobs.kind, 'event_delivery'),
+                    eq(jobs.dedupeKey, sql`${SOURCE_SONG_FILING_JOB_PREFIX} || ${downloadUploads.downloadId}`),
+                    isNull(jobs.deletedAt),
+                  ),
+                ),
+            ),
             or(isNull(downloadUploads.filingRetryAt), lte(downloadUploads.filingRetryAt, now)),
           ),
         )
@@ -166,18 +179,6 @@ export function createDownloadUploadsRepo(db: Db): DownloadUploadsRepo {
 
     async deferFiling(uploadId, retryAt) {
       await db.update(downloadUploads).set({ filingRetryAt: retryAt }).where(eq(downloadUploads.id, uploadId))
-    },
-
-    async resumeFiling(resourceKeys) {
-      if (resourceKeys.length === 0) return
-      const ofResources = db
-        .select({ id: downloads.id })
-        .from(downloads)
-        .where(inArray(downloads.resourceKey, [...resourceKeys]))
-      await db
-        .update(downloadUploads)
-        .set({ filingRetryAt: null })
-        .where(and(inArray(downloadUploads.downloadId, ofResources), isNotNull(downloadUploads.filingRetryAt)))
     },
   }
 }

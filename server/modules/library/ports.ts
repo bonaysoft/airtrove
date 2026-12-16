@@ -554,10 +554,9 @@ export interface SongInput {
   } | null
 }
 
-export interface SongMatch {
-  songKey: string | null
-  albumKey: string | null
-  checkedAt: number
+export interface SongIdentity {
+  songKey: string
+  albumKey: string
 }
 
 export interface SongsRepo {
@@ -566,7 +565,7 @@ export interface SongsRepo {
   get(itemId: string): Promise<SongRecord | null>
   findByMediaKey(mediaKey: string): Promise<SongRecord | null>
   listFreshAlbums(provider: string, externalIds: readonly string[], since: number): Promise<SongAlbum[]>
-  setMatch(itemId: string, match: SongMatch, now: number): Promise<void>
+  identify(itemId: string, identity: SongIdentity, now: number): Promise<void>
 }
 
 export interface TitleCardRecord {

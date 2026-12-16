@@ -48,15 +48,22 @@ export async function createRequest(
   deps: Deps,
   actor: RequestActor,
   input: CreateRequestInput,
+  now = Date.now(),
 ): Promise<RequestRecord> {
-  requestKind(input.mediaKey)
+  if (!input.sourceTrackId) requestKind(input.mediaKey)
   const named = requestedItem(deps.mediaKinds.request, input)
   if (!named) throw new RequestItemInvalidError('This item cannot be requested.')
   const kind = requestKindOf(named.key.type)
   if (!kind) throw new RequestItemInvalidError('This item cannot be requested.')
-  const now = Date.now()
   const policy = actor.isAdmin ? null : await deps.userSettings.get(actor.userId, 'request_policy')
   if (policy) await assertWithinQuota(deps, actor.userId, kind, policy.weeklyQuotas[kind], now)
+  if (musicRequestTarget(input.mediaKey) === 'song') {
+    const equivalent = (await deps.libraryCatalog.itemIdsOf([input.mediaKey])).get(input.mediaKey) ?? []
+    for (const itemId of equivalent) {
+      const open = await deps.requestsRepo.findOpen(itemId)
+      if (open) throw new RequestAlreadyOpenError('This item has already been requested.', open.id)
+    }
+  }
   const itemId = await named.kind.describeRequested(deps, input)
   const approved = actor.isAdmin || Boolean(policy?.autoApprove)
   const created = await deps.requestsRepo.create({
@@ -73,6 +80,22 @@ export async function createRequest(
     throw new RequestAlreadyOpenError('This item has already been requested.', open?.id ?? null)
   }
   if (created.status === 'pending') await notifyRequest(deps, 'request-pending', created)
+  else if (deps.requestFulfilmentQueue) {
+    try {
+      await deps.requestFulfilmentQueue.enqueue({
+        requestId: created.id,
+        ...(input.sourceTrackId ? { directSong: true } : {}),
+      })
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          event: 'request.fulfilment.enqueue_failed',
+          requestId: created.id,
+          errorClass: error instanceof Error ? error.name : 'UnknownError',
+        }),
+      )
+    }
+  }
   return created
 }
 

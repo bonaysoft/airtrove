@@ -9,6 +9,7 @@ import {
   platformAlbumKey,
   platformOfProvider,
   platformSongKey,
+  sourceSongKeyOf,
   workMediaKey,
 } from './item-keys'
 
@@ -74,6 +75,15 @@ describe('the catalog key of a work, and the work of an item', () => {
     expect(catalogKeyOf('musicbrainz:recording:b1392450-e666-3926-a536-22c65f834433')).toBeNull()
     expect(catalogKeyOf('openlibrary:work:OL893415W')).toBeNull()
     expect(catalogKeyOf('spotify:track:1')).toBeNull()
+    expect(sourceSongKeyOf('netease:track:501')).toEqual({
+      type: 'Audio',
+      provider: 'netease-track',
+      externalId: '501',
+    })
+    expect(sourceSongKeyOf('netease:album:1')).toBeNull()
+    expect(sourceSongKeyOf('airmeta:track:1')).toBeNull()
+    expect(mediaKeyOfIds('Audio', [{ provider: 'netease-track', externalId: '501' }])).toBe('netease:track:501')
+    expect(mediaKeyOfIds('Audio', [{ provider: 'netease-album', externalId: '500' }])).toBeNull()
   })
 
   it('reads the media key back from an item’s ids, and none from ids no key names', () => {

@@ -563,10 +563,6 @@ const resources = {
           description:
             '读关注的艺人、作者、追更的剧集、关注的片单、连接的账号和同步的歌单，有新作时标记、通知或替成员请求。',
         },
-        'match-music': {
-          name: '匹配歌单歌曲',
-          description: '为待匹配的歌单歌曲识别曲目和专辑，并处理这些歌单的自动请求。',
-        },
         'check-service-health': {
           name: '检查服务状态',
           description: '检查索引器、下载节点和存储空间，持续异常时发送提醒。',
@@ -911,6 +907,7 @@ const resources = {
       'fulfilment_no-downloader': '没有在线的下载节点',
       'fulfilment_no-storage': '没有可用的存储',
       'fulfilment_start-failed': '下载没能开始',
+      'fulfilment_filing-failed': '文件已下载，但 AirMeta 尚未提供入库所需的歌曲信息',
       fulfilmentDownloadFailed: '下载失败',
       indexingTabs: '索引',
       indexingTabIndexers: '索引器',
@@ -3386,11 +3383,6 @@ const resources = {
           description:
             'Reads followed artists, authors and series, followed lists, connected accounts and synced playlists, and marks, tells of or requests their new works.',
         },
-        'match-music': {
-          name: 'Match playlist songs',
-          description:
-            'Identifies tracks and albums for eligible playlist songs and processes automatic requests for those playlists.',
-        },
         'check-service-health': {
           name: 'Check service health',
           description: 'Checks indexers, download nodes and storage space, and sends alerts for persistent problems.',
@@ -3751,6 +3743,8 @@ const resources = {
       'fulfilment_no-downloader': 'No download node is online',
       'fulfilment_no-storage': 'No storage is available',
       'fulfilment_start-failed': 'The download could not start',
+      'fulfilment_filing-failed':
+        'The file downloaded, but AirMeta did not provide the information needed to add it to the library',
       fulfilmentDownloadFailed: 'The download failed',
       indexingTabs: 'Indexing',
       indexingTabIndexers: 'Indexers',

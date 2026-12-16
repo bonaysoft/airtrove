@@ -4,6 +4,7 @@ import { DownloaderHub } from '@server/durable-objects/downloader-hub'
 import { LiveHub } from '@server/durable-objects/live-hub'
 import type { Env, RawEnv } from '@server/env'
 import { jobHandlers } from '@server/job-handlers'
+import { MetadataPendingError } from '@server/kernel/errors'
 import { type DownloadReconciliationMessage, processDownloadReconciliation } from '@server/modules/acquisition'
 import { metadataCooldownUntil, noteMetadataBusy } from '@server/modules/metadata'
 import { deliverNotification, type NotificationDeliveryMessage } from '@server/modules/notifications'
@@ -163,10 +164,8 @@ async function resolveBackgroundEnv(rawEnv: RawEnv): Promise<Env | undefined> {
   return undefined
 }
 
-const METADATA_MESSAGES = new Set<string>(['request_fulfilment'])
-
 function readsMetadata(message: QueueMessage) {
-  return 'type' in message && METADATA_MESSAGES.has(message.type)
+  return message.type === 'request_fulfilment' && !message.directSong
 }
 
 async function deferWhileMetadataBusy(
@@ -178,8 +177,9 @@ async function deferWhileMetadataBusy(
   const now = Date.now()
   let delaySeconds = 60
   try {
-    if (error !== undefined && !(await noteMetadataBusy(deps, error, now))) return false
-    const until = await metadataCooldownUntil(deps, now)
+    const pending = error instanceof MetadataPendingError ? error : null
+    if (error !== undefined && !pending && !(await noteMetadataBusy(deps, error, now))) return false
+    const until = pending ? now + pending.retryAfterSeconds * 1000 : await metadataCooldownUntil(deps, now)
     if (until === null) return false
     delaySeconds = Math.min(43_200, Math.ceil((until - now) / 1000))
     await env.JOBS.send(message.body, { delaySeconds })

@@ -4,14 +4,11 @@ import {
   jfMediaItemExternalIds,
   jfMediaItems,
   jfUserPlayback,
-  songMatches,
 } from '@server/db/schema'
-import { PROVIDERS, type SongsRepo } from '@server/modules/library'
-import { and, asc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm'
+import type { SongsRepo } from '@server/modules/library'
+import { and, asc, eq, gt, sql } from 'drizzle-orm'
 import type { ListedSongsRepo } from '../ports'
 import { type Db, liveItem } from './jf'
-
-const liveMatch = isNull(songMatches.deletedAt)
 
 const kept = sql`(exists (select 1 from ${jfCustomListItems}
   join ${jfCustomLists} on ${jfCustomLists.id} = ${jfCustomListItems.listId}
@@ -20,31 +17,8 @@ const kept = sql`(exists (select 1 from ${jfCustomListItems}
   or exists (select 1 from ${jfUserPlayback} where ${jfUserPlayback.itemId} = ${jfMediaItems.id}
     and ${jfUserPlayback.favoritedAt} is not null and ${jfUserPlayback.deletedAt} is null))`
 
-const serviceSong = sql`exists (select 1 from ${jfMediaItemExternalIds} where ${jfMediaItemExternalIds.itemId} = ${jfMediaItems.id}
-  and ${jfMediaItemExternalIds.provider} like '%-track' and ${jfMediaItemExternalIds.provider} <> ${PROVIDERS.airmetaAlbumTrack}
-  and ${jfMediaItemExternalIds.deletedAt} is null)`
-
 export function createListedSongsRepo(db: Db, songs: SongsRepo): ListedSongsRepo {
   return {
-    async listToMatch(staleBefore, limit) {
-      const rows = await db
-        .select({ id: jfMediaItems.id })
-        .from(jfMediaItems)
-        .leftJoin(songMatches, and(eq(songMatches.itemId, jfMediaItems.id), liveMatch))
-        .where(
-          and(
-            eq(jfMediaItems.type, 'Audio'),
-            liveItem,
-            serviceSong,
-            kept,
-            or(isNull(songMatches.id), and(isNull(songMatches.songKey), lte(songMatches.checkedAt, staleBefore))),
-          ),
-        )
-        .orderBy(sql`${songMatches.checkedAt} is not null`, asc(songMatches.checkedAt), asc(jfMediaItems.id))
-        .limit(limit)
-      return songs.list(rows.map((row) => row.id))
-    },
-
     async listListed(provider, after, limit) {
       const rows = await db
         .select({ id: jfMediaItems.id })
