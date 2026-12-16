@@ -191,7 +191,7 @@ describe('retrying unidentified files', () => {
         album: async () => ({
           ...album,
           idAliases: [],
-          musicbrainzReleaseGroup: null,
+          externalIds: [],
           preferredRelease: {},
           coverArt: {},
           media: [{ position: 1, tracks: [{ position: 1, title: '夜的第七章', lengthMs: null }] }],

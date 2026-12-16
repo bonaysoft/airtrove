@@ -106,7 +106,7 @@ const track = {
   number: '1',
   title: 'Recording',
   lengthMs: 123,
-  musicbrainzRecording: '32345678-1234-4234-8234-123456789abc',
+  externalIds: [{ source: 'musicbrainz', type: 'recording', id: '32345678-1234-4234-8234-123456789abc' }],
   songKey,
   isrcs: [],
 }
@@ -114,7 +114,7 @@ const albumDetails: MusicAlbumDetails = {
   ...album,
   detailMediaKey: albumKey,
   idAliases: [],
-  musicbrainzReleaseGroup: '12345678-1234-4234-8234-123456789abc',
+  externalIds: [{ source: 'musicbrainz', type: 'release-group', id: '12345678-1234-4234-8234-123456789abc' }],
   releaseMbid: edition.mbid,
   preferredRelease: edition,
   releases: [edition],
@@ -238,7 +238,7 @@ function fixture(overrides: Partial<Deps> = {}) {
       recording: vi.fn(async () => ({
         mediaKey: songKey,
         idAliases: [],
-        musicbrainzRecording: '32345678-1234-4234-8234-123456789abc',
+        externalIds: [{ source: 'musicbrainz', type: 'recording', id: '32345678-1234-4234-8234-123456789abc' }],
         title: 'Recording',
         artists: [],
         durationMs: 123,

@@ -19,6 +19,7 @@ import type {
   NodePublicKey,
 } from '@shared/types/acquisition'
 import type { RequestKind } from '@shared/types/common'
+import type { MusicExternalId } from '@shared/types/metadata'
 import type { HostedAttachment } from '@shared/types/platform'
 import type {
   MusicAvailabilityReason,
@@ -678,7 +679,7 @@ export interface StreamBuffer {
 export interface WantedSong {
   songKey: string
   albumKey: string | null
-  musicbrainzReleaseGroup?: string | null
+  albumExternalIds?: MusicExternalId[]
   releaseMbid?: string | null
   originalTrack?: { platform: string; trackId: string }
   albumTitle?: string | null

@@ -1,4 +1,5 @@
 import { airMetaKey } from '@shared/media-key'
+import { withMusicBrainzId } from '@shared/music-external-ids'
 import type { MusicAlbumSearchItem, MusicArtistSearchItem, MusicSongSearchItem } from '@shared/types/metadata'
 import {
   type ComposedMultiSearch,
@@ -179,7 +180,7 @@ export function createAirMetaMusicSearch(origin = AIRMETA_ORIGIN, fetchImpl: typ
       for (const item of identified(items))
         results.push({
           id: item.airmetaId,
-          musicbrainzRecording: item.recording,
+          externalIds: withMusicBrainzId('recording', item.recording),
           title: item.title,
           names: item.names?.map((n) => n.value) ?? [],
           artists: item.artists.map((a) => ({ name: a.name, names: a.names?.map((n) => n.value) ?? [] })),

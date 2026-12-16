@@ -233,7 +233,7 @@ describe('scan matches', () => {
         album: async () => ({
           albumId: albumKey.split(':').at(-1),
           idAliases: [],
-          musicbrainzReleaseGroup: null,
+          externalIds: [],
           title: 'OK Computer',
           artist: 'Radiohead',
           artists: [],

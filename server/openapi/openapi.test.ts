@@ -39,6 +39,38 @@ describe('resource OpenAPI contract', () => {
     expect(paths['/downloads'].post.security).toEqual([{ accountSession: [] }])
   })
 
+  it('describes external ids on music details, tracks and credits [spec: music/discover/external-ids]', () => {
+    const schemas = document.components.schemas
+    const externalIds = { $ref: '#/components/schemas/MusicExternalIds' }
+    expect(schemas.MusicExternalIds).toMatchObject({
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['source', 'type', 'id'],
+        properties: { source: { type: 'string' }, type: { type: 'string' }, id: { type: 'string' } },
+      },
+    })
+    expect(schemas.MusicExternalIds).not.toHaveProperty('minItems')
+    for (const schema of [
+      schemas.Album.allOf[1],
+      schemas.AlbumEdition.allOf[1],
+      schemas.Recording,
+      schemas.MusicArtist,
+      schemas.MusicTrack,
+    ]) {
+      expect(schema).toMatchObject({
+        required: expect.arrayContaining(['externalIds']),
+        properties: { externalIds },
+      })
+    }
+    for (const schema of [schemas.MusicCatalogSummary, schemas.Recording, schemas.MusicTrack]) {
+      expect(schema.properties.artists.items).toEqual({ $ref: '#/components/schemas/MusicArtistCredit' })
+    }
+    expect(schemas.MusicArtistCredit.properties.externalIds).toEqual(externalIds)
+    expect(schemas.MusicArtistCredit.required).not.toContain('externalIds')
+    expect(JSON.stringify(schemas)).not.toMatch(/"musicbrainz(?:Artist|Recording|ReleaseGroup)"/)
+  })
+
   it('declares pagination, idempotency, and Problem Details', () => {
     expect(document.info.version).toBe('2.0.0')
     expect(document.servers).toEqual([{ url: config.resourceUrl }])

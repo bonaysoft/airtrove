@@ -1,4 +1,5 @@
 import { airMetaKey } from '@shared/media-key'
+import { musicBrainzId } from '@shared/music-external-ids'
 import { artistReleaseKind } from '@shared/music-releases'
 import type { LibraryTrack } from '@shared/types/library'
 import type { MusicAlbumDetails, MusicArtistDetails, MusicArtistLink } from '@shared/types/metadata'
@@ -174,6 +175,7 @@ function AlbumActions({
   const player = useMusicPlayer()
   const library = useLibrary()
   const { requestItem, pending, refusalFor } = useRequestComposer()
+  const releaseGroupId = musicBrainzId(album.externalIds, 'release-group')
   const albumMark = { mediaKey: album.mediaKey, kind: 'music' as const }
   const editionMark = { mediaKey: albumKey, kind: 'music' as const }
   const markedEdition = library.getResourceStatus(editionMark) !== 'none'
@@ -258,10 +260,10 @@ function AlbumActions({
                 {t('musicShuffle')}
               </DropdownMenuItem>
             ) : null}
-            {album.musicbrainzReleaseGroup ? (
+            {releaseGroupId ? (
               <DropdownMenuItem
                 className="gap-2.5 rounded-lg px-2.5 py-2 text-[14px]"
-                onClick={() => openExternal(`https://musicbrainz.org/release-group/${album.musicbrainzReleaseGroup}`)}
+                onClick={() => openExternal(`https://musicbrainz.org/release-group/${releaseGroupId}`)}
               >
                 <ExternalLink strokeWidth={1.8} />
                 {t('musicOpenMusicBrainz')}

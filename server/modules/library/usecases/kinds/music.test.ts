@@ -11,7 +11,11 @@ const ALBUM = `mb-${GROUP}`
 const SONG = 'am-01a27b53-b461-7caa-a89c-92572d2c3d23'
 const ALBUM_KEY = `airmeta:album:${ALBUM}`
 const SONG_KEY = `airmeta:song:${SONG}`
-const album = { albumId: ALBUM, idAliases: [], musicbrainzReleaseGroup: GROUP }
+const album = {
+  albumId: ALBUM,
+  idAliases: [],
+  externalIds: [{ source: 'musicbrainz', type: 'release-group', id: GROUP }],
+}
 
 function setup(catalogued: Record<string, string>) {
   const reads = { musicAlbum: vi.fn(), musicRecording: vi.fn() }
@@ -58,7 +62,7 @@ describe('reading an album MusicBrainz does not hold', () => {
     reads.musicAlbum.mockResolvedValue({
       albumId: 'am-01a27b53-b461-7116-80c0-6fa0d937f9f4',
       idAliases: [],
-      musicbrainzReleaseGroup: null,
+      externalIds: [],
       preferredRelease: null,
       releaseMbid: null,
       degraded: false,
@@ -141,14 +145,16 @@ describe('a song whose AirMeta id changes', () => {
     const kind = createMusicLibraryKind({ musicAlbum: vi.fn(), musicRecording: vi.fn() })
     const recording = 'a9cc7915-0f43-4d4b-9a3c-ec5f4f0a4f1e'
     const merged = '019ff41a-7da6-708f-8b05-44d4d0373685'
-    const song = { title: 'Lucky', durationMs: 2000, artists: [], album: null, musicbrainzRecording: null }
+    const song = { title: 'Lucky', durationMs: 2000, artists: [], album: null, externalIds: [] }
     const read = (idAliases: string[], musicbrainzRecording: string | null) =>
       ({
         song: {
           ...song,
           mediaKey: musicbrainzRecording ? `airmeta:song:${merged}` : SONG_KEY,
           idAliases,
-          musicbrainzRecording,
+          externalIds: musicbrainzRecording
+            ? [{ source: 'musicbrainz', type: 'recording', id: musicbrainzRecording }]
+            : [],
         },
       }) as never
 

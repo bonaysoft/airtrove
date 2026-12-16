@@ -2357,14 +2357,7 @@ function schemas() {
         resourceType: { type: 'string', enum: ['album', 'edition', 'song'] },
         title: { type: 'string' },
         artist: nullableString,
-        artists: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['id', 'name', 'joinPhrase'],
-            properties: { id: nullableString, name: { type: 'string' }, joinPhrase: { type: 'string' } },
-          },
-        },
+        artists: { type: 'array', items: { $ref: '#/components/schemas/MusicArtistCredit' } },
         coverArt: {
           type: 'object',
           required: ['frontUrl', 'frontThumbnailUrl', 'backUrl', 'backThumbnailUrl'],

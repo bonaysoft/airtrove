@@ -8,7 +8,7 @@ const id = '019ff41a-7da6-708f-8b05-44d4d0373687'
 const musicbrainzRecording = 'a9cc7915-87ce-4b87-a788-cf7551d30687'
 const song = {
   id,
-  musicbrainzRecording,
+  externalIds: [{ source: 'musicbrainz', type: 'recording', id: musicbrainzRecording }],
   title: '达拉崩吧',
   artists: [{ name: '咻咻满' }],
   durationMs: 242000,

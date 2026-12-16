@@ -1,6 +1,7 @@
 import { MetadataBusyError } from '@server/kernel/errors'
 import { musicSearch, type RecordingEvidence } from '@server/modules/metadata'
 import { namesWantedPerformance } from '@shared/indexer-search'
+import { musicBrainzId } from '@shared/music-external-ids'
 import { selectRecording } from '@tftt/airfin-core'
 import { PROVIDERS } from '../domain/item-keys'
 import { readTrackTitle } from '../domain/music-file'
@@ -69,6 +70,7 @@ function recordingPlacement(
   originalAlbum: string | undefined,
   durationMs: number | null,
 ): FilePlacement {
+  const recording = musicBrainzId(song.externalIds, 'recording')
   const duration = durationMs ?? song.durationMs
   return {
     collection: 'music',
@@ -76,9 +78,7 @@ function recordingPlacement(
     items: [
       {
         key: { type: 'Audio', provider: PROVIDERS.airmetaStandaloneSong, externalId: song.id },
-        ...(song.musicbrainzRecording
-          ? { externalIds: [{ provider: PROVIDERS.musicbrainzRecording, externalId: song.musicbrainzRecording }] }
-          : {}),
+        ...(recording ? { externalIds: [{ provider: PROVIDERS.musicbrainzRecording, externalId: recording }] } : {}),
         card: {
           title: song.title,
           ...(song.durationMs ? { runtimeTicks: song.durationMs * 10000 } : {}),

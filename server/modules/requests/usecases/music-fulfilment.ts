@@ -111,7 +111,7 @@ export async function fulfilAlbumFromSources(
               songKey: track.songKey,
               albumKey,
               albumTitle: album.title,
-              musicbrainzReleaseGroup: album.musicbrainzReleaseGroup,
+              albumExternalIds: album.externalIds,
               releaseMbid: album.releaseMbid,
               title: track.title,
               artists: albumArtists,

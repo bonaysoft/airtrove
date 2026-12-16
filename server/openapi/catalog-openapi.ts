@@ -361,6 +361,26 @@ export function catalogSchemas() {
       },
     },
     BookEditionCollection: list('BookEdition'),
+    MusicExternalIds: {
+      type: 'array',
+      description:
+        'Known identifiers from all sources, or [] when none are known. For source `musicbrainz`, type can be `artist`, `recording` or `release-group`.',
+      items: {
+        type: 'object',
+        required: ['source', 'type', 'id'],
+        properties: { source: string, type: string, id: string },
+      },
+    },
+    MusicArtistCredit: {
+      type: 'object',
+      required: ['id', 'name', 'joinPhrase'],
+      properties: {
+        id: { type: ['string', 'null'] },
+        name: string,
+        joinPhrase: string,
+        externalIds: ref('MusicExternalIds'),
+      },
+    },
     AlbumSummary: musicSummary('album'),
     AlbumEditionSummary: musicSummary('edition'),
     RecordingSummary: musicSummary('song'),
@@ -369,8 +389,9 @@ export function catalogSchemas() {
         ref('AlbumSummary'),
         {
           type: 'object',
-          required: ['aliases', 'preferredEdition', 'links'],
+          required: ['externalIds', 'aliases', 'preferredEdition', 'links'],
           properties: {
+            externalIds: ref('MusicExternalIds'),
             aliases: { type: 'array', items: ref('MusicAlias') },
             preferredEdition: { anyOf: [ref('AlbumEdition'), { type: 'null' }] },
             links,
@@ -383,9 +404,10 @@ export function catalogSchemas() {
         ref('AlbumEditionSummary'),
         {
           type: 'object',
-          required: ['albumMediaKey', 'aliases', 'formats', 'barcode', 'status', 'discs', 'links'],
+          required: ['albumMediaKey', 'externalIds', 'aliases', 'formats', 'barcode', 'status', 'discs', 'links'],
           properties: {
             albumMediaKey: string,
+            externalIds: ref('MusicExternalIds'),
             aliases: { type: 'array', items: ref('MusicAlias') },
             formats: strings,
             barcode: { type: ['string', 'null'] },
@@ -426,7 +448,7 @@ export function catalogSchemas() {
     AlbumEditionPage: paginated('AlbumEditionReference'),
     MusicTrack: {
       type: 'object',
-      required: ['position', 'number', 'title', 'lengthMs', 'musicbrainzRecording', 'songKey', 'isrcs'],
+      required: ['position', 'number', 'title', 'lengthMs', 'externalIds', 'songKey', 'isrcs'],
       properties: {
         position: { type: 'integer', minimum: 1 },
         number: { type: ['string', 'null'] },
@@ -445,18 +467,8 @@ export function catalogSchemas() {
             },
           },
         },
-        artists: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['id', 'name', 'joinPhrase'],
-            properties: { id: { type: ['string', 'null'] }, name: string, joinPhrase: string },
-          },
-        },
-        musicbrainzRecording: {
-          type: ['string', 'null'],
-          description: 'The MusicBrainz recording AirMeta links the song to, if any; not its identity.',
-        },
+        artists: { type: 'array', items: ref('MusicArtistCredit') },
+        externalIds: ref('MusicExternalIds'),
         songKey: { type: ['string', 'null'], description: '`airmeta:song:<id>`, the song this track plays.' },
         isrcs: strings,
         links,
@@ -548,6 +560,7 @@ export function catalogSchemas() {
       required: [
         'mediaKey',
         'id',
+        'externalIds',
         'name',
         'type',
         'country',
@@ -563,7 +576,7 @@ export function catalogSchemas() {
       properties: {
         mediaKey: string,
         id: { type: 'string', description: 'The AirMeta artist id.' },
-        musicbrainzArtist: { type: ['string', 'null'], description: 'The MusicBrainz artist AirMeta links, if any.' },
+        externalIds: ref('MusicExternalIds'),
         name: string,
         type: { type: ['string', 'null'] },
         country: { type: ['string', 'null'] },
@@ -658,18 +671,22 @@ export function catalogSchemas() {
     },
     Recording: {
       type: 'object',
-      required: ['mediaKey', 'title', 'artists', 'durationMs', 'isrcs', 'albumEditions', 'album', 'links'],
+      required: [
+        'mediaKey',
+        'externalIds',
+        'title',
+        'artists',
+        'durationMs',
+        'isrcs',
+        'albumEditions',
+        'album',
+        'links',
+      ],
       properties: {
         mediaKey: string,
+        externalIds: ref('MusicExternalIds'),
         title: string,
-        artists: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['id', 'name', 'joinPhrase'],
-            properties: { id: { type: ['string', 'null'] }, name: string, joinPhrase: string },
-          },
-        },
+        artists: { type: 'array', items: ref('MusicArtistCredit') },
         durationMs: { type: ['integer', 'null'], minimum: 0 },
         isrcs: strings,
         links,

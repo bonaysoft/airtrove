@@ -7,7 +7,8 @@ import {
 import { creditNames, resolveMusicLanguage } from '@server/modules/metadata'
 import { namesWantedPerformance } from '@shared/indexer-search'
 import { airMetaIdOf, airMetaKey } from '@shared/media-key'
-import type { MusicAlbumDetails, MusicRecordingDetails } from '@shared/types/metadata'
+import { musicBrainzId } from '@shared/music-external-ids'
+import type { MusicAlbumDetails, MusicExternalId, MusicRecordingDetails } from '@shared/types/metadata'
 import { normalizeMatchName } from '@tftt/airfin-core'
 import { alignAlbumTracks } from '../../domain/album-edition'
 import { albumKey, albumTrackKey, artistKey, type ExternalId, PROVIDERS, songItemKey } from '../../domain/item-keys'
@@ -28,11 +29,11 @@ const TICKS_PER_MS = 10_000
 export interface CatalogAlbum {
   albumId: string
   idAliases: string[]
-  musicbrainzReleaseGroup: string | null
+  externalIds: MusicExternalId[]
   title: string
   artist: string | null
   artistId: string | null
-  musicbrainzArtist?: string | null
+  artistExternalIds?: MusicExternalId[]
   releaseYear: string | null
   coverUrl: string | null
   genres: string[]
@@ -260,15 +261,14 @@ async function describeSong(
 ): Promise<string> {
   const songKey = song.mediaKey
   const id = airMetaIdOf(songKey, 'song') as string
+  const recording = musicBrainzId(song.externalIds, 'recording')
   if (!song.album) {
     const ids = await deps.libraryCatalog.describe({
       collection: 'music',
       items: [
         {
           key: songItemKey(id),
-          externalIds: song.musicbrainzRecording
-            ? [{ provider: PROVIDERS.musicbrainzRecording, externalId: song.musicbrainzRecording }]
-            : [],
+          externalIds: recording ? [{ provider: PROVIDERS.musicbrainzRecording, externalId: recording }] : [],
           aliases: song.idAliases.map((alias) => songItemKey(alias) as ExternalId),
           card: {
             title: song.title,
@@ -287,7 +287,7 @@ async function describeSong(
     trackNumber: null,
     title: song.title,
     songKey,
-    musicbrainzRecording: song.musicbrainzRecording,
+    externalIds: song.externalIds,
     durationMs: song.durationMs,
   }
   const ids = await deps.libraryCatalog.describe({ collection: 'music', ...albumPlacement(album, placed) })
@@ -296,7 +296,7 @@ async function describeSong(
 
 function albumPlacement(
   album: CatalogAlbum,
-  placed: Pick<AlbumTrack, 'discNumber' | 'title' | 'songKey' | 'musicbrainzRecording' | 'durationMs'> & {
+  placed: Pick<AlbumTrack, 'discNumber' | 'title' | 'songKey' | 'externalIds' | 'durationMs'> & {
     trackNumber: number | null
   },
 ): Pick<FilePlacement, 'items' | 'siblings'> {
@@ -310,10 +310,10 @@ function albumPlacement(
 }
 
 function albumNodes(album: CatalogAlbum): CatalogNode[] {
+  const group = musicBrainzId(album.externalIds, 'release-group')
+  const artist = musicBrainzId(album.artistExternalIds, 'artist')
   const externalIds: ExternalId[] = [
-    ...(album.musicbrainzReleaseGroup
-      ? [{ provider: PROVIDERS.musicbrainzReleaseGroup, externalId: album.musicbrainzReleaseGroup }]
-      : []),
+    ...(group ? [{ provider: PROVIDERS.musicbrainzReleaseGroup, externalId: group }] : []),
     ...(album.releaseMbid ? [{ provider: PROVIDERS.musicbrainzRelease, externalId: album.releaseMbid }] : []),
   ]
   const albumNode: CatalogNode = {
@@ -339,9 +339,7 @@ function albumNodes(album: CatalogAlbum): CatalogNode[] {
       ? [
           {
             key: artistKey(album.artistId),
-            ...(album.musicbrainzArtist
-              ? { externalIds: [{ provider: PROVIDERS.musicbrainzArtist, externalId: album.musicbrainzArtist }] }
-              : {}),
+            ...(artist ? { externalIds: [{ provider: PROVIDERS.musicbrainzArtist, externalId: artist }] } : {}),
             card: { title: album.artist ?? album.artistId },
           },
         ]
@@ -352,16 +350,15 @@ function albumNodes(album: CatalogAlbum): CatalogNode[] {
 
 function trackNode(
   album: CatalogAlbum,
-  track: Pick<AlbumTrack, 'discNumber' | 'title' | 'songKey' | 'musicbrainzRecording' | 'durationMs'> & {
+  track: Pick<AlbumTrack, 'discNumber' | 'title' | 'songKey' | 'externalIds' | 'durationMs'> & {
     trackNumber: number | null
   },
 ): CatalogNode {
+  const recording = musicBrainzId(track.externalIds, 'recording')
   const song = track.songKey ? airMetaIdOf(track.songKey, 'song') : null
   const externalIds: ExternalId[] = [
     ...(song ? [{ provider: PROVIDERS.airmetaSong, externalId: song }] : []),
-    ...(track.musicbrainzRecording
-      ? [{ provider: PROVIDERS.musicbrainzRecording, externalId: track.musicbrainzRecording }]
-      : []),
+    ...(recording ? [{ provider: PROVIDERS.musicbrainzRecording, externalId: recording }] : []),
   ]
   return {
     key: albumTrackKey(album.albumId, track.discNumber, track.trackNumber ?? track.title),
@@ -394,7 +391,7 @@ async function readAlbum(
     ? {
         albumId: airMetaIdOf(record.albumKey, 'album') ?? '',
         idAliases: [],
-        musicbrainzReleaseGroup: null,
+        externalIds: [],
         title: record.title,
         artist: record.artist,
         artistId: record.artistKey ? airMetaIdOf(record.artistKey, 'artist') : null,
@@ -412,18 +409,20 @@ async function readAlbum(
     throw new ResourceUpstreamError('Album details refer to a different album.')
   if (details.degraded && details.media.every((medium) => medium.tracks.length === 0))
     throw new MetadataIncompleteError('Complete album details are unavailable.')
-  if (!details.preferredRelease && details.musicbrainzReleaseGroup) {
+  const group = musicBrainzId(details.externalIds, 'release-group')
+  if (!details.preferredRelease && group) {
     if (!read && known) return known
     throw new ResourceUpstreamError('Complete album details are unavailable.')
   }
+  const artist = details.artists.find((artist) => artist.id)
   return {
     albumId: details.albumId,
     idAliases: details.idAliases,
-    musicbrainzReleaseGroup: details.musicbrainzReleaseGroup,
+    externalIds: details.externalIds,
     title: details.title,
     artist: details.artist,
-    artistId: details.artists.find((artist) => artist.id)?.id ?? null,
-    musicbrainzArtist: details.artists.find((artist) => artist.id)?.musicbrainzArtist ?? null,
+    artistId: artist?.id ?? null,
+    artistExternalIds: artist?.externalIds,
     releaseYear: details.releaseYear,
     coverUrl: completeAlbumCover(details) ?? null,
     genres: details.genres ?? [],
@@ -436,7 +435,7 @@ async function readAlbum(
           names: track.names?.map(({ value }) => value),
           artists: track.artists?.map(({ name }) => name),
           songKey: track.songKey,
-          musicbrainzRecording: track.musicbrainzRecording,
+          externalIds: track.externalIds,
           durationMs: track.lengthMs,
         }),
       ),

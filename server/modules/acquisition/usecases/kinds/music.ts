@@ -3,6 +3,7 @@ import { isAlbumKey, type MusicLibraryKind } from '@server/modules/library'
 import { creditNames, readMusicAlbum } from '@server/modules/metadata'
 import { isValidDownloadSubdirectory } from '@shared/download-metadata'
 import type { ReleaseSubject } from '@shared/fulfilment-rules'
+import { musicBrainzId } from '@shared/music-external-ids'
 import { otherNameQueries, writtenVariants } from '@shared/release-names'
 import type { MusicAlbumDetails } from '@shared/types/metadata'
 import { baseName, contentTypeForExtension, extensionOf } from '../archive'
@@ -55,7 +56,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
       const album = await readMusicAlbum(deps, albumKey).catch(() => null)
       if (
         !album ||
-        (!album.preferredRelease && album.musicbrainzReleaseGroup) ||
+        (!album.preferredRelease && musicBrainzId(album.externalIds, 'release-group')) ||
         album.degraded ||
         !album.title.trim() ||
         !album.artist?.trim() ||

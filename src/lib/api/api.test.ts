@@ -85,7 +85,7 @@ describe('resource api client', () => {
     const common = {
       albumId: albumKey.split(':')[2] as string,
       idAliases: [],
-      musicbrainzReleaseGroup: '12345678-1234-4234-8234-123456789abc',
+      externalIds: [{ source: 'musicbrainz', type: 'release-group', id: '12345678-1234-4234-8234-123456789abc' }],
       artist: null,
       artists: [],
       firstReleaseDate: '2020',
@@ -120,7 +120,7 @@ describe('resource api client', () => {
               number: '1',
               title: 'Track',
               lengthMs: 123,
-              musicbrainzRecording: null,
+              externalIds: [],
               songKey: null,
               isrcs: [],
             },

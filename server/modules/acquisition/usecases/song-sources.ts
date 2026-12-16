@@ -3,6 +3,7 @@ import { DEFAULT_METADATA_RETRY_AFTER_SECONDS, MetadataBusyError, MetadataPendin
 import { identifySong, identifySourceSong, type SongRecord } from '@server/modules/library'
 import type { RecordingPlatformTracks } from '@server/modules/metadata'
 import { airMetaIdOf, buildMediaKey } from '@shared/media-key'
+import { musicBrainzId } from '@shared/music-external-ids'
 import { type DownloadRecord, isMusicSourceBusy, MusicResourceUnavailableError, type WantedSong } from '../ports'
 import type { Deps } from './deps'
 import { downloadableSong, startSourceSongDownload } from './music-downloads'
@@ -114,7 +115,7 @@ export async function startSongFromSources(
 }
 
 function candidatesOf(song: WantedSong, answer: RecordingPlatformTracks[string] | undefined) {
-  const group = song.musicbrainzReleaseGroup
+  const group = musicBrainzId(song.albumExternalIds, 'release-group')
   const rank = (id: string) => {
     const edition = answer?.editions?.[id]
     if (song.releaseMbid && edition?.releaseMbid === song.releaseMbid) return 0

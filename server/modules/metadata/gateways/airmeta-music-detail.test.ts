@@ -62,7 +62,7 @@ describe('AirMeta music detail', () => {
       mediaKey: `airmeta:album:${canonical}`,
       albumId: canonical,
       idAliases: [id],
-      musicbrainzReleaseGroup: other,
+      externalIds: [{ source: 'musicbrainz', type: 'release-group', id: other }],
       releaseYear: '2000',
       aliases: [{ name: 'Album (Deluxe)', locale: null, primary: false, type: 'Release group name' }],
       disambiguation: 'debut',
@@ -76,11 +76,18 @@ describe('AirMeta music detail', () => {
           tracks: [
             expect.objectContaining({
               names: [{ value: '歌曲' }],
-              artists: [{ id, musicbrainzArtist: mbid, name: 'Artist', joinPhrase: '' }],
-              musicbrainzRecording: mbid,
+              artists: [
+                {
+                  id,
+                  externalIds: [{ source: 'musicbrainz', type: 'artist', id: mbid }],
+                  name: 'Artist',
+                  joinPhrase: '',
+                },
+              ],
+              externalIds: [{ source: 'musicbrainz', type: 'recording', id: mbid }],
               songKey: `airmeta:song:${id}`,
             }),
-            expect.objectContaining({ musicbrainzRecording: null, songKey: null }),
+            expect.objectContaining({ externalIds: [], songKey: null }),
           ],
         },
         { position: 2, trackCount: 1, tracks: [expect.objectContaining({ songKey: `airmeta:song:${canonical}` })] },
@@ -116,11 +123,11 @@ describe('AirMeta music detail', () => {
     })
     await expect(provider.album(id)).resolves.toMatchObject({
       degraded: true,
-      musicbrainzReleaseGroup: null,
+      externalIds: [],
       preferredRelease: null,
       media: [],
     })
-    await expect(provider.recording(id)).resolves.toMatchObject({ album: null, musicbrainzRecording: null })
+    await expect(provider.recording(id)).resolves.toMatchObject({ album: null, externalIds: [] })
   })
 
   it('shows a song without its album while AirMeta has not given the album an id', async () => {
@@ -151,7 +158,7 @@ describe('AirMeta music detail', () => {
     await expect(provider.recording(id)).resolves.toMatchObject({
       mediaKey: `airmeta:song:${canonical}`,
       idAliases: [id],
-      musicbrainzRecording: mbid,
+      externalIds: [{ source: 'musicbrainz', type: 'recording', id: mbid }],
       artists: [{ id }],
       durationMs: 1234,
       album: {
@@ -191,7 +198,7 @@ describe('AirMeta music detail', () => {
       id: canonical,
       mediaKey: `airmeta:artist:${canonical}`,
       idAliases: [id],
-      musicbrainzArtist: other,
+      externalIds: [{ source: 'musicbrainz', type: 'artist', id: other }],
       requestedId: id,
       beginYear: '1990',
       endYear: null,
@@ -315,7 +322,7 @@ it('reads one release by its own identifier and preserves its track numbering an
   await expect(provider.album(mbid, true)).resolves.toMatchObject({
     mediaKey: `musicbrainz:release:${mbid}`,
     albumId: canonical,
-    musicbrainzReleaseGroup: other,
+    externalIds: [{ source: 'musicbrainz', type: 'release-group', id: other }],
     media: [{ tracks: [{ number: 'A1', isrcs: ['ABC'], songKey: `airmeta:song:mb-${other}` }] }],
   })
   expect(fetch).toHaveBeenCalledExactlyOnceWith(new URL(`/api/music/releases/${mbid}`, root), expect.any(Object))

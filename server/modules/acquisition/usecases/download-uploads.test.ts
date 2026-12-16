@@ -476,7 +476,7 @@ describe('download upload usecases', () => {
     releaseYear: '1997',
     albumId: 'mb-b1392450-e666-3926-a536-22c65f834433',
     idAliases: [],
-    musicbrainzReleaseGroup: 'b1392450-e666-3926-a536-22c65f834433',
+    externalIds: [{ source: 'musicbrainz', type: 'release-group', id: 'b1392450-e666-3926-a536-22c65f834433' }],
     preferredRelease: { mbid: '0b6b4ba0-d36f-47bd-b4ea-6a5b91842d29' },
     coverArt: { frontUrl: null, frontThumbnailUrl: null },
     media: [
@@ -708,7 +708,7 @@ describe('download upload usecases', () => {
       artist: '周杰伦',
       releaseYear: '2003',
       albumId: 'am-01a27b62-3357-7afc-a8f4-40381b5ded59',
-      musicbrainzReleaseGroup: null,
+      externalIds: [],
       preferredRelease: null,
       media: [
         { position: 1, tracks: [{ position: 1, title: '以父之名', songKey: null }] },

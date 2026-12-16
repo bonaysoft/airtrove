@@ -1,4 +1,5 @@
 import { airMetaIdOf, airMetaKey, editionKey } from '@shared/media-key'
+import { withMusicBrainzId } from '@shared/music-external-ids'
 import type { MusicMedium, MusicReleaseSummary } from '@shared/types/metadata'
 import { z } from 'zod'
 import { type MusicDetailProvider, type MusicProvider, MusicProviderError } from '../ports'
@@ -16,7 +17,16 @@ const credit = z.object({
   names: catalogNames,
   joinPhrase: z.string(),
 })
-const identity = z.object({ id: z.string(), aliases: z.array(z.string()) })
+const identity = z.object({
+  id: z.string(),
+  aliases: z.array(z.string()),
+  externalIds: z.array(z.object({ source: z.string(), type: z.string(), id: z.string() })).optional(),
+})
+
+function artistCredit({ airmetaId, mbid, ...artist }: z.infer<typeof credit>) {
+  return { id: airmetaId, externalIds: withMusicBrainzId('artist', mbid), ...artist }
+}
+
 const edition = z.object({
   mbid: z.string(),
   title: z.string(),
@@ -220,13 +230,9 @@ export function createAirMetaMusicDetail(
           number: track.number ?? null,
           title: track.title,
           names: track.names,
-          artists: track.artists?.map(({ airmetaId, mbid, ...artist }) => ({
-            id: airmetaId,
-            musicbrainzArtist: mbid ?? null,
-            ...artist,
-          })),
+          artists: track.artists?.map(artistCredit),
           lengthMs: track.length,
-          musicbrainzRecording: track.recording,
+          externalIds: withMusicBrainzId('recording', track.recording),
           songKey: track.airmetaId ? airMetaKey('song', track.airmetaId) : null,
           isrcs: track.isrcs ?? [],
         })
@@ -239,15 +245,11 @@ export function createAirMetaMusicDetail(
         detailMediaKey: mediaKey,
         albumId: value.airmetaId,
         idAliases: value.identity.aliases,
-        musicbrainzReleaseGroup: value.releaseGroup,
+        externalIds: withMusicBrainzId('release-group', value.releaseGroup, value.identity.externalIds),
         title: value.title,
         names: value.names,
         artist: value.artist,
-        artists: value.artists.map(({ airmetaId, mbid, ...artist }) => ({
-          id: airmetaId,
-          musicbrainzArtist: mbid ?? null,
-          ...artist,
-        })),
+        artists: value.artists.map(artistCredit),
         firstReleaseDate: value.firstReleaseDate,
         releaseYear: value.firstReleaseDate?.slice(0, 4) ?? null,
         releaseDate: preferred?.date ?? null,
@@ -272,13 +274,9 @@ export function createAirMetaMusicDetail(
       return {
         mediaKey: airMetaKey('song', value.airmetaId),
         idAliases: value.identity.aliases,
-        musicbrainzRecording: value.recording,
+        externalIds: withMusicBrainzId('recording', value.recording, value.identity.externalIds),
         title: value.title,
-        artists: value.artists.map(({ airmetaId, mbid, ...artist }) => ({
-          id: airmetaId,
-          musicbrainzArtist: mbid ?? null,
-          ...artist,
-        })),
+        artists: value.artists.map(artistCredit),
         durationMs: value.length,
         isrcs: value.isrcs,
         disambiguation: value.disambiguation ?? null,
@@ -308,7 +306,7 @@ export function createAirMetaMusicDetail(
         ...facts,
         id: airmetaId,
         idAliases: identity.aliases,
-        musicbrainzArtist: mbid,
+        externalIds: withMusicBrainzId('artist', mbid, identity.externalIds),
         members: link(members),
         groups: link(groups),
         sourceLinks: links,

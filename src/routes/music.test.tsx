@@ -74,7 +74,11 @@ function catalogAlbum(id: string, title: string, tracks: Array<[string, string |
     resourceType: 'edition',
     albumId: id,
     idAliases: [],
-    musicbrainzReleaseGroup: groupMbid,
+    externalIds: [
+      { source: 'deezer', type: 'release-group', id: '123' },
+      { source: 'musicbrainz', type: 'artist', id: RADIOHEAD_MBID },
+      { source: 'musicbrainz', type: 'release-group', id: groupMbid },
+    ],
     title,
     artist: 'Radiohead',
     artists: [{ id: RADIOHEAD_ID, name: 'Radiohead', joinPhrase: '' }],
@@ -102,7 +106,7 @@ function catalogAlbum(id: string, title: string, tracks: Array<[string, string |
           number: String(index + 1),
           title: name,
           lengthMs: 200000 + index + 1,
-          musicbrainzRecording: song?.startsWith('mb-') ? song.slice(3) : null,
+          externalIds: song?.startsWith('mb-') ? [{ source: 'musicbrainz', type: 'recording', id: song.slice(3) }] : [],
           songKey: song ? `airmeta:song:${isAirMetaId(song) ? song : `am-${song}`}` : null,
           isrcs: [],
         })),
@@ -233,6 +237,7 @@ function serveLibrary() {
     http.get('/api/catalog/artists/:key', () =>
       HttpResponse.json({
         mediaKey: RADIOHEAD,
+        externalIds: [{ source: 'musicbrainz', type: 'artist', id: RADIOHEAD_MBID }],
         id: RADIOHEAD_ID,
         name: 'Radiohead',
         type: 'Group',
@@ -624,6 +629,7 @@ describe('Music', () => {
         HttpResponse.json({
           mediaKey: `airmeta:artist:${THOM_ID}`,
           id: THOM_ID,
+          externalIds: [],
           name: 'Thom Yorke',
           type: 'Person',
           country: null,
@@ -661,6 +667,7 @@ describe('Music', () => {
         HttpResponse.json({
           mediaKey: `airmeta:artist:${THOM_ID}`,
           id: THOM_ID,
+          externalIds: [],
           name: 'Thom Yorke',
           type: 'Person',
           country: 'GB',
@@ -1361,7 +1368,11 @@ describe('Music addresses', () => {
         return HttpResponse.json({
           mediaKey: key,
           idAliases: [],
-          musicbrainzRecording: key === paranoidKey ? PARANOID_MBID : null,
+          externalIds: [
+            { source: 'spotify', type: 'recording', id: SPOTIFY_ID },
+            { source: 'musicbrainz', type: 'release-group', id: OK_MBID },
+            ...(key === paranoidKey ? [{ source: 'musicbrainz', type: 'recording', id: PARANOID_MBID }] : []),
+          ],
           title: key === paranoidKey ? 'Paranoid Android' : 'Lucky',
           artists: [{ id: RADIOHEAD_ID, name: 'Radiohead', joinPhrase: '' }],
           durationMs: key === paranoidKey ? 387000 : 259000,
@@ -1512,14 +1523,26 @@ describe('Music addresses', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Radiohead' })).toBeInTheDocument()
   })
 
-  it('opens the recording on MusicBrainz by its provider id [spec: music/discover/one-address]', async () => {
+  it.each([
+    [`/music/songs/${PARANOID}`, `recording/${PARANOID_MBID}`],
+    [`/music/albums/${OK}`, `release-group/${OK_MBID}`],
+  ])('opens the matching MusicBrainz link for %s [spec: music/discover/external-ids]', async (path, target) => {
     serveLibrary()
     serveSongs()
     const open = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    renderApp(`/music/songs/${PARANOID}`, { role: 'user' })
+    renderApp(path, { role: 'user' })
     fireEvent.click(await screen.findByRole('button', { name: 'More' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Open on MusicBrainz' }))
-    expect(open.mock.contexts[0]).toHaveAttribute('href', `https://musicbrainz.org/recording/${PARANOID_MBID}`)
+    expect(open.mock.contexts[0]).toHaveAttribute('href', `https://musicbrainz.org/${target}`)
+  })
+
+  it('hides MusicBrainz when only the source or type matches [spec: music/discover/external-ids]', async () => {
+    serveLibrary()
+    serveSongs()
+    renderApp(`/music/songs/${LUCKY}`, { role: 'user' })
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+    expect(await screen.findByRole('menuitem', { name: 'Go to album' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Open on MusicBrainz' })).not.toBeInTheDocument()
   })
 
   it('moves an old MusicBrainz address to its AirMeta id [spec: music/discover/one-address]', async () => {
@@ -1548,7 +1571,7 @@ describe('Music addresses', () => {
         HttpResponse.json({
           mediaKey: paranoidKey,
           idAliases: [MERGED],
-          musicbrainzRecording: PARANOID_MBID,
+          externalIds: [{ source: 'musicbrainz', type: 'recording', id: PARANOID_MBID }],
           title: 'Paranoid Android',
           artists: [{ id: RADIOHEAD_ID, name: 'Radiohead', joinPhrase: '' }],
           durationMs: 387000,

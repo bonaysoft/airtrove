@@ -482,7 +482,7 @@ describe('recording identity evidence', () => {
     })
     expect(rows.map((c) => c.id)).toEqual(['mb-1', 'mb-2'])
     expect(rows[1]).toMatchObject({
-      musicbrainzRecording: '2',
+      externalIds: [{ source: 'musicbrainz', type: 'recording', id: '2' }],
       names: ['Alias'],
       artists: [{ name: 'A', names: ['Another'] }],
       durationMs: 200000,

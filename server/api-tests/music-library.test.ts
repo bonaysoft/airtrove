@@ -303,6 +303,49 @@ async function read<T>(cookie: string, path: string): Promise<T> {
 }
 
 describe('music library', { timeout: 30_000 }, () => {
+  it('groups provider ids by entity without changing the catalog address [spec: music/discover/external-ids]', async () => {
+    const { cookie } = await signIn('music-external-ids', 'user')
+    const artist = { id: ARTIST_ID, name: 'Radiohead' }
+    const group = { source: 'musicbrainz', type: 'release-group', id: RELEASE_GROUP }
+    const platform = { source: 'netease', type: 'album', id: '1234' }
+    const recording = { source: 'musicbrainz', type: 'recording', id: PARANOID_RECORDING }
+    const credit = { source: 'musicbrainz', type: 'artist', id: ARTIST }
+    const song = '019ff41a-7da6-708f-8b05-44d4d0373686'
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input))
+      if (pathname === `/api/music/albums/${ALBUM_ID}`)
+        return Response.json({
+          ...composedAlbum,
+          identity: { ...identity(ALBUM_ID), externalIds: [platform, group] },
+        })
+      if (pathname === `/api/music/artists/${ARTIST_ID}`) return Response.json(artistAnswer(ARTIST_ID, artist.name))
+      if (pathname === `/api/music/artists/${ARTIST_ID}/albums`)
+        return Response.json({
+          requestedId: ARTIST_ID,
+          artist: { airmetaId: ARTIST_ID, name: artist.name, imageUrl: null, deezerId: null },
+          items: [],
+        })
+      if (pathname === `/api/music/recordings/${song}`)
+        return Response.json(songAnswer({ id: song, title: 'Unmatched', artist }))
+      return new Response(null, { status: 404 })
+    })
+    const album = await read(cookie, `/api/catalog/albums/${ALBUM_KEY}`)
+    expect(album).toMatchObject({
+      mediaKey: ALBUM_KEY,
+      externalIds: [group, platform],
+      artists: [{ externalIds: [credit] }],
+      preferredEdition: {
+        externalIds: [group, platform],
+        discs: [{ tracks: expect.arrayContaining([expect.objectContaining({ externalIds: [recording] })]) }],
+      },
+    })
+    const musician = await read(cookie, `/api/catalog/artists/airmeta:artist:${ARTIST_ID}`)
+    expect(musician).toMatchObject({ id: ARTIST_ID, externalIds: [credit] })
+    const track = await read(cookie, `/api/catalog/recordings/airmeta:song:${song}`)
+    expect(track).toMatchObject({ mediaKey: `airmeta:song:${song}`, externalIds: [], artists: [{ externalIds: [] }] })
+    expect(JSON.stringify([album, musician, track])).not.toMatch(/"musicbrainz\w*":/)
+  })
+
   it('requests the same track through its old link and its AirMeta id [spec: music/discover/airmeta-identity]', async () => {
     const { cookie } = await signIn('song-alias', 'user')
     const song = '019ff41a-7da6-708f-8b05-44d4d0373681'
@@ -336,7 +379,7 @@ describe('music library', { timeout: 30_000 }, () => {
     for (const key of [PARANOID_KEY, mediaKey]) {
       expect(await read(cookie, `/api/catalog/recordings/${encodeURIComponent(key)}`)).toMatchObject({
         mediaKey,
-        musicbrainzRecording: PARANOID_RECORDING,
+        externalIds: [{ source: 'musicbrainz', type: 'recording', id: PARANOID_RECORDING }],
         idAliases: [PARANOID_SONG],
       })
     }

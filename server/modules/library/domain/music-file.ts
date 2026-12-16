@@ -1,4 +1,5 @@
 import { matchTrackName } from '@shared/music-names'
+import type { MusicExternalId } from '@shared/types/metadata'
 import { extensionOf, fileNameOf, stemOf } from './scan-path'
 
 const AUDIO_EXTENSIONS = new Set(['flac', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wav', 'alac', 'ape', 'wv', 'dsf'])
@@ -10,7 +11,7 @@ export interface AlbumTrack {
   trackNumber: number
   title: string
   songKey: string | null
-  musicbrainzRecording?: string | null
+  externalIds?: MusicExternalId[]
   durationMs: number | null
 }
 

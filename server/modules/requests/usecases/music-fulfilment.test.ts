@@ -147,7 +147,7 @@ async function fixture(
       })),
       album: vi.fn(async () => ({
         albumId: `mb-${RG}`,
-        musicbrainzReleaseGroup: RG,
+        externalIds: [{ source: 'musicbrainz', type: 'release-group', id: RG }],
         releaseMbid: null,
         artists: [{ id: null, name: 'Radiohead', joinPhrase: '' }],
         media: [
@@ -162,7 +162,7 @@ async function fixture(
                 number: '1',
                 title: 'Paranoid Android',
                 lengthMs: 383_500,
-                musicbrainzRecording: REC,
+                externalIds: [{ source: 'musicbrainz', type: 'recording', id: REC }],
                 songKey: `airmeta:song:mb-${REC}`,
                 isrcs: [],
               },
@@ -171,7 +171,7 @@ async function fixture(
                 number: '2',
                 title: 'Airbag',
                 lengthMs: 284_000,
-                musicbrainzRecording: REC2,
+                externalIds: [{ source: 'musicbrainz', type: 'recording', id: REC2 }],
                 songKey: `airmeta:song:mb-${REC2}`,
                 isrcs: [],
               },
@@ -441,7 +441,7 @@ it('prefers a confirmed track from the requested MusicBrainz edition of the AirM
     {
       songKey: `airmeta:song:mb-${REC}`,
       albumKey: `airmeta:album:mb-${RG}`,
-      musicbrainzReleaseGroup: RG,
+      albumExternalIds: [{ source: 'musicbrainz', type: 'release-group', id: RG }],
       releaseMbid: REC2,
       title: 'Paranoid Android',
       artists: ['Radiohead'],

@@ -1,3 +1,4 @@
+import { musicBrainzId } from '@shared/music-external-ids'
 import type { MusicArtistCredit } from '@shared/types/metadata'
 import { Disc3, Download, Ellipsis, ExternalLink, Play } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -39,6 +40,7 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
       </>
     )
   }
+  const recordingId = musicBrainzId(song.externalIds, 'recording')
   const album = song.album
   const coverUrl = album ? (album.coverArt.frontUrl ?? album.coverArt.frontThumbnailUrl) : null
   const durationMs = song.durationMs ?? held?.durationMs ?? null
@@ -112,7 +114,7 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
           </div>
           <div className="mt-6 flex items-start gap-3">
             {primary}
-            {album || song.musicbrainzRecording ? (
+            {album || recordingId ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
@@ -131,10 +133,10 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
                       {t('musicGoToAlbum')}
                     </DropdownMenuItem>
                   ) : null}
-                  {song.musicbrainzRecording ? (
+                  {recordingId ? (
                     <DropdownMenuItem
                       className="gap-2.5 rounded-lg px-2.5 py-2 text-[14px]"
-                      onClick={() => openExternal(`https://musicbrainz.org/recording/${song.musicbrainzRecording}`)}
+                      onClick={() => openExternal(`https://musicbrainz.org/recording/${recordingId}`)}
                     >
                       <ExternalLink strokeWidth={1.8} />
                       {t('musicOpenMusicBrainz')}

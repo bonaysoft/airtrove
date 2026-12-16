@@ -12,6 +12,7 @@ import type {
   MusicChartItem,
   MusicCoverArt,
   MusicDiscoveryRange,
+  MusicExternalId,
   MusicIdSource,
   MusicIdType,
   MusicMedium,
@@ -97,7 +98,7 @@ export interface CatalogAlbumEdition extends MusicAlbumSearchItem {
   relatedAlbums?: MusicArtistDetails['albums']
   resourceType: 'edition'
   idAliases: string[]
-  musicbrainzReleaseGroup: string | null
+  externalIds: MusicExternalId[]
   albumMediaKey: string
   aliases: MusicAlias[]
   formats: string[]
@@ -112,7 +113,7 @@ export interface CatalogAlbum extends MusicAlbumSearchItem {
   relatedAlbums?: MusicArtistDetails['albums']
   resourceType: 'album'
   idAliases: string[]
-  musicbrainzReleaseGroup: string | null
+  externalIds: MusicExternalId[]
   aliases: MusicAlias[]
   preferredEdition: CatalogAlbumEdition | null
   links: Record<string, string>

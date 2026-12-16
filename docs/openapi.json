@@ -30732,6 +30732,54 @@
           }
         }
       },
+      "MusicExternalIds": {
+        "type": "array",
+        "description": "Known identifiers from all sources, or [] when none are known. For source `musicbrainz`, type can be `artist`, `recording` or `release-group`.",
+        "items": {
+          "type": "object",
+          "required": [
+            "source",
+            "type",
+            "id"
+          ],
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "MusicArtistCredit": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "joinPhrase"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "joinPhrase": {
+            "type": "string"
+          },
+          "externalIds": {
+            "$ref": "#/components/schemas/MusicExternalIds"
+          }
+        }
+      },
       "AlbumSummary": {
         "allOf": [
           {
@@ -30809,11 +30857,15 @@
           {
             "type": "object",
             "required": [
+              "externalIds",
               "aliases",
               "preferredEdition",
               "links"
             ],
             "properties": {
+              "externalIds": {
+                "$ref": "#/components/schemas/MusicExternalIds"
+              },
               "aliases": {
                 "type": "array",
                 "items": {
@@ -30850,6 +30902,7 @@
             "type": "object",
             "required": [
               "albumMediaKey",
+              "externalIds",
               "aliases",
               "formats",
               "barcode",
@@ -30860,6 +30913,9 @@
             "properties": {
               "albumMediaKey": {
                 "type": "string"
+              },
+              "externalIds": {
+                "$ref": "#/components/schemas/MusicExternalIds"
               },
               "aliases": {
                 "type": "array",
@@ -31092,7 +31148,7 @@
           "number",
           "title",
           "lengthMs",
-          "musicbrainzRecording",
+          "externalIds",
           "songKey",
           "isrcs"
         ],
@@ -31149,34 +31205,11 @@
           "artists": {
             "type": "array",
             "items": {
-              "type": "object",
-              "required": [
-                "id",
-                "name",
-                "joinPhrase"
-              ],
-              "properties": {
-                "id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "name": {
-                  "type": "string"
-                },
-                "joinPhrase": {
-                  "type": "string"
-                }
-              }
+              "$ref": "#/components/schemas/MusicArtistCredit"
             }
           },
-          "musicbrainzRecording": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The MusicBrainz recording AirMeta links the song to, if any; not its identity."
+          "externalIds": {
+            "$ref": "#/components/schemas/MusicExternalIds"
           },
           "songKey": {
             "type": [
@@ -31595,6 +31628,7 @@
         "required": [
           "mediaKey",
           "id",
+          "externalIds",
           "name",
           "type",
           "country",
@@ -31615,12 +31649,8 @@
             "type": "string",
             "description": "The AirMeta artist id."
           },
-          "musicbrainzArtist": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The MusicBrainz artist AirMeta links, if any."
+          "externalIds": {
+            "$ref": "#/components/schemas/MusicExternalIds"
           },
           "name": {
             "type": "string"
@@ -31885,6 +31915,7 @@
         "type": "object",
         "required": [
           "mediaKey",
+          "externalIds",
           "title",
           "artists",
           "durationMs",
@@ -31897,32 +31928,16 @@
           "mediaKey": {
             "type": "string"
           },
+          "externalIds": {
+            "$ref": "#/components/schemas/MusicExternalIds"
+          },
           "title": {
             "type": "string"
           },
           "artists": {
             "type": "array",
             "items": {
-              "type": "object",
-              "required": [
-                "id",
-                "name",
-                "joinPhrase"
-              ],
-              "properties": {
-                "id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "name": {
-                  "type": "string"
-                },
-                "joinPhrase": {
-                  "type": "string"
-                }
-              }
+              "$ref": "#/components/schemas/MusicArtistCredit"
             }
           },
           "durationMs": {
@@ -33860,26 +33875,7 @@
           "artists": {
             "type": "array",
             "items": {
-              "type": "object",
-              "required": [
-                "id",
-                "name",
-                "joinPhrase"
-              ],
-              "properties": {
-                "id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "name": {
-                  "type": "string"
-                },
-                "joinPhrase": {
-                  "type": "string"
-                }
-              }
+              "$ref": "#/components/schemas/MusicArtistCredit"
             }
           },
           "coverArt": {

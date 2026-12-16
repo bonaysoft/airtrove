@@ -134,10 +134,16 @@ export interface MediaChartPage extends MediaDiscoverPage {
   ranks: number[]
 }
 
+export interface MusicExternalId {
+  source: string
+  type: string
+  id: string
+}
+
 export interface MusicArtistCredit {
   names?: CatalogName[]
   id: string | null
-  musicbrainzArtist?: string | null
+  externalIds?: MusicExternalId[]
   name: string
   joinPhrase: string
 }
@@ -230,7 +236,7 @@ export interface MusicTrack {
   number: string | null
   title: string
   lengthMs: number | null
-  musicbrainzRecording: string | null
+  externalIds: MusicExternalId[]
   songKey: string | null
   isrcs: string[]
 }
@@ -259,7 +265,7 @@ export interface MusicRecordingDetails {
   disambiguation?: string | null
   mediaKey: string
   idAliases: string[]
-  musicbrainzRecording: string | null
+  externalIds: MusicExternalId[]
   title: string
   artists: MusicArtistCredit[]
   durationMs: number | null
@@ -294,7 +300,7 @@ export interface MusicAlbumDetails extends MusicAlbumSearchItem {
   relatedAlbums?: MusicArtistDetails['albums']
   detailMediaKey: string
   idAliases: string[]
-  musicbrainzReleaseGroup: string | null
+  externalIds: MusicExternalId[]
   releaseMbid: string | null
   preferredRelease: MusicReleaseSummary | null
   releases: MusicReleaseSummary[]
@@ -337,7 +343,7 @@ export interface MusicArtistDetails {
   mediaKey: string
   id: string
   idAliases?: string[]
-  musicbrainzArtist?: string | null
+  externalIds: MusicExternalId[]
   name: string
   type: string | null
   country: string | null

@@ -28,7 +28,7 @@ function album(overrides: Partial<MusicAlbumDetails> = {}): MusicAlbumDetails {
     mediaKey: ALBUM_KEY,
     albumId: `mb-${GROUP}`,
     idAliases: [],
-    musicbrainzReleaseGroup: GROUP,
+    externalIds: [{ source: 'musicbrainz', type: 'release-group', id: GROUP }],
     title: 'OK Computer',
     artist: 'Radiohead',
     artists: [{ id: `mb-${ARTIST}`, name: 'Radiohead', joinPhrase: '' }],
@@ -343,7 +343,7 @@ describe('the item a member marks an album or a song on', () => {
       durationMs: 2000,
       artists: [{ id: ARTIST, name: 'Radiohead' }],
       idAliases: [],
-      musicbrainzRecording: null,
+      externalIds: [],
       album: { mediaKey: ALBUM_KEY, albumId: `mb-${GROUP}` },
       ...overrides,
     }) as never
@@ -485,7 +485,7 @@ describe('music requests', () => {
       artists: [{ id: null, name: 'Radiohead', joinPhrase: '' }],
       durationMs: 2000,
       idAliases: [],
-      musicbrainzRecording: REC,
+      externalIds: [{ source: 'musicbrainz', type: 'recording', id: REC }],
       album: { mediaKey: ALBUM_KEY, albumId: `mb-${GROUP}` },
     }
     const recording = vi.fn(async () => song)

@@ -912,7 +912,7 @@ describe('storage scans', () => {
     return vi.fn(async () => ({
       ...album,
       idAliases: [],
-      musicbrainzReleaseGroup: album.albumId.slice(3),
+      externalIds: [{ source: 'musicbrainz', type: 'release-group', id: album.albumId.slice(3) }],
       degraded: false,
       preferredRelease: { mbid: 'release-1' },
       coverArt: {},
@@ -1078,7 +1078,7 @@ describe('storage scans', () => {
       degraded: true,
       albumId: 'mb-b1392450-e666-3926-a536-22c65f834433',
       idAliases: [],
-      musicbrainzReleaseGroup: 'b1392450-e666-3926-a536-22c65f834433',
+      externalIds: [{ source: 'musicbrainz', type: 'release-group', id: 'b1392450-e666-3926-a536-22c65f834433' }],
       title: 'OK Computer',
       artist: 'Radiohead',
       artists: [{ id: null, name: 'Radiohead', joinPhrase: '' }],
@@ -1094,8 +1094,8 @@ describe('storage scans', () => {
               format: 'CD',
               trackCount: 2,
               tracks: [
-                { position: 1, title: 'Airbag', lengthMs: null, songKey: null, musicbrainzRecording: null },
-                { position: 2, title: 'Paranoid Android', lengthMs: null, songKey: null, musicbrainzRecording: null },
+                { position: 1, title: 'Airbag', lengthMs: null, songKey: null, externalIds: [] },
+                { position: 2, title: 'Paranoid Android', lengthMs: null, songKey: null, externalIds: [] },
               ],
             },
           ]

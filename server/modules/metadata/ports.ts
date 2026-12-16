@@ -26,6 +26,7 @@ import type {
   MusicArtistSearchItem,
   MusicChartItem,
   MusicDiscoveryRange,
+  MusicExternalId,
   MusicIdType,
   MusicRecordingDetails,
   MusicReleaseSummary,
@@ -453,7 +454,7 @@ export type MusicSearchPage = ResourcePage<MusicAlbumSearchItem> & Pick<MusicSea
 
 export interface RecordingEvidence {
   id: string
-  musicbrainzRecording?: string | null
+  externalIds?: MusicExternalId[]
   title: string
   names: string[]
   artists: { name: string; names: string[] }[]
