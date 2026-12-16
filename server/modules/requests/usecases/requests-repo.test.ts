@@ -68,6 +68,29 @@ describe('requests read with their items [spec: requests/one-per-work]', () => {
     expect((await repo.list({ page: 1, pageSize: 10, status: 'completed' })).total).toBe(1)
   })
 
+  it('leaves out a request for an item the catalog cannot name yet, keeping pages and totals whole [spec: requests/unidentified-item]', async () => {
+    const catalog = createMemoryLibraryCatalog()
+    const repo = createMemoryRequestsRepo(catalog)
+    const film = await catalog.put(movieKey(603), { title: 'The Matrix', year: 1999 })
+    const other = await catalog.put(movieKey(604), { title: 'The Matrix Reloaded', year: 2003 })
+    const legacy = await catalog.put(
+      { type: 'Book', provider: 'douban-book', externalId: '35947257' },
+      { title: '乡村教师' },
+    )
+    expect((await catalog.views([legacy])).get(legacy)?.mediaKey).toBeNull()
+    const add = (id: string, itemId: string, createdAt: number) =>
+      repo.store.create({ id, requestedByUserId: 'alice', itemId, createdAt, status: 'approved', subscriptionId: null })
+    await add('r1', film, 1)
+    await add('r2', other, 2)
+    await add('r3', legacy, 3)
+
+    expect(await repo.list({ page: 1, pageSize: 1 })).toMatchObject({ items: [{ id: 'r2' }], total: 2 })
+    expect(await repo.list({ page: 2, pageSize: 1 })).toMatchObject({ items: [{ id: 'r1' }], total: 2 })
+    expect(await repo.list({ page: 3, pageSize: 1 })).toEqual({ items: [], total: 2 })
+    expect(await repo.get('r3')).toBeNull()
+    expect((await repo.listDue(10, 10)).map((request) => request.id)).toEqual(['r1', 'r2'])
+  })
+
   it('lets a follow adopt its member’s requests and withdraws those not downloading when it ends', async () => {
     const { repo, film, album, ask } = await setup()
     await ask('r1', film)

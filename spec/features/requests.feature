@@ -34,6 +34,13 @@ Feature: Requests
     Then the album's details are read from the metadata service once
     And the album is marked on their list without being read again
 
+  @requests/unidentified-item @unit
+  Scenario: Requests for works the catalog cannot name yet are left out of My requests
+    Given a member has a request for a work the catalog cannot name yet, and other requests it can name
+    When they open My requests
+    Then their other requests are listed and counted
+    And the request the catalog cannot name is left out, on every page
+
   @requests/visibility @web
   Scenario: Users see their own requests and administrators see all
     Given requests from several users

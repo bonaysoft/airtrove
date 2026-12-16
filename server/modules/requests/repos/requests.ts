@@ -12,6 +12,44 @@ const RUNNING = ['queued', 'submitting', 'submitted', 'submissionUnknown', 'runn
 
 const newestDownloadId = sql`(SELECT ${downloads.id} FROM ${downloads} WHERE ${downloads.requestId} = ${requests.id} AND ${downloads.deletedAt} IS NULL ORDER BY ${downloads.createdAt} DESC LIMIT 1)`
 
+const hasKeyedItem = sql`exists (
+  select 1 from jf_media_items item
+  where item.id = ${requests.itemId} and (
+    (item.type = 'Movie' and exists (
+      select 1 from jf_media_item_external_ids e
+      where e.item_id = item.id and e.deleted_at is null and e.provider = 'tmdb-movie'
+    ))
+    or (item.type = 'Season' and exists (
+      select 1 from jf_media_items series
+      where series.id = item.parent_id and series.type = 'Series'
+        and exists (
+          select 1 from jf_media_item_external_ids e
+          where e.item_id = series.id and e.deleted_at is null and e.provider = 'tmdb-tv'
+        )
+    ))
+    or (item.type = 'MusicAlbum' and exists (
+      select 1 from jf_media_item_external_ids e
+      where e.item_id = item.id and e.deleted_at is null and e.provider = 'airmeta-album'
+    ))
+    or (item.type = 'Audio' and (
+      exists (select 1 from song_identities s where s.item_id = item.id and s.deleted_at is null)
+      or exists (
+        select 1 from jf_media_item_external_ids e
+        where e.item_id = item.id and e.deleted_at is null
+          and (e.provider in ('airmeta-song', 'airmeta-standalone-song')
+            or (e.provider like '%-track'
+              and e.provider not like 'musicbrainz-%'
+              and e.provider not like 'airmeta-%'))
+      )
+    ))
+    or (item.type in ('Book', 'AudioBook') and exists (
+      select 1 from jf_media_item_external_ids e
+      where e.item_id = item.id and e.deleted_at is null
+        and e.provider in ('airmeta-book', 'airmeta-book-audiobook')
+    ))
+  )
+)`
+
 export function createRequestRows(db: Db): RequestRows {
   const select = () =>
     db
@@ -97,7 +135,7 @@ export function createRequestRows(db: Db): RequestRows {
     },
 
     async list(input) {
-      const filters: SQL[] = [isNull(requests.deletedAt)]
+      const filters: SQL[] = [isNull(requests.deletedAt), hasKeyedItem]
       if (input.requestedByUserId) filters.push(eq(requests.requestedByUserId, input.requestedByUserId))
       if (input.status) filters.push(eq(requests.status, input.status))
       if (input.group === 'active') filters.push(open)
@@ -207,6 +245,7 @@ export function createRequestRows(db: Db): RequestRows {
         .where(
           and(
             isNull(requests.deletedAt),
+            hasKeyedItem,
             inArray(requests.status, ['approved', 'completed']),
             isNotNull(requests.nextSearchAt),
             lte(requests.nextSearchAt, now),

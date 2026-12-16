@@ -10,6 +10,7 @@ export {
   episodeKey,
   MARKED_WORK_TYPES,
   type MarkedWorkType,
+  mediaKeyOfIds,
   movieKey,
   PROVIDERS,
   seriesKey,

@@ -8,7 +8,7 @@ import { encryptConnectorPayload } from '@server/modules/platform'
 import worker from '@server/worker'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { markTitle } from './library-fixtures'
+import { markTitle, testLibrary } from './library-fixtures'
 import { connectNode } from './node-session'
 import { insertRequest, requestedItemId } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
@@ -408,6 +408,31 @@ describe('requests API', () => {
       items: RequestBody[]
     }
     expect(onlyBob.items.map((item) => item.requester.name)).toEqual(['Bob'])
+  })
+
+  it('lists requests when one names an item the catalog cannot name yet, leaving it out', async () => {
+    const valid = (await (await request(alice, { mediaKey: 'tmdb:movie:9006' })).json()) as RequestBody
+    const [legacyItemId] = await testLibrary().libraryCatalog.describe({
+      collection: 'books',
+      items: [{ key: { type: 'Book', provider: 'douban-book', externalId: '35947257' }, card: { title: '乡村教师' } }],
+    })
+    const legacyId = crypto.randomUUID()
+    await insertRequest({
+      id: legacyId,
+      userId: alice.userId,
+      itemId: legacyItemId as string,
+      status: 'approved',
+    }).run()
+
+    const response = await api('/api/requests', alice)
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      items: RequestBody[]
+      pagination: { totalItems: number }
+    }
+    expect(body.items.map((item) => item.id)).toEqual([valid.id])
+    expect(body.pagination.totalItems).toBe(1)
+    expect((await api(`/api/requests/${legacyId}`, alice)).status).toBe(404)
   })
 
   it('administrators approve and reject; the requester sees the reason', async () => {

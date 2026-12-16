@@ -1,4 +1,5 @@
-import type { LibraryCatalog, MemoryLibraryCatalog } from '@server/modules/library'
+import { type LibraryCatalog, type MemoryLibraryCatalog, mediaKeyOfIds } from '@server/modules/library'
+import { requestKindOf } from './items'
 import type { RequestDownloadRecord, RequestRow, RequestRows, RequestsRepo } from './ports'
 import { createRequestsRepo } from './usecases/requests-repo'
 
@@ -31,6 +32,12 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
     return { ...row, download: rest }
   }
   const live = () => [...rows.values()].filter((row) => row.deletedAt === null)
+  const keyed = (row: StoredRow) => {
+    const item = items?.get(row.itemId)
+    if (!item) return false
+    const top = item.type === 'Season' && item.parentId ? (items?.get(item.parentId) ?? item) : item
+    return requestKindOf(item.type) !== null && mediaKeyOfIds(top.type, top.ids) !== null
+  }
   const isOpen = (row: StoredRow) => row.status === 'pending' || row.status === 'approved'
   const newestFirst = (a: RequestRow, b: RequestRow) => b.createdAt - a.createdAt || b.id.localeCompare(a.id)
 
@@ -87,6 +94,7 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
     },
     async list(input) {
       const found = live()
+        .filter(keyed)
         .filter((row) => !input.requestedByUserId || row.requestedByUserId === input.requestedByUserId)
         .filter((row) => !input.status || row.status === input.status)
         .filter((row) => input.group !== 'active' || isOpen(row))
@@ -134,6 +142,7 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
     },
     async listDue(now, limit) {
       return live()
+        .filter(keyed)
         .filter((row) => (row.status === 'approved' || row.status === 'completed') && row.nextSearchAt !== null)
         .filter((row) => (row.nextSearchAt as number) <= now)
         .sort((a, b) => (a.nextSearchAt as number) - (b.nextSearchAt as number))

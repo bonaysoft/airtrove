@@ -5,7 +5,10 @@ import type { RequestItems, RequestRecord, RequestRow, RequestRows, RequestsRepo
 export function createRequestsRepo(rows: RequestRows, items: RequestItems): RequestsRepo {
   const withItems = async (found: readonly RequestRow[]): Promise<RequestRecord[]> => {
     const views = await items.views(found.map((row) => row.itemId))
-    return found.map((row) => toRecord(row, views.get(row.itemId)))
+    return found.flatMap((row) => {
+      const record = toRecord(row, views.get(row.itemId))
+      return record ? [record] : []
+    })
   }
   const one = async (row: RequestRow | null) => (row ? ((await withItems([row]))[0] ?? null) : null)
   const itemIdsOf = async (mediaKeys: readonly string[]) => [...(await items.itemIdsOf(mediaKeys)).values()].flat()
@@ -63,9 +66,9 @@ export function createRequestsRepo(rows: RequestRows, items: RequestItems): Requ
   }
 }
 
-function toRecord(row: RequestRow, item: CatalogItemView | undefined): RequestRecord {
+function toRecord(row: RequestRow, item: CatalogItemView | undefined): RequestRecord | null {
   const kind = item ? requestKindOf(item.type) : null
-  if (!item || !kind || !item.mediaKey) throw new Error(`Request ${row.id} names an item that cannot be requested.`)
+  if (!item || !kind || !item.mediaKey) return null
   const { download } = row
   return {
     ...row,
