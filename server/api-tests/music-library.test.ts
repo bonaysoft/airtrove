@@ -29,8 +29,6 @@ const PARANOID_KEY = `airmeta:song:${PARANOID_SONG}`
 
 const testEnv = {
   ...env,
-  MUSIC_INDEX_URL: 'https://index.test',
-  MUSIC_INDEX_KEY: 'test-key',
   downloadResourceRefSecret: RESOURCE_REF_SECRET,
   JOBS: {
     ...env.JOBS,

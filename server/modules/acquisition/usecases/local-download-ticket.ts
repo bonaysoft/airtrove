@@ -1,7 +1,5 @@
 import type { DownloadSourceType } from '@shared/types/acquisition'
 import { EncryptJWT, jwtDecrypt } from 'jose'
-import type { MusicFileTags } from '../music-tags'
-import type { ResolvedMusicResource } from '../ports'
 
 export interface LocalDownloadTicket {
   userId: string
@@ -10,7 +8,6 @@ export interface LocalDownloadTicket {
   uri: string
   filename: string
   mediaType?: string
-  music?: { resource: ResolvedMusicResource; tags: MusicFileTags }
 }
 
 export class InvalidLocalDownloadTicketError extends Error {
@@ -54,7 +51,6 @@ export async function readLocalDownloadTicket(secret: string, id: string) {
       uri: payload.uri,
       filename: payload.filename,
       mediaType: typeof payload.mediaType === 'string' ? payload.mediaType : undefined,
-      music: payload.music as LocalDownloadTicket['music'],
       expiresAt: new Date(payload.exp * 1000).toISOString(),
     }
   } catch {

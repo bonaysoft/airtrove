@@ -147,9 +147,6 @@ export async function retryDownload(
   if (current.status !== 'failed' && current.status !== 'canceled') {
     throw new ResourceConflictError('Only a failed or canceled download can be retried.')
   }
-  if (current.resourceKind !== 'release') {
-    throw new ResourceConflictError('Only a release download can be retried; download the track again instead.')
-  }
   const downloaderId = input.downloaderId ?? current.downloaderId
   if (!(await deps.downloadersRepo.getEnabled(downloaderId))) {
     throw new ResourceConflictError(
@@ -179,10 +176,7 @@ async function submitDownloadRecord(deps: Deps, env: Env, record: DownloadRecord
   try {
     return await startDownloadTask(deps, env, record)
   } catch (error) {
-    if (
-      error instanceof DownloadSubmissionUnknownError ||
-      (record.resourceKind === 'release' && !(error instanceof DownloadSubmissionRejectedError))
-    ) {
+    if (error instanceof DownloadSubmissionUnknownError || !(error instanceof DownloadSubmissionRejectedError)) {
       const unknown = await markSubmissionUnknown(deps, record, error)
       await deps.downloadReconciliationQueue?.enqueue({ userId, downloadId: record.id }, 30)
       return unknown
@@ -214,7 +208,7 @@ export async function processDownloadReconciliation(
 ): Promise<number | null> {
   const current = await deps.downloadsRepo.get(message.userId, message.downloadId)
   if (!current || isTerminal(current.status)) return null
-  if (current.resourceKind === 'release' && ['submitting', 'submissionUnknown'].includes(current.status)) {
+  if (['submitting', 'submissionUnknown'].includes(current.status)) {
     await recoverDownloadSubmission(deps, env, current)
   }
   return null

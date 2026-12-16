@@ -1,4 +1,3 @@
-import type { SongAvailability, SongAvailabilityRepo } from '@server/modules/acquisition'
 import type {
   BookPlace,
   CatalogKey,
@@ -311,33 +310,6 @@ function catalogSong(song: SongRecord) {
     backdropPath: null,
     runtimeTicks: song.durationMs === null ? null : song.durationMs * 10_000,
   }
-}
-
-export function memorySongAvailability() {
-  const answers = new Map<string, Map<string, SongAvailability>>()
-  const repo: SongAvailabilityRepo = {
-    async forItems(musicSourceId, itemIds) {
-      const source = answers.get(musicSourceId) ?? new Map()
-      return new Map(itemIds.flatMap((id) => (source.has(id) ? [[id, source.get(id) as SongAvailability]] : [])))
-    },
-    async save(musicSourceId, saved) {
-      const source = answers.get(musicSourceId) ?? new Map()
-      for (const answer of saved) source.set(answer.itemId, { ...answer })
-      answers.set(musicSourceId, source)
-    },
-    async clear(musicSourceId) {
-      answers.delete(musicSourceId)
-    },
-    async moveItem(fromItemId, toItemId) {
-      for (const source of answers.values()) {
-        const moved = source.get(fromItemId)
-        if (!moved) continue
-        source.delete(fromItemId)
-        if (!source.has(toItemId)) source.set(toItemId, { ...moved, itemId: toItemId })
-      }
-    },
-  }
-  return { repo, answers }
 }
 
 export function memoryMemberState(works: MarkedWork[] = [], workOf?: (itemId: string) => MarkedWork | null) {

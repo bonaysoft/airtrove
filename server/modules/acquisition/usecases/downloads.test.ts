@@ -257,14 +257,6 @@ describe('unified download management', () => {
       ({ ...agentDeps(), downloadsRepo: { get: async () => failed }, ...overrides }) as never as Deps
 
     await expect(
-      retryDownload(
-        { ...agentDeps(), downloadsRepo: { get: async () => ({ ...failed, resourceKind: 'music_track' }) } } as never,
-        env,
-        failed.userId,
-        failed.id,
-      ),
-    ).rejects.toThrow('Only a release download can be retried')
-    await expect(
       retryDownload(depsWith({ downloadersRepo: { getEnabled: async () => null } }), env, failed.userId, failed.id),
     ).rejects.toThrow('no longer available')
     await expect(

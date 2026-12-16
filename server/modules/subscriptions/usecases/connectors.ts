@@ -2,7 +2,6 @@ import type { Env } from '@server/env'
 import type { PageOf, PageWindow } from '@server/kernel/domain/page-window'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { MetadataBusyError, ResourceConflictError, ResourceNotFoundError, StaleWriteError } from '@server/kernel/errors'
-import { musicPlatformCanDownload, refreshMusicSourceAvailability } from '@server/modules/acquisition'
 import { hashSecret } from '@server/modules/identity'
 import type { SongInput } from '@server/modules/library'
 import { noteMetadataBusy } from '@server/modules/metadata'
@@ -47,15 +46,12 @@ const CONNECTOR_DEFINITIONS = {
 const FILM_CONNECTORS = new Set(['douban', 'trakt'])
 
 export function musicConnectorDefinition(
-  deps: Deps,
-  kind: string,
+  _deps: Deps,
+  _kind: string,
 ): { authModes: ConnectorAuthMode[]; capabilities: ConnectorCapability[] } {
   return {
     authModes: ['profile'],
-    capabilities: [
-      'music.playlists.read',
-      ...(musicPlatformCanDownload(deps.musicPlatforms.get(kind)) ? (['music.tracks.download'] as const) : []),
-    ],
+    capabilities: ['music.playlists.read'],
   }
 }
 
@@ -597,7 +593,6 @@ async function syncMusicPlaylists(
       await deps.subscriptionsRepo.update(subscription.id, { title }, Date.now())
     }
   }
-  await refreshMusicSourceAvailability(deps, env, connector.kind)
   for (const { subscription } of chosen) await checkSubscription(deps, env, subscription)
   return {
     capability: 'music.playlists.read',

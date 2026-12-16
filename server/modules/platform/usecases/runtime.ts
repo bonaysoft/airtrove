@@ -21,7 +21,6 @@ export const DEFAULT_PAUSE_LIMIT_MINUTES = 30
 const PLAIN_RUNTIME_KEYS = [
   'site_origin',
   'mail_from',
-  'music_auto_tagging',
   'stremio_live_stream_limit',
   'downloader_order',
   'storage_routing',
@@ -116,7 +115,6 @@ function toSettings(stored: PlainRuntimeValues, trakt: TraktApp | null): Runtime
   return {
     mailFrom: stored.mail_from ?? null,
     trakt,
-    musicAutoTagging: stored.music_auto_tagging ?? false,
     stremioLiveStreamLimit: stored.stremio_live_stream_limit ?? DEFAULT_STREMIO_LIVE_STREAM_LIMIT,
     downloaderOrder: stored.downloader_order ?? [],
     storageRouting: stored.storage_routing ?? {},
@@ -153,7 +151,6 @@ export interface InstanceSettingsChange {
   siteOrigin?: string
   mailFrom?: string | null
   trakt?: { clientId: string; clientSecret?: string } | null
-  musicAutoTagging?: boolean
   stremioLiveStreamLimit?: number
   pauseLimitMinutes?: number
 }
@@ -202,7 +199,6 @@ export async function updateInstanceSettings(
       writes.push(['trakt_app', { clientId, clientSecret }])
     }
   }
-  if (change.musicAutoTagging !== undefined) writes.push(['music_auto_tagging', change.musicAutoTagging])
   if (change.stremioLiveStreamLimit !== undefined) {
     const limit = change.stremioLiveStreamLimit
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_STREMIO_LIVE_STREAM_LIMIT) {

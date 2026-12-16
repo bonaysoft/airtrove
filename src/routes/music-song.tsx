@@ -1,18 +1,29 @@
 import { musicBrainzId } from '@shared/music-external-ids'
 import type { MusicArtistCredit } from '@shared/types/metadata'
-import { Disc3, Download, Ellipsis, ExternalLink, Play } from 'lucide-react'
+import { Disc3, Download, Ellipsis, ExternalLink, Play, Search } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Fragment } from 'react'
+import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { AlbumCover } from '@/components/music/music-chrome'
 import { albumPath, artistPath, formatClock, songPath } from '@/components/music/music-format'
+import { SongReleaseDialog } from '@/components/music/song-release-dialog'
 import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
 import { EmptyList } from '@/components/title/films-chrome'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { useAuth } from '@/contexts/auth'
 import { useMusicPlayer } from '@/contexts/music-player'
 import { useCanonicalMusicAddress, useMusicPageState, useMusicRecording } from '@/hooks/use-music-queries'
 import { openExternal } from '@/lib/open-external'
+import { songReleaseSubject } from '@/lib/release-search-context'
 import { cn } from '@/lib/utils'
 import { AlbumSkeleton, RequestState } from '@/routes/music-album'
 import { ActionSibling, brandClassName, primaryClassName, TopBar } from '@/routes/title-page'
@@ -28,6 +39,8 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
   const player = useMusicPlayer()
   const { requestItem, pending, refusalFor } = useRequestComposer()
   const navigate = useNavigate()
+  const { isAdmin } = useAuth()
+  const [searching, setSearching] = useState(false)
 
   if (recording.isPending || moving) return <AlbumSkeleton />
   if (!song) {
@@ -114,7 +127,7 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
           </div>
           <div className="mt-6 flex items-start gap-3">
             {primary}
-            {album || recordingId ? (
+            {album || recordingId || isAdmin ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
@@ -142,6 +155,23 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
                       {t('musicOpenMusicBrainz')}
                     </DropdownMenuItem>
                   ) : null}
+                  {isAdmin ? (
+                    <>
+                      {album || recordingId ? <DropdownMenuSeparator /> : null}
+                      <DropdownMenuGroup>
+                        <DropdownMenuLabel className="px-2.5 pt-2 text-[12px] text-ink-3">
+                          {t('navGroupAdmin')}
+                        </DropdownMenuLabel>
+                        <DropdownMenuItem
+                          className="gap-2.5 rounded-lg px-2.5 py-2 text-[14px]"
+                          onClick={() => setSearching(true)}
+                        >
+                          <Search strokeWidth={1.8} />
+                          {t('searchReleases')}
+                        </DropdownMenuItem>
+                      </DropdownMenuGroup>
+                    </>
+                  ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : null}
@@ -149,6 +179,13 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
           <RequestRefusal message={refusalFor({ mediaKey })} className="mt-3" />
         </div>
       </div>
+      {searching ? (
+        <SongReleaseDialog
+          song={songReleaseSubject(song)}
+          requestId={request?.status === 'approved' ? request.id : undefined}
+          onClose={() => setSearching(false)}
+        />
+      ) : null}
     </div>
   )
 }

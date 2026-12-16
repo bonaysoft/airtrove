@@ -14,7 +14,6 @@ export { announceRequestChanged } from './usecases/live-events'
 export { checkInstanceHealth, notifyDownloadFailed } from './usecases/notifications'
 export {
   completeRequestOfFiledFile,
-  failRequestFiling,
   fulfilDueRequests,
   fulfilRequest,
   getFulfilmentRules,

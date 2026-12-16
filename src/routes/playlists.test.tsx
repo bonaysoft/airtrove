@@ -1,3 +1,4 @@
+import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
 import type { PlaylistDetails, PlaylistSummary, PlaylistVideoEntry } from '@shared/types/shelf'
 import type { PlaylistPage } from '@shared/types/views'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
@@ -6,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server } from '@/test/msw'
 import { paged } from '@/test/paged'
 import { pageOf } from '@/test/pages'
+import { fileRelease } from '@/test/releases'
 import { renderApp } from '@/test/render-app'
 
 function summary(overrides: Partial<PlaylistSummary> & Pick<PlaylistSummary, 'id' | 'name'>): PlaylistSummary {
@@ -260,7 +262,6 @@ describe('a playlist', () => {
 })
 
 describe('a playlist of songs', () => {
-  const AVAILABLE = { status: 'available' as const, reason: null }
   const STREAM = 'https://app.test/api/file.mp3'
   const RELEASE = 'airmeta:album:mb-1a2b3c4d-0000-4000-8000-000000000001'
 
@@ -303,7 +304,6 @@ describe('a playlist of songs', () => {
     held: true,
     identity: 'matched' as const,
     request: null,
-    availability: AVAILABLE,
     ...(index === 100 ? {} : {}),
   }))
 
@@ -447,7 +447,6 @@ describe('a playlist of songs', () => {
           held: false,
           identity: 'not_found',
           request: null,
-          availability: AVAILABLE,
         },
       ],
     }
@@ -497,23 +496,48 @@ describe('a playlist of songs', () => {
     await waitFor(() => expect(asked).toEqual([{ mediaKey: 'netease:track:1' }]))
   })
 
-  it('downloads a song through the music source [spec: music/get/playlist-song-from-source]', async () => {
+  it('searches the indexers for a song and downloads the file release to the device [spec: music/get/playlist-song-to-device]', async () => {
+    const searched: URLSearchParams[] = []
     const asked: unknown[] = []
+    const opened: string[] = []
     playlist = { ...playlist, entries: [{ ...songs[0], held: false }] }
+    const release = fileRelease('Radiohead - Airbag [FLAC]')
     server.use(
+      http.get('/api/fulfilment-rules', () => HttpResponse.json(DEFAULT_FULFILMENT_RULES)),
+      http.get('/api/storages', () =>
+        HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 } }),
+      ),
+      http.get('/api/torrents', ({ request }) => {
+        searched.push(new URL(request.url).searchParams)
+        return HttpResponse.json({
+          items: [release],
+          pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
+        })
+      }),
       http.post('/api/downloads', async ({ request }) => {
         asked.push(await request.json())
         return HttpResponse.json(
-          { id: 'local-1', kind: 'file', href: '/api/downloads/local-1/content', filename: 'a.mp3', links: {} },
+          { id: 'local-1', kind: 'file', href: '/api/downloads/local-1/content', filename: 'a.flac', links: {} },
           { status: 201 },
         )
       }),
     )
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.getAttribute('href') ?? '')
+    })
     renderApp('/playlists/pl-m', { role: 'user' })
 
-    const download = await screen.findByRole('button', { name: 'Download locally' })
-    await waitFor(() => expect(download).toBeEnabled())
-    fireEvent.click(download)
-    await waitFor(() => expect(asked).toEqual([{ resourceRef: `music-track:${R1}` }]))
+    fireEvent.click(await screen.findByRole('button', { name: 'Download locally' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Airbag' })
+    expect(await within(dialog).findByText('Radiohead - Airbag [FLAC]')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/seeders/)).toBeNull()
+    expect(searched[0]?.get('q')).toBe('Radiohead Airbag')
+    expect(searched[0]?.get('target')).toBe('music')
+    expect(searched[0]?.get('mediaKey')).toBe(R1)
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Download' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Download locally' }))
+    await waitFor(() => expect(asked).toEqual([{ resourceRef: 'torrent-ref:v1:song' }]))
+    expect(opened).toEqual(['/api/downloads/local-1/content'])
   })
 })

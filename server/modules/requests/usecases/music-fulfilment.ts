@@ -77,7 +77,7 @@ async function wantedSong(deps: Deps, songKey: string, sourceTrackId?: string): 
 }
 
 export function isSongDownload(download: DownloadRecord): boolean {
-  return download.resourceKind === 'music_track' || Boolean(download.spec.songKey)
+  return Boolean(download.spec.songKey)
 }
 
 export function fillingSongBySong(downloads: readonly DownloadRecord[]): boolean {
@@ -115,7 +115,7 @@ export async function fulfilAlbumSongBySong(
       row.songKey ? [row.songKey] : [],
     ),
   )
-  const coming = await comingSongs(deps, await run.downloads())
+  const coming = comingSongs(await run.downloads())
   const missing = songs.filter((song) => !held.has(song.songKey))
   if (missing.length === 0) {
     if (await run.completeIfHeld()) return { kind: 'skipped' }
@@ -155,14 +155,11 @@ export async function fulfilAlbumSongBySong(
   return started.length > 0 ? { kind: 'started', downloadIds: started } : { kind: 'skipped' }
 }
 
-async function comingSongs(deps: Deps, downloads: readonly DownloadRecord[]): Promise<Set<string>> {
+function comingSongs(downloads: readonly DownloadRecord[]): Set<string> {
   const coming = new Set<string>()
   for (const download of downloads) {
     if (!ACTIVE_DOWNLOAD.has(download.status)) continue
     if (download.spec.songKey) coming.add(download.spec.songKey)
-    if (download.resourceKind !== 'music_track') continue
-    const track = await deps.songsRepo.findByMediaKey(download.resourceKey)
-    if (track?.identity.songKey) coming.add(track.identity.songKey)
   }
   return coming
 }

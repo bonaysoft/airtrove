@@ -1,9 +1,7 @@
 import type { ConnectorSummary } from '@shared/types/subscriptions'
 import { type LucideIcon, Music2 } from 'lucide-react'
 import type { ComponentType } from 'react'
-import { kuwoUi } from './kuwo'
 import { NeteaseConnectorDialog } from './netease'
-import { qqMusicUi } from './qqmusic'
 
 export interface MusicPlatformUiModule {
   kind: string
@@ -35,8 +33,6 @@ export const musicPlatformUiModules: readonly MusicPlatformUiModule[] = [
       Configure: NeteaseConnectorDialog,
     },
   },
-  qqMusicUi,
-  kuwoUi,
 ]
 
 export const musicProfileUiModules = musicPlatformUiModules.filter((module): module is MusicProfileUiModule =>

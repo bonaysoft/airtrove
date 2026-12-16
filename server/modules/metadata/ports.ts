@@ -186,19 +186,6 @@ export interface MusicIdMap {
   match(queries: MusicIdQuery[], options?: MetadataReadOptions): Promise<(MusicIdMatch | null | undefined)[]>
 }
 
-export interface RecordingPlatformTracks {
-  [platform: string]: {
-    state: 'checked' | 'unavailable' | 'pending'
-    retryAfterSeconds?: number
-    trackIds: string[]
-    editions?: Record<string, { releaseGroupMbid: string | null; releaseMbid: string | null }>
-  }
-}
-
-export interface PlatformTrackIdMap {
-  forSong(songId: string, options?: MetadataReadOptions): Promise<RecordingPlatformTracks | undefined>
-}
-
 export interface FilmIdQuery {
   source: 'douban' | 'letterboxd'
   id: string
@@ -570,7 +557,6 @@ export interface Metadata {
   spotifyCharts?: SpotifyChartProvider
   listenBrainzCharts?: ListenBrainzChartProvider
   musicIds?: MusicIdMap
-  platformTrackIds?: PlatformTrackIdMap
   recordingLyrics: RecordingLyricsProvider
   filmIds?: FilmIdMap
   airTimes: AirTimeProvider

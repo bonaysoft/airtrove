@@ -4,14 +4,8 @@ import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { metadataCooldownGate, whileMetadataIdle } from '@server/modules/metadata'
 import { inboxDeps } from '@server/modules/notifications/testing'
 import { createMemorySiteSettings, enqueueJob, type JobHandlers, recoverJobs, runJob } from '@server/modules/platform'
-import { encryptConnectorCredentials } from '@server/modules/platform/domain/connector-credentials'
 import { createMemoryJobQueue, createMemoryJobsRepo, createMemoryLeases } from '@server/modules/platform/testing'
-import {
-  memoryCoverCollage,
-  memoryPlaylists,
-  memorySongAvailability,
-  memorySongs,
-} from '@server/test-support/memory-music'
+import { memoryCoverCollage, memoryPlaylists, memorySongs } from '@server/test-support/memory-music'
 import type { ConnectorPlaylist } from '@shared/types/subscriptions'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectorRecord } from '../ports'
@@ -79,18 +73,6 @@ afterEach(() => {
 
 const env = {} as Env
 
-function neteasePlatform(input: { session?: Record<string, unknown>; opened?: unknown[] } = {}) {
-  return {
-    id: 'netease',
-    capabilities: ['profiles', 'download'],
-
-    open: (credentials: unknown) => {
-      input.opened?.push(credentials)
-      return input.session ?? {}
-    },
-  }
-}
-
 function offered(externalId: string, title = `Playlist ${externalId}`): ConnectorPlaylist {
   return {
     id: `id-${externalId}`,
@@ -118,7 +100,6 @@ function fixture(connectors: ConnectorRecord[] = [DOUBAN], extra: Record<string,
     listedSongsRepo: songs.listedRepo,
     playlistsRepo: lists.repo,
     coverCollage: memoryCoverCollage(),
-    musicPlatforms: new Map([['netease', neteasePlatform()]]),
     musicProfileSources: new Map([['netease', {}]]),
     ...extra,
   } as never as Deps
@@ -373,7 +354,7 @@ describe('syncConnector', () => {
   })
 
   it('synchronizes tracks only for selected Netease playlists, without member credentials [spec: music/playlists/platform-cover]', async () => {
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const secret = 'test-connector-secret-with-32-chars!'
     const remotePlaylists = ['remote-1', 'remote-2', 'remote-3'].map((externalId, index) => ({
       externalId,
@@ -391,10 +372,7 @@ describe('syncConnector', () => {
       externalAccountId: '32953014',
       playlists: [offered('remote-1'), offered('gone')],
     })
-    const availability = memorySongAvailability()
     const fetchedTrackPlaylists: string[] = []
-    const availabilityChecks: string[][] = []
-    const availabilityAccounts: unknown[] = []
     const getReleases = vi.fn(async () => [
       {
         externalId: 'album-1',
@@ -404,21 +382,7 @@ describe('syncConnector', () => {
         coverUrl: 'https://img.test/album.jpg',
       },
     ])
-    const openedWith: unknown[] = []
     const f = fixture([netease], {
-      musicIndex: { url: 'https://index.test' },
-      musicSourcesRepo: {
-        findByPlatform: async () => ({
-          indexOrigin: 'https://index.test',
-          externalAccountId: '7',
-          id: 'source-1',
-          platform: 'netease',
-          enabled: true,
-          status: 'connected',
-          credentialsEncrypted: await encryptConnectorCredentials(secret, ['MUSIC_U=instance-account']),
-        }),
-        update: async () => null,
-      },
       musicProfileSources: new Map([
         [
           'netease',
@@ -456,34 +420,6 @@ describe('syncConnector', () => {
           },
         ],
       ]),
-      musicPlatforms: new Map([
-        [
-          'netease',
-          neteasePlatform({
-            opened: openedWith,
-            session: {
-              checkTrackAvailability: async (trackIds: string[]) => {
-                availabilityChecks.push(trackIds)
-                availabilityAccounts.push(openedWith.at(-1))
-                return {
-                  results: new Map([
-                    [
-                      trackIds[0] ?? '',
-                      { status: 'available' as const, reason: null, providerCode: '200', providerDetails: {} },
-                    ],
-                  ]),
-                  interrupted: {
-                    reason: 'rate_limited' as const,
-                    providerCode: '429',
-                    message: 'Netease request failed: 429',
-                  },
-                }
-              },
-            },
-          }),
-        ],
-      ]),
-      songAvailabilityRepo: availability.repo,
     })
     const chosen = [await choose(f, netease, 'remote-1'), await choose(f, netease, 'remote-2')]
     const dropped = await choose(f, netease, 'gone')
@@ -538,29 +474,6 @@ describe('syncConnector', () => {
       coverUrl: `https://airtrove.test/api/playlist-covers/${chosenLists[1]}/${encodeURIComponent('https://img.test/album.jpg')}.jpg`,
     })
     expect(await f.subscriptions.get(chosen[0]?.id as string)).toMatchObject({ title: 'Playlist 1' })
-    expect(openedWith[0]).toEqual({ externalAccountId: '7' })
-    expect(availabilityChecks).toEqual([['track-remote-1', 'track-remote-2']])
-    expect(availabilityAccounts).toEqual([{ externalAccountId: '7' }])
-    const [first, second] = synced.map((entries) => entries[0]?.song.id as string)
-    expect([...(await availability.repo.forItems('source-1', [first as string, second as string])).values()]).toEqual([
-      {
-        itemId: first,
-        status: 'available',
-        reason: null,
-        providerCode: '200',
-        providerDetails: {},
-        checkedAt: expect.any(Number),
-      },
-      {
-        itemId: second,
-        status: 'unknown',
-        reason: 'rate_limited',
-        providerCode: '429',
-        providerDetails: {},
-        checkedAt: expect.any(Number),
-      },
-    ])
-    expect(warning).toHaveBeenCalledWith(expect.stringContaining('music_source.availability.interrupted'))
     expect(result).toEqual({
       capability: 'music.playlists.read',
       playlists: 3,

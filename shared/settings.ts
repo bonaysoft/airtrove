@@ -93,7 +93,6 @@ export interface SiteSettingValues {
   site_origin: string
   mail_from: string
   trakt_app: TraktApp
-  music_auto_tagging: boolean
   stremio_live_stream_limit: number
   downloader_order: string[]
   storage_routing: StorageRouting
@@ -125,7 +124,6 @@ export const siteSettingSchemas: { [K in SiteSettingKey]: z.ZodType<SiteSettingV
   site_origin: z.string().min(1),
   mail_from: z.string().min(1),
   trakt_app: z.object({ clientId: z.string().min(1), clientSecret: z.string().min(1) }),
-  music_auto_tagging: z.boolean(),
   stremio_live_stream_limit: z.number().int().min(1).max(MAX_STREMIO_LIVE_STREAM_LIMIT),
   downloader_order: z.array(z.string()),
   storage_routing: z

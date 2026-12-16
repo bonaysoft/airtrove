@@ -185,7 +185,7 @@ function parseFileIdx(value: string | null): number | null {
 }
 
 function isPlayable(task: DownloadSummary): boolean {
-  if (task.sourceType === 'http' || task.resourceKind === 'music_track') return false
+  if (task.sourceType === 'http') return false
   return task.status === 'running' || task.status === 'submitted' || task.status === 'completed'
 }
 
@@ -341,23 +341,21 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
               <Trash2 className="size-3.5" />
               {t('remove')}
             </Button>
-            {task.resourceKind === 'music_track' ? null : (
-              <Button
-                type="button"
-                size="sm"
-                className="gap-1.5 rounded-full shadow-lg"
-                aria-label={t('retryDownloadTitle', { title: displayTitle })}
-                disabled={retry.isPending || remove.isPending}
-                onClick={handleRetry}
-              >
-                {retry.isPending ? (
-                  <LoaderCircle className="size-3.5 animate-spin" />
-                ) : (
-                  <RotateCcw className="size-3.5" />
-                )}
-                {t('retry')}
-              </Button>
-            )}
+            <Button
+              type="button"
+              size="sm"
+              className="gap-1.5 rounded-full shadow-lg"
+              aria-label={t('retryDownloadTitle', { title: displayTitle })}
+              disabled={retry.isPending || remove.isPending}
+              onClick={handleRetry}
+            >
+              {retry.isPending ? (
+                <LoaderCircle className="size-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="size-3.5" />
+              )}
+              {t('retry')}
+            </Button>
           </div>
         ) : null}
         <div className="absolute inset-x-0 bottom-1.5 max-w-2xl p-4 text-ink sm:p-5">

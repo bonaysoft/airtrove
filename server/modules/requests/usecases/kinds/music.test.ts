@@ -195,19 +195,6 @@ describe('music kind', () => {
       externalIds: [{ provider: 'airmeta-song', externalId: 'mb-6b9ebfb6-2d84-4a10-91c6-9fb2b3e9e1f4' }],
     })
     expect(await locate(deps, { ...song, mediaKey: 'netease:track:2', objectKey: 'Music/x/a.flac' })).toBeNull()
-
-    const download = (resourceKey: string) =>
-      ({ id: 'd', resourceKind: 'music_track', resourceKey, spec: { title: 'song' } }) as unknown as DownloadRecord
-    expect(await music.acquisition.archiveSubject(deps, download('netease:track:1'))).toMatchObject({
-      kind: 'album',
-      title: 'OK Computer',
-      artist: 'Radiohead',
-      year: 1997,
-      songKey: RECORDING,
-    })
-    await expect(music.acquisition.archiveSubject(deps, download('netease:track:2'))).rejects.toBeInstanceOf(
-      NoArchivableFilesError,
-    )
   })
 
   it("keeps the resolution a lossless file's release names", async () => {

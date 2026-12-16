@@ -1,5 +1,5 @@
 import type { Env } from '@server/env'
-import { memoryPlaylists, memorySongAvailability, memorySongs } from '@server/test-support/memory-music'
+import { memoryPlaylists, memorySongs } from '@server/test-support/memory-music'
 import { describe, expect, it, vi } from 'vitest'
 import type { MusicProfileSource } from '../ports'
 import {
@@ -74,8 +74,6 @@ describe('music connector contract', () => {
       musicProfileSources: new Map([['fake-music', source]]),
       songsRepo: songs.repo,
       playlistsRepo: lists.repo,
-      songAvailabilityRepo: memorySongAvailability().repo,
-      musicSourcesRepo: { findByPlatform: async () => null },
     } as never as Deps
 
     await expect(

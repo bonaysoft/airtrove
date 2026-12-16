@@ -110,23 +110,6 @@ export type MusicReleaseKind =
   | 'broadcast'
   | 'other'
   | 'unknown'
-export const MUSIC_DOWNLOAD_STATUSES = ['available', 'unavailable', 'unknown'] as const
-export type MusicDownloadStatus = (typeof MUSIC_DOWNLOAD_STATUSES)[number]
-export const MUSIC_AVAILABILITY_REASONS = [
-  'membership_required',
-  'purchase_required',
-  'trial_only',
-  'region_restricted',
-  'removed_or_unlicensed',
-  'authentication_required',
-  'risk_control',
-  'rate_limited',
-  'provider_unavailable',
-  'provider_error',
-  'malformed_response',
-] as const
-export type MusicAvailabilityReason = (typeof MUSIC_AVAILABILITY_REASONS)[number]
-
 export interface MusicCollectionSummary {
   id: string
   kind: 'playlist'
@@ -178,10 +161,6 @@ export interface MusicLibraryTrack {
   durationMs: number | null
   isrcs: string[]
   identity: SongIdentity
-  downloadStatus: MusicDownloadStatus
-  downloadReason: MusicAvailabilityReason | null
-  downloadProviderCode: string | null
-  downloadCheckedAt: string | null
   position: number
   addedAt: string | null
   held: boolean
@@ -190,16 +169,7 @@ export interface MusicLibraryTrack {
 
 export type MusicFavoriteTrackInput = Omit<
   MusicLibraryTrack,
-  | 'id'
-  | 'position'
-  | 'addedAt'
-  | 'downloadStatus'
-  | 'downloadReason'
-  | 'downloadProviderCode'
-  | 'downloadCheckedAt'
-  | 'request'
-  | 'identity'
-  | 'held'
+  'id' | 'position' | 'addedAt' | 'request' | 'identity' | 'held'
 >
 
 export interface ContinueWatchingItem {

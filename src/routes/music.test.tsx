@@ -1,3 +1,4 @@
+import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
 import { isAirMetaId } from '@shared/media-key'
 import type { LibraryAlbum, LibraryArtist, LibraryTrack } from '@shared/types/library'
 import type { RequestSummary } from '@shared/types/requests'
@@ -12,6 +13,7 @@ import { globalSearchHandler } from '@/test/global-search'
 import { server } from '@/test/msw'
 import { paged } from '@/test/paged'
 import { pageOf } from '@/test/pages'
+import { fileRelease } from '@/test/releases'
 import { renderApp } from '@/test/render-app'
 
 const OK_MBID = 'b1392450-e666-3926-a536-22c65f834433'
@@ -1503,6 +1505,39 @@ describe('Music addresses', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'More' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Open on MusicBrainz' }))
     expect(open.mock.contexts[0]).toHaveAttribute('href', `https://musicbrainz.org/${target}`)
+  })
+
+  it('lets an administrator search the indexers for a song from its page, as for any title [spec: music/get/song-release-search]', async () => {
+    serveLibrary()
+    serveSongs()
+    const searched: URLSearchParams[] = []
+    server.use(
+      http.get('/api/fulfilment-rules', () => HttpResponse.json(DEFAULT_FULFILMENT_RULES)),
+      http.get('/api/storages', () => HttpResponse.json(paged({ items: [] }))),
+      http.get('/api/torrents', ({ request }) => {
+        searched.push(new URL(request.url).searchParams)
+        return HttpResponse.json(paged({ items: [fileRelease('Radiohead - Paranoid Android [FLAC]')] }))
+      }),
+    )
+    renderApp(`/music/songs/${PARANOID}`, { role: 'admin' })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Search releases' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Paranoid Android' })
+    expect(await within(dialog).findByText('Radiohead - Paranoid Android [FLAC]')).toBeInTheDocument()
+    expect(within(dialog).getByText('File download')).toBeInTheDocument()
+    expect(searched[0]?.get('q')).toBe('Radiohead Paranoid Android')
+    expect(searched[0]?.get('target')).toBe('music')
+    expect(searched[0]?.get('mediaKey')).toBe(paranoidKey)
+  })
+
+  it('offers a member no release search on a song page', async () => {
+    serveLibrary()
+    serveSongs()
+    renderApp(`/music/songs/${PARANOID}`, { role: 'user' })
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+    expect(await screen.findByRole('menuitem', { name: 'Go to album' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Search releases' })).not.toBeInTheDocument()
   })
 
   it('hides MusicBrainz when only the source or type matches [spec: music/discover/musicbrainz-links]', async () => {

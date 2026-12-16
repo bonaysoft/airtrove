@@ -32,7 +32,7 @@ function createEnv() {
     authSecret: 'unit-test-better-auth-secret-0123456789abcdef',
     connectorCredentialsSecret: 'unit-test-connector-credentials-secret-0123456789',
     downloadResourceRefSecret: 'unit-test-download-resource-ref-secret-0123456789',
-    settings: { mailFrom: null, trakt: null, musicAutoTagging: false, stremioLiveStreamLimit: 2 },
+    settings: { mailFrom: null, trakt: null, stremioLiveStreamLimit: 2 },
   } as unknown as Env
 
   return { assetsFetch, env }

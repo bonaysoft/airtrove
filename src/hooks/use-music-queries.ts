@@ -102,11 +102,12 @@ export function useMusicArtist(artistKey: string | null) {
   })
 }
 
-export function useMusicRecording(mediaKey: string) {
+export function useMusicRecording(mediaKey: string, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.music.recording(mediaKey),
     queryFn: () => getMusicRecording(mediaKey),
     staleTime: 10 * 60_000,
+    enabled,
   })
 }
 

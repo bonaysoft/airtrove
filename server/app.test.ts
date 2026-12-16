@@ -15,7 +15,7 @@ const env = {
   ),
   PUBLIC_APP_ORIGIN: 'https://app.test',
   authSecret: 'unit-test-better-auth-secret-0123456789abcdef',
-  settings: { mailFrom: null, trakt: null, musicAutoTagging: false, stremioLiveStreamLimit: 2 },
+  settings: { mailFrom: null, trakt: null, stremioLiveStreamLimit: 2 },
 } as unknown as Env
 
 function request(path: string, init?: RequestInit) {
@@ -85,17 +85,6 @@ describe('http wiring', () => {
     expect(await response.json()).toMatchObject({
       type: 'https://app.test/problems/authentication-required',
       status: 401,
-    })
-  })
-
-  it('keeps keyed music downloads outside the session auth wall', async () => {
-    const response = await request('/api/music/tracks/track-1/content')
-    expect(response.status).toBe(422)
-    expect(response.headers.get('content-type')).toContain('application/problem+json')
-    expect(await response.json()).toMatchObject({
-      type: 'https://app.test/problems/validation-error',
-      status: 422,
-      errors: expect.any(Array),
     })
   })
 

@@ -1,14 +1,14 @@
+import { releaseHttpLink } from '@shared/fulfilment-rules'
 import { parseTmdbMediaKey } from '@shared/media-key'
-import type { IndexerSearchItem } from '@shared/types/acquisition'
+import type { DownloadSourceType, IndexerSearchItem } from '@shared/types/acquisition'
 import { EncryptJWT, jwtDecrypt } from 'jose'
 
 const torrentRefPrefix = 'torrent-ref:v1:'
-const musicTrackRefPrefix = 'music-track:'
 const torrentRefLifetimeSeconds = 60 * 60
 
 export interface ResolvedTorrentRef {
   kind: 'torrent'
-  sourceType: 'magnet' | 'torrent_url'
+  sourceType: DownloadSourceType
   uri: string
   title: string
   mediaKey: string
@@ -86,7 +86,7 @@ export async function resolveTorrentResourceRef(
       throw new InvalidDownloadResourceRefError()
     }
     if (
-      !['magnet', 'torrent_url'].includes(String(payload.sourceType)) ||
+      !['http', 'magnet', 'torrent_url'].includes(String(payload.sourceType)) ||
       typeof payload.uri !== 'string' ||
       typeof payload.title !== 'string' ||
       typeof payload.mediaKey !== 'string' ||
@@ -111,16 +111,9 @@ export async function resolveTorrentResourceRef(
   }
 }
 
-export function musicTrackResourceRef(mediaKey: string): string {
-  return `${musicTrackRefPrefix}${mediaKey}`
-}
-
-export function parseMusicTrackResourceRef(resourceRef: string): string | null {
-  if (!resourceRef.startsWith(musicTrackRefPrefix)) return null
-  return resourceRef.slice(musicTrackRefPrefix.length).trim() || null
-}
-
-function torrentSource(item: IndexerSearchItem) {
+function torrentSource(item: IndexerSearchItem): { sourceType: DownloadSourceType; uri: string } | null {
+  const link = releaseHttpLink(item)
+  if (link) return { sourceType: 'http', uri: link }
   if (item.magnetUrl) return { sourceType: 'magnet' as const, uri: item.magnetUrl }
   if (item.downloadUrl) return { sourceType: 'torrent_url' as const, uri: item.downloadUrl }
   return null

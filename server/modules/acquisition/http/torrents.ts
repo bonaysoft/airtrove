@@ -2,6 +2,7 @@ import { zValidator } from '@hono/zod-validator'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { problem, setPageLinks } from '@server/kernel/http'
+import { releaseHttpLink } from '@shared/fulfilment-rules'
 import { getMediaKeyLibraryKind } from '@shared/media-key'
 import { analyzeIndexerRelease, getReleaseAvailabilityTier } from '@shared/release-analysis'
 import type { DownloadSearchTarget, IndexerSearchItem, Torrent, TorrentFull } from '@shared/types/acquisition'
@@ -116,10 +117,7 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
   const secret = c.env.downloadResourceRefSecret
   const principal = c.get('principal')
   const expiresAt = snapshot?.expiresAt ?? new Date(now.getTime() + torrentSnapshotLifetimeMs).toISOString()
-  const downloadable = results.filter(
-    (item) =>
-      (item.protocol === null || item.protocol.toLowerCase() === 'torrent') && (item.magnetUrl || item.downloadUrl),
-  )
+  const downloadable = results.filter(isDownloadableRelease)
   const candidates = await Promise.all(
     downloadable.map((item) =>
       serializeTorrent(secret, principal.userId, input.mediaKey ?? '', item, input.target, input.view, {
@@ -140,6 +138,12 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
       createdAt: now.toISOString(),
     })
   return { items: candidates, snapshotId: id, expiresAt }
+}
+
+export function isDownloadableRelease(item: IndexerSearchItem): boolean {
+  if (releaseHttpLink(item)) return true
+  const torrent = item.protocol === null || item.protocol.toLowerCase() === 'torrent'
+  return torrent && Boolean(item.magnetUrl || item.downloadUrl)
 }
 
 function torrentHref(c: Context<AcquisitionEnv>, torrentId: string): string {
@@ -187,7 +191,7 @@ export async function serializeTorrent(
       tier: analysis.source.tier,
       warnings: analysis.warnings,
     },
-    availability: { tier: getReleaseAvailabilityTier(item.seeders) },
+    availability: { tier: issued.sourceType === 'http' ? 'direct' : getReleaseAvailabilityTier(item.seeders) },
     links: { self: options.selfHref?.(issued.torrentId) ?? `/api/torrents/${issued.torrentId}` },
     ...resourceRef,
   }

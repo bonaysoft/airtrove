@@ -9,12 +9,15 @@ import { toast } from 'sonner'
 import type { ReleaseSearchMedia } from '@/components/release-search-dialog'
 import { type ReleaseSearchPreview, ReleaseSearchRunDialog } from '@/components/release-search-run-dialog'
 import { useMediaDetails } from '@/hooks/use-media-queries'
+import { useMusicRecording } from '@/hooks/use-music-queries'
 import { useBookDetails, useMusicAlbumPage } from '@/hooks/use-resource-queries'
 import { getTmdbLanguage } from '@/i18n'
 import {
   getBookReleaseSearchContext,
   getMediaReleaseSearchContext,
   getMusicReleaseSearchContext,
+  getSongReleaseSearchContext,
+  songReleaseSubject,
 } from '@/lib/release-search-context'
 
 type Requested = Pick<RequestSummary, 'mediaKey' | 'bookFormat'>
@@ -23,6 +26,7 @@ type RequestReleaseTarget =
   | { kind: 'video'; mediaKind: MediaKind; tmdbId: number }
   | { kind: 'book'; bookFormat: Extract<BookFormat, 'ebook' | 'audiobook'> }
   | { kind: 'album' }
+  | { kind: 'song' }
 
 function requestReleaseTarget(request: Requested): RequestReleaseTarget | null {
   const tmdb = parseTmdbMediaKey(request.mediaKey)
@@ -30,7 +34,8 @@ function requestReleaseTarget(request: Requested): RequestReleaseTarget | null {
   if (getMediaKeyLibraryKind(request.mediaKey) === 'book') {
     return { kind: 'book', bookFormat: request.bookFormat === 'audiobook' ? 'audiobook' : 'ebook' }
   }
-  if (musicRequestTarget(request.mediaKey) === 'album') return { kind: 'album' }
+  const music = musicRequestTarget(request.mediaKey)
+  if (music === 'album' || music === 'song') return { kind: music }
   return null
 }
 
@@ -65,6 +70,7 @@ function useRequestReleaseSearchContext(request: RequestSummary) {
   )
   const book = useBookDetails(request.mediaKey, { enabled: target?.kind === 'book' })
   const album = useMusicAlbumPage(target?.kind === 'album' ? request.mediaKey : '')
+  const song = useMusicRecording(request.mediaKey, { enabled: target?.kind === 'song' })
   const { seasonNumber, mediaKey } = request
   const failed =
     target?.kind === 'video'
@@ -73,7 +79,9 @@ function useRequestReleaseSearchContext(request: RequestSummary) {
         ? book.isError
         : target?.kind === 'album'
           ? Boolean(album.error)
-          : false
+          : target?.kind === 'song'
+            ? song.isError
+            : false
 
   const context = useMemo(() => {
     if (target?.kind === 'video') {
@@ -85,8 +93,11 @@ function useRequestReleaseSearchContext(request: RequestSummary) {
     if (target?.kind === 'album') {
       return album.album ? getMusicReleaseSearchContext(album.album, mediaKey) : null
     }
+    if (target?.kind === 'song') {
+      return song.data ? getSongReleaseSearchContext(songReleaseSubject(song.data)) : null
+    }
     return null
-  }, [target, video.data, book.data, album.album, seasonNumber, mediaKey])
+  }, [target, video.data, book.data, album.album, song.data, seasonNumber, mediaKey])
 
   return { context, failed }
 }

@@ -23,9 +23,9 @@ Feature: Synced playlists
     Then the profile is kept with its name and picture and no credentials, and its public playlists sync
 
   @music/playlists/public-sync @api
-  Scenario: Public playlists sync straight from their platform, with no music index
+  Scenario: Public playlists sync straight from their platform
     Given a member who linked their NetEase profile by link, id or nickname
-    When its playlists sync, with or without a music index configured
+    When its playlists sync
     Then the playlists and their songs keep NetEase's ids, and a profile that no longer exists is reported
 
   @music/playlists/request-by-synced-id @unit
@@ -76,7 +76,7 @@ Feature: Synced playlists
   @music/playlists/song-filed @unit
   Scenario: A downloaded playlist song is filed on its AirMeta album
     Given a playlist song MusicBrainz does not hold
-    When it downloads from a music source
+    When a release of it downloads, for a request or from the release search
     Then it is filed under its AirMeta album, on its disc and place, and plays from Music → Library
 
   @music/playlists/identity-stable @unit

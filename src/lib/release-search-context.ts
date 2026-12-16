@@ -3,7 +3,7 @@ import type { ReleaseMatchCriteria, ResourceDownloadSearchInput } from '@shared/
 import { uniqueStrings } from '@shared/indexer-search'
 import { seasonSearchToken } from '@shared/release-season'
 import type { DownloadSearchTarget } from '@shared/types/acquisition'
-import type { BookDetails, MediaDetails, MusicAlbumDetails } from '@shared/types/metadata'
+import type { BookDetails, MediaDetails, MusicAlbumDetails, MusicRecordingDetails } from '@shared/types/metadata'
 import type { ReleaseSearchMedia } from '@/components/release-search-dialog'
 
 export type ReleaseSearchContext =
@@ -165,6 +165,61 @@ export function getMusicReleaseSearchContext(
     ...context,
     fingerprint: getSearchFingerprint(context),
   }
+}
+
+export interface SongReleaseSearchSubject {
+  mediaKey: string
+  title: string
+  artists: string[]
+  coverUrl: string | null
+}
+
+export function songReleaseSubject(recording: MusicRecordingDetails): SongReleaseSearchSubject {
+  const cover = recording.album?.coverArt
+  return {
+    mediaKey: recording.mediaKey,
+    title: recording.title,
+    artists: recording.artists.map((artist) => artist.name),
+    coverUrl: cover ? (cover.frontThumbnailUrl ?? cover.frontUrl) : null,
+  }
+}
+
+export function getSongReleaseSearchContext(song: SongReleaseSearchSubject): ReleaseSearchContext {
+  const artists = uniqueStrings(song.artists.filter(Boolean))
+  const query = [artists[0], song.title].filter(Boolean).join(' ')
+  const item: ReleaseSearchMedia = {
+    id: 0,
+    kind: 'movie',
+    title: song.title,
+    originalTitle: song.title,
+    overview: artists.join(', '),
+    posterUrl: song.coverUrl,
+    backdropUrl: null,
+    releaseYear: null,
+    rating: null,
+    genres: [],
+    downloadCategory: 'media:music',
+  }
+  const input: ResourceReleaseSearchInput = {
+    target: 'music',
+    ...(song.mediaKey ? { mediaKey: song.mediaKey } : {}),
+    query,
+    item,
+    title: song.title,
+    aliases: [],
+    creators: artists,
+    year: null,
+    formats: ['flac', 'mp3', 'lossless'],
+    narrator: null,
+  }
+  const context = {
+    mode: 'resource' as const,
+    media: item,
+    displayQuery: query,
+    search: input,
+    fulfilmentTarget: { kind: 'music' } satisfies FulfilmentTarget,
+  }
+  return { ...context, fingerprint: getSearchFingerprint(context) }
 }
 
 function mediaFulfilmentTarget(media: MediaDetails, search: MediaReleaseSearchInput): FulfilmentTarget {

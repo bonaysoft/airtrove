@@ -3,32 +3,8 @@ import type { MediaSearchItem } from './metadata'
 import type { HostedAttachment, HostedQueueReason } from './platform'
 import type { DownloadUploadPartGrant } from './storage'
 
-export type ConnectorCapability = 'library.import' | 'music.playlists.read' | 'music.tracks.download'
+export type ConnectorCapability = 'library.import' | 'music.playlists.read'
 export type ConnectorAuthMode = string
-
-export const MUSIC_SOURCE_STATUSES = ['connected', 'reauth_required', 'error'] as const
-export type MusicSourceStatus = (typeof MUSIC_SOURCE_STATUSES)[number]
-
-export interface MusicSourceSummary {
-  id: string
-  platform: string
-  externalAccountId: string
-  displayName: string
-  avatarUrl: string | null
-  status: MusicSourceStatus
-  enabled: boolean
-  priority: number
-  healthMessage: string | null
-  healthCheckedAt: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-export interface MusicSourceHealthCheck {
-  status: MusicSourceStatus
-  message: string | null
-  checkedAt: string
-}
 
 export interface ConnectorAuthField {
   name: string
@@ -63,8 +39,6 @@ export type ConnectorAuthChallenge =
       interval: number
       expiresAt: string
     }
-
-export type MusicDownloadQuality = 'standard' | 'exhigh' | 'lossless' | 'hires'
 
 export type DownloadSearchTarget = 'music' | 'ebook' | 'audiobook'
 
@@ -111,7 +85,7 @@ export interface Torrent {
     warnings: Array<'lowQualitySource' | 'screenerSource'>
   }
   availability: {
-    tier: 'high' | 'medium' | 'low' | 'none' | 'unknown'
+    tier: 'direct' | 'high' | 'medium' | 'low' | 'none' | 'unknown'
   }
   links: {
     self: string
@@ -127,7 +101,7 @@ export interface TorrentFull extends Torrent {
   seeders: number | null
   leechers: number | null
   files: number | null
-  sourceType: 'magnet' | 'torrent_url'
+  sourceType: DownloadSourceType
   infoUrl: string | null
   categories: string[]
   categoryIds: number[]
@@ -410,7 +384,7 @@ export interface DownloadSummary extends Omit<DownloadTaskSummary, 'sourceUri' |
   submissionRecoverySupported: boolean
   pollingRequired: boolean
   resourceKey: string
-  resourceKind: 'search_result' | 'music_track'
+  resourceKind: 'search_result'
   leftOutFiles: LeftOutFile[]
 }
 
@@ -452,7 +426,7 @@ export interface AdminDownloadTask {
   status: DownloadTaskStatus
   stage: 'downloading' | 'uploading' | null
   name: string
-  resourceKind: 'release' | 'music_track'
+  resourceKind: 'release'
   resourceKey: string
   downloaderId: string
   downloaderName: string

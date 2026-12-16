@@ -105,7 +105,7 @@ describe('music profiles', () => {
       displayName: 'Listener',
       avatarUrl: 'https://img.test/me.jpg',
       authModes: ['profile'],
-      capabilities: ['music.playlists.read', 'music.tracks.download'],
+      capabilities: ['music.playlists.read'],
       status: 'connected',
     })
     expect(f.enqueue).toHaveBeenCalledOnce()

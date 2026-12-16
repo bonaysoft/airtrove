@@ -11,7 +11,6 @@ const defaults: InstanceSettings = {
   site: { origin: 'https://first.app.test', source: 'setting' },
   mail: { available: true, from: null },
   trakt: { clientId: null, configured: false },
-  musicAutoTagging: false,
   stremioLiveStreamLimit: 2,
   pauseLimitMinutes: 30,
 }
@@ -58,7 +57,6 @@ function serveSettings(initial: InstanceSettings) {
         ...(patch.trakt !== undefined
           ? { trakt: { clientId: patch.trakt?.clientId ?? null, configured: Boolean(patch.trakt) } }
           : {}),
-        ...(patch.musicAutoTagging !== undefined ? { musicAutoTagging: patch.musicAutoTagging } : {}),
         ...(patch.stremioLiveStreamLimit ? { stremioLiveStreamLimit: patch.stremioLiveStreamLimit } : {}),
         ...(patch.pauseLimitMinutes ? { pauseLimitMinutes: patch.pauseLimitMinutes } : {}),
       }
@@ -181,9 +179,6 @@ describe('Admin › Site', () => {
     )
     fireEvent.click(await within(integrations).findByRole('button', { name: 'Edit' }))
     expect(within(integrations).getByPlaceholderText('Saved; leave empty to keep it')).toBeInTheDocument()
-
-    fireEvent.click(within(integrations).getByRole('switch', { name: 'Complete music tags automatically' }))
-    await waitFor(() => expect(patches.at(-1)).toEqual({ musicAutoTagging: true }))
 
     fireEvent.click(within(integrations).getByRole('button', { name: 'Increase limit' }))
     await waitFor(() => expect(patches.at(-1)).toEqual({ stremioLiveStreamLimit: 3 }))

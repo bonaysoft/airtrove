@@ -537,7 +537,7 @@ describe('Settings › Imports', () => {
       displayName: me.displayName,
       avatarUrl: me.avatarUrl,
       externalAccountId: me.profileId,
-      capabilities: ['music.playlists.read', 'music.tracks.download'],
+      capabilities: ['music.playlists.read'],
       lastResult: { capability: 'music.playlists.read', playlists: 2, selectedPlaylists: 0, tracks: 0 },
       requestPolicy: null,
       imported: null,

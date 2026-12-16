@@ -297,10 +297,6 @@ describe('getNodeTask', () => {
 
     const plain = deps({ requestsRepo: { listByDownloads: vi.fn(async () => []) } })
     expect(await getNodeTask(plain, requestsOf(plain), 'dl-run')).toMatchObject({ watch: null })
-    plain.downloadsRepo.findOwnedById = vi.fn(async () =>
-      record({ resourceKind: 'magnet', resourceKey: 'tmdb:movie:1' } as never),
-    )
-    expect(await getNodeTask(plain, requestsOf(plain), 'dl-run')).toMatchObject({ watch: null })
 
     const http = deps({ requestsRepo: { listByDownloads: vi.fn(async () => []) } })
     http.downloadsRepo.findOwnedById = vi.fn(async () =>

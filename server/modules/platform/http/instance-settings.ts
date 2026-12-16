@@ -22,7 +22,6 @@ const patchSchema = z
       .strict()
       .nullable()
       .optional(),
-    musicAutoTagging: z.boolean().optional(),
     stremioLiveStreamLimit: z.number().int().min(1).max(MAX_STREMIO_LIVE_STREAM_LIMIT).optional(),
     pauseLimitMinutes: z.number().int().min(1).max(MAX_PAUSE_LIMIT_MINUTES).optional(),
   })
@@ -64,7 +63,6 @@ function view(c: Context<PlatformEnv>, origin: string | undefined, settings: Run
     },
     mail: { available: Boolean(c.env.EMAIL), from: settings.mailFrom },
     trakt: { clientId: settings.trakt?.clientId ?? null, configured: Boolean(settings.trakt) },
-    musicAutoTagging: settings.musicAutoTagging,
     stremioLiveStreamLimit: settings.stremioLiveStreamLimit,
     pauseLimitMinutes: settings.pauseLimitMinutes,
   }

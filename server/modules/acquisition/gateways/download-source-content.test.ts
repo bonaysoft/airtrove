@@ -38,3 +38,47 @@ describe('torrent file proxy', () => {
     )
   })
 })
+
+describe('file release proxy [spec: indexing/http-release-to-device]', () => {
+  it('streams the file after its redirects and reads the name the index gives it', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: '/cdn/song.flac' } }))
+      .mockResolvedValueOnce(
+        new Response('audio', {
+          headers: {
+            'content-type': 'audio/flac',
+            'content-length': '5',
+            'content-disposition': "attachment; filename*=UTF-8''%E7%8E%8B%E9%87%8E%20-%20Song.flac",
+          },
+        }),
+      )
+    vi.stubGlobal('fetch', fetch)
+    const file = await downloadSourceContentGateway.file('https://airindex.test/dl/token')
+    expect(file).toMatchObject({ contentType: 'audio/flac', contentLength: 5, filename: '王野 - Song.flac' })
+    expect(await new Response(file.body).text()).toBe('audio')
+    expect(fetch.mock.calls[1][0].toString()).toBe('https://airindex.test/cdn/song.flac')
+  })
+
+  it.each([
+    ['attachment; filename="Song.mp3"', 'Song.mp3'],
+    ["attachment; filename*=UTF-8''%E0%A4%A", null],
+    ['inline', null],
+  ])('reads %s as the name %s', async (disposition, filename) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('audio', { headers: { 'content-disposition': disposition } })),
+    )
+    expect((await downloadSourceContentGateway.file('https://airindex.test/dl/token')).filename).toBe(filename)
+  })
+
+  it('refuses an expired link', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('gone', { status: 410 })),
+    )
+    await expect(downloadSourceContentGateway.file('https://airindex.test/dl/token')).rejects.toThrow(
+      'The file could not be downloaded.',
+    )
+  })
+})

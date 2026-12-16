@@ -19,13 +19,7 @@ import type {
   MusicReleaseType,
 } from './metadata'
 import type { MusicTrackRequest, RequestStatus, RequestSummary, WeeklyQuotas } from './requests'
-import type {
-  MusicAvailabilityReason,
-  MusicDownloadStatus,
-  PlaylistDetails,
-  PlaylistEntry,
-  PlaylistTrackEntry,
-} from './shelf'
+import type { PlaylistDetails, PlaylistEntry, PlaylistTrackEntry } from './shelf'
 import type { Subscription } from './subscriptions'
 
 export const BOOK_DISCOVER_SUBJECTS = [
@@ -121,7 +115,6 @@ export interface CatalogAlbum extends MusicAlbumSearchItem {
 
 export interface PlaylistPageTrack extends PlaylistTrackEntry {
   request: MusicTrackRequest | null
-  availability: { status: MusicDownloadStatus; reason: MusicAvailabilityReason | null }
 }
 
 export type PlaylistPageEntry = Exclude<PlaylistEntry, PlaylistTrackEntry> | PlaylistPageTrack

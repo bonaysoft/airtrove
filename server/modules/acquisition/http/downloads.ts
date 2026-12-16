@@ -29,10 +29,8 @@ import {
 } from '../usecases/downloads'
 import { isLocalDownloadId, readLocalDownloadTicket } from '../usecases/local-download-ticket'
 import { localDownloadSecret, prepareLocalDownload } from '../usecases/local-downloads'
-import { MusicDownloadError } from '../usecases/music-downloads'
 import type { AcquisitionEnv } from './env'
 import { localDownloadError, localDownloadRepresentation } from './local-downloads'
-import { musicDownloadProblem } from './music-downloads'
 
 const retryBodySchema = z.object({ downloaderId: z.string().uuid().optional() })
 
@@ -332,7 +330,6 @@ export function downloadProblem(c: Context, error: unknown): Response {
 }
 
 function resourceError(c: Context<AcquisitionEnv>, error: unknown): Response {
-  if (error instanceof MusicDownloadError) return musicDownloadProblem(c, error)
   if (error instanceof InvalidDownloadResourceRefError)
     return problem(c, 422, 'invalid-resource-ref', 'The download resource reference is invalid', error.message)
   if (error instanceof IdempotencyConflictError)

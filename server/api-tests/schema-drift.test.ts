@@ -29,8 +29,6 @@ const OWN_TABLES = [
   'book_annotations',
   'indexers',
   'indexer_checks',
-  'music_sources',
-  'music_source_availabilities',
   'release_searches',
   'downloaders',
   'downloader_nodes',

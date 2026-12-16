@@ -1313,12 +1313,16 @@ function ReleaseRow({
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             <span className="font-medium text-foreground">{item.indexer}</span>
-            <span className="font-medium text-foreground">
-              {item.seeders ?? 0} {t('seeders')}
-            </span>
-            <span className="text-muted-foreground">
-              {item.leechers ?? 0} {t('leechers')}
-            </span>
+            {item.sourceType === 'http' ? null : (
+              <>
+                <span className="font-medium text-foreground">
+                  {item.seeders ?? 0} {t('seeders')}
+                </span>
+                <span className="text-muted-foreground">
+                  {item.leechers ?? 0} {t('leechers')}
+                </span>
+              </>
+            )}
             <span className="text-muted-foreground">{formatBytes(item.size)}</span>
             <span className="text-muted-foreground">
               {item.files !== null ? t('filesCount', { count: item.files }) : t('unknownFiles')}
@@ -1328,7 +1332,11 @@ function ReleaseRow({
               <span className="text-muted-foreground">{item.categories.slice(0, 2).join(' / ')}</span>
             ) : null}
             <span className="text-muted-foreground">
-              {item.sourceType === 'magnet' ? t('magnetReady') : t('torrentUrl')}
+              {item.sourceType === 'http'
+                ? t('fileDownload')
+                : item.sourceType === 'magnet'
+                  ? t('magnetReady')
+                  : t('torrentUrl')}
             </span>
             {item.infoUrl ? (
               <a

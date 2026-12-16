@@ -15,18 +15,9 @@ import {
   followLicense,
   forgetMember as forgetDownloadsMember,
   forgetRequester,
-  moveSongAvailability,
-  sourceSongFilingKey,
-  stopSourceSongFiling,
   type TitleCardRead,
 } from './modules/acquisition'
-import {
-  createAcquisition,
-  createMusicPlatformRegistry,
-  createStreamBuffer,
-  downloadSourceContentGateway,
-  musicIndex,
-} from './modules/acquisition/wiring'
+import { createAcquisition, createStreamBuffer, downloadSourceContentGateway } from './modules/acquisition/wiring'
 import { memberPurged, memberRemoved } from './modules/identity'
 import { createCloudflareMailer, createIdentity } from './modules/identity/wiring'
 import {
@@ -86,7 +77,6 @@ import {
   createBookRequestKind,
   createMusicRequestKind,
   createVideoRequestKind,
-  failRequestFiling,
   type MediaKinds,
   moveSongRequests,
   notifyDownloadFailed,
@@ -129,17 +119,7 @@ export function eventSubscribers(deps: AppDeps, credentialsSecret: () => string)
       downloadArchived,
       'library.file-downloaded-file',
       (file) => fileDownloadedFile(deps, credentialsSecret(), file),
-      {
-        readsMetadata: true,
-        retry: {
-          key: (file) => sourceSongFilingKey(file.mediaKey, file.downloadId),
-          maxReschedules: 10,
-          exhausted: async (file) => {
-            await stopSourceSongFiling(deps, file)
-            await failRequestFiling(deps, file.downloadId)
-          },
-        },
-      },
+      { readsMetadata: true },
     ),
     on(fileFiled, 'requests.complete-request-of-filed-file', (filed) => completeRequestOfFiledFile(deps, filed)),
     on(fileRemoved, 'requests.reopen-request-of-removed-file', (removed) => reopenRequestOfRemovedFile(deps, removed)),
@@ -157,7 +137,6 @@ export function eventSubscribers(deps: AppDeps, credentialsSecret: () => string)
     on(songMerged, 'shelf.move-song-rows', (merged) => moveSongRows(deps, merged)),
     on(songMerged, 'requests.move-song-requests', (merged) => moveSongRequests(deps, merged)),
     on(songMerged, 'subscriptions.move-song-follows', (merged) => moveSongFollows(deps, merged)),
-    on(songMerged, 'acquisition.move-song-availability', (merged) => moveSongAvailability(deps, merged)),
   ]
 }
 
@@ -299,8 +278,6 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
     importListFetcher: createImportListFetcher(),
     trakt: env.settings.trakt ? createTraktGateway(env.settings.trakt) : undefined,
     musicProfileSources: new Map([['netease', neteaseProfiles]]),
-    musicPlatforms: createMusicPlatformRegistry(env),
-    musicIndex: musicIndex(env),
     ...createNotifications(db, mailer, {
       async enqueue(deliveryId, delaySeconds) {
         const message: NotificationDeliveryMessage = {

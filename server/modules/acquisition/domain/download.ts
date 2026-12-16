@@ -21,7 +21,7 @@ export interface DownloadRecord {
   idempotencyKey: string
   requestHash: string
   resourceRef: string
-  resourceKind: 'release' | 'music_track'
+  resourceKind: 'release'
   resourceKey: string
   downloaderId: string
   storageId: string | null
@@ -97,5 +97,3 @@ export function newDownloadRecord(input: NewDownloadInput, now = new Date()): Do
     completedAt: null,
   }
 }
-
-export const SOURCE_SONG_FILING_JOB_PREFIX = 'library.file-source-song:'

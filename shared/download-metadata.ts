@@ -1,4 +1,3 @@
-import type { MusicDownloadQuality } from './types/acquisition'
 import type { MediaKind } from './types/common'
 import {
   type ResolvedStorageDirectories,
@@ -9,8 +8,6 @@ import {
 
 const categoryPrefix = 'media:'
 const legacyCategoryPrefix = 'zme:'
-export const DEFAULT_MUSIC_DOWNLOAD_QUALITY: MusicDownloadQuality = 'hires'
-
 export function toDownloadCategory(kind: MediaKind) {
   return `${categoryPrefix}${kind === 'tv' ? 'series' : kind}`
 }

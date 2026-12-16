@@ -119,7 +119,7 @@ function watchTarget(
   files: TorrentFile[] | null,
 ): AdminDownloadTaskWatch | null {
   if (!isStreamableNow({ status: record.status, sourceType: record.spec.sourceType })) return null
-  const mediaKey = request?.mediaKey ?? (record.resourceKind === 'release' ? record.resourceKey : null)
+  const mediaKey = request?.mediaKey ?? record.resourceKey
   const title = mediaKey ? parseTmdbMediaKey(mediaKey) : null
   if (!title) return null
   if (title.kind === 'movie') return { kind: 'movie', tmdbId: title.tmdbId }
@@ -136,14 +136,14 @@ type TitleSummary = Pick<MediaSearchItem, 'title' | 'releaseYear' | 'posterUrl'>
 
 async function startedTitles(deps: Deps, records: DownloadRecord[]): Promise<Map<string, TitleSummary>> {
   const refs = records.flatMap((record) => {
-    const title = record.resourceKind === 'release' && parseTmdbMediaKey(record.resourceKey)
+    const title = parseTmdbMediaKey(record.resourceKey)
     return title ? [title] : []
   })
   return titleCards(deps, refs).catch(() => new Map<string, TitleSummary>())
 }
 
 function startedMedia(record: DownloadRecord, titles: Map<string, TitleSummary>): AdminDownloadTask['media'] {
-  const summary = record.resourceKind === 'release' ? titles.get(record.resourceKey) : undefined
+  const summary = titles.get(record.resourceKey)
   if (!summary) return null
   const name = record.spec.title ?? record.resultName ?? ''
   const seasons = releaseSeasons(name)

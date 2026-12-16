@@ -1,7 +1,7 @@
 import { MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
 import { describe, expect, it, vi } from 'vitest'
-import type { MetadataRead, MetadataReadResult } from '../ports'
-import { createAirMetaMusicIds, createAirMetaPlatformTrackIds } from './airmeta-music-ids'
+import type { MetadataRead } from '../ports'
+import { createAirMetaMusicIds } from './airmeta-music-ids'
 import { createMetadataCloud } from './metadata-cloud'
 
 describe("AirMeta's music ids", () => {
@@ -66,78 +66,6 @@ describe("AirMeta's music ids", () => {
   })
 })
 
-describe("AirMeta's catalog ids of a song", () => {
-  const REC = 'bb417a2d-761d-4be5-b8b2-6445f1237844'
-  const SONG = `mb-${REC}`
-
-  it('reads the reverse id mapping of the AirMeta song, and keeps each catalog song id it confirmed, in order', async () => {
-    const batch = vi.fn(async (_reads: MetadataRead[]) => [
-      {
-        status: 200,
-        body: {
-          airmeta: { type: 'song', id: SONG },
-          sources: {
-            netease: {
-              state: 'checked',
-              checkedAt: '2026-12-15T04:12:31.029Z',
-              ids: [
-                { type: 'track', id: '287057', release: 'r', disc: 1, position: 2, via: 'album' },
-                { type: 'album', id: '28520' },
-                { type: 'track', id: '' },
-                null,
-                { type: 'track', id: '1820001' },
-              ],
-            },
-            qqmusic: { state: 'unavailable', checkedAt: null, ids: [] },
-            kugou: { state: 'pending' },
-            kuwo: { state: 'checked', ids: 'none' },
-          },
-        },
-      },
-    ])
-    const tracks = await createAirMetaPlatformTrackIds({ batch }).forSong(SONG)
-    expect(batch.mock.calls[0]?.[0]).toEqual([{ provider: 'ids', path: `airmeta/song/${SONG}` }])
-    expect(tracks).toEqual({
-      netease: {
-        state: 'checked',
-        trackIds: ['287057', '1820001'],
-        editions: { '287057': { releaseGroupMbid: null, releaseMbid: 'r' } },
-      },
-      qqmusic: { state: 'unavailable', trackIds: [] },
-      kuwo: { state: 'checked', trackIds: [] },
-      kugou: { state: 'pending', trackIds: [], retryAfterSeconds: undefined },
-    })
-  })
-
-  it('answers nothing when AirMeta answers with no mapping', async () => {
-    for (const result of [
-      { status: 200, body: null },
-      { status: 200, body: { sources: 1 } },
-    ]) {
-      const ids = createAirMetaPlatformTrackIds({ batch: vi.fn(async () => [result]) })
-      expect(await ids.forSong(SONG)).toBeUndefined()
-    }
-    expect(await createAirMetaPlatformTrackIds({ batch: vi.fn(async () => []) }).forSong(SONG)).toBeUndefined()
-  })
-
-  it('is busy when AirMeta does not answer the reverse lookup', async () => {
-    const unanswered: MetadataReadResult[] = [
-      { status: 503, body: null },
-      { status: 503, body: { type: 'https://airmeta.tftt.cc/problems/upstream-busy' } },
-      { status: 429, body: null, retryAfterSeconds: 45 },
-      { status: 502, body: null, unanswered: true },
-    ]
-    for (const result of unanswered) {
-      const ids = createAirMetaPlatformTrackIds({ batch: vi.fn(async () => [result]) })
-      await expect(ids.forSong(SONG)).rejects.toBeInstanceOf(MetadataBusyError)
-    }
-    const limited = createAirMetaPlatformTrackIds({
-      batch: vi.fn(async () => [{ status: 429, body: null, retryAfterSeconds: 45 }]),
-    })
-    await expect(limited.forSong(SONG)).rejects.toMatchObject({ retryAfterSeconds: 45 })
-  })
-})
-
 describe('pending song identity', () => {
   const query = { source: 'netease', type: 'track', id: '501' } as const
   const origin = 'https://metadata.example'
@@ -161,37 +89,6 @@ describe('pending song identity', () => {
     await expect(ids.match([query])).rejects.toEqual(new errorType(delay))
     if (status === 202) expect(onBusy).not.toHaveBeenCalled()
     else expect(onBusy).toHaveBeenCalledExactlyOnceWith(delay)
-  })
-
-  it('carries a batch Retry-After onto pending or unsearched reverse catalogs', async () => {
-    const onBusy = vi.fn()
-    const send = vi.fn<typeof fetch>(async () =>
-      Response.json(
-        {
-          responses: [
-            {
-              status: 200,
-              headers: { 'retry-after': '47' },
-              body: {
-                sources: {
-                  netease: { state: 'checked', ids: [] },
-                  qqmusic: { state: 'unavailable', ids: [] },
-                  kuwo: { state: 'not_searched' },
-                },
-              },
-            },
-          ],
-        },
-        { status: 201 },
-      ),
-    )
-    const ids = createAirMetaPlatformTrackIds(createMetadataCloud(origin, send, Date.now, { onBusy }))
-    await expect(ids.forSong('am-song')).resolves.toEqual({
-      netease: { state: 'checked', trackIds: [] },
-      qqmusic: { state: 'unavailable', trackIds: [], retryAfterSeconds: 47 },
-      kuwo: { state: 'pending', trackIds: [], retryAfterSeconds: 47 },
-    })
-    expect(onBusy).not.toHaveBeenCalled()
   })
 
   it('reads known identities and distinguishes missing tracks from an unavailable endpoint', async () => {

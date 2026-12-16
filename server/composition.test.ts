@@ -150,7 +150,6 @@ describe('event subscribers (ADR 0025)', () => {
       `${songMerged.name} → shelf.move-song-rows`,
       `${songMerged.name} → requests.move-song-requests`,
       `${songMerged.name} → subscriptions.move-song-follows`,
-      `${songMerged.name} → acquisition.move-song-availability`,
     ])
   })
 

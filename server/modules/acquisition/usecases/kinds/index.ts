@@ -23,7 +23,7 @@ export async function archiveSubject(
   }
   const type = parseDownloadResourceType(download.spec.category)
   const directory = getDownloadResourceDirectory(download.spec.category, directories) ?? 'Downloads'
-  if (type === 'music' || type === 'ebook' || type === 'audiobook' || download.resourceKind === 'music_track') {
+  if (type === 'music' || type === 'ebook' || type === 'audiobook') {
     throw new NoArchivableFilesError()
   }
   return folderWork(`${directory}/${download.spec.title || download.id}`)

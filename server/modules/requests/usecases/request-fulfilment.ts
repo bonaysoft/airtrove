@@ -12,7 +12,6 @@ import {
   HTTP_RELEASE_REF_PREFIX,
   IndexerNotConfiguredError,
   IndexerSearchError,
-  retrySourceSongFiling,
   searchIndexersInPriority,
   startStreamingDownload,
 } from '@server/modules/acquisition'
@@ -305,24 +304,6 @@ export async function reopenRequestOfRemovedFile(deps: Deps, removed: { itemId: 
   }
 }
 
-export async function failRequestFiling(deps: Deps, downloadId: string): Promise<void> {
-  const download = await deps.downloadsRepo.findById(downloadId)
-  const request = download?.requestId ? await deps.requestsRepo.get(download.requestId) : null
-  if (request?.status !== 'approved' || request.downloadId !== downloadId) return
-  const now = Date.now()
-  await deps.requestsRepo.setFulfilment(
-    request.id,
-    {
-      fulfilment: 'failed',
-      fulfilmentMessage: 'filing-failed',
-      lastSearchedAt: request.lastSearchedAt,
-      nextSearchAt: null,
-    },
-    now,
-    request.updatedAt,
-  )
-}
-
 export async function completeRequestOfFiledFile(deps: Deps, filed: { downloadId: string | null }): Promise<void> {
   if (!filed.downloadId) return
   const download = await deps.downloadsRepo.findById(filed.downloadId)
@@ -351,11 +332,7 @@ export async function retryFulfilment(
     { fulfilment: null, fulfilmentMessage: null, lastSearchedAt: request.lastSearchedAt, nextSearchAt: null },
     Date.now(),
   )
-  if (request.fulfilmentMessage === 'filing-failed' && request.downloadId) {
-    await retrySourceSongFiling(deps, request.downloadId)
-  } else {
-    await scheduleFulfilment(deps, env, request.id, request.sourceTrackId !== undefined)
-  }
+  await scheduleFulfilment(deps, env, request.id, request.sourceTrackId !== undefined)
   return liveRequest(deps, requestId)
 }
 

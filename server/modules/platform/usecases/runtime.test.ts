@@ -72,7 +72,6 @@ describe('resolveRuntime', () => {
     expect(runtime.settings).toEqual({
       mailFrom: null,
       trakt: null,
-      musicAutoTagging: false,
       stremioLiveStreamLimit: 2,
       downloaderOrder: [],
       storageRouting: {},
@@ -136,7 +135,6 @@ describe('updateInstanceSettings', () => {
         siteOrigin: ' https://media.example/ ',
         mailFrom: 'no-reply@media.example',
         trakt: { clientId: 'client', clientSecret: 'trakt-secret' },
-        musicAutoTagging: true,
         stremioLiveStreamLimit: 4,
         pauseLimitMinutes: 90,
       },
@@ -156,7 +154,6 @@ describe('updateInstanceSettings', () => {
       settings: {
         mailFrom: 'no-reply@media.example',
         trakt: { clientId: 'client', clientSecret: 'trakt-secret' },
-        musicAutoTagging: true,
         stremioLiveStreamLimit: 4,
         downloaderOrder: [ORDER_B, ORDER_A],
         storageRouting: {},
@@ -205,13 +202,13 @@ describe('updateInstanceSettings', () => {
       { mailFrom: 'Airtrove' },
       { trakt: { clientId: 'client' } },
       { stremioLiveStreamLimit: 0 },
-      { musicAutoTagging: true, stremioLiveStreamLimit: 21 },
+      { pauseLimitMinutes: 90, stremioLiveStreamLimit: 21 },
     ]) {
       await expect(updateInstanceSettings(store.deps, ctx, change, NOW)).rejects.toBeInstanceOf(
         InvalidInstanceSettingError,
       )
     }
-    expect(store.has('music_auto_tagging')).toBe(false)
+    expect(store.has('pause_limit_minutes')).toBe(false)
   })
 
   it('refuses to change a site origin PUBLIC_APP_ORIGIN sets', async () => {

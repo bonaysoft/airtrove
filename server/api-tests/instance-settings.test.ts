@@ -92,7 +92,7 @@ describe('Admin › Instance', () => {
     expect(change.status).toBe(409)
   })
 
-  it('applies the mail sender, Trakt app, music tagging and Stremio limit to the next request [spec: instance/settings-apply-at-once]', async () => {
+  it('applies the mail sender, Trakt app and Stremio limit to the next request [spec: instance/settings-apply-at-once]', async () => {
     const testEnv = rawEnv({ PUBLIC_APP_ORIGIN: 'https://app.test' })
     const cookie = await adminCookie(await derivedAuthSecret(testEnv, 'https://app.test'))
 
@@ -101,7 +101,6 @@ describe('Admin › Instance', () => {
       body: JSON.stringify({
         mailFrom: 'no-reply@app.test',
         trakt: { clientId: 'trakt-client', clientSecret: 'trakt-secret' },
-        musicAutoTagging: true,
         stremioLiveStreamLimit: 3,
       }),
     })
@@ -110,7 +109,6 @@ describe('Admin › Instance', () => {
     expect(body).toMatchObject({
       mail: { available: true, from: 'no-reply@app.test' },
       trakt: { clientId: 'trakt-client', configured: true },
-      musicAutoTagging: true,
       stremioLiveStreamLimit: 3,
     })
     expect(JSON.stringify(body)).not.toContain('trakt-secret')
@@ -124,7 +122,7 @@ describe('Admin › Instance', () => {
     const plain = await call(testEnv, 'https://app.test', '/api/instance-settings', cookie, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ musicAutoTagging: false }),
+      body: JSON.stringify({ stremioLiveStreamLimit: 2 }),
     })
     expect(plain.status).toBe(415)
   })

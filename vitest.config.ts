@@ -103,7 +103,6 @@ export default defineConfig({
                 settings: {
                   mailFrom: null,
                   trakt: null,
-                  musicAutoTagging: false,
                   stremioLiveStreamLimit: 2,
                   downloaderOrder: [],
                   pauseLimitMinutes: 30,

@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "617e0aa7-d88d-4959-b3a5-22c3db5fd034",
-  "prevId": "9cfdc39d-8922-4600-b687-f0695e1d8e7a",
+  "id": "5cb9532a-d0c2-4094-baa0-f0aa16997284",
+  "prevId": "00f8cf0d-e659-4c90-ac30-0db114a13e3b",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -1799,7 +1799,7 @@
         },
         "downloads_resource_kind_check": {
           "name": "downloads_resource_kind_check",
-          "value": "\"downloads\".\"resource_kind\" IN ('release', 'music_track')"
+          "value": "\"downloads\".\"resource_kind\" IN ('release')"
         },
         "downloads_stage_check": {
           "name": "downloads_stage_check",
@@ -4276,273 +4276,6 @@
         }
       }
     },
-    "music_source_availabilities": {
-      "name": "music_source_availabilities",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "music_source_id": {
-          "name": "music_source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "item_id": {
-          "name": "item_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "provider_code": {
-          "name": "provider_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "provider_details_json": {
-          "name": "provider_details_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'{}'"
-        },
-        "checked_at": {
-          "name": "checked_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "music_source_availabilities_source_item_live_idx": {
-          "name": "music_source_availabilities_source_item_live_idx",
-          "columns": [
-            "music_source_id",
-            "item_id"
-          ],
-          "isUnique": true,
-          "where": "\"music_source_availabilities\".\"deleted_at\" IS NULL"
-        },
-        "music_source_availabilities_item_idx": {
-          "name": "music_source_availabilities_item_idx",
-          "columns": [
-            "item_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "music_source_availabilities_music_source_id_music_sources_id_fk": {
-          "name": "music_source_availabilities_music_source_id_music_sources_id_fk",
-          "tableFrom": "music_source_availabilities",
-          "tableTo": "music_sources",
-          "columnsFrom": [
-            "music_source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "music_source_availabilities_item_id_jf_media_items_id_fk": {
-          "name": "music_source_availabilities_item_id_jf_media_items_id_fk",
-          "tableFrom": "music_source_availabilities",
-          "tableTo": "jf_media_items",
-          "columnsFrom": [
-            "item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "music_source_availabilities_status_check": {
-          "name": "music_source_availabilities_status_check",
-          "value": "\"music_source_availabilities\".\"status\" IN ('available', 'unavailable', 'unknown')"
-        },
-        "music_source_availabilities_reason_check": {
-          "name": "music_source_availabilities_reason_check",
-          "value": "\"music_source_availabilities\".\"reason\" IS NULL OR \"music_source_availabilities\".\"reason\" IN ('membership_required', 'purchase_required', 'trial_only', 'region_restricted', 'removed_or_unlicensed', 'authentication_required', 'risk_control', 'rate_limited', 'provider_unavailable', 'provider_error', 'malformed_response')"
-        }
-      }
-    },
-    "music_sources": {
-      "name": "music_sources",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "platform": {
-          "name": "platform",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "external_account_id": {
-          "name": "external_account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "display_name": {
-          "name": "display_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        },
-        "avatar_url": {
-          "name": "avatar_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "index_origin": {
-          "name": "index_origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'connected'"
-        },
-        "is_enabled": {
-          "name": "is_enabled",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": true
-        },
-        "priority": {
-          "name": "priority",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 1
-        },
-        "health_message": {
-          "name": "health_message",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "health_checked_at": {
-          "name": "health_checked_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "music_sources_platform_live_idx": {
-          "name": "music_sources_platform_live_idx",
-          "columns": [
-            "platform"
-          ],
-          "isUnique": true,
-          "where": "\"music_sources\".\"deleted_at\" IS NULL"
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "music_sources_status_check": {
-          "name": "music_sources_status_check",
-          "value": "\"music_sources\".\"status\" IN ('connected', 'reauth_required', 'error')"
-        }
-      }
-    },
     "notification_channel_deliveries": {
       "name": "notification_channel_deliveries",
       "columns": {
@@ -5539,7 +5272,7 @@
       "checkConstraints": {
         "site_settings_key_check": {
           "name": "site_settings_key_check",
-          "value": "\"site_settings\".\"key\" IN ('instance_secret', 'site_origin', 'mail_from', 'trakt_app', 'music_auto_tagging', 'stremio_live_stream_limit', 'downloader_order', 'storage_routing', 'pause_limit_minutes', 'metadata_busy_until', 'item_sweep_after', 'fulfilment_rules', 'metadata_preferences', 'subtitle_preferences', 'subtitle_translation_key', 'notification_routes', 'cloud_registration', 'cloud_registration_key', 'license_certificate_image')"
+          "value": "\"site_settings\".\"key\" IN ('instance_secret', 'site_origin', 'mail_from', 'trakt_app', 'stremio_live_stream_limit', 'downloader_order', 'storage_routing', 'pause_limit_minutes', 'metadata_busy_until', 'item_sweep_after', 'fulfilment_rules', 'metadata_preferences', 'subtitle_preferences', 'subtitle_translation_key', 'notification_routes', 'cloud_registration', 'cloud_registration_key', 'license_certificate_image')"
         },
         "site_settings_value_check": {
           "name": "site_settings_value_check",
