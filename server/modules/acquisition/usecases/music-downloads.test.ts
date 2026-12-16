@@ -178,7 +178,7 @@ async function sourceSearch(resolve: (...args: never[]) => unknown, original: So
   }
 }
 
-describe('searching for a song in music sources [spec: music/get/song-from-source]', () => {
+describe('searching for a song in music sources', () => {
   it.each([
     ['risk_control', ['123']],
     ['rate_limited', ['123']],
@@ -364,7 +364,7 @@ describe('music downloads', () => {
     expect(downloadableSong({ ...song, originalAlbum: 'Other' })?.release).toBe(song.album)
     expect(downloadableSong({ ...song, source: null })).toBeNull()
   })
-  it('downloads a source song for a request from Airtrove at a signed address, at its best quality [spec: music/get/song-from-source]', async () => {
+  it('downloads a source song for a request from Airtrove at a signed address, at its best quality', async () => {
     const created: DownloadRecord[] = []
     const resolve = vi.fn(async (_credentials: never, input: { quality: string }) => {
       if (input.quality === 'hires' || input.quality === 'lossless')
@@ -406,7 +406,7 @@ describe('music downloads', () => {
     expect(startDownloadTask).toHaveBeenCalledOnce()
   })
 
-  it('records a song no quality serves, and returns the download a racing run created [spec: music/get/song-from-source]', async () => {
+  it('records a song no quality serves, and returns the download a racing run created', async () => {
     const availability = vi.fn(async () => undefined)
     const raced = { id: 'raced' } as DownloadRecord
     let lookups = 0
@@ -463,7 +463,7 @@ describe('music downloads', () => {
     )
   })
 
-  it('moves a queued song download to a downloader that is free [spec: music/get/song-from-source]', async () => {
+  it('moves a queued song download to a downloader that is free', async () => {
     vi.mocked(startDownloadTask).mockImplementationOnce(async (_deps, _env, record) => ({
       ...record,
       status: 'queued',

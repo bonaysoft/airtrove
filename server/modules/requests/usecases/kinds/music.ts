@@ -1,11 +1,11 @@
 import { ResourceUpstreamError } from '@server/kernel/errors'
-import { type AcquisitionKind, IndexerNotConfiguredError } from '@server/modules/acquisition'
+import type { AcquisitionKind } from '@server/modules/acquisition'
 import { type MusicLibraryKind, sourceSongKeyOf } from '@server/modules/library'
 import { isPro } from '@server/modules/platform'
 import { type FulfilmentRules, formatRank, isUpgrade, MUSIC_FORMATS } from '@shared/fulfilment-rules'
 import { musicRequestTarget } from '@shared/media-key'
 import { RequestItemInvalidError } from '../../errors'
-import { fillingSongBySong, fulfilAlbumFromSources, fulfilSongRequest } from '../music-fulfilment'
+import { fillingSongBySong, fulfilAlbumSongBySong, fulfilSongRequest, isSongDownload } from '../music-fulfilment'
 import { ACTIVE_DOWNLOAD, waitingForFiling } from './fetch'
 import type { RequestKind } from './kind'
 
@@ -69,30 +69,21 @@ export function createMusicRequestKind(library: MusicLibraryKind, acquisition: A
       if (run.request.itemType === 'Audio') return fulfilSongRequest(run)
       const downloads = await run.downloads()
       const [newest] = downloads
-      if (newest?.resourceKind === 'release' && ACTIVE_DOWNLOAD.has(newest.status)) {
+      if (newest && !isSongDownload(newest) && ACTIVE_DOWNLOAD.has(newest.status)) {
         await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: run.now, nextSearchAt: null })
         return { kind: 'skipped' }
       }
       if (fillingSongBySong(downloads)) {
         const held = await run.deps.musicLibraryRepo.listTracks(run.request.mediaKey)
-        if (
-          held.length > 0 ||
-          downloads.some((item) => item.resourceKind === 'music_track' && ACTIVE_DOWNLOAD.has(item.status))
-        ) {
-          return fulfilAlbumFromSources(run, held)
+        if (held.length > 0 || downloads.some((item) => isSongDownload(item) && ACTIVE_DOWNLOAD.has(item.status))) {
+          return fulfilAlbumSongBySong(run, held)
         }
         if (await waitingForFiling(run, newest)) return { kind: 'skipped' }
       }
-      let found: Awaited<ReturnType<typeof run.find>>
-      try {
-        found = await run.find(await this.requestPlans(run.deps, run.request))
-      } catch (error) {
-        if (error instanceof IndexerNotConfiguredError) return fulfilAlbumFromSources(run)
-        throw error
-      }
+      const found = await run.find(await this.requestPlans(run.deps, run.request))
       if (!found.outcome.choice && found.outcome.answered) {
-        const fromSources = await fulfilAlbumFromSources(run)
-        if (fromSources.kind !== 'waiting') return fromSources
+        const songBySong = await fulfilAlbumSongBySong(run)
+        if (songBySong.kind !== 'waiting') return songBySong
       }
       return run.take(found)
     },

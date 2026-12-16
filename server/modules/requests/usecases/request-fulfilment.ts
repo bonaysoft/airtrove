@@ -9,11 +9,11 @@ import type { SearchPlan } from '@server/modules/acquisition'
 import {
   type DownloadRecord,
   DownloadStreamError,
+  HTTP_RELEASE_REF_PREFIX,
   IndexerNotConfiguredError,
   IndexerSearchError,
   retrySourceSongFiling,
   searchIndexersInPriority,
-  startSongFromSources,
   startStreamingDownload,
 } from '@server/modules/acquisition'
 import { bookCard, PROVIDERS, songItemKey } from '@server/modules/library'
@@ -26,6 +26,7 @@ import {
   pickRelease,
   RETRY_INTERVAL_MS,
   type RejectionSummary,
+  releaseHttpLink,
   releaseMagnet,
   summarizeRejections,
 } from '@shared/fulfilment-rules'
@@ -262,16 +263,6 @@ function unmatchedFiles(error: string | null): boolean {
   return error?.includes('/problems/no-matching-files') ?? false
 }
 
-function rejectedSyncedSongName(download: DownloadRecord): boolean {
-  const reason = download.leftOutFiles[0]?.reason
-  return (
-    download.spec.sourceType === 'http' &&
-    Boolean(download.spec.targetSubdirectory) &&
-    download.leftOutFiles.length === 1 &&
-    (reason === 'no-track-match' || reason === 'not-media')
-  )
-}
-
 export async function retryUnmatchedDownload(
   deps: Deps,
   download: { downloadId: string; requestId: string | null; error: string | null },
@@ -429,14 +420,15 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     request.kind === 'book' || request.kind === 'music'
       ? (await view.downloads()).filter((download) => download.status === 'failed' && unmatchedFiles(download.error))
       : []
-  const hashes = new Set(rejected.flatMap((download) => (download.infoHash ? [download.infoHash.toLowerCase()] : [])))
-  const tracks = new Set(
-    rejected
-      .filter((download) => download.resourceKind === 'music_track' && !rejectedSyncedSongName(download))
-      .map((download) => download.resourceKey),
+  const refused = new Set(
+    rejected.flatMap((download) => {
+      if (download.infoHash) return [download.infoHash.toLowerCase()]
+      const { resourceRef } = download
+      return resourceRef.startsWith(HTTP_RELEASE_REF_PREFIX) ? [resourceRef.slice(HTTP_RELEASE_REF_PREFIX.length)] : []
+    }),
   )
   const candidates = (releases: IndexerSearchItem[]) =>
-    hashes.size === 0 ? releases : releases.filter((release) => !hashes.has(releaseMagnet(release)?.infoHash ?? ''))
+    refused.size === 0 ? releases : releases.filter((release) => !refused.has(rejectionIdentity(release)))
   const search = async (plan: SearchPlan, narrowed: FulfilmentRules = rules): Promise<Found> => {
     const outcome = await searchIndexersInPriority(deps, plan.mediaKind, plan.inputs, (releases) =>
       pickRelease(narrowed, plan.target, candidates(releases)),
@@ -464,7 +456,12 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       return startRelease(
         deps,
         run,
-        { release: choice.release, indexerId: found.outcome.indexerId, target: found.plan.target },
+        {
+          release: choice.release,
+          indexerId: found.outcome.indexerId,
+          target: found.plan.target,
+          fileAs: found.plan.fileAs,
+        },
         attempt,
       )
     },
@@ -483,7 +480,6 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
       return { kind: 'started', downloadIds: [download.id] }
     },
-    startSong: (song, idempotencyKey) => startSongFromSources(deps, env, request, song, idempotencyKey, tracks),
     settle: (outcome, nextSearchAt, detail = null) => settle(deps, request, now, outcome, nextSearchAt, detail),
   }
   return run
@@ -492,12 +488,18 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
 async function startRelease(
   deps: Deps,
   run: FulfilmentRun,
-  pick: { release: IndexerSearchItem; indexerId: string | null; target: FulfilmentTarget | null },
+  pick: {
+    release: IndexerSearchItem
+    indexerId: string | null
+    target: FulfilmentTarget | null
+    fileAs?: SearchPlan['fileAs']
+  },
   attempt: string,
 ): Promise<DownloadRecord> {
   const { env, request } = run
   const magnet = releaseMagnet(pick.release)
-  if (!magnet) throw new ResourceConflictError('The release has no magnet link.')
+  const link = magnet ? null : releaseHttpLink(pick.release)
+  if (!magnet && !link) throw new ResourceConflictError('The release has no magnet link.')
   const category = kindOfRequest(deps.mediaKinds.request, request).downloadCategory(
     request,
     pick.release.title,
@@ -509,15 +511,21 @@ async function startRelease(
     { userId: request.requestedByUserId, isAdmin: false },
     `request:${request.id}:${attempt}`,
     {
-      magnet: magnet.uri,
+      ...(magnet ? { magnet: magnet.uri } : {}),
+      ...(link ? { http: { url: link, releaseId: pick.release.id } } : {}),
       title: pick.release.title,
-      mediaKey: request.mediaKey,
+      mediaKey: pick.fileAs?.mediaKey ?? request.mediaKey,
+      ...(pick.fileAs ? { songKey: pick.fileAs.songKey } : {}),
       requestId: request.id,
       forUserId: request.requestedByUserId,
       indexerId: pick.indexerId,
       ...(category ? { category } : {}),
     },
   )
+}
+
+function rejectionIdentity(release: IndexerSearchItem): string {
+  return releaseMagnet(release)?.infoHash ?? (releaseHttpLink(release) ? release.id : '')
 }
 
 async function settle(

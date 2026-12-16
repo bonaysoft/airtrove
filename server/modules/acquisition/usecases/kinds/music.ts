@@ -6,9 +6,10 @@ import type { ReleaseSubject } from '@shared/fulfilment-rules'
 import { musicBrainzId } from '@shared/music-external-ids'
 import { otherNameQueries, writtenVariants } from '@shared/release-names'
 import type { MusicAlbumDetails } from '@shared/types/metadata'
+import type { WantedSong } from '../../ports'
 import { baseName, contentTypeForExtension, extensionOf } from '../archive'
 import { albumWork } from './album-archive'
-import type { AcquisitionKind } from './kind'
+import type { AcquisitionKind, SearchPlan } from './kind'
 
 export function createMusicAcquisitionKind(library: MusicLibraryKind): AcquisitionKind {
   return {
@@ -52,6 +53,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
         songKey = match.songKey
         if (song?.title) sourceSong = { title: song.title, artists: song.artists ?? [] }
       } else if (!isAlbumKey(albumKey)) return null
+      else songKey = download.spec.songKey ?? null
 
       const album = await readMusicAlbum(deps, albumKey).catch(() => null)
       if (
@@ -87,7 +89,8 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
       }
       if (!catalog.known) await library.describeAlbum(deps, catalog).catch(() => undefined)
       const sourceTrack =
-        download.spec.sourceType === 'http' && download.resourceRef === `music-track:${download.resourceKey}`
+        download.spec.songKey !== undefined ||
+        (download.spec.sourceType === 'http' && download.resourceRef === `music-track:${download.resourceKey}`)
           ? matchingTracks[0]
           : undefined
       return albumWork({
@@ -137,6 +140,31 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
         unreleased: false,
       }
     },
+  }
+}
+
+export function songSearchPlan(song: WantedSong): SearchPlan | null {
+  if (!song.albumKey) return null
+  const query = [song.artists[0], song.title].filter(Boolean).join(' ')
+  return {
+    display: { title: song.title, year: null, imageUrl: null },
+    mediaKind: 'music',
+    target: {
+      kind: 'music',
+      subject: {
+        titles: writtenVariants([song.title]),
+        creators: writtenVariants(song.artists),
+        year: null,
+        imdbId: null,
+        tmdbId: null,
+      },
+    },
+    inputs: [
+      { query, searchType: 'audiosearch', categories: [3000, 3040] },
+      { query, searchType: 'audiosearch' },
+    ],
+    unreleased: false,
+    fileAs: { mediaKey: song.albumKey, songKey: song.songKey },
   }
 }
 

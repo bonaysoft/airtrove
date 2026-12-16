@@ -1,7 +1,7 @@
 Feature: Getting music
   A member gets an album or a song by requesting its AirMeta album or song, the way a film is got.
-  The request fulfils itself from the indexers and from the music sources, accounts managed at the configured music index, and what downloads is filed in the library under its AirMeta
-  album.
+  The request fulfils itself from the indexers, as a film's does, and what downloads is filed in the library under its
+  AirMeta album.
 
   @music/get/album-plays-once-downloaded @e2e
   Scenario: A member gets an album, and it plays from the library once it downloads
@@ -92,18 +92,14 @@ Feature: Getting music
     Then a request for the song's AirMeta song is made, and the song is liked on their list
     And a song from a connector is never downloaded outside a request
 
-  @music/get/song-from-source @unit
-  Scenario: A song request is fetched from the music sources
-    Given an approved request for a song
+  @music/get/song-from-indexers @unit
+  Scenario: A song request is fetched through the indexers like any release
+    Given an approved request for a song AirMeta places on an album
     When it is fulfilled
-    Then AirMeta is asked which song ids each music service is confirmed to hold for the AirMeta song, and no music service is searched by text
-    And the music sources that are on are tried in their order, and the first confirmed song a source serves in full is downloaded
-    And a song a synced playlist already holds is downloaded by its stored id, under its own name
+    Then the indexers are searched by the song's artist and title, and a release is matched by the song's title and artists like any release
+    And the rules pick among the matching releases by format, and the picked release downloads on a download node
     And the song is filed under its AirMeta album, and its download completes the request
-    And a song the library holds completes the request at once, and one with no confirmed id in any source, or that AirMeta cannot answer for, waits and is asked again
-    And while AirMeta is still checking a source for the song, the request is asked again within half an hour, not a day later as a song with no release
-    And if a source temporarily refuses the song for risk control or rate limiting and no other source serves it, the request is due to search again in 30 minutes without marking the song as having no release
-    And a member's own connected account is never used to fetch audio
+    And a song AirMeta places on no album, or that no indexer lists, waits and is searched again
 
   @music/get/source-track-cdn-name @unit
   Scenario: A source song is filed on its requested song even when its filename is opaque
@@ -112,11 +108,26 @@ Feature: Getting music
     Then the single audio file is filed under the matching AirMeta album and track
     And an unexpected second audio file or a non-music format is refused
 
-  @music/get/album-from-source @unit
-  Scenario: An album no indexer has is fetched song by song from the music sources
-    Given an approved request for an album that no indexer lists
+  @music/get/song-release-filed @unit
+  Scenario: A single-song release is filed on its AirMeta track whatever its file is called
+    Given a release of one song, downloaded for a song request or for one song of an album
+    When its file uploads
+    Then the single audio file is filed under the song's AirMeta album, on the song's track
+    And a release with more than one audio file, or for a song the album does not list, is refused
+
+  @music/get/song-from-airindex @api
+  Scenario: An index added as a Torznab indexer serves songs as file downloads
+    Given an index of songs, added on Indexers as a Torznab indexer, that lists each song once per format as a file to download
+    When a member's song request is fulfilled
+    Then the indexer is searched for the song, the best format the rules want is picked without seeders
+    And a download node is given the file's link to download, with no magnet
+
+  @music/get/album-song-by-song @unit
+  Scenario: An album no indexer lists whole is fetched song by song through the indexers
+    Given an approved request for an album that no indexer lists as one release
     When it is fulfilled
-    Then each song of the album the library does not hold is fetched from the music sources, a few at a time
+    Then each song of the album the library does not hold, and that is not already downloading, is searched for and fetched like a song request, a few at a time
+    And a song no indexer lists does not hold up the rest
     And the request is completed once the library holds every song of the album
 
   @music/get/sources-set-up @web
@@ -170,17 +181,6 @@ Feature: Getting music
     When a member opens a music edition or its track list
     Then the catalog reads the edition from AirMeta by its release identifier
 
-  @music/get/configured-source-fallback @unit
-  Scenario: A request can be filled from any configured music source
-    Given a member without a music service account and an administrator who has connected a music source
-    When the member requests a recording the source is confirmed by AirMeta to hold
-    Then the full song is filed under its requested album and recording
-    And an edition confirmed for the requested album is tried first within each source
-    And an unconfirmed recording is never looked up by title
-    And disabled, expired, unavailable and preview-only sources are skipped in priority order
-    And an expired source tells the administrator to sign in again
-    And a downloader task contains no music service credentials
-
   @music/get/qq-music-source @unit
   Scenario: An administrator can use a QQ Music account from the index
     Given an administrator has connected QQ Music at the index
@@ -211,11 +211,3 @@ Feature: Getting music
     When the service supplies an account nickname and avatar at the music index or during a connection check
     Then Music sources shows the nickname and avatar for that account
     And a missing avatar does not prevent sign-in
-
-  @music/get/album-sources-in-order @unit
-  Scenario: The music sources fill only the album tracks the indexers did not supply
-    Given a requested album and several configured music sources
-    When an indexer has an accepted release for that album
-    Then no duplicate song downloads are started
-    When the library still lacks tracks after trying the indexers
-    Then each missing recording can come from a different music source

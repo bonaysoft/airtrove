@@ -212,6 +212,27 @@ describe('music library', () => {
     expect(await locate('01.flac')).toBeNull()
   })
 
+  it('files a single-song release on the album track its upload was placed at [spec: music/get/song-release-filed]', async () => {
+    const { deps } = fakeDeps()
+    Object.assign(deps, { musicDetail: { album: async () => _album() } })
+    const located = await testMediaKinds.music.library.locate(deps, {
+      from: 'download',
+      file: {
+        mediaKey: ALBUM_KEY,
+        objectKey: 'vault/Music/Radiohead/OK Computer (1997)/02 - Paranoid Android.flac',
+        fileName: '02 - Paranoid Android.flac',
+        releaseTitle: 'Radiohead - Paranoid Android [FLAC]',
+        downloadId: 'd',
+        storageId: 's',
+        infoHash: null,
+        contentType: 'audio/flac',
+        sizeBytes: 10,
+        fileIdx: null,
+      },
+    })
+    expect(located?.items.at(-1)?.card?.title).toBe('Paranoid Android')
+  })
+
   it('lists albums, artists and tracks, grouping artists AirMeta does not credit by id', async () => {
     const { deps } = fakeDeps([
       trackRow(okComputer, { id: 'f2', trackNumber: 2, title: 'Paranoid Android', durationMs: 2000 }),

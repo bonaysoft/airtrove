@@ -72,6 +72,7 @@ export { rerouteQueuedDownloads } from './usecases/download-routing'
 export {
   type DownloadStream,
   DownloadStreamError,
+  HTTP_RELEASE_REF_PREFIX,
   listStreamableFiles,
   openDownloadStream,
   STREAM_READAHEAD_BYTES,
@@ -97,7 +98,7 @@ export { meterHostedTraffic } from './usecases/hosted-usage'
 export { countedIndexers, probeEnabledIndexers, searchIndexersInPriority } from './usecases/indexers'
 export { createBookAcquisitionKind } from './usecases/kinds/book'
 export type { AcquisitionKind, AcquisitionKindDeps, SearchPlan, TitleCardRead } from './usecases/kinds/kind'
-export { createMusicAcquisitionKind } from './usecases/kinds/music'
+export { createMusicAcquisitionKind, songSearchPlan } from './usecases/kinds/music'
 export { createVideoAcquisitionKind, type VideoAcquisitionKind } from './usecases/kinds/video'
 export { resetLiveEventThrottle } from './usecases/live-events'
 export { prepareIndexDownload } from './usecases/local-downloads'

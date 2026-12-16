@@ -304,6 +304,8 @@ async function archivedFileStream(
 export interface StartStreamInput {
   magnet?: string
   infoHash?: string
+  http?: { url: string; releaseId: string }
+  songKey?: string
   fileIdx?: number
   title?: string
   storageId?: string
@@ -321,9 +323,14 @@ export async function startStreamingDownload(
   idempotencyKey: string,
   input: StartStreamInput,
 ): Promise<DownloadRecord> {
-  const uri = magnetUri(input)
+  const source = releaseSource(input)
   const requestHash = await hashSecret(
-    JSON.stringify({ stream: uri, fileIdx: input.fileIdx, ...(input.mediaKey ? { mediaKey: input.mediaKey } : {}) }),
+    JSON.stringify({
+      stream: source.resourceRef,
+      fileIdx: input.fileIdx,
+      ...(input.mediaKey ? { mediaKey: input.mediaKey } : {}),
+      ...(input.songKey ? { songKey: input.songKey } : {}),
+    }),
   )
   const existing = await deps.downloadsRepo.findByIdempotency(actor.userId, idempotencyKey)
   if (existing) {
@@ -336,23 +343,23 @@ export async function startStreamingDownload(
     (input.mediaKey ? (parseTmdbMediaKey(input.mediaKey)?.kind ?? null) : null)
   const storage = await pickTargetStorage(deps, env, resourceType, input.storageId)
   if (!storage) throw new ResourceConflictError('An enabled storage is required for agent downloads.')
-  const infoHash = infoHashOf(uri)
   const record = newDownloadRecord({
     userId: actor.userId,
     idempotencyKey,
     requestHash,
-    resourceRef: uri,
+    resourceRef: source.resourceRef,
     resourceKind: 'release',
-    resourceKey: input.mediaKey ?? `btih:${infoHash}`,
+    resourceKey: input.mediaKey ?? source.resourceKey,
     downloaderId: downloader.id,
     storageId: storage.id,
-    infoHash,
+    infoHash: source.infoHash,
     spec: {
-      sourceType: 'magnet',
-      uri,
+      sourceType: source.sourceType,
+      uri: source.uri,
       title: input.title,
       tags: [],
       ...(input.category ? { category: input.category } : {}),
+      ...(input.songKey ? { songKey: input.songKey } : {}),
     },
     isAutoRouted: true,
     requestId: input.requestId ?? null,
@@ -384,6 +391,35 @@ async function pickDownloader(deps: Deps, env: Env): Promise<DownloaderRecord> {
 }
 
 const INFO_HASH = /^[0-9a-f]{40}$/i
+
+export const HTTP_RELEASE_REF_PREFIX = 'http-release:'
+
+interface ReleaseSource {
+  sourceType: 'magnet' | 'http'
+  uri: string
+  resourceRef: string
+  resourceKey: string
+  infoHash: string | null
+}
+
+function releaseSource(input: StartStreamInput): ReleaseSource {
+  if (input.http) {
+    const uri = httpUri(input.http.url)
+    const resourceRef = `${HTTP_RELEASE_REF_PREFIX}${input.http.releaseId}`
+    return { sourceType: 'http', uri, resourceRef, resourceKey: resourceRef, infoHash: null }
+  }
+  const uri = magnetUri(input)
+  const infoHash = infoHashOf(uri)
+  return { sourceType: 'magnet', uri, resourceRef: uri, resourceKey: `btih:${infoHash}`, infoHash }
+}
+
+function httpUri(value: string): string {
+  const url = URL.canParse(value.trim()) ? new URL(value.trim()) : null
+  if (url?.protocol !== 'http:' && url?.protocol !== 'https:') {
+    throw new ResourceConflictError('The download link is invalid.')
+  }
+  return url.toString()
+}
 
 function magnetUri(input: StartStreamInput): string {
   if (input.magnet?.trim()) {

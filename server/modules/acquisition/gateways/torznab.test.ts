@@ -37,6 +37,29 @@ describe('Torznab indexers [spec: indexing/torznab]', () => {
     vi.unstubAllGlobals()
   })
 
+  it('reads an item the indexer marks as an HTTP download as a file at its link', () => {
+    const [song, torrent] = parseTorznabFeed(`<rss><channel>
+      <item>
+        <title>Radiohead - Paranoid Android [FLAC]</title>
+        <guid>airindex-1</guid>
+        <enclosure url="https://index.test/dl/token" type="audio/flac" />
+        <torznab:attr name="protocol" value="http" />
+        <torznab:attr name="category" value="3000" />
+      </item>
+      <item><title>Bare release</title><link>magnet:?xt=urn:btih:${'1'.repeat(40)}</link></item>
+    </channel></rss>`)
+    expect(song).toMatchObject({
+      id: 'airindex-1',
+      protocol: 'http',
+      downloadUrl: 'https://index.test/dl/token',
+      magnetUrl: null,
+      infoHash: null,
+      seeders: null,
+      categoryIds: [3000],
+    })
+    expect(torrent?.protocol).toBe('torrent')
+  })
+
   it('reads each item as a release, keeping the API key out of links', () => {
     const [first, second] = parseTorznabFeed(feed)
     expect(first).toMatchObject({

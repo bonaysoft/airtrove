@@ -53,7 +53,6 @@ export interface FulfilmentRun extends RequestView {
   find(plans: readonly SearchPlan[]): Promise<Found>
   start(found: Found, attempt: string): Promise<DownloadRecord>
   take(found: Found): Promise<FulfilmentOutcome>
-  startSong(song: WantedSong, idempotencyKey: string): Promise<DownloadRecord | null>
   settle(
     outcome: { kind: 'waiting' | 'failed'; message: FulfilmentMessage },
     nextSearchAt: number | null,

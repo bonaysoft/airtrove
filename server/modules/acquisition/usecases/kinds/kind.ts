@@ -20,6 +20,7 @@ export interface SearchPlan {
   inputs: IndexerSearchInput[]
   unreleased: boolean
   display: { title: string; year: string | null; imageUrl: string | null }
+  fileAs?: { mediaKey: string; songKey: string }
 }
 
 export interface SearchWanted {

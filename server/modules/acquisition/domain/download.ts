@@ -12,6 +12,7 @@ export interface DownloadSpec {
   tags?: string[]
   targetFolder?: string
   stream?: { fileIdx: number }
+  songKey?: string
 }
 
 export interface DownloadRecord {

@@ -307,7 +307,8 @@ export function judgeRelease(
     grade,
     browserPlayable,
   })
-  if (!options.downloadable && !releaseMagnet(release) && !release.resourceRef) return verdict('no-magnet', null)
+  if (!options.downloadable && !releaseMagnet(release) && !releaseHttpLink(release) && !release.resourceRef)
+    return verdict('no-magnet', null)
   if (target.kind === 'music') {
     const format = musicFormat(release.title)
     if (target.subject) {
@@ -337,7 +338,8 @@ export function judgeRelease(
     return verdict('wrong-season', tier, playable)
   }
   if (hasExcludedWord(release.title, video.excludedWords)) return verdict('excluded-word', tier, playable)
-  if ((release.seeders ?? 0) < video.minSeeders) return verdict('too-few-seeders', tier, playable)
+  if (!releaseHttpLink(release) && (release.seeders ?? 0) < video.minSeeders)
+    return verdict('too-few-seeders', tier, playable)
   if (video.maxSizeGb !== null && release.size !== null) {
     const episodes = target.kind === 'tv' && isSeasonPack(release.title) ? target.episodeCount : 1
     if (release.size / Math.max(1, episodes ?? 1) > video.maxSizeGb * 1024 ** 3) {
@@ -446,6 +448,11 @@ export function releaseMagnet(release: IndexerSearchItem): { uri: string; infoHa
   return null
 }
 
+export function releaseHttpLink(release: Pick<IndexerSearchItem, 'protocol' | 'downloadUrl'>): string | null {
+  if (release.protocol !== 'http' || !release.downloadUrl) return null
+  return /^https?:\/\//i.test(release.downloadUrl) ? release.downloadUrl : null
+}
+
 export function releaseFacts(release: IndexerSearchItem): {
   quality: string | null
   source: string | null
@@ -473,7 +480,7 @@ function judgeMusic(
   verdict: (reason: RejectionReason | null, grade: string | null) => ReleaseVerdict,
 ): ReleaseVerdict {
   const format = musicFormat(release.title)
-  if ((release.seeders ?? 0) < rules.minSeeders) return verdict('too-few-seeders', format)
+  if (!releaseHttpLink(release) && (release.seeders ?? 0) < rules.minSeeders) return verdict('too-few-seeders', format)
   if (!format || !rules.formats.includes(format)) return verdict('format-not-wanted', format)
   return verdict(null, format)
 }

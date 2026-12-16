@@ -820,6 +820,38 @@ describe('download upload usecases', () => {
     expect(storageGateway.createMultipartUpload).toHaveBeenCalledOnce()
   })
 
+  it('files a single-song release on its AirMeta track whatever its file is called [spec: music/get/song-release-filed]', async () => {
+    const { deps, setDownload, getDownload, storageGateway } = await albumDownload()
+    setDownload({
+      resourceRef: 'http-release:airindex-1',
+      spec: {
+        ...getDownload().spec,
+        sourceType: 'http',
+        uri: 'https://index.test/dl/token',
+        title: 'Radiohead - Paranoid Android [FLAC]',
+        songKey,
+      },
+    })
+
+    const entries = await manifest(deps, 'cover.jpg', 'Radiohead - Paranoid Android.flac')
+    expect(entries).toMatchObject([
+      {
+        sourcePath: 'Radiohead - Paranoid Android.flac',
+        upload: { objectKey: 'media/Music/Radiohead/OK Computer (1997)/02 - Paranoid Android.flac' },
+      },
+    ])
+    setDownload({ status: 'running' })
+    await expect(manifest(deps, 'a.flac', 'b.flac')).rejects.toMatchObject({
+      leftOutFiles: [
+        { path: 'a.flac', reason: 'duplicate-position' },
+        { path: 'b.flac', reason: 'duplicate-position' },
+      ],
+    })
+    setDownload({ status: 'running', spec: { ...getDownload().spec, songKey: 'airmeta:song:mb-not-on-the-album' } })
+    await expect(manifest(deps, 'Radiohead - Paranoid Android.flac')).rejects.toBeInstanceOf(NoArchivableFilesError)
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledOnce()
+  })
+
   async function bookDownload(category: string) {
     const fixture = await createUploadDeps()
     Object.assign(fixture.deps, { libraryCatalog: { describe: vi.fn(async () => undefined) } })

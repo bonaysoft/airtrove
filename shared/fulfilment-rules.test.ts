@@ -414,6 +414,47 @@ describe('fulfilment rules [spec: indexing/rules-pick]', () => {
   })
 })
 
+describe('HTTP releases [spec: indexing/http-release]', () => {
+  const song = {
+    kind: 'music' as const,
+    subject: { titles: ['Paranoid Android'], creators: ['Radiohead'], year: null, imdbId: null, tmdbId: null },
+  }
+  const file = (title: string, overrides: Partial<IndexerSearchItem> = {}) =>
+    release(title, {
+      protocol: 'http',
+      downloadUrl: 'https://index.test/dl/token',
+      seeders: null,
+      infoHash: null,
+      ...overrides,
+    })
+
+  it('takes a file served at a web link without a magnet or seeders, graded by the format its title names', () => {
+    const flac = file('Radiohead - Paranoid Android [FLAC]')
+    const mp3 = file('Radiohead - Paranoid Android [MP3 320]')
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, song, flac)).toMatchObject({ accepted: true, grade: 'flac' })
+    expect(pickRelease(DEFAULT_FULFILMENT_RULES, song, [mp3, flac])?.release).toBe(flac)
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, song, file('Radiohead - Paranoid Android [MP3]')).reason).toBe(
+      'format-not-wanted',
+    )
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, film, file('Movie.2023.1080p.WEB-DL.x264')).accepted).toBe(true)
+  })
+
+  it('still refuses another song, and a release with neither a magnet nor a web link', () => {
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, song, file('Radiohead - Airbag [FLAC]')).reason).toBe('wrong-title')
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, song, file('Muse - Paranoid Android [FLAC]')).reason).toBe(
+      'wrong-title',
+    )
+    const torrentLink = file('Radiohead - Paranoid Android [FLAC]', { protocol: 'torrent' })
+    const notWeb = file('Radiohead - Paranoid Android [FLAC]', { downloadUrl: 'ftp://index.test/song.flac' })
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, song, torrentLink).reason).toBe('no-magnet')
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, song, notWeb).reason).toBe('no-magnet')
+    expect(
+      judgeRelease(DEFAULT_FULFILMENT_RULES, song, release('Radiohead - Paranoid Android [FLAC]', { seeders: 1 }))
+        .reason,
+    ).toBe('too-few-seeders')
+  })
+})
+
 describe('rejection summary', () => {
   it('counts what a search found and lists why the rules turned it down, most common first', () => {
     const wanted = rules({ minSeeders: 10 })

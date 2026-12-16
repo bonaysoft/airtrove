@@ -27,14 +27,13 @@ Feature: Synced playlists
     Given a member's synced NetEase playlist whose songs AirMeta may or may not know yet
     When the member requests the playlist, or one of its songs
     Then every song the library does not hold is requested, none skipped for not being known to AirMeta
-    And each request starts its search at once, and downloads from NetEase by the song's synced id
-    And the other music sources are asked only when NetEase cannot serve it
+    And each request starts its search at once, and is fetched through the indexers like any song request, under the AirMeta song its synced track is identified as
 
   @music/playlists/filed-when-known @unit
-  Scenario: A downloaded song is filed under its AirMeta album when AirMeta knows it
-    Given a playlist song downloaded while AirMeta answers "not known yet"
-    Then its file waits and filing is tried again at AirMeta's Retry-After
-    And once AirMeta answers, it is filed under its AirMeta album and plays from Music → Library
+  Scenario: A playlist song AirMeta does not know yet is fetched once AirMeta knows it
+    Given a playlist song requested while AirMeta answers "not known yet"
+    Then its search waits and is tried again at AirMeta's Retry-After
+    And once AirMeta answers, it is fetched through the indexers and filed under its AirMeta album
 
   @music/playlists/held @unit
   Scenario: A playlist shows which songs the library holds
@@ -85,6 +84,4 @@ Feature: Synced playlists
     Given a synced public playlist with a NetEase track identified as an AirMeta song
     When the member requests the song, or the playlist it is on
     Then the request retains the original track and uses the same approval, quota and deduplication as a song request
-    And the original ID can be used by the NetEase source when AirMeta's reverse lookup is unavailable
-    And another source in priority order can fulfil the request using its confirmed ID for that song
     And a local download still uses the original NetEase ID

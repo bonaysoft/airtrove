@@ -6,7 +6,6 @@ import {
   IndexerNotConfiguredError,
   probeEnabledIndexers,
   retrySourceSongFiling,
-  startSongFromSources,
   startStreamingDownload,
 } from '@server/modules/acquisition'
 import type { IndexerRecord } from '@server/modules/acquisition/ports'
@@ -28,7 +27,7 @@ import type { RequestRecord } from '../ports'
 import { createMemoryRequestsRepo } from '../testing'
 import type { Deps } from './deps'
 import { MISSING_FORMAT_SEARCH_MS } from './kinds/book'
-import { fulfilAlbumFromSources, fulfilSongRequest } from './music-fulfilment'
+import { fulfilAlbumSongBySong, fulfilSongRequest } from './music-fulfilment'
 import {
   failRequestFiling,
   fulfilDueRequests,
@@ -59,14 +58,9 @@ vi.mock('@server/modules/acquisition/usecases/download-streams', async (original
   startStreamingDownload: vi.fn(),
 }))
 
-vi.mock('@server/modules/acquisition/usecases/song-sources', async (original) => ({
-  ...(await original<typeof import('@server/modules/acquisition/usecases/song-sources')>()),
-  startSongFromSources: vi.fn(async () => null),
-}))
-
 vi.mock('./music-fulfilment', async (original) => ({
   ...(await original<typeof import('./music-fulfilment')>()),
-  fulfilAlbumFromSources: vi.fn(async () => ({ kind: 'waiting', message: 'no-release' })),
+  fulfilAlbumSongBySong: vi.fn(async () => ({ kind: 'waiting', message: 'no-release' })),
   fulfilSongRequest: vi.fn(async () => ({ kind: 'started', downloadIds: ['song-download'] })),
 }))
 
@@ -325,6 +319,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   vi.mocked(startStreamingDownload).mockReset()
   vi.mocked(fulfilSongRequest).mockClear()
+  vi.mocked(fulfilAlbumSongBySong).mockClear()
 })
 
 describe('automatic fulfilment', () => {
@@ -1109,53 +1104,29 @@ describe('manual fulfilment and retries', () => {
     )
   })
 
-  it.each([
-    { sourceType: 'http', targetSubdirectory: '林俊杰/JJ陆', reasons: ['no-track-match'], excluded: false },
-    { sourceType: 'http', targetSubdirectory: '林俊杰/JJ陆', reasons: ['not-media'], excluded: false },
-    { sourceType: 'http', targetSubdirectory: '林俊杰/JJ陆', reasons: ['wrong-format'], excluded: true },
-    { sourceType: 'http', targetSubdirectory: '林俊杰/JJ陆', reasons: ['no-track-match', 'not-media'], excluded: true },
-    { sourceType: 'http', targetSubdirectory: undefined, reasons: ['no-track-match'], excluded: true },
-    { sourceType: 'magnet', targetSubdirectory: '林俊杰/JJ陆', reasons: ['no-track-match'], excluded: true },
-  ])('recovers the original source after a filename-only failure ($sourceType, $targetSubdirectory, $reasons)', async ({
-    sourceType,
-    targetSubdirectory,
-    reasons,
-    excluded,
-  }) => {
-    const { deps, put, downloads } = createDeps()
-    const song = {
-      songKey: 'airmeta:song:am-song',
-      albumKey: 'airmeta:album:am-album',
-      title: '醉赤壁',
-      artists: ['林俊杰'],
-      lengthMs: null,
-      disambiguation: null,
-      originalTrack: { platform: 'netease', trackId: '20891628281' },
-    }
-    const resourceKey = 'netease:track:20891628281'
-    await put(requestRecord({ mediaKey: song.songKey, download: { id: 'failed', status: 'failed' } }))
-    Object.assign(downloads[0]!, {
-      error: NO_MATCH,
-      resourceKind: 'music_track',
-      resourceKey,
-      spec: { sourceType, targetSubdirectory, title: '01-05 醉赤壁.flac' },
-      leftOutFiles: reasons.map((reason) => ({ path: 'obj%2Fcdn.flac', reason })),
+  it('passes over a file release whose upload was refused, and takes another [spec: indexing/http-release]', async () => {
+    const ALBUM = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
+    const file = (id: string) =>
+      release('Joni Mitchell - Blue [FLAC]', {
+        id,
+        protocol: 'http',
+        downloadUrl: `https://index.test/dl/${id}`,
+        seeders: null,
+        infoHash: null,
+      })
+    const { deps, put, downloads } = createDeps({
+      releases: { 'Joni Mitchell Blue': [file('refused'), file('fresh')] },
     })
-    vi.mocked(fulfilSongRequest).mockImplementationOnce(async (run) => {
-      await run.startSong(song, 'retry')
-      return { kind: 'skipped' }
+    await put(requestRecord({ mediaKey: ALBUM, download: { id: 'failed', status: 'failed' } }))
+    Object.assign(downloads[0]!, { error: NO_MATCH, infoHash: null, resourceRef: 'http-release:refused' })
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
+    expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).toMatchObject({
+      http: { url: 'https://index.test/dl/fresh', releaseId: 'fresh' },
+      mediaKey: ALBUM,
+      title: 'Joni Mitchell - Blue [FLAC]',
     })
-
-    await retryFulfilment(deps, env, { userId: 'member', isAdmin: false }, 'request-1')
-
-    expect(startSongFromSources).toHaveBeenLastCalledWith(
-      deps,
-      env,
-      expect.objectContaining({ id: 'request-1' }),
-      song,
-      'retry',
-      new Set(excluded ? [resourceKey] : []),
-    )
+    expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).not.toHaveProperty('magnet')
   })
 
   it('reads saved rules over the defaults and previews against the newest film request', async () => {
@@ -1197,7 +1168,7 @@ describe('indexer activity [spec: indexing/indexer-activity]', () => {
   })
 })
 
-describe('music requests filled by sources [spec: music/get/album-from-source]', () => {
+describe('music requests fetched song by song [spec: music/get/album-song-by-song]', () => {
   const ALBUM = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
 
   it('continues song by song when part of the album is still held', async () => {
@@ -1206,30 +1177,61 @@ describe('music requests filled by sources [spec: music/get/album-from-source]',
     const held = [{ songKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111' }]
     vi.mocked(deps.musicLibraryRepo.listTracks).mockResolvedValue(held as never)
     await fulfilRequest(deps, env, 'request-1')
-    expect(fulfilAlbumFromSources).toHaveBeenCalledWith(expect.anything(), held)
+    expect(fulfilAlbumSongBySong).toHaveBeenCalledWith(expect.anything(), held)
     expect(searches).toEqual([])
   })
 
-  it('fetches an album no indexer has from the music connectors, and a song from them alone', async () => {
-    vi.mocked(fulfilAlbumFromSources).mockResolvedValueOnce({ kind: 'started', downloadIds: ['song-1'] })
+  it('fetches an album no indexer lists whole song by song, after searching for the album', async () => {
+    vi.mocked(fulfilAlbumSongBySong).mockResolvedValueOnce({ kind: 'started', downloadIds: ['song-1'] })
     const { deps, put, searches } = createDeps({ releases: {} })
     await put(requestRecord({ mediaKey: ALBUM }))
 
     expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['song-1'] })
-    expect(searches.length).toBeGreaterThan(0)
-
-    await put(requestRecord({ id: 'request-2', mediaKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111' }))
-    searches.length = 0
-    expect(await fulfilRequest(deps, env, 'request-2')).toEqual({ kind: 'started', downloadIds: ['song-download'] })
-    expect(fulfilSongRequest).toHaveBeenCalledOnce()
-    expect(searches).toEqual([])
+    expect(searches.map(({ query }) => query)).toContain('Joni Mitchell Blue')
   })
 
-  it('fetches an album from the music connectors when the instance has no music indexer', async () => {
-    vi.mocked(fulfilAlbumFromSources).mockResolvedValueOnce({ kind: 'started', downloadIds: ['song-1'] })
+  it('tells an album request there is no music indexer instead of fetching it another way', async () => {
     const { deps, put } = createDeps({ indexers: [indexer('video-only', { mediaKinds: ['video'] })] })
     await put(requestRecord({ mediaKey: ALBUM }))
-    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['song-1'] })
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'failed', message: 'no-indexer' })
+    expect(fulfilAlbumSongBySong).not.toHaveBeenCalled()
+  })
+})
+
+describe('song requests through the indexers [spec: music/get/song-from-indexers]', () => {
+  it('starts the file release an indexer lists for the song, filed as its track on its AirMeta album', async () => {
+    const SONG = 'airmeta:song:mb-11111111-1111-4111-8111-111111111111'
+    const ALBUM = 'airmeta:album:mb-33333333-3333-4333-8333-333333333333'
+    const song = release('Radiohead - Paranoid Android [FLAC]', {
+      id: 'airindex-1',
+      protocol: 'http',
+      downloadUrl: 'https://index.test/dl/token',
+      seeders: null,
+      infoHash: null,
+    })
+    const { deps, put } = createDeps({ releases: { 'Radiohead Paranoid Android': [song] } })
+    Object.assign(deps.musicDetail, {
+      recording: vi.fn(async () => ({
+        title: 'Paranoid Android',
+        artists: [{ id: null, name: 'Radiohead', joinPhrase: '' }],
+        durationMs: 383_500,
+        album: { mediaKey: ALBUM, title: 'OK Computer' },
+      })),
+    })
+    const actual = await vi.importActual<typeof import('./music-fulfilment')>('./music-fulfilment')
+    vi.mocked(fulfilSongRequest).mockImplementationOnce(actual.fulfilSongRequest)
+    await put(requestRecord({ mediaKey: SONG, title: 'Paranoid Android' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
+    expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).toEqual({
+      http: { url: 'https://index.test/dl/token', releaseId: 'airindex-1' },
+      title: 'Radiohead - Paranoid Android [FLAC]',
+      mediaKey: ALBUM,
+      songKey: SONG,
+      requestId: 'request-1',
+      forUserId: 'member',
+      indexerId: 'knaben',
+    })
   })
 })
 

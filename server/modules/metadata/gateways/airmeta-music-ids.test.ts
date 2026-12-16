@@ -66,7 +66,7 @@ describe("AirMeta's music ids", () => {
   })
 })
 
-describe("AirMeta's catalog ids of a song [spec: music/get/song-from-source]", () => {
+describe("AirMeta's catalog ids of a song", () => {
   const REC = 'bb417a2d-761d-4be5-b8b2-6445f1237844'
   const SONG = `mb-${REC}`
 

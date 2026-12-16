@@ -1,10 +1,11 @@
 import { MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
-import { type DownloadRecord, isMusicSourceBusy } from '@server/modules/acquisition'
+import { type DownloadRecord, IndexerSearchError, songSearchPlan } from '@server/modules/acquisition'
+import { identifySourceSong } from '@server/modules/library'
 import { askOnce, creditNames, readMusicAlbum, readMusicRecording } from '@server/modules/metadata'
 import { airMetaIdOf, airMetaKey } from '@shared/media-key'
 import type { FulfilmentMessage } from '@shared/types/requests'
 import { ACTIVE_DOWNLOAD } from './kinds/fetch'
-import type { FulfilmentOutcome, FulfilmentRun, RequestKindDeps, WantedSong } from './kinds/kind'
+import type { Found, FulfilmentOutcome, FulfilmentRun, RequestKindDeps, WantedSong } from './kinds/kind'
 
 type Deps = RequestKindDeps
 
@@ -24,20 +25,10 @@ export async function fulfilSongRequest(run: FulfilmentRun): Promise<FulfilmentO
     await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
     return { kind: 'skipped' }
   }
-  const song = await wantedSong(deps, request.mediaKey, request.sourceTrackId)
-  if (song === 'busy') return later(run)
-  if (!song) return wait(run, 'no-release', now + interval)
-  let download: DownloadRecord | null
+  let song: WantedSong | null | 'busy'
   try {
-    download = await run.startSong(
-      song,
-      `request:${request.id}:${request.sourceTrackId ? (newest?.id ?? 'first') : now}`,
-    )
+    song = await wantedSong(deps, request.mediaKey, request.sourceTrackId)
   } catch (error) {
-    if (isMusicSourceBusy(error)) {
-      if (request.sourceTrackId && (await run.completeIfHeld())) return { kind: 'skipped' }
-      return retrySources(run)
-    }
     if (error instanceof MetadataBusyError || error instanceof MetadataPendingError) {
       if (!request.sourceTrackId) return later(run)
       await run.note({
@@ -49,25 +40,21 @@ export async function fulfilSongRequest(run: FulfilmentRun): Promise<FulfilmentO
     }
     throw error
   }
-  if (!download) {
-    if (request.sourceTrackId && (await run.completeIfHeld())) return { kind: 'skipped' }
-    return wait(run, 'no-release', now + interval)
-  }
-  await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
-  return { kind: 'started', downloadIds: [download.id] }
+  if (song === 'busy') return later(run)
+  const plan = song && songSearchPlan(song)
+  if (!plan) return wait(run, 'no-release', now + interval)
+  return run.take(await run.search(plan))
 }
 
 async function wantedSong(deps: Deps, songKey: string, sourceTrackId?: string): Promise<WantedSong | null | 'busy'> {
   if (sourceTrackId) {
     const track = await deps.songsRepo.get(sourceTrackId)
     if (track) {
+      const identity = await identifySourceSong(deps, track)
+      if (!identity) return null
       return {
-        songKey: track.mediaKey,
-        albumKey: track.identity.albumKey,
-        ...(track.source
-          ? { originalTrack: { platform: track.source.provider, trackId: track.source.externalId } }
-          : {}),
-        albumTitle: track.album?.title ?? null,
+        songKey: identity.songKey,
+        albumKey: identity.albumKey,
         title: track.title,
         artists: track.artists,
         lengthMs: track.durationMs,
@@ -82,7 +69,6 @@ async function wantedSong(deps: Deps, songKey: string, sourceTrackId?: string): 
   return {
     songKey,
     albumKey: recording.album.mediaKey,
-    albumTitle: recording.album.title,
     title: recording.title,
     artists: creditNames(recording.artists),
     lengthMs: recording.durationMs,
@@ -90,11 +76,15 @@ async function wantedSong(deps: Deps, songKey: string, sourceTrackId?: string): 
   }
 }
 
-export function fillingSongBySong(downloads: readonly DownloadRecord[]): boolean {
-  return downloads.some((download) => download.resourceKind === 'music_track' || download.status === 'completed')
+export function isSongDownload(download: DownloadRecord): boolean {
+  return download.resourceKind === 'music_track' || Boolean(download.spec.songKey)
 }
 
-export async function fulfilAlbumFromSources(
+export function fillingSongBySong(downloads: readonly DownloadRecord[]): boolean {
+  return downloads.some((download) => isSongDownload(download) || download.status === 'completed')
+}
+
+export async function fulfilAlbumSongBySong(
   run: FulfilmentRun,
   heldTracks?: readonly { songKey: string | null }[],
 ): Promise<FulfilmentOutcome> {
@@ -110,11 +100,8 @@ export async function fulfilAlbumFromSources(
             {
               songKey: track.songKey,
               albumKey,
-              albumTitle: album.title,
-              albumExternalIds: album.externalIds,
-              releaseMbid: album.releaseMbid,
               title: track.title,
-              artists: albumArtists,
+              artists: track.artists?.length ? creditNames(track.artists) : albumArtists,
               lengthMs: track.lengthMs,
               disambiguation: null,
             },
@@ -141,22 +128,21 @@ export async function fulfilAlbumFromSources(
   const rotated = [...pending.slice(offset), ...pending.slice(0, offset)]
   for (const song of rotated.slice(0, SONG_SEARCHES_PER_RUN)) {
     if (started.length >= SONGS_PER_RUN) break
-    let download: DownloadRecord | null
+    const plan = songSearchPlan(song)
+    if (!plan) continue
+    let found: Found
     try {
-      download = await run.startSong(song, `request:${request.id}:song:${airMetaIdOf(song.songKey, 'song')}:${now}`)
+      found = await run.search(plan)
     } catch (error) {
-      if (isMusicSourceBusy(error)) {
-        if (started.length === 0) return retrySources(run)
-        break
-      }
-      if (error instanceof MetadataBusyError) {
-        unserved += 1
-        continue
-      }
+      if (error instanceof IndexerSearchError && started.length > 0) break
       throw error
     }
-    if (download) started.push(download.id)
-    else unserved += 1
+    if (!found.outcome.choice) {
+      unserved += 1
+      continue
+    }
+    const download = await run.start(found, `song:${airMetaIdOf(song.songKey, 'song')}:${now}`)
+    started.push(download.id)
   }
   if (started.length === 0 && coming.size === 0) return wait(run, 'no-release', now + interval)
   const stuck = unserved > 0 && started.length === 0
@@ -172,7 +158,9 @@ export async function fulfilAlbumFromSources(
 async function comingSongs(deps: Deps, downloads: readonly DownloadRecord[]): Promise<Set<string>> {
   const coming = new Set<string>()
   for (const download of downloads) {
-    if (download.resourceKind !== 'music_track' || !ACTIVE_DOWNLOAD.has(download.status)) continue
+    if (!ACTIVE_DOWNLOAD.has(download.status)) continue
+    if (download.spec.songKey) coming.add(download.spec.songKey)
+    if (download.resourceKind !== 'music_track') continue
     const track = await deps.songsRepo.findByMediaKey(download.resourceKey)
     if (track?.identity.songKey) coming.add(track.identity.songKey)
   }
@@ -186,16 +174,6 @@ async function later(run: FulfilmentRun): Promise<FulfilmentOutcome> {
     fulfilmentMessage: request.fulfilmentMessage,
     lastSearchedAt: now,
     nextSearchAt: now + SONG_PROGRESS_CHECK_MS,
-  })
-  return { kind: 'skipped' }
-}
-
-async function retrySources(run: FulfilmentRun): Promise<FulfilmentOutcome> {
-  await run.note({
-    fulfilment: null,
-    fulfilmentMessage: null,
-    lastSearchedAt: run.now,
-    nextSearchAt: run.now + SONG_PROGRESS_CHECK_MS,
   })
   return { kind: 'skipped' }
 }

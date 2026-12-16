@@ -92,7 +92,7 @@ export function parseTorznabFeed(xml: string): IndexerSearchItem[] {
       seeders,
       leechers: peers !== null && seeders !== null ? Math.max(0, peers - seeders) : null,
       files: number(attr('files')),
-      protocol: 'torrent',
+      protocol: attr('protocol')?.toLowerCase() || 'torrent',
       publishDate: dateOf(text(body, 'pubDate')),
       downloadUrl,
       magnetUrl,
