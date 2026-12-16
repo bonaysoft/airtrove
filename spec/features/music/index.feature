@@ -20,12 +20,6 @@ Feature: External music index
     When a member imports a profile and syncs its playlists
     Then the original songs, their identifiers and their availability are retained
 
-  @music/index/search @e2e
-  Scenario: An administrator gets a specific recording by name
-    Given a connected music index and a download node with storage
-    When an administrator searches by song name in Music sources and requests one recording
-    Then the chosen full recording goes through the normal request, download, tagging and library filing flow
-
   @music/index/refusal @unit
   Scenario: Only a full authorized recording is accepted
     When the music index refuses a track, offers a preview or returns an untrusted download

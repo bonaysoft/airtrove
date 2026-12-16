@@ -122,6 +122,13 @@ Feature: Getting music
     Then the indexer is searched for the song, the best format the rules want is picked without seeders
     And a download node is given the file's link to download, with no magnet
 
+  @music/get/song-filed-from-an-indexer @e2e
+  Scenario: A song a member gets from a music indexer is downloaded and filed on its album
+    Given a music indexer that serves songs as files and a download node with storage
+    When a member gets one song of an album
+    Then the node downloads the file the indexer serves, already tagged
+    And it is filed on the album as that song's track, which then shows as held
+
   @music/get/album-song-by-song @unit
   Scenario: An album no indexer lists whole is fetched song by song through the indexers
     Given an approved request for an album that no indexer lists as one release
