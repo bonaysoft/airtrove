@@ -488,6 +488,41 @@ describe('music downloads', () => {
     )
   })
 
+  it('shows on the source why it refused a signed address as risk control [spec: music/get/source-refusal-health]', async () => {
+    const encrypted = await encryptConnectorCredentials(secret, ['MUSIC_U=instance-account'])
+    const download = { id: 'download-1', resourceKind: 'music_track', resourceKey: track.mediaKey, status: 'running' }
+    const refusal = new MusicResourceUnavailableError('The service asks for a human verification check.', {
+      status: 'unknown',
+      reason: 'risk_control',
+      providerCode: '30020',
+      providerDetails: {},
+    })
+    const update = vi.fn(async () => null)
+    const availability = vi.fn(async () => undefined)
+    const deps = {
+      downloadsRepo: { findById: async () => download },
+      ...songDeps(availability),
+      musicSourcesRepo: { findByPlatform: async () => ({ ...musicSource, credentialsEncrypted: encrypted }), update },
+      musicPlatforms: musicPlatforms(vi.fn().mockRejectedValue(refusal)),
+    } as never as Deps
+    const key = await signMusicDownloadKey(secret, {
+      downloadId: 'download-1',
+      trackId: 'track-1',
+      quality: 'exhigh',
+      expiresAt: Date.now() + 60_000,
+    })
+
+    await expect(resolveMusicTrackDownload(deps, env, 'track-1', key)).rejects.toBeDefined()
+    expect(availability).toHaveBeenCalledWith('source-1', [
+      expect.objectContaining({ itemId: track.id, reason: 'risk_control', providerCode: '30020' }),
+    ])
+    expect(update).toHaveBeenCalledWith(
+      'source-1',
+      expect.objectContaining({ status: 'error', healthMessage: expect.stringContaining('human verification check') }),
+      expect.any(Number),
+    )
+  })
+
   it("stops serving a song's address as soon as its download is canceled", async () => {
     const download = { id: 'download-1', resourceKind: 'music_track', resourceKey: track.mediaKey, status: 'running' }
     const resolve = vi.fn()
