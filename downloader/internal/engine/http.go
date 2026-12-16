@@ -182,10 +182,8 @@ func httpURL(raw string) (*url.URL, error) {
 }
 
 func fileNameFor(resp *http.Response, source *url.URL) string {
-	if _, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); err == nil {
-		if name := safeFileName(params["filename"]); name != "" {
-			return name
-		}
+	if name := dispositionName(resp); name != "" {
+		return name
 	}
 	final := source
 	if resp.Request != nil && resp.Request.URL != nil {
@@ -195,6 +193,26 @@ func fileNameFor(resp *http.Response, source *url.URL) string {
 		return name
 	}
 	return defaultHTTPFileName
+}
+
+// [spec: downloads/nodes/web-download-named-by-its-link]
+func dispositionName(resp *http.Response) string {
+	var hops []*http.Response
+	for hop := resp; hop != nil; {
+		hops = append(hops, hop)
+		if hop.Request == nil {
+			break
+		}
+		hop = hop.Request.Response
+	}
+	for i := len(hops) - 1; i >= 0; i-- {
+		if _, params, err := mime.ParseMediaType(hops[i].Header.Get("Content-Disposition")); err == nil {
+			if name := safeFileName(params["filename"]); name != "" {
+				return name
+			}
+		}
+	}
+	return ""
 }
 
 func safeFileName(name string) string {

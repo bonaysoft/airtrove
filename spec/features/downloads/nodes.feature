@@ -68,3 +68,10 @@ Feature: Download nodes
     And an MP3's duration comes from its Xing, Info or VBRI header when it has one, and otherwise from counting its frames
     And a cut or damaged audio file reports no duration rather than a wrong one
     And a server that predates tags accepts the same submission, and a node that reports none is archived by names
+
+  @downloads/nodes/web-download-named-by-its-link @unit
+  Scenario: A web download is named by the link it was given, even through a redirect
+    Given a web download whose link redirects to a CDN, as a song from a music source does
+    When a node downloads it
+    Then the file it holds has the name and format the link gave, such as the song's name with the audio's own format
+    And the CDN's path and extension do not become the file's name

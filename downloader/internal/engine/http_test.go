@@ -77,6 +77,46 @@ func TestHTTPNamesFileFromContentDisposition(t *testing.T) {
 	}
 }
 
+// [spec: downloads/nodes/web-download-named-by-its-link]
+func TestHTTPKeepsTheNameARedirectGives(t *testing.T) {
+	cdn, _ := servePayload(t, []byte("song"), nil)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Disposition", `attachment; filename*=UTF-8''%E7%8E%8B%E9%87%8E%20-%20%E4%BA%B2%E7%88%B1%E7%9A%84.mp3`)
+		http.Redirect(w, r, cdn.URL+"/obj%2Fwo3D%2F22001996770%2F9fc9089a079c2f43.data", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(app.Close)
+	dir := t.TempDir()
+	res, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{
+		SourceType: "http", URI: app.URL + "/api/music/tracks/1/content?key=k", Dir: dir,
+	}, Callbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Files[0].Path != filepath.Join(dir, "王野 - 亲爱的.mp3") {
+		t.Fatalf("path = %s", res.Files[0].Path)
+	}
+}
+
+func TestHTTPNamesARedirectedFileByTheResponseThatNamesIt(t *testing.T) {
+	cdn, _ := servePayload(t, []byte("asset"), map[string]string{
+		"Content-Disposition": `attachment; filename="tool-1.2.tar.gz"`,
+	})
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, cdn.URL+"/objects/4f2a9c", http.StatusFound)
+	}))
+	t.Cleanup(app.Close)
+	dir := t.TempDir()
+	res, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{
+		SourceType: "http", URI: app.URL + "/releases/latest", Dir: dir,
+	}, Callbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Files[0].Path != filepath.Join(dir, "tool-1.2.tar.gz") {
+		t.Fatalf("path = %s", res.Files[0].Path)
+	}
+}
+
 func TestHTTPResumesPartialFileWithRange(t *testing.T) {
 	payload := []byte(strings.Repeat("0123456789", 1000))
 	server, ranges := servePayload(t, payload, nil)
