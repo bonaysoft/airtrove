@@ -34,12 +34,14 @@ export async function downloadWorks(
   for (const download of downloads) {
     const mediaKey = workKeyOf(download)
     const card = cards.get(mediaKey)
-    const view = (itemIds.get(mediaKey) ?? []).flatMap((id) => views.get(id) ?? [])[0]
+    const held = (itemIds.get(mediaKey) ?? []).flatMap((id) => {
+      const view = views.get(id)
+      const kind = view ? CATALOG_KINDS[view.type] : undefined
+      return view && kind ? [catalogWork(mediaKey, view, kind)] : []
+    })
     const work = card
       ? videoWork(download, mediaKey, card)
-      : view
-        ? catalogWork(mediaKey, view)
-        : (requestedWork(download, mediaKey) ?? labelledWork(download, mediaKey))
+      : (held[0] ?? requestedWork(download, mediaKey) ?? labelledWork(download, mediaKey))
     if (work) works.set(download.id, work)
   }
   return works
@@ -100,9 +102,7 @@ function videoWork(download: DownloadWorkSource, mediaKey: string, card: MediaSe
   }
 }
 
-function catalogWork(mediaKey: string, view: CatalogItemView): DownloadWork | null {
-  const kind = CATALOG_KINDS[view.type]
-  if (!kind) return null
+function catalogWork(mediaKey: string, view: CatalogItemView, kind: CatalogKind): DownloadWork {
   return { ...emptyWork(kind, mediaKey, view.title), creators: view.creators, year: view.year, imageUrl: view.imageUrl }
 }
 
