@@ -38,7 +38,7 @@ function item(sqlite: DatabaseSync, id: string, type: string, parentId: string |
     .run(id, type, parentId, id, id, JSON.stringify(details))
 }
 
-it('shows a library song with its album’s cover when the song has none of its own [spec: playlists/songs-play]', async () => {
+it('shows a library song with its album’s cover when the song has none of its own [spec: playlists/music-entries]', async () => {
   using store = migrated()
   item(store.sqlite, 'album', 'MusicAlbum', null, { posterPath: 'https://covers.example/album.jpg' })
   item(store.sqlite, 'filed', 'Audio', 'album', {})
