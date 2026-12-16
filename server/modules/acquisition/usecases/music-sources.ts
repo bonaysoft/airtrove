@@ -23,6 +23,11 @@ const MUSIC_AVAILABILITY_CHECK_PAGE_SIZE = 500
 const SIGN_IN_LOST = 'The sign-in no longer works. Sign in to the account again.'
 const MEMBERSHIP_EXPIRED = 'The music source membership has expired. Renew it to fetch member tracks.'
 const SONGS_REFUSED = 'The music service refused the last song request. '
+const ACCOUNT_REFUSALS: Record<string, string> = {
+  membership:
+    'The account has no membership, so the service refuses its paid songs at every quality. Other sources fetch them.',
+  region: "The service refuses to play songs, even free ones, to this server's network, so this source fetches none.",
+}
 
 export interface OpenMusicSource {
   source: MusicSourceRecord
@@ -80,6 +85,8 @@ export async function checkMusicSourceHealth(deps: Deps, env: Env, id: string): 
         message = MEMBERSHIP_EXPIRED
       } else if (source.healthMessage?.startsWith(SONGS_REFUSED)) {
         status = 'error'
+        message = source.healthMessage
+      } else if (isAccountRefusal(source.healthMessage)) {
         message = source.healthMessage
       }
     }
@@ -145,18 +152,45 @@ export async function recordMusicSourceAnswer(
   message: string | null = null,
 ): Promise<void> {
   if (availability.reason === 'authentication_required') return markSignInLost(deps, source)
-  let health: Pick<MusicSourceRecord, 'status' | 'healthMessage'> | null = null
-  if (availability.providerDetails.membershipExpired === true) {
-    health = { status: 'error', healthMessage: MEMBERSHIP_EXPIRED }
-  } else if (availability.reason === 'risk_control') {
-    health = { status: 'error', healthMessage: `${SONGS_REFUSED}${message ?? ''}`.trim() }
-  } else if (availability.status === 'available' && source.healthMessage?.startsWith(SONGS_REFUSED)) {
-    health = { status: 'connected', healthMessage: null }
-  }
-  if (!health || (health.status === source.status && health.healthMessage === source.healthMessage)) return
+  const health = healthAfterAnswer(source, availability, message)
+  if (!health || (Object.keys(health) as (keyof typeof health)[]).every((key) => health[key] === source[key])) return
   const now = Date.now()
   await deps.musicSourcesRepo.update(source.id, { ...health, healthCheckedAt: now }, now)
   Object.assign(source, health)
+}
+
+function healthAfterAnswer(
+  source: MusicSourceRecord,
+  availability: Pick<MusicTrackAvailabilityResult, 'status' | 'reason' | 'providerDetails'>,
+  message: string | null,
+): Partial<Pick<MusicSourceRecord, 'status' | 'healthMessage'>> | null {
+  if (availability.providerDetails.membershipExpired === true) {
+    return { status: 'error', healthMessage: MEMBERSHIP_EXPIRED }
+  }
+  if (availability.reason === 'risk_control') {
+    return { status: 'error', healthMessage: `${SONGS_REFUSED}${message ?? ''}`.trim() }
+  }
+  const kind = availability.providerDetails.accountRefusal
+  const refusal = typeof kind === 'string' ? ACCOUNT_REFUSALS[kind] : undefined
+  if (refusal) {
+    const kept =
+      source.healthMessage === ACCOUNT_REFUSALS.region ||
+      (kind === 'membership' && source.healthMessage === MEMBERSHIP_EXPIRED)
+    return kept ? null : { healthMessage: refusal }
+  }
+  if (availability.status === 'available' && source.healthMessage?.startsWith(SONGS_REFUSED)) {
+    return { status: 'connected', healthMessage: null }
+  }
+  return null
+}
+
+function widestRefusalFirst(answers: Iterable<MusicTrackAvailabilityResult>): MusicTrackAvailabilityResult[] {
+  const region = (answer: MusicTrackAvailabilityResult) => Number(answer.providerDetails.accountRefusal === 'region')
+  return [...answers].sort((a, b) => region(b) - region(a))
+}
+
+function isAccountRefusal(message: string | null): message is string {
+  return message !== null && Object.values(ACCOUNT_REFUSALS).includes(message)
 }
 
 export async function refreshMusicSourceAvailability(deps: Deps, env: Env, platform: string): Promise<void> {
@@ -194,7 +228,8 @@ export async function refreshMusicSourceAvailability(deps: Deps, env: Env, platf
       }),
     )
     checkedTracks += result.results.size
-    for (const answer of result.results.values()) await recordMusicSourceAnswer(deps, source, answer)
+    for (const answer of widestRefusalFirst(result.results.values()))
+      await recordMusicSourceAnswer(deps, source, answer)
     if (result.interrupted) {
       const { reason, message } = result.interrupted
       await recordMusicSourceAnswer(deps, source, { status: 'unknown', reason, providerDetails: {} }, message)

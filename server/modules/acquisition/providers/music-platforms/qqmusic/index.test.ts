@@ -238,3 +238,45 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
     })
   })
 })
+
+describe('QQ Music refusals [spec: music/get/qq-music-source]', () => {
+  it.each([
+    [
+      'a paid song to the signed-in account',
+      ACCOUNT.musicId,
+      { pay_play: 1, pay_month: 1 },
+      'membership_required',
+      'membership',
+    ],
+    [
+      'a free song to the signed-in account',
+      `o00${ACCOUNT.musicId}`,
+      { pay_play: 0, pay_month: 0 },
+      'region_restricted',
+      'region',
+    ],
+    ['a song to a session QQ Music did not take', '', { pay_play: 0, pay_month: 0 }, 'provider_unavailable', undefined],
+  ])('records why QQ Music answers 104003 for %s', async (_case, uin, pay, reason, refusal) => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    fetch
+      .mockResolvedValueOnce(rpc({ track_info: { ...details.track_info, pay } }))
+      .mockResolvedValueOnce(
+        rpc({ ...playback, uin, midurlinfo: [{ ...playback.midurlinfo[0], result: 104003, purl: '' }] }),
+      )
+    vi.stubGlobal('fetch', fetch)
+    await expect(
+      qqMusicPlatform.open(ACCOUNT).resolve({ trackId: SONG_MID, quality: 'standard' }),
+    ).rejects.toMatchObject({
+      availability: {
+        status: 'unavailable',
+        reason,
+        providerCode: '104003',
+        providerDetails: {
+          sessionAccepted: uin !== '',
+          paid: pay.pay_play === 1,
+          ...(refusal && { accountRefusal: refusal }),
+        },
+      },
+    })
+  })
+})

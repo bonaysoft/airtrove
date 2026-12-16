@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import { MusicResourceUnavailableError, type MusicTrackAvailabilityResult } from '../../../ports'
+import {
+  type MusicAvailabilityProviderDetails,
+  MusicResourceUnavailableError,
+  type MusicTrackAvailabilityResult,
+} from '../../../ports'
 import { decodeCookie, readLoginCookie } from '../music-web-session'
 
 const MUSIC_API = 'https://u.y.qq.com/cgi-bin/musicu.fcg'
@@ -21,6 +25,7 @@ export function qqMusicUnavailable(
   reason: NonNullable<MusicTrackAvailabilityResult['reason']>,
   message: string,
   code?: number,
+  providerDetails: MusicAvailabilityProviderDetails = {},
 ): MusicResourceUnavailableError {
   return new MusicResourceUnavailableError(message, {
     status: ['risk_control', 'rate_limited', 'malformed_response', 'provider_error'].includes(reason)
@@ -28,7 +33,7 @@ export function qqMusicUnavailable(
       : 'unavailable',
     reason,
     providerCode: code === undefined ? null : String(code),
-    providerDetails: {},
+    providerDetails,
   })
 }
 
