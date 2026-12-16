@@ -76,8 +76,12 @@ export async function deleteIndexer(deps: Deps, id: string): Promise<boolean> {
   return deleted
 }
 
-export async function searchIndexers(deps: Deps, input: IndexerSearchInput): Promise<IndexerSearchItem[]> {
-  const rows = await deps.indexersRepo.listEnabled()
+export async function searchIndexers(
+  deps: Deps,
+  mediaKind: IndexerMediaKind,
+  input: IndexerSearchInput,
+): Promise<IndexerSearchItem[]> {
+  const rows = (await deps.indexersRepo.listEnabled()).filter((row) => row.mediaKinds.includes(mediaKind))
   if (rows.length === 0) throw new IndexerNotConfiguredError()
 
   return searchEnabledIndexers(deps, rows, input)

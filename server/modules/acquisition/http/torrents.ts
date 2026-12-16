@@ -103,16 +103,18 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
   if (snapshot && snapshot.querySignature !== querySignature)
     throw new ResourceConflictError('The snapshot belongs to a different query')
   const targets = {
-    music: { searchType: 'audiosearch' as const, categories: [3000, 3040] },
-    ebook: { searchType: 'booksearch' as const, categories: [7000, 7020] },
-    audiobook: { searchType: 'audiosearch' as const, categories: [3030] },
+    music: { mediaKind: 'music' as const, searchType: 'audiosearch' as const, categories: [3000, 3040] },
+    ebook: { mediaKind: 'book' as const, searchType: 'booksearch' as const, categories: [7000, 7020] },
+    audiobook: { mediaKind: 'book' as const, searchType: 'audiosearch' as const, categories: [3030] },
   }
-  const search = input.target ? targets[input.target] : { searchType: 'search' as const, categories: undefined }
+  const { mediaKind, ...search } = input.target
+    ? targets[input.target]
+    : { mediaKind: 'video' as const, searchType: 'search' as const, categories: undefined }
   let results =
     snapshot?.releases.map((release) => release.item) ??
-    (await searchIndexers(c.get('deps'), { query: input.q, ...search }))
+    (await searchIndexers(c.get('deps'), mediaKind, { query: input.q, ...search }))
   if (!snapshot && input.target && results.length === 0) {
-    results = await searchIndexers(c.get('deps'), { query: input.q, searchType: search.searchType })
+    results = await searchIndexers(c.get('deps'), mediaKind, { query: input.q, searchType: search.searchType })
   }
   const secret = c.env.downloadResourceRefSecret
   const principal = c.get('principal')

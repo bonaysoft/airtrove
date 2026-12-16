@@ -72,6 +72,13 @@ Feature: Indexing
     When an administrator opens the Indexers tab
     Then each indexer shows its probes as ticks, its state, its priority, what it is used for and its weekly stats
 
+  @indexing/search-by-use @unit
+  Scenario: A release search asks only the indexers used for its kind
+    Given an indexer used for music only, and one used for films and series only
+    When an administrator searches releases by hand for a film
+    Then only the indexer used for films and series is searched
+    And a search for an album or a song asks only the indexer used for music
+
   @indexing/indexer-activity @unit
   Scenario: Health probes and searches are recorded per indexer
     Given enabled indexers, one failing

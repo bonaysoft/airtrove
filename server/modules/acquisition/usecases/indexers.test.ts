@@ -55,7 +55,7 @@ describe('searchIndexers', () => {
     )
     vi.stubGlobal('fetch', fetch)
 
-    const results = await searchIndexers(createDepsWithIndexers([indexer]), {
+    const results = await searchIndexers(createDepsWithIndexers([indexer]), 'video', {
       query: 'Dune 2021',
       searchType: 'search',
       categories: [2000, 2040],
@@ -68,6 +68,33 @@ describe('searchIndexers', () => {
     expect(url.searchParams.get('query')).toBe('Dune 2021')
     expect(url.searchParams.get('type')).toBe('search')
     expect(url.searchParams.getAll('categories')).toEqual(['2000', '2040'])
+  })
+
+  it('asks only the indexers used for the kind searched [spec: indexing/search-by-use]', async () => {
+    const musicOnly: IndexerRecord = {
+      ...indexer,
+      id: 'music-index',
+      config: { ...indexer.config, endpoint: 'http://music-index.local' },
+      mediaKinds: ['music'],
+    }
+    const videoOnly: IndexerRecord = {
+      ...indexer,
+      id: 'video-index',
+      config: { ...indexer.config, endpoint: 'http://video-index.local' },
+      mediaKinds: ['video'],
+    }
+    const fetch = vi.fn(async (input: string | URL) =>
+      Response.json([{ guid: new URL(input.toString()).host, title: 'Dune 2021 1080p' }]),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const deps = createDepsWithIndexers([musicOnly, videoOnly])
+
+    const films = await searchIndexers(deps, 'video', { query: 'Dune 2021' })
+    const songs = await searchIndexers(deps, 'music', { query: 'Artist Song', searchType: 'audiosearch' })
+
+    expect(films.map((item) => item.id)).toEqual(['video-index.local'])
+    expect(songs.map((item) => item.id)).toEqual(['music-index.local'])
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 
   it('degrades Knaben rate limit errors with a boundary log without blocking Prowlarr', async () => {
@@ -94,7 +121,7 @@ describe('searchIndexers', () => {
     })
     vi.stubGlobal('fetch', fetch)
 
-    const results = await searchIndexers(createDepsWithIndexers([knaben, indexer]), { query: 'Dune 2021' })
+    const results = await searchIndexers(createDepsWithIndexers([knaben, indexer]), 'video', { query: 'Dune 2021' })
 
     expect(results.map((item) => item.id)).toEqual(['prowlarr-1'])
     expect(warn).toHaveBeenCalledTimes(1)
