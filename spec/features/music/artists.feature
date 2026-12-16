@@ -22,6 +22,12 @@ Feature: Artists
     When a member opens the artist page
     Then the page shows what is known and leaves out the rest, without an error
 
+  @music/artists/photo-or-placeholder @web
+  Scenario: An artist page with no known photo shows the placeholder, not an album cover
+    Given an artist AirMeta has no photo of, whose albums have covers
+    When a member opens the artist page
+    Then the artist's picture is the placeholder, as it is in Music → Library
+
   @music/artists/discography @unit
   Scenario: An artist's discography arrives whole, with its covers
     Given an artist with many official releases

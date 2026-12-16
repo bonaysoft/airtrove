@@ -135,6 +135,7 @@ describe('music kind', () => {
     known.set(ALBUM_KEY, {
       itemId: 'album-1',
       albumKey: ALBUM_KEY,
+      artistImageUrl: null,
       title: 'OK Computer',
       artist: 'Radiohead',
       artistKey: `airmeta:artist:mb-${ARTIST}`,
@@ -267,6 +268,7 @@ describe('music kind', () => {
     degraded.known.set(ALBUM_KEY, {
       itemId: 'item-1',
       albumKey: ALBUM_KEY,
+      artistImageUrl: null,
       title: 'OK Computer',
       artist: 'Radiohead',
       artistKey: `airmeta:artist:mb-${ARTIST}`,

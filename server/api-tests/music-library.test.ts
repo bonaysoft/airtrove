@@ -4,14 +4,14 @@ import { createDeps, resolveRuntimeEnv } from '@server/composition'
 import { jobHandlers } from '@server/job-handlers'
 import { refileUnfiledUploads, sourceSongFilingKey } from '@server/modules/acquisition'
 import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
-import { heldAlbumKeys, PROVIDERS } from '@server/modules/library'
+import { heldAlbumKeys, PROVIDERS, refreshLibraryMetadata } from '@server/modules/library'
 import { encryptConnectorPayload, latestJob, runJob } from '@server/modules/platform'
 import worker from '@server/worker'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { LibraryAlbum, LibraryAlbumDetails, LibraryArtist, LibraryTrack } from '@shared/types/library'
 import type { FavoriteSong } from '@shared/types/shelf'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { albumAnswer, mb } from './airmeta-answers'
+import { albumAnswer, artistAnswer, mb } from './airmeta-answers'
 import { fileObject } from './library-fixtures'
 import { connectNode } from './node-session'
 import { sessionCookie, sessionInsert } from './sessions'
@@ -24,6 +24,7 @@ const RELEASE = '0b6b4ba0-d36f-47bd-b4ea-6a5b91842d29'
 const ARTIST = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
 const ALBUM_ID = mb(RELEASE_GROUP)
 const ARTIST_ID = mb(ARTIST)
+const ARTIST_PHOTO = 'https://cdn.deezer.test/radiohead.jpg'
 const ALBUM_KEY = `airmeta:album:${ALBUM_ID}`
 const PARANOID_RECORDING = 'a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a11'
 const PARANOID_SONG = mb(PARANOID_RECORDING)
@@ -136,6 +137,8 @@ function stubUpstreams(songIdentity?: () => Response, resolveTrack?: () => Respo
       musicbrainzRequests.push(url.pathname)
       return Response.json(composedAlbum)
     }
+    if (url.pathname === `/api/music/artists/${ARTIST_ID}`)
+      return Response.json(artistAnswer(ARTIST_ID, 'Radiohead', { imageUrl: ARTIST_PHOTO }))
     if (url.pathname.endsWith('/api/mirrors/providers')) return new Response('down', { status: 503 })
     if (url.pathname === '/api/lookup/id-mappings/netease/track/501' && songIdentity) return songIdentity()
     if (url.pathname === '/weapi/song/enhance/player/url/v1' && resolveTrack) return resolveTrack()
@@ -483,7 +486,7 @@ describe('music library', { timeout: 30_000 }, () => {
     expect((await submit()).status).toBe(201)
   })
 
-  it('files an album download under Music and lists it by album, artist and song', async () => {
+  it('files an album download under Music and lists it by album, artist and song [spec: music/library/artist-shows-their-photo]', async () => {
     const { musicbrainzRequests } = stubUpstreams()
     const instance = await configureInstance()
     const album = await archiveAlbum(
@@ -539,10 +542,15 @@ describe('music library', { timeout: 30_000 }, () => {
         name: 'Radiohead',
         albumCount: 1,
         trackCount: 3,
-        coverUrl: `https://airmeta.app.test/api/music/covers/release-group/${RELEASE_GROUP}/front`,
+        coverUrl: null,
       },
     ])
+    await refreshLibraryMetadata(createDeps(testEnv), '')
+    const portrayed = await read<{ items: LibraryArtist[] }>(member.cookie, '/api/music-library/artists')
+    expect(portrayed.items).toMatchObject([{ name: 'Radiohead', coverUrl: ARTIST_PHOTO }])
     const songs = await read<{ items: LibraryTrack[] }>(member.cookie, '/api/music-library/tracks')
+    expect(new Set(songs.items.map((track) => track.coverUrl))).toEqual(new Set([albums.items[0]!.coverUrl]))
+    expect(albums.items[0]!.coverUrl).toBeTruthy()
     expect(songs.items.map((track) => [track.trackNumber, track.title, track.format])).toEqual([
       [1, 'Airbag', 'flac'],
       [2, 'Paranoid Android', 'flac'],

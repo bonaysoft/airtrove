@@ -93,6 +93,7 @@ function albumRecord(overrides: Partial<MusicLibraryAlbumRecord> = {}): MusicLib
     title: 'OK Computer',
     artist: 'Radiohead',
     artistKey: RADIOHEAD,
+    artistImageUrl: null,
     releaseYear: '1997',
     coverUrl: 'https://cover/250',
     genres: [],
@@ -225,8 +226,8 @@ describe('music library', () => {
       ['Demo', 1, 1, ['mp3'], 1000],
     ])
     expect(await listLibraryArtists(deps)).toEqual([
-      { artistKey: null, name: 'Garage Band', albumCount: 1, trackCount: 1, coverUrl: 'https://cover/250' },
-      { artistKey: RADIOHEAD, name: 'Radiohead', albumCount: 1, trackCount: 2, coverUrl: 'https://cover/250' },
+      { artistKey: null, name: 'Garage Band', albumCount: 1, trackCount: 1, coverUrl: null },
+      { artistKey: RADIOHEAD, name: 'Radiohead', albumCount: 1, trackCount: 2, coverUrl: null },
     ])
     const tracks = await listLibraryTracks(deps, links)
     expect(tracks[0].streamUrl).toBe('/api/music-library/tracks/f2/stream')
@@ -257,6 +258,18 @@ describe('music library', () => {
     const kidA = albumRecord({ itemId: 'album-3', albumKey: 'airmeta:album:mb-kid-a', title: 'Kid A' })
     const { deps } = fakeDeps([trackRow(okComputer, { id: 'f1' }), trackRow(kidA, { id: 'f2' })])
     expect(await listLibraryArtists(deps)).toEqual([expect.objectContaining({ albumCount: 2, trackCount: 2 })])
+  })
+
+  it("shows an artist's own portrait, never an album cover in its place", async () => {
+    const kidA = albumRecord({ itemId: 'album-3', albumKey: 'airmeta:album:mb-kid-a' })
+    const bare = fakeDeps([trackRow(okComputer, { id: 'f1' }), trackRow(kidA, { id: 'f2' })])
+    expect(await listLibraryArtists(bare.deps)).toMatchObject([{ coverUrl: null }])
+    const portrait = { artistImageUrl: 'https://radiohead' }
+    const pictured = fakeDeps([
+      trackRow({ ...okComputer, ...portrait }, { id: 'f1' }),
+      trackRow({ ...kidA, ...portrait }, { id: 'f2' }),
+    ])
+    expect(await listLibraryArtists(pictured.deps)).toMatchObject([{ coverUrl: 'https://radiohead' }])
   })
 
   it('refuses to open a track the library does not hold', async () => {

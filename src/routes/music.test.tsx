@@ -608,6 +608,41 @@ describe('Music', () => {
     expect(within(albums).queryByText('I Might Be Wrong')).toBeNull()
   })
 
+  it("shows the artist's own photo, and no album cover in place of a missing one [spec: music/artists/photo-or-placeholder]", async () => {
+    serveLibrary()
+    const { router } = renderApp(`/music/artists/${RADIOHEAD_ID}`, { role: 'user' })
+    const portrait = async () =>
+      (await screen.findByRole('heading', { level: 1 })).parentElement?.previousElementSibling as HTMLElement
+    expect((await portrait()).querySelector('img')).toHaveAttribute('src', 'https://cdn/radiohead.jpg')
+
+    server.use(
+      http.get('/api/catalog/artists/:key', () =>
+        HttpResponse.json({
+          mediaKey: `airmeta:artist:${THOM_ID}`,
+          id: THOM_ID,
+          name: 'Thom Yorke',
+          type: 'Person',
+          country: null,
+          disambiguation: null,
+          beginYear: null,
+          endYear: null,
+          genres: [],
+          photoUrl: null,
+          backgroundUrl: null,
+          biography: null,
+          albums: [],
+          members: [],
+          groups: [],
+          listens: null,
+          links: {},
+        }),
+      ),
+    )
+    await act(() => router.navigate(`/music/artists/${THOM_ID}`))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Thom Yorke' })).toBeInTheDocument()
+    expect((await portrait()).querySelector('img')).toBeNull()
+  })
+
   it('links a band and its members, with how many listen to it, and a musician to their bands [spec: music/artists/members]', async () => {
     serveLibrary()
     const { router } = renderApp(`/music/artists/${RADIOHEAD_ID}`, { role: 'user' })

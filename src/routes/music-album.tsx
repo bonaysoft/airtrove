@@ -546,7 +546,6 @@ export function MusicArtistPage({ artistKey: key }: { artistKey: string }) {
       </>
     )
   }
-  const portrait = artist.photoUrl ?? mine[0]?.coverUrl ?? artist.albums[0]?.coverArt.frontThumbnailUrl ?? null
   const facts = [
     artist.type ? t(`musicArtistType.${artist.type}`, { defaultValue: artist.type }) : null,
     artist.country,
@@ -573,7 +572,7 @@ export function MusicArtistPage({ artistKey: key }: { artistKey: string }) {
       >
         <ArtistBackdrop backgroundUrl={artist.backgroundUrl} photoUrl={artist.photoUrl} />
         <div className="mx-auto w-[180px] sm:mx-0 sm:w-[220px]">
-          <ArtistCard to={null} name="" subtitle="" coverUrl={portrait} />
+          <ArtistCard to={null} name="" subtitle="" coverUrl={artist.photoUrl} />
         </div>
         <div className="min-w-0">
           <small className="font-semibold text-[13px] text-ink-2">{t('musicArtist')}</small>
@@ -656,7 +655,7 @@ export function MusicArtistPage({ artistKey: key }: { artistKey: string }) {
       ) : null}
       <ArtistRequestDialog
         open={requesting}
-        artist={{ mediaKey: key, name: artist.name, photoUrl: portrait }}
+        artist={{ mediaKey: key, name: artist.name, photoUrl: artist.photoUrl }}
         following={state?.follow?.mode ?? null}
         entries={albumEntries}
         onClose={() => setRequesting(false)}

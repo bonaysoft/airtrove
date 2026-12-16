@@ -117,13 +117,19 @@ describe('held album cover refresh', () => {
     expect(updateAlbumCover).toHaveBeenCalledExactlyOnceWith('saved', 'https://cover/250')
   })
 
-  it('keeps the previous cover on degraded responses, missing editions and failures', async () => {
+  it('keeps the previous cover on degraded responses and failures [spec: music/library/held-cover-follows-airmeta]', async () => {
     const { deps, read, updateAlbumCover } = fixture()
     read.mockResolvedValueOnce({ ...album(), degraded: true })
-    read.mockResolvedValueOnce({ ...album({ preferredRelease: null }), degraded: false })
     read.mockRejectedValueOnce(new Error('upstream unavailable'))
-    for (let i = 0; i < 3; i++) await backfillMusicArtwork(deps, 100)
-    expect(updateAlbumCover.mock.calls).toEqual(Array.from({ length: 3 }, () => ['held', null]))
+    for (let i = 0; i < 2; i++) await backfillMusicArtwork(deps, 100)
+    expect(updateAlbumCover.mock.calls).toEqual(Array.from({ length: 2 }, () => ['held', null]))
+  })
+
+  it('keeps the cover AirMeta shows for an album it has no edition of yet [spec: music/library/held-cover-follows-airmeta]', async () => {
+    const { deps, read, updateAlbumCover } = fixture()
+    read.mockResolvedValueOnce({ ...album({ preferredRelease: null }), degraded: false })
+    await backfillMusicArtwork(deps, 100)
+    expect(updateAlbumCover).toHaveBeenCalledExactlyOnceWith('held', 'https://cover/250')
   })
 
   it('stops when the lease is held or AirMeta asks for a cooldown', async () => {
