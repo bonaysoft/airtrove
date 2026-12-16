@@ -6,11 +6,6 @@ Feature: External music index
     Then they see the connection and platform health, can enable sources and can open the index to manage accounts
     And a missing or failed connection explains what to configure without revealing secrets
 
-  @music/index/import @api
-  Scenario: Connected sources continue serving the library
-    Given an account managed at the music index
-    When a member imports a profile and syncs its playlists
-    Then the original songs, their identifiers and their availability are retained
 
   @music/index/refusal @unit
   Scenario: Only a full authorized recording is accepted

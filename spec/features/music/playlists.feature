@@ -22,6 +22,12 @@ Feature: Synced playlists
     When they link their NetEase profile
     Then the profile is kept with its name and picture and no credentials, and its public playlists sync
 
+  @music/playlists/public-sync @api
+  Scenario: Public playlists sync straight from their platform, with no music index
+    Given a member who linked their NetEase profile by link, id or nickname
+    When its playlists sync, with or without a music index configured
+    Then the playlists and their songs keep NetEase's ids, and a profile that no longer exists is reported
+
   @music/playlists/request-by-synced-id @unit
   Scenario: A synced playlist song is requested and downloaded by the id it was synced with
     Given a member's synced NetEase playlist whose songs AirMeta may or may not know yet
