@@ -3,7 +3,7 @@ import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { problem, setPageLinks } from '@server/kernel/http'
 import { releaseHttpLink } from '@shared/fulfilment-rules'
-import { getMediaKeyLibraryKind } from '@shared/media-key'
+import { getMediaKeyLibraryKind, musicRequestTarget } from '@shared/media-key'
 import { analyzeIndexerRelease, getReleaseAvailabilityTier } from '@shared/release-analysis'
 import type { DownloadSearchTarget, IndexerSearchItem, Torrent, TorrentFull } from '@shared/types/acquisition'
 import type { Context, Hono } from 'hono'
@@ -218,7 +218,7 @@ export async function serializeTorrent(
 
 function validAssociation(mediaKey: string | undefined, target: DownloadSearchTarget | undefined) {
   if (!mediaKey) return true
-  const kind = getMediaKeyLibraryKind(mediaKey)
+  const kind = musicRequestTarget(mediaKey) ? 'music' : getMediaKeyLibraryKind(mediaKey)
   if (kind === 'book') return target === 'ebook' || target === 'audiobook'
   if (kind === 'music') return target === 'music'
   return (kind === 'movie' || kind === 'tv') && target === undefined

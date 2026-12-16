@@ -2,6 +2,7 @@ import type { Env } from '@server/env'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { Hono } from 'hono'
 import { describe, expect, it } from 'vitest'
+import type { Deps } from '../usecases/deps'
 import type { AcquisitionEnv } from './env'
 import { isDownloadableRelease, registerTorrentRoutes, serializeTorrent } from './torrents'
 
@@ -41,6 +42,43 @@ describe('torrent serialization', () => {
     const response = await app.request('/torrents?mediaKey=openlibrary%3Awork%3AOL1W&q=Book', undefined, env)
     expect(response.status).toBe(422)
     expect(await response.json()).toMatchObject({ status: 422, type: 'https://app.test/problems/validation-error' })
+  })
+
+  it('accepts the AirMeta key of a song with the music target', async () => {
+    const searched: unknown[] = []
+    const deps = {
+      indexersRepo: { listEnabled: async () => [{ id: 'index', kind: 'torznab', config: {}, mediaKinds: ['music'] }] },
+      indexerGateways: {
+        torznab: {
+          search: async (_config: unknown, input: unknown) => {
+            searched.push(input)
+            return [{ ...item, title: 'Artist - Song [FLAC]', protocol: 'http', categoryIds: [3000] }]
+          },
+        },
+      },
+      releaseSearchesRepo: { save: async () => {} },
+    } as unknown as Deps
+    const app = new Hono<AcquisitionEnv>()
+    app.use('*', async (c, next) => {
+      c.set('deps', deps)
+      c.set('principal', { userId: 'admin', role: 'admin' })
+      await next()
+    })
+    registerTorrentRoutes(app)
+    const env = { PUBLIC_APP_ORIGIN: 'https://app.test', downloadResourceRefSecret: secret } as Env
+    const songKey = encodeURIComponent('airmeta:song:0190a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6b')
+
+    const response = await app.request(
+      `/torrents?mediaKey=${songKey}&q=Artist+Song&target=music&view=full`,
+      undefined,
+      env,
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ items: [{ title: 'Artist - Song [FLAC]' }] })
+    expect(searched).toEqual([expect.objectContaining({ query: 'Artist Song', searchType: 'audiosearch' })])
+    const untargeted = await app.request(`/torrents?mediaKey=${songKey}&q=Artist+Song`, undefined, env)
+    expect(untargeted.status).toBe(422)
   })
 
   it('omits the indexer and resource reference from the default compact view', async () => {
