@@ -197,6 +197,16 @@ describe('fulfilment rules [spec: indexing/rules-pick]', () => {
     expect(musicFormat('Album [24bit/96kHz] MP3 320')).toBe('mp3-320')
     expect(musicFormat('Album [24bit/96kHz] 320k')).toBe('mp3-320')
     expect(musicFormat('Album [24bit/96kHz] AAC')).toBeNull()
+    expect(musicFormat('Album [24bit/96kHz] M4A')).toBeNull()
+    expect(musicFormat('Album [24bit/96kHz] OGG')).toBeNull()
+    expect(musicFormat('Album [24bit/96kHz] OPUS')).toBeNull()
+    expect(musicFormat('Album [24bit/96kHz] WMA')).toBeNull()
+    expect(musicFormat('Album [24bit/96kHz] AC3')).toBeNull()
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, music, release('Album [24bit/96kHz] M4A')).reason).toBe(
+      'format-not-wanted',
+    )
+    expect(musicFormat('Album [24bit/96kHz] FLAC')).toBe('flac')
+    expect(musicFormat('Album [24bit/96kHz] ALAC')).toBe('flac')
     expect(judgeRelease(DEFAULT_FULFILMENT_RULES, music, release('Album [24bit/96kHz] AAC')).reason).toBe(
       'format-not-wanted',
     )
