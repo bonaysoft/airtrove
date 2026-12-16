@@ -140,7 +140,7 @@ describe('event subscribers (ADR 0025)', () => {
       `${fileRemoved.name} → requests.reopen-request-of-removed-file`,
       `${downloadCompleted.name} → requests.settle-request`,
       `${downloadFailed.name} → requests.notify-download-failed`,
-      `${downloadFailed.name} → requests.retry-unmatched-download`,
+      `${downloadFailed.name} → requests.retry-refused-download`,
       `${requestWithdrawn.name} → acquisition.forget-requester`,
       `${requestWithdrawn.name} → requests.announce-request-changed`,
       `${memberRemoved.name} → requests.withdraw-removed-member`,

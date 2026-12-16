@@ -34,7 +34,7 @@ import {
   previewCandidates,
   reopenRequestOfRemovedFile,
   retryFulfilment,
-  retryUnmatchedDownload,
+  retryRefusedDownload,
   saveFulfilmentRules,
   scheduleFulfilment,
   settleRequestForDownload,
@@ -909,11 +909,11 @@ describe('books got whole [spec: books/get-whole]', () => {
       { status: 'failed', infoHash: retryable, error: 'connection reset' },
       { status: 'failed', infoHash: rejected.toUpperCase(), error: NO_MATCH },
     ] as DownloadRecord[])
-    await retryUnmatchedDownload(deps, { downloadId: 'failed', requestId: 'book', error: NO_MATCH })
+    await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'book', error: NO_MATCH })
     expect((await record('book'))?.nextSearchAt).toBe(NOW)
     await fulfilDueRequests(deps, env, NOW)
     expect((await record('book'))?.release).toMatchObject({ title: 'Frank Herbert - Dune.pdf', indexerId: 'second' })
-    await retryUnmatchedDownload(deps, { downloadId: 'failed', requestId: 'book', error: NO_MATCH })
+    await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'book', error: NO_MATCH })
     expect((await record('book'))?.nextSearchAt).toBeNull()
   })
 
@@ -1122,6 +1122,42 @@ describe('manual fulfilment and retries', () => {
       title: 'Joni Mitchell - Blue [FLAC]',
     })
     expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).not.toHaveProperty('magnet')
+  })
+
+  it('passes over a file release its source refused, and takes another [spec: indexing/http-release-refused]', async () => {
+    const ALBUM = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
+    const refused = 'download: http source returned 409 Conflict: 此曲在当前地区不可用。'
+    const file = (id: string) =>
+      release('Joni Mitchell - Blue [FLAC]', {
+        id,
+        protocol: 'http',
+        downloadUrl: `https://index.test/dl/${id}`,
+        seeders: null,
+        infoHash: null,
+      })
+    const { deps, put, record, downloads } = createDeps({
+      releases: { 'Joni Mitchell Blue': [file('refused'), file('fresh')] },
+    })
+    await put(requestRecord({ mediaKey: ALBUM, download: { id: 'failed', status: 'failed' } }))
+    Object.assign(downloads[0]!, { error: refused, infoHash: null, resourceRef: 'http-release:refused' })
+
+    await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error: refused })
+    expect((await record('request-1'))?.nextSearchAt).toBe(NOW)
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
+    expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).toMatchObject({
+      http: { url: 'https://index.test/dl/fresh', releaseId: 'fresh' },
+    })
+  })
+
+  it.each([
+    'download: http source returned 503 Service Unavailable',
+    'download: http source returned 410 Gone',
+    'download: Get "https://index.test/dl/x": connection reset',
+  ])('leaves a request to its schedule when a file release failed for a passing reason: %s', async (error) => {
+    const { deps, put, record } = createDeps()
+    await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
+    await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error })
+    expect((await record('request-1'))?.nextSearchAt).toBeNull()
   })
 
   it('reads saved rules over the defaults and previews against the newest film request', async () => {

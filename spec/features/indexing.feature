@@ -101,6 +101,13 @@ Feature: Indexing
     And it is downloaded from its link on a download node
     And a release whose files were refused is not chosen again
 
+  @indexing/http-release-refused @unit
+  Scenario: A file release its source will not serve is passed over for the next one
+    Given a file release whose source refuses to serve it, as an index does for a song its account may not fetch
+    When a download node asks for the file
+    Then the download fails with the reason the source gives
+    And the request takes another release instead of choosing that one again
+
   @indexing/file-index-serves-songs @api
   Scenario: An index added as a Torznab indexer serves songs as file downloads
     Given an index of songs, added on Indexers as a Torznab indexer, that lists each song once per format as a file to download

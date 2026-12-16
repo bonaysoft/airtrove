@@ -19,7 +19,7 @@ export {
   getFulfilmentRules,
   type RequestFulfilmentMessage,
   reopenRequestOfRemovedFile,
-  retryUnmatchedDownload,
+  retryRefusedDownload,
   settleRequestForDownload,
 } from './usecases/request-fulfilment'
 export { changeRequestPolicy, type RequestPolicyPatch } from './usecases/request-policy'

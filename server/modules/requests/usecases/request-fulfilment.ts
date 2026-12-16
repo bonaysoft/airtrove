@@ -258,15 +258,18 @@ async function settleDownload(deps: Deps, request: RequestRecord, releaseTitle: 
   }
 }
 
-function unmatchedFiles(error: string | null): boolean {
-  return error?.includes('/problems/no-matching-files') ?? false
+const SOURCE_REFUSED = /\bhttp source returned (?:403|404|409|451)\b/
+
+// [spec: indexing/http-release-refused]
+function refusedRelease(error: string | null): boolean {
+  return error !== null && (error.includes('/problems/no-matching-files') || SOURCE_REFUSED.test(error))
 }
 
-export async function retryUnmatchedDownload(
+export async function retryRefusedDownload(
   deps: Deps,
   download: { downloadId: string; requestId: string | null; error: string | null },
 ): Promise<void> {
-  if (!download.requestId || !unmatchedFiles(download.error)) return
+  if (!download.requestId || !refusedRelease(download.error)) return
   const request = await deps.requestsRepo.get(download.requestId)
   if (
     request?.downloadId !== download.downloadId ||
@@ -395,7 +398,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   const { rules } = view
   const rejected =
     request.kind === 'book' || request.kind === 'music'
-      ? (await view.downloads()).filter((download) => download.status === 'failed' && unmatchedFiles(download.error))
+      ? (await view.downloads()).filter((download) => download.status === 'failed' && refusedRelease(download.error))
       : []
   const refused = new Set(
     rejected.flatMap((download) => {

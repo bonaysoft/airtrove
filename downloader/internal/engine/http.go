@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -76,7 +78,7 @@ func (h *HTTPEngine) Download(ctx context.Context, req DownloadRequest, cb Callb
 		return h.finish(filepath.Join(req.Dir, existingName), existing, cb)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("http source returned %s", resp.Status)
+		return nil, refusal(resp)
 	}
 
 	appendExisting := existing > 0 && resp.StatusCode == http.StatusPartialContent
@@ -119,6 +121,25 @@ func (h *HTTPEngine) Download(ctx context.Context, req DownloadRequest, cb Callb
 		return nil, err
 	}
 	return h.finish(target, counter.downloaded, cb)
+}
+
+const maxProblemBytes = 16 << 10
+
+// [spec: indexing/http-release-refused]
+func refusal(resp *http.Response) error {
+	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if mediaType == "application/problem+json" || mediaType == "application/json" {
+		var problem struct {
+			Title  string `json:"title"`
+			Detail string `json:"detail"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, maxProblemBytes)).Decode(&problem) == nil {
+			if reason := strings.TrimSpace(cmp.Or(problem.Detail, problem.Title)); reason != "" {
+				return fmt.Errorf("http source returned %s: %s", resp.Status, reason)
+			}
+		}
+	}
+	return fmt.Errorf("http source returned %s", resp.Status)
 }
 
 func (h *HTTPEngine) finish(target string, downloaded int64, cb Callbacks) (*DownloadResult, error) {

@@ -151,6 +151,20 @@ func TestHTTPRejectsFailedResponsesAndOtherSchemes(t *testing.T) {
 	}
 }
 
+// [spec: indexing/http-release-refused]
+func TestHTTPRefusalCarriesTheReasonTheSourceGives(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"type":"about:blank","title":"索引器无法提供该资源","status":409,"detail":"此曲在当前地区不可用。"}`))
+	}))
+	t.Cleanup(server.Close)
+	_, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{SourceType: "http", URI: server.URL + "/dl/x", Dir: t.TempDir()}, Callbacks{})
+	if err == nil || err.Error() != "http source returned 409 Conflict: 此曲在当前地区不可用。" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestHTTPReleaseRemovesTaskDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "task")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
