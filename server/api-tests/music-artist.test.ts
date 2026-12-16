@@ -210,7 +210,12 @@ describe('artist page profile', () => {
       name: 'Radiohead',
       photoUrl: null,
       biography: null,
-      albums: [{ coverArt: { frontUrl: null, frontThumbnailUrl: null }, fallbackImageUrl: FALLBACK }],
+      albums: [
+        {
+          coverArt: { frontUrl: null, frontThumbnailUrl: null },
+          fallbackImageUrl: `${knownNowhere}/api/music/covers/release-group/${ALBUM_MBID}/front`,
+        },
+      ],
     })
 
     const unlisted = 'https://airmeta-unlisted.app.test'
@@ -339,7 +344,7 @@ describe('artist page profile', () => {
           title: 'TKOL RMX',
           secondaryTypes: ['Compilation', 'Remix'],
           coverArt: { frontUrl: null, frontThumbnailUrl: null },
-          fallbackImageUrl: `https://coverartarchive.org/release-group/${ids[3]}/front`,
+          fallbackImageUrl: `${origin}/api/music/covers/release-group/${ids[3]}/front`,
         },
         { title: 'Help!', appearance: true, artist: 'Various Artists' },
       ],

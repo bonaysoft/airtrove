@@ -539,7 +539,7 @@ describe('music library', { timeout: 30_000 }, () => {
         name: 'Radiohead',
         albumCount: 1,
         trackCount: 3,
-        coverUrl: `https://coverartarchive.org/release-group/${RELEASE_GROUP}/front`,
+        coverUrl: `https://airmeta.app.test/api/music/covers/release-group/${RELEASE_GROUP}/front`,
       },
     ])
     const songs = await read<{ items: LibraryTrack[] }>(member.cookie, '/api/music-library/tracks')

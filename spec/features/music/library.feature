@@ -50,3 +50,10 @@ Feature: Music library
     Then the song is their favorite, the same one a Jellyfin client marks
     And a song they mark as a favorite in a Jellyfin client is liked in Music → Saved
     And no playlist is made for the songs they like
+
+  @music/library/covers-from-the-edge @unit
+  Scenario: A Cover Art Archive cover loads from AirMeta's edge
+    Given an album, song or chart entry whose cover AirMeta names on the Cover Art Archive
+    When Airtrove reads it from AirMeta and a member's page shows it
+    Then the page loads the cover from AirMeta, which keeps it at Cloudflare's edge, instead of following the archive's redirects
+    And a cover on any other site, or an archive address that names no image, loads from where it is

@@ -8,6 +8,7 @@ import {
   MusicProviderError,
   type SpotifyChartProvider,
 } from '../ports'
+import { readAirMetaAnswer } from './airmeta-covers'
 import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
 
 type Source = 'deezer' | 'applemusic' | 'spotify' | 'listenbrainz'
@@ -102,7 +103,7 @@ export function createAirMetaMusicCharts(
       const code = source === 'applemusic' ? 'APPLE_MUSIC_FAILED' : `${source.toUpperCase()}_FAILED`
       throw new MusicProviderError(`Chart could not be read (${response.status})`, 502, code)
     }
-    const { items, pagination } = (await response.json()) as {
+    const { items, pagination } = (await readAirMetaAnswer(response, url)) as {
       items: ChartEntry[]
       pagination: Paging & { total: number; totalPages: number }
     }

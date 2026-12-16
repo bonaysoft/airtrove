@@ -14,6 +14,7 @@ import {
   type RecordingQuery,
 } from '../ports'
 import { bookPageSchema } from './airmeta-books'
+import { readAirMetaAnswer } from './airmeta-covers'
 import { namesWithAliases } from './airmeta-names'
 import type { components, paths } from './airmeta-openapi'
 import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
@@ -137,7 +138,7 @@ async function fetchSearchJson<T>(
     await response.body?.cancel()
     throw new MusicProviderError('Incomplete recording search.', 502, 'MUSIC_SEARCH_FAILED')
   }
-  return (await response.json()) as T
+  return (await readAirMetaAnswer(response, url)) as T
 }
 
 export function createAirMetaMusicSearch(origin = AIRMETA_ORIGIN, fetchImpl: typeof fetch = fetch) {
