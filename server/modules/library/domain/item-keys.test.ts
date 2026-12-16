@@ -98,7 +98,14 @@ describe('the catalog key of a work, and the work of an item', () => {
     expect(mediaKeyOfIds('AudioBook', ids(`${PROVIDERS.airmetaBook}-audiobook`, 'ol-OL893415W'))).toBe(
       'airmeta:book:ol-OL893415W',
     )
-    expect(mediaKeyOfIds('Book', ids('douban-book', '4820710'))).toBeNull()
+    expect(mediaKeyOfIds('Book', ids('douban-book', '4820710'))).toBe('doubanbook:book:4820710')
+    expect(mediaKeyOfIds('AudioBook', ids('isbn-audiobook', '9780141036144'))).toBe('isbn:book:9780141036144')
+    expect(
+      mediaKeyOfIds('Book', [
+        { provider: 'douban-book', externalId: '4820710' },
+        { provider: PROVIDERS.airmetaBook, externalId: AM },
+      ]),
+    ).toBe(`airmeta:book:${AM}`)
     expect(mediaKeyOfIds('Book', ids('elsewhere', '1'))).toBeNull()
     expect(mediaKeyOfIds('Audio', [])).toBeNull()
     expect(mediaKeyOfIds('Season', [])).toBeNull()

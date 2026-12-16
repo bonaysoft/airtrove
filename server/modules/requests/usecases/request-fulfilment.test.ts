@@ -1,5 +1,5 @@
 import type { Env } from '@server/env'
-import { MetadataBusyError } from '@server/kernel/errors'
+import { MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
 import {
   type DownloadRecord,
   DownloadStreamError,
@@ -1343,4 +1343,201 @@ it('surfaces filing exhaustion on the request and retries the archived song inst
 
   await scheduleFulfilment(deps, env, 'another-song', true)
   expect(enqueue).toHaveBeenCalledExactlyOnceWith({ requestId: 'another-song', directSong: true })
+})
+
+describe('a request for a book catalogued only under a legacy external id', () => {
+  const CANONICAL_ID = '01a27b62-2861-7b2e-8a1a-56b8e800b5bc'
+  const CANONICAL_KEY = `airmeta:book:${CANONICAL_ID}`
+
+  async function legacySetup(
+    options: {
+      key?: { type: 'Book' | 'AudioBook'; provider: string; externalId: string }
+      releases?: Record<string, IndexerSearchItem[]>
+      work?: ReturnType<typeof bookWork>
+    } = {},
+  ) {
+    const ctx = createDeps({ releases: options.releases })
+    const key = options.key ?? { type: 'Book' as const, provider: 'douban-book', externalId: '35947257' }
+    const itemId = await ctx.libraryCatalog.put(key, { title: '乡村教师' })
+    const row = await ctx.requestsRepo.store.create({
+      id: 'legacy-req',
+      requestedByUserId: 'member',
+      itemId,
+      createdAt: 10,
+      status: 'approved',
+      subscriptionId: null,
+    })
+    expect(row).not.toBeNull()
+    ctx.deps.events = { publish: vi.fn(async () => undefined) } as never
+    ctx.deps.composedBooks = {
+      read: vi.fn(
+        async () =>
+          options.work ??
+          bookWork({
+            requestedId: 'douban:35947257',
+            airmetaId: CANONICAL_ID,
+            work: null,
+            title: '乡村教师',
+            authors: [{ airmetaId: '01a27b62-0000-7000-8000-000000000001', id: 'douban-1', name: '刘慈欣' }],
+            firstPublishYear: 2012,
+          }),
+      ),
+    } as never
+    return { ...ctx, itemId }
+  }
+
+  it('upgrades a legacy ebook and audiobook item to its AirMeta id and starts fulfilment', async () => {
+    const { deps, itemId, record, libraryCatalog } = await legacySetup({
+      releases: { '乡村教师 刘慈欣': [release('乡村教师 - 刘慈欣 (2012).epub')] },
+    })
+
+    expect(await fulfilRequest(deps, env, 'legacy-req', NOW)).toEqual({
+      kind: 'started',
+      downloadIds: ['download-1'],
+    })
+    expect(await record('legacy-req')).toMatchObject({ id: 'legacy-req', itemId, mediaKey: CANONICAL_KEY })
+    expect(libraryCatalog.items.get(itemId)?.ids).toEqual([
+      { provider: 'douban-book', externalId: '35947257' },
+      { provider: 'airmeta-book', externalId: CANONICAL_ID },
+    ])
+    expect(startStreamingDownload).toHaveBeenLastCalledWith(
+      deps,
+      env,
+      expect.anything(),
+      expect.any(String),
+      expect.objectContaining({ mediaKey: CANONICAL_KEY, requestId: 'legacy-req' }),
+    )
+
+    const audio = await legacySetup({
+      key: { type: 'AudioBook', provider: 'isbn-audiobook', externalId: '9787536692930' },
+      releases: { '乡村教师 刘慈欣': [release('乡村教师 - 刘慈欣 [M4B]')] },
+    })
+    expect(await fulfilRequest(audio.deps, env, 'legacy-req', NOW)).toEqual({
+      kind: 'started',
+      downloadIds: ['download-1'],
+    })
+    expect(audio.libraryCatalog.items.get(audio.itemId)?.ids).toEqual([
+      { provider: 'isbn-audiobook', externalId: '9787536692930' },
+      { provider: 'airmeta-book-audiobook', externalId: CANONICAL_ID },
+    ])
+  })
+
+  it('moves the request onto an existing AirMeta book item and completes if that item is already held', async () => {
+    const { deps, record, libraryCatalog } = await legacySetup()
+    const canonicalItemId = await libraryCatalog.hold(bookKey(CANONICAL_KEY, 'ebook') as never)
+
+    expect(await fulfilRequest(deps, env, 'legacy-req', NOW)).toEqual({ kind: 'skipped' })
+    expect(await record('legacy-req')).toMatchObject({
+      id: 'legacy-req',
+      itemId: canonicalItemId,
+      mediaKey: CANONICAL_KEY,
+      status: 'completed',
+    })
+  })
+
+  it('withdraws the duplicate legacy request when the canonical AirMeta book already has an open request', async () => {
+    const { deps, record, libraryCatalog, requestsRepo } = await legacySetup()
+    const canonicalItemId = await libraryCatalog.put(bookKey(CANONICAL_KEY, 'ebook') as never, { title: '乡村教师' })
+    await requestsRepo.store.create({
+      id: 'canonical-req',
+      requestedByUserId: 'other',
+      itemId: canonicalItemId,
+      createdAt: 20,
+      status: 'approved',
+      subscriptionId: null,
+    })
+
+    expect(await fulfilRequest(deps, env, 'legacy-req', NOW)).toEqual({ kind: 'skipped' })
+    expect(await record('legacy-req')).toBeNull()
+    expect(deps.events.publish).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'request.withdrawn', payload: { requestId: 'legacy-req' } }),
+    )
+  })
+
+  it('defers and re-enqueues without marking failed when AirMeta is busy or pending', async () => {
+    for (const error of [new MetadataBusyError(90), new MetadataPendingError(45)]) {
+      const { deps, record } = await legacySetup()
+      const enqueue = vi.fn(async () => undefined)
+      deps.requestFulfilmentQueue = { enqueue }
+      deps.composedBooks = {
+        read: vi.fn(async () => {
+          throw error
+        }),
+      } as never
+
+      expect(await fulfilRequest(deps, env, 'legacy-req', NOW)).toEqual({ kind: 'skipped' })
+      expect(await record('legacy-req')).toMatchObject({
+        fulfilment: null,
+        fulfilmentMessage: null,
+        nextSearchAt: NOW + error.retryAfterSeconds * 1000,
+      })
+      expect(enqueue).toHaveBeenCalledExactlyOnceWith({ requestId: 'legacy-req' }, error.retryAfterSeconds)
+    }
+  })
+
+  it('marks the request failed for later retry when AirMeta errors or returns an unusable book key', async () => {
+    const { deps, record } = await legacySetup()
+    deps.composedBooks = {
+      read: vi.fn(async () => {
+        throw new Error('upstream 502')
+      }),
+    } as never
+
+    await expect(fulfilRequest(deps, env, 'legacy-req', NOW)).rejects.toThrow('upstream 502')
+    expect(await record('legacy-req')).toMatchObject({
+      status: 'approved',
+      fulfilment: 'failed',
+      fulfilmentMessage: 'start-failed',
+      nextSearchAt: NOW + 3_600_000,
+    })
+
+    const movedFail = await legacySetup()
+    await movedFail.libraryCatalog.put(bookKey(CANONICAL_KEY, 'ebook') as never, { title: '乡村教师' })
+    vi.spyOn(movedFail.deps.mediaKinds.book.library, 'read')
+      .mockResolvedValueOnce({
+        mediaKey: CANONICAL_KEY,
+        title: '乡村教师',
+        authors: ['刘慈欣'],
+        firstPublishYear: 2012,
+        coverUrl: null,
+        description: null,
+        subjects: [],
+        aliases: [],
+        names: [],
+      } as never)
+      .mockRejectedValueOnce(new Error('search read failed'))
+
+    await expect(fulfilRequest(movedFail.deps, env, 'legacy-req', NOW)).rejects.toThrow('search read failed')
+    expect(await movedFail.record('legacy-req')).toMatchObject({
+      fulfilment: 'failed',
+      fulfilmentMessage: 'start-failed',
+      nextSearchAt: NOW + 3_600_000,
+    })
+
+    const bad = await legacySetup()
+    vi.spyOn(bad.deps.mediaKinds.book.library, 'read').mockResolvedValueOnce({
+      mediaKey: 'doubanbook:book:35947257',
+      title: '乡村教师',
+      authors: [],
+    } as never)
+    await expect(fulfilRequest(bad.deps, env, 'legacy-req', NOW)).rejects.toThrow('Invalid AirMeta book')
+    expect(await bad.record('legacy-req')).toMatchObject({
+      fulfilment: 'failed',
+      fulfilmentMessage: 'start-failed',
+    })
+
+    const completed = await legacySetup()
+    await completed.requestsRepo.transition('legacy-req', 'approved', { status: 'completed' }, 15)
+    completed.deps.composedBooks = {
+      read: vi.fn(async () => {
+        throw new Error('follow-up 502')
+      }),
+    } as never
+    await expect(fulfilRequest(completed.deps, env, 'legacy-req', NOW)).rejects.toThrow('follow-up 502')
+    expect(await completed.record('legacy-req')).toMatchObject({
+      status: 'completed',
+      fulfilment: null,
+      fulfilmentMessage: null,
+    })
+  })
 })

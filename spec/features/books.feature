@@ -160,6 +160,13 @@ Feature: Books
     When Open Library later holds that book
     Then its page shows the same files, saved mark and reading progress, at the same address
 
+  @books/legacy-request @api
+  Scenario: A request for a book filed under a legacy id stays visible and fulfils without waiting for metadata refresh
+    Given a member has an approved request for a book catalogued only under a legacy external id
+    When they open My requests and automatic fulfilment runs
+    Then the request is listed and counted without waiting for metadata refresh
+    And fulfilment upgrades the book to its AirMeta identity and starts its download
+
   @books/author-page @unit
   Scenario: An author has a page with their photo, biography and books
     Given an author Open Library holds, or a Douban author

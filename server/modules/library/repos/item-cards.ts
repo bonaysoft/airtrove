@@ -55,6 +55,15 @@ const heldAlbum = and(
     where "track"."parent_id" = ${jfMediaItems}."id" and "track"."deleted_at" is null)`,
 )
 
+const legacyBookOnly = sql`${jfMediaItems.type} in ('Book', 'AudioBook') and not exists (
+  select 1 from ${jfMediaItemExternalIds} as "amid"
+  where "amid"."item_id" = ${jfMediaItems}."id" and "amid"."deleted_at" is null
+    and "amid"."provider" in (${sql.join(
+      BOOK_ITEM_PROVIDERS.map((provider) => sql`${provider}`),
+      sql`, `,
+    )})
+)`
+
 export function createItemCardsRepo(db: Db): ItemCardsRepo {
   return {
     async titleCards(titles) {
@@ -157,7 +166,7 @@ export function createItemCardsRepo(db: Db): ItemCardsRepo {
             itemIds ? inArray(jfMediaItems.id, itemIds.slice(0, IDS_PER_STATEMENT)) : due,
           ),
         )
-        .orderBy(sql`coalesce(${jfMediaItems.refreshedAt}, 0)`, asc(jfMediaItems.id))
+        .orderBy(sql`not (${legacyBookOnly})`, sql`coalesce(${jfMediaItems.refreshedAt}, 0)`, asc(jfMediaItems.id))
         .limit(limit)
       return rows.flatMap((row): DueItem[] => {
         const base = { itemId: row.id, refreshedAt: row.refreshedAt }

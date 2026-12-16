@@ -197,6 +197,10 @@ export function mediaKeyOfIds(type: CatalogItemType, ids: readonly ExternalId[])
         const book = bookOfExternalId(candidate)
         if (book) return book.mediaKey
       }
+      for (const candidate of ids) {
+        const book = legacyBookOfExternalId(candidate)
+        if (book) return book.mediaKey
+      }
       return null
     default:
       return null

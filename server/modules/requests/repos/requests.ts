@@ -42,7 +42,11 @@ const hasKeyedItem = sql`exists (
     or (item.type in ('Book', 'AudioBook') and exists (
       select 1 from jf_media_item_external_ids e
       where e.item_id = item.id and e.deleted_at is null
-        and e.provider in ('airmeta-book', 'airmeta-book-audiobook')
+        and e.provider in (
+          'airmeta-book', 'airmeta-book-audiobook',
+          'douban-book', 'douban-book-audiobook',
+          'isbn', 'isbn-audiobook'
+        )
     ))
   )
 )`

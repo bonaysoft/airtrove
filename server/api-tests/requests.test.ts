@@ -5,6 +5,8 @@ import { createDownload, downloadCompleted, downloadFailed } from '@server/modul
 import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
 import { fileFiled } from '@server/modules/library'
 import { encryptConnectorPayload } from '@server/modules/platform'
+import { fulfilDueRequests } from '@server/modules/requests'
+import { bookWork } from '@server/test-support/composed-books'
 import worker from '@server/worker'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -476,7 +478,7 @@ describe('requests API', () => {
     await describeRequests(testEnv)
     const [legacyItemId] = await testLibrary().libraryCatalog.describe({
       collection: 'books',
-      items: [{ key: { type: 'Book', provider: 'douban-book', externalId: '35947257' }, card: { title: '乡村教师' } }],
+      items: [{ key: { type: 'Book', provider: 'elsewhere', externalId: '35947257' }, card: { title: '乡村教师' } }],
     })
     const legacyId = crypto.randomUUID()
     await insertRequest({
@@ -495,6 +497,117 @@ describe('requests API', () => {
     expect(body.items.map((item) => item.id)).toEqual([valid.id])
     expect(body.pagination.totalItems).toBe(1)
     expect((await api(`/api/requests/${legacyId}`, alice)).status).toBe(404)
+  })
+
+  it('lists and fulfils an approved request for a book catalogued only under a legacy external id without waiting for refresh [spec: books/legacy-request]', async () => {
+    const airmeta = 'https://airmeta-legacy.app.test'
+    const airmetaEnv = { ...testEnv, AIRMETA_ORIGIN: airmeta, AIRMETA_LISTING_CACHE: 'off' }
+    const canonicalId = '01a27b62-2861-7b2e-8a1a-56b8e800b5bc'
+    const canonicalKey = `airmeta:book:${canonicalId}`
+    const answer = upstream()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(input, init)
+      const url = new URL(req.url)
+      if (
+        url.origin === airmeta &&
+        (url.pathname === '/api/book/works/douban%3A35947257' || url.pathname === `/api/book/works/${canonicalId}`)
+      ) {
+        return json(
+          bookWork({
+            requestedId: 'douban:35947257',
+            airmetaId: canonicalId,
+            work: null,
+            title: '乡村教师',
+            authors: [{ airmetaId: '01a27b62-0000-7000-8000-000000000001', id: 'douban-1', name: '刘慈欣' }],
+            firstPublishYear: 2012,
+          }),
+        )
+      }
+      if (url.origin === 'https://knaben.test') {
+        return json({
+          hits: [
+            {
+              title: '乡村教师 - 刘慈欣 (2012).epub',
+              hash: 'a'.repeat(40),
+              magnetUrl: `magnet:?xt=urn:btih:${'a'.repeat(40)}`,
+              bytes: 512_000,
+              seeders: 12,
+              peers: 15,
+              categoryId: [7020],
+              category: 'Books',
+              date: '2026-12-01T00:00:00Z',
+              tracker: 'knaben',
+            },
+          ],
+        })
+      }
+      return answer(input, init)
+    })
+
+    const [legacyItemId] = await testLibrary().libraryCatalog.describe({
+      collection: 'books',
+      items: [{ key: { type: 'Book', provider: 'douban-book', externalId: '35947257' }, card: { title: '乡村教师' } }],
+    })
+    const legacyId = crypto.randomUUID()
+    const now = Date.now()
+    await insertRequest({
+      id: legacyId,
+      userId: alice.userId,
+      itemId: legacyItemId as string,
+      status: 'approved',
+      nextSearchAt: now - 1_000,
+      at: now - 1_000,
+    }).run()
+
+    const listed = await api('/api/requests', alice, {}, airmetaEnv)
+    expect(listed.status).toBe(200)
+    const body = (await listed.json()) as {
+      items: Array<RequestBody & { mediaKey: string }>
+      pagination: { totalItems: number }
+    }
+    expect(body.items).toMatchObject([{ id: legacyId, title: '乡村教师', kind: 'book', status: 'approved' }])
+    expect(body.pagination.totalItems).toBe(1)
+    expect((await api(`/api/requests/${legacyId}`, alice, {}, airmetaEnv)).status).toBe(200)
+
+    const addedIndexer = await api(
+      '/api/indexers',
+      admin,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          description: 'Knaben',
+          kind: 'knaben',
+          endpoint: 'https://knaben.test/v1',
+          enabled: true,
+          credentials: {},
+          options: {},
+        }),
+      },
+      airmetaEnv,
+    )
+    expect(addedIndexer.status).toBe(201)
+    const { downloaderId } = await configureDownloads(admin)
+    const agent = await connectAgent(admin, downloaderId)
+    const assigned = nextWsMessage(agent)
+
+    await fulfilDueRequests(createDeps(airmetaEnv), airmetaEnv, now)
+    await assigned
+
+    const after = (await (
+      await api(`/api/requests/${legacyId}?include=download`, alice, {}, airmetaEnv)
+    ).json()) as RequestBody & { mediaKey: string; stage: string }
+    expect(after).toMatchObject({
+      id: legacyId,
+      mediaKey: canonicalKey,
+      stage: 'downloading',
+      download: { status: 'submitted' },
+    })
+    const downloadId = after.download?.id as string
+    const download = (await (await api(`/api/downloads/${downloadId}`, alice, {}, airmetaEnv)).json()) as {
+      resourceKey: string
+    }
+    expect(download.resourceKey).toBe(canonicalKey)
+    agent.close(1000, 'done')
   })
 
   it('administrators approve and reject; the requester sees the reason', async () => {

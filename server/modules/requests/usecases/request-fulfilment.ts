@@ -16,8 +16,9 @@ import {
   startSongFromSources,
   startStreamingDownload,
 } from '@server/modules/acquisition'
-import { songItemKey } from '@server/modules/library'
+import { bookCard, PROVIDERS, songItemKey } from '@server/modules/library'
 import { assertProFeature } from '@server/modules/platform'
+import { isBookMediaKey } from '@shared/book-address'
 import {
   DEFAULT_FULFILMENT_RULES,
   type FulfilmentRules,
@@ -35,7 +36,13 @@ import type { RequestRecord } from '../ports'
 import type { Deps } from './deps'
 import { type Found, type FulfilmentOutcome, type FulfilmentRun, kindOfRequest, type RequestView } from './kinds'
 import { notifyRequest, notifyRequestCompleted, notifyRequestEpisode } from './notifications'
-import { describeRequest, type RequestActor, RequestStateConflictError } from './requests'
+import {
+  describeRequest,
+  enqueueRequest,
+  type RequestActor,
+  RequestStateConflictError,
+  requestWithdrawn,
+} from './requests'
 
 export type { FulfilmentOutcome } from './kinds'
 
@@ -111,23 +118,27 @@ export async function fulfilRequest(
   const undescribed = found?.asked && !found.itemId && (found.status === 'pending' || found.status === 'approved')
   const request = undescribed ? await describeRequest(deps, found, now) : found
   if (!request || (request.status !== 'approved' && request.status !== 'completed')) return { kind: 'skipped' }
+  let active = request
   let run: FulfilmentRun | undefined
   try {
-    run = await createRun(deps, env, request, now)
-    const kind = kindOfRequest(deps.mediaKinds.request, request)
-    if (request.status === 'completed') return await kind.followUp(run)
+    const identified = await identifyLegacyBook(deps, active, now)
+    if (!identified) return { kind: 'skipped' }
+    active = identified
+    run = await createRun(deps, env, active, now)
+    const kind = kindOfRequest(deps.mediaKinds.request, active)
+    if (active.status === 'completed') return await kind.followUp(run)
     if (await run.completeIfHeld()) return { kind: 'skipped' }
     return await kind.fulfil(run)
   } catch (error) {
     const failure = failureOf(error)
     if (failure && run) return run.settle(failure, now + Math.min(run.interval, START_RETRY_MS))
     if (
-      request.status === 'approved' &&
+      active.status === 'approved' &&
       !(error instanceof MetadataBusyError) &&
       !(error instanceof MetadataPendingError)
     ) {
       await deps.requestsRepo.setFulfilment(
-        request.id,
+        active.id,
         {
           fulfilment: 'failed',
           fulfilmentMessage: 'start-failed',
@@ -135,11 +146,50 @@ export async function fulfilRequest(
           nextSearchAt: now + START_RETRY_MS,
         },
         now,
-        request.updatedAt,
+        active.updatedAt,
       )
     }
     throw error
   }
+}
+
+async function identifyLegacyBook(deps: Deps, request: RequestRecord, now: number): Promise<RequestRecord | null> {
+  if (request.kind !== 'book' || !request.itemId || isBookMediaKey(request.mediaKey)) return request
+  let details: Awaited<ReturnType<Deps['mediaKinds']['book']['library']['read']>>
+  try {
+    details = await deps.mediaKinds.book.library.read(deps, request.mediaKey)
+  } catch (error) {
+    if (error instanceof MetadataBusyError || error instanceof MetadataPendingError) {
+      await deps.requestsRepo.setFulfilment(
+        request.id,
+        {
+          fulfilment: request.fulfilment,
+          fulfilmentMessage: request.fulfilmentMessage,
+          lastSearchedAt: request.lastSearchedAt,
+          nextSearchAt: now + error.retryAfterSeconds * 1000,
+        },
+        now,
+      )
+      await enqueueRequest(deps, { requestId: request.id, directSong: false }, error.retryAfterSeconds)
+      return null
+    }
+    throw error
+  }
+  const airmetaId = airMetaIdOf(details.mediaKey, 'book')
+  if (!airmetaId) throw new Error(`Invalid AirMeta book: ${details.mediaKey}`)
+  const own =
+    request.itemType === 'AudioBook'
+      ? { type: 'AudioBook' as const, provider: `${PROVIDERS.airmetaBook}-audiobook`, externalId: airmetaId }
+      : { type: 'Book' as const, provider: PROVIDERS.airmetaBook, externalId: airmetaId }
+  await deps.libraryCatalog.addExternalIds(request.itemId, [{ provider: own.provider, externalId: own.externalId }])
+  const owner = await deps.libraryCatalog.find(own)
+  if (owner && owner !== request.itemId) {
+    const withdrawn = await deps.requestsRepo.moveItem(request.itemId, owner, now)
+    for (const id of withdrawn) await deps.events.publish(requestWithdrawn({ requestId: id }))
+    return deps.requestsRepo.get(request.id)
+  }
+  await deps.libraryCatalog.refreshCard(own, bookCard(details))
+  return deps.requestsRepo.get(request.id)
 }
 
 export async function fulfilDueRequests(deps: Deps, env: Env, now = Date.now()): Promise<void> {

@@ -350,6 +350,31 @@ describe('Admin › Metadata', () => {
     const all = await itemCards.listDue({ before: written + day, dailyBefore: written + day }, 40)
     expect(ours(all)).toEqual(['e9101', 'e9102', 's9101', 's9102'])
   })
+
+  it('refreshes legacy-id books ahead of already-keyed items with no refresh timestamp', async () => {
+    const { itemCards, libraryCatalog } = testLibrary()
+    const [movieId] = await libraryCatalog.describe({
+      collection: 'movies',
+      items: [{ key: { type: 'Movie', provider: 'tmdb-movie', externalId: '9103' }, card: { title: 'Ahead' } }],
+    })
+    const [legacyBookId] = await libraryCatalog.describe({
+      collection: 'books',
+      items: [{ key: { type: 'Book', provider: 'douban-book', externalId: '35947257' }, card: { title: '乡村教师' } }],
+    })
+    await env.DB.prepare('UPDATE jf_media_items SET refreshed_at = NULL WHERE id IN (?, ?)')
+      .bind(movieId, legacyBookId)
+      .run()
+
+    const now = Date.now()
+    const first = await itemCards.listDue({ before: now, dailyBefore: now }, 1)
+    expect(first.map((item) => item.itemId)).toEqual([legacyBookId])
+
+    await libraryCatalog.addExternalIds(legacyBookId as string, [
+      { provider: 'airmeta-book', externalId: '01a27b62-2861-7b2e-8a1a-56b8e800b5bc' },
+    ])
+    const afterUpgrade = await itemCards.listDue({ before: now, dailyBefore: now }, 10)
+    expect(afterUpgrade.map((item) => item.itemId)).toContain(movieId)
+  })
 })
 
 describe('Admin › Metadata › Subtitles', () => {

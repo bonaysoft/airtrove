@@ -108,7 +108,7 @@ function askedOf(mediaKey: string, key: CatalogKey, markOnDescribe: boolean): Re
   }
 }
 
-async function enqueueRequest(
+export async function enqueueRequest(
   deps: Deps,
   { requestId, directSong }: { requestId: string; directSong: boolean },
   delaySeconds?: number,

@@ -74,7 +74,7 @@ describe('requests read with their items [spec: requests/one-per-work]', () => {
     const film = await catalog.put(movieKey(603), { title: 'The Matrix', year: 1999 })
     const other = await catalog.put(movieKey(604), { title: 'The Matrix Reloaded', year: 2003 })
     const legacy = await catalog.put(
-      { type: 'Book', provider: 'douban-book', externalId: '35947257' },
+      { type: 'Book', provider: 'elsewhere', externalId: '35947257' },
       { title: '乡村教师' },
     )
     expect((await catalog.views([legacy])).get(legacy)?.mediaKey).toBeNull()

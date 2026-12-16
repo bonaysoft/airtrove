@@ -28,13 +28,23 @@ export function insertRequest(input: {
   itemId: string
   status: 'pending' | 'approved' | 'completed' | 'rejected'
   subscriptionId?: string | null
+  nextSearchAt?: number | null
   at?: number
 }): D1PreparedStatement {
   const at = input.at ?? Date.now()
   return env.DB.prepare(
-    `INSERT INTO requests (id, requested_by_user_id, item_id, status, subscription_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(input.id, input.userId, input.itemId, input.status, input.subscriptionId ?? null, at, at)
+    `INSERT INTO requests (id, requested_by_user_id, item_id, status, subscription_id, next_search_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(
+    input.id,
+    input.userId,
+    input.itemId,
+    input.status,
+    input.subscriptionId ?? null,
+    input.nextSearchAt ?? null,
+    at,
+    at,
+  )
 }
 
 export async function describeRequests(runEnv: Cloudflare.Env = env) {
