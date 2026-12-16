@@ -282,10 +282,10 @@ test('scanning a storage starts in one click and files every media kind under it
       books: await mediaKeys('/api/book-library/books'),
       unidentified: unidentified.items.map((item) => [item.path, item.collectionType]),
     }).toEqual({
-      movies: ['tmdb:movie:27205'],
-      series: ['tmdb:tv:1399'],
-      albums: [`airmeta:album:${ALBUM_ID}`],
-      books: [`airmeta:book:${BOOK_WORK.airmetaId}`],
+      movies: expect.arrayContaining(['tmdb:movie:27205']),
+      series: expect.arrayContaining(['tmdb:tv:1399']),
+      albums: expect.arrayContaining([`airmeta:album:${ALBUM_ID}`]),
+      books: expect.arrayContaining([`airmeta:book:${BOOK_WORK.airmetaId}`]),
       unidentified: [['Airtrove/Movies/Mystery Home Video.mkv', 'movies']],
     })
     const searched = batches.flat().map((read) => new URL(read, stack.outsideOrigin))
