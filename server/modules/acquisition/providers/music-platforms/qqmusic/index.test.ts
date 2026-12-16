@@ -190,9 +190,9 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
     ).resolves.toMatchObject({ url: `${CDN}${FILE}?vkey=fake` })
     expect(proxyFetch).toHaveBeenCalledWith(proxy)
     expect(proxied.mock.calls.map(([url]) => url)).toEqual([
-      'https://u.y.qq.com/cgi-bin/musicu.fcg',
-      'https://u.y.qq.com/cgi-bin/musicu.fcg',
-      'https://u.y.qq.com/cgi-bin/musicu.fcg',
+      'http://u.y.qq.com/cgi-bin/musicu.fcg',
+      'http://u.y.qq.com/cgi-bin/musicu.fcg',
+      'http://u.y.qq.com/cgi-bin/musicu.fcg',
     ])
     expect(fetch).toHaveBeenCalledExactlyOnceWith(new URL(`${CDN}${FILE}?vkey=fake`), expect.anything())
 

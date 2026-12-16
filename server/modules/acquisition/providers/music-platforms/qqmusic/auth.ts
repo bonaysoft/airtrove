@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import { MusicResourceUnavailableError } from '../../../ports'
 import { accountAvatar } from '../account-avatar'
-import { directFetch } from '../proxy-fetch'
 import { wechatQrUrl, wechatSignIn } from '../wechat-sign-in'
 import {
   exchangeQqMusicWechatCode,
@@ -9,6 +8,7 @@ import {
   QQ_MUSIC_ORIGIN,
   type QqMusicConnection,
   qqMusicCall,
+  qqMusicConnection,
 } from './client'
 
 const QQ_MUSIC_WECHAT_APP = 'wx48db31d50e334801'
@@ -80,7 +80,7 @@ export const qqMusicAuth = wechatSignIn(
       )
       return { status: 'failed' }
     }
-    const account = await readQqMusicAccount({ account: credentials.data, send: directFetch })
+    const account = await readQqMusicAccount(qqMusicConnection(credentials.data, null))
     if (!account) return { status: 'failed' }
     return { status: 'connected', credentials: credentials.data, account }
   },

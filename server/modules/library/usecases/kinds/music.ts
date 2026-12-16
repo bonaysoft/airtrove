@@ -53,7 +53,7 @@ export function isAlbumKey(mediaKey: string): boolean {
 }
 
 export function completeAlbumCover(album: MusicAlbumDetails & { degraded: boolean }): string | null | undefined {
-  if (album.degraded || (!album.preferredRelease && album.musicbrainzReleaseGroup)) return undefined
+  if (album.degraded) return undefined
   return album.coverArt.frontUrl ?? album.coverArt.frontThumbnailUrl
 }
 

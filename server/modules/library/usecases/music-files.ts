@@ -49,8 +49,10 @@ export async function pageLibraryTracks(
 }
 
 export async function listLibraryArtists(deps: LibraryDeps): Promise<LibraryArtist[]> {
+  const rows = await deps.musicLibraryRepo.listTracks()
+  const portraits = new Map(rows.flatMap((row) => (row.album ? [[row.album.albumKey, row.album.artistImageUrl]] : [])))
   const artists = new Map<string, LibraryArtist>()
-  for (const album of groupAlbums(await deps.musicLibraryRepo.listTracks())) {
+  for (const album of groupAlbums(rows)) {
     const id = album.artistKey ?? `name:${album.artist ?? ''}`
     const current = artists.get(id)
     if (current) {
@@ -63,7 +65,7 @@ export async function listLibraryArtists(deps: LibraryDeps): Promise<LibraryArti
       name: album.artist ?? '',
       albumCount: 1,
       trackCount: album.trackCount,
-      coverUrl: album.coverUrl,
+      coverUrl: portraits.get(album.mediaKey) ?? null,
     })
   }
   return [...artists.values()].sort((a, b) => a.name.localeCompare(b.name))

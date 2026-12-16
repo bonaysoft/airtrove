@@ -1,13 +1,15 @@
 import { z } from 'zod'
+import type { MusicProxy } from '../../../domain/music-proxy'
 import {
   type MusicAvailabilityProviderDetails,
   MusicResourceUnavailableError,
   type MusicTrackAvailabilityResult,
 } from '../../../ports'
 import { decodeCookie, readLoginCookie } from '../music-web-session'
-import { directFetch, type MusicFetch, MusicProxyError } from '../proxy-fetch'
+import { directFetch, type MusicFetch, MusicProxyError, proxyFetch } from '../proxy-fetch'
 
 const MUSIC_API = 'https://u.y.qq.com/cgi-bin/musicu.fcg'
+const PROXIED_MUSIC_API = 'http://u.y.qq.com/cgi-bin/musicu.fcg'
 export const QQ_MUSIC_ORIGIN = 'https://y.qq.com'
 const QQ_MUSIC_APP_VERSION = 20_090_008
 export const songMid = z.string().regex(/^[A-Za-z0-9]{14}$/)
@@ -21,6 +23,12 @@ export type QqMusicCredentials = z.infer<typeof musicCredentials>
 export interface QqMusicConnection {
   account: QqMusicCredentials | null
   send: MusicFetch
+  api: string
+}
+
+export function qqMusicConnection(account: QqMusicCredentials | null, proxy: MusicProxy | null): QqMusicConnection {
+  if (!proxy) return { account, send: directFetch, api: MUSIC_API }
+  return { account, send: proxyFetch(proxy), api: PROXIED_MUSIC_API }
 }
 
 const rpcAnswer = z.object({
@@ -61,7 +69,7 @@ export async function exchangeQqMusicWechatCode(code: string, appId: string) {
     'music.login.LoginServer',
     'Login',
     { code, strAppid: appId },
-    { account: null, send: directFetch },
+    qqMusicConnection(null, null),
     'web-login',
   )
   const cookies = new Map<string, string>()
@@ -79,7 +87,7 @@ async function requestQqMusic(
   module: string,
   method: string,
   param: Record<string, unknown>,
-  { account, send }: QqMusicConnection,
+  { account, send, api }: QqMusicConnection,
   client: QqMusicClient,
 ) {
   if (account?.expiresAt && account.expiresAt <= Date.now()) throw signedOut()
@@ -98,7 +106,7 @@ async function requestQqMusic(
   const comm = client === 'app' ? appComm(account) : webComm(account, client === 'web-login')
   let response: Response
   try {
-    response = await send(MUSIC_API, {
+    response = await send(api, {
       method: 'POST',
       headers,
       body: JSON.stringify({ comm, req: { module, method, param } }),

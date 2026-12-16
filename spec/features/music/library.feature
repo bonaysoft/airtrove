@@ -24,6 +24,19 @@ Feature: Music library
     Then each held file whose song the new track list has shows on that track, held rather than offered to request
     And only the files whose song the new track list lacks show below it
 
+  @music/library/artist-shows-their-photo @api
+  Scenario: Music → Library shows an artist with their own photo, never an album cover
+    Given an artist the library holds albums by, whom AirMeta has a photo of
+    When the library's metadata refresh has reached the artist and a member lists Artists
+    Then the artist shows their photo, and before that the placeholder rather than one of their albums' covers
+
+  @music/library/held-cover-follows-airmeta @unit
+  Scenario: A held album keeps the cover AirMeta names for it
+    Given an album the library holds
+    When the artwork refresh reaches it
+    Then it keeps the cover AirMeta names, also for an album AirMeta knows no edition of yet
+    And a degraded or failed answer leaves the cover it had, and the refresh tries again the next day
+
   @music/library/album-records @web
   Scenario: An album's record shows whether the library holds it
     Given album covers on Home, Discover, Library, Saved, an album page's other albums and an artist's discography

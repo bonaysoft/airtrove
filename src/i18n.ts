@@ -939,7 +939,7 @@ const resources = {
       musicSourceProxy: '代理',
       musicSourceProxyOf: '{{name}} 的代理',
       musicSourceProxyDescription:
-        '这个服务不给中国大陆以外的服务器播放歌曲。填一个中国大陆的 HTTP 或 SOCKS5 代理，它的请求就从那里发出。连接经代理加密直达服务，代理看不到账号的登录信息。',
+        '这个服务不给中国大陆以外的服务器播放歌曲。填一个中国大陆的 HTTP 或 SOCKS5 代理，它的请求就从那里发出。请求经代理以明文发送，代理和沿途网络能看到账号的登录信息，所以请用你自己的代理。歌曲文件仍直接下载。',
       musicSourceProxyUrl: '代理地址',
       musicSourceProxyCurrent: '当前经由 {{url}}',
       musicSourceProxyCurrentAuthenticated: '当前经由 {{url}}，带用户名和密码',
@@ -3787,7 +3787,7 @@ const resources = {
       musicSourceProxy: 'Proxy',
       musicSourceProxyOf: 'Proxy for {{name}}',
       musicSourceProxyDescription:
-        "This service refuses to play songs to servers outside mainland China. Enter an HTTP or SOCKS5 proxy there and its requests go out through it. The connection stays encrypted through the proxy, so the proxy cannot read the account's sign-in.",
+        "This service refuses to play songs to servers outside mainland China. Enter an HTTP or SOCKS5 proxy there and its requests go out through it. They travel unencrypted, so the proxy and the networks on the way can read the account's sign-in: use a proxy you run yourself. Song files are still downloaded directly.",
       musicSourceProxyUrl: 'Proxy address',
       musicSourceProxyCurrent: 'Now through {{url}}',
       musicSourceProxyCurrentAuthenticated: 'Now through {{url}}, with a user name and password',

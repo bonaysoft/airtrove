@@ -29,6 +29,7 @@ async function albums(db: Db, ids: readonly string[]): Promise<Map<string, Music
         album: jfMediaItems,
         albumId: externalIdOf(jfMediaItems.id, PROVIDERS.airmetaAlbum),
         artist: artistItem.title,
+        artistDetails: artistItem.details,
         artistId: externalIdOf(artistItem.id, PROVIDERS.airmetaArtist),
       })
       .from(jfMediaItems)
@@ -46,7 +47,7 @@ async function albums(db: Db, ids: readonly string[]): Promise<Map<string, Music
       .from(jfMediaItems)
       .where(and(inArray(jfMediaItems.parentId, chunk), eq(jfMediaItems.type, 'Audio'), liveItem))
       .orderBy(asc(jfMediaItems.parentIndexNumber), asc(jfMediaItems.indexNumber))
-    for (const { album, albumId, artist, artistId } of rows) {
+    for (const { album, albumId, artist, artistDetails, artistId } of rows) {
       if (!albumId) continue
       const details = album.details ?? {}
       out.set(album.id, {
@@ -55,6 +56,7 @@ async function albums(db: Db, ids: readonly string[]): Promise<Map<string, Music
         title: album.title,
         artist: artist ?? details.creators?.[0] ?? null,
         artistKey: artistId ? airMetaKey('artist', artistId) : null,
+        artistImageUrl: artistDetails?.posterPath ?? null,
         releaseYear: album.year === null ? null : String(album.year),
         coverUrl: details.posterPath ?? null,
         genres: details.genres ?? [],

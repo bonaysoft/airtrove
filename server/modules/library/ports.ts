@@ -224,6 +224,7 @@ export interface MusicLibraryAlbumRecord {
   title: string
   artist: string | null
   artistKey: string | null
+  artistImageUrl: string | null
   releaseYear: string | null
   coverUrl: string | null
   genres: string[]
