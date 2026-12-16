@@ -628,6 +628,50 @@ describe('starting a stream on a connected downloader', () => {
     expect(assignTask).toHaveBeenCalledWith('online-1', expect.not.objectContaining({ stream: expect.anything() }))
   })
 
+  it('starts a file release from its download link and files it as the song it was fetched for [spec: indexing/http-release]', async () => {
+    const { deps, assignTask } = startFixture()
+    const input = {
+      http: { url: ' https://airindex.test/dl/token ', releaseId: 'airindex-1' },
+      title: 'Radiohead - Paranoid Android [FLAC]',
+      mediaKey: 'airmeta:album:ok-computer',
+      songKey: 'airmeta:song:paranoid-android',
+    }
+    const started = await startStreamingDownload(deps, env, actor, 'k', input)
+    expect(started).toMatchObject({
+      status: 'submitted',
+      resourceKind: 'release',
+      resourceRef: 'http-release:airindex-1',
+      resourceKey: 'airmeta:album:ok-computer',
+      infoHash: null,
+      spec: {
+        sourceType: 'http',
+        uri: 'https://airindex.test/dl/token',
+        title: 'Radiohead - Paranoid Android [FLAC]',
+        songKey: 'airmeta:song:paranoid-android',
+      },
+    })
+    expect(assignTask).toHaveBeenCalledWith(
+      'online-1',
+      expect.objectContaining({ resource: expect.objectContaining({ sourceType: 'http' }) }),
+    )
+    const renewed = { ...input, http: { url: 'https://airindex.test/dl/fresh', releaseId: 'airindex-1' } }
+    expect(await startStreamingDownload(deps, env, actor, 'k', renewed)).toMatchObject({ id: started.id })
+  })
+
+  it('keys a file release without an album by the release itself, and refuses a link that is not http [spec: indexing/http-release]', async () => {
+    const { deps } = startFixture()
+    const started = await startStreamingDownload(deps, env, actor, 'k', {
+      http: { url: 'http://airindex.test/dl/token', releaseId: 'airindex-2' },
+    })
+    expect(started).toMatchObject({ resourceKey: 'http-release:airindex-2', spec: { sourceType: 'http' } })
+    expect(started.spec).not.toHaveProperty('songKey')
+    for (const url of ['ftp://airindex.test/dl/token', 'not a link']) {
+      await expect(
+        startStreamingDownload(startFixture().deps, env, actor, 'k2', { http: { url, releaseId: 'airindex-3' } }),
+      ).rejects.toThrow('The download link is invalid.')
+    }
+  })
+
   it('refuses a key another request raced to', async () => {
     const { deps } = startFixture(false)
     await expect(
