@@ -12,8 +12,9 @@ const rpc = (data: unknown, code = 0) => Response.json({ code: 0, req: { code, d
 const details = {
   track_info: { mid: SONG_MID, file: { media_mid: MEDIA_MID, size_128mp3: 100_000, size_320mp3: 0, size_flac: 0 } },
 }
+const cdn = { sip: ['http://aqqmusic.tc.qq.com/', CDN] }
 const playback = {
-  sip: [CDN],
+  uin: ACCOUNT.musicId,
   midurlinfo: [{ songmid: SONG_MID, result: 0, purl: `${FILE}?vkey=fake`, pneed: 0, pneedbuy: 0 }],
 }
 
@@ -138,6 +139,7 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
     fetch
       .mockResolvedValueOnce(rpc(details))
       .mockResolvedValueOnce(rpc(playback))
+      .mockResolvedValueOnce(rpc(cdn))
       .mockResolvedValueOnce(
         new Response('x', {
           status: 206,
@@ -155,10 +157,16 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
       contentType: 'audio/mpeg',
       contentLength: 100_000,
     })
-    expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toMatchObject({
-      req: { param: { songmid: [SONG_MID], filename: [FILE] } },
+    const vkey = fetch.mock.calls[1]?.[1]
+    const vkeyBody = JSON.parse(String(vkey?.body))
+    expect(vkeyBody).toMatchObject({
+      comm: { ct: 11, qq: ACCOUNT.musicId, authst: ACCOUNT.musicKey, tmeLoginType: 1 },
+      req: { module: 'music.vkey.GetVkey', param: { songmid: [SONG_MID], filename: [FILE], uin: ACCOUNT.musicId } },
     })
+    expect(vkeyBody.req.param).not.toHaveProperty('platform')
+    expect(new Headers(vkey?.headers).get('cookie')).toContain(`uin=${ACCOUNT.musicId};`)
     expect(new Headers(fetch.mock.calls[2]?.[1]?.headers).get('cookie')).toBeNull()
+    expect(new Headers(fetch.mock.calls[3]?.[1]?.headers).get('cookie')).toBeNull()
   })
 
   it('refuses a preview and a file with fewer bytes than the full song', async () => {
@@ -168,6 +176,7 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
       .mockResolvedValueOnce(rpc({ ...playback, midurlinfo: [{ ...playback.midurlinfo[0], pneed: 1 }] }))
       .mockResolvedValueOnce(rpc(details))
       .mockResolvedValueOnce(rpc(playback))
+      .mockResolvedValueOnce(rpc(cdn))
       .mockResolvedValueOnce(new Response('x', { status: 206, headers: { 'Content-Range': 'bytes 0-0/1000' } }))
     vi.stubGlobal('fetch', fetch)
     const session = qqMusicPlatform.open(ACCOUNT)
@@ -183,15 +192,20 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
       .mockResolvedValueOnce(
         rpc({ ...playback, midurlinfo: [{ ...playback.midurlinfo[0], purl: 'other.mp3?vkey=fake' }] }),
       )
+      .mockResolvedValueOnce(rpc(cdn))
       .mockResolvedValueOnce(rpc(details))
-      .mockResolvedValueOnce(rpc({ ...playback, sip: ['https://other.test/'] }))
+      .mockResolvedValueOnce(rpc(playback))
+      .mockResolvedValueOnce(rpc({ sip: ['https://other.test/'] }))
+      .mockResolvedValueOnce(rpc(details))
+      .mockResolvedValueOnce(rpc(playback))
+      .mockResolvedValueOnce(rpc({}))
     vi.stubGlobal('fetch', fetch)
     const session = qqMusicPlatform.open(ACCOUNT)
     const track = { trackId: SONG_MID, quality: 'standard' as const }
-    for (const _ of [1, 2]) {
+    for (const _ of [1, 2, 3]) {
       await expect(session.resolve(track)).rejects.toMatchObject({ availability: { reason: 'malformed_response' } })
     }
-    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(fetch).toHaveBeenCalledTimes(9)
   })
 
   it('checks song availability by MID and excludes profiles and playlists', async () => {
@@ -199,6 +213,7 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
     fetch
       .mockResolvedValueOnce(rpc(details))
       .mockResolvedValueOnce(rpc(playback))
+      .mockResolvedValueOnce(rpc(cdn))
       .mockResolvedValueOnce(
         new Response('x', {
           status: 206,
@@ -215,7 +230,7 @@ describe('QQ Music [spec: music/get/qq-music-source]', () => {
     expect(checked.interrupted).toBeNull()
     expect(checked.results.get(SONG_MID)?.status).toBe('available')
     expect(checked.results.get('missing')?.reason).toBe('provider_unavailable')
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetch).toHaveBeenCalledTimes(4)
   })
 
   it('refuses missing quality, wrong track facts and an empty authorized URL', async () => {
@@ -278,5 +293,15 @@ describe('QQ Music refusals [spec: music/get/qq-music-source]', () => {
         },
       },
     })
+  })
+
+  it('asks for the account to sign in again when QQ Music rejects its session for playback', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(rpc(details)).mockResolvedValueOnce(rpc({}, 1000)),
+    )
+    await expect(
+      qqMusicPlatform.open(ACCOUNT).resolve({ trackId: SONG_MID, quality: 'standard' }),
+    ).rejects.toMatchObject({ availability: { reason: 'authentication_required', providerCode: '1000' } })
   })
 })

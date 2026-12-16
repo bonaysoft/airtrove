@@ -185,6 +185,7 @@ Feature: Getting music
     When they confirm the QQ Music sign-in from Music sources
     Then the account is listed as connected, and an expired session requires sign-in again
     And a song request can use the confirmed QQ Music song MID when the source serves its complete audio file
+    And the song file is asked for with the account's session, so a session QQ Music rejects for playback requires sign-in again
     And a preview or a file of a different song is refused
     And a song QQ Music refuses the account is recorded as needing a membership when it is paid, as refused to the server's region when it is free, and as unavailable when QQ Music took no session
     And the source states a membership or region refusal until the next sign-in, the region refusal taking precedence

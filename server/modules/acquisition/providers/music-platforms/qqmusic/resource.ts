@@ -31,9 +31,9 @@ const songDetail = z.object({
     pay: z.object({ pay_play: z.number().int(), pay_month: z.number().int() }).partial().optional(),
   }),
 })
+const cdnDispatch = z.object({ sip: z.array(z.string()) })
 const playback = z.object({
   uin: z.union([z.string(), z.number()]).optional(),
-  sip: z.array(z.string()),
   midurlinfo: z.array(
     z.object({
       songmid: songMid,
@@ -64,20 +64,14 @@ export async function resolveQqMusicTrack(
   if (!expectedSize)
     throw qqMusicUnavailable('provider_unavailable', 'QQ Music does not offer this quality for the song.')
   const filename = `${format.prefix}${file.media_mid}.${format.extension}`
+  const guid = crypto.randomUUID().replaceAll('-', '')
   const answer = playback.safeParse(
     await qqMusicCall(
       'music.vkey.GetVkey',
       'UrlGetVkey',
-      {
-        guid: String(Date.now()),
-        uin: account.musicId,
-        loginflag: 1,
-        platform: '20',
-        songmid: [trackId],
-        songtype: [0],
-        filename: [filename],
-      },
+      { guid, uin: account.musicId, songmid: [trackId], songtype: [0], filename: [filename], ctx: 0 },
       account,
+      'app',
     ),
   )
   if (!answer.success) throw qqMusicUnavailable('malformed_response', 'QQ Music did not return a song file.')
@@ -88,7 +82,17 @@ export async function resolveQqMusicTrack(
   if (!item?.purl || item.result !== 0) {
     throw refusal(account, item?.result, answer.data.uin, details.data.track_info.pay)
   }
-  const audioUrl = answer.data.sip
+  const cdn = cdnDispatch.safeParse(
+    await qqMusicCall(
+      'music.audioCdnDispatch.cdnDispatch',
+      'GetCdnDispatch',
+      { guid, uid: '0', use_new_domain: 1, use_ipv6: 1 },
+      null,
+      'app',
+    ),
+  )
+  if (!cdn.success) throw qqMusicUnavailable('malformed_response', 'QQ Music did not name its audio servers.')
+  const audioUrl = cdn.data.sip
     .flatMap((base) => {
       const url = qqMusicAudioUrl(item.purl, base)
       return url ? [url] : []
