@@ -1,18 +1,11 @@
 import type { PageOf, PageWindow } from '@server/kernel/domain/page-window'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceNotFoundError } from '@server/kernel/errors'
-import {
-  artistKey,
-  authorKey,
-  type CatalogKey,
-  followedSeriesItem,
-  followSeries,
-  titleCard,
-} from '@server/modules/library'
+import { artistKey, authorKey, followedSeriesItem, followSeries, titleCard } from '@server/modules/library'
 import { getBookAuthor, getMusicArtistPage, resolveSourceTarget } from '@server/modules/metadata'
 import { withdrawRequestsOfSubscription } from '@server/modules/requests'
 import { bookAuthorIdFromKey } from '@shared/book-address'
-import { airMetaIdOf, musicRequestTarget, parseTmdbMediaKey } from '@shared/media-key'
+import { airMetaIdOf, airMetaKey, isCanonicalAirMetaId, musicRequestTarget, parseTmdbMediaKey } from '@shared/media-key'
 import type { MediaSeasonSummary } from '@shared/types/metadata'
 import type {
   Subscription,
@@ -77,7 +70,13 @@ export async function getSubscription(deps: Deps, userId: string, subjectKey: st
 
 async function findFollow(deps: Deps, userId: string, subjectKey: string): Promise<SubscriptionRecord | null> {
   const subject = subscriptionSubject(subjectKey)
-  return subject ? deps.subscriptionsRepo.find(userId, subject, subjectKey) : null
+  if (!subject) return null
+  const id = airMetaIdOf(subjectKey, subject === 'artist' ? 'artist' : 'author')
+  if (id && !isCanonicalAirMetaId(id)) {
+    const item = await deps.libraryCatalog.find(subject === 'artist' ? artistKey(id) : authorKey(id))
+    if (item) subjectKey = (await deps.libraryCatalog.views([item])).get(item)?.mediaKey ?? subjectKey
+  }
+  return deps.subscriptionsRepo.find(userId, subject, subjectKey)
 }
 
 export async function followSubject(
@@ -90,15 +89,15 @@ export async function followSubject(
 ): Promise<Subscription> {
   const subject = subscriptionSubject(subjectKey)
   if (!subject) throw new SubscriptionInvalidError('This cannot be followed.')
-  const existing = await deps.subscriptionsRepo.find(userId, subject, subjectKey)
+  validateSettings(subject, input)
+  const target = await subjectItem(deps, subject, subjectKey, language)
+  const existing = await deps.subscriptionsRepo.find(userId, subject, target.sourceKey)
   const settings = followSettings(subject, input, existing)
-  const itemId = await subjectItem(deps, subject, subjectKey, language)
   const record = await deps.subscriptionsRepo.subscribe({
     id: generateUuidV7(now),
     userId,
     source: subject,
-    sourceKey: subjectKey,
-    itemId,
+    ...target,
     connectorId: null,
     listId: null,
     ...settings,
@@ -116,40 +115,28 @@ export async function followSubject(
   return (await toSubscriptions(deps, [record]))[0] as Subscription
 }
 
-async function subjectItem(
-  deps: Deps,
-  subject: SubscriptionSubject,
-  subjectKey: string,
-  language?: string,
-): Promise<string> {
-  if (subject === 'series') return followSeries(deps, subjectKey)
-  let key: CatalogKey
-  let card: () => Promise<{ title: string; imageUrl: string | null }>
-  if (subject === 'artist') {
-    key = artistKey(airMetaIdOf(subjectKey, 'artist') as string)
-    card = async () => {
-      const artist = await getMusicArtistPage(deps, subjectKey)
-      return { title: artist.name, imageUrl: artist.photoUrl }
-    }
-  } else {
-    const authorId = bookAuthorIdFromKey(subjectKey)
-    if (!authorId) throw new SubscriptionInvalidError('This cannot be followed.')
-    key = authorKey(authorId)
-    card = async () => {
-      const details = await getBookAuthor(deps, authorId, language)
-      return { title: details.name, imageUrl: details.photoUrl }
-    }
+async function subjectItem(deps: Deps, subject: SubscriptionSubject, subjectKey: string, language?: string) {
+  if (subject === 'series') return { sourceKey: subjectKey, itemId: await followSeries(deps, subjectKey) }
+  const id = airMetaIdOf(subjectKey, subject)
+  if (!id) throw new SubscriptionInvalidError('This cannot be followed.')
+  const keyOf = subject === 'artist' ? artistKey : authorKey
+  const known = await deps.libraryCatalog.find(keyOf(id))
+  if (known) {
+    const sourceKey = isCanonicalAirMetaId(id)
+      ? subjectKey
+      : (await deps.libraryCatalog.views([known])).get(known)?.mediaKey
+    if (sourceKey) return { sourceKey, itemId: known }
   }
-  const known = await deps.libraryCatalog.find(key)
-  if (known) return known
-  const shown = await card()
+  const details =
+    subject === 'artist' ? await getMusicArtistPage(deps, subjectKey) : await getBookAuthor(deps, id, language)
+  const { name, photoUrl } = details
   const ids = await deps.libraryCatalog.describe({
     collection: subject === 'artist' ? 'music' : 'books',
     items: [
-      { key, card: { title: shown.title, ...(shown.imageUrl ? { details: { posterPath: shown.imageUrl } } : {}) } },
+      { key: keyOf(details.id), card: { title: name, ...(photoUrl ? { details: { posterPath: photoUrl } } : {}) } },
     ],
   })
-  return ids.at(-1) as string
+  return { sourceKey: airMetaKey(subject, details.id), itemId: ids.at(-1) as string }
 }
 
 export async function changeSubscription(
@@ -161,6 +148,7 @@ export async function changeSubscription(
 ): Promise<Subscription> {
   const current = await findFollow(deps, userId, subjectKey)
   if (!current) throw new ResourceNotFoundError('It is not followed.')
+  validateSettings(current.source as SubscriptionSubject, input)
   const settings = followSettings(current.source as SubscriptionSubject, input, current)
   const updated = await deps.subscriptionsRepo.update(
     current.id,
@@ -195,6 +183,12 @@ export async function markSubscriptionSeen(deps: Deps, userId: string, subjectKe
 
 type FollowSettings = Pick<SubscriptionRecord, 'action' | 'scope' | 'bookFormats'>
 
+function validateSettings(subject: SubscriptionSubject, input: SubscriptionInput) {
+  const takesScope = subject === 'artist' || subject === 'author'
+  if (input.scope && !takesScope) throw new SubscriptionInvalidError('Only an artist or an author takes a scope.')
+  if (input.bookFormats && subject !== 'author') throw new SubscriptionInvalidError('Only an author takes formats.')
+}
+
 function followSettings(
   subject: SubscriptionSubject,
   input: SubscriptionInput,
@@ -203,8 +197,6 @@ function followSettings(
   const currentMode: SubscriptionMode | null = current ? (current.action === 'request' ? 'auto' : 'notify') : null
   const mode = input.mode ?? currentMode ?? 'notify'
   const takesScope = subject === 'artist' || subject === 'author'
-  if (input.scope && !takesScope) throw new SubscriptionInvalidError('Only an artist or an author takes a scope.')
-  if (input.bookFormats && subject !== 'author') throw new SubscriptionInvalidError('Only an author takes formats.')
   return {
     action: mode === 'auto' ? 'request' : 'notify',
     scope: takesScope && mode === 'auto' ? (input.scope ?? current?.scope ?? 'new') : null,

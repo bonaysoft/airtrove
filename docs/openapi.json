@@ -2643,7 +2643,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^(?:airmeta:book:[a-z]{2}-[A-Za-z0-9-]{1,64}|openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$"
+              "pattern": "^(?:airmeta:book:(?:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z]{2}-[A-Za-z0-9-]{1,64})|openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$"
             }
           },
           {
@@ -2738,7 +2738,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^airmeta:book:[a-z]{2}-[A-Za-z0-9-]{1,64}$"
+              "pattern": "^airmeta:book:(?:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z]{2}-[A-Za-z0-9-]{1,64})$"
             }
           },
           {
@@ -2843,8 +2843,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(?:OL[0-9]+A|douban-[1-9][0-9]{0,15})$",
-              "description": "An Open Library author id, or `douban-<id>` for a Douban author."
+              "pattern": "^(?:(?:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z]{2}-[A-Za-z0-9-]{1,64})|OL[0-9]+A|douban-[1-9][0-9]{0,15})$",
+              "description": "An AirMeta author id, an Open Library author id, or `douban-<id>` for a Douban author."
             }
           },
           {
@@ -2938,8 +2938,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^(?:OL[0-9]+A|douban-[1-9][0-9]{0,15})$",
-              "description": "An Open Library author id, or `douban-<id>` for a Douban author."
+              "pattern": "^(?:(?:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z]{2}-[A-Za-z0-9-]{1,64})|OL[0-9]+A|douban-[1-9][0-9]{0,15})$",
+              "description": "An AirMeta author id, an Open Library author id, or `douban-<id>` for a Douban author."
             }
           },
           {
@@ -3420,7 +3420,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^airmeta:album:[a-z]{2}-[A-Za-z0-9-]{1,64}$"
+              "pattern": "^airmeta:album:(?:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z]{2}-[A-Za-z0-9-]{1,64})$"
             }
           },
           {
@@ -3519,7 +3519,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^airmeta:album:[a-z]{2}-[A-Za-z0-9-]{1,64}$"
+              "pattern": "^airmeta:album:(?:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z]{2}-[A-Za-z0-9-]{1,64})$"
             }
           },
           {
@@ -4260,7 +4260,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^airmeta:artist:[a-z]{2}-[A-Za-z0-9-]{1,64}$"
+              "pattern": "^airmeta:artist:(?:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z]{2}-[A-Za-z0-9-]{1,64})$"
             }
           }
         ],
@@ -4345,7 +4345,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^airmeta:song:[a-z]{2}-[A-Za-z0-9-]{1,64}$"
+              "pattern": "^airmeta:song:(?:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z]{2}-[A-Za-z0-9-]{1,64})$"
             }
           }
         ],
@@ -30612,7 +30612,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "pattern": "^(?:OL[0-9]+A|douban-[1-9][0-9]{0,15})$",
+            "pattern": "^(?:(?:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z]{2}-[A-Za-z0-9-]{1,64})|OL[0-9]+A|douban-[1-9][0-9]{0,15})$",
             "description": "The author page id; a Douban author Open Library holds answers with their Open Library id."
           },
           "name": {
@@ -32398,7 +32398,7 @@
           "pageKey": {
             "type": "string",
             "description": "The AirMeta key of what the entry is (a song, an album, an artist), or its source’s key while AirMeta has not identified it. Unidentified ListenBrainz albums link to their MusicBrainz release as an edition.",
-            "pattern": "^(airmeta:(song|album|artist):[a-z]{2}-[A-Za-z0-9-]{1,64}|musicbrainz:release:[0-9a-f-]{36}|(deezer|applemusic):(album|track|artist):\\d+|spotify:track:[A-Za-z0-9]{22})$"
+            "pattern": "^(airmeta:(song|album|artist):[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|listenbrainz:track:[0-9a-fA-F-]{36}|musicbrainz:release:[0-9a-f-]{36}|(deezer|applemusic):(album|track|artist):\\d+|spotify:track:[A-Za-z0-9]{22})$"
           },
           "title": {
             "type": "string"

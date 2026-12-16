@@ -19,7 +19,7 @@ const book = testMediaKinds.book
 afterEach(() => vi.restoreAllMocks())
 beforeEach(() => getBook.mockClear())
 
-const BOOK_KEY = 'airmeta:book:ol-OL17267881W'
+const BOOK_KEY = 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded58'
 const links = {
   fileContent: (id: string) => `/api/book-library/files/${id}/content`,
   fileDownload: (id: string) => `/api/book-library/files/${id}/content?download=1`,
@@ -91,7 +91,14 @@ function fakeDeps() {
         new Map(
           ids.map((id) => {
             const card = cards.get(id)!
-            return [id, { title: card.title, creators: card.details?.creators ?? [] }]
+            return [
+              id,
+              {
+                mediaKey: `airmeta:book:${JSON.parse(id).externalId}`,
+                title: card.title,
+                creators: card.details?.creators ?? [],
+              },
+            ]
           }),
         ),
       async describe({ items: [node] }: { items: Array<{ key: CatalogKey; card?: CatalogCard }> }) {
@@ -270,7 +277,8 @@ describe('book index', () => {
   })
 
   it('files a book AirMeta composed without Open Library with its card on the item, read once', async () => {
-    const mediaKey = 'airmeta:book:am-01a27b62-3357-7afc-a8f4-40381b5ded59'
+    const mediaKey = 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded59'
+    getBook.mockResolvedValueOnce({ ...bookDetails(), mediaKey })
     const { deps, file } = fakeDeps()
     const jobs: (() => Promise<void>)[] = []
     const fixture = {

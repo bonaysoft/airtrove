@@ -453,6 +453,7 @@ export type MusicSearchPage = ResourcePage<MusicAlbumSearchItem> & Pick<MusicSea
 
 export interface RecordingEvidence {
   id: string
+  musicbrainzRecording?: string | null
   title: string
   names: string[]
   artists: { name: string; names: string[] }[]

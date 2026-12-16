@@ -208,6 +208,9 @@ export function createLibraryCatalog(db: Db, storage?: StorageRegistry): Library
     },
 
     async find(key) {
+      if ('provider' in key && key.provider.startsWith('airmeta-')) {
+        return (await itemsByExternalIds(db, key.provider, [key.externalId])).get(key.externalId) ?? null
+      }
       return (await catalog.findItem(key as ItemKey))?.id ?? null
     },
 

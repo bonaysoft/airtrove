@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { ArtistAlbumsProvider } from '../ports'
 import { MusicProviderError } from '../ports'
 import { readAirMetaAnswer } from './airmeta-covers'
-import { musicBrainzAliases, namesWithAliases, readsAirMeta } from './airmeta-names'
+import { answersAddress, musicBrainzAliases, namesWithAliases, readsAirMeta } from './airmeta-names'
 import type { components } from './airmeta-openapi'
 import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
 
@@ -61,8 +61,9 @@ export function createAirMetaArtistAlbums(
           'ARTIST_ALBUMS_FAILED',
         )
       }
-      const parsed = discography.safeParse(await readAirMetaAnswer(response, url).catch(() => null))
-      if (!parsed.success || parsed.data.requestedId !== artistId)
+      const body = await readAirMetaAnswer(response, url).catch(() => null)
+      const parsed = discography.safeParse(body)
+      if (!parsed.success || !answersAddress(body, artistId))
         throw new MusicProviderError('Invalid artist albums response', 502, 'ARTIST_ALBUMS_FAILED')
       const { artist, items } = parsed.data
       return {

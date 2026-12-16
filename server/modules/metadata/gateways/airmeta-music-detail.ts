@@ -3,7 +3,7 @@ import type { MusicMedium, MusicReleaseSummary } from '@shared/types/metadata'
 import { z } from 'zod'
 import { type MusicDetailProvider, type MusicProvider, MusicProviderError } from '../ports'
 import { readAirMetaAnswer } from './airmeta-covers'
-import { catalogNames, musicAliases, musicBrainzAliases, readsAirMeta } from './airmeta-names'
+import { answersAddress, catalogNames, musicAliases, musicBrainzAliases, readsAirMeta } from './airmeta-names'
 import type { components } from './airmeta-openapi'
 import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
 
@@ -168,8 +168,9 @@ export function createAirMetaMusicDetail(
         'MUSIC_DETAIL_FAILED',
       )
     }
-    const parsed = schema.safeParse(await readAirMetaAnswer(response, url).catch(() => null))
-    if (!parsed.success || (id && (parsed.data as { requestedId?: string }).requestedId !== id)) {
+    const body = await readAirMetaAnswer(response, url).catch(() => null)
+    const parsed = schema.safeParse(body)
+    if (!parsed.success || (id && !answersAddress(body, id))) {
       throw new MusicProviderError('Invalid music detail response', 502, 'MUSIC_DETAIL_FAILED')
     }
     return parsed.data

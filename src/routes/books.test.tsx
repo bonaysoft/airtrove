@@ -11,8 +11,10 @@ import { paged } from '@/test/paged'
 import { pageOf, withPage } from '@/test/pages'
 import { renderApp } from '@/test/render-app'
 
-const KEY = 'airmeta:book:ol-OL17267881W'
-const path = '/books/ol-OL17267881W'
+const BOOK_ID = '01a27b53-b461-7caa-a89c-92572d2c3d24'
+const AUTHOR_ID = '01a27b53-b461-7caa-a89c-92572d2c3d25'
+const KEY = `airmeta:book:${BOOK_ID}`
+const path = `/books/${BOOK_ID}`
 
 const foliate = vi.hoisted(() => ({
   opened: [] as Array<string | null | undefined>,
@@ -96,7 +98,7 @@ function catalogBook(mediaKey = KEY): BookDetails & { links: Record<string, stri
     mediaKey,
     title: 'The Three-Body Problem',
     authors: ['Liu Cixin'],
-    authorRefs: [{ name: 'Liu Cixin', id: 'ol-OL7044246A' }],
+    authorRefs: [{ name: 'Liu Cixin', id: AUTHOR_ID }],
     languages: ['eng'],
     firstPublishYear: 2008,
     coverUrl: 'https://covers.test/tbp.jpg',
@@ -263,6 +265,12 @@ function serveBook(progress: BookProgress[] = [reading, listening], highlights: 
 const played: string[] = []
 
 beforeEach(() => {
+  server.use(
+    http.get(`/api/catalog/book-authors/${AUTHOR_ID}/works`, () => HttpResponse.json(pageOf([]))),
+    http.get(`/api/catalog/book-authors/${AUTHOR_ID}`, () =>
+      HttpResponse.json({ id: AUTHOR_ID, name: 'Liu Cixin', links: {} }),
+    ),
+  )
   played.length = 0
   foliate.opened.length = 0
   foliate.missing = null
@@ -313,10 +321,10 @@ describe('books', () => {
     serveBook()
     const asked: string[] = []
     const work = (id: string, title: string, year: number) => ({
-      mediaKey: `airmeta:book:ol-${id}`,
+      mediaKey: `airmeta:book:${id}`,
       title,
       authors: ['Liu Cixin'],
-      authorRefs: [{ name: 'Liu Cixin', id: 'ol-OL7044246A' }],
+      authorRefs: [{ name: 'Liu Cixin', id: AUTHOR_ID }],
       languages: ['eng'],
       firstPublishYear: year,
       coverUrl: null,
@@ -333,21 +341,21 @@ describe('books', () => {
         expect(new URL(request.url).searchParams.get('includeHeld')).toBe('true')
         return HttpResponse.json({
           items: [
-            work('OL17267881W', 'The Three-Body Problem', 2008),
-            { ...work('OL1W', 'The Dark Forest', 2008), held: true },
-            work('OL2W', 'Ball Lightning', 2004),
+            work(BOOK_ID, 'The Three-Body Problem', 2008),
+            { ...work('ol-OL1W', 'The Dark Forest', 2008), held: true },
+            work('ol-OL2W', 'Ball Lightning', 2004),
           ],
           pagination: { page: 1, pageSize: 12, totalItems: 3 },
         })
       }),
       http.get('/api/book-library/books', ({ request }) => {
-        expect(new URL(request.url).searchParams.get('author')).toBe('ol-OL7044246A')
+        expect(new URL(request.url).searchParams.get('author')).toBe(AUTHOR_ID)
         return HttpResponse.json(bookPage([], request))
       }),
     )
     const { router } = renderApp(path, { role: 'user' })
     const more = await screen.findByRole('region', { name: 'More by Liu Cixin' })
-    expect(asked).toContain('ol-OL7044246A')
+    expect(asked).toContain(AUTHOR_ID)
     const posters = await within(more).findAllByRole('link', { name: /Dark Forest|Ball Lightning/ })
     expect(posters.map((poster) => poster.textContent)).toEqual([
       'The Dark ForestLiu CixinIn library',
@@ -356,7 +364,7 @@ describe('books', () => {
 
     const heading = screen.getByRole('heading', { level: 1, name: 'The Three-Body Problem' })
     fireEvent.click(within(heading.parentElement as HTMLElement).getByRole('link', { name: 'Liu Cixin' }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/books/authors/ol-OL7044246A'))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/books/authors/${AUTHOR_ID}`))
   })
 
   it('opens another book on its card at once and never shows the book before it [spec: books/open-another-book]', async () => {
@@ -410,10 +418,10 @@ describe('books', () => {
 
   it("shows an author's photo, biography and works, narrows them to the held or missing ones, and requests the missing ones", async () => {
     const work = (id: string, title: string) => ({
-      mediaKey: `airmeta:book:ol-${id}`,
+      mediaKey: `airmeta:book:${id}`,
       title,
       authors: ['Liu Cixin'],
-      authorRefs: [{ name: 'Liu Cixin', id: 'ol-OL7044246A' }],
+      authorRefs: [{ name: 'Liu Cixin', id: AUTHOR_ID }],
       languages: ['eng'],
       firstPublishYear: 2008,
       coverUrl: null,
@@ -427,7 +435,7 @@ describe('books', () => {
     server.use(
       http.get('/api/catalog/book-authors/:id', () =>
         HttpResponse.json({
-          id: 'ol-OL7044246A',
+          id: AUTHOR_ID,
           name: '刘慈欣',
           alternateNames: ['Cixin Liu'],
           photoUrl: 'https://covers.test/a.jpg',
@@ -443,7 +451,7 @@ describe('books', () => {
       ),
       http.get('/api/catalog/book-authors/:id/works', () =>
         HttpResponse.json({
-          items: [work('OL17267881W', 'The Three-Body Problem'), work('OL2W', 'Ball Lightning')],
+          items: [work(BOOK_ID, 'The Three-Body Problem'), work('ol-OL2W', 'Ball Lightning')],
           pagination: { page: 1, pageSize: 24, totalItems: 2 },
         }),
       ),
@@ -458,11 +466,13 @@ describe('books', () => {
       http.put('/api/subscriptions/:key', async ({ request }) => {
         const body = (await request.json()) as Partial<Subscription>
         followed.push(body)
-        return HttpResponse.json(authorFollow('airmeta:author:ol-OL7044246A', '刘慈欣', body))
+        return HttpResponse.json(authorFollow(`airmeta:author:${AUTHOR_ID}`, '刘慈欣', body))
       }),
     )
     const { router } = renderApp('/books/authors/douban-4561353', { role: 'user' })
-    await waitFor(() => expect(router.state.location.pathname).toBe('/books/authors/ol-OL7044246A'))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/books/authors/${AUTHOR_ID}`))
+    await act(() => router.navigate('/books/authors/ol-OL7044246A'))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/books/authors/${AUTHOR_ID}`))
     expect(await screen.findByRole('heading', { level: 1, name: '刘慈欣' })).toBeInTheDocument()
     expect(screen.getByText('1963– · Cixin Liu')).toBeInTheDocument()
     expect(screen.getByText('Liu Cixin is a Chinese science fiction writer.')).toBeInTheDocument()
@@ -478,7 +488,7 @@ describe('books', () => {
           .map((link) => link.textContent),
       ).toEqual(['The Three-Body ProblemIn library · 2008', 'Ball Lightning2008']),
     )
-    expect(heldAsked).toContain('ol-OL7044246A')
+    expect(heldAsked).toContain(AUTHOR_ID)
     fireEvent.click(within(works).getByRole('button', { name: /^Missing/ }))
     expect(
       within(works)
@@ -887,7 +897,7 @@ describe('books', () => {
     const grid = await screen.findByRole('region', { name: 'Library' })
     expect(within(grid).getByRole('link', { name: /Three-Body/ })).toHaveAttribute('href', path)
 
-    for (const address of ['OL17267881W', '9787536692930', 'douban-2567698']) {
+    for (const address of ['ol-OL17267881W', 'OL17267881W', '9787536692930', 'douban-2567698']) {
       await act(async () => {
         await router.navigate('/books')
         await router.navigate(`/books/${address}?f=audio`)
@@ -900,11 +910,11 @@ describe('books', () => {
       expect.arrayContaining(['openlibrary:work:OL17267881W', 'isbn:book:9787536692930', 'doubanbook:book:2567698']),
     )
 
-    await act(async () => {
-      await router.navigate(`/books/OL17267881W/read?file=${EPUB}`)
-    })
-    await waitFor(() => expect(router.state.location.pathname).toBe(`${path}/read`))
-    expect(router.state.location.search).toBe(`?file=${EPUB}`)
+    for (const address of ['OL17267881W', 'ol-OL17267881W']) {
+      await act(() => router.navigate(`/books/${address}/read?file=${EPUB}`))
+      await waitFor(() => expect(router.state.location.pathname).toBe(`${path}/read`))
+      expect(router.state.location.search).toBe(`?file=${EPUB}`)
+    }
 
     await act(async () => {
       await router.navigate(`/books/${encodeURIComponent(KEY)}`)
@@ -913,7 +923,7 @@ describe('books', () => {
   })
 
   it('opens a book Open Library does not hold at its AirMeta address, from its ISBN, and gets it [spec: books/one-address]', async () => {
-    const airmetaKey = 'airmeta:book:am-01a27b62-3357-7c2e-9e51-4d8f3a2b1c0d'
+    const airmetaKey = 'airmeta:book:01a27b62-3357-7c2e-9e51-4d8f3a2b1c0d'
     const asked: Array<Record<string, unknown>> = []
     const read: string[] = []
     server.use(
@@ -932,7 +942,7 @@ describe('books', () => {
       }),
     )
     const { router } = renderApp('/books/9787309188189', { role: 'user' })
-    await waitFor(() => expect(router.state.location.pathname).toBe('/books/am-01a27b62-3357-7c2e-9e51-4d8f3a2b1c0d'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/books/01a27b62-3357-7c2e-9e51-4d8f3a2b1c0d'))
     await screen.findByRole('heading', { level: 1, name: '身体与命运' })
     expect(read).toContain('isbn:book:9787309188189')
     fireEvent.click(await screen.findByRole('button', { name: 'Request' }))

@@ -15,6 +15,7 @@ const DUNE = 'airmeta:book:ol-OL893415W'
 
 vi.mock('@server/modules/metadata/usecases/books', () => ({
   getBook: vi.fn(async () => ({
+    mediaKey: DUNE,
     title: 'Dune',
     authors: ['Frank Herbert'],
     firstPublishYear: 1965,

@@ -179,6 +179,7 @@ export function createAirMetaMusicSearch(origin = AIRMETA_ORIGIN, fetchImpl: typ
       for (const item of identified(items))
         results.push({
           id: item.airmetaId,
+          musicbrainzRecording: item.recording,
           title: item.title,
           names: item.names?.map((n) => n.value) ?? [],
           artists: item.artists.map((a) => ({ name: a.name, names: a.names?.map((n) => n.value) ?? [] })),

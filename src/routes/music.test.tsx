@@ -1,3 +1,4 @@
+import { isAirMetaId } from '@shared/media-key'
 import type { LibraryAlbum, LibraryArtist, LibraryTrack } from '@shared/types/library'
 import type { RequestSummary } from '@shared/types/requests'
 import type { FavoriteSong } from '@shared/types/shelf'
@@ -5,6 +6,7 @@ import type { Subscription } from '@shared/types/subscriptions'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { chartItemPath } from '@/components/music/music-format'
 import { localChartCountry } from '@/routes/music-discover'
 import { globalSearchHandler } from '@/test/global-search'
 import { server } from '@/test/msw'
@@ -12,10 +14,12 @@ import { paged } from '@/test/paged'
 import { pageOf } from '@/test/pages'
 import { renderApp } from '@/test/render-app'
 
-const OK = 'mb-b1392450-e666-3926-a536-22c65f834433'
+const OK_MBID = 'b1392450-e666-3926-a536-22c65f834433'
+const OK = '01a27b53-b461-7caa-a89c-92572d2c3d21'
 const KID_A = 'mb-b8048f24-c026-3398-b23a-b5e50716cbc7'
 const BLUE = 'mb-f5093c06-23e3-404f-aeaa-40f72885ee3a'
-const RADIOHEAD_ID = 'mb-a74b1b7f-71a5-4011-9441-d0b5e4122711'
+const RADIOHEAD_MBID = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
+const RADIOHEAD_ID = '01a27b53-b461-7caa-a89c-92572d2c3d22'
 const RADIOHEAD = `airmeta:artist:${RADIOHEAD_ID}`
 const okKey = `airmeta:album:${OK}`
 const kidAKey = `airmeta:album:${KID_A}`
@@ -64,7 +68,7 @@ function track(id: string, albumKey: string, number: number, title: string): Lib
 const okTracks = [track('t1', okKey, 1, 'Airbag'), track('t2', okKey, 2, 'Paranoid Android')]
 
 function catalogAlbum(id: string, title: string, tracks: Array<[string, string | null]>) {
-  const groupMbid = id.replace(/^mb-/, '')
+  const groupMbid = id === OK ? OK_MBID : id.replace(/^mb-/, '')
   const edition = {
     mediaKey: `musicbrainz:release:${groupMbid}`,
     resourceType: 'edition',
@@ -99,7 +103,7 @@ function catalogAlbum(id: string, title: string, tracks: Array<[string, string |
           title: name,
           lengthMs: 200000 + index + 1,
           musicbrainzRecording: song?.startsWith('mb-') ? song.slice(3) : null,
-          songKey: song ? `airmeta:song:${song.startsWith('mb-') ? song : `am-${song}`}` : null,
+          songKey: song ? `airmeta:song:${isAirMetaId(song) ? song : `am-${song}`}` : null,
           isrcs: [],
         })),
       },
@@ -1279,7 +1283,8 @@ describe('Music → Discover', () => {
 })
 
 describe('Music addresses', () => {
-  const PARANOID = 'mb-2321576e-141e-4a00-b403-bfd8da62b17c'
+  const PARANOID_MBID = '2321576e-141e-4a00-b403-bfd8da62b17c'
+  const PARANOID = '01a27b53-b461-7caa-a89c-92572d2c3d23'
   const LUCKY = 'mb-5ad8c5a1-0000-4000-8000-000000000002'
   const EDITION = 'mb-9f2c1bd6-0000-4000-8000-000000000003'
   const SPOTIFY_ID = '6LgJvl0Xdtc73RJ1mmpotq'
@@ -1316,14 +1321,15 @@ describe('Music addresses', () => {
           mediaKey: params.key,
         }),
       ),
-      http.get('/api/catalog/recordings/:key', ({ params }) =>
-        HttpResponse.json({
-          mediaKey: params.key,
+      http.get('/api/catalog/recordings/:key', ({ params }) => {
+        const key = params.key === `airmeta:song:mb-${PARANOID_MBID}` ? paranoidKey : params.key
+        return HttpResponse.json({
+          mediaKey: key,
           idAliases: [],
-          musicbrainzRecording: null,
-          title: params.key === paranoidKey ? 'Paranoid Android' : 'Lucky',
+          musicbrainzRecording: key === paranoidKey ? PARANOID_MBID : null,
+          title: key === paranoidKey ? 'Paranoid Android' : 'Lucky',
           artists: [{ id: RADIOHEAD_ID, name: 'Radiohead', joinPhrase: '' }],
-          durationMs: params.key === paranoidKey ? 387000 : 259000,
+          durationMs: key === paranoidKey ? 387000 : 259000,
           isrcs: [],
           albumEditions: [],
           album: {
@@ -1340,8 +1346,8 @@ describe('Music addresses', () => {
             },
           },
           links: {},
-        }),
-      ),
+        })
+      }),
       http.post('/api/requests', async ({ request }) => {
         asked.push(await request.json())
         return HttpResponse.json({ id: 'r1' }, { status: 201 })
@@ -1471,19 +1477,29 @@ describe('Music addresses', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Radiohead' })).toBeInTheDocument()
   })
 
+  it('opens the recording on MusicBrainz by its provider id [spec: music/discover/one-address]', async () => {
+    serveLibrary()
+    serveSongs()
+    const open = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    renderApp(`/music/songs/${PARANOID}`, { role: 'user' })
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Open on MusicBrainz' }))
+    expect(open.mock.contexts[0]).toHaveAttribute('href', `https://musicbrainz.org/recording/${PARANOID_MBID}`)
+  })
+
   it('moves an old MusicBrainz address to its AirMeta id [spec: music/discover/one-address]', async () => {
     serveLibrary()
     serveSongs()
-    const { router } = renderApp(`/music/albums/${OK.slice(3)}?view=tracks`, { role: 'user' })
+    const { router } = renderApp(`/music/albums/${OK_MBID}?view=tracks`, { role: 'user' })
     await waitFor(() => expect(router.state.location.pathname).toBe(`/music/albums/${OK}`))
     expect(router.state.location.search).toBe('?view=tracks')
     expect(await screen.findByRole('heading', { level: 1, name: 'OK Computer' })).toBeInTheDocument()
 
-    await act(() => router.navigate(`/music/songs/${PARANOID.slice(3)}`))
+    await act(() => router.navigate(`/music/songs/${PARANOID_MBID}`))
     await waitFor(() => expect(router.state.location.pathname).toBe(`/music/songs/${PARANOID}`))
     expect(await screen.findByRole('heading', { level: 1, name: 'Paranoid Android' })).toBeInTheDocument()
 
-    await act(() => router.navigate(`/music/artists/${RADIOHEAD_ID.slice(3)}`))
+    await act(() => router.navigate(`/music/artists/${RADIOHEAD_MBID}`))
     await waitFor(() => expect(router.state.location.pathname).toBe(`/music/artists/${RADIOHEAD_ID}`))
     expect(await screen.findByRole('heading', { level: 1, name: 'Radiohead' })).toBeInTheDocument()
   })
@@ -1497,7 +1513,7 @@ describe('Music addresses', () => {
         HttpResponse.json({
           mediaKey: paranoidKey,
           idAliases: [MERGED],
-          musicbrainzRecording: PARANOID.slice(3),
+          musicbrainzRecording: PARANOID_MBID,
           title: 'Paranoid Android',
           artists: [{ id: RADIOHEAD_ID, name: 'Radiohead', joinPhrase: '' }],
           durationMs: 387000,
@@ -1589,3 +1605,10 @@ function artistFollow(subjectKey: string, title: string, extra: Partial<Subscrip
     ...extra,
   }
 }
+
+it('opens a ListenBrainz chart entry by its old address until AirMeta identifies it', () => {
+  expect(chartItemPath({ resourceType: 'artist', pageKey: `listenbrainz:artist:${RADIOHEAD_MBID}` })).toBe(
+    `/music/artists/${RADIOHEAD_MBID}`,
+  )
+  expect(chartItemPath({ resourceType: 'artist', pageKey: RADIOHEAD })).toBe(`/music/artists/${RADIOHEAD_ID}`)
+})

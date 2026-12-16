@@ -1,5 +1,6 @@
 import { type createDb, rowsPerStatement } from '@server/db/client'
 import { jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
+import { isCanonicalAirMetaId } from '@shared/media-key'
 import { and, Column, eq, getTableName, inArray, is, isNull, type SQL, sql } from 'drizzle-orm'
 import { PROVIDERS } from '../domain/item-keys'
 
@@ -37,6 +38,12 @@ export function tmdbIdOf(itemId: Column | SQL) {
   )
 }
 
+export function lookupProviders(provider: string, ids: readonly string[]): string[] {
+  return provider.startsWith('airmeta-') && ids.some((id) => !isCanonicalAirMetaId(id))
+    ? [provider, `legacy-${provider}`]
+    : [provider]
+}
+
 export async function itemsByExternalIds(
   db: Db,
   provider: string,
@@ -50,7 +57,7 @@ export async function itemsByExternalIds(
       .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfMediaItemExternalIds.itemId))
       .where(
         and(
-          eq(jfMediaItemExternalIds.provider, provider),
+          inArray(jfMediaItemExternalIds.provider, lookupProviders(provider, chunk)),
           inArray(jfMediaItemExternalIds.externalId, chunk),
           isNull(jfMediaItemExternalIds.deletedAt),
           liveItem,

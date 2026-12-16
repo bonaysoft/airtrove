@@ -66,6 +66,9 @@ jobs:
       - name: The deploy places the instance secret
         run: node --test scripts/deploy-worker.test.mjs
 
+      - name: AirMeta identity migration
+        run: pnpm exec tsx --test scripts/backfill-airmeta.test.ts
+
       - name: CI budget timing tests
         run: node --test scripts/ci-budget.test.mjs
 

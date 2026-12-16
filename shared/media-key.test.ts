@@ -7,6 +7,7 @@ import {
   editionKey,
   getMediaKeyLibraryKind,
   isAirMetaId,
+  isCanonicalAirMetaId,
   isMusicBrainzId,
   musicRequestTarget,
   parseAirMetaKey,
@@ -20,6 +21,21 @@ describe('media key helpers', () => {
     expect(isMusicBrainzId('b1392450-e666-3926-a536-22c65f834433')).toBe(true)
     expect(isMusicBrainzId('musicbrainz:release-group:b1392450-e666-3926-a536-22c65f834433')).toBe(false)
     expect(isMusicBrainzId('deezer-3135556')).toBe(false)
+  })
+
+  it('recognizes only bare lowercase UUIDv7 as permanent AirMeta ids', () => {
+    const id = '01a27b53-b461-7caa-a89c-92572d2c3d23'
+    expect(isCanonicalAirMetaId(id)).toBe(true)
+    for (const kind of ['album', 'artist', 'song', 'book', 'author'] as const) {
+      expect(parseAirMetaKey(airMetaKey(kind, id))).toEqual({ kind, id })
+    }
+    for (const alias of [`am-${id}`, 'mb-b1392450-e666-3926-a536-22c65f834433', 'ol-OL45883W']) {
+      expect(isAirMetaId(alias)).toBe(true)
+      expect(isCanonicalAirMetaId(alias)).toBe(false)
+    }
+    for (const invalid of [id.toUpperCase(), id.replace('-7caa', '-4caa'), id.replace('-a89c', '-c89c'), id.slice(1)]) {
+      expect(isAirMetaId(invalid)).toBe(false)
+    }
   })
 
   it('builds provider-prefixed media keys', () => {

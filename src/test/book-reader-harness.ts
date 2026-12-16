@@ -4,7 +4,7 @@ import { worker } from './msw-browser'
 import { pageOf } from './pages'
 import { renderRoutes } from './render-routes'
 
-export const BOOK_KEY = 'airmeta:book:ol-OL0000001W'
+export const BOOK_KEY = 'airmeta:book:01a27b53-b461-7caa-a89c-92572d2c3d21'
 export const CHAPTER_TWO = 'epubcfi(/6/4!/4/2/1:0)'
 const STAMP = '2026-12-04T00:00:00.000Z'
 

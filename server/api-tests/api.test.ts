@@ -96,7 +96,7 @@ describe('library resources', () => {
 
   it('saves a book with the card its page showed while the source is away, kept on its item', async () => {
     const cookie = await setupAdmin()
-    const mediaKey = 'airmeta:book:ol-OL17267881W'
+    const mediaKey = 'airmeta:book:019ff41a-7da6-708f-8b05-44d4d0373688'
     const path = `/api/library/items/${encodeURIComponent(mediaKey)}`
     vi.stubGlobal('fetch', async () => new Response('unavailable', { status: 503 }))
     const save = (title: string) =>

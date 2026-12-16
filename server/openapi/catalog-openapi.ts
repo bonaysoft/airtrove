@@ -2,6 +2,8 @@ import { chartDefinitions } from '@server/modules/views'
 import { MUSIC_CHART_COUNTRIES, MUSIC_CHART_GENRE_IDS } from '@shared/music-charts'
 import { MUSIC_ID_SOURCES, MUSIC_ID_TYPES } from '@shared/types/metadata'
 
+const amid = '[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
+const airMetaAddress = `(?:${amid}|[a-z]{2}-[A-Za-z0-9-]{1,64})`
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` })
 const string = { type: 'string' }
 const links = { type: 'object', additionalProperties: { type: 'string', format: 'uri' } }
@@ -32,13 +34,13 @@ export function catalogPathParameter(operationId: string, name: string): object 
       required: true,
       schema: {
         type: 'string',
-        pattern: '^(?:OL[0-9]+A|douban-[1-9][0-9]{0,15})$',
-        description: 'An Open Library author id, or `douban-<id>` for a Douban author.',
+        pattern: `^(?:${airMetaAddress}|OL[0-9]+A|douban-[1-9][0-9]{0,15})$`,
+        description: 'An AirMeta author id, an Open Library author id, or `douban-<id>` for a Douban author.',
       },
     }
   }
   if (name !== 'mediaKey') return undefined
-  const airmeta = (kind: string) => `airmeta:${kind}:[a-z]{2}-[A-Za-z0-9-]{1,64}`
+  const airmeta = (kind: string) => `airmeta:${kind}:${airMetaAddress}`
   const edition = 'musicbrainz:release:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
   const patterns: Record<string, string> = {
     getBook: `(?:${airmeta('book')}|openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)`,
@@ -299,7 +301,7 @@ export function catalogSchemas() {
           properties: {
             mediaKey: {
               type: 'string',
-              pattern: '^(?:openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$',
+              pattern: `^(?:airmeta:book:${amid}|openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$`,
             },
             held: {
               type: 'boolean',
@@ -333,8 +335,8 @@ export function catalogSchemas() {
       properties: {
         id: {
           type: 'string',
-          pattern: '^(?:OL[0-9]+A|douban-[1-9][0-9]{0,15})$',
-          description: 'The author page id; a Douban author Open Library holds answers with their Open Library id.',
+          pattern: `^${amid}$`,
+          description: 'The AirMeta UUIDv7 of the author.',
         },
         name: string,
         alternateNames: strings,
@@ -804,8 +806,7 @@ export function catalogSchemas() {
           type: 'string',
           description:
             'The AirMeta key of what the entry is (a song, an album, an artist), or its source’s key while AirMeta has not identified it. Unidentified ListenBrainz albums link to their MusicBrainz release as an edition.',
-          pattern:
-            '^(airmeta:(song|album|artist):[a-z]{2}-[A-Za-z0-9-]{1,64}|musicbrainz:release:[0-9a-f-]{36}|(deezer|applemusic):(album|track|artist):\\d+|spotify:track:[A-Za-z0-9]{22})$',
+          pattern: `^(airmeta:(song|album|artist):${amid}|listenbrainz:track:[0-9a-fA-F-]{36}|musicbrainz:release:[0-9a-f-]{36}|(deezer|applemusic):(album|track|artist):\\d+|spotify:track:[A-Za-z0-9]{22})$`,
         },
         title: string,
         artist: { type: ['string', 'null'] },

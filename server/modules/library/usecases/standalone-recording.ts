@@ -76,6 +76,9 @@ function recordingPlacement(
     items: [
       {
         key: { type: 'Audio', provider: PROVIDERS.airmetaStandaloneSong, externalId: song.id },
+        ...(song.musicbrainzRecording
+          ? { externalIds: [{ provider: PROVIDERS.musicbrainzRecording, externalId: song.musicbrainzRecording }] }
+          : {}),
         card: {
           title: song.title,
           ...(song.durationMs ? { runtimeTicks: song.durationMs * 10000 } : {}),

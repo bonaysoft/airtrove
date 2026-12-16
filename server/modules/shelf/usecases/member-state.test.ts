@@ -17,7 +17,7 @@ import {
 } from './member-state'
 
 const ALBUM = 'airmeta:album:mb-89ad4ac3-39f7-470e-963a-56509c546377'
-const BOOK = 'airmeta:book:am-01a27b62-3357-7afc-a8f4-40381b5ded59'
+const BOOK = 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded59'
 const SONG = 'airmeta:song:am-01a27b53-b461-7caa-a89c-92572d2c3d23'
 
 function work(input: Partial<MarkedWork> & Pick<MarkedWork, 'itemId' | 'type' | 'mediaKey'>): MarkedWork {

@@ -42,3 +42,15 @@ export function namesWithAliases(names: readonly CatalogName[], aliases: Aliases
     ...added.map(({ name, locale, primary }) => ({ value: name, locale, primary, source: 'musicbrainz' })),
   ]
 }
+
+export function answersAddress(body: unknown, id: string): boolean {
+  const parsed = z
+    .object({
+      requestedId: z.string(),
+      identity: z.object({ id: z.string(), aliases: z.array(z.string()) }).optional(),
+    })
+    .safeParse(body)
+  if (!parsed.success) return false
+  const { requestedId, identity } = parsed.data
+  return requestedId === id || (requestedId === identity?.id && identity.aliases.includes(id))
+}

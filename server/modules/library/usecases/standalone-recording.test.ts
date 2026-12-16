@@ -4,8 +4,16 @@ import { mediaKeyOfIds, PROVIDERS } from '../domain/item-keys'
 import type { FileSource, LibraryKindDeps } from './kinds/kind'
 import { standaloneRecording } from './standalone-recording'
 
-const id = 'mb-a9cc7915-87ce-4b87-a788-cf7551d30687'
-const song = { id, title: '达拉崩吧', artists: [{ name: '咻咻满' }], durationMs: 242000, isrcs: ['GBABC2300001'] }
+const id = '019ff41a-7da6-708f-8b05-44d4d0373687'
+const musicbrainzRecording = 'a9cc7915-87ce-4b87-a788-cf7551d30687'
+const song = {
+  id,
+  musicbrainzRecording,
+  title: '达拉崩吧',
+  artists: [{ name: '咻咻满' }],
+  durationMs: 242000,
+  isrcs: ['GBABC2300001'],
+}
 type Scan = Extract<FileSource, { from: 'scan' }>
 function setup(
   tags: Awaited<ReturnType<NonNullable<Scan['audioEvidence']>>>,
@@ -45,6 +53,7 @@ describe('standalone recordings', () => {
       items: [
         {
           key: { type: 'Audio', provider: PROVIDERS.airmetaStandaloneSong, externalId: id },
+          externalIds: [{ provider: PROVIDERS.musicbrainzRecording, externalId: musicbrainzRecording }],
           card: {
             title: '达拉崩吧',
             runtimeTicks: 2420000000,

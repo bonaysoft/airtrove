@@ -40,12 +40,7 @@ function toItem(entry: ChartEntry): MusicChartItem {
   const { source, type, id, artist } = entry
   const provider = source === 'spotify' ? 'kworb' : source
   const mediaKey = `${provider}:${type}:${id}`
-  const fallbackKey =
-    source === 'listenbrainz'
-      ? type === 'album'
-        ? editionKey(id)
-        : airMetaKey(kindOf[type], `mb-${id.toLowerCase()}`)
-      : `${source}:${type}:${id}`
+  const fallbackKey = source === 'listenbrainz' && type === 'album' ? editionKey(id) : `${source}:${type}:${id}`
   const airmetaId = entry.airmeta?.[kindOf[type]]
   const title = (type === 'artist' ? artist : entry.title) ?? id
   const apple = source === 'applemusic'

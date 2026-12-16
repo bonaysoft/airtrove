@@ -1,6 +1,8 @@
 import { zValidator } from '@hono/zod-validator'
 import { boundedCollection, pageRepresentation, problem, setPageLinks } from '@server/kernel/http'
 import { BookProviderError, getBook, getBookAuthor, listBookAuthorWorks } from '@server/modules/metadata'
+import { isBookMediaKey, isLegacyBookAuthorId } from '@shared/book-address'
+import { isAirMetaId } from '@shared/media-key'
 import type { BookDetails } from '@shared/types/metadata'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
@@ -29,21 +31,20 @@ const bookQuery = paging
   )
   .refine((value) => !value.language || Boolean(value.subject), 'Language is supported for subject lists')
 export const mediaKeyParamsSchema = z.object({ mediaKey: z.string().trim().min(1) })
-const AIRMETA_BOOK = /^airmeta:book:[a-z]{2}-[A-Za-z0-9-]{1,64}$/
-const workParams = z.object({ mediaKey: z.string().regex(AIRMETA_BOOK) })
+const workParams = z.object({ mediaKey: z.string().refine(isBookMediaKey) })
 const bookParams = z.object({
   mediaKey: z
     .string()
     .refine(
       (value) =>
-        AIRMETA_BOOK.test(value) ||
+        isBookMediaKey(value) ||
         /^(?:openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$/.test(value),
     ),
 })
 const readerQuery = z.object({ language: languageQuery }).strict()
 const editionParams = z.object({ mediaKey: z.string().regex(/^openlibrary:edition:OL[0-9]+M$/) })
 export const authorParams = z.object({
-  id: z.string().regex(/^(?:[a-z]{2}-[A-Za-z0-9-]{1,64}|OL[0-9]+A|douban-[1-9][0-9]{0,15})$/),
+  id: z.string().refine((id) => isAirMetaId(id) || isLegacyBookAuthorId(id)),
 })
 
 export function registerBookRoutes(routes: Hono<ViewsEnv>) {

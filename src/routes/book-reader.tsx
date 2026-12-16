@@ -1,4 +1,5 @@
 import { bookKeyFromAddress, legacyBookKey } from '@shared/book-address'
+import { isCanonicalAirMetaId } from '@shared/media-key'
 import { ArrowLeft, Download } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +17,7 @@ const SAVE_AFTER_MS = 1_500
 export function BookReaderPage() {
   const { key: address = '' } = useParams()
   const key = bookKeyFromAddress(address)
-  const legacy = key ? null : legacyBookKey(address)
+  const legacy = isCanonicalAirMetaId(address) ? null : (key ?? legacyBookKey(address))
   if (legacy) return <LegacyReaderRedirect legacyKey={legacy} />
   return <BookReader key={key ?? ''} mediaKey={key ?? ''} />
 }
@@ -25,6 +26,7 @@ function LegacyReaderRedirect({ legacyKey }: { legacyKey: string }) {
   const { t } = useTranslation()
   const { search } = useLocation()
   const details = useBookDetails(legacyKey)
+  if (details.data?.mediaKey === legacyKey) return <BookReader key={legacyKey} mediaKey={legacyKey} />
   if (details.data) return <Navigate to={`${readerPath(details.data.mediaKey)}${search}`} replace />
   if (details.isPending) return <Skeleton className="fixed inset-0" />
   return <EmptyList>{t('mediaNotFound')}</EmptyList>

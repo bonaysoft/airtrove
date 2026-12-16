@@ -65,8 +65,9 @@ const album = (
   appearance: kind.appearance ?? false,
   coverArt: { frontUrl: null, frontThumbnailUrl: `https://covers.test/${id}.jpg` },
 })
+const workKey = (id: string) => `airmeta:book:01a27b62-3357-7afc-a8f4-${id.slice(2, -1).padStart(12, '0')}`
 const book = (id: string, year: number): BookSearchItem => ({
-  mediaKey: `airmeta:book:ol-${id}`,
+  mediaKey: workKey(id),
   title: `Book ${id}`,
   authors: ['Ursula K. Le Guin'],
   languages: [],
@@ -414,11 +415,11 @@ describe('an author follow [spec: follows/author-new-books]', () => {
     expect(await f.handled()).toEqual({ 'Book OL3W': 'seen', 'Book OL1W': 'seen' })
 
     authorWorks.value = [book('OL6W', 2027), book('OL5W', 2026), book('OL4W', 2026), ...authorWorks.value]
-    await f.requests.catalog.hold(bookKey('airmeta:book:ol-OL5W', 'audiobook') as CatalogKey)
+    await f.requests.catalog.hold(bookKey(workKey('OL5W'), 'audiobook') as CatalogKey)
     await checkSubscriptions(f.deps, null, FOLLOWED + SUBSCRIPTION_CHECK_MS)
     expect((await f.requests.rows()).map((row) => [row.mediaKey, row.bookFormat, row.subscriptionId])).toEqual([
-      ['airmeta:book:ol-OL6W', null, 'follow-1'],
-      ['airmeta:book:ol-OL4W', null, 'follow-1'],
+      [workKey('OL6W'), null, 'follow-1'],
+      [workKey('OL4W'), null, 'follow-1'],
     ])
     expect(notify).toHaveBeenCalledTimes(2)
     expect(notify).toHaveBeenCalledWith(
@@ -449,8 +450,8 @@ describe('an author follow [spec: follows/author-new-books]', () => {
     authorWorks.value = [book('OL3W', 2026), book('OL1W', 1968)]
     await checkSubscriptions(f.deps, null, FOLLOWED + SUBSCRIPTION_CHECK_MS)
     expect((await f.requests.rows()).map((row) => [row.mediaKey, row.bookFormat])).toEqual([
-      ['airmeta:book:ol-OL3W', null],
-      ['airmeta:book:ol-OL1W', null],
+      [workKey('OL3W'), null],
+      [workKey('OL1W'), null],
     ])
     expect(notify).not.toHaveBeenCalled()
   })

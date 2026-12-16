@@ -1,5 +1,5 @@
 import { jfMediaFiles, jfMediaItemExternalIds, jfMediaItems, storages } from '@server/db/schema'
-import { airMetaIdOf, airMetaKey } from '@shared/media-key'
+import { airMetaIdOf, airMetaKey, isCanonicalAirMetaId } from '@shared/media-key'
 import { generateId, MediaCatalog, makeSortTitle } from '@tftt/airfin-core'
 import { and, asc, countDistinct, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
@@ -114,7 +114,16 @@ function idList(ids: readonly string[]) {
 function songsIn(songKeys: readonly string[] | undefined) {
   if (!songKeys) return undefined
   const ids = songKeys.flatMap((key) => airMetaIdOf(key, 'song') ?? [])
-  return inArray(songId, idList(ids))
+  const direct = inArray(songId, idList(ids))
+  if (ids.every(isCanonicalAirMetaId)) return direct
+  return or(
+    direct,
+    sql`${jfMediaItems.id} in (
+    select item_id from ${jfMediaItemExternalIds}
+    where provider in ('legacy-airmeta-song', 'legacy-airmeta-standalone-song')
+      and deleted_at is null and external_id in ${idList(ids)}
+  )`,
+  )
 }
 
 function heldFrom(db: Db) {

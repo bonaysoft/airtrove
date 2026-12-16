@@ -11,7 +11,7 @@ import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { LibraryAlbum, LibraryAlbumDetails, LibraryArtist, LibraryTrack } from '@shared/types/library'
 import type { FavoriteSong } from '@shared/types/shelf'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { albumAnswer, mb } from './airmeta-answers'
+import { albumAnswer, identity, mb, songAnswer } from './airmeta-answers'
 import { fileObject } from './library-fixtures'
 import { connectNode } from './node-session'
 import { sessionCookie, sessionInsert } from './sessions'
@@ -300,6 +300,96 @@ async function read<T>(cookie: string, path: string): Promise<T> {
 }
 
 describe('music library', { timeout: 30_000 }, () => {
+  it('requests the same track through its old link and its AirMeta id [spec: music/discover/airmeta-identity]', async () => {
+    const { cookie } = await signIn('song-alias', 'user')
+    const song = '019ff41a-7da6-708f-8b05-44d4d0373681'
+    const album = '019ff41a-7da6-708f-8b05-44d4d0373682'
+    const artist = { id: '019ff41a-7da6-708f-8b05-44d4d0373683', name: 'Radiohead' }
+    const title = 'Paranoid Android'
+    const mediaKey = `airmeta:song:${song}`
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input))
+      const id = pathname.split('/').at(-1)!
+      if (pathname === `/api/music/recordings/${id}` && [song, PARANOID_SONG].includes(id)) {
+        return Response.json({
+          ...songAnswer({ id: song, title, artist, album: { id: album, title: 'OK Computer' } }),
+          identity: identity(song, [PARANOID_SONG]),
+          recording: PARANOID_RECORDING,
+        })
+      }
+      if (pathname === `/api/music/albums/${album}`)
+        return Response.json(
+          albumAnswer({
+            id: album,
+            title: 'OK Computer',
+            artist,
+            releaseGroup: RELEASE_GROUP,
+            release: { mbid: RELEASE },
+            tracks: [{ position: 2, song, recording: PARANOID_RECORDING, title }],
+          }),
+        )
+      return new Response(null, { status: 404 })
+    })
+    for (const key of [PARANOID_KEY, mediaKey]) {
+      expect(await read(cookie, `/api/catalog/recordings/${encodeURIComponent(key)}`)).toMatchObject({
+        mediaKey,
+        musicbrainzRecording: PARANOID_RECORDING,
+        idAliases: [PARANOID_SONG],
+      })
+    }
+    const ask = (key: string) =>
+      apiFetch('/api/requests', { method: 'POST', cookie, body: JSON.stringify({ mediaKey: key }) })
+    const response = await ask(PARANOID_KEY)
+    expect(response.status).toBe(201)
+    expect(await response.json()).toMatchObject({ mediaKey })
+    expect((await ask(mediaKey)).status).toBe(409)
+    const ids = await env.DB.prepare(
+      'SELECT provider, external_id FROM jf_media_item_external_ids WHERE deleted_at IS NULL',
+    ).all()
+    expect(ids.results).toEqual(
+      expect.arrayContaining([
+        { provider: PROVIDERS.airmetaSong, external_id: song },
+        { provider: PROVIDERS.airmetaAlbum, external_id: album },
+        { provider: PROVIDERS.airmetaArtist, external_id: artist.id },
+        { provider: PROVIDERS.musicbrainzRecording, external_id: PARANOID_RECORDING },
+      ]),
+    )
+    expect(ids.results).not.toContainEqual(expect.objectContaining({ external_id: PARANOID_SONG }))
+  })
+
+  it('reads a migrated file by its old song link and keeps its place on the shelf [spec: music/discover/airmeta-identity]', async () => {
+    stubUpstreams()
+    const {
+      storage,
+      admin: { cookie, userId },
+    } = await configureStorage()
+    const deps = createDeps(testEnv)
+    const id = '019ff41a-7da6-708f-8b05-44d4d0373687'
+    const mediaKey = `airmeta:song:${id}`
+    const file = await fileObject(
+      {
+        collection: 'music',
+        mediaInfo: {},
+        items: [
+          {
+            key: { type: 'Audio', provider: PROVIDERS.airmetaStandaloneSong, externalId: id },
+            externalIds: [{ provider: 'legacy-airmeta-standalone-song', externalId: PARANOID_SONG }],
+            card: { title: 'Paranoid Android' },
+          },
+        ],
+      },
+      { storageId: storage.id, objectKey: 'library/Music/Paranoid Android.flac' },
+    )
+    await deps.memberStateRepo.setFavorite(userId, file.itemId, Date.now(), Date.now())
+    const list = await deps.playlistsRepo.create({ ownerUserId: userId, name: 'Songs', itemIds: [file.itemId] })
+    expect(await read(cookie, `/api/music-library/tracks?songKeys=${PARANOID_KEY}`)).toMatchObject({
+      items: [{ id: file.id, songKey: mediaKey }],
+    })
+    expect(await deps.songsRepo.findByMediaKey(PARANOID_KEY)).toMatchObject({ id: file.itemId, mediaKey })
+    expect(await read(cookie, '/api/library/music/favorites')).toMatchObject({ items: [{ mediaKey }] })
+    expect(await read(cookie, `/api/playlists/${list.id}`)).toMatchObject({ entries: [{ mediaKey }] })
+  })
+
   it('plays a standalone recording without holding its tagged album [spec: library/standalone-recording]', async () => {
     stubUpstreams()
     const {

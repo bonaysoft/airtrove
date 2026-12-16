@@ -114,7 +114,14 @@ describe('the item of an album or a song', () => {
 
   it('places a song read for a request even when the catalog holds its recording', async () => {
     const { kind, deps, find, describe } = setup({ [SONG]: 'track-item' })
-    const song = { title: 'Paranoid Android', durationMs: 2000, artists: [], album: null, idAliases: [] }
+    const song = {
+      mediaKey: SONG_KEY,
+      title: 'Paranoid Android',
+      durationMs: 2000,
+      artists: [],
+      album: null,
+      idAliases: [],
+    }
     expect(await kind.itemOf(deps, SONG_KEY, { read: { song } as never })).toBe('described')
     expect(find).not.toHaveBeenCalled()
     expect(describe).toHaveBeenCalledOnce()
@@ -133,10 +140,17 @@ describe('a song whose AirMeta id changes', () => {
     const deps = { libraryCatalog: catalog } as unknown as LibraryKindDeps
     const kind = createMusicLibraryKind({ musicAlbum: vi.fn(), musicRecording: vi.fn() })
     const recording = 'a9cc7915-0f43-4d4b-9a3c-ec5f4f0a4f1e'
-    const merged = `mb-${recording}`
+    const merged = '019ff41a-7da6-708f-8b05-44d4d0373685'
     const song = { title: 'Lucky', durationMs: 2000, artists: [], album: null, musicbrainzRecording: null }
     const read = (idAliases: string[], musicbrainzRecording: string | null) =>
-      ({ song: { ...song, idAliases, musicbrainzRecording } }) as never
+      ({
+        song: {
+          ...song,
+          mediaKey: musicbrainzRecording ? `airmeta:song:${merged}` : SONG_KEY,
+          idAliases,
+          musicbrainzRecording,
+        },
+      }) as never
 
     const itemId = await kind.itemOf(deps, SONG_KEY, { read: read([], null) })
     await catalog.hold(songItemKey(SONG))

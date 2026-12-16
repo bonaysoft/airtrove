@@ -40,10 +40,15 @@ export function parseTmdbMediaKey(value: string): { kind: MediaKind; tmdbId: num
 export const AIRMETA_KINDS = ['artist', 'album', 'song', 'book', 'author'] as const
 export type AirMetaKind = (typeof AIRMETA_KINDS)[number]
 
-const AIRMETA_ID = /^[a-z]{2}-[A-Za-z0-9-]{1,64}$/
+const AIRMETA_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const LEGACY_AIRMETA_ID = /^[a-z]{2}-[A-Za-z0-9-]{1,64}$/
+
+export function isCanonicalAirMetaId(value: string): boolean {
+  return AIRMETA_UUID.test(value)
+}
 
 export function isAirMetaId(value: string): boolean {
-  return AIRMETA_ID.test(value)
+  return isCanonicalAirMetaId(value) || LEGACY_AIRMETA_ID.test(value)
 }
 
 export function airMetaKey(kind: AirMetaKind, id: string): string {

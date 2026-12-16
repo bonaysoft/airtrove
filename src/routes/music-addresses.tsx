@@ -27,27 +27,27 @@ function legacyPath(kind: MusicPageKind, id: string): string | null {
 export function MusicAlbumAddress() {
   const { id = '' } = useParams()
   const { search, state } = useLocation()
+  if (isAirMetaId(id)) return <MusicAlbumPage key={id} mediaKey={airMetaKey('album', id)} />
   const legacy = legacyPath('albums', id)
   if (legacy) return <Navigate to={`${legacy}${search}`} replace state={state} />
-  if (isAirMetaId(id)) return <MusicAlbumPage key={id} mediaKey={airMetaKey('album', id)} />
   return <MusicSourceAddress kind="albums" value={id} />
 }
 
 export function MusicSongAddress() {
   const { id = '' } = useParams()
   const { search, state } = useLocation()
+  if (isAirMetaId(id)) return <MusicSongPage key={id} mediaKey={airMetaKey('song', id)} />
   const legacy = legacyPath('songs', id)
   if (legacy) return <Navigate to={`${legacy}${search}`} replace state={state} />
-  if (isAirMetaId(id)) return <MusicSongPage key={id} mediaKey={airMetaKey('song', id)} />
   return <MusicSourceAddress kind="songs" value={id} />
 }
 
 export function MusicArtistAddress() {
   const { id = '' } = useParams()
   const { search, state } = useLocation()
+  if (isAirMetaId(id)) return <MusicArtistPage key={id} artistKey={airMetaKey('artist', id)} />
   const legacy = legacyPath('artists', id)
   if (legacy) return <Navigate to={`${legacy}${search}`} replace state={state} />
-  if (isAirMetaId(id)) return <MusicArtistPage key={id} artistKey={airMetaKey('artist', id)} />
   return <MusicSourceAddress kind="artists" value={id} />
 }
 

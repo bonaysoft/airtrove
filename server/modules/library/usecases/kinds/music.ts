@@ -73,7 +73,7 @@ export function createMusicLibraryKind(
   }
   const songItem = async (deps: Deps, songKey: string, read?: MusicRecordingDetails): Promise<string> => {
     const song = read ?? (await reads.musicRecording(deps, songKey))
-    return describeSong(deps, songKey, song, (key) => albumOf(deps, key))
+    return describeSong(deps, song, (key) => albumOf(deps, key))
   }
 
   return {
@@ -255,10 +255,10 @@ async function identifyScannedAlbum(deps: Deps, source: Extract<FileSource, { fr
 
 async function describeSong(
   deps: Deps,
-  songKey: string,
   song: MusicRecordingDetails,
   albumOf: (mediaKey: string) => Promise<CatalogAlbum>,
 ): Promise<string> {
+  const songKey = song.mediaKey
   const id = airMetaIdOf(songKey, 'song') as string
   if (!song.album) {
     const ids = await deps.libraryCatalog.describe({
@@ -287,6 +287,7 @@ async function describeSong(
     trackNumber: null,
     title: song.title,
     songKey,
+    musicbrainzRecording: song.musicbrainzRecording,
     durationMs: song.durationMs,
   }
   const ids = await deps.libraryCatalog.describe({ collection: 'music', ...albumPlacement(album, placed) })

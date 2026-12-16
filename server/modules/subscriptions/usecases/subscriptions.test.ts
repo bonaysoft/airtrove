@@ -45,16 +45,24 @@ vi.mock('@server/modules/library', async (original) => ({
   ...seriesItem,
 }))
 const artistPage = vi.hoisted(() =>
-  vi.fn(async () => ({ name: 'Radiohead', photoUrl: 'https://img.test/radiohead.jpg' })),
+  vi.fn(async () => ({
+    id: '019ff41a-7da6-708f-8b05-44d4d0373685',
+    name: 'Radiohead',
+    photoUrl: 'https://img.test/radiohead.jpg',
+  })),
 )
 vi.mock('@server/modules/metadata/usecases/music-artist', () => ({ getMusicArtistPage: artistPage }))
 vi.mock('@server/modules/metadata/usecases/book-authors', () => ({
-  getBookAuthor: vi.fn(async () => ({ name: 'Ursula K. Le Guin', photoUrl: null })),
+  getBookAuthor: vi.fn(async () => ({
+    id: '019ff41a-7da6-708f-8b05-44d4d0373686',
+    name: 'Ursula K. Le Guin',
+    photoUrl: null,
+  })),
 }))
 
 const NOW = Date.parse('2026-06-01T08:00:00.000Z')
-const ARTIST = 'airmeta:artist:mb-a74b1b7f-71a5-4011-9441-d0b5e4122711'
-const AUTHOR = 'airmeta:author:ol-OL31353A'
+const ARTIST = 'airmeta:artist:019ff41a-7da6-708f-8b05-44d4d0373685'
+const AUTHOR = 'airmeta:author:019ff41a-7da6-708f-8b05-44d4d0373686'
 const SERIES = 'tmdb:tv:95396'
 
 function setup() {
@@ -127,6 +135,13 @@ describe('following', () => {
     await expect(followSubject(deps, 'alice', 'tmdb:movie:1', {})).rejects.toBeInstanceOf(SubscriptionInvalidError)
   })
 
+  it('follows an artist and an author under the ids their old addresses resolve to', async () => {
+    const { deps, subscriptions } = setup()
+    await followSubject(deps, 'alice', 'airmeta:artist:mb-a74b1b7f-71a5-4011-9441-d0b5e4122711', {})
+    await followSubject(deps, 'alice', 'airmeta:author:ol-OL31353A', {})
+    expect(subscriptions.rows.map((row) => row.sourceKey)).toEqual([ARTIST, AUTHOR])
+  })
+
   it('describes the subject in the catalog once, and shows each follow by it', async () => {
     const { deps, catalog } = setup()
     const alice = await followSubject(deps, 'alice', ARTIST, {}, 'en', NOW)
@@ -139,7 +154,7 @@ describe('following', () => {
 
   it('reads an author the catalog knows from it, not from its page', async () => {
     const { deps, catalog } = setup()
-    await catalog.put(authorKey('ol-OL31353A'), { title: 'Le Guin' })
+    await catalog.put(authorKey('019ff41a-7da6-708f-8b05-44d4d0373686'), { title: 'Le Guin' })
     await expect(followSubject(deps, 'alice', AUTHOR, {}, 'en', NOW)).resolves.toMatchObject({
       subject: 'author',
       title: 'Le Guin',

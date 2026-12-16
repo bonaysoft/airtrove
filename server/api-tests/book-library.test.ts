@@ -479,6 +479,53 @@ describe('book library', { timeout: 30_000 }, () => {
     instance.ws.close(1000, 'done')
   })
 
+  it('files a book request under the work returned for its old link [spec: music/discover/airmeta-identity]', async () => {
+    const { cookie } = await signIn('book-alias', 'user')
+    const book = '019ff41a-7da6-708f-8b05-44d4d0373684'
+    const author = '019ff41a-7da6-708f-8b05-44d4d0373685'
+    const mediaKey = `airmeta:book:${book}`
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input))
+      const id = pathname.split('/').at(-1)!
+      if (pathname === `/api/book/authors/${author}`)
+        return Response.json({
+          airmetaId: author,
+          id: 'OL1A',
+          name: 'Frank Herbert',
+          alternateNames: [],
+          photoUrl: null,
+          birthYear: null,
+          deathYear: null,
+          biography: null,
+        })
+      if (pathname !== `/api/book/works/${id}` || ![book, BOOK_ID].includes(id))
+        return new Response(null, { status: 404 })
+      return Response.json(
+        bookWork({
+          airmetaId: book,
+          requestedId: book,
+          identity: { aliases: [BOOK_ID] },
+          work: 'OL17267881W',
+          authors: [{ airmetaId: author, id: 'OL1A', name: 'Frank Herbert' }],
+        }),
+      )
+    })
+    for (const key of [BOOK_KEY, mediaKey]) {
+      expect(await read(cookie, `/api/catalog/books/${encodeURIComponent(key)}`)).toMatchObject({
+        mediaKey,
+        authorIds: [author],
+        idAliases: [BOOK_ID],
+      })
+    }
+    expect(await read(cookie, `/api/catalog/book-authors/${author}`)).toMatchObject({ id: author })
+    const ask = (key: string) =>
+      apiFetch('/api/requests', { method: 'POST', cookie, body: JSON.stringify({ mediaKey: key }) })
+    const response = await ask(BOOK_KEY)
+    expect(response.status).toBe(201)
+    expect(await response.json()).toMatchObject({ mediaKey })
+    expect((await ask(mediaKey)).status).toBe(409)
+  })
+
   it('refuses a format on anything but a book', async () => {
     const member = await signIn('book-format', 'user')
     const res = await apiFetch('/api/requests', {

@@ -31,6 +31,7 @@ export function chartItemPath(item: Pick<MusicChartItem, 'resourceType' | 'pageK
   if (id) return `/music/${section}/${id}`
   if (parseEditionKey(item.pageKey)) return albumPath(item.pageKey)
   const [provider, , sourceId] = item.pageKey.split(':')
+  if (provider === 'listenbrainz' && isMusicBrainzId(sourceId)) return `/music/${section}/${sourceId}`
   return `/music/${section}/${provider && sourceId ? `${provider}-${encodeURIComponent(sourceId)}` : encodeURIComponent(item.pageKey)}`
 }
 

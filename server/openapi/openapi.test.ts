@@ -165,21 +165,23 @@ describe('resource OpenAPI contract', () => {
       type: 'integer',
       minimum: 0,
     })
-    expect(parameter(paths['/catalog/books/{mediaKey}'].get, 'mediaKey').schema).toEqual({
-      type: 'string',
-      minLength: 1,
-      pattern:
-        '^(?:airmeta:book:[a-z]{2}-[A-Za-z0-9-]{1,64}|openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$',
-    })
+    const amid = '019ff41a-7da6-708f-8b05-44d4d0373681'
+    const author = new RegExp(String(parameter(paths['/catalog/book-authors/{id}'].get, 'id').schema.pattern))
+    for (const id of [amid, 'ol-OL1A', 'OL1A', 'douban-1']) expect(id).toMatch(author)
+    const work = new RegExp(String(parameter(paths['/catalog/books/{mediaKey}'].get, 'mediaKey').schema.pattern))
+    for (const key of ['openlibrary:work:OL1W', 'isbn:book:9780441172719', 'doubanbook:book:1'])
+      expect(key).toMatch(work)
     for (const [path, kind] of [
+      ['/catalog/books/{mediaKey}', 'book'],
       ['/catalog/books/{mediaKey}/editions', 'book'],
       ['/catalog/albums/{mediaKey}', 'album'],
       ['/catalog/recordings/{mediaKey}', 'song'],
       ['/catalog/artists/{mediaKey}', 'artist'],
     ] as const) {
-      expect(parameter(paths[path].get, 'mediaKey').schema.pattern).toBe(
-        `^airmeta:${kind}:[a-z]{2}-[A-Za-z0-9-]{1,64}$`,
-      )
+      const pattern = new RegExp(String(parameter(paths[path].get, 'mediaKey').schema.pattern))
+      expect(`airmeta:${kind}:${amid}`).toMatch(pattern)
+      expect(`airmeta:${kind}:am-${amid}`).toMatch(pattern)
+      expect(`airmeta:${kind}:a74b1b7f-71a5-4011-9441-d0b5e4122711`).not.toMatch(pattern)
     }
     expect(parameter(paths['/catalog/album-editions/{mediaKey}'].get, 'mediaKey').schema.pattern).toMatch(
       /^\^musicbrainz:release:/,

@@ -4,7 +4,7 @@ import { placeBookFile } from '../domain/book-file'
 import { BOOK_ITEM_PROVIDERS, bookKey, bookOfExternalId } from '../domain/item-keys'
 import type { BookLibraryFileRow, BookLibraryRepo, CardDetails } from '../ports'
 import type { Db } from './jf'
-import { liveItem } from './jf'
+import { liveItem, lookupProviders } from './jf'
 
 async function bookFiles(db: Db, filter: SQL | undefined): Promise<BookLibraryFileRow[]> {
   const rows = await db
@@ -79,20 +79,19 @@ export function createBookLibraryRepo(db: Db): BookLibraryRepo {
             isNull(jfMediaItemExternalIds.deletedAt),
             inArray(
               jfMediaItemExternalIds.provider,
-              keys.map((key) => key.provider),
+              keys.flatMap((key) => lookupProviders(key.provider, [key.externalId])),
             ),
             eq(jfMediaItemExternalIds.externalId, keys[0].externalId),
           ),
         )
       if (rows.length === 0) return []
-      const files = await bookFiles(
+      return bookFiles(
         db,
         inArray(
           jfMediaItems.id,
           rows.map((row) => row.itemId),
         ),
       )
-      return files.filter((file) => file.book.bookKey === mediaKey)
     },
 
     async getFile(id) {

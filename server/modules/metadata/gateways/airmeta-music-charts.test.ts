@@ -107,7 +107,7 @@ describe('AirMeta charts', () => {
     ])
   })
 
-  it('opens a chart entry at its AirMeta page, and an unidentified ListenBrainz song at the AirMeta song of its recording', async () => {
+  it('opens a chart entry at its AirMeta page, and keeps the source key for an unidentified ListenBrainz song', async () => {
     const recording = 'BB417A2D-761D-4BE5-B8B2-6445F1237844'
     const fetch = vi.fn(async () =>
       Response.json({
@@ -120,7 +120,7 @@ describe('AirMeta charts', () => {
     )
     const { listenBrainz } = createAirMetaMusicCharts(origin, fetch)
     expect(await listenBrainz.chart({ range: 'all_time', kind: 'tracks', page: 1, pageSize: 20 })).toMatchObject({
-      results: [{ pageKey: 'airmeta:album:am-1' }, { pageKey: `airmeta:song:mb-${recording.toLowerCase()}` }],
+      results: [{ pageKey: 'airmeta:album:am-1' }, { pageKey: `listenbrainz:track:${recording}` }],
     })
   })
 

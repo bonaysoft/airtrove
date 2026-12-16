@@ -2516,7 +2516,7 @@ describe('web playback and Jellyfin clients', () => {
     })
     const instance = await configureInstance()
     const { cookie } = instance.admin
-    const book = `airmeta:book:ol-OL${Math.floor(Math.random() * 1_000_000)}W`
+    const book = 'airmeta:book:019ff41a-7da6-708f-8b05-44d4d0373688'
     for (const [mediaKey, body] of [
       ['tmdb:movie:550', { status: 'saved' }],
       [`airmeta:album:${mb(releaseGroup)}`, { status: 'saved' }],

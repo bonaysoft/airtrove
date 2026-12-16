@@ -82,3 +82,11 @@ Feature: Discovering music
     When a member opens it
     Then its page shows its title and artist, says AirMeta has not identified it yet, and links to it where it came from
     And once it is identified, the same address opens its AirMeta page
+
+  @music/discover/airmeta-identity @api
+  Scenario: A catalog entry keeps its place when AirMeta assigns its permanent id
+    Given a library with music and books filed under prefixed ids and songs on playlists
+    When AirMeta supplies their permanent ids
+    Then existing and newly filed entries use the same unprefixed AirMeta ids
+    And old links still open them, with their files, requests, favorites and playlist positions intact
+    And a MusicBrainz id remains available to players as a provider id only

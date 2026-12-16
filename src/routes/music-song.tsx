@@ -112,33 +112,37 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
           </div>
           <div className="mt-6 flex items-start gap-3">
             {primary}
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <ActionSibling label={t('more')}>
-                    <Ellipsis className="size-[22px]" strokeWidth={1.8} aria-hidden="true" />
-                  </ActionSibling>
-                }
-              />
-              <DropdownMenuContent align="end" sideOffset={8} className="w-60 rounded-xl p-1.5">
-                {album ? (
-                  <DropdownMenuItem
-                    className="gap-2.5 rounded-lg px-2.5 py-2 text-[14px]"
-                    onClick={() => navigate(albumPath(album.mediaKey))}
-                  >
-                    <Disc3 strokeWidth={1.8} />
-                    {t('musicGoToAlbum')}
-                  </DropdownMenuItem>
-                ) : null}
-                <DropdownMenuItem
-                  className="gap-2.5 rounded-lg px-2.5 py-2 text-[14px]"
-                  onClick={() => openExternal(`https://musicbrainz.org/recording/${mediaKey.split(':').at(-1)}`)}
-                >
-                  <ExternalLink strokeWidth={1.8} />
-                  {t('musicOpenMusicBrainz')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {album || song.musicbrainzRecording ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <ActionSibling label={t('more')}>
+                      <Ellipsis className="size-[22px]" strokeWidth={1.8} aria-hidden="true" />
+                    </ActionSibling>
+                  }
+                />
+                <DropdownMenuContent align="end" sideOffset={8} className="w-60 rounded-xl p-1.5">
+                  {album ? (
+                    <DropdownMenuItem
+                      className="gap-2.5 rounded-lg px-2.5 py-2 text-[14px]"
+                      onClick={() => navigate(albumPath(album.mediaKey))}
+                    >
+                      <Disc3 strokeWidth={1.8} />
+                      {t('musicGoToAlbum')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {song.musicbrainzRecording ? (
+                    <DropdownMenuItem
+                      className="gap-2.5 rounded-lg px-2.5 py-2 text-[14px]"
+                      onClick={() => openExternal(`https://musicbrainz.org/recording/${song.musicbrainzRecording}`)}
+                    >
+                      <ExternalLink strokeWidth={1.8} />
+                      {t('musicOpenMusicBrainz')}
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
           </div>
           <RequestRefusal message={refusalFor({ mediaKey })} className="mt-3" />
         </div>

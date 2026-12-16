@@ -1,6 +1,7 @@
 import { creditNames } from '@server/modules/metadata'
 import { isBookMediaKey } from '@shared/book-address'
 import { parseDownloadResourceType } from '@shared/download-metadata'
+import { airMetaIdOf, isCanonicalAirMetaId } from '@shared/media-key'
 import type { BookFormat } from '@shared/types/library'
 import type { BookDetails } from '@shared/types/metadata'
 import { normalizeMatchName, readIsbn } from '@tftt/airfin-core'
@@ -24,7 +25,22 @@ export function downloadBookFormat(category: string | null | undefined): BookFor
 }
 
 export function createBookLibraryKind(reads: Pick<LibraryKindReads, 'book'>): BookLibraryKind {
-  const readBookCard = async (deps: Deps, mediaKey: string) => bookCard(await reads.book(deps, mediaKey))
+  async function bookNode(
+    deps: Deps,
+    mediaKey: string,
+    format: BookFormat,
+    details?: BookDetails,
+    card?: CatalogCard,
+  ): Promise<CatalogNode> {
+    const requested = bookKey(mediaKey, format)
+    if (!requested) throw new Error(`Not a book key: ${mediaKey}`)
+    if (!details && (await deps.libraryCatalog.knows(requested))) return { key: requested }
+    if (card && isCanonicalAirMetaId(airMetaIdOf(mediaKey, 'book') ?? '')) return { key: requested, card }
+    const book = details ?? (await reads.book(deps, mediaKey))
+    const key = bookKey(book.mediaKey, format)
+    if (!key) throw new Error(`Invalid AirMeta book: ${book.mediaKey}`)
+    return { key, card: bookCard(book), fresh: true }
+  }
 
   const placeBook = async (
     deps: Deps,
@@ -39,9 +55,11 @@ export function createBookLibraryKind(reads: Pick<LibraryKindReads, 'book'>): Bo
     if (fromRelease) {
       const isbn = readIsbn(path)
       const id = await deps.libraryCatalog.find(key)
-      const stored = id && (await deps.libraryCatalog.views([id])).get(id)
-      if (!isbn && stored && namesDownloadedBook(path, stored.title, stored.creators))
-        return { collection: 'books', items: [{ key }] }
+      const stored = id ? (await deps.libraryCatalog.views([id])).get(id) : null
+      if (!isbn && stored?.mediaKey && namesDownloadedBook(path, stored.title, stored.creators)) {
+        const storedKey = bookKey(stored.mediaKey, format)
+        if (storedKey) return { collection: 'books', items: [{ key: storedKey }] }
+      }
       details = await reads.book(deps, mediaKey)
       if (isbn && !details.isbnCandidates.includes(isbn)) return null
       const authors = [...details.authors, ...creditNames(details.authorRefs ?? [])]
@@ -52,9 +70,7 @@ export function createBookLibraryKind(reads: Pick<LibraryKindReads, 'book'>): Bo
       ]
       if (details.degraded || !namesDownloadedBook(path, details.title, authors, aliases)) return null
     }
-    const node: CatalogNode = (await deps.libraryCatalog.knows(key))
-      ? { key }
-      : { key, card: details ? bookCard(details) : await readBookCard(deps, mediaKey), fresh: true }
+    const node = await bookNode(deps, mediaKey, format, details)
     return { collection: 'books', items: [node] }
   }
 
@@ -87,13 +103,7 @@ export function createBookLibraryKind(reads: Pick<LibraryKindReads, 'book'>): Bo
     },
 
     async itemOf(deps, mediaKey, { format = 'ebook', card } = {}) {
-      const key = bookKey(mediaKey, format)
-      if (!key) throw new Error(`Not a book key: ${mediaKey}`)
-      const node: CatalogNode = (await deps.libraryCatalog.knows(key))
-        ? { key }
-        : card
-          ? { key, card }
-          : { key, card: await readBookCard(deps, mediaKey), fresh: true }
+      const node = await bookNode(deps, mediaKey, format, undefined, card)
       return (await deps.libraryCatalog.describe({ collection: 'books', items: [node] })).at(-1) as string
     },
 

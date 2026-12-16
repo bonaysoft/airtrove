@@ -359,3 +359,11 @@ it('sends known facts to the song matcher and answers its AirMeta song and album
   fetch.mockRejectedValueOnce(new TypeError('Network down'))
   await expect(provider.match(input)).rejects.toMatchObject({ status: 502 })
 })
+
+it('accepts a canonical response only for a listed legacy address', async () => {
+  const amid = '01a27b53-b461-7116-80c0-6fa0d937f9f4'
+  const body = { requestedId: amid, identity: { id: amid, aliases: [id] }, items: [] }
+  await expect(fixture(body).provider.similar(id)).resolves.toEqual([])
+  await expect(fixture(body).provider.similar(other)).rejects.toMatchObject({ status: 502 })
+  await expect(fixture({ ...body, requestedId: other }).provider.similar(id)).rejects.toMatchObject({ status: 502 })
+})

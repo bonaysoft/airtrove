@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { readMusicPageState } from './composed-pages'
 import type { Deps } from './deps'
 
-const id = 'mb-a74b1b7f-71a5-4011-9441-d0b5e4122711'
+const id = '01a27b53-b461-7116-80c0-6fa0d937f9f3'
 const artist = `airmeta:artist:${id}`
 const album = `airmeta:album:${id}`
 const song = `airmeta:song:${id}`
