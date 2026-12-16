@@ -9,8 +9,8 @@ import type { Found, FulfilmentOutcome, FulfilmentRun, RequestKindDeps, WantedSo
 
 type Deps = RequestKindDeps
 
-const SONGS_PER_RUN = 10
-const SONG_SEARCHES_PER_RUN = 20
+const SONGS_PER_RUN = 5
+const SONG_SEARCHES_PER_RUN = 5
 const SONG_PROGRESS_CHECK_MS = 30 * 60 * 1000
 
 export async function fulfilSongRequest(run: FulfilmentRun): Promise<FulfilmentOutcome> {

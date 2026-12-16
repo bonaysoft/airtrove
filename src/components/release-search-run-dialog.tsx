@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { ReleaseSearchDialog, type ReleaseSearchMedia } from '@/components/release-search-dialog'
 import { useFulfilmentRules } from '@/hooks/use-fulfilment-rules'
 import { useReleaseSearch } from '@/hooks/use-release-search'
-import type { ReleaseSearchContext } from '@/lib/release-search-context'
+import { downloadWorkLabel, type ReleaseSearchContext } from '@/lib/release-search-context'
 
 export interface ReleaseSearchPreview {
   media: ReleaseSearchMedia
@@ -51,6 +51,7 @@ export function ReleaseSearchRunDialog({
       rulesFailed={rules.isError}
       target={shown.fulfilmentTarget}
       requestId={requestId}
+      work={context ? downloadWorkLabel(context) : undefined}
       onClose={onClose}
     />
   )

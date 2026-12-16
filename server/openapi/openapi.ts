@@ -33,7 +33,13 @@ import {
   VIDEO_TIERS,
 } from '@shared/fulfilment-rules'
 import { SEARCH_STREAM_TYPE, searchLineSchema, searchQuerySchema } from '@shared/global-search'
-import { AVAILABILITY_STATES, INDEXER_KINDS, INDEXER_MEDIA_KINDS, LEFT_OUT_REASONS } from '@shared/types/acquisition'
+import {
+  AVAILABILITY_STATES,
+  DOWNLOAD_WORK_KINDS,
+  INDEXER_KINDS,
+  INDEXER_MEDIA_KINDS,
+  LEFT_OUT_REASONS,
+} from '@shared/types/acquisition'
 import {
   LIBRARY_TITLE_KINDS,
   LIBRARY_TITLE_ORDER_BY,
@@ -247,7 +253,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
           parameters: [
             ...parameters,
             { name: 'status', in: 'query', schema: { $ref: '#/components/schemas/DownloadStatus' } },
-            queryParameter('include', { type: 'string', enum: ['media'] }),
+            queryParameter('include', { type: 'string', enum: ['work'] }),
             queryParameter('language', { type: 'string', minLength: 2 }),
             { $ref: '#/components/parameters/Page' },
             { $ref: '#/components/parameters/PageSize' },
@@ -1696,23 +1702,10 @@ function schemas() {
         { type: 'null' },
       ],
     },
-    media: {
+    work: {
       description:
-        'The film or series it downloads: what its request asked for, or else the title it was started for (a Stremio stream, say).',
-      oneOf: [
-        {
-          type: 'object',
-          additionalProperties: false,
-          required: ['title', 'year', 'imageUrl', 'seasonNumber'],
-          properties: {
-            title: { type: 'string' },
-            year: nullableString,
-            imageUrl: nullableString,
-            seasonNumber: { type: ['integer', 'null'] },
-          },
-        },
-        { type: 'null' },
-      ],
+        'The work it downloads, as the instance holds it: its catalog entry, else its request, else what the release search named.',
+      oneOf: [{ $ref: '#/components/schemas/DownloadWork' }, { type: 'null' }],
     },
     infoHash: nullableString,
     totalBytes: nullableInteger,
@@ -4713,6 +4706,48 @@ function schemas() {
           description:
             'Administrators only: the approved request this remote release download fulfils. The release must be for the requested item and, for a season request, its title must name that season (alone or in a range); otherwise 409 request-season-mismatch. The request completes when the download completes.',
         },
+        work: { $ref: '#/components/schemas/DownloadWorkLabel' },
+      },
+    },
+    DownloadWorkLabel: {
+      type: 'object',
+      additionalProperties: false,
+      description:
+        'The work a release search looked for, kept on the download so the downloads list names it before the library holds it.',
+      required: ['title', 'creators', 'imageUrl'],
+      properties: {
+        title: { type: 'string', minLength: 1, maxLength: 300 },
+        creators: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 200 } },
+        imageUrl: { type: ['string', 'null'], format: 'uri', maxLength: 2000 },
+      },
+    },
+    DownloadWork: {
+      type: 'object',
+      additionalProperties: false,
+      description: 'The work a download is for, composed on the server from what the instance holds.',
+      required: [
+        'kind',
+        'mediaKey',
+        'title',
+        'creators',
+        'year',
+        'imageUrl',
+        'backdropUrl',
+        'overview',
+        'seasonNumber',
+        'episodeNumber',
+      ],
+      properties: {
+        kind: { type: 'string', enum: [...DOWNLOAD_WORK_KINDS] },
+        mediaKey: { type: 'string' },
+        title: { type: 'string' },
+        creators: { type: 'array', items: { type: 'string' } },
+        year: { type: ['string', 'null'] },
+        imageUrl: { type: ['string', 'null'] },
+        backdropUrl: { type: ['string', 'null'] },
+        overview: { type: ['string', 'null'] },
+        seasonNumber: { type: ['integer', 'null'] },
+        episodeNumber: { type: ['integer', 'null'] },
       },
     },
     LocalDownload: {
@@ -4789,7 +4824,7 @@ function schemas() {
         'links',
       ],
       properties: {
-        media: { $ref: '#/components/schemas/ScreenTitleSummary' },
+        work: { $ref: '#/components/schemas/DownloadWork' },
         id: { type: 'string', format: 'uuid' },
         resourceRef: { type: 'string' },
         resourceKind: { type: 'string', enum: ['torrent'] },

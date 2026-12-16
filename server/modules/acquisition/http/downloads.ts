@@ -7,10 +7,7 @@ import {
   ResourceUpstreamError,
   StaleWriteError,
 } from '@server/kernel/errors'
-import { isAdministrator, problem, setPageLinks } from '@server/kernel/http'
-import { titleCards } from '@server/modules/library'
-import { DOWNLOAD_STATUSES } from '@shared/downloads'
-import { parseTmdbMediaKey } from '@shared/media-key'
+import { isAdministrator, problem } from '@server/kernel/http'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { type DownloadRecord, RequestRefusedDownloadError } from '../ports'
@@ -20,7 +17,6 @@ import {
   createDownload,
   deleteDownload,
   getDownload,
-  listDownloads,
   managingUserId,
   pausable,
   resumeDownload,
@@ -39,48 +35,17 @@ const createSchema = z
     resourceRef: z.string().trim().min(1).max(8_000),
     downloaderId: z.string().uuid().optional(),
     storageId: z.string().uuid().optional(),
+    work: z
+      .object({
+        title: z.string().trim().min(1).max(300),
+        creators: z.array(z.string().trim().min(1).max(200)).max(20),
+        imageUrl: z.string().url().max(2_000).nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
-const listSchema = z.object({
-  status: z.enum(DOWNLOAD_STATUSES).optional(),
-  page: z.coerce.number().int().positive().default(1),
-  pageSize: z.coerce.number().int().min(1).max(50).default(20),
-  include: z.literal('media').optional(),
-  language: z.string().trim().min(2).optional(),
-})
-
 export function registerDownloadRoutes(routes: Hono<AcquisitionEnv>) {
-  routes.get('/downloads', async (c) => {
-    const parsed = listSchema.safeParse(c.req.query())
-    if (!parsed.success) return problem(c, 422, 'validation-error', 'Request validation failed')
-    const { include, language: _language, ...pagination } = parsed.data
-    const userId = c.get('principal').userId
-    const deps = c.get('deps')
-    const result = await listDownloads(deps, userId, pagination)
-    const titles =
-      include === 'media'
-        ? result.items.flatMap((item) => {
-            const title = parseTmdbMediaKey(item.resourceKey)
-            return title ? [title] : []
-          })
-        : []
-    const cards = await titleCards(deps, titles)
-    setPageLinks(c, parsed.data, result.total)
-    return c.json({
-      items: await Promise.all(
-        result.items.map(async (item) => {
-          const media = cards.get(item.resourceKey)
-          return { ...(await representation(c, item)), ...(media && { media }) }
-        }),
-      ),
-      pagination: {
-        ...pagination,
-        totalItems: result.total,
-        totalPages: Math.ceil(result.total / parsed.data.pageSize),
-      },
-    })
-  })
-
   routes.post('/downloads', async (c) => {
     const parsed = createSchema.safeParse(await safeJson(c))
     if (!parsed.success) return problem(c, 422, 'validation-error', 'Request validation failed')
@@ -315,6 +280,10 @@ function cancellationRepresentation(c: Context<AcquisitionEnv>, item: DownloadRe
     createdAt: item.cancellationCreatedAt,
     links: { self: `${requestOrigin(c)}/api/downloads/${item.id}/cancellation` },
   }
+}
+
+export function downloadRepresentation(c: Context, item: DownloadRecord) {
+  return representation(c as Context<AcquisitionEnv>, item)
 }
 
 export async function createdDownload(c: Context, item: DownloadRecord): Promise<Response> {

@@ -216,12 +216,7 @@ function HostedCard({ node, tasks }: { node: DownloaderSummary; tasks: AdminDown
       {tasks.length > 0 ? (
         <ul className="mt-2">
           {tasks.map((task) => (
-            <RunningDownloadRow
-              key={task.id}
-              task={task}
-              name={taskTitle(task)}
-              poster={task.media?.imageUrl ?? null}
-            />
+            <RunningDownloadRow key={task.id} task={task} name={taskTitle(task)} poster={task.work?.imageUrl ?? null} />
           ))}
         </ul>
       ) : null}
@@ -442,7 +437,7 @@ function NodeCard({
                 key={task.id}
                 task={task}
                 name={taskTitle(task)}
-                poster={task.media?.imageUrl ?? null}
+                poster={task.work?.imageUrl ?? null}
               />
             ))}
           </ul>

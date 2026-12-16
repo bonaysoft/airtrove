@@ -187,7 +187,7 @@ export function AdminOverviewPage() {
       edge: 'downloads',
       at: Date.parse(task.completedAt),
       failure: false,
-      label: t('overviewGraphDownloadFinished', { name: task.media?.title || task.name }),
+      label: t('overviewGraphDownloadFinished', { name: task.work?.title || task.name }),
     })
   }
 

@@ -14239,7 +14239,7 @@
             "schema": {
               "type": "string",
               "enum": [
-                "media"
+                "work"
               ]
             }
           },
@@ -40657,6 +40657,121 @@
             "type": "string",
             "format": "uuid",
             "description": "Administrators only: the approved request this remote release download fulfils. The release must be for the requested item and, for a season request, its title must name that season (alone or in a range); otherwise 409 request-season-mismatch. The request completes when the download completes."
+          },
+          "work": {
+            "$ref": "#/components/schemas/DownloadWorkLabel"
+          }
+        }
+      },
+      "DownloadWorkLabel": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The work a release search looked for, kept on the download so the downloads list names it before the library holds it.",
+        "required": [
+          "title",
+          "creators",
+          "imageUrl"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "creators": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "imageUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri",
+            "maxLength": 2000
+          }
+        }
+      },
+      "DownloadWork": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The work a download is for, composed on the server from what the instance holds.",
+        "required": [
+          "kind",
+          "mediaKey",
+          "title",
+          "creators",
+          "year",
+          "imageUrl",
+          "backdropUrl",
+          "overview",
+          "seasonNumber",
+          "episodeNumber"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "film",
+              "series",
+              "episode",
+              "book",
+              "album",
+              "song"
+            ]
+          },
+          "mediaKey": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "creators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "year": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "imageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "backdropUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seasonNumber": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "episodeNumber": {
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         }
       },
@@ -40805,8 +40920,8 @@
           "links"
         ],
         "properties": {
-          "media": {
-            "$ref": "#/components/schemas/ScreenTitleSummary"
+          "work": {
+            "$ref": "#/components/schemas/DownloadWork"
           },
           "id": {
             "type": "string",
@@ -44498,7 +44613,7 @@
           "downloaderName",
           "requester",
           "request",
-          "media",
+          "work",
           "infoHash",
           "totalBytes",
           "downloadedBytes",
@@ -44638,41 +44753,11 @@
               }
             ]
           },
-          "media": {
-            "description": "The film or series it downloads: what its request asked for, or else the title it was started for (a Stremio stream, say).",
+          "work": {
+            "description": "The work it downloads, as the instance holds it: its catalog entry, else its request, else what the release search named.",
             "oneOf": [
               {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "title",
-                  "year",
-                  "imageUrl",
-                  "seasonNumber"
-                ],
-                "properties": {
-                  "title": {
-                    "type": "string"
-                  },
-                  "year": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "imageUrl": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "seasonNumber": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  }
-                }
+                "$ref": "#/components/schemas/DownloadWork"
               },
               {
                 "type": "null"
@@ -44824,7 +44909,7 @@
           "downloaderName",
           "requester",
           "request",
-          "media",
+          "work",
           "infoHash",
           "totalBytes",
           "downloadedBytes",
@@ -44969,41 +45054,11 @@
               }
             ]
           },
-          "media": {
-            "description": "The film or series it downloads: what its request asked for, or else the title it was started for (a Stremio stream, say).",
+          "work": {
+            "description": "The work it downloads, as the instance holds it: its catalog entry, else its request, else what the release search named.",
             "oneOf": [
               {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "title",
-                  "year",
-                  "imageUrl",
-                  "seasonNumber"
-                ],
-                "properties": {
-                  "title": {
-                    "type": "string"
-                  },
-                  "year": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "imageUrl": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "seasonNumber": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  }
-                }
+                "$ref": "#/components/schemas/DownloadWork"
               },
               {
                 "type": "null"

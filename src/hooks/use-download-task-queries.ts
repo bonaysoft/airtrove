@@ -26,7 +26,7 @@ export function useDownloadTasks(status: DownloadStatusFilter, language?: string
         status: status === 'all' ? undefined : status,
         page: pageParam,
         pageSize,
-        include: language ? 'media' : undefined,
+        include: language ? 'work' : undefined,
         language,
       }),
     initialPageParam: 1,

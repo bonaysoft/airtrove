@@ -1680,12 +1680,26 @@ describe('storages and agent upload end-to-end slice', () => {
       method: 'POST',
       cookie: user.cookie,
       headers: { 'Idempotency-Key': `dl-${crypto.randomUUID()}` },
-      body: JSON.stringify({ resourceRef: (await torrentRef(user.userId)).resourceRef, storageId: archive.id }),
+      body: JSON.stringify({
+        resourceRef: (await torrentRef(user.userId)).resourceRef,
+        storageId: archive.id,
+        work: { title: 'Fight Club', creators: ['David Fincher'], imageUrl: 'https://images.example/fight-club.jpg' },
+      }),
     })
     expect(created.status).toBe(201)
     const download = (await created.json()) as { id: string; status: string; downloaderId: string; storageId: string }
     expect(download.downloaderId).toBe(downloader.id)
     expect(download.storageId).toBe(archive.id)
+    const listed = (await (await apiFetch('/api/downloads?include=work', { cookie: user.cookie })).json()) as {
+      items: Array<{ id: string; work?: unknown }>
+    }
+    expect(listed.items.find((item) => item.id === download.id)?.work).toMatchObject({
+      kind: 'film',
+      mediaKey: 'tmdb:movie:550',
+      title: 'Fight Club',
+      creators: ['David Fincher'],
+      imageUrl: 'https://images.example/fight-club.jpg',
+    })
     expect(JSON.parse(await assignment)).toMatchObject({
       type: 'task.assign',
       downloadId: download.id,

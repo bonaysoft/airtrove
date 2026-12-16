@@ -223,39 +223,65 @@ describe('pausing a download', () => {
 })
 
 describe('the download list', () => {
-  it('names each download by the title it came with in the list, reading no title details', async () => {
+  it('shows a song’s download as the song, with its artists and album cover, reading nothing per download [spec: downloads/list/song-shown]', async () => {
     const reads: string[] = []
-    const media = {
-      id: 741001,
-      kind: 'movie',
-      title: 'List Film',
-      originalTitle: 'List Film',
-      overview: '',
-      posterUrl: null,
+    const song = {
+      kind: 'song',
+      mediaKey: 'airmeta:song:01JSONG0000000000000000000',
+      title: 'Lucky Day',
+      creators: ['Utada Hikaru', 'Shiina Ringo'],
+      year: null,
+      imageUrl: 'https://images.example/album-cover.jpg',
       backdropUrl: null,
-      releaseYear: '2026',
-      rating: null,
-      genres: [],
+      overview: null,
+      seasonNumber: null,
+      episodeNumber: null,
+    }
+    const film = {
+      ...song,
+      kind: 'film',
+      mediaKey: 'tmdb:movie:741001',
+      title: 'List Film',
+      creators: [],
+      year: '2026',
+      imageUrl: null,
     }
     server.use(
       http.get('/api/downloads', ({ request }) => {
         const query = new URL(request.url).searchParams
-        if (query.get('include') === 'media') reads.push('downloads with media')
-        const items = [download('Release name', { status: 'completed', media, resourceKey: 'tmdb:movie:741001' })]
+        if (query.get('include') === 'work') reads.push('downloads with their works')
+        const items = [
+          download('Utada.Hikaru-Lucky.Day.2026.FLAC-GRP', {
+            status: 'completed',
+            work: song,
+            resourceKey: song.mediaKey,
+            category: 'media:music',
+          }),
+          download('List.Film.2026.1080p', { status: 'completed', work: film, resourceKey: film.mediaKey }),
+        ]
         return HttpResponse.json({
           items,
           pagination: { page: 1, pageSize: 20, totalItems: items.length, totalPages: 1 },
         })
       }),
-      http.get('/api/catalog/:resource/:id', ({ request }) => {
-        reads.push(new URL(request.url).pathname)
-        return HttpResponse.json(null, { status: 500 })
-      }),
+      ...['/api/catalog/*', '/api/music/*', '/api/books/*', '/api/media/*', '/api/tv/*', '/api/movies/*'].map((path) =>
+        http.get(path, ({ request }) => {
+          reads.push(new URL(request.url).pathname)
+          return HttpResponse.json(null, { status: 500 })
+        }),
+      ),
     )
     renderApp('/downloads')
 
-    expect(await screen.findByText('List Film')).toBeInTheDocument()
-    expect(reads).toEqual(['downloads with media'])
+    expect(await screen.findByText('Lucky Day')).toBeInTheDocument()
+    expect(screen.getByText('Utada Hikaru, Shiina Ringo')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Lucky Day poster' })).toHaveAttribute(
+      'src',
+      'https://images.example/album-cover.jpg',
+    )
+    expect(screen.queryByText(/Utada\.Hikaru-Lucky/)).not.toBeInTheDocument()
+    expect(screen.getByText('List Film')).toBeInTheDocument()
+    expect(reads).toEqual(['downloads with their works'])
   })
 })
 

@@ -9,7 +9,7 @@ import {
 } from '@server/kernel/errors'
 import { hashSecret } from '@server/modules/identity'
 import { getDownloadResourceDirectory, parseDownloadResourceType } from '@shared/download-metadata'
-import { HOSTED_DOWNLOADER_KIND } from '@shared/types/acquisition'
+import { type DownloadWorkLabel, HOSTED_DOWNLOADER_KIND } from '@shared/types/acquisition'
 import { newDownloadRecord } from '../domain/download'
 import {
   type DownloadActor,
@@ -33,6 +33,7 @@ export interface CreateDownloadRequest {
   storageId?: string
   requestId?: string
   forUserId?: string
+  work?: DownloadWorkLabel
 }
 
 export interface DownloadReconciliationMessage {
@@ -87,6 +88,7 @@ export async function createDownload(
     category: resolvedInput.category,
     tags: resolvedInput.tags,
     targetFolder: getDownloadResourceDirectory(resolvedInput.category, storage.options?.directories) ?? '',
+    ...(input.work && { work: input.work }),
   }
   if (!deps.downloaderGateways[downloader.kind].supportedSourceTypes.includes(spec.sourceType)) {
     throw new ResourceConflictError('The selected downloader does not support this resource.')

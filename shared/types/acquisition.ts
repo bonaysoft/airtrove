@@ -1,5 +1,4 @@
 import type { DownloadStatus } from '../downloads'
-import type { MediaSearchItem } from './metadata'
 import type { HostedAttachment, HostedQueueReason } from './platform'
 import type { DownloadUploadPartGrant } from './storage'
 
@@ -375,8 +374,30 @@ export interface DownloadTaskPage {
   pageSize: number
 }
 
+export const DOWNLOAD_WORK_KINDS = ['film', 'series', 'episode', 'book', 'album', 'song'] as const
+export type DownloadWorkKind = (typeof DOWNLOAD_WORK_KINDS)[number]
+
+export interface DownloadWorkLabel {
+  title: string
+  creators: string[]
+  imageUrl: string | null
+}
+
+export interface DownloadWork {
+  kind: DownloadWorkKind
+  mediaKey: string
+  title: string
+  creators: string[]
+  year: string | null
+  imageUrl: string | null
+  backdropUrl: string | null
+  overview: string | null
+  seasonNumber: number | null
+  episodeNumber: number | null
+}
+
 export interface DownloadSummary extends Omit<DownloadTaskSummary, 'sourceUri' | 'downloaderKind'> {
-  media?: MediaSearchItem
+  work?: DownloadWork
   downloaderKind: DownloaderKind | null
   queueReason?: HostedQueueReason
   managementSupported: boolean
@@ -440,7 +461,7 @@ export interface AdminDownloadTask {
     indexer: string | null
     grade: string | null
   } | null
-  media: { title: string; year: string | null; imageUrl: string | null; seasonNumber: number | null } | null
+  work: DownloadWork | null
   infoHash: string | null
   totalBytes: number | null
   downloadedBytes: number
