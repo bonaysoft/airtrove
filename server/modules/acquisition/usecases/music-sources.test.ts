@@ -9,6 +9,7 @@ import {
   deleteMusicSource,
   listMusicSourcePlatforms,
   listMusicSources,
+  moveSongAvailability,
   recordMusicSourceAnswer,
   refreshMusicSourceAvailability,
   updateMusicSource,
@@ -375,5 +376,18 @@ describe('account refusals [spec: music/get/qq-music-source]', () => {
     }
     await recordMusicSourceAnswer(f.deps, await sourceRecord(), { ...refused('other', 'membership_required') })
     expect(f.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('moveSongAvailability [spec: music/playlists/one-song]', () => {
+  it('moves a merged song’s source answers to the song it became, safely twice', async () => {
+    const moveItem = vi.fn(async (_from: string, _to: string, _now: number) => undefined)
+    const deps = { songAvailabilityRepo: { moveItem } } as unknown as Pick<Deps, 'songAvailabilityRepo'>
+    await moveSongAvailability(deps, { fromItemId: 'platform', toItemId: 'song' })
+    await moveSongAvailability(deps, { fromItemId: 'platform', toItemId: 'song' })
+    expect(moveItem.mock.calls.map(([from, to]) => [from, to])).toEqual([
+      ['platform', 'song'],
+      ['platform', 'song'],
+    ])
   })
 })

@@ -120,4 +120,14 @@ describe('requests read with their items [spec: requests/one-per-work]', () => {
     expect(await repo.get('r2')).not.toBeNull()
     expect(await repo.withdrawForMember('alice', 10)).toEqual([])
   })
+
+  it('moves a merged song’s requests to the song it became, withdrawing a second open one [spec: music/playlists/one-song]', async () => {
+    const { repo, film, album, ask } = await setup()
+    await ask('r1', film)
+    await ask('r2', album, 'bob')
+    expect(await repo.moveItem(film, album, 5)).toEqual(['r1'])
+    expect(await repo.get('r1')).toBeNull()
+    expect(await repo.get('r2')).not.toBeNull()
+    expect(await repo.moveItem(film, album, 6)).toEqual([])
+  })
 })

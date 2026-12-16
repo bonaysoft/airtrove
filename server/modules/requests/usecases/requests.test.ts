@@ -16,6 +16,7 @@ import {
   getOwnRequestPolicy,
   getRequest,
   listRequests,
+  moveSongRequests,
   RequestAlreadyOpenError,
   RequestForbiddenError,
   RequestItemInvalidError,
@@ -453,5 +454,25 @@ describe('requests', () => {
     await expect(createRequest(deps, bob, { mediaKey: 'tmdb:movie:1' })).resolves.toMatchObject({
       requestedByUserId: bob.userId,
     })
+  })
+})
+
+describe('moveSongRequests [spec: music/playlists/one-song]', () => {
+  it('announces each request the move withdrew, and nothing when run again', async () => {
+    const moveItem = vi
+      .fn(async () => ['r1'])
+      .mockResolvedValueOnce(['r1'])
+      .mockResolvedValueOnce([])
+    const publish = vi.fn(async () => undefined)
+    const deps = { requestsRepo: { moveItem }, events: { publish } } as unknown as Parameters<
+      typeof moveSongRequests
+    >[0]
+    await moveSongRequests(deps, { fromItemId: 'platform', toItemId: 'song' }, 7)
+    await moveSongRequests(deps, { fromItemId: 'platform', toItemId: 'song' }, 8)
+    expect(moveItem.mock.calls).toEqual([
+      ['platform', 'song', 7],
+      ['platform', 'song', 8],
+    ])
+    expect(publish.mock.calls).toEqual([[{ name: 'request.withdrawn', payload: { requestId: 'r1' } }]])
   })
 })

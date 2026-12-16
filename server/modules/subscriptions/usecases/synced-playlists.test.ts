@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SubscriptionRecord } from '../ports'
 import type { Deps } from './deps'
-import { removeSyncedPlaylist } from './synced-playlists'
+import { moveSongFollows, removeSyncedPlaylist } from './synced-playlists'
 
 const SUBSCRIPTION: SubscriptionRecord = {
   id: 'sub-1',
@@ -52,5 +52,18 @@ describe('synced playlists', () => {
     await removeSyncedPlaylist(deps, 'list-2')
 
     expect(remove).not.toHaveBeenCalled()
+  })
+})
+
+describe('moveSongFollows [spec: music/playlists/one-song]', () => {
+  it('moves a merged song’s follows to the song it became, safely twice', async () => {
+    const moveItem = vi.fn(async (_from: string, _to: string, _now: number) => undefined)
+    const deps = { subscriptionsRepo: { moveItem } } as unknown as Pick<Deps, 'subscriptionsRepo'>
+    await moveSongFollows(deps, { fromItemId: 'platform', toItemId: 'song' })
+    await moveSongFollows(deps, { fromItemId: 'platform', toItemId: 'song' })
+    expect(moveItem.mock.calls.map(([from, to]) => [from, to])).toEqual([
+      ['platform', 'song'],
+      ['platform', 'song'],
+    ])
   })
 })
