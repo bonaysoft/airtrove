@@ -28,7 +28,7 @@ export function registerMusicSourceRoutes(routes: Hono<AcquisitionEnv>) {
     '/music-index/connections',
     zValidator('json', z.object({ platform: z.string().min(1).max(64) }).strict()),
     async (c) => {
-      const source = await connectMusicSource(c.get('deps'), c.env, c.req.valid('json').platform)
+      const source = await connectMusicSource(c.get('deps'), c.req.valid('json').platform)
       c.header('Location', new URL(`/api/music-sources/${source.id}`, c.req.url).href)
       return c.json(source, 201)
     },
@@ -61,7 +61,7 @@ export function registerMusicSourceRoutes(routes: Hono<AcquisitionEnv>) {
   })
 
   routes.get('/music-sources/:id/health', zValidator('param', idParamsSchema), async (c) => {
-    const check = await checkMusicSourceHealth(c.get('deps'), c.env, c.req.valid('param').id)
+    const check = await checkMusicSourceHealth(c.get('deps'), c.req.valid('param').id)
     c.header('Cache-Control', 'private, no-store')
     return c.json(check)
   })

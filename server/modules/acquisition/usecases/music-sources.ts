@@ -1,7 +1,6 @@
 import type { Env } from '@server/env'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
-import { decryptConnectorPayload, encryptConnectorPayload } from '@server/modules/platform'
 import type { MusicSourceHealthCheck, MusicSourceStatus, MusicSourceSummary } from '@shared/types/acquisition'
 
 import type { MusicPlatform, MusicPlatformSession, MusicSourceRecord, MusicTrackAvailabilityResult } from '../ports'
@@ -69,76 +68,12 @@ export async function getMusicIndex({ musicIndex }: Deps) {
   }
 }
 
-async function transfer(deps: Deps, env: Env, source: MusicSourceRecord, platform: MusicPlatform, origin: string) {
-  if (!source.externalAccountId) return null
-  const index = deps.musicIndex
-  const remote = (await index.sources()).find((item) => item.id === source.platform)
-  if (!remote) return 'This platform is missing from the music index.'
-  let profile = remote.profile
-  if (!remote.connected) {
-    const proxy = (await deps.siteSettings.get('music_source_proxies'))?.[source.platform]
-    const account = await decryptConnectorPayload(env.connectorCredentialsSecret, source.credentialsEncrypted)
-    profile = await index.importAccount(source.platform, account, proxy)
-  }
-  if (!profile || profile.externalAccountId !== source.externalAccountId) return null
-  const live = await platform.open({ externalAccountId: source.externalAccountId }).account()
-  if (!live || live.externalAccountId !== source.externalAccountId) return null
-  const now = Date.now()
-  return deps.musicSourcesRepo.update(
-    source.id,
-    {
-      indexOrigin: origin,
-      status: 'connected',
-      displayName: live.displayName,
-      avatarUrl: live.avatarUrl ?? source.avatarUrl,
-      healthCheckedAt: now,
-      healthMessage: null,
-    },
-    now,
-    source.credentialsEncrypted,
-  )
-}
-
-export async function migrateMusicSources(deps: Deps, env: Env) {
-  const { url, configured } = deps.musicIndex
-  if (!configured || !url) return
-  for (const source of await deps.musicSourcesRepo.list()) {
-    const platform = deps.musicPlatforms.get(source.platform)
-    if (source.indexOrigin || !platform || source.status === 'reauth_required') continue
-    const saved = await transfer(deps, env, source, platform, url).catch(
-      () => 'Music index transfer failed. Airtrove will retry.',
-    )
-    if (!saved || typeof saved === 'string') {
-      const now = Date.now()
-      await deps.musicSourcesRepo.update(
-        source.id,
-        {
-          indexOrigin: null,
-          status: 'error',
-          healthCheckedAt: now,
-          healthMessage: saved ?? 'Could not verify the original account at the music index. Check the account there.',
-        },
-        now,
-        source.credentialsEncrypted,
-      )
-    }
-  }
-}
-
-export async function connectMusicSource(deps: Deps, env: Env, id: string) {
+export async function connectMusicSource(deps: Deps, id: string) {
   const index = deps.musicIndex
   const platform = deps.musicPlatforms.get(id)
   if (!index.configured || !index.url || !platform)
     throw new ResourceConflictError('Check the music index configuration.')
   const current = await deps.musicSourcesRepo.findByPlatform(id)
-  if (current && !current.indexOrigin) {
-    const saved = await transfer(deps, env, current, platform, index.url).catch(
-      () => 'Music index transfer failed. Airtrove will retry.',
-    )
-    if (typeof saved === 'string') throw new ResourceConflictError(saved)
-    if (!saved) throw new ResourceConflictError('Could not verify the original account at the music index.')
-    return toMusicSourceSummary(saved)
-  }
   const remote = (await index.sources()).find((item) => item.id === id && item.connected)?.profile
   if (!remote || (current && current.externalAccountId !== remote.externalAccountId)) {
     throw new ResourceConflictError('Check the connected account at the music index.')
@@ -153,23 +88,15 @@ export async function connectMusicSource(deps: Deps, env: Env, id: string) {
     displayName: profile.displayName,
     avatarUrl: profile.avatarUrl,
     indexOrigin: index.url,
-    credentialsEncrypted:
-      current?.credentialsEncrypted ?? (await encryptConnectorPayload(env.connectorCredentialsSecret, null)),
     now: Date.now(),
   })
   await deps.songAvailabilityRepo.clear(saved.id)
   return toMusicSourceSummary(saved)
 }
 
-export async function checkMusicSourceHealth(deps: Deps, _env: Env, id: string): Promise<MusicSourceHealthCheck> {
+export async function checkMusicSourceHealth(deps: Deps, id: string): Promise<MusicSourceHealthCheck> {
   const source = await requireSource(deps, id)
   const now = Date.now()
-  if (!source.indexOrigin)
-    return {
-      status: 'error',
-      message: 'Account transfer to the music index is pending.',
-      checkedAt: new Date(now).toISOString(),
-    }
   let status: MusicSourceStatus = 'connected'
   let message: string | null = null
   let profile: Pick<MusicSourceRecord, 'displayName' | 'avatarUrl'> | undefined
@@ -195,12 +122,7 @@ export async function checkMusicSourceHealth(deps: Deps, _env: Env, id: string):
     status = 'error'
     message = error instanceof Error ? error.message : 'The music service could not be reached.'
   }
-  await deps.musicSourcesRepo.update(
-    id,
-    { ...profile, status, healthMessage: message, healthCheckedAt: now },
-    now,
-    source.credentialsEncrypted,
-  )
+  await deps.musicSourcesRepo.update(id, { ...profile, status, healthMessage: message, healthCheckedAt: now }, now)
   return { status, message, checkedAt: new Date(now).toISOString() }
 }
 

@@ -10,8 +10,8 @@ Music service sessions, playback rights and login flows change independently of 
 
 An operator selects one trusted index origin and supplies its bearer key as a Worker secret. The administrator manages service accounts at that index and chooses which sources Airtrove uses. Search returns metadata. A selection is checked against the index again before issuing a local grant or making an ordinary request by platform track ID. The Worker fetches authorized audio without forwarding the bearer key or following redirects.
 
-For an existing source, the Worker imports its decrypted session and optional proxy only if the trusted index lacks that account. The import cannot replace an existing account. After verifying the live external account ID, Airtrove records the origin on the same source. Scheduled runs skip transferred sources, including after an origin change.
+Airtrove keeps no music service session or proxy. A source records the account the index holds and the origin it was connected at, and it is used only while that origin is the configured one. Accounts that existed before this decision were transferred once by the release that introduced it. That transfer and the sealed sessions it kept for rollback were removed after every source had moved.
 
 ## Consequences
 
-Airtrove retains the library, priorities, tagging, storage and matching. Service outages can delay fulfillment. A failed transfer leaves the source unbound and available for retry. The original sealed session and proxy remain for rollback to the previous Worker. A newly connected source has no local session to restore.
+Airtrove retains the library, priorities, tagging, storage and matching. Service outages can delay fulfillment. Changing the origin leaves each source unusable until it is connected again at the new index. Rolling back to a Worker from before the index is no longer possible.

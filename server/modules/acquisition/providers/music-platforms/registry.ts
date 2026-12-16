@@ -80,10 +80,6 @@ export function musicIndex(env: Config) {
     async sources() {
       return (await request('sources', sources)).sources
     },
-    async importAccount(id: string, account: unknown, proxy?: string) {
-      const platform = platformId.parse(id)
-      return (await request(`${platform}/import`, z.object({ account: profile }), { account, proxy })).account
-    },
     async search(q: string) {
       return (await request(`search?q=${encodeURIComponent(q)}`, searchResults)).items
     },

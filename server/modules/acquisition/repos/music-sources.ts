@@ -44,8 +44,7 @@ export function createMusicSourcesRepo(db: Db): MusicSourcesRepo {
         externalAccountId: input.externalAccountId,
         displayName: input.displayName,
         avatarUrl: input.avatarUrl,
-        indexOrigin: input.indexOrigin ?? null,
-        credentialsEncrypted: input.credentialsEncrypted,
+        indexOrigin: input.indexOrigin,
         status: 'connected' as const,
         healthMessage: null,
         healthCheckedAt: input.now,
@@ -69,19 +68,12 @@ export function createMusicSourcesRepo(db: Db): MusicSourcesRepo {
       return saved
     },
 
-    async update(id, patch, now, expectedCredentials) {
+    async update(id, patch, now) {
       const { enabled, ...rest } = patch
       const rows = await db
         .update(musicSources)
         .set({ ...rest, ...(enabled === undefined ? {} : { isEnabled: enabled }), updatedAt: now })
-        .where(
-          and(
-            eq(musicSources.id, id),
-            live,
-            patch.indexOrigin !== undefined ? isNull(musicSources.indexOrigin) : undefined,
-            expectedCredentials === undefined ? undefined : eq(musicSources.credentialsEncrypted, expectedCredentials),
-          ),
-        )
+        .where(and(eq(musicSources.id, id), live))
         .returning()
       return rows[0] ? toRecord(rows[0]) : null
     },
@@ -105,7 +97,6 @@ function toRecord(row: typeof musicSources.$inferSelect): MusicSourceRecord {
     displayName: row.displayName,
     avatarUrl: row.avatarUrl,
     indexOrigin: row.indexOrigin,
-    credentialsEncrypted: row.credentialsEncrypted,
     status: row.status,
     enabled: row.isEnabled,
     priority: row.priority,

@@ -34,8 +34,8 @@ beforeEach(async () => {
       'INSERT INTO connectors (id, user_id, kind, external_account_id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ).bind(CONNECTOR_ID, USER_ID, 'netease', 'netease-user', 'Netease User', now, now),
     env.DB.prepare(
-      'INSERT INTO music_sources (id, platform, external_account_id, credentials_encrypted, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).bind(SOURCE_ID, 'netease', 'instance-account', 'v1.sealed', Date.now(), Date.now()),
+      'INSERT INTO music_sources (id, platform, external_account_id, index_origin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).bind(SOURCE_ID, 'netease', 'instance-account', 'https://index.test', Date.now(), Date.now()),
   ])
 })
 

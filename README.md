@@ -82,9 +82,7 @@ Password-reset and notification mail goes out through [Cloudflare Email Service]
 
 ### Music index
 
-Music sources are optional. Before adding a key, set `MUSIC_INDEX_URL` in the Worker configuration to the HTTPS origin of an index you trust with your music accounts. Replace the upstream deployment's URL when self-hosting. Set `MUSIC_INDEX_KEY` with `pnpm exec wrangler secret put MUSIC_INDEX_KEY` and deploy. Never put the key in the URL. Without a key no connection or transfer runs.
-
-On upgrade, the next scheduled run transfers existing sources to this origin using a key authorized for imports. It checks the remote account ID before switching each source. If the index already has another account, resolve the mismatch there. The original encrypted data stays in place for rollback to the previous Worker. Changing the origin after a transfer does not send the old credentials again.
+Music sources are optional. Before adding a key, set `MUSIC_INDEX_URL` in the Worker configuration to the HTTPS origin of an index you trust with your music accounts. Replace the upstream deployment's URL when self-hosting. Set `MUSIC_INDEX_KEY` with `pnpm exec wrangler secret put MUSIC_INDEX_KEY` and deploy. Never put the key in the URL. Without a key no connection runs. Accounts are signed in at the index, and Airtrove keeps no music service session.
 
 In Admin → Music sources, open the index to manage accounts and then connect the desired platforms. Search by song name and choose a recording to request it for the library or download it directly to your device.
 

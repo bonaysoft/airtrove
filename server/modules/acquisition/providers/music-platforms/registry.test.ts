@@ -59,7 +59,7 @@ describe('Music index', () => {
     }
   })
 
-  it('never sends an import with unsafe or missing settings', async () => {
+  it('never sends a request with unsafe or missing settings', async () => {
     const http = mockIndex()
     for (const value of [
       undefined,
@@ -73,31 +73,20 @@ describe('Music index', () => {
       const index = musicIndex({ ...config, MUSIC_INDEX_URL: value })
       expect(index.url).toBeNull()
       expect(index.configured).toBe(false)
-      await expect(index.importAccount('netease', [])).rejects.toThrow(
-        'Configure the music index URL and key on the server.',
-      )
+      await expect(index.sources()).rejects.toThrow('Configure the music index URL and key on the server.')
     }
     for (const key of [undefined, '   ']) {
       const index = musicIndex({ ...config, MUSIC_INDEX_KEY: key })
       expect(index.configured).toBe(false)
       await expect(index.sources()).rejects.toThrow(ResourceUpstreamError)
     }
-    await expect(musicIndex(config).importAccount('../other', [])).rejects.toThrow()
     expect(http).not.toHaveBeenCalled()
   })
 
-  it('imports to the configured origin and exposes only public fields [spec: music/get/qq-music-source]', async () => {
-    const account = { opaque: 'fixture' }
-    const proxy = 'http://proxy.example'
-    const http = mockIndex(
-      { account: { ...profile, credentials: account } },
-      { sources: [{ ...source, credentials: account }] },
-    )
-    const index = musicIndex(config)
-    expect(await index.importAccount('qqmusic', account, proxy)).toEqual(profile)
-    expect(http.mock.calls[0]).toEqual(post('qqmusic/import', { account, proxy }))
-    expect(await index.sources()).toEqual([source])
-    expect(http.mock.calls[1]).toEqual([
+  it('reads the configured origin and exposes only public fields [spec: music/get/qq-music-source]', async () => {
+    const http = mockIndex({ sources: [{ ...source, credentials: { opaque: 'fixture' } }] })
+    expect(await musicIndex(config).sources()).toEqual([source])
+    expect(http.mock.calls[0]).toEqual([
       `${origin}/v1/sources`,
       expect.objectContaining({
         method: 'GET',
@@ -108,19 +97,19 @@ describe('Music index', () => {
     ])
   })
 
-  it('rejects redirects and sanitizes upstream failures on the account transfer path', async () => {
+  it('rejects redirects and sanitizes upstream failures', async () => {
     const redirect = new Response('private', { status: 307, headers: { Location: 'https://another.example' } })
     const http = mockIndex(
       redirect,
       new Response(null, { status: 403 }),
       Response.json({ availability: trial }, { status: 409 }),
-      { account: 'private' },
+      { sources: 'private' },
       new Response('private'),
     )
-    const send = () => musicIndex(config).importAccount('netease', ['cookie'])
+    const send = () => musicIndex(config).sources()
     await expect(send()).rejects.toThrow('Music index returned HTTP 307.')
     expect(redirect.bodyUsed).toBe(true)
-    expect(http.mock.calls[0]).toEqual(post('netease/import', { account: ['cookie'] }))
+    expect(http.mock.calls[0]).toEqual([`${origin}/v1/sources`, expect.objectContaining({ redirect: 'manual' })])
     await expect(send()).rejects.toThrow('Music index returned HTTP 403.')
     await expect(send()).rejects.toThrow('Music index returned HTTP 409.')
     await expect(send()).rejects.toThrow('The music index returned an invalid response.')

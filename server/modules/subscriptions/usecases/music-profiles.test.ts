@@ -1,6 +1,5 @@
 import type { Env } from '@server/env'
 import type { MusicPlatformProfile, MusicSourceRecord } from '@server/modules/acquisition/ports'
-import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
 import { createMemoryJobsRepo } from '@server/modules/platform/testing'
 import { describe, expect, it, vi } from 'vitest'
 import type { ConnectorRecord } from '../ports'
@@ -111,7 +110,6 @@ describe('music profiles', () => {
         displayName: 'Household VIP',
         avatarUrl: null,
         indexOrigin: 'https://index.test',
-        credentialsEncrypted: await encryptConnectorPayload(secret, ['MUSIC_U=household']),
         status: 'connected',
         enabled: true,
         priority: 1,
