@@ -73,7 +73,7 @@ export async function startSongFromSources(
   for (const source of sources) {
     const platform = source.platform.id
     const answer = confirmed?.[platform]
-    if (original && answer?.state !== 'checked') {
+    if (answer?.state === 'pending' || (original && answer?.state !== 'checked')) {
       waitSeconds = Math.max(waitSeconds, answer?.retryAfterSeconds ?? DEFAULT_METADATA_RETRY_AFTER_SECONDS)
     }
     for (const trackId of candidatesOf(song, answer)) {

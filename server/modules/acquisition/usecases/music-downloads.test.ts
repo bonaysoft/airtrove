@@ -242,6 +242,26 @@ describe('searching for a song in music sources [spec: music/get/song-from-sourc
     await expect(search.start(true)).rejects.toMatchObject({ name: 'MetadataPendingError', retryAfterSeconds: 47 })
   })
 
+  it('waits for a source AirMeta is still checking when a song is requested from the catalog', async () => {
+    const search = await sourceSearch(vi.fn(), song, true)
+    search.forSong.mockResolvedValueOnce({
+      netease: { state: 'pending', trackIds: [], retryAfterSeconds: 120 },
+      qq: { state: 'unavailable', trackIds: [] },
+    })
+
+    await expect(search.start()).rejects.toMatchObject({ name: 'MetadataPendingError', retryAfterSeconds: 120 })
+  })
+
+  it('settles a catalog song no source holds once AirMeta has checked them all', async () => {
+    const search = await sourceSearch(vi.fn(), song, true)
+    search.forSong.mockResolvedValueOnce({
+      netease: { state: 'checked', trackIds: [] },
+      qq: { state: 'unavailable', trackIds: [] },
+    })
+
+    await expect(search.start()).resolves.toBeNull()
+  })
+
   it('propagates an unexpected download failure', async () => {
     const failure = new Error('Download store unavailable.')
     const search = await sourceSearch(vi.fn().mockRejectedValue(failure))
