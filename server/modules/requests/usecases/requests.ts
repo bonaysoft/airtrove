@@ -1,6 +1,13 @@
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
-import { ResourceNotFoundError } from '@server/kernel/errors'
+import {
+  MetadataBusyError,
+  MetadataPendingError,
+  ResourceNotFoundError,
+  UpstreamNotFoundError,
+} from '@server/kernel/errors'
+import type { CatalogKey } from '@server/modules/library'
 import { defineEvent } from '@server/modules/platform'
+import { saveLibraryState } from '@server/modules/shelf'
 import { bookAuthorIdFromKey } from '@shared/book-address'
 import { getMediaKeyLibraryKind, musicRequestTarget } from '@shared/media-key'
 import { releaseCoversSeason } from '@shared/release-season'
@@ -15,8 +22,8 @@ import {
   RequestSeasonMismatchError,
   RequestStateConflictError,
 } from '../errors'
-import { requestKindOf } from '../items'
-import type { RequestActor, RequestRecord } from '../ports'
+import { bookFormatOf, requestKindOf, workKeyOf } from '../items'
+import type { RequestActor, RequestAsked, RequestRecord } from '../ports'
 import type { Deps } from './deps'
 import { type RequestTarget, requestedItem } from './kinds'
 import { notifyRequest } from './notifications'
@@ -49,6 +56,7 @@ export async function createRequest(
   actor: RequestActor,
   input: CreateRequestInput,
   now = Date.now(),
+  options: { marks?: boolean } = {},
 ): Promise<RequestRecord> {
   if (!input.sourceTrackId) requestKind(input.mediaKey)
   const named = requestedItem(deps.mediaKinds.request, input)
@@ -57,46 +65,163 @@ export async function createRequest(
   if (!kind) throw new RequestItemInvalidError('This item cannot be requested.')
   const policy = actor.isAdmin ? null : await deps.userSettings.get(actor.userId, 'request_policy')
   if (policy) await assertWithinQuota(deps, actor.userId, kind, policy.weeklyQuotas[kind], now)
-  if (musicRequestTarget(input.mediaKey) === 'song') {
-    const equivalent = (await deps.libraryCatalog.itemIdsOf([input.mediaKey])).get(input.mediaKey) ?? []
-    for (const itemId of equivalent) {
-      const open = await deps.requestsRepo.findOpen(itemId)
-      if (open) throw new RequestAlreadyOpenError('This item has already been requested.', open.id)
-    }
-  }
-  const itemId = await named.kind.describeRequested(deps, input)
-  const approved = actor.isAdmin || Boolean(policy?.autoApprove)
+  await refuseOpenRequest(deps, input.mediaKey, named.key)
+  const asked = askedOf(input.mediaKey, named.key)
   const created = await deps.requestsRepo.create({
     id: generateUuidV7(),
     requestedByUserId: actor.userId,
-    itemId,
+    asked,
     createdAt: now,
-    status: approved ? 'approved' : 'pending',
+    status: actor.isAdmin || policy?.autoApprove ? 'approved' : 'pending',
     subscriptionId: input.subscriptionId ?? null,
     ...(input.sourceTrackId ? { sourceTrackId: input.sourceTrackId } : {}),
   })
   if (!created) {
-    const open = await deps.requestsRepo.findOpen(itemId)
+    const open = await deps.requestsRepo.findOpenAsked(asked.workKey)
     throw new RequestAlreadyOpenError('This item has already been requested.', open?.id ?? null)
   }
-  if (created.status === 'pending') await notifyRequest(deps, 'request-pending', created)
-  else if (deps.requestFulfilmentQueue) {
-    try {
-      await deps.requestFulfilmentQueue.enqueue({
-        requestId: created.id,
-        ...(input.sourceTrackId ? { directSong: true } : {}),
-      })
-    } catch (error) {
-      console.error(
-        JSON.stringify({
-          event: 'request.fulfilment.enqueue_failed',
-          requestId: created.id,
-          errorClass: error instanceof Error ? error.name : 'UnknownError',
-        }),
-      )
-    }
-  }
+  await enqueueRequest(deps, { requestId: created.id, directSong: Boolean(input.sourceTrackId), marks: options.marks })
   return created
+}
+
+async function refuseOpenRequest(deps: Deps, mediaKey: string, key: CatalogKey): Promise<void> {
+  const held = await deps.libraryCatalog.find(key)
+  const equivalent =
+    musicRequestTarget(mediaKey) === 'song'
+      ? ((await deps.libraryCatalog.itemIdsOf([mediaKey])).get(mediaKey) ?? [])
+      : []
+  for (const itemId of new Set([...(held ? [held] : []), ...equivalent])) {
+    const open = await deps.requestsRepo.findOpen(itemId)
+    if (open) throw new RequestAlreadyOpenError('This item has already been requested.', open.id)
+  }
+}
+
+function askedOf(mediaKey: string, key: CatalogKey): RequestAsked {
+  return {
+    workKey: workKeyOf(key),
+    mediaKey,
+    seasonNumber: key.type === 'Season' ? key.seasonNumber : null,
+    bookFormat: bookFormatOf(key.type),
+  }
+}
+
+async function enqueueRequest(
+  deps: Deps,
+  { requestId, directSong, marks }: { requestId: string; directSong: boolean; marks?: boolean },
+  delaySeconds?: number,
+) {
+  if (!deps.requestFulfilmentQueue) return
+  try {
+    const message = {
+      requestId,
+      ...(directSong ? { directSong: true as const } : {}),
+      ...(marks ? { marks: true as const } : {}),
+    }
+    await (delaySeconds === undefined
+      ? deps.requestFulfilmentQueue.enqueue(message)
+      : deps.requestFulfilmentQueue.enqueue(message, delaySeconds))
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: 'request.fulfilment.enqueue_failed',
+        requestId,
+        errorClass: error instanceof Error ? error.name : 'UnknownError',
+      }),
+    )
+  }
+}
+
+const DESCRIBE_RETRY_MS = 30 * 60 * 1000
+
+export async function describeRequest(
+  deps: Deps,
+  request: RequestRecord,
+  now = Date.now(),
+  options: { marks?: boolean } = {},
+): Promise<RequestRecord | null> {
+  const { asked } = request
+  if (!asked) return request
+  const target: RequestTarget = {
+    mediaKey: asked.mediaKey,
+    ...(asked.seasonNumber !== null ? { seasonNumber: asked.seasonNumber } : {}),
+    ...(asked.bookFormat === 'audiobook' ? { bookFormat: asked.bookFormat } : {}),
+    ...(request.sourceTrackId ? { sourceTrackId: request.sourceTrackId } : {}),
+  }
+  const named = requestedItem(deps.mediaKinds.request, target)
+  let itemId: string
+  try {
+    if (!named) throw new RequestItemInvalidError('This item cannot be requested.')
+    itemId = await named.kind.describeRequested(deps, target)
+  } catch (error) {
+    const refusal = refusalOf(error)
+    if (refusal) {
+      await deps.requestsRepo.transition(
+        request.id,
+        request.status,
+        { status: 'rejected', rejectionReason: refusal },
+        now,
+      )
+      return null
+    }
+    const busy = error instanceof MetadataBusyError || error instanceof MetadataPendingError
+    const retryMs = busy ? error.retryAfterSeconds * 1000 : DESCRIBE_RETRY_MS
+    console.warn(
+      JSON.stringify({
+        event: 'request.describe.deferred',
+        requestId: request.id,
+        errorClass: error instanceof Error ? error.name : 'UnknownError',
+        message: error instanceof Error ? error.message : String(error),
+      }),
+    )
+    await deps.requestsRepo.setFulfilment(
+      request.id,
+      {
+        fulfilment: request.fulfilment,
+        fulfilmentMessage: request.fulfilmentMessage,
+        lastSearchedAt: request.lastSearchedAt,
+        nextSearchAt: now + retryMs,
+      },
+      now,
+    )
+    if (busy) {
+      const message = { requestId: request.id, directSong: Boolean(request.sourceTrackId), marks: options.marks }
+      await enqueueRequest(deps, message, error.retryAfterSeconds)
+    }
+    return null
+  }
+  if (!(await deps.requestsRepo.describe(request.id, itemId, now, request.status === 'approved' ? now : null))) {
+    return null
+  }
+  const described = await deps.requestsRepo.get(request.id)
+  if (!described) return null
+  if (options.marks) await markRequested(deps, described)
+  if (described.status === 'pending') await notifyRequest(deps, 'request-pending', described)
+  return described
+}
+
+function refusalOf(error: unknown): string | null {
+  if (error instanceof RequestItemInvalidError) return error.message
+  const status = error instanceof Error && 'status' in error ? error.status : null
+  if (error instanceof ResourceNotFoundError || error instanceof UpstreamNotFoundError || status === 404) {
+    return 'The metadata service does not know this work.'
+  }
+  return null
+}
+
+async function markRequested(deps: Deps, request: RequestRecord): Promise<void> {
+  const kind = musicRequestTarget(request.mediaKey) ? 'music' : getMediaKeyLibraryKind(request.mediaKey)
+  if (!kind) return
+  try {
+    await saveLibraryState(deps, request.requestedByUserId, { mediaKey: request.mediaKey, kind })
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: 'request.mark.failed',
+        mediaKey: request.mediaKey,
+        message: error instanceof Error ? error.message : String(error),
+      }),
+    )
+  }
 }
 
 export async function getOwnRequestPolicy(deps: Deps, actor: RequestActor, now: number): Promise<OwnRequestPolicy> {

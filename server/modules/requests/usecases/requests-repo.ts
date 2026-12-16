@@ -1,27 +1,32 @@
 import type { CatalogItemView } from '@server/modules/library'
-import { bookFormatOf, releaseGrade, requestKindOf } from '../items'
-import type { RequestItems, RequestRecord, RequestRow, RequestRows, RequestsRepo } from '../ports'
+import { bookFormatOf, releaseGrade, requestKindOf, workTypeOf } from '../items'
+import type { RequestAsked, RequestItems, RequestRecord, RequestRow, RequestRows, RequestsRepo } from '../ports'
 
 export function createRequestsRepo(rows: RequestRows, items: RequestItems): RequestsRepo {
   const withItems = async (found: readonly RequestRow[]): Promise<RequestRecord[]> => {
-    const views = await items.views(found.map((row) => row.itemId))
+    const views = await items.views(found.flatMap((row) => (row.itemId ? [row.itemId] : [])))
     return found.flatMap((row) => {
-      const record = toRecord(row, views.get(row.itemId))
+      const record = row.itemId ? toRecord(row, views.get(row.itemId)) : row.asked && askedRecord(row, row.asked)
       return record ? [record] : []
     })
   }
   const one = async (row: RequestRow | null) => (row ? ((await withItems([row]))[0] ?? null) : null)
-  const itemIdsOf = async (mediaKeys: readonly string[]) => [...(await items.itemIdsOf(mediaKeys)).values()].flat()
+  const worksOf = async (mediaKeys: readonly string[]) => ({
+    itemIds: [...(await items.itemIdsOf(mediaKeys)).values()].flat(),
+    mediaKeys,
+  })
 
   return {
     create: async (input) => one(await rows.create(input)),
     get: async (id) => one(await rows.get(id)),
     findOpen: async (itemId) => one(await rows.findOpen(itemId)),
+    findOpenAsked: async (workKey) => one(await rows.findOpenAsked(workKey)),
+    describe: (id, itemId, now, nextSearchAt) => rows.describe(id, itemId, now, nextSearchAt),
     async completedForItem(itemId) {
       const completed = await rows.completedForItem(itemId)
       const removed = (await items.views([itemId])).get(itemId)
       if (removed?.type === 'AudioBook' && removed.mediaKey) {
-        for (const id of await itemIdsOf([removed.mediaKey])) {
+        for (const id of [...(await items.itemIdsOf([removed.mediaKey])).values()].flat()) {
           if (id !== itemId) completed.push(...(await rows.completedForItem(id)))
         }
       }
@@ -40,30 +45,49 @@ export function createRequestsRepo(rows: RequestRows, items: RequestItems): Requ
       rows.adoptForSubscription(subscriptionId, requestIds, now),
     listDue: async (now, limit) => withItems(await rows.listDue(now, limit)),
     async listForRequester(requestedByUserId, mediaKeys, options) {
-      const ids = await itemIdsOf(mediaKeys)
-      return ids.length > 0 ? withItems(await rows.listForRequester(requestedByUserId, ids, options)) : []
+      if (mediaKeys.length === 0) return []
+      return withItems(await rows.listForRequester(requestedByUserId, await worksOf(mediaKeys), options))
     },
     async listForItems(viewerUserId, mediaKeys) {
-      const ids = await itemIdsOf(mediaKeys)
-      return ids.length > 0 ? withItems(await rows.listForItems(viewerUserId, ids)) : []
+      if (mediaKeys.length === 0) return []
+      return withItems(await rows.listForItems(viewerUserId, await worksOf(mediaKeys)))
     },
     async listOpenOfTypes(types) {
-      return (await withItems(await rows.listOpen())).filter((request) => types.includes(request.itemType))
+      return (await withItems(await rows.listOpen())).filter(
+        (request) => request.itemId !== null && types.includes(request.itemType),
+      )
     },
     listByDownloads: async (downloadIds) => withItems(await rows.listByDownloads(downloadIds)),
     listWithdrawnStillFetched: (limit) => rows.listWithdrawnStillFetched(limit),
     async listMadeSince(requestedByUserId, since) {
       const made = await rows.listMadeSince(requestedByUserId, since)
-      const views = await items.views(made.map((request) => request.itemId))
+      const views = await items.views(made.flatMap((request) => (request.itemId ? [request.itemId] : [])))
       return made.flatMap((request) => {
-        const view = views.get(request.itemId)
-        const kind = view ? requestKindOf(view.type) : null
+        const type = request.itemId ? views.get(request.itemId)?.type : request.workKey && workTypeOf(request.workKey)
+        const kind = type ? requestKindOf(type) : null
         return kind ? [{ kind, createdAt: request.createdAt }] : []
       })
     },
     countMadeSinceByUser: (since) => rows.countMadeSinceByUser(since),
     keptItems: (itemIds) => rows.keptItems(itemIds),
     withdraw: (id, requestedByUserId, now, statuses) => rows.withdraw(id, requestedByUserId, now, statuses),
+  }
+}
+
+function askedRecord(row: RequestRow, asked: RequestAsked): RequestRecord | null {
+  const itemType = workTypeOf(asked.workKey)
+  const kind = itemType ? requestKindOf(itemType) : null
+  if (!itemType || !kind) return null
+  return {
+    ...row,
+    itemType,
+    kind,
+    mediaKey: asked.mediaKey,
+    seasonNumber: asked.seasonNumber,
+    bookFormat: asked.bookFormat,
+    display: { title: '', year: null, imageUrl: null },
+    downloadId: null,
+    release: null,
   }
 }
 

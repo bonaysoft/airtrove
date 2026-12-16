@@ -1,8 +1,9 @@
+import type { Env } from '@server/env'
 import { MetadataBusyError } from '@server/kernel/errors'
 import { albumKey, artistKey, authorKey, bookKey, type CatalogKey, seriesKey } from '@server/modules/library'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
 import { createMemorySiteSettings } from '@server/modules/platform'
-import { requestedItem } from '@server/modules/requests'
+import { fulfilRequest, requestedItem } from '@server/modules/requests'
 import { createMemoryRequestsRepo } from '@server/modules/requests/testing'
 import { testMediaKinds } from '@server/test-support/media-kinds'
 import { plainlyRequested } from '@server/test-support/requested-items'
@@ -97,6 +98,9 @@ function memoryRequests() {
     async rows() {
       const found = await Promise.all([...repo.store.rows.keys()].map((id) => repo.get(id)))
       return found.filter((request) => request !== null)
+    },
+    async describe(deps: Deps) {
+      for (const request of await this.rows()) if (!request.itemId) await fulfilRequest(deps, {} as Env, request.id)
     },
     async create(input: {
       id: string
@@ -273,6 +277,7 @@ describe('an artist follow [spec: follows/artist-new-albums]', () => {
     await f.follow({ source: 'artist', action: 'request', scope: 'new' })
 
     await checkSubscriptions(f.deps, null, FOLLOWED + DAY)
+    await f.requests.describe(f.deps)
 
     const made = (await f.requests.rows()).filter((row) => row.requestedByUserId === 'alice')
     expect(made).toEqual([

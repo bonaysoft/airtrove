@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { albumAnswer, artistAnswer, identity, mb, songAnswer } from './airmeta-answers'
 import { fileObject } from './library-fixtures'
 import { connectNode } from './node-session'
+import { describeRequests } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
 
 const RESOURCE_REF_SECRET = 'fedcba9876543210fedcba9876543210'
@@ -245,6 +246,7 @@ async function archiveAlbum(
   })
   expect(asked.status).toBe(201)
   const request = (await asked.json()) as { id: string }
+  await describeRequests(testEnv)
   const { cookie } = instance.admin
   expect((await apiFetch(`/api/requests/${request.id}/approval`, { method: 'PUT', cookie })).status).toBe(200)
   const assigned = nextWsMessage(instance.ws)
@@ -387,7 +389,9 @@ describe('music library', { timeout: 30_000 }, () => {
       apiFetch('/api/requests', { method: 'POST', cookie, body: JSON.stringify({ mediaKey: key }) })
     const response = await ask(PARANOID_KEY)
     expect(response.status).toBe(201)
-    expect(await response.json()).toMatchObject({ mediaKey })
+    const { id } = (await response.json()) as { id: string }
+    await describeRequests(testEnv)
+    expect(await read(cookie, `/api/requests/${id}`)).toMatchObject({ mediaKey })
     expect((await ask(mediaKey)).status).toBe(409)
     const ids = await env.DB.prepare(
       'SELECT provider, external_id FROM jf_media_item_external_ids WHERE deleted_at IS NULL',
@@ -574,6 +578,7 @@ describe('music library', { timeout: 30_000 }, () => {
       body: JSON.stringify({ mediaKey: ALBUM_KEY }),
     })
     expect(asked.status).toBe(201)
+    await describeRequests(testEnv)
     expect(musicbrainzRequests).toEqual([`/api/music/albums/${ALBUM_ID}`])
     const states = await read<{ items: Array<{ mediaKey: string; savedAt: string | null }> }>(
       member.cookie,
@@ -582,7 +587,7 @@ describe('music library', { timeout: 30_000 }, () => {
     expect(states.items).toEqual([expect.objectContaining({ mediaKey: ALBUM_KEY, savedAt: expect.any(String) })])
   })
 
-  it('lets the member retry once the album has tracks [spec: music/get/album-request-retry]', async () => {
+  it('describes an album once its tracks can be read [spec: music/get/album-request-retry]', async () => {
     vi.stubGlobal(
       'fetch',
       vi
@@ -597,26 +602,22 @@ describe('music library', { timeout: 30_000 }, () => {
             degraded: true,
           }),
         )
-        .mockImplementationOnce(() => Response.json(composedAlbum)),
+        .mockImplementation(() => Response.json(composedAlbum)),
     )
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const member = await signIn('music-requester', 'user')
-    const submit = () =>
-      apiFetch('/api/requests', {
-        method: 'POST',
-        cookie: member.cookie,
-        body: JSON.stringify({ mediaKey: ALBUM_KEY }),
-      })
-
-    const response = await submit()
-
-    expect(response.status).toBe(503)
-    expect(response.headers.get('Retry-After')).toBe('60')
-    expect(await response.json()).toMatchObject({
-      type: 'https://app.test/problems/metadata-busy',
-      status: 503,
-      retryAfter: 60,
+    const response = await apiFetch('/api/requests', {
+      method: 'POST',
+      cookie: member.cookie,
+      body: JSON.stringify({ mediaKey: ALBUM_KEY }),
     })
-    expect((await submit()).status).toBe(201)
+    expect(response.status).toBe(201)
+    const { id } = (await response.json()) as { id: string }
+
+    await describeRequests(testEnv)
+    expect(await read(member.cookie, `/api/requests/${id}`)).toMatchObject({ title: '', status: 'pending' })
+    await describeRequests(testEnv)
+    expect(await read(member.cookie, `/api/requests/${id}`)).toMatchObject({ title: 'OK Computer', status: 'pending' })
   })
 
   it('files an album download under Music and lists it by album, artist and song [spec: music/library/artist-shows-their-photo]', async () => {

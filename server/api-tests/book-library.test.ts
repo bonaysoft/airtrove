@@ -10,6 +10,7 @@ import type { RequestSummary } from '@shared/types/requests'
 import type { BookAnnotation } from '@shared/types/shelf'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectNode } from './node-session'
+import { describeRequests } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
 
 const CREDENTIALS_SECRET = '0123456789abcdef0123456789abcdef'
@@ -522,7 +523,9 @@ describe('book library', { timeout: 30_000 }, () => {
       apiFetch('/api/requests', { method: 'POST', cookie, body: JSON.stringify({ mediaKey: key }) })
     const response = await ask(BOOK_KEY)
     expect(response.status).toBe(201)
-    expect(await response.json()).toMatchObject({ mediaKey })
+    const { id } = (await response.json()) as { id: string }
+    await describeRequests(testEnv)
+    expect(await read(cookie, `/api/requests/${id}`)).toMatchObject({ mediaKey })
     expect((await ask(mediaKey)).status).toBe(409)
   })
 

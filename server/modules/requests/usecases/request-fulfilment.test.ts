@@ -221,6 +221,7 @@ function createDeps(
       requestedByUserId: spec.requestedByUserId,
       requesterName: spec.requestedByUserId,
       itemId,
+      asked: null,
       status: spec.status,
       rejectionReason: null,
       subscriptionId: null,

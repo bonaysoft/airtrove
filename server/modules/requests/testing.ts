@@ -33,11 +33,13 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
   }
   const live = () => [...rows.values()].filter((row) => row.deletedAt === null)
   const keyed = (row: StoredRow) => {
-    const item = items?.get(row.itemId)
+    const item = row.itemId ? items?.get(row.itemId) : undefined
     if (!item) return false
     const top = item.type === 'Season' && item.parentId ? (items?.get(item.parentId) ?? item) : item
     return requestKindOf(item.type) !== null && mediaKeyOfIds(top.type, top.ids) !== null
   }
+  const ofWorks = (row: StoredRow, works: { itemIds: readonly string[]; mediaKeys: readonly string[] }) =>
+    row.itemId ? works.itemIds.includes(row.itemId) : Boolean(row.asked && works.mediaKeys.includes(row.asked.mediaKey))
   const isOpen = (row: StoredRow) => row.status === 'pending' || row.status === 'approved'
   const newestFirst = (a: RequestRow, b: RequestRow) => b.createdAt - a.createdAt || b.id.localeCompare(a.id)
 
@@ -59,17 +61,20 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
         createdAt: order,
       })
     },
-    async create(input) {
-      if (live().some((row) => row.itemId === input.itemId && isOpen(row))) return null
+    async create({ asked, itemId, ...input }) {
+      if (itemId && live().some((row) => row.itemId === itemId && isOpen(row))) return null
+      if (asked && live().some((row) => !row.itemId && row.asked?.workKey === asked.workKey && isOpen(row))) return null
       const row: StoredRow = {
         ...input,
+        itemId: itemId ?? null,
+        asked: asked ?? null,
         requesterName: input.requestedByUserId,
         rejectionReason: null,
         fulfilment: null,
         fulfilmentMessage: null,
         fulfilmentDetail: null,
         lastSearchedAt: null,
-        nextSearchAt: input.status === 'approved' ? input.createdAt : null,
+        nextSearchAt: input.status === 'approved' || asked ? input.createdAt : null,
         nextAirDate: null,
         updatedAt: input.createdAt,
         deletedAt: null,
@@ -84,6 +89,22 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
     async findOpen(itemId) {
       const row = live().find((candidate) => candidate.itemId === itemId && isOpen(candidate))
       return row ? toRow(row) : null
+    },
+    async findOpenAsked(workKey) {
+      const row = live().find(
+        (candidate) => !candidate.itemId && candidate.asked?.workKey === workKey && isOpen(candidate),
+      )
+      return row ? toRow(row) : null
+    },
+    async describe(id, itemId, now, nextSearchAt) {
+      const row = rows.get(id)
+      if (!row || row.deletedAt !== null || row.itemId) return false
+      if (isOpen(row) && live().some((other) => other.itemId === itemId && isOpen(other))) {
+        Object.assign(row, { deletedAt: now, updatedAt: now })
+        return false
+      }
+      Object.assign(row, { itemId, nextSearchAt, updatedAt: now })
+      return true
     },
     async completedForItem(itemId) {
       const item = items?.get(itemId)
@@ -152,24 +173,27 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
     },
     async listDue(now, limit) {
       return live()
-        .filter(keyed)
-        .filter((row) => (row.status === 'approved' || row.status === 'completed') && row.nextSearchAt !== null)
+        .filter(
+          (row) =>
+            (keyed(row) && (row.status === 'approved' || row.status === 'completed')) || (!row.itemId && isOpen(row)),
+        )
+        .filter((row) => row.nextSearchAt !== null)
         .filter((row) => (row.nextSearchAt as number) <= now)
         .sort((a, b) => (a.nextSearchAt as number) - (b.nextSearchAt as number))
         .slice(0, limit)
         .map(toRow)
     },
-    async listForRequester(requestedByUserId, itemIds, options = {}) {
+    async listForRequester(requestedByUserId, works, options = {}) {
       return [...rows.values()]
         .filter((row) => options.includeWithdrawn || row.deletedAt === null)
-        .filter((row) => row.requestedByUserId === requestedByUserId && itemIds.includes(row.itemId))
+        .filter((row) => row.requestedByUserId === requestedByUserId && ofWorks(row, works))
         .map(toRow)
         .sort(newestFirst)
     },
-    async listForItems(viewerUserId, itemIds) {
+    async listForItems(viewerUserId, works) {
       const closed = (row: RequestRow) => (row.status === 'pending' || row.status === 'approved' ? 0 : 1)
       return live()
-        .filter((row) => itemIds.includes(row.itemId) && (isOpen(row) || row.requestedByUserId === viewerUserId))
+        .filter((row) => ofWorks(row, works) && (isOpen(row) || row.requestedByUserId === viewerUserId))
         .map(toRow)
         .sort((a, b) => closed(a) - closed(b) || newestFirst(a, b))
     },
@@ -192,7 +216,7 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
         .filter(
           (row) => row.requestedByUserId === requestedByUserId && row.createdAt >= since && row.status !== 'rejected',
         )
-        .map((row) => ({ itemId: row.itemId, createdAt: row.createdAt }))
+        .map((row) => ({ itemId: row.itemId, workKey: row.asked?.workKey ?? null, createdAt: row.createdAt }))
     },
     async countMadeSinceByUser(since) {
       const counts = new Map<string, number>()
@@ -201,7 +225,7 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
       return counts
     },
     async keptItems(itemIds) {
-      const named = new Set([...rows.values()].map((row) => row.itemId))
+      const named = new Set([...rows.values()].flatMap((row) => (row.itemId ? [row.itemId] : [])))
       return new Set(itemIds.filter((itemId) => named.has(itemId)))
     },
     async withdraw(id, requestedByUserId, now, statuses = ['pending']) {

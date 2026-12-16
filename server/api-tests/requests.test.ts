@@ -10,7 +10,7 @@ import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { markTitle, testLibrary } from './library-fixtures'
 import { connectNode } from './node-session'
-import { insertRequest, requestedItemId } from './request-rows'
+import { describeRequests, insertRequest, requestedItemId } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
 import { addTmdbSource } from './tmdb-source'
 import { authorizeZpanStorage, createMockZpanOAuth } from './zpan-oauth'
@@ -195,12 +195,14 @@ describe('requests API', () => {
     expect(body).toMatchObject({
       status: 'pending',
       kind: 'movie',
-      title: 'Film 9001',
       requester: { id: alice.userId, name: 'Alice' },
     })
+    await describeRequests(testEnv)
 
     const mine = await api('/api/requests', alice)
-    expect(((await mine.json()) as { items: RequestBody[] }).items.map((item) => item.status)).toEqual(['pending'])
+    expect(((await mine.json()) as { items: RequestBody[] }).items.map((item) => [item.title, item.status])).toEqual([
+      ['Film 9001', 'pending'],
+    ])
 
     const duplicate = await request(alice, { mediaKey: 'tmdb:movie:9001' })
     expect(duplicate.status).toBe(409)
@@ -212,6 +214,46 @@ describe('requests API', () => {
     expect((await api(`/api/requests/${body.id}`, bob, { method: 'DELETE' })).status).toBe(404)
     expect((await api(`/api/requests/${body.id}`, alice, { method: 'DELETE' })).status).toBe(204)
     expect((await request(alice, { mediaKey: 'tmdb:movie:9001' })).status).toBe(201)
+  })
+
+  it('records a request at once and describes its work afterwards [spec: requests/reads-work-once]', async () => {
+    const answer = upstream()
+    const filmReads: string[] = []
+    let busy = true
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input))
+      if (url.hostname === 'api.themoviedb.org' && /^\/3\/movie\/\d+$/.test(url.pathname)) {
+        filmReads.push(url.pathname)
+        if (busy) return new Response(null, { status: 429, headers: { 'Retry-After': '120' } })
+      }
+      return answer(input, init)
+    })
+
+    const created = await request(alice, { mediaKey: 'tmdb:movie:9030' })
+    expect(created.status).toBe(201)
+    const { id } = (await created.json()) as RequestBody
+    expect(filmReads).toEqual([])
+
+    const again = await request(bob, { mediaKey: 'tmdb:movie:9030' })
+    expect(again.status).toBe(409)
+    expect(await again.json()).toMatchObject({ openRequestId: id })
+    const shown = (await (await api('/api/availability?mediaKeys=tmdb:movie:9030', bob)).json()) as {
+      items: Array<{ state: string }>
+    }
+    expect(shown.items[0]).toMatchObject({ state: 'requested' })
+
+    const before = Date.now()
+    await describeRequests(testEnv)
+    expect(filmReads).toEqual(['/3/movie/9030'])
+    const waiting = (await (await api(`/api/requests/${id}`, alice)).json()) as { nextSearchAt: string | null }
+    expect(Date.parse(waiting.nextSearchAt ?? '')).toBeGreaterThanOrEqual(before + 120_000)
+
+    busy = false
+    await describeRequests(testEnv)
+    expect(await (await api(`/api/requests/${id}`, alice)).json()).toMatchObject({
+      title: 'Film 9030',
+      status: 'pending',
+    })
   })
 
   it('a work has one open request, which every member sees where it stands', async () => {
@@ -247,6 +289,7 @@ describe('requests API', () => {
     expect((await request(alice, { mediaKey: 'tmdb:movie:9011' })).status).toBe(201)
     expect((await request(alice, { mediaKey: 'tmdb:tv:9011', seasonNumber: 1 })).status).toBe(201)
     expect((await request(alice, { mediaKey: 'tmdb:movie:9012' })).status).toBe(201)
+    await describeRequests(testEnv)
 
     const states = (await (await api('/api/library/states', alice)).json()) as {
       items: Array<{ mediaKey: string; savedAt: string | null; watchedAt: string | null }>
@@ -397,6 +440,7 @@ describe('requests API', () => {
   it('users see only their own requests and administrators see all', async () => {
     await request(alice, { mediaKey: 'tmdb:movie:9002' })
     await request(bob, { mediaKey: 'tmdb:movie:9003' })
+    await describeRequests(testEnv)
 
     const forAlice = (await (await api('/api/requests', alice)).json()) as { items: RequestBody[] }
     expect(forAlice.items.map((item) => item.requester.name)).toEqual(['Alice'])
@@ -412,6 +456,7 @@ describe('requests API', () => {
 
   it('lists requests when one names an item the catalog cannot name yet, leaving it out', async () => {
     const valid = (await (await request(alice, { mediaKey: 'tmdb:movie:9006' })).json()) as RequestBody
+    await describeRequests(testEnv)
     const [legacyItemId] = await testLibrary().libraryCatalog.describe({
       collection: 'books',
       items: [{ key: { type: 'Book', provider: 'douban-book', externalId: '35947257' }, card: { title: '乡村教师' } }],
@@ -438,6 +483,7 @@ describe('requests API', () => {
   it('administrators approve and reject; the requester sees the reason', async () => {
     const toApprove = (await (await request(alice, { mediaKey: 'tmdb:movie:9004' })).json()) as RequestBody
     const toReject = (await (await request(alice, { mediaKey: 'tmdb:movie:9005' })).json()) as RequestBody
+    await describeRequests(testEnv)
     const before = await pendingCount(admin)
 
     expect((await api(`/api/requests/${toApprove.id}/approval`, alice, { method: 'PUT' })).status).toBe(403)
@@ -840,10 +886,10 @@ describe('requests API', () => {
     agent.close(1000, 'done')
   })
 
-  it('reports upstream metadata read failures as unavailable instead of 500 when requesting or following [spec: requests/metadata-unavailable]', async () => {
+  it('reports upstream metadata read failures as unavailable instead of 500 when following [spec: requests/metadata-unavailable]', async () => {
     const airmeta = 'https://airmeta-down.app.test'
     const downEnv = { ...testEnv, AIRMETA_ORIGIN: airmeta, AIRMETA_LISTING_CACHE: 'off' }
-    let musicStatus = 502
+    const musicStatus = 502
     let bookStatus = 502
     vi.stubGlobal(
       'fetch',
@@ -864,33 +910,6 @@ describe('requests API', () => {
         return new Response(null, { status: 404 })
       }),
     )
-
-    const song = await api(
-      '/api/requests',
-      alice,
-      {
-        method: 'POST',
-        body: JSON.stringify({ mediaKey: 'airmeta:song:mb-11111111-1111-1111-1111-111111111111' }),
-      },
-      downEnv,
-    )
-    expect(song.status).toBe(502)
-    expect(await song.json()).toMatchObject({
-      type: expect.stringContaining('/problems/upstream-unavailable'),
-      detail: expect.stringContaining('try again'),
-    })
-
-    const book = await api(
-      '/api/requests',
-      alice,
-      { method: 'POST', body: JSON.stringify({ mediaKey: 'airmeta:book:ol-OL45804W' }) },
-      downEnv,
-    )
-    expect(book.status).toBe(502)
-    expect(await book.json()).toMatchObject({
-      type: expect.stringContaining('/problems/upstream-unavailable'),
-      detail: expect.stringContaining('try again'),
-    })
 
     const artist = await api(
       '/api/subscriptions/airmeta%3Aartist%3Amb-a74b1b7f-71a5-4011-9441-d0b5e4122711',
@@ -916,21 +935,7 @@ describe('requests API', () => {
       detail: expect.stringContaining('try again'),
     })
 
-    musicStatus = 404
     bookStatus = 404
-    expect(
-      (
-        await api(
-          '/api/requests',
-          alice,
-          {
-            method: 'POST',
-            body: JSON.stringify({ mediaKey: 'airmeta:song:mb-11111111-1111-1111-1111-111111111111' }),
-          },
-          downEnv,
-        )
-      ).status,
-    ).toBe(404)
     expect(
       (
         await api(

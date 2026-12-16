@@ -54,6 +54,7 @@ async function setup(failures = 0) {
     requestedByUserId: 'mum',
     requesterName: 'Mum',
     itemId,
+    asked: null,
     status: 'approved',
     rejectionReason: null,
     subscriptionId: null,

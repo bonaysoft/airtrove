@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b462abb6-925c-4efc-a322-f0d0d135efe4",
-  "prevId": "4f3a331b-5278-4927-8d28-66b50e6da7cc",
+  "id": "6f054f32-1247-4e22-ad03-d550edeae519",
+  "prevId": "82f258e0-e350-4a28-89bb-53e55b9c6692",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -5068,7 +5068,35 @@
           "name": "item_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "work_key": {
+          "name": "work_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "media_key": {
+          "name": "media_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "season_number": {
+          "name": "season_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "book_format": {
+          "name": "book_format",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "status": {
@@ -5179,6 +5207,14 @@
           "isUnique": true,
           "where": "\"requests\".\"status\" IN ('pending', 'approved') AND \"requests\".\"deleted_at\" IS NULL"
         },
+        "requests_undescribed_open_idx": {
+          "name": "requests_undescribed_open_idx",
+          "columns": [
+            "work_key"
+          ],
+          "isUnique": true,
+          "where": "\"requests\".\"item_id\" IS NULL AND \"requests\".\"status\" IN ('pending', 'approved') AND \"requests\".\"deleted_at\" IS NULL"
+        },
         "requests_subscription_idx": {
           "name": "requests_subscription_idx",
           "columns": [
@@ -5277,6 +5313,14 @@
         "requests_fulfilment_check": {
           "name": "requests_fulfilment_check",
           "value": "\"requests\".\"fulfilment\" IS NULL OR \"requests\".\"fulfilment\" IN ('waiting', 'failed')"
+        },
+        "requests_item_or_work_check": {
+          "name": "requests_item_or_work_check",
+          "value": "\"requests\".\"item_id\" IS NOT NULL OR (\"requests\".\"work_key\" IS NOT NULL AND \"requests\".\"media_key\" IS NOT NULL)"
+        },
+        "requests_book_format_check": {
+          "name": "requests_book_format_check",
+          "value": "\"requests\".\"book_format\" IS NULL OR \"requests\".\"book_format\" IN ('ebook', 'audiobook')"
         }
       }
     },

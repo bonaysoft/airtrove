@@ -26,6 +26,7 @@ export {
 export { changeRequestPolicy, type RequestPolicyPatch } from './usecases/request-policy'
 export {
   createRequest,
+  describeRequest,
   moveSongRequests,
   requestStage,
   requestWithdrawn,

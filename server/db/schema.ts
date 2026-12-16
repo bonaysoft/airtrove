@@ -16,6 +16,7 @@ import {
 import { HEALTH_STATUSES } from '@shared/types/common'
 import { APP_PASSWORD_KINDS } from '@shared/types/identity'
 import {
+  BOOK_FORMATS,
   LYRICS_SOURCES,
   STORAGE_SCAN_COLLECTION_TYPES,
   STORAGE_SCAN_FILE_REASONS,
@@ -745,9 +746,11 @@ export const requests = sqliteTable(
     requestedByUserId: text('requested_by_user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
-    itemId: text('item_id')
-      .notNull()
-      .references(() => jfMediaItems.id, { onDelete: 'cascade' }),
+    itemId: text('item_id').references(() => jfMediaItems.id, { onDelete: 'cascade' }),
+    workKey: text('work_key'),
+    mediaKey: text('media_key'),
+    seasonNumber: integer('season_number'),
+    bookFormat: text('book_format', { enum: BOOK_FORMATS }),
     status: text('status', { enum: REQUEST_STATUSES }).notNull(),
     rejectionReason: text('rejection_reason'),
     subscriptionId: text('subscription_id').references(() => subscriptions.id, { onDelete: 'set null' }),
@@ -769,9 +772,19 @@ export const requests = sqliteTable(
       'requests_fulfilment_check',
       sql`${table.fulfilment} IS NULL OR ${oneOf(table.fulfilment, REQUEST_FULFILMENT_STATES)}`,
     ),
+    check(
+      'requests_item_or_work_check',
+      sql`${table.itemId} IS NOT NULL OR (${table.workKey} IS NOT NULL AND ${table.mediaKey} IS NOT NULL)`,
+    ),
+    check('requests_book_format_check', sql`${table.bookFormat} IS NULL OR ${oneOf(table.bookFormat, BOOK_FORMATS)}`),
     uniqueIndex('requests_item_open_idx')
       .on(table.itemId)
       .where(sql`${table.status} IN ('pending', 'approved') AND ${table.deletedAt} IS NULL`),
+    uniqueIndex('requests_undescribed_open_idx')
+      .on(table.workKey)
+      .where(
+        sql`${table.itemId} IS NULL AND ${table.status} IN ('pending', 'approved') AND ${table.deletedAt} IS NULL`,
+      ),
     index('requests_subscription_idx').on(table.subscriptionId).where(sql`${table.subscriptionId} IS NOT NULL`),
     index('requests_requester_created_live_idx')
       .on(table.requestedByUserId, table.createdAt)

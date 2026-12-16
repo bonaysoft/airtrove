@@ -81,6 +81,7 @@ function request(overrides: Partial<RequestRecord> = {}): RequestRecord {
     requestedByUserId: 'member',
     requesterName: 'Member',
     itemId: 'item-603',
+    asked: null,
     itemType: 'Movie',
     kind: 'movie',
     mediaKey: 'tmdb:movie:603',

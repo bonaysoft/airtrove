@@ -130,6 +130,7 @@ function request(overrides: Partial<RequestRecord> = {}): RequestRecord {
     requestedByUserId: 'alice',
     requesterName: 'Alice',
     itemId: 'item-1',
+    asked: null,
     itemType: 'Movie',
     kind: 'movie',
     mediaKey: 'tmdb:movie:1',

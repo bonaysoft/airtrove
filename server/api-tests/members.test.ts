@@ -6,6 +6,7 @@ import worker from '@server/worker'
 import type { MemberDetail, MemberSummary } from '@shared/types/views'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seedProLicense } from './pro-license'
+import { describeRequests } from './request-rows'
 import { SESSION_COOKIE } from './sessions'
 import { addTmdbSource } from './tmdb-source'
 
@@ -94,6 +95,7 @@ describe('members API', () => {
   it('lists members with their policy and this month, and only administrators may', async () => {
     const { admin, member, memberId } = await library()
     expect((await requestFilm(member, 9001)).status).toBe(201)
+    await describeRequests()
 
     const listed = await request('/api/members', { cookie: admin })
     expect(listed.status).toBe(200)
@@ -298,6 +300,7 @@ describe('members API', () => {
 
     const retry = await requestFilm(bob, 9010)
     expect(retry.status).toBe(201)
+    await describeRequests()
     const adminList = (await (await request('/api/requests', { cookie: admin })).json()) as {
       items: Array<{ requester: { name: string }; mediaKey: string }>
     }

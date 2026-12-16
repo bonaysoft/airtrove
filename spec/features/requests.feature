@@ -28,11 +28,14 @@ Feature: Requests
     And nothing is marked on another member's list
 
   @requests/reads-work-once @api
-  Scenario: Requesting a work the library does not hold reads its details once
-    Given a member requests an album the library does not hold yet
+  Scenario: A request is recorded at once, and its work is described afterwards from one read of its details
+    Given a member requests a work the library does not hold yet
     When the request is made
-    Then the album's details are read from the metadata service once
-    And the album is marked on their list without being read again
+    Then it is answered without waiting for the metadata service
+    And the work's details are then read once in the background, after which the request names it, the work is marked on the member's list without being read again, and the request waits for approval or looks for a release as before
+    And while the work is being described, asking for it again is refused as already open, and the work shows as requested
+    And when the metadata service is busy or cannot read the work, describing it is tried again later
+    And a request for a work the metadata service does not know is refused, with that reason
 
   @requests/unidentified-item @unit
   Scenario: Requests for works the catalog cannot name yet are left out of My requests
@@ -215,7 +218,7 @@ Feature: Requests
     And season 3 shows its own state rather than season 1's waiting status, while season 1 shows waiting for approval
 
   @requests/metadata-unavailable @api
-  Scenario: Requesting or following a work whose details cannot be read tells the member to try again
-    Given the metadata service cannot read a song's, album's, book's, artist's or author's details right now
-    When a member requests that work or follows that artist or author
+  Scenario: Following an artist or author whose details cannot be read tells the member to try again
+    Given the metadata service cannot read an artist's or author's details right now
+    When a member follows that artist or author
     Then they are told details could not be read and to try again shortly

@@ -87,6 +87,17 @@ export function createRequestRows(db: Db): RequestRows {
 
   const open = inArray(requests.status, ['pending', 'approved'])
 
+  async function ofWorks(
+    works: { itemIds: readonly string[]; mediaKeys: readonly string[] },
+    where: (work: SQL) => SQL | undefined,
+  ): Promise<RequestRow[]> {
+    const described = await chunked(works.itemIds, (chunk) => where(inArray(requests.itemId, chunk)))
+    const asked = await chunked(works.mediaKeys, (chunk) =>
+      where(and(isNull(requests.itemId), inArray(requests.mediaKey, chunk)) as SQL),
+    )
+    return [...described, ...asked]
+  }
+
   return {
     async create(input) {
       const rows = await db
@@ -94,13 +105,17 @@ export function createRequestRows(db: Db): RequestRows {
         .values({
           id: input.id,
           requestedByUserId: input.requestedByUserId,
-          itemId: input.itemId,
+          itemId: input.itemId ?? null,
+          workKey: input.asked?.workKey ?? null,
+          mediaKey: input.asked?.mediaKey ?? null,
+          seasonNumber: input.asked?.seasonNumber ?? null,
+          bookFormat: input.asked?.bookFormat ?? null,
           status: input.status,
           subscriptionId: input.subscriptionId,
           sourceTrackId: input.sourceTrackId,
           createdAt: input.createdAt,
           updatedAt: input.createdAt,
-          nextSearchAt: input.status === 'approved' ? input.createdAt : null,
+          nextSearchAt: input.status === 'approved' || input.asked ? input.createdAt : null,
         })
         .onConflictDoNothing()
         .returning({ id: requests.id })
@@ -114,6 +129,29 @@ export function createRequestRows(db: Db): RequestRows {
         .where(and(eq(requests.itemId, itemId), open, isNull(requests.deletedAt)))
         .limit(1)
       return rows[0] ? toRow(rows[0]) : null
+    },
+
+    async findOpenAsked(workKey) {
+      const rows = await select()
+        .where(and(eq(requests.workKey, workKey), isNull(requests.itemId), open, isNull(requests.deletedAt)))
+        .limit(1)
+      return rows[0] ? toRow(rows[0]) : null
+    },
+
+    async describe(id, itemId, now, nextSearchAt) {
+      const live = and(eq(requests.id, id), isNull(requests.itemId), isNull(requests.deletedAt))
+      try {
+        const rows = await db
+          .update(requests)
+          .set({ itemId, nextSearchAt, updatedAt: now })
+          .where(live)
+          .returning({ id: requests.id })
+        return rows.length === 1
+      } catch (error) {
+        if (!isUniqueViolation(error)) throw error
+        await db.update(requests).set({ deletedAt: now, updatedAt: now }).where(live)
+        return false
+      }
     },
 
     async completedForItem(itemId) {
@@ -263,8 +301,10 @@ export function createRequestRows(db: Db): RequestRows {
         .where(
           and(
             isNull(requests.deletedAt),
-            hasKeyedItem,
-            inArray(requests.status, ['approved', 'completed']),
+            or(
+              and(hasKeyedItem, inArray(requests.status, ['approved', 'completed'])),
+              and(isNull(requests.itemId), open),
+            ),
             isNotNull(requests.nextSearchAt),
             lte(requests.nextSearchAt, now),
           ),
@@ -274,24 +314,20 @@ export function createRequestRows(db: Db): RequestRows {
       return rows.map(toRow)
     },
 
-    async listForRequester(requestedByUserId, itemIds, options = {}) {
-      const found = await chunked(itemIds, (chunk) =>
+    async listForRequester(requestedByUserId, works, options = {}) {
+      const found = await ofWorks(works, (work) =>
         and(
           eq(requests.requestedByUserId, requestedByUserId),
-          inArray(requests.itemId, chunk),
+          work,
           options.includeWithdrawn ? undefined : isNull(requests.deletedAt),
         ),
       )
       return found.sort(newestFirst)
     },
 
-    async listForItems(viewerUserId, itemIds) {
-      const found = await chunked(itemIds, (chunk) =>
-        and(
-          inArray(requests.itemId, chunk),
-          isNull(requests.deletedAt),
-          or(open, eq(requests.requestedByUserId, viewerUserId)),
-        ),
+    async listForItems(viewerUserId, works) {
+      const found = await ofWorks(works, (work) =>
+        and(work, isNull(requests.deletedAt), or(open, eq(requests.requestedByUserId, viewerUserId))),
       )
       const closed = (request: RequestRow) => (request.status === 'pending' || request.status === 'approved' ? 0 : 1)
       return found.sort((a, b) => closed(a) - closed(b) || newestFirst(a, b))
@@ -330,7 +366,7 @@ export function createRequestRows(db: Db): RequestRows {
 
     async listMadeSince(requestedByUserId, since) {
       return db
-        .select({ itemId: requests.itemId, createdAt: requests.createdAt })
+        .select({ itemId: requests.itemId, workKey: requests.workKey, createdAt: requests.createdAt })
         .from(requests)
         .where(
           and(
@@ -387,6 +423,13 @@ export function createRequestRows(db: Db): RequestRows {
   }
 }
 
+function isUniqueViolation(error: unknown): boolean {
+  for (let current: unknown = error; current instanceof Error; current = current.cause) {
+    if (current.message.includes('UNIQUE constraint failed')) return true
+  }
+  return false
+}
+
 function newestFirst(a: RequestRow, b: RequestRow): number {
   return b.createdAt - a.createdAt || b.id.localeCompare(a.id)
 }
@@ -411,6 +454,15 @@ function toRow(row: {
     requestedByUserId: request.requestedByUserId,
     requesterName: row.requesterName,
     itemId: request.itemId,
+    asked:
+      request.workKey && request.mediaKey
+        ? {
+            workKey: request.workKey,
+            mediaKey: request.mediaKey,
+            seasonNumber: request.seasonNumber,
+            bookFormat: request.bookFormat,
+          }
+        : null,
     status: request.status,
     rejectionReason: request.rejectionReason,
     download:

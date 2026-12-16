@@ -1,4 +1,4 @@
-import { ResourceNotFoundError } from '@server/kernel/errors'
+import { MetadataBusyError, ResourceNotFoundError } from '@server/kernel/errors'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
 import { createMemorySiteSettings } from '@server/modules/platform'
@@ -13,6 +13,7 @@ import {
   assertRequestFulfillable,
   cancelRequest,
   createRequest,
+  describeRequest,
   getOwnRequestPolicy,
   getRequest,
   listRequests,
@@ -33,6 +34,11 @@ import {
 const alice = { userId: 'alice', isAdmin: false }
 const bob = { userId: 'bob', isAdmin: false }
 const admin = { userId: 'admin', isAdmin: true }
+
+async function made(deps: Deps, ...args: Parameters<typeof createRequest> extends [Deps, ...infer R] ? R : never) {
+  const created = await createRequest(deps, ...args)
+  return (await describeRequest(deps, created)) ?? created
+}
 
 function createDeps() {
   const libraryCatalog = createMemoryLibraryCatalog()
@@ -70,7 +76,7 @@ describe('requests', () => {
     })
 
     await expect(requestPlaylist(deps, alice, list.id)).resolves.toEqual({ requested: 54, remaining: 0 })
-    const rows = (await deps.requestsRepo.list({ page: 1, pageSize: 54 })).items
+    const rows = await deps.requestsRepo.listDue(Number.MAX_SAFE_INTEGER, 54)
     expect(rows).toHaveLength(54)
     expect(enqueue).toHaveBeenCalledTimes(54)
     expect(enqueue.mock.calls.flat()).toEqual(
@@ -94,9 +100,9 @@ describe('requests', () => {
 
   it('refuses a second request for an AirMeta song already requested under its source catalog item', async () => {
     const { deps, libraryCatalog } = createDeps()
-    const source = await createRequest(deps, admin, { mediaKey: 'netease:track:501', sourceTrackId: 'track-501' })
+    const source = await made(deps, admin, { mediaKey: 'netease:track:501', sourceTrackId: 'track-501' })
     const mediaKey = 'airmeta:song:am-song'
-    vi.spyOn(libraryCatalog, 'itemIdsOf').mockResolvedValue(new Map([[mediaKey, [source.itemId]]]))
+    vi.spyOn(libraryCatalog, 'itemIdsOf').mockResolvedValue(new Map([[mediaKey, [source.itemId as string]]]))
     await expect(createRequest(deps, admin, { mediaKey })).rejects.toMatchObject({ openRequestId: source.id })
   })
 
@@ -180,7 +186,7 @@ describe('requests', () => {
 
   it('a user requests a film and sees it as pending; a second open request for it is refused [spec: requests/one-per-work]', async () => {
     const { deps } = createDeps()
-    const created = await createRequest(deps, alice, { mediaKey: 'tmdb:movie:438631' })
+    const created = await made(deps, alice, { mediaKey: 'tmdb:movie:438631' })
     expect(created).toMatchObject({
       requestedByUserId: 'alice',
       status: 'pending',
@@ -219,14 +225,14 @@ describe('requests', () => {
 
   it('asks for the item a work names: a season, an album, a song, a book whole or its audiobook', async () => {
     const { deps } = createDeps()
-    const season = await createRequest(deps, alice, { mediaKey: 'tmdb:tv:81723', seasonNumber: 3 })
+    const season = await made(deps, alice, { mediaKey: 'tmdb:tv:81723', seasonNumber: 3 })
     expect(season).toMatchObject({ itemType: 'Season', kind: 'tv', mediaKey: 'tmdb:tv:81723', seasonNumber: 3 })
-    const album = await createRequest(deps, alice, {
+    const album = await made(deps, alice, {
       mediaKey: 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433',
       subscriptionId: 'follow-1',
     })
     expect(album).toMatchObject({ itemType: 'MusicAlbum', kind: 'music', subscriptionId: 'follow-1' })
-    const song = await createRequest(deps, alice, {
+    const song = await made(deps, alice, {
       mediaKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111',
     })
     expect(song).toMatchObject({
@@ -235,9 +241,9 @@ describe('requests', () => {
       mediaKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111',
       subscriptionId: null,
     })
-    const book = await createRequest(deps, bob, { mediaKey: 'airmeta:book:ol-OL27448W' })
+    const book = await made(deps, bob, { mediaKey: 'airmeta:book:ol-OL27448W' })
     expect(book).toMatchObject({ itemType: 'Book', kind: 'book', bookFormat: null })
-    const audiobook = await createRequest(deps, bob, { mediaKey: 'airmeta:book:ol-OL27448W', bookFormat: 'audiobook' })
+    const audiobook = await made(deps, bob, { mediaKey: 'airmeta:book:ol-OL27448W', bookFormat: 'audiobook' })
     expect(audiobook).toMatchObject({
       itemType: 'AudioBook',
       kind: 'book',
@@ -262,8 +268,8 @@ describe('requests', () => {
 
   it('users see only their own requests and administrators see every request', async () => {
     const { deps } = createDeps()
-    const fromAlice = await createRequest(deps, alice, { mediaKey: 'tmdb:movie:1' })
-    const fromBob = await createRequest(deps, bob, { mediaKey: 'tmdb:movie:2' })
+    const fromAlice = await made(deps, alice, { mediaKey: 'tmdb:movie:1' })
+    const fromBob = await made(deps, bob, { mediaKey: 'tmdb:movie:2' })
 
     expect((await listRequests(deps, alice, { page: 1, pageSize: 20 })).items.map((item) => item.id)).toEqual([
       fromAlice.id,
@@ -474,5 +480,143 @@ describe('moveSongRequests [spec: music/playlists/one-song]', () => {
       ['platform', 'song', 8],
     ])
     expect(publish.mock.calls).toEqual([[{ name: 'request.withdrawn', payload: { requestId: 'r1' } }]])
+  })
+})
+
+describe('a request recorded before its work is described', () => {
+  it('is recorded without describing the work, and refuses a second request for it meanwhile', async () => {
+    const { deps } = createDeps()
+    const describe = vi.spyOn(deps.mediaKinds.video.request, 'describeRequested')
+    const enqueue = vi.fn<NonNullable<Deps['requestFulfilmentQueue']>['enqueue']>(async () => undefined)
+    deps.requestFulfilmentQueue = { enqueue }
+
+    const created = await createRequest(deps, alice, { mediaKey: 'tmdb:tv:81723', seasonNumber: 3 }, 100)
+
+    expect(describe).not.toHaveBeenCalled()
+    expect(created).toMatchObject({ itemId: null, status: 'pending', kind: 'tv', seasonNumber: 3, nextSearchAt: 100 })
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith({ requestId: created.id })
+    await expect(createRequest(deps, bob, { mediaKey: 'tmdb:tv:81723', seasonNumber: 3 })).rejects.toMatchObject({
+      constructor: RequestAlreadyOpenError,
+      openRequestId: created.id,
+    })
+    await expect(createRequest(deps, bob, { mediaKey: 'tmdb:tv:81723', seasonNumber: 4 })).resolves.toMatchObject({
+      seasonNumber: 4,
+    })
+    expect(await deps.requestsRepo.listForItems(bob.userId, ['tmdb:tv:81723'])).toEqual([
+      expect.objectContaining({ seasonNumber: 4 }),
+      expect.objectContaining({ id: created.id, status: 'pending' }),
+    ])
+    expect((await listRequests(deps, alice, { page: 1, pageSize: 20 })).items).toEqual([])
+  })
+
+  it('counts against the weekly quota before it is described', async () => {
+    const { deps } = createDeps()
+    deps.userSettings = createMemoryUserSettings({
+      [alice.userId]: {
+        request_policy: { autoApprove: false, weeklyQuotas: { movie: 1, tv: null, music: null, book: null } },
+      },
+    })
+    await createRequest(deps, alice, { mediaKey: 'tmdb:movie:1' })
+    await expect(createRequest(deps, alice, { mediaKey: 'tmdb:movie:2' })).rejects.toBeInstanceOf(
+      RequestQuotaExceededError,
+    )
+  })
+
+  it('is named once described, and goes on as an approved request', async () => {
+    const { deps } = createDeps()
+    const created = await createRequest(deps, admin, { mediaKey: 'tmdb:movie:438631' }, 100)
+    const described = await describeRequest(deps, created, 200)
+    expect(described).toMatchObject({
+      itemId: expect.any(String),
+      status: 'approved',
+      display: { title: 'tmdb:movie:438631' },
+      nextSearchAt: 200,
+    })
+    expect((await listRequests(deps, admin, { page: 1, pageSize: 20 })).items.map((item) => item.id)).toEqual([
+      created.id,
+    ])
+  })
+
+  it('is tried again later while the metadata service is busy', async () => {
+    const { deps } = createDeps()
+    vi.spyOn(deps.mediaKinds.video.request, 'describeRequested').mockRejectedValueOnce(new MetadataBusyError(120))
+    const enqueue = vi.fn<NonNullable<Deps['requestFulfilmentQueue']>['enqueue']>(async () => undefined)
+    deps.requestFulfilmentQueue = { enqueue }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const created = await createRequest(deps, alice, { mediaKey: 'tmdb:movie:7' }, 100)
+
+    await expect(describeRequest(deps, created, 1_000, { marks: true })).resolves.toBeNull()
+
+    expect(enqueue).toHaveBeenLastCalledWith({ requestId: created.id, marks: true }, 120)
+    expect(await deps.requestsRepo.get(created.id)).toMatchObject({ itemId: null, nextSearchAt: 121_000 })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('request.describe.deferred'))
+    warn.mockRestore()
+  })
+
+  it('is refused with its reason when the work cannot be requested', async () => {
+    const { deps } = createDeps()
+    vi.spyOn(deps.mediaKinds.music.request, 'describeRequested').mockRejectedValueOnce(
+      new RequestItemInvalidError('MusicBrainz lists this song on no album.'),
+    )
+    const created = await createRequest(deps, alice, {
+      mediaKey: 'airmeta:song:mb-11111111-1111-4111-8111-111111111111',
+    })
+    await expect(describeRequest(deps, created)).resolves.toBeNull()
+    expect(await deps.requestsRepo.get(created.id)).toMatchObject({
+      status: 'rejected',
+      rejectionReason: 'MusicBrainz lists this song on no album.',
+    })
+  })
+
+  it('is refused when the metadata service does not know the work', async () => {
+    const { deps } = createDeps()
+    vi.spyOn(deps.mediaKinds.music.request, 'describeRequested').mockRejectedValueOnce(
+      Object.assign(new Error('Music detail could not be read'), { status: 404 }),
+    )
+    const created = await createRequest(deps, alice, {
+      mediaKey: 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433',
+    })
+    await describeRequest(deps, created)
+    expect(await deps.requestsRepo.get(created.id)).toMatchObject({
+      status: 'rejected',
+      rejectionReason: 'The metadata service does not know this work.',
+    })
+  })
+
+  it('is tried again later when the work cannot be read for now', async () => {
+    const { deps } = createDeps()
+    vi.spyOn(deps.mediaKinds.music.request, 'describeRequested').mockRejectedValueOnce(
+      Object.assign(new Error('Music detail could not be read'), { status: 502 }),
+    )
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const created = await createRequest(
+      deps,
+      alice,
+      { mediaKey: 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433' },
+      0,
+    )
+    await describeRequest(deps, created, 1_000)
+    expect(await deps.requestsRepo.get(created.id)).toMatchObject({
+      status: 'pending',
+      itemId: null,
+      nextSearchAt: 1_000 + 30 * 60 * 1000,
+    })
+    warn.mockRestore()
+  })
+
+  it('is withdrawn when describing shows the work already has an open request', async () => {
+    const { deps } = createDeps()
+    const second = await createRequest(deps, bob, { mediaKey: 'tmdb:movie:9' })
+    await describeRequest(deps, second)
+    const racing = await deps.requestsRepo.create({
+      id: 'racing',
+      requestedByUserId: 'carol',
+      asked: { workKey: 'Movie:tmdb-movie:9', mediaKey: 'tmdb:movie:9', seasonNumber: null, bookFormat: null },
+      createdAt: 300,
+      status: 'pending',
+      subscriptionId: null,
+    })
+    await expect(describeRequest(deps, racing as NonNullable<typeof racing>)).resolves.toBeNull()
+    expect(await deps.requestsRepo.get('racing')).toBeNull()
   })
 })

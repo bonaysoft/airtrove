@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test'
+import { createDeps } from '@server/composition'
 import type { CatalogItemType, LibraryCollection } from '@server/modules/library'
-import { requestedItem } from '@server/modules/requests'
+import { describeRequest, requestedItem } from '@server/modules/requests'
 import { testMediaKinds } from '@server/test-support/media-kinds'
 import { testLibrary } from './library-fixtures'
 
@@ -34,4 +35,15 @@ export function insertRequest(input: {
     `INSERT INTO requests (id, requested_by_user_id, item_id, status, subscription_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).bind(input.id, input.userId, input.itemId, input.status, input.subscriptionId ?? null, at, at)
+}
+
+export async function describeRequests(runEnv: Cloudflare.Env = env, options: { marks?: boolean } = { marks: true }) {
+  const deps = createDeps(runEnv as Parameters<typeof createDeps>[0])
+  const { results } = await env.DB.prepare(
+    'SELECT id FROM requests WHERE item_id IS NULL AND deleted_at IS NULL ORDER BY created_at',
+  ).all<{ id: string }>()
+  for (const { id } of results) {
+    const request = await deps.requestsRepo.get(id)
+    if (request) await describeRequest(deps, request, Date.now(), options)
+  }
 }

@@ -22,11 +22,19 @@ export interface RequestDownloadRecord extends RequestDownload {
   completedAt: number | null
 }
 
+export interface RequestAsked {
+  workKey: string
+  mediaKey: string
+  seasonNumber: number | null
+  bookFormat: BookFormat | null
+}
+
 export interface RequestRow {
   id: string
   requestedByUserId: string
   requesterName: string
-  itemId: string
+  itemId: string | null
+  asked: RequestAsked | null
   status: RequestStatus
   rejectionReason: string | null
   download: RequestDownloadRecord | null
@@ -54,15 +62,14 @@ export interface RequestRecord extends Omit<RequestRow, 'download'> {
   release: { title: string; indexerId: string | null; grade: string | null } | null
 }
 
-export interface NewRequestRow {
+export type NewRequestRow = {
   id: string
   requestedByUserId: string
-  itemId: string
   createdAt: number
   status: 'pending' | 'approved'
   subscriptionId: string | null
   sourceTrackId?: string
-}
+} & ({ itemId: string; asked?: never } | { asked: RequestAsked; itemId?: never })
 
 export interface RequestFulfilmentPatch {
   fulfilment: RequestFulfilmentState | null
@@ -85,6 +92,8 @@ export interface RequestRows {
   create(input: NewRequestRow): Promise<RequestRow | null>
   get(id: string): Promise<RequestRow | null>
   findOpen(itemId: string): Promise<RequestRow | null>
+  findOpenAsked(workKey: string): Promise<RequestRow | null>
+  describe(id: string, itemId: string, now: number, nextSearchAt: number | null): Promise<boolean>
   completedForItem(itemId: string): Promise<RequestRow[]>
   list(input: RequestListInput): Promise<{ items: RequestRow[]; total: number }>
   transition(
@@ -101,14 +110,20 @@ export interface RequestRows {
   listDue(now: number, limit: number): Promise<RequestRow[]>
   listForRequester(
     requestedByUserId: string,
-    itemIds: readonly string[],
+    works: { itemIds: readonly string[]; mediaKeys: readonly string[] },
     options?: { includeWithdrawn?: boolean },
   ): Promise<RequestRow[]>
-  listForItems(viewerUserId: string, itemIds: readonly string[]): Promise<RequestRow[]>
+  listForItems(
+    viewerUserId: string,
+    works: { itemIds: readonly string[]; mediaKeys: readonly string[] },
+  ): Promise<RequestRow[]>
   listOpen(): Promise<RequestRow[]>
   listByDownloads(downloadIds: readonly string[]): Promise<RequestRow[]>
   listWithdrawnStillFetched(limit: number): Promise<string[]>
-  listMadeSince(requestedByUserId: string, since: number): Promise<Array<{ itemId: string; createdAt: number }>>
+  listMadeSince(
+    requestedByUserId: string,
+    since: number,
+  ): Promise<Array<{ itemId: string | null; workKey: string | null; createdAt: number }>>
   countMadeSinceByUser(since: number): Promise<Map<string, number>>
   keptItems(itemIds: readonly string[]): Promise<Set<string>>
   withdraw(id: string, requestedByUserId: string, now: number, statuses?: readonly RequestStatus[]): Promise<boolean>
@@ -120,6 +135,8 @@ export interface RequestsRepo {
   create(input: NewRequestRow): Promise<RequestRecord | null>
   get(id: string): Promise<RequestRecord | null>
   findOpen(itemId: string): Promise<RequestRecord | null>
+  findOpenAsked(workKey: string): Promise<RequestRecord | null>
+  describe(id: string, itemId: string, now: number, nextSearchAt: number | null): Promise<boolean>
   completedForItem(itemId: string): Promise<RequestRecord[]>
   list(input: RequestListInput): Promise<{ items: RequestRecord[]; total: number }>
   transition(

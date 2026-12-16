@@ -110,7 +110,9 @@ export default {
       }
       if ('type' in message.body && message.body.type === 'request_fulfilment') {
         try {
-          await fulfilRequest(tracedDeps, env, message.body.requestId)
+          await fulfilRequest(tracedDeps, env, message.body.requestId, Date.now(), {
+            marks: message.body.marks === true,
+          })
           message.ack()
         } catch (error) {
           if (await deferWhileMetadataBusy(env, tracedDeps, message, error)) continue

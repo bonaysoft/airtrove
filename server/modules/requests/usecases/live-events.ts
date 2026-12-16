@@ -9,7 +9,7 @@ export function withLiveRequests(repo: RequestsRepo, live: LiveEventsGateway | u
   if (!live) return repo
   return announcing(
     repo,
-    ['create', 'transition', 'setFulfilment', 'adoptForSubscription'] as const,
+    ['create', 'describe', 'transition', 'setFulfilment', 'adoptForSubscription'] as const,
     async (_method, _args, result) => {
       if (result === null || result === false || (Array.isArray(result) && result.length === 0)) return
       await publishLive(live, { type: 'request.changed' }, 'members', Date.now())

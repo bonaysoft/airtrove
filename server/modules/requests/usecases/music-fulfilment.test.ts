@@ -58,6 +58,7 @@ function request(mediaKey: string, overrides: Partial<RequestRecord> = {}): Requ
     requestedByUserId: 'member-1',
     requesterName: 'Member',
     itemId: 'item-1',
+    asked: null,
     itemType: mediaKey.includes(':song:') ? 'Audio' : 'MusicAlbum',
     kind: 'music',
     mediaKey,

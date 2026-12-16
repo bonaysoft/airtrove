@@ -58,6 +58,17 @@ async function drain(kind: string) {
   return messages.length
 }
 
+async function drainRequests() {
+  const messages = sent.filter((message) => message.type === 'request_fulfilment')
+  sent.splice(0, sent.length, ...sent.filter((message) => message.type !== 'request_fulfilment'))
+  for (const body of messages) {
+    await worker.queue(
+      { messages: [{ body, ack: vi.fn(), retry: vi.fn() }] } as unknown as MessageBatch<never>,
+      testEnv as never,
+    )
+  }
+}
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
@@ -324,6 +335,7 @@ describe('imports', () => {
     expect(states.get('tmdb:movie:9101')).toMatchObject({ savedAt: '2026-11-01T00:00:00.000Z', watchedAt: null })
     expect(states.get('tmdb:tv:9102')?.savedAt).toBeTruthy()
     expect(states.get('tmdb:movie:9103')?.watchedAt).toBe('2026-10-01T00:00:00.000Z')
+    await drainRequests()
     expect(await requestedKeys(member)).toEqual(['tmdb:movie:9101', 'tmdb:tv:9102'])
 
     const after = (await (await api('/api/connectors', member)).json()) as {
@@ -458,6 +470,7 @@ describe('imports', () => {
         lastResult: { scanned: 2, added: 2, requested: 2, unmatched: 0, pending: 0, remaining: 0 },
       }),
     ])
+    await drainRequests()
     expect(await requestedKeys(member)).toEqual(['tmdb:movie:9201', 'tmdb:movie:9202'])
     expect(filmReads.sort()).toEqual(['9201', '9202'])
     expect(((await (await api('/api/import-lists', admin)).json()) as { items: unknown[] }).items).toEqual([])
@@ -486,6 +499,7 @@ describe('imports', () => {
     expect(finished.status).toBe(200)
     expect(await finished.json()).toMatchObject({ id: sync.id, status: 'completed', completedAt: expect.any(String) })
     expect((await api(syncPath, admin)).status).toBe(404)
+    await drainRequests()
     expect(await requestedKeys(member)).toHaveLength(2)
 
     expect((await api(`/api/import-lists/${list.id}`, admin, { method: 'DELETE' })).status).toBe(404)
