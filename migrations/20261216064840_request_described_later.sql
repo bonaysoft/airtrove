@@ -1,4 +1,8 @@
+-- Adjusted after generation (as 20261207071744 did): D1 keeps foreign keys on, so dropping `requests` in the
+-- table swap runs `downloads.request_id`'s ON DELETE SET NULL. Each download's request is kept aside before the
+-- swap and put back once the new `requests` is in place.
 PRAGMA foreign_keys=OFF;--> statement-breakpoint
+CREATE TABLE `__keep_download_requests` AS SELECT `id`, `request_id` FROM `downloads` WHERE `request_id` IS NOT NULL;--> statement-breakpoint
 CREATE TABLE `__new_requests` (
 	`id` text PRIMARY KEY NOT NULL,
 	`requested_by_user_id` text NOT NULL,
@@ -34,6 +38,8 @@ CREATE TABLE `__new_requests` (
 INSERT INTO `__new_requests`("id", "requested_by_user_id", "item_id", "work_key", "media_key", "season_number", "book_format", "status", "rejection_reason", "subscription_id", "source_track_id", "fulfilment", "fulfilment_message", "fulfilment_found", "fulfilment_rejections_json", "last_searched_at", "next_search_at", "next_air_date", "created_at", "updated_at", "deleted_at") SELECT "id", "requested_by_user_id", "item_id", "work_key", "media_key", "season_number", "book_format", "status", "rejection_reason", "subscription_id", "source_track_id", "fulfilment", "fulfilment_message", "fulfilment_found", "fulfilment_rejections_json", "last_searched_at", "next_search_at", "next_air_date", "created_at", "updated_at", "deleted_at" FROM `requests`;--> statement-breakpoint
 DROP TABLE `requests`;--> statement-breakpoint
 ALTER TABLE `__new_requests` RENAME TO `requests`;--> statement-breakpoint
+UPDATE `downloads` SET `request_id` = (SELECT `request_id` FROM `__keep_download_requests` WHERE `__keep_download_requests`.`id` = `downloads`.`id`) WHERE `id` IN (SELECT `id` FROM `__keep_download_requests`);--> statement-breakpoint
+DROP TABLE `__keep_download_requests`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint
 CREATE UNIQUE INDEX `requests_item_open_idx` ON `requests` (`item_id`) WHERE "requests"."status" IN ('pending', 'approved') AND "requests"."deleted_at" IS NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX `requests_undescribed_open_idx` ON `requests` (`work_key`) WHERE "requests"."item_id" IS NULL AND "requests"."status" IN ('pending', 'approved') AND "requests"."deleted_at" IS NULL;--> statement-breakpoint

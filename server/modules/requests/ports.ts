@@ -27,6 +27,7 @@ export interface RequestAsked {
   mediaKey: string
   seasonNumber: number | null
   bookFormat: BookFormat | null
+  markOnDescribe: boolean
 }
 
 export interface RequestRow {

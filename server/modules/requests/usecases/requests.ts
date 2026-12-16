@@ -66,7 +66,7 @@ export async function createRequest(
   const policy = actor.isAdmin ? null : await deps.userSettings.get(actor.userId, 'request_policy')
   if (policy) await assertWithinQuota(deps, actor.userId, kind, policy.weeklyQuotas[kind], now)
   await refuseOpenRequest(deps, input.mediaKey, named.key)
-  const asked = askedOf(input.mediaKey, named.key)
+  const asked = askedOf(input.mediaKey, named.key, options.marks === true)
   const created = await deps.requestsRepo.create({
     id: generateUuidV7(),
     requestedByUserId: actor.userId,
@@ -80,7 +80,7 @@ export async function createRequest(
     const open = await deps.requestsRepo.findOpenAsked(asked.workKey)
     throw new RequestAlreadyOpenError('This item has already been requested.', open?.id ?? null)
   }
-  await enqueueRequest(deps, { requestId: created.id, directSong: Boolean(input.sourceTrackId), marks: options.marks })
+  await enqueueRequest(deps, { requestId: created.id, directSong: Boolean(input.sourceTrackId) })
   return created
 }
 
@@ -96,27 +96,24 @@ async function refuseOpenRequest(deps: Deps, mediaKey: string, key: CatalogKey):
   }
 }
 
-function askedOf(mediaKey: string, key: CatalogKey): RequestAsked {
+function askedOf(mediaKey: string, key: CatalogKey, markOnDescribe: boolean): RequestAsked {
   return {
     workKey: workKeyOf(key),
     mediaKey,
     seasonNumber: key.type === 'Season' ? key.seasonNumber : null,
     bookFormat: bookFormatOf(key.type),
+    markOnDescribe,
   }
 }
 
 async function enqueueRequest(
   deps: Deps,
-  { requestId, directSong, marks }: { requestId: string; directSong: boolean; marks?: boolean },
+  { requestId, directSong }: { requestId: string; directSong: boolean },
   delaySeconds?: number,
 ) {
   if (!deps.requestFulfilmentQueue) return
   try {
-    const message = {
-      requestId,
-      ...(directSong ? { directSong: true as const } : {}),
-      ...(marks ? { marks: true as const } : {}),
-    }
+    const message = { requestId, ...(directSong ? { directSong: true as const } : {}) }
     await (delaySeconds === undefined
       ? deps.requestFulfilmentQueue.enqueue(message)
       : deps.requestFulfilmentQueue.enqueue(message, delaySeconds))
@@ -137,7 +134,6 @@ export async function describeRequest(
   deps: Deps,
   request: RequestRecord,
   now = Date.now(),
-  options: { marks?: boolean } = {},
 ): Promise<RequestRecord | null> {
   const { asked } = request
   if (!asked) return request
@@ -155,12 +151,13 @@ export async function describeRequest(
   } catch (error) {
     const refusal = refusalOf(error)
     if (refusal) {
-      await deps.requestsRepo.transition(
+      const rejected = await deps.requestsRepo.transition(
         request.id,
         request.status,
         { status: 'rejected', rejectionReason: refusal },
         now,
       )
+      if (rejected) await notifyRequest(deps, 'request-rejected', rejected)
       return null
     }
     const busy = error instanceof MetadataBusyError || error instanceof MetadataPendingError
@@ -184,8 +181,11 @@ export async function describeRequest(
       now,
     )
     if (busy) {
-      const message = { requestId: request.id, directSong: Boolean(request.sourceTrackId), marks: options.marks }
-      await enqueueRequest(deps, message, error.retryAfterSeconds)
+      await enqueueRequest(
+        deps,
+        { requestId: request.id, directSong: Boolean(request.sourceTrackId) },
+        error.retryAfterSeconds,
+      )
     }
     return null
   }
@@ -194,7 +194,7 @@ export async function describeRequest(
   }
   const described = await deps.requestsRepo.get(request.id)
   if (!described) return null
-  if (options.marks) await markRequested(deps, described)
+  if (asked.markOnDescribe) await markRequested(deps, described)
   if (described.status === 'pending') await notifyRequest(deps, 'request-pending', described)
   return described
 }

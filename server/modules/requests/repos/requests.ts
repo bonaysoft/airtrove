@@ -110,6 +110,7 @@ export function createRequestRows(db: Db): RequestRows {
           mediaKey: input.asked?.mediaKey ?? null,
           seasonNumber: input.asked?.seasonNumber ?? null,
           bookFormat: input.asked?.bookFormat ?? null,
+          markOnDescribe: input.asked?.markOnDescribe ?? false,
           status: input.status,
           subscriptionId: input.subscriptionId,
           sourceTrackId: input.sourceTrackId,
@@ -461,6 +462,7 @@ function toRow(row: {
             mediaKey: request.mediaKey,
             seasonNumber: request.seasonNumber,
             bookFormat: request.bookFormat,
+            markOnDescribe: request.markOnDescribe,
           }
         : null,
     status: request.status,

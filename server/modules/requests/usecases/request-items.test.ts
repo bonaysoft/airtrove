@@ -45,7 +45,7 @@ function fakeDeps() {
 
 async function requestAndDescribe(deps: Deps, input: Parameters<typeof requestItem>[2]) {
   const created = await requestItem(deps, member, input)
-  return describeRequest(deps, created, Date.now(), { marks: true })
+  return describeRequest(deps, created, Date.now())
 }
 
 describe('requesting a work from its page', () => {

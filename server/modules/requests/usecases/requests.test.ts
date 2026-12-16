@@ -7,7 +7,9 @@ import { plainlyRequested } from '@server/test-support/requested-items'
 import { describe, expect, it, vi } from 'vitest'
 import { createMemoryRequestsRepo } from '../testing'
 import type { Deps } from './deps'
+import { notifyRequest } from './notifications'
 import { requestPlaylist } from './playlist-requests'
+import { fulfilRequest } from './request-fulfilment'
 import {
   approveRequest,
   assertRequestFulfillable,
@@ -39,6 +41,11 @@ async function made(deps: Deps, ...args: Parameters<typeof createRequest> extend
   const created = await createRequest(deps, ...args)
   return (await describeRequest(deps, created)) ?? created
 }
+
+vi.mock('./notifications', async (original) => {
+  const actual = await original<typeof import('./notifications')>()
+  return { ...actual, notifyRequest: vi.fn(actual.notifyRequest) }
+})
 
 function createDeps() {
   const libraryCatalog = createMemoryLibraryCatalog()
@@ -545,9 +552,9 @@ describe('a request recorded before its work is described', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const created = await createRequest(deps, alice, { mediaKey: 'tmdb:movie:7' }, 100)
 
-    await expect(describeRequest(deps, created, 1_000, { marks: true })).resolves.toBeNull()
+    await expect(describeRequest(deps, created, 1_000)).resolves.toBeNull()
 
-    expect(enqueue).toHaveBeenLastCalledWith({ requestId: created.id, marks: true }, 120)
+    expect(enqueue).toHaveBeenLastCalledWith({ requestId: created.id }, 120)
     expect(await deps.requestsRepo.get(created.id)).toMatchObject({ itemId: null, nextSearchAt: 121_000 })
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('request.describe.deferred'))
     warn.mockRestore()
@@ -577,10 +584,22 @@ describe('a request recorded before its work is described', () => {
       mediaKey: 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433',
     })
     await describeRequest(deps, created)
-    expect(await deps.requestsRepo.get(created.id)).toMatchObject({
+    const rejected = await deps.requestsRepo.get(created.id)
+    expect(rejected).toMatchObject({
       status: 'rejected',
       rejectionReason: 'The metadata service does not know this work.',
     })
+    expect(notifyRequest).toHaveBeenLastCalledWith(deps, 'request-rejected', rejected)
+  })
+
+  it('is not described once it is closed', async () => {
+    const { deps } = createDeps()
+    const describeRequested = vi.spyOn(deps.mediaKinds.video.request, 'describeRequested')
+    const created = await createRequest(deps, alice, { mediaKey: 'tmdb:movie:11' })
+    await rejectRequest(deps, admin, created.id, 'no')
+    await expect(fulfilRequest(deps, {} as Env, created.id)).resolves.toEqual({ kind: 'skipped' })
+    expect(describeRequested).not.toHaveBeenCalled()
+    expect(await deps.requestsRepo.get(created.id)).toMatchObject({ status: 'rejected', itemId: null })
   })
 
   it('is tried again later when the work cannot be read for now', async () => {
@@ -611,7 +630,13 @@ describe('a request recorded before its work is described', () => {
     const racing = await deps.requestsRepo.create({
       id: 'racing',
       requestedByUserId: 'carol',
-      asked: { workKey: 'Movie:tmdb-movie:9', mediaKey: 'tmdb:movie:9', seasonNumber: null, bookFormat: null },
+      asked: {
+        workKey: 'Movie:tmdb-movie:9',
+        mediaKey: 'tmdb:movie:9',
+        seasonNumber: null,
+        bookFormat: null,
+        markOnDescribe: false,
+      },
       createdAt: 300,
       status: 'pending',
       subscriptionId: null,

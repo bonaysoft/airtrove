@@ -751,6 +751,7 @@ export const requests = sqliteTable(
     mediaKey: text('media_key'),
     seasonNumber: integer('season_number'),
     bookFormat: text('book_format', { enum: BOOK_FORMATS }),
+    markOnDescribe: integer('mark_on_describe', { mode: 'boolean' }).notNull().default(false),
     status: text('status', { enum: REQUEST_STATUSES }).notNull(),
     rejectionReason: text('rejection_reason'),
     subscriptionId: text('subscription_id').references(() => subscriptions.id, { onDelete: 'set null' }),

@@ -1,0 +1,1 @@
+ALTER TABLE `requests` ADD `mark_on_describe` integer DEFAULT false NOT NULL;

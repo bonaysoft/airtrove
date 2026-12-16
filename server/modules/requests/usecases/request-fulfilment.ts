@@ -47,7 +47,6 @@ export interface RequestFulfilmentMessage {
   type: 'request_fulfilment'
   requestId: string
   directSong?: true
-  marks?: true
   traceparent?: string
 }
 
@@ -107,10 +106,10 @@ export async function fulfilRequest(
   env: Env,
   requestId: string,
   now = Date.now(),
-  options: { marks?: boolean } = {},
 ): Promise<FulfilmentOutcome> {
   const found = await deps.requestsRepo.get(requestId)
-  const request = found?.asked && !found.itemId ? await describeRequest(deps, found, now, options) : found
+  const undescribed = found?.asked && !found.itemId && (found.status === 'pending' || found.status === 'approved')
+  const request = undescribed ? await describeRequest(deps, found, now) : found
   if (!request || (request.status !== 'approved' && request.status !== 'completed')) return { kind: 'skipped' }
   let run: FulfilmentRun | undefined
   try {

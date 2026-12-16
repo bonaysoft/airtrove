@@ -37,13 +37,13 @@ export function insertRequest(input: {
   ).bind(input.id, input.userId, input.itemId, input.status, input.subscriptionId ?? null, at, at)
 }
 
-export async function describeRequests(runEnv: Cloudflare.Env = env, options: { marks?: boolean } = { marks: true }) {
+export async function describeRequests(runEnv: Cloudflare.Env = env) {
   const deps = createDeps(runEnv as Parameters<typeof createDeps>[0])
   const { results } = await env.DB.prepare(
     'SELECT id FROM requests WHERE item_id IS NULL AND deleted_at IS NULL ORDER BY created_at',
   ).all<{ id: string }>()
   for (const { id } of results) {
     const request = await deps.requestsRepo.get(id)
-    if (request) await describeRequest(deps, request, Date.now(), options)
+    if (request) await describeRequest(deps, request, Date.now())
   }
 }
