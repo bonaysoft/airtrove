@@ -9,6 +9,13 @@ Feature: Synced playlists
     Then each playlist is listed with its song count and owner, and opens its tracks
     And it says which platform it comes from and when it last synced
 
+  @music/playlists/platform-cover @unit
+  Scenario: A synced playlist shows the cover its platform gives it
+    Given a member's playlist synced from a music platform that gives it a cover
+    When they open Playlists
+    Then the playlist shows that cover rather than a mosaic of its songs, as Jellyfin clients do
+    And when the platform changes the cover, the next sync shows the new one
+
   @music/playlists/linked-by-public-profile @unit
   Scenario: A member links a music service by their public profile, never by signing in
     Given a member who wants their NetEase playlists

@@ -126,10 +126,12 @@ function summary(playlist: StoredPlaylist): PlaylistSummary {
     media: media(playlist),
     videoCount: playlist.entries.length - audio.length,
     audioCount: audio.length,
-    covers: playlist.entries.slice(0, 4).flatMap((entry) => {
-      const url = imageUrl(entry.item.backdropPath ?? entry.item.posterPath, 'w780')
-      return url ? [url] : []
-    }),
+    covers: playlist.coverUrl
+      ? [playlist.coverUrl]
+      : playlist.entries.slice(0, 4).flatMap((entry) => {
+          const url = imageUrl(entry.item.backdropPath ?? entry.item.posterPath, 'w780')
+          return url ? [url] : []
+        }),
     createdAt: new Date(playlist.createdAt).toISOString(),
     updatedAt: new Date(playlist.updatedAt).toISOString(),
   }

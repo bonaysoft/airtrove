@@ -448,6 +448,7 @@ async function choosePlaylists(deps: Deps, connector: ConnectorRecord, chosen: S
     const subscription = current.get(playlist.externalId)
     if (chosen.has(playlist.id) && !subscription) {
       const list = await deps.playlistsRepo.create({ ownerUserId: connector.userId, name: playlist.title, itemIds: [] })
+      await deps.playlistsRepo.setCover(list.id, playlist.coverUrl)
       await deps.subscriptionsRepo.create({
         id: generateUuidV7(now),
         userId: connector.userId,
@@ -547,7 +548,12 @@ async function syncMusicPlaylists(
     })),
   )
   const listed = new Map(remotePlaylists.map((remote) => [remote.externalId, remote]))
-  const chosen: Array<{ subscription: SubscriptionRecord; title: string; tracks: ImportedMusicTrack[] }> = []
+  const chosen: Array<{
+    subscription: SubscriptionRecord
+    title: string
+    coverUrl: string | null
+    tracks: ImportedMusicTrack[]
+  }> = []
   for (const subscription of await deps.subscriptionsRepo.listForConnector(connector.id)) {
     if (subscription.source !== 'playlist' || !subscription.listId) continue
     const remote = listed.get(playlistExternalId(subscription.sourceKey))
@@ -556,7 +562,12 @@ async function syncMusicPlaylists(
       await deps.playlistsRepo.delete(subscription.listId)
       continue
     }
-    chosen.push({ subscription, title: remote.title, tracks: await session.listTracks(remote.externalId) })
+    chosen.push({
+      subscription,
+      title: remote.title,
+      coverUrl: remote.coverUrl,
+      tracks: await session.listTracks(remote.externalId),
+    })
   }
   const songs = await withAlbums(
     deps,
@@ -566,8 +577,9 @@ async function syncMusicPlaylists(
     forceRefresh,
   )
   let offset = 0
-  for (const { subscription, title, tracks } of chosen) {
+  for (const { subscription, title, coverUrl, tracks } of chosen) {
     const listId = subscription.listId as string
+    await deps.playlistsRepo.setCover(listId, coverUrl)
     const itemIds = await deps.songsRepo.record(songs.slice(offset, offset + tracks.length))
     offset += tracks.length
     const current = (await deps.playlistsRepo.songs(listId)).map((entry) => entry.song.id)

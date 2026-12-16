@@ -40,6 +40,7 @@ const OWN: PlaylistRecord = {
   id: 'pl-1',
   name: '周末电影夜',
   ownerUserId: 'user-1',
+  coverUrl: null,
   createdAt: '2026-12-01T10:00:00.000Z',
   updatedAt: '2026-12-02T10:00:00.000Z',
 }
@@ -150,6 +151,19 @@ describe('playlists', () => {
         updatedAt: '2026-12-02T10:00:00.000Z',
       },
     ])
+  })
+
+  it("shows a playlist's own cover rather than a mosaic of its entries [spec: music/playlists/platform-cover]", async () => {
+    const { deps } = depsWith([{ ...OWN, coverUrl: 'https://p1.music.126.net/list.jpg', entries: ENTRIES }])
+
+    const { items } = await listPlaylists(
+      deps,
+      'user-1',
+      { kind: 'all', orderBy: 'updatedAt desc' },
+      { limit: 20, offset: 0 },
+    )
+
+    expect(items[0]?.covers).toEqual(['https://p1.music.126.net/list.jpg'])
   })
 
   it('calls a playlist music when it holds a song', async () => {

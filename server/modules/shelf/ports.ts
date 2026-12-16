@@ -49,6 +49,7 @@ export interface PlaylistRecord {
   id: string
   name: string
   ownerUserId: string | null
+  coverUrl: string | null
   createdAt: string
   updatedAt: string
 }
@@ -76,6 +77,7 @@ export interface PlaylistsRepo {
   removeEntry(id: string, entryId: string): Promise<boolean>
   reorder(id: string, entryIds: string[]): Promise<void>
   rename(id: string, name: string): Promise<void>
+  setCover(id: string, coverUrl: string | null): Promise<void>
   replace(id: string, itemIds: readonly string[]): Promise<void>
   songs(id: string): Promise<PlaylistSong[]>
   holdsSong(userId: string, itemId: string): Promise<boolean>

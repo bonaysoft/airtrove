@@ -171,7 +171,10 @@ export function memorySongs(seed: SongSeed[] = []) {
 }
 
 export function memoryPlaylists(songs: ReturnType<typeof memorySongs>) {
-  const lists = new Map<string, { id: string; name: string; ownerUserId: string; at: number; deleted: boolean }>()
+  const lists = new Map<
+    string,
+    { id: string; name: string; ownerUserId: string; coverUrl: string | null; at: number; deleted: boolean }
+  >()
   const entries = new Map<string, Array<{ entryId: string; itemId: string; addedAt: number }>>()
   let next = 1
   const live = (id: string) => {
@@ -189,14 +192,21 @@ export function memoryPlaylists(songs: ReturnType<typeof memorySongs>) {
     ])
     listed(listId)
   }
-  const record = (list: { id: string; name: string; ownerUserId: string; at: number }) => ({
+  const record = (list: { id: string; name: string; ownerUserId: string; coverUrl: string | null; at: number }) => ({
     id: list.id,
     name: list.name,
     ownerUserId: list.ownerUserId,
+    coverUrl: list.coverUrl,
     createdAt: new Date(list.at).toISOString(),
     updatedAt: new Date(list.at).toISOString(),
   })
-  const withEntries = async (list: { id: string; name: string; ownerUserId: string; at: number }) => {
+  const withEntries = async (list: {
+    id: string
+    name: string
+    ownerUserId: string
+    coverUrl: string | null
+    at: number
+  }) => {
     const known = new Map(
       (await songs.repo.list((entries.get(list.id) ?? []).map((e) => e.itemId))).map((s) => [s.id, s]),
     )
@@ -219,7 +229,7 @@ export function memoryPlaylists(songs: ReturnType<typeof memorySongs>) {
       return list ? withEntries(list) : null
     },
     async create({ ownerUserId, name, itemIds }) {
-      const list = { id: `list-${next++}`, name, ownerUserId, at: Date.now(), deleted: false }
+      const list = { id: `list-${next++}`, name, ownerUserId, coverUrl: null, at: Date.now(), deleted: false }
       lists.set(list.id, list)
       entries.set(list.id, [])
       put(list.id, itemIds)
@@ -249,6 +259,10 @@ export function memoryPlaylists(songs: ReturnType<typeof memorySongs>) {
     async rename(id, name) {
       const list = live(id)
       if (list) list.name = name
+    },
+    async setCover(id, coverUrl) {
+      const list = live(id)
+      if (list) list.coverUrl = coverUrl
     },
     async replace(id, itemIds) {
       entries.set(id, [])

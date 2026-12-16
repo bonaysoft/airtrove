@@ -186,6 +186,20 @@ export function createPlaylistsRepo(db: Db, catalogEntries: CatalogEntries, song
       await db.update(jfCustomLists).set({ name, updatedAt: Date.now() }).where(eq(jfCustomLists.id, id))
     },
 
+    async setCover(id, coverUrl) {
+      const [list] = await db
+        .select({ details: jfCustomLists.details })
+        .from(jfCustomLists)
+        .where(and(eq(jfCustomLists.id, id), eq(jfCustomLists.kind, 'Playlist'), liveList))
+        .limit(1)
+      if (!list || (list.details.posterPath ?? null) === coverUrl) return
+      const { posterPath: _replaced, ...details } = list.details
+      await db
+        .update(jfCustomLists)
+        .set({ details: coverUrl ? { ...details, posterPath: coverUrl } : details, updatedAt: Date.now() })
+        .where(eq(jfCustomLists.id, id))
+    },
+
     async replace(id, itemIds) {
       const now = Date.now()
       await db
@@ -265,6 +279,7 @@ function toRecord(row: ListRow): PlaylistRecord {
     id: row.id,
     name: row.name,
     ownerUserId: row.ownerUserId,
+    coverUrl: row.details.posterPath ?? null,
     createdAt: iso(row.createdAt),
     updatedAt: iso(row.updatedAt),
   }

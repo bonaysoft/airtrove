@@ -372,14 +372,14 @@ describe('syncConnector', () => {
     await expect(syncConnector(f.deps, env, 'user-1', 'connector-1')).rejects.toThrow('Connector was not found.')
   })
 
-  it('synchronizes tracks only for selected Netease playlists, without member credentials', async () => {
+  it('synchronizes tracks only for selected Netease playlists, without member credentials [spec: music/playlists/platform-cover]', async () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const secret = 'test-connector-secret-with-32-chars!'
     const remotePlaylists = ['remote-1', 'remote-2', 'remote-3'].map((externalId, index) => ({
       externalId,
       title: `Playlist ${index + 1}`,
       description: null,
-      coverUrl: null,
+      coverUrl: externalId === 'remote-1' ? 'https://img.test/list-1.jpg' : null,
       ownerName: 'Music Fan',
       trackCount: 1,
       remoteUpdatedAt: null,
@@ -487,6 +487,7 @@ describe('syncConnector', () => {
     const dropped = await choose(f, netease, 'gone')
     const chosenLists = chosen.map((subscription) => subscription.listId as string)
     const lists = f.lists
+    await lists.repo.setCover(chosenLists[1] as string, 'https://img.test/old.jpg')
     const deps = f.deps
 
     const result = await syncConnector(
@@ -527,7 +528,11 @@ describe('syncConnector', () => {
     expect(await f.subscriptions.get(dropped.id)).toBeNull()
     expect(await lists.repo.get(dropped.listId as string)).toBeNull()
     expect(vi.mocked(checkSubscription).mock.calls.map((call) => call[2].id)).toEqual(chosen.map((item) => item.id))
-    expect(await lists.repo.get(chosenLists[0] as string)).toMatchObject({ name: 'Playlist 1' })
+    expect(await lists.repo.get(chosenLists[0] as string)).toMatchObject({
+      name: 'Playlist 1',
+      coverUrl: 'https://img.test/list-1.jpg',
+    })
+    expect(await lists.repo.get(chosenLists[1] as string)).toMatchObject({ coverUrl: null })
     expect(await f.subscriptions.get(chosen[0]?.id as string)).toMatchObject({ title: 'Playlist 1' })
     expect(openedWith[0]).toEqual(['MUSIC_U=instance-account'])
     expect(availabilityChecks).toEqual([['track-remote-1', 'track-remote-2']])
@@ -593,7 +598,10 @@ function musicSelection(externalIds: string[] = ['remote-1']) {
     id: 'connector-1',
     userId: 'user-1',
     kind: 'netease',
-    playlists: externalIds.map((externalId) => offered(externalId)),
+    playlists: externalIds.map((externalId) => ({
+      ...offered(externalId),
+      coverUrl: `https://img.test/${externalId}.jpg`,
+    })),
   })
   const jobs = memoryJobs()
   const f = fixture([netease], jobs)
@@ -682,7 +690,10 @@ describe('saveConnectorPlaylistSelection', () => {
       title: 'Playlist remote-playlist-1',
     })
     const listId = subscription?.listId as string
-    expect(await music.lists.repo.get(listId)).toMatchObject({ name: 'Playlist remote-playlist-1' })
+    expect(await music.lists.repo.get(listId)).toMatchObject({
+      name: 'Playlist remote-playlist-1',
+      coverUrl: 'https://img.test/remote-playlist-1.jpg',
+    })
     expect(await music.lists.repo.songs(listId)).toEqual([])
     expect(await music.subscriptions.find('user-1', 'playlist', 'netease:remote-playlist-2')).toBeNull()
     expect(music.jobQueue.sent).toEqual([{ jobId: saved.syncJob.id }])
