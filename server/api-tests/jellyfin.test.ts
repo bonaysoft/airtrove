@@ -139,6 +139,7 @@ function stubUpstreams(
     if (url.pathname === '/api/music/genres') return genreAnswer()
     const handled = await extra?.(url, request)
     if (handled) return handled
+    if (url.pathname === '/api/mirrors/providers') return Response.json({ items: [] })
     if (url.hostname === 'api.themoviedb.org') return tmdb(url)
     if (url.origin !== MOCK_S3_ORIGIN) return originalFetch(input, init)
     const key = decodeURIComponent(url.pathname.replace(/^\/media\/?/u, ''))
@@ -1924,6 +1925,7 @@ describe('built-in Jellyfin server', () => {
   })
 
   it('reads as a Jellyfin server to a client that checks the address first [spec: jellyfin/client-accepts-the-address]', async () => {
+    stubUpstreams()
     const publicInfo = await jellyfinClient('address-probe').request('/System/Info/Public')
     expect(publicInfo.status).toBe(200)
     expect(await publicInfo.json()).toMatchObject({
