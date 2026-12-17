@@ -23739,6 +23739,96 @@
         }
       }
     },
+    "/storages/test": {
+      "post": {
+        "operationId": "createStorageTest",
+        "summary": "Probe a storage connection with credentials the storage form has not saved",
+        "description": "The storage form checks the credentials before the storage exists, so this check is a POST: the credentials travel in the body, never in a URL. Nothing is stored and no resource is created, which is why it answers 200 instead of 201. A failed probe answers 502 with a problem naming what failed.",
+        "tags": [
+          "configuration"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "x-local-role": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageTestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageTest"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/storages/routing": {
       "get": {
         "operationId": "getStorageRouting",
@@ -46170,6 +46260,53 @@
           "authorization": {
             "type": "string",
             "description": "ZPan: the sealed authorization as it stands after this listing, since ZPan renews its refresh token. Replace the one the storage form holds with it."
+          }
+        }
+      },
+      "StorageTestInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "credentials"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "s3",
+              "zpan",
+              "google_drive",
+              "onedrive"
+            ]
+          },
+          "endpoint": {
+            "type": "string",
+            "format": "uri"
+          },
+          "bucket": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "credentials": {
+            "$ref": "#/components/schemas/StorageCredentialsInput"
+          }
+        }
+      },
+      "StorageTest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "message"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "online"
+          },
+          "message": {
+            "type": "string"
           }
         }
       },

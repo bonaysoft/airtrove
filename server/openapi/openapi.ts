@@ -371,6 +371,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/storages/onedrive/authorizations': oneDriveAuthorizationCollectionPath(),
       '/storages/onedrive/callback': oneDriveCallbackPath(),
       '/storages/folder-listings': storageFolderListingPath(),
+      '/storages/test': storageTestPath(),
       '/storages/routing': storageRoutingPath(),
       '/downloaders/{downloaderId}/join-codes': downloaderJoinCodesPath(),
       '/downloaders/{downloaderId}/join-codes/{codeId}': downloaderJoinCodePath(),
@@ -6446,6 +6447,26 @@ function schemas() {
         },
       },
     },
+    StorageTestInput: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'credentials'],
+      properties: {
+        kind: { type: 'string', enum: ['s3', 'zpan', 'google_drive', 'onedrive'] },
+        endpoint: { type: 'string', format: 'uri' },
+        bucket: { type: 'string', maxLength: 255 },
+        credentials: { $ref: '#/components/schemas/StorageCredentialsInput' },
+      },
+    },
+    StorageTest: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['status', 'message'],
+      properties: {
+        status: { type: 'string', const: 'online' },
+        message: { type: 'string' },
+      },
+    },
     StorageFolder: {
       type: 'object',
       additionalProperties: false,
@@ -8082,6 +8103,26 @@ function storageFolderListingPath() {
         content: { 'application/json': { schema: { $ref: '#/components/schemas/StorageFolderListingInput' } } },
       },
       responses: { '200': success('#/components/schemas/StorageFolderListing'), ...errors },
+    },
+  }
+}
+
+function storageTestPath() {
+  return {
+    post: {
+      operationId: 'createStorageTest',
+      summary: 'Probe a storage connection with credentials the storage form has not saved',
+      description:
+        'The storage form checks the credentials before the storage exists, so this check is a POST: the credentials travel in the body, never in a URL. Nothing is stored and no resource is created, which is why it answers 200 instead of 201. A failed probe answers 502 with a problem naming what failed.',
+      tags: ['configuration'],
+      security: sessionSecurity,
+      'x-local-role': 'admin',
+      parameters,
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/StorageTestInput' } } },
+      },
+      responses: { '200': success('#/components/schemas/StorageTest'), ...errors },
     },
   }
 }

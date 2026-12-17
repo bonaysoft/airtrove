@@ -123,6 +123,42 @@ export async function listStorageFolders(
     return { items, authorization: null }
   }
 
+  const draft = await buildDraftStorageConfig(deps, credentialsSecret, input)
+  const items = await gateway.listFolders(draft.config, { parent: input.parent })
+  return { items, authorization: draft.zpanDraft ? await draft.zpanDraft.authorization() : null }
+}
+
+export async function testStorageConnection(
+  deps: StorageDeps,
+  credentialsSecret: string,
+  input: {
+    kind: StorageKind
+    endpoint?: string
+    bucket?: string
+    credentials?: StorageCredentialsInput
+  },
+): Promise<{ status: 'online'; message: string }> {
+  const gateway = deps.storageGateways?.[input.kind]
+  if (!gateway?.probe) throw new ResourceUnavailableError('This storage cannot be tested.')
+  const draft = await buildDraftStorageConfig(deps, credentialsSecret, input)
+  try {
+    await gateway.probe(draft.config)
+  } catch (error) {
+    throw storageProbeFailure(input.kind, error)
+  }
+  return { status: 'online', message: 'Connection check succeeded.' }
+}
+
+async function buildDraftStorageConfig(
+  deps: StorageDeps,
+  credentialsSecret: string,
+  input: {
+    kind: StorageKind
+    endpoint?: string
+    bucket?: string
+    credentials?: StorageCredentialsInput
+  },
+): Promise<{ config: StorageConfig; zpanDraft: ZpanDraftSession | null }> {
   const rawCredentials = input.credentials ?? {}
   const endpoint = (input.endpoint?.trim() || DEFAULT_ENDPOINTS[input.kind] || '').replace(/\/+$/u, '')
 
@@ -143,8 +179,8 @@ export async function listStorageFolders(
     credentials = normalizeCredentials(input.kind, rawCredentials)
   }
 
-  const items = await gateway.listFolders(
-    {
+  return {
+    config: {
       kind: input.kind,
       endpoint,
       bucket: (input.bucket?.trim() || DEFAULT_BUCKETS[input.kind] || '').replace(/^\/+|\/+$/gu, ''),
@@ -154,9 +190,24 @@ export async function listStorageFolders(
       options: { forcePathStyle: true },
       ...(session ? { session } : {}),
     },
-    { parent: input.parent },
-  )
-  return { items, authorization: zpanDraft ? await zpanDraft.authorization() : null }
+    zpanDraft,
+  }
+}
+
+function storageProbeFailure(kind: StorageKind, error: unknown): Error {
+  const message = error instanceof Error ? error.message : 'The storage did not answer.'
+  const status =
+    typeof error === 'object' && error !== null && 'status' in error ? (error as { status: unknown }).status : null
+  if (typeof status !== 'number') return error instanceof Error ? error : new Error(message)
+  if (kind === 's3') {
+    if (status === 403) return new Error('Access denied: the access key, secret, or endpoint was refused.')
+    if (status === 404) return new Error('The bucket was not found at that endpoint.')
+  } else {
+    if (status === 401 || status === 403) return new Error('The credentials were refused.')
+    if (status === 404) return new Error('The folder or drive was not found.')
+  }
+  if (kind === 's3') return new Error(`The storage did not answer (HTTP ${status}).`)
+  return error instanceof Error ? error : new Error(message)
 }
 
 export async function getStorageRouting(deps: StorageDeps): Promise<StorageRouting> {

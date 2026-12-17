@@ -341,6 +341,66 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(typeof tombstone?.deleted_at).toBe('number')
   })
 
+  it('tests unsaved S3 credentials and names what a refused connection failed on [spec: storages/test-connection]', async () => {
+    const { cookie } = await createAuthedUser('storage-tester', 'admin')
+    const mockS3 = installMockS3()
+
+    const good = await apiFetch('/api/storages/test', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        kind: 's3',
+        endpoint: MOCK_S3_ORIGIN,
+        bucket: 'media-bucket',
+        credentials: { accessKeyId: 'AKIA_GOOD', secretAccessKey: 'SECRET_GOOD' },
+      }),
+    })
+    expect(good.status).toBe(200)
+    expect(await good.json()).toMatchObject({ status: 'online' })
+    expect(mockS3.probeCalls).toHaveLength(1)
+
+    const originalFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      if (new URL(request.url).origin === MOCK_S3_ORIGIN && request.method === 'HEAD') {
+        return new Response(null, { status: 403 })
+      }
+      return originalFetch(input, init)
+    })
+    const bad = await apiFetch('/api/storages/test', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        kind: 's3',
+        endpoint: MOCK_S3_ORIGIN,
+        bucket: 'media-bucket',
+        credentials: { accessKeyId: 'AKIA_WRONG', secretAccessKey: 'SECRET_WRONG' },
+      }),
+    })
+    expect(bad.status).toBe(502)
+    expect(bad.headers.get('Content-Type')).toContain('application/problem+json')
+    expect(await bad.json()).toMatchObject({
+      status: 502,
+      title: 'The storage is unavailable',
+      detail: 'Access denied: the access key, secret, or endpoint was refused.',
+    })
+  })
+
+  it('refuses a storage test to a non-administrator', async () => {
+    const { cookie } = await createAuthedUser('storage-member', 'user')
+    const res = await apiFetch('/api/storages/test', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        kind: 's3',
+        endpoint: MOCK_S3_ORIGIN,
+        bucket: 'media-bucket',
+        credentials: { accessKeyId: 'AKIA', secretAccessKey: 'SECRET' },
+      }),
+    })
+    expect(res.status).toBe(403)
+  })
+
   it('connects a node over DownloaderHub WebSocket Hibernation with live health, refusing a bearer token', async () => {
     const { cookie } = await createAuthedUser('agent-health', 'admin')
 

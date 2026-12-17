@@ -17,6 +17,7 @@ import {
   parseStorageEtag,
   StorageValidationError,
   storageEtag,
+  testStorageConnection,
   updateStorage,
   updateStorageRouting,
 } from './storages'
@@ -636,5 +637,57 @@ describe('listing the folders of a drive the storage form has not saved', () => 
     })
     expect(reset?.bucket).toBe('root')
     expect(reset?.folderPath).toBeUndefined()
+  })
+})
+
+describe('testing a storage connection with unsaved credentials', () => {
+  it('probes the gateway with the draft credentials and reports success', async () => {
+    const { deps, probe } = createInMemoryDeps()
+    const result = await testStorageConnection(deps, SECRET, {
+      kind: 's3',
+      endpoint: 'https://s3.example.test',
+      bucket: 'media',
+      credentials: { accessKeyId: 'AKIA', secretAccessKey: 'SECRET' },
+    })
+    expect(result).toEqual({ status: 'online', message: 'Connection check succeeded.' })
+    expect(probe).toHaveBeenCalledWith({
+      kind: 's3',
+      endpoint: 'https://s3.example.test',
+      bucket: 'media',
+      region: 'auto',
+      prefix: null,
+      credentials: { accessKeyId: 'AKIA', secretAccessKey: 'SECRET' },
+      options: { forcePathStyle: true },
+    })
+  })
+
+  it('names an S3 refusal, a missing bucket, and an unreachable endpoint', async () => {
+    const { deps, probe } = createInMemoryDeps()
+    const input = {
+      kind: 's3' as const,
+      endpoint: 'https://s3.example.test',
+      bucket: 'media',
+      credentials: { accessKeyId: 'AKIA', secretAccessKey: 'SECRET' },
+    }
+    probe.mockRejectedValueOnce(Object.assign(new Error('refused'), { status: 403 }))
+    await expect(testStorageConnection(deps, SECRET, input)).rejects.toThrow(
+      'Access denied: the access key, secret, or endpoint was refused.',
+    )
+    probe.mockRejectedValueOnce(Object.assign(new Error('missing'), { status: 404 }))
+    await expect(testStorageConnection(deps, SECRET, input)).rejects.toThrow(
+      'The bucket was not found at that endpoint.',
+    )
+    probe.mockRejectedValueOnce(new Error('ECONNREFUSED'))
+    await expect(testStorageConnection(deps, SECRET, input)).rejects.toThrow('ECONNREFUSED')
+  })
+
+  it('names refused credentials for a drive', async () => {
+    const { deps, probe } = createInMemoryDeps()
+    const input = {
+      kind: 'google_drive' as const,
+      credentials: { clientId: 'cid', clientSecret: 'csec', refreshToken: 'rt' },
+    }
+    probe.mockRejectedValueOnce(Object.assign(new Error('bad token'), { status: 401 }))
+    await expect(testStorageConnection(deps, SECRET, input)).rejects.toThrow('The credentials were refused.')
   })
 })

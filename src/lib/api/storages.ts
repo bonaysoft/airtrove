@@ -81,6 +81,20 @@ export interface StorageFolderListing {
   authorization?: string
 }
 
+export interface StorageTest {
+  status: 'online'
+  message: string
+}
+
+export async function testStorage(input: {
+  kind: 's3' | 'zpan' | 'google_drive' | 'onedrive'
+  endpoint?: string
+  bucket?: string
+  credentials: StorageCredentialsInput
+}) {
+  return apiRequest<StorageTest>('/api/storages/test', 'The connection test failed.', jsonBody(input))
+}
+
 export async function listStorageFolders(input: {
   storageId?: string
   kind: 'zpan' | 'google_drive' | 'onedrive'

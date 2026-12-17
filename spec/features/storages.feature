@@ -73,6 +73,18 @@ Feature: Storages
     And the last step offers to scan the media already in it
     And ZPan is the first cloud drive, connecting to the official ZPan unless another address is set
 
+  @storages/test-connection @api
+  Scenario: The connection is tested with credentials the storage form has not saved yet
+    Given an administrator adding a storage with unsaved credentials
+    When they test the connection
+    Then the credentials are probed without saving the storage, and the answer names what failed when it does
+
+  @storages/test-connection-shown @web
+  Scenario: The storage wizard shows the result of testing the connection
+    Given an administrator adding a storage with unsaved credentials
+    When they test the connection
+    Then the wizard shows success, or the problem that failed
+
   @storages/rclone-import @web
   Scenario: Storage credentials are imported from an rclone configuration
     Given an administrator adding a storage

@@ -1062,6 +1062,53 @@ describe('StoragesPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('shows the failed connection test with the problem the storage reported [spec: storages/test-connection-shown]', async () => {
+    let testedBody: Record<string, unknown> | null = null
+    server.use(
+      ...storageExtras(),
+      http.get('/api/storages', () =>
+        HttpResponse.json({
+          items: [],
+          pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 },
+        }),
+      ),
+      http.post('/api/storages/test', async ({ request }) => {
+        testedBody = (await request.json()) as Record<string, unknown>
+        return HttpResponse.json(
+          {
+            type: 'https://app.example/api/problems/storage-unavailable',
+            title: 'The storage is unavailable',
+            status: 502,
+            detail: 'Access denied: the access key, secret, or endpoint was refused.',
+            instance: 'urn:request:test',
+          },
+          { status: 502 },
+        )
+      }),
+    )
+
+    renderApp('/admin/storages')
+    const addButtons = await screen.findAllByRole('button', { name: 'Add storage' })
+    fireEvent.click(addButtons[0]!)
+    fireEvent.click(await screen.findByRole('button', { name: /Cloudflare R2/ }))
+
+    fireEvent.change(screen.getByPlaceholderText('a1b2c3d4e5f6...'), { target: { value: 'acc123' } })
+    fireEvent.change(screen.getByPlaceholderText('airtrove-media'), { target: { value: 'media-bucket' } })
+    fireEvent.change(screen.getByPlaceholderText('AKIA...'), { target: { value: 'wrong-key' } })
+    fireEvent.change(screen.getByPlaceholderText('••••••••'), { target: { value: 'wrong-secret' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+
+    expect(
+      await screen.findByText('Access denied: the access key, secret, or endpoint was refused.'),
+    ).toBeInTheDocument()
+    expect(testedBody).toMatchObject({
+      kind: 's3',
+      endpoint: 'https://acc123.r2.cloudflarestorage.com',
+      bucket: 'media-bucket',
+      credentials: { accessKeyId: 'wrong-key', secretAccessKey: 'wrong-secret' },
+    })
+  })
+
   it('starts a storage scan in one click from the card and shows progress', async () => {
     const drive = sampleStorages[3]!
     const scanBodies: unknown[] = []

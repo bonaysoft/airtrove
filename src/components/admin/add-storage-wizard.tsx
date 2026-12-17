@@ -46,7 +46,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
-import { checkStorageHealth, createStorage } from '@/lib/api'
+import { checkStorageHealth, createStorage, testStorage } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 type WizardStep = 'choose' | 'connect' | 'location' | 'done'
@@ -55,7 +55,6 @@ type TestStatus =
   | { state: 'idle' }
   | { state: 'testing' }
   | { state: 'ok'; message: string }
-  | { state: 'validated'; message: string }
   | { state: 'error'; message: string }
 
 interface AddStorageWizardProps {
@@ -207,32 +206,18 @@ export function AddStorageWizard({
     setTestStatus({ state: 'testing' })
     try {
       const payload = buildWizardStorageInput(form)
-      const response = await fetch('/api/storages/test', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
+      const result = await testStorage({
+        kind: payload.kind,
+        ...(payload.endpoint ? { endpoint: payload.endpoint } : {}),
+        ...(payload.bucket ? { bucket: payload.bucket } : {}),
+        credentials: payload.credentials,
       })
-      if (response.status === 404 || response.status === 405) {
-        setTestStatus({ state: 'validated', message: t('storageWizardTestPendingBackend') })
-        return
-      }
-      const data = (await response.json().catch(() => ({}))) as {
-        status?: string
-        message?: string
-        detail?: string
-        error?: string
-      }
-      if (!response.ok || data.status === 'offline') {
-        setTestStatus({
-          state: 'error',
-          message: data.message || data.detail || data.error || t('storageHealthCheckFailed'),
-        })
-        return
-      }
-      setTestStatus({ state: 'ok', message: data.message || t('storageWizardTestSuccess') })
-    } catch {
-      setTestStatus({ state: 'validated', message: t('storageWizardTestPendingBackend') })
+      setTestStatus({ state: 'ok', message: result.message || t('storageWizardTestSuccess') })
+    } catch (error) {
+      setTestStatus({
+        state: 'error',
+        message: error instanceof Error && error.message ? error.message : t('storageHealthCheckFailed'),
+      })
     }
   }
 
@@ -903,7 +888,6 @@ export function AddStorageWizard({
                   className={cn(
                     'flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-[13px]',
                     testStatus.state === 'ok' && 'border-ready/30 bg-ready/10 text-ink',
-                    testStatus.state === 'validated' && 'border-line bg-glass text-ink-2',
                     testStatus.state === 'error' && 'border-danger/30 bg-danger/10 text-danger',
                     testStatus.state === 'testing' && 'border-line bg-glass text-ink-2',
                   )}
@@ -915,8 +899,6 @@ export function AddStorageWizard({
                     </>
                   ) : testStatus.state === 'ok' ? (
                     <DotLabel tone="ok">{testStatus.message}</DotLabel>
-                  ) : testStatus.state === 'validated' ? (
-                    <DotLabel tone="off">{testStatus.message}</DotLabel>
                   ) : (
                     <>
                       <AdminGlyph name="alert" className="text-danger" />

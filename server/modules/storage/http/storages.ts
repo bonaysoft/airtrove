@@ -36,6 +36,7 @@ import {
   parseStorageEtag,
   StorageValidationError,
   storageEtag,
+  testStorageConnection,
   updateStorage,
   updateStorageRouting,
 } from '../usecases/storages'
@@ -125,6 +126,87 @@ const folderListingSchema = z
         path: ['credentials'],
         message: 'Credentials or storageId is required to list folders.',
       })
+    }
+  })
+
+const testStorageSchema = z
+  .object({
+    kind: z.enum(['s3', 'zpan', 'google_drive', 'onedrive']),
+    endpoint: z.string().trim().url().optional(),
+    bucket: z.string().trim().max(255).optional(),
+    credentials: credentialsSchema,
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.kind === 's3') {
+      if (!value.endpoint) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endpoint'], message: 'S3 storage requires endpoint.' })
+      }
+      if (!value.bucket) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['bucket'], message: 'S3 storage requires bucket.' })
+      }
+      if (!value.credentials.accessKeyId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['credentials', 'accessKeyId'],
+          message: 'S3 storage requires accessKeyId.',
+        })
+      }
+      if (!value.credentials.secretAccessKey) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['credentials', 'secretAccessKey'],
+          message: 'S3 storage requires secretAccessKey.',
+        })
+      }
+    } else if (value.kind === 'zpan') {
+      if (!value.endpoint) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endpoint'], message: 'ZPan storage requires endpoint.' })
+      }
+      if (!value.credentials.authorization) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['credentials', 'authorization'],
+          message: 'ZPan storage requires the authorization from authorizing Airtrove in ZPan.',
+        })
+      }
+    } else if (value.kind === 'google_drive') {
+      if (!value.credentials.clientId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['credentials', 'clientId'],
+          message: 'Google Drive storage requires clientId.',
+        })
+      }
+      if (!value.credentials.clientSecret?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['credentials', 'clientSecret'],
+          message: 'Google Drive storage requires clientSecret.',
+        })
+      }
+      if (!value.credentials.refreshToken) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['credentials', 'refreshToken'],
+          message: 'Google Drive storage requires refreshToken.',
+        })
+      }
+    } else if (value.kind === 'onedrive') {
+      if (!value.credentials.clientId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['credentials', 'clientId'],
+          message: 'OneDrive storage requires clientId.',
+        })
+      }
+      if (!value.credentials.refreshToken) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['credentials', 'refreshToken'],
+          message: 'OneDrive storage requires refreshToken.',
+        })
+      }
     }
   })
 
@@ -405,6 +487,27 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
       { items: listing.items, ...(listing.authorization ? { authorization: listing.authorization } : {}) },
       200,
     )
+  })
+
+  routes.post('/storages/test', requireAdminMiddleware, async (c) => {
+    const body = await readJsonBody(c)
+    if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
+    const parsed = testStorageSchema.safeParse(body)
+    if (!parsed.success) return validationProblem(c, parsed.error, 'body')
+    let result: { status: 'online'; message: string }
+    try {
+      result = await testStorageConnection(c.get('deps'), credentialsSecret(c), parsed.data)
+    } catch (error) {
+      return problem(
+        c,
+        502,
+        'storage-unavailable',
+        'The storage is unavailable',
+        error instanceof Error ? error.message : 'The storage did not answer.',
+      )
+    }
+    c.header('Cache-Control', 'no-store')
+    return c.json(result, 200)
   })
 
   routes.get('/storages', async (c) => {
