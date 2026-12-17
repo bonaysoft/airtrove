@@ -27,7 +27,7 @@ const (
 	defaultRetryBackoff    = 500 * time.Millisecond
 	defaultGrantBufferMs   = 60_000
 	defaultMaxGrantBatch   = 50
-	defaultProgressCadence = 2 * time.Second
+	defaultProgressCadence = 10 * time.Second
 )
 
 type Config struct {

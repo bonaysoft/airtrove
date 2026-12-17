@@ -1,7 +1,7 @@
 import { env, runInDurableObject } from 'cloudflare:test'
 import { app } from '@server/app'
 import { createDeps } from '@server/composition'
-import { cancelLongPausedDownloads, startStreamingDownload } from '@server/modules/acquisition'
+import { cancelLongPausedDownloads, resetLiveEventThrottle, startStreamingDownload } from '@server/modules/acquisition'
 import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
 import { openLiveStream, StreamQueuedError } from '@server/modules/views/usecases/stremio'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -1033,6 +1033,77 @@ describe('Stremio streams on the downloaders', () => {
     expect(await deps.downloadsRepo.listByIdempotencyPrefix(instance.admin.userId, `stremio:${hash}:`)).toEqual([
       expect.objectContaining({ id: download?.id }),
     ])
+    node.ws.close(1000, 'done')
+  })
+})
+
+describe('progress reports', () => {
+  it('neither stores nor announces a progress report that changes nothing, and stores and announces one that does [spec: downloads/tasks/unchanged-progress-ignored]', async () => {
+    const instance = await hostedInstance()
+    const node = await joinHostedNode(instance, 'node-quiet')
+    const download = await createDownload(instance)
+    expect(await node.claim(download.id)).toMatchObject({ type: 'task.assign', downloadId: download.id })
+
+    const opened = await apiFetch('/api/live', { cookie: instance.admin.cookie, headers: { Upgrade: 'websocket' } })
+    expect(opened.status).toBe(101)
+    const browser = opened.webSocket as WebSocket
+    browser.accept()
+    const heard: Array<Record<string, unknown>> = []
+    browser.addEventListener('message', (event) => {
+      if (event.data !== 'pong') heard.push(JSON.parse(String(event.data)))
+    })
+    browser.send('ping')
+    const progressHeard = () => heard.filter((event) => event.type === 'download.progress' && event.id === download.id)
+
+    const row = async () =>
+      (await env.DB.prepare(
+        'SELECT updated_at AS updatedAt, downloaded_bytes AS downloadedBytes, download_bps AS downloadBps, stage FROM downloads WHERE id = ?',
+      )
+        .bind(download.id)
+        .first()) as { updatedAt: number; downloadedBytes: number; downloadBps: number; stage: string }
+    const metered = async () =>
+      Number(
+        (await env.DB.prepare('SELECT coalesce(sum(downloaded_bytes), 0) AS bytes FROM hosted_download_usages').first())
+          ?.bytes,
+      )
+    const report = (frame: Record<string, unknown>) =>
+      node.ws.send(JSON.stringify({ type: 'task.progress', downloadId: download.id, ...frame }))
+
+    report({ stage: 'downloading', downloadedBytes: 4, totalBytes: 16, downloadBps: 2 })
+    await expect.poll(async () => (await row()).downloadedBytes).toBe(4)
+    const stored = await row()
+    const meteredBefore = await metered()
+
+    resetLiveEventThrottle()
+    heard.length = 0
+    report({ stage: 'downloading', downloadedBytes: 4, totalBytes: 16, downloadBps: 2 })
+    report({ downloadedBytes: 4, totalBytes: 16 })
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect((await row()).updatedAt).toBe(stored.updatedAt)
+    expect(progressHeard()).toEqual([])
+
+    report({ stage: 'downloading', downloadedBytes: 8, totalBytes: 16, downloadBps: 2 })
+    await expect.poll(async () => (await row()).downloadedBytes).toBe(8)
+    await expect.poll(() => progressHeard()).toEqual([expect.objectContaining({ downloadedBytes: 8, downloadBps: 2 })])
+    expect((await row()).updatedAt).toBeGreaterThan(stored.updatedAt)
+    expect(await metered()).toBe(meteredBefore + 4)
+    const afterBytes = await row()
+
+    resetLiveEventThrottle()
+    heard.length = 0
+    report({ stage: 'downloading', downloadedBytes: 8, totalBytes: 16, downloadBps: 0 })
+    await expect.poll(async () => (await row()).downloadBps).toBe(0)
+    await expect.poll(() => progressHeard()).toEqual([expect.objectContaining({ downloadedBytes: 8, downloadBps: 0 })])
+    expect((await row()).updatedAt).toBeGreaterThan(afterBytes.updatedAt)
+    expect(await metered()).toBe(meteredBefore + 4)
+
+    resetLiveEventThrottle()
+    heard.length = 0
+    report({ stage: 'uploading', downloadedBytes: 8, totalBytes: 16, downloadBps: 0 })
+    await expect.poll(async () => (await row()).stage).toBe('uploading')
+    await expect.poll(() => progressHeard()).toEqual([expect.objectContaining({ stage: 'uploading' })])
+
+    browser.close(1000, 'done')
     node.ws.close(1000, 'done')
   })
 })

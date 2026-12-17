@@ -4,6 +4,7 @@ import type {
   AgentTaskAssignment,
   DownloaderHubStatus,
   DownloaderNodePresence,
+  DownloadRecord,
   StreamFile,
   StreamLayout,
   StreamPieceWait,
@@ -23,6 +24,10 @@ import {
 } from '@server/modules/acquisition'
 import { isDownloadFinished } from '@shared/downloads'
 import { closeUnlessClosed } from './sockets'
+
+function changesNothing(record: DownloadRecord, patch: Partial<DownloadRecord>): boolean {
+  return (Object.keys(patch) as Array<keyof DownloadRecord>).every((key) => patch[key] === record[key])
+}
 
 interface AgentSocketAttachment {
   downloaderId: string
@@ -485,7 +490,7 @@ export class DownloaderHub {
         typeof event.storageUploadedBytes === 'number' && event.storageUploadedBytes >= 0
           ? Math.trunc(event.storageUploadedBytes)
           : current.storageUploadedBytes
-      const updated = await deps.downloadsRepo.update(userId, current.id, current.updatedAt, {
+      const patch = {
         status: PAUSE_STATUSES.includes(current.status) ? current.status : 'running',
         stage: event.stage ?? current.stage ?? 'downloading',
         ...(current.downloaderNodeId === null && attachment.nodeId ? { downloaderNodeId: attachment.nodeId } : {}),
@@ -504,7 +509,10 @@ export class DownloaderHub {
           typeof event.storageUploadBps === 'number' && event.storageUploadBps >= 0
             ? Math.trunc(event.storageUploadBps)
             : current.storageUploadBps,
-      })
+      } satisfies Partial<DownloadRecord>
+      // [spec: downloads/tasks/unchanged-progress-ignored]
+      if (changesNothing(current, patch)) return
+      const updated = await deps.downloadsRepo.update(userId, current.id, current.updatedAt, patch)
       if (updated) {
         await meterHostedTraffic(deps, {
           downloaderId,

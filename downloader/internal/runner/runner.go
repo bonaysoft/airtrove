@@ -143,6 +143,7 @@ type Runner struct {
 	paused        map[string]*pausedTask
 	claims        map[string]*time.Timer
 	pendingAborts map[string]protocol.TaskControl
+	lastProgress  map[string]protocol.TaskProgress
 	detached      bool
 	flushMu       sync.Mutex
 	wg            sync.WaitGroup
@@ -168,6 +169,7 @@ func New(cfg Config, eng DownloadEngine, up DirectUploader) *Runner {
 		paused:        make(map[string]*pausedTask),
 		claims:        make(map[string]*time.Timer),
 		pendingAborts: make(map[string]protocol.TaskControl),
+		lastProgress:  make(map[string]protocol.TaskProgress),
 	}
 }
 
@@ -183,6 +185,9 @@ func (r *Runner) Wait() {
 
 func (r *Runner) OnWelcome(ctx context.Context, msg protocol.HubWelcome) {
 	r.logger.Info("session active", "downloaderId", msg.DownloaderID)
+	r.mu.Lock()
+	clear(r.lastProgress)
+	r.mu.Unlock()
 	r.flushPendingAborts(ctx)
 }
 
@@ -240,6 +245,7 @@ func (r *Runner) start(ctx context.Context, assign protocol.TaskAssign, usage Us
 		end := TaskEnd{DownloadID: assign.DownloadID, Usage: state.usage.snapshot(), Paused: paused}
 		r.mu.Lock()
 		delete(r.active, assign.DownloadID)
+		delete(r.lastProgress, assign.DownloadID)
 		if paused {
 			r.paused[assign.DownloadID] = &pausedTask{assign: assign, usage: end.Usage}
 		}
@@ -552,7 +558,7 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 		},
 		OnProgress: func(p engine.Progress) {
 			state.usage.observeDownload(p.DownloadedBytes, p.TotalBytes)
-			r.emit(ctx, protocol.TaskProgress{
+			r.emitProgress(ctx, protocol.TaskProgress{
 				Type:            protocol.TypeTaskProgress,
 				DownloadID:      assign.DownloadID,
 				Stage:           protocol.StageDownloading,
@@ -626,7 +632,7 @@ func (r *Runner) archive(ctx context.Context, assign protocol.TaskAssign, upload
 				if !instant {
 					usage.observeStorageFile(uploadedBytes)
 				}
-				r.emit(ctx, protocol.TaskProgress{
+				r.emitProgress(ctx, protocol.TaskProgress{
 					Type:                 protocol.TypeTaskProgress,
 					DownloadID:           assign.DownloadID,
 					Stage:                protocol.StageUploading,
@@ -734,15 +740,35 @@ func (r *Runner) nextPendingAbort() (Sender, protocol.TaskControl, bool) {
 	return nil, protocol.TaskControl{}, false
 }
 
-func (r *Runner) emit(ctx context.Context, msg any) {
+// [spec: downloads/tasks/quiet-progress]
+func (r *Runner) emitProgress(ctx context.Context, msg protocol.TaskProgress) {
+	r.mu.Lock()
+	last, sent := r.lastProgress[msg.DownloadID]
+	r.mu.Unlock()
+	if sent && last == msg {
+		return
+	}
+	if !r.emit(ctx, msg) {
+		return
+	}
+	r.mu.Lock()
+	if _, running := r.active[msg.DownloadID]; running {
+		r.lastProgress[msg.DownloadID] = msg
+	}
+	r.mu.Unlock()
+}
+
+func (r *Runner) emit(ctx context.Context, msg any) bool {
 	r.mu.Lock()
 	sender := r.sender
 	detached := r.detached
 	r.mu.Unlock()
 	if sender == nil || detached {
-		return
+		return false
 	}
 	if err := sender.SendJSON(ctx, msg); err != nil {
 		r.logger.Warn("failed to send hub event", "error", err)
+		return false
 	}
+	return true
 }
