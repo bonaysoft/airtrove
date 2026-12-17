@@ -3,7 +3,7 @@ import type { AppPasswordsRepo } from '@server/modules/identity/ports'
 import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JellyfinGatewayDeps as Deps } from './jellyfin'
-import { createJellyfinAuth, createJellyfinStorageRegistry } from './jellyfin'
+import { createJellyfinAuth, createJellyfinMusicGenres, createJellyfinStorageRegistry } from './jellyfin'
 
 const SECRET = '0123456789abcdef0123456789abcdef'
 const admin: MediaServerUser = { id: 'user-1', name: 'Ada', role: 'admin' }
@@ -55,6 +55,14 @@ async function fakeDeps() {
 }
 
 describe('Jellyfin host adapters', () => {
+  it('serves genre art from the instance origin and omits it for unknown styles', () => {
+    const genres = createJellyfinMusicGenres('https://media.example.test')
+    expect(genres.cover('c-pop')).toBe('https://media.example.test/music-genres/c-pop-v1.png')
+    expect(genres.cover('r&b')).toBe('https://media.example.test/music-genres/rnb-v1.png')
+    expect(genres.cover('hip hop')).toBe('https://media.example.test/music-genres/hip-hop-v1.png')
+    expect(genres.cover('unknown style')).toBeUndefined()
+  })
+
   it('signs clients in with app passwords and maps people to Jellyfin users', async () => {
     const { deps, repo } = await fakeDeps()
     const auth = createJellyfinAuth(deps)

@@ -25,7 +25,7 @@ import { readStoredRange } from './stored-file-range'
 
 export type JellyfinGatewayDeps = LibraryDeps & Pick<Identity, 'appPasswordsRepo'>
 
-export function createJellyfinMusicGenres(origin: string): JellyfinDeps['musicGenres'] {
+export function createJellyfinMusicGenres(origin: string): NonNullable<JellyfinDeps['musicGenres']> {
   return {
     group: musicGenres,
     cover(name) {
