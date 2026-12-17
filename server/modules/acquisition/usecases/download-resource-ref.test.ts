@@ -1,9 +1,12 @@
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { describe, expect, it } from 'vitest'
+import type { Deps } from './deps'
 import {
   InvalidDownloadResourceRefError,
   issueTorrentResourceRef,
+  resolveTorrentLinkMagnet,
   resolveTorrentResourceRef,
+  torrentDownloadUrl,
 } from './download-resource-ref'
 
 const secret = 'independent-download-resource-reference-test-secret'
@@ -126,4 +129,45 @@ describe('download resource references', () => {
       InvalidDownloadResourceRefError,
     )
   })
+})
+
+describe('torrent links for fulfilment', () => {
+  const hash = 'be96ccffc9d0c39130912cd9d1aeb1091cbedd00'
+  const link = 'https://index.test/release.torrent'
+
+  it.each([
+    [null, 'http://index.test/release.torrent', 'http://index.test/release.torrent'],
+    ['TORRENT', link, link],
+    ['http', link, null],
+    ['torrent', 'ftp://index.test/release.torrent', null],
+    ['torrent', 'not a URL', null],
+    ['torrent', null, null],
+  ])('accepts only torrent releases with web links (%s, %s)', (protocol, downloadUrl, expected) => {
+    expect(torrentDownloadUrl({ ...item, protocol, downloadUrl })).toBe(expected)
+  })
+
+  it('normalizes the v1 topic of a redirected magnet and preserves its tracker', async () => {
+    const tracker = encodeURIComponent('https://tracker.test/announce')
+    const uri = `magnet:?xt=${encodeURIComponent(`urn:btih:${hash.toUpperCase()}`)}&tr=${tracker}`
+    await expect(resolveTorrentLinkMagnet(source('magnet', uri), link)).resolves.toEqual({
+      infoHash: hash,
+      uri: `magnet:?xt=urn:btih:${hash}&tr=${tracker}`,
+    })
+  })
+
+  it.each([
+    ['torrent_url', `magnet:?xt=urn:btih:${hash}`],
+    ['magnet', `https://index.test/release?xt=urn:btih:${hash}`],
+    ['magnet', `magnet:?xt=xurn:btih:${hash}`],
+    ['magnet', `magnet:?xt=urn:btih:${hash}0`],
+  ])('passes over a resolution without a valid v1 magnet (%s, %s)', async (sourceType, uri) => {
+    await expect(resolveTorrentLinkMagnet(source(sourceType, uri), link)).resolves.toBeNull()
+  })
+
+  function source(sourceType: string, uri: string) {
+    return {
+      indexersRepo: { listEnabled: async () => [] },
+      downloadSourceContent: { resolveTorrentLink: async () => ({ sourceType, uri }) },
+    } as unknown as Deps
+  }
 })

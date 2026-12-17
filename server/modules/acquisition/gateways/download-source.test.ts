@@ -16,10 +16,11 @@ describe('download source helpers', () => {
     await expect(resolveProwlarrProxyDownloadUrl(uri)).resolves.toEqual({ uri, sourceType: 'torrent_url' })
   })
 
+  const info = 'd6:lengthi1e4:name4:Test12:piece lengthi16384e6:pieces20:12345678901234567890e'
+
   it('resolves a redirected torrent file to its raw info hash, trackers and web seed', async () => {
-    const source = 'https://tracker.test/signed.torrent'
-    const info = 'd6:lengthi1e4:name4:Test12:piece lengthi16384e6:pieces20:12345678901234567890e'
-    const metainfo = `d13:announce-listll21:https://track.test/txee4:info${info}8:url-list21:https://seed.test/bine`
+    const source = 'http://tracker.test/signed.torrent'
+    const metainfo = `d8:announce21:https://unused.test/t13:announce-listll21:https://track.test/txee4:info${info}8:url-list21:https://seed.test/bine`
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: source } }))
@@ -37,11 +38,69 @@ describe('download source helpers', () => {
     })
   })
 
+  it('uses the primary announce URL when the file has no tracker list', async () => {
+    const body = `d8:announce21:https://track.test/tx4:info${info}1:xi-1e1:y0:e`
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body)),
+    )
+    const release = await resolveProwlarrProxyDownloadUrl('https://tracker.test/release.torrent', true)
+    expect(Object.fromEntries(new URL(release.uri).searchParams)).toEqual({
+      xt: 'urn:btih:be96ccffc9d0c39130912cd9d1aeb1091cbedd00',
+      tr: 'https://track.test/tx',
+      xs: 'https://tracker.test/release.torrent',
+    })
+  })
+
+  it('returns a redirected torrent link for manual downloads without fetching its file', async () => {
+    const source = 'https://tracker.test/signed.torrent'
+    const fetch = vi.fn(async () => new Response(null, { status: 302, headers: { location: source } }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(resolveProwlarrProxyDownloadUrl('https://index.test/download')).resolves.toEqual({
+      uri: source,
+      sourceType: 'torrent_url',
+    })
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
+  it('rejects an unsafe torrent redirect without requesting its target', async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: 'ftp://tracker.test/https://release.torrent' },
+        }),
+    )
+    vi.stubGlobal('fetch', fetch)
+    await expect(resolveProwlarrProxyDownloadUrl('https://index.test/download', true)).rejects.toThrow(
+      'Unsupported torrent download protocol.',
+    )
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
+  it('rejects a refused torrent without reading its error body', async () => {
+    const reply = new Response('private error', { status: 403 })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => reply),
+    )
+    await expect(resolveProwlarrProxyDownloadUrl('https://index.test/download', true)).rejects.toThrow(
+      'Torrent download URL returned HTTP 403.',
+    )
+    expect(reply.bodyUsed).toBe(true)
+  })
+
   it.each([
+    ['not a torrent file', 'Invalid torrent file.'],
+    [`d4:info${info}`, 'Invalid bencoded integer.'],
+    [`d4:info${info}eextrae`, 'Invalid BitTorrent v1 metainfo.'],
+    ['d1:x0:e', 'Invalid BitTorrent v1 metainfo.'],
     ['d4:infodee', 'Invalid BitTorrent v1 metainfo.'],
     ['d4:infod6:pieces1:xee', 'Invalid BitTorrent v1 metainfo.'],
     ['d4:infod6:pieces200:xe', 'Invalid bencoded string.'],
     ['d4:infoixee', 'Invalid bencoded integer.'],
+    ['d4:infoi9xee', 'Invalid bencoded integer.'],
+    ['d1:x-1:ae', 'Invalid bencoded string.'],
     [`d1:x${'l'.repeat(65)}${'e'.repeat(66)}`, 'Torrent metainfo is too complex.'],
   ])('refuses malformed torrent metainfo %s', async (body, reason) => {
     vi.stubGlobal(

@@ -14,11 +14,10 @@ export async function readTorrentBytes(response: Response): Promise<Uint8Array<A
 export async function magnetFromTorrent(response: Response, sourceUrl: string): Promise<string> {
   const bytes = await readTorrentBytes(response)
   const reader = new BencodeReader(bytes)
-  const metainfo = reader.read()
-  const info = metainfo instanceof Map ? metainfo.get('info') : undefined
+  const metainfo = reader.dictionary(0)
+  const info = metainfo.get('info')
   const pieces = info instanceof Map ? info.get('pieces') : undefined
   if (
-    !(metainfo instanceof Map) ||
     !reader.encodedInfo ||
     reader.offset !== bytes.length ||
     !(pieces instanceof Uint8Array) ||
@@ -51,21 +50,24 @@ class BencodeReader {
 
   constructor(private readonly bytes: Uint8Array<ArrayBuffer>) {}
 
-  read(depth = 0): Bencoded {
+  dictionary(depth: number): Map<string, Bencoded> {
+    this.offset++
+    const fields = new Map<string, Bencoded>()
+    while (this.bytes[this.offset] !== 101) {
+      const key = text.decode(this.string())
+      const start = this.offset
+      fields.set(key, this.read(depth + 1))
+      if (depth === 0 && key === 'info') this.encodedInfo = this.bytes.subarray(start, this.offset)
+    }
+    this.offset++
+    return fields
+  }
+
+  private read(depth: number): Bencoded {
     if (depth > 64 || --this.remainingValues < 0) throw new Error('Torrent metainfo is too complex.')
     switch (String.fromCharCode(this.bytes[this.offset])) {
-      case 'd': {
-        this.offset++
-        const fields = new Map<string, Bencoded>()
-        while (this.bytes[this.offset] !== 101) {
-          const key = text.decode(this.string())
-          const start = this.offset
-          fields.set(key, this.read(depth + 1))
-          if (depth === 0 && key === 'info') this.encodedInfo = this.bytes.subarray(start, this.offset)
-        }
-        this.offset++
-        return fields
-      }
+      case 'd':
+        return this.dictionary(depth)
       case 'l': {
         this.offset++
         const values: Bencoded[] = []

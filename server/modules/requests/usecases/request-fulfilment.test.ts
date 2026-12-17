@@ -410,6 +410,7 @@ describe('automatic fulfilment', () => {
       expect.objectContaining({
         magnet: expect.stringContaining('xt=urn:btih:be96ccffc9d0c39130912cd9d1aeb1091cbedd00'),
         title: best.title,
+        hideMagnetParameters: true,
       }),
     )
     expect((await record('request-1'))?.release).toMatchObject({ title: best.title, indexerId: 'prowlarr' })
@@ -443,7 +444,14 @@ describe('automatic fulfilment', () => {
     try {
       expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
       expect(fetchSource.mock.calls.map(([url]) => url)).toEqual([broken.downloadUrl, next.downloadUrl])
-      expect(logged).toHaveBeenCalledWith(expect.stringContaining('"reason":"torrent-link-unresolved"'))
+      expect(logged).toHaveBeenCalledExactlyOnceWith(
+        JSON.stringify({
+          event: 'request.fulfilment.release-rejected',
+          requestId: 'request-1',
+          title: broken.title,
+          reason: 'torrent-link-unresolved',
+        }),
+      )
       expect(startStreamingDownload).toHaveBeenCalledExactlyOnceWith(
         deps,
         env,
