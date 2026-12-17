@@ -1,3 +1,5 @@
+import { magnetFromTorrent } from './torrent-metainfo'
+
 export type DownloadSourceType = 'magnet' | 'torrent_url'
 
 export interface DownloadLink {
@@ -7,13 +9,20 @@ export interface DownloadLink {
 
 const resolveTimeoutMs = 30_000
 
-export async function resolveProwlarrProxyDownloadUrl(uri: string): Promise<DownloadLink | null> {
+export async function resolveProwlarrProxyDownloadUrl(uri: string, asMagnet = false): Promise<DownloadLink> {
   let current = uri
+  const signal = asMagnet ? AbortSignal.timeout(resolveTimeoutMs) : undefined
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const response = await fetchWithTimeout(current, {
+    const init = {
       method: 'GET',
-      redirect: 'manual',
-    })
+      redirect: 'manual' as const,
+    }
+    if (asMagnet && !/^https?:\/\//i.test(current)) throw new Error('Unsupported torrent download protocol.')
+    const response = signal ? await fetch(current, { ...init, signal }) : await fetchWithTimeout(current, init)
+
+    if (asMagnet && response.ok) {
+      return { uri: await magnetFromTorrent(response, current), sourceType: 'magnet' }
+    }
 
     if (
       response.ok &&
@@ -26,6 +35,10 @@ export async function resolveProwlarrProxyDownloadUrl(uri: string): Promise<Down
     }
 
     if (!isRedirect(response.status)) {
+      if (asMagnet) {
+        await response.body?.cancel()
+        throw new Error(`Torrent download URL returned HTTP ${response.status}.`)
+      }
       const detail = await readResponseDetail(response)
       throw new Error(
         `Prowlarr download URL returned HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}${detail ? `: ${detail}` : ''}; expected a redirect.`,
@@ -40,7 +53,7 @@ export async function resolveProwlarrProxyDownloadUrl(uri: string): Promise<Down
     if (location.startsWith('magnet:')) return { uri: location, sourceType: 'magnet' }
 
     current = new URL(location, current).toString()
-    if (!isProwlarrProxyDownloadUrl(current)) return { uri: current, sourceType: 'torrent_url' }
+    if (!asMagnet && !isProwlarrProxyDownloadUrl(current)) return { uri: current, sourceType: 'torrent_url' }
   }
 
   throw new Error('Prowlarr download URL redirected too many times.')

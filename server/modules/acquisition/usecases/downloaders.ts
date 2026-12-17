@@ -141,6 +141,7 @@ export async function submitDownload(
 export async function resolveDownloadSource(
   deps: Deps,
   input: ResolvedDownloadSource,
+  asMagnet = false,
 ): Promise<ResolvedDownloadSource> {
   if (input.sourceType !== 'torrent_url' && input.sourceType !== 'http') return input
 
@@ -153,10 +154,10 @@ export async function resolveDownloadSource(
     const fileUrl = indexer && deps.indexerGateways[indexer.kind].fileUrl
     return fileUrl ? { sourceType: 'http', uri: fileUrl(indexer.config, input.uri) } : input
   }
-  if (matchingIndexers.length === 0) return input
+  if (matchingIndexers.length === 0) return asMagnet ? deps.downloadSourceContent.resolveTorrentLink(input.uri) : input
 
   for (const indexer of matchingIndexers) {
-    const resolved = await deps.indexerGateways[indexer.kind].resolveDownloadSource(indexer.config, input.uri)
+    const resolved = await deps.indexerGateways[indexer.kind].resolveDownloadSource(indexer.config, input.uri, asMagnet)
     if (resolved) return resolved
   }
 

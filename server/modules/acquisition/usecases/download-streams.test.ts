@@ -617,6 +617,18 @@ describe('starting a stream on a connected downloader', () => {
     })
   })
 
+  it('gives the node the full resolved magnet and publishes only its info hash', async () => {
+    const { deps, assignTask } = startFixture()
+    const resourceRef = 'magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10'
+    const magnet = `${resourceRef}&xs=${encodeURIComponent('https://index.test/download?apikey=private')}`
+    const started = await startStreamingDownload(deps, env, actor, 'k', { magnet, hideMagnetParameters: true })
+    expect(started.resourceRef).toBe(resourceRef)
+    expect(assignTask).toHaveBeenCalledWith(
+      'online-1',
+      expect.objectContaining({ resource: expect.objectContaining({ uri: magnet, sourceType: 'magnet' }) }),
+    )
+  })
+
   it('indexes the finished download under its title, and leaves the first file to the player', async () => {
     const { deps, assignTask } = startFixture()
     const started = await startStreamingDownload(deps, env, actor, 'k', {

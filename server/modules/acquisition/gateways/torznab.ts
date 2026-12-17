@@ -43,9 +43,9 @@ export const torznabIndexerGateway: IndexerGateway = {
     return hostOf(config.endpoint) !== null && hostOf(config.endpoint) === hostOf(uri)
   },
 
-  async resolveDownloadSource(config, uri) {
+  async resolveDownloadSource(config, uri, asMagnet) {
     try {
-      return await resolveProwlarrProxyDownloadUrl(keyed(config.credentials.apiKey, uri))
+      return await resolveProwlarrProxyDownloadUrl(keyed(config.credentials.apiKey, uri), asMagnet)
     } catch (error) {
       const message = error instanceof Error ? error.message.replace(/Prowlarr/g, 'Torznab') : String(error)
       throw new Error(`Torznab download URL request failed: ${message}`, { cause: error })

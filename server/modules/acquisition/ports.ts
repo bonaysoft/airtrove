@@ -164,7 +164,11 @@ export interface IndexerGateway {
   ): Promise<IndexerSearchItem[]>
   probe(config: ConnectorConfig): Promise<void>
   matchesDownloadUrl(config: ConnectorConfig, uri: string): boolean
-  resolveDownloadSource(config: ConnectorConfig, uri: string): Promise<ResolvedDownloadSource | null>
+  resolveDownloadSource(
+    config: ConnectorConfig,
+    uri: string,
+    asMagnet?: boolean,
+  ): Promise<ResolvedDownloadSource | null>
   fileUrl?(config: ConnectorConfig, uri: string): string
 }
 
@@ -459,6 +463,7 @@ export interface DownloadSourceFile {
 export interface DownloadSourceContentGateway {
   torrent(uri: string): Promise<Uint8Array<ArrayBuffer>>
   file(uri: string): Promise<DownloadSourceFile>
+  resolveTorrentLink(uri: string): Promise<ResolvedDownloadSource>
 }
 
 export interface StreamBuffer {

@@ -31,7 +31,7 @@ export type FulfilmentOutcome =
 
 export interface Found {
   plan: SearchPlan
-  outcome: FulfilmentSearchOutcome<ReleasePick>
+  outcome: FulfilmentSearchOutcome<ReleasePick & { resolvedMagnet?: string }>
 }
 
 export type { WantedSong }

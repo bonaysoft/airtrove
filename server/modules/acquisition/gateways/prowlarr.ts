@@ -60,12 +60,12 @@ export const prowlarrIndexerGateway: IndexerGateway = {
     return isProwlarrProxyDownloadUrl(uri) && getUrlHost(config.endpoint) === getUrlHost(uri)
   },
 
-  async resolveDownloadSource(config, uri) {
+  async resolveDownloadSource(config, uri, asMagnet) {
     const apiKey = config.credentials.apiKey
     if (!apiKey) throw new Error('Prowlarr API key is missing.')
 
     try {
-      return await resolveProwlarrProxyDownloadUrl(withProwlarrApiKey(uri, apiKey))
+      return await resolveProwlarrProxyDownloadUrl(withProwlarrApiKey(uri, apiKey), asMagnet)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       throw new Error(`Prowlarr download URL request failed: ${message}`, { cause: error })

@@ -7,6 +7,8 @@ import {
   probeEnabledIndexers,
   startStreamingDownload,
 } from '@server/modules/acquisition'
+import { downloadSourceContentGateway } from '@server/modules/acquisition/gateways/download-source-content'
+import { torznabIndexerGateway } from '@server/modules/acquisition/gateways/torznab'
 import type { IndexerRecord } from '@server/modules/acquisition/ports'
 import { listIndexerActivity } from '@server/modules/acquisition/usecases/indexers'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
@@ -20,7 +22,7 @@ import { proSiteSettings } from '@server/test-support/site-settings'
 import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { NO_WEEKLY_QUOTAS } from '@shared/types/requests'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { requestedItem } from '..'
 import type { RequestRecord } from '../ports'
 import { createMemoryRequestsRepo } from '../testing'
@@ -114,6 +116,24 @@ function indexer(id: string, overrides: Partial<IndexerRecord> = {}): IndexerRec
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
   }
+}
+
+function torrentLinkRelease(title: string, seeders: number, downloadUrl: string) {
+  return release(title, { seeders, downloadUrl, infoHash: null })
+}
+
+function torznabRequest(releases: IndexerSearchItem[]) {
+  const fixture = createDeps({
+    indexers: [indexer('prowlarr', { kind: 'torznab' })],
+    releases: { 'The Zone of Interest 2023': releases },
+  })
+  fixture.deps.indexerGateways.torznab = {
+    ...torznabIndexerGateway,
+    capabilities: undefined,
+    search: fixture.deps.indexerGateways.knaben.search,
+  }
+  fixture.deps.downloadSourceContent = downloadSourceContentGateway
+  return fixture
 }
 
 interface RequestSpec {
@@ -318,6 +338,8 @@ beforeEach(() => {
   vi.mocked(fulfilAlbumSongBySong).mockClear()
 })
 
+afterEach(() => vi.unstubAllGlobals())
+
 describe('automatic fulfilment', () => {
   it('starts the download the rules choose for an auto-approved request, with nobody stepping in [spec: requests/auto-fulfil]', async () => {
     const { deps, record, searches } = createDeps({
@@ -351,6 +373,88 @@ describe('automatic fulfilment', () => {
     const pending = await createRequest(deps, { userId: 'member', isAdmin: false }, { mediaKey: 'tmdb:movie:1' })
     expect(pending.status).toBe('pending')
     expect(await fulfilRequest(deps, env, pending.id)).toEqual({ kind: 'skipped' })
+  })
+
+  it('takes the best-seeded acceptable release through its torrent file link [spec: indexing/torrent-link-release]', async () => {
+    const best = torrentLinkRelease(
+      'The.Zone.of.Interest.2023.1080p.WEB-DL.x264.Best',
+      200,
+      'https://prowlarr.test/best',
+    )
+    const { deps, put, record } = torznabRequest([
+      release('The.Zone.of.Interest.2023.1080p.WEB-DL.x264.Other'),
+      best,
+      torrentLinkRelease('Other.Movie.2023.1080p.WEB-DL.x264', 400, 'https://prowlarr.test/wrong'),
+    ])
+    const [source] = await deps.indexersRepo.listEnabled()
+    source.config.credentials.apiKey = 'test-key'
+    const info = 'd6:lengthi1e4:name4:Test12:piece lengthi16384e6:pieces20:12345678901234567890e'
+    const fetchSource = vi.fn(
+      async () =>
+        new Response(`d8:announce21:https://track.test/tx4:info${info}e`, {
+          headers: { 'content-type': 'application/x-bittorrent' },
+        }),
+    )
+    vi.stubGlobal('fetch', fetchSource)
+    await put(requestRecord())
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
+    expect(fetchSource.mock.calls).toEqual([
+      ['https://prowlarr.test/best?apikey=test-key', expect.objectContaining({ redirect: 'manual' })],
+    ])
+    expect(startStreamingDownload).toHaveBeenCalledWith(
+      deps,
+      env,
+      expect.anything(),
+      expect.any(String),
+      expect.objectContaining({
+        magnet: expect.stringContaining('xt=urn:btih:be96ccffc9d0c39130912cd9d1aeb1091cbedd00'),
+        title: best.title,
+      }),
+    )
+    expect((await record('request-1'))?.release).toMatchObject({ title: best.title, indexerId: 'prowlarr' })
+  })
+
+  it('rejects an unresolvable torrent link and takes the next release [spec: indexing/torrent-link-refused]', async () => {
+    const broken = torrentLinkRelease(
+      'The.Zone.of.Interest.2023.1080p.WEB-DL.x264.Best',
+      200,
+      'https://prowlarr.test/broken',
+    )
+    const next = torrentLinkRelease(
+      'The.Zone.of.Interest.2023.1080p.WEB-DL.x264.Next',
+      150,
+      'https://tracker.test/next',
+    )
+    const { deps, put, record } = torznabRequest([next, broken])
+    const magnet = 'magnet:?xt=urn:btih:be96ccffc9d0c39130912cd9d1aeb1091cbedd00'
+    const fetchSource = vi.fn(async (url: string) =>
+      url === broken.downloadUrl
+        ? new Response(null, { status: 404 })
+        : new Response(null, {
+            status: 302,
+            headers: { location: magnet },
+          }),
+    )
+    vi.stubGlobal('fetch', fetchSource)
+    const logged = vi.spyOn(console, 'info').mockImplementation(() => {})
+    await put(requestRecord())
+
+    try {
+      expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
+      expect(fetchSource.mock.calls.map(([url]) => url)).toEqual([broken.downloadUrl, next.downloadUrl])
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining('"reason":"torrent-link-unresolved"'))
+      expect(startStreamingDownload).toHaveBeenCalledExactlyOnceWith(
+        deps,
+        env,
+        expect.anything(),
+        expect.any(String),
+        expect.objectContaining({ magnet, title: next.title }),
+      )
+      expect((await record('request-1'))?.release?.title).toBe(next.title)
+    } finally {
+      logged.mockRestore()
+    }
   })
 
   it('tells the administrators once that a request needs a release picked by hand', async () => {

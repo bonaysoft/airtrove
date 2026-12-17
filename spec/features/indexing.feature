@@ -108,6 +108,18 @@ Feature: Indexing
     And it is downloaded from its link on a download node
     And a release whose files were refused is not chosen again
 
+  @indexing/torrent-link-release @unit
+  Scenario: The best acceptable torrent can be offered as a file link
+    Given an indexer offers the best-seeded acceptable copy through a torrent file link
+    When an approved request is fulfilled
+    Then the download node receives a magnet for that copy
+
+  @indexing/torrent-link-refused @unit
+  Scenario: A torrent file link that cannot be resolved is passed over
+    Given the best acceptable copy has a torrent file link the indexer will not serve
+    When an approved request is fulfilled
+    Then fulfilment records why the copy was passed over and takes the next acceptable copy
+
   @indexing/http-release-refused @unit
   Scenario: A file release its source will not serve is passed over for the next one
     Given a file release whose source refuses to serve it, as an index does for a song its account may not fetch

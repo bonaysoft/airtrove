@@ -2,6 +2,8 @@ import { releaseHttpLink } from '@shared/fulfilment-rules'
 import { parseTmdbMediaKey } from '@shared/media-key'
 import type { DownloadSourceType, IndexerSearchItem } from '@shared/types/acquisition'
 import { EncryptJWT, jwtDecrypt } from 'jose'
+import type { Deps } from './deps'
+import { resolveDownloadSource } from './downloaders'
 
 const torrentRefPrefix = 'torrent-ref:v1:'
 const torrentRefLifetimeSeconds = 60 * 60
@@ -117,6 +119,25 @@ function torrentSource(item: IndexerSearchItem): { sourceType: DownloadSourceTyp
   if (item.magnetUrl) return { sourceType: 'magnet' as const, uri: item.magnetUrl }
   if (item.downloadUrl) return { sourceType: 'torrent_url' as const, uri: item.downloadUrl }
   return null
+}
+
+export function torrentDownloadUrl(item: IndexerSearchItem): string | null {
+  if (item.protocol !== null && item.protocol.toLowerCase() !== 'torrent') return null
+  const url = item.downloadUrl && URL.canParse(item.downloadUrl) ? new URL(item.downloadUrl) : null
+  return url?.protocol === 'https:' || url?.protocol === 'http:' ? url.href : null
+}
+
+export async function resolveTorrentLinkMagnet(deps: Deps, uri: string) {
+  const source = await resolveDownloadSource(deps, { sourceType: 'torrent_url', uri }, true)
+  if (source.sourceType !== 'magnet' || !source.uri.startsWith('magnet:?')) return null
+  const params = new URL(source.uri).searchParams
+  const topic = params.getAll('xt').find((value) => /^urn:btih:[0-9a-f]{40}$/i.test(value))
+  if (!topic) return null
+  const infoHash = topic.slice(-40).toLowerCase()
+  params.delete('xt', topic)
+  const rest = params.toString()
+  const magnet = `magnet:?xt=urn:btih:${infoHash}${rest ? `&${rest}` : ''}`
+  return { uri: magnet, infoHash }
 }
 
 function releaseCategory(mediaKey: string, item: IndexerSearchItem): string {

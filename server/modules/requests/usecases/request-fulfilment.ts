@@ -12,8 +12,10 @@ import {
   HTTP_RELEASE_REF_PREFIX,
   IndexerNotConfiguredError,
   IndexerSearchError,
+  resolveTorrentLinkMagnet,
   searchIndexersInPriority,
   startStreamingDownload,
+  torrentDownloadUrl,
 } from '@server/modules/acquisition'
 import { bookCard, PROVIDERS, songItemKey } from '@server/modules/library'
 import { assertProFeature } from '@server/modules/platform'
@@ -22,9 +24,9 @@ import {
   DEFAULT_FULFILMENT_RULES,
   type FulfilmentRules,
   type FulfilmentTarget,
-  pickRelease,
   RETRY_INTERVAL_MS,
   type RejectionSummary,
+  rankReleases,
   releaseHttpLink,
   releaseMagnet,
   summarizeRejections,
@@ -458,11 +460,42 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   const candidates = (releases: IndexerSearchItem[]) =>
     refused.size === 0 ? releases : releases.filter((release) => !refused.has(rejectionIdentity(release)))
   const search = async (plan: SearchPlan, narrowed: FulfilmentRules = rules): Promise<Found> => {
+    const resolved = new Map<string, Awaited<ReturnType<typeof resolveTorrentLinkMagnet>>>()
     const outcome = await searchIndexersInPriority(
       deps,
       plan.mediaKind,
       plan.inputs,
-      (releases) => pickRelease(narrowed, plan.target, candidates(releases)),
+      async (releases) => {
+        const torrentLinks = new Map<IndexerSearchItem, string>()
+        const downloadable = candidates(releases).filter((release) => {
+          if (releaseMagnet(release) || releaseHttpLink(release)) return true
+          const link = torrentDownloadUrl(release)
+          if (!link) return false
+          torrentLinks.set(release, link)
+          return true
+        })
+        for (const pick of rankReleases(narrowed, plan.target, downloadable, { downloadable: true })) {
+          const link = torrentLinks.get(pick.release)
+          if (!link) return pick
+          if (!resolved.has(link)) {
+            const magnet = await resolveTorrentLinkMagnet(deps, link).catch(() => null)
+            resolved.set(link, magnet)
+            if (!magnet) {
+              console.info(
+                JSON.stringify({
+                  event: 'request.fulfilment.release-rejected',
+                  requestId: request.id,
+                  title: pick.release.title,
+                  reason: 'torrent-link-unresolved',
+                }),
+              )
+            }
+          }
+          const magnet = resolved.get(link)
+          if (magnet && !refused.has(magnet.infoHash)) return { ...pick, resolvedMagnet: magnet.uri }
+        }
+        return null
+      },
       (choice) => choice.release,
     )
     return { plan, outcome: { ...outcome, releases: candidates(outcome.releases) } }
@@ -493,6 +526,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
           indexerId: found.outcome.indexerId,
           target: found.plan.target,
           fileAs: found.plan.fileAs,
+          resolvedMagnet: choice.resolvedMagnet,
         },
         attempt,
       )
@@ -525,11 +559,12 @@ async function startRelease(
     indexerId: string | null
     target: FulfilmentTarget | null
     fileAs?: SearchPlan['fileAs']
+    resolvedMagnet?: string
   },
   attempt: string,
 ): Promise<DownloadRecord> {
   const { env, request } = run
-  const magnet = releaseMagnet(pick.release)
+  const magnet = pick.resolvedMagnet ?? releaseMagnet(pick.release)?.uri
   const link = magnet ? null : releaseHttpLink(pick.release)
   if (!magnet && !link) throw new ResourceConflictError('The release has no magnet link.')
   const category = kindOfRequest(deps.mediaKinds.request, request).downloadCategory(
@@ -543,7 +578,8 @@ async function startRelease(
     { userId: request.requestedByUserId, isAdmin: false },
     `request:${request.id}:${attempt}`,
     {
-      ...(magnet ? { magnet: magnet.uri } : {}),
+      ...(magnet ? { magnet } : {}),
+      ...(pick.resolvedMagnet ? { hideMagnetParameters: true } : {}),
       ...(link ? { http: { url: link, releaseId: pick.release.id } } : {}),
       title: pick.release.title,
       mediaKey: pick.fileAs?.mediaKey ?? request.mediaKey,

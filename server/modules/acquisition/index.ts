@@ -58,7 +58,11 @@ export {
   downloadFailed,
   downloadFailedOf,
 } from './usecases/download-events'
-export { resolveTorrentResourceRef } from './usecases/download-resource-ref'
+export {
+  resolveTorrentLinkMagnet,
+  resolveTorrentResourceRef,
+  torrentDownloadUrl,
+} from './usecases/download-resource-ref'
 export { rerouteQueuedDownloads } from './usecases/download-routing'
 export {
   type DownloadStream,

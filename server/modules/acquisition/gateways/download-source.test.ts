@@ -15,6 +15,41 @@ describe('download source helpers', () => {
     const uri = 'https://prowlarr.test/1/download?link=encoded&apikey=private'
     await expect(resolveProwlarrProxyDownloadUrl(uri)).resolves.toEqual({ uri, sourceType: 'torrent_url' })
   })
+
+  it('resolves a redirected torrent file to its raw info hash, trackers and web seed', async () => {
+    const source = 'https://tracker.test/signed.torrent'
+    const info = 'd6:lengthi1e4:name4:Test12:piece lengthi16384e6:pieces20:12345678901234567890e'
+    const metainfo = `d13:announce-listll21:https://track.test/txee4:info${info}8:url-list21:https://seed.test/bine`
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: source } }))
+      .mockResolvedValueOnce(new Response(metainfo))
+    vi.stubGlobal('fetch', fetch)
+
+    const release = await resolveProwlarrProxyDownloadUrl('https://prowlarr.test/1/download?link=encoded', true)
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['https://prowlarr.test/1/download?link=encoded', source])
+    expect(release.sourceType).toBe('magnet')
+    expect(Object.fromEntries(new URL(release.uri).searchParams)).toEqual({
+      xt: 'urn:btih:be96ccffc9d0c39130912cd9d1aeb1091cbedd00',
+      tr: 'https://track.test/tx',
+      ws: 'https://seed.test/bin',
+      xs: source,
+    })
+  })
+
+  it.each([
+    ['d4:infodee', 'Invalid BitTorrent v1 metainfo.'],
+    ['d4:infod6:pieces1:xee', 'Invalid BitTorrent v1 metainfo.'],
+    ['d4:infod6:pieces200:xe', 'Invalid bencoded string.'],
+    ['d4:infoixee', 'Invalid bencoded integer.'],
+    [`d1:x${'l'.repeat(65)}${'e'.repeat(66)}`, 'Torrent metainfo is too complex.'],
+  ])('refuses malformed torrent metainfo %s', async (body, reason) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body)),
+    )
+    await expect(resolveProwlarrProxyDownloadUrl('https://tracker.test/release.torrent', true)).rejects.toThrow(reason)
+  })
   it('detects sanitized Prowlarr proxy download urls', () => {
     expect(isProwlarrProxyDownloadUrl('https://prowlarr.local/11/download?link=encoded&file=release.torrent')).toBe(
       true,

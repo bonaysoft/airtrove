@@ -1,35 +1,16 @@
 import type { DownloadSourceContentGateway, DownloadSourceFile } from '../ports'
 import { LocalDownloadUnavailableError } from '../usecases/local-downloads'
-
-const maximumTorrentBytes = 10 * 1024 * 1024
+import { resolveProwlarrProxyDownloadUrl } from './download-source'
+import { readTorrentBytes } from './torrent-metainfo'
 
 export const downloadSourceContentGateway: DownloadSourceContentGateway = {
+  resolveTorrentLink(uri) {
+    return resolveProwlarrProxyDownloadUrl(uri, true)
+  },
+
   async torrent(uri) {
     try {
-      const response = await follow(uri, AbortSignal.timeout(30_000))
-      if (!response.body) throw new Error('Torrent source returned no body.')
-      const reader = response.body.getReader()
-      const chunks: Uint8Array[] = []
-      let length = 0
-      try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          length += value.byteLength
-          if (length > maximumTorrentBytes) throw new Error('Torrent file is too large.')
-          chunks.push(value)
-        }
-      } finally {
-        await reader.cancel()
-      }
-      const bytes = new Uint8Array(length)
-      let offset = 0
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset)
-        offset += chunk.byteLength
-      }
-      if (bytes[0] !== 100 || bytes[length - 1] !== 101) throw new Error('Invalid torrent file.')
-      return bytes
+      return await readTorrentBytes(await follow(uri, AbortSignal.timeout(30_000)))
     } catch (cause) {
       throw new LocalDownloadUnavailableError('The torrent file could not be downloaded.', { cause })
     }

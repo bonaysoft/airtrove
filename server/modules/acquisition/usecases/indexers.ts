@@ -263,7 +263,7 @@ export async function searchIndexersInPriority<T>(
   deps: Deps,
   mediaKind: IndexerMediaKind,
   inputs: IndexerSearchInput[],
-  choose: (releases: IndexerSearchItem[]) => T | null,
+  choose: (releases: IndexerSearchItem[]) => T | null | Promise<T | null>,
   selected?: (choice: T) => IndexerSearchItem,
 ): Promise<FulfilmentSearchOutcome<T>> {
   return withSearchGroups(deps, mediaKind, inputs[0], async (groups, start) => {
@@ -295,7 +295,7 @@ export async function searchIndexersInPriority<T>(
             }
             return result.value.more
           })
-          const choice = found.length ? choose(found) : null
+          const choice = found.length ? await choose(found) : null
           if (choice !== null) {
             const winner = selected ? selected(choice) : found[0]
             return { choice, indexerId: origins.get(winner) ?? null, releases, answered }

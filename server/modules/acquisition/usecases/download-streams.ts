@@ -303,6 +303,7 @@ async function archivedFileStream(
 
 export interface StartStreamInput {
   magnet?: string
+  hideMagnetParameters?: true
   infoHash?: string
   http?: { url: string; releaseId: string }
   songKey?: string
@@ -409,7 +410,8 @@ function releaseSource(input: StartStreamInput): ReleaseSource {
   }
   const uri = magnetUri(input)
   const infoHash = infoHashOf(uri)
-  return { sourceType: 'magnet', uri, resourceRef: uri, resourceKey: `btih:${infoHash}`, infoHash }
+  const resourceRef = input.hideMagnetParameters ? `magnet:?xt=urn:btih:${infoHash}` : uri
+  return { sourceType: 'magnet', uri, resourceRef, resourceKey: `btih:${infoHash}`, infoHash }
 }
 
 function httpUri(value: string): string {
