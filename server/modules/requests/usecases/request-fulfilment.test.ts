@@ -302,6 +302,7 @@ function createDeps(
         downloads.filter((download) => download.requestId === requestId).reverse(),
       ),
       countByIndexerSince: vi.fn(async () => ({ knaben: 3 })),
+      findById: vi.fn(async (id: string) => downloads.find((download) => download.id === id) ?? null),
     },
     siteSettings: proSiteSettings(),
     mediaKinds: plainlyRequested(),
@@ -1150,12 +1151,47 @@ describe('manual fulfilment and retries', () => {
   })
 
   it.each([
+    'download: http source returned 502 Bad Gateway: 索引器暂时无法响应',
+    'download: http source returned 410 Gone: 链接已失效',
     'download: http source returned 503 Service Unavailable',
-    'download: http source returned 410 Gone',
-    'download: Get "https://index.test/dl/x": connection reset',
-  ])('leaves a request to its schedule when a file release failed for a passing reason: %s', async (error) => {
+  ])('schedules a later search when a file release failed for a passing reason [spec: indexing/http-release-passing-failure]: %s', async (error) => {
     const { deps, put, record } = createDeps()
     await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
+    await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error })
+    expect((await record('request-1'))?.nextSearchAt).toBe(NOW + DAY)
+  })
+
+  it('honours the source Retry-After when a rate-limited release schedules a later search [spec: indexing/http-release-passing-failure]', async () => {
+    const { deps, put, record } = createDeps()
+    await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
+    const error = 'download: http source returned 503 Service Unavailable: 请求过于频繁，请稍后再试。 (retry after 60s)'
+    await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error })
+    expect((await record('request-1'))?.nextSearchAt).toBe(NOW + 60_000)
+  })
+
+  it('schedules a later search when an http release stream broke mid-body [spec: indexing/http-release-passing-failure]', async () => {
+    const { deps, put, record, downloads } = createDeps()
+    await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
+    Object.assign(downloads[0]!, { resourceRef: 'http-release:failed' })
+    const error = 'download: stream error: stream ID 1; INTERNAL_ERROR'
+    await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error })
+    expect((await record('request-1'))?.nextSearchAt).toBe(NOW + DAY)
+  })
+
+  it('schedules a later search when the http GET itself failed [spec: indexing/http-release-passing-failure]', async () => {
+    const { deps, put, record, downloads } = createDeps()
+    await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
+    Object.assign(downloads[0]!, { resourceRef: 'http-release:failed' })
+    const error = 'download: Get "https://index.test/dl/x": connection reset'
+    await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error })
+    expect((await record('request-1'))?.nextSearchAt).toBe(NOW + DAY)
+  })
+
+  it('leaves a torrent download that broke to a hand, unchanged [spec: indexing/http-release-passing-failure]', async () => {
+    const { deps, put, record, downloads } = createDeps()
+    await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
+    Object.assign(downloads[0]!, { resourceRef: 'torrent-ref:failed' })
+    const error = 'download: connection reset'
     await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error })
     expect((await record('request-1'))?.nextSearchAt).toBeNull()
   })

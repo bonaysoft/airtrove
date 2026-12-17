@@ -230,6 +230,33 @@ func TestHTTPRefusalCarriesTheReasonTheSourceGives(t *testing.T) {
 	}
 }
 
+// [spec: indexing/http-release-refused]
+func TestHTTPRefusalCarriesTheRetryAfterTheSourceGives(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"type":"about:blank","title":"索引器暂时无法响应","status":503,"detail":"请求过于频繁，请稍后再试。"}`))
+	}))
+	t.Cleanup(server.Close)
+	_, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{SourceType: "http", URI: server.URL + "/dl/x", Dir: t.TempDir()}, Callbacks{})
+	if err == nil || err.Error() != "http source returned 503 Service Unavailable: 请求过于频繁，请稍后再试。 (retry after 60s)" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestHTTPRefusalAppendsRetryAfterWithoutAProblemBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "30")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(server.Close)
+	_, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{SourceType: "http", URI: server.URL + "/dl/x", Dir: t.TempDir()}, Callbacks{})
+	if err == nil || err.Error() != "http source returned 503 Service Unavailable (retry after 30s)" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestHTTPReleaseRemovesTaskDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "task")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

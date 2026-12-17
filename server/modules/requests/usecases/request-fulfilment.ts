@@ -259,17 +259,38 @@ async function settleDownload(deps: Deps, request: RequestRecord, releaseTitle: 
 }
 
 const SOURCE_REFUSED = /\bhttp source returned (?:403|404|409|451)\b/
+const SOURCE_PASSING = /\bhttp source returned (?:410|502|503)\b/
+const RETRY_AFTER = /\bretry after (\d+)s\b/i
+const BROKEN_STREAM = /(?:stream error|INTERNAL_ERROR|GOAWAY|connection reset|unexpected EOF)/i
 
 // [spec: indexing/http-release-refused]
 function refusedRelease(error: string | null): boolean {
   return error !== null && (error.includes('/problems/no-matching-files') || SOURCE_REFUSED.test(error))
 }
 
+// [spec: indexing/http-release-passing-failure]
+function passingFailure(error: string, download: DownloadRecord | null): boolean {
+  if (SOURCE_PASSING.test(error)) return true
+  return (
+    download !== null &&
+    download.resourceRef.startsWith(HTTP_RELEASE_REF_PREFIX) &&
+    error.startsWith('download: ') &&
+    BROKEN_STREAM.test(error)
+  )
+}
+
+function retryAfterMs(error: string): number | null {
+  const match = RETRY_AFTER.exec(error)
+  if (!match) return null
+  const seconds = Number(match[1])
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null
+}
+
 export async function retryRefusedDownload(
   deps: Deps,
   download: { downloadId: string; requestId: string | null; error: string | null },
 ): Promise<void> {
-  if (!download.requestId || !refusedRelease(download.error)) return
+  if (!download.requestId || !download.error) return
   const request = await deps.requestsRepo.get(download.requestId)
   if (
     request?.downloadId !== download.downloadId ||
@@ -277,7 +298,34 @@ export async function retryRefusedDownload(
     request.nextSearchAt !== null
   )
     return
-  await settleDownload(deps, request, null)
+  if (refusedRelease(download.error)) {
+    await settleDownload(deps, request, null)
+    return
+  }
+  const record = await deps.downloadsRepo.findById(download.downloadId)
+  if (!passingFailure(download.error, record)) return
+  await rescheduleFailedDownload(deps, request, download.error)
+}
+
+// [spec: indexing/http-release-passing-failure]
+async function rescheduleFailedDownload(deps: Deps, request: RequestRecord, error: string): Promise<void> {
+  const now = Date.now()
+  const rules = await getFulfilmentRules(deps)
+  const interval = RETRY_INTERVAL_MS[rules.automation.retryEvery]
+  const retry = retryAfterMs(error)
+  const nextSearchAt = now + (retry !== null ? Math.min(retry, interval) : interval)
+  await deps.requestsRepo.setFulfilment(
+    request.id,
+    {
+      fulfilment: request.fulfilment,
+      fulfilmentMessage: request.fulfilmentMessage,
+      fulfilmentDetail: request.fulfilmentDetail,
+      lastSearchedAt: request.lastSearchedAt,
+      nextSearchAt,
+      nextAirDate: request.nextAirDate,
+    },
+    now,
+  )
 }
 
 export async function reopenRequestOfRemovedFile(deps: Deps, removed: { itemId: string }): Promise<void> {

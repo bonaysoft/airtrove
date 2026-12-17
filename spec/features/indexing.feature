@@ -115,6 +115,13 @@ Feature: Indexing
     Then the download fails with the reason the source gives
     And the request takes another release instead of choosing that one again
 
+  @indexing/http-release-passing-failure @unit
+  Scenario: A file release whose download failed for a passing reason is searched again later
+    Given a file release whose download failed for a passing reason, as an index does when it is briefly down, its link expired, or the stream broke
+    When a download node reports the failure
+    Then the request schedules another search later, honouring the source's Retry-After when it gives one
+    And a release whose files were refused is still passed over for the next one at once
+
   @indexing/file-index-serves-songs @api
   Scenario: An index added as a Torznab indexer serves songs as file downloads
     Given an index of songs, added on Indexers as a Torznab indexer, that lists each song once per format as a file to download

@@ -129,6 +129,7 @@ const maxProblemBytes = 16 << 10
 // [spec: indexing/http-release-refused]
 func refusal(resp *http.Response) error {
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	retryAfter := retryAfterSuffix(resp.Header.Get("Retry-After"))
 	if mediaType == "application/problem+json" || mediaType == "application/json" {
 		var problem struct {
 			Title  string `json:"title"`
@@ -136,11 +137,22 @@ func refusal(resp *http.Response) error {
 		}
 		if json.NewDecoder(io.LimitReader(resp.Body, maxProblemBytes)).Decode(&problem) == nil {
 			if reason := strings.TrimSpace(cmp.Or(problem.Detail, problem.Title)); reason != "" {
-				return fmt.Errorf("http source returned %s: %s", resp.Status, reason)
+				return fmt.Errorf("http source returned %s: %s%s", resp.Status, reason, retryAfter)
 			}
 		}
 	}
-	return fmt.Errorf("http source returned %s", resp.Status)
+	return fmt.Errorf("http source returned %s%s", resp.Status, retryAfter)
+}
+
+func retryAfterSuffix(header string) string {
+	if header == "" {
+		return ""
+	}
+	seconds, err := strconv.Atoi(strings.TrimSpace(header))
+	if err != nil || seconds <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (retry after %ds)", seconds)
 }
 
 func (h *HTTPEngine) finish(target string, downloaded int64, cb Callbacks) (*DownloadResult, error) {
