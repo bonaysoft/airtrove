@@ -66,6 +66,29 @@ describe('Google Drive storage gateway', () => {
     expect(calls).toHaveLength(3)
   })
 
+  it('opens the smallest remote id when a path has two same-named files', async () => {
+    const aFile = { id: 'a-file', name: 'Same.flac', mimeType: 'audio/flac', size: '20' }
+    const zFile = { id: 'z-file', name: 'Same.flac', mimeType: 'audio/flac', size: '10' }
+    async function downloadUrl(order: 'z-first' | 'a-first') {
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'token' })
+        if (url.startsWith('https://www.googleapis.com/drive/v3/files?')) {
+          return Response.json({ files: order === 'z-first' ? [zFile, aFile] : [aFile, zFile] })
+        }
+        return new Response('Not Found', { status: 404 })
+      })
+      const gateway = createGoogleDriveStorageGateway(fetchMock as typeof fetch)
+      return (await gateway.createDownloadRequest?.(baseConfig, { objectKey: 'Same.flac' }))!.url
+    }
+    expect(await downloadUrl('z-first')).toBe(
+      'https://www.googleapis.com/drive/v3/files/a-file?alt=media&supportsAllDrives=true',
+    )
+    expect(await downloadUrl('a-first')).toBe(
+      'https://www.googleapis.com/drive/v3/files/a-file?alt=media&supportsAllDrives=true',
+    )
+  })
+
   it('rejects trashed or non-folder targets during probe', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url

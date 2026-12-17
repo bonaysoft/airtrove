@@ -351,12 +351,15 @@ class DriveFiles {
   async findFile(folderId: string, name: string): Promise<DriveFile | null> {
     const query = `name = '${escapeQueryValue(name)}' and '${escapeQueryValue(folderId)}' in parents and mimeType != '${FOLDER_MIME_TYPE}' and trashed = false`
     let page: string | null = null
+    let found: DriveFile | null = null
     do {
       const result = await this.list(query, page)
-      if (result.files[0]) return result.files[0]
+      for (const file of result.files) {
+        if (!found || file.id < found.id) found = file
+      }
       page = result.nextPageToken
     } while (page)
-    return null
+    return found
   }
 
   async ensureFolder(rootId: string, path: string): Promise<{ id: string }> {
