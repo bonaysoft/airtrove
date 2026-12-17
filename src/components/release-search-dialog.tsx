@@ -158,7 +158,7 @@ export function ReleaseSearchDialog({
   if (isDesktop) {
     return (
       <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
-        <DialogContent className="h-[calc(100vh-4rem)] max-w-6xl gap-0 overflow-hidden p-0 sm:max-w-6xl">
+        <DialogContent className="h-[calc(100dvh-4rem)] max-w-6xl gap-0 overflow-hidden p-0 sm:max-w-6xl">
           {content}
         </DialogContent>
       </Dialog>
@@ -169,7 +169,7 @@ export function ReleaseSearchDialog({
     <Sheet open onOpenChange={(open) => (!open ? onClose() : undefined)}>
       <SheetContent
         side="bottom"
-        className="mx-auto max-h-[calc(100vh-1rem)] w-full touch-pan-y gap-0 overflow-hidden overscroll-contain rounded-t-xl border bg-background p-0 data-[side=bottom]:h-[calc(100vh-1rem)]"
+        className="mx-auto max-h-[calc(100dvh-1rem)] w-full touch-pan-y gap-0 overflow-hidden overscroll-contain rounded-t-xl border bg-background p-0 data-[side=bottom]:h-[calc(100dvh-1rem)]"
       >
         {content}
       </SheetContent>
