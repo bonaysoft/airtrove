@@ -695,7 +695,7 @@ describe('music library', { timeout: 30_000 }, () => {
         artist: 'Radiohead',
         artistKey: `airmeta:artist:${ARTIST_ID}`,
         releaseYear: '1997',
-        genres: ['alternative rock', 'art rock'],
+        genres: ['Rock'],
         trackCount: 3,
         durationMs: 284000 + 383000 + 264000,
         formats: ['flac'],
@@ -743,11 +743,11 @@ describe('music library', { timeout: 30_000 }, () => {
     expect(otherGenre).toMatchObject({ items: [], pagination: { totalItems: 0 } })
     const rockAlbums = await read<{ items: LibraryAlbum[]; genres: string[]; pagination: { totalItems: number } }>(
       member.cookie,
-      `/api/music-library/albums?genre=${encodeURIComponent('art rock')}&orderBy=${encodeURIComponent('artist asc,releaseYear asc')}`,
+      `/api/music-library/albums?genre=${encodeURIComponent('Rock')}&orderBy=${encodeURIComponent('artist asc,releaseYear asc')}`,
     )
     expect(rockAlbums).toMatchObject({
       items: [{ mediaKey: ALBUM_KEY, trackCount: 3 }],
-      genres: ['alternative rock', 'art rock'],
+      genres: ['Rock'],
       pagination: { totalItems: 1 },
     })
     expect(await read(member.cookie, '/api/music-library/albums?genre=jazz&page=2')).toMatchObject({

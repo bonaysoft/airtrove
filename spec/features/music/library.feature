@@ -3,6 +3,13 @@ Feature: Music library
   songs a member liked. A persistent mini player plays the library's songs while the member moves
   around the app.
 
+  @music/library/genre-groups @unit
+  Scenario: Music styles roll up to browsing genres while C-Pop stays distinct
+    Given albums with regional styles, fusion genres and unfamiliar tags
+    When a member browses the library by genre
+    Then C-Pop stays separate from Pop and fusion albums appear under both parents
+    And each genre is listed once and unfamiliar tags remain available
+
   @music/library/browse @web
   Scenario: Music → Library browses the drive by album, artist and song
     Given albums by an artist in the library

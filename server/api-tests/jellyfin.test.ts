@@ -2005,7 +2005,7 @@ describe('built-in Jellyfin server', () => {
     ).toEqual({ Songs: 'Audio', Films: 'Video', Empty: 'Audio' })
   })
 
-  it('lists the music genres with a cover and opens one to its songs [spec: jellyfin/music-genres]', async () => {
+  it('groups music genres with dedicated art and opens each to albums and songs [spec: jellyfin/music-genres]', async () => {
     stubUpstreams()
     const instance = await configureInstance()
     const releaseGroup = crypto.randomUUID()
@@ -2017,7 +2017,11 @@ describe('built-in Jellyfin server', () => {
           { key: artistKey(mb(crypto.randomUUID())), card: { title: 'Radiohead' } },
           {
             key: albumKey(mb(releaseGroup)),
-            card: { title: 'OK Computer', year: 1997, details: { genres: ['Alternative Rock'], posterPath: cover } },
+            card: {
+              title: 'OK Computer',
+              year: 1997,
+              details: { genres: ['Alternative Rock', 'post-grunge', 'mandopop'], posterPath: cover },
+            },
           },
           {
             key: albumTrackKey(mb(releaseGroup), 1, 1),
@@ -2041,18 +2045,31 @@ describe('built-in Jellyfin server', () => {
     type Item = JellyfinItem & { Genres?: string[]; ImageTags?: Record<string, string> }
 
     const genres = (await read<{ Items: Item[] }>(`/MusicGenres?UserId=${userId}&Recursive=true&SortBy=SortName`)).Items
-    expect(genres).toEqual([
-      expect.objectContaining({ Name: 'Alternative Rock', Type: 'MusicGenre', ImageTags: { Primary: 'front-500' } }),
-    ])
-    const songs = (
-      await read<{ Items: Item[] }>(
-        `/Users/${userId}/Items?GenreIds=${genres[0]?.Id}&IncludeItemTypes=Audio&Recursive=true`,
-      )
-    ).Items
-    expect(songs).toEqual([expect.objectContaining({ Name: 'Airbag', Genres: ['Alternative Rock'] })])
-    const image = await client.request(`/Items/${genres[0]?.Id}/Images/Primary`, { redirect: 'manual' })
-    expect(image.status).toBe(302)
-    expect(image.headers.get('location')).toBe(cover)
+    expect(genres.map((g) => g.Name)).toEqual(['C-Pop', 'Rock'])
+    for (const genre of genres) {
+      const tag = `${genre.Name.toLowerCase()}-v1`
+      expect(genre).toMatchObject({ Type: 'MusicGenre', ImageTags: { Primary: tag }, ChildCount: 2 })
+      const id = encodeURIComponent(genre.Id)
+      expect(await read(`/Users/${userId}/Items/${id}`)).toMatchObject({
+        Name: genre.Name,
+        ImageTags: { Primary: tag },
+      })
+      for (const [type, name] of [
+        ['Audio', 'Airbag'],
+        ['MusicAlbum', 'OK Computer'],
+      ]) {
+        const { Items } = await read<{ Items: Item[] }>(
+          `/Users/${userId}/Items?GenreIds=${id}&IncludeItemTypes=${type}&Recursive=true`,
+        )
+        expect(Items).toEqual([expect.objectContaining({ Name: name, Genres: ['Rock', 'C-Pop'] })])
+        if (type === 'MusicAlbum') expect(Items[0]?.ImageTags?.Primary).toBe('front-500')
+      }
+      for (const path of [`Items/${id}`, `MusicGenres/${genre.Name}`]) {
+        const image = await client.request(`/${path}/Images/Primary?tag=${tag}`, { redirect: 'manual' })
+        expect(image.status).toBe(302)
+        expect(image.headers.get('location')).toMatch(new RegExp(`/music-genres/${tag}[.]png$`))
+      }
+    }
   })
 
   it('leaves the SPA and /api to their own handlers', async () => {

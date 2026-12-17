@@ -34,6 +34,7 @@ import {
 import {
   createJellyfinAuth,
   createJellyfinLyrics,
+  createJellyfinMusicGenres,
   createJellyfinStorageRegistry,
   createLibrary,
   createSubtitleProviders,
@@ -329,6 +330,7 @@ export async function createJellyfinDeps(env: Env): Promise<JellyfinDeps> {
     tmdb: await jellyfinTmdbClient(deps, cache, metadata.fetch),
     server: { id: await jellyfinServerId(env), name: 'Airtrove', language: 'zh-CN' },
     plugins: createPlugins(),
+    musicGenres: createJellyfinMusicGenres(readResourceConfig(env).appOrigin),
     lyrics: createJellyfinLyrics(deps, storageCredentialsSecret(env)),
   }
 }

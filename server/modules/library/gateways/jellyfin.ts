@@ -9,12 +9,14 @@ import {
 import type {
   AuthAdapter,
   JellyfinClientInfo,
+  JellyfinDeps,
   JellyfinUser,
   LyricsProvider,
   PlayTarget,
   StorageProvider,
   StorageRegistry,
 } from '@tftt/airfin-core'
+import { musicGenreArtwork, musicGenres } from '../domain/music-genres'
 import { FETCHED_SUBTITLE_STORAGE_ID } from '../domain/subtitle-search'
 import type { LibraryDeps } from '../usecases/deps'
 import { storedFilePlayback } from '../usecases/library-files'
@@ -22,6 +24,16 @@ import { readTrackLyrics } from '../usecases/lyrics'
 import { readStoredRange } from './stored-file-range'
 
 export type JellyfinGatewayDeps = LibraryDeps & Pick<Identity, 'appPasswordsRepo'>
+
+export function createJellyfinMusicGenres(origin: string): JellyfinDeps['musicGenres'] {
+  return {
+    group: musicGenres,
+    cover(name) {
+      const artwork = musicGenreArtwork(name)
+      return artwork ? `${origin}/music-genres/${artwork}-v1.png` : undefined
+    },
+  }
+}
 
 export function createJellyfinAuth(deps: JellyfinGatewayDeps): AuthAdapter {
   return {

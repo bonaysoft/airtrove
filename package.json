@@ -119,6 +119,7 @@
       "workerd"
     ],
     "patchedDependencies": {
+      "@tftt/airfin-core@1.11.2": "patches/@tftt__airfin-core@1.11.2.patch",
       "foliate-js@0.0.0": "patches/foliate-js@0.0.0.patch",
       "wrangler@4.104.0": "patches/wrangler@4.104.0.patch"
     }

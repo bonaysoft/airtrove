@@ -60,10 +60,10 @@ Feature: Jellyfin
 
   @jellyfin/music-genres @api
   Scenario: A music client browses by genre
-    Given the library holds an album filed under a genre, with a cover, whose tracks name no genre
+    Given an album with a cover, several rock styles and Mandarin pop, whose tracks name no genre
     When a Jellyfin music client lists the music genres
-    Then it finds the genre as a music genre showing the album's cover
-    And opening the genre lists the album's tracks, each carrying the genre
+    Then it finds Rock once and C-Pop separately from Pop, each with its own artwork
+    And opening either genre finds the album and its tracks with the same genres
 
   @jellyfin/saved-is-favourite @api
   Scenario: Saved in Airtrove is Favourite in a Jellyfin client

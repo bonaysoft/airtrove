@@ -15,7 +15,12 @@ import { createSubtitlesRepo } from './repos/subtitles'
 import { createUnidentifiedFilesRepo } from './repos/unidentified-files'
 import { createLibraryVideoItems, createMediaFilesRepo } from './repos/video'
 
-export { createJellyfinAuth, createJellyfinLyrics, createJellyfinStorageRegistry } from './gateways/jellyfin'
+export {
+  createJellyfinAuth,
+  createJellyfinLyrics,
+  createJellyfinMusicGenres,
+  createJellyfinStorageRegistry,
+} from './gateways/jellyfin'
 export { LIBRARIES } from './repos/catalog'
 
 export function createLibrary(
