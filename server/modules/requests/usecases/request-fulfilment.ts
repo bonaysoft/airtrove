@@ -458,8 +458,12 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   const candidates = (releases: IndexerSearchItem[]) =>
     refused.size === 0 ? releases : releases.filter((release) => !refused.has(rejectionIdentity(release)))
   const search = async (plan: SearchPlan, narrowed: FulfilmentRules = rules): Promise<Found> => {
-    const outcome = await searchIndexersInPriority(deps, plan.mediaKind, plan.inputs, (releases) =>
-      pickRelease(narrowed, plan.target, candidates(releases)),
+    const outcome = await searchIndexersInPriority(
+      deps,
+      plan.mediaKind,
+      plan.inputs,
+      (releases) => pickRelease(narrowed, plan.target, candidates(releases)),
+      (choice) => choice.release,
     )
     return { plan, outcome: { ...outcome, releases: candidates(outcome.releases) } }
   }

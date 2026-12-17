@@ -158,7 +158,8 @@ describe('Indexing', () => {
     const indexer = await screen.findByRole('region', { name })
     expect(within(indexer).queryByText('Built-in')).toBeNull()
     expect(submitted).toMatchObject({ kind, endpoint, enabled: true, credentials })
-    if (kind === 'yts' || kind === 'subsplease') expect(submitted).toMatchObject({ mediaKinds: ['video'] })
+    expect(submitted).not.toHaveProperty('priority')
+    expect(submitted).not.toHaveProperty('mediaKinds')
   })
 
   it('keeps the address and API key when editing a Jackett indexer as Torznab [spec: indexing/torznab-form]', async () => {
@@ -183,11 +184,15 @@ describe('Indexing', () => {
     expect(await within(dialog).findByDisplayValue('Torznab')).toBeDisabled()
     expect(within(dialog).getByLabelText('Endpoint')).toHaveValue(endpoint)
     expect(within(dialog).getByLabelText('API Key')).toHaveValue(credentials.apiKey)
+    expect(within(dialog).queryByRole('spinbutton')).toBeNull()
+    expect(within(dialog).queryByRole('checkbox')).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(submitted).toMatchObject({ kind: 'torznab', endpoint, credentials }))
+    expect(submitted).not.toHaveProperty('priority')
+    expect(submitted).not.toHaveProperty('mediaKinds')
   })
 
-  it('shows each indexer with its health history, priority, use and weekly stats [spec: indexing/indexer-health]', async () => {
+  it('shows each indexer with its health history and weekly stats [spec: indexing/indexer-health]', async () => {
     serveIndexing()
     renderApp('/admin/indexers')
 
@@ -196,16 +201,16 @@ describe('Indexing', () => {
     expect(within(knaben).getByRole('img', { name: 'Last 24 hours: 2 healthy, 0 failed' })).toBeInTheDocument()
     expect(within(knaben).getByText('26')).toBeInTheDocument()
     expect(within(knaben).getByText('4.2')).toBeInTheDocument()
-    expect(within(knaben).getByText('Priority 1')).toBeInTheDocument()
-    expect(within(knaben).getByText('Searched first')).toBeInTheDocument()
-    expect(within(knaben).getByText('Films & Series · Music · Books')).toBeInTheDocument()
+    expect(within(knaben).queryByText('Priority 1')).toBeNull()
+    expect(within(knaben).queryByText('Searched first')).toBeNull()
+    expect(within(knaben).queryByText('Films & Series · Music · Books')).toBeNull()
 
     const failing = screen.getByRole('region', { name: 'Prowlarr' })
     expect(within(failing).getByText(/^Failing · since/)).toBeInTheDocument()
     expect(within(failing).getByText('Last: connect ECONNREFUSED 192.168.1.20:9696')).toBeInTheDocument()
     expect(within(failing).getByRole('img', { name: 'Last 24 hours: 1 healthy, 2 failed' })).toBeInTheDocument()
-    expect(within(failing).getByText('Priority 2')).toBeInTheDocument()
-    expect(within(failing).getByText('Films & Series')).toBeInTheDocument()
+    expect(within(failing).queryByText('Priority 2')).toBeNull()
+    expect(within(failing).queryByText('Films & Series')).toBeNull()
   })
 
   it('toggles an indexer off from its row', async () => {
@@ -258,7 +263,7 @@ describe('Indexing', () => {
     expect(screen.queryByText(/Pro allows more/u)).not.toBeInTheDocument()
   })
 
-  it('opens the create flow from the header primary action', async () => {
+  it('opens a connection-only form from the header primary action [spec: indexing/automatic-form]', async () => {
     serveIndexing()
     renderApp('/admin/indexers')
 
@@ -270,8 +275,11 @@ describe('Indexing', () => {
     expect(within(dialog).getByRole('heading', { name: 'Add indexer' })).toBeInTheDocument()
     expect(within(dialog).getByRole('combobox')).toHaveTextContent('Knaben')
     expect(within(dialog).getByLabelText('Endpoint')).toHaveValue(DEFAULT_KNABEN_ENDPOINT)
-    expect(within(dialog).getByText('Priority')).toBeInTheDocument()
-    expect(within(dialog).getByText('Used for')).toBeInTheDocument()
+    expect(within(dialog).getByRole('switch', { name: 'Enable indexer' })).toBeChecked()
+    expect(within(dialog).queryByRole('spinbutton')).toBeNull()
+    expect(within(dialog).queryByRole('checkbox')).toBeNull()
+    expect(within(dialog).queryByText('Priority')).toBeNull()
+    expect(within(dialog).queryByText('Used for')).toBeNull()
   })
 
   it('shows only one add button in the top bar and no duplicate Indexers heading below it', async () => {

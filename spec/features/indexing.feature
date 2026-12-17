@@ -1,5 +1,5 @@
 Feature: Indexing
-  Administrators decide where releases are searched (indexers) and which release fulfils a
+  Administrators connect indexers and decide which release fulfils a
   request (rules), one paragraph per media kind.
 
   @indexing/none-by-default @api
@@ -67,10 +67,10 @@ Feature: Indexing
     And editing a Jackett indexer saved before keeps its address and key
 
   @indexing/indexer-health @web
-  Scenario: Each indexer shows its health history, priority and use
+  Scenario: Each indexer shows its health history and activity
     Given indexers with a day of health probes and a week of searches
     When an administrator opens the Indexers tab
-    Then each indexer shows its probes as ticks, its state, its priority, what it is used for and its weekly stats
+    Then each indexer shows its probes as ticks, its state and its weekly stats
 
   @indexing/search-by-use @unit
   Scenario: A release search asks only the indexers used for its kind
@@ -161,3 +161,39 @@ Feature: Indexing
     Given the server has tried the compatible formats for a song query
     When no release matches
     Then the search dialog finishes without submitting the same query again
+
+  @indexing/automatic-order @unit
+  Scenario: Automatically search suitable indexers together before general alternatives
+    Given enabled specialist, routing-aware and general indexers in any saved priority order
+    When an automatic request needs a release
+    Then suitable precise sources are searched before general alternatives and peers are contacted concurrently
+    And the rules choose across the group before further searches, continuing only when necessary
+    And a failing source cannot hide another source's suitable result
+
+  @indexing/automatic-capabilities @unit
+  Scenario: Avoid services that cannot supply the target
+    Given an indexer advertising the release kinds it can serve
+    When a member searches manually or automatically
+    Then searches use its current capabilities instead of old configuration and omit unsupported sources
+    And a manual search includes all eligible indexers
+
+  @indexing/automatic-form @web
+  Scenario: Connect an indexer without deciding search order
+    Given an administrator adding or editing an indexer
+    When they set the connection and enable it
+    Then the indexer needs no priority or media usage choices
+    And health and activity remain visible
+
+  @indexing/recovery @unit
+  Scenario: Unavailable indexers recover automatically
+    Given an indexer has failed repeatedly
+    When searches or background checks run
+    Then a cooling indexer is skipped without delaying healthy alternatives
+    And one probe after cooldown can restore it, while another failure lengthens the wait
+    And empty results count as a successful response
+
+  @indexing/probe-lease @api
+  Scenario: Recovery is shared between workers
+    Given an indexer whose cooldown has ended
+    When two workers attempt to probe it
+    Then only one obtains the probe and a later configuration change invalidates its result

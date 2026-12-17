@@ -1,3 +1,4 @@
+import { DEFAULT_KNABEN_ENDPOINT } from '@shared/types/acquisition'
 import type { OnboardingStatus } from '@shared/types/views'
 import { fireEvent, screen } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
@@ -245,6 +246,30 @@ describe('OnboardingPage', () => {
     expect(await screen.findByText('Not checked')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
     expect(await screen.findByText('Healthy')).toBeVisible()
+  })
+
+  it('adds a connection without overriding search defaults [spec: indexing/automatic-form]', async () => {
+    let submitted: unknown
+    server.use(
+      http.get('/api/onboarding', () => HttpResponse.json(onboardingStatus({ steps: steps({}) }))),
+      http.get('/api/edition', editionResponse),
+      http.get('/api/indexers', () => HttpResponse.json({ items: [] })),
+      http.post('/api/indexers', async ({ request }) => {
+        submitted = await request.json()
+        return HttpResponse.json(INDEXER, { status: 201 })
+      }),
+      http.get('/api/downloaders', () => HttpResponse.json({ items: [] })),
+    )
+    renderApp('/onboarding?step=indexer', { role: 'admin' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Add indexer' }))
+    expect(await screen.findByText('Indexer added')).toBeVisible()
+    expect(submitted).toEqual({
+      kind: 'knaben',
+      endpoint: DEFAULT_KNABEN_ENDPOINT,
+      credentials: {},
+      options: {},
+      enabled: true,
+    })
   })
 
   it('explains a Pro limit instead of printing the refusal [spec: instance/onboarding-steps-in-order]', async () => {

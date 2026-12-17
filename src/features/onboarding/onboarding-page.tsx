@@ -1,10 +1,4 @@
-import type { IndexerSummary } from '@shared/types/acquisition'
-import {
-  DEFAULT_KNABEN_ENDPOINT,
-  INDEXER_MEDIA_KINDS,
-  type IndexerKind,
-  type IndexerMediaKind,
-} from '@shared/types/acquisition'
+import { DEFAULT_KNABEN_ENDPOINT, type IndexerKind, type IndexerSummary } from '@shared/types/acquisition'
 import type { StorageKind, StorageSummary } from '@shared/types/storage'
 import type { OnboardingStatus } from '@shared/types/views'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -53,7 +47,6 @@ const STEP_LABEL: Record<StepId, string> = {
 }
 
 const API_KEY_KINDS: readonly IndexerFormKind[] = ['prowlarr', 'torznab']
-const VIDEO_ONLY_KINDS: readonly IndexerFormKind[] = ['yts', 'subsplease']
 
 const primaryClass =
   'inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-brand px-4 font-semibold text-[13.5px] text-brand-ink transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4'
@@ -593,18 +586,14 @@ function IndexerStep({ status }: { status: OnboardingStatus }) {
   const done = status.steps.indexer.done
 
   const add = useMutation({
-    mutationFn: () => {
-      const mediaKinds: IndexerMediaKind[] = VIDEO_ONLY_KINDS.includes(kind) ? ['video'] : [...INDEXER_MEDIA_KINDS]
-      return createIndexer({
+    mutationFn: () =>
+      createIndexer({
         kind,
         endpoint: endpoint.trim(),
         credentials: needsKey ? { apiKey: apiKey.trim() } : {},
         options: {},
         enabled: true,
-        priority: 1,
-        mediaKinds,
-      })
-    },
+      }),
     onSuccess: async () => {
       setError(null)
       setApiKey('')

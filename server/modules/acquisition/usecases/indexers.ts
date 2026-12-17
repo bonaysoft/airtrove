@@ -11,14 +11,9 @@ import type {
   IndexerSummary,
 } from '@shared/types/acquisition'
 import type { ConnectionPatch } from '@shared/types/common'
-import {
-  type FulfilmentSearchOutcome,
-  IndexerNotConfiguredError,
-  type IndexerRecord,
-  IndexerSearchError,
-  type IndexerSearchInput,
-} from '../ports'
+import { type FulfilmentSearchOutcome, type IndexerRecord, IndexerSearchError, type IndexerSearchInput } from '../ports'
 import type { Deps } from './deps'
+import { admit, record, type StartSearch, withSearchGroups } from './indexer-routing'
 
 export async function listIndexers(deps: Deps): Promise<IndexerSummary[]> {
   const records = await deps.indexersRepo.list()
@@ -81,18 +76,25 @@ export async function searchIndexers(
   mediaKind: IndexerMediaKind,
   input: IndexerSearchInput,
 ): Promise<IndexerSearchItem[]> {
-  const rows = (await deps.indexersRepo.listEnabled()).filter((row) => row.mediaKinds.includes(mediaKind))
-  if (rows.length === 0) throw new IndexerNotConfiguredError()
-
-  return searchEnabledIndexers(deps, rows, input)
+  return withSearchGroups(deps, mediaKind, input, async (groups, start) => {
+    const rows = groups
+      .flat()
+      .filter(({ caps }) => !input.broadFallback || !caps?.enabled)
+      .map(({ row }) => row)
+    if (!rows.length) return []
+    return searchEnabledIndexers(deps, rows, start, input)
+  })
 }
 
 async function searchEnabledIndexers(
   deps: Deps,
   rows: IndexerRecord[],
+  start: StartSearch,
   input: IndexerSearchInput,
 ): Promise<IndexerSearchItem[]> {
-  const results = await Promise.allSettled(rows.map((row) => searchIndexer(deps, row, input)))
+  const results = await Promise.allSettled(
+    rows.map(async (row) => (await searchIndexer(deps, row, start, input)).items),
+  )
   const hasSuccessfulSearch = results.some((result) => result.status === 'fulfilled')
 
   results.forEach((result, index) => {
@@ -126,16 +128,42 @@ async function searchEnabledIndexers(
 async function searchIndexer(
   deps: Deps,
   row: IndexerRecord,
+  start: StartSearch,
   input: IndexerSearchInput,
-  satisfied?: (items: IndexerSearchItem[]) => boolean,
+  batch?: number,
 ) {
-  const label = (item: IndexerSearchItem) => (item.indexer ? item : { ...item, indexer: row.description ?? row.kind })
+  if (!(await start(row))) throw new IndexerSearchError('Indexer cooling down')
   const gateway = deps.indexerGateways[row.kind]
-  const items =
-    gateway.supportsBatches && satisfied
-      ? await gateway.search(row.config, input, (items) => satisfied(items.map(label)))
-      : await gateway.search(row.config, input)
-  return items.map(label)
+  const started = Date.now()
+  let page: { items: IndexerSearchItem[]; more: boolean }
+  try {
+    page =
+      batch !== undefined && gateway.searchPage
+        ? await gateway.searchPage(row.config, input, batch)
+        : { items: await gateway.search(row.config, input), more: false }
+  } catch (error) {
+    await record(deps, row, false)
+    await deps.indexerChecksRepo?.add({
+      indexerId: row.id,
+      kind: 'search',
+      checkedAt: Date.now(),
+      ok: false,
+      latencyMs: Date.now() - started,
+      message: error instanceof Error ? error.message : 'Indexer search failed.',
+    })
+    throw error
+  }
+  await record(deps, row, true)
+  await deps.indexerChecksRepo?.add({
+    indexerId: row.id,
+    kind: 'search',
+    checkedAt: Date.now(),
+    ok: true,
+    latencyMs: Date.now() - started,
+    resultCount: page.items.length,
+  })
+  const items = page.items.map((item) => (item.indexer ? item : { ...item, indexer: row.description ?? row.kind }))
+  return { items, more: page.more }
 }
 
 export async function checkIndexerHealth(deps: Deps, id: string): Promise<IndexerHealth | null> {
@@ -188,6 +216,7 @@ export async function probeEnabledIndexers(deps: Deps, now = Date.now()): Promis
   const rows = await deps.indexersRepo.listEnabled()
   await Promise.all(
     rows.map(async (indexer) => {
+      if (!(await admit(deps, indexer, now))) return
       const result = await probeAndRecord(deps, indexer)
       return deps.indexersRepo.setHealth(indexer.id, { ...result, checkedAt: new Date().toISOString() })
     }),
@@ -235,52 +264,52 @@ export async function searchIndexersInPriority<T>(
   mediaKind: IndexerMediaKind,
   inputs: IndexerSearchInput[],
   choose: (releases: IndexerSearchItem[]) => T | null,
+  selected?: (choice: T) => IndexerSearchItem,
 ): Promise<FulfilmentSearchOutcome<T>> {
-  const rows = (await deps.indexersRepo.listEnabled()).filter((row) => row.mediaKinds.includes(mediaKind))
-  if (rows.length === 0) throw new IndexerNotConfiguredError()
-  const releases: IndexerSearchItem[] = []
-  let answered = false
-  let lastError: unknown = null
-  for (const row of rows) {
-    const found: IndexerSearchItem[] = []
-    for (const input of inputs) {
-      if (input.broadFallback && deps.indexerGateways[row.kind].skipsBroadFallback?.(row.config)) continue
-      const started = Date.now()
-      try {
-        const items = await searchIndexer(deps, row, input, (items) => choose([...found, ...items]) !== null)
-        answered = true
-        found.push(...items)
-        await deps.indexerChecksRepo?.add({
-          indexerId: row.id,
-          kind: 'search',
-          checkedAt: Date.now(),
-          ok: true,
-          latencyMs: Date.now() - started,
-          resultCount: items.length,
-        })
-      } catch (error) {
-        lastError = error
-        await deps.indexerChecksRepo?.add({
-          indexerId: row.id,
-          kind: 'search',
-          checkedAt: Date.now(),
-          ok: false,
-          latencyMs: Date.now() - started,
-          message: error instanceof Error ? error.message : 'Indexer search failed.',
-        })
+  return withSearchGroups(deps, mediaKind, inputs[0], async (groups, start) => {
+    const releases: IndexerSearchItem[] = []
+    const origins = new Map<IndexerSearchItem, string>()
+    let answered = groups.length === 0
+    let lastError: unknown
+    for (const group of groups) {
+      const found: IndexerSearchItem[] = []
+      const failed = new Set<string>()
+      for (const input of inputs) {
+        let pending = group.filter(({ row, caps }) => !failed.has(row.id) && !(input.broadFallback && caps?.enabled))
+        for (let batch = 0; pending.length; batch++) {
+          const results = await Promise.allSettled(
+            pending.map(({ row, caps }) => searchIndexer(deps, row, start, input, caps?.enabled ? batch : undefined)),
+          )
+          pending = pending.filter(({ row }, i) => {
+            const result = results[i]
+            if (result.status === 'rejected') {
+              lastError = result.reason
+              failed.add(row.id)
+              return false
+            }
+            answered = true
+            for (const item of result.value.items) {
+              origins.set(item, row.id)
+              found.push(item)
+              releases.push(item)
+            }
+            return result.value.more
+          })
+          const choice = found.length ? choose(found) : null
+          if (choice !== null) {
+            const winner = selected ? selected(choice) : found[0]
+            return { choice, indexerId: origins.get(winner) ?? null, releases, answered }
+          }
+        }
       }
-      if (found.length > 0 && choose(found) !== null) break
     }
-    releases.push(...found)
-    const choice = choose(found)
-    if (choice !== null) return { choice, indexerId: row.id, releases, answered }
-  }
-  if (!answered) {
-    throw new IndexerSearchError(lastError instanceof Error ? lastError.message : 'Indexer search failed.', {
-      cause: lastError,
-    })
-  }
-  return { choice: null, indexerId: null, releases, answered }
+    if (!answered) {
+      throw new IndexerSearchError(lastError instanceof Error ? lastError.message : 'Indexer search failed.', {
+        cause: lastError,
+      })
+    }
+    return { choice: null, indexerId: null, releases, answered }
+  })
 }
 
 async function probeAndRecord(
@@ -289,6 +318,7 @@ async function probeAndRecord(
 ): Promise<{ status: 'online' | 'offline'; message: string }> {
   const started = Date.now()
   const result = await probeIndexer(deps, indexer)
+  await record(deps, indexer, result.status === 'online')
   await deps.indexerChecksRepo?.add({
     indexerId: indexer.id,
     kind: 'probe',

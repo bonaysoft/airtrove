@@ -1,11 +1,9 @@
 import {
   DEFAULT_KNABEN_ENDPOINT,
-  INDEXER_MEDIA_KINDS,
   type IndexerActivity,
   type IndexerDetails,
   type IndexerInput,
   type IndexerKind,
-  type IndexerMediaKind,
   type IndexerSummary,
 } from '@shared/types/acquisition'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -52,8 +50,6 @@ type IndexerFormState = {
   endpoint: string
   apiKey: string
   enabled: boolean
-  priority: number
-  mediaKinds: IndexerMediaKind[]
 }
 
 const initialForm: IndexerFormState = {
@@ -62,8 +58,6 @@ const initialForm: IndexerFormState = {
   endpoint: DEFAULT_KNABEN_ENDPOINT,
   apiKey: '',
   enabled: true,
-  priority: 1,
-  mediaKinds: [...INDEXER_MEDIA_KINDS],
 }
 
 const DEFAULT_ENDPOINTS: Record<IndexerFormKind, string> = {
@@ -76,7 +70,6 @@ const DEFAULT_ENDPOINTS: Record<IndexerFormKind, string> = {
 }
 
 const API_KEY_KINDS: readonly IndexerFormKind[] = ['prowlarr', 'torznab']
-const VIDEO_ONLY_KINDS: readonly IndexerFormKind[] = ['yts', 'subsplease']
 
 const HISTORY_TICKS = 48
 const TICK_MS = 30 * 60_000
@@ -372,23 +365,12 @@ function IndexerForm({
 }) {
   const { t } = useTranslation()
   const kinds = Object.keys(DEFAULT_ENDPOINTS) as IndexerFormKind[]
-  const videoOnly = VIDEO_ONLY_KINDS.includes(form.kind)
   const kindItems = kinds.map((value) => ({ label: formatIndexerKind(value), value }))
 
   function handleKindChange(kind: string | null) {
     const nextKind = kinds.find((value) => value === kind) ?? initialForm.kind
     const isDefault = !form.endpoint.trim() || Object.values(DEFAULT_ENDPOINTS).includes(form.endpoint)
-    const mediaKinds: IndexerMediaKind[] = VIDEO_ONLY_KINDS.includes(nextKind)
-      ? ['video']
-      : videoOnly
-        ? [...INDEXER_MEDIA_KINDS]
-        : form.mediaKinds
-    onChange({ ...form, kind: nextKind, endpoint: isDefault ? DEFAULT_ENDPOINTS[nextKind] : form.endpoint, mediaKinds })
-  }
-
-  function toggleKind(kind: IndexerMediaKind, on: boolean) {
-    const next = on ? [...new Set([...form.mediaKinds, kind])] : form.mediaKinds.filter((value) => value !== kind)
-    if (next.length > 0) onChange({ ...form, mediaKinds: INDEXER_MEDIA_KINDS.filter((value) => next.includes(value)) })
+    onChange({ ...form, kind: nextKind, endpoint: isDefault ? DEFAULT_ENDPOINTS[nextKind] : form.endpoint })
   }
 
   return (
@@ -444,49 +426,21 @@ function IndexerForm({
         />
       </Field>
 
-      <Field label={t('indexerPriority')}>
-        <Input
-          type="number"
-          min={1}
-          max={99}
-          value={form.priority}
-          onChange={(event) =>
-            onChange({ ...form, priority: Math.max(1, Math.min(99, Number(event.target.value) || 1)) })
-          }
-        />
-        <span className="mt-1 block text-muted-foreground text-xs">{t('indexerPriorityHint')}</span>
-      </Field>
-
-      <fieldset>
-        <legend className="mb-1.5 block font-medium text-muted-foreground text-xs uppercase tracking-[0.08em]">
-          {t('indexerUsedFor')}
-        </legend>
-        <div className="flex flex-wrap gap-3">
-          {INDEXER_MEDIA_KINDS.map((kind) => (
-            <label key={kind} className="inline-flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={form.mediaKinds.includes(kind)}
-                disabled={videoOnly}
-                onChange={(event) => toggleKind(kind, event.target.checked)}
-              />
-              {t(`indexerKind_${kind}`)}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
       <div className="flex items-center justify-between rounded-lg border px-3 py-2.5">
         <span className="font-medium text-sm">{t('indexerEnabled')}</span>
-        <Switch checked={form.enabled} onCheckedChange={(enabled) => onChange({ ...form, enabled })} />
+        <Switch
+          aria-label={t('indexerEnabled')}
+          checked={form.enabled}
+          onCheckedChange={(enabled) => onChange({ ...form, enabled })}
+        />
       </div>
 
       <Button type="submit" disabled={saving}>
         {saving ? (
           <LoaderCircle data-icon="inline-start" className="animate-spin" />
-        ) : (
+        ) : allowKindChange ? (
           <Plus data-icon="inline-start" />
-        )}
+        ) : null}
         {submitLabel}
       </Button>
     </form>
@@ -572,17 +526,12 @@ function IndexerRow({
         </span>
         <span>{t('indexerHistoryNow')}</span>
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-4 grid grid-cols-2 gap-3">
         <Stat value={String(activity?.requestsFoundThisWeek ?? 0)} label={t('indexerStatFound')} />
         <Stat
           value={activity?.averageResults === null || !activity ? '—' : String(activity.averageResults)}
           label={t('indexerStatResults')}
         />
-        <Stat
-          value={t('indexerPriorityValue', { value: item.priority })}
-          label={item.priority === 1 ? t('indexerPriorityFirst') : ''}
-        />
-        <Stat value={item.mediaKinds.map((kind) => t(`indexerKind_${kind}`)).join(' · ')} label={t('indexerUsedFor')} />
       </div>
     </section>
   )
@@ -701,8 +650,6 @@ function toIndexerInput(form: IndexerFormState): IndexerInput {
     credentials: API_KEY_KINDS.includes(form.kind) ? { apiKey: form.apiKey } : {},
     options: {},
     enabled: form.enabled,
-    priority: form.priority,
-    mediaKinds: form.mediaKinds,
   }
 }
 
@@ -713,8 +660,6 @@ function fromSummary(item: IndexerSummary): IndexerFormState {
     description: item.description || '',
     endpoint: item.endpoint,
     enabled: item.enabled,
-    priority: item.priority,
-    mediaKinds: item.mediaKinds,
   }
 }
 

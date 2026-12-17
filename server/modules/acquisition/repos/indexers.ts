@@ -4,7 +4,7 @@ import { type Indexer, indexers } from '@server/db/schema'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import type { SecretSealer } from '@server/modules/platform'
 import { INDEXER_MEDIA_KINDS, type IndexerInput, type IndexerMediaKind } from '@shared/types/acquisition'
-import { and, asc, eq, isNull, lt, or } from 'drizzle-orm'
+import { and, asc, eq, isNull, lt, or, sql } from 'drizzle-orm'
 import type { ConnectorHealthPatch, IndexerRecord, IndexersRepo } from '../ports'
 import { createCredentialSealing } from './credential-sealing'
 
@@ -16,6 +16,7 @@ export function createIndexersRepo(db: Db, sealer: SecretSealer): IndexersRepo {
   async function toRecord(row: Indexer): Promise<IndexerRecord> {
     return {
       id: row.id,
+      recovery: { failures: row.searchFailures, retryAt: row.retryAt },
       description: row.description,
       kind: row.kind,
       config: {
@@ -34,8 +35,7 @@ export function createIndexersRepo(db: Db, sealer: SecretSealer): IndexersRepo {
     }
   }
 
-  const selectLive = () =>
-    db.select().from(indexers).orderBy(asc(indexers.priority), asc(indexers.createdAt), asc(indexers.id))
+  const selectLive = () => db.select().from(indexers).orderBy(asc(indexers.createdAt), asc(indexers.id))
 
   async function get(id: string): Promise<IndexerRecord | null> {
     const rows = await db
@@ -46,7 +46,38 @@ export function createIndexersRepo(db: Db, sealer: SecretSealer): IndexersRepo {
     return rows[0] ? toRecord(rows[0]) : null
   }
 
+  const current = (row: IndexerRecord) =>
+    and(
+      live(),
+      eq(indexers.id, row.id),
+      eq(indexers.updatedAt, Date.parse(row.updatedAt)),
+      eq(indexers.retryAt, row.recovery!.retryAt),
+    )
   return {
+    async claimRetry(row, until) {
+      const claimed = await db
+        .update(indexers)
+        .set({ retryAt: until })
+        .where(current(row))
+        .returning({ id: indexers.id })
+      return claimed.length === 1
+    },
+    async recordResult(row, ok, now) {
+      const failures = indexers.searchFailures
+      const [result] = await db
+        .update(indexers)
+        .set(
+          ok
+            ? { searchFailures: 0, retryAt: 0 }
+            : {
+                searchFailures: sql`min(${failures}+1,8)`,
+                retryAt: sql`case when ${failures}=0 then 0 else ${now}+min(1800000,30000 << (${failures}-1)) end`,
+              },
+        )
+        .where(current(row))
+        .returning({ failures, retryAt: indexers.retryAt })
+      return result ?? null
+    },
     ...createFailureStreaks(db, indexers),
     sealUnsealedCredentials: sealing.sealUnsealed,
     async list() {
@@ -74,6 +105,8 @@ export function createIndexersRepo(db: Db, sealer: SecretSealer): IndexersRepo {
         healthStatus: 'unknown',
         healthMessage: null,
         healthCheckedAt: null,
+        searchFailures: 0,
+        retryAt: 0,
         failedCheckCount: 0,
         isFailureAlerted: false,
         createdAt: now,
@@ -88,6 +121,8 @@ export function createIndexersRepo(db: Db, sealer: SecretSealer): IndexersRepo {
       const rows = await db
         .update(indexers)
         .set({
+          searchFailures: 0,
+          retryAt: 0,
           description: input.description || null,
           kind: input.kind,
           endpoint: input.endpoint,

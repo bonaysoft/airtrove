@@ -1,5 +1,5 @@
 import type { IndexerSearchItem } from '@shared/types/acquisition'
-import { type IndexerGateway, IndexerSearchError, type IndexerSearchInput } from '../ports'
+import { type IndexerGateway, IndexerSearchError, type IndexerSearchInput, type SearchCapabilities } from '../ports'
 import { resolveProwlarrProxyDownloadUrl } from './download-source'
 
 const probeTimeoutMs = 10_000
@@ -7,15 +7,22 @@ const searchTimeoutMs = 120_000
 const API_KEY_PARAMS = ['apikey', 'jackett_apikey']
 
 export const torznabIndexerGateway: IndexerGateway = {
-  supportsBatches: true,
-  skipsBroadFallback(config) {
-    return routing.get(config.endpoint)?.enabled === true
+  capabilities(config, refresh) {
+    return discover(config.endpoint, config.credentials.apiKey ?? '', refresh)
+  },
+  async searchPage(config, input, batch) {
+    const url = routedUrl(apiUrl(config.endpoint, config.credentials.apiKey ?? ''), input)
+    url.searchParams.set('batch', String(batch))
+    const page = await requestFeed(url)
+    return { items: page.items, more: page.next === String(batch + 1) && batch < 10000 }
   },
   async search(config, input, satisfied) {
     const key = config.credentials.apiKey ?? ''
-    if ((input.intent || input.broadFallback) && (await supportsRouting(config.endpoint, key))) {
+    const caps = input.intent || input.broadFallback ? await discover(config.endpoint, key) : undefined
+    if (caps?.enabled) {
       if (input.broadFallback) return []
-      return routedSearch(apiUrl(config.endpoint, key), input, satisfied)
+      const allTracks = input.intent?.kind === 'song' && caps.kinds
+      return routedSearch(apiUrl(config.endpoint, key), input, satisfied ?? (allTracks ? () => false : undefined))
     }
     return searchTorznab(config.endpoint, key, input)
   },
@@ -29,7 +36,7 @@ export const torznabIndexerGateway: IndexerGateway = {
     const error = /<error\b[^>]*description="([^"]*)"/i.exec(body)
     if (error) throw new Error(decodeXml(error[1] ?? 'Torznab error.'))
     if (!/<caps\b/i.test(body)) throw new Error('The endpoint did not answer like a Torznab indexer.')
-    remember(config.endpoint, body)
+    remember(await cacheKey(config.endpoint, config.credentials.apiKey ?? ''), body)
   },
 
   matchesDownloadUrl(config, uri) {
@@ -69,29 +76,44 @@ export async function searchTorznab(
   return (await requestFeed(url)).items
 }
 
-const routing = new Map<string, { enabled: boolean; until: number }>()
-function remember(endpoint: string, body: string) {
-  const enabled = /<routing\b[^>]*\bversion=["']1["']/i.test(body)
-  if (routing.size >= 128) routing.delete(routing.keys().next().value!)
-  routing.set(endpoint, { enabled, until: Date.now() + 300_000 })
-  return enabled
+const routing = new Map<string, SearchCapabilities & { until: number }>()
+async function cacheKey(endpoint: string, key: string) {
+  const bytes = new TextEncoder().encode(JSON.stringify([endpoint, key]))
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).join('.')
 }
-async function supportsRouting(endpoint: string, key: string) {
-  const known = routing.get(endpoint)
-  if (known && known.until > Date.now()) return known.enabled
+function remember(id: string, body: string) {
+  const tag = /<routing\b[^>]*>/i.exec(body)?.[0] ?? ''
+  const enabled = /\bversion=["']1["']/i.test(tag)
+  const kinds = /\bkinds=["']([^"']*)["']/i.exec(tag)?.[1]
+  const result = {
+    enabled,
+    kinds: enabled ? kinds?.split(',').filter(Boolean) : undefined,
+    direct: /\bdirect=["']yes["']/i.test(tag),
+    until: Date.now() + 300_000,
+  }
+  if (routing.size >= 128) routing.delete(routing.keys().next().value!)
+  routing.set(id, result)
+  return result
+}
+async function discover(endpoint: string, key: string, refresh = false) {
+  const id = await cacheKey(endpoint, key)
+  const known = routing.get(id)
+  if (!refresh && known && known.until > Date.now()) return known
   const url = apiUrl(endpoint, key)
   url.searchParams.set('t', 'caps')
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(probeTimeoutMs) })
-    if (response.status === 404 || response.status === 405) return remember(endpoint, '')
+    if (response.status === 404 || response.status === 405) return remember(id, '')
     if (!response.ok) throw new IndexerSearchError(`Torznab capabilities failed: ${response.status}`)
-    return remember(endpoint, await response.text())
+    const body = await response.text()
+    if (!/<caps\b/i.test(body) || /<error\b/i.test(body)) throw new IndexerSearchError('Invalid capabilities')
+    return remember(id, body)
   } catch (error) {
     throw new IndexerSearchError('Torznab capabilities request failed.', { cause: error })
   }
 }
 
-async function routedSearch(url: URL, input: IndexerSearchInput, satisfied?: (items: IndexerSearchItem[]) => boolean) {
+function routedUrl(url: URL, input: IndexerSearchInput) {
   const intent = input.intent!
   const params = url.searchParams
   params.set('t', 'search')
@@ -126,6 +148,10 @@ async function routedSearch(url: URL, input: IndexerSearchInput, satisfied?: (it
       params.set('cat', '3000')
       break
   }
+  return url
+}
+async function routedSearch(url: URL, input: IndexerSearchInput, satisfied?: (items: IndexerSearchItem[]) => boolean) {
+  const params = routedUrl(url, input).searchParams
   const items: IndexerSearchItem[] = []
   for (let batch = 0; ; batch++) {
     if (satisfied) params.set('batch', String(batch))

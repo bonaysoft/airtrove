@@ -141,3 +141,35 @@ async function insertConnector(id: string, userId: string) {
     .bind(id, userId, `external-${id}`)
     .run()
 }
+
+it('shares backoff and rejects stale probes across workers [spec: indexing/probe-lease]', async () => {
+  const db = createDb(env)
+  const repo = createIndexersRepo(db, plainSealer)
+  const other = createIndexersRepo(db, plainSealer)
+  const input = {
+    kind: 'knaben' as const,
+    endpoint: 'https://cooldown.test',
+    credentials: {},
+    options: {},
+    enabled: true,
+  }
+  const row = await repo.create(input)
+  const now = Date.now()
+  expect(await repo.recordResult(row, false, now)).toEqual({ failures: 1, retryAt: 0 })
+  expect(await repo.recordResult(row, false, now)).toEqual({ failures: 2, retryAt: now + 30000 })
+  const cooling = (await other.get(row.id))!
+  expect(cooling.recovery).toEqual({ failures: 2, retryAt: now + 30000 })
+  const until = now + 180000
+  expect((await Promise.all([repo.claimRetry(cooling, until), other.claimRetry(cooling, until)])).sort()).toEqual([
+    false,
+    true,
+  ])
+  const lease = (await repo.get(row.id))!
+  expect(await repo.recordResult(lease, false, now + 31000)).toEqual({ failures: 3, retryAt: now + 91000 })
+  expect(await repo.recordResult(lease, true, now + 32000)).toBeNull()
+  const failed = (await repo.get(row.id))!
+  expect(await repo.recordResult(failed, true, now + 92000)).toEqual({ failures: 0, retryAt: 0 })
+  await repo.update(row.id, { ...input, endpoint: 'https://changed.test' }, row.updatedAt)
+  expect(await other.recordResult(row, false, now + 93000)).toBeNull()
+  expect((await repo.get(row.id))?.recovery).toEqual({ failures: 0, retryAt: 0 })
+})

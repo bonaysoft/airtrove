@@ -11,6 +11,7 @@ import {
   getIndexer,
   getIndexerHealth,
   listIndexers,
+  probeEnabledIndexers,
   searchIndexers,
   searchIndexersInPriority,
   updateIndexer,
@@ -297,3 +298,250 @@ function createDepsWithIndexers(indexers: IndexerRecord[]): Deps {
     },
   } as unknown as Deps
 }
+
+describe('automatic source selection', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+  const row = (id: string, kind: IndexerRecord['kind'] = 'torznab'): IndexerRecord => ({
+    ...indexer,
+    id,
+    kind,
+    priority: 99,
+    config: { endpoint: `https://${id}.test`, options: {}, credentials: {} },
+  })
+  const input = { query: 'Airbag', intent: { kind: 'song' as const, title: 'Airbag' } }
+  const feed = (title: string) =>
+    `<rss><item><title>${title}</title><guid>${title}</guid><link>https://files.test/song</link></item></rss>`
+  it('waits for peers and selects across a batch before contacting other groups [spec: indexing/automatic-order]', async () => {
+    const deps = createDepsWithIndexers([
+      { ...row('general', 'knaben'), priority: 1 },
+      row('legacy', 'prowlarr'),
+      row('one'),
+      row('two'),
+      row('bad'),
+    ])
+    const seen: string[] = []
+    let release!: () => void
+    const started = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    vi.stubGlobal('fetch', async (url: URL) => {
+      if (url.searchParams.get('t') === 'caps')
+        return new Response('<caps><routing version="1" kinds="song" direct="yes"/></caps>')
+      seen.push(url.hostname)
+      if (url.hostname === 'one.test') await started
+      if (url.hostname === 'two.test') release()
+      if (url.hostname === 'bad.test') return new Response('', { status: 503 })
+      return new Response(feed(url.hostname), { headers: { 'X-Next-Batch': '1' } })
+    })
+    const result = await searchIndexersInPriority(
+      deps,
+      'music',
+      [input],
+      (items) => items.find((i) => i.title === 'two.test') ?? null,
+      (item) => item,
+    )
+    expect(result.indexerId).toBe('two')
+    expect(seen.sort()).toEqual(['bad.test', 'one.test', 'two.test'])
+    expect(result.releases.map((i) => i.title)).toEqual(['one.test', 'two.test'])
+  })
+  it('returns an unused recovery lease when the direct catalogue satisfies a song', async () => {
+    const expired = Date.now() - 1
+    const tracker = { ...row('waiting'), recovery: { failures: 2, retryAt: expired } }
+    const deps = createDepsWithIndexers([tracker, row('catalogue')])
+    deps.indexersRepo.claimRetry = vi.fn().mockResolvedValue(true)
+    deps.indexersRepo.recordResult = vi.fn()
+    const seen: string[] = []
+    vi.stubGlobal('fetch', async (url: URL) => {
+      if (url.searchParams.get('t') === 'caps')
+        return new Response(
+          url.hostname === 'waiting.test' ? '<caps/>' : '<caps><routing version="1" kinds="song" direct="yes"/></caps>',
+        )
+      seen.push(url.hostname)
+      return new Response(feed('Airbag'))
+    })
+    await searchIndexersInPriority(deps, 'music', [input], (items) => items[0])
+    expect(seen).toEqual(['catalogue.test'])
+    expect(deps.indexersRepo.recordResult).not.toHaveBeenCalled()
+    expect(deps.indexersRepo.claimRetry).toHaveBeenLastCalledWith(tracker, expired)
+  })
+  it('uses current kinds and keeps manual searches exhaustive [spec: indexing/automatic-capabilities]', async () => {
+    const deps = createDepsWithIndexers([
+      { ...row('files'), mediaKinds: ['video'] },
+      row('films'),
+      row('legacy', 'knaben'),
+      row('film', 'yts'),
+      row('series', 'subsplease'),
+    ])
+    const seen: string[] = []
+    vi.stubGlobal('fetch', async (request: URL | string) => {
+      const url = new URL(request)
+      if (url.searchParams.get('t') === 'caps')
+        return new Response(
+          `<caps><routing version="1" kinds="${url.hostname === 'files.test' ? 'song' : 'movie,tv'}" direct="yes"/></caps>`,
+        )
+      seen.push(url.hostname)
+      if (url.hostname === 'legacy.test') return Response.json({ hits: [] })
+      return new Response(feed('Airbag'))
+    })
+    const manual = await searchIndexers(deps, 'music', input)
+    expect(manual.map((i) => i.title)).toEqual(['Airbag'])
+    expect(seen.sort()).toEqual(['files.test', 'legacy.test'])
+    const files = createDepsWithIndexers([row('files')])
+    const album = await searchIndexersInPriority(
+      files,
+      'music',
+      [{ query: 'Album', intent: { kind: 'album', title: 'Album' } }],
+      () => null,
+    )
+    expect(album).toMatchObject({ answered: true, choice: null, releases: [] })
+    expect(seen).toHaveLength(2)
+    await expect(searchIndexers(files, 'video', { query: 'Film', intent: { kind: 'video' } })).rejects.toThrow(
+      'No enabled indexers',
+    )
+    expect(await searchIndexers(files, 'music', { query: 'Music', intent: { kind: 'music' } })).toHaveLength(1)
+  })
+  it('checks suitable specialists before public services and continues on an empty result [spec: indexing/automatic-order]', async () => {
+    const deps = createDepsWithIndexers([row('public', 'knaben'), row('yts', 'yts'), row('anime', 'subsplease')])
+    const calls: string[] = []
+    const gateway = {
+      search: async (config: { endpoint: string }) => {
+        calls.push(config.endpoint)
+        return []
+      },
+    }
+    Object.assign(deps.indexerGateways, { knaben: gateway, yts: gateway, subsplease: gateway })
+    for (const kind of ['movie', 'tv'] as const)
+      await searchIndexersInPriority(deps, 'video', [{ query: 'Film', intent: { kind, title: 'Film' } }], () => null)
+    expect(calls).toEqual(['https://yts.test', 'https://public.test', 'https://anime.test', 'https://public.test'])
+  })
+})
+
+describe('indexer recovery [spec: indexing/recovery]', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+  it('skips cooling searches and probes, lets healthy peers work and restores an empty responder', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    let now = 1_800_000_000_000
+    vi.setSystemTime(now)
+    const broken = { ...indexer, id: 'broken', recovery: { failures: 0, retryAt: 0 } }
+    const healthy = { ...indexer, id: 'healthy', config: { ...indexer.config, endpoint: 'https://healthy.test' } }
+    const deps = createDepsWithIndexers([broken, healthy])
+    const calls: string[] = []
+    let offline = true
+    const search = vi.fn(async (config: { endpoint: string }) => {
+      calls.push(new URL(config.endpoint).hostname)
+      if (offline && config.endpoint === broken.config.endpoint) throw new Error('down')
+      return []
+    })
+    deps.indexerGateways = {
+      ...deps.indexerGateways,
+      prowlarr: {
+        ...prowlarrIndexerGateway,
+        search,
+        probe: async (config) => {
+          await search(config)
+        },
+      },
+    }
+    deps.indexersRepo.claimRetry = vi.fn(async () => true)
+    deps.indexersRepo.recordResult = vi.fn(async (row, ok, time) => {
+      const failures = ok ? 0 : row.recovery!.failures + 1
+      return { failures, retryAt: failures < 2 ? 0 : time + 30_000 * 2 ** (failures - 2) }
+    })
+    const run = () => searchIndexers(deps, 'video', { query: 'Film' })
+    await run()
+    await run()
+    expect(broken.recovery).toEqual({ failures: 2, retryAt: now + 30000 })
+    calls.length = 0
+    await run()
+    await probeEnabledIndexers(deps, now)
+    expect(calls).toEqual(['healthy.test', 'healthy.test'])
+    now += 30000
+    vi.setSystemTime(now)
+    await probeEnabledIndexers(deps, now)
+    expect(broken.recovery).toEqual({ failures: 3, retryAt: now + 60000 })
+    now += 60000
+    vi.setSystemTime(now)
+    offline = false
+    await run()
+    expect(broken.recovery).toEqual({ failures: 0, retryAt: 0 })
+    expect(deps.indexersRepo.claimRetry).toHaveBeenCalledTimes(2)
+    calls.length = 0
+    await run()
+    expect(calls.sort()).toEqual(['healthy.test', 'prowlarr.local'])
+  })
+  it('requires a real recovery probe for a cached routing service and skips a lost lease', async () => {
+    const row = {
+      ...indexer,
+      kind: 'torznab' as const,
+      config: { ...indexer.config, endpoint: 'https://recovery.test' },
+      recovery: { failures: 2, retryAt: Date.now() - 1 },
+    }
+    const deps = createDepsWithIndexers([row])
+    deps.indexersRepo.claimRetry = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true)
+    deps.indexersRepo.recordResult = vi.fn(async () => ({ failures: 0, retryAt: 0 }))
+    const fetch = vi.fn(
+      async (url: URL) =>
+        new Response(
+          url.searchParams.get('t') === 'caps' ? '<caps><routing version="1" kinds="movie"/></caps>' : '<rss/>',
+        ),
+    )
+    vi.stubGlobal('fetch', fetch)
+    await torznabIndexerGateway.probe(row.config)
+    const run = () => searchIndexers(deps, 'video', { query: 'Film', intent: { kind: 'movie', title: 'Film' } })
+    await expect(run()).rejects.toThrow('cooling down')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await expect(run()).resolves.toEqual([])
+    expect(fetch.mock.calls.map(([url]) => url.searchParams.get('t'))).toEqual(['caps', 'caps', 'movie'])
+    expect(row.recovery).toEqual({ failures: 0, retryAt: 0 })
+  })
+  it('keeps the recovery lease through a failed search and releases unused probes', async () => {
+    const expired = Date.now() - 1
+    const recovering = {
+      ...indexer,
+      kind: 'torznab' as const,
+      config: { ...indexer.config, endpoint: 'https://lease.test' },
+      recovery: { failures: 2, retryAt: expired },
+    }
+    const deps = createDepsWithIndexers([recovering])
+    const claim = vi.fn().mockResolvedValue(true)
+    deps.indexersRepo.claimRetry = claim
+    deps.indexersRepo.recordResult = vi.fn(async () => ({ failures: 3, retryAt: Date.now() + 60000 }))
+    vi.stubGlobal('fetch', async (url: URL) =>
+      url.searchParams.get('t') === 'caps'
+        ? new Response('<caps><routing version="1" kinds="movie"/></caps>')
+        : new Response('', { status: 503 }),
+    )
+    await expect(searchIndexers(deps, 'video', { query: 'TV', intent: { kind: 'tv', title: 'TV' } })).rejects.toThrow()
+    expect(claim).toHaveBeenLastCalledWith(recovering, expired)
+    expect(recovering.recovery.retryAt).toBe(expired)
+    claim.mockClear()
+    await expect(
+      searchIndexers(deps, 'video', { query: 'Film', intent: { kind: 'movie', title: 'Film' } }),
+    ).rejects.toThrow()
+    expect(claim).toHaveBeenCalledTimes(1)
+    expect(deps.indexersRepo.recordResult).toHaveBeenCalledExactlyOnceWith(recovering, false, expect.any(Number))
+    expect(recovering.recovery.failures).toBe(3)
+  })
+  it('does not let unavailable capabilities block a healthy public source', async () => {
+    const deps = createDepsWithIndexers([
+      { ...indexer, kind: 'torznab', config: { ...indexer.config, endpoint: 'https://unavailable.test' } },
+      indexer,
+    ])
+    const fetch = vi.fn(async (url: URL) =>
+      url.hostname === 'unavailable.test'
+        ? new Response('', { status: 503 })
+        : Response.json([{ guid: 'healthy', title: 'Film' }]),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const results = await searchIndexers(deps, 'video', { query: 'Film', intent: { kind: 'movie', title: 'Film' } })
+    expect(results.map((item) => item.id)).toEqual(['healthy'])
+  })
+})

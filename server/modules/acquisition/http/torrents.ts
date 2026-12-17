@@ -127,6 +127,7 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
       query: input.q,
       searchType: search.searchType,
       broadFallback: true,
+      intent,
     })
   }
   const secret = c.env.downloadResourceRefSecret

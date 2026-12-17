@@ -446,7 +446,7 @@ describe('automatic fulfilment', () => {
     })
   })
 
-  it('searches indexers in priority order and stops at the first with an acceptable release', async () => {
+  it('searches peers together and attributes the release to its source', async () => {
     const { deps, put, record, searches, checks } = createDeps({
       indexers: [
         indexer('second', { priority: 2 }),
@@ -464,11 +464,12 @@ describe('automatic fulfilment', () => {
     ])
     await put(requestRecord())
     await fulfilRequest(deps, env, 'request-1')
-    expect(searches.map((search) => search.indexer)).toEqual(['broken', 'second'])
+    expect(searches.map((search) => search.indexer)).toEqual(['broken', 'second', 'third'])
     expect((await record('request-1'))?.release?.indexerId).toBe('second')
     expect(checks.map((check) => [check.indexerId, check.ok, check.resultCount ?? null])).toEqual([
       ['broken', false, null],
       ['second', true, 1],
+      ['third', true, 0],
     ])
   })
 

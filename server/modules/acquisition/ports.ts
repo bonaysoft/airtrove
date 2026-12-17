@@ -145,9 +145,18 @@ export interface IndexerSearchInput {
 
 export type ResolvedDownloadSource = Pick<CreateDownloadInput, 'uri' | 'sourceType'>
 
+export interface SearchCapabilities {
+  enabled: boolean
+  kinds?: string[]
+  direct?: boolean
+}
 export interface IndexerGateway {
-  supportsBatches?: boolean
-  skipsBroadFallback?(config: ConnectorConfig): boolean
+  capabilities?(config: ConnectorConfig, refresh: boolean): Promise<SearchCapabilities>
+  searchPage?(
+    config: ConnectorConfig,
+    input: IndexerSearchInput,
+    batch: number,
+  ): Promise<{ items: IndexerSearchItem[]; more: boolean }>
   search(
     config: ConnectorConfig,
     input: IndexerSearchInput,
@@ -276,6 +285,7 @@ export class InvalidNodeProofError extends Error {
 }
 
 export interface IndexerRecord {
+  recovery?: { failures: number; retryAt: number }
   id: string
   description: string | null
   kind: IndexerKind
@@ -307,6 +317,8 @@ export interface IndexerChecksRepo {
 }
 
 export interface IndexersRepo extends FailureStreaks {
+  claimRetry(row: IndexerRecord, until: number): Promise<boolean>
+  recordResult(row: IndexerRecord, ok: boolean, now: number): Promise<{ failures: number; retryAt: number } | null>
   sealUnsealedCredentials(): Promise<number>
   list(): Promise<IndexerRecord[]>
   get(id: string): Promise<IndexerRecord | null>

@@ -376,8 +376,9 @@ describe('the streams of a title', () => {
         async (s) => ((await verifyStremioTicket(secret, s.url.split('/').pop() as string)) as LiveTicket).infoHash,
       ),
     )
-    expect(hashes).toEqual([HASH_C, HASH_A, HASH_B])
-    expect(search).toHaveBeenCalledTimes(1)
+    expect(hashes).toEqual([HASH_D, HASH_C, HASH_A, HASH_B])
+    expect(search).toHaveBeenCalledTimes(2)
+    expect(search).toHaveBeenCalledWith({ id: 'secondary' }, expect.anything())
     expect(search).toHaveBeenCalledWith({ id: 'primary' }, expect.anything())
   })
 
