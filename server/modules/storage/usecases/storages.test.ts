@@ -689,5 +689,24 @@ describe('testing a storage connection with unsaved credentials', () => {
     }
     probe.mockRejectedValueOnce(Object.assign(new Error('bad token'), { status: 401 }))
     await expect(testStorageConnection(deps, SECRET, input)).rejects.toThrow('The credentials were refused.')
+
+    probe.mockRejectedValueOnce(Object.assign(new Error('missing folder'), { status: 404 }))
+    await expect(testStorageConnection(deps, SECRET, input)).rejects.toThrow('The folder or drive was not found.')
+
+    probe.mockRejectedValueOnce(Object.assign(new Error('rate limited'), { status: 429 }))
+    await expect(testStorageConnection(deps, SECRET, input)).rejects.toThrow('rate limited')
+  })
+
+  it('names an S3 endpoint that answered with another status', async () => {
+    const { deps, probe } = createInMemoryDeps()
+    probe.mockRejectedValueOnce(Object.assign(new Error('slow'), { status: 500 }))
+    await expect(
+      testStorageConnection(deps, SECRET, {
+        kind: 's3',
+        endpoint: 'https://s3.example.test',
+        bucket: 'media',
+        credentials: { accessKeyId: 'AKIA', secretAccessKey: 'SECRET' },
+      }),
+    ).rejects.toThrow('The storage did not answer (HTTP 500).')
   })
 })
