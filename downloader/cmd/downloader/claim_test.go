@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha1"
 	"fmt"
 	"io"
 	"log/slog"
@@ -122,6 +123,7 @@ func TestPausedTaskKeepsItsDataAndResumesWhereItStopped(t *testing.T) {
 	if info, err := os.Stat(file); err != nil || info.Size() == 0 {
 		t.Fatalf("the paused task's file: %v, want it kept", err)
 	}
+	complete := seed.completePieceBytes(file)
 	if inst.state(func(i *fakeInstance) bool { return i.completed["dl-torrent"] }) {
 		t.Fatal("the paused task was archived")
 	}
@@ -138,8 +140,8 @@ func TestPausedTaskKeepsItsDataAndResumesWhereItStopped(t *testing.T) {
 		t.Fatal("the storage did not get the torrent's bytes")
 	}
 	sentAfterResume := seed.sent() - sentBeforeResume
-	if limit := size - kept + 4*pieceLength; sentAfterResume > limit {
-		t.Fatalf("the seeder sent %d bytes after the resume, want at most %d of the %d the node did not keep", sentAfterResume, limit, size-kept)
+	if limit := size - complete; sentAfterResume > limit {
+		t.Fatalf("the seeder sent %d bytes after the resume, want at most %d: the %d bytes of complete pieces the node kept", sentAfterResume, limit, complete)
 	}
 	final := service.frames.wait(t, "the final usage.report", usageOf("dl-torrent", true))
 	if final.num("downloadedBytes") != size {
@@ -153,11 +155,36 @@ type loopbackSeeder struct {
 	magnet  string
 	name    string
 	content []byte
+	info    metainfo.Info
 }
 
 func (s loopbackSeeder) sent() int64 {
 	stats := s.torrent.Stats()
 	return stats.BytesWrittenData.Int64()
+}
+
+func (s loopbackSeeder) completePieceBytes(path string) int64 {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	pieceCount := len(s.info.Pieces) / sha1.Size
+	var complete int64
+	for piece := 0; piece < pieceCount; piece++ {
+		begin := piece * int(s.info.PieceLength)
+		end := begin + int(s.info.PieceLength)
+		if piece == pieceCount-1 {
+			end = len(s.content)
+		}
+		if end > len(data) {
+			break
+		}
+		sum := sha1.Sum(data[begin:end])
+		if bytes.Equal(sum[:], s.info.Pieces[piece*sha1.Size:(piece+1)*sha1.Size]) {
+			complete += int64(end - begin)
+		}
+	}
+	return complete
 }
 
 func newLoopbackSeeder(t *testing.T, size int, pieceLength int64, bytesPerSecond int) loopbackSeeder {
@@ -213,5 +240,5 @@ func newLoopbackSeeder(t *testing.T, size int, pieceLength int64, bytesPerSecond
 		t.Fatal("the seeder has no TCP listener")
 	}
 	magnet := fmt.Sprintf("magnet:?xt=urn:btih:%s&dn=%s&x.pe=%s", seeded.InfoHash().HexString(), url.QueryEscape(name), fmt.Sprintf("127.0.0.1:%d", addr.Port))
-	return loopbackSeeder{torrent: seeded, limiter: limiter, magnet: magnet, name: name, content: content}
+	return loopbackSeeder{torrent: seeded, limiter: limiter, magnet: magnet, name: name, content: content, info: info}
 }
