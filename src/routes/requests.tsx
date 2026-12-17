@@ -1,5 +1,5 @@
 import { musicRequestTarget } from '@shared/media-key'
-import type { RequestSummary } from '@shared/types/requests'
+import { isRequestMetadataProblem, type RequestSummary } from '@shared/types/requests'
 import {
   Ban,
   BookOpen,
@@ -309,6 +309,7 @@ function RequestCard({ request }: { request: RequestSummary }) {
     .filter(Boolean)
     .join(' · ')
   const detail = requestDetail(request, t, i18n.language)
+  const metadataRejected = request.stage === 'rejected' && isRequestMetadataProblem(request.fulfilmentMessage)
   return (
     <li aria-label={request.title} className="group/request min-w-0">
       <div className="relative transition-transform duration-400 ease-out-quint pointer-fine:group-hover/request:-translate-y-1">
@@ -346,7 +347,11 @@ function RequestCard({ request }: { request: RequestSummary }) {
           <span className="mt-1 block truncate text-[12.5px] text-ink-3">{facts}</span>
           <span
             title={detail.full}
-            className={cn('mt-0.5 block truncate text-[12.5px] text-ink-2', isAlert(request) && 'text-danger')}
+            className={cn(
+              'mt-0.5 block text-[12.5px] text-ink-2',
+              metadataRejected ? 'wrap-anywhere' : 'truncate',
+              isAlert(request) && 'text-danger',
+            )}
           >
             {detail.short}
           </span>

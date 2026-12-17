@@ -234,6 +234,69 @@ function saveProgress(cookie: string, format: string, body: Record<string, unkno
 }
 
 describe('book library', { timeout: 30_000 }, () => {
+  const metadataProblems = [
+    {
+      status: 404,
+      code: 'not-found',
+      detail: 'This Open Library work does not exist.',
+      problem: 'request-item-unknown',
+    },
+    { status: 503, code: 'provider-unavailable', detail: 'Open Library is disabled.', problem: 'request-source-off' },
+  ]
+  const unknownBook = 'airmeta:book:ol-OL999999999W'
+
+  function stubMetadataProblem({ status, code, detail }: (typeof metadataProblems)[number]) {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input))
+      if (pathname !== '/api/book/works/ol-OL999999999W') throw new Error(`Unexpected upstream path: ${pathname}`)
+      return Response.json({ type: `https://airmeta.app.test/problems/${code}`, detail }, { status })
+    })
+  }
+
+  it.each(metadataProblems)('reports $problem in Requests and lets the requester withdraw it', async (failure) => {
+    const { userId, cookie } = await signIn('book-requester', 'user')
+    stubMetadataProblem(failure)
+
+    const created = await apiFetch('/api/requests', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({ mediaKey: unknownBook }),
+    })
+    expect(created.status).toBe(201)
+    const { id } = (await created.json()) as RequestSummary
+    await describeRequests(testEnv)
+    const reason = failure.status === 404 ? failure.detail : expect.stringContaining('Settings › Metadata')
+    const rejected = await apiFetch(`/api/requests?status=rejected&requestedByUserId=${userId}`, { cookie })
+    expect(await rejected.json()).toMatchObject({
+      items: [
+        {
+          id,
+          stage: 'rejected',
+          mediaKey: unknownBook,
+          title: unknownBook,
+          fulfilmentMessage: failure.problem,
+          rejectionReason: reason,
+          nextSearchAt: null,
+        },
+      ],
+    })
+    expect((await apiFetch(`/api/requests/${id}`, { method: 'DELETE', cookie })).status).toBe(204)
+    expect((await apiFetch(`/api/requests/${id}`, { cookie })).status).toBe(404)
+  })
+
+  it.each(
+    metadataProblems,
+  )('reports $problem on the book page [spec: metadata/item-source-errors]', async (failure) => {
+    const { cookie } = await signIn('book-detail', 'user')
+    stubMetadataProblem(failure)
+    const page = await apiFetch(`/api/catalog/books/${encodeURIComponent(unknownBook)}`, { cookie })
+    expect(page.status).toBe(failure.status === 404 ? 404 : 502)
+    expect(await page.json()).toMatchObject({
+      type: `https://app.test/problems/${failure.problem}`,
+      detail: failure.status === 404 ? failure.detail : expect.stringContaining('Settings › Metadata'),
+    })
+  })
+
   it('reports AirMeta throttling as metadata-busy', async () => {
     stubUpstreams(429)
     const reader = await signIn('book-busy', 'user')

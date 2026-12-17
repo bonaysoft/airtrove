@@ -1,6 +1,7 @@
 import { airMetaKey, editionKey, isAirMetaId, isMusicBrainzId } from '@shared/media-key'
 import { parseMusicSourceRef } from '@shared/music-source'
 import type { MusicIdSource, MusicIdType } from '@shared/types/metadata'
+import { isRequestMetadataProblem } from '@shared/types/requests'
 import type { MusicSourceItem } from '@shared/types/views'
 import { ExternalLink, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -87,7 +88,12 @@ function MusicSourcePage({ kind, source, id }: { kind: MusicPageKind; source: Mu
   const target = item.data ? matchedPath(kind, item.data) : null
   if (target) return <Navigate to={target} replace state={state} />
   if (item.isPending) return <AlbumSkeleton />
-  if (item.error instanceof ApiError && item.error.status === 404) return <MusicNotFound />
+  if (item.error instanceof ApiError) {
+    if (isRequestMetadataProblem(item.error.problemType)) {
+      return <MusicNotFound message={mediaFailureMessage(item.error, t) ?? undefined} />
+    }
+    if (item.error.status === 404) return <MusicNotFound />
+  }
   if (!item.data) {
     return (
       <>

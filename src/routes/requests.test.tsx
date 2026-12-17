@@ -207,6 +207,51 @@ beforeEach(() => {
 })
 
 describe('requests', () => {
+  it.each([
+    {
+      language: 'en-US',
+      unknown: 'This item is not in its source — its id may be stale. The source does not know this work.',
+      off: 'This item’s source is turned off. An administrator can turn it on in Settings › Metadata.',
+    },
+    {
+      language: 'zh-CN',
+      unknown: '来源中没有这个内容，它的 id 可能已失效。 The source does not know this work.',
+      off: '这个内容的来源已关闭，管理员可以在「设置 › 元数据」中开启。',
+    },
+  ])('shows both automatic rejection reasons in $language on Requests', async ({ language, unknown, off }) => {
+    server.use(http.put('/api/account/interface-language', () => new HttpResponse(null, { status: 204 })))
+    const unknownKey = 'airmeta:book:ol-OL999999999W'
+    const offKey = 'airmeta:book:db-12345'
+    const api = serveRequests([
+      requestFixture({
+        id: 'unknown',
+        kind: 'book',
+        mediaKey: unknownKey,
+        title: unknownKey,
+        status: 'rejected',
+        fulfilmentMessage: 'request-item-unknown',
+        rejectionReason: 'The source does not know this work.',
+      }),
+      requestFixture({
+        id: 'off',
+        kind: 'book',
+        mediaKey: offKey,
+        title: offKey,
+        status: 'rejected',
+        fulfilmentMessage: 'request-source-off',
+        rejectionReason: 'The source is disabled.',
+      }),
+    ])
+    api.as('user')
+    localStorage.setItem('language', language)
+    await i18n.changeLanguage(language)
+    renderApp('/requests?tab=rejected', { role: 'user' })
+    expect(await screen.findByText(unknown)).toBeVisible()
+    expect(screen.getByText(off)).toBeVisible()
+    expect(within(screen.getByRole('listitem', { name: unknownKey })).getByText(unknown)).not.toHaveClass('truncate')
+    expect(within(screen.getByRole('listitem', { name: offKey })).getByText(off)).not.toHaveClass('truncate')
+  })
+
   it('a user requests a film from its detail page and from New request; a repeat is refused [spec: requests/create]', async () => {
     const api = serveRequests([])
     api.as('user')

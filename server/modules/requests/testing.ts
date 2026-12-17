@@ -1,4 +1,5 @@
 import { type LibraryCatalog, type MemoryLibraryCatalog, mediaKeyOfIds } from '@server/modules/library'
+import { isRequestMetadataProblem } from '@shared/types/requests'
 import { requestKindOf } from './items'
 import type { RequestDownloadRecord, RequestRow, RequestRows, RequestsRepo } from './ports'
 import { createRequestsRepo } from './usecases/requests-repo'
@@ -98,8 +99,8 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
     },
     async describe(id, itemId, now, nextSearchAt) {
       const row = rows.get(id)
-      if (!row || row.deletedAt !== null || row.itemId) return 'gone'
-      if (isOpen(row) && live().some((other) => other.itemId === itemId && isOpen(other))) return 'already-open'
+      if (!row || row.deletedAt !== null || row.itemId || !isOpen(row)) return 'gone'
+      if (live().some((other) => other.itemId === itemId && isOpen(other))) return 'already-open'
       Object.assign(row, { itemId, nextSearchAt, updatedAt: now })
       return 'described'
     },
@@ -112,7 +113,15 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
     },
     async list(input) {
       const found = live()
-        .filter(keyed)
+        .filter(
+          (row) =>
+            keyed(row) ||
+            (input.includeMetadataRefusals &&
+              !row.itemId &&
+              row.asked !== null &&
+              row.status === 'rejected' &&
+              isRequestMetadataProblem(row.fulfilmentMessage)),
+        )
         .filter((row) => !input.requestedByUserId || row.requestedByUserId === input.requestedByUserId)
         .filter((row) => !input.status || row.status === input.status)
         .filter((row) => input.group !== 'active' || isOpen(row))
@@ -127,16 +136,22 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
       const start = (input.page - 1) * input.pageSize
       return { items: found.slice(start, start + input.pageSize), total: found.length }
     },
-    async transition(id, from, patch, now) {
+    async transition(id, from, patch, now, options) {
       const row = rows.get(id)
-      if (!row || row.deletedAt !== null || row.status !== from) return null
+      if (!row || row.deletedAt !== null || row.status !== from || (options?.onlyUndescribed && row.itemId)) return null
       Object.assign(row, patch, { updatedAt: now })
       return toRow(row)
     },
     async setFulfilment(id, { fulfilmentDetail, ...patch }, now, expectedUpdatedAt) {
       const row = rows.get(id)
-      if (row && row.deletedAt === null && (expectedUpdatedAt === undefined || row.updatedAt === expectedUpdatedAt))
+      if (
+        row &&
+        row.deletedAt === null &&
+        row.status !== 'rejected' &&
+        (expectedUpdatedAt === undefined || row.updatedAt === expectedUpdatedAt)
+      ) {
         Object.assign(row, patch, { fulfilmentDetail: fulfilmentDetail ?? null, updatedAt: now })
+      }
     },
     async withdrawForSubscription(subscriptionId, now) {
       const withdrawn = live().filter(

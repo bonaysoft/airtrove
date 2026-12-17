@@ -77,10 +77,17 @@ export function requestLine(request: RequestSummary, t: Translate, language: str
     }
     case 'completed':
       return t('requestLineAdded', { day: shortDay(request.updatedAt, language, t) })
-    case 'rejected':
+    case 'rejected': {
+      const message = metadataFailureMessage(request.fulfilmentMessage, t)
+      if (message) {
+        return request.fulfilmentMessage === 'request-item-unknown' && request.rejectionReason
+          ? `${message} ${request.rejectionReason}`
+          : message
+      }
       return request.rejectionReason
         ? t('requestLineRejectedReason', { reason: request.rejectionReason })
         : t('requestLineRejected')
+    }
   }
 }
 
@@ -109,16 +116,19 @@ export function requestFailureMessage(error: unknown, t: Translate, language: st
   const quota = quotaRefusal(error, t, language)
   if (quota) return quota
   if (error instanceof ApiError && error.status === 409) return t('requestAlreadyOpen')
-  if (error instanceof ApiError && error.problemType === 'request-source-off') return t('requestSourceOff')
-  if (error instanceof ApiError && error.problemType === 'request-item-unknown') return t('requestItemUnknown')
-  if (isMetadataUnavailableError(error)) return t('requestMetadataUnavailable')
-  return error instanceof Error ? error.message : t('requestSubmitFailed')
+  return mediaFailureMessage(error, t) ?? t('requestSubmitFailed')
 }
 
 export function mediaFailureMessage(error: unknown, t: Translate): string | null {
   if (!(error instanceof Error)) return null
   if (isMetadataUnavailableError(error)) return t('requestMetadataUnavailable')
-  return error.message
+  return (error instanceof ApiError && metadataFailureMessage(error.problemType, t)) || error.message
+}
+
+function metadataFailureMessage(problem: string | null | undefined, t: Translate): string | null {
+  if (problem === 'request-source-off') return t('requestSourceOff')
+  if (problem === 'request-item-unknown') return t('requestItemUnknown')
+  return null
 }
 
 export function quotaUsedUp(

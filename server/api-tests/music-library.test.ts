@@ -305,6 +305,27 @@ async function read<T>(cookie: string, path: string): Promise<T> {
 }
 
 describe('music library', { timeout: 30_000 }, () => {
+  it.each([
+    { status: 404, code: 'not-found', detail: 'This release group does not exist.', problem: 'request-item-unknown' },
+    { status: 503, code: 'provider-unavailable', detail: 'MusicBrainz is disabled.', problem: 'request-source-off' },
+  ])('reports $problem on a music page [spec: metadata/item-source-errors]', async (failure) => {
+    const { cookie } = await signIn('music-detail', 'user')
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input))
+      if (pathname !== `/api/music/albums/${ALBUM_ID}`) throw new Error(`Unexpected upstream path: ${pathname}`)
+      return Response.json(
+        { type: `https://airmeta.app.test/problems/${failure.code}`, detail: failure.detail },
+        { status: failure.status },
+      )
+    })
+    const page = await apiFetch(`/api/catalog/albums/${encodeURIComponent(ALBUM_KEY)}`, { cookie })
+    expect(page.status).toBe(failure.status === 404 ? 404 : 502)
+    expect(await page.json()).toMatchObject({
+      type: `https://app.test/problems/${failure.problem}`,
+      detail: failure.status === 404 ? failure.detail : expect.stringContaining('Settings › Metadata'),
+    })
+  })
+
   it('groups provider ids by entity without changing the catalog address [spec: music/discover/external-ids]', async () => {
     const { cookie } = await signIn('music-external-ids', 'user')
     const artist = { id: ARTIST_ID, name: 'Radiohead' }

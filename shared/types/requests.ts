@@ -14,7 +14,15 @@ export type RequestListGroup = (typeof REQUEST_LIST_GROUPS)[number]
 export const REQUEST_FULFILMENT_STATES = ['waiting', 'failed'] as const
 export type RequestFulfilmentState = (typeof REQUEST_FULFILMENT_STATES)[number]
 
+export const REQUEST_METADATA_PROBLEMS = ['request-source-off', 'request-item-unknown'] as const
+export type RequestMetadataProblem = (typeof REQUEST_METADATA_PROBLEMS)[number]
+
+export function isRequestMetadataProblem(code: string | null | undefined): code is RequestMetadataProblem {
+  return REQUEST_METADATA_PROBLEMS.some((problem) => problem === code)
+}
+
 export const FULFILMENT_MESSAGES = [
+  ...REQUEST_METADATA_PROBLEMS,
   'no-release',
   'not-released',
   'not-aired',

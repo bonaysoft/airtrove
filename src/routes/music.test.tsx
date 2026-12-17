@@ -308,6 +308,23 @@ function serveLibrary() {
 }
 
 describe('Music', () => {
+  it.each([
+    { status: 404, problem: 'request-item-unknown', message: 'This item is not in its source — its id may be stale.' },
+    {
+      status: 502,
+      problem: 'request-source-off',
+      message: 'This item’s source is turned off. An administrator can turn it on in Settings › Metadata.',
+    },
+  ])('shows the localized sentence for $problem on the detail page', async ({ status, problem, message }) => {
+    server.use(
+      http.get('/api/catalog/albums/:key', () =>
+        HttpResponse.json({ type: `https://app.test/problems/${problem}`, detail: 'Upstream detail' }, { status }),
+      ),
+    )
+    renderApp(`/music/albums/${OK}`, { role: 'user' })
+    expect(await screen.findByText(message)).toBeVisible()
+  })
+
   it('browses the drive by album, artist and song [spec: music/library/browse]', async () => {
     serveLibrary()
     const { router } = renderApp('/music', { role: 'user' })
@@ -1606,6 +1623,23 @@ describe('Music addresses', () => {
     await act(() => router.navigate(`/music/artists/${MERGED}`))
     await waitFor(() => expect(router.state.location.pathname).toBe(`/music/artists/${RADIOHEAD_ID}`))
     expect(await screen.findByRole('heading', { level: 1, name: 'Radiohead' })).toBeInTheDocument()
+  })
+
+  it.each([
+    { status: 404, problem: 'request-item-unknown', message: 'This item is not in its source — its id may be stale.' },
+    {
+      status: 502,
+      problem: 'request-source-off',
+      message: 'This item’s source is turned off. An administrator can turn it on in Settings › Metadata.',
+    },
+  ])('shows $problem when opening a direct source link', async ({ status, problem, message }) => {
+    server.use(
+      http.get('/api/catalog/music-source-items/:source/:type/:id', () =>
+        HttpResponse.json({ type: `https://app.test/problems/${problem}`, detail: 'Upstream detail' }, { status }),
+      ),
+    )
+    renderApp('/music/songs/deezer-3135556', { role: 'user' })
+    expect(await screen.findByText(message)).toBeVisible()
   })
 
   it("opens music AirMeta has not identified yet by its service's id [spec: music/discover/not-yet-in-musicbrainz]", async () => {

@@ -2686,7 +2686,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -2704,7 +2704,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -2792,7 +2792,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -2810,7 +2810,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -2887,7 +2887,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -2905,7 +2905,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -3002,7 +3002,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -3020,7 +3020,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -3096,7 +3096,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -3114,7 +3114,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -3192,7 +3192,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -3210,7 +3210,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -3467,7 +3467,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -3485,7 +3485,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -3573,7 +3573,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -3591,7 +3591,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -3658,7 +3658,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -3676,7 +3676,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -3743,7 +3743,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -3761,7 +3761,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -3838,7 +3838,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -3856,7 +3856,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -3932,7 +3932,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -3950,7 +3950,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -4036,7 +4036,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -4054,7 +4054,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -4293,7 +4293,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -4311,7 +4311,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -4378,7 +4378,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -4396,7 +4396,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -4489,7 +4489,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "$ref": "#/components/responses/NotFound"
+            "$ref": "#/components/responses/MetadataItemNotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -4507,7 +4507,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "$ref": "#/components/responses/BadGateway"
+            "$ref": "#/components/responses/MetadataSourceUnavailable"
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
@@ -21795,7 +21795,7 @@
       "post": {
         "operationId": "createRequest",
         "summary": "Request a film, a season of a series, a book, an album or a song",
-        "description": "A work has one open request, whoever made it: while one is pending or approved, another is refused with 409 request-already-open, whose openRequestId member names the open request. The work is marked on the requester's own list, wanted or liked, unless they already marked it. A member's weekly quota for the kind is enforced: beyond it the request is refused with 429 request-quota-exceeded, whose kind, limit and retryAt members say when another fits. Reading the item's details needs its metadata source: when that source is turned off, the request is refused with 502 request-source-off, whose detail says to turn it on in Settings › Metadata; when the source has no such id, it is refused with 404 request-item-unknown, whose detail keeps the source's own message and whose text says the id may be stale.",
+        "description": "A work has one open request, whoever made it: while one is pending or approved, another is refused with 409 request-already-open, whose openRequestId member names the open request. The work is marked on the requester's own list, wanted or liked, unless they already marked it. A member's weekly quota for the kind is enforced: beyond it the request is refused with 429 request-quota-exceeded, whose kind, limit and retryAt members say when another fits. The request is recorded before metadata is read in the background. If the item's source is turned off or does not have the id, the request becomes rejected with request-source-off or request-item-unknown in fulfilmentMessage and a reason in rejectionReason. An unknown id keeps the source's own message.",
         "tags": [
           "requests"
         ],
@@ -21976,7 +21976,8 @@
       },
       "delete": {
         "operationId": "deleteRequest",
-        "summary": "Withdraw your own pending request",
+        "summary": "Withdraw your own open request or one rejected by its metadata source",
+        "description": "An open request can be withdrawn before downloading or after its download stops. A request rejected because the metadata source is off or the id is unknown can also be withdrawn.",
         "tags": [
           "requests"
         ],
@@ -27452,6 +27453,42 @@
       },
       "NotFound": {
         "description": "Resource not found",
+        "headers": {
+          "Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "Link": {
+            "$ref": "#/components/headers/Link"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "MetadataItemNotFound": {
+        "description": "Resource not found, or request-item-unknown when the metadata source has no such id. For request-item-unknown, detail carries the source’s message.",
+        "headers": {
+          "Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "Link": {
+            "$ref": "#/components/headers/Link"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "MetadataSourceUnavailable": {
+        "description": "Upstream unavailable, or request-source-off when an administrator must enable the source in Settings › Metadata.",
         "headers": {
           "Request-Id": {
             "$ref": "#/components/headers/RequestId"
@@ -45572,6 +45609,8 @@
               "null"
             ],
             "enum": [
+              "request-source-off",
+              "request-item-unknown",
               "no-release",
               "not-released",
               "not-aired",
@@ -45582,7 +45621,8 @@
               "start-failed",
               "filing-failed",
               null
-            ]
+            ],
+            "description": "A fulfilment message, or the reason code when metadata rejects the request: request-source-off or request-item-unknown. See rejectionReason for the detail."
           },
           "fulfilmentDetail": {
             "description": "With no-release: how many releases the last search found, and why the rules turned them down, most common first.",

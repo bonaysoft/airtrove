@@ -6,13 +6,21 @@ import {
   UpstreamNotFoundError,
 } from '@server/kernel/errors'
 import type { CatalogKey } from '@server/modules/library'
+import { BookProviderError, MusicProviderError } from '@server/modules/metadata'
 import { defineEvent } from '@server/modules/platform'
 import { saveLibraryState } from '@server/modules/shelf'
 import { bookAuthorIdFromKey } from '@shared/book-address'
 import { getMediaKeyLibraryKind, musicRequestTarget } from '@shared/media-key'
 import { releaseCoversSeason } from '@shared/release-season'
 import { REQUEST_KINDS, type RequestKind } from '@shared/types/common'
-import type { OwnRequestPolicy, RequestListGroup, RequestStage, RequestStatus } from '@shared/types/requests'
+import {
+  isRequestMetadataProblem,
+  type OwnRequestPolicy,
+  type RequestListGroup,
+  type RequestStage,
+  type RequestStatus,
+} from '@shared/types/requests'
+import { metadataProblem } from '../domain/metadata-problem'
 import { QUOTA_WINDOW_MS, quotaVerdict } from '../domain/request-quota'
 import {
   RequestAlreadyOpenError,
@@ -23,7 +31,7 @@ import {
   RequestStateConflictError,
 } from '../errors'
 import { bookFormatOf, requestKindOf, workKeyOf } from '../items'
-import type { RequestActor, RequestAsked, RequestRecord } from '../ports'
+import type { RequestActor, RequestAsked, RequestRecord, RequestTransition } from '../ports'
 import type { Deps } from './deps'
 import { type RequestTarget, requestedItem } from './kinds'
 import { notifyRequest } from './notifications'
@@ -156,8 +164,9 @@ export async function describeRequest(
       const rejected = await deps.requestsRepo.transition(
         request.id,
         request.status,
-        { status: 'rejected', rejectionReason: refusal },
+        { ...refusal, status: 'rejected', nextSearchAt: null },
         now,
+        { onlyUndescribed: true },
       )
       if (rejected) await notifyRequest(deps, 'request-rejected', rejected)
       return null
@@ -181,6 +190,7 @@ export async function describeRequest(
         nextSearchAt: now + retryMs,
       },
       now,
+      request.updatedAt,
     )
     if (busy) {
       await enqueueRequest(
@@ -199,7 +209,9 @@ export async function describeRequest(
   )
   if (described === 'already-open') {
     const patch = { status: 'rejected' as const, rejectionReason: ALREADY_REQUESTED, itemId }
-    const rejected = await deps.requestsRepo.transition(request.id, request.status, patch, now)
+    const rejected = await deps.requestsRepo.transition(request.id, request.status, patch, now, {
+      onlyUndescribed: true,
+    })
     if (rejected) await notifyRequest(deps, 'request-rejected', rejected)
     return null
   }
@@ -211,11 +223,18 @@ export async function describeRequest(
   return record
 }
 
-function refusalOf(error: unknown): string | null {
-  if (error instanceof RequestItemInvalidError) return error.message
+function refusalOf(error: unknown): Pick<RequestTransition, 'rejectionReason' | 'fulfilmentMessage'> | null {
+  if (error instanceof RequestItemInvalidError) return { rejectionReason: error.message }
+  if (error instanceof BookProviderError || error instanceof MusicProviderError) {
+    const failure = metadataProblem(error)
+    return failure ? { rejectionReason: failure.detail, fulfilmentMessage: failure.type } : null
+  }
+  if (error instanceof UpstreamNotFoundError) {
+    return { rejectionReason: error.message, fulfilmentMessage: 'request-item-unknown' }
+  }
   const status = error instanceof Error && 'status' in error ? error.status : null
-  if (error instanceof ResourceNotFoundError || error instanceof UpstreamNotFoundError || status === 404) {
-    return 'The metadata service does not know this work.'
+  if (error instanceof ResourceNotFoundError || status === 404) {
+    return { rejectionReason: 'The metadata service does not know this work.' }
   }
   return null
 }
@@ -288,6 +307,7 @@ export async function listRequests(
   }
   return deps.requestsRepo.list({
     ...input,
+    includeMetadataRefusals: true,
     requestedByUserId: actor.isAdmin ? input.requestedByUserId : actor.userId,
   })
 }
@@ -340,7 +360,8 @@ export async function withdrawRequest(deps: Deps, actor: RequestActor, id: strin
   if (!isWithdrawable(request)) {
     throw new RequestStateConflictError('Only a request that is not downloading can be withdrawn.')
   }
-  if (!(await deps.requestsRepo.withdraw(id, actor.userId, Date.now(), ['pending', 'approved']))) {
+  const statuses: RequestStatus[] = request.status === 'rejected' ? ['rejected'] : ['pending', 'approved']
+  if (!(await deps.requestsRepo.withdraw(id, actor.userId, Date.now(), statuses))) {
     throw new RequestStateConflictError('Only a request that is not downloading can be withdrawn.')
   }
   await deps.events.publish(requestWithdrawn({ requestId: id }))
@@ -367,6 +388,7 @@ const TERMINAL_DOWNLOAD = new Set(['completed', 'failed', 'canceled'])
 
 function isWithdrawable(request: RequestRecord): boolean {
   if (request.status === 'pending') return true
+  if (request.status === 'rejected') return isRequestMetadataProblem(request.fulfilmentMessage)
   if (request.status !== 'approved') return false
   return !request.download || TERMINAL_DOWNLOAD.has(request.download.status)
 }

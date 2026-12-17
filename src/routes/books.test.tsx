@@ -299,6 +299,23 @@ afterEach(() => {
 })
 
 describe('books', () => {
+  it.each([
+    { status: 404, problem: 'request-item-unknown', message: 'This item is not in its source — its id may be stale.' },
+    {
+      status: 502,
+      problem: 'request-source-off',
+      message: 'This item’s source is turned off. An administrator can turn it on in Settings › Metadata.',
+    },
+  ])('shows the localized sentence for $problem on the detail page', async ({ status, problem, message }) => {
+    server.use(
+      http.get('/api/catalog/books/:key', () =>
+        HttpResponse.json({ type: `https://app.test/problems/${problem}`, detail: 'Upstream detail' }, { status }),
+      ),
+    )
+    renderApp(path, { role: 'user' })
+    expect(await screen.findByText(message)).toBeVisible()
+  })
+
   it('reads the ebook and listens to the audiobook from the book page, each with its own place', async () => {
     serveBook()
     renderApp(path, { role: 'user' })

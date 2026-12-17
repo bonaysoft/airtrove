@@ -2,7 +2,13 @@ import type { CatalogItemType, LibraryCatalog } from '@server/modules/library'
 import type { RejectionSummary } from '@shared/fulfilment-rules'
 import type { RequestKind } from '@shared/types/common'
 import type { BookFormat } from '@shared/types/library'
-import type { RequestDownload, RequestFulfilmentState, RequestListGroup, RequestStatus } from '@shared/types/requests'
+import type {
+  RequestDownload,
+  RequestFulfilmentState,
+  RequestListGroup,
+  RequestMetadataProblem,
+  RequestStatus,
+} from '@shared/types/requests'
 
 export interface RequestActor {
   userId: string
@@ -74,6 +80,14 @@ export type NewRequestRow = {
   sourceTrackId?: string
 } & ({ itemId: string; asked?: never } | { asked: RequestAsked; itemId?: never })
 
+export interface RequestTransition {
+  status: RequestStatus
+  rejectionReason?: string | null
+  fulfilmentMessage?: RequestMetadataProblem
+  nextSearchAt?: null
+  itemId?: string
+}
+
 export interface RequestFulfilmentPatch {
   fulfilment: RequestFulfilmentState | null
   fulfilmentMessage: string | null
@@ -84,6 +98,7 @@ export interface RequestFulfilmentPatch {
 }
 
 export interface RequestListInput {
+  includeMetadataRefusals?: boolean
   requestedByUserId?: string
   status?: RequestStatus
   group?: RequestListGroup
@@ -102,8 +117,9 @@ export interface RequestRows {
   transition(
     id: string,
     from: RequestStatus,
-    patch: { status: RequestStatus; rejectionReason?: string | null; itemId?: string },
+    patch: RequestTransition,
     now: number,
+    options?: { onlyUndescribed: true },
   ): Promise<RequestRow | null>
   setFulfilment(id: string, patch: RequestFulfilmentPatch, now: number, expectedUpdatedAt?: number): Promise<void>
   withdrawForSubscription(subscriptionId: string, now: number): Promise<string[]>
@@ -145,8 +161,9 @@ export interface RequestsRepo {
   transition(
     id: string,
     from: RequestStatus,
-    patch: { status: RequestStatus; rejectionReason?: string | null; itemId?: string },
+    patch: RequestTransition,
     now: number,
+    options?: { onlyUndescribed: true },
   ): Promise<RequestRecord | null>
   setFulfilment(id: string, patch: RequestFulfilmentPatch, now: number, expectedUpdatedAt?: number): Promise<void>
   withdrawForSubscription(subscriptionId: string, now: number): Promise<string[]>

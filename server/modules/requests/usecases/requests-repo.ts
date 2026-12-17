@@ -1,4 +1,5 @@
 import type { CatalogItemView } from '@server/modules/library'
+import { isRequestMetadataProblem } from '@shared/types/requests'
 import { bookFormatOf, releaseGrade, requestKindOf, workTypeOf } from '../items'
 import type { RequestAsked, RequestItems, RequestRecord, RequestRow, RequestRows, RequestsRepo } from '../ports'
 
@@ -36,7 +37,7 @@ export function createRequestsRepo(rows: RequestRows, items: RequestItems): Requ
       const page = await rows.list(input)
       return { items: await withItems(page.items), total: page.total }
     },
-    transition: async (id, from, patch, now) => one(await rows.transition(id, from, patch, now)),
+    transition: async (id, from, patch, now, options) => one(await rows.transition(id, from, patch, now, options)),
     setFulfilment: (id, patch, now, expectedUpdatedAt) => rows.setFulfilment(id, patch, now, expectedUpdatedAt),
     withdrawForSubscription: (subscriptionId, now) => rows.withdrawForSubscription(subscriptionId, now),
     withdrawForMember: (userId, now) => rows.withdrawForMember(userId, now),
@@ -85,7 +86,11 @@ function askedRecord(row: RequestRow, asked: RequestAsked): RequestRecord | null
     mediaKey: asked.mediaKey,
     seasonNumber: asked.seasonNumber,
     bookFormat: asked.bookFormat,
-    display: { title: '', year: null, imageUrl: null },
+    display: {
+      title: row.status === 'rejected' && isRequestMetadataProblem(row.fulfilmentMessage) ? asked.mediaKey : '',
+      year: null,
+      imageUrl: null,
+    },
     downloadId: null,
     release: null,
   }

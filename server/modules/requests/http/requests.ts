@@ -33,6 +33,7 @@ import {
   withdrawRequest,
 } from '../usecases/requests'
 import type { RequestsEnv } from './env'
+import { metadataProblemResponse } from './metadata-problem'
 
 const requestParamsSchema = z.object({ requestId: z.string().uuid() })
 const listQuerySchema = z
@@ -259,24 +260,15 @@ export function requestError(c: Context<RequestsEnv>, error: unknown): Response 
   }
   if (error instanceof ResourceNotFoundError) return problem(c, 404, 'not-found', 'Resource not found', error.message)
   if (error instanceof BookProviderError || error instanceof MusicProviderError) {
-    if (error.code === 'provider-unavailable') {
-      return problem(
+    return (
+      metadataProblemResponse(c, error) ??
+      problem(
         c,
         502,
-        'request-source-off',
-        'The metadata source is turned off',
-        'The source for this item is turned off. Turn it on in Settings › Metadata.',
+        'upstream-unavailable',
+        'The metadata service is unavailable',
+        'Could not read details right now; try again shortly.',
       )
-    }
-    if (error.status === 404) {
-      return problem(c, 404, 'request-item-unknown', 'The item is not known to its source', error.message)
-    }
-    return problem(
-      c,
-      502,
-      'upstream-unavailable',
-      'The metadata service is unavailable',
-      'Could not read details right now; try again shortly.',
     )
   }
   throw error

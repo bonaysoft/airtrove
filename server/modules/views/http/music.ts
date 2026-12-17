@@ -7,6 +7,7 @@ import {
   readMusicAlbum,
   readMusicRecording,
 } from '@server/modules/metadata'
+import { metadataProblemResponse } from '@server/modules/requests'
 import { type AirMetaKind, airMetaIdOf, airMetaKey, parseEditionKey } from '@shared/media-key'
 import { isMusicSourceId } from '@shared/music-source'
 import type { MusicAlbumDetails } from '@shared/types/metadata'
@@ -386,6 +387,8 @@ function trackRepresentation(
 
 function musicProviderErrorResponse(c: Context<ViewsEnv>, error: unknown) {
   if (!(error instanceof MusicProviderError)) throw error
+  const metadataFailure = metadataProblemResponse(c, error)
+  if (metadataFailure) return metadataFailure
   return problem(
     c,
     error.status as 400 | 404 | 429 | 502,

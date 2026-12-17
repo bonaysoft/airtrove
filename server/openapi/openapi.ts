@@ -83,6 +83,25 @@ import { z } from 'zod'
 import { catalogOperations } from './catalog-contract'
 import { catalogPathParameter, catalogQueryParameters, catalogSchemas } from './catalog-openapi'
 
+const metadataDetailOperations = new Set([
+  'getBook',
+  'listBookEditions',
+  'getBookAuthor',
+  'listBookAuthorWorks',
+  'listBookEditionsByIsbn',
+  'getBookEdition',
+  'getAlbum',
+  'listAlbumEditions',
+  'getAlbumEdition',
+  'listAlbumEditionDiscs',
+  'getAlbumEditionDisc',
+  'listAlbumDiscTracks',
+  'getAlbumDiscTrack',
+  'getMusicArtist',
+  'getMusicSourceItem',
+  'getRecording',
+])
+
 const resourceInfo = {
   title: 'Airtrove Private Media Library',
   description:
@@ -496,6 +515,12 @@ export function openapiDocument(config: { resourceUrl: string }) {
         Unauthorized: problemResponse('Authentication required', 'any'),
         Forbidden: problemResponse('Authorization denied'),
         NotFound: problemResponse('Resource not found'),
+        MetadataItemNotFound: problemResponse(
+          'Resource not found, or request-item-unknown when the metadata source has no such id. For request-item-unknown, detail carries the source’s message.',
+        ),
+        MetadataSourceUnavailable: problemResponse(
+          'Upstream unavailable, or request-source-off when an administrator must enable the source in Settings › Metadata.',
+        ),
         Conflict: problemResponse('Resource conflict'),
         PreconditionFailed: problemResponse('Precondition failed'),
         PreconditionRequired: problemResponse('Precondition required'),
@@ -930,6 +955,12 @@ function sessionApiPaths() {
           ? { description: 'Resource deleted', headers: headers() }
           : sessionSuccessResponse(operationId, successStatus === '201'),
         ...(policy === 'public' ? publicErrors : errors),
+        ...(metadataDetailOperations.has(operationId)
+          ? {
+              '404': { $ref: '#/components/responses/MetadataItemNotFound' },
+              '502': { $ref: '#/components/responses/MetadataSourceUnavailable' },
+            }
+          : {}),
       },
     }
     if (operationId === 'createImportListSync') {
@@ -6184,7 +6215,12 @@ function schemas() {
           description:
             'The follow that requested it, when one did; ending the follow withdraws it while it is not downloading.',
         },
-        fulfilmentMessage: { type: ['string', 'null'], enum: [...FULFILMENT_MESSAGES, null] },
+        fulfilmentMessage: {
+          type: ['string', 'null'],
+          enum: [...FULFILMENT_MESSAGES, null],
+          description:
+            'A fulfilment message, or the reason code when metadata rejects the request: request-source-off or request-item-unknown. See rejectionReason for the detail.',
+        },
         fulfilmentDetail: {
           description:
             'With no-release: how many releases the last search found, and why the rules turned them down, most common first.',
@@ -6714,7 +6750,7 @@ function requestCollectionPath() {
       operationId: 'createRequest',
       summary: 'Request a film, a season of a series, a book, an album or a song',
       description:
-        "A work has one open request, whoever made it: while one is pending or approved, another is refused with 409 request-already-open, whose openRequestId member names the open request. The work is marked on the requester's own list, wanted or liked, unless they already marked it. A member's weekly quota for the kind is enforced: beyond it the request is refused with 429 request-quota-exceeded, whose kind, limit and retryAt members say when another fits. Reading the item's details needs its metadata source: when that source is turned off, the request is refused with 502 request-source-off, whose detail says to turn it on in Settings › Metadata; when the source has no such id, it is refused with 404 request-item-unknown, whose detail keeps the source's own message and whose text says the id may be stale.",
+        "A work has one open request, whoever made it: while one is pending or approved, another is refused with 409 request-already-open, whose openRequestId member names the open request. The work is marked on the requester's own list, wanted or liked, unless they already marked it. A member's weekly quota for the kind is enforced: beyond it the request is refused with 429 request-quota-exceeded, whose kind, limit and retryAt members say when another fits. The request is recorded before metadata is read in the background. If the item's source is turned off or does not have the id, the request becomes rejected with request-source-off or request-item-unknown in fulfilmentMessage and a reason in rejectionReason. An unknown id keeps the source's own message.",
       tags: ['requests'],
       security: sessionSecurity,
       parameters,
@@ -6747,7 +6783,9 @@ function requestItemPath() {
     },
     delete: {
       operationId: 'deleteRequest',
-      summary: 'Withdraw your own pending request',
+      summary: 'Withdraw your own open request or one rejected by its metadata source',
+      description:
+        'An open request can be withdrawn before downloading or after its download stops. A request rejected because the metadata source is off or the id is unknown can also be withdrawn.',
       tags: ['requests'],
       security: sessionSecurity,
       parameters: [...parameters, requestId],

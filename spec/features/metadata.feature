@@ -120,3 +120,19 @@ Feature: Metadata
     When it reads metadata through AirMeta, and when it reads any other service
     Then each read from AirMeta carries the instance's proof, and no other service ever receives it
     And a fresh instance with neither reads AirMeta all the same
+
+  @metadata/item-source-errors @api
+  Scenario: Book and music pages explain why an item cannot be read
+    Given a book or music item whose metadata source is turned off or whose id the source does not have
+    When a member opens the item's page
+    Then a turned-off source says an administrator can enable it in Settings › Metadata
+    And an unknown id says the id may be stale and the response keeps the source's own message
+
+  @metadata/request-source-off-or-unknown @unit
+  Scenario: A request that cannot read its item says whether its source is off or the id is unknown
+    Given a member requests an item whose metadata source is turned off, or an id the source does not have
+    When the request tries to read the item in the background
+    Then Requests shows that it was rejected in the member's language
+    And a turned-off source says an administrator can enable it in Settings › Metadata
+    And an unknown id says the id may be stale and keeps the source's own message
+    And the requester can withdraw the rejected request

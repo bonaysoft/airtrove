@@ -1,5 +1,6 @@
 export { monthStart } from './domain/request-quota'
 export { RequestAlreadyOpenError, RequestItemInvalidError, RequestQuotaExceededError } from './errors'
+export { metadataProblemResponse } from './http/metadata-problem'
 export { requestRepresentation } from './http/requests'
 export { fulfilmentRuleRoutes, requestDownloadRoutes, requestRoutes } from './http/routes'
 export { releaseGrade } from './items'

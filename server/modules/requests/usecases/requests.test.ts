@@ -2,6 +2,7 @@ import type { Env } from '@server/env'
 import { MetadataBusyError, ResourceNotFoundError } from '@server/kernel/errors'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
+import { MusicProviderError } from '@server/modules/metadata'
 import { createMemorySiteSettings } from '@server/modules/platform'
 import { memoryPlaylists, memorySongs } from '@server/test-support/memory-music'
 import { plainlyRequested } from '@server/test-support/requested-items'
@@ -591,6 +592,72 @@ describe('a request recorded before its work is described', () => {
       rejectionReason: 'The metadata service does not know this work.',
     })
     expect(notifyRequest).toHaveBeenLastCalledWith(deps, 'request-rejected', rejected)
+  })
+
+  it.each([
+    {
+      status: 404,
+      code: 'not-found',
+      message: 'MusicBrainz has no such release group.',
+      problem: 'request-item-unknown',
+    },
+    { status: 503, code: 'provider-unavailable', message: 'MusicBrainz is disabled.', problem: 'request-source-off' },
+  ])('rejects a request with $problem [spec: metadata/request-source-off-or-unknown]', async (failure) => {
+    const { deps } = createDeps()
+    vi.spyOn(deps.mediaKinds.music.request, 'describeRequested').mockRejectedValueOnce(
+      new MusicProviderError(failure.message, failure.status, failure.code),
+    )
+    const created = await createRequest(deps, alice, {
+      mediaKey: 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433',
+    })
+    await describeRequest(deps, created)
+    const rejected = await getRequest(deps, alice, created.id)
+    expect(rejected).toMatchObject({
+      status: 'rejected',
+      fulfilmentMessage: failure.problem,
+      rejectionReason: failure.status === 404 ? failure.message : expect.stringContaining('Settings › Metadata'),
+      nextSearchAt: null,
+    })
+    expect(notifyRequest).toHaveBeenLastCalledWith(deps, 'request-rejected', rejected)
+    expect((await listRequests(deps, alice, { status: 'rejected', page: 1, pageSize: 20 })).items).toEqual([rejected])
+    expect((await deps.requestsRepo.list({ page: 1, pageSize: 20 })).items).toEqual([])
+    await expect(withdrawRequest(deps, admin, created.id)).rejects.toBeInstanceOf(RequestForbiddenError)
+    await withdrawRequest(deps, alice, created.id)
+    await expect(getRequest(deps, alice, created.id)).rejects.toBeInstanceOf(ResourceNotFoundError)
+  })
+
+  it('keeps its rejection when a concurrent metadata read defers or succeeds', async () => {
+    const { deps } = createDeps()
+    const created = await createRequest(
+      deps,
+      alice,
+      {
+        mediaKey: 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433',
+      },
+      1000,
+    )
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      vi.spyOn(deps.mediaKinds.music.request, 'describeRequested')
+        .mockImplementationOnce(async () => {
+          await describeRequest(deps, created, 1000)
+          return 'late-item'
+        })
+        .mockImplementationOnce(async () => {
+          await describeRequest(deps, created, 1000)
+          throw new MusicProviderError('Upstream unavailable.', 502, 'MUSIC_DETAIL_FAILED')
+        })
+        .mockRejectedValueOnce(new MusicProviderError('The source is off.', 503, 'provider-unavailable'))
+      await describeRequest(deps, created, 1000)
+      expect(await getRequest(deps, alice, created.id)).toMatchObject({
+        itemId: null,
+        status: 'rejected',
+        fulfilmentMessage: 'request-source-off',
+        nextSearchAt: null,
+      })
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('is not described once it is closed', async () => {

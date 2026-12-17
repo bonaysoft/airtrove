@@ -1,6 +1,7 @@
 import { zValidator } from '@hono/zod-validator'
 import { boundedCollection, pageRepresentation, problem, setPageLinks } from '@server/kernel/http'
 import { BookProviderError, getBook, getBookAuthor, listBookAuthorWorks } from '@server/modules/metadata'
+import { metadataProblemResponse } from '@server/modules/requests'
 import { isBookMediaKey, isLegacyBookAuthorId } from '@shared/book-address'
 import { isAirMetaId } from '@shared/media-key'
 import type { BookDetails } from '@shared/types/metadata'
@@ -199,6 +200,8 @@ function bookRepresentation(c: Context<ViewsEnv>, item: BookDetails) {
 
 function bookProviderErrorResponse(c: Context<ViewsEnv>, error: unknown, notFound = 'Book not found') {
   if (!(error instanceof BookProviderError)) throw error
+  const metadataFailure = metadataProblemResponse(c, error)
+  if (metadataFailure) return metadataFailure
   const status = error.status === 400 || error.status === 404 ? error.status : 502
   return problem(
     c,

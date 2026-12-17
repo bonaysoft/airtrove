@@ -2,6 +2,7 @@ import type { createDb } from '@server/db/client'
 import { rowsPerStatement } from '@server/db/client'
 import { downloads, jfMediaItems, requests, user } from '@server/db/schema'
 import type { RejectionReason } from '@shared/fulfilment-rules'
+import { REQUEST_METADATA_PROBLEMS } from '@shared/types/requests'
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, type SQL, sql } from 'drizzle-orm'
 import type { RequestDownloadRecord, RequestRow, RequestRows } from '../ports'
 
@@ -144,7 +145,7 @@ export function createRequestRows(db: Db): RequestRows {
     },
 
     async describe(id, itemId, now, nextSearchAt) {
-      const live = and(eq(requests.id, id), isNull(requests.itemId), isNull(requests.deletedAt))
+      const live = and(eq(requests.id, id), isNull(requests.itemId), isNull(requests.deletedAt), open)
       try {
         const rows = await db
           .update(requests)
@@ -174,7 +175,16 @@ export function createRequestRows(db: Db): RequestRows {
     },
 
     async list(input) {
-      const filters: SQL[] = [isNull(requests.deletedAt), hasKeyedItem]
+      const refusedBeforeDescribe = input.includeMetadataRefusals
+        ? and(
+            eq(requests.status, 'rejected'),
+            isNull(requests.itemId),
+            isNotNull(requests.workKey),
+            isNotNull(requests.mediaKey),
+            inArray(requests.fulfilmentMessage, REQUEST_METADATA_PROBLEMS),
+          )
+        : undefined
+      const filters = [isNull(requests.deletedAt), or(hasKeyedItem, refusedBeforeDescribe)]
       if (input.requestedByUserId) filters.push(eq(requests.requestedByUserId, input.requestedByUserId))
       if (input.status) filters.push(eq(requests.status, input.status))
       if (input.group === 'active') filters.push(open)
@@ -208,7 +218,7 @@ export function createRequestRows(db: Db): RequestRows {
       return { items: rows.map(toRow), total: totals[0]?.value ?? 0 }
     },
 
-    async transition(id, from, patch, now) {
+    async transition(id, from, patch, now, options) {
       const rows = await db
         .update(requests)
         .set({
@@ -216,7 +226,14 @@ export function createRequestRows(db: Db): RequestRows {
           ...(from === 'pending' && patch.status === 'approved' ? { nextSearchAt: now } : {}),
           updatedAt: now,
         })
-        .where(and(eq(requests.id, id), eq(requests.status, from), isNull(requests.deletedAt)))
+        .where(
+          and(
+            eq(requests.id, id),
+            eq(requests.status, from),
+            isNull(requests.deletedAt),
+            options?.onlyUndescribed ? isNull(requests.itemId) : undefined,
+          ),
+        )
         .returning({ id: requests.id })
       return rows[0] ? get(rows[0].id) : null
     },
@@ -234,6 +251,7 @@ export function createRequestRows(db: Db): RequestRows {
           and(
             eq(requests.id, id),
             isNull(requests.deletedAt),
+            ne(requests.status, 'rejected'),
             expectedUpdatedAt === undefined ? undefined : eq(requests.updatedAt, expectedUpdatedAt),
           ),
         )
