@@ -53,6 +53,10 @@ func TestParseNodeConfigDefaults(t *testing.T) {
 		cfg.PingInterval != defaultPingInterval || cfg.Seed.Enabled() || cfg.Join != nil || cfg.Cloud != nil {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
+	// [spec: downloads/tasks/quiet-progress]
+	if cfg.ProgressInterval != 10*time.Second {
+		t.Fatalf("default progress interval = %s, want 10s", cfg.ProgressInterval)
+	}
 }
 
 func TestParseNodeConfigReadsEnvAndFlagsOverrideIt(t *testing.T) {

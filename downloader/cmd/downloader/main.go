@@ -47,7 +47,7 @@ const (
 	defaultDownloadDir       = "/data/downloads"
 	defaultUploadConcurrency = 4
 	defaultPartSizeBytes     = int64(8 * 1024 * 1024)
-	defaultProgressInterval  = 2 * time.Second
+	defaultProgressInterval  = 10 * time.Second
 	defaultPingInterval      = 25 * time.Second
 )
 

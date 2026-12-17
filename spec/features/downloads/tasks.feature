@@ -109,6 +109,20 @@ Feature: Download tasks
     When the node reports progress, and then the download changes state
     Then the browser receives the new bytes and speed, and then that the download changed, without asking
 
+  @downloads/tasks/quiet-progress @unit
+  Scenario: A node reports a download's progress only when it changes
+    Given a download running on a node that makes no progress, such as a torrent waiting for its metadata or one with no peers
+    When time passes
+    Then the node reports its progress once and sends nothing more until the progress changes
+    And while a download moves, its node reports its progress at most every ten seconds unless the node is set otherwise
+
+  @downloads/tasks/unchanged-progress-ignored @api
+  Scenario: A progress report that changes nothing is neither stored nor announced
+    Given a download running on a node, whose node reports the same progress again, as an older node does every few seconds
+    When the report arrives
+    Then the download is not written again and no browser following it hears of it
+    And a report with new bytes, a new speed or a new stage is stored and announced as before
+
   @downloads/tasks/status-language @web
   Scenario: A member can read every download status in their language
     Given a download in any status
