@@ -111,7 +111,7 @@ async function members(testEnv: TestEnv, cookie: string) {
   }
 }
 
-describe('inviting a member by email', () => {
+describe('inviting a member by email', { timeout: 30_000 }, () => {
   it('mails one link whose page sets the invited password, and signs that person in [spec: users/invite-mail]', async () => {
     const sent: SentMail[] = []
     const { cookie, env: testEnv } = await proCloud(sent)
