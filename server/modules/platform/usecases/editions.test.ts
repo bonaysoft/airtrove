@@ -185,6 +185,22 @@ describe('an edition read from a licence alone, while the cloud states no rules'
   })
 })
 
+describe('the sentence an administrator reads when the dialog does not explain the refusal', () => {
+  it('names the resource a limit caps and the edition that lifts it', async () => {
+    const community = await deps()
+    const error = await assertWithinLimit(community, 'indexers', async () => 1).catch((cause: unknown) => cause)
+    expect(error).toBeInstanceOf(ProRequiredError)
+    expect((error as ProRequiredError).message).toBe('This edition allows 1 indexer; Pro allows more.')
+  })
+
+  it('names the feature a Pro feature gates and the edition that grants it', async () => {
+    const community = await deps()
+    const error = await assertProFeature(community, 'machineTranslatedSubtitles').catch((cause: unknown) => cause)
+    expect(error).toBeInstanceOf(ProRequiredError)
+    expect((error as ProRequiredError).message).toBe('Machine-translated subtitles require Pro.')
+  })
+})
+
 describe('the edition summary', () => {
   it('counts what the caller passes against the cap the rules state', async () => {
     const rules = await rulesCertificate({ current: { key: 'plus', rank: 1, quotas: quotasOf(3, 15), features: [] } })

@@ -3,6 +3,7 @@ import { DEFAULT_KNABEN_ENDPOINT, type IndexerActivity, type IndexerSummary } fr
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
+import { editionSummary } from '@/test/edition'
 import { server } from '@/test/msw'
 import { renderApp } from '@/test/render-app'
 
@@ -222,6 +223,39 @@ describe('Indexing', () => {
     fireEvent.click(within(knaben).getByRole('switch'))
     await waitFor(() => expect(patchedEnabled).toBe(false))
     await waitFor(() => expect(within(knaben).getByRole('switch')).not.toBeChecked())
+  })
+
+  it('explains a second indexer as Pro instead of printing the refusal [spec: editions/pro-required-dialog]', async () => {
+    serveIndexing()
+    server.use(
+      http.get('/api/edition', () => HttpResponse.json(editionSummary())),
+      http.get('/api/indexers', () => HttpResponse.json({ items: [knabenFixture] })),
+      http.post('/api/indexers', () =>
+        HttpResponse.json(
+          {
+            type: 'https://app.test/problems/pro-required',
+            title: 'A higher edition is required',
+            status: 403,
+            detail: 'This edition allows 1 indexer; Pro allows more.',
+            limit: 'indexers',
+            max: 1,
+            edition: 'pro',
+          },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    )
+    renderApp('/admin/indexers')
+
+    const header = (await screen.findByRole('heading', { level: 1, name: 'Indexing' })).closest('header')
+    if (!header) throw new Error('Expected the indexing page header.')
+    fireEvent.click(within(header).getByRole('button', { name: 'Add indexer' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add indexer' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add indexer' }))
+
+    const pro = await screen.findByRole('dialog', { name: 'Indexer limit reached' })
+    expect(within(pro).getByText(/This edition allows no more indexers/u)).toBeInTheDocument()
+    expect(screen.queryByText(/Pro allows more/u)).not.toBeInTheDocument()
   })
 
   it('opens the create flow from the header primary action', async () => {

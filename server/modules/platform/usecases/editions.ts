@@ -27,12 +27,45 @@ export interface EditionDeps {
 
 export type EditionCounts = Record<EditionLimit, string[]>
 
+const EDITION_NAMES: Record<string, string> = {
+  [COMMUNITY_EDITION]: 'Community',
+  [PRO_EDITION]: 'Pro',
+}
+
+const LIMIT_NAMES: Record<EditionLimit, { one: string; many: string }> = {
+  storages: { one: 'storage', many: 'storages' },
+  downloadNodes: { one: 'download node', many: 'download nodes' },
+  members: { one: 'member', many: 'members' },
+  indexers: { one: 'indexer', many: 'indexers' },
+  notificationChannels: { one: 'notification channel', many: 'notification channels' },
+  listLinks: { one: 'list link', many: 'list links' },
+}
+
+const FEATURE_NAMES: Record<ProFeature, string> = {
+  weeklyQuotas: 'Weekly quotas',
+  autoUpgrade: 'Automatic upgrades',
+  multipleVersions: 'Multiple versions',
+  machineTranslatedSubtitles: 'Machine-translated subtitles',
+  emailInvites: 'Email invites',
+}
+
+function editionName(key: string): string {
+  return EDITION_NAMES[key] ?? key.charAt(0).toUpperCase() + key.slice(1)
+}
+
+function limitName(limit: EditionLimit, count: number | null): string {
+  const names = LIMIT_NAMES[limit]
+  return count === 1 ? names.one : names.many
+}
+
 export class ProRequiredError extends Error {
   constructor(readonly requirement: ProRequirement) {
     super(
       requirement.kind === 'limit'
-        ? `${requirement.edition} sets a cap on ${requirement.limit}; a higher edition allows more.`
-        : `${requirement.feature} needs a higher edition.`,
+        ? `This edition allows ${requirement.max} ${limitName(requirement.limit, requirement.max)}; ${editionName(
+            requirement.edition,
+          )} allows more.`
+        : `${FEATURE_NAMES[requirement.feature]} require ${editionName(requirement.edition)}.`,
     )
     this.name = 'ProRequiredError'
   }
