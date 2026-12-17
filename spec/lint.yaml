@@ -21,6 +21,9 @@ waivers:
   - rule: testing/feature-split-at-30
     paths: ["spec/features/requests.feature"]
     reason: It was already past 30 scenarios on main; splitting it into a folder moves about 50 test references and is its own refactor (#754).
+  - rule: project/no-other-documents
+    paths: ["docs/self-hosting.md"]
+    reason: the self-hosting guide is documentation the product publishes for the people who deploy it, linked from the README, which keeps only what a newcomer needs to decide
   - rule: build/no-prose-comments
     paths: ["smoke/fixtures.ts"]
     reason: The release operator uses the rationale beside each production fixture to choose a replacement when one leaves the library (#728).
