@@ -16,6 +16,8 @@ export default class SmokeReporter implements Reporter {
       .filter(Boolean)
       .join(' | ')
     const status = result.status === 'passed' ? 'PASS' : 'FAIL'
-    console.log(`${status} ${test.title} (${(result.duration / 1_000).toFixed(1)}s)${failure ? ` · ${failure}` : ''}`)
+    const stage = result.steps.find((step) => step.category === 'test.step' && step.error)?.title
+    const details = [stage, failure].filter(Boolean).join(' · ')
+    console.log(`${status} ${test.title} (${(result.duration / 1_000).toFixed(1)}s)${details ? ` · ${details}` : ''}`)
   }
 }

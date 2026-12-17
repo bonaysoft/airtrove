@@ -1,4 +1,5 @@
 import { fixtures } from './fixtures'
+import { playFilm } from './playback'
 import { expect, read, records, test } from './support'
 
 test('1 · Sign in, home and library', async ({ page }) => {
@@ -57,21 +58,9 @@ test('2 · Catalog search and details', async ({ page }) => {
   expect(episode.title).toBe(title)
 })
 
-test('3 · Film playback with seek and song playback', async ({ page, context }) => {
+test('3 · Film playback with seek and song playback', async ({ page }) => {
   const { film, song } = fixtures
-  await context.route(`**/api/playback/movies/${film.tmdbId}`, (route) =>
-    route.request().method() === 'PUT' ? route.abort() : route.continue(),
-  )
-  await page.goto(`/watch/movie/${film.tmdbId}`)
-  const video = page.locator('video')
-  await expect(video).toBeAttached()
-  const videoTime = () => video.evaluate((element: HTMLVideoElement) => element.currentTime)
-  await video.evaluate((element: HTMLVideoElement) => {
-    element.muted = true
-    void element.play().catch(() => undefined)
-  })
-  const start = await videoTime()
-  await expect.poll(videoTime, { message: 'Held film plays before seeking' }).toBeGreaterThan(start + 1)
+  const video = await playFilm(page, film.tmdbId)
   const target = await video.evaluate((element: HTMLVideoElement) => {
     const target = element.currentTime < element.duration / 2 ? element.duration / 2 : element.duration / 4
     element.currentTime = target

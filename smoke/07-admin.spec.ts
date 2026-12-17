@@ -1,7 +1,17 @@
-import type { DownloaderSummary } from '../shared/types/acquisition'
-import type { StorageScan } from '../shared/types/library'
+import { isDownloadFinished } from '../shared/downloads'
+import type { DownloaderSummary, DownloadSummary, Torrent, TorrentFull } from '../shared/types/acquisition'
+import type { MediaFile, StorageScan } from '../shared/types/library'
+import type { StorageSummary } from '../shared/types/storage'
 import { fixtures } from './fixtures'
-import { expect, read, records, test } from './support'
+import { playFilm } from './playback'
+import { expect, expectStatus, read, records, test } from './support'
+
+type SmokeDownload = Pick<DownloadSummary, 'id' | 'name' | 'resourceKey' | 'stage' | 'status'> & {
+  storageId: string
+  result: { objectId: string } | null
+  progress: { storageUploadedBytes: number }
+  error: string | null
+}
 
 test('7 · At least one download node is online', async ({ page }) => {
   const { items } = await read<{ items: DownloaderSummary[] }>(
@@ -36,27 +46,147 @@ test('8 · Latest storage scan completed on each storage', async ({ page }) => {
   }
 })
 
-test('9 · Request, download, archive and play a public-domain film', async ({ page }) => {
+test('9 · Re-download, replace and play the standing public-domain film', async ({ page }) => {
   test.setTimeout(8 * 60_000)
   const api = page.request
   const fixture = fixtures.acquisition
-  await test.step('Search', async () => {
-    const releases = await read<{ items: Array<{ title: string }> }>(
+  const getFiles = () =>
+    read<{ items: MediaFile[]; pagination: { totalItems: number } }>(
+      api.get('/api/media-files', { params: { tmdbId: fixture.tmdbId, mediaType: 'movie' }, timeout: 12_000 }),
+      'Library stage: read the reserved film’s files',
+    )
+  const baseline = await getFiles()
+  const [file] = baseline.items
+  if (
+    baseline.pagination.totalItems !== 1 ||
+    file?.objectKey !== fixture.archivePath ||
+    file.sizeBytes !== fixture.fileBytes
+  ) {
+    throw new Error(
+      `Library preflight: expected one reserved copy of ${fixture.title} matching the fixture path and size.`,
+    )
+  }
+  const storage = await read<StorageSummary>(
+    api.get(`/api/storages/${file.storageId}`),
+    'Read the reserved file’s storage',
+  )
+  if (storage.kind !== 'google_drive' || !storage.isEnabled) {
+    throw new Error('Archive preflight: the reserved film must be on an enabled Google Drive storage.')
+  }
+
+  const taskPath = (id: string) => `/api/downloads/${id}`
+  const clean = async ({ id, status }: Pick<SmokeDownload, 'id' | 'status'>) => {
+    if (!isDownloadFinished(status)) {
+      await expectStatus(api.put(`${taskPath(id)}/cancellation`), 'Cancel the smoke download', 200, 201, 404)
+    }
+    await expectStatus(api.delete(taskPath(id)), 'Remove the smoke download record', 204, 404)
+    await expectStatus(api.get(taskPath(id)), 'Verify the smoke download record is gone', 404)
+  }
+  const cleanPreviousRuns = async () => {
+    for await (const task of records<SmokeDownload>(api, '/api/downloads')) {
+      if (
+        task.resourceKey === fixture.mediaKey &&
+        task.name === fixture.releaseTitle &&
+        task.storageId === file.storageId
+      )
+        await clean(task)
+    }
+  }
+  await cleanPreviousRuns()
+
+  const release = await test.step('Search', async () => {
+    const { items } = await read<{ items: TorrentFull[] }>(
       api.get('/api/torrents', {
-        params: { q: fixture.query, mediaKey: `tmdb:movie:${fixture.tmdbId}` },
+        params: { q: fixture.query, mediaKey: fixture.mediaKey, view: 'full', pageSize: 50 },
         timeout: 65_000,
       }),
-      `Search stage for ${fixture.title}`,
+      `Search stage: find the pinned public-domain release of ${fixture.title}`,
     )
-    expect(
-      releases.items.some(({ title }) => /trip[.\s]+to[.\s]+the[.\s]+moon/iu.test(title)),
-      'Search returned a release of the short',
-    ).toBe(true)
+    const match = items.find(
+      ({ title, infoUrl, size }) =>
+        title === fixture.releaseTitle && infoUrl === fixture.releaseUrl && size === fixture.releaseBytes,
+    )
+    if (!match) throw new Error(`Search stage: the pinned Internet Archive release of ${fixture.title} is missing.`)
+    return match
   })
 
-  // workaround: https://github.com/bonaysoft/airtrove/issues/740
-  // workaround: https://github.com/bonaysoft/airtrove/issues/741
-  throw new Error(
-    'Archive cleanup preflight blocked the download: Airtrove cannot remove a completed request and its archived storage object through the app API.',
+  const { items: nodes } = await read<{ items: DownloaderSummary[] }>(
+    api.get('/api/downloaders'),
+    'List download nodes',
   )
+  const online = nodes.filter(
+    ({ enabled, node, healthStatus, supportedSourceTypes }) =>
+      enabled && node && healthStatus === 'online' && supportedSourceTypes.includes(release.sourceType),
+  )
+  const downloader = online.find(({ node }) => node?.nodeName === 'localmba') ?? online[0]
+  if (!downloader) throw new Error('Download stage: no compatible node is online.')
+  const source = await read<Torrent>(
+    api.get(`/api/torrents/${encodeURIComponent(release.id)}`, { params: { mediaKey: fixture.mediaKey } }),
+    'Search stage: obtain the pinned release reference',
+  )
+  if (!source.resourceRef) throw new Error('Search stage: the pinned release returned no download reference.')
+
+  let task: SmokeDownload | undefined
+  try {
+    const created = await expectStatus(
+      api.post('/api/downloads', {
+        headers: { 'Idempotency-Key': `airtrove-smoke-${fixture.tmdbId}-${crypto.randomUUID()}` },
+        data: { resourceRef: source.resourceRef, downloaderId: downloader.id, storageId: file.storageId },
+        timeout: 30_000,
+      }),
+      'Download stage: submit the pinned release to the node',
+      201,
+    )
+    task = (await created.json()) as SmokeDownload
+    const path = taskPath(task.id)
+    const progress = async (stage: string) => {
+      const state = await read<SmokeDownload>(
+        api.get(path, { timeout: 10_000 }),
+        `${stage} stage: read download status`,
+      )
+      task = state
+      if (state.status === 'failed' || state.status === 'canceled') {
+        throw new Error(`${stage} stage: download ${state.id} ${state.status}. ${state.error ?? ''}`.trim())
+      }
+      return state
+    }
+    await test.step('Download', async () => {
+      await expect
+        .poll(
+          async () => {
+            const state = await progress('Download')
+            return state.stage === 'uploading' || state.status === 'completed' ? 'downloaded' : state.status
+          },
+          {
+            timeout: 180_000,
+            intervals: [1_000, 3_000],
+            message: 'Download stage: the node transfers the pinned release',
+          },
+        )
+        .toBe('downloaded')
+    })
+    await test.step('Archive', async () => {
+      await expect
+        .poll(async () => (await progress('Archive')).status, {
+          timeout: 120_000,
+          intervals: [1_000, 3_000],
+          message: 'Archive stage: the node completes the Google Drive upload',
+        })
+        .toBe('completed')
+      expect(task?.result?.objectId, 'Archive stage: the completed upload used the original path').toBe(file.objectKey)
+      expect(task?.progress.storageUploadedBytes, 'Archive stage: the entire MP4 was uploaded').toBe(fixture.fileBytes)
+    })
+    await test.step('Library', async () => {
+      await expect
+        .poll(getFiles, { timeout: 30_000, message: 'Library stage: the reserved film still has exactly one file' })
+        .toMatchObject({
+          pagination: { totalItems: 1 },
+          items: [{ id: file.id, storageId: file.storageId, objectKey: file.objectKey, sizeBytes: fixture.fileBytes }],
+        })
+    })
+    await test.step('Playback stage', () => playFilm(page, fixture.tmdbId))
+  } finally {
+    if (task) await clean(task)
+    else await cleanPreviousRuns()
+  }
 })

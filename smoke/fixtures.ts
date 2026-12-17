@@ -15,7 +15,16 @@ export const fixtures = {
   book: { title: 'Pride and Prejudice', author: 'Jane Austen', id: '01a27d59-47f0-7939-9fca-d7f18980c2d0' },
   // Production holds earlier Fallout seasons. Season 3 can be requested and withdrawn while it is unaired.
   request: { title: 'Fallout', tmdbId: 106379, mediaKey: 'tmdb:tv:106379', season: 3 },
-  // This 1902 public-domain short is absent from the production library and has indexed releases.
-  // https://commons.wikimedia.org/wiki/File:Le_Voyage_Dans_La_Lune.ogv
-  acquisition: { title: 'A Trip to the Moon', query: 'A Trip to the Moon 1902', tmdbId: 775 },
+  // This 1902 public-domain short is reserved for repeat archiving. The Archive torrent has HTTP web seeds and one 51 MB MP4.
+  acquisition: {
+    title: 'A Trip to the Moon',
+    query: 'Le Voyage dans la Lune 1902',
+    tmdbId: 775,
+    mediaKey: 'tmdb:movie:775',
+    releaseTitle: 'A Trip To The Moon (Le Voyage Dans La Lune) (1902)',
+    releaseUrl: 'https://archive.org/details/a-trip-to-the-moon-le-voyage-dans-la-lune-1902',
+    releaseBytes: 52_417_666,
+    fileBytes: 51_306_229,
+    archivePath: 'movies/A Trip to the Moon (1902) [tmdbid-775]/A Trip to the Moon (1902).mp4',
+  },
 } as const
