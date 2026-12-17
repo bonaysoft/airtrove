@@ -136,6 +136,13 @@ Feature: Requests
     Then it waits for a release and is searched again after the rules' interval
     And once a release passes the rules at a later search, its download starts
 
+  @requests/waiting-says-why @unit
+  Scenario: A request whose releases all fail the rules says which rules turned them down
+    Given an approved request whose search found releases, none of which passes the rules
+    When it is searched
+    Then it records how many releases were found and the rules that turned them down, the most common first
+    And a release that can be fetched through its torrent file link is turned down for the rule it fails, not for lacking a magnet link
+
   @requests/manual-pick @api
   Scenario: An administrator picks a release by hand for a request that could not be fetched
     Given an approved request that is waiting for a release
