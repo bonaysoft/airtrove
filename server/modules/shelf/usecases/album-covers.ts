@@ -1,39 +1,45 @@
 import { MetadataBusyError } from '@server/kernel/errors'
-import { claimMetadataRead, completeAlbumCover } from '@server/modules/library'
-import { metadataCooldownUntil, noteMetadataBusy, readMusicAlbum } from '@server/modules/metadata'
+import type { DueMusicArtwork } from '@server/modules/library'
+import { claimMetadataRead } from '@server/modules/library'
+import {
+  type ArtworkCheck,
+  type CheckMusicArtwork,
+  metadataCooldownUntil,
+  noteMetadataBusy,
+} from '@server/modules/metadata'
 import type { ShelfDeps } from './deps'
 
-export const ARTWORK_BACKFILL_ALBUM_LIMIT = 6
-const COVER_RETRY_MS = 24 * 60 * 60 * 1000
-const COVER_REFRESH_MS = 30 * COVER_RETRY_MS
+export const ARTWORK_BATCH_LIMIT = 12
+const DAY = 24 * 60 * 60 * 1000
+
+export async function checkArtwork(check: CheckMusicArtwork, item: DueMusicArtwork, now: number) {
+  let result: ArtworkCheck
+  try {
+    result = await check(item.kind, item.airmetaId, item.current)
+  } catch (error) {
+    if (error instanceof MetadataBusyError) throw error
+    result = { status: 'unavailable' }
+  }
+  return { result, nextCheckAt: now + (result.status === 'verified' ? 7 : 1) * DAY }
+}
 
 export async function backfillMusicArtwork(deps: ShelfDeps, now = Date.now()): Promise<void> {
-  if (!deps.musicDetail || (await isMetadataCoolingDown(deps, now))) return
+  if (await metadataCooldownUntil(deps, now)) return
+  const started = Date.now()
   const release = await claimMetadataRead(deps.leases, 'music-library-artwork-backfill')
   if (!release) return
   try {
-    const due = await deps.albumCoversRepo.listDue(
-      { retryBefore: now - COVER_RETRY_MS, refreshBefore: now - COVER_REFRESH_MS },
-      ARTWORK_BACKFILL_ALBUM_LIMIT,
-    )
-    for (const album of due) {
-      if (await isMetadataCoolingDown(deps, now)) break
-      let cover: string | null | undefined
+    for (const item of await deps.musicArtworkRepo.listDue(now, ARTWORK_BATCH_LIMIT)) {
+      if (Date.now() - started >= 90_000 || (await metadataCooldownUntil(deps, now))) break
       try {
-        cover = completeAlbumCover(await readMusicAlbum(deps, album.albumKey))
+        const { result, nextCheckAt } = await checkArtwork(deps.checkMusicArtwork, item, now)
+        await deps.musicLibraryRepo.recordArtwork(item, result, now, nextCheckAt)
       } catch (error) {
-        if (error instanceof MetadataBusyError) {
-          await noteMetadataBusy(deps, error, now)
-          break
-        }
+        if (await noteMetadataBusy(deps, error, now + (Date.now() - started))) break
+        throw error
       }
-      await deps.musicLibraryRepo.updateAlbumCover(album.itemId, cover ?? null)
     }
   } finally {
     await release()
   }
-}
-
-async function isMetadataCoolingDown(deps: ShelfDeps, now: number): Promise<boolean> {
-  return (await metadataCooldownUntil(deps, now)) !== null
 }

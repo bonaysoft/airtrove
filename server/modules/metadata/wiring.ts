@@ -1,6 +1,7 @@
 import type { createDb } from '@server/db/client'
 import type { SecretSealer, SiteSettings } from '@server/modules/platform'
 import { createAirMetaArtistAlbums } from './gateways/airmeta-artist-albums'
+import { createAirMetaArtworkCheck } from './gateways/airmeta-artwork'
 import { createAirMetaBooks } from './gateways/airmeta-books'
 import { createAirMetaFilmIds } from './gateways/airmeta-film-ids'
 import { createAirMetaRecordingLyrics } from './gateways/airmeta-lyrics'
@@ -65,6 +66,7 @@ export function createMetadata(
     composedMultiSearch: createAirMetaMultiSearch(transport.origin, transport.fetch),
     musicSearchBatch: createAirMetaMusicAlbumBatch(metadataCloud),
     musicDetail: music,
+    checkMusicArtwork: createAirMetaArtworkCheck(transport),
     artistAlbums: createAirMetaArtistAlbums(transport.origin, transport.fetch),
     musicCharts: charts.deezer,
     musicCountryCharts: charts.appleMusic,

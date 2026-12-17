@@ -1,6 +1,6 @@
 import { jfMediaFiles, jfMediaItemExternalIds, jfMediaItems, storages } from '@server/db/schema'
 import { airMetaIdOf, airMetaKey, isCanonicalAirMetaId } from '@shared/media-key'
-import { generateId, MediaCatalog, makeSortTitle } from '@tftt/airfin-core'
+import { generateId, makeSortTitle } from '@tftt/airfin-core'
 import { and, asc, countDistinct, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import { alias } from 'drizzle-orm/sqlite-core'
@@ -9,6 +9,7 @@ import { PROVIDERS } from '../domain/item-keys'
 import type { AlbumTrack } from '../domain/music-file'
 import type { FileMediaInfo, MusicLibraryAlbumRecord, MusicLibraryRepo, MusicLibraryTrackRow } from '../ports'
 import { chunks, type Db, externalIdOf, itemsByExternalIds, liveItem } from './jf'
+import { artworkWrites } from './music-artwork'
 
 const albumItem = alias(jfMediaItems, 'album_item')
 const artistItem = alias(jfMediaItems, 'artist_item')
@@ -316,8 +317,10 @@ export function createMusicLibraryRepo(db: Db): MusicLibraryRepo {
         .sort((a, b) => a.localeCompare(b))
     },
 
-    async updateAlbumCover(itemId, coverUrl) {
-      await new MediaCatalog(db).refreshItem(itemId, coverUrl ? { details: { posterPath: coverUrl } } : {})
+    async recordArtwork(item, result, now, nextCheckAt) {
+      const { state, poster } = artworkWrites(db, item, result, now, nextCheckAt)
+      if (poster) await db.batch([state, poster])
+      else await state
     },
 
     async albumTrackItems(albumKey) {

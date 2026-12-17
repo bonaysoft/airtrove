@@ -11,7 +11,9 @@ export { resetMetadataCloudListings } from './gateways/metadata-cloud'
 export { metadataRoutes } from './http/sources'
 export {
   type AddonTarget,
+  type ArtworkCheck,
   BookProviderError,
+  type CheckMusicArtwork,
   type ComposedBookResponses,
   type ComposedMultiSearch,
   type ComposedMusicSearch,

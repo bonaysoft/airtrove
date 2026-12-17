@@ -27,6 +27,7 @@ const OWNERS: Record<string, string> = {
   storages: 'storage',
   storage_unidentified_files: 'library',
   media_file_revisions: 'library',
+  media_item_artwork_checks: 'library',
   storage_scan_snapshots: 'library',
   storage_scan_snapshot_entries: 'library',
   fetched_subtitles: 'library',

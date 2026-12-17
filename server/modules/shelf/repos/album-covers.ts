@@ -1,44 +1,55 @@
-import { jfMediaItemExternalIds, jfMediaItems, jfUserPlayback } from '@server/db/schema'
+import {
+  mediaItemArtworkChecks as checks,
+  jfMediaItemExternalIds as ids,
+  jfMediaItems as items,
+  jfUserPlayback as playback,
+} from '@server/db/schema'
 import { PROVIDERS } from '@server/modules/library'
-import { airMetaKey } from '@shared/media-key'
-import { and, asc, eq, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
-import type { AlbumCoversRepo } from '../ports'
+import { and, asc, eq, exists, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
+import type { MusicArtworkRepo } from '../ports'
 import { type Db, liveItem } from './jf'
 
-const albumIdOf = sql<string | null>`(select "xid"."external_id" from ${jfMediaItemExternalIds} as "xid"
-  where "xid"."item_id" = "jf_media_items"."id" and "xid"."provider" = ${PROVIDERS.airmetaAlbum}
-    and "xid"."deleted_at" is null limit 1)`
+const airmetaId = sql<string>`(select ${ids.externalId} from ${ids}
+  where ${ids.itemId} = ${items}.id and ${ids.deletedAt} is null
+  and ${ids.provider} = case ${items}.type when 'MusicArtist' then ${PROVIDERS.airmetaArtist} else ${PROVIDERS.airmetaAlbum} end
+  and ${ids.externalId} glob '????????-????-7???-[89ab]???-????????????'
+  order by ${ids.createdAt}, ${ids.id} limit 1)`
 
-export function createAlbumCoversRepo(db: Db): AlbumCoversRepo {
+export function dueMusicArtwork(db: Db, now: number, limit: number, heldOnly = false) {
+  const held = isNotNull(items.addedAt)
+  const saved = exists(
+    db
+      .select({ id: playback.itemId })
+      .from(playback)
+      .where(and(eq(playback.itemId, items.id), isNotNull(playback.favoritedAt), isNull(playback.deletedAt))),
+  )
+  return db
+    .select({
+      itemId: sql<string>`${items.id}`.as('itemId'),
+      kind: sql<'artist' | 'album'>`case ${items.type} when 'MusicArtist' then 'artist' else 'album' end`.as('kind'),
+      airmetaId: airmetaId.as('airmetaId'),
+      current: sql<string | null>`json_extract(${items.details}, '$.posterPath')`.as('current'),
+      updatedAt: sql<number>`${items.updatedAt}`.as('updatedAt'),
+    })
+    .from(items)
+    .leftJoin(checks, and(eq(checks.itemId, items.id), isNull(checks.deletedAt), eq(checks.airmetaId, airmetaId)))
+    .where(
+      and(
+        liveItem,
+        inArray(items.type, ['MusicAlbum', 'MusicArtist']),
+        heldOnly ? held : or(held, and(eq(items.type, 'MusicAlbum'), saved)),
+        isNotNull(airmetaId),
+        or(isNull(checks.nextCheckAt), lte(checks.nextCheckAt, now)),
+      ),
+    )
+    .orderBy(asc(checks.nextCheckAt), asc(items.id))
+    .limit(limit)
+}
+
+export function createMusicArtworkRepo(db: Db): MusicArtworkRepo {
   return {
-    async listDue({ retryBefore, refreshBefore }, limit) {
-      const rows = await db
-        .select({ itemId: jfMediaItems.id, albumId: albumIdOf })
-        .from(jfMediaItems)
-        .where(
-          and(
-            eq(jfMediaItems.type, 'MusicAlbum'),
-            liveItem,
-            or(
-              isNotNull(jfMediaItems.addedAt),
-              sql`exists (select 1 from ${jfUserPlayback} where ${jfUserPlayback.itemId} = ${jfMediaItems.id}
-                and ${jfUserPlayback.favoritedAt} is not null and ${jfUserPlayback.deletedAt} is null)`,
-            ),
-            or(
-              isNull(jfMediaItems.refreshedAt),
-              lt(jfMediaItems.refreshedAt, refreshBefore),
-              and(
-                lt(jfMediaItems.refreshedAt, retryBefore),
-                sql`json_extract(${jfMediaItems.details}, '$.posterPath') is null`,
-              ),
-            ),
-          ),
-        )
-        .orderBy(asc(jfMediaItems.refreshedAt), asc(jfMediaItems.id))
-        .limit(limit)
-      return rows.flatMap((row) =>
-        row.albumId ? [{ itemId: row.itemId, albumKey: airMetaKey('album', row.albumId) }] : [],
-      )
+    async listDue(now, limit) {
+      return dueMusicArtwork(db, now, limit)
     },
   }
 }

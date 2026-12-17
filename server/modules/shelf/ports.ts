@@ -1,5 +1,12 @@
 import type { PageOf, PageWindow } from '@server/kernel/domain/page-window'
-import type { BookPlace, CardDetails, CatalogEntry, MarkedWorkType, SongRecord } from '@server/modules/library'
+import type {
+  BookPlace,
+  CardDetails,
+  CatalogEntry,
+  DueMusicArtwork,
+  MarkedWorkType,
+  SongRecord,
+} from '@server/modules/library'
 import type { SourceTarget } from '@server/modules/metadata'
 import type { BookAnnotationColor, PlaylistKind, PlaylistOrder, PlaylistTitle } from '@shared/types/shelf'
 
@@ -197,13 +204,8 @@ export interface ListedSongsRepo {
   listListed(provider: string, after: string | null, limit: number): Promise<SongRecord[]>
 }
 
-export interface DueAlbumCover {
-  itemId: string
-  albumKey: string
-}
-
-export interface AlbumCoversRepo {
-  listDue(due: { retryBefore: number; refreshBefore: number }, limit: number): Promise<DueAlbumCover[]>
+export interface MusicArtworkRepo {
+  listDue(now: number, limit: number): Promise<DueMusicArtwork[]>
 }
 
 export interface CoverCollage {
@@ -220,7 +222,7 @@ export interface Shelf {
   playlistsRepo: PlaylistsRepo
   collectionsRepo: CollectionsRepo
   collectionsRebuild: CollectionsRebuild
-  albumCoversRepo: AlbumCoversRepo
+  musicArtworkRepo: MusicArtworkRepo
   memberRowsRepo: MemberRowsRepo
   coverCollage: CoverCollage
 }

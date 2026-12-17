@@ -260,6 +260,13 @@
       "when": 1797440916800,
       "tag": "20261216170836_drop_download_resource_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1797478829023,
+      "tag": "20261217034029_music_artwork_checks",
+      "breakpoints": true
     }
   ]
 }

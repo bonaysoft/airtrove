@@ -1,4 +1,4 @@
-import type { SubtitleSourceCredentials } from '@server/modules/metadata'
+import type { ArtworkCheck, SubtitleSourceCredentials } from '@server/modules/metadata'
 import type { StoredFile } from '@server/modules/storage'
 import type {
   BookFormat,
@@ -251,7 +251,16 @@ export type MusicLibraryTrackRow = {
   | { album: null; songKey: string; details: CardDetails }
 )
 
+export interface DueMusicArtwork {
+  itemId: string
+  kind: 'artist' | 'album'
+  airmetaId: string
+  current: string | null
+  updatedAt: number
+}
+
 export interface MusicLibraryRepo {
+  recordArtwork(item: DueMusicArtwork, result: ArtworkCheck, now: number, nextCheckAt: number): Promise<void>
   findAlbum(albumKey: string): Promise<MusicLibraryAlbumRecord | null>
   getFile(id: string): Promise<MusicLibraryTrackRow | null>
   listTracks(albumKey?: string, songKey?: string): Promise<MusicLibraryTrackRow[]>
@@ -269,7 +278,6 @@ export interface MusicLibraryRepo {
   }): Promise<{ rows: MusicLibraryTrackRow[]; total: number }>
   albumGenres(): Promise<string[]>
   heldAlbumKeys(albumKeys: readonly string[]): Promise<string[]>
-  updateAlbumCover(itemId: string, coverUrl: string | null): Promise<void>
   albumTrackItems(albumKey: string): Promise<{ albumItemId: string; items: AlbumTrackItem[] } | null>
   alignAlbumTracks(albumItemId: string, albumId: string, items: readonly AlignedTrackItem[]): Promise<void>
 }

@@ -10,6 +10,8 @@ import type {
 } from './metadata'
 import type { StorageScanFileMedia } from './storage'
 
+export const MUSIC_ARTWORK_STATUSES = ['verified', 'missing', 'unavailable'] as const
+
 export interface LibraryAlbum {
   mediaKey: string
   title: string

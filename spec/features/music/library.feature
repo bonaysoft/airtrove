@@ -90,3 +90,11 @@ Feature: Music library
     When a day has passed and background maintenance runs
     Then the library can pick up their new artwork before the normal refresh interval
     And a second run that day leaves the updated artwork alone
+
+  @music/library/stable-artwork @api
+  Scenario: A library picture follows AirMeta when its source changes
+    Given held albums and artists identified by AirMeta, including old direct links and missing pictures
+    When the library refreshes their artwork
+    Then verified covers and portraits use the stable AirMeta address on library pages and through Jellyfin
+    And a changed picture updates the Jellyfin image tag even if the album or artist id stays the same
+    And a temporary outage preserves the last usable picture and missing work is retried without changing tracks

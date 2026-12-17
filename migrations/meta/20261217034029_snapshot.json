@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4319a6cd-6602-4f6e-9494-8c85eff44943",
-  "prevId": "5cb9532a-d0c2-4094-baa0-f0aa16997284",
+  "id": "80548c76-f536-4cf4-a7d1-79bb60a25155",
+  "prevId": "4319a6cd-6602-4f6e-9494-8c85eff44943",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -4112,6 +4112,84 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
+    },
+    "media_item_artwork_checks": {
+      "name": "media_item_artwork_checks",
+      "columns": {
+        "item_id": {
+          "name": "item_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "airmeta_id": {
+          "name": "airmeta_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "next_check_at": {
+          "name": "next_check_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "media_item_artwork_checks_item_id_jf_media_items_id_fk": {
+          "name": "media_item_artwork_checks_item_id_jf_media_items_id_fk",
+          "tableFrom": "media_item_artwork_checks",
+          "tableTo": "jf_media_items",
+          "columnsFrom": [
+            "item_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "media_item_artwork_checks_status_check": {
+          "name": "media_item_artwork_checks_status_check",
+          "value": "\"media_item_artwork_checks\".\"status\" IN ('verified', 'missing', 'unavailable')"
+        }
+      }
     },
     "metadata_sources": {
       "name": "metadata_sources",

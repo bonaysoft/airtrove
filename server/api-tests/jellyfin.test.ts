@@ -18,7 +18,7 @@ import {
 } from '@server/modules/library'
 import { albumTrackKey } from '@server/modules/library/domain/item-keys'
 import { runJob } from '@server/modules/platform'
-import { reconcileCollections } from '@server/modules/shelf'
+import { backfillMusicArtwork, reconcileCollections } from '@server/modules/shelf'
 import { bookWork } from '@server/test-support/composed-books'
 import worker from '@server/worker'
 import { airMetaKey } from '@shared/media-key'
@@ -1787,6 +1787,84 @@ describe('built-in Jellyfin server', () => {
         .map((item) => item.Type)
         .sort(),
     ).toEqual(['AudioBook', 'Book'])
+  })
+
+  it('refreshes held artwork independently of tracks and changes Jellyfin tags with content [spec: music/library/stable-artwork]', async () => {
+    const artist = '01a27d59-72ae-7226-8b1b-812ab484311d'
+    const album = '01a27d59-7375-71df-b87e-44511c2ac5d0'
+    const old = 'https://covers.example/old.jpg'
+    const first = 'a'.repeat(32)
+    const second = 'b'.repeat(32)
+    const albumPath = `/api/music/albums/${album}/cover`
+    const artistPath = `/api/music/artists/${artist}/portrait`
+    const probes: Array<[string, string | null]> = []
+    let version = first
+    let unavailable = true
+    stubUpstreams({}, (url, request) => {
+      if (url.pathname !== albumPath && url.pathname !== artistPath) return null
+      expect(request.method).toBe('HEAD')
+      const validator = request.headers.get('If-None-Match')
+      probes.push([url.pathname, validator])
+      if (unavailable) return new Response(null, { status: url.pathname === albumPath ? 502 : 404 })
+      const etag = `"${version}"`
+      return new Response(null, {
+        status: validator === etag ? 304 : 200,
+        headers: { ETag: etag, 'Content-Type': 'image/jpeg' },
+      })
+    })
+    const instance = await configureInstance()
+    await fileObject(
+      {
+        collection: 'music',
+        items: [
+          { key: artistKey(artist), card: { title: 'Artist' } },
+          { key: albumKey(album), card: { title: 'Album', details: { posterPath: old } } },
+          { key: albumTrackKey(album, 1, 1), card: { title: 'Song' }, parentIndexNumber: 1, indexNumber: 1 },
+        ],
+      },
+      { storageId: instance.storage.id, objectKey: 'Music/Artist/Album/Song.flac' },
+    )
+    const deps = createDeps(testEnv)
+    const client = jellyfinClient('stable-music-art')
+    const password = await createAppPassword(instance.admin.cookie)
+    const { userId } = await client.signIn(instance.admin.name, password.password)
+    const read = async () => deps.musicLibraryRepo.findAlbum(airMetaKey('album', album))
+    const tracks = (await read())?.tracks
+    const start = Date.now()
+    const day = 86_400_000
+    await backfillMusicArtwork(deps, start)
+    expect((await read())?.coverUrl).toBe(old)
+    expect(probes).toHaveLength(2)
+    unavailable = false
+    await backfillMusicArtwork(deps, start + 1000)
+    expect(probes).toHaveLength(2)
+    await backfillMusicArtwork(deps, start + day)
+    const address = (path: string) => `https://airmeta.app.test${path}?v=${version}`
+    const check = async () => {
+      expect(await read()).toMatchObject({ coverUrl: address(albumPath), artistImageUrl: address(artistPath), tracks })
+      for (const [type, path] of [
+        ['MusicAlbum', albumPath],
+        ['MusicArtist', artistPath],
+      ]) {
+        const [item] = await listItems(client, userId as string, type)
+        expect(item).toMatchObject({ ImageTags: { Primary: address(path).split('/').at(-1) } })
+        const image = await client.request(`/Items/${item.Id}/Images/Primary`)
+        expect(image.status).toBe(302)
+        expect(image.headers.get('Location')).toBe(address(path))
+      }
+    }
+    await check()
+    for (const key of [artistKey(artist), albumKey(album)])
+      await deps.libraryCatalog.refreshCard(key, { details: { posterPath: old } })
+    await backfillMusicArtwork(deps, start + 8 * day)
+    expect(probes.slice(-2).map(([, tag]) => tag)).toEqual([`"${first}"`, `"${first}"`])
+    await check()
+    version = second
+    await backfillMusicArtwork(deps, start + 15 * day)
+    await check()
+    unavailable = true
+    await backfillMusicArtwork(deps, start + 22 * day)
+    await check()
   })
 
   it('serves AirMeta portraits for existing artists after metadata refresh [spec: jellyfin/artist-portraits]', async () => {

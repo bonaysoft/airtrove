@@ -48,6 +48,7 @@ export type {
   CatalogEntry,
   CatalogItemView,
   CatalogNode,
+  DueMusicArtwork,
   FilePlacement,
   ItemCardsRepo,
   Library,

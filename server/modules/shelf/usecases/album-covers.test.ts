@@ -1,150 +1,96 @@
 import { MetadataBusyError } from '@server/kernel/errors'
+import type { DueMusicArtwork } from '@server/modules/library'
+import type { CheckMusicArtwork } from '@server/modules/metadata'
 import { createMemorySiteSettings } from '@server/modules/platform'
-import type { MusicAlbumDetails } from '@shared/types/metadata'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ARTWORK_BACKFILL_ALBUM_LIMIT, backfillMusicArtwork } from './album-covers'
+import { describe, expect, it, vi } from 'vitest'
+import { ARTWORK_BATCH_LIMIT, backfillMusicArtwork } from './album-covers'
 import type { ShelfDeps as Deps } from './deps'
 
-afterEach(() => vi.restoreAllMocks())
-
-const GROUP = 'b1392450-e666-3926-a536-22c65f834433'
-const ALBUM_ID = `mb-${GROUP}`
-const ALBUM_KEY = `airmeta:album:${ALBUM_ID}`
-
-function album(overrides: Partial<MusicAlbumDetails> = {}): MusicAlbumDetails {
-  return {
-    mediaKey: ALBUM_KEY,
-    albumId: ALBUM_ID,
-    idAliases: [],
-    externalIds: [{ source: 'musicbrainz', type: 'release-group', id: GROUP }],
-    title: 'OK Computer',
-    artist: 'Radiohead',
-    artists: [{ id: 'mb-a74b1b7f-71a5-4011-9441-d0b5e4122711', name: 'Radiohead', joinPhrase: '' }],
-    firstReleaseDate: '1997-05-21',
-    releaseYear: '1997',
-    releaseDate: '1997-05-21',
-    country: null,
-    primaryType: 'Album',
-    secondaryTypes: [],
-    disambiguation: null,
-    coverArt: { frontUrl: null, frontThumbnailUrl: 'https://cover/250', backUrl: null, backThumbnailUrl: null },
-    detailMediaKey: ALBUM_KEY,
-    releaseMbid: null,
-    preferredRelease: {
-      mbid: GROUP,
-      mediaKey: `musicbrainz:release:${GROUP}`,
-      title: 'OK Computer',
-      date: null,
-      country: null,
-      status: null,
-      barcode: null,
-      formats: [],
-    },
-    releases: [],
-    barcode: null,
-    aliases: [],
-    formats: [],
-    media: [
-      {
-        position: 1,
-        format: 'CD',
-        title: null,
-        trackCount: 2,
-        tracks: [
-          {
-            position: 1,
-            number: '1',
-            title: 'Airbag',
-            lengthMs: 1000,
-            songKey: null,
-            externalIds: [],
-            isrcs: [],
-          },
-          {
-            position: 2,
-            number: '2',
-            title: 'Paranoid Android',
-            lengthMs: 2000,
-            songKey: null,
-            externalIds: [],
-            isrcs: [],
-          },
-        ],
-      },
-    ] as unknown as MusicAlbumDetails['media'],
-    ...overrides,
-  } as MusicAlbumDetails
+const day = 86_400_000
+const album: DueMusicArtwork = {
+  itemId: 'held',
+  airmetaId: '01a27d59-7375-71df-b87e-44511c2ac5d0',
+  kind: 'album',
+  current: 'https://cover/old',
+  updatedAt: 1,
 }
+const replacement = { status: 'verified' as const, url: 'https://cover/new' }
 
 describe('held album cover refresh', () => {
   function fixture() {
-    const deps = { musicLibraryRepo: {}, albumCoversRepo: {} } as unknown as Deps
-    const existing = { itemId: 'held', albumKey: ALBUM_KEY }
-    const listAlbumsDueForCover = vi.fn(async () => [existing])
-    const updateAlbumCover = vi.fn(async () => {})
-    const read = vi.fn(async () => ({ ...album(), degraded: false }))
+    const listDue = vi.fn(async () => [album])
+    const record = vi.fn(async () => {})
+    const read = vi.fn<CheckMusicArtwork>().mockResolvedValue(replacement)
     const siteSettings = createMemorySiteSettings()
     const raise = vi.spyOn(siteSettings, 'raise')
     const acquire = vi.fn(async () => true)
     const release = vi.fn(async () => {})
-    Object.assign(deps, {
-      musicDetail: { album: read },
-      metadataCloud: { baseUrl: () => 'mb', providers: async () => ['deezer'] },
+    const deps = {
+      checkMusicArtwork: read,
+      musicArtworkRepo: { listDue },
+      musicLibraryRepo: { recordArtwork: record },
       siteSettings,
       leases: { acquire, release },
-    })
-    Object.assign(deps.musicLibraryRepo, { updateAlbumCover })
-    Object.assign(deps.albumCoversRepo, { listDue: listAlbumsDueForCover })
-    return { deps, read, acquire, release, listAlbumsDueForCover, updateAlbumCover, raise }
+    } as unknown as Deps
+    return { deps, read, acquire, release, listDue, record, raise }
   }
 
-  it('reads due albums under a lease and writes a complete cover to the album itself', async () => {
-    const { deps, read, release, listAlbumsDueForCover, updateAlbumCover } = fixture()
+  it('reads due artwork under a lease and stores the verified cover on the album', async () => {
+    const { deps, read, release, listDue, record } = fixture()
     await backfillMusicArtwork(deps, 100)
-    expect(listAlbumsDueForCover).toHaveBeenCalledWith(
-      { retryBefore: 100 - 86_400_000, refreshBefore: 100 - 30 * 86_400_000 },
-      ARTWORK_BACKFILL_ALBUM_LIMIT,
-    )
-    expect(read).toHaveBeenCalledWith(ALBUM_ID)
-    expect(updateAlbumCover).toHaveBeenCalledWith('held', 'https://cover/250')
+    expect(listDue).toHaveBeenCalledWith(100, ARTWORK_BATCH_LIMIT)
+    expect(read).toHaveBeenCalledWith('album', album.airmetaId, album.current)
+    expect(record).toHaveBeenCalledWith(album, replacement, 100, 100 + 7 * day)
     expect(release).toHaveBeenCalledOnce()
   })
 
   it('refreshes the cover of a saved album no file holds, on its own catalog item', async () => {
-    const { deps, listAlbumsDueForCover, updateAlbumCover } = fixture()
-    listAlbumsDueForCover.mockResolvedValueOnce([{ itemId: 'saved', albumKey: ALBUM_KEY }])
+    const { deps, listDue, record } = fixture()
+    const saved = { ...album, itemId: 'saved' }
+    listDue.mockResolvedValueOnce([saved])
     await backfillMusicArtwork(deps, 100)
-    expect(updateAlbumCover).toHaveBeenCalledExactlyOnceWith('saved', 'https://cover/250')
+    expect(record).toHaveBeenCalledExactlyOnceWith(saved, replacement, 100, 100 + 7 * day)
   })
 
-  it('keeps the previous cover on degraded responses and failures [spec: music/library/held-cover-follows-airmeta]', async () => {
-    const { deps, read, updateAlbumCover } = fixture()
-    read.mockResolvedValueOnce({ ...album(), degraded: true })
+  it('retains the old picture on a missing or failed response and retries the next day [spec: music/library/held-cover-follows-airmeta]', async () => {
+    const { deps, read, record } = fixture()
+    read.mockResolvedValueOnce({ status: 'missing' })
     read.mockRejectedValueOnce(new Error('upstream unavailable'))
     for (let i = 0; i < 2; i++) await backfillMusicArtwork(deps, 100)
-    expect(updateAlbumCover.mock.calls).toEqual(Array.from({ length: 2 }, () => ['held', null]))
+    expect(record.mock.calls).toEqual([
+      [album, { status: 'missing' }, 100, 100 + day],
+      [album, { status: 'unavailable' }, 100, 100 + day],
+    ])
   })
 
-  it('keeps the cover AirMeta shows for an album it has no edition of yet [spec: music/library/held-cover-follows-airmeta]', async () => {
-    const { deps, read, updateAlbumCover } = fixture()
-    read.mockResolvedValueOnce({ ...album({ preferredRelease: null }), degraded: false })
+  it('checks art even when the album has no edition and never reads a track list [spec: music/library/held-cover-follows-airmeta]', async () => {
+    const { deps, record } = fixture()
+    const metadata = vi.fn()
+    Object.assign(deps, { musicDetail: { album: metadata } })
     await backfillMusicArtwork(deps, 100)
-    expect(updateAlbumCover).toHaveBeenCalledExactlyOnceWith('held', 'https://cover/250')
+    expect(metadata).not.toHaveBeenCalled()
+    expect(record).toHaveBeenCalledExactlyOnceWith(album, replacement, 100, 100 + 7 * day)
   })
 
   it('stops when the lease is held or AirMeta asks for a cooldown', async () => {
-    const { deps, read, listAlbumsDueForCover, updateAlbumCover, acquire, raise } = fixture()
+    const { deps, read, listDue, record, acquire, raise } = fixture()
     acquire.mockResolvedValueOnce(false)
     await backfillMusicArtwork(deps, 100)
-    expect(listAlbumsDueForCover).not.toHaveBeenCalled()
-    listAlbumsDueForCover.mockResolvedValueOnce([
-      { itemId: 'held', albumKey: ALBUM_KEY },
-      { itemId: 'later', albumKey: ALBUM_KEY },
-    ])
+    expect(listDue).not.toHaveBeenCalled()
+    listDue.mockResolvedValueOnce([album, { ...album, itemId: 'later' }])
     read.mockRejectedValueOnce(new MetadataBusyError(30))
     await backfillMusicArtwork(deps, 100)
-    expect(raise).toHaveBeenCalledWith('metadata_busy_until', 30_100, 100)
-    expect(updateAlbumCover).not.toHaveBeenCalled()
+    expect(raise).toHaveBeenCalledWith('metadata_busy_until', expect.any(Number), expect.any(Number))
+    expect((raise.mock.calls[0]![1] as number) - raise.mock.calls[0]![2]).toBe(30_000)
+    await backfillMusicArtwork(deps, 101)
+    expect(record).not.toHaveBeenCalled()
     expect(read).toHaveBeenCalledOnce()
+  })
+
+  it('reports a failed write and releases the lease so the row remains due', async () => {
+    const { deps, record, release } = fixture()
+    record.mockRejectedValueOnce(new Error('write failed'))
+    await expect(backfillMusicArtwork(deps, 100)).rejects.toThrow('write failed')
+    expect(release).toHaveBeenCalledOnce()
   })
 })

@@ -17,6 +17,7 @@
     "db:check": "drizzle-kit check",
     "accounts:issue-passwords": "tsx scripts/issue-initial-passwords.ts",
     "secrets:rekey": "tsx scripts/rekey-instance-secret.ts",
+    "artwork:backfill": "tsx scripts/backfill-music-artwork.ts",
     "airmeta:backfill": "tsx scripts/backfill-airmeta.ts",
     "typecheck": "pnpm airmeta:types && node node_modules/typescript-native/bin/tsc --noEmit -p server/tsconfig.json && node node_modules/typescript-native/bin/tsc --noEmit -p src/tsconfig.json && node node_modules/typescript-native/bin/tsc --noEmit -p e2e/tsconfig.json",
     "test": "vitest run",

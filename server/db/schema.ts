@@ -17,6 +17,7 @@ import { APP_PASSWORD_KINDS } from '@shared/types/identity'
 import {
   BOOK_FORMATS,
   LYRICS_SOURCES,
+  MUSIC_ARTWORK_STATUSES,
   STORAGE_SCAN_COLLECTION_TYPES,
   STORAGE_SCAN_FILE_REASONS,
   STORAGE_SCAN_FILE_STATUSES,
@@ -736,6 +737,22 @@ export const requests = sqliteTable(
       .on(table.nextSearchAt)
       .where(sql`${table.nextSearchAt} IS NOT NULL AND ${table.deletedAt} IS NULL`),
   ],
+)
+
+export const mediaItemArtworkChecks = sqliteTable(
+  'media_item_artwork_checks',
+  {
+    itemId: text('item_id')
+      .primaryKey()
+      .references(() => jfMediaItems.id, { onDelete: 'cascade' }),
+    airmetaId: text('airmeta_id').notNull(),
+    status: text('status', { enum: MUSIC_ARTWORK_STATUSES }).notNull(),
+    nextCheckAt: integer('next_check_at').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [check('media_item_artwork_checks_status_check', oneOf(table.status, MUSIC_ARTWORK_STATUSES))],
 )
 
 export const mediaFileRevisions = sqliteTable('media_file_revisions', {

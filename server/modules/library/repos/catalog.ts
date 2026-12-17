@@ -1,7 +1,13 @@
-import { jfLibraries, jfMediaFiles, jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
+import {
+  jfLibraries,
+  jfMediaFiles,
+  jfMediaItemExternalIds,
+  jfMediaItems,
+  mediaItemArtworkChecks,
+} from '@server/db/schema'
 import { type ItemKey, MediaCatalog, type StorageRegistry } from '@tftt/airfin-core'
 import type { MediaInfo, MediaItemRow } from '@tftt/airfin-core/schema'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, eq, exists, inArray, isNull, sql } from 'drizzle-orm'
 import {
   bookKey,
   type CatalogItemType,
@@ -217,6 +223,30 @@ export function createLibraryCatalog(db: Db, storage?: StorageRegistry): Library
     async refreshCard(key: CatalogKey, card) {
       const item = await catalog.findItem(key as ItemKey)
       if (!item) return false
+      if (key.type === 'MusicArtist' || key.type === 'MusicAlbum') {
+        const now = Date.now()
+        const poster = card.details?.posterPath
+        const managed = exists(
+          db
+            .select({ id: mediaItemArtworkChecks.itemId })
+            .from(mediaItemArtworkChecks)
+            .where(and(eq(mediaItemArtworkChecks.itemId, item.id), isNull(mediaItemArtworkChecks.deletedAt))),
+        )
+        await db
+          .update(jfMediaItems)
+          .set({
+            refreshedAt: now,
+            updatedAt: now,
+            ...(poster
+              ? {
+                  details: sql`case when ${managed} then ${jfMediaItems.details}
+            else json_set(${jfMediaItems.details}, '$.posterPath', ${poster}) end`,
+                }
+              : {}),
+          })
+          .where(and(eq(jfMediaItems.id, item.id), isNull(jfMediaItems.deletedAt)))
+        return true
+      }
       await catalog.refreshItem(item.id, card)
       return true
     },

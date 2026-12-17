@@ -72,6 +72,8 @@ const tasks = {
   'repair-library-index': {
     area: 'library',
     canRunManually: true,
+    frequent: ['backfill-music-artwork'],
+    maintenanceRunKey: 'repair-library-index:maintenance',
     maintenance: [
       'backfill-library-files',
       'backfill-music-artwork',

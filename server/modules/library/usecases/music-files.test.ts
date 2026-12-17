@@ -161,7 +161,7 @@ function fakeDeps(rows: MusicLibraryTrackRow[] = []) {
     albumGenres: async () => [...new Set(albumFiles.flatMap((row) => row.album.genres))].sort(),
     heldAlbumKeys: async (keys) =>
       [...new Set(albumFiles.map((row) => row.album.albumKey))].filter((key) => keys.includes(key)),
-    updateAlbumCover: async () => {},
+    recordArtwork: async () => {},
     albumTrackItems: async () => null,
     alignAlbumTracks: async () => {},
   }

@@ -245,6 +245,10 @@ export interface ListenBrainzChartProvider {
   ): Promise<ResourcePage<MusicChartItem>>
 }
 
+export type ArtworkCheck = { status: 'verified'; url: string } | { status: 'missing' | 'unavailable' }
+
+export type CheckMusicArtwork = (kind: 'artist' | 'album', id: string, current: string | null) => Promise<ArtworkCheck>
+
 export interface MusicDetailProvider {
   album(id: string, edition?: boolean): Promise<MusicAlbumDetails & { degraded: boolean }>
   recording(songId: string): Promise<MusicRecordingDetails>
@@ -551,6 +555,7 @@ export interface Metadata {
   composedMultiSearch?: ComposedMultiSearch
   musicSearchBatch?: MusicSearchBatch
   musicDetail: MusicDetailProvider
+  checkMusicArtwork: CheckMusicArtwork
   artistAlbums: ArtistAlbumsProvider
   musicCharts?: MusicChartProvider
   musicCountryCharts?: MusicCountryChartProvider
