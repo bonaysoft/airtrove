@@ -1,5 +1,64 @@
 # Changelog
 
+## [1.1.0](https://github.com/bonaysoft/airtrove/compare/v1.0.0...v1.1.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* **music:** an instance can no longer roll back to a Worker from before the music index.
+
+### Features
+
+* **catalog:** expose music provider ids through externalIds ([#678](https://github.com/bonaysoft/airtrove/issues/678)) ([7d7cb8c](https://github.com/bonaysoft/airtrove/commit/7d7cb8c43450aa8505bdbc812f0aeec42d102ae1))
+* **catalog:** file music and books under permanent AirMeta ids ([#675](https://github.com/bonaysoft/airtrove/issues/675)) ([021cfc3](https://github.com/bonaysoft/airtrove/commit/021cfc33c25711d7fe6c926a802f0e4c26515c45))
+* **indexing:** route searches by release type and stop after matching batches ([#725](https://github.com/bonaysoft/airtrove/issues/725)) ([998cc9e](https://github.com/bonaysoft/airtrove/commit/998cc9e3d8457e4993a23ba3823e031f213bb17a))
+* **indexing:** select sources automatically and back off unhealthy services ([#727](https://github.com/bonaysoft/airtrove/issues/727)) ([9948372](https://github.com/bonaysoft/airtrove/commit/99483726c44dc2b8a6c01ef8f4737bfb9b000f94))
+* **music:** fetch music through indexers with HTTP releases ([#701](https://github.com/bonaysoft/airtrove/issues/701)) ([748c4e3](https://github.com/bonaysoft/airtrove/commit/748c4e37e9b2ef0a53b8fe56f8f4fa22ec9a0654))
+* **music:** group genres from AirMeta using native Airfin support ([#724](https://github.com/bonaysoft/airtrove/issues/724)) ([e5fac49](https://github.com/bonaysoft/airtrove/commit/e5fac4980d67d02dec8520df5e7d59013a1fd833))
+* **music:** group library genres and give each its own artwork ([#720](https://github.com/bonaysoft/airtrove/issues/720)) ([ae859df](https://github.com/bonaysoft/airtrove/commit/ae859df4c6ea56f86b856c7569e944ade5fbb3c9))
+* **music:** keep library and Jellyfin artwork in sync with AirMeta ([#719](https://github.com/bonaysoft/airtrove/issues/719)) ([c27fc76](https://github.com/bonaysoft/airtrove/commit/c27fc76cbe5fe9bac858322f5784e1a89c67e16f))
+* **music:** use a trusted external index for account transfer and song downloads ([#695](https://github.com/bonaysoft/airtrove/issues/695)) ([e1d4e13](https://github.com/bonaysoft/airtrove/commit/e1d4e130d223b0d3825fb947e38381eb013f96a9))
+* **playlists:** a synced playlist shows its platform's cover ([#671](https://github.com/bonaysoft/airtrove/issues/671)) ([50fb305](https://github.com/bonaysoft/airtrove/commit/50fb305013587f0918fffcefb4f407bd92a44a86))
+* **playlists:** draw a playlist's cover from what it holds, as Jellyfin does ([#676](https://github.com/bonaysoft/airtrove/issues/676)) ([877a5f5](https://github.com/bonaysoft/airtrove/commit/877a5f5833c63e606d7641d118ccf1e896551c65))
+* **requests:** record a request at once and describe its work in the background ([#681](https://github.com/bonaysoft/airtrove/issues/681)) ([6297b06](https://github.com/bonaysoft/airtrove/commit/6297b069daa39548854919739a060bcf73d5a54c))
+
+
+### Bug Fixes
+
+* **acquisition:** ask only the indexers used for the kind a release search is for ([#713](https://github.com/bonaysoft/airtrove/issues/713)) ([43c7f71](https://github.com/bonaysoft/airtrove/commit/43c7f71add7dea433eee4482b3d973817436bbca))
+* **acquisition:** drop resource_kind, the dead music source downloads, and key file links ([#708](https://github.com/bonaysoft/airtrove/issues/708)) ([0f9003f](https://github.com/bonaysoft/airtrove/commit/0f9003f80a5d6393d2344e102323b55fa51034f3))
+* **acquisition:** let a song's release search through by its song key ([#712](https://github.com/bonaysoft/airtrove/issues/712)) ([0a56b37](https://github.com/bonaysoft/airtrove/commit/0a56b373f80c1ea19d5f177df96f3c666d401e75))
+* **downloader:** name a web download by the link that redirects to it ([#688](https://github.com/bonaysoft/airtrove/issues/688)) ([6f9f3ed](https://github.com/bonaysoft/airtrove/commit/6f9f3ed34c45a8fc4fcf023e1965ee47e1355c29)), closes [#684](https://github.com/bonaysoft/airtrove/issues/684)
+* **downloader:** save a web download under a name the disk accepts ([#716](https://github.com/bonaysoft/airtrove/issues/716)) ([3ec18a6](https://github.com/bonaysoft/airtrove/commit/3ec18a6a7ac9002d97f5c84181ed047a314ac2e8))
+* **editions:** word Pro refusals as a sentence naming the resource ([#721](https://github.com/bonaysoft/airtrove/issues/721)) ([c7c1465](https://github.com/bonaysoft/airtrove/commit/c7c14653a04c31c65eb002e4a7dcffb499d3edc7))
+* **jellyfin:** take airfin-core 1.11.2 so a song playlist shows its album's cover ([#710](https://github.com/bonaysoft/airtrove/issues/710)) ([c6b626d](https://github.com/bonaysoft/airtrove/commit/c6b626d633c5028f3b0d3190250d972dbbea9df0))
+* **metadata:** localise the metadata-busy message in the SPA ([#730](https://github.com/bonaysoft/airtrove/issues/730)) ([4e8535d](https://github.com/bonaysoft/airtrove/commit/4e8535dda97a75f2a1fe2bf4cce3b84882181972))
+* **music:** a catalog song waits for a source AirMeta is still checking ([#686](https://github.com/bonaysoft/airtrove/issues/686)) ([5106ca0](https://github.com/bonaysoft/airtrove/commit/5106ca0182b822421f64ffea7fe99e373a4b2a11)), closes [#682](https://github.com/bonaysoft/airtrove/issues/682)
+* **music:** grade a lossy codec beside a bit-depth figure as lossy ([#696](https://github.com/bonaysoft/airtrove/issues/696)) ([e78daaf](https://github.com/bonaysoft/airtrove/commit/e78daaffb8df1ca04661f502858a89e5b7b0e4c5))
+* **music:** keep files when synced songs merge ([#731](https://github.com/bonaysoft/airtrove/issues/731)) ([b91e201](https://github.com/bonaysoft/airtrove/commit/b91e20144208d59fcc2ff1f99e50e800dba7ab82))
+* **music:** refresh missing portraits and replace stale album artwork ([#680](https://github.com/bonaysoft/airtrove/issues/680)) ([587ea9d](https://github.com/bonaysoft/airtrove/commit/587ea9df07a02bc50b23555f4c169d040ff55ccb))
+* **music:** send QQ Music's requests through the proxy as plain HTTP ([#674](https://github.com/bonaysoft/airtrove/issues/674)) ([78e14e3](https://github.com/bonaysoft/airtrove/commit/78e14e32bfbb1b9312ab9b71ad728479ad7b02de))
+* **music:** show nothing at an address a page is leaving ([#692](https://github.com/bonaysoft/airtrove/issues/692)) ([144cb76](https://github.com/bonaysoft/airtrove/commit/144cb761ad54ddf4a83569053b83926d2f6ac695)), closes [#646](https://github.com/bonaysoft/airtrove/issues/646)
+* **music:** show one picture per album and artist, from its own source ([#670](https://github.com/bonaysoft/airtrove/issues/670)) ([0dbd805](https://github.com/bonaysoft/airtrove/commit/0dbd8051f9fb747c8883299f4c784d52debe9ccd))
+* **playlists:** tag a playlist's cover by its last path segment ([#709](https://github.com/bonaysoft/airtrove/issues/709)) ([f6e39bd](https://github.com/bonaysoft/airtrove/commit/f6e39bdadced40cfb0011fbb6cee924528133ad5))
+* **requests:** distinguish a turned-off metadata source from an unknown id ([#420](https://github.com/bonaysoft/airtrove/issues/420)) ([#744](https://github.com/bonaysoft/airtrove/issues/744)) ([377b0d6](https://github.com/bonaysoft/airtrove/commit/377b0d6285bfbeb7f90fee54fd14657b6a96bee3))
+* **requests:** fulfil requests from torrent file links ([#735](https://github.com/bonaysoft/airtrove/issues/735)) ([038c228](https://github.com/bonaysoft/airtrove/commit/038c228a78c995053756fb53a431736eda3cddf5))
+* **requests:** keep legacy book requests visible and fulfil without waiting for refresh ([#697](https://github.com/bonaysoft/airtrove/issues/697)) ([5ced06a](https://github.com/bonaysoft/airtrove/commit/5ced06aff1d17aca8854baad455a58006bfbc618))
+* **requests:** name the book format on a request row ([#732](https://github.com/bonaysoft/airtrove/issues/732)) ([f927b64](https://github.com/bonaysoft/airtrove/commit/f927b646316630d893b5b023a9ca1de8a6e00708))
+* **requests:** never take one song's release for its whole album ([#714](https://github.com/bonaysoft/airtrove/issues/714)) ([69a74a1](https://github.com/bonaysoft/airtrove/commit/69a74a19a197725788f0b88dbeddc1a7d5bc0c43))
+* **requests:** pass over a file release its source refuses, naming its reason ([#711](https://github.com/bonaysoft/airtrove/issues/711)) ([c8f0fa2](https://github.com/bonaysoft/airtrove/commit/c8f0fa26a8d9a8838dfac9d52f399c1c66d276be))
+* **requests:** search again after a download failed for a passing reason ([#722](https://github.com/bonaysoft/airtrove/issues/722)) ([093b897](https://github.com/bonaysoft/airtrove/commit/093b8975a2d3b8b04d58b0f69d6e23ddb24dc71c)), closes [#717](https://github.com/bonaysoft/airtrove/issues/717)
+* **requests:** surface metadata refusals to members ([#747](https://github.com/bonaysoft/airtrove/issues/747)) ([ee1b87f](https://github.com/bonaysoft/airtrove/commit/ee1b87f2b7d84dbaa20f7ea847ba2f8ee5a22886))
+* **requests:** take a song only from a release as long as the song ([#718](https://github.com/bonaysoft/airtrove/issues/718)) ([9ce0e81](https://github.com/bonaysoft/airtrove/commit/9ce0e8151f2cf3bfdd176a257a0d480773dc0c4c))
+* **requests:** tell a member when describing refuses their request ([#689](https://github.com/bonaysoft/airtrove/issues/689)) ([cff4842](https://github.com/bonaysoft/airtrove/commit/cff48428823921ef2250b5d4b729edc5a5b80653)), closes [#685](https://github.com/bonaysoft/airtrove/issues/685)
+* **requests:** the Request button settles once the work shows as requested ([#687](https://github.com/bonaysoft/airtrove/issues/687)) ([bbfbb1c](https://github.com/bonaysoft/airtrove/commit/bbfbb1ccfddd5bb8f74386672ad38cb275153688)), closes [#683](https://github.com/bonaysoft/airtrove/issues/683)
+* **scan:** reconcile duplicate remote file paths ([#737](https://github.com/bonaysoft/airtrove/issues/737)) ([8e047a0](https://github.com/bonaysoft/airtrove/commit/8e047a0da22372679ffd27451c4175f60df91424))
+* **scan:** take airfin-core 1.11.3 so AppleDouble forks are not catalogued ([#723](https://github.com/bonaysoft/airtrove/issues/723)) ([9927522](https://github.com/bonaysoft/airtrove/commit/992752220cafbd50cc0a5ae618abdd0f46745308))
+* **search:** show a single song's source and length, not Torznab and unknowns ([#715](https://github.com/bonaysoft/airtrove/issues/715)) ([ffc219a](https://github.com/bonaysoft/airtrove/commit/ffc219a4a1843a7d718d8068cbb8c21436e433c5))
+* **storage:** open the same duplicate Drive file the scan indexed ([#736](https://github.com/bonaysoft/airtrove/issues/736)) ([#739](https://github.com/bonaysoft/airtrove/issues/739)) ([0516fe1](https://github.com/bonaysoft/airtrove/commit/0516fe18c982876eb512520d3ac5a1d6cab39f06))
+* **storage:** probe unsaved wizard credentials in POST /storages/test ([#738](https://github.com/bonaysoft/airtrove/issues/738)) ([d8e9650](https://github.com/bonaysoft/airtrove/commit/d8e9650e8cd086b23bcb4dc3f9d62c7ccb7e074a))
+* **storage:** replace archived files in Google Drive ([#734](https://github.com/bonaysoft/airtrove/issues/734)) ([4bdad20](https://github.com/bonaysoft/airtrove/commit/4bdad205ff3d4e434d697470fa6a2167612c12a2))
+
 ## [1.0.0](https://github.com/bonaysoft/airtrove/compare/v0.0.1...v1.0.0) (2026-12-16)
 
 
