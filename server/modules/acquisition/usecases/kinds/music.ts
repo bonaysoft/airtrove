@@ -116,6 +116,7 @@ export function songSearchPlan(song: WantedSong): SearchPlan | null {
     target: {
       kind: 'music',
       musicUnit: 'song',
+      lengthMs: song.lengthMs,
       subject: {
         titles: writtenVariants([song.title]),
         creators: writtenVariants(song.artists),

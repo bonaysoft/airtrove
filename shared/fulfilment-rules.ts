@@ -207,6 +207,8 @@ export interface FulfilmentTarget {
   bookFormat?: 'ebook' | 'audiobook' | null
   /** [spec: music/get/album-not-taken-from-one-song] */
   musicUnit?: 'album' | 'song' | null
+  /** [spec: music/get/song-release-of-its-length] */
+  lengthMs?: number | null
   subject?: ReleaseSubject | null
 }
 
@@ -318,6 +320,8 @@ export function judgeRelease(
       if (!releaseNamesSubject(release, target.subject, target.kind)) return verdict('wrong-title', format)
       if (!namesWantedPerformance(release.title, target.subject.titles)) return verdict('wrong-version', format)
     }
+    if (target.musicUnit === 'song' && farFromLength(release.durationMs, target.lengthMs ?? null))
+      return verdict('wrong-version', format)
     return judgeMusic(rules.music, release, verdict)
   }
   if (target.kind === 'book') {
@@ -380,6 +384,15 @@ export function releaseNamesSubject(
   const years = text.match(/\b(19|20)\d{2}\b/g)
   if (!wanted || !years) return true
   return years.some((year) => Math.abs(Number(year) - wanted) <= 1)
+}
+
+const LENGTH_TOLERANCE_MS = 10_000
+const LENGTH_TOLERANCE_SHARE = 0.05
+
+// [spec: music/get/song-release-of-its-length]
+export function farFromLength(actualMs: number | undefined, wantedMs: number | null): boolean {
+  if (wantedMs === null) return false
+  return Math.abs((actualMs ?? wantedMs) - wantedMs) > Math.max(LENGTH_TOLERANCE_MS, wantedMs * LENGTH_TOLERANCE_SHARE)
 }
 
 function matchText(value: string): string {

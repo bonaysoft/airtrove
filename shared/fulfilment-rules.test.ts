@@ -483,6 +483,48 @@ describe('one song of an album [spec: music/get/album-not-taken-from-one-song]',
   })
 })
 
+describe('a song release of its length [spec: music/get/song-release-of-its-length]', () => {
+  const subject = { titles: ['伤声'], creators: ['许嵩'], year: null, imdbId: null, tmdbId: null }
+  const song = { kind: 'music' as const, musicUnit: 'song' as const, subject, lengthMs: 264_000 }
+  const songRelease = (title: string, durationMs?: number) =>
+    release(title, {
+      protocol: 'http',
+      downloadUrl: 'https://index.test/dl/song',
+      infoHash: null,
+      track: '伤声',
+      ...(durationMs ? { durationMs } : {}),
+    })
+
+  it('turns down a release whose length filing would refuse, as another version', () => {
+    expect(
+      judgeRelease(DEFAULT_FULFILMENT_RULES, song, songRelease('许嵩 - 伤声 (1.1x DJ 氛围版) [FLAC]', 148_000)),
+    ).toMatchObject({
+      accepted: false,
+      reason: 'wrong-version',
+    })
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, song, songRelease('许嵩 - 伤声 [FLAC]', 278_000)).reason).toBe(
+      'wrong-version',
+    )
+  })
+
+  it('takes a release within the filing tolerance, or one that gives no length', () => {
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, song, songRelease('许嵩 - 伤声 [FLAC]', 277_000)).accepted).toBe(true)
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, song, songRelease('许嵩 - 伤声 [FLAC]', 251_000)).accepted).toBe(true)
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, song, songRelease('许嵩 - 伤声 [FLAC]')).accepted).toBe(true)
+    const unknown = { ...song, lengthMs: null }
+    expect(judgeRelease(DEFAULT_FULFILMENT_RULES, unknown, songRelease('许嵩 - 伤声 [FLAC]', 148_000)).accepted).toBe(
+      true,
+    )
+  })
+
+  it('leaves an album judged by its titles alone', () => {
+    const album = { kind: 'music' as const, musicUnit: 'album' as const, subject, lengthMs: 264_000 }
+    expect(
+      judgeRelease(DEFAULT_FULFILMENT_RULES, album, release('许嵩 - 伤声 [FLAC]', { durationMs: 2_000_000 })).accepted,
+    ).toBe(true)
+  })
+})
+
 describe('rejection summary', () => {
   it('counts what a search found and lists why the rules turned it down, most common first', () => {
     const wanted = rules({ minSeeders: 10 })

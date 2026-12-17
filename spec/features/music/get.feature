@@ -101,6 +101,14 @@ Feature: Getting music
     And the song is filed under its AirMeta album, and its download completes the request
     And a song AirMeta places on no album, or that no indexer lists, waits and is searched again
 
+  @music/get/song-release-of-its-length @unit
+  Scenario: A song is fetched only from a release as long as the song
+    Given an approved request for a song whose length AirMeta knows
+    And an indexer that lists releases of it with their lengths, such as a sped-up DJ version or another singer's cover
+    When it is fulfilled
+    Then a release whose length is further from the song's than filing allows is turned down as another version
+    And a release that gives no length is judged as before
+
   @music/get/song-release-filed @unit
   Scenario: A single-song release is filed on its AirMeta track whatever its file is called
     Given a release of one song, downloaded for a song request or for one song of an album

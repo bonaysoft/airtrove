@@ -6,6 +6,7 @@ import {
   placeTaggedAudio,
   readsBackAsAlbumTrack,
 } from '@server/modules/library'
+import { farFromLength } from '@shared/fulfilment-rules'
 import { namesWantedPerformance } from '@shared/indexer-search'
 import type { LeftOutReason } from '@shared/types/acquisition'
 import type { ResolvedStorageDirectories } from '@shared/types/storage'
@@ -69,9 +70,6 @@ function numberedElsewhere({ file, position }: Placed): boolean {
   return `${disc}/${trackNumber}` !== position
 }
 
-const DURATION_TOLERANCE_MS = 10_000
-const DURATION_TOLERANCE_SHARE = 0.05
-
 function identifyTrack(
   file: ArchiveCandidate,
   album: Album,
@@ -83,7 +81,7 @@ function identifyTrack(
   if (ext === 'm4b') return left('wrong-format')
   const track = sourceTrack ?? findTrack(file, album)
   if (typeof track === 'string') return left(track)
-  if (farFromDuration(file.durationMs, track.durationMs)) return left('duration-mismatch')
+  if (farFromLength(file.durationMs, track.durationMs)) return left('duration-mismatch')
   const { discNumber, trackNumber } = track
   const multiDisc = album.tracks.some((t) => t.discNumber !== 1)
   const work = {
@@ -184,11 +182,6 @@ function isFormatFolder(name: string): boolean {
     .split(/[\s_,+()[\]-]+/u)
     .filter(Boolean)
   return tokens.length > 0 && tokens.every((token) => FORMAT_TOKEN.test(token))
-}
-
-function farFromDuration(fileMs: number | undefined, trackMs: number | null): boolean {
-  if (fileMs === undefined || trackMs === null) return false
-  return Math.abs(fileMs - trackMs) > Math.max(DURATION_TOLERANCE_MS, trackMs * DURATION_TOLERANCE_SHARE)
 }
 
 function identifiesAlbum(album: Album, folders: string[]): boolean {

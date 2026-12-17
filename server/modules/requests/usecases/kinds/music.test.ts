@@ -314,6 +314,20 @@ describe('music kind', () => {
   })
 })
 
+describe('song search by length [spec: music/get/song-release-of-its-length]', () => {
+  it('judges the releases by the song length AirMeta gives', () => {
+    const plan = songSearchPlan({
+      songKey: 'airmeta:song:01a27e6f-837e-7053-b39a-c231efce7cfc',
+      albumKey: ALBUM_KEY,
+      title: '伤声',
+      artists: ['许嵩'],
+      lengthMs: 264_000,
+      disambiguation: null,
+    })
+    expect(plan?.target.lengthMs).toBe(264_000)
+  })
+})
+
 describe('song search [spec: music/get/song-from-indexers]', () => {
   const SONG = 'airmeta:song:mb-6b9ebfb6-2d84-4a10-91c6-9fb2b3e9e1f4'
 
@@ -333,6 +347,7 @@ describe('song search [spec: music/get/song-from-indexers]', () => {
       target: {
         kind: 'music',
         musicUnit: 'song',
+        lengthMs: null,
         subject: {
           titles: ['偏執狂安卓', '偏执狂安卓'],
           creators: ['Radiohead', 'Thom Yorke'],
