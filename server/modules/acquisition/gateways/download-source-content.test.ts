@@ -4,6 +4,20 @@ import { downloadSourceContentGateway } from './download-source-content'
 afterEach(() => vi.unstubAllGlobals())
 
 describe('torrent file proxy', () => {
+  it('uses the same upstream link to prepare a magnet from a direct torrent file', async () => {
+    const info = 'd6:lengthi1e4:name4:Test12:piece lengthi16384e6:pieces20:12345678901234567890e'
+    const response = new Response(`d4:info${info}e`, { headers: { 'content-type': 'application/x-bittorrent' } })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response),
+    )
+    const source = await downloadSourceContentGateway.resolveTorrentLink('https://tracker.test/signed.torrent')
+    expect(source).toMatchObject({
+      sourceType: 'magnet',
+      uri: expect.stringContaining('xt=urn:btih:be96ccffc9d0c39130912cd9d1aeb1091cbedd00'),
+    })
+  })
+
   it('follows upstream redirects internally and returns only torrent bytes', async () => {
     const fetch = vi
       .fn()

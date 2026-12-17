@@ -427,7 +427,12 @@ describe('automatic fulfilment', () => {
       150,
       'https://tracker.test/next',
     )
-    const { deps, put, record } = torznabRequest([next, broken])
+    const { deps, put, record } = torznabRequest([
+      next,
+      broken,
+      release('The.Zone.of.Interest.2023.1080p.WEB-DL.x264.Missing', { seeders: 400, infoHash: null }),
+      { ...broken, id: 'duplicate-link', seeders: 175 },
+    ])
     const magnet = 'magnet:?xt=urn:btih:be96ccffc9d0c39130912cd9d1aeb1091cbedd00'
     const fetchSource = vi.fn(async (url: string) =>
       url === broken.downloadUrl
