@@ -134,6 +134,12 @@ Feature: Indexing
     Then the request schedules another search later, honouring the source's Retry-After when it gives one
     And a release whose files were refused is still passed over for the next one at once
 
+  @indexing/stalled-release-passed-over @unit
+  Scenario: A torrent that stalled is passed over for the next copy
+    Given a film, series, music or book request whose torrent download failed because the torrent stalled
+    When the request is fulfilled again
+    Then it takes another acceptable copy instead of choosing the stalled torrent again
+
   @indexing/file-index-serves-songs @api
   Scenario: An index added as a Torznab indexer serves songs as file downloads
     Given an index of songs, added on Indexers as a Torznab indexer, that lists each song once per format as a file to download

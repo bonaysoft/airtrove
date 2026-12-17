@@ -62,9 +62,13 @@ Every environment variable has a matching CLI flag (e.g. `SEED_RATIO` ↔ `--see
 | `PART_SIZE_BYTES` | `--part-size-bytes` | `8388608` (8 MiB) | Preferred part size requested when creating upload sessions. |
 | `PROGRESS_INTERVAL` | `--progress-interval` | `10s` | Minimum interval between `task.progress` updates. A task whose progress has not changed since its last update sends none. |
 | `PING_INTERVAL` | `--ping-interval` | `25s` | WebSocket `ping` keepalive interval. |
+| `TORRENT_METADATA_TIMEOUT` | `--torrent-metadata-timeout` | `1h` | Fail a torrent download that receives no metadata within this long. |
+| `TORRENT_STALL_TIMEOUT` | `--torrent-stall-timeout` | `6h` | Fail a torrent download that receives no new bytes for this long. |
 | `LOG_LEVEL` | `--log-level` | `info` | `debug`, `info`, `warn`, or `error`. Shared with `downloader join`. |
 
 The node is named after its host name, which `docker run --hostname` sets. When an instance refuses the node's session with `401` or `403`, the node drops that attachment and logs it; its other attachments keep running.
+
+Both torrent timeouts count from when the task starts or resumes on this node, so a restart or a pause starts them again, and only while the torrent downloads: storing its files never times out. A torrent that times out fails with an error that says `torrent stalled:` and which limit it hit, and Airtrove then takes another release for the request.
 
 When neither seeding limit is set, the agent does not seed. When one is set, seeding stops at that limit; when both are set, it stops at whichever is reached first. A flag overrides its environment variable. Files of a seeding torrent stay in `DOWNLOAD_DIR` until seeding stops, and are removed when the agent shuts down.
 
