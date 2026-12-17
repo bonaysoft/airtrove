@@ -130,11 +130,11 @@ async function searchIndexer(
   satisfied?: (items: IndexerSearchItem[]) => boolean,
 ) {
   const label = (item: IndexerSearchItem) => (item.indexer ? item : { ...item, indexer: row.description ?? row.kind })
-  const items = await deps.indexerGateways[row.kind].search(
-    row.config,
-    input,
-    satisfied ? (items) => satisfied(items.map(label)) : undefined,
-  )
+  const gateway = deps.indexerGateways[row.kind]
+  const items =
+    gateway.supportsBatches && satisfied
+      ? await gateway.search(row.config, input, (items) => satisfied(items.map(label)))
+      : await gateway.search(row.config, input)
   return items.map(label)
 }
 

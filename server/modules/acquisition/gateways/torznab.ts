@@ -7,6 +7,7 @@ const searchTimeoutMs = 120_000
 const API_KEY_PARAMS = ['apikey', 'jackett_apikey']
 
 export const torznabIndexerGateway: IndexerGateway = {
+  supportsBatches: true,
   skipsBroadFallback(config) {
     return routing.get(config.endpoint)?.enabled === true
   },

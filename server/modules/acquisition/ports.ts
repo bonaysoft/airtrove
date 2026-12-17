@@ -146,6 +146,7 @@ export interface IndexerSearchInput {
 export type ResolvedDownloadSource = Pick<CreateDownloadInput, 'uri' | 'sourceType'>
 
 export interface IndexerGateway {
+  supportsBatches?: boolean
   skipsBroadFallback?(config: ConnectorConfig): boolean
   search(
     config: ConnectorConfig,
