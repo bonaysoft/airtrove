@@ -26,6 +26,7 @@ const OWN_TABLES = [
   'fetched_subtitles',
   'subtitle_searches',
   'media_file_lyrics',
+  'media_item_artwork_checks',
   'book_annotations',
   'indexers',
   'indexer_checks',
