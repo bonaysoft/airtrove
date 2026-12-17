@@ -44,7 +44,8 @@ export async function videoSearchPlan(
     imdbId: imdbId ?? null,
     tmdbId: title.tmdbId,
   }
-  const input = (query: string): IndexerSearchInput => ({
+  const input = (query: string, intent: IndexerSearchInput['intent']): IndexerSearchInput => ({
+    intent,
     query,
     title: searchTitles[0],
     year: year ?? undefined,
@@ -57,7 +58,7 @@ export async function videoSearchPlan(
     return {
       summary,
       target: { kind: 'movie', subject },
-      inputs: searchTitles.map((name) => input(year ? `${name} ${year}` : name)),
+      inputs: searchTitles.map((name) => input(year ? `${name} ${year}` : name, { kind: 'movie', title: name })),
     }
   }
   const season = wanted.seasonNumber ?? 1
@@ -65,12 +66,22 @@ export async function videoSearchPlan(
   const episodeCount = wanted.episodeCount ?? (await seasonEpisodeCount(deps, source, title.tmdbId, season))
   const seasonToken = seasonSearchToken(season)
   const episodeQueries = episode
-    ? searchTitles.map((name) => `${name} ${seasonToken}E${String(episode).padStart(2, '0')}`)
+    ? searchTitles.map((name) =>
+        input(`${name} ${seasonToken}E${String(episode).padStart(2, '0')}`, {
+          kind: 'tv',
+          title: name,
+          season,
+          episode,
+        }),
+      )
     : []
   return {
     summary,
     target: { kind: 'tv', seasonNumber: season, episodeNumber: episode, episodeCount, subject },
-    inputs: [...episodeQueries, ...searchTitles.map((name) => `${name} ${seasonToken}`)].map(input),
+    inputs: [
+      ...episodeQueries,
+      ...searchTitles.map((name) => input(`${name} ${seasonToken}`, { kind: 'tv', title: name, season })),
+    ],
   }
 }
 

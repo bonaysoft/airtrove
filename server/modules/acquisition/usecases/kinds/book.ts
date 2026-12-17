@@ -65,8 +65,13 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
           mediaKind: 'book',
           target: { kind: 'book', bookFormat: 'audiobook', subject },
           inputs: [
-            ...[query, ...others].map((text) => ({ query: text, searchType: 'search' as const, categories: [3030] })),
-            { query: `${query} audiobook`, searchType: 'search' },
+            ...[query, ...others].map((text) => ({
+              query: text,
+              searchType: 'search' as const,
+              categories: [3030],
+              intent: { kind: 'audiobook' as const },
+            })),
+            { query: `${query} audiobook`, searchType: 'search', broadFallback: true },
           ],
           unreleased: false,
         }
@@ -80,8 +85,9 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
             query: text,
             searchType: 'booksearch' as const,
             categories: [7000, 7020],
+            intent: { kind: 'ebook' as const },
           })),
-          { query, searchType: 'booksearch' },
+          { query, searchType: 'booksearch', broadFallback: true },
         ],
         unreleased: false,
       }

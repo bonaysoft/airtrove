@@ -187,3 +187,71 @@ describe('Torznab file links [spec: indexing/http-release-keyed]', () => {
     )
   })
 })
+
+describe('routing-aware Torznab', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('preserves intent and suppresses broad retries [spec: indexing/intent]', async () => {
+    const config = { endpoint: 'https://routing.test/api', credentials: {}, options: {} }
+    const sent: Record<string, string>[] = []
+    vi.stubGlobal('fetch', async (url: URL) => {
+      sent.push(Object.fromEntries(url.searchParams))
+      return new Response(url.searchParams.get('t') === 'caps' ? '<caps><routing version="1"/></caps>' : '<rss/>')
+    })
+    for (const intent of [
+      { kind: 'movie', title: 'Film' },
+      { kind: 'tv', title: 'Series', season: 2, episode: 3 },
+      { kind: 'tv', title: 'Series', season: 2 },
+      { kind: 'album', artist: 'Artist', title: 'Record' },
+      { kind: 'song', artist: 'Artist', title: 'Song' },
+      { kind: 'ebook' },
+      { kind: 'audiobook' },
+      { kind: 'music' },
+      { kind: 'video' },
+    ] as const)
+      await torznabIndexerGateway.search(config, { query: 'query', intent })
+    await torznabIndexerGateway.search(config, { query: 'query', broadFallback: true })
+    expect(sent).toEqual([
+      { t: 'caps' },
+      { t: 'movie', q: 'Film' },
+      { t: 'tvsearch', q: 'Series', season: '2', ep: '3' },
+      { t: 'tvsearch', q: 'Series', season: '2' },
+      { t: 'music', artist: 'Artist', album: 'Record' },
+      { t: 'music', artist: 'Artist', track: 'Song' },
+      { t: 'book', q: 'query' },
+      { t: 'search', cat: '3030', q: 'query' },
+      { t: 'search', cat: '3000', q: 'query' },
+      { t: 'search', cat: '2000,5000', q: 'query' },
+    ])
+  })
+  it('preserves legacy queries when no routing is advertised [spec: indexing/intent]', async () => {
+    const config = { endpoint: 'https://legacy.test/api', credentials: {}, options: {} }
+    const sent: Record<string, string>[] = []
+    vi.stubGlobal('fetch', async (url: URL) => {
+      sent.push(Object.fromEntries(url.searchParams))
+      return new Response('<caps/>')
+    })
+    await torznabIndexerGateway.search(config, {
+      query: 'Title S01',
+      intent: { kind: 'tv', title: 'Title', season: 1 },
+    })
+    await torznabIndexerGateway.search(config, { query: 'Title', broadFallback: true })
+    expect(sent).toEqual([{ t: 'caps' }, { t: 'search', q: 'Title S01' }, { t: 'search', q: 'Title' }])
+  })
+  it('checks selection after each group and follows only sequential continuations [spec: indexing/batches]', async () => {
+    const config = { endpoint: 'https://batch.test/api', credentials: {}, options: {} }
+    const batches: string[] = []
+    vi.stubGlobal('fetch', async (url: URL) => {
+      if (url.searchParams.get('t') === 'caps') return new Response('<caps><routing version="1"/></caps>')
+      const batch = url.searchParams.get('batch')!
+      batches.push(batch)
+      return new Response(feed, { headers: { 'X-Next-Batch': batch === '2' ? '2' : String(Number(batch) + 1) } })
+    })
+    const input = { query: 'Film', intent: { kind: 'movie' as const, title: 'Film' } }
+    expect(await torznabIndexerGateway.search(config, input, (items) => items.length >= 4)).toHaveLength(4)
+    expect(batches).toEqual(['0', '1'])
+    await torznabIndexerGateway.search(config, input, () => true)
+    expect(batches).toEqual(['0', '1', '0'])
+    await torznabIndexerGateway.search(config, input, () => false)
+    expect(batches).toEqual(['0', '1', '0', '0', '1', '2'])
+  })
+})

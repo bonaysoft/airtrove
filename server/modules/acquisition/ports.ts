@@ -122,7 +122,15 @@ export interface ReleaseSearchesRepo {
   purgeExpired(now: number, limit: number): Promise<number>
 }
 
+export type SearchIntent =
+  | { kind: 'movie'; title: string }
+  | { kind: 'tv'; title: string; season?: number; episode?: number }
+  | { kind: 'album' | 'song'; artist?: string; title: string }
+  | { kind: 'ebook' | 'audiobook' | 'music' | 'video' }
+
 export interface IndexerSearchInput {
+  intent?: SearchIntent
+  broadFallback?: boolean
   query: string
   searchType?: 'search' | 'audiosearch' | 'booksearch'
   categories?: number[]
@@ -138,7 +146,11 @@ export interface IndexerSearchInput {
 export type ResolvedDownloadSource = Pick<CreateDownloadInput, 'uri' | 'sourceType'>
 
 export interface IndexerGateway {
-  search(config: ConnectorConfig, input: IndexerSearchInput): Promise<IndexerSearchItem[]>
+  search(
+    config: ConnectorConfig,
+    input: IndexerSearchInput,
+    satisfied?: (items: IndexerSearchItem[]) => boolean,
+  ): Promise<IndexerSearchItem[]>
   probe(config: ConnectorConfig): Promise<void>
   matchesDownloadUrl(config: ConnectorConfig, uri: string): boolean
   resolveDownloadSource(config: ConnectorConfig, uri: string): Promise<ResolvedDownloadSource | null>

@@ -8,7 +8,7 @@ import { analyzeIndexerRelease, getReleaseAvailabilityTier } from '@shared/relea
 import type { DownloadSearchTarget, IndexerSearchItem, Torrent, TorrentFull } from '@shared/types/acquisition'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { IndexerNotConfiguredError, IndexerSearchError } from '../ports'
+import { IndexerNotConfiguredError, IndexerSearchError, type SearchIntent } from '../ports'
 import { issueTorrentResourceRef } from '../usecases/download-resource-ref'
 import { searchIndexers } from '../usecases/indexers'
 import type { AcquisitionEnv } from './env'
@@ -97,7 +97,12 @@ export function registerTorrentRoutes(routes: Hono<AcquisitionEnv>) {
 async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torrentQuerySchema>, snapshotId?: string) {
   const userId = c.get('principal').userId
   const now = new Date()
-  const querySignature = JSON.stringify({ q: input.q, target: input.target })
+  const kind = input.mediaKey && (musicRequestTarget(input.mediaKey) ?? getMediaKeyLibraryKind(input.mediaKey))
+  const intent: SearchIntent =
+    kind === 'movie' || kind === 'tv' || kind === 'album' || kind === 'song'
+      ? { kind, title: input.q }
+      : { kind: input.target ?? ('video' as const) }
+  const querySignature = JSON.stringify({ q: input.q, target: input.target, kind: intent.kind })
   const snapshot = snapshotId ? await c.get('deps').releaseSearchesRepo.get(userId, snapshotId, now.getTime()) : null
   if (snapshotId && !snapshot) throw new ResourceNotFoundError('Torrent query snapshot not found or expired')
   if (snapshot && snapshot.querySignature !== querySignature)
@@ -112,9 +117,17 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
     : { mediaKind: 'video' as const, searchType: 'search' as const, categories: undefined }
   let results =
     snapshot?.releases.map((release) => release.item) ??
-    (await searchIndexers(c.get('deps'), mediaKind, { query: input.q, ...search }))
+    (await searchIndexers(c.get('deps'), mediaKind, {
+      query: input.q,
+      ...search,
+      intent,
+    }))
   if (!snapshot && input.target && results.length === 0) {
-    results = await searchIndexers(c.get('deps'), mediaKind, { query: input.q, searchType: search.searchType })
+    results = await searchIndexers(c.get('deps'), mediaKind, {
+      query: input.q,
+      searchType: search.searchType,
+      broadFallback: true,
+    })
   }
   const secret = c.env.downloadResourceRefSecret
   const principal = c.get('principal')

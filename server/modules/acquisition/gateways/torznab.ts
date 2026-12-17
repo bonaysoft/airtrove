@@ -7,8 +7,13 @@ const searchTimeoutMs = 120_000
 const API_KEY_PARAMS = ['apikey', 'jackett_apikey']
 
 export const torznabIndexerGateway: IndexerGateway = {
-  async search(config, input) {
-    return searchTorznab(config.endpoint, config.credentials.apiKey ?? '', input)
+  async search(config, input, satisfied) {
+    const key = config.credentials.apiKey ?? ''
+    if ((input.intent || input.broadFallback) && (await supportsRouting(config.endpoint, key))) {
+      if (input.broadFallback) return []
+      return routedSearch(apiUrl(config.endpoint, key), input, satisfied)
+    }
+    return searchTorznab(config.endpoint, key, input)
   },
 
   async probe(config) {
@@ -20,6 +25,7 @@ export const torznabIndexerGateway: IndexerGateway = {
     const error = /<error\b[^>]*description="([^"]*)"/i.exec(body)
     if (error) throw new Error(decodeXml(error[1] ?? 'Torznab error.'))
     if (!/<caps\b/i.test(body)) throw new Error('The endpoint did not answer like a Torznab indexer.')
+    remember(config.endpoint, body)
   },
 
   matchesDownloadUrl(config, uri) {
@@ -56,6 +62,76 @@ export async function searchTorznab(
   url.searchParams.set('t', type)
   url.searchParams.set('q', input.query)
   if (input.categories?.length) url.searchParams.set('cat', input.categories.join(','))
+  return (await requestFeed(url)).items
+}
+
+const routing = new Map<string, { enabled: boolean; until: number }>()
+function remember(endpoint: string, body: string) {
+  const enabled = /<routing\b[^>]*\bversion=["']1["']/i.test(body)
+  if (routing.size >= 128) routing.delete(routing.keys().next().value!)
+  routing.set(endpoint, { enabled, until: Date.now() + 300_000 })
+  return enabled
+}
+async function supportsRouting(endpoint: string, key: string) {
+  const known = routing.get(endpoint)
+  if (known && known.until > Date.now()) return known.enabled
+  const url = apiUrl(endpoint, key)
+  url.searchParams.set('t', 'caps')
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(probeTimeoutMs) })
+    if (!response.ok) throw new IndexerSearchError(`Torznab capabilities failed: ${response.status}`)
+    return remember(endpoint, await response.text())
+  } catch (error) {
+    throw new IndexerSearchError('Torznab capabilities request failed.', { cause: error })
+  }
+}
+
+async function routedSearch(url: URL, input: IndexerSearchInput, satisfied?: (items: IndexerSearchItem[]) => boolean) {
+  const intent = input.intent!
+  const params = url.searchParams
+  params.set('t', 'search')
+  params.set('q', input.query)
+  switch (intent.kind) {
+    case 'movie':
+    case 'tv':
+      params.set('t', intent.kind === 'movie' ? 'movie' : 'tvsearch')
+      params.set('q', intent.title)
+      if (intent.kind === 'tv' && intent.season !== undefined) {
+        params.set('season', String(intent.season))
+        if (intent.episode !== undefined) params.set('ep', String(intent.episode))
+      }
+      break
+    case 'album':
+    case 'song':
+      params.set('t', 'music')
+      params.delete('q')
+      if (intent.artist) params.set('artist', intent.artist)
+      params.set(intent.kind === 'album' ? 'album' : 'track', intent.title)
+      break
+    case 'ebook':
+      params.set('t', 'book')
+      break
+    case 'audiobook':
+      params.set('cat', '3030')
+      break
+    case 'video':
+      params.set('cat', '2000,5000')
+      break
+    case 'music':
+      params.set('cat', '3000')
+      break
+  }
+  const items: IndexerSearchItem[] = []
+  for (let batch = 0; ; batch++) {
+    if (satisfied) params.set('batch', String(batch))
+    const page = await requestFeed(new URL(url))
+    items.push(...page.items)
+    if (!satisfied || page.next !== String(batch + 1) || batch >= 10000 || (items.length && satisfied(items)))
+      return items
+  }
+}
+
+async function requestFeed(url: URL) {
   let response: Response
   try {
     response = await fetch(url, { signal: AbortSignal.timeout(searchTimeoutMs) })
@@ -66,7 +142,7 @@ export async function searchTorznab(
   const body = await response.text()
   const error = /<error\b[^>]*description="([^"]*)"/i.exec(body)
   if (error) throw new IndexerSearchError(`Torznab search failed: ${decodeXml(error[1] ?? '')}`)
-  return parseTorznabFeed(body)
+  return { items: parseTorznabFeed(body), next: response.headers.get('X-Next-Batch') }
 }
 
 export function parseTorznabFeed(xml: string): IndexerSearchItem[] {

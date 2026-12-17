@@ -122,30 +122,8 @@ export async function searchResourceReleasesInSteps(
     options.signal,
   )
   const primaryResults = scoreResourceResults(collected, input)
-  if (primaryResults.length > 0) return { items: primaryResults, stoppedEarly: false }
-
-  const fallback = getResourceSearchQueries(input, false).map((search) => ({
-    ...search,
-    mediaKey: input.mediaKey,
-    target: input.target,
-    kind: 'fallback' as const,
-  }))
-  const fallbackError = await runSearches(
-    fallback,
-    'fallback',
-    collected,
-    onProgress,
-    (items) => scoreResourceResults(items, input),
-    resourceSearchConcurrency,
-    options.signal,
-  )
-  const fallbackResults = scoreResourceResults(collected, input)
-
-  if (fallbackResults.length === 0 && collected.length === 0) {
-    const error = primaryError ?? fallbackError
-    if (error) throw error
-  }
-  return { items: fallbackResults, stoppedEarly: false }
+  if (!collected.length && primaryError) throw primaryError
+  return { items: primaryResults, stoppedEarly: false }
 }
 
 async function runSearches(

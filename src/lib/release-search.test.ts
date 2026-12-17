@@ -1,7 +1,11 @@
 import type { TorrentFull } from '@shared/types/acquisition'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { searchIndexerOnce } from '@/lib/api'
-import { automaticReleaseResultLimit, searchMediaReleasesInSteps } from './release-search'
+import {
+  automaticReleaseResultLimit,
+  searchMediaReleasesInSteps,
+  searchResourceReleasesInSteps,
+} from './release-search'
 
 vi.mock('@/lib/api', () => ({
   searchIndexerOnce: vi.fn(),
@@ -189,3 +193,12 @@ const testQuality: TorrentFull['quality'] = {
   tier: 'good',
   warnings: [],
 }
+
+it('does not repeat the same empty song query after server fallback [spec: indexing/intent]', async () => {
+  vi.mocked(searchIndexerOnce).mockResolvedValue({ results: [] })
+  expect(await searchResourceReleasesInSteps({ target: 'music', query: 'Airbag' }, () => undefined)).toEqual({
+    items: [],
+    stoppedEarly: false,
+  })
+  expect(searchIndexerOnce).toHaveBeenCalledTimes(1)
+})

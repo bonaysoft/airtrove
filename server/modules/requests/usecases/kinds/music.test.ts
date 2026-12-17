@@ -299,8 +299,13 @@ describe('music kind', () => {
         },
       },
       inputs: [
-        { query: 'Radiohead OK Computer', searchType: 'audiosearch', categories: [3000, 3040] },
-        { query: 'Radiohead OK Computer', searchType: 'audiosearch' },
+        {
+          query: 'Radiohead OK Computer',
+          searchType: 'audiosearch',
+          intent: { kind: 'album', artist: 'Radiohead', title: 'OK Computer' },
+          categories: [3000, 3040],
+        },
+        { query: 'Radiohead OK Computer', searchType: 'audiosearch', broadFallback: true },
       ],
     })
     expect(music.library.itemKey(ALBUM_KEY)).toMatchObject({ type: 'MusicAlbum', externalId: `mb-${GROUP}` })
@@ -357,8 +362,13 @@ describe('song search [spec: music/get/song-from-indexers]', () => {
         },
       },
       inputs: [
-        { query: 'Radiohead 偏執狂安卓', searchType: 'audiosearch', categories: [3000, 3040] },
-        { query: 'Radiohead 偏執狂安卓', searchType: 'audiosearch' },
+        {
+          query: 'Radiohead 偏執狂安卓',
+          searchType: 'audiosearch',
+          intent: { kind: 'song', artist: 'Radiohead', title: '偏執狂安卓' },
+          categories: [3000, 3040],
+        },
+        { query: 'Radiohead 偏執狂安卓', searchType: 'audiosearch', broadFallback: true },
       ],
       unreleased: false,
       fileAs: { mediaKey: ALBUM_KEY, songKey: SONG },

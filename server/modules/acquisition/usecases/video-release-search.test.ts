@@ -54,6 +54,10 @@ describe('the search for a film or an episode', () => {
         tmdbId: 467244,
       },
     })
+    expect(plan.inputs.map((input) => input.intent)).toEqual([
+      { kind: 'movie', title: 'The Zone of Interest' },
+      { kind: 'movie', title: '利益区域' },
+    ])
     expect(plan.summary.title).toBe('利益区域')
   })
 
@@ -73,6 +77,10 @@ describe('the search for a film or an episode', () => {
       { seasonNumber: 2, episodeNumber: 3 },
     )
     expect(plan.inputs.map((input) => input.query)).toEqual(['The Zone of Interest S02E03', 'The Zone of Interest S02'])
+    expect(plan.inputs.map((input) => input.intent)).toEqual([
+      { kind: 'tv', title: 'The Zone of Interest', season: 2, episode: 3 },
+      { kind: 'tv', title: 'The Zone of Interest', season: 2 },
+    ])
     expect(plan.target).toMatchObject({ kind: 'tv', seasonNumber: 2, episodeNumber: 3, episodeCount: 8 })
   })
 })

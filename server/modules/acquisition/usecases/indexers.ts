@@ -123,9 +123,19 @@ async function searchEnabledIndexers(
   throw new Error('Indexer search failed.')
 }
 
-async function searchIndexer(deps: Deps, row: IndexerRecord, input: IndexerSearchInput) {
-  const items = await deps.indexerGateways[row.kind].search(row.config, input)
-  return items.map((item) => (item.indexer ? item : { ...item, indexer: row.description ?? row.kind }))
+async function searchIndexer(
+  deps: Deps,
+  row: IndexerRecord,
+  input: IndexerSearchInput,
+  satisfied?: (items: IndexerSearchItem[]) => boolean,
+) {
+  const label = (item: IndexerSearchItem) => (item.indexer ? item : { ...item, indexer: row.description ?? row.kind })
+  const items = await deps.indexerGateways[row.kind].search(
+    row.config,
+    input,
+    satisfied ? (items) => satisfied(items.map(label)) : undefined,
+  )
+  return items.map(label)
 }
 
 export async function checkIndexerHealth(deps: Deps, id: string): Promise<IndexerHealth | null> {
@@ -236,7 +246,7 @@ export async function searchIndexersInPriority<T>(
     for (const input of inputs) {
       const started = Date.now()
       try {
-        const items = await searchIndexer(deps, row, input)
+        const items = await searchIndexer(deps, row, input, (items) => choose([...found, ...items]) !== null)
         answered = true
         found.push(...items)
         await deps.indexerChecksRepo?.add({

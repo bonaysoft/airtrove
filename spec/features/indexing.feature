@@ -142,3 +142,16 @@ Feature: Indexing
     When the release is downloaded on a download node or to a device
     Then the file is asked for with the indexer's key, as a torrent file from it is
     And the key is not in the release search's results
+
+  @indexing/intent @unit
+  Scenario: Send the requested release kind to a capable indexer
+    Given a film, episode, season, album, song, ebook or audiobook request
+    When the search reaches a Torznab indexer
+    Then a capable service receives the specific kind without an equivalent broad retry
+    And other indexers retain their compatible search format
+
+  @indexing/batches @unit
+  Scenario: Search further only while a suitable release is missing
+    Given an indexer offering batches of sources
+    When rules choose a suitable release
+    Then later batches are skipped and otherwise the search continues

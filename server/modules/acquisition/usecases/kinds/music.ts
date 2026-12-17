@@ -96,10 +96,15 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
         inputs: [
           ...[query, ...others].map((text) => ({
             query: text,
+            intent: {
+              kind: 'album' as const,
+              artist: text === query ? (album.artist ?? undefined) : undefined,
+              title: text === query ? album.title : text,
+            },
             searchType: 'audiosearch' as const,
             categories: [3000, 3040],
           })),
-          { query, searchType: 'audiosearch' },
+          { query, searchType: 'audiosearch', broadFallback: true },
         ],
         unreleased: false,
       }
@@ -126,8 +131,13 @@ export function songSearchPlan(song: WantedSong): SearchPlan | null {
       },
     },
     inputs: [
-      { query, searchType: 'audiosearch', categories: [3000, 3040] },
-      { query, searchType: 'audiosearch' },
+      {
+        query,
+        searchType: 'audiosearch',
+        categories: [3000, 3040],
+        intent: { kind: 'song', artist: song.artists[0], title: song.title },
+      },
+      { query, searchType: 'audiosearch', broadFallback: true },
     ],
     unreleased: false,
     fileAs: { mediaKey: song.albumKey, songKey: song.songKey },
