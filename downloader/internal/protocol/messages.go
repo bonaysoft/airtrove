@@ -129,8 +129,9 @@ type TaskProgress struct {
 	DownloadedBytes      int64  `json:"downloadedBytes,omitempty"`
 	StorageUploadedBytes int64  `json:"storageUploadedBytes,omitempty"`
 	TotalBytes           int64  `json:"totalBytes,omitempty"`
-	DownloadBps          int64  `json:"downloadBps,omitempty"`
-	StorageUploadBps     int64  `json:"storageUploadBps,omitempty"`
+	// [spec: downloads/tasks/zero-speed-stored]
+	DownloadBps      int64 `json:"downloadBps"`
+	StorageUploadBps int64 `json:"storageUploadBps"`
 }
 
 type TaskFailed struct {
