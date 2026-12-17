@@ -237,7 +237,7 @@ export interface ReleasePick {
 }
 
 export interface JudgeOptions {
-  downloadable?: boolean
+  downloadable?: boolean | ((release: IndexerSearchItem) => boolean)
 }
 
 export function pickRelease(
@@ -311,7 +311,8 @@ export function judgeRelease(
     grade,
     browserPlayable,
   })
-  if (!options.downloadable && !releaseMagnet(release) && !releaseHttpLink(release) && !release.resourceRef)
+  const downloadable = typeof options.downloadable === 'function' ? options.downloadable(release) : options.downloadable
+  if (!downloadable && !releaseMagnet(release) && !releaseHttpLink(release) && !release.resourceRef)
     return verdict('no-magnet', null)
   if (target.kind === 'music') {
     const format = musicFormat(release.title)
