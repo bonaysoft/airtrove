@@ -539,7 +539,12 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
           : plan.unreleased
             ? 'not-released'
             : 'no-release'
-        const detail = message === 'no-release' ? summarizeRejections(rules, plan.target, outcome.releases) : null
+        const detail =
+          message === 'no-release'
+            ? summarizeRejections(rules, plan.target, outcome.releases, {
+                downloadable: (release) => torrentDownloadUrl(release) !== null,
+              })
+            : null
         return run.settle({ kind: 'waiting', message }, now + run.interval, detail)
       }
       const download = await run.start(found, `${now}`)

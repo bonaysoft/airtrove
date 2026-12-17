@@ -486,7 +486,7 @@ describe('automatic fulfilment', () => {
     told.mockRestore()
   })
 
-  it('a search whose releases all fail the rules records how many it found and why', async () => {
+  it('a search whose releases all fail the rules records how many it found and why [spec: requests/waiting-says-why]', async () => {
     const { deps, put, record } = createDeps({
       releases: {
         'The Zone of Interest 2023': [
@@ -502,6 +502,26 @@ describe('automatic fulfilment', () => {
     expect((await record('request-1'))?.fulfilmentDetail).toEqual({
       found: 3,
       rejections: ['too-few-seeders', 'excluded-word'],
+    })
+  })
+
+  it('a release fetched through its torrent file link is turned down for the rule it fails [spec: requests/waiting-says-why]', async () => {
+    const torrentLink = { infoHash: null, downloadUrl: 'https://indexer.test/download/1.torrent' }
+    const { deps, put, record } = createDeps({
+      releases: {
+        'The Zone of Interest 2023': [
+          release('The.Zone.of.Interest.2023.1080p.WEB-DL', { ...torrentLink, seeders: 0 }),
+          release('The.Zone.of.Interest.2023.720p.WEB-DL', { ...torrentLink, seeders: 1 }),
+          release('The.Zone.of.Interest.2023.1080p.BluRay', { infoHash: null }),
+        ],
+      },
+    })
+    await put(requestRecord())
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'waiting', message: 'no-release' })
+    expect((await record('request-1'))?.fulfilmentDetail).toEqual({
+      found: 3,
+      rejections: ['too-few-seeders', 'no-magnet'],
     })
   })
 
@@ -539,7 +559,7 @@ describe('automatic fulfilment', () => {
     await none.put(requestRecord())
     expect(await fulfilRequest(none.deps, env, 'request-1')).toEqual({ kind: 'failed', message: 'no-indexer' })
 
-    const future = createDeps()
+    const future = createDeps({ releases: { 'Avengers: Doomsday 2027': [release('Avengers.Doomsday.2027.CAM')] } })
     await future.put(requestRecord())
     ;(future.deps.itemCards as ReturnType<typeof memoryItemCards>).put({
       kind: 'movie',
@@ -548,6 +568,7 @@ describe('automatic fulfilment', () => {
       releaseYear: '2027',
     })
     expect(await fulfilRequest(future.deps, env, 'request-1')).toEqual({ kind: 'waiting', message: 'not-released' })
+    expect((await future.record('request-1'))?.fulfilmentDetail).toBeNull()
 
     const offline = createDeps({
       releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264')] },
