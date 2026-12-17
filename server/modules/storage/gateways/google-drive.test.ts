@@ -100,6 +100,12 @@ describe('Google Drive storage gateway', () => {
       }
       if (url.startsWith('https://www.googleapis.com/drive/v3/files?') && init?.method === undefined) {
         const query = new URL(url).searchParams.get('q')
+        if (
+          query ===
+          "name = 'video.mp4' and 'folder_new_dl-1' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false"
+        ) {
+          return Response.json({ files: [] })
+        }
         expect(query).toBe(
           "name = 'dl-1' and 'folder_abc' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
         )
@@ -167,6 +173,98 @@ describe('Google Drive storage gateway', () => {
     expect(completed.etag).toBe('gd-file-id-99')
   })
 
+  it('replaces a file at its archived path and keeps it readable during an upload [spec: storages/rearchive-replaces-file]', async () => {
+    const folder = { id: 'movie-folder', name: 'Sintel (2010)', mimeType: 'application/vnd.google-apps.folder' }
+    const name = 'Sintel (2010).mp4'
+    const objectKey = `${folder.name}/${name}`
+    const files = new Map<string, string>()
+    const sessions = new Map<string, string>()
+    let uploadCount = 0
+    const fetchDrive: typeof fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/token') return Response.json({ access_token: 'token' })
+      if (url.pathname === '/drive/v3/files') {
+        const query = url.searchParams.get('q')
+        if (query?.includes("'folder_abc' in parents")) return Response.json({ files: [folder] })
+        expect(query).toContain("'movie-folder' in parents")
+        if (query?.startsWith('name =') && !url.searchParams.has('pageToken')) {
+          return Response.json({ files: [], nextPageToken: 'next' })
+        }
+        return Response.json({
+          files: Array.from(files, ([id, content]) => ({
+            id,
+            name,
+            mimeType: 'video/mp4',
+            size: String(content.length),
+          })),
+        })
+      }
+      if (url.searchParams.get('uploadType') === 'resumable') {
+        uploadCount += 1
+        const session = `https://www.googleapis.com/session/${uploadCount}`
+        const id =
+          init?.method === 'PATCH' ? url.pathname.slice('/upload/drive/v3/files/'.length) : `file-${uploadCount}`
+        if (init?.method === 'PATCH') expect(JSON.parse(String(init.body))).toEqual({})
+        sessions.set(session, id)
+        return new Response(null, { headers: { Location: session } })
+      }
+      const id = sessions.get(url.href)
+      if (id && init?.method === 'PUT') {
+        if (init.body === 'bad') return new Response(null, { status: 503 })
+        files.set(id, String(init.body))
+        return Response.json({ id })
+      }
+      if (id && init?.method === 'DELETE') {
+        sessions.delete(url.href)
+        return new Response(null, { status: 204 })
+      }
+      return new Response(null, { status: 404 })
+    }
+    const gateway = createGoogleDriveStorageGateway(fetchDrive)
+    async function beginUpload() {
+      return gateway.createMultipartUpload(baseConfig, {
+        objectKey,
+        fileName: name,
+        totalBytes: 3,
+        partSizeBytes: 3,
+        contentType: 'video/mp4',
+      })
+    }
+    async function put(providerUploadId: string, content: string) {
+      const grant = await gateway.presignUploadPart(baseConfig, {
+        objectKey,
+        providerUploadId,
+        partNumber: 1,
+        partSizeBytes: 3,
+        totalBytes: 3,
+        expiresInSeconds: 900,
+      })
+      return fetchDrive(grant.url, { method: grant.method, headers: grant.headers, body: content })
+    }
+    async function archive(content: string) {
+      const { providerUploadId } = await beginUpload()
+      const response = await put(providerUploadId, content)
+      const { id } = (await response.json()) as { id: string }
+      await gateway.completeMultipartUpload(baseConfig, {
+        objectKey,
+        providerUploadId,
+        parts: [{ partNumber: 1, etag: id }],
+      })
+    }
+
+    await archive('old')
+    await archive('new')
+    const listing = await gateway.listFiles(baseConfig, { path: '', cursor: null })
+    expect(listing.files.filter((file) => file.key === objectKey).map((file) => file.objectId)).toEqual(['file-1'])
+    expect(files.get('file-1')).toBe('new')
+
+    const interrupted = await beginUpload()
+    expect((await put(interrupted.providerUploadId, 'bad')).status).toBe(503)
+    expect(files.get('file-1')).toBe('new')
+    await gateway.abortMultipartUpload(baseConfig, { objectKey, providerUploadId: interrupted.providerUploadId })
+    expect(files.get('file-1')).toBe('new')
+  })
+
   it('throws when required OAuth credentials are missing', async () => {
     const gateway = createGoogleDriveStorageGateway(vi.fn() as typeof fetch)
     await expect(gateway.probe({ ...baseConfig, credentials: { clientId: 'only-id' } })).rejects.toThrow('refreshToken')
@@ -219,6 +317,9 @@ describe('Google Drive storage gateway', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input)
         if (url.includes('/token')) return new Response(JSON.stringify({ access_token: 'tok' }), { status: 200 })
+        if (url.includes('/drive/v3/files?') && new URL(url).searchParams.has('q')) {
+          return Response.json({ files: [] })
+        }
         return new Response('err', { status: 500 })
       }) as typeof fetch,
     )
@@ -235,6 +336,9 @@ describe('Google Drive storage gateway', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input)
         if (url.includes('/token')) return new Response(JSON.stringify({ access_token: 'tok' }), { status: 200 })
+        if (url.includes('/drive/v3/files?') && new URL(url).searchParams.has('q')) {
+          return Response.json({ files: [] })
+        }
         return new Response(null, { status: 200 })
       }) as typeof fetch,
     )

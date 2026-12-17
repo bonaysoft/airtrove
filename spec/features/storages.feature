@@ -44,6 +44,13 @@ Feature: Storages
     When the node stores the files
     Then it uploads them to the storage directly, in parts for a large file, and the download completes once the storage has them
 
+  @storages/rearchive-replaces-file @unit
+  Scenario: Archiving again replaces the file at the same path
+    Given an archived film or episode in storage
+    When a new download is archived to the same path
+    Then that path holds one file with the new content
+    And an interrupted upload leaves the previous content available
+
   @storages/zpan-quota @unit
   Scenario: A ZPan storage reports its total and used space
     Given a ZPan storage authorized to read its quota

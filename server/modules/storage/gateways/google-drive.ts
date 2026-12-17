@@ -99,25 +99,25 @@ export function createGoogleDriveStorageGateway(
       const base = apiBaseUrl(config)
       const key = trimPath(input.objectKey)
       const name = baseName(key)
-      const folder = await new DriveFiles(fetchImpl, base, accessToken).ensureFolder(
-        targetFolderId(config),
-        parentPath(key, name),
-      )
-      const metadata: Record<string, unknown> = {
-        name,
-        ...(folder.id !== 'root' ? { parents: [folder.id] } : {}),
-      }
+      const drive = new DriveFiles(fetchImpl, base, accessToken)
+      const folder = await drive.ensureFolder(targetFolderId(config), parentPath(key, name))
+      const existing = await drive.findFile(folder.id, name)
+      const resource = existing ? `files/${encodeURIComponent(existing.id)}` : 'files'
+      const metadata = existing ? {} : { name, ...(folder.id !== 'root' ? { parents: [folder.id] } : {}) }
 
-      const response = await fetchImpl(`${base}/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json; charset=UTF-8',
-          'X-Upload-Content-Type': input.contentType || 'application/octet-stream',
-          'X-Upload-Content-Length': String(input.totalBytes),
+      const response = await fetchImpl(
+        `${base}/upload/drive/v3/${resource}?uploadType=resumable&supportsAllDrives=true`,
+        {
+          method: existing ? 'PATCH' : 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json; charset=UTF-8',
+            'X-Upload-Content-Type': input.contentType || 'application/octet-stream',
+            'X-Upload-Content-Length': String(input.totalBytes),
+          },
+          body: JSON.stringify(metadata),
         },
-        body: JSON.stringify(metadata),
-      })
+      )
       if (!response.ok) {
         throw new GoogleDriveStorageError(
           `Google Drive initiate resumable upload failed with HTTP ${response.status}.`,
@@ -247,11 +247,7 @@ export function createGoogleDriveStorageGateway(
       const key = trimPath(input.objectKey)
       const name = baseName(key)
       const folder = await drive.resolveFolder(targetFolderId(config), parentPath(key, name))
-      const result = await drive.list(
-        `name = '${escapeQueryValue(name)}' and '${folder.id}' in parents and mimeType != '${FOLDER_MIME_TYPE}' and trashed = false`,
-        null,
-      )
-      const file = result.files[0]
+      const file = await drive.findFile(folder.id, name)
       if (!file) throw new GoogleDriveStorageError(`Google Drive file not found: ${key}`, 404)
       return {
         url: `${base}/drive/v3/files/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`,
@@ -353,11 +349,14 @@ class DriveFiles {
   }
 
   async findFile(folderId: string, name: string): Promise<DriveFile | null> {
-    const result = await this.list(
-      `name = '${escapeQueryValue(name)}' and '${folderId}' in parents and mimeType != '${FOLDER_MIME_TYPE}' and trashed = false`,
-      null,
-    )
-    return result.files[0] ?? null
+    const query = `name = '${escapeQueryValue(name)}' and '${escapeQueryValue(folderId)}' in parents and mimeType != '${FOLDER_MIME_TYPE}' and trashed = false`
+    let page: string | null = null
+    do {
+      const result = await this.list(query, page)
+      if (result.files[0]) return result.files[0]
+      page = result.nextPageToken
+    } while (page)
+    return null
   }
 
   async ensureFolder(rootId: string, path: string): Promise<{ id: string }> {
