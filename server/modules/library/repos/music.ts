@@ -7,7 +7,6 @@ import { alias } from 'drizzle-orm/sqlite-core'
 import type { AlignedTrackItem } from '../domain/album-edition'
 import { PROVIDERS } from '../domain/item-keys'
 import type { AlbumTrack } from '../domain/music-file'
-import { musicGenres, musicGenreTags } from '../domain/music-genres'
 import type { FileMediaInfo, MusicLibraryAlbumRecord, MusicLibraryRepo, MusicLibraryTrackRow } from '../ports'
 import { chunks, type Db, externalIdOf, itemsByExternalIds, liveItem } from './jf'
 import { artworkWrites } from './music-artwork'
@@ -61,7 +60,7 @@ async function albums(db: Db, ids: readonly string[]): Promise<Map<string, Music
         artistImageUrl: artistDetails?.posterPath ?? null,
         releaseYear: album.year === null ? null : String(album.year),
         coverUrl: details.posterPath ?? null,
-        genres: musicGenres(details.genres ?? []),
+        genres: details.genres ?? [],
         tracks: tracks
           .filter((track) => track.parentId === album.id && track.trackNumber !== null)
           .map(
@@ -105,9 +104,9 @@ function heldTrack(filter: SQL | undefined) {
   )
 }
 
-function albumGenreIs(genre: string | undefined) {
-  return genre
-    ? sql`exists (select 1 from json_each(${albumItem.details}, '$.genres') where lower(trim(json_each.value)) in (select value from json_each(${JSON.stringify(musicGenreTags(genre))})))`
+function albumGenreIs(tags: readonly string[] | undefined) {
+  return tags
+    ? sql`exists (select 1 from json_each(${albumItem.details}, '$.genres') where json_each.value in ${idList(tags)})`
     : undefined
 }
 
@@ -244,7 +243,7 @@ export function createMusicLibraryRepo(db: Db): MusicLibraryRepo {
     },
 
     async pageTracks(input) {
-      const filter = and(albumGenreIs(input.genre), songsIn(input.songKeys))
+      const filter = and(albumGenreIs(input.genreTags), songsIn(input.songKeys))
       const [rows, [{ total } = { total: 0 }]] = await Promise.all([
         trackFiles(db, filter, input),
         heldFrom(db).where(heldTrack(filter)),
@@ -253,7 +252,7 @@ export function createMusicLibraryRepo(db: Db): MusicLibraryRepo {
     },
 
     async pageAlbums(input) {
-      const where = heldTrack(albumGenreIs(input.genre))
+      const where = heldTrack(albumGenreIs(input.genreTags))
       const [page, [{ total } = { total: 0 }]] = await Promise.all([
         db
           .select({ id: albumItem.id })
@@ -312,9 +311,7 @@ export function createMusicLibraryRepo(db: Db): MusicLibraryRepo {
       const rows = await db.all<{ genre: unknown }>(
         sql`select distinct "genre"."value" as "genre" from ${jfMediaItems}, json_each(${jfMediaItems.details}, '$.genres') as "genre" where ${jfMediaItems.id} in (${held})`,
       )
-      return musicGenres(
-        rows.map((row) => row.genre).filter((genre): genre is string => typeof genre === 'string'),
-      ).sort((a, b) => a.localeCompare(b))
+      return rows.map((row) => row.genre).filter((genre): genre is string => typeof genre === 'string')
     },
 
     async recordArtwork(item, result, now, nextCheckAt) {

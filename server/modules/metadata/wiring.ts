@@ -7,6 +7,7 @@ import { createAirMetaFilmIds } from './gateways/airmeta-film-ids'
 import { createAirMetaRecordingLyrics } from './gateways/airmeta-lyrics'
 import { createAirMetaMusicCharts } from './gateways/airmeta-music-charts'
 import { createAirMetaMusicDetail } from './gateways/airmeta-music-detail'
+import { createAirMetaMusicGenres } from './gateways/airmeta-music-genres'
 import { createAirMetaMusicIds } from './gateways/airmeta-music-ids'
 import {
   createAirMetaMultiSearch,
@@ -66,6 +67,7 @@ export function createMetadata(
     composedMultiSearch: createAirMetaMultiSearch(transport.origin, transport.fetch),
     musicSearchBatch: createAirMetaMusicAlbumBatch(metadataCloud),
     musicDetail: music,
+    musicGenreGraph: createAirMetaMusicGenres(transport),
     checkMusicArtwork: createAirMetaArtworkCheck(transport),
     artistAlbums: createAirMetaArtistAlbums(transport.origin, transport.fetch),
     musicCharts: charts.deezer,

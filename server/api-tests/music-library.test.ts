@@ -7,7 +7,7 @@ import { heldAlbumKeys, PROVIDERS, refreshLibraryMetadata } from '@server/module
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { LibraryAlbum, LibraryAlbumDetails, LibraryArtist, LibraryTrack } from '@shared/types/library'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { albumAnswer, artistAnswer, identity, mb, songAnswer } from './airmeta-answers'
+import { albumAnswer, artistAnswer, genreAnswer, identity, mb, songAnswer } from './airmeta-answers'
 import { fileObject } from './library-fixtures'
 import { connectNode } from './node-session'
 import { describeRequests } from './request-rows'
@@ -124,6 +124,7 @@ function stubUpstreams() {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init)
     const url = new URL(request.url)
+    if (url.pathname === '/api/music/genres') return genreAnswer()
     if (url.pathname === `/api/music/albums/${ALBUM_ID}`) {
       musicbrainzRequests.push(url.pathname)
       return Response.json(composedAlbum)

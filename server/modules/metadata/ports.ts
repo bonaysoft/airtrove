@@ -540,7 +540,10 @@ export interface SubtitleSourceCredentials {
   password?: string
 }
 
+export type MusicGenreGraph = ReadonlyMap<string, readonly string[]>
+
 export interface Metadata {
+  musicGenreGraph(): Promise<MusicGenreGraph>
   mediaSourcesRepo: MediaSourcesRepo
   metadataSettingsRepo: MetadataSettingsRepo
   subtitleSettingsRepo: SubtitleSettingsRepo

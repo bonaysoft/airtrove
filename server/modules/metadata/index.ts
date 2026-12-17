@@ -7,6 +7,7 @@ export {
 } from './domain/calendar'
 export { patchStringMap } from './domain/connection-patch'
 export { creditNames } from './domain/credit-names'
+export { resetMusicGenreGraphs } from './gateways/airmeta-music-genres'
 export { resetMetadataCloudListings } from './gateways/metadata-cloud'
 export { metadataRoutes } from './http/sources'
 export {

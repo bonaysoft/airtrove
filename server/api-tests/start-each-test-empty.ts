@@ -1,6 +1,11 @@
 import { applyD1Migrations, env, reset } from 'cloudflare:test'
 import { resetLiveEventThrottle } from '@server/modules/acquisition'
-import { resetMetadataCloudListings, resetTmdbGenreLists, resetTmdbTitleCoreMemo } from '@server/modules/metadata'
+import {
+  resetMetadataCloudListings,
+  resetMusicGenreGraphs,
+  resetTmdbGenreLists,
+  resetTmdbTitleCoreMemo,
+} from '@server/modules/metadata'
 import { beforeAll, beforeEach } from 'vitest'
 
 let migratedTables: string[] = []
@@ -20,6 +25,7 @@ async function deleteRowsAndIsolateCaches() {
     ...migratedTables.map((table) => env.DB.prepare(`DELETE FROM "${table}"`)),
   ])
   resetMetadataCloudListings()
+  resetMusicGenreGraphs()
   resetTmdbGenreLists()
   resetTmdbTitleCoreMemo()
   resetLiveEventThrottle()

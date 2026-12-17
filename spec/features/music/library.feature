@@ -5,10 +5,17 @@ Feature: Music library
 
   @music/library/genre-groups @unit
   Scenario: Music styles roll up to browsing genres while C-Pop stays distinct
-    Given albums with regional styles, fusion genres and unfamiliar tags
+    Given AirMeta links the styles on held albums to their parents and fusion genres
     When a member browses the library by genre
     Then C-Pop stays separate from Pop and fusion albums appear under both parents
-    And each genre is listed once and unfamiliar tags remain available
+    And each genre is listed once and styles outside the browsing genres appear under Other
+
+  @music/library/genre-refresh @unit
+  Scenario: New genre relationships apply to existing albums without a rescan
+    Given a member has browsed their music library
+    When AirMeta updates a style’s parents
+    Then the next successful refresh moves that style to its new browsing genres
+    And a failed refresh keeps the previous relationships available
 
   @music/library/browse @web
   Scenario: Music → Library browses the drive by album, artist and song

@@ -188,6 +188,64 @@
         }
       }
     },
+    "/api/music/genres": {
+      "get": {
+        "operationId": "getMusicGenres",
+        "tags": [
+          "Music"
+        ],
+        "summary": "Read the complete MusicBrainz genre graph",
+        "description": "The graph is one snapshot. Genre names link its nodes. Direct subgenre and fusion links remain separate. Ancestors follow both and exclude influences. Use If-None-Match to reuse an unchanged snapshot.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          },
+          {
+            "$ref": "#/components/parameters/InstanceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The composed answer.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Cache": {
+                "$ref": "#/components/headers/XCache"
+              },
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MusicGenres"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The If-None-Match tag still matches the answer.",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
     "/api/music/charts/{chartId}": {
       "get": {
         "operationId": "getMusicChart",
@@ -3447,6 +3505,63 @@
           "status",
           "detail",
           "instance"
+        ]
+      },
+      "MusicGenres": {
+        "type": "object",
+        "properties": {
+          "genres": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MusicGenre"
+            },
+            "description": "All genres in the MusicBrainz graph, ordered by name."
+          }
+        },
+        "required": [
+          "genres"
+        ]
+      },
+      "MusicGenre": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The MusicBrainz genre ID.",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "The MusicBrainz genre name."
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Direct parents by name, from subgenre relationships."
+          },
+          "fusionOf": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Direct fusion sources by name."
+          },
+          "ancestors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All direct and indirect parent and fusion names, once each, excluding this genre."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "parents",
+          "fusionOf",
+          "ancestors"
         ]
       },
       "Name": {

@@ -265,13 +265,13 @@ export interface MusicLibraryRepo {
   getFile(id: string): Promise<MusicLibraryTrackRow | null>
   listTracks(albumKey?: string, songKey?: string): Promise<MusicLibraryTrackRow[]>
   pageTracks(input: {
-    genre?: string
+    genreTags?: readonly string[]
     songKeys?: readonly string[]
     limit: number
     offset: number
   }): Promise<{ rows: MusicLibraryTrackRow[]; total: number }>
   pageAlbums(input: {
-    genre?: string
+    genreTags?: readonly string[]
     sort: MusicLibraryAlbumSort
     limit: number
     offset: number

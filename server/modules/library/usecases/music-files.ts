@@ -8,6 +8,7 @@ import type {
   LibraryTrack,
   MusicLibraryAlbumSort,
 } from '@shared/types/library'
+import { createGenreGroups } from '../domain/music-genres'
 import type { MusicLibraryAlbumRecord, MusicLibraryTrackRow } from '../ports'
 import type { LibraryDeps } from './deps'
 
@@ -16,7 +17,7 @@ export interface MusicLibraryLinks {
 }
 
 export async function listLibraryAlbums(deps: LibraryDeps): Promise<LibraryAlbum[]> {
-  return groupAlbums(await deps.musicLibraryRepo.listTracks())
+  return libraryAlbums(deps, await deps.musicLibraryRepo.listTracks())
 }
 
 export async function heldAlbumKeys(deps: LibraryDeps, albumKeys: readonly string[]): Promise<Set<string>> {
@@ -28,11 +29,14 @@ export async function pageLibraryAlbums(
   deps: LibraryDeps,
   input: { genre?: string; sort: MusicLibraryAlbumSort; page: PageQuery },
 ): Promise<{ items: LibraryAlbum[]; total: number; genres: string[] }> {
-  const [{ rows, total }, genres] = await Promise.all([
-    deps.musicLibraryRepo.pageAlbums({ genre: input.genre, sort: input.sort, ...pageWindow(input.page) }),
-    deps.musicLibraryRepo.albumGenres(),
-  ])
-  return { items: groupAlbums(rows), total, genres }
+  const [tags, graph] = await Promise.all([deps.musicLibraryRepo.albumGenres(), deps.musicGenreGraph()])
+  const { group, matchingTags } = createGenreGroups(graph)
+  const { rows, total } = await deps.musicLibraryRepo.pageAlbums({
+    genreTags: input.genre ? matchingTags(tags, input.genre) : undefined,
+    sort: input.sort,
+    ...pageWindow(input.page),
+  })
+  return { items: groupAlbums(rows, group), total, genres: group(tags).sort((a, b) => a.localeCompare(b)) }
 }
 
 export async function pageLibraryTracks(
@@ -40,8 +44,14 @@ export async function pageLibraryTracks(
   links: MusicLibraryLinks,
   input: { genre?: string; songKeys?: readonly string[]; page: PageQuery },
 ): Promise<{ items: LibraryTrack[]; total: number }> {
+  const genreTags = input.genre
+    ? createGenreGroups(await deps.musicGenreGraph()).matchingTags(
+        await deps.musicLibraryRepo.albumGenres(),
+        input.genre,
+      )
+    : undefined
   const { rows, total } = await deps.musicLibraryRepo.pageTracks({
-    genre: input.genre,
+    genreTags,
     songKeys: input.songKeys,
     ...pageWindow(input.page),
   })
@@ -77,7 +87,7 @@ export async function listArtistLibrary(
   artistKey: string,
 ): Promise<{ albums: LibraryAlbum[]; tracks: LibraryTrack[] }> {
   const rows = await deps.musicLibraryRepo.listTracks()
-  const albums = groupAlbums(rows)
+  const albums = await libraryAlbums(deps, rows)
   const mine = rows.filter((row) => row.album?.artistKey === artistKey)
   return { albums, tracks: mine.map((row) => toTrack(row, links)) }
 }
@@ -97,7 +107,7 @@ export async function getLibraryAlbum(
   links: MusicLibraryLinks,
 ): Promise<LibraryAlbumDetails | null> {
   const rows = await deps.musicLibraryRepo.listTracks(albumKey)
-  const [grouped] = groupAlbums(rows)
+  const [grouped] = await libraryAlbums(deps, rows)
   if (!grouped) return null
   return { album: grouped, tracks: rows.map((row) => toTrack(row, links)) }
 }
@@ -117,7 +127,12 @@ export async function openLibraryTrack(
   })
 }
 
-function groupAlbums(rows: MusicLibraryTrackRow[]): LibraryAlbum[] {
+async function libraryAlbums(deps: LibraryDeps, rows: MusicLibraryTrackRow[]): Promise<LibraryAlbum[]> {
+  if (!rows.some((row) => row.album?.genres.length)) return groupAlbums(rows)
+  return groupAlbums(rows, createGenreGroups(await deps.musicGenreGraph()).group)
+}
+
+function groupAlbums(rows: MusicLibraryTrackRow[], group?: (tags: string[]) => string[]): LibraryAlbum[] {
   const albums = new Map<string, { album: MusicLibraryAlbumRecord; rows: MusicLibraryTrackRow[] }>()
   for (const row of rows) {
     if (!row.album) continue
@@ -132,7 +147,7 @@ function groupAlbums(rows: MusicLibraryTrackRow[]): LibraryAlbum[] {
     artistKey: album.artistKey,
     releaseYear: album.releaseYear,
     coverUrl: album.coverUrl,
-    genres: album.genres,
+    genres: group ? group(album.genres) : album.genres,
     trackCount: files.length,
     listedTrackCount: album.tracks.length,
     durationMs: files.reduce((total, file) => total + (file.durationMs ?? 0), 0),

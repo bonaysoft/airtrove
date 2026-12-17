@@ -55,8 +55,13 @@ async function fakeDeps() {
 }
 
 describe('Jellyfin host adapters', () => {
-  it('serves genre art from the instance origin and omits it for unknown styles', () => {
-    const genres = createJellyfinMusicGenres('https://media.example.test')
+  it('serves each browsing genre and Other from the instance origin', async () => {
+    const genres = await createJellyfinMusicGenres(
+      { musicGenreGraph: async () => new Map() },
+      'https://media.example.test',
+    )
+    expect(genres.group(['unknown style'])).toEqual(['Other'])
+    expect(genres.cover('other')).toBe('https://media.example.test/music-genres/other-v1.png')
     expect(genres.cover('c-pop')).toBe('https://media.example.test/music-genres/c-pop-v1.png')
     expect(genres.cover('r&b')).toBe('https://media.example.test/music-genres/rnb-v1.png')
     expect(genres.cover('hip hop')).toBe('https://media.example.test/music-genres/hip-hop-v1.png')

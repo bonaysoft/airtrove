@@ -151,3 +151,23 @@ export function songAnswer(song: {
     fallbackImageUrl: null,
   }
 }
+
+export function genreAnswer() {
+  const links: Record<string, string[]> = {
+    'post-grunge': ['alternative rock'],
+    'alternative rock': ['rock'],
+    'art rock': ['rock'],
+    mandopop: ['c-pop'],
+    'c-pop': ['pop'],
+    industrial: [],
+  }
+  return Response.json({
+    genres: Object.entries(links).map(([name, parents]) => ({
+      id: crypto.randomUUID(),
+      name,
+      parents,
+      fusionOf: [],
+      ancestors: parents,
+    })),
+  })
+}

@@ -27,7 +27,7 @@ import type { StorageScan, StorageScanFile, StorageScanFileCandidate, StorageUsa
 import type { CollectionDetails, Collections, PlaylistDetails, Playlists } from '@shared/types/shelf'
 import type { StorageDirectories } from '@shared/types/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { albumAnswer, artistAnswer, mb } from './airmeta-answers'
+import { albumAnswer, artistAnswer, genreAnswer, mb } from './airmeta-answers'
 import { fileObject, fileVideo, testLibrary, testShelf } from './library-fixtures'
 import { connectNode } from './node-session'
 import { onePage } from './pagination'
@@ -136,6 +136,7 @@ function stubUpstreams(
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init)
     const url = new URL(request.url)
+    if (url.pathname === '/api/music/genres') return genreAnswer()
     const handled = await extra?.(url, request)
     if (handled) return handled
     if (url.hostname === 'api.themoviedb.org') return tmdb(url)
@@ -2020,7 +2021,7 @@ describe('built-in Jellyfin server', () => {
             card: {
               title: 'OK Computer',
               year: 1997,
-              details: { genres: ['Alternative Rock', 'post-grunge', 'mandopop'], posterPath: cover },
+              details: { genres: ['Alternative Rock', 'post-grunge', 'mandopop', 'industrial'], posterPath: cover },
             },
           },
           {
@@ -2045,7 +2046,7 @@ describe('built-in Jellyfin server', () => {
     type Item = JellyfinItem & { Genres?: string[]; ImageTags?: Record<string, string> }
 
     const genres = (await read<{ Items: Item[] }>(`/MusicGenres?UserId=${userId}&Recursive=true&SortBy=SortName`)).Items
-    expect(genres.map((g) => g.Name)).toEqual(['C-Pop', 'Rock'])
+    expect(genres.map((g) => g.Name)).toEqual(['C-Pop', 'Other', 'Rock'])
     for (const genre of genres) {
       const tag = `${genre.Name.toLowerCase()}-v1`
       expect(genre).toMatchObject({ Type: 'MusicGenre', ImageTags: { Primary: tag }, ChildCount: 2 })
@@ -2061,7 +2062,7 @@ describe('built-in Jellyfin server', () => {
         const { Items } = await read<{ Items: Item[] }>(
           `/Users/${userId}/Items?GenreIds=${id}&IncludeItemTypes=${type}&Recursive=true`,
         )
-        expect(Items).toEqual([expect.objectContaining({ Name: name, Genres: ['Rock', 'C-Pop'] })])
+        expect(Items).toEqual([expect.objectContaining({ Name: name, Genres: ['Rock', 'C-Pop', 'Other'] })])
         if (type === 'MusicAlbum') expect(Items[0]?.ImageTags?.Primary).toBe('front-500')
       }
       for (const path of [`Items/${id}`, `MusicGenres/${genre.Name}`]) {
