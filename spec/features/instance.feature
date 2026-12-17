@@ -50,6 +50,18 @@ Feature: Instance
     When it answers requests
     Then the session, credential and download-reference secrets are each derived from it, differ from each other, and stay the same from one request to the next
 
+  @instance/first-deploy-makes-secret @unit
+  Scenario: The first deploy of a new instance makes its secret
+    Given a fork connected to Cloudflare, whose Worker exists but carries no CRYPTO_SECRET, and whose database has no members yet
+    When it deploys
+    Then the deploy makes a secret and sets it as CRYPTO_SECRET, instead of stopping
+
+  @instance/deploy-keeps-members-signed-in @unit
+  Scenario: A deploy does not replace a lost secret while members depend on it
+    Given an instance with members whose Worker carries no CRYPTO_SECRET and whose database keeps no copy of it
+    When it deploys
+    Then the deploy stops and says to set CRYPTO_SECRET to the value kept, instead of making a new one that would sign everyone out
+
   @instance/overview-marks-missing-setup @web
   Scenario: The overview shows each service's state and leads to setup for a missing one
     Given an instance with members and metadata sources, but no storage, download node or indexer

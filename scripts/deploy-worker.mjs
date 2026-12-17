@@ -13,11 +13,12 @@ export const PRODUCTION_BRANCH = 'main'
 
 const NO_SUCH_WORKER = /does not exist on your account|script_not_found|\[code: 10007\]|Worker "[^"]+" not found/
 
-export function decideInstanceSecret({ stored, secretNames, workerExists }) {
+// [spec: instance/first-deploy-makes-secret] [spec: instance/deploy-keeps-members-signed-in]
+export function decideInstanceSecret({ stored, secretNames, workerExists, hasMembers }) {
   if (secretNames.includes(SECRET_NAME)) return { action: 'keep' }
   if (secretNames.includes(LEGACY_SECRET_NAME)) return { action: 'legacy-name' }
   if (stored) return { action: 'adopt', value: stored }
-  if (!workerExists) return { action: 'generate', value: undefined }
+  if (!workerExists || !hasMembers) return { action: 'generate', value: undefined }
   return { action: 'unknown' }
 }
 
@@ -27,7 +28,7 @@ export function isProductionDeploy(branch = process.env.WORKERS_CI_BRANCH) {
 
 function refuseUnknown() {
   throw new Error(
-    `The Worker carries no ${SECRET_NAME} and D1 keeps no copy of it. Set it with ` +
+    `The Worker carries no ${SECRET_NAME}, D1 keeps no copy of it, and D1 already has members. Set it with ` +
       `"wrangler secret put ${SECRET_NAME}" to the value you kept; a new one signs everyone out and makes stored ` +
       'credentials unreadable.',
   )
@@ -95,6 +96,11 @@ function storedSecret() {
   return value
 }
 
+function hasMembers() {
+  const [row] = query('SELECT EXISTS (SELECT 1 FROM users) AS present')
+  return Boolean(row?.present)
+}
+
 function workerSecrets() {
   const result = wrangler(['secret', 'list', '--format', 'json'])
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`
@@ -130,7 +136,7 @@ function announce(decision) {
 export function main(argv = process.argv.slice(2)) {
   const stored = storedSecret()
   const { names, workerExists } = workerSecrets()
-  const decision = decideInstanceSecret({ stored, secretNames: names, workerExists })
+  const decision = decideInstanceSecret({ stored, secretNames: names, workerExists, hasMembers: hasMembers() })
   if (decision.action === 'legacy-name') {
     throw new Error(
       `The Worker keeps its instance secret under ${LEGACY_SECRET_NAME}, which nothing reads any more, and a Worker ` +
