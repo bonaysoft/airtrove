@@ -892,6 +892,9 @@ describe('requests API', () => {
     expect(approved.status).toBe(200)
     expect(sent).toEqual([expect.objectContaining({ type: 'request_fulfilment', requestId: asked.id })])
 
+    // workaround: https://github.com/bonaysoft/airtrove/issues/690
+    await env.DB.prepare(`DELETE FROM site_settings WHERE key = 'metadata_busy_until'`).run()
+
     const ack = vi.fn()
     await worker.queue(
       { messages: [{ body: sent[0], ack, retry: vi.fn() }] } as unknown as MessageBatch<never>,
