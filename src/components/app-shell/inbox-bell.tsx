@@ -70,7 +70,7 @@ export function InboxBell({ className }: { className?: string }) {
           id={panelId}
           data-theme={pageTheme}
           aria-label={t('inbox')}
-          className="absolute top-[calc(100%+10px)] right-0 z-50 flex max-h-[min(560px,calc(100vh-96px))] w-[400px] max-w-[calc(100vw-32px)] flex-col rounded-[14px] border border-line bg-ground-raise p-2 shadow-[0_24px_60px_color-mix(in_srgb,var(--shadow)_55%,transparent)]"
+          className="absolute top-[calc(100%+10px)] right-0 z-50 flex max-h-[min(560px,calc(100dvh-96px))] w-[400px] max-w-[calc(100vw-32px)] flex-col rounded-[14px] border border-line bg-ground-raise p-2 shadow-[0_24px_60px_color-mix(in_srgb,var(--shadow)_55%,transparent)]"
         >
           <div className="flex items-center justify-between gap-3 px-3 pt-2 pb-1.5">
             <h2 className="font-bold text-[13px] text-ink-2">{t('inbox')}</h2>
