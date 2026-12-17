@@ -45,7 +45,7 @@
     "@scalar/hono-api-reference": "0.12.12",
     "@tailwindcss/vite": "^4.2.2",
     "@tanstack/react-query": "^5.101.0",
-    "@tftt/airfin-core": "1.11.2",
+    "@tftt/airfin-core": "1.11.3",
     "@videojs/media": "10.6.0",
     "@videojs/react": "10.6.0",
     "@vitejs/plugin-react-swc": "^4.3.1",
@@ -119,7 +119,7 @@
       "workerd"
     ],
     "patchedDependencies": {
-      "@tftt/airfin-core@1.11.2": "patches/@tftt__airfin-core@1.11.2.patch",
+      "@tftt/airfin-core@1.11.3": "patches/@tftt__airfin-core@1.11.3.patch",
       "foliate-js@0.0.0": "patches/foliate-js@0.0.0.patch",
       "wrangler@4.104.0": "patches/wrangler@4.104.0.patch"
     }

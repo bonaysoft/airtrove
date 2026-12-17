@@ -5,9 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@tftt/airfin-core@1.11.2':
+  '@tftt/airfin-core@1.11.3':
     hash: 176bc26d009ba631fc3925f714c097f2b43518a51c59015948aa2143d9605867
-    path: patches/@tftt__airfin-core@1.11.2.patch
+    path: patches/@tftt__airfin-core@1.11.3.patch
   foliate-js@0.0.0:
     hash: 096efa47019a52dc9892d43dffb663b64c272c1600634cb64f8afc7f2700b52b
     path: patches/foliate-js@0.0.0.patch
@@ -44,8 +44,8 @@ importers:
         specifier: ^5.101.0
         version: 5.101.0(react@19.2.7)
       '@tftt/airfin-core':
-        specifier: 1.11.2
-        version: 1.11.2(patch_hash=176bc26d009ba631fc3925f714c097f2b43518a51c59015948aa2143d9605867)(drizzle-orm@0.45.2(@cloudflare/workers-types@4.20260623.1)(kysely@0.29.2))(hono@4.12.23)
+        specifier: 1.11.3
+        version: 1.11.3(patch_hash=176bc26d009ba631fc3925f714c097f2b43518a51c59015948aa2143d9605867)(drizzle-orm@0.45.2(@cloudflare/workers-types@4.20260623.1)(kysely@0.29.2))(hono@4.12.23)
       '@videojs/media':
         specifier: 10.6.0
         version: 10.6.0
@@ -2717,8 +2717,8 @@ packages:
       '@types/react-dom':
         optional: true
 
-  '@tftt/airfin-core@1.11.2':
-    resolution: {integrity: sha512-9UVvnYREcjyCRNemO1KRVHp9ds26MhLLqvAnZDtzR3V2vdwvO3CohKZ83omFhpwQP97dyYqPEN9YISh9C5N/iw==}
+  '@tftt/airfin-core@1.11.3':
+    resolution: {integrity: sha512-r/4uKkgh4ZadWX9vVj8hD5ni2nkv/MH///yc03ypUADIpeWr7gufymXzjpVfgmC6EpUj6XnzjY0MBqeimxOu1Q==}
     peerDependencies:
       drizzle-orm: ^0.44.0 || ^0.45.0
       hono: ^4.7.10
@@ -7527,7 +7527,7 @@ snapshots:
       '@types/react': 19.2.16
       '@types/react-dom': 19.2.3(@types/react@19.2.16)
 
-  '@tftt/airfin-core@1.11.2(patch_hash=176bc26d009ba631fc3925f714c097f2b43518a51c59015948aa2143d9605867)(drizzle-orm@0.45.2(@cloudflare/workers-types@4.20260623.1)(kysely@0.29.2))(hono@4.12.23)':
+  '@tftt/airfin-core@1.11.3(patch_hash=176bc26d009ba631fc3925f714c097f2b43518a51c59015948aa2143d9605867)(drizzle-orm@0.45.2(@cloudflare/workers-types@4.20260623.1)(kysely@0.29.2))(hono@4.12.23)':
     dependencies:
       drizzle-orm: 0.45.2(@cloudflare/workers-types@4.20260623.1)(kysely@0.29.2)
       hono: 4.12.23
