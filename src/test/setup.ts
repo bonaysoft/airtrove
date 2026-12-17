@@ -49,7 +49,7 @@ afterEach(async () => {
   cleanup()
   server.resetHandlers()
   resetLive()
-  window.localStorage.removeItem('language')
+  window.localStorage.clear()
   if (i18n.language !== 'en-US') await i18n.changeLanguage('en-US')
 })
 afterAll(() => server.close())
