@@ -64,3 +64,30 @@ func TestTaskAssignStrictJSONRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected task.assign: %+v", assign)
 	}
 }
+
+// [spec: downloads/tasks/zero-speed-stored]
+func TestTaskProgressSerializesZeroSpeed(t *testing.T) {
+	raw, err := json.Marshal(TaskProgress{
+		Type:             TypeTaskProgress,
+		DownloadID:       "dl-1",
+		Stage:            StageDownloading,
+		DownloadBps:      0,
+		StorageUploadBps: 0,
+	})
+	if err != nil {
+		t.Fatalf("marshal TaskProgress: %v", err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("unmarshal TaskProgress JSON: %v", err)
+	}
+	for _, name := range []string{"downloadBps", "storageUploadBps"} {
+		value, ok := fields[name]
+		if !ok {
+			t.Fatalf("expected %q to be sent when zero, got JSON %s", name, raw)
+		}
+		if n, ok := value.(float64); !ok || n != 0 {
+			t.Fatalf("%q = %v, want 0", name, value)
+		}
+	}
+}
