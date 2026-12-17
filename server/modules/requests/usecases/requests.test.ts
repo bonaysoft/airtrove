@@ -1,5 +1,5 @@
 import type { Env } from '@server/env'
-import { MetadataBusyError, ResourceNotFoundError } from '@server/kernel/errors'
+import { MetadataBusyError, ResourceNotFoundError, UpstreamNotFoundError } from '@server/kernel/errors'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
 import { MusicProviderError } from '@server/modules/metadata'
@@ -614,6 +614,7 @@ describe('a request recorded before its work is described', () => {
     const rejected = await getRequest(deps, alice, created.id)
     expect(rejected).toMatchObject({
       status: 'rejected',
+      display: { title: created.mediaKey, year: null, imageUrl: null },
       fulfilmentMessage: failure.problem,
       rejectionReason: failure.status === 404 ? failure.message : expect.stringContaining('Settings › Metadata'),
       nextSearchAt: null,
@@ -624,6 +625,37 @@ describe('a request recorded before its work is described', () => {
     await expect(withdrawRequest(deps, admin, created.id)).rejects.toBeInstanceOf(RequestForbiddenError)
     await withdrawRequest(deps, alice, created.id)
     await expect(getRequest(deps, alice, created.id)).rejects.toBeInstanceOf(ResourceNotFoundError)
+  })
+
+  it('keeps the source detail when a requested film is unknown', async () => {
+    const { deps } = createDeps()
+    const message = 'The source has no entry for this film.'
+    vi.spyOn(deps.mediaKinds.video.request, 'describeRequested').mockRejectedValueOnce(
+      new UpstreamNotFoundError(message),
+    )
+    const created = await createRequest(deps, alice, { mediaKey: 'tmdb:movie:11' })
+    await describeRequest(deps, created)
+    expect(await getRequest(deps, alice, created.id)).toMatchObject({
+      status: 'rejected',
+      rejectionReason: message,
+      fulfilmentMessage: 'request-item-unknown',
+    })
+  })
+
+  it('keeps a successfully described request when a concurrent read fails', async () => {
+    const { deps } = createDeps()
+    const created = await createRequest(deps, alice, { mediaKey: 'tmdb:movie:11' })
+    vi.spyOn(deps.mediaKinds.video.request, 'describeRequested').mockImplementationOnce(async () => {
+      await describeRequest(deps, created)
+      throw new UpstreamNotFoundError('The source has no entry for this film.')
+    })
+    await describeRequest(deps, created)
+    expect(await getRequest(deps, alice, created.id)).toMatchObject({
+      itemId: expect.any(String),
+      status: 'pending',
+      rejectionReason: null,
+      fulfilmentMessage: null,
+    })
   })
 
   it('keeps its rejection when a concurrent metadata read defers or succeeds', async () => {
