@@ -12,7 +12,7 @@ import (
 
 const (
 	defaultPollInterval     = 1 * time.Second
-	defaultProgressInterval = 2 * time.Second
+	defaultProgressInterval = 10 * time.Second
 	maxTorrentFetchBytes    = 16 * 1024 * 1024
 )
 

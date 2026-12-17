@@ -475,3 +475,10 @@ func writeManifest(w http.ResponseWriter, session protocol.UploadSession) error 
 		Files: []protocol.ManifestEntry{{SourcePath: session.FileName, Upload: session}},
 	})
 }
+
+// [spec: downloads/tasks/quiet-progress]
+func TestUploaderReportsProgressEveryTenSecondsByDefault(t *testing.T) {
+	if got := New(Config{}).cfg.ProgressInterval; got != 10*time.Second {
+		t.Fatalf("default upload progress interval = %s, want 10s", got)
+	}
+}

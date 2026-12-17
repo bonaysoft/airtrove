@@ -60,7 +60,7 @@ Every environment variable has a matching CLI flag (e.g. `SEED_RATIO` ↔ `--see
 | `SEED_TIME` | `--seed-time` | `0s` | Keep seeding an archived torrent for this long, e.g. `30m` or `24h` (`0s`: no time limit). |
 | `UPLOAD_CONCURRENCY` | `--upload-concurrency` | `4` | Concurrent multipart upload workers. |
 | `PART_SIZE_BYTES` | `--part-size-bytes` | `8388608` (8 MiB) | Preferred part size requested when creating upload sessions. |
-| `PROGRESS_INTERVAL` | `--progress-interval` | `2s` | Minimum interval between `task.progress` updates. |
+| `PROGRESS_INTERVAL` | `--progress-interval` | `10s` | Minimum interval between `task.progress` updates. A task whose progress has not changed since its last update sends none. |
 | `PING_INTERVAL` | `--ping-interval` | `25s` | WebSocket `ping` keepalive interval. |
 | `LOG_LEVEL` | `--log-level` | `info` | `debug`, `info`, `warn`, or `error`. Shared with `downloader join`. |
 
