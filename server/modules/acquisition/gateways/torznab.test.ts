@@ -255,3 +255,22 @@ describe('routing-aware Torznab', () => {
     expect(batches).toEqual(['0', '1', '0', '0', '1', '2'])
   })
 })
+
+it('uses legacy search for missing capabilities and stops on transient failure [spec: indexing/intent]', async () => {
+  const input = { query: 'Album', intent: { kind: 'album' as const, title: 'Album' } }
+  const config = { endpoint: 'https://probe.test/api', credentials: {}, options: {} }
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('', { status: 503 }))
+    .mockResolvedValueOnce(new Response('', { status: 404 }))
+    .mockResolvedValueOnce(new Response(feed))
+  vi.stubGlobal('fetch', fetch)
+  try {
+    await expect(torznabIndexerGateway.search(config, input)).rejects.toThrow('capabilities request failed')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(await torznabIndexerGateway.search(config, input)).toHaveLength(2)
+    expect(fetch).toHaveBeenCalledTimes(3)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

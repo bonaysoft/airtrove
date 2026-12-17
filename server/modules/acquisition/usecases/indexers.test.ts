@@ -2,6 +2,7 @@ import { knabenIndexerGateway } from '@server/modules/acquisition/gateways/knabe
 import { prowlarrIndexerGateway } from '@server/modules/acquisition/gateways/prowlarr'
 import { DEFAULT_KNABEN_ENDPOINT } from '@shared/types/acquisition'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { torznabIndexerGateway } from '../gateways/torznab'
 import type { IndexerRecord } from '../ports'
 import type { Deps } from './deps'
 import {
@@ -11,6 +12,7 @@ import {
   getIndexerHealth,
   listIndexers,
   searchIndexers,
+  searchIndexersInPriority,
   updateIndexer,
 } from './indexers'
 
@@ -36,6 +38,45 @@ const indexer: IndexerRecord = {
 describe('searchIndexers', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('stops at the first accepted group without recording a skipped retry as a success [spec: indexing/batches]', async () => {
+    const deps = createDepsWithIndexers([
+      {
+        ...indexer,
+        kind: 'torznab',
+        description: 'Files',
+        config: { ...indexer.config, endpoint: 'https://groups.test/api' },
+      },
+    ])
+    const batches: string[] = []
+    vi.stubGlobal('fetch', async (url: URL) => {
+      if (url.searchParams.get('t') === 'caps') return new Response('<caps><routing version="1"/></caps>')
+      const batch = url.searchParams.get('batch')!
+      batches.push(batch)
+      return new Response(
+        '<rss><item><title>Release ' +
+          batch +
+          '</title><guid>r' +
+          batch +
+          '</guid><link>https://groups.test/file</link></item></rss>',
+        { headers: { 'X-Next-Batch': String(Number(batch) + 1) } },
+      )
+    })
+    const inputs = [
+      { query: 'song', intent: { kind: 'song' as const, title: 'song' } },
+      { query: 'song', broadFallback: true },
+    ]
+    const result = await searchIndexersInPriority(
+      deps,
+      'music',
+      inputs,
+      (items) => items.find((item) => item.indexer === 'Files' && item.title === 'Release 1') ?? null,
+    )
+    expect(result.choice?.title).toBe('Release 1')
+    expect(batches).toEqual(['0', '1'])
+    vi.stubGlobal('fetch', async () => new Response('', { status: 502 }))
+    await expect(searchIndexersInPriority(deps, 'music', inputs, () => null)).rejects.toThrow('Torznab search failed')
   })
 
   it('runs one atomic search against enabled indexers', async () => {
@@ -252,6 +293,7 @@ function createDepsWithIndexers(indexers: IndexerRecord[]): Deps {
     indexerGateways: {
       prowlarr: prowlarrIndexerGateway,
       knaben: knabenIndexerGateway,
+      torznab: torznabIndexerGateway,
     },
   } as unknown as Deps
 }

@@ -244,6 +244,7 @@ export async function searchIndexersInPriority<T>(
   for (const row of rows) {
     const found: IndexerSearchItem[] = []
     for (const input of inputs) {
+      if (input.broadFallback && deps.indexerGateways[row.kind].skipsBroadFallback?.(row.config)) continue
       const started = Date.now()
       try {
         const items = await searchIndexer(deps, row, input, (items) => choose([...found, ...items]) !== null)

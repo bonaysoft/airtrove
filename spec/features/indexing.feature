@@ -155,3 +155,9 @@ Feature: Indexing
     Given an indexer offering batches of sources
     When rules choose a suitable release
     Then later batches are skipped and otherwise the search continues
+
+  @indexing/manual-once @web
+  Scenario: A manual resource search does not repeat an empty query
+    Given the server has tried the compatible formats for a song query
+    When no release matches
+    Then the search dialog finishes without submitting the same query again

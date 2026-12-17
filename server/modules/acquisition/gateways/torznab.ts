@@ -7,6 +7,9 @@ const searchTimeoutMs = 120_000
 const API_KEY_PARAMS = ['apikey', 'jackett_apikey']
 
 export const torznabIndexerGateway: IndexerGateway = {
+  skipsBroadFallback(config) {
+    return routing.get(config.endpoint)?.enabled === true
+  },
   async search(config, input, satisfied) {
     const key = config.credentials.apiKey ?? ''
     if ((input.intent || input.broadFallback) && (await supportsRouting(config.endpoint, key))) {
@@ -79,6 +82,7 @@ async function supportsRouting(endpoint: string, key: string) {
   url.searchParams.set('t', 'caps')
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(probeTimeoutMs) })
+    if (response.status === 404 || response.status === 405) return remember(endpoint, '')
     if (!response.ok) throw new IndexerSearchError(`Torznab capabilities failed: ${response.status}`)
     return remember(endpoint, await response.text())
   } catch (error) {

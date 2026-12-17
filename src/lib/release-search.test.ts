@@ -194,7 +194,7 @@ const testQuality: TorrentFull['quality'] = {
   warnings: [],
 }
 
-it('does not repeat the same empty song query after server fallback [spec: indexing/intent]', async () => {
+it('does not repeat the same empty song query after server fallback [spec: indexing/manual-once]', async () => {
   vi.mocked(searchIndexerOnce).mockResolvedValue({ results: [] })
   expect(await searchResourceReleasesInSteps({ target: 'music', query: 'Airbag' }, () => undefined)).toEqual({
     items: [],
