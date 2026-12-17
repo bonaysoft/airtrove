@@ -8,13 +8,14 @@ const testFiles = ['server', 'shared', 'src', 'e2e']
   .flatMap((directory) => files(join(root, directory)))
   .filter((path) => /\.(?:test|spec)\.(?:ts|tsx)$/.test(path))
 const goTestFiles = files(join(root, 'downloader')).filter((path) => path.endsWith('_test.go'))
+const scriptTestFiles = files(join(root, 'scripts')).filter((path) => path.endsWith('.test.mjs'))
 const changedProfiles = productionProfiles()
 
 const scenarios = new Set(
   featureFiles.flatMap((path) => [...readFileSync(path, 'utf8').matchAll(/@([a-z][a-z0-9-]*(?:\/[a-z0-9-]+)+)/g)].map((match) => match[1] as string)),
 )
 const references = new Set(
-  [...testFiles, ...goTestFiles].flatMap((path) =>
+  [...testFiles, ...goTestFiles, ...scriptTestFiles].flatMap((path) =>
     [...readFileSync(path, 'utf8').matchAll(/\[spec:\s*([^\]]+)\]/g)].flatMap((match) =>
       (match[1] as string).split(',').map((value) => value.trim()),
     ),

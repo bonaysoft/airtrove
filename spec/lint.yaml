@@ -1,9 +1,9 @@
 packs: [project, testing, build, verification, backend, frontend, openapi, database, cf-workers]
 features: spec/features
-tests: ["**/*.test.ts", "**/*.test.tsx", "e2e/**/*.spec.ts", "downloader/**/*_test.go"]
+tests: ["**/*.test.ts", "scripts/**/*.test.mjs", "**/*.test.tsx", "e2e/**/*.spec.ts", "downloader/**/*_test.go"]
 layers:
   api: ["server/api-tests/**"]
-  unit: ["server/**/*.test.ts", "shared/**/*.test.ts", "downloader/**/*_test.go"]
+  unit: ["server/**/*.test.ts", "scripts/**/*.test.mjs", "shared/**/*.test.ts", "downloader/**/*_test.go"]
   web: ["src/**/*.test.ts", "src/**/*.test.tsx"]
   e2e: ["e2e/**"]
 pyramid:
