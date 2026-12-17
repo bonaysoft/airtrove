@@ -26,6 +26,7 @@ import { useRequestComposer } from '@/components/requests/request-composer'
 import {
   fulfilmentReason,
   isAlert,
+  requestBookFormat,
   requestHref,
   requestLine,
   requestPlayHref,
@@ -153,7 +154,7 @@ export function RequestsPage() {
 function kindLabel(request: RequestSummary, t: (key: string) => string): string {
   if (request.kind === 'movie') return t('movie')
   if (request.kind === 'tv') return t('tv')
-  if (request.kind === 'book') return t('requestKindBook')
+  if (request.kind === 'book') return requestBookFormat(request, t) ?? t('requestKindBook')
   const target = musicRequestTarget(request.mediaKey)
   return target === 'song' ? t('musicSong') : target === 'artist' ? t('musicArtist') : t('requestKindAlbum')
 }

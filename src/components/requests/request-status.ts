@@ -40,6 +40,10 @@ export function requestScope(request: Pick<RequestSummary, 'seasonNumber' | 'kin
     : null
 }
 
+export function requestBookFormat(request: Pick<RequestSummary, 'bookFormat'>, t: Translate): string | null {
+  return request.bookFormat === null ? null : t(request.bookFormat)
+}
+
 export function dateLocale(language: string): string {
   return language.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en'
 }

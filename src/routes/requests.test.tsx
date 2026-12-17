@@ -265,6 +265,52 @@ describe('requests', () => {
     expect(within(table).getAllByRole('button', { name: 'Approve' })).toHaveLength(2)
   })
 
+  it('names the format on a book request row, so an ebook and an audiobook of one book are told apart [spec: requests/my-requests]', async () => {
+    const bookKey = 'airmeta:book:01a27b62-3357-7c2e-9e51-4d8f3a2b1c0d'
+    const api = serveRequests([
+      requestFixture({ id: 'request-ebook', title: 'Dune', kind: 'book', mediaKey: bookKey, bookFormat: 'ebook' }),
+      requestFixture({
+        id: 'request-audiobook',
+        title: 'Dune',
+        kind: 'book',
+        mediaKey: bookKey,
+        bookFormat: 'audiobook',
+      }),
+      requestFixture({ id: 'request-whole', title: 'Foundation', kind: 'book', mediaKey: bookKey, bookFormat: null }),
+    ])
+    api.as('user')
+    const view = renderApp('/requests', { role: 'user' })
+
+    const books = await screen.findByRole('region', { name: 'Books' })
+    const rows = within(books).getAllByRole('listitem', { name: 'Dune' })
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('Ebook')
+    expect(rows[0]).not.toHaveTextContent('Audiobook')
+    expect(rows[1]).toHaveTextContent('Audiobook')
+    const whole = within(books).getByRole('listitem', { name: 'Foundation' })
+    expect(whole).toHaveTextContent('Book')
+    expect(whole).not.toHaveTextContent('Ebook')
+    expect(whole).not.toHaveTextContent('Audiobook')
+    view.unmount()
+
+    api.as('admin')
+    renderApp('/admin/requests?tab=all', { role: 'admin' })
+    const table = await screen.findByRole('table')
+    await waitFor(() =>
+      expect(
+        within(table)
+          .getAllByRole('row')
+          .slice(1)
+          .map((row) => row.getAttribute('aria-label')),
+      ).toEqual(['Dune', 'Dune', 'Foundation']),
+    )
+    const adminRows = within(table).getAllByRole('row', { name: 'Dune' })
+    expect(adminRows).toHaveLength(2)
+    expect(adminRows[0]).toHaveTextContent('Ebook')
+    expect(adminRows[1]).toHaveTextContent('Audiobook')
+    expect(within(table).getByRole('row', { name: 'Foundation' })).not.toHaveTextContent(/Ebook|Audiobook/)
+  })
+
   it('an administrator approves and rejects with a reason; the badge goes down and the requester sees why [spec: requests/approve-reject]', async () => {
     const api = serveRequests([fromUser, requestFixture({ id: 'request-other', title: 'The Gilded Age' })])
     api.as('admin')

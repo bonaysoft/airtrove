@@ -13,7 +13,13 @@ import {
   requestButtonQuiet,
 } from '@/components/requests/request-actions'
 import { canSearchRequestReleases, RequestReleaseDialog } from '@/components/requests/request-release-dialog'
-import { dateLocale, fulfilmentReason, requestLine, requestScope } from '@/components/requests/request-status'
+import {
+  dateLocale,
+  fulfilmentReason,
+  requestBookFormat,
+  requestLine,
+  requestScope,
+} from '@/components/requests/request-status'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -142,6 +148,7 @@ function ApprovalRow({
   const { t, i18n } = useTranslation()
   const approve = useApproveRequest()
   const scope = requestScope(request, t)
+  const format = requestBookFormat(request, t)
   const attention = request.stage === 'waiting' || request.stage === 'failed'
   return (
     <tr aria-label={request.title} className="border-line border-t">
@@ -158,6 +165,7 @@ function ApprovalRow({
       <td className="px-[18px] py-3 align-middle">
         <b className="font-semibold text-ink">{request.title}</b>
         {scope ? <span className="ml-1.5 text-ink-3">{scope}</span> : null}
+        {format ? <span className="ml-1.5 text-ink-3">{format}</span> : null}
         {request.subscriptionId ? <span className="ml-1.5 text-ink-3">· {t('requestFollowing')}</span> : null}
         <div className="mt-[3px] text-[12px] text-ink-3">
           {dayjs(request.createdAt).locale(dateLocale(i18n.language)).fromNow()}
