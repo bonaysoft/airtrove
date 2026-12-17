@@ -29,6 +29,7 @@ type TorrentConfig struct {
 	HTTPClient       *http.Client
 	PollInterval     time.Duration
 	ProgressInterval time.Duration
+	Stall            StallLimits
 	NowFn            func() time.Time
 	Logger           *slog.Logger
 	Configure        func(*torrent.ClientConfig)
@@ -64,6 +65,12 @@ func NewTorrent(cfg TorrentConfig) (*TorrentEngine, error) {
 	}
 	if cfg.ProgressInterval <= 0 {
 		cfg.ProgressInterval = defaultProgressInterval
+	}
+	if cfg.Stall.Metadata <= 0 {
+		cfg.Stall.Metadata = DefaultMetadataStall
+	}
+	if cfg.Stall.Progress <= 0 {
+		cfg.Stall.Progress = DefaultProgressStall
 	}
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = &http.Client{Timeout: 30 * time.Second}
@@ -117,6 +124,8 @@ func (e *TorrentEngine) Download(ctx context.Context, req DownloadRequest, cb Ca
 		cb:       cb,
 		throttle: throttle{interval: e.cfg.ProgressInterval, now: e.cfg.NowFn},
 	}
+	stall := &stallWatch{limits: e.cfg.Stall, now: e.cfg.NowFn}
+	stall.reset(0)
 
 	ticker := time.NewTicker(e.cfg.PollInterval)
 	defer ticker.Stop()
@@ -127,6 +136,9 @@ func (e *TorrentEngine) Download(ctx context.Context, req DownloadRequest, cb Ca
 		case <-t.GotInfo():
 			waiting = false
 		case <-ticker.C:
+			if err := stall.metadata(); err != nil {
+				return nil, err
+			}
 			progress.report(t, false)
 		}
 	}
@@ -141,6 +153,7 @@ func (e *TorrentEngine) Download(ctx context.Context, req DownloadRequest, cb Ca
 
 	t.DownloadAll()
 	progress.start(t)
+	stall.reset(t.BytesCompleted())
 	complete := t.Complete().On()
 	for waiting := true; waiting; {
 		select {
@@ -149,6 +162,9 @@ func (e *TorrentEngine) Download(ctx context.Context, req DownloadRequest, cb Ca
 		case <-complete:
 			waiting = false
 		case <-ticker.C:
+			if err := stall.progress(t.BytesCompleted(), t.Complete().Bool()); err != nil {
+				return nil, err
+			}
 			progress.report(t, false)
 		}
 	}

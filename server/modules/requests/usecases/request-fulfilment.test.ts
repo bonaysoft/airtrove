@@ -1348,6 +1348,87 @@ describe('manual fulfilment and retries', () => {
   })
 })
 
+describe('a torrent that stalled [spec: indexing/stalled-release-passed-over]', () => {
+  const STALLED = 'download: torrent stalled: no metadata within 1h0m0s'
+  const hashOf = (item: IndexerSearchItem) => item.infoHash as string
+  const failWith = (
+    downloads: ReturnType<typeof createDeps>['downloads'],
+    stalled: IndexerSearchItem,
+    error: string,
+    recorded: boolean,
+  ) =>
+    Object.assign(downloads[0]!, {
+      error,
+      infoHash: recorded ? hashOf(stalled) : null,
+      resourceRef: `magnet:?xt=urn:btih:${hashOf(stalled)}`,
+      spec: { title: stalled.title, uri: `magnet:?xt=urn:btih:${hashOf(stalled).toUpperCase()}&dn=stalled` },
+    })
+  const picked = () => vi.mocked(startStreamingDownload).mock.lastCall?.[4]
+
+  it.each([
+    ['with no infoHash recorded', false],
+    ['with its infoHash recorded', true],
+  ])('takes another copy for a film whose torrent stalled, %s', async (_, recorded) => {
+    const stalled = release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-DEAD', { seeders: 500 })
+    const fresh = release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-LIVE', { seeders: 20 })
+    const { deps, put, record, downloads } = createDeps({ releases: { 'The Zone of Interest 2023': [stalled, fresh] } })
+    await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
+    failWith(downloads, stalled, STALLED, recorded)
+
+    await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error: STALLED })
+    expect((await record('request-1'))?.nextSearchAt).toBe(NOW)
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
+    expect(picked()).toMatchObject({ magnet: expect.stringContaining(hashOf(fresh)) })
+  })
+
+  it('takes another pack for a series whose torrent stopped receiving bytes', async () => {
+    const stalled = release('Severance.S03.1080p.WEB-DL.H.264-DEAD', { size: 12 * GB, seeders: 500 })
+    const fresh = release('Severance.S03.1080p.WEB-DL.H.264-LIVE', { size: 12 * GB, seeders: 20 })
+    const { deps, put, downloads } = createDeps({ releases: { 'Severance S03': [stalled, fresh] } })
+    await put(
+      requestRecord({ mediaKey: 'tmdb:tv:95396', seasonNumber: 3, download: { id: 'failed', status: 'failed' } }),
+    )
+    failWith(downloads, stalled, 'download: torrent stalled: no new bytes for 6h0m0s', true)
+    vi.mocked(deps.mediaProvider.season).mockResolvedValueOnce({
+      seasonNumber: 3,
+      episodeCount: 2,
+      episodes: [
+        { episodeNumber: 1, airDate: '2026-11-01' },
+        { episodeNumber: 2, airDate: '2026-11-08' },
+      ],
+    } as never)
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
+    expect(picked()).toMatchObject({ title: fresh.title })
+  })
+
+  it('takes another copy for an album whose torrent stalled', async () => {
+    const ALBUM = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
+    const stalled = release('Joni Mitchell - Blue (1971) [FLAC]', { seeders: 500 })
+    const fresh = release('Joni Mitchell - Blue (1971) [FLAC] WEB', { seeders: 20 })
+    const { deps, put, downloads } = createDeps({ releases: { 'Joni Mitchell Blue': [stalled, fresh] } })
+    await put(requestRecord({ mediaKey: ALBUM, download: { id: 'failed', status: 'failed' } }))
+    failWith(downloads, stalled, STALLED, false)
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
+    expect(picked()).toMatchObject({ magnet: expect.stringContaining(hashOf(fresh)) })
+  })
+
+  it('still takes the same copy for a film whose torrent failed for another reason', async () => {
+    const broken = release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-DEAD', { seeders: 500 })
+    const other = release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-LIVE', { seeders: 20 })
+    const { deps, put, record, downloads } = createDeps({ releases: { 'The Zone of Interest 2023': [broken, other] } })
+    await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
+    const error = 'download: verify kept data: disk full'
+    failWith(downloads, broken, error, true)
+
+    await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error })
+    expect((await record('request-1'))?.nextSearchAt).toBeNull()
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
+    expect(picked()).toMatchObject({ magnet: expect.stringContaining(hashOf(broken)) })
+  })
+})
+
 describe('indexer activity [spec: indexing/indexer-activity]', () => {
   it('keeps each probe and search, and marks a failing indexer since it started failing', async () => {
     const { deps, checks } = createDeps({ indexers: [indexer('knaben'), indexer('broken')] })

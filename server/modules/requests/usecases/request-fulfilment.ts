@@ -264,10 +264,32 @@ const SOURCE_REFUSED = /\bhttp source returned (?:403|404|409|451)\b/
 const SOURCE_PASSING = /\bhttp source returned (?:410|502|503)\b/
 const RETRY_AFTER = /\bretry after (\d+)s\b/i
 const BROKEN_STREAM = /(?:stream error|INTERNAL_ERROR|GOAWAY|connection reset|unexpected EOF)/i
+const TORRENT_STALLED = /\btorrent stalled\b/
+const BTIH = /xt=urn:btih:([0-9a-f]{40})/i
 
 // [spec: indexing/http-release-refused]
 function refusedRelease(error: string | null): boolean {
   return error !== null && (error.includes('/problems/no-matching-files') || SOURCE_REFUSED.test(error))
+}
+
+// [spec: indexing/stalled-release-passed-over]
+function stalledTorrent(error: string | null): boolean {
+  return error !== null && TORRENT_STALLED.test(error)
+}
+
+// [spec: indexing/stalled-release-passed-over]
+function passedOver(request: RequestRecord, download: DownloadRecord): boolean {
+  if (download.status !== 'failed') return false
+  if (stalledTorrent(download.error)) return true
+  return (request.kind === 'book' || request.kind === 'music') && refusedRelease(download.error)
+}
+
+function downloadIdentity(download: DownloadRecord): string | null {
+  if (download.infoHash) return download.infoHash.toLowerCase()
+  const { resourceRef } = download
+  if (resourceRef.startsWith(HTTP_RELEASE_REF_PREFIX)) return resourceRef.slice(HTTP_RELEASE_REF_PREFIX.length)
+  const hash = BTIH.exec(download.spec.uri ?? '')?.[1] ?? BTIH.exec(resourceRef)?.[1]
+  return hash ? hash.toLowerCase() : null
 }
 
 // [spec: indexing/http-release-passing-failure]
@@ -300,7 +322,7 @@ export async function retryRefusedDownload(
     request.nextSearchAt !== null
   )
     return
-  if (refusedRelease(download.error)) {
+  if (refusedRelease(download.error) || stalledTorrent(download.error)) {
     await settleDownload(deps, request, null)
     return
   }
@@ -446,15 +468,10 @@ async function createView(deps: Deps, request: RequestRecord, now: number): Prom
 async function createRun(deps: Deps, env: Env, request: RequestRecord, now: number): Promise<FulfilmentRun> {
   const view = await createView(deps, request, now)
   const { rules } = view
-  const rejected =
-    request.kind === 'book' || request.kind === 'music'
-      ? (await view.downloads()).filter((download) => download.status === 'failed' && refusedRelease(download.error))
-      : []
   const refused = new Set(
-    rejected.flatMap((download) => {
-      if (download.infoHash) return [download.infoHash.toLowerCase()]
-      const { resourceRef } = download
-      return resourceRef.startsWith(HTTP_RELEASE_REF_PREFIX) ? [resourceRef.slice(HTTP_RELEASE_REF_PREFIX.length)] : []
+    (await view.downloads()).flatMap((download) => {
+      const identity = passedOver(request, download) ? downloadIdentity(download) : null
+      return identity ? [identity] : []
     }),
   )
   const candidates = (releases: IndexerSearchItem[]) =>
