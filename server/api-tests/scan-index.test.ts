@@ -1,7 +1,12 @@
 import { env } from 'cloudflare:test'
+import { createDeps } from '@server/composition'
 import { D1_MAX_BOUND_PARAMETERS } from '@server/db/client'
+import { movieKey, runStorageScanJob } from '@server/modules/library'
+import { type JobHandlers, runJob } from '@server/modules/platform'
+import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
+import { testMediaKinds } from '@server/test-support/media-kinds'
 import { describe, expect, it, vi } from 'vitest'
-import { testLibrary } from './library-fixtures'
+import { fileVideo, testLibrary } from './library-fixtures'
 
 function scanIndex() {
   const index = testLibrary().libraryCatalog.scanIndex
@@ -163,21 +168,92 @@ describe('storage scan indexes in D1', () => {
     expect(await index.read('drive', 'scope')).toEqual({ checkpoint: 'b', entries: [folder] })
   })
 
-  it('rejects ambiguous IDs, paths or metadata and rolls back the entire staged page', async () => {
+  it('rejects conflicting paths or metadata for one remote ID and rolls back the entire staged page', async () => {
     await start('scan')
     const index = scanIndex()
     await index.stage('drive', 'scan', [movie(1)])
     for (const conflict of [
       { ...movie(1), path: 'elsewhere' },
-      { ...movie(1), id: 'different' },
       { ...movie(1), file: { ...movie(1).file, revision: 'new' } },
       { id: movie(1).id, path: movie(1).path },
+      { id: 'folder-at-file-path', path: movie(1).path },
     ]) {
       await expect(index.stage('drive', 'scan', [movie(2), conflict])).rejects.toThrow()
     }
     await expect(index.stage('drive', 'scan', [movie(3), { ...movie(4), id: movie(3).id }])).rejects.toThrow()
     await index.commit('drive', 'scan', 'scope', 'ok')
     expect(await index.read('drive', 'scope')).toEqual({ checkpoint: 'ok', entries: [movie(1)] })
+  })
+
+  it('keeps the smallest ID when a drive lists one path twice, within a page or across pages', async () => {
+    await start('scan')
+    const index = scanIndex()
+    const twin = (id: string) => ({ ...movie(1), id, file: { ...movie(1).file, revision: id } })
+    const dropped = (droppedId: string, keptId: string) => [{ droppedId, keptId, path: movie(1).path }]
+    expect(await index.stage('drive', 'scan', [folder, twin('b'), twin('c'), movie(2)])).toEqual(dropped('c', 'b'))
+    expect(await index.stage('drive', 'scan', [twin('d')])).toEqual(dropped('d', 'b'))
+    expect(await index.stage('drive', 'scan', [twin('a'), twin('b')])).toEqual(dropped('b', 'a'))
+    expect(await index.stage('drive', 'scan', [twin('b')])).toEqual(dropped('b', 'a'))
+    await expect(index.stage('drive', 'scan', [twin('0'), { ...twin('a'), path: 'elsewhere' }])).rejects.toThrow()
+    await expect(index.stage('drive', 'scan', [{ ...twin('a'), file: movie(1).file }])).rejects.toThrow()
+    await expect(
+      index.stage('drive', 'scan', [twin('a'), twin('z'), { ...twin('z'), path: 'wrong' }]),
+    ).rejects.toThrow()
+    await index.commit('drive', 'scan', 'scope', 'ok')
+    expect((await index.read('drive', 'scope'))?.entries).toEqual([folder, twin('a'), movie(2)])
+  })
+
+  it('reconciles a complete scan with duplicate file paths [spec: library/scan-duplicate-paths]', async () => {
+    await start('scan')
+    const name = 'Kept (2020).mkv'
+    const key = `Movies/${name}`
+    const gone = await fileVideo({ storageId: 'drive', mediaType: 'movie', tmdbId: 2, fileName: 'Gone.mkv' })
+    const secret = env.connectorCredentialsSecret
+    const credentials = await encryptConnectorPayload(secret, { accessKeyId: 'test', secretAccessKey: 'test' })
+    await env.DB.batch([
+      env.DB.prepare("UPDATE storages SET credentials_encrypted = ? WHERE id = 'drive'").bind(credentials),
+      env.DB.prepare('UPDATE jf_media_files SET updated_at = 0 WHERE id = ?').bind(gone.id),
+      env.DB.prepare(`UPDATE jobs SET status = 'queued', payload = '{"storageId":"drive","mode":"full"}',
+        lease_expires_at = NULL WHERE id = 'scan'`),
+    ])
+    const deps = { ...createDeps(env), jobQueue: { send: async () => {} } }
+    const s3 = deps.storageGateways!.s3!
+    s3.startChanges = async () => 'checkpoint'
+    s3.readChanges = async () => null
+    s3.listFiles = async (_config, { cursor }) => ({
+      files: (cursor ? ['a', 'd'] : ['c', 'b']).map((objectId) => ({
+        objectId,
+        key,
+        name,
+        sizeBytes: objectId.charCodeAt(0),
+      })),
+      cursor: cursor ? null : 'next',
+      folders: [folder],
+    })
+    const locate = async () => ({
+      collection: 'movies' as const,
+      items: [{ key: movieKey(1), card: { title: 'Kept' } }],
+    })
+    deps.mediaKinds = { ...testMediaKinds, library: [{ ...testMediaKinds.video.library, locate }] }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const handlers = { storage_scan: (job) => runStorageScanJob(deps, secret, job) } as JobHandlers
+    try {
+      await runJob(deps, 'scan', handlers)
+      expect(await deps.jobsRepo.get('scan')).toMatchObject({
+        status: 'queued',
+        progress: { cursor: 'next', addedCount: 1, lastError: null },
+      })
+      expect(await deps.libraryCatalog.filesOf('drive')).toHaveLength(2)
+      await runJob(deps, 'scan', handlers)
+      expect(await deps.jobsRepo.get('scan')).toMatchObject({
+        status: 'succeeded',
+        progress: { processedCount: 2, updatedCount: 1, removedCount: 1 },
+      })
+      expect(await deps.libraryCatalog.filesOf('drive')).toMatchObject([{ key, sizeBytes: 'a'.charCodeAt(0) }])
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('"keptId":"a","droppedId":"b"'))
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('can publish an empty snapshot and invalidates committed and staged data only for the chosen storage', async () => {

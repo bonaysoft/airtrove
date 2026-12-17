@@ -1,10 +1,11 @@
 import { storageScanSnapshotEntries as entries, jobs, storageScanSnapshots as snapshots } from '@server/db/schema'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { and, eq, exists, gt, inArray, isNotNull, isNull, ne, or, type SQL, sql } from 'drizzle-orm'
-import type { LibraryCatalog, ScanIndexEntry } from '../ports'
+import type { LibraryCatalog, ScanIndexDuplicate, ScanIndexEntry } from '../ports'
 import type { Db } from './jf'
 
 const MAX_PARAMETER_BYTES = 1_900_000
+type StagedEntry = { id: string; path: string; fileJson: string | null }
 
 function jsonPages(values: readonly unknown[]) {
   const pages: string[] = []
@@ -95,6 +96,22 @@ function insertEntries(db: Db, target: SQL | undefined, input: readonly ScanInde
   )
 }
 
+async function stagedEntries(db: Db, target: SQL | undefined, input: readonly ScanIndexEntry[]) {
+  const queries = [
+    { column: entries.remoteId, values: new Set(input.map(({ id }) => id)) },
+    { column: entries.path, values: new Set(input.map(({ path }) => path)) },
+  ].flatMap(({ column, values }) =>
+    jsonPages([...values]).map((page) =>
+      db
+        .select({ id: entries.remoteId, path: entries.path, fileJson: entries.fileJson })
+        .from(snapshots)
+        .innerJoin(entries, eq(entries.snapshotId, snapshots.id))
+        .where(and(target, isNull(entries.deletedAt), inArray(column, sql`(select value from json_each(${page}))`))),
+    ),
+  )
+  return new Map((await Promise.all(queries)).flat().map((entry) => [entry.id, entry]))
+}
+
 export function createScanIndex(db: Db): NonNullable<LibraryCatalog['scanIndex']> {
   return {
     async read(storageId, scope, query) {
@@ -128,6 +145,29 @@ export function createScanIndex(db: Db): NonNullable<LibraryCatalog['scanIndex']
     async stage(storageId, scanId, input) {
       const now = Date.now()
       const target = staged(db, storageId, scanId, now)
+      const held = await stagedEntries(db, target, input)
+      const candidates = new Map(held)
+      for (const { id, path, file } of input) {
+        const fileJson = file ? JSON.stringify(file) : null
+        const prior = candidates.get(id)
+        if (prior && (prior.path !== path || prior.fileJson !== fileJson))
+          throw new Error('Storage scan returned conflicting entries for the same remote ID.')
+        candidates.set(id, { id, path, fileJson })
+      }
+      const byPath = new Map<string, StagedEntry>()
+      for (const entry of candidates.values()) {
+        const prior = byPath.get(entry.path)
+        if (prior && (prior.fileJson === null || entry.fileJson === null))
+          throw new Error('Storage scan returned conflicting entries at a folder path.')
+        if (!prior || entry.id < prior.id) byPath.set(entry.path, entry)
+      }
+      const dropped: ScanIndexDuplicate[] = []
+      for (const { id, path } of candidates.values()) {
+        const keptId = byPath.get(path)!.id
+        if (keptId !== id) dropped.push({ path, keptId, droppedId: id })
+      }
+      const displaced = dropped.flatMap(({ droppedId }) => (held.has(droppedId) ? [droppedId] : []))
+      const kept = input.filter(({ id, path }) => !held.has(id) && byPath.get(path)?.id === id)
       const [saved] = await db.batch([
         db
           .insert(snapshots)
@@ -153,9 +193,20 @@ export function createScanIndex(db: Db): NonNullable<LibraryCatalog['scanIndex']
             setWhere: target,
           })
           .returning({ id: snapshots.id }),
-        ...insertEntries(db, target, input, now),
+        ...jsonPages(displaced).map((page) =>
+          db
+            .delete(entries)
+            .where(
+              and(
+                inArray(entries.snapshotId, db.select({ id: snapshots.id }).from(snapshots).where(target)),
+                inArray(entries.remoteId, sql`(select value from json_each(${page}))`),
+              ),
+            ),
+        ),
+        ...insertEntries(db, target, kept, now),
       ])
       if (!saved.length) throw new Error('Storage scan is no longer active.')
+      return dropped
     },
 
     async commit(storageId, scanId, scope, checkpoint) {

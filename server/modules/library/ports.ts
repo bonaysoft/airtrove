@@ -101,6 +101,8 @@ export interface LibraryFileRecord extends StoredObject {
 
 export type ScanIndexEntry = { id: string; path: string; file?: StoredFile }
 
+export type ScanIndexDuplicate = { path: string; keptId: string; droppedId: string }
+
 export type ScanIndexQuery = { after: string; limit: number } | { ids: string[] } | { paths: string[] }
 
 export interface LibraryCatalog {
@@ -110,7 +112,7 @@ export interface LibraryCatalog {
       scope: string,
       query?: ScanIndexQuery,
     ): Promise<{ checkpoint: string; entries: ScanIndexEntry[] } | null>
-    stage(storageId: string, scanId: string, entries: readonly ScanIndexEntry[]): Promise<void>
+    stage(storageId: string, scanId: string, entries: readonly ScanIndexEntry[]): Promise<ScanIndexDuplicate[]>
     commit(storageId: string, scanId: string, scope: string, checkpoint: string): Promise<void>
     advance(
       storageId: string,

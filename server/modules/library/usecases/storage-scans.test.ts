@@ -581,7 +581,7 @@ describe('storage scans', () => {
       read: async () => ({ checkpoint: 'old', entries: [] }),
       invalidate: vi.fn(),
       advance: vi.fn(),
-      stage: vi.fn(),
+      stage: vi.fn(async () => []),
       commit: vi.fn().mockRejectedValue(new Error('publication interrupted')),
     }
     const input = { storageId: storage.id, requestedByUserId: 'admin' }

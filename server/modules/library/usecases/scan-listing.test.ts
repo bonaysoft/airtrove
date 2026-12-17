@@ -1,6 +1,6 @@
 import type { StorageChange, StorageConfig, StorageGateway } from '@server/modules/storage'
 import { describe, expect, it, vi } from 'vitest'
-import type { ScanIndexEntry, ScanIndexQuery } from '../ports'
+import type { ScanIndexDuplicate, ScanIndexEntry, ScanIndexQuery } from '../ports'
 import { type ListingState, scanListing } from './scan-listing'
 
 const file = { key: 'Movies/A', name: 'A', sizeBytes: 12, objectId: 'a' }
@@ -30,7 +30,7 @@ function example(changes: StorageChange[] | null, entries: ScanIndexEntry[] = [r
                 .slice(0, query.limit),
     })),
     advance: vi.fn(),
-    stage: vi.fn(),
+    stage: vi.fn(async (): Promise<ScanIndexDuplicate[]> => []),
     invalidate: vi.fn(),
     commit: vi.fn(),
   }
@@ -121,6 +121,24 @@ describe('storage change feed', () => {
     delete state.delta
     gateway.listFiles.mockResolvedValueOnce({ files: [{ ...file, objectId: '' }], folders: [root], cursor: null })
     await expect(run(true)).rejects.toThrow('identifier')
+  })
+  it('logs duplicate files and passes only the winning file to reconciliation', async () => {
+    const { run, gateway, index } = example(null)
+    const twin = { ...file, objectId: 'twin' }
+    gateway.listFiles.mockResolvedValueOnce({ files: [twin, file, file], folders: [root], cursor: null })
+    const duplicate = { droppedId: 'twin', keptId: file.objectId, path: file.key }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      index.stage.mockResolvedValueOnce([duplicate])
+      const listing = await run(true)
+      expect(listing.reconcile).toBe(true)
+      expect(listing.page.files).toEqual([file])
+      expect(warn).toHaveBeenCalledWith(
+        JSON.stringify({ event: 'storage_scan.duplicate_paths', storageId: 's', scanId: 'job', dropped: [duplicate] }),
+      )
+    } finally {
+      warn.mockRestore()
+    }
   })
   it('rebuilds an empty snapshot and accepts a legacy continuation', async () => {
     const { run, state, index, gateway } = example(null, [])

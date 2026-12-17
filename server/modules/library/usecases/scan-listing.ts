@@ -122,6 +122,15 @@ export async function scanListing(
     if (!file.objectId) throw new Error('Storage scan file has no identifier.')
     entries.push({ id: file.objectId, path: file.key, file })
   }
-  await index.stage(storageId, scanId, entries)
-  return { page, reconcile: true, publish: () => index.commit(storageId, scanId, scope, checkpoint) }
+  const dropped = await index.stage(storageId, scanId, entries)
+  if (dropped.length)
+    console.warn(JSON.stringify({ event: 'storage_scan.duplicate_paths', storageId, scanId, dropped }))
+  const droppedIds = new Set(dropped.map(({ droppedId }) => droppedId))
+  const files = new Map<string, StoredFilePage['files'][number]>()
+  for (const { id, path, file } of entries) if (file && !droppedIds.has(id)) files.set(path, file)
+  return {
+    page: { ...page, files: [...files.values()] },
+    reconcile: true,
+    publish: () => index.commit(storageId, scanId, scope, checkpoint),
+  }
 }

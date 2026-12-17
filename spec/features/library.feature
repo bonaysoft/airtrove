@@ -97,6 +97,13 @@ Feature: Library
     When an administrator scans that storage
     Then the library keeps every file it held
 
+  @library/scan-duplicate-paths @api
+  Scenario: A repeated file path does not prevent the scan from reconciling the library
+    Given a storage listing with different remote files at the same path
+    When an administrator scans the storage
+    Then the scan keeps the file with the smallest remote identifier at that path and logs the others
+    And the scan completes and removes files the storage no longer returns
+
   @library/scan-one-click @e2e
   Scenario: Scanning a storage starts in one click and files every media kind under its root
     Given a storage with a root folder holding a film, a series episode, an album, a book, an unidentified video and a file outside that root
