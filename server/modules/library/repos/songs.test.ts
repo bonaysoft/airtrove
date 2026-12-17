@@ -1,12 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
-import { jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
+import { jfMediaFiles, jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
 import { airMetaKey } from '@shared/media-key'
 import { and, eq, isNull } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/sqlite-proxy'
 import { expect, it } from 'vitest'
-import { PROVIDERS } from '../domain/item-keys'
+import { PROVIDERS, platformSongKey } from '../domain/item-keys'
 import type { SongInput } from '../ports'
+import { createLibraryCatalog } from './catalog'
 import type { Db } from './jf'
 import { createSongsRepo } from './songs'
 
@@ -181,4 +182,52 @@ it('folds a second platform track of one song into the first, which keeps both a
   const [firstSong, otherSong] = [await songs.get(first as string), await songs.get(other as string)]
   expect(otherSong?.album?.id).toBe(firstSong?.album?.id)
   expect(await songs.get(second as string)).toBeNull()
+})
+
+it('keeps a filed song visible when a synced track merges into an unheld AirMeta song [spec: music/playlists/one-song]', async () => {
+  using database = migrated()
+  const { db } = database
+  const songs = createSongsRepo(db)
+  const library = createLibraryCatalog(db)
+  const [holder, synced] = await songs.record([netease('1'), netease('2')])
+  await songs.identify(holder as string, identity(SONG), 1)
+  expect(await songs.get(holder as string)).toMatchObject({ held: false })
+
+  const file = await library.file(
+    { collection: 'music', items: [{ key: platformSongKey('netease', '2') }] },
+    { storageId: 'drive', key: 'file-1', path: 'Artist/Album/Song.flac', name: 'Song.flac', sizeBytes: 123 },
+  )
+  expect(file.itemId).toBe(synced)
+
+  await songs.identify(synced as string, identity(SONG), 2)
+
+  expect(await library.getFile(file.id)).toEqual({ ...file, itemId: holder, updatedAt: 2 })
+  expect(await songs.get(holder as string)).toMatchObject({ held: true })
+  expect(await songs.get(synced as string)).toBeNull()
+})
+
+it('keeps the surviving file for a shared path within one storage [spec: music/playlists/one-song]', async () => {
+  using database = migrated()
+  const { db } = database
+  const songs = createSongsRepo(db)
+  const library = createLibraryCatalog(db)
+  const [holder, synced] = await songs.record([netease('1'), netease('2')])
+  await songs.identify(holder as string, identity(SONG), 1)
+  const place = (trackId: string, storageId: string, key: string) =>
+    library.file(
+      { collection: 'music', items: [{ key: platformSongKey('netease', trackId) }] },
+      { storageId, key, path: 'Artist/Album/Song.flac', name: 'Song.flac', sizeBytes: 123 },
+    )
+  const kept = await place('1', 'drive', 'file-1')
+  const duplicate = await place('2', 'drive', 'file-2')
+  const otherStorage = await place('2', 'backup', 'file-3')
+  expect(kept.itemId).toBe(holder)
+  expect(duplicate.itemId).toBe(synced)
+
+  await songs.identify(synced as string, identity(SONG), 2)
+
+  expect(await library.getFile(kept.id)).toEqual(kept)
+  expect(await library.getFile(otherStorage.id)).toEqual({ ...otherStorage, itemId: holder, updatedAt: 2 })
+  const [retired] = await db.select().from(jfMediaFiles).where(eq(jfMediaFiles.id, duplicate.id))
+  expect(retired).toMatchObject({ itemId: holder, deletedAt: 2 })
 })

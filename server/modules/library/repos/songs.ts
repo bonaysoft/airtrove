@@ -1,8 +1,9 @@
-import { jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
+import { jfMediaFiles, jfMediaItemExternalIds, jfMediaItems } from '@server/db/schema'
 import { airMetaIdOf, airMetaKey, buildMediaKey, parseAirMetaKey, parseMediaKey } from '@shared/media-key'
 import { type ItemKey, MediaCatalog } from '@tftt/airfin-core'
 import type { MediaItemRow } from '@tftt/airfin-core/schema'
-import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/sqlite-core'
 import { albumKey, PROVIDERS, platformAlbumKey, platformOfProvider, platformSongKey } from '../domain/item-keys'
 import type {
   CardDetails,
@@ -18,6 +19,7 @@ import { chunks, type Db, IDS_PER_STATEMENT, itemsByExternalIds, liveItem } from
 
 const TICKS_PER_MS = 10_000
 const songProviders: string[] = [PROVIDERS.airmetaSong, PROVIDERS.airmetaStandaloneSong]
+const survivingFile = alias(jfMediaFiles, 'surviving_file')
 type ExternalIdRow = { provider: string; externalId: string }
 
 const isPlatformTrack = (id: ExternalIdRow) =>
@@ -296,11 +298,46 @@ export function createSongsRepo(db: Db): SongsRepo {
 
     const holder = claimed ? itemId : await holderOf(songId)
     if (holder && holder !== itemId) {
+      const filesAtSamePath = db
+        .select({ id: survivingFile.id })
+        .from(survivingFile)
+        .where(
+          and(
+            eq(survivingFile.itemId, holder),
+            eq(survivingFile.storageId, jfMediaFiles.storageId),
+            eq(survivingFile.remotePath, jfMediaFiles.remotePath),
+            isNull(survivingFile.deletedAt),
+          ),
+        )
+      const heldFiles = db
+        .select({ id: jfMediaFiles.id })
+        .from(jfMediaFiles)
+        .where(and(eq(jfMediaFiles.itemId, holder), isNull(jfMediaFiles.deletedAt)))
       await db.batch([
         db
           .update(jfMediaItemExternalIds)
           .set({ itemId: holder, updatedAt: now })
           .where(and(eq(jfMediaItemExternalIds.itemId, itemId), isNull(jfMediaItemExternalIds.deletedAt))),
+        db
+          .update(jfMediaFiles)
+          .set({ itemId: holder, deletedAt: now, updatedAt: now })
+          .where(and(eq(jfMediaFiles.itemId, itemId), isNull(jfMediaFiles.deletedAt), exists(filesAtSamePath))),
+        db.update(jfMediaFiles).set({ itemId: holder, updatedAt: now }).where(eq(jfMediaFiles.itemId, itemId)),
+        db
+          .update(jfMediaItems)
+          .set({
+            addedAt: sql`coalesce(${jfMediaItems.addedAt}, ${item.addedAt ?? now})`,
+            libraryId: sql`coalesce(${jfMediaItems.libraryId}, ${item.libraryId})`,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(jfMediaItems.id, holder),
+              liveItem,
+              or(isNull(jfMediaItems.addedAt), isNull(jfMediaItems.libraryId)),
+              exists(heldFiles),
+            ),
+          ),
         db.update(jfMediaItems).set({ deletedAt: now, updatedAt: now }).where(eq(jfMediaItems.id, itemId)),
       ])
       return { itemId: holder, mergedFrom: itemId }
