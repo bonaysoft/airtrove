@@ -945,7 +945,7 @@ describe('storage scans', () => {
     return getStorageScan(deps, scan.id)
   }
 
-  it('uses the track aliases and lead supplied by the selected edition [spec: music/get/track-credits]', async () => {
+  it('uses the track aliases and lead supplied by the selected edition [spec: music/get/filing/track-credits]', async () => {
     const albums = async () => ({ ...emptyPage, results: [okComputer] })
     const scan = await scanAlbums(['Airtrove/Music/Radiohead/OK Computer (1997)/01 Radiohead, Guest - 安全气囊.flac'], {
       composedMusicSearch: { albums },

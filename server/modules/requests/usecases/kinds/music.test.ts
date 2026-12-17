@@ -110,7 +110,7 @@ function fakeDeps(details: (key: string) => Promise<MusicAlbumDetails> = async (
 const locate = (deps: Deps, file: ArchivedFile) => music.library.locate(deps, { from: 'download', file })
 
 describe('music kind', () => {
-  it('files an album file on its track, under its album and artist, listing the other tracks [spec: music/get/album-filed]', async () => {
+  it('files an album file on its track, under its album and artist, listing the other tracks [spec: music/get/filing/album-filed]', async () => {
     const { deps, known, detailsSpy } = fakeDeps()
     const placement = await locate(deps, archived())
     expect(placement).toMatchObject({
@@ -319,7 +319,7 @@ describe('music kind', () => {
   })
 })
 
-describe('song search by length [spec: music/get/song-release-of-its-length]', () => {
+describe('song search by length [spec: music/get/songs/song-release-of-its-length]', () => {
   it('judges the releases by the song length AirMeta gives', () => {
     const plan = songSearchPlan({
       songKey: 'airmeta:song:01a27e6f-837e-7053-b39a-c231efce7cfc',
@@ -333,7 +333,7 @@ describe('song search by length [spec: music/get/song-release-of-its-length]', (
   })
 })
 
-describe('song search [spec: music/get/song-from-indexers]', () => {
+describe('song search [spec: music/get/songs/song-from-indexers]', () => {
   const SONG = 'airmeta:song:mb-6b9ebfb6-2d84-4a10-91c6-9fb2b3e9e1f4'
 
   it('searches for a song by its artist and title, matches it by its names, and files it on its album', () => {

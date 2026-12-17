@@ -455,7 +455,7 @@ describe('HTTP releases [spec: indexing/http-release]', () => {
   })
 })
 
-describe('one song of an album [spec: music/get/album-not-taken-from-one-song]', () => {
+describe('one song of an album [spec: music/get/albums/album-not-taken-from-one-song]', () => {
   const subject = { titles: ['Blue'], creators: ['Joni Mitchell'], year: '1971', imdbId: null, tmdbId: null }
   const titleSong = release('Joni Mitchell - Blue [FLAC]', {
     protocol: 'http',
@@ -483,7 +483,7 @@ describe('one song of an album [spec: music/get/album-not-taken-from-one-song]',
   })
 })
 
-describe('a song release of its length [spec: music/get/song-release-of-its-length]', () => {
+describe('a song release of its length [spec: music/get/songs/song-release-of-its-length]', () => {
   const subject = { titles: ['伤声'], creators: ['许嵩'], year: null, imdbId: null, tmdbId: null }
   const song = { kind: 'music' as const, musicUnit: 'song' as const, subject, lengthMs: 264_000 }
   const songRelease = (title: string, durationMs?: number) =>

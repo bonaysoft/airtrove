@@ -205,9 +205,9 @@ export interface FulfilmentTarget {
   episodeNumber?: number | null
   episodeCount?: number | null
   bookFormat?: 'ebook' | 'audiobook' | null
-  /** [spec: music/get/album-not-taken-from-one-song] */
+  /** [spec: music/get/albums/album-not-taken-from-one-song] */
   musicUnit?: 'album' | 'song' | null
-  /** [spec: music/get/song-release-of-its-length] */
+  /** [spec: music/get/songs/song-release-of-its-length] */
   lengthMs?: number | null
   subject?: ReleaseSubject | null
 }
@@ -390,7 +390,7 @@ export function releaseNamesSubject(
 const LENGTH_TOLERANCE_MS = 10_000
 const LENGTH_TOLERANCE_SHARE = 0.05
 
-// [spec: music/get/song-release-of-its-length]
+// [spec: music/get/songs/song-release-of-its-length]
 export function farFromLength(actualMs: number | undefined, wantedMs: number | null): boolean {
   if (wantedMs === null) return false
   return Math.abs((actualMs ?? wantedMs) - wantedMs) > Math.max(LENGTH_TOLERANCE_MS, wantedMs * LENGTH_TOLERANCE_SHARE)

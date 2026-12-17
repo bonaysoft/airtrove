@@ -179,7 +179,7 @@ describe('music library', () => {
     tracks: [{ discNumber: 1, trackNumber: 1, title: 'x', songKey: null, durationMs: 1000 }],
   })
 
-  it('requires the downloaded track and release to agree with the catalog version [spec: music/get/track-by-number-only]', async () => {
+  it('requires the downloaded track and release to agree with the catalog version [spec: music/get/filing/track-by-number-only]', async () => {
     const { deps } = fakeDeps()
     const details = _album({ title: 'Fearless', artist: 'Taylor Swift', artists: [], releaseYear: '2008' })
     details.media[0]!.tracks[0]!.title = 'Fearless'
@@ -212,7 +212,7 @@ describe('music library', () => {
     expect(await locate('01.flac')).toBeNull()
   })
 
-  it('files a single-song release on the album track its upload was placed at [spec: music/get/song-release-filed]', async () => {
+  it('files a single-song release on the album track its upload was placed at [spec: music/get/filing/song-release-filed]', async () => {
     const { deps } = fakeDeps()
     Object.assign(deps, { musicDetail: { album: async () => _album() } })
     const located = await testMediaKinds.music.library.locate(deps, {

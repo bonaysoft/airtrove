@@ -5,7 +5,7 @@ import { readMusicAlbum, readMusicRecording } from './music-details'
 const mbid = 'a74b1b7f-71a5-4011-9441-d0b5e4122711'
 const id = `mb-${mbid}`
 
-it('routes albums, editions and songs by their respective identifiers [spec: music/get/airmeta-edition]', async () => {
+it('routes albums, editions and songs by their respective identifiers [spec: music/get/albums/airmeta-edition]', async () => {
   const album = vi.fn(async () => ({ title: 'Album' }))
   const recording = vi.fn(async () => ({ title: 'Song' }))
   const deps = { musicDetail: { album, recording } } as unknown as MusicReadDeps

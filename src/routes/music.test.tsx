@@ -349,7 +349,7 @@ describe('Music', () => {
     expect(router.state.location.search).toBe('?view=songs')
   })
 
-  it('plays a held album and gets one the drive does not hold [spec: music/library/album-plays, music/get/request-shown-to-everyone]', async () => {
+  it('plays a held album and gets one the drive does not hold [spec: music/library/album-plays, music/get/albums/request-shown-to-everyone]', async () => {
     serveLibrary()
     const asked: unknown[] = []
     server.use(
@@ -1524,7 +1524,7 @@ describe('Music addresses', () => {
     expect(open.mock.contexts[0]).toHaveAttribute('href', `https://musicbrainz.org/${target}`)
   })
 
-  it('lets an administrator search the indexers for a song from its page, as for any title [spec: music/get/song-release-search]', async () => {
+  it('lets an administrator search the indexers for a song from its page, as for any title [spec: music/get/songs/song-release-search]', async () => {
     serveLibrary()
     serveSongs()
     const searched: URLSearchParams[] = []
@@ -1548,7 +1548,7 @@ describe('Music addresses', () => {
     expect(searched[0]?.get('mediaKey')).toBe(paranoidKey)
   })
 
-  it("offers a member no download of a song, neither on the song's page nor on its album [spec: music/get/no-song-device-download]", async () => {
+  it("offers a member no download of a song, neither on the song's page nor on its album [spec: music/get/songs/no-song-device-download]", async () => {
     serveLibrary()
     serveSongs()
     const { router } = renderApp(`/music/songs/${LUCKY}`, { role: 'user' })

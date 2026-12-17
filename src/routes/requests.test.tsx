@@ -529,7 +529,7 @@ describe('requests', () => {
     }
   })
 
-  it('an administrator searches the indexers by hand for a song request, as for any request [spec: music/get/song-release-search]', async () => {
+  it('an administrator searches the indexers by hand for a song request, as for any request [spec: music/get/songs/song-release-search]', async () => {
     const songKey = 'airmeta:song:01a27b53-b461-7caa-a89c-92572d2c3d23'
     serveRequests([
       requestFixture({

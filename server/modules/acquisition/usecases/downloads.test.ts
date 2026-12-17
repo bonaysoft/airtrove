@@ -179,7 +179,7 @@ describe('unified download management', () => {
     expect(created[0]?.requestHash).toBe(created[1]?.requestHash)
   })
 
-  it('refuses to download a connector song directly, as a song is got by request [spec: music/get/song-requested]', async () => {
+  it('refuses to download a connector song directly, as a song is got by request [spec: music/get/songs/song-requested]', async () => {
     const create = vi.fn(async () => true)
     const deps = {
       ...agentDeps(),

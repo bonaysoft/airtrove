@@ -61,13 +61,13 @@ describe('readTrackTitle', () => {
   })
 })
 
-describe('placeAudioFile [spec: music/get/album-filed]', () => {
+describe('placeAudioFile [spec: music/get/filing/album-filed]', () => {
   it('places a track by its title in either Chinese writing before considering the number', () => {
     const track = { ...okComputer[0]!, title: '心太軟' }
     expect(placeAudioFile('02 - 心太软.flac', [track, okComputer[1]!])).toMatchObject(track)
   })
 
-  it('uses track credits and catalog spellings while keeping unrelated recordings separate [spec: music/get/track-credits]', () => {
+  it('uses track credits and catalog spellings while keeping unrelated recordings separate [spec: music/get/filing/track-credits]', () => {
     const track = { ...okComputer[0]!, title: '刀馬旦', artists: ['李玟'], names: ['Dao Ma Dan'] }
     expect(placeAudioFile('01-01 李玟, 周杰伦 - 刀马旦.flac', [track])).toMatchObject(track)
     expect(placeAudioFile('01 Dao Ma Dan.flac', [track])).toMatchObject(track)
@@ -90,7 +90,7 @@ describe('placeAudioFile [spec: music/get/album-filed]', () => {
     })
   })
 
-  it('requires a matching name and version [spec: music/get/track-by-number-only]', () => {
+  it('requires a matching name and version [spec: music/get/filing/track-by-number-only]', () => {
     expect(placeAudioFile('03 - Subterranean Homesick Alien (Remastered).mp3', okComputer)?.songKey).toBe(
       'airmeta:song:mb-c',
     )

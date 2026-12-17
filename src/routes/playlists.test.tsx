@@ -494,7 +494,7 @@ describe('a playlist of songs', () => {
     await waitFor(() => expect(asked).toEqual([{ mediaKey: 'netease:track:1' }]))
   })
 
-  it('offers no download of a song of its own on a playlist, only its request [spec: music/get/no-song-device-download]', async () => {
+  it('offers no download of a song of its own on a playlist, only its request [spec: music/get/songs/no-song-device-download]', async () => {
     playlist = { ...playlist, entries: [{ ...songs[0], held: false }] }
     renderApp('/playlists/pl-m', { role: 'admin' })
 

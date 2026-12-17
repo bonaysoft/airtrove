@@ -608,7 +608,7 @@ describe('music library', { timeout: 30_000 }, () => {
     expect(states.items).toEqual([expect.objectContaining({ mediaKey: ALBUM_KEY, savedAt: expect.any(String) })])
   })
 
-  it('describes an album once its tracks can be read [spec: music/get/album-request-retry]', async () => {
+  it('describes an album once its tracks can be read [spec: music/get/albums/album-request-retry]', async () => {
     vi.stubGlobal(
       'fetch',
       vi

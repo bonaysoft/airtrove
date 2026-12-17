@@ -500,7 +500,7 @@ describe('download upload usecases', () => {
     return fixture
   }
 
-  it('opens uploads only for verified tracks, preserving the original source and index [spec: music/get/album-filed]', async () => {
+  it('opens uploads only for verified tracks, preserving the original source and index [spec: music/get/filing/album-filed]', async () => {
     const { deps, storageGateway } = await albumDownload()
     const entries = await manifest(
       deps,
@@ -518,7 +518,7 @@ describe('download upload usecases', () => {
     expect(storageGateway.createMultipartUpload).toHaveBeenCalledOnce()
   })
 
-  it('opens uploads for matching album tracks in a deluxe multi-disc release and rejects an unmatched manifest [spec: music/get/album-edition-filed]', async () => {
+  it('opens uploads for matching album tracks in a deluxe multi-disc release and rejects an unmatched manifest [spec: music/get/filing/album-edition-filed]', async () => {
     const root = 'Radiohead - OK Computer (1997,2009 Deluxe) [FLAC] 88'
     const { deps, setDownload, getDownload, storageGateway } = await albumDownload()
     setDownload({ spec: { ...getDownload().spec, title: root } })
@@ -597,7 +597,7 @@ describe('download upload usecases', () => {
     }
   })
 
-  it('files a single-song release on its AirMeta track whatever its file is called [spec: music/get/song-release-filed]', async () => {
+  it('files a single-song release on its AirMeta track whatever its file is called [spec: music/get/filing/song-release-filed]', async () => {
     const { deps, setDownload, getDownload, storageGateway } = await albumDownload()
     setDownload({
       resourceRef: 'http-release:airindex-1',

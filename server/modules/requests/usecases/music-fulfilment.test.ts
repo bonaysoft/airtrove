@@ -196,7 +196,7 @@ function fixture(
 
 const chosen = (found: Found | undefined) => found?.outcome.choice?.release.title
 
-describe('song requests [spec: music/get/song-from-indexers]', () => {
+describe('song requests [spec: music/get/songs/song-from-indexers]', () => {
   it('searches the indexers by artist and title and starts the release the rules pick, filed under its AirMeta album', async () => {
     const run = fixture().run(SONG, NOW)
 
@@ -276,7 +276,7 @@ describe('playlist songs [spec: music/playlists/request-by-synced-id, music/play
   })
 })
 
-describe('albums no indexer lists whole [spec: music/get/album-song-by-song]', () => {
+describe('albums no indexer lists whole [spec: music/get/albums/album-song-by-song]', () => {
   it('searches for each song the library does not hold and that is not on its way, and starts its release', async () => {
     const f = fixture({ downloads: [{ status: 'running', spec: { songKey: SONG } as never }] })
     const run = f.run(ALBUM, NOW)

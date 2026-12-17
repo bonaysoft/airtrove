@@ -58,7 +58,7 @@ describe('music and book archive paths', () => {
     expect(paths(album, '01 - Airbag.flac')).toEqual(['Library/Records/Radiohead/OK Computer (1997)/01 - Airbag.flac'])
   })
 
-  it('files the standard tracks of a deluxe multi-disc release and leaves bonus tracks and non-audio files out [spec: music/get/album-edition-filed]', () => {
+  it('files the standard tracks of a deluxe multi-disc release and leaves bonus tracks and non-audio files out [spec: music/get/filing/album-edition-filed]', () => {
     const okComputerTracks = [
       'Airbag',
       'Paranoid Android',
@@ -224,7 +224,7 @@ describe('music and book archive paths', () => {
     ).toEqual([])
   })
 
-  it('reads the release folder through format folders and roman-numeral disc folders [spec: music/get/album-format-disc-folders]', () => {
+  it('reads the release folder through format folders and roman-numeral disc folders [spec: music/get/filing/album-format-disc-folders]', () => {
     const root = 'Radiohead OK Computer OKNOTOK 1997 2017 2CD 320'
     const okComputer: ArchiveSubject = {
       ...album,
@@ -282,7 +282,7 @@ describe('music and book archive paths', () => {
     expect(paths({ ...okComputer, releaseTitle: 'Unknown' }, 'Kid A/320/CD I/01 Airbag.mp3')).toEqual([])
   })
 
-  it('rejects unrelated music even if the requested album, artist or track number is present [spec: music/get/track-by-number-only]', () => {
+  it('rejects unrelated music even if the requested album, artist or track number is present [spec: music/get/filing/track-by-number-only]', () => {
     expect(
       paths(
         album,

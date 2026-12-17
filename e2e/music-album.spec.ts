@@ -183,7 +183,7 @@ async function startOutsideServices(
   }
 }
 
-test('a member gets an album, it downloads into the library and plays in the mini player across pages [spec: music/get/album-plays-once-downloaded]', async ({
+test('a member gets an album, it downloads into the library and plays in the mini player across pages [spec: music/get/albums/album-plays-once-downloaded]', async ({
   page,
   stack,
   rig,

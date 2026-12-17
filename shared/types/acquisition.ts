@@ -65,7 +65,7 @@ export interface IndexerSearchItem {
   imdbId: number | null
   tmdbId: number | null
   tvdbId: number | null
-  /** [spec: music/get/album-not-taken-from-one-song] */
+  /** [spec: music/get/albums/album-not-taken-from-one-song] */
   track?: string
   durationMs?: number
 }

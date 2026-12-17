@@ -162,7 +162,7 @@ function recording() {
   }
 }
 
-test('a member gets one song, the node downloads the file a music indexer serves and files it on its album [spec: music/get/song-filed-from-an-indexer]', async ({
+test('a member gets one song, the node downloads the file a music indexer serves and files it on its album [spec: music/get/songs/song-filed-from-an-indexer]', async ({
   page,
   stack,
   rig,

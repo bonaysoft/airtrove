@@ -1455,7 +1455,7 @@ describe('indexer activity [spec: indexing/indexer-activity]', () => {
   })
 })
 
-describe('music requests fetched song by song [spec: music/get/album-song-by-song]', () => {
+describe('music requests fetched song by song [spec: music/get/albums/album-song-by-song]', () => {
   const ALBUM = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
 
   it('continues song by song when part of the album is still held', async () => {
@@ -1485,7 +1485,7 @@ describe('music requests fetched song by song [spec: music/get/album-song-by-son
   })
 })
 
-describe('an album never taken from one of its songs [spec: music/get/album-not-taken-from-one-song]', () => {
+describe('an album never taken from one of its songs [spec: music/get/albums/album-not-taken-from-one-song]', () => {
   const ALBUM = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
 
   it('passes over the release of its title song and fetches the album song by song', async () => {
@@ -1507,7 +1507,7 @@ describe('an album never taken from one of its songs [spec: music/get/album-not-
   })
 })
 
-describe('song requests through the indexers [spec: music/get/song-from-indexers]', () => {
+describe('song requests through the indexers [spec: music/get/songs/song-from-indexers]', () => {
   it('starts the file release an indexer lists for the song, filed as its track on its AirMeta album', async () => {
     const SONG = 'airmeta:song:mb-11111111-1111-4111-8111-111111111111'
     const ALBUM = 'airmeta:album:mb-33333333-3333-4333-8333-333333333333'

@@ -303,7 +303,7 @@ describe('one archive pipeline [spec: downloads/tasks/archive-one-pipeline]', ()
   })
 })
 
-describe('an album filed by its tags [spec: music/get/album-filed-by-tags]', () => {
+describe('an album filed by its tags [spec: music/get/filing/album-filed-by-tags]', () => {
   const tracks = [
     { title: 'Come Together', discNumber: 1, trackNumber: 1, durationMs: 259_000, songKey: 'rec-1' },
     { title: 'Something', discNumber: 1, trackNumber: 2, durationMs: 182_000, songKey: 'rec-2' },
@@ -463,7 +463,7 @@ describe('an album filed by its tags [spec: music/get/album-filed-by-tags]', () 
   })
 })
 
-describe('an album track named with credits or a version suffix [spec: music/get/album-filed-with-title-credits]', () => {
+describe('an album track named with credits or a version suffix [spec: music/get/filing/album-filed-with-title-credits]', () => {
   const track = (title: string, trackNumber: number, durationMs: number) => ({
     title,
     discNumber: 1,
@@ -560,7 +560,7 @@ describe('an album track named with credits or a version suffix [spec: music/get
   })
 })
 
-describe('one track claimed by two files [spec: music/get/album-track-claimed-twice]', () => {
+describe('one track claimed by two files [spec: music/get/filing/album-track-claimed-twice]', () => {
   const catalog: Array<[string, number]> = [
     ['No Church in the Wild', 272_000],
     ['Lift Off', 266_000],
