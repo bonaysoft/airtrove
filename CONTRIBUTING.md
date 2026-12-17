@@ -73,6 +73,26 @@ Every suite writes a JUnit report under `reports/`, which is ignored.
 
 `pnpm exec vitest` runs Vitest in watch mode.
 
+## Release verification
+
+Before merging a release-please PR, run the production smoke suite by hand and
+paste its per-flow output into a comment on that PR. Merge the release PR only
+after every flow passes on production.
+
+```sh
+source ~/.config/realmroot/agent-tester.env
+SMOKE_EMAIL="$AGENT_TESTER_EMAIL" SMOKE_PASSWORD="$AGENT_TESTER_PASSWORD" pnpm smoke
+```
+
+The suite uses Chrome and defaults to `https://airtrove.tftt.cc`. Set
+`SMOKE_BASE_URL` to check another deployed instance with the fixtures in
+[`smoke/fixtures.ts`](smoke/fixtures.ts). Run one smoke session at a time
+with the dedicated administrator account. Keep the fixture's reserved request
+and the smoke app password label for the suite. If Chrome is missing, install it
+with `pnpm exec playwright install chrome`. The smoke command connects to the
+deployed app directly and runs outside CI. The held-film check leaves the shared
+account's playback history alone and verifies media playback through the player.
+
 ### Local browser verification
 
 A fresh local store opens on the create-administrator screen; create one there

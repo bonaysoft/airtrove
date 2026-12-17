@@ -18,6 +18,12 @@ pyramid:
 # changed lines and in the weekly full run on main.
 mutation: {reports: ["reports/mutation/*.json"]}
 waivers:
+  - rule: build/no-prose-comments
+    paths: ["smoke/fixtures.ts"]
+    reason: The release operator uses the rationale beside each production fixture to choose a replacement when one leaves the library (#728).
+  - rule: testing/e2e-parallel
+    paths: ["playwright.smoke.config.ts"]
+    reason: The manual release check shares one deployed instance and one administrator with reserved fixtures. One worker serializes its writes and cleanup (#728).
   - rule: cf-workers/preview-database
     reason: Airtrove has no preview environment, so no preview D1 (AGENTS.md, Exceptions)
   - rule: frontend/layout

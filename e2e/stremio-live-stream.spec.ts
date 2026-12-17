@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { APIRequestContext } from '@playwright/test'
 import type { HeldPort } from './support/held-port'
+import { jellyfinClient, jellyfinSignIn } from './support/jellyfin'
 import {
   expect,
   makeVideo,
@@ -23,11 +24,8 @@ test.describe.configure({ timeout: 5 * 60_000 })
 async function jellyfinMovies(api: APIRequestContext) {
   const { user } = await (await api.get('/auth/session')).json()
   const appPassword = await (await api.post('/api/app-passwords', { data: { name: 'Stremio e2e' } })).json()
-  const client = 'MediaBrowser Client="Infuse", Device="e2e", DeviceId="stremio-e2e", Version="8.0"'
-  const signedIn = await api.post('/jellyfin/Users/AuthenticateByName', {
-    headers: { 'X-Emby-Authorization': client },
-    data: { Username: user.name, Pw: appPassword.password },
-  })
+  const client = jellyfinClient('stremio-e2e')
+  const signedIn = await jellyfinSignIn(api, client, user.name, appPassword.password)
   expect(signedIn.status()).toBe(200)
   const session = await signedIn.json()
   const items = await api.get(`/jellyfin/Users/${session.User.Id}/Items?Recursive=true&IncludeItemTypes=Movie`, {
