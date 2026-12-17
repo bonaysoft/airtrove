@@ -109,6 +109,8 @@ export function requestFailureMessage(error: unknown, t: Translate, language: st
   const quota = quotaRefusal(error, t, language)
   if (quota) return quota
   if (error instanceof ApiError && error.status === 409) return t('requestAlreadyOpen')
+  if (error instanceof ApiError && error.problemType === 'request-source-off') return t('requestSourceOff')
+  if (error instanceof ApiError && error.problemType === 'request-item-unknown') return t('requestItemUnknown')
   if (isMetadataUnavailableError(error)) return t('requestMetadataUnavailable')
   return error instanceof Error ? error.message : t('requestSubmitFailed')
 }

@@ -44,6 +44,20 @@ describe('requestFailureMessage', () => {
     expect(
       requestFailureMessage(new ApiError('busy', 503, { type: 'https://app.test/problems/metadata-busy' }), t, 'en'),
     ).toBe('requestMetadataUnavailable')
+    expect(
+      requestFailureMessage(
+        new ApiError('off', 502, { type: 'https://app.test/problems/request-source-off' }),
+        t,
+        'en',
+      ),
+    ).toBe('requestSourceOff')
+    expect(
+      requestFailureMessage(
+        new ApiError('unknown', 404, { type: 'https://app.test/problems/request-item-unknown' }),
+        t,
+        'en',
+      ),
+    ).toBe('requestItemUnknown')
     expect(requestFailureMessage(new ApiError('Server failed', 500), t, 'en')).toBe('Server failed')
     expect(requestFailureMessage(new Error('network'), t, 'en')).toBe('network')
     expect(requestFailureMessage('unknown', t, 'en')).toBe('requestSubmitFailed')

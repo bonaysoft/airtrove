@@ -49,6 +49,17 @@ async function namedProblem(response: Response): Promise<string | null> {
   }
 }
 
+export async function airmetaProblem(response: Response): Promise<{ code: string | null; detail: string | null }> {
+  try {
+    const body = (await response.clone().json()) as { type?: unknown; detail?: unknown }
+    const type = typeof body.type === 'string' ? (body.type.split('/').pop() ?? null) : null
+    const detail = typeof body.detail === 'string' && body.detail.trim() ? body.detail : null
+    return { code: type, detail }
+  } catch {
+    return { code: null, detail: null }
+  }
+}
+
 export async function throwIfMetadataBusy(
   response: Response,
   requestUrl: URL | string,
@@ -62,7 +73,7 @@ export async function throwIfMetadataBusy(
   }
   const busy =
     (response.status === 429 || response.status === 503) &&
-    new URL(requestUrl).pathname.startsWith('/api/lookup/id-mappings/')
+    requestPathname(requestUrl).startsWith('/api/lookup/id-mappings/')
       ? new MetadataBusyError(retryAfterSeconds(response.headers.get('Retry-After'), Infinity))
       : await metadataBusyError(response)
   if (!busy) return
@@ -73,6 +84,14 @@ export async function throwIfMetadataBusy(
 function servedByAirMeta(response: Response, requestUrl: URL | string, origin: string): boolean {
   const answered = response.url || requestUrl.toString()
   return answered === origin || answered.startsWith(`${origin}/`)
+}
+
+function requestPathname(requestUrl: URL | string): string {
+  try {
+    return (requestUrl instanceof URL ? requestUrl : new URL(requestUrl)).pathname
+  } catch {
+    return ''
+  }
 }
 
 async function pendingBody(json: Promise<unknown>): Promise<boolean> {

@@ -223,3 +223,10 @@ Feature: Requests
     Given the metadata service cannot read an artist's or author's details right now
     When a member follows that artist or author
     Then they are told details could not be read and to try again shortly
+
+  @requests/source-off-or-unknown @unit
+  Scenario: A request that cannot read its item says whether its source is off or the id is unknown
+    Given a member requests an item whose metadata source is turned off, or an id the source does not have
+    When the request cannot read the item
+    Then a turned-off source tells the member it is off and where to turn it on
+    And an unknown id says the id may be stale and keeps the source's own message

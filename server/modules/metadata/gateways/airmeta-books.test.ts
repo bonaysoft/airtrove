@@ -63,3 +63,31 @@ it('reads a page of editions with all ISBNs and languages for each edition', asy
   await expect(books.editions(mediaKey, 1, 20)).rejects.toMatchObject({ status: 400 })
   await expect(books.editions('openlibrary:work:OL1W', 1, 20)).rejects.toMatchObject({ status: 400 })
 })
+
+it('keeps the source’s own message and names its problem on a 404', async () => {
+  const message = 'Nothing is served at this path, or the entity does not exist.'
+  const fetch = vi.fn(async () =>
+    Response.json({ type: 'https://airmeta.test/problems/not-found', detail: message }, { status: 404 }),
+  )
+  const books = createAirMetaBooks(origin, fetch)
+  await expect(books.read('work', 'works/ol-OL1W', new URLSearchParams())).rejects.toMatchObject({
+    status: 404,
+    code: 'not-found',
+    message,
+  })
+})
+
+it('names a provider that is turned off', async () => {
+  const fetch = vi.fn(async () =>
+    Response.json(
+      { type: 'https://airmeta.test/problems/provider-unavailable', detail: 'doubanbook is not configured' },
+      { status: 503 },
+    ),
+  )
+  const books = createAirMetaBooks(origin, fetch)
+  await expect(books.read('work', 'works/douban:1000000', new URLSearchParams())).rejects.toMatchObject({
+    status: 503,
+    code: 'provider-unavailable',
+    message: 'doubanbook is not configured',
+  })
+})

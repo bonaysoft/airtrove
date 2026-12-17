@@ -176,8 +176,16 @@ export function actor(c: Context<RequestsEnv>): RequestActor {
   return { userId: principal.userId, isAdmin: principal.role === 'admin' }
 }
 
+function requestOrigin<E extends RequestEnv>(c: Context<E>): string {
+  try {
+    return new URL(c.req.url).origin
+  } catch {
+    return ''
+  }
+}
+
 function requestHref<E extends RequestEnv>(c: Context<E>, id: string) {
-  return `${new URL(c.req.url).origin}/api/requests/${id}`
+  return `${requestOrigin(c)}/api/requests/${id}`
 }
 
 export function requestRepresentation<E extends RequestEnv>(
@@ -214,7 +222,7 @@ export function requestRepresentation<E extends RequestEnv>(
       self,
       approval: `${self}/approval`,
       rejection: `${self}/rejection`,
-      ...(item.downloadId ? { download: `${new URL(c.req.url).origin}/api/downloads/${item.downloadId}` } : {}),
+      ...(item.downloadId ? { download: `${requestOrigin(c)}/api/downloads/${item.downloadId}` } : {}),
     },
   }
 }
@@ -251,8 +259,17 @@ export function requestError(c: Context<RequestsEnv>, error: unknown): Response 
   }
   if (error instanceof ResourceNotFoundError) return problem(c, 404, 'not-found', 'Resource not found', error.message)
   if (error instanceof BookProviderError || error instanceof MusicProviderError) {
+    if (error.code === 'provider-unavailable') {
+      return problem(
+        c,
+        502,
+        'request-source-off',
+        'The metadata source is turned off',
+        'The source for this item is turned off. Turn it on in Settings › Metadata.',
+      )
+    }
     if (error.status === 404) {
-      return problem(c, 404, 'not-found', 'Resource not found', 'The requested item was not found.')
+      return problem(c, 404, 'request-item-unknown', 'The item is not known to its source', error.message)
     }
     return problem(
       c,

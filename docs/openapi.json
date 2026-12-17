@@ -21795,7 +21795,7 @@
       "post": {
         "operationId": "createRequest",
         "summary": "Request a film, a season of a series, a book, an album or a song",
-        "description": "A work has one open request, whoever made it: while one is pending or approved, another is refused with 409 request-already-open, whose openRequestId member names the open request. The work is marked on the requester's own list, wanted or liked, unless they already marked it. A member's weekly quota for the kind is enforced: beyond it the request is refused with 429 request-quota-exceeded, whose kind, limit and retryAt members say when another fits.",
+        "description": "A work has one open request, whoever made it: while one is pending or approved, another is refused with 409 request-already-open, whose openRequestId member names the open request. The work is marked on the requester's own list, wanted or liked, unless they already marked it. A member's weekly quota for the kind is enforced: beyond it the request is refused with 429 request-quota-exceeded, whose kind, limit and retryAt members say when another fits. Reading the item's details needs its metadata source: when that source is turned off, the request is refused with 502 request-source-off, whose detail says to turn it on in Settings › Metadata; when the source has no such id, it is refused with 404 request-item-unknown, whose detail keeps the source's own message and whose text says the id may be stale.",
         "tags": [
           "requests"
         ],

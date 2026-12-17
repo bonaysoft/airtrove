@@ -6,7 +6,7 @@ import { type MusicDetailProvider, type MusicProvider, MusicProviderError } from
 import { musicArtworkCatalogs, readAirMetaAnswer } from './airmeta-covers'
 import { answersAddress, catalogNames, musicAliases, musicBrainzAliases, readsAirMeta } from './airmeta-names'
 import type { components } from './airmeta-openapi'
-import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
+import { AIRMETA_ORIGIN, airmetaProblem, throwIfMetadataBusy } from './metadata-cloud'
 
 const str = z.string().nullable()
 const num = z.number().nullable()
@@ -174,11 +174,12 @@ export function createAirMetaMusicDetail(
     })
     await throwIfMetadataBusy(response, url, origin)
     if (!response.ok) {
+      const problem = await airmetaProblem(response)
       await response.body?.cancel()
       throw new MusicProviderError(
-        'Music detail could not be read',
+        problem.detail ?? 'Music detail could not be read',
         response.status === 404 ? 404 : 502,
-        'MUSIC_DETAIL_FAILED',
+        problem.code ?? 'MUSIC_DETAIL_FAILED',
       )
     }
     const body = await readAirMetaAnswer(response, url).catch(() => null)

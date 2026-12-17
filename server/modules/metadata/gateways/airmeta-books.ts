@@ -2,7 +2,7 @@ import { airMetaIdOf, airMetaKey, buildMediaKey, parseMediaKey } from '@shared/m
 import { z } from 'zod'
 import { type BookProvider, BookProviderError, type ComposedBookResponses, type ComposedBooks } from '../ports'
 import { catalogNames } from './airmeta-names'
-import { AIRMETA_ORIGIN, throwIfMetadataBusy } from './metadata-cloud'
+import { AIRMETA_ORIGIN, airmetaProblem, throwIfMetadataBusy } from './metadata-cloud'
 
 const nullableText = z.string().nullable()
 const nullableNumber = z.number().nullable()
@@ -141,8 +141,13 @@ export function createAirMetaBooks(
     })
     await throwIfMetadataBusy(response, url, origin)
     if (!response.ok) {
+      const problem = await airmetaProblem(response)
       await response.body?.cancel()
-      throw new BookProviderError('AirMeta book request failed', response.status === 422 ? 400 : response.status)
+      throw new BookProviderError(
+        problem.detail ?? 'AirMeta book request failed',
+        response.status === 422 ? 400 : response.status,
+        problem.code ?? 'BOOK_PROVIDER_FAILED',
+      )
     }
     const parsed = schema.safeParse(await response.json().catch(() => null))
     if (!parsed.success) throw new BookProviderError('Invalid AirMeta book response', 502)

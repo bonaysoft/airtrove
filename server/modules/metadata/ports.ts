@@ -339,6 +339,7 @@ export class BookProviderError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    public readonly code: string = 'BOOK_PROVIDER_FAILED',
   ) {
     super(message)
     this.name = 'BookProviderError'
