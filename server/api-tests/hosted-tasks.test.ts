@@ -1106,4 +1106,32 @@ describe('progress reports', () => {
     browser.close(1000, 'done')
     node.ws.close(1000, 'done')
   })
+
+  it('stores a reported zero speed and keeps the stored speed when an older node omits it [spec: downloads/tasks/zero-speed-stored]', async () => {
+    const instance = await hostedInstance()
+    const node = await joinHostedNode(instance, 'node-zero-speed')
+    const download = await createDownload(instance)
+    expect(await node.claim(download.id)).toMatchObject({ type: 'task.assign', downloadId: download.id })
+
+    const row = async () =>
+      (await env.DB.prepare(
+        'SELECT downloaded_bytes AS downloadedBytes, download_bps AS downloadBps FROM downloads WHERE id = ?',
+      )
+        .bind(download.id)
+        .first()) as { downloadedBytes: number; downloadBps: number }
+    const report = (frame: Record<string, unknown>) =>
+      node.ws.send(JSON.stringify({ type: 'task.progress', downloadId: download.id, ...frame }))
+
+    report({ stage: 'downloading', downloadedBytes: 4, totalBytes: 16, downloadBps: 9000 })
+    await expect.poll(async () => (await row()).downloadBps).toBe(9000)
+
+    report({ stage: 'downloading', downloadedBytes: 8, totalBytes: 16 })
+    await expect.poll(async () => (await row()).downloadedBytes).toBe(8)
+    expect((await row()).downloadBps).toBe(9000)
+
+    report({ stage: 'downloading', downloadedBytes: 8, totalBytes: 16, downloadBps: 0 })
+    await expect.poll(async () => (await row()).downloadBps).toBe(0)
+
+    node.ws.close(1000, 'done')
+  })
 })

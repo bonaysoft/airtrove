@@ -123,6 +123,13 @@ Feature: Download tasks
     Then the download is not written again and no browser following it hears of it
     And a report with new bytes, a new speed or a new stage is stored and announced as before
 
+  @downloads/tasks/zero-speed-stored @api
+  Scenario: A download whose transfer stops shows no transfer speed
+    Given a download running on a node at a non-zero speed
+    When the node reports a speed of zero
+    Then the stored speed becomes zero and the card shows no transfer speed
+    And a report from an older node that omits the speed leaves the stored speed as it was
+
   @downloads/tasks/stalled-torrent-fails @unit
   Scenario: A torrent that stalls fails, saying why
     Given a torrent download running on a node
