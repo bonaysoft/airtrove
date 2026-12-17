@@ -3,6 +3,7 @@ import type { MediaPerson, PersonCredit } from '@shared/types/metadata'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useSearchParams } from 'react-router'
+import { mediaFailureMessage } from '@/components/requests/request-status'
 import {
   EmptyList,
   FilterBar,
@@ -76,7 +77,7 @@ export function PersonCreditsPage() {
     return (
       <div className="relative min-h-svh">
         <TopBar />
-        <EmptyList>{credits.error instanceof Error ? credits.error.message : t('unableToLoadPersonCredits')}</EmptyList>
+        <EmptyList>{mediaFailureMessage(credits.error, t) ?? t('unableToLoadPersonCredits')}</EmptyList>
       </div>
     )
   }

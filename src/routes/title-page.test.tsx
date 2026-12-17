@@ -11,6 +11,7 @@ import type {
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import i18n from '@/i18n'
 import { server } from '@/test/msw'
 import { paged } from '@/test/paged'
 import { withPage } from '@/test/pages'
@@ -511,6 +512,29 @@ describe('title page', () => {
     expect(await screen.findByRole('menuitem', { name: 'Open on TMDB' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: 'Add to playlist…' })).toBeNull()
   })
+
+  it('explains a busy metadata service in the member’s own language [spec: metadata/busy-localised]', async () => {
+    await interfaceLanguage('zh-CN')
+    server.use(
+      http.get(`/api/catalog/movies/${DUNE}`, () =>
+        HttpResponse.json(
+          {
+            type: 'https://app.test/problems/metadata-busy',
+            title: 'The metadata service is busy',
+            status: 503,
+            detail: 'Metadata is busy right now; try again shortly.',
+            retryAfter: 60,
+          },
+          { status: 503 },
+        ),
+      ),
+    )
+    renderApp(`/movies/${DUNE}`, { role: 'user' })
+
+    const zh = i18n.getFixedT('zh-CN')
+    expect(await screen.findByText(zh('requestMetadataUnavailable'))).toBeInTheDocument()
+    expect(screen.queryByText('Metadata is busy right now; try again shortly.')).toBeNull()
+  })
 })
 
 function playlistDetails(id: string, name: string) {
@@ -636,6 +660,12 @@ function browserPlaysMp4() {
   vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockImplementation((type) =>
     type === 'video/mp4; codecs="avc1.640028, mp4a.40.2"' ? 'probably' : '',
   )
+}
+
+async function interfaceLanguage(language: 'en-US' | 'zh-CN') {
+  server.use(http.put('/api/account/interface-language', () => new HttpResponse(null, { status: 204 })))
+  window.localStorage.setItem('language', language)
+  await i18n.changeLanguage(language)
 }
 
 function version(

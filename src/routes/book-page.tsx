@@ -22,6 +22,7 @@ import { authorPath, bookPath, formatSize, readerPath } from '@/components/books
 import { BookCover, BookPoster } from '@/components/books/books-chrome'
 import { ReleaseSearchRunDialog } from '@/components/release-search-run-dialog'
 import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
+import { mediaFailureMessage } from '@/components/requests/request-status'
 import { TextExcerpt } from '@/components/text-excerpt'
 import { EmptyList } from '@/components/title/films-chrome'
 import { SaveMarkIcon, SaveMarkMenu, saveMarkLabel } from '@/components/title/save-mark'
@@ -81,7 +82,7 @@ export function BookPage() {
       <>
         <TopBar />
         <div className="pt-16">
-          <EmptyList>{details.error instanceof Error ? details.error.message : t('mediaNotFound')}</EmptyList>
+          <EmptyList>{mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}</EmptyList>
         </div>
       </>
     )

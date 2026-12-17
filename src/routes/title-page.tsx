@@ -25,6 +25,7 @@ import { TopbarActions } from '@/components/app-shell/topbar-actions'
 import { AddToPlaylistDialog } from '@/components/collections/playlist-dialogs'
 import { ReleaseSearchRunDialog } from '@/components/release-search-run-dialog'
 import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
+import { mediaFailureMessage } from '@/components/requests/request-status'
 import { TextExcerpt } from '@/components/text-excerpt'
 import { ExternalRatings } from '@/components/title/external-ratings'
 import { PlaySplit } from '@/components/title/play-split'
@@ -111,7 +112,7 @@ export function MovieTitlePage() {
     return (
       <div className="relative grid min-h-[60vh] place-items-center px-4 pt-16 text-ink-2">
         <TopBar />
-        {valid && details.error instanceof Error ? details.error.message : t('mediaNotFound')}
+        {mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}
       </div>
     )
   }

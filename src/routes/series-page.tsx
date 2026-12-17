@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { FollowControl } from '@/components/follows/follow-control'
 import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
+import { mediaFailureMessage } from '@/components/requests/request-status'
 import { ScrollRow } from '@/components/scroll-row'
 import { TextExcerpt } from '@/components/text-excerpt'
 import { ExternalRatings } from '@/components/title/external-ratings'
@@ -104,7 +105,7 @@ export function SeriesTitlePage() {
     return (
       <div className="relative grid min-h-[60vh] place-items-center px-4 pt-16 text-ink-2">
         <TopBar />
-        {valid && details.error instanceof Error ? details.error.message : t('mediaNotFound')}
+        {mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}
       </div>
     )
   }

@@ -9,6 +9,7 @@ import { AlbumCover } from '@/components/music/music-chrome'
 import { albumPath, artistPath, formatClock, songPath } from '@/components/music/music-format'
 import { SongReleaseDialog } from '@/components/music/song-release-dialog'
 import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
+import { mediaFailureMessage } from '@/components/requests/request-status'
 import { EmptyList } from '@/components/title/films-chrome'
 import {
   DropdownMenu,
@@ -48,7 +49,7 @@ export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
       <>
         <TopBar />
         <div className="pt-16">
-          <EmptyList>{recording.error instanceof Error ? recording.error.message : t('mediaNotFound')}</EmptyList>
+          <EmptyList>{mediaFailureMessage(recording.error, t) ?? t('mediaNotFound')}</EmptyList>
         </div>
       </>
     )

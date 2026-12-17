@@ -6,6 +6,7 @@ import { ExternalLink, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useLocation, useParams } from 'react-router'
 import { albumPath, artistPath, songPath } from '@/components/music/music-format'
+import { mediaFailureMessage } from '@/components/requests/request-status'
 import { EmptyList } from '@/components/title/films-chrome'
 import { useMusicSourceItem } from '@/hooks/use-music-queries'
 import { useMusicAlbumDetails } from '@/hooks/use-resource-queries'
@@ -58,11 +59,12 @@ export function MusicEditionAddress() {
 }
 
 function EditionRedirect({ mediaKey }: { mediaKey: string }) {
+  const { t } = useTranslation()
   const details = useMusicAlbumDetails(mediaKey)
   const album = details.data?.mediaKey === mediaKey ? details.data : null
   if (album) return <Navigate to={albumPath(album.albumId)} replace />
   if (details.isPending || details.isFetching) return <AlbumSkeleton />
-  return <MusicNotFound message={details.error instanceof Error ? details.error.message : undefined} />
+  return <MusicNotFound message={mediaFailureMessage(details.error, t) ?? undefined} />
 }
 
 function MusicSourceAddress({ kind, value }: { kind: MusicPageKind; value: string }) {

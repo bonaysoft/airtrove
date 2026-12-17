@@ -109,6 +109,12 @@ export function requestFailureMessage(error: unknown, t: Translate, language: st
   return error instanceof Error ? error.message : t('requestSubmitFailed')
 }
 
+export function mediaFailureMessage(error: unknown, t: Translate): string | null {
+  if (!(error instanceof Error)) return null
+  if (isMetadataUnavailableError(error)) return t('requestMetadataUnavailable')
+  return error.message
+}
+
 export function quotaUsedUp(
   kind: RequestKind,
   limit: number,

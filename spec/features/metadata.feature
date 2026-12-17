@@ -101,6 +101,12 @@ Feature: Metadata
     Then they are told metadata is busy and to try again shortly
     And the metadata service is asked only once
 
+  @metadata/busy-localised @web
+  Scenario: A busy metadata service is explained in the member's own language
+    Given the metadata service answers that it is busy
+    When a member opens a title
+    Then the page explains metadata is busy in the member's interface language
+
   @metadata/busy-pauses-background-work @unit
   Scenario: Background work pauses while the metadata service is busy
     Given the metadata service said it is busy for a minute

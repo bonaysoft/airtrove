@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { HoldingFilter, type HoldingFilterValue } from '@/components/holding-filter'
-import { requestLine } from '@/components/requests/request-status'
+import { mediaFailureMessage, requestLine } from '@/components/requests/request-status'
 import { ScrollRow } from '@/components/scroll-row'
 import { CardSaveMark } from '@/components/title/save-mark'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -411,9 +411,7 @@ function AlbumTracks({
   }
   if (!album || !rows) {
     return (
-      <p className="pb-4 pl-[44px] text-[13px] text-ink-3">
-        {error instanceof Error ? error.message : t('musicNoTracks')}
-      </p>
+      <p className="pb-4 pl-[44px] text-[13px] text-ink-3">{mediaFailureMessage(error, t) ?? t('musicNoTracks')}</p>
     )
   }
   return (

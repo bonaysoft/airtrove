@@ -27,6 +27,7 @@ import {
   totalMinutes,
 } from '@/components/music/music-format'
 import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
+import { mediaFailureMessage } from '@/components/requests/request-status'
 import { ScrollRow } from '@/components/scroll-row'
 import { TextExcerpt } from '@/components/text-excerpt'
 import { EmptyList } from '@/components/title/films-chrome'
@@ -79,7 +80,7 @@ export function MusicAlbumPage({ mediaKey: key }: { mediaKey: string }) {
       <>
         <TopBar />
         <div className="pt-16">
-          <EmptyList>{details.error instanceof Error ? details.error.message : t('mediaNotFound')}</EmptyList>
+          <EmptyList>{mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}</EmptyList>
         </div>
       </>
     )
@@ -543,7 +544,7 @@ export function MusicArtistPage({ artistKey: key }: { artistKey: string }) {
       <>
         <TopBar />
         <div className="pt-16">
-          <EmptyList>{details.error instanceof Error ? details.error.message : t('mediaNotFound')}</EmptyList>
+          <EmptyList>{mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}</EmptyList>
         </div>
       </>
     )

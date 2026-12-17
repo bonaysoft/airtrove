@@ -11,7 +11,7 @@ import { authorPath, bookPath, lastFormat } from '@/components/books/book-format
 import { BookPoster } from '@/components/books/books-chrome'
 import { FollowControl } from '@/components/follows/follow-control'
 import { HoldingFilter, type HoldingFilterValue } from '@/components/holding-filter'
-import { requestLine } from '@/components/requests/request-status'
+import { mediaFailureMessage, requestLine } from '@/components/requests/request-status'
 import { TextExcerpt } from '@/components/text-excerpt'
 import { EmptyList, PosterGrid, PosterGridSkeleton } from '@/components/title/films-chrome'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -43,7 +43,7 @@ export function BookAuthorPage() {
       <>
         <TopBar />
         <div className="pt-16">
-          <EmptyList>{details.error instanceof Error ? details.error.message : t('mediaNotFound')}</EmptyList>
+          <EmptyList>{mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}</EmptyList>
         </div>
       </>
     )
