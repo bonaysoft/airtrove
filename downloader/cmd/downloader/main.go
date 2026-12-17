@@ -100,6 +100,8 @@ func newRootCmd() *cobra.Command {
 	f.Int64("part-size-bytes", defaultPartSizeBytes, "preferred multipart upload part size in bytes [PART_SIZE_BYTES]")
 	f.Duration("progress-interval", defaultProgressInterval, "minimum interval between task progress updates [PROGRESS_INTERVAL]")
 	f.Duration("ping-interval", defaultPingInterval, "WebSocket ping keepalive interval [PING_INTERVAL]")
+	f.Duration("torrent-metadata-timeout", engine.DefaultMetadataStall, "fail a torrent download that receives no metadata within this long [TORRENT_METADATA_TIMEOUT]")
+	f.Duration("torrent-stall-timeout", engine.DefaultProgressStall, "fail a torrent download that receives no new bytes for this long [TORRENT_STALL_TIMEOUT]")
 
 	_ = v.BindPFlags(pf)
 	_ = v.BindPFlags(f)
@@ -166,6 +168,7 @@ type nodeConfig struct {
 	ProgressInterval  time.Duration
 	PingInterval      time.Duration
 	Seed              engine.SeedPolicy
+	TorrentStall      engine.StallLimits
 	Join              *joinConfig
 	Cloud             *cloud.Config
 
@@ -195,6 +198,14 @@ func loadNodeConfig(cmd *cobra.Command, v *viper.Viper) (nodeConfig, error) {
 	if err != nil {
 		return nodeConfig{}, err
 	}
+	metadataStall, err := readPositiveDuration(cmd, v, "torrent-metadata-timeout", "TORRENT_METADATA_TIMEOUT", engine.DefaultMetadataStall)
+	if err != nil {
+		return nodeConfig{}, err
+	}
+	progressStall, err := readPositiveDuration(cmd, v, "torrent-stall-timeout", "TORRENT_STALL_TIMEOUT", engine.DefaultProgressStall)
+	if err != nil {
+		return nodeConfig{}, err
+	}
 	seedRatio, err := readNonNegativeFloat64(cmd, v, "seed-ratio", "SEED_RATIO")
 	if err != nil {
 		return nodeConfig{}, err
@@ -213,6 +224,7 @@ func loadNodeConfig(cmd *cobra.Command, v *viper.Viper) (nodeConfig, error) {
 		ProgressInterval:  progressInterval,
 		PingInterval:      pingInterval,
 		Seed:              engine.SeedPolicy{Ratio: seedRatio, Time: seedTime},
+		TorrentStall:      engine.StallLimits{Metadata: metadataStall, Progress: progressStall},
 	}
 
 	airtroveURL := strings.TrimSpace(v.GetString("airtrove-url"))
@@ -274,7 +286,7 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 
 	joinOnStart(ctx, key, attachments, cfg.Join, logger)
 
-	router, torrentEngine, err := newEngines(cfg.DownloadDir, cfg.Seed, cfg.ProgressInterval, cfg.tuneTorrent, logger)
+	router, torrentEngine, err := newEngines(cfg.DownloadDir, cfg.Seed, cfg.TorrentStall, cfg.ProgressInterval, cfg.tuneTorrent, logger)
 	if err != nil {
 		return fmt.Errorf("start download engines: %w", err)
 	}
@@ -388,10 +400,11 @@ func nodeInfo() node.NodeInfo {
 	return node.NodeInfo{NodeName: name, AgentVersion: version, Platform: runtime.GOOS + "/" + runtime.GOARCH}
 }
 
-func newEngines(downloadDir string, seed engine.SeedPolicy, progressInterval time.Duration, configure func(*torrent.ClientConfig), logger *slog.Logger) (*engine.Router, *engine.TorrentEngine, error) {
+func newEngines(downloadDir string, seed engine.SeedPolicy, stall engine.StallLimits, progressInterval time.Duration, configure func(*torrent.ClientConfig), logger *slog.Logger) (*engine.Router, *engine.TorrentEngine, error) {
 	torrentEngine, err := engine.NewTorrent(engine.TorrentConfig{
 		DownloadDir:      downloadDir,
 		Seed:             seed,
+		Stall:            stall,
 		ProgressInterval: progressInterval,
 		Logger:           logger,
 		Configure:        configure,

@@ -32,6 +32,8 @@ var allDownloaderEnvKeys = []string{
 	"PART_SIZE_BYTES",
 	"PROGRESS_INTERVAL",
 	"PING_INTERVAL",
+	"TORRENT_METADATA_TIMEOUT",
+	"TORRENT_STALL_TIMEOUT",
 }
 
 func setEnv(t *testing.T, values map[string]string) {
@@ -99,6 +101,40 @@ func TestParseNodeConfigReadsEnvAndFlagsOverrideIt(t *testing.T) {
 		cfg.Seed != (engine.SeedPolicy{Ratio: 0.5, Time: 30 * time.Minute}) ||
 		cfg.UploadConcurrency != 2 {
 		t.Fatalf("flags over env = %+v", cfg)
+	}
+}
+
+// [spec: downloads/tasks/stalled-torrent-fails]
+func TestParseNodeConfigReadsTorrentStallLimits(t *testing.T) {
+	setEnv(t, nil)
+	cfg, err := parseNodeConfig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TorrentStall != (engine.StallLimits{Metadata: time.Hour, Progress: 6 * time.Hour}) {
+		t.Fatalf("default stall limits = %+v, want 1h and 6h", cfg.TorrentStall)
+	}
+
+	setEnv(t, map[string]string{"TORRENT_METADATA_TIMEOUT": "30m", "TORRENT_STALL_TIMEOUT": "12h"})
+	if cfg, err = parseNodeConfig(nil); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TorrentStall != (engine.StallLimits{Metadata: 30 * time.Minute, Progress: 12 * time.Hour}) {
+		t.Fatalf("stall limits from env = %+v", cfg.TorrentStall)
+	}
+
+	if cfg, err = parseNodeConfig([]string{"--torrent-metadata-timeout=2h", "--torrent-stall-timeout", "1h"}); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TorrentStall != (engine.StallLimits{Metadata: 2 * time.Hour, Progress: time.Hour}) {
+		t.Fatalf("stall limits from flags over env = %+v", cfg.TorrentStall)
+	}
+
+	for _, vars := range []map[string]string{{"TORRENT_METADATA_TIMEOUT": "0s"}, {"TORRENT_STALL_TIMEOUT": "soon"}} {
+		setEnv(t, vars)
+		if _, err := parseNodeConfig(nil); err == nil {
+			t.Errorf("vars=%v: expected an error", vars)
+		}
 	}
 }
 

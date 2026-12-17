@@ -123,6 +123,13 @@ Feature: Download tasks
     Then the download is not written again and no browser following it hears of it
     And a report with new bytes, a new speed or a new stage is stored and announced as before
 
+  @downloads/tasks/stalled-torrent-fails @unit
+  Scenario: A torrent that stalls fails, saying why
+    Given a torrent download running on a node
+    When it receives no metadata within an hour, or no new bytes for six hours, while it is not paused
+    Then the download fails, saying that the torrent stalled
+    And a slow torrent that keeps receiving bytes, a paused one, or one whose files are being stored is never failed for stalling
+
   @downloads/tasks/status-language @web
   Scenario: A member can read every download status in their language
     Given a download in any status
