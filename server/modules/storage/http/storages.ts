@@ -525,7 +525,7 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
         clientId: z.string().trim().min(1).max(256),
         clientSecret: z.string().trim().min(1).max(512).optional(),
       })
-      .refine((value) => value.kind !== 'baidu' || Boolean(value.clientSecret))
+      .refine((value) => !['baidu', 'quark'].includes(value.kind) || Boolean(value.clientSecret))
       .refine((value) => value.kind !== 'mobile' || Boolean(value.appKey && value.clientSecret))
       .safeParse(body)
     if (!parsed.success) return validationProblem(c, parsed.error, 'body')

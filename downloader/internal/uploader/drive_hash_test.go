@@ -118,7 +118,7 @@ func TestRangeProofUsesOnlyTheChallengedFileOnce(t *testing.T) {
 	if _, err = up.SubmitManifest(t.Context(), server.URL+"/upload-proof-required", "token", "", files); !errors.As(err, &proof) {
 		t.Fatalf("bad proof: %v", err)
 	}
-	for _, invalid := range []ProofRequest{{"../film.mkv", "k", 0, 1}, {"other", "k", 0, 1}, {"film.mkv", "", 0, 1}, {"film.mkv", "k", -1, 1}, {"film.mkv", "k", 4, 2}, {"film.mkv", "k", 0, 5}} {
+	for _, invalid := range []ProofRequest{{"../film.mkv", "k", 0, 1, nil}, {"other", "k", 0, 1, nil}, {"film.mkv", "", 0, 1, nil}, {"film.mkv", "k", -1, 1, nil}, {"film.mkv", "k", 4, 2, nil}, {"film.mkv", "k", 0, 5, nil}} {
 		if err := invalid.Answer(files, local); err == nil || errors.Is(err, io.EOF) {
 			t.Errorf("accepted invalid challenge %+v", invalid)
 		}
@@ -198,12 +198,12 @@ func TestProofIncludesLastByteAndRejectsOversizeRanges(t *testing.T) {
 	files := []protocol.ManifestFile{{Path: "film", SizeBytes: limit + 5, Digests: digest}}
 	local := map[string]string{"film": path}
 	key := strings.Repeat("k", 256)
-	for _, invalid := range []ProofRequest{{"film", key + "x", 4, 4}, {"film", key, 4, limit + 4}} {
+	for _, invalid := range []ProofRequest{{"film", key + "x", 4, 4, nil}, {"film", key, 4, limit + 4, nil}} {
 		if err := invalid.Answer(files, local); err == nil || digest.Proof != nil {
 			t.Fatalf("accepted challenge %+v", invalid)
 		}
 	}
-	proof := ProofRequest{"film", key, 4, limit + 3}
+	proof := ProofRequest{"film", key, 4, limit + 3, nil}
 	if err := proof.Answer(files, local); err != nil {
 		t.Fatal(err)
 	}
@@ -254,5 +254,30 @@ func TestPartRedirectsDoNotForwardGrantsOrFileBytes(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "private") {
 			t.Fatalf("unexpected URL error: %v", err)
 		}
+	}
+}
+
+func TestTwoUploadSamples(t *testing.T) {
+	path := t.TempDir() + "/film"
+	if err := os.WriteFile(path, []byte("abcdefghi"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	hashes := &protocol.DriveHashes{MD5: "md5", SHA1: "sha1"}
+	files := []protocol.ManifestFile{{Path: "film", SizeBytes: 9, Digests: hashes}}
+	local := map[string]string{"film": path}
+	second := int64(9)
+	r := ProofRequest{Path: "film", Key: "bound", Start: 0, End: 7, SecondStart: &second}
+	if r.Answer(files, local) == nil {
+		t.Fatal("accepted out of bounds sample")
+	}
+	second = 8
+	if err := r.Answer(files, local); err != nil {
+		t.Fatal(err)
+	}
+	if got := hashes.Proof; got.Key != "bound" || len(got.Codes) != 2 || got.Codes[0] != "YWJjZGVmZ2g=" || got.Codes[1] != "aQ==" || got.SHA1 != "" {
+		t.Fatalf("incorrect proof: %+v", got)
+	}
+	if r.Answer(files, local) == nil {
+		t.Fatal("accepted repeated challenge")
 	}
 }

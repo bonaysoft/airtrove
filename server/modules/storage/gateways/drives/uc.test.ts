@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto'
 import { upstream } from '@server/test-support/quark-uc-115-baidu-upstream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DriveError } from './client'
-import { quarkDrive, ucDrive } from './quark-uc'
-import { quarkUpload, ucUpload } from './quark-uc-upload'
+import { ucDrive } from './uc'
+import { ucUpload } from './uc-upload'
 
 const credential = '__uid=private; __puus=old'
 const ok = (data: unknown, metadata = {}) => ({ status: 200, code: 0, data, metadata })
@@ -53,34 +53,25 @@ it('[spec: cloud-drives/uploads] preserves the result of aborting an unused OSS 
   })
   const { context, calls } = upstream(
     credential,
-    prepare('quark.cn'),
+    prepare('uc.cn'),
     miss,
     signed,
     new Response(null, { status: 403 }),
     signed,
     new Response(new ReadableStream({ cancel })),
   )
-  const uploader = quarkUpload(context)
+  const uploader = ucUpload(context)
   const { state } = await uploader.start(input)
   await expect(uploader.abort!(state)).rejects.toMatchObject({ reason: 'authorization' })
   await expect(uploader.abort!(state)).resolves.toBeUndefined()
   expect(cancel).toHaveBeenCalledOnce()
   expect(calls.filter((call) => call.method === 'DELETE').map((call) => call.url.href)).toEqual([
-    'https://ul-zb.pds.quark.cn/object/key?uploadId=up-1',
-    'https://ul-zb.pds.quark.cn/object/key?uploadId=up-1',
+    'https://ul-zb.pds.uc.cn/object/key?uploadId=up-1',
+    'https://ul-zb.pds.uc.cn/object/key?uploadId=up-1',
   ])
 })
 
 describe.each([
-  {
-    kind: 'quark',
-    drive: quarkDrive,
-    upload: quarkUpload,
-    api: 'https://drive-pc.quark.cn',
-    domain: 'quark.cn',
-    pr: 'ucpro',
-    origin: 'https://pan.quark.cn',
-  },
   {
     kind: 'uc',
     drive: ucDrive,
@@ -494,7 +485,7 @@ describe.each([
       { ...rejected, data: { finish: true } },
       accepted,
       ok({ finish: 'false' }),
-      { ...pre, data: { ...(pre.data as object), upload_url: 'https://pds.quark.cn.bad.test' } },
+      { ...pre, data: { ...(pre.data as object), upload_url: 'https://pds.uc.cn.bad.test' } },
       miss,
     )
     const uploader = upload(context)

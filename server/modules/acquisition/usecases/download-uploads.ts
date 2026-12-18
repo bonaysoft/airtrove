@@ -45,7 +45,7 @@ export class NoMatchingFilesError extends NoArchivableFilesError {
 }
 
 export class ManifestProofRequired extends Error {
-  constructor(readonly proof: { path: string; key: string; start: number; end: number }) {
+  constructor(readonly proof: { path: string; key: string; start: number; end: number; secondStart?: number }) {
     super('The drive requires an additional proof for this file.')
   }
 }
@@ -207,6 +207,7 @@ export async function submitDownloadManifest(
             key: error.key,
             start: error.start,
             end: error.end,
+            ...(error.secondStart === undefined ? {} : { secondStart: error.secondStart }),
           })
         }
         throw error

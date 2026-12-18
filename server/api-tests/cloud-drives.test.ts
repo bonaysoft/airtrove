@@ -25,7 +25,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile') {
+async function assigned(kind: 'baidu' | '115' | 'quark' | 'uc' | '123pan' | 'mobile') {
   const { cookie, userId } = await createAuthedUser('node-drive', 'admin')
   const source = await post(cookie, 'media-sources', {
     description: 'TMDB',
@@ -37,7 +37,50 @@ async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile') {
   })
   expect(source.status, await source.clone().text()).toBe(201)
   const storage: { id: string } = { id: crypto.randomUUID() }
-  if (kind === '123pan') {
+  if (kind === 'quark') {
+    const reply = (data: object) => Response.json({ status: 0, errno: 0, data })
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init),
+        url = new URL(request.url)
+      expect(url.hostname).toBe('open-api-drive.quark.cn')
+      if (url.pathname.endsWith('/get_authorize_page_url'))
+        return reply({
+          authorize_page_url: 'https://pan.quark.cn/authorize',
+          page_code: 'private-code',
+          device_id: 'device',
+        })
+      if (url.pathname.endsWith('/get_aac_by_pagecode'))
+        return reply({ status: 'success', agent_auth_code: 'private-grant' })
+      expect(url.pathname).toBe('/agent/v1/oauth/agent_auth_code')
+      return reply({
+        status: 'confirmed',
+        user_id: '42',
+        access_token: secret,
+        refresh_token: 'private-refresh',
+        access_token_expires_at: Date.now() + 3600000,
+      })
+    })
+    const begin = await post(cookie, 'storages/drive-authorizations', {
+      kind,
+      clientId: 'app',
+      clientSecret: 'private-sign-key',
+    })
+    expect(begin.status, await begin.clone().text()).toBe(201)
+    const device = await begin.json<{ scan: string }>()
+    expect(JSON.stringify(device)).not.toContain('private-')
+    const check = await post(cookie, 'storages/drive-authorization-checks', { scan: device.scan })
+    expect(check.status, await check.clone().text()).toBe(200)
+    const approval = await check.json<{ authorization: string }>()
+    expect(JSON.stringify(approval)).not.toContain('private-')
+    const created = await post(cookie, 'storages', {
+      kind,
+      name: 'Quark',
+      prefix: 'Media',
+      credentials: { authorization: approval.authorization },
+    })
+    expect(created.status, await created.clone().text()).toBe(201)
+    storage.id = (await created.json<{ id: string }>()).id
+  } else if (kind === '123pan') {
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init)
       expect(request.url).toBe('https://open-api.123pan.com/api/v1/access_token')
@@ -64,7 +107,7 @@ async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile') {
               expiresAt: Date.now() + 864000000,
             }),
           }
-        : { driveSession: kind === 'quark' ? `sid=${secret}` : secret }
+        : { driveSession: kind === 'uc' ? `sid=${secret}` : secret }
     const sealed = await encryptConnectorPayload(env.connectorCredentialsSecret, credentials)
     await env.DB.prepare(
       "INSERT INTO storages (id,name,kind,endpoint,bucket,prefix,credentials_encrypted,created_at,updated_at) VALUES (?,'Media drive',?,?,'','Media',?,1,1)",
@@ -434,8 +477,8 @@ function tree() {
   return { folders, name }
 }
 
-it('[spec: cloud-drives/node] sends the node a single Quark OSS part, keeping the web session and signing context in the instance', async () => {
-  const { challenge, manifest, auth, root } = await assigned('quark')
+it('[spec: cloud-drives/node] sends the node a single UC OSS part, keeping the web session and signing context in the instance', async () => {
+  const { challenge, manifest, auth, root } = await assigned('uc')
   const { folders, name } = tree()
   expect(challenge.algorithms).toEqual(['md5', 'sha1'])
   let finalized = false
@@ -444,7 +487,7 @@ it('[spec: cloud-drives/node] sends the node a single Quark OSS part, keeping th
     const request = new Request(input, init)
     const url = new URL(request.url)
     if (url.hostname === 'api.themoviedb.org') return metadata(url)
-    if (url.hostname === 'upload.pds.quark.cn') {
+    if (url.hostname === 'upload.pds.uc.cn') {
       expect(request.headers.get('cookie')).toBeNull()
       expect(request.headers.get('authorization')).toBe('OSS key:signed')
       if (request.method === 'PUT') {
@@ -455,7 +498,7 @@ it('[spec: cloud-drives/node] sends the node a single Quark OSS part, keeping th
       expect(new TextDecoder().decode(await request.arrayBuffer())).toContain(md5)
       return new Response('<CompleteMultipartUploadResult/>')
     }
-    expect(url.hostname).toBe('drive-pc.quark.cn')
+    expect(url.hostname).toBe('pc-api.uc.cn')
     expect(request.headers.get('cookie')).toBe(`sid=${secret}`)
     const reply = (data: object, metadata: object = {}) => Response.json({ status: 200, code: 0, data, metadata })
     const op = url.pathname.slice('/1/clouddrive/'.length)
@@ -477,8 +520,8 @@ it('[spec: cloud-drives/node] sends the node a single Quark OSS part, keeping th
           upload_id: 's',
           obj_key: 'up/mkv',
           bucket: 'upload',
-          upload_url: 'https://pds.quark.cn',
-          callback: { callbackUrl: 'https://drive-pc.quark.cn/callback', callbackBody: 'task=1' },
+          upload_url: 'https://pds.uc.cn',
+          callback: { callbackUrl: 'https://pc-api.uc.cn/callback', callbackBody: 'task=1' },
         },
         { part_size: blockSize },
       )
@@ -495,7 +538,7 @@ it('[spec: cloud-drives/node] sends the node a single Quark OSS part, keeping th
   expect(JSON.stringify(session)).not.toContain('private-')
   expect(session.parts).toHaveLength(1)
   const part = session.parts![0]
-  expect(part.url).toBe('https://upload.pds.quark.cn/up/mkv?partNumber=1&uploadId=s')
+  expect(part.url).toBe('https://upload.pds.uc.cn/up/mkv?partNumber=1&uploadId=s')
   const response = await fetch(part.url, { method: part.method, headers: part.headers, body: bytes })
   expect(uploads).toEqual([bytes])
   const complete = await apiFetch(`${root}/uploads/${session.id}/completion`, {
@@ -761,4 +804,78 @@ it('[spec: cloud-drives/node] archives a Mobile file using a task-bound POST wit
   })
   expect(complete.status, await complete.clone().text()).toBe(201)
   await expectFiled(cookie, storageId)
+})
+
+it.each([
+  true,
+  false,
+])('[spec: cloud-drives/node] uses one Quark grant from approval through upload (instant=%s)', async (instant) => {
+  const { manifest, auth, root } = await assigned('quark')
+  const { folders, name } = tree()
+  let saved = false
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init),
+      url = new URL(request.url)
+    if (url.hostname === 'api.themoviedb.org') return metadata(url)
+    expect(url.hostname).toBe('open-api-drive.quark.cn')
+    expect(url.searchParams.get('access_token')).toBe(secret)
+    const data = await request.json<{ parent_fid: string; proof_code1: string; proof_code2: string }>()
+    const reply = (data: object) => Response.json({ status: 0, errno: 0, data })
+    if (url.pathname.endsWith('/list')) {
+      const i = Number(data.parent_fid)
+      return reply({
+        last_page: true,
+        file_list:
+          i < folders.length
+            ? [{ fid: String(i + 1), filename: folders[i], file_type: '0' }]
+            : saved
+              ? [{ fid: 'film', filename: name, size: bytes.length, file_type: '1', md5 }]
+              : [],
+      })
+    }
+    if (url.pathname.endsWith('/upload_pre')) {
+      expect(data).toMatchObject({ md5, sha1: sha1(bytes), proof_version: 'v1' })
+      saved = instant
+      return reply(
+        instant ? { finish: true, fid: 'film' } : { finish: false, task_id: 'private-task', part_size: blockSize },
+      )
+    }
+    if (url.pathname.endsWith('/get_upload_urls'))
+      return reply({
+        common_headers: { 'X-Oss-Date': 'date', 'X-Oss-Content-Sha256': 'UNSIGNED-PAYLOAD' },
+        upload_urls: [
+          {
+            part_number: 1,
+            upload_url: 'https://upload.pds.quark.cn/part',
+            signature_info: { signature: 'OSS4-HMAC-SHA256 signed' },
+          },
+        ],
+      })
+    expect(url.pathname).toBe('/open/v1/file/upload_finish')
+    saved = true
+    return reply({ finish: true, fid: 'film' })
+  })
+  const hashes = { md5, sha1: sha1(bytes) }
+  const verify = await manifest(hashes)
+  expect(verify.status, await verify.clone().text()).toBe(409)
+  const { proof } = await verify.json<{ proof: { start: number; secondStart: number; key: string } }>()
+  const codes = [proof.start, proof.secondStart].map((start) => btoa(bytes.slice(start, start + 8)))
+  const upload = await readSession(await manifest({ ...hashes, proof: { key: proof.key, codes } }))
+  expect(JSON.stringify(upload)).not.toContain('private-')
+  if (instant) {
+    expect(upload.status).toBe('completed')
+    return
+  }
+  expect(upload.parts?.[0]).toMatchObject({
+    url: 'https://upload.pds.quark.cn/part',
+    method: 'PUT',
+    headers: { Authorization: 'OSS4-HMAC-SHA256 signed' },
+  })
+  const complete = await apiFetch(`${root}/uploads/${upload.id}/completion`, {
+    method: 'PUT',
+    headers: auth,
+    body: JSON.stringify({ parts: [{ partNumber: 1, etag: md5 }] }),
+  })
+  expect(complete.status, await complete.clone().text()).toBe(201)
+  expect(await complete.json()).toMatchObject({ status: 'completed', objectKey: destination, resultEtag: md5 })
 })

@@ -23,13 +23,13 @@ it('[spec: cloud-drives/uploads] registers an upload and content check on all el
     const gateway = storageGateways[kind]
     expect(gateway.createMultipartUpload).toBeTypeOf('function')
     expect(gateway.completeMultipartUpload).toBeTypeOf('function')
-    const canTransfer = !['aliyundrive', 'baidu', '115', '123pan', 'mobile'].includes(kind)
+    const canTransfer = !['aliyundrive', 'baidu', '115', '123pan', 'mobile', 'quark'].includes(kind)
     expect(Boolean(gateway.listShareFiles)).toBe(canTransfer)
     expect(Boolean(gateway.transferShare)).toBe(canTransfer)
     expect(gateway.createDownloadRequest).toBeTypeOf('function')
-    expect(Boolean(gateway.rangeProof)).toBe(kind === '115')
+    expect(Boolean(gateway.rangeProof)).toBe(kind === '115' || kind === 'quark')
     expect(gateway.uploadMode).toBe(
-      ['115', 'baidu', 'mobile', 'guangya', 'aliyundrive'].includes(kind) ? 'sequential' : undefined,
+      ['115', 'baidu', 'mobile', 'guangya', 'quark', 'aliyundrive'].includes(kind) ? 'sequential' : undefined,
     )
     expect(Boolean(gateway.relayPart)).toBe(kind === 'baidu')
     if (kind === 'aliyundrive') {

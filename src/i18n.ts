@@ -2229,6 +2229,8 @@ const resources = {
       storageKindGoogleDrive: 'Google Drive',
       storageKindOneDrive: 'OneDrive',
       storageDrive_quark: '夸克网盘',
+      storageDriveQuarkSetup: '需要已获夸克 Agent 授权的应用。填写应用信息后，前往夸克确认授权。',
+      storageDriveQuarkAuthorize: '前往夸克网盘授权',
       storageDrive_115: '115 网盘',
       storageDrive_baidu: '百度网盘',
       storageDrive_123pan: '123 云盘',
@@ -5128,6 +5130,9 @@ const resources = {
       storageKindGoogleDrive: 'Google Drive',
       storageKindOneDrive: 'OneDrive',
       storageDrive_quark: 'Quark Drive',
+      storageDriveQuarkSetup:
+        'Requires an application approved for Quark Agent authorization. Enter its credentials and approve access on Quark.',
+      storageDriveQuarkAuthorize: 'Authorize on Quark Drive',
       storageDrive_115: '115 Drive',
       storageDrive_baidu: 'Baidu Netdisk',
       storageDrive_123pan: '123 Pan',

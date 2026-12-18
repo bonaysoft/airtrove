@@ -1,4 +1,4 @@
-import { isDeviceDrive, type SessionDriveKind } from '@shared/types/storage'
+import { type DeviceDriveKind, isDeviceDrive, type SessionDriveKind } from '@shared/types/storage'
 import { LoaderCircle } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -8,6 +8,13 @@ import { checkDriveSignIn, type DriveSignIn, startDriveSignIn } from '@/lib/api'
 import { adminButtonClass } from './admin-ui'
 import type { DriveFieldsState } from './storage-presets'
 
+const deviceFields = {
+  '115': { setup: 'storageDrive115Setup', label: 'App ID' },
+  mobile: { setup: 'storageDriveMobileSetup', label: 'App ID' },
+  baidu: { setup: 'storageDriveBaiduSetup', label: 'API Key' },
+  guangya: { setup: 'storageDriveGuangyaSetup', label: 'Client ID' },
+  quark: { setup: 'storageDriveQuarkSetup', label: 'Client ID' },
+} as const satisfies Record<DeviceDriveKind, { setup: string; label: string }>
 type FieldProps = {
   kind: SessionDriveKind
   value: DriveFieldsState
@@ -51,7 +58,7 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
         kind,
         clientId: value.clientId.trim(),
         ...(kind === 'mobile' ? { appKey: value.appKey.trim(), clientSecret: value.clientSecret.trim() } : {}),
-        ...(kind === 'baidu' ? { clientSecret: value.clientSecret.trim() } : {}),
+        ...(kind === 'baidu' || kind === 'quark' ? { clientSecret: value.clientSecret.trim() } : {}),
       })
       if (id !== run.current) return
       setScan(result)
@@ -118,22 +125,9 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
     <div className="grid gap-3.5">
       {device ? (
         <>
-          <p className="text-[13px] text-ink-2">
-            {t(
-              kind === 'mobile'
-                ? 'storageDriveMobileSetup'
-                : kind === '115'
-                  ? 'storageDrive115Setup'
-                  : kind === 'guangya'
-                    ? 'storageDriveGuangyaSetup'
-                    : 'storageDriveBaiduSetup',
-            )}
-          </p>
-          {field(
-            'clientId',
-            kind === '115' || kind === 'mobile' ? 'App ID' : kind === 'guangya' ? 'Client ID' : 'API Key',
-            false,
-          )}
+          <p className="text-[13px] text-ink-2">{t(deviceFields[kind].setup)}</p>
+          {field('clientId', deviceFields[kind].label, false)}
+          {kind === 'quark' ? field('clientSecret', 'Sign Key') : null}
           {kind === 'mobile' ? field('appKey', 'App Key') : null}
           {kind === 'baidu' || kind === 'mobile' ? field('clientSecret', 'Secret Key') : null}
           {value.driveAuthorization ? (
@@ -149,7 +143,7 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
                 pending ||
                 (kind === 'mobile' && (!value.appKey.trim() || !value.clientSecret.trim())) ||
                 !value.clientId.trim() ||
-                (kind === 'baidu' && !value.clientSecret.trim())
+                ((kind === 'baidu' || kind === 'quark') && !value.clientSecret.trim())
               }
             >
               {pending ? <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden="true" /> : null}
@@ -183,7 +177,13 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
               {scan.verificationUrl ? (
                 <>
                   <a href={scan.verificationUrl} target="_blank" rel="noreferrer" className="text-ink underline">
-                    {t(kind === 'mobile' ? 'storageDriveMobileAuthorize' : 'storageDriveBaiduAuthorize')}
+                    {t(
+                      kind === 'quark'
+                        ? 'storageDriveQuarkAuthorize'
+                        : kind === 'mobile'
+                          ? 'storageDriveMobileAuthorize'
+                          : 'storageDriveBaiduAuthorize',
+                    )}
                   </a>
                   {kind === 'mobile' ? (
                     <button type="button" className={adminButtonClass} disabled={pending} onClick={finishMobile}>

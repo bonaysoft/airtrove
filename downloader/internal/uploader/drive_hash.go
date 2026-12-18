@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"crypto/sha1"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -182,10 +183,11 @@ func DriveDigests(ctx context.Context, path string, size int64, challenge *proto
 }
 
 type ProofRequest struct {
-	Path  string `json:"path"`
-	Key   string `json:"key"`
-	Start int64  `json:"start"`
-	End   int64  `json:"end"`
+	Path        string `json:"path"`
+	Key         string `json:"key"`
+	Start       int64  `json:"start"`
+	End         int64  `json:"end"`
+	SecondStart *int64 `json:"secondStart,omitempty"`
 }
 
 func (r *ProofRequest) Error() string { return "the drive requested an additional upload proof" }
@@ -197,7 +199,7 @@ func (r *ProofRequest) Answer(files []protocol.ManifestFile, local map[string]st
 			continue
 		}
 		hashes := file.Digests
-		if hashes == nil || hashes.PrefixSHA1 == "" || hashes.SHA1 == "" || hashes.Proof != nil || r.Key == "" || len(r.Key) > 256 || r.Start < 0 || r.End < r.Start || r.End >= file.SizeBytes || r.End-r.Start >= 16<<20 {
+		if hashes == nil || (r.SecondStart == nil && hashes.PrefixSHA1 == "") || hashes.SHA1 == "" || hashes.Proof != nil || r.Key == "" || len(r.Key) > 256 || r.Start < 0 || r.End < r.Start || r.End >= file.SizeBytes || r.End-r.Start >= 16<<20 {
 			return errors.New("invalid or repeated range proof challenge")
 		}
 		f, err := os.Open(local[file.Path])
@@ -211,6 +213,21 @@ func (r *ProofRequest) Answer(files []protocol.ManifestFile, local map[string]st
 		}
 		if info.Size() != file.SizeBytes {
 			return errors.New("file size changed before range proof")
+		}
+		if r.SecondStart != nil {
+			if hashes.MD5 == "" || *r.SecondStart < 0 || *r.SecondStart >= file.SizeBytes || r.End-r.Start+1 != min(int64(8), file.SizeBytes-r.Start) {
+				return errors.New("invalid sample proof challenge")
+			}
+			codes := make([]string, 2)
+			for i, start := range []int64{r.Start, *r.SecondStart} {
+				sample := make([]byte, min(int64(8), file.SizeBytes-start))
+				if _, err := f.ReadAt(sample, start); err != nil {
+					return err
+				}
+				codes[i] = base64.StdEncoding.EncodeToString(sample)
+			}
+			hashes.Proof = &protocol.DriveProof{Key: r.Key, Codes: codes}
+			return nil
 		}
 		h := sha1.New()
 		if err := fileSection(f, h, r.Start, r.End-r.Start+1); err != nil {

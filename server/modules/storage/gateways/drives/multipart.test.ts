@@ -134,7 +134,9 @@ describe('cloud drive storage', () => {
     SESSION_DRIVE_KINDS,
   )('[spec: cloud-drives/uploads] writes %s at its full path, keeping the upload state private', async (kind) => {
     const { config, children, gateway, start, complete, grants, sendPart, abort } = setup(kind)
-    expect(gateway.uploadMode).toBe(['115', 'baidu', 'mobile', 'guangya'].includes(kind) ? 'sequential' : undefined)
+    expect(gateway.uploadMode).toBe(
+      ['115', 'baidu', 'mobile', 'guangya', 'quark'].includes(kind) ? 'sequential' : undefined,
+    )
     const partSizeBytes = gateway.digests?.partSizeBytes ?? MB
     const request = { ...input, digests: { ...digests, partSizeBytes } }
     const result = await gateway.createMultipartUpload(config, request)

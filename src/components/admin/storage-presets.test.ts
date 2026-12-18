@@ -118,7 +118,7 @@ describe('cloud drive accounts', () => {
     expect(driveCredentialsError('pikpak', form, true)).toBeUndefined()
     form.personalAccessToken = '  personal  '
     expect(buildWizardStorageInput(form).credentials).toEqual({ personalAccessToken: 'personal' })
-    for (const kind of ['quark', 'uc', 'tianyi', 'xunlei'] as const) {
+    for (const kind of ['uc', 'tianyi', 'xunlei'] as const) {
       expect(driveCredentials(kind, form)).toEqual({})
       expect(driveCredentialsError(kind, form)).toBe('storageDriveUnavailable')
     }
@@ -132,7 +132,7 @@ describe('cloud drive accounts', () => {
     expect(driveCredentialsError('123pan', form)).toBeUndefined()
     expect(buildWizardStorageInput(form).credentials).toEqual({ clientId: 'app', clientSecret: 'secret' })
   })
-  it.each(['115', 'baidu', 'guangya', 'mobile'] as const)('sends only the sealed approval for %s', (kind) => {
+  it.each(['115', 'baidu', 'guangya', 'mobile', 'quark'] as const)('sends only the sealed approval for %s', (kind) => {
     const form = createWizardForm(kind, true)
     expect(driveCredentialsError(kind, form)).toBe('storageDriveSignInRequired')
     expect(driveCredentialsError(kind, form, true)).toBeUndefined()

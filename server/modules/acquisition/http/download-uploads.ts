@@ -41,6 +41,7 @@ const fileTagsSchema = z
 
 const md5 = z.string().regex(/^[0-9a-f]{32}$/u)
 const sha1 = z.string().regex(/^[0-9a-f]{40}$/u)
+const sample = z.base64().min(4).max(12)
 const digestSchema = z.strictObject({
   md5: md5.optional(),
   sha1: sha1.optional(),
@@ -59,7 +60,12 @@ const digestSchema = z.strictObject({
     .positive()
     .max(100 * 1024 * 1024)
     .optional(),
-  proof: z.strictObject({ key: z.string().min(1).max(1024), sha1 }).optional(),
+  proof: z
+    .union([
+      z.strictObject({ key: z.string().min(1).max(1024), sha1 }),
+      z.strictObject({ key: z.string().min(1).max(256), codes: z.tuple([sample, sample]) }),
+    ])
+    .optional(),
 })
 
 export const manifestSchema = z

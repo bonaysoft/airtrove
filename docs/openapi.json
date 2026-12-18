@@ -42198,7 +42198,8 @@
               "115",
               "baidu",
               "guangya",
-              "mobile"
+              "mobile",
+              "quark"
             ]
           },
           "appKey": {
@@ -42217,7 +42218,7 @@
             "minLength": 1,
             "maxLength": 512,
             "writeOnly": true,
-            "description": "Required for Baidu and China Mobile Cloud Drive."
+            "description": "Secret Key for Baidu and China Mobile Cloud Drive or Sign Key for Quark Drive."
           }
         }
       },
@@ -47856,14 +47857,36 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "key",
-              "sha1"
+              "key"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "sha1"
+                ]
+              },
+              {
+                "required": [
+                  "codes"
+                ]
+              }
             ],
             "properties": {
               "key": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1024
+              },
+              "codes": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "string",
+                  "minLength": 4,
+                  "maxLength": 12,
+                  "format": "byte"
+                }
               },
               "sha1": {
                 "type": "string",
@@ -47901,7 +47924,7 @@
               "start",
               "end"
             ],
-            "description": "Only for an existing manifest entry. Hash both boundary bytes and all bytes between them with SHA-1 and return the key with the digest.",
+            "description": "Only for an existing manifest entry. When secondStart is present, return two Base64 samples of up to eight bytes each from start and secondStart, stopping at EOF. Otherwise hash both boundary bytes and all bytes between them with SHA-1 and return the key with the digest.",
             "properties": {
               "path": {
                 "type": "string"
@@ -47914,6 +47937,10 @@
                 "minimum": 0
               },
               "end": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "secondStart": {
                 "type": "integer",
                 "minimum": 0
               }

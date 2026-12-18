@@ -261,7 +261,7 @@ export interface DriveHashes {
   prefixMd5?: string
   partMd5?: string[]
   partSizeBytes?: number
-  proof?: { key: string; sha1: string }
+  proof?: { key: string; sha1: string } | { key: string; codes: [string, string] }
 }
 
 export class DriveProofRequired extends Error {
@@ -269,6 +269,7 @@ export class DriveProofRequired extends Error {
     readonly key: string,
     readonly start: number,
     readonly end: number,
+    readonly secondStart?: number,
   ) {
     super('The drive requires an additional file proof.')
   }
@@ -435,6 +436,7 @@ export interface DriveDeviceClient {
 }
 
 export interface DriveDeviceCode {
+  clientDeviceId?: string
   deviceId?: string
   clientId?: string
   deadline?: number

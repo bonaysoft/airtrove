@@ -19,7 +19,7 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-function Pair({ kind }: { kind: '115' | 'baidu' | 'guangya' | 'mobile' }) {
+function Pair({ kind }: { kind: '115' | 'baidu' | 'guangya' | 'mobile' | 'quark' }) {
   const [value, setValue] = useState(emptyDriveFields)
   return (
     <DriveFields kind={kind} value={value} onChange={(patch) => setValue((previous) => ({ ...previous, ...patch }))} />
@@ -185,4 +185,29 @@ it('opens the official Mobile consent page and redeems only after the owner retu
   })
   expect(checkDriveSignIn).toHaveBeenCalledWith('sealed')
   expect(screen.queryByRole('link')).toBeNull()
+})
+
+it('opens Quark approval and polls without asking for account tokens', async () => {
+  vi.useFakeTimers()
+  const verificationUrl = 'https://pan.quark.cn/authorize'
+  vi.mocked(startDriveSignIn).mockResolvedValue({
+    scan: 'sealed',
+    verificationUrl,
+    expiresAt: Date.now() + 60000,
+    interval: 3,
+  })
+  vi.mocked(checkDriveSignIn).mockResolvedValue({ status: 'authorized', authorization: 'approved' })
+  render(<Pair kind="quark" />)
+  for (const label of ['Client ID', 'Sign Key'])
+    fireEvent.change(screen.getByLabelText(label), { target: { value: label } })
+  expect(screen.getByLabelText('Sign Key')).toHaveAttribute('type', 'password')
+  await signIn()
+  expect(startDriveSignIn).toHaveBeenCalledWith({
+    kind: 'quark',
+    clientId: 'Client ID',
+    clientSecret: 'Sign Key',
+  })
+  expect(screen.getByRole('link')).toHaveAttribute('href', verificationUrl)
+  await advance(3000)
+  expect(screen.getByText('Drive authorized')).toBeVisible()
 })

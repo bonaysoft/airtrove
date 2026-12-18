@@ -12,6 +12,7 @@ test('connects a drive in storage settings and chooses it as the movie destinati
   const sheet = page.getByRole('dialog')
   for (const provider of [
     '115 Drive',
+    'Quark Drive',
     'Baidu Netdisk',
     'Aliyun Drive',
     '123 Pan',

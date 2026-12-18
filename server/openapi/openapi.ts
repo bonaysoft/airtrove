@@ -4982,14 +4982,19 @@ function schemas() {
       required: ['kind', 'clientId'],
       properties: {
         kind: { type: 'string', enum: DEVICE_DRIVES },
-        appKey: { type: 'string', minLength: 1, maxLength: 256, description: 'Required for China Mobile Cloud Drive.' },
+        appKey: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 256,
+          description: 'Required for China Mobile Cloud Drive.',
+        },
         clientId: { type: 'string', minLength: 1, maxLength: 256 },
         clientSecret: {
           type: 'string',
           minLength: 1,
           maxLength: 512,
           writeOnly: true,
-          description: 'Required for Baidu and China Mobile Cloud Drive.',
+          description: 'Secret Key for Baidu and China Mobile Cloud Drive or Sign Key for Quark Drive.',
         },
       },
     },
@@ -6872,9 +6877,16 @@ function schemas() {
         proof: {
           type: 'object',
           additionalProperties: false,
-          required: ['key', 'sha1'],
+          required: ['key'],
+          oneOf: [{ required: ['sha1'] }, { required: ['codes'] }],
           properties: {
             key: { type: 'string', minLength: 1, maxLength: 1024 },
+            codes: {
+              type: 'array',
+              minItems: 2,
+              maxItems: 2,
+              items: { type: 'string', minLength: 4, maxLength: 12, format: 'byte' },
+            },
             sha1: { type: 'string', pattern: '^[0-9a-f]{40}$' },
           },
         },
@@ -6891,12 +6903,13 @@ function schemas() {
           type: 'object',
           required: ['path', 'key', 'start', 'end'],
           description:
-            'Only for an existing manifest entry. Hash both boundary bytes and all bytes between them with SHA-1 and return the key with the digest.',
+            'Only for an existing manifest entry. When secondStart is present, return two Base64 samples of up to eight bytes each from start and secondStart, stopping at EOF. Otherwise hash both boundary bytes and all bytes between them with SHA-1 and return the key with the digest.',
           properties: {
             path: { type: 'string' },
             key: { type: 'string' },
             start: { type: 'integer', minimum: 0 },
             end: { type: 'integer', minimum: 0 },
+            secondStart: { type: 'integer', minimum: 0 },
           },
         },
       },

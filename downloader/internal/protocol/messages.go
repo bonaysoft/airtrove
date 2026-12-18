@@ -179,8 +179,9 @@ type DriveHashes struct {
 }
 
 type DriveProof struct {
-	Key  string `json:"key"`
-	SHA1 string `json:"sha1"`
+	Key   string   `json:"key"`
+	SHA1  string   `json:"sha1,omitempty"`
+	Codes []string `json:"codes,omitempty"`
 }
 
 type UploadChallenge struct {

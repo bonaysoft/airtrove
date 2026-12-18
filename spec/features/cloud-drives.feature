@@ -37,7 +37,8 @@ Feature: Cloud drives
   Scenario: A node computes the proof the drive requests from the actual file
     Given a file downloaded by the node
     When the destination requires a file digest, piece digests or a proof for a range of bytes
-    Then the node reports exactly the requested evidence without sending the file contents as proof
+    Then the node reports only the requested evidence
+    And for Quark it returns two samples of at most eight bytes each, bound to this upload
     And an incomplete file or invalid challenge is refused
 
   @cloud-drives/node @api
@@ -80,7 +81,7 @@ Feature: Cloud drives
 
   @cloud-drives/device @unit
   Scenario: A drive authorizes the instance by device code
-    Given the administrator has an application on 115, Baidu, Guangya or China Mobile Cloud Drive
+    Given the administrator has an application on Quark, 115, Baidu, Guangya or China Mobile Cloud Drive
     When they approve access at the provider
     Then the instance keeps the renewable grant sealed and uses its current access token for storage operations
     And a refused, expired or unrelated approval grants no access
