@@ -1,5 +1,5 @@
 import type { RequestListGroup, RequestStatus, RequestSummary } from '@shared/types/requests'
-import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { getTmdbLanguage } from '@/i18n'
 import {
@@ -70,26 +70,6 @@ export function useRequests(filter: RequestFilter, requestedByUserId?: string, e
         : false,
     refetchOnWindowFocus: true,
   })
-}
-
-export function useRequestCounts<T extends string>(
-  filters: Record<T, RequestFilter>,
-  requestedByUserId?: string,
-): Partial<Record<T, number>> {
-  const entries = Object.entries(filters) as Array<[T, RequestFilter]>
-  const results = useQueries({
-    queries: entries.map(([, filter]) => ({
-      queryKey: queryKeys.requests.count(filterKey(filter), requestedByUserId),
-      queryFn: () => listRequests({ ...filter, requestedByUserId, page: 1, pageSize: 1 }),
-      refetchOnWindowFocus: true,
-    })),
-  })
-  const counts: Partial<Record<T, number>> = {}
-  entries.forEach(([tab], index) => {
-    const total = results[index]?.data?.total
-    if (total !== undefined) counts[tab] = total
-  })
-  return counts
 }
 
 export function usePendingRequestCount(enabled: boolean) {

@@ -37,6 +37,7 @@ export function createRequestsRepo(rows: RequestRows, items: RequestItems): Requ
       const page = await rows.list(input)
       return { items: await withItems(page.items), total: page.total }
     },
+    counts: (input) => rows.counts(input),
     transition: async (id, from, patch, now, options) => one(await rows.transition(id, from, patch, now, options)),
     setFulfilment: (id, patch, now, expectedUpdatedAt) => rows.setFulfilment(id, patch, now, expectedUpdatedAt),
     withdrawForSubscription: (subscriptionId, now) => rows.withdrawForSubscription(subscriptionId, now),

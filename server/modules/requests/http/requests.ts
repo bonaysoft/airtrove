@@ -19,6 +19,7 @@ import { requestItem } from '../usecases/request-items'
 import {
   approveRequest,
   cancelRequest,
+  countRequests,
   getOwnRequestPolicy,
   getRequest,
   listRequests,
@@ -65,16 +66,20 @@ export function registerRequestRoutes(routes: Hono<RequestsEnv>) {
   routes.get('/requests', zValidator('query', listQuerySchema), async (c) => {
     const { include, ...input } = c.req.valid('query')
     try {
-      const result = await listRequests(c.get('deps'), actor(c), input)
+      const [result, counts] = await Promise.all([
+        listRequests(c.get('deps'), actor(c), input),
+        countRequests(c.get('deps'), actor(c), input),
+      ])
       setPageLinks(c, input, result.total)
-      return c.json(
-        pageRepresentation(
+      return c.json({
+        ...pageRepresentation(
           result.items.map((item) => requestRepresentation(c, item, include === 'download')),
           input.page,
           input.pageSize,
           result.total,
         ),
-      )
+        counts,
+      })
     } catch (error) {
       return requestError(c, error)
     }

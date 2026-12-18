@@ -16,6 +16,7 @@ import { REQUEST_KINDS, type RequestKind } from '@shared/types/common'
 import {
   isRequestMetadataProblem,
   type OwnRequestPolicy,
+  type RequestCounts,
   type RequestListGroup,
   type RequestStage,
   type RequestStatus,
@@ -308,6 +309,19 @@ export async function listRequests(
   return deps.requestsRepo.list({
     ...input,
     includeMetadataRefusals: true,
+    requestedByUserId: actor.isAdmin ? input.requestedByUserId : actor.userId,
+  })
+}
+
+export async function countRequests(
+  deps: Deps,
+  actor: RequestActor,
+  input: { requestedByUserId?: string },
+): Promise<RequestCounts> {
+  if (!actor.isAdmin && input.requestedByUserId && input.requestedByUserId !== actor.userId) {
+    throw new RequestForbiddenError('You can only count your own requests.')
+  }
+  return deps.requestsRepo.counts({
     requestedByUserId: actor.isAdmin ? input.requestedByUserId : actor.userId,
   })
 }

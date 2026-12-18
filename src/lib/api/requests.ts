@@ -1,10 +1,17 @@
 import type { BookFormat } from '@shared/types/library'
-import type { OwnRequestPolicy, RequestListGroup, RequestStatus, RequestSummary } from '@shared/types/requests'
+import type {
+  OwnRequestPolicy,
+  RequestCounts,
+  RequestListGroup,
+  RequestStatus,
+  RequestSummary,
+} from '@shared/types/requests'
 import { apiRequest, jsonBody, query } from './client'
 
 export interface RequestPage {
   items: RequestSummary[]
   total: number
+  counts: RequestCounts
 }
 
 export async function listRequests(input: {
@@ -17,10 +24,12 @@ export async function listRequests(input: {
   const result = await apiRequest<{
     items: Array<Omit<RequestSummary, 'download'> & { download?: RequestSummary['download'] }>
     pagination: { totalItems: number }
+    counts: RequestCounts
   }>(`/api/requests${query({ ...input, include: 'download' })}`, 'Failed to load requests.')
   return {
     items: result.items.map((item) => ({ ...item, download: item.download ?? null })),
     total: result.pagination.totalItems,
+    counts: result.counts,
   }
 }
 

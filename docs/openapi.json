@@ -14323,6 +14323,81 @@
         }
       }
     },
+    "/downloads/overview": {
+      "get": {
+        "operationId": "getDownloadOverview",
+        "summary": "Count the caller’s downloads by status and the running downloads’ speed",
+        "tags": [
+          "downloads"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadOverview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/downloads/{downloadId}": {
       "get": {
         "operationId": "getDownload",
@@ -41691,6 +41766,60 @@
           }
         }
       },
+      "DownloadOverview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "counts",
+          "downloadBps"
+        ],
+        "properties": {
+          "counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "How many of the caller’s downloads each status filter holds.",
+            "required": [
+              "all",
+              "running",
+              "paused",
+              "completed",
+              "failed",
+              "canceled"
+            ],
+            "properties": {
+              "all": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "running": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "paused": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "completed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "canceled": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "downloadBps": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The running downloads’ combined download speed in bytes per second."
+          }
+        }
+      },
       "DownloadSuspension": {
         "type": "object",
         "additionalProperties": false,
@@ -46085,7 +46214,8 @@
         "type": "object",
         "required": [
           "items",
-          "pagination"
+          "pagination",
+          "counts"
         ],
         "properties": {
           "items": {
@@ -46116,8 +46246,43 @@
                 "type": "integer"
               }
             }
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "How many requests the caller sees under each tab, under the same visibility as the list: only the caller’s own for everyone else, every request for administrators.",
+            "required": [
+              "active",
+              "completed",
+              "rejected",
+              "pending",
+              "attention"
+            ],
+            "properties": {
+              "active": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "completed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rejected": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pending": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "attention": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "RequestInput": {
         "type": "object",

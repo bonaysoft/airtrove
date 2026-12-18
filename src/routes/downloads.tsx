@@ -48,7 +48,6 @@ export function DownloadsPage() {
   const downloads = useDownloadTasks(statusFilter, getTmdbLanguage(i18n.language))
   const tasks = downloads.data?.pages.flatMap((page) => page.items) ?? []
   const overview = useDownloadOverview({
-    polling: tasks.some((task) => task.pollingRequired),
     updatedAt: downloads.dataUpdatedAt,
   })
   const clearCompleted = useClearCompletedDownloads()

@@ -3,6 +3,7 @@ import type { RejectionSummary } from '@shared/fulfilment-rules'
 import type { RequestKind } from '@shared/types/common'
 import type { BookFormat } from '@shared/types/library'
 import type {
+  RequestCounts,
   RequestDownload,
   RequestFulfilmentState,
   RequestListGroup,
@@ -114,6 +115,7 @@ export interface RequestRows {
   describe(id: string, itemId: string, now: number, nextSearchAt: number | null): Promise<RequestDescribed>
   completedForItem(itemId: string): Promise<RequestRow[]>
   list(input: RequestListInput): Promise<{ items: RequestRow[]; total: number }>
+  counts(input: { requestedByUserId?: string }): Promise<RequestCounts>
   transition(
     id: string,
     from: RequestStatus,
@@ -158,6 +160,7 @@ export interface RequestsRepo {
   describe(id: string, itemId: string, now: number, nextSearchAt: number | null): Promise<RequestDescribed>
   completedForItem(itemId: string): Promise<RequestRecord[]>
   list(input: RequestListInput): Promise<{ items: RequestRecord[]; total: number }>
+  counts(input: { requestedByUserId?: string }): Promise<RequestCounts>
   transition(
     id: string,
     from: RequestStatus,

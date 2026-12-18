@@ -94,7 +94,11 @@ export function renderRoutes(
   if (!serves('/api/requests')) {
     server.use(
       http.get('/api/requests', () =>
-        HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 1, totalItems: 0, totalPages: 0 } }),
+        HttpResponse.json({
+          items: [],
+          pagination: { page: 1, pageSize: 1, totalItems: 0, totalPages: 0 },
+          counts: { active: 0, completed: 0, rejected: 0, pending: 0, attention: 0 },
+        }),
       ),
     )
   }
@@ -113,6 +117,16 @@ export function renderRoutes(
     server.use(
       http.get('/api/downloads', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 1, totalItems: 0, totalPages: 0 } }),
+      ),
+    )
+  }
+  if (!serves('/api/downloads/overview')) {
+    server.use(
+      http.get('/api/downloads/overview', () =>
+        HttpResponse.json({
+          counts: { all: 0, running: 0, paused: 0, completed: 0, failed: 0, canceled: 0 },
+          downloadBps: 0,
+        }),
       ),
     )
   }

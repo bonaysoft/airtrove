@@ -16,6 +16,7 @@ import {
   cancelDownload,
   createDownload,
   deleteDownload,
+  downloadOverview,
   getDownload,
   managingUserId,
   pausable,
@@ -78,6 +79,21 @@ export function registerDownloadRoutes(routes: Hono<AcquisitionEnv>) {
     } catch (error) {
       return resourceError(c, error)
     }
+  })
+
+  routes.get('/downloads/overview', async (c) => {
+    const overview = await downloadOverview(c.get('deps'), c.get('principal').userId)
+    return c.json({
+      counts: {
+        all: overview.total,
+        running: overview.counts.running ?? 0,
+        paused: overview.counts.paused ?? 0,
+        completed: overview.counts.completed ?? 0,
+        failed: overview.counts.failed ?? 0,
+        canceled: overview.counts.canceled ?? 0,
+      },
+      downloadBps: overview.downloadBps,
+    })
   })
 
   routes.get('/downloads/:id', async (c) => {

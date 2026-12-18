@@ -280,6 +280,16 @@ export function openapiDocument(config: { resourceUrl: string }) {
         },
         post: createOperation('createDownload', '#/components/schemas/CreateDownload', '#/components/schemas/Download'),
       },
+      '/downloads/overview': {
+        get: {
+          operationId: 'getDownloadOverview',
+          summary: 'Count the caller’s downloads by status and the running downloads’ speed',
+          tags: ['downloads'],
+          security: sessionSecurity,
+          parameters,
+          responses: { '200': success('#/components/schemas/DownloadOverview'), ...errors },
+        },
+      },
       '/downloads/{downloadId}': {
         get: {
           ...getOperation('getDownload', 'downloadId', '#/components/schemas/Download'),
@@ -4923,6 +4933,32 @@ function schemas() {
       ],
     },
     DownloadCollection: collection('#/components/schemas/RemoteDownload'),
+    DownloadOverview: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['counts', 'downloadBps'],
+      properties: {
+        counts: {
+          type: 'object',
+          additionalProperties: false,
+          description: 'How many of the caller’s downloads each status filter holds.',
+          required: ['all', 'running', 'paused', 'completed', 'failed', 'canceled'],
+          properties: {
+            all: { type: 'integer', minimum: 0 },
+            running: { type: 'integer', minimum: 0 },
+            paused: { type: 'integer', minimum: 0 },
+            completed: { type: 'integer', minimum: 0 },
+            failed: { type: 'integer', minimum: 0 },
+            canceled: { type: 'integer', minimum: 0 },
+          },
+        },
+        downloadBps: {
+          type: 'integer',
+          minimum: 0,
+          description: 'The running downloads’ combined download speed in bytes per second.',
+        },
+      },
+    },
     DownloadSuspension: {
       type: 'object',
       additionalProperties: false,
@@ -6244,7 +6280,29 @@ function schemas() {
         links,
       },
     },
-    RequestCollection: collection('#/components/schemas/Request'),
+    RequestCollection: {
+      ...collection('#/components/schemas/Request'),
+      additionalProperties: false,
+      required: ['items', 'pagination', 'counts'],
+      properties: {
+        items: { type: 'array', items: { $ref: '#/components/schemas/Request' } },
+        pagination,
+        counts: {
+          type: 'object',
+          additionalProperties: false,
+          description:
+            'How many requests the caller sees under each tab, under the same visibility as the list: only the caller’s own for everyone else, every request for administrators.',
+          required: ['active', 'completed', 'rejected', 'pending', 'attention'],
+          properties: {
+            active: { type: 'integer', minimum: 0 },
+            completed: { type: 'integer', minimum: 0 },
+            rejected: { type: 'integer', minimum: 0 },
+            pending: { type: 'integer', minimum: 0 },
+            attention: { type: 'integer', minimum: 0 },
+          },
+        },
+      },
+    },
     RequestInput: {
       type: 'object',
       additionalProperties: false,

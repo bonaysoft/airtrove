@@ -2,7 +2,12 @@ import type { createDb } from '@server/db/client'
 import { rowsPerStatement } from '@server/db/client'
 import { downloads, jfMediaItems, requests, user } from '@server/db/schema'
 import type { RejectionReason } from '@shared/fulfilment-rules'
-import { REQUEST_METADATA_PROBLEMS } from '@shared/types/requests'
+import {
+  REQUEST_METADATA_PROBLEMS,
+  type RequestCounts,
+  type RequestListGroup,
+  type RequestStatus,
+} from '@shared/types/requests'
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, type SQL, sql } from 'drizzle-orm'
 import type { RequestDownloadRecord, RequestRow, RequestRows } from '../ports'
 
@@ -92,6 +97,38 @@ export function createRequestRows(db: Db): RequestRows {
 
   const open = inArray(requests.status, ['pending', 'approved'])
 
+  function whereFor(input: {
+    requestedByUserId?: string
+    status?: RequestStatus
+    group?: RequestListGroup
+    includeMetadataRefusals?: boolean
+  }): SQL | undefined {
+    const refusedBeforeDescribe = input.includeMetadataRefusals
+      ? and(
+          eq(requests.status, 'rejected'),
+          isNull(requests.itemId),
+          isNotNull(requests.workKey),
+          isNotNull(requests.mediaKey),
+          inArray(requests.fulfilmentMessage, REQUEST_METADATA_PROBLEMS),
+        )
+      : undefined
+    const filters = [isNull(requests.deletedAt), or(hasKeyedItem, refusedBeforeDescribe)]
+    if (input.requestedByUserId) filters.push(eq(requests.requestedByUserId, input.requestedByUserId))
+    if (input.status) filters.push(eq(requests.status, input.status))
+    if (input.group === 'active') filters.push(open)
+    if (input.group === 'attention') {
+      filters.push(
+        eq(requests.status, 'approved'),
+        or(
+          and(isNull(downloads.id), isNotNull(requests.fulfilment)),
+          eq(downloads.status, 'failed'),
+          eq(requests.fulfilmentMessage, 'filing-failed'),
+        ) as SQL,
+      )
+    }
+    return and(...filters)
+  }
+
   async function ofWorks(
     works: { itemIds: readonly string[]; mediaKeys: readonly string[] },
     where: (work: SQL) => SQL | undefined,
@@ -175,30 +212,7 @@ export function createRequestRows(db: Db): RequestRows {
     },
 
     async list(input) {
-      const refusedBeforeDescribe = input.includeMetadataRefusals
-        ? and(
-            eq(requests.status, 'rejected'),
-            isNull(requests.itemId),
-            isNotNull(requests.workKey),
-            isNotNull(requests.mediaKey),
-            inArray(requests.fulfilmentMessage, REQUEST_METADATA_PROBLEMS),
-          )
-        : undefined
-      const filters = [isNull(requests.deletedAt), or(hasKeyedItem, refusedBeforeDescribe)]
-      if (input.requestedByUserId) filters.push(eq(requests.requestedByUserId, input.requestedByUserId))
-      if (input.status) filters.push(eq(requests.status, input.status))
-      if (input.group === 'active') filters.push(open)
-      if (input.group === 'attention') {
-        filters.push(
-          eq(requests.status, 'approved'),
-          or(
-            and(isNull(downloads.id), isNotNull(requests.fulfilment)),
-            eq(downloads.status, 'failed'),
-            eq(requests.fulfilmentMessage, 'filing-failed'),
-          ) as SQL,
-        )
-      }
-      const where = and(...filters)
+      const where = whereFor(input)
       const [rows, totals] = await Promise.all([
         select()
           .where(where)
@@ -216,6 +230,25 @@ export function createRequestRows(db: Db): RequestRows {
           .where(where),
       ])
       return { items: rows.map(toRow), total: totals[0]?.value ?? 0 }
+    },
+
+    async counts(input: { requestedByUserId?: string }): Promise<RequestCounts> {
+      const countFor = (filter: { status?: RequestStatus; group?: RequestListGroup }) =>
+        db
+          .select({ value: count() })
+          .from(requests)
+          .leftJoin(downloads, eq(downloads.id, newestDownloadId))
+          .where(whereFor({ ...input, includeMetadataRefusals: true, ...filter }))
+      const value = async (filter: { status?: RequestStatus; group?: RequestListGroup }) =>
+        (await countFor(filter))[0]?.value ?? 0
+      const [active, completed, rejected, pending, attention] = await Promise.all([
+        value({ group: 'active' }),
+        value({ status: 'completed' }),
+        value({ status: 'rejected' }),
+        value({ status: 'pending' }),
+        value({ group: 'attention' }),
+      ])
+      return { active, completed, rejected, pending, attention }
     },
 
     async transition(id, from, patch, now, options) {

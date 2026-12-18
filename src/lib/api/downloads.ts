@@ -1,6 +1,15 @@
 import type { DownloadFile, DownloadPage, DownloadWorkLabel, LocalDownload } from '@shared/types/acquisition'
 import { apiRequest, jsonBody, query } from './client'
 
+export interface DownloadOverview {
+  counts: { all: number; running: number; paused: number; completed: number; failed: number; canceled: number }
+  downloadBps: number
+}
+
+export function getDownloadOverview(): Promise<DownloadOverview> {
+  return apiRequest<DownloadOverview>('/api/downloads/overview', 'Failed to load the download overview.')
+}
+
 export async function listDownloadTasks(input: {
   status?: string
   page: number

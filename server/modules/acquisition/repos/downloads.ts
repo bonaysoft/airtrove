@@ -139,6 +139,26 @@ export function createDownloadsRepo(db: Db): DownloadsRepo {
       ])
       return { items: items.map(mapDownload), total: totals[0]?.value ?? 0 }
     },
+    async overview(userId) {
+      const rows = await db
+        .select({
+          status: downloads.status,
+          value: count(),
+          runningBps: sql<number>`sum(CASE WHEN ${downloads.status} = 'running' THEN ${downloads.downloadBps} ELSE 0 END)`,
+        })
+        .from(downloads)
+        .where(and(eq(downloads.userId, userId), live()))
+        .groupBy(downloads.status)
+      const counts: Partial<Record<DownloadStatus, number>> = {}
+      let total = 0
+      let downloadBps = 0
+      for (const row of rows) {
+        counts[row.status as DownloadStatus] = row.value
+        total += row.value
+        downloadBps += Number(row.runningBps ?? 0)
+      }
+      return { counts, total, downloadBps }
+    },
     async update(userId, id, expectedUpdatedAt, patch) {
       const { spec, leftOutFiles: _leftOutFiles, ...values } = patch
       const updatedAt = nextRevision(expectedUpdatedAt)
@@ -343,14 +363,22 @@ function mapDownload(row: typeof downloads.$inferSelect): DownloadRecord {
   const { specJson, leftOutFilesJson, deletedAt: _deletedAt, ...rest } = row
   return {
     ...rest,
-    leftOutFiles: JSON.parse(leftOutFilesJson) as LeftOutFile[],
+    leftOutFiles: readJson<LeftOutFile[]>(leftOutFilesJson, 'left-out files'),
     stage: row.status === 'canceled' ? null : row.stage,
-    spec: JSON.parse(specJson) as DownloadRecord['spec'],
+    spec: readJson<DownloadRecord['spec']>(specJson, 'a spec'),
     createdAt: new Date(row.createdAt).toISOString(),
     updatedAt: new Date(row.updatedAt).toISOString(),
     completedAt: isoOrNull(row.completedAt),
     suspensionCreatedAt: isoOrNull(row.suspensionCreatedAt),
     cancellationCreatedAt: isoOrNull(row.cancellationCreatedAt),
+  }
+}
+
+function readJson<T>(json: string, what: string): T {
+  try {
+    return JSON.parse(json) as T
+  } catch (error) {
+    throw new Error(`A stored download holds ${what} that cannot be read.`, { cause: error })
   }
 }
 

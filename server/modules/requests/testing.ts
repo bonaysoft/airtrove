@@ -136,6 +136,31 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
       const start = (input.page - 1) * input.pageSize
       return { items: found.slice(start, start + input.pageSize), total: found.length }
     },
+    async counts(input) {
+      const listed = live()
+        .filter(
+          (row) =>
+            keyed(row) ||
+            (!row.itemId &&
+              row.asked !== null &&
+              row.status === 'rejected' &&
+              isRequestMetadataProblem(row.fulfilmentMessage)),
+        )
+        .filter((row) => !input.requestedByUserId || row.requestedByUserId === input.requestedByUserId)
+        .map(toRow)
+      const matching = (filter: (row: RequestRow) => boolean) => listed.filter(filter).length
+      return {
+        active: matching((row) => row.status === 'pending' || row.status === 'approved'),
+        completed: matching((row) => row.status === 'completed'),
+        rejected: matching((row) => row.status === 'rejected'),
+        pending: matching((row) => row.status === 'pending'),
+        attention: matching(
+          (row) =>
+            row.status === 'approved' &&
+            ((!row.download && row.fulfilment !== null) || row.download?.status === 'failed'),
+        ),
+      }
+    },
     async transition(id, from, patch, now, options) {
       const row = rows.get(id)
       if (!row || row.deletedAt !== null || row.status !== from || (options?.onlyUndescribed && row.itemId)) return null

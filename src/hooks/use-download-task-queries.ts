@@ -1,8 +1,9 @@
-import type { DownloadPage, DownloadTaskStatus } from '@shared/types/acquisition'
-import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { DownloadTaskStatus } from '@shared/types/acquisition'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import {
   deleteDownloadTask,
+  getDownloadOverview,
   listDownloadFiles,
   listDownloadTasks,
   pauseDownloadTask,
@@ -46,44 +47,20 @@ export function useDownloadTasks(status: DownloadStatusFilter, language?: string
 
 export type DownloadStatusFilterOption = (typeof downloadStatusFilters)[number]
 
-function overviewQuery(status: DownloadStatusFilterOption) {
-  return {
-    queryKey: queryKeys.downloadOverview(status),
-    queryFn: () =>
-      listDownloadTasks({
-        status: status === 'all' ? undefined : status,
-        page: 1,
-        pageSize: status === 'running' ? maxPageSize : 1,
-      }),
-    refetchOnWindowFocus: true,
-  }
-}
-
-const needsPolling = (page: DownloadPage | undefined) =>
-  !isLiveConnected() && Boolean(page?.items.some((task) => task.pollingRequired))
-
-export function useRunningDownloads() {
-  return useQuery({
-    ...overviewQuery('running'),
-    refetchInterval: (query) => (needsPolling(query.state.data) ? pollIntervalMs : false),
-  })
-}
-
 export interface DownloadOverview {
   counts: Partial<Record<DownloadStatusFilterOption, number>>
   activeCount: number | null
   downloadBps: number | null
 }
 
-export function useDownloadOverview(list: { polling: boolean; updatedAt: number }): DownloadOverview {
+export function useDownloadOverview(list: { updatedAt: number }): DownloadOverview {
   const queryClient = useQueryClient()
-  const runningPage = queryClient.getQueryData<DownloadPage>(queryKeys.downloadOverview('running'))
-  const runningNeedsPolling = needsPolling(runningPage)
-  const results = useQueries({
-    queries: downloadStatusFilters.map((status) => ({
-      ...overviewQuery(status),
-      refetchInterval: !list.polling && runningNeedsPolling ? pollIntervalMs : (false as const),
-    })),
+  const overview = useQuery({
+    queryKey: queryKeys.downloadOverview,
+    queryFn: getDownloadOverview,
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) =>
+      !isLiveConnected() && (query.state.data?.counts.running ?? 0) > 0 ? pollIntervalMs : false,
   })
 
   const lastListUpdate = useRef(list.updatedAt)
@@ -91,20 +68,14 @@ export function useDownloadOverview(list: { polling: boolean; updatedAt: number 
     const previous = lastListUpdate.current
     lastListUpdate.current = list.updatedAt
     if (previous === 0 || list.updatedAt === previous || isLiveConnected()) return
-    void queryClient.invalidateQueries({ queryKey: queryKeys.downloadOverviewRoot })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.downloadOverview })
   }, [list.updatedAt, queryClient])
 
-  const counts: DownloadOverview['counts'] = {}
-  downloadStatusFilters.forEach((status, index) => {
-    const total = results[index]?.data?.total
-    if (total !== undefined) counts[status] = total
-  })
-  const running = results[downloadStatusFilters.indexOf('running')]?.data
-
+  const counts: DownloadOverview['counts'] = overview.data?.counts ?? {}
   return {
     counts,
-    activeCount: running ? running.total : null,
-    downloadBps: running ? running.items.reduce((sum, task) => sum + task.downloadBps, 0) : null,
+    activeCount: overview.data ? (counts.running ?? 0) : null,
+    downloadBps: overview.data?.downloadBps ?? null,
   }
 }
 

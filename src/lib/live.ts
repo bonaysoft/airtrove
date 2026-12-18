@@ -35,8 +35,17 @@ const PROGRESS_FIELDS = [
 
 type Progress = { id: string } & LiveDownloadProgress
 type Json = Record<string, unknown>
+type JsonValue = Json | JsonValue[] | string | number | boolean | null
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null
+
+function parseLiveEvent(data: string): LiveEvent | null {
+  try {
+    return JSON.parse(data) as LiveEvent
+  } catch {
+    return null
+  }
+}
 
 function applyProgress(target: Json, event: Progress): Json {
   const next: Json = { ...target }
@@ -56,7 +65,7 @@ const carriesProgress = (value: Json) =>
   'downloadedBytes' in value || (isObject(value.progress) && 'downloadedBytes' in value.progress)
 
 export function patchDownloadProgress<T>(data: T, event: Progress): T {
-  const walk = (value: unknown): unknown => {
+  const walk = (value: unknown): JsonValue => {
     if (Array.isArray(value)) {
       let changed = false
       const next = value.map((item) => {
@@ -66,7 +75,7 @@ export function patchDownloadProgress<T>(data: T, event: Progress): T {
       })
       return changed ? next : value
     }
-    if (!isObject(value)) return value
+    if (!isObject(value)) return value as JsonValue
     if (value.id === event.id && carriesProgress(value)) return applyProgress(value, event)
     let next: Json | null = null
     for (const [key, item] of Object.entries(value)) {
@@ -104,7 +113,11 @@ const isPlayAddress = (key: QueryKey) => key[0] === 'availability' && key[1] ===
 const CHANGE_DELAY_MS = 300
 const SCAN_REFRESH_MS = 1500
 const SUMMARY_REFRESH_MS = 10_000
-const SUMMARY_ROOTS: QueryKey[] = [queryKeys.downloaders, [...queryKeys.nodeTasks.root, 'detail']]
+const SUMMARY_ROOTS: QueryKey[] = [
+  queryKeys.downloaders,
+  [...queryKeys.nodeTasks.root, 'detail'],
+  queryKeys.downloadOverview,
+]
 
 export function createLiveEventHandler(queryClient: QueryClient) {
   const pending = new Set<QueryKey>()
@@ -199,9 +212,8 @@ export function connectLive(queryClient: QueryClient, url = liveUrl()): () => vo
     })
     ws.addEventListener('message', (message) => {
       if (typeof message.data !== 'string' || message.data === 'pong') return
-      try {
-        handler.handle(JSON.parse(message.data) as LiveEvent)
-      } catch {}
+      const event = parseLiveEvent(message.data)
+      if (event) handler.handle(event)
     })
     ws.addEventListener('close', () => {
       if (socket === ws) down()

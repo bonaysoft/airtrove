@@ -473,6 +473,43 @@ describe('requests API', () => {
     expect(onlyBob.items.map((item) => item.requester.name)).toEqual(['Bob'])
   })
 
+  it('counts every tab in the list answer, a member seeing only their own', async () => {
+    await request(alice, { mediaKey: 'tmdb:movie:9014' })
+    await request(alice, { mediaKey: 'tmdb:movie:9015' })
+    await request(bob, { mediaKey: 'tmdb:movie:9016' })
+    await describeRequests(testEnv)
+    const movieId = await requestedItemId('tmdb:movie:9017', 'Film 9017')
+    await insertRequest({
+      id: crypto.randomUUID(),
+      userId: alice.userId,
+      itemId: movieId,
+      status: 'completed',
+    }).run()
+    await insertRequest({
+      id: crypto.randomUUID(),
+      userId: alice.userId,
+      itemId: await requestedItemId('tmdb:movie:9018', 'Film 9018'),
+      status: 'rejected',
+    }).run()
+
+    const counts = async (session: Session) =>
+      (await api('/api/requests', session)).json() as Promise<{
+        counts: { active: number; completed: number; rejected: number; pending: number; attention: number }
+      }>
+
+    expect((await counts(alice)).counts).toEqual({
+      active: 2,
+      completed: 1,
+      rejected: 1,
+      pending: 2,
+      attention: 0,
+    })
+    expect((await counts(bob)).counts).toEqual({ active: 1, completed: 0, rejected: 0, pending: 1, attention: 0 })
+    expect((await counts(admin)).counts).toEqual({ active: 3, completed: 1, rejected: 1, pending: 3, attention: 0 })
+
+    expect((await api(`/api/requests?requestedByUserId=${bob.userId}`, alice)).status).toBe(403)
+  })
+
   it('lists requests when one names an item the catalog cannot name yet, leaving it out', async () => {
     const valid = (await (await request(alice, { mediaKey: 'tmdb:movie:9006' })).json()) as RequestBody
     await describeRequests(testEnv)

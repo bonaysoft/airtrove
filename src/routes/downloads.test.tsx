@@ -46,6 +46,22 @@ function serveDownloads() {
     download('Lost', { status: 'failed', stage: null }),
   ]
   server.use(
+    http.get('/api/downloads/overview', () => {
+      const count = (status?: string) => items.filter((item) => !status || item.status === status).length
+      return HttpResponse.json({
+        counts: {
+          all: count(),
+          running: count('running'),
+          paused: count('paused'),
+          completed: count('completed'),
+          failed: count('failed'),
+          canceled: count('canceled'),
+        },
+        downloadBps: items
+          .filter((item) => item.status === 'running')
+          .reduce((sum, item) => sum + item.progress.downloadBps, 0),
+      })
+    }),
     http.get('/api/downloads', ({ request }) => {
       const status = new URL(request.url).searchParams.get('status')
       const listed = items.filter((item) => !status || item.status === status)

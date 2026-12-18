@@ -42,9 +42,22 @@ function serveRequests(initial: RequestSummary[]) {
           (group !== 'active' || item.status === 'pending' || item.status === 'approved') &&
           (group !== 'attention' || ['waiting', 'failed'].includes(stageOf(item))),
       )
+      const scoped = store.filter(
+        (item) =>
+          (viewer.role === 'admin' || item.requester.id === viewer.id) &&
+          (!requestedBy || item.requester.id === requestedBy),
+      )
+      const countOf = (filter: (item: RequestSummary) => boolean) => scoped.filter(filter).length
       return HttpResponse.json({
         items: items.slice(0, pageSize).map(present),
         pagination: { page: 1, pageSize, totalItems: items.length, totalPages: 1 },
+        counts: {
+          active: countOf((item) => item.status === 'pending' || item.status === 'approved'),
+          completed: countOf((item) => item.status === 'completed'),
+          rejected: countOf((item) => item.status === 'rejected'),
+          pending: countOf((item) => item.status === 'pending'),
+          attention: countOf((item) => ['waiting', 'failed'].includes(stageOf(item))),
+        },
       })
     }),
     http.post('/api/requests', async ({ request }) => {

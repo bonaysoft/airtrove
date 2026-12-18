@@ -3,6 +3,7 @@ import type { MediaKind } from '@shared/types/common'
 import type { CalendarRange, MediaDiscoverInput } from '@shared/types/metadata'
 import type { LibraryPageInput } from '@shared/types/shelf'
 import type { BookDiscoveryInput } from '@shared/types/views'
+import type { NodeTaskFilter } from './api/node-tasks'
 
 export const queryKeys = {
   library: {
@@ -61,12 +62,11 @@ export const queryKeys = {
   storageChoices: ['storages', 'choices'] as const,
   downloadTasksRoot: ['downloads'] as const,
   downloadTasks: (status: string, language?: string) => ['downloads', status, language] as const,
-  downloadOverviewRoot: ['downloads', 'overview'] as const,
+  downloadOverview: ['downloads', 'overview'] as const,
   downloadFiles: (id: string) => ['downloads', 'files', id] as const,
-  downloadOverview: (status: string) => ['downloads', 'overview', status] as const,
   nodeTasks: {
     root: ['node-tasks'] as const,
-    list: (filter: object) => ['node-tasks', 'list', filter] as const,
+    list: (filter: NodeTaskFilter & { pageSize?: number }) => ['node-tasks', 'list', filter] as const,
     detail: (id: string) => ['node-tasks', 'detail', id] as const,
   },
   appConfig: ['app-config'] as const,

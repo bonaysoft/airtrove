@@ -13,11 +13,11 @@
   check: {engine: grep, pattern: "\\bconnection\\b|'proxy'|'direct'"}
 
 - id: app/pages-compose-on-the-server
-  level: warning
+  level: error
   source: adr:0020
-  message: Does any client or hook request once per element of a list of works, rather than read one composed answer?
-  scope: {include: ["src/lib/api/**/*.ts", "src/hooks/**/*.ts"], exclude: [$tests]}
-  check: {engine: judge}
+  message: A page renders from one composed answer; a hook in src/hooks must not fan out with useQueries.
+  scope: {include: ["src/hooks/**/*.ts"], exclude: [$tests]}
+  check: {engine: grep, pattern: "\\buseQueries\\b"}
 
 - id: app/views-read-airmeta-in-one-batch
   level: warning

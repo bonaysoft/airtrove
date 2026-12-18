@@ -137,7 +137,24 @@ describe('app navigation', () => {
       download('failed-1', 'failed', 0),
     ]
     const deleted: string[] = []
+    const overview = () => {
+      const count = (status?: string) => tasks.filter((task) => !status || task.status === status).length
+      return {
+        counts: {
+          all: count(),
+          running: count('running'),
+          paused: count('paused'),
+          completed: count('completed'),
+          failed: count('failed'),
+          canceled: count('canceled'),
+        },
+        downloadBps: tasks
+          .filter((task) => task.status === 'running')
+          .reduce((sum, task) => sum + task.progress.downloadBps, 0),
+      }
+    }
     server.use(
+      http.get('/api/downloads/overview', () => HttpResponse.json(overview())),
       http.get('/api/downloads', ({ request }) => {
         const url = new URL(request.url)
         const status = url.searchParams.get('status')

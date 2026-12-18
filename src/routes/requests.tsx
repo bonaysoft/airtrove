@@ -43,7 +43,6 @@ import {
   myRequestTabFilters,
   myRequestTabs,
   requestProgress,
-  useRequestCounts,
   useRequests,
 } from '@/hooks/use-request-queries'
 import { cn, formatBytes } from '@/lib/utils'
@@ -57,7 +56,7 @@ export function RequestsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const tab = myRequestTabs.find((value) => value === searchParams.get('tab')) ?? 'active'
   const requests = useRequests(myRequestTabFilters[tab], user.id)
-  const counts = useRequestCounts(myRequestTabFilters, user.id)
+  const counts = requests.data?.pages[0]?.counts
   const items = requests.data?.pages.flatMap((page) => page.items) ?? []
   const loadMoreRef = useRef<HTMLDivElement | null>(null)
 
@@ -90,7 +89,7 @@ export function RequestsPage() {
             options={myRequestTabs.map((value) => ({
               value,
               label: t(`requestsTab_${value}`),
-              count: counts[value],
+              count: counts?.[value],
             }))}
             onChange={showTab}
           />

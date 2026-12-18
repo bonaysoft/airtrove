@@ -198,6 +198,10 @@ export function listDownloads(deps: Deps, userId: string, input: Parameters<Deps
   return deps.downloadsRepo.list(userId, input)
 }
 
+export function downloadOverview(deps: Deps, userId: string) {
+  return deps.downloadsRepo.overview(userId)
+}
+
 export function getDownload(deps: Deps, userId: string, id: string) {
   return deps.downloadsRepo.get(userId, id)
 }

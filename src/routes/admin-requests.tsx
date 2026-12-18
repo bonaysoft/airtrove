@@ -39,7 +39,6 @@ import {
   approvalTabs,
   useApproveRequest,
   useRejectRequest,
-  useRequestCounts,
   useRequests,
 } from '@/hooks/use-request-queries'
 import { cn } from '@/lib/utils'
@@ -49,7 +48,7 @@ export function AdminRequestsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const tab = approvalTabs.find((value) => value === searchParams.get('tab')) ?? 'pending'
   const requests = useRequests(approvalTabFilters[tab])
-  const counts = useRequestCounts({ pending: approvalTabFilters.pending, attention: approvalTabFilters.attention })
+  const counts = requests.data?.pages[0]?.counts
   const items = requests.data?.pages.flatMap((page) => page.items) ?? []
   const [rejecting, setRejecting] = useState<RequestSummary | null>(null)
   const pickingId = searchParams.get('pick')
@@ -73,7 +72,7 @@ export function AdminRequestsPage() {
             options={approvalTabs.map((value) => ({
               value,
               label: t(`approvalsTab_${value}`),
-              count: value === 'all' ? undefined : counts[value],
+              count: value === 'all' ? undefined : counts?.[value],
             }))}
             onValueChange={(value: ApprovalTab) => setParam('tab', value === 'pending' ? null : value)}
           />

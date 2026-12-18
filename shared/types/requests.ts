@@ -51,6 +51,10 @@ export const REJECTION_REASONS = [
 ] as const
 export type RejectionReason = (typeof REJECTION_REASONS)[number]
 
+export const REQUEST_COUNT_KEYS = ['active', 'completed', 'rejected', 'pending', 'attention'] as const
+export type RequestCountKey = (typeof REQUEST_COUNT_KEYS)[number]
+export type RequestCounts = Record<RequestCountKey, number>
+
 export const REQUEST_STAGES = [
   'pending',
   'searching',

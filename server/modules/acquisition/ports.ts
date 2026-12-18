@@ -60,6 +60,7 @@ export interface DownloadsRepo {
     userId: string,
     input: { status?: DownloadStatus; page: number; pageSize: number },
   ): Promise<{ items: DownloadRecord[]; total: number }>
+  overview(userId: string): Promise<DownloadOverviewRecord>
   update(
     userId: string,
     id: string,
@@ -92,6 +93,12 @@ export interface AdminDownloadFilter {
 
 export interface OwnedDownloadRecord extends DownloadRecord {
   ownerName: string
+}
+
+export interface DownloadOverviewRecord {
+  counts: Partial<Record<DownloadStatus, number>>
+  total: number
+  downloadBps: number
 }
 
 export interface DownloaderActivityRecord {
