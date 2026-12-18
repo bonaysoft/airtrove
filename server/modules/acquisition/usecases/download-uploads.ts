@@ -127,8 +127,15 @@ export async function submitDownloadManifest(
     const existing = await uploadsRepo.findByIdempotency(download.id, idempotencyKey)
     if (existing) {
       if (existing.requestHash !== requestHash || existing.objectKey !== objectKey) throw new IdempotencyConflictError()
-      entries.push({ sourcePath: placement.sourcePath, upload: await resumeSession(gateway, config, existing) })
-      continue
+      if (existing.status !== 'open' || gateway.uploadMode !== 'sequential') {
+        entries.push({ sourcePath: placement.sourcePath, upload: await resumeSession(gateway, config, existing) })
+        continue
+      }
+      // [spec: storages/parts-in-order-restarted]
+      await gateway.abortMultipartUpload(config, {
+        objectKey: existing.objectKey,
+        providerUploadId: existing.providerUploadId,
+      })
     }
 
     const proof = ticketed ? contentHashes.get(placement.sourcePath) : undefined
@@ -169,7 +176,19 @@ export async function submitDownloadManifest(
       updatedAt: now,
       deletedAt: null,
     }
-    if (!(await uploadsRepo.create(record))) {
+    if (existing) {
+      const reopened = await uploadsRepo.reopen(download.id, existing.id, existing.updatedAt, {
+        partSizeBytes: record.partSizeBytes,
+        partCount: record.partCount,
+        providerUploadId: record.providerUploadId,
+        status: record.status,
+        resultEtag: record.resultEtag,
+        expiresAt: record.expiresAt,
+        completedAt: record.completedAt,
+      })
+      if (!reopened) throw new StaleWriteError()
+      Object.assign(record, { id: reopened.id, createdAt: reopened.createdAt, updatedAt: reopened.updatedAt })
+    } else if (!(await uploadsRepo.create(record))) {
       const raced = await uploadsRepo.findByIdempotency(download.id, idempotencyKey)
       if (!raced || raced.requestHash !== requestHash || raced.objectKey !== objectKey)
         throw new IdempotencyConflictError()

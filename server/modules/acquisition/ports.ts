@@ -385,6 +385,15 @@ export interface DownloadUploadsRepo {
     expectedUpdatedAt: number,
     canceledAt: number,
   ): Promise<DownloadUploadRecord | null>
+  reopen(
+    downloadId: string,
+    uploadId: string,
+    expectedUpdatedAt: number,
+    input: Pick<
+      DownloadUploadRecord,
+      'partSizeBytes' | 'partCount' | 'providerUploadId' | 'status' | 'resultEtag' | 'expiresAt' | 'completedAt'
+    >,
+  ): Promise<DownloadUploadRecord | null>
   listUnfiled(now: number, limit: number): Promise<Array<ArchivedFile & { uploadId: string }>>
   infoHashesOf(files: ReadonlyArray<{ storageId: string; objectKey: string }>): Promise<string[]>
   deferFiling(uploadId: string, retryAt: number): Promise<void>

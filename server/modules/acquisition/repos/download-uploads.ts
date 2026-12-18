@@ -101,6 +101,34 @@ export function createDownloadUploadsRepo(db: Db): DownloadUploadsRepo {
       return rows[0] ? toRecord(rows[0]) : null
     },
 
+    async reopen(downloadId, uploadId, expectedUpdatedAt, input) {
+      const updatedAt = Math.max(Date.now(), expectedUpdatedAt + 1)
+      const rows = await db
+        .update(downloadUploads)
+        .set({
+          partSizeBytes: input.partSizeBytes,
+          partCount: input.partCount,
+          providerUploadId: input.providerUploadId,
+          status: input.status,
+          resultEtag: input.resultEtag,
+          expiresAt: input.expiresAt,
+          completedAt: input.completedAt,
+          completedPartsJson: '[]',
+          updatedAt,
+        })
+        .where(
+          and(
+            eq(downloadUploads.id, uploadId),
+            eq(downloadUploads.downloadId, downloadId),
+            eq(downloadUploads.updatedAt, expectedUpdatedAt),
+            eq(downloadUploads.status, 'open'),
+            isNull(downloadUploads.deletedAt),
+          ),
+        )
+        .returning()
+      return rows[0] ? toRecord(rows[0]) : null
+    },
+
     async listUnfiled(now, limit) {
       const rows = await db
         .select({

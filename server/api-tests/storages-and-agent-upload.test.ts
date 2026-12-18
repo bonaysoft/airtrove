@@ -2308,7 +2308,7 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(await revoked.json()).toMatchObject({ status: 'offline' })
   })
 
-  it('[spec: storages/aliyundrive-rapid-upload] stores a file Aliyun Drive already holds by its content, without its bytes', async () => {
+  it('[spec: storages/aliyundrive-rapid-upload] stores a file Aliyun Drive already holds by its content, without its bytes, even after a restarted node reports it again', async () => {
     const { cookie, userId } = await createAuthedUser('aliyundrive-rapid', 'admin')
     const alipan = createFakeAliyunDrive()
     alipan.add('resource', 'root', 'Media', 'folder')
@@ -2410,6 +2410,19 @@ describe('storages and agent upload end-to-end slice', () => {
       .map((byte) => byte.toString(16).padStart(2, '0'))
       .join('')
       .toUpperCase()
+    const opened = await apiFetch(`/api/downloads/${download.id}/manifest`, {
+      method: 'PUT',
+      headers: bearer,
+      body: JSON.stringify({
+        files: [{ path: 'film.mkv', sizeBytes: content.length }],
+        uploadModes: ['content_range', 'resumable', 'sequential'],
+      }),
+    })
+    expect(opened.status, await opened.clone().text()).toBe(200)
+    const openSession = ((await opened.json()) as { files: Array<{ upload: { id: string; status: string } }> }).files[0]
+    expect(openSession?.upload.status).toBe('open')
+    const unfinished = [...alipan.entries.values()].find((entry) => entry.type === 'file' && !entry.complete)
+
     const uploadsBefore = alipan.calls.length
     const manifestRes = await apiFetch(`/api/downloads/${download.id}/manifest`, {
       method: 'PUT',
@@ -2422,8 +2435,14 @@ describe('storages and agent upload end-to-end slice', () => {
     })
     expect(manifestRes.status, await manifestRes.clone().text()).toBe(200)
     expect(await manifestRes.json()).toMatchObject({
-      files: [{ sourcePath: 'film.mkv', upload: { status: 'completed', resultEtag: sha1, parts: [] } }],
+      files: [
+        {
+          sourcePath: 'film.mkv',
+          upload: { id: openSession?.upload.id, status: 'completed', resultEtag: sha1, parts: [] },
+        },
+      ],
     })
+    expect(unfinished?.trashed).toBe(true)
     expect(alipan.calls.slice(uploadsBefore)).toContain('/adrive/v1.0/openFile/complete')
     const stored = [...alipan.entries.values()].find((entry) => entry.type === 'file' && entry.contentHash === sha1)
     expect(stored).toMatchObject({ complete: true, size: content.length })

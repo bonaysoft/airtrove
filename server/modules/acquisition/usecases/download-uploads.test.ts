@@ -172,6 +172,23 @@ async function createUploadDeps() {
         uploads.set(uploadId, updated)
         return updated
       },
+      async reopen(
+        downloadId: string,
+        uploadId: string,
+        expectedUpdatedAt: number,
+        input: Partial<DownloadUploadRecord>,
+      ) {
+        const current = uploads.get(uploadId)
+        if (!current || current.downloadId !== downloadId || current.updatedAt !== expectedUpdatedAt) return null
+        const updated: DownloadUploadRecord = {
+          ...current,
+          ...input,
+          completedParts: [],
+          updatedAt: expectedUpdatedAt + 1,
+        }
+        uploads.set(uploadId, updated)
+        return updated
+      },
       async cancel(downloadId: string, uploadId: string, expectedUpdatedAt: number, canceledAt: number) {
         const current = uploads.get(uploadId)
         if (!current || current.downloadId !== downloadId || current.updatedAt !== expectedUpdatedAt) return null
@@ -315,6 +332,33 @@ describe('download upload usecases', () => {
     expect(storageGateway.completeMultipartUpload).toHaveBeenCalledTimes(1)
     expect(getDownload().status).toBe('completed')
     expect(getDownload().resultObjectId).toBe(plannedKey)
+  })
+
+  it('[spec: storages/parts-in-order-restarted] starts a file over at a storage that takes parts only in order when a restarted node reports it again', async () => {
+    const { deps, storageGateway } = await createUploadDeps()
+    Object.assign(storageGateway, { uploadMode: 'sequential' })
+    const first = await submitOne(deps)
+    storageGateway.createMultipartUpload.mockResolvedValueOnce({ providerUploadId: 'provider-up-2' })
+
+    const again = await submitOne(deps)
+
+    expect(storageGateway.abortMultipartUpload).toHaveBeenCalledWith(expect.anything(), {
+      objectKey: plannedKey,
+      providerUploadId: 'provider-up-1',
+    })
+    expect(again.upload).toMatchObject({ id: first.upload.id, status: 'open', uploadMode: 'sequential' })
+    expect(again.upload.parts?.[0]?.partNumber).toBe(1)
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledTimes(2)
+    expect((await deps.downloadUploadsRepo!.get('download-1', first.upload.id))?.providerUploadId).toBe('provider-up-2')
+  })
+
+  it('resumes the open session of a storage that takes parts in any order when a node reports a file again', async () => {
+    const { deps, storageGateway } = await createUploadDeps()
+    const first = await submitOne(deps)
+    const again = await submitOne(deps)
+    expect(again.upload.id).toBe(first.upload.id)
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledTimes(1)
+    expect(storageGateway.abortMultipartUpload).not.toHaveBeenCalled()
   })
 
   it('opens no upload challenge for a storage that cannot store a file by its content', async () => {
