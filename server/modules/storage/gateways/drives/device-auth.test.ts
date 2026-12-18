@@ -56,6 +56,7 @@ describe('drive app authorization', () => {
     expect(await api.refresh(drive115, 'old')).toMatchObject({ refreshToken: 'old' })
     expect(request.mock.calls[5][0]).toBe('https://passportapi.115.com/open/refreshToken')
     expect(form(5)).toEqual({ refresh_token: 'old' })
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(['POST', 'GET', 'GET', 'GET', 'POST', 'POST'])
     for (const [, init] of request.mock.calls) expect(init?.redirect).toBe('manual')
   })
   it('uses the Baidu device grant, keeps credentials out of URLs and renews the access token', async () => {
@@ -107,4 +108,40 @@ describe('drive app authorization', () => {
     await expect(api.check({ ...baidu, clientSecret: '' }, state)).rejects.toMatchObject({ reason: 'authorization' })
     for (let i = 0; i < 3; i++) await expect(api.check(baidu, state)).rejects.toMatchObject({ reason: 'authorization' })
   })
+})
+
+it('rejects malformed or unsuccessful approvals and respects provider polling delays', async () => {
+  const request = vi.fn<typeof fetch>()
+  vi.stubGlobal('fetch', request)
+  try {
+    const auth = createDriveDeviceAuth()
+    for (const host of ['pan.baidu.com', 'openapi.baidu.cn']) {
+      request.mockResolvedValueOnce(Response.json({ ...device, verification_url: `https://${host}/device?ui=web` }))
+      expect(await auth.start(baidu)).toMatchObject({ interval: 5, verificationUrl: `https://${host}/device?ui=web` })
+    }
+    request.mockResolvedValueOnce(Response.json({ error: 'slow_down' }, { status: 400 }))
+    await expect(auth.check(baidu, { deviceCode: 'device' })).resolves.toBe('waiting')
+    request.mockResolvedValueOnce(new Response('not-json'))
+    await expect(auth.refresh(drive115, 'secret')).rejects.toMatchObject({ reason: 'invalid' })
+    request.mockResolvedValueOnce(new Response(null, { status: 500 }))
+    await expect(auth.refresh(baidu, 'secret')).rejects.toMatchObject({ reason: 'unavailable' })
+    for (const response of [
+      Response.json(tokens, { status: 403 }),
+      Response.json({ state: false, data: tokens }),
+      Response.json({ state: 0, data: tokens }),
+    ]) {
+      request.mockResolvedValueOnce(response)
+      await expect(auth.refresh(drive115, 'secret')).rejects.toMatchObject({ reason: 'authorization' })
+    }
+    request.mockResolvedValueOnce(Response.json(wrap(tokens), { status: 403 }))
+    await expect(auth.refresh(drive115, 'secret')).rejects.toMatchObject({ reason: 'authorization' })
+    request.mockResolvedValueOnce(Response.json(tokens))
+    await auth.refresh(baidu, 'secret')
+    expect(request).toHaveBeenLastCalledWith(
+      'https://openapi.baidu.com/oauth/2.0/token',
+      expect.objectContaining({ method: 'POST' }),
+    )
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

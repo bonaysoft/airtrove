@@ -21,6 +21,7 @@ const sockets: WebSocket[] = []
 afterEach(() => {
   for (const socket of sockets.splice(0)) socket.close(1000, 'done')
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 async function assigned(kind: 'baidu' | '115' | 'quark') {
@@ -280,8 +281,11 @@ function baidu(instant = false) {
 }
 
 const proof = { md5, prefixMd5: md5, partMd5: [md5], partSizeBytes: blockSize }
-it('[spec: cloud-drives/node, cloud-drives/relay] a normal node uploads a film, retrying a rejected part without leaking the account, then plays an archived range', async () => {
+it('[spec: cloud-drives/node, cloud-drives/relay, storages/credentials-never-shown] a normal node uploads a film, retrying a rejected part without leaking the account, then plays an archived range', async () => {
   const { root, auth, id, cookie, storageId, challenge, manifest } = await assigned('baidu')
+  const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
+    vi.spyOn(console, method).mockImplementation(() => {}),
+  )
   const drive = baidu()
   expect(challenge).toEqual({ algorithms: ['md5', 'prefixMd5', 'partMd5'], partSizeBytes: blockSize })
   const session = await readSession(await manifest(proof))
@@ -321,7 +325,9 @@ it('[spec: cloud-drives/node, cloud-drives/relay] a normal node uploads a film, 
   drive.redirect(true)
   const refused = await put()
   expect(refused.status).toBe(502)
-  expect(await refused.text()).not.toContain(secret)
+  const failure = await refused.text()
+  expect(failure).not.toContain(secret)
+  expect(failure).not.toContain('access_token')
   expect(refused.headers.has('location')).toBe(false)
   drive.redirect(false)
   const accepted = await put()
@@ -350,6 +356,12 @@ it('[spec: cloud-drives/node, cloud-drives/relay] a normal node uploads a film, 
   expect(play.status, await play.clone().text()).toBe(206)
   expect(await play.text()).toBe('hello')
   expect(play.headers.has('Set-Cookie')).toBe(false)
+  const output = JSON.stringify(
+    logs.flatMap((log) => log.mock.calls),
+    (_, value) => (value instanceof Error ? value.stack : value),
+  )
+  expect(output).not.toContain(secret)
+  expect(output).not.toContain('access_token')
 })
 
 it('[spec: cloud-drives/node] archives a rapid-upload hit without a grant or file bytes', async () => {

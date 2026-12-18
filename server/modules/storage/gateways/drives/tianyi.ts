@@ -6,6 +6,7 @@ import {
   bytes,
   checkComplete,
   checkParts,
+  decoded,
   MiB,
   md5,
   nonempty,
@@ -64,10 +65,11 @@ const taskStatus = success.extend({
   subTaskCount: bytes.optional(),
 })
 const urls = success.extend({ fileDownloadUrl: z.string().optional(), downloadUrl: z.string().optional() })
+const authorizationErrors = ['InvalidSessionKey', 'SessionKeyExpired', 'InvalidAccessToken', 'UserNotLogin']
 
 function tianyi(context: DriveContext) {
   const cookie = read(z.string().regex(/^[^\s;=]+=[^\r\n]+$/u), context.credential.trim(), 'authorization')
-  return async (path: string, input: Record<string, string> = {}, post = false) => {
+  async function call(path: string, input: Record<string, string> = {}, post = false) {
     const isShare = path.startsWith('/api/open/share/')
     const url = new URL(`${path}.action`, origin)
     url.searchParams.set('noCache', crypto.randomUUID())
@@ -89,16 +91,14 @@ function tianyi(context: DriveContext) {
       ),
     )
     const result = read(status, data)
-    if (
-      result.res_code === 401 ||
-      /^(?:InvalidSessionKey|SessionKeyExpired|InvalidAccessToken|UserNotLogin)$/u.test(result.errorCode ?? '')
-    ) {
+    if (result.res_code === 401 || authorizationErrors.some((code) => code === result.errorCode)) {
       throw new DriveError('authorization')
     }
     if (result.errorCode || result.res_code || result.success === false)
       throw new DriveError(isShare ? 'share' : 'rejected')
     return data
   }
+  return { call, cookie }
 }
 
 function page(cursor: string | null) {
@@ -132,13 +132,13 @@ function downloadUrl(raw: string) {
   return trustedUrl(raw.startsWith('//') ? `https:${raw}` : raw.replace(/^http:\/\//iu, 'https://'), domains)
 }
 
-async function resolveDownload(context: DriveContext, initial: string) {
+async function resolveDownload(request: typeof fetch, cookie: string, initial: string) {
   const url = downloadUrl(initial)
   if (new URL(url).origin !== origin) return url
   try {
-    const response = await context.fetch(url, {
+    const response = await request(url, {
       redirect: 'manual',
-      headers: { Cookie: context.credential.trim(), Referer: `${origin}/`, Range: 'bytes=0-0' },
+      headers: { Cookie: cookie, Referer: `${origin}/`, Range: 'bytes=0-0' },
     })
     await response.body?.cancel()
     if (response.status === 401 || response.status === 403) throw new DriveError('authorization')
@@ -152,7 +152,7 @@ async function resolveDownload(context: DriveContext, initial: string) {
 }
 
 export const tianyiDrive: DriveFactory = (context) => {
-  const call = tianyi(context)
+  const { call, cookie } = tianyi(context)
   return {
     rootId: '-11',
     async list(folderId, cursor) {
@@ -190,7 +190,7 @@ export const tianyiDrive: DriveFactory = (context) => {
     },
     async download(file) {
       const data = read(urls, await call('/api/portal/getFileInfo', { fileId: file.id }))
-      const url = await resolveDownload(context, read(nonempty, data.fileDownloadUrl || data.downloadUrl))
+      const url = await resolveDownload(context.fetch, cookie, read(nonempty, data.fileDownloadUrl || data.downloadUrl))
       return { url, headers: { Referer: `${origin}/` }, getOnly: true }
     },
     async openShare({ code, passcode }) {
@@ -285,7 +285,7 @@ function sealRequest(path: string, input: Record<string, string>, sessionKey: st
     .join('&')
   try {
     const cipher = createCipheriv('aes-128-ecb', Buffer.from(secret.slice(0, 16)), Buffer.alloc(0))
-    const params = cipher.update(payload, 'utf8', 'hex') + cipher.final('hex')
+    const params = Buffer.concat([cipher.update(Buffer.from(payload)), cipher.final()]).toString('hex')
     const sign = `SessionKey=${sessionKey}&Operate=GET&RequestURI=${path}&Date=${date}&params=${params}`
     const encrypted = publicEncrypt(
       {
@@ -313,30 +313,24 @@ function sealRequest(path: string, input: Record<string, string>, sessionKey: st
 
 function partHeaders(raw: string) {
   const headers: Record<string, string> = {}
-  try {
-    for (const field of decodeURIComponent(raw).split('&')) {
-      const at = field.indexOf('=')
-      const name = field.slice(0, at)
-      const value = field.slice(at + 1)
-      if (
-        at <= 0 ||
-        !/^(?:Content-(?:Type|MD5)|Date|Authorization|X-(?:Amz|Oss|Ctyun)-[\w-]+)$/iu.test(name) ||
-        !value ||
-        /[\r\n]/u.test(value) ||
-        (name.toLowerCase() === 'authorization' && !/^(?:AWS(?:4-HMAC-SHA256)?|OSS|CTYUN) /u.test(value))
-      ) {
-        throw new DriveError('invalid')
-      }
-      headers[name] = value
+  for (const field of decoded(raw).split('&')) {
+    const [name, ...parts] = field.split('=')
+    const value = parts.join('=')
+    if (
+      !/^(?:Content-(?:Type|MD5)|Date|Authorization|X-(?:Amz|Oss|Ctyun)-[\w-]+)$/iu.test(name) ||
+      !value ||
+      /[\r\n]/u.test(value) ||
+      (name.toLowerCase() === 'authorization' && !/^(?:AWS(?:4-HMAC-SHA256)?|OSS|CTYUN) /u.test(value))
+    ) {
+      throw new DriveError('invalid')
     }
-    return headers
-  } catch {
-    throw new DriveError('invalid')
+    headers[name] = value
   }
+  return headers
 }
 
 export const tianyiUpload: UploadFactory = (context) => {
-  const call = tianyi(context)
+  const { call, cookie } = tianyi(context)
   async function credentials() {
     const { sessionKey } = read(brief, await call('/v2/getUserBriefInfo'), 'authorization')
     const key = read(rsa, await call('/api/security/generateRsaKey'))
@@ -407,7 +401,7 @@ export const tianyiUpload: UploadFactory = (context) => {
           })
         }
       }
-      return scopedParts(grants, context.credential, (await authorization()).sessionKey)
+      return scopedParts(grants, cookie, (await authorization()).sessionKey)
     },
     async complete(state, parts) {
       const item = read(session, state)

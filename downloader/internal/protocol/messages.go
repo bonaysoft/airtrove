@@ -264,9 +264,6 @@ func (s UploadSession) HeldBytes() int64 {
 	if s.IsInstantUpload() {
 		return s.TotalBytes
 	}
-	if s.PartSizeBytes <= 0 {
-		return 0
-	}
 	var held int64
 	seen := make(map[int]bool, len(s.UploadedParts))
 	for _, part := range s.UploadedParts {

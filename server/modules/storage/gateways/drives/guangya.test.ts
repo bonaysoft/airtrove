@@ -1,7 +1,7 @@
+import { input, MiB, movie, parts, upstream } from '@server/test-support/guangya-mobile-pan123-tianyi-fixtures'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DriveError } from './client'
 import { guangyaDrive, guangyaUpload } from './guangya'
-import { input, MiB, movie, parts, upstream } from './guangya-mobile-pan123-tianyi-fixtures'
 
 const token = 'test-personal-account-token'
 const api = 'https://api.guangyapan.com/userres/v1/'
@@ -31,9 +31,9 @@ afterEach(() => vi.useRealTimers())
 describe('Guangya', () => {
   it('[spec: cloud-drives/providers] lists a paginated directory, makes a folder, renames and signs playback', async () => {
     const { context, calls } = upstream(
-      `Bearer ${token}`,
+      `  bEARer   ${token} \t`,
       ok({ list: [folder, film], total: 101 }),
-      { code: 0, data: { list: [film], total: 101 } },
+      { code: 0, data: { list: [{ ...film, gcid: undefined, auditStatus: 2 }], total: 101 } },
       ok({ fileId: 'new' }),
       { code: 0 },
       ok({ signedURL: 'https://download.guangyacdn.com/film?sign=download' }),
@@ -48,7 +48,9 @@ describe('Guangya', () => {
         { id: '42', name: movie.name, folder: false, sizeBytes: 75, revision: 'v1' },
       ],
     })
-    expect((await drive.list(drive.rootId, page.next)).next).toBeNull()
+    const last = await drive.list(drive.rootId, page.next)
+    expect(last.next).toBeNull()
+    expect(last.items[0].revision).toBeUndefined()
     expect(await drive.createFolder('12', 'Films')).toBe('new')
     await drive.rename(page.items[1], 'Movie.mkv')
     expect(await drive.download(page.items[1])).toEqual({
@@ -67,6 +69,9 @@ describe('Guangya', () => {
           c.method === 'POST' &&
           c.redirect === 'manual' &&
           c.headers.get('Authorization') === `Bearer ${token}` &&
+          c.headers.get('Content-Type') === 'application/json' &&
+          c.headers.get('Origin') === 'https://www.guangyapan.com' &&
+          c.headers.get('Referer') === 'https://www.guangyapan.com/' &&
           c.headers.get('Dt') === '4',
       ),
     ).toBe(true)
@@ -80,14 +85,24 @@ describe('Guangya', () => {
     ])
   })
 
+  it.each([
+    '!bad',
+    'bad!',
+    'xBearer token',
+  ])('[spec: cloud-drives/providers] rejects malformed bearer credentials before a request (%#)', async (credential) => {
+    const { context, calls } = upstream(credential)
+    await expect(guangyaDrive(context).list('root', null)).rejects.toEqual(new DriveError('authorization'))
+    expect(calls).toHaveLength(0)
+  })
+
   it('[spec: cloud-drives/providers] sends only chosen share IDs and waits for the restore task', async () => {
     vi.useFakeTimers()
     const { context, calls } = upstream(
       token,
-      ok(share),
+      ok({ ...share, leftTime: 1 }),
       access,
       ok({ list: [folder], hasMore: true, cursor: 'next' }),
-      ok({ list: [film, { ...film, fileId: '43' }] }),
+      ok({ list: [film, { ...film, fileId: '43' }], hasMore: false, cursor: 'ignored' }),
       started,
       ok({ status: 1 }),
       ok({ status: 2, detail: { code: 0 } }),
@@ -157,8 +172,55 @@ describe('Guangya', () => {
   })
 
   it.each([
+    [link, { ...share, leftTime: 0 }],
+    [link, { ...share, shareId: 'different' }],
+    [{ code: link.code }, share],
+  ])('[spec: cloud-drives/providers] stops before requesting a token for an ineligible share (%#)', async (request, info) => {
+    const { context, calls } = upstream(token, ok(info), access)
+    await expect(guangyaDrive(context).openShare(request)).rejects.toEqual(new DriveError('share'))
+    expect(calls).toHaveLength(1)
+  })
+
+  it('[spec: cloud-drives/providers] refuses a missing access token, a repeated cursor or a mixed selection before copying', async () => {
+    const { context, calls } = upstream(
+      token,
+      ok(share),
+      ok({}),
+      ok(share),
+      access,
+      ok({ list: [film], hasMore: true, cursor: 'same' }),
+    )
+    const drive = guangyaDrive(context)
+    await expect(drive.openShare(link)).rejects.toEqual(new DriveError('share'))
+    const opened = await drive.openShare(link)
+    await expect(opened.list('root', 'same')).rejects.toEqual(new DriveError('invalid'))
+    for (const entry of [
+      { ...movie, folder: true },
+      { ...movie, id: '' },
+    ]) {
+      await expect(opened.save('root', [movie, entry], 'dst')).rejects.toEqual(new DriveError('share'))
+    }
+    expect(calls).toHaveLength(5)
+  })
+
+  it.each([-1, 3])('[spec: cloud-drives/providers] stops polling on a failed restore status %i', async (status) => {
+    vi.useFakeTimers()
+    const { context, calls } = upstream(token, ok(share), access, started, ok({ status }), ok({ status: 2 }))
+    const opened = await guangyaDrive(context).openShare(link)
+    const result = expect(opened.save('root', [movie], 'dst')).rejects.toEqual(new DriveError('rejected'))
+    await vi.runAllTimersAsync()
+    await result
+    expect(calls).toHaveLength(4)
+  })
+
+  it.each([
+    [{ code: 401 }, 'authorization'],
     [{ code: 403, msg: token }, 'authorization'],
     [{ code: 159 }, 'conflict'],
+    [{ code: 0, success: false, data: { list: [] } }, 'invalid'],
+    [{ data: { list: [] } }, 'rejected'],
+    [{ msg: 'not ok', data: { list: [] } }, 'rejected'],
+    [{ msg: 'success pending', data: { list: [] } }, 'rejected'],
     [{ msg: 'challenge', data: { list: [] } }, 'rejected'],
     [ok({ list: [], total: 1 }), 'invalid'],
     [ok({ list: [{ ...film, auditStatus: 3 }] }), 'invalid'],
@@ -166,6 +228,7 @@ describe('Guangya', () => {
     [new Error(token), 'unavailable'],
     [new Response(null, { status: 302, headers: { Location: 'https://evil.test/' } }), 'rejected'],
     [new Response(null, { status: 401 }), 'authorization'],
+    [new Response(null, { status: 403 }), 'authorization'],
     [new Response(null, { status: 409 }), 'conflict'],
     [new Response(null, { status: 500 }), 'unavailable'],
     [new Response(null, { status: 422 }), 'rejected'],
@@ -187,6 +250,18 @@ describe('Guangya', () => {
     const { context } = upstream(token, new Response(body))
     await expect(guangyaDrive(context).list('root', null)).rejects.toMatchObject({ reason: 'invalid' })
     expect(cancel).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    'guangyapan.com',
+    'aliyuncs.com',
+    'myqcloud.com',
+    'myhuaweicloud.com',
+    'volces.com',
+  ])('[spec: cloud-drives/providers] accepts signed playback on the provider CDN %s', async (domain) => {
+    const signedURL = `https://media.${domain}/film?sig=temporary`
+    const { context } = upstream(token, ok({ signedURL }))
+    expect((await guangyaDrive(context).download(movie)).url).toBe(signedURL)
   })
 
   it.each([
@@ -243,6 +318,39 @@ describe('Guangya', () => {
     expect(calls).toHaveLength(4)
   })
 
+  it('[spec: cloud-drives/instant] neither starts OSS nor polls for reuse when the token request is refused', async () => {
+    const { context, calls } = upstream(token, { code: 400, data: uploadTask }, ossStart)
+    await expect(guangyaUpload(context).start(input)).rejects.toEqual(new DriveError('rejected'))
+    expect(calls).toHaveLength(1)
+  })
+
+  it('[spec: cloud-drives/instant] requires complete hexadecimal MD5 and CID proofs before requesting a task', async () => {
+    const { context, calls } = upstream(token)
+    const writer = guangyaUpload(context)
+    for (const invalid of [`x${input.hashes.md5}`, `${input.hashes.md5}x`, 'g'.repeat(32)]) {
+      await expect(writer.start({ ...input, hashes: { md5: invalid } })).rejects.toEqual(new DriveError('invalid'))
+    }
+    for (const cid of [`x${input.hashes.cid}`, `${input.hashes.cid}x`, 'g'.repeat(40)]) {
+      await expect(writer.start({ ...large, hashes: { ...input.hashes, cid } })).rejects.toEqual(
+        new DriveError('invalid'),
+      )
+    }
+    expect(calls).toHaveLength(0)
+  })
+
+  it.each([
+    'http://drive-bucket.oss-cn-beijing.aliyuncs.com/',
+    'oss-cn-beijing.ALIYUNCS.COM',
+  ])('[spec: cloud-drives/uploads] uses HTTPS and increases the slice size beyond ten thousand parts for %s', async (endPoint) => {
+    const { context, calls } = upstream(token, ok({ ...uploadTask, endPoint }), miss, ossStart)
+    const writer = guangyaUpload(context)
+    const start = await writer.start({ ...large, totalBytes: 80_000 * MiB + 1 })
+    expect(start.partSizeBytes).toBe(9 * MiB)
+    expect(calls[2].url.origin).toBe('https://drive-bucket.oss-cn-beijing.aliyuncs.com')
+    await expect(writer.grants?.(start.state, [8890])).rejects.toEqual(new DriveError('invalid'))
+    expect((await writer.grants?.(start.state, [8889]))?.[0].partNumber).toBe(8889)
+  })
+
   it('[spec: cloud-drives/uploads] a miss signs OSS PUTs only for requested parts, completes and verifies the file', async () => {
     const { context, calls } = upstream(token, ok(uploadTask), miss, ossStart, ossComplete, saved)
     const upload = guangyaUpload(context)
@@ -251,6 +359,7 @@ describe('Guangya', () => {
     expect(start.partSizeBytes).toBe(8 * MiB)
     const state = JSON.parse(JSON.stringify(start.state))
     await expect(upload.grants?.(state, [0])).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(upload.grants?.(state, [1, 3])).rejects.toMatchObject({ reason: 'invalid' })
     await expect(upload.complete(state, parts.slice(1))).rejects.toMatchObject({ reason: 'pending' })
     const grants = await upload.grants?.(state, [2, 1])
     const base = 'https://drive-bucket.oss-cn-beijing.aliyuncs.com/uploads/movie%20name.mkv?'
@@ -296,12 +405,32 @@ describe('Guangya', () => {
     const { context, calls } = upstream(
       token,
       ok({ ...uploadTask, endPoint: 'https://oss.bad.test' }),
+      ok({ ...uploadTask, endPoint: 'https://other.aliyuncs.com/' }),
+      ok({ ...uploadTask, endPoint: 'https://mypikpak.com' }),
       ok({ ...uploadTask, provider: 2 }),
+      ok({ ...uploadTask, provider: 2 }),
+      miss,
     )
     const upload = guangyaUpload(context)
     await expect(upload.start(input)).rejects.toMatchObject({ reason: 'invalid' })
     await expect(upload.start(input)).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(upload.start(input)).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(upload.start(input)).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(upload.start(large)).rejects.toMatchObject({ reason: 'invalid' })
+    expect(calls).toHaveLength(6)
     expect(calls.every((call) => call.url.hostname === 'api.guangyapan.com')).toBe(true)
+  })
+
+  it('[spec: cloud-drives/uploads] rejects a resumed upload targeting the PikPak OSS backend', async () => {
+    const { context, calls } = upstream(token, ok(uploadTask), ossStart)
+    const writer = guangyaUpload(context)
+    const start = await writer.start(input)
+    const state = JSON.parse(JSON.stringify(start.state))
+    state.oss.endpoint = 'https://mypikpak.com'
+    await expect(writer.grants?.(state, [1])).rejects.toEqual(new DriveError('invalid'))
+    await expect(writer.complete(state, [parts[0]])).rejects.toEqual(new DriveError('invalid'))
+    await expect(writer.abort?.(state)).rejects.toEqual(new DriveError('invalid'))
+    expect(calls).toHaveLength(2)
   })
 
   it('[spec: cloud-drives/uploads] withholds OSS headers if the drive echoes its account session as a grant', async () => {

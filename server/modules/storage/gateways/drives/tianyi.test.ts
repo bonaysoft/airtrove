@@ -1,8 +1,8 @@
 import { Buffer } from 'node:buffer'
 import { createDecipheriv, createHash, createHmac, generateKeyPairSync } from 'node:crypto'
+import { input, MiB, movie, parts, upstream } from '@server/test-support/guangya-mobile-pan123-tianyi-fixtures'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DriveError } from './client'
-import { input, MiB, movie, parts, upstream } from './guangya-mobile-pan123-tianyi-fixtures'
 import { tianyiDrive, tianyiUpload } from './tianyi'
 
 const cookie = 'cloudSession=account-secret; device=test'
@@ -60,6 +60,7 @@ function inspect(call: ReturnType<typeof upstream>['calls'][number], method: str
   expect(call.method).toBe('GET')
   expect(call.redirect).toBe('manual')
   expect(call.headers.has('Cookie')).toBe(false)
+  expect(call.headers.get('Accept')).toBe('application/json;charset=UTF-8')
   expect(call.headers.get('SessionKey')).toBe(user.sessionKey)
   expect(call.headers.get('PkId')).toBe(rsa.pkId)
   expect(call.headers.get('X-Request-ID')).toBe(uuid)
@@ -80,7 +81,7 @@ describe('Tianyi', () => {
   it('[spec: cloud-drives/providers] pages through special folders and exact long IDs, creates and renames folders and files', async () => {
     const data = { ...ok, fileListAO: { ...fileListAO, count: 61 } }
     const { context, calls } = upstream(
-      cookie,
+      ` \t${cookie}  `,
       JSON.stringify(data).replace(`"${id}"`, id),
       { ...ok, fileListAO: { count: 1, folderList: [{ id: -13, name: 'Video' }] } },
       { ...ok, id: 55, name: 'New' },
@@ -112,11 +113,20 @@ describe('Tianyi', () => {
     expect(
       calls.every((c) => c.url.origin === root && c.headers.get('Cookie') === cookie && c.redirect === 'manual'),
     ).toBe(true)
+    for (const call of calls) {
+      expect(call.url.searchParams.get('noCache')).toBeTruthy()
+      expect(call.headers.get('Referer')).toBe(`${root}/`)
+      expect(call.headers.has('Sign-Type')).toBe(false)
+      expect(call.headers.get('Content-Type')).toBe(
+        call.method === 'POST' ? 'application/x-www-form-urlencoded;charset=UTF-8' : null,
+      )
+    }
     expect(Object.fromEntries(calls[0].url.searchParams)).toMatchObject({
       pageNum: '1',
       pageSize: '60',
       folderId: '-11',
       mediaType: '0',
+      iconOption: '5',
       orderBy: 'lastOpTime',
       descending: 'true',
     })
@@ -129,24 +139,74 @@ describe('Tianyi', () => {
     ])
   })
 
+  it.each([
+    'bad cookie=value',
+    'sid=value\ninjected',
+  ])('[spec: cloud-drives/providers] refuses malformed cookies (%#)', (credential) => {
+    expect(() => tianyiDrive(upstream(credential).context)).toThrow(new DriveError('authorization'))
+  })
+
+  it('[spec: cloud-drives/providers] distinguishes expired sessions from application errors with an otherwise valid listing', async () => {
+    const { context } = upstream(
+      cookie,
+      { res_code: 401 },
+      { ...ok, errorCode: 'NotInvalidSessionKey', fileListAO },
+      { ...ok, errorCode: 'InvalidSessionKeyAgain', fileListAO },
+      { res_code: 500, fileListAO },
+      { success: true, fileListAO },
+    )
+    const drive = tianyiDrive(context)
+    await expect(drive.list('-11', null)).rejects.toEqual(new DriveError('authorization'))
+    for (let i = 0; i < 3; i++) await expect(drive.list('-11', null)).rejects.toEqual(new DriveError('rejected'))
+    await expect(drive.list('-11', null)).rejects.toEqual(new DriveError('invalid'))
+  })
+
+  it.each([
+    'SessionKeyExpired',
+    'UserNotLogin',
+    'InvalidAccessToken',
+  ])('[spec: cloud-drives/providers] requires a new sign-in for %s', async (errorCode) => {
+    const { context } = upstream(cookie, { errorCode })
+    await expect(tianyiDrive(context).list('-11', null)).rejects.toEqual(new DriveError('authorization'))
+  })
+
+  it('[spec: cloud-drives/providers] probes after a full page and terminates a partial page exactly at the total', async () => {
+    const full = Array.from({ length: 60 }, (_, i) => ({ ...film, id: i + 1 }))
+    const { context } = upstream(
+      cookie,
+      { ...ok, fileListAO: { count: 60, fileList: full } },
+      { ...ok, fileListAO: { count: 61, fileList: [film] } },
+      { ...ok, fileListAO: { ...fileListAO, count: 1 } },
+    )
+    const drive = tianyiDrive(context)
+    const first = await drive.list('-11', null)
+    expect(first.next).toBe('2')
+    expect((await drive.list('-11', first.next)).next).toBeNull()
+    await expect(drive.list('-11', null)).rejects.toEqual(new DriveError('invalid'))
+  })
+
   it('[spec: cloud-drives/providers] restricts cookie-bearing requests to the account origin and strips sign-in for playback', async () => {
     const { context, calls } = upstream(
       cookie,
       { ...ok, fileDownloadUrl: '//cloud.189.cn/play' },
       new Response(null, { status: 302, headers: { Location: cdn.replace('https:', 'http:') } }),
-      { ...ok, downloadUrl: cdn },
+      { ...ok, downloadUrl: `${cdn}&source=http://origin` },
       { ...ok, downloadUrl: `${root}/direct` },
-      new Response('x', { status: 206 }),
+      new Response(new Uint8Array([1]), { status: 206 }),
+      { ...ok, downloadUrl: `${root}/movie` },
+      new Response('x', { status: 206, headers: { 'Content-Type': 'video/mp4' } }),
     )
     const drive = tianyiDrive(context)
     const playback = { url: cdn, getOnly: true, headers: { Referer: `${root}/` } }
     expect(await drive.download(movie)).toEqual(playback)
-    expect(await drive.download(movie)).toEqual(playback)
+    expect(await drive.download(movie)).toEqual({ ...playback, url: `${cdn}&source=http://origin` })
     expect((await drive.download(movie)).url).toBe(`${root}/direct`)
+    expect((await drive.download(movie)).url).toBe(`${root}/movie`)
     expect(calls[0].url.pathname).toBe('/api/portal/getFileInfo.action')
     expect(calls[0].url.searchParams.get('fileId')).toBe('42')
     expect(calls[1].url.href).toBe(`${root}/play`)
     expect(calls[1].headers.get('Range')).toBe('bytes=0-0')
+    expect(calls[1].headers.get('Referer')).toBe(`${root}/`)
     expect(calls[1].redirect).toBe('manual')
     expect(calls.every((c) => c.url.origin === root && c.headers.get('Cookie') === cookie)).toBe(true)
   })
@@ -161,15 +221,54 @@ describe('Tianyi', () => {
       ticket,
       new Response(null, { status: 403 }),
       ticket,
+      new Response(null, { status: 401 }),
+      ticket,
       new Response('challenge', { headers: { 'Content-Type': 'text/html' } }),
       ticket,
       new Error(cookie),
     )
     const drive = tianyiDrive(context)
-    for (const reason of ['invalid', 'invalid', 'authorization', 'rejected', 'unavailable'] as const) {
+    for (const reason of ['invalid', 'invalid', 'authorization', 'authorization', 'rejected', 'unavailable'] as const) {
       await expect(drive.download(movie)).rejects.toEqual(new DriveError(reason))
     }
     expect(calls.every((c) => c.url.origin === root)).toBe(true)
+  })
+
+  it('[spec: cloud-drives/providers] enforces the expiry boundary for both the share and its pages', async () => {
+    vi.useFakeTimers().setSystemTime(1_800_000_000_000)
+    const { context } = upstream(
+      cookie,
+      { ...share, expireTime: Date.now() },
+      { ...share, expireTime: Date.now() + 1 },
+      { ...ok, expireTime: Date.now(), fileListAO },
+    )
+    const drive = tianyiDrive(context)
+    await expect(drive.openShare(link)).rejects.toEqual(new DriveError('share'))
+    const opened = await drive.openShare(link)
+    await expect(opened.list(opened.rootId, null)).rejects.toEqual(new DriveError('share'))
+  })
+
+  it('[spec: cloud-drives/providers] waits for a running copy and refuses a failed status or inconsistent subtask count', async () => {
+    vi.useFakeTimers()
+    const started = { ...ok, taskId: 10 }
+    const { context, calls } = upstream(
+      cookie,
+      share,
+      started,
+      { ...ok, taskStatus: 3 },
+      { ...ok, taskStatus: 4 },
+      started,
+      { ...ok, taskStatus: 5 },
+      started,
+      { ...ok, taskStatus: 4, successedCount: 1, subTaskCount: 2 },
+    )
+    const opened = await tianyiDrive(context).openShare(link)
+    const saving = opened.save('50', [movie], 'dst')
+    await vi.runAllTimersAsync()
+    await saving
+    await expect(opened.save('50', [movie], 'dst')).rejects.toEqual(new DriveError('rejected'))
+    await expect(opened.save('50', [movie], 'dst')).rejects.toEqual(new DriveError('rejected'))
+    expect(calls).toHaveLength(8)
   })
 
   it('[spec: cloud-drives/providers] opens code-protected shares, transfers the chosen long ID and checks final counts', async () => {
@@ -281,6 +380,9 @@ describe('Tianyi', () => {
         reason: 'invalid',
       })
     }
+    for (const parentId of ['x-11', '-110', '-17']) {
+      await expect(writer.start({ ...single, parentId })).rejects.toEqual(new DriveError('invalid'))
+    }
     expect(calls).toHaveLength(0)
   })
 
@@ -306,9 +408,37 @@ describe('Tianyi', () => {
     expect(invalid.calls).toHaveLength(2)
   })
 
+  it('[spec: cloud-drives/uploads] distinguishes missing credentials from a refused upload request', async () => {
+    const missing = upstream(cookie, ok)
+    await expect(tianyiUpload(missing.context).start(single)).rejects.toEqual(new DriveError('authorization'))
+    expect(missing.calls).toHaveLength(1)
+    const denied = upstream(cookie, user, rsa, new Response(null, { status: 400 }))
+    await expect(tianyiUpload(denied.context).start(single)).rejects.toEqual(new DriveError('rejected'))
+    expect(denied.calls).toHaveLength(3)
+  })
+
+  it('[spec: cloud-drives/uploads] refuses malformed session headers and upload IDs before issuing any part grants', async () => {
+    for (const sessionKey of ['invalid session', 'session\nname']) {
+      const { context, calls } = upstream(cookie, { sessionKey }, rsa, miss)
+      await expect(tianyiUpload(context).start(single)).rejects.toEqual(new DriveError('authorization'))
+      expect(calls).toHaveLength(1)
+    }
+    for (const uploadFileId of ['!job', 'job!']) {
+      const { context, calls } = upstream(cookie, user, rsa, {
+        code: 'SUCCESS',
+        data: { uploadFileId, fileDataExists: '0' },
+      })
+      await expect(tianyiUpload(context).start(single)).rejects.toEqual(new DriveError('invalid'))
+      expect(calls).toHaveLength(3)
+    }
+  })
+
   it('[spec: cloud-drives/uploads] uses composite slice MD5 on a miss and converts selected part hashes to base64 for scoped PUTs', async () => {
+    vi.useFakeTimers().setSystemTime(1_800_000_000_000)
     vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid)
-    const second = { ...part, requestURL: part.requestURL.replace('part=1', 'part=2') }
+    const requestHeader = `${part.requestHeader}&X-Amz-Security-Token=limited%3D%3D`
+    const first = { ...part, requestHeader }
+    const second = { ...first, requestURL: part.requestURL.replace('part=1', 'part=2') }
     const { context, calls } = upstream(
       cookie,
       user,
@@ -316,7 +446,7 @@ describe('Tianyi', () => {
       miss,
       {
         code: 'SUCCESS',
-        uploadUrls: { partNumber_1: part, partNumber_2: second },
+        uploadUrls: { partNumber_1: first, partNumber_2: second },
       },
       committed,
     )
@@ -333,15 +463,16 @@ describe('Tianyi', () => {
     await expect(writer.complete(state, [parts[0]])).rejects.toMatchObject({ reason: 'pending' })
     const grants = await writer.grants?.(state, [2, 1])
     expect(grants).toEqual(
-      [second, part].map((value, i) => ({
+      [second, first].map((value, i) => ({
         partNumber: 2 - i,
         method: 'PUT',
         url: value.requestURL,
-        expiresAt: expect.any(Number),
+        expiresAt: 1_800_000_600_000,
         headers: {
           'Content-Type': 'application/octet-stream',
           'Content-MD5': 'Ab+C==',
           Authorization: 'AWS scoped:sig=',
+          'X-Amz-Security-Token': 'limited==',
         },
       })),
     )
@@ -359,18 +490,62 @@ describe('Tianyi', () => {
     })
   })
 
+  it('[spec: cloud-drives/uploads] requests exactly twenty proofs per batch and never sends an empty trailing batch', async () => {
+    vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid)
+    const numbers = Array.from({ length: 40 }, (_, i) => i + 1)
+    const partMd5 = numbers.map((n) => n.toString(16).padStart(32, '0'))
+    const batches = [numbers.slice(0, 20), numbers.slice(20)]
+    const receipts = batches.map((batch) => ({
+      code: 'SUCCESS',
+      uploadUrls: Object.fromEntries(
+        batch.map((n) => [`partNumber_${n}`, { ...part, requestURL: `https://files.ctyunapi.cn/movie?part=${n}` }]),
+      ),
+    }))
+    const { context, calls } = upstream(
+      cookie,
+      user,
+      rsa,
+      { ...miss, data: { ...miss.data, fileDataExists: '0' } },
+      ...receipts,
+    )
+    const writer = tianyiUpload(context)
+    const { state } = await writer.start({
+      ...single,
+      totalBytes: 400 * MiB,
+      hashes: { ...single.hashes, partMd5 },
+    })
+    const grants = await writer.grants?.(state, numbers)
+    expect(grants?.map(({ url }) => Number(new URL(url).searchParams.get('part')))).toEqual(numbers)
+    expect(calls).toHaveLength(5)
+    for (const [index, batch] of batches.entries()) {
+      const proofs = batch.map((n) => `${n}-${Buffer.from(partMd5[n - 1], 'hex').toString('base64')}`)
+      expect(inspect(calls[index + 3], 'getMultiUploadUrls')).toBe(`partInfo=${proofs.join(',')}&uploadFileId=job`)
+    }
+  })
+
   it('[spec: cloud-drives/uploads] rejects missing proofs, substituted hosts and sign-in or malformed headers', async () => {
     const invalid = [
       {},
       { partNumber_1: { ...part, requestURL: 'https://evil.test/put' } },
+      { partNumber_1: { ...part, requestURL: `${part.requestURL}&cloudSession=account-secret` } },
+      { partNumber_1: { ...part, requestHeader: 'X-Ctyun-Security-Token=otherSession%3Dprivate-ticket' } },
       { partNumber_1: { ...part, requestURL: `${part.requestURL}&key=${user.sessionKey}` } },
       { partNumber_1: { ...part, requestHeader: `X-Amz-Security-Token=${user.sessionKey}` } },
-      ...[`Cookie=${cookie}`, 'Authorization=Bearer%20secret', 'Content-Type=bad%0aheader', 'Invalid%'].map(
-        (requestHeader) => ({ partNumber_1: { ...part, requestHeader } }),
-      ),
+      ...[
+        `Cookie=${cookie}`,
+        'Authorization=Bearer%20secret',
+        'Authorization=Bearer%20AWS%20scoped',
+        'X-Content-Type=type',
+        'Content-Type-X=type',
+        'Content-Type=bad%0aheader',
+        'Date=',
+        '=empty',
+        'Date',
+        'Invalid%',
+      ].map((requestHeader) => ({ partNumber_1: { ...part, requestHeader } })),
     ]
     const { context, calls } = upstream(
-      cookie,
+      `${cookie}; otherSession=private-ticket`,
       user,
       rsa,
       miss,
@@ -381,6 +556,18 @@ describe('Tianyi', () => {
     for (let i = 0; i < invalid.length; i++)
       await expect(writer.grants?.(state, [1])).rejects.toEqual(new DriveError('invalid'))
     expect(calls.every((c) => [root, uploadHost].includes(c.url.origin))).toBe(true)
+  })
+
+  it('[spec: cloud-drives/uploads] treats an embedded auth scheme as part of a cookie when checking for credential echoes', async () => {
+    const credential = 'session=Bearer control-ticket'
+    const requestURL = `${part.requestURL}&${new URLSearchParams({ redirect: credential })}`
+    const { context } = upstream(credential, user, rsa, miss, {
+      code: 'SUCCESS',
+      uploadUrls: { partNumber_1: { ...part, requestURL } },
+    })
+    const writer = tianyiUpload(context)
+    const { state } = await writer.start(single)
+    await expect(writer.grants?.(state, [1])).rejects.toEqual(new DriveError('invalid'))
   })
 
   it('[spec: cloud-drives/providers] reads an unprotected single-file share with only a modification timestamp', async () => {

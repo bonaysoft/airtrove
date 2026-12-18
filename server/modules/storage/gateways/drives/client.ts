@@ -1,4 +1,5 @@
 import { ResourceUpstreamError } from '@server/kernel/errors'
+import { DRIVE_REAUTHORIZATION_MESSAGE } from '@shared/types/storage'
 import type { StorageSession, StoredFileRequest } from '../../ports'
 
 export interface DriveEntry {
@@ -41,7 +42,7 @@ export interface DriveContext {
 export type DriveFactory = (context: DriveContext) => DriveClient
 
 const failures = {
-  authorization: 'The drive needs to be authorized again.',
+  authorization: DRIVE_REAUTHORIZATION_MESSAGE,
   share: 'The share is unavailable or the access code was refused.',
   conflict: 'There is already a different file at this location.',
   rejected: 'The drive refused the operation.',

@@ -23,8 +23,8 @@ export function bearer(credential: string) {
 export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => {
-      if (typeof value !== 'number' || !Number.isInteger(value) || Number.isSafeInteger(value)) return value
-      return read(z.string().regex(/^-?\d+$/u), context?.source)
+      if (!Number.isInteger(value) || Number.isSafeInteger(value)) return value
+      return read(z.object({ source: z.string().regex(/^-?\d+$/u) }), context).source
     })
   } catch {
     throw new DriveError('invalid')
@@ -49,21 +49,16 @@ export async function requestText(request: typeof fetch, url: string, options: R
 }
 
 export async function metadataText(response: Response) {
-  const reader = response.body?.getReader()
-  if (!reader) throw new DriveError('invalid')
+  if (!response.body) throw new DriveError('invalid')
   const decoder = new TextDecoder()
   let result = ''
   let length = 0
-  for (;;) {
-    const { value, done } = await reader.read()
-    if (done) return result + decoder.decode()
+  for await (const value of response.body) {
     length += value.byteLength
-    if (length > 4 * MiB) {
-      await reader.cancel()
-      throw new DriveError('invalid')
-    }
+    if (length > 4 * MiB) throw new DriveError('invalid')
     result += decoder.decode(value, { stream: true })
   }
+  return result + decoder.decode()
 }
 
 export function trustedUrl(raw: string, domains: string[]) {
@@ -80,18 +75,27 @@ export function trustedUrl(raw: string, domains: string[]) {
   return url.href
 }
 
+export function decoded(value: string) {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    throw new DriveError('invalid')
+  }
+}
+
 export function scopedParts(grants: DownloadUploadPartGrant[], credential: string, sessionKey?: string) {
-  const account = credential.trim().replace(/^(?:Basic|Bearer) +/iu, '')
+  const secrets = [
+    sessionKey,
+    ...credential.split(';').map((field) => field.trim().replace(/^(?:Basic|Bearer) +/iu, '')),
+  ]
   for (const { url, headers } of grants) {
     const location = new URL(url)
-    const fields = [...location.searchParams.values(), ...Object.values(headers ?? {})]
-    if (
-      [account, sessionKey].some(
-        (secret) =>
-          secret &&
-          (location.pathname.includes(encodeURIComponent(secret)) || fields.some((value) => value.includes(secret))),
-      )
-    )
+    const fields = [
+      decoded(location.pathname + location.search),
+      ...location.searchParams.values(),
+      ...Object.values(headers ?? {}),
+    ]
+    if (secrets.some((secret) => secret && fields.some((value) => value.includes(secret))))
       throw new DriveError('invalid')
   }
   return grants

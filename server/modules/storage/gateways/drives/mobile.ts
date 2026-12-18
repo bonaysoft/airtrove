@@ -104,10 +104,10 @@ function encodeMessage(text: string) {
 }
 
 function decodeMessage(text: string) {
+  const raw = Buffer.from(read(z.base64(), text.trim()), 'base64')
   try {
-    const raw = Buffer.from(read(z.base64(), text.trim()), 'base64')
     const decipher = createDecipheriv('aes-128-cbc', protocolKey, raw.subarray(0, 16))
-    return Buffer.concat([decipher.update(raw.subarray(16)), decipher.final()]).toString('utf8')
+    return Buffer.concat([decipher.update(raw.subarray(16)), decipher.final()])
   } catch {
     throw new DriveError('invalid')
   }
@@ -157,7 +157,7 @@ function mobile(context: DriveContext) {
       },
       encrypted,
     )
-    const result = read(envelope, parseJson(encrypted ? decodeMessage(text) : text))
+    const result = read(envelope, parseJson(encrypted ? decodeMessage(text).toString('utf8') : text))
     const codes = [result.code, result.resultCode]
     if (codes.some((c) => c && /^(401|403|9100|200000401|20000100[123])$/u.test(c))) {
       throw new DriveError('authorization')

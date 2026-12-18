@@ -61,6 +61,10 @@ const driveNames: Record<SessionDriveKind, string> = {
   guangya: '光鸭云盘',
 }
 
+export function usesDriveCookie(kind: SessionDriveKind) {
+  return kind === 'quark' || kind === 'uc' || kind === 'tianyi'
+}
+
 function drivePreset(kind: SessionDriveKind): StoragePreset {
   return {
     id: kind,
@@ -72,7 +76,11 @@ function drivePreset(kind: SessionDriveKind): StoragePreset {
       ? 'storageDriveDeviceDesc'
       : kind === 'pikpak'
         ? 'storageDrivePat'
-        : new URL(DRIVE_ORIGINS[kind]).hostname,
+        : kind === 'xunlei'
+          ? 'storageDriveXunleiDesc'
+          : usesDriveCookie(kind)
+            ? 'storageDriveCookieDesc'
+            : 'storageDriveHeaderDesc',
     defaultName: driveNames[kind],
     defaultEndpoint: DRIVE_ORIGINS[kind],
     defaultBucket: '',
@@ -331,7 +339,7 @@ export const emptyDriveFields: DriveFieldsState = {
 export function driveCredentialsError(kind: SessionDriveKind, form: DriveFieldsState, editing = false) {
   if (isDeviceDrive(kind)) {
     if (!form.driveAuthorization && (!editing || form.clientId.trim() || form.clientSecret.trim()))
-      return 'storageWizardOAuthRequired'
+      return 'storageDriveSignInRequired'
     return
   }
   const fields =
@@ -347,7 +355,7 @@ export function driveCredentials(kind: SessionDriveKind, form: DriveFieldsState)
       ...(form.driveAuthorization ? { authorization: form.driveAuthorization } : {}),
       ...(session ? { driveSession: session } : {}),
     }
-  if (kind === 'xunlei' && (session || form.driveDeviceId || form.driveCaptchaToken))
+  if (kind === 'xunlei' && (session || form.driveDeviceId.trim() || form.driveCaptchaToken.trim()))
     return {
       driveSession: JSON.stringify({
         access_token: session,

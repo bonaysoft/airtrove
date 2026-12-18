@@ -29,7 +29,7 @@ Airtrove 要做的，就是不让这些麻烦落到家人朋友头上。它采�
 
 ## 亮点
 
-- **不用买硬件，也没有运行成本。** 不用 NAS，不用买硬盘，不用开端口。Airtrove 跑在 Cloudflare 的免费套餐上，片库存在 Google Drive、OneDrive、阿里云盘、S3、R2 或 ZPan 里。
+- **不用买硬件，也没有运行成本。** 不用 NAS，不用买硬盘，不用开端口。Airtrove 跑在 Cloudflare 的免费套餐上，片库放在你选的网盘或对象存储里。
 - **想看什么，点一下就来。** 找到想看的，提个请求就行。审批通过后，Airtrove 会自动挑一个合适的资源，下载到你的网盘并整理好，全程不用人管。
 - **自带 Jellyfin 服务。** 不用另外装 Plex、Jellyfin 或 Emby。Airtrove 本身就兼容 Jellyfin 协议，Infuse、Swiftfin 和各种 Jellyfin 客户端登录就能播。
 - **每个成员一个 Stremio 插件。** 每人装上自己的插件，在 Stremio 里就能直接看片库，手边哪台设备装了 Stremio 都能看。
@@ -45,10 +45,10 @@ Airtrove 要做的，就是不让这些麻烦落到家人朋友头上。它采�
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/how-it-works-dark.zh-CN.svg">
-  <img alt="成员向 Airtrove 提请求，Airtrove 跑在你的 Cloudflare 账号上；下载节点下载作品并存入你的网盘；成员播放时直接从网盘拉流。" src="docs/diagrams/how-it-works-light.zh-CN.svg">
+  <img alt="成员向 Airtrove 请求作品，下载节点把文件存进你的网盘，成员从片库里播放。" src="docs/diagrams/how-it-works-light.zh-CN.svg">
 </picture>
 
-Airtrove 跑在你自己账号的 Cloudflare Workers 上。有人请求一部作品时，它把任务交给下载节点，下载节点把文件直接存进你的网盘。播放时，播放器直接从网盘拉流。下载节点可以用官方托管的，每月有免费额度；也可以在任何地方跑一个[小程序](downloader/README.md)。
+Airtrove 跑在你自己账号的 Cloudflare Workers 上。有人请求一部作品时，下载节点会下载文件，再上传到你的网盘。如果网盘根据文件摘要确认可以秒传，节点就不用再上传文件内容。你可以用官方托管的下载节点，每月有免费额度，也可以[自己跑一个节点](downloader/README.md)。
 
 | | 常见方案 | Airtrove |
 | --- | --- | --- |
@@ -86,7 +86,7 @@ Airtrove 跑在你自己账号的 Cloudflare Workers 上。有人请求一部作
 | --- | --- | --- |
 | 应用跑在哪儿 | NAS 或服务器上的 Docker 容器 | Serverless，跑在你的 Cloudflare 账号上 |
 | 片库存在哪儿 | 本机硬盘或局域网存储 | 你的网盘 |
-| 文件怎么进来 | 本机下载器先下到本地硬盘，再导入片库 | 下载节点下载后直接传到网盘，只需出站连接，不用开端口 |
+| 文件怎么进来 | 本机下载器先下到本地硬盘，再导入片库 | 下载节点下载后存到网盘，只需出站连接，不用开端口 |
 | 怎么播放 | 通过你另外维护的媒体服务器 | Airtrove 自己提供，Jellyfin 客户端、Stremio、浏览器都能播 |
 | 你要维护什么 | 机器、硬盘、下载器、媒体服务器 | 什么都不用（使用托管下载时） |
 
@@ -117,7 +117,7 @@ Airtrove 跑在你自己账号的 Cloudflare Workers 上。有人请求一部作
 <details>
 <summary><b>支持哪些网盘？</b></summary>
 
-Google Drive、OneDrive、阿里云盘、ZPan，以及 S3 和兼容 S3 的存储，比如 Cloudflare R2、MinIO。
+支持夸克网盘、UC 网盘、115 网盘、阿里云盘、百度网盘、123 云盘、天翼云盘、移动云盘、迅雷网盘、PikPak、光鸭云盘，以及 Google Drive、OneDrive、ZPan 和兼容 S3 的对象存储（如 Cloudflare R2、MinIO）。[部署指南](docs/self-hosting.md#connect-a-cloud-drive)列出了各网盘的授权方式和限制。
 
 </details>
 <details>
@@ -143,7 +143,7 @@ Airtrove 的来源分两类，先弄清是哪一类出了问题。你能浏览�
 <details>
 <summary><b>我的片子会经过别人的服务器吗？</b></summary>
 
-播放时，数据从你的网盘直接到播放器。下载时，文件会经过负责下载的节点：如果用托管下载，这个节点属于托管服务方，它凭短期授权把文件传到你的网盘，始终拿不到你的网盘凭据。如果希望下载只在自己的设备上进行，自己跑一个节点就行。
+下载时，文件会经过负责下载的节点。托管节点只拿到短期上传授权，拿不到你的网盘账号凭据。你也可以[自己跑一个节点](downloader/README.md)，让文件只在自己的设备上下载。大多数网盘支持节点直传。上传到百度网盘时，实例会转发需要补传的分片，这样百度的访问令牌就能留在实例上。播放时，播放器优先从网盘直接拉流。网盘要求携带账号凭据时，由你的实例转发。
 
 </details>
 <details>

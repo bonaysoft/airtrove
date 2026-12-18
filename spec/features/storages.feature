@@ -1,12 +1,13 @@
 Feature: Storages
   Administrators connect the cloud drives and S3-compatible buckets the library is kept in.
-  Every member's downloads are stored in them, and nodes upload to them directly.
+  Download nodes upload every member's files to these storages.
 
   @storages/credentials-never-shown @api
   Scenario: A storage's credentials are kept sealed, never shown back or handed to a node
     Given an administrator who connects an S3-compatible bucket, ZPan, Google Drive, OneDrive or Aliyun Drive
     When the storage is saved, read back and used by a download node
     Then its keys and sign-in are stored encrypted, never shown, and never sent to the node
+    And every other cloud drive keeps credentials out of responses, logs and grants, even when a relayed upload fails
 
   @storages/health-probed @api
   Scenario: An administrator checks whether a storage can be reached

@@ -1,16 +1,16 @@
 # Airtrove Downloader (`downloader`)
 
-Pure-outbound self-hosted download & direct-upload worker for [Airtrove](https://github.com/bonaysoft/airtrove).
+An outbound-only download and upload node for [Airtrove](https://github.com/bonaysoft/airtrove).
 
 ## Highlights
 
 - **Zero inbound ports**: connects outbound over WSS (`GET /api/downloaders/{downloaderId}/session`), authenticated by a DPoP proof from the node key on every connect, with `ping`/`pong` keepalive and exponential backoff reconnect — works behind home NAS/NAT without port forwarding.
-- **Zero storage credentials**: receives task-scoped short-lived upload tokens and presigned URLs from Airtrove, never stores S3 or cloud-drive secrets.
+- **Storage credentials stay on the instance.** The node receives short-lived grants for the files it needs to upload.
 - **Built-in download engines**: Magnet and Torrent URL downloads run on an embedded BitTorrent engine ([anacrolix/torrent](https://github.com/anacrolix/torrent), including BEP 19 web seeds), and HTTP direct links on a resumable HTTP engine. Both report metadata (`infoHash`, `totalBytes`) and throttled progress, and clean up on `task.cancel` / `task.abort`. No external `aria2c` or other daemon is needed.
 - **Streaming while downloading**: when a player waits at a position of a torrent file, Airtrove sends `stream.want`; the agent raises the priority of the pieces from there on and uploads each verified piece to Airtrove's stream buffer as it completes.
 - **Optional seeding**: by default a torrent stops and its files are removed as soon as it is archived. Set `SEED_RATIO` and/or `SEED_TIME` to keep seeding until either limit is reached.
-- **Airtrove decides the layout**: when a download finishes, the agent reports every file it fetched to `manifestUrl`. Airtrove keeps the media files, chooses each one's storage path, and answers with an upload session per file; the agent sends each file's bytes to its session ([ADR 0005](../docs/adr/0005-the-instance-decides-storage-layout.md)).
-- **Concurrent multipart direct uploader**: streams slices via `io.SectionReader` with retry, `part-grants` renewal, instant-upload skip, and both per-part presigned PUT (S3/ZPan, and one part at a time for Aliyun Drive, which accepts parts only in order) and single-URL `Content-Range` PUT (Google Drive/OneDrive).
+- **Airtrove decides the layout.** The node reports the files it fetched to `manifestUrl`. Airtrove chooses the media files and where to put them ([ADR 0005](../docs/adr/0005-the-instance-decides-storage-layout.md)). The node computes the hashes the drive needs and answers any range challenge. It skips files and parts the drive already has.
+- **The node uploads the remaining bytes.** It streams file slices, retries failed parts and renews grants at `part-grants`. It follows the order and part size the drive requires. Most grants go directly to storage. For Baidu Netdisk, the instance forwards one part at a time and adds the account token ([ADR 0045](../docs/adr/0045-scoped-drive-uploads.md)).
 
 ## Quick Start
 

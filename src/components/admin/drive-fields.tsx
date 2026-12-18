@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Input } from '@/components/ui/input'
 import { checkDriveSignIn, type DriveSignIn, startDriveSignIn } from '@/lib/api'
 import { adminButtonClass } from './admin-ui'
-import type { DriveFieldsState } from './storage-presets'
+import { type DriveFieldsState, usesDriveCookie } from './storage-presets'
 
 type FieldProps = {
   kind: SessionDriveKind
@@ -22,6 +22,7 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
   const device = isDeviceDrive(kind)
   const [pending, setPending] = useState(false)
   const [scan, setScan] = useState<DriveSignIn | null>(null)
+  const [scanned, setScanned] = useState(false)
   const [failure, setFailure] = useState('')
   const run = useRef(0)
   useEffect(
@@ -44,6 +45,7 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
     const id = ++run.current
     setFailure('')
     setPending(true)
+    setScanned(false)
     try {
       const result = await startDriveSignIn({
         kind,
@@ -58,6 +60,7 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
         if (Date.now() >= result.expiresAt) break
         const check = await checkDriveSignIn(result.scan)
         if (id !== run.current) return
+        setScanned(check.status === 'scanned')
         if (check.status === 'authorized') {
           onChange({ driveAuthorization: check.authorization })
           return
@@ -73,7 +76,7 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
       }
     }
   }
-  const cookie = kind === 'quark' || kind === 'uc' || kind === 'tianyi'
+  const cookie = usesDriveCookie(kind)
   const fields: Array<[keyof DriveFieldsState, string]> =
     kind === 'xunlei'
       ? [
@@ -95,8 +98,8 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
       <Input
         id={`${idPrefix}-${key}`}
         name={key}
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${idPrefix}-error` : undefined}
+        aria-invalid={Boolean(error || failure)}
+        aria-describedby={error || failure ? `${idPrefix}-error` : undefined}
         type={secret ? 'password' : 'text'}
         autoComplete={secret ? 'new-password' : 'off'}
         spellCheck={false}
@@ -139,7 +142,7 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
               {scan.qrText ? (
                 <>
                   <QRCodeSVG title={t('storageDriveScan115')} value={scan.qrText} size={176} marginSize={4} />
-                  <span>{t('storageDriveScan115')}</span>
+                  <span>{t(scanned ? 'storageDriveConfirm115' : 'storageDriveScan115')}</span>
                 </>
               ) : null}
               {scan.verificationUrl ? (

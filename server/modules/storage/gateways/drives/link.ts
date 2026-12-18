@@ -1,27 +1,40 @@
 import type { ShareDriveKind } from '@shared/types/storage'
 
-const providers = new Map<string, ShareDriveKind>([
-  ['pan.quark.cn', 'quark'],
-  ['drive.uc.cn', 'uc'],
-  ['pan.xunlei.com', 'xunlei'],
-  ['mypikpak.com', 'pikpak'],
-  ['guangyapan.com', 'guangya'],
-  ['cloud.189.cn', 'tianyi'],
-  ['yun.139.com', 'mobile'],
-  ['caiyun.139.com', 'mobile'],
-  ['caiyun.feixin.10086.cn', 'mobile'],
-  ['115.com', '115'],
-  ['115cdn.com', '115'],
-  ['anxia.com', '115'],
-  ['alipan.com', 'aliyundrive'],
-  ['aliyundrive.com', 'aliyundrive'],
-  ['pan.baidu.com', 'baidu'],
-  ['123pan.com', '123pan'],
-  ['123pan.cn', '123pan'],
-  ['123684.com', '123pan'],
-  ['123865.com', '123pan'],
-  ['123912.com', '123pan'],
-])
+function provider(host: string): ShareDriveKind | undefined {
+  switch (host) {
+    case 'pan.quark.cn':
+      return 'quark'
+    case 'drive.uc.cn':
+      return 'uc'
+    case 'pan.xunlei.com':
+      return 'xunlei'
+    case 'mypikpak.com':
+      return 'pikpak'
+    case 'guangyapan.com':
+      return 'guangya'
+    case 'cloud.189.cn':
+      return 'tianyi'
+    case 'yun.139.com':
+    case 'caiyun.139.com':
+    case 'caiyun.feixin.10086.cn':
+      return 'mobile'
+    case '115.com':
+    case '115cdn.com':
+    case 'anxia.com':
+      return '115'
+    case 'alipan.com':
+    case 'aliyundrive.com':
+      return 'aliyundrive'
+    case 'pan.baidu.com':
+      return 'baidu'
+    case '123pan.com':
+    case '123pan.cn':
+    case '123684.com':
+    case '123865.com':
+    case '123912.com':
+      return '123pan'
+  }
+}
 
 export interface ShareLink {
   kind: ShareDriveKind
@@ -29,40 +42,51 @@ export interface ShareLink {
   passcode?: string
 }
 
-const validPasscode = /^[a-z0-9]{3,12}$/iu
-
 export function parseShareLink(text: string, passcode?: string): ShareLink | null {
   const raw = text.trim()
-  if (!raw || /\\|\/(?:\.|%2e){1,2}(?:\/|$)/iu.test(raw)) return null
+  if (!/^https?:\/\/[a-z0-9.-]+(?::\d+)?[/?#]/i.test(raw) || /[\\\p{Cc}]|\/(?:\.|%2e){1,2}(?:[/?#]|$)/iu.test(raw))
+    return null
   const url = URL.parse(raw)
-  if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) return null
+  if (!url || url.port) return null
   const host = url.hostname.replace(/^www\./u, '')
-  const kind = providers.get(host)
+  const kind = provider(host)
   if (!kind) return null
   let code: string | undefined
   let embedded: string | undefined
   if (kind === 'mobile') {
     if (host === 'yun.139.com') {
-      code = /^\/shareweb\/?#\/w\/i\/(\w+)\/?(?:\?.*)?$/u.exec(url.pathname + url.hash)?.[1]
-      embedded = new URLSearchParams(url.hash.split('?')[1]).get('pwd') ?? undefined
+      const match = /^\/shareweb\/?#\/w\/i\/(\w+)\/?(?:\?(.*))?$/u.exec(url.pathname + url.hash)
+      if (!match) return null
+      code = match[1]
+      embedded = new URLSearchParams(match[2]).get('pwd') ?? undefined
     } else if (host === 'caiyun.139.com') {
       code = url.pathname === '/m/i' ? url.search.slice(1).split('&')[0] : /^\/w\/i\/(\w+)\/?$/u.exec(url.pathname)?.[1]
     } else code = /^\/(\w+)\/?$/u.exec(url.pathname)?.[1]
   } else if (kind === 'tianyi') {
+    const route = url.pathname === '/' ? url.hash.slice(1) : url.pathname
+    if (/%2f/iu.test(route)) return null
     let path: string
     try {
-      path = decodeURIComponent(url.pathname === '/' ? url.hash.slice(1) : url.pathname)
+      path = decodeURIComponent(route)
     } catch {
       return null
     }
-    const match = /^\/t\/(\w+)\/?(?:[（(]访问码[:：](\w+)[）)])?$/u.exec(path)
-    code = path === '/web/share' ? (url.searchParams.get('code') ?? undefined) : match?.[1]
-    embedded = match?.[2]
+    if (path === '/web/share') {
+      const codes = url.searchParams.getAll('code')
+      if (codes.length !== 1) return null
+      code = codes[0]
+    } else {
+      const match = path.match(/^\/t\/(\w+)\/?(?:[（(]访问码[:：](\w+)[）)])?$/u)
+      if (!match) return null
+      code = match[1]
+      embedded = match[2]
+    }
   } else {
     code = (kind === 'pikpak' ? /^\/s\/([\w-]+)(?:\/[\w-]+)?\/?$/u : /^\/s\/([\w-]+)\/?$/u).exec(url.pathname)?.[1]
   }
   if (!code || !/^[\w-]{3,128}$/u.test(code)) return null
   const entered = passcode?.trim()
+  const validPasscode = /^[a-zA-Z0-9]{3,12}$/u
   if (entered && !validPasscode.test(entered)) return null
   const password =
     entered ||
@@ -72,7 +96,10 @@ export function parseShareLink(text: string, passcode?: string): ShareLink | nul
         url.searchParams.get(name),
       ),
       url.hash.slice(1),
-      /^提取码[:：](\w+)$/u.exec([...url.searchParams.keys()][0] ?? '')?.[1],
+      url.searchParams
+        .keys()
+        .next()
+        .value?.match(/^提取码[:：](\w+)$/u)?.[1],
     ].find((value) => value && validPasscode.test(value))
   return { kind, code, ...(password ? { passcode: password } : {}) }
 }

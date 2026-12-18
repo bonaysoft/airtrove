@@ -91,3 +91,23 @@ func TestTaskProgressSerializesZeroSpeed(t *testing.T) {
 		}
 	}
 }
+
+// [spec: cloud-drives/uploads]
+func TestHeldBytesCountsEachValidPartOnce(t *testing.T) {
+	session := UploadSession{TotalBytes: 10, PartSizeBytes: 4, PartCount: 3, UploadedParts: []CompletedPart{{PartNumber: -1}, {PartNumber: 0}, {PartNumber: 1}, {PartNumber: 3}, {PartNumber: 3}, {PartNumber: 4}}}
+	if got := session.HeldBytes(); got != 6 {
+		t.Fatalf("got %d, want first and last piece", got)
+	}
+	session.PartCount = 2
+	if got := session.HeldBytes(); got != 4 {
+		t.Fatalf("counted a piece outside the session: %d", got)
+	}
+	session.PartSizeBytes = 0
+	if got := session.HeldBytes(); got != 0 {
+		t.Fatalf("counted an invalid session: %d", got)
+	}
+	session.Status = UploadStatusCompleted
+	if got := session.HeldBytes(); got != 10 {
+		t.Fatalf("did not count an instant hit: %d", got)
+	}
+}

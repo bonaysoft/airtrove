@@ -1,8 +1,8 @@
 import { Buffer } from 'node:buffer'
 import { crc32 } from 'node:zlib'
+import { input, MiB, movie, parts, upstream } from '@server/test-support/guangya-mobile-pan123-tianyi-fixtures'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DriveError } from './client'
-import { input, MiB, movie, parts, upstream } from './guangya-mobile-pan123-tianyi-fixtures'
 import { drive123, upload123 } from './pan123'
 
 const token = 'account.token.secret'
@@ -48,6 +48,7 @@ function checkSignature(url: URL) {
 
 describe('123 Pan', () => {
   it('[spec: cloud-drives/providers] preserves 64-bit IDs across browsing, folder creation, rename and playback', async () => {
+    vi.useFakeTimers().setSystemTime(new Date('2026-03-01T16:05:06.789Z'))
     const id = '9223372036854775689'
     const page = JSON.stringify(ok({ Next: 'page-token', InfoList: [folder, stored] })).replace('"42"', id)
     const { context, calls } = upstream(
@@ -82,6 +83,8 @@ describe('123 Pan', () => {
       expect(c.headers.get('Authorization')).toBe(`Bearer ${token}`)
       expect(c.headers.get('platform')).toBe('web')
       expect(c.headers.get('app-version')).toBe('3')
+      expect(c.headers.get('Content-Type')).toBe('application/json')
+      expect(c.url.searchParams.get('1153062606')).toMatch(/^1772381106-\d{1,7}-\d+$/u)
       expect(c.redirect).toBe('manual')
       checkSignature(c.url)
     }
@@ -89,9 +92,16 @@ describe('123 Pan', () => {
       next: '0',
       Page: '1',
       limit: '100',
+      orderBy: 'file_id',
+      orderDirection: 'desc',
       parentFileId: '0',
+      driveId: '0',
       trashed: 'false',
+      SearchData: '',
+      OnlyLookAbnormalFile: '0',
       event: 'homeListFile',
+      operateType: '4',
+      inDirectSpace: 'false',
     })
     expect(Object.fromEntries(calls[1].url.searchParams)).toMatchObject({ Page: '2', next: '0' })
     expect(JSON.parse(calls[2].body)).toEqual({
@@ -107,7 +117,17 @@ describe('123 Pan', () => {
     expect(JSON.parse(calls[4].body)).toMatchObject({ s3keyFlag: 'flag', etag: 'v1', size: 75 })
     expect(calls[5].url.href).toBe(`${personal}/ticket`)
     expect(calls[5].headers.has('Authorization')).toBe(false)
+    expect(calls[5].headers.get('Referer')).toBe(`${personal}/`)
     expect(calls[5].redirect).toBe('manual')
+  })
+
+  it.each([
+    '-1',
+    '1.5',
+  ])('[spec: cloud-drives/providers] refuses a noncanonical numeric parent ID %s before serializing it', async (parentId) => {
+    const { context, calls } = upstream(token)
+    await expect(drive123(context).createFolder(parentId, 'Films')).rejects.toEqual(new DriveError('invalid'))
+    expect(calls).toHaveLength(0)
   })
 
   it('[spec: cloud-drives/providers] resolves JSON tickets and byte URLs without forwarding sign-in', async () => {
@@ -116,13 +136,28 @@ describe('123 Pan', () => {
       ok({ DownloadUrl: personal }),
       Response.json({ data: { redirect_url: cdn } }),
       ok({ DownloadUrl: cdn }),
-      new Response('x', { status: 206 }),
+      new Response(new Uint8Array([1]), { status: 206 }),
+      ok({ DownloadUrl: cdn }),
+      new Response('x', { status: 206, headers: { 'Content-Type': 'video/mp4' } }),
+      ok({ DownloadUrl: cdn }),
+      new Response('sign-in', { headers: { 'Content-Type': 'text/html' } }),
     )
     const drive = drive123(context)
     expect((await drive.download(movie)).url).toBe(cdn)
     expect((await drive.download(movie)).url).toBe(cdn)
+    expect((await drive.download(movie)).url).toBe(cdn)
+    await expect(drive.download(movie)).rejects.toEqual(new DriveError('rejected'))
     expect(calls[1].headers.get('Range')).toBe('bytes=0-0')
     expect(calls[3].headers.has('Authorization')).toBe(false)
+  })
+
+  it('[spec: cloud-drives/providers] permits the provider ticket and CDN hosts without forwarding account headers', async () => {
+    const ticket = 'https://download.123278.com/ticket'
+    const location = 'https://media.123865.com/file'
+    const { context, calls } = upstream(token, wrap(ticket), new Response(null, { status: 302, headers: { location } }))
+    expect((await drive123(context).download(movie)).url).toBe(location)
+    expect(calls[1].url.href).toBe(ticket)
+    expect(calls[1].headers.has('Authorization')).toBe(false)
   })
 
   it('[spec: cloud-drives/providers] restricts each ticket hop and reports provider and network errors safely', async () => {
@@ -209,6 +244,38 @@ describe('123 Pan', () => {
     expect(calls[6].url.searchParams.get('taskID')).toBe('123')
   })
 
+  it('[spec: cloud-drives/providers] follows public share cursors across full pages, including a first token of zero', async () => {
+    const page = (Next: string) => ok({ Expired: false, Next, InfoList: [stored], Len: 1 })
+    const { context, calls } = upstream(token, page('0'), page('second'), page('-1'), { code: 403 })
+    const share = await drive123(context).openShare({ code: 'public' })
+    expect(share.rootId).toBe('0')
+    const first = await share.list(share.rootId, null)
+    expect(first.next).toBe('[2,"0"]')
+    const second = await share.list(share.rootId, first.next)
+    expect(second.next).toBe('[3,"second"]')
+    expect((await share.list(share.rootId, second.next)).next).toBeNull()
+    expect(Object.fromEntries(calls[2].url.searchParams)).toMatchObject({
+      ParentFileId: '0',
+      Page: '3',
+      SharePwd: '',
+      next: 'second',
+    })
+    await expect(share.list(share.rootId, null)).rejects.toEqual(new DriveError('authorization'))
+  })
+
+  it.each([
+    { status: -1 },
+    { status: 2, errorCode: 9 },
+  ])('[spec: cloud-drives/providers] stops a failed copy without polling again (%#)', async (result) => {
+    vi.useFakeTimers()
+    const { context, calls } = upstream(token, ok({ taskID: 45 }), ok(result), ok({ status: 2 }))
+    const share = await drive123(context).openShare(opened)
+    const copy = expect(share.save('0', [movie], '12')).rejects.toEqual(new DriveError('rejected'))
+    await vi.runAllTimersAsync()
+    await copy
+    expect(calls).toHaveLength(2)
+  })
+
   it('[spec: cloud-drives/instant] accepts explicit MD5 reuse for this file and stops before any PUT', async () => {
     const { context, calls } = upstream(token, ok({ FileId: 42, Reuse: true }))
     const result = await upload123(context).start(input)
@@ -230,6 +297,7 @@ describe('123 Pan', () => {
     const { context, calls } = upstream(
       token,
       { code: 5060, message: token },
+      { ...ok({ FileId: 42, Reuse: true }), success: false },
       ok({ FileId: 42 }),
       ok({ FileId: 42, Reuse: false, Key: '' }),
       ok({ Reuse: true }),
@@ -237,12 +305,13 @@ describe('123 Pan', () => {
     const upload = upload123(context)
     await expect(upload.start({ ...input, hashes: {} })).rejects.toMatchObject({ reason: 'invalid' })
     await expect(upload.start(input)).rejects.toEqual(new DriveError('rejected'))
-    for (let i = 0; i < 3; i++) await expect(upload.start(input)).rejects.toMatchObject({ reason: 'invalid' })
-    expect(calls).toHaveLength(4)
+    for (let i = 0; i < 4; i++) await expect(upload.start(input)).rejects.toMatchObject({ reason: 'invalid' })
+    expect(calls).toHaveLength(5)
     expect(calls.every((c) => !('duplicate' in JSON.parse(c.body)))).toBe(true)
   })
 
   it('[spec: cloud-drives/uploads] a single PUT uses object auth and completes with isMultipart false', async () => {
+    vi.useFakeTimers().setSystemTime(1_800_000_000_000)
     const { context, calls } = upstream(token, ok(transfer), ok({ presignedUrls: { 1: first } }), { code: 0 })
     const upload = upload123(context)
     const start = await upload.start(input)
@@ -251,12 +320,39 @@ describe('123 Pan', () => {
     expect(JSON.stringify(start.state)).not.toContain(transfer.SecretAccessKey)
     const grants = await upload.grants?.(start.state, [1])
     expect(grants).toEqual([
-      { partNumber: 1, method: 'PUT', url: first, headers: { Referer: `${personal}/` }, expiresAt: expect.any(Number) },
+      { partNumber: 1, method: 'PUT', url: first, headers: { Referer: `${personal}/` }, expiresAt: 1_800_000_600_000 },
     ])
     expect(calls[1].url.pathname).toBe('/b/api/file/s3_upload_object/auth')
     expect(JSON.parse(calls[1].body)).toMatchObject({ partNumberStart: 1, partNumberEnd: 2 })
     expect(await upload.complete(start.state, parts.slice(0, 1))).toBe(input.hashes.md5)
     expect(JSON.parse(calls[2].body)).toMatchObject({ isMultipart: false, fileId: 42, fileSize: 75 })
+  })
+
+  it('[spec: cloud-drives/uploads] completes exactly one slice as a single PUT without listing multipart data', async () => {
+    const { context, calls } = upstream(token, ok(transfer), ok({ presignedUrls: { 1: first } }), ok({}))
+    const writer = upload123(context)
+    const { state } = await writer.start({ ...input, totalBytes: 16 * MiB })
+    expect((await writer.grants?.(state, [1]))?.[0].url).toBe(first)
+    expect(await writer.complete(state, [parts[0]])).toBe(input.hashes.md5)
+    expect(calls[1].url.pathname).toBe('/b/api/file/s3_upload_object/auth')
+    expect(JSON.parse(calls[2].body).isMultipart).toBe(false)
+  })
+
+  it('[spec: cloud-drives/uploads] allows ten thousand slices and requests only the noncontiguous parts still needed', async () => {
+    const { context, calls } = upstream(
+      token,
+      ok(transfer),
+      ok({ Parts: null }),
+      ok({ presignedUrls: { 1: first } }),
+      ok({ presignedUrls: { 10000: second } }),
+    )
+    const writer = upload123(context)
+    const { state } = await writer.start({ ...input, totalBytes: 10_000 * 16 * MiB })
+    expect((await writer.grants?.(state, [1, 10000]))?.map((g) => g.partNumber)).toEqual([1, 10000])
+    expect(calls.slice(2).map((call) => JSON.parse(call.body))).toMatchObject([
+      { partNumberStart: 1, partNumberEnd: 2 },
+      { partNumberStart: 10000, partNumberEnd: 10001 },
+    ])
   })
 
   it('[spec: cloud-drives/uploads] a miss grants requested contiguous parts without account keys and requires every part before committing', async () => {
@@ -354,18 +450,42 @@ describe('123 Pan', () => {
     await expect(writer.start(input)).rejects.toMatchObject({ reason: 'pending' })
   })
 
+  it('[spec: cloud-drives/instant] rejects ambiguous zero-ID reuse even when a second match is on a later page', async () => {
+    const file = { ...stored, Etag: input.hashes.md5 }
+    const { context, calls } = upstream(
+      token,
+      ok({ Reuse: true, FileId: 0, Key: 'dedup' }),
+      ok({ InfoList: [file], Next: '1' }),
+      ok({ InfoList: [{ ...file, FileId: 43 }], Next: '-1' }),
+    )
+    await expect(upload123(context).start(input)).rejects.toEqual(new DriveError('conflict'))
+    expect(calls).toHaveLength(3)
+  })
+
   it('[spec: cloud-drives/instant] verifies the identity embedded in a reuse receipt and refuses mismatched files', async () => {
     const Info = { ...stored, ParentFileId: 12, Etag: input.hashes.md5 }
-    const { context } = upstream(
-      token,
-      ok({ Reuse: true, Info }),
-      ok({ Reuse: true, Info, FileId: 99 }),
-      ok({ Reuse: true, Info: { ...Info, Size: 2 } }),
-    )
-    const writer = upload123(context)
-    expect((await writer.start(input)).instant).toBe(true)
-    await expect(writer.start(input)).rejects.toMatchObject({ reason: 'conflict' })
-    await expect(writer.start(input)).rejects.toMatchObject({ reason: 'conflict' })
+    for (const FileId of [undefined, 0, '0', 42]) {
+      const { context, calls } = upstream(token, ok({ Reuse: true, FileId, Info }))
+      expect((await upload123(context).start(input)).instant).toBe(true)
+      expect(calls).toHaveLength(1)
+    }
+    for (const mismatch of [
+      { FileId: 99, Info },
+      { Info: { ...Info, Size: 2 } },
+      { Info: { ...Info, ParentFileId: 13 } },
+      { Info: { ...Info, FileName: 'Different.mkv' } },
+    ]) {
+      const { context } = upstream(token, ok({ Reuse: true, ...mismatch }))
+      await expect(upload123(context).start(input)).rejects.toMatchObject({ reason: 'conflict' })
+    }
+    const { context, calls } = upstream(token, ok({ Reuse: true, FileId: 0 }))
+    await expect(upload123(context).start(input)).rejects.toMatchObject({ reason: 'invalid' })
+    expect(calls).toHaveLength(1)
+  })
+
+  it.each(['-42', '42.0'])('[spec: cloud-drives/instant] refuses noncanonical reuse IDs (%s)', async (FileId) => {
+    const { context } = upstream(token, ok({ Reuse: true, FileId }))
+    await expect(upload123(context).start(input)).rejects.toEqual(new DriveError('invalid'))
   })
 
   it('[spec: cloud-drives/uploads] respects 32 MiB slices and validates the final copy even if its ID changed', async () => {
@@ -409,6 +529,13 @@ describe('123 Pan', () => {
 
   it('[spec: cloud-drives/uploads] withholds even a trusted part URL containing the account token', async () => {
     const { context } = upstream(`Bearer ${token}`, ok(transfer), ok({ presignedUrls: { 1: `${first}&key=${token}` } }))
+    const writer = upload123(context)
+    const { state } = await writer.start(input)
+    await expect(writer.grants?.(state, [1])).rejects.toEqual(new DriveError('invalid'))
+  })
+
+  it('[spec: cloud-drives/uploads] rejects malformed escaped paths instead of issuing an unchecked grant', async () => {
+    const { context } = upstream(token, ok(transfer), ok({ presignedUrls: { 1: 'https://upload.123pan.com/bad%zz' } }))
     const writer = upload123(context)
     const { state } = await writer.start(input)
     await expect(writer.grants?.(state, [1])).rejects.toEqual(new DriveError('invalid'))

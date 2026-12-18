@@ -1,8 +1,8 @@
 import { Buffer } from 'node:buffer'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import { input, MiB, movie, parts, upstream } from '@server/test-support/guangya-mobile-pan123-tianyi-fixtures'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DriveError } from './client'
-import { input, MiB, movie, parts, upstream } from './guangya-mobile-pan123-tianyi-fixtures'
 import { mobileDrive, mobileUpload } from './mobile'
 
 const token = Buffer.from('pc:test-account:auth-ticket').toString('base64')
@@ -41,8 +41,9 @@ afterEach(() => vi.useRealTimers())
 
 describe('China Mobile', () => {
   it('[spec: cloud-drives/providers] signs personal operations and lists folders and files with opaque cursors', async () => {
+    vi.useFakeTimers().setSystemTime(new Date('2026-03-01T16:05:06.789Z'))
     const { context, calls } = upstream(
-      `Basic ${token}`,
+      `  bAsIc   ${token}  `,
       ok({ items: [{ catalogId: '12', name: 'Movies', type: 'folder' }, file], nextPageCursor: 'page' }),
       ok({ items: [], nextPageCursor: '' }),
       ok({ fileId: 'new', fileName: '电影' }),
@@ -76,6 +77,27 @@ describe('China Mobile', () => {
       ['list', 'list', 'create', 'update', 'getDownloadUrl', 'getDownloadUrl'].map((path) => personal + path),
     )
     const md5 = (raw: string) => createHash('md5').update(raw).digest('hex')
+    const device = '||9|7.14.0|chrome|120.0.0.0|||windows 10||zh-CN|||'
+    expect(Object.fromEntries(calls[0].headers)).toMatchObject({
+      'content-type': 'application/json',
+      'mcloud-channel': '1000101',
+      'mcloud-client': '10701',
+      'mcloud-route': '001',
+      'mcloud-version': '7.14.0',
+      'x-deviceinfo': device,
+      'cms-device': 'default',
+      caller: 'web',
+      'x-huawei-channelsrc': '10000034',
+      'x-inner-ntwk': '2',
+      'x-m4c-caller': 'PC',
+      'x-m4c-src': '10002',
+      'x-svctype': '1',
+      'x-yun-api-version': 'v1',
+      'x-yun-app-channel': '10000034',
+      'x-yun-channel-source': '10000034',
+      'x-yun-client-info': `${device}dW5kZWZpbmVk||`,
+      'x-yun-module-type': '100',
+    })
     for (const call of calls) {
       expect(call.redirect).toBe('manual')
       expect(call.method).toBe('POST')
@@ -83,11 +105,18 @@ describe('China Mobile', () => {
       expect(call.headers.get('X-Yun-Svc-Type')).toBe('1')
       const [date, nonce, sign] = (call.headers.get('Mcloud-Sign') ?? '').split(',')
       expect(date).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/u)
+      expect(date).toBe('2026-03-02 00:05:06')
       expect(nonce).toHaveLength(16)
       const sorted = encodeURIComponent(call.body).split('').sort().join('')
       expect(sign).toBe(md5(md5(btoa(sorted)) + md5(`${date}:${nonce}`)).toUpperCase())
     }
-    expect(JSON.parse(calls[0].body)).toMatchObject({ parentFileId: '/', pageInfo: { pageCursor: '', pageSize: 100 } })
+    expect(JSON.parse(calls[0].body)).toEqual({
+      parentFileId: '/',
+      pageInfo: { pageCursor: '', pageSize: 100 },
+      orderBy: 'updated_at',
+      orderDirection: 'DESC',
+      imageThumbnailStyleList: ['Small', 'Large'],
+    })
     expect(JSON.parse(calls[1].body).pageInfo.pageCursor).toBe('page')
     expect(JSON.parse(calls[2].body)).toEqual({
       parentFileId: '12',
@@ -104,7 +133,7 @@ describe('China Mobile', () => {
     vi.useFakeTimers()
     const { context, calls } = upstream(
       token,
-      encrypt({ expireTime: '20990101000000', nodNum: 2, caLst: [folderItem] }),
+      `\r\n${encrypt({ expireTime: '20990101000000', nodNum: 2, caLst: [folderItem] })}\n`,
       encrypt({ expireTime: '', nodNum: 2, coLst: [movieItem] }),
       encrypt({ expireTime: '', nodNum: 2, coLst: [movieItem, { ...movieItem, path: '/Movies/43', coID: '43' }] }),
       encrypt({ createBatchOprTaskRes: { taskID: 'copy' } }),
@@ -137,6 +166,9 @@ describe('China Mobile', () => {
           c.redirect === 'manual',
       ),
     ).toBe(true)
+    const device = calls[0].headers.get('X-DeviceInfo')
+    expect(device).toMatch(/^\|\|3\|12\.27\.0\|\|\|[a-f0-9]{32}\|{6}$/u)
+    expect(calls.every((c) => c.headers.get('X-DeviceInfo') === device)).toBe(true)
     expect(message(calls[0].body)).toMatchObject({
       getOutLinkInfoReq: {
         account: 'test-account',
@@ -177,6 +209,40 @@ describe('China Mobile', () => {
     })
   })
 
+  it.each([
+    `YXBwBasic ${token}`,
+    Buffer.from(' bad:account:auth').toString('base64'),
+    Buffer.from('pc:account:auth\ntrailer').toString('base64'),
+  ])('[spec: cloud-drives/providers] refuses a malformed Basic session before contacting the drive (%#)', (credential) => {
+    expect(() => mobileDrive(upstream(credential).context)).toThrow(new DriveError('authorization'))
+  })
+
+  it.each([
+    ['200001001', 'authorization'],
+    ['200001004', 'rejected'],
+    ['4010', 'rejected'],
+    ['0401', 'rejected'],
+  ] as const)('[spec: cloud-drives/providers] classifies the entire secondary error code %s on a successful envelope', async (resultCode, reason) => {
+    const { context } = upstream(token, { ...ok({ items: [] }), resultCode })
+    await expect(mobileDrive(context).list('/', null)).rejects.toEqual(new DriveError(reason))
+  })
+
+  it('[spec: cloud-drives/providers] enforces the exact expiry in China time and requires an intact encrypted page', async () => {
+    vi.useFakeTimers().setSystemTime(new Date('2026-03-01T16:05:06Z'))
+    const { context, calls } = upstream(
+      token,
+      'YQ==',
+      ...['20260302000506', 'x20260302000507', '20260302000507x', '20260302000507'].map((expireTime) =>
+        encrypt({ expireTime, nodNum: 0 }),
+      ),
+    )
+    const opened = await mobileDrive(context).openShare({ code: 'public' })
+    await expect(opened.list('root', null)).rejects.toEqual(new DriveError('invalid'))
+    for (let i = 0; i < 3; i++) await expect(opened.list('root', null)).rejects.toEqual(new DriveError('share'))
+    expect(await opened.list('root', null)).toEqual({ items: [], next: null })
+    expect(message(calls[0].body).getOutLinkInfoReq.passwd).toBe('')
+  })
+
   it('[spec: cloud-drives/providers] fails closed on bad accounts, rejected requests, invalid pages and untrusted downloads', async () => {
     expect(() => mobileDrive(upstream('not a session').context)).toThrow(new DriveError('authorization'))
     const { context } = upstream(
@@ -214,6 +280,17 @@ describe('China Mobile', () => {
     for (let i = 0; i < 5; i++) await expect(opened.list('root', null)).rejects.toMatchObject({ reason: 'share' })
     await expect(opened.save('root', [movie], 'dst')).rejects.toMatchObject({ reason: 'rejected' })
     expect(message(calls[6].body).createOuterLinkBatchOprTaskReq.needPassword).toBe(false)
+    expect(message(calls[7].body).queryBatchOprTaskDetailReq.taskID).toBe('copy')
+  })
+
+  it('[spec: cloud-drives/providers] requires the completed task status even when the result code is successful', async () => {
+    const { context } = upstream(
+      token,
+      encrypt({ taskID: 'copy' }),
+      encrypt({ batchOprTask: { taskStatus: 3, taskResultCode: 1 } }),
+    )
+    const opened = await mobileDrive(context).openShare(mobileShare)
+    await expect(opened.save('root', [movie], 'dst')).rejects.toEqual(new DriveError('rejected'))
   })
 
   it.each([
@@ -245,6 +322,9 @@ describe('China Mobile', () => {
     )
     const writer = mobileUpload(context)
     await expect(writer.start({ ...input, hashes: {} })).rejects.toMatchObject({ reason: 'invalid' })
+    for (const sha256 of [`x${input.hashes.sha256}`, `${input.hashes.sha256}x`, 'g'.repeat(64)]) {
+      await expect(writer.start({ ...input, hashes: { sha256 } })).rejects.toEqual(new DriveError('invalid'))
+    }
     await expect(writer.start(input)).rejects.toMatchObject({ reason: 'rejected' })
     await expect(writer.start(input)).rejects.toMatchObject({ reason: 'invalid' })
     await expect(writer.start(input)).rejects.toMatchObject({ reason: 'conflict' })
@@ -252,6 +332,7 @@ describe('China Mobile', () => {
   })
 
   it('[spec: cloud-drives/uploads] uses refreshed scoped PUTs with exact offsets and completes a miss with the same hash', async () => {
+    vi.useFakeTimers().setSystemTime(1_800_000_000_000)
     const { context, calls } = upstream(token, created, ok({ ...upload, partInfos: [second, first] }), ok({}))
     const writer = mobileUpload(context)
     const start = await writer.start(large)
@@ -263,6 +344,7 @@ describe('China Mobile', () => {
     ]
     expect(JSON.parse(calls[0].body)).toMatchObject({ size: large.totalBytes, partInfos: descriptors })
     await expect(writer.grants?.(start.state, [2, 2])).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(writer.grants?.(start.state, [2, 3])).rejects.toMatchObject({ reason: 'invalid' })
     await expect(writer.complete(start.state, parts.slice(1))).rejects.toMatchObject({ reason: 'pending' })
     const grants = await writer.grants?.(start.state, [1, 2])
     expect(grants).toEqual(
@@ -270,7 +352,7 @@ describe('China Mobile', () => {
         partNumber,
         url: uploadUrl,
         method: 'PUT',
-        expiresAt: expect.any(Number),
+        expiresAt: 1_800_000_600_000,
         headers: {
           Origin: 'https://yun.139.com',
           Referer: 'https://yun.139.com/',
@@ -304,6 +386,7 @@ describe('China Mobile', () => {
       created,
       ok({ partInfos: infos.slice(0, 100) }),
       ok({ partInfos: infos.slice(100) }),
+      ok({ partInfos: infos.slice(0, 100) }),
       created,
     )
     const writer = mobileUpload(context)
@@ -314,6 +397,8 @@ describe('China Mobile', () => {
     expect(JSON.parse(calls[2].body).partInfos).toEqual([
       { partSize: 100 * MiB, partNumber: 101, parallelHashCtx: { partOffset: 10_000 * MiB } },
     ])
+    expect(await writer.grants?.(state, numbers.slice(0, 100))).toHaveLength(100)
+    expect(calls).toHaveLength(4)
     expect((await writer.start({ ...input, totalBytes: 30 * 1024 * MiB + 1 })).partSizeBytes).toBe(512 * MiB)
   })
 
@@ -334,11 +419,27 @@ describe('China Mobile', () => {
     await expect(writer.complete(state, [parts[0]])).rejects.toMatchObject({ reason: 'rejected' })
   })
 
+  it('[spec: cloud-drives/uploads] withholds encoded and unescaped account credentials in part paths', async () => {
+    const padded = Buffer.from('pc:test-account:auth-ticket1').toString('base64')
+    const { context } = upstream(
+      `  Basic   ${padded}  `,
+      created,
+      ...[padded, encodeURIComponent(padded)].map((path) =>
+        ok({ partInfos: [{ ...first, uploadUrl: `${cdn}/${path}` }] }),
+      ),
+    )
+    const writer = mobileUpload(context)
+    const { state } = await writer.start(input)
+    await expect(writer.grants?.(state, [1])).rejects.toEqual(new DriveError('invalid'))
+    await expect(writer.grants?.(state, [1])).rejects.toEqual(new DriveError('invalid'))
+  })
+
   it('[spec: cloud-drives/providers] recognizes catalog IDs, decimal byte strings and provider-issued share references', async () => {
+    const alternate = 'https://cdn.mcloud.139.com/film'
     const { context } = upstream(
       token,
       ok({ items: [{ catalogID: 'video', type: 'file', name: movie.name, size: '75' }] }),
-      ok({ cdnUrl: cdn }),
+      ok({ cdnUrl: alternate }),
       encrypt({
         expireTime: '',
         nodNum: 3,
@@ -352,8 +453,13 @@ describe('China Mobile', () => {
     const drive = mobileDrive(context)
     const page = await drive.list('/', null)
     expect(page.items[0]).toMatchObject({ id: 'video', sizeBytes: 75 })
-    expect((await drive.download(page.items[0])).url).toBe(cdn)
+    expect((await drive.download(page.items[0])).url).toBe(alternate)
     const opened = await drive.openShare(mobileShare)
     expect((await opened.list('root', null)).items.map((item) => item.id)).toEqual(['12', 'chosen', 'source'])
+  })
+
+  it.each(['+75', '75.0'])('[spec: cloud-drives/providers] refuses nondecimal file sizes (%s)', async (size) => {
+    const { context } = upstream(token, ok({ items: [{ ...file, size }] }))
+    await expect(mobileDrive(context).list('/', null)).rejects.toEqual(new DriveError('invalid'))
   })
 })

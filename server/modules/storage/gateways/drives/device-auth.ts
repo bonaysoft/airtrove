@@ -46,9 +46,13 @@ export function createDriveDeviceAuth(
       redirect: 'manual',
       signal: AbortSignal.timeout(30_000),
     })
-    const data = await response.json().catch(() => null)
+    if (response.status >= 500) throw new DriveError('unavailable')
     if (!response.ok && response.status !== 400) throw new DriveError('authorization')
-    return data
+    try {
+      return await response.json()
+    } catch {
+      throw new DriveError('invalid')
+    }
   }
   const account = async (url: string, form?: Record<string, string>) => {
     const result = parse(

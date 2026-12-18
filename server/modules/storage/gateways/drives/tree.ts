@@ -35,38 +35,45 @@ export async function driveCall<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 export function fileName(name: string) {
-  if (!name.trim() || name === '.' || name === '..' || /[\\/\r\n\0]/u.test(name)) throw new DriveError('invalid')
+  if (!name || name.trim() !== name || name === '.' || name === '..' || /[\\/\p{Cc}]/u.test(name))
+    throw new DriveError('invalid')
   return name
 }
 
 export function splitKey(key: string) {
+  if (key.trim() !== key) throw new DriveError('invalid')
   const pieces = trimPath(key).split('/').map(fileName)
-  const name = pieces.pop()
-  if (!name) throw new DriveError('invalid')
-  return { name, parent: pieces.join('/') }
+  return { name: pieces[pieces.length - 1], parent: pieces.slice(0, -1).join('/') }
 }
 
-export function checkPage(page: DrivePage) {
+export function checkPage(page: DrivePage, ids = new Set<string>()) {
+  if (page.next !== null && !page.next.trim()) throw new DriveError('invalid')
   for (const item of page.items) {
     fileName(item.name)
-    if (!item.id.trim() || !Number.isSafeInteger(item.sizeBytes) || item.sizeBytes < 0) throw new DriveError('invalid')
+    if (!item.id.trim() || ids.has(item.id) || !Number.isSafeInteger(item.sizeBytes) || item.sizeBytes < 0)
+      throw new DriveError('invalid')
+    ids.add(item.id)
   }
   return page
 }
 
-export async function entries(tree: DriveTree, parentId: string): Promise<DriveEntry[]> {
+export async function* entryPages(tree: DriveTree, parentId: string, ids = new Set<string>()) {
   let cursor: string | null = null
-  const found: DriveEntry[] = []
   const seen = new Set<string>()
-  do {
-    const page = checkPage(await tree.list(parentId, cursor))
-    found.push(...page.items)
+  for (let continuations = 0; continuations <= 500; continuations++) {
+    const page = checkPage(await tree.list(parentId, cursor), ids)
+    yield page.items
     cursor = page.next
-    if (cursor !== null) {
-      if (!cursor.trim() || seen.has(cursor) || seen.size >= 500) throw new DriveError('invalid')
-      seen.add(cursor)
-    }
-  } while (cursor !== null)
+    if (cursor === null) return
+    if (seen.has(cursor)) throw new DriveError('invalid')
+    seen.add(cursor)
+  }
+  throw new DriveError('invalid')
+}
+
+export async function entries(tree: DriveTree, parentId: string): Promise<DriveEntry[]> {
+  const found: DriveEntry[] = []
+  for await (const items of entryPages(tree, parentId)) found.push(...items)
   return found
 }
 
@@ -76,6 +83,8 @@ export function named(items: DriveEntry[], name: string) {
   return matches.at(0)
 }
 
+export function folderId(drive: DriveClient, path: string, create: true): Promise<string>
+export function folderId(drive: DriveClient, path: string, create?: boolean): Promise<string | null>
 export async function folderId(drive: DriveClient, path: string, create = false): Promise<string | null> {
   let parent = drive.rootId
   if (!path) return parent

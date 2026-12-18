@@ -21,6 +21,7 @@ import {
   trustedUrl,
   waitForConfirmation,
 } from './guangya-mobile-pan123-tianyi'
+import { listedFile } from './tree'
 import type { UploadFactory } from './upload'
 
 const personal = 'https://yun.123pan.cn'
@@ -38,14 +39,12 @@ const entries = z
     ]),
   )
   .transform((items) =>
-    items.map((file) => ({
-      id: file.FileId,
-      name: file.FileName,
-      folder: file.Type === 1,
-      sizeBytes: file.Type === 1 ? 0 : file.Size,
-      revision: file.Type === 0 ? file.Etag : file.UpdateAt,
-      extra: file.Type === 0 ? file.S3KeyFlag : undefined,
-    })),
+    items.map((file) => {
+      const item = { id: file.FileId, name: file.FileName }
+      return file.Type === 1
+        ? { ...item, folder: true, sizeBytes: 0, revision: file.UpdateAt }
+        : { ...item, folder: false, sizeBytes: file.Size, revision: file.Etag, extra: file.S3KeyFlag }
+    }),
   )
 const page = z.object({
   InfoList: entries,
@@ -78,7 +77,7 @@ function pan(context: DriveContext) {
   return async (path: string, options: { share?: boolean; query?: Record<string, string>; body?: object } = {}) => {
     const origin = options.share ? shares : personal
     const url = new URL((options.share ? '/api' : '/b/api') + path, options.share ? shares : control)
-    if (options.query) url.search = new URLSearchParams(options.query).toString()
+    url.search = new URLSearchParams(options.query).toString()
     const result = read(
       envelope,
       parseJson(
@@ -296,27 +295,8 @@ async function verifyReuse(context: DriveContext, result: unknown, target: Targe
   if (!FileId) throw new DriveError('invalid')
   if (FileId !== '0') return
   read(nonempty, Key)
-  const drive = drive123(context)
-  let cursor: string | null = null
-  for (let n = 0; n < 500; n++) {
-    const { items, next } = await drive.list(target.parentId, cursor)
-    const matches = items.filter((file) => file.name === target.name)
-    if (matches.length) {
-      const [file] = matches
-      if (
-        matches.length > 1 ||
-        file.folder ||
-        file.sizeBytes !== target.total ||
-        file.revision?.toLowerCase() !== target.etag
-      ) {
-        throw new DriveError('conflict')
-      }
-      return
-    }
-    if (next === null) break
-    cursor = next
-  }
-  throw new DriveError('pending')
+  const file = await listedFile(drive123(context), target.parentId, target.name, target.total)
+  if (read(nonempty, file.revision).toLowerCase() !== target.etag) throw new DriveError('conflict')
 }
 
 function remote({ StorageNode, Bucket, Key, UploadId }: z.infer<typeof transfer>) {

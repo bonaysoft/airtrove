@@ -50,6 +50,11 @@ const DEFAULT_ENDPOINTS: Partial<Record<StorageKind, string>> = {
   aliyundrive: 'https://openapi.alipan.com',
 }
 
+function storageEndpoint(kind: StorageKind, endpoint?: string) {
+  if (isSessionDrive(kind)) return DRIVE_ORIGINS[kind]
+  return (endpoint?.trim() || DEFAULT_ENDPOINTS[kind] || '').replace(/\/+$/u, '')
+}
+
 const DEFAULT_BUCKETS: Partial<Record<StorageKind, string>> = {
   zpan: 'default',
   google_drive: 'root',
@@ -177,11 +182,7 @@ async function buildDraftStorageConfig(
   },
 ): Promise<{ config: StorageConfig; zpanDraft: ZpanDraftSession | null }> {
   const rawCredentials = input.credentials ?? {}
-  const endpoint = (
-    isSessionDrive(input.kind)
-      ? DRIVE_ORIGINS[input.kind]
-      : input.endpoint?.trim() || DEFAULT_ENDPOINTS[input.kind] || ''
-  ).replace(/\/+$/u, '')
+  const endpoint = storageEndpoint(input.kind, input.endpoint)
 
   let credentials: StorageCredentialsInput
   let session: StorageSession | undefined
@@ -277,11 +278,7 @@ export async function createStorage(
   const repo = requireStoragesRepo(deps)
   await assertWithinLimit(deps, 'storages', async () => (await countedStorages(deps)).length)
   const now = Date.now()
-  const endpoint = (
-    isSessionDrive(input.kind)
-      ? DRIVE_ORIGINS[input.kind]
-      : input.endpoint?.trim() || DEFAULT_ENDPOINTS[input.kind] || ''
-  ).replace(/\/+$/u, '')
+  const endpoint = storageEndpoint(input.kind, input.endpoint)
   const credentials =
     input.kind === 'zpan'
       ? await redeemZpanGrant(credentialsSecret, requireZpanAuthorization(input.credentials), endpoint)
@@ -337,11 +334,7 @@ export async function updateStorage(
   if (!current) return null
   if (current.updatedAt !== expectedUpdatedAt) throw new StaleWriteError()
 
-  const endpoint = isSessionDrive(current.kind)
-    ? current.endpoint
-    : patch.endpoint !== undefined
-      ? patch.endpoint.trim().replace(/\/+$/u, '')
-      : current.endpoint
+  const endpoint = patch.endpoint === undefined ? current.endpoint : storageEndpoint(current.kind, patch.endpoint)
   let credentialsEncrypted: string | undefined
   if (current.kind === 'zpan') {
     const authorization = patch.credentials?.authorization?.trim()
@@ -352,12 +345,13 @@ export async function updateStorage(
       throw new ZpanAuthorizationError('A ZPan storage moved to another address has to be authorized again.')
     }
   } else if (current.kind === 'aliyundrive') {
-    const authorization = patch.credentials?.authorization?.trim()
+    const { authorization: grant, driveSession } = patch.credentials ?? {}
+    const authorization = grant?.trim()
     if (authorization) {
       const credentials = await redeemAliyunDriveGrant(credentialsSecret, authorization)
       credentialsEncrypted = await encryptConnectorPayload(
         credentialsSecret,
-        normalizeCredentials('aliyundrive', { ...credentials, driveSession: patch.credentials?.driveSession }),
+        normalizeCredentials(current.kind, { ...credentials, driveSession }),
       )
     } else if (patch.credentials?.driveSession !== undefined) {
       const existing = await readableCredentials(credentialsSecret, current.credentialsEncrypted, current.kind)
@@ -575,13 +569,7 @@ function mergeCredentials(
     const trimmed = incoming.trim()
     if (trimmed) {
       merged[key] = trimmed
-    } else if (
-      key === 'driveSession' ||
-      key === 'sessionToken' ||
-      key === 'clientSecret' ||
-      key === 'tenantId' ||
-      key === 'tokenEndpoint'
-    ) {
+    } else if (['driveSession', 'sessionToken', 'clientSecret', 'tenantId', 'tokenEndpoint'].includes(key)) {
       delete merged[key]
     }
   }

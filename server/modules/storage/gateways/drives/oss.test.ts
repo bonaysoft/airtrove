@@ -21,6 +21,7 @@ it('[spec: cloud-drives/uploads] signs each OSS operation and exposes only a sin
   expect(request.mock.calls[0][0]).toBe(
     'https://bucket.oss-cn-shenzhen.aliyuncs.com/v/%E6%96%87%20%E5%AD%97?sequential&uploads',
   )
+  expect(request.mock.calls[0][1]?.headers).toMatchObject({ 'Content-Type': 'application/octet-stream' })
   const [one, two] = await ossGrants(started, [1, 2])
   expect(one.url).toBe(
     'https://bucket.oss-cn-shenzhen.aliyuncs.com/v/%E6%96%87%20%E5%AD%97?partNumber=1&uploadId=upload',
@@ -59,6 +60,21 @@ it('signs callbacks on completion and checks their result', async () => {
     'x-oss-callback-var': btoa('vars'),
   })
   expect(request.mock.calls[0][0]).toContain('https://bucket.mypikpak.com/')
+  const headers = new Headers(request.mock.calls[0][1]?.headers)
+  const value = [
+    'POST',
+    '',
+    'application/xml',
+    headers.get('Date'),
+    'x-oss-callback:Ym9keQ==',
+    'x-oss-callback-var:dmFycw==',
+    'x-oss-security-token:token',
+    '/bucket/v/文 字?uploadId=upload',
+  ].join('\n')
+  expect(headers.get('Content-Type')).toBe('application/xml')
+  expect(headers.get('Authorization')).toBe(
+    `OSS id:${createHmac('sha1', input.accessKeySecret).update(value).digest('base64')}`,
+  )
   request.mockResolvedValueOnce(Response.json({ state: false }))
   await expect(completeOss(request, callback, parts)).rejects.toMatchObject({ reason: 'rejected' })
 })
@@ -67,6 +83,11 @@ it('refuses redirects, errors inside a successful response, unexpected hosts and
   for (const patch of [
     { key: 'a/../b' },
     { key: 'a//b' },
+    { key: 'a/./b' },
+    { endpoint: 'oss-cn-beijing.aliyuncs.com/path' },
+    { endpoint: 'oss-https://cn-beijing.aliyuncs.com' },
+    { endpoint: 'oss-cn-bei/jing.aliyuncs.com' },
+    { endpoint: 'xxoss-cn-beijing.aliyuncs.com' },
     { endpoint: 'oss-cn-beijing.aliyuncs.com.bad.test' },
     { bucket: 'BAD' },
     { securityToken: 'token\nother' },
@@ -75,7 +96,14 @@ it('refuses redirects, errors inside a successful response, unexpected hosts and
   }
   for (const invalid of [[], [{ partNumber: 1, etag: '<tag>' }], [{ partNumber: 2, etag: '1' }]])
     await expect(completeOss(request, state, invalid)).rejects.toMatchObject({ reason: 'invalid' })
+  for (const etag of ['a"b', '"a"b"', '<ABC', 'ABC>', 'ab"cd', 'ab"cd"']) {
+    await expect(completeOss(request, state, [{ partNumber: 1, etag }])).rejects.toMatchObject({ reason: 'invalid' })
+  }
   expect(request).not.toHaveBeenCalled()
+  request.mockResolvedValueOnce(new Response('<xml/>'))
+  await expect(startOss(request, input)).rejects.toMatchObject({ reason: 'invalid' })
+  request.mockResolvedValueOnce(new Response(null, { status: 404 }))
+  await expect(startOss(request, input)).rejects.toMatchObject({ reason: 'rejected' })
   await expect(startOss(request, input)).rejects.toMatchObject({ reason: 'rejected' })
   request.mockResolvedValueOnce(new Response('missing etag'))
   await expect(completeOss(request, state, parts)).rejects.toMatchObject({ reason: 'invalid' })

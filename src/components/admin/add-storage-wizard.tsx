@@ -1,5 +1,5 @@
 import type { StorageDirectoryKey, StorageHealth, StorageSummary } from '@shared/types/storage'
-import { isSessionDrive } from '@shared/types/storage'
+import { DRIVE_REAUTHORIZATION_MESSAGE, isSessionDrive } from '@shared/types/storage'
 import {
   Check,
   ChevronDown,
@@ -148,7 +148,9 @@ export function AddStorageWizard({
   const objectPresets = STORAGE_PRESETS.filter((item) => item.group === 'object')
 
   function selectPreset(presetId: StoragePresetId) {
-    setForm(createWizardForm(presetId, isFirstStorage))
+    const next = createWizardForm(presetId, isFirstStorage)
+    if (isSessionDrive(presetId)) next.name = t(getStoragePreset(presetId).labelKey)
+    setForm(next)
     setFieldErrors({})
     setOauthError(null)
     setAuthorizedAccount(null)
@@ -375,7 +377,7 @@ export function AddStorageWizard({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full gap-0 bg-ground-raise p-0 sm:max-w-xl data-[side=right]:sm:max-w-xl">
-        <SheetHeader className="shrink-0 gap-1.5 border-line border-b px-6 pt-5 pr-14 pb-4">
+        <SheetHeader className="shrink-0 gap-1.5 border-line border-b px-6 pt-5 pr-14 pb-4 max-[400px]:pl-4">
           <SheetTitle className="font-bold text-[18px] text-ink tracking-[-0.01em]">{t('addStorage')}</SheetTitle>
           <SheetDescription className="text-[13px] text-ink-3">
             {step === 'choose'
@@ -387,12 +389,12 @@ export function AddStorageWizard({
                   : t('storageWizardDoneDesc')}
           </SheetDescription>
           {step !== 'done' ? (
-            <nav aria-label={t('addStorage')} className="mt-2 flex items-center gap-2 pt-1">
+            <nav aria-label={t('addStorage')} className="mt-2 flex items-center gap-2 pt-1 max-[400px]:gap-1">
               {STEPS.map((item, idx) => {
                 const active = item.id === step
                 const completed = idx < stepIndex
                 return (
-                  <div key={item.id} className="flex items-center gap-2">
+                  <div key={item.id} className="flex items-center gap-2 max-[400px]:gap-1">
                     <button
                       type="button"
                       disabled={!completed}
@@ -400,7 +402,7 @@ export function AddStorageWizard({
                         if (completed) setStep(item.id)
                       }}
                       className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold transition-colors',
+                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold transition-colors max-[400px]:px-2',
                         active && 'bg-brand text-brand-ink',
                         completed && 'bg-glass-hover text-ink hover:bg-ink/20',
                         !active && !completed && 'bg-glass text-ink-3',
@@ -419,7 +421,7 @@ export function AddStorageWizard({
           ) : null}
         </SheetHeader>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto px-6 py-5 max-[400px]:px-4">
           {step === 'choose' ? (
             <div className="flex flex-col gap-5">
               <div>
@@ -1055,7 +1057,7 @@ export function AddStorageWizard({
                 <Input
                   value={form.name}
                   onChange={(event) => updateForm({ name: event.target.value })}
-                  placeholder={preset.defaultName}
+                  placeholder={isSessionDrive(preset.kind) ? t(preset.labelKey) : preset.defaultName}
                 />
               </WizardField>
 
@@ -1280,7 +1282,11 @@ export function AddStorageWizard({
                       <DotLabel tone="ok">{t('storageHealthy')}</DotLabel>
                     ) : createdHealth?.status === 'offline' ? (
                       <div className="flex flex-wrap items-center gap-2">
-                        <DotLabel tone="warn">{createdHealth.message || t('storageUnreachable')}</DotLabel>
+                        <DotLabel tone="warn">
+                          {createdHealth.message === DRIVE_REAUTHORIZATION_MESSAGE
+                            ? t('storageDriveNeedsAuthorization')
+                            : createdHealth.message || t('storageUnreachable')}
+                        </DotLabel>
                         <button
                           type="button"
                           onClick={() => {
@@ -1320,7 +1326,7 @@ export function AddStorageWizard({
           ) : null}
         </div>
 
-        <div className="flex shrink-0 items-center justify-between gap-2 border-line border-t bg-glass px-6 py-3.5">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-line border-t bg-glass px-6 py-3.5 max-[400px]:px-4 max-[400px]:[&_button]:h-10 max-[400px]:[&_button]:px-2.5 max-[400px]:[&_svg]:hidden">
           {step === 'choose' ? (
             <>
               <span className="text-[12px] text-ink-3">{t('storageWizardChooseFootnote')}</span>

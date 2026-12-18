@@ -90,3 +90,30 @@ it('does not follow a storage redirect or return its location or body to a playe
   expect(result.headers.has('location')).toBe(false)
   expect(await result.text()).toBe('')
 })
+
+it.each([
+  300, 302, 304, 399, 400,
+])('keeps credentials on the original host and safely handles HTTP %i', async (status) => {
+  const cancel = vi.fn()
+  const fetchMock = vi.fn(
+    async () => new Response(status === 304 || status === 302 ? null : new ReadableStream({ cancel }), { status }),
+  )
+  const response = await createStoredFileProxy(fetchMock).fetch(
+    { url: 'https://drive.test/file', headers: { Authorization: 'Bearer secret' } },
+    { method: 'GET' },
+  )
+  const blocked = status === 300 || status === 302 || status === 399
+  expect(fetchMock).toHaveBeenCalledWith('https://drive.test/file', expect.objectContaining({ redirect: 'manual' }))
+  expect(response.status).toBe(blocked ? 502 : status)
+  expect(cancel).toHaveBeenCalledTimes(blocked && status !== 302 ? 1 : 0)
+  await response.body?.cancel()
+})
+
+it('preserves CDN redirects for storage links that carry no additional credentials', async () => {
+  const fetchMock = vi.fn(async () => new Response('ok'))
+  await createStoredFileProxy(fetchMock).fetch(
+    { url: 'https://drive.test/video', headers: {} },
+    { method: 'GET', range: 'bytes=0-10' },
+  )
+  expect(fetchMock).toHaveBeenCalledWith('https://drive.test/video', expect.objectContaining({ redirect: 'follow' }))
+})

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
+import { upstream } from '@server/test-support/quark-uc-115-baidu-upstream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { baiduUpload } from './baidu-upload'
-import { upstream } from './quark-uc-115-baidu.fixture'
 
 const token = 'private-access-token'
 const partSize = 4 * 1024 * 1024
@@ -187,6 +187,43 @@ describe('Baidu Netdisk uploads', () => {
     expect(chunks.reduce((n, chunk) => n + chunk.byteLength, 0)).toBe(fixedLength)
   })
 
+  it('[spec: cloud-drives/uploads] keeps a full miss compact and refuses a zero-length part past the final block', async () => {
+    const first = new Uint8Array(partSize)
+    const blockMd5 = md5(first)
+    const blocks = [blockMd5, blockMd5]
+    const { context, calls } = upstream(token, { ...pre, block_list: [1, 0] }, { md5: blocks[0] })
+    const uploader = baiduUpload(context)
+    const result = await uploader.start({
+      ...input,
+      totalBytes: 2 * partSize,
+      hashes: {
+        partSizeBytes: partSize,
+        md5: createHash('md5').update(first).update(first).digest('hex'),
+        prefixMd5: md5(first.subarray(0, 256 * 1024)),
+        partMd5: blocks,
+      },
+    })
+    expect(result.uploadedParts).toBeUndefined()
+    expect(result.state).not.toHaveProperty('required')
+    expect(result.state).toMatchObject({
+      manifest: createHash('sha256').update(blocks[0]).update(blocks[1]).digest('hex'),
+    })
+    const saved = JSON.parse(JSON.stringify(result.state))
+    for (const manifest of [`!${saved.manifest}`, `${saved.manifest}!`]) {
+      const body = new Response(bytes)
+      await expect(uploader.sendPart!({ ...saved, manifest }, 1, body.body!, partSize)).rejects.toMatchObject({
+        reason: 'invalid',
+      })
+      expect(body.bodyUsed).toBe(false)
+    }
+    const empty = new Response(new Uint8Array())
+    await expect(uploader.sendPart!(result.state, 3, empty.body!, 0)).rejects.toMatchObject({ reason: 'invalid' })
+    expect(empty.bodyUsed).toBe(false)
+    expect(calls).toHaveLength(1)
+    await expect(uploader.sendPart!(result.state, 1, stream(first), partSize)).resolves.toBe(blocks[0])
+    expect(calls[1].url.searchParams.get('partseq')).toBe('0')
+  })
+
   it('[spec: cloud-drives/uploads] [spec: cloud-drives/instant] uploads only missing blocks and commits verified MD5s in original order', async () => {
     const first = new Uint8Array(partSize)
     const blocks = [md5(first), digest]
@@ -222,8 +259,8 @@ describe('Baidu Netdisk uploads', () => {
     const { context, calls } = upstream(
       token,
       pre,
-      {},
-      {},
+      { md5: md5(bytes.slice(1)) },
+      { md5: md5(new Uint8Array(bytes.length + 1)) },
       { md5: '0'.repeat(32) },
       { error_code: 111, error_msg: token },
       { error_code: 31034, error_msg: token },
@@ -243,6 +280,7 @@ describe('Baidu Netdisk uploads', () => {
     for (const data of [bytes.slice(1), new Uint8Array(bytes.length + 1)]) {
       await expect(uploader.sendPart!(state, 1, stream(data), bytes.length)).rejects.toMatchObject({
         name: 'DriveError',
+        reason: 'invalid',
       })
     }
     for (const reason of ['rejected', 'authorization', 'rejected', 'unavailable', 'rejected']) {
@@ -252,6 +290,28 @@ describe('Baidu Netdisk uploads', () => {
       expect(error.cause).toBeUndefined()
     }
     expect(calls.every((c) => c.redirect === 'manual')).toBe(true)
+  })
+
+  it('[spec: cloud-drives/stream] cancels the source on the first oversized chunk without waiting for the end of the part', async () => {
+    const { context } = upstream(token, pre)
+    const uploader = baiduUpload(context)
+    const { state } = await uploader.start(input)
+    const cancel = vi.fn()
+    const source = new ReadableStream<Uint8Array>(
+      {
+        start(controller) {
+          controller.enqueue(bytes)
+          controller.enqueue(Uint8Array.of(42))
+        },
+        pull(controller) {
+          controller.close()
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    )
+    await expect(uploader.sendPart!(state, 1, source, bytes.length)).rejects.toMatchObject({ reason: 'invalid' })
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'invalid' }))
   })
 
   it('[spec: cloud-drives/stream] cancels an unfinished body when PCS rejects the account before consuming the upload', async () => {
@@ -297,9 +357,13 @@ describe('Baidu Netdisk uploads', () => {
       [{ partNumber: 2, etag: digest }],
       [{ partNumber: 1, etag: '0'.repeat(32) }],
       [{ partNumber: 1, etag: '"invalid"' }],
+      [{ partNumber: 1, etag: `${digest[0]}"${digest.slice(1)}"` }],
+      [{ partNumber: 1, etag: `"${digest.slice(0, -1)}"${digest.at(-1)}` }],
     ]) {
       await expect(uploader.complete(state, parts)).rejects.toMatchObject({ reason: 'invalid' })
     }
+    const restored = { ...JSON.parse(JSON.stringify(state)), totalBytes: partSize + 1 }
+    await expect(uploader.complete(restored, quoted)).rejects.toMatchObject({ reason: 'invalid' })
     expect(uploader.abort).toBeUndefined()
     expect(calls).toHaveLength(1)
     for (const reason of ['invalid', 'invalid', 'conflict']) {

@@ -2,7 +2,7 @@ import type { OpenShare, ShareFile, StorageGateway } from '../../ports'
 import { joinPath } from '../folder-walk'
 import { type DriveClient, type DriveEntry, DriveError, type DriveFactory, type DriveShare } from './client'
 import { parseShareLink } from './link'
-import { driveCall, driveContext, entries, folderId, named, splitKey } from './tree'
+import { driveCall, driveContext, entries, entryPages, folderId, named, splitKey } from './tree'
 
 interface Source {
   parentId: string
@@ -12,19 +12,23 @@ interface Source {
 
 async function contents(share: DriveShare) {
   const pending = [{ id: share.rootId, path: '', depth: 0 }]
-  const folders = new Set<string>()
+  const ids = new Set<string>()
   const sources = new Map<string, Source>()
   for (const { id, path, depth } of pending) {
-    if (folders.has(id) || depth > 16 || pending.length > 250) throw new DriveError('invalid')
-    folders.add(id)
-    for (const item of await entries(share, id)) {
-      const key = joinPath(path, item.name)
-      if (key.length > 1024 || sources.size >= 5000 || sources.has(key)) throw new DriveError('invalid')
-      if (item.folder) {
-        pending.push({ id: item.id, path: key, depth: depth + 1 })
-      } else {
-        const file = { id: item.id, path: key, sizeBytes: item.sizeBytes, revision: item.revision }
-        sources.set(key, { parentId: id, item, file })
+    const names = new Set<string>()
+    for await (const items of entryPages(share, id, ids)) {
+      for (const item of items) {
+        const key = joinPath(path, item.name)
+        if (key.length > 1024 || names.has(item.name)) throw new DriveError('invalid')
+        names.add(item.name)
+        if (item.folder) {
+          if (item.id === share.rootId || depth >= 16 || pending.length >= 250) throw new DriveError('invalid')
+          pending.push({ id: item.id, path: key, depth: depth + 1 })
+        } else {
+          if (sources.size >= 5000) throw new DriveError('invalid')
+          const file = { id: item.id, path: key, sizeBytes: item.sizeBytes, revision: item.revision }
+          sources.set(key, { parentId: id, item, file })
+        }
       }
     }
   }
@@ -32,9 +36,8 @@ async function contents(share: DriveShare) {
 }
 
 function session(api: DriveClient, share: DriveShare, sources: Map<string, Source>): OpenShare {
-  const parents = new Map<string, string>()
   return {
-    files: [...sources.values()].map(({ file }) => file),
+    files: Array.from(sources.values(), ({ file }) => ({ ...file })),
     copy: (source, targetKey, previous, checkpoint) =>
       driveCall(async () => {
         const found = sources.get(source.path)
@@ -45,40 +48,40 @@ function session(api: DriveClient, share: DriveShare, sources: Map<string, Sourc
           found.file.revision !== source.revision
         )
           throw new DriveError('share')
+        const { sizeBytes } = found.file
+        const progress = previous && { ...previous }
         const { name, parent } = splitKey(targetKey)
-        const destination = parents.get(parent) ?? (await folderId(api, parent, true))
-        if (destination === null) throw new DriveError('invalid')
-        parents.set(parent, destination)
+        const destination = await folderId(api, parent, !progress)
+        if (destination === null) throw new DriveError('pending')
         let items = await entries(api, destination)
-        let progress = previous
         const original = found.item.name
         if (!progress) {
           if (named(items, name) || named(items, original)) throw new DriveError('conflict')
           await checkpoint({ phase: 'saving' })
           await share.save(found.parentId, [found.item], destination)
           items = await entries(api, destination)
-          progress = { phase: 'saving' }
         }
-        if (progress.phase === 'saving') {
+        let expectedId: string
+        if (!progress || progress.phase === 'saving') {
           const copy = named(items, original)
           if (!copy) throw new DriveError('pending')
-          if (copy.folder || copy.sizeBytes !== source.sizeBytes) throw new DriveError('conflict')
-          progress = { phase: 'saved', id: copy.id }
-          await checkpoint(progress)
-        }
-        const existing = named(items, name)
-        if (!existing && progress.phase !== 'verified') {
+          if (copy.folder || copy.sizeBytes !== sizeBytes) throw new DriveError('conflict')
+          expectedId = copy.id
+          await checkpoint({ phase: 'saved', id: expectedId })
+        } else expectedId = progress.id
+        const verified = progress?.phase === 'verified'
+        let target = named(items, name)
+        if (!target && !verified) {
           const copy = named(items, original)
-          if (!copy || copy.id !== progress.id || copy.folder || copy.sizeBytes !== source.sizeBytes)
+          if (!copy || copy.id !== expectedId || copy.folder || copy.sizeBytes !== sizeBytes)
             throw new DriveError('conflict')
           await api.rename(copy, name)
-          items = await entries(api, destination)
+          target = named(await entries(api, destination), name)
         }
-        const target = named(items, name)
         if (!target) throw new DriveError('pending')
-        if (target.id !== progress.id || target.folder || target.sizeBytes !== source.sizeBytes)
+        if (target.id !== expectedId || target.folder || target.sizeBytes !== sizeBytes)
           throw new DriveError('conflict')
-        if (progress.phase !== 'verified') await checkpoint({ phase: 'verified', id: target.id })
+        if (!verified) await checkpoint({ phase: 'verified', id: target.id })
       }),
   }
 }

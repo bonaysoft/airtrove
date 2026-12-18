@@ -1,58 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CopyProgress, StorageConfig } from '../../ports'
 import type { DriveClient, DriveEntry, DriveShare } from './client'
-import { parseShareLink } from './link'
 import { openDriveShare } from './share'
-
-describe('provider-bound shares [spec: cloud-drives/copy]', () => {
-  it.each([
-    ['quark', 'pan.quark.cn/s/abc?pwd=1234'],
-    ['115', '115.com/s/abc#1234'],
-    ['115', '115cdn.com/s/abc?password=1234'],
-    ['115', 'anxia.com/s/abc?receive_code=1234'],
-    ['aliyundrive', 'www.alipan.com/s/abc?pwd=1234'],
-    ['aliyundrive', 'www.aliyundrive.com/s/abc?pwd=1234'],
-    ['baidu', 'pan.baidu.com/s/abc?pwd=1234'],
-    ['123pan', 'www.123pan.com/s/abc?pwd=1234'],
-    ['123pan', '123865.com/s/abc?pwd=1234'],
-    ['tianyi', 'cloud.189.cn/t/abc（访问码：1234）'],
-    ['tianyi', 'cloud.189.cn/#/t/abc(访问码:1234)'],
-    ['tianyi', 'cloud.189.cn/web/share?code=abc&accessCode=1234'],
-    ['mobile', 'yun.139.com/shareweb/#/w/i/abc?pwd=1234'],
-    ['mobile', 'caiyun.139.com/w/i/abc?pwd=1234'],
-    ['mobile', 'caiyun.139.com/m/i?abc&pwd=1234'],
-    ['mobile', 'caiyun.feixin.10086.cn/abc?pwd=1234'],
-    ['uc', 'drive.uc.cn/s/abc?pass_code=1234'],
-    ['pikpak', 'mypikpak.com/s/abc/subFolder?pwd=1234'],
-    ['guangya', 'guangyapan.com/s/abc?shareCode=1234'],
-    ['xunlei', 'pan.xunlei.com/s/abc?提取码：1234'],
-  ])('recognizes %s while retaining only the share identifier and code', (kind, path) => {
-    expect(parseShareLink(`https://${path}`)).toEqual({ kind, code: 'abc', passcode: '1234' })
-  })
-  it('rejects unknown domains, credentials, invalid paths and malformed secrets', () => {
-    for (const raw of [
-      '',
-      'ftp://115.com/s/abc',
-      'https://bad:pw@115.com/s/abc',
-      'https://115.com:3000/s/abc',
-      'https://115.com.test/s/abc',
-      'https://115.com/a/../s/abc',
-      'https://115.com/s/ab',
-      'https://115.com/s/abc/more',
-      'https://cloud.189.cn/t/%xx',
-      'https://caiyun.139.com/m/i?url=bad',
-      'https://115.com/s/a\\bc',
-    ])
-      expect(parseShareLink(raw)).toBeNull()
-    expect(parseShareLink('https://115.com/s/abc', '<unsafe>')).toBeNull()
-    expect(parseShareLink('https://115.com/s/abc?apikey=other')).toEqual({ kind: '115', code: 'abc' })
-    expect(parseShareLink('https://115.com/s/abc?pwd=111', ' 2222 ')).toEqual({
-      kind: '115',
-      code: 'abc',
-      passcode: '2222',
-    })
-  })
-})
 
 const config = { kind: 'quark', bucket: 'drive', credentials: { driveSession: 'cookie' } } as StorageConfig
 const input = { url: 'https://pan.quark.cn/s/test?pwd=1234' }
@@ -148,5 +97,247 @@ it('refuses mismatched providers, duplicate paths, loops, substitutions and unsa
   for (const items of [[video, video], [{ ...video, name: '../x.mkv' }], [folder]]) {
     share.list = async () => ({ items, next: null })
     await expect(open(config, input)).rejects.toMatchObject({ reason: 'invalid' })
+  }
+})
+
+describe('share snapshots [spec: cloud-drives/copy]', () => {
+  it.each([
+    { id: 'other' },
+    { sizeBytes: 1 },
+    { revision: 'v2' },
+    { path: 'missing' },
+  ])('rejects edits to the listed file itself before touching the destination (%j)', async (edit) => {
+    const { api, open, save } = setup()
+    api.list = vi.fn(api.list)
+    const { files, copy } = await open(config, input)
+    const original = { ...files[0] }
+    Object.assign(files[0], edit)
+    const checkpoint = vi.fn()
+    await expect(copy(files[0], key, undefined, checkpoint)).rejects.toMatchObject({ reason: 'share' })
+    expect(checkpoint).not.toHaveBeenCalled()
+    expect(api.list).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+    await copy(original, video.name, undefined, checkpoint)
+    expect(save).toHaveBeenCalledWith(folder.id, [video], 'target')
+  })
+
+  it('checks the size against the private snapshot even during a save', async () => {
+    const { open, save, rename, disk } = setup()
+    const session = await open(config, input)
+    const file = session.files[0]
+    save.mockImplementationOnce(async () => {
+      file.sizeBytes = 1
+      disk.push({ ...copy, sizeBytes: 1 })
+    })
+    const checkpoint = vi.fn()
+    await expect(session.copy(file, key, undefined, checkpoint)).rejects.toMatchObject({ reason: 'conflict' })
+    expect(checkpoint.mock.calls).toEqual([[{ phase: 'saving' }]])
+    expect(rename).not.toHaveBeenCalled()
+  })
+
+  it('refuses duplicate names among files and folders in either order', async () => {
+    const { share, open } = setup()
+    const alias = { ...folder, name: video.name }
+    for (const items of [
+      [alias, video],
+      [video, alias],
+      [folder, { ...folder, id: 'other' }],
+      [video, { ...video, id: 'other' }],
+    ]) {
+      share.list = async (id) => ({ items: id === share.rootId ? items : [], next: null })
+      await expect(open(config, input)).rejects.toMatchObject({ reason: 'invalid' })
+    }
+  })
+
+  it('refuses a source id that is also listed under another parent', async () => {
+    const { share, open } = setup()
+    share.list = async (id) => ({
+      items: id === share.rootId ? [video, folder] : [{ ...video, name: 'Alias.mkv' }],
+      next: null,
+    })
+    await expect(open(config, input)).rejects.toMatchObject({ reason: 'invalid' })
+  })
+})
+
+it('creates a missing destination once and never confirms a retry against a moved folder', async () => {
+  const { api, open, disk, save } = setup()
+  const session = await open(config, input)
+  const file = session.files[0]
+  const target = 'Collection/Film.mkv'
+  const parents: DriveEntry[] = []
+  api.list = async (id) => ({ items: id === api.rootId ? parents : disk, next: null })
+  api.createFolder = vi.fn(async () => {
+    parents.push(folder)
+    return folder.id
+  })
+  const checkpoint = vi.fn()
+  await session.copy(file, target, undefined, checkpoint)
+  expect(api.createFolder).toHaveBeenCalledWith(api.rootId, folder.name)
+  expect(save).toHaveBeenCalledWith(folder.id, [video], folder.id)
+  parents[0] = { ...folder, name: 'Moved' }
+  await expect(session.copy(file, target, { phase: 'verified', id: copy.id }, checkpoint)).rejects.toMatchObject({
+    reason: 'pending',
+  })
+  expect(api.createFolder).toHaveBeenCalledOnce()
+  expect(save).toHaveBeenCalledOnce()
+})
+
+describe('bounded share traversal', () => {
+  it('never follows a folder back to the share root', async () => {
+    const { share, open } = setup()
+    share.list = vi.fn(async () => ({ items: [{ ...folder, id: share.rootId }], next: null }))
+    await expect(open(config, input)).rejects.toMatchObject({ reason: 'invalid' })
+    expect(share.list).toHaveBeenCalledOnce()
+  })
+
+  it('allows sixteen nested folders but does not descend into a seventeenth', async () => {
+    const { share, open } = setup()
+    let depth = 16
+    share.list = async (id) => {
+      const level = id === share.rootId ? 0 : Number(id)
+      return { items: level === depth ? [video] : [{ ...folder, id: String(level + 1) }], next: null }
+    }
+    expect((await open(config, input)).files.map((f) => f.path)).toEqual(['Collection/'.repeat(16) + video.name])
+    depth++
+    await expect(open(config, input)).rejects.toMatchObject({ reason: 'invalid' })
+  })
+
+  it('allows 250 directories including the root with the same filename in distinct folders', async () => {
+    const { share, open } = setup()
+    const dirs = Array.from({ length: 249 }, (_, i) => ({ ...folder, name: String(i), id: String(i) }))
+    share.list = async (id) => ({
+      items: id === share.rootId ? dirs : [{ ...video, id: `file-${id}` }],
+      next: null,
+    })
+    const { files } = await open(config, input)
+    expect(files).toHaveLength(249)
+    expect(files.at(-1)).toMatchObject({ path: '248/Film.mkv', id: 'file-248' })
+    dirs.push(folder)
+    share.list = vi.fn(async () => ({ items: dirs, next: 'more' }))
+    await expect(open(config, input)).rejects.toMatchObject({ reason: 'invalid' })
+    expect(share.list).toHaveBeenCalledOnce()
+  })
+
+  it('counts the full path including separators and accepts up to 1024 characters', async () => {
+    const { share, open } = setup()
+    const file = { ...video, name: 'a'.repeat(1024 - folder.name.length - 1) }
+    share.list = async (id) => ({ items: id === share.rootId ? [folder] : [file], next: null })
+    expect((await open(config, input)).files[0].path).toBe(`${folder.name}/${file.name}`)
+    file.name += 'b'
+    await expect(open(config, input)).rejects.toMatchObject({ reason: 'invalid' })
+  })
+
+  it('allows 5000 files across pages and counts folders separately', async () => {
+    const { share, open } = setup()
+    const files = Array.from({ length: 5000 }, (_, i) => ({ ...video, id: String(i), name: `${i}.mkv` }))
+    share.list = async (id, cursor) => {
+      if (id !== share.rootId) return { items: [], next: null }
+      return cursor === null
+        ? { items: files.slice(0, 2500), next: 'more' }
+        : { items: [...files.slice(2500), folder], next: null }
+    }
+    const result = await open(config, input)
+    expect(result.files).toHaveLength(5000)
+    expect(result.files.at(-1)?.path).toBe('4999.mkv')
+    files.push(video)
+    await expect(open(config, input)).rejects.toMatchObject({ reason: 'invalid' })
+  })
+})
+
+describe('reconciling a copy', () => {
+  it('pins the saved id before reading the remote directory, even if the caller changes its checkpoint', async () => {
+    const { api, open, disk, rename } = setup()
+    const session = await open(config, input)
+    const progress: CopyProgress = { phase: 'saved', id: copy.id }
+    disk.push({ ...copy, id: 'unrelated' })
+    api.list = async () => {
+      progress.id = 'unrelated'
+      return { items: disk, next: null }
+    }
+    const checkpoint = vi.fn()
+    await expect(session.copy(session.files[0], key, progress, checkpoint)).rejects.toMatchObject({
+      reason: 'conflict',
+    })
+    expect(rename).not.toHaveBeenCalled()
+    expect(checkpoint).not.toHaveBeenCalled()
+  })
+
+  it('does not checkpoint or save over an existing target, even when the original name is free', async () => {
+    const { open, save, rename, disk } = setup()
+    const { files, copy } = await open(config, input)
+    disk.push({ ...video, name: key })
+    const checkpoint = vi.fn()
+    await expect(copy(files[0], key, undefined, checkpoint)).rejects.toMatchObject({ reason: 'conflict' })
+    expect(checkpoint).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+    expect(rename).not.toHaveBeenCalled()
+  })
+
+  it('only marks the saved id verified once the renamed file is visible', async () => {
+    const { open, save, rename, disk } = setup()
+    const session = await open(config, input)
+    const file = session.files[0]
+    rename.mockResolvedValueOnce(undefined)
+    const checkpoint = vi.fn()
+    await expect(session.copy(file, key, undefined, checkpoint)).rejects.toMatchObject({ reason: 'pending' })
+    expect(checkpoint.mock.calls).toEqual([[{ phase: 'saving' }], [{ phase: 'saved', id: copy.id }]])
+    disk[0].name = key
+    await session.copy(file, key, { phase: 'saved', id: copy.id }, checkpoint)
+    expect(checkpoint).toHaveBeenLastCalledWith({ phase: 'verified', id: copy.id })
+    expect(save).toHaveBeenCalledOnce()
+    expect(rename).toHaveBeenCalledOnce()
+  })
+
+  it('only reads on verified retries, including when the target disappears but the original name exists', async () => {
+    const { open, save, rename, disk } = setup()
+    const session = await open(config, input)
+    const file = session.files[0]
+    const verified = { phase: 'verified', id: copy.id } as const
+    const checkpoint = vi.fn()
+    disk.push({ ...copy, name: key })
+    await session.copy(file, key, verified, checkpoint)
+    disk[0].name = copy.name
+    await expect(session.copy(file, key, verified, checkpoint)).rejects.toMatchObject({ reason: 'pending' })
+    expect(checkpoint).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+    expect(rename).not.toHaveBeenCalled()
+  })
+
+  it.each([{ folder: true }, { sizeBytes: 1 }])('refuses a changed copy at every checkpoint (%j)', async (patch) => {
+    const { open, save, rename, disk } = setup()
+    const session = await open(config, input)
+    const file = session.files[0]
+    const checkpoint = vi.fn()
+    disk.push({ ...copy, ...patch })
+    for (const phase of ['saving', 'saved', 'verified'] as const) {
+      if (phase === 'verified') disk[0].name = key
+      const previous = phase === 'saving' ? { phase } : { phase, id: copy.id }
+      await expect(session.copy(file, key, previous, checkpoint)).rejects.toMatchObject({ reason: 'conflict' })
+    }
+    expect(checkpoint).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+    expect(rename).not.toHaveBeenCalled()
+  })
+})
+
+it('uses the default transport only for the provider request and disables redirects', async () => {
+  const { api, share } = setup()
+  const transport = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response())
+  try {
+    const open = openDriveShare((context) => ({
+      ...api,
+      async openShare({ code }) {
+        await context.fetch('https://api.example/share', { method: 'POST', body: code })
+        return share
+      },
+    }))
+    await open(config, input)
+    expect(transport).toHaveBeenCalledOnce()
+    expect(transport).toHaveBeenCalledWith(
+      'https://api.example/share',
+      expect.objectContaining({ method: 'POST', body: 'test', redirect: 'manual' }),
+    )
+  } finally {
+    transport.mockRestore()
   }
 })

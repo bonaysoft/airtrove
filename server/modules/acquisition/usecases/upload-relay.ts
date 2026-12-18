@@ -33,33 +33,43 @@ export async function relayGrants(
   partNumbers: number[],
 ): Promise<DownloadUploadPartGrant[]> {
   const vault = config.uploadState
-  if (config.kind !== 'baidu' || !vault || !scope.resourceUrl || scope.storageId !== vault.storageId)
+  if (
+    config.kind !== 'baidu' ||
+    !vault ||
+    !scope.resourceUrl ||
+    scope.storageId !== vault.storageId ||
+    scope.storageId !== upload.storageId ||
+    scope.downloadId !== upload.downloadId
+  )
     throw new UploadTokenScopeMismatchError()
   const expiresAt = Math.min(scope.exp, upload.expiresAt, Date.now() + 15 * 60_000)
   const session = await hashSecret(upload.providerUploadId)
+  const held = new Set(upload.completedParts.map(({ partNumber }) => partNumber))
   return Promise.all(
-    partNumbers.map(async (partNumber) => {
-      const size = sizeOf(upload, partNumber)
-      const sealed = await vault.seal({
-        purpose: 'drive-upload-part',
-        downloadId: scope.downloadId,
-        storageId: scope.storageId,
-        downloaderId: scope.downloaderId,
-        userId: scope.userId,
-        uploadId: upload.id,
-        session,
-        partNumber,
-        size,
-        expiresAt,
-      } satisfies PartGrant)
-      return {
-        url: `${scope.resourceUrl}/downloads/${upload.downloadId}/uploads/${upload.id}/parts/${partNumber}`,
-        method: 'PUT' as const,
-        partNumber,
-        expiresAt,
-        headers: { Authorization: `Bearer part_${sealed}`, 'Content-Type': 'application/octet-stream' },
-      }
-    }),
+    partNumbers
+      .filter((number) => !held.has(number))
+      .map(async (partNumber) => {
+        const size = sizeOf(upload, partNumber)
+        const sealed = await vault.seal({
+          purpose: 'drive-upload-part',
+          downloadId: scope.downloadId,
+          storageId: scope.storageId,
+          downloaderId: scope.downloaderId,
+          userId: scope.userId,
+          uploadId: upload.id,
+          session,
+          partNumber,
+          size,
+          expiresAt,
+        } satisfies PartGrant)
+        return {
+          url: `${scope.resourceUrl}/downloads/${upload.downloadId}/uploads/${upload.id}/parts/${partNumber}`,
+          method: 'PUT' as const,
+          partNumber,
+          expiresAt,
+          headers: { Authorization: `Bearer part_${sealed}`, 'Content-Type': 'application/octet-stream' },
+        }
+      }),
   )
 }
 
@@ -126,10 +136,10 @@ export async function relayUploadPart(
     throw new ResourceConflictError('An upload part is already in progress.')
   try {
     const repo = deps.downloadUploadsRepo
-    const upload = await repo?.get(grant.downloadId, grant.uploadId)
+    if (!repo) throw new UploadTokenScopeMismatchError()
+    const upload = await repo.get(grant.downloadId, grant.uploadId)
     const download = await deps.downloadsRepo.get(grant.userId, grant.downloadId)
     if (
-      !repo ||
       !upload ||
       !download ||
       download.storageId !== grant.storageId ||
@@ -164,9 +174,9 @@ export async function relayUploadPart(
     }).catch(() => {
       throw new ResourceUpstreamError('The drive refused an upload part.')
     })
-    const etag = `"${value.replace(/^"|"$/gu, '')}"`
-    if (!consumed() || !/^"[a-f\d]{32}"$/iu.test(etag))
+    if (!consumed() || !/^[a-f\d]{32}$/iu.test(value))
       throw new ResourceUpstreamError('The drive did not confirm this part.')
+    const etag = `"${value}"`
     if (!(await repo.recordPart(upload, { partNumber: grant.partNumber, etag }))) throw new StaleWriteError()
     return etag
   } finally {
@@ -175,13 +185,11 @@ export async function relayUploadPart(
 }
 
 export function verifyRelayedParts(upload: DownloadUploadRecord, parts: DownloadUploadPartRecord[]) {
-  const held = new Map(upload.completedParts.map((part) => [part.partNumber, part.etag.replaceAll('"', '')]))
+  const held = new Map(upload.completedParts.map((part) => [part.partNumber, part.etag]))
   if (
     held.size !== upload.partCount ||
     parts.length !== upload.partCount ||
-    parts.some(
-      ({ partNumber, etag }, index) => partNumber !== index + 1 || held.get(partNumber) !== etag.replaceAll('"', ''),
-    )
+    parts.some(({ partNumber, etag }, index) => partNumber !== index + 1 || held.get(partNumber) !== etag)
   ) {
     throw new ResourceConflictError('The instance has not received these upload parts.')
   }

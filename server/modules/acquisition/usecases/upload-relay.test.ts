@@ -1,5 +1,5 @@
 import { ResourceConflictError } from '@server/kernel/errors'
-import { encryptConnectorPayload } from '@server/modules/platform'
+import { decryptConnectorPayload, encryptConnectorPayload } from '@server/modules/platform'
 import { createMemoryLeases } from '@server/modules/platform/testing'
 import type { StorageConfig } from '@server/modules/storage'
 import { expect, it, vi } from 'vitest'
@@ -75,6 +75,16 @@ async function setup() {
   })
   return { grants, request, relay, upload, scope, download, deps, recordPart, config, storage }
 }
+
+it('[spec: cloud-drives/stream] waits for the upstream consumer before pulling bytes from a node', async () => {
+  const pull = vi.fn()
+  const source = new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 })
+  const { stream } = exactBody(source, 1)
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(pull).not.toHaveBeenCalled()
+  await stream.cancel()
+})
 
 it('[spec: cloud-drives/stream] streams with backpressure and refuses long and short bodies', async () => {
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined
@@ -164,4 +174,147 @@ it('fails closed on a busy session, ended task, missing adapter, dangling stream
   expect(recordPart).not.toHaveBeenCalled()
   recordPart.mockResolvedValueOnce(false)
   await expect(relayUploadPart(deps, secret, request())).rejects.toThrow('resource changed')
+})
+
+it('rejects the part at the grant expiry time before touching storage', async () => {
+  const { deps, request, scope, relay } = await setup()
+  const now = vi.spyOn(Date, 'now').mockReturnValue(scope.exp)
+  try {
+    await expect(relayUploadPart(deps, secret, request())).rejects.toBeInstanceOf(InvalidDownloadUploadTokenError)
+    expect(relay).not.toHaveBeenCalled()
+  } finally {
+    now.mockRestore()
+  }
+})
+
+it('authorizes only the missing parts of the same upload, including the last partial block', async () => {
+  const { config, scope, upload } = await setup()
+  const otherStorage = { ...config, uploadState: { ...config.uploadState!, storageId: 'other' } }
+  await expect(relayGrants(otherStorage, scope, upload, [1])).rejects.toBeInstanceOf(UploadTokenScopeMismatchError)
+  for (const invalid of [{ resourceUrl: undefined }, { downloadId: 'other' }, { storageId: 'elsewhere' }]) {
+    await expect(relayGrants(config, { ...scope, ...invalid }, upload, [1])).rejects.toBeInstanceOf(
+      UploadTokenScopeMismatchError,
+    )
+  }
+  for (const invalid of [{ downloadId: 'other' }, { storageId: 'other' }]) {
+    await expect(relayGrants(config, scope, { ...upload, ...invalid }, [1])).rejects.toBeInstanceOf(
+      UploadTokenScopeMismatchError,
+    )
+  }
+  await expect(relayGrants({ ...config, uploadState: undefined }, scope, upload, [1])).rejects.toBeInstanceOf(
+    UploadTokenScopeMismatchError,
+  )
+  const grants = await relayGrants(config, scope, upload, [1, 2, 3])
+  expect(grants.map((g) => g.partNumber)).toEqual([1, 3])
+  expect(grants[1].headers).toMatchObject({ 'Content-Type': 'application/octet-stream' })
+  expect(await decryptConnectorPayload(secret, grants[1].headers!.Authorization.slice(12))).toMatchObject({
+    size: 2,
+    partNumber: 3,
+    downloadId: scope.downloadId,
+    uploadId: upload.id,
+    storageId: scope.storageId,
+  })
+})
+
+it('enforces the grant size and index independently of the recorded session', async () => {
+  const { deps, scope, upload, request, config, relay } = await setup()
+  const max = 4 * 1024 * 1024
+  const grant = (await decryptConnectorPayload(secret, request().token)) as Record<string, unknown>
+  const acquire = vi.spyOn(deps.leases, 'acquire')
+  for (const patch of [{ size: 0 }, { size: max + 1 }, { partNumber: 0 }]) {
+    const token = await encryptConnectorPayload(secret, { ...grant, ...patch })
+    await expect(relayUploadPart(deps, secret, { ...request(), token, ...patch })).rejects.toBeInstanceOf(
+      UploadTokenScopeMismatchError,
+    )
+  }
+  expect(acquire).not.toHaveBeenCalled()
+  upload.totalBytes = upload.partSizeBytes = max
+  upload.partCount = 1
+  upload.completedParts = []
+  const [full] = await relayGrants(config, scope, upload, [1])
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new Uint8Array(max))
+      c.close()
+    },
+  })
+  expect(
+    await relayUploadPart(deps, secret, {
+      ...request(),
+      size: max,
+      body,
+      token: full.headers!.Authorization.slice(12),
+    }),
+  ).toBe(etag)
+  expect(relay).toHaveBeenCalledOnce()
+  const [key, owner, from, to] = acquire.mock.calls[0]
+  expect(key).toBe('upload-part:upload')
+  expect(owner).toBeTruthy()
+  expect(to - from).toBe(300_000)
+})
+
+it('rejects a reassignment, missing record, expired session or changed part layout before forwarding bytes', async () => {
+  const { deps, upload, request, download, relay } = await setup()
+  const reject = async (update: Partial<Deps> = {}) =>
+    expect(relayUploadPart({ ...deps, ...update }, secret, request())).rejects.toBeInstanceOf(
+      UploadTokenScopeMismatchError,
+    )
+  await reject({ downloadUploadsRepo: undefined })
+  vi.spyOn(deps.downloadUploadsRepo!, 'get').mockResolvedValueOnce(null)
+  await reject()
+  vi.spyOn(deps.downloadsRepo, 'get').mockResolvedValueOnce(null)
+  await reject()
+  await reject({ storageGateways: undefined })
+  await reject({ storageGateways: {} })
+  download.downloaderId = 'unassigned'
+  await reject()
+  download.downloaderId = 'node'
+  for (const patch of [{ storageId: 'other' }, { partCount: 0 }, { totalBytes: 2 }]) {
+    vi.spyOn(deps.downloadUploadsRepo!, 'get').mockResolvedValueOnce({ ...upload, ...patch })
+    await reject()
+  }
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    for (const patch of [{ status: 'completed' as const }, { expiresAt: now }]) {
+      vi.spyOn(deps.downloadUploadsRepo!, 'get').mockResolvedValueOnce({ ...upload, ...patch })
+      await expect(relayUploadPart(deps, secret, request())).rejects.toBeInstanceOf(ResourceConflictError)
+    }
+  } finally {
+    clock.mockRestore()
+  }
+  expect(relay).not.toHaveBeenCalled()
+})
+
+it('cancels the input on overflow and rejects a premature end', async () => {
+  const cancel = vi.fn()
+  const source = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new Uint8Array(3))
+    },
+    cancel,
+  })
+  await expect(exactBody(source, 2).stream.getReader().read()).rejects.toThrow('Part body exceeds the granted length.')
+  expect(cancel).toHaveBeenCalledOnce()
+  await expect(new Response(exactBody(part(1), 2).stream).bytes()).rejects.toThrow('Incomplete part body.')
+})
+
+it('rejects a malformed receipt even after a complete body and validates every held part before commit', async () => {
+  const { deps, request, relay, recordPart, upload } = await setup()
+  for (const invalid of [`x${value}`, `${value}x`, value.slice(1), etag]) {
+    relay.mockImplementationOnce(async (_config, input) => {
+      await new Response(input.body).bytes()
+      return invalid
+    })
+    await expect(relayUploadPart(deps, secret, request())).rejects.toThrow('did not confirm')
+  }
+  expect(recordPart).not.toHaveBeenCalled()
+  const parts = [1, 2, 3].map((partNumber) => ({ partNumber, etag }))
+  upload.completedParts = [...parts, { partNumber: 4, etag }]
+  expect(() => verifyRelayedParts(upload, parts)).toThrow('has not received')
+  upload.completedParts = parts
+  expect(() => verifyRelayedParts(upload, [parts[1], parts[0], parts[2]])).toThrow('has not received')
+  expect(() => verifyRelayedParts(upload, [parts[0], parts[1], { partNumber: 3, etag: value }])).toThrow(
+    'has not received',
+  )
 })

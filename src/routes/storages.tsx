@@ -1,5 +1,5 @@
 import type { StorageScan, StorageUsage } from '@shared/types/library'
-import type { StorageHealth, StorageSummary } from '@shared/types/storage'
+import { DRIVE_REAUTHORIZATION_MESSAGE, type StorageHealth, type StorageSummary } from '@shared/types/storage'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -399,6 +399,8 @@ function StorageHealthBadge({
     return <DotLabel tone="ok">{when ? t('storageHealthyAt', { when }) : t('storageHealthy')}</DotLabel>
   }
   if (item.healthStatus === 'offline') {
+    if (item.healthMessage === DRIVE_REAUTHORIZATION_MESSAGE)
+      return <DotLabel tone="warn">{t('storageDriveNeedsAuthorization')}</DotLabel>
     return (
       <span title={item.healthMessage ?? undefined}>
         <DotLabel tone="warn">{when ? t('storageUnreachableAt', { when }) : t('storageUnreachable')}</DotLabel>

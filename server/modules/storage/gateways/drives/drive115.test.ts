@@ -1,10 +1,10 @@
 import { Buffer } from 'node:buffer'
 import { createHmac } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { combined, upstream } from '@server/test-support/quark-uc-115-baidu-upstream'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DriveError } from './client'
 import { drive115 } from './drive115'
 import { upload115 } from './drive115-upload'
-import { combined, upstream } from './quark-uc-115-baidu.fixture'
 import { DriveProofRequired } from './upload'
 
 const id = '1934779007199254751'
@@ -41,13 +41,15 @@ const parts = [
 ]
 
 describe('115', () => {
+  afterEach(() => vi.useRealTimers())
+
   it('[spec: cloud-drives/providers] uses the Open API for pages, folders, renames and playback with the matching pick code', async () => {
     const playback = 'https://dl.115cdn.net/files/dl302?token=signed'
     const { context, calls } = upstream(
       'private-access-token',
       {
         ...ok([
-          { fid: '7', fn: 'Films', fc: '0', upt: 9 },
+          { fid: '7', fn: 'Films', fc: '0', upt: 9, fta: '0' },
           { fid: '10', fn: 'partial', fc: '1', fta: '2' },
         ]),
         cid: 0,
@@ -87,18 +89,43 @@ describe('115', () => {
       expect(url.origin).toBe('https://proapi.115.com')
       expect(redirect).toBe('manual')
       expect(headers.get('Authorization')).toBe('Bearer private-access-token')
+      expect(headers.get('Accept')).toBe('application/json')
+      expect(headers.get('User-Agent')).toContain('Mozilla/5.0')
       expect(headers.has('cookie')).toBe(false)
     }
     expect(Object.fromEntries(calls[1].url.searchParams)).toMatchObject({
       cid: '0',
       offset: '2',
       limit: '100',
+      asc: '1',
+      o: 'file_name',
       show_dir: '1',
       cur: '1',
     })
     expect(form(calls[2].body)).toEqual({ pid: '7', file_name: 'New' })
     expect(form(calls[3].body)).toEqual({ file_id: id, file_name: 'Renamed.mkv' })
     expect(form(calls[4].body)).toEqual({ pick_code: 'pc1' })
+  })
+
+  it('[spec: cloud-drives/providers] distinguishes a stale offset from the end of an empty directory and accepts only provider download hosts', async () => {
+    const urls = ['https://115.com/files/one', 'https://dl.115cdn.com/files/two']
+    const { context, calls } = upstream(
+      '  {"accessToken": "  private-access-token  "}  ',
+      { ...ok([]), count: 0, offset: 1 },
+      { ...ok([]), count: 0, offset: 0 },
+      { ...ok([]), count: 0 },
+      ...urls.map((url) => ok({ [id]: { url: { url } } })),
+    )
+    const client = drive115(context)
+    for (const parent of ['other-1', '1/other']) {
+      await expect(client.list(parent, null)).rejects.toMatchObject({ reason: 'invalid' })
+    }
+    expect(calls).toHaveLength(0)
+    await expect(client.list('0', null)).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(client.list('0', null)).resolves.toEqual({ items: [], next: null })
+    await expect(client.list('0', '100')).resolves.toEqual({ items: [], next: null })
+    for (const url of urls) await expect(client.download(file)).resolves.toMatchObject({ url })
+    expect(calls.every(({ headers }) => headers.get('Authorization') === 'Bearer private-access-token')).toBe(true)
   })
 
   it('[spec: cloud-drives/providers] uses a separate web session for the share and sends exactly the chosen file ids', async () => {
@@ -135,6 +162,8 @@ describe('115', () => {
     for (const { headers, url, redirect } of calls) {
       expect(url.origin).toBe('https://webapi.115.com')
       expect(headers.get('cookie')).toBe('SID=private-session')
+      expect(headers.get('Referer')).toBe('https://115.com/s/s1234')
+      expect(headers.get('X-Requested-With')).toBe('XMLHttpRequest')
       expect(headers.has('authorization')).toBe(false)
       expect(redirect).toBe('manual')
     }
@@ -148,6 +177,36 @@ describe('115', () => {
     expect(calls[3].url.pathname).toBe('/share/receive')
     expect(calls[3].method).toBe('POST')
     expect(form(calls[3].body)).toEqual({ share_code: 's1234', receive_code: '1234', file_id: `${id},6`, cid: '9' })
+  })
+
+  it('[spec: cloud-drives/providers] allows an empty child or later page, and rejects mixed or foreign selections before calling receive', async () => {
+    const empty = ok({ count: 0, list: [] })
+    const { context, calls } = upstream(
+      combined,
+      empty,
+      empty,
+      ok({
+        count: 2,
+        list: [
+          { fid: id, n: 'Film.mkv', s: 21 },
+          { cid: 42, n: 'Shows' },
+        ],
+      }),
+    )
+    const share = await drive115(context).openShare(shareInfo)
+    await expect(share.list('42', null)).resolves.toEqual({ items: [], next: null })
+    await expect(share.list('0', '100')).resolves.toEqual({ items: [], next: null })
+    const { items } = await share.list('0', null)
+    const [movie] = items
+    for (const selection of [
+      items,
+      [{ ...movie, extra: undefined }],
+      [{ ...movie, extra: { code: 'other', parentId: '0' } }],
+      [{ ...movie, id: 'x123' }],
+      [{ ...movie, id: '123x' }],
+    ])
+      await expect(share.save('0', selection, '7')).rejects.toMatchObject({ reason: 'share' })
+    expect(calls.map((call) => call.url.pathname)).toEqual(['/share/snap', '/share/snap', '/share/snap'])
   })
 
   it('[spec: cloud-drives/providers] refuses malformed accounts, stale pages, errors and untrusted playback URLs', async () => {
@@ -166,6 +225,7 @@ describe('115', () => {
     )
     for (const credential of ['', 'Bearer token', 'SID=private', '{', '{}', '{"accessToken":"token","cookie":"bad"}']) {
       expect(() => drive115({ ...context, credential })).toThrow(DriveError)
+      expect(() => drive115({ ...context, credential })).toThrow(expect.objectContaining({ reason: 'authorization' }))
     }
     const client = drive115(context)
     for (const reason of [
@@ -241,6 +301,29 @@ describe('115', () => {
     })
   })
 
+  it('[spec: cloud-drives/instant] accepts a single final byte as an inclusive proof and rejects a missing status', async () => {
+    const { context } = upstream(
+      combined,
+      ok({ status: 7, sign_key: proof.key, sign_check: '8388608-8388608' }),
+      ok({}),
+    )
+    const uploader = upload115(context)
+    await expect(uploader.start(input)).rejects.toMatchObject({ key: proof.key, start: 8388608, end: 8388608 })
+    await expect(uploader.start(input)).rejects.toMatchObject({ reason: 'invalid' })
+  })
+
+  it('[spec: cloud-drives/instant] rejects extra ranges or unsafe challenge keys before forwarding proof requests', async () => {
+    const challenge = { status: 7, sign_key: proof.key, sign_check: '0-1' }
+    const { context } = upstream(
+      combined,
+      ok({ ...challenge, sign_check: '1-2-3' }),
+      ok({ ...challenge, sign_key: ' key' }),
+      ok({ ...challenge, sign_key: 'key ' }),
+    )
+    const uploader = upload115(context)
+    for (let n = 0; n < 3; n++) await expect(uploader.start(input)).rejects.toMatchObject({ reason: 'invalid' })
+  })
+
   it('[spec: cloud-drives/instant] never accepts malformed ranges, repeated challenges or refusals', async () => {
     const request = (sign_check: string) => ok({ status: 7, sign_key: 'key', sign_check })
     const { context, calls } = upstream(
@@ -295,6 +378,8 @@ describe('115', () => {
     }
     await expect(uploader.grants!(state, [3])).rejects.toMatchObject({ reason: 'invalid' })
     await expect(uploader.complete(state, parts.slice(1))).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(uploader.complete(state, parts.slice(0, 1))).rejects.toMatchObject({ reason: 'invalid' })
+    expect(calls).toHaveLength(3)
     await expect(uploader.complete(state, parts)).resolves.toBe(hashes.sha1)
     expect(calls[3].url.href).toBe('https://fhnfile.oss-cn-shenzhen.aliyuncs.com/files/abc?uploadId=upload-1')
     expect(calls[3].headers.get('x-oss-callback')).toBe(Buffer.from(callback.callback).toString('base64'))
@@ -303,31 +388,61 @@ describe('115', () => {
     expect(calls.every(({ redirect }) => redirect === 'manual')).toBe(true)
   })
 
-  it('[spec: cloud-drives/uploads] renews expiring STS grants without changing the upload id and aborts interrupted uploads', async () => {
+  it('[spec: cloud-drives/uploads] respects the OSS part minimum and renews exactly when the grant would reach ticket expiry', async () => {
+    const refreshAt = Date.parse(access.expiration) - 720_000
+    vi.useFakeTimers({ now: refreshAt - 1 })
     const { context, calls } = upstream(
       combined,
       miss,
-      ok({ ...access, expiration: '2000-01-01T00:00:00Z' }),
-      initiated(),
-      ok({ ...access, SecurityToken: 'rotated' }),
       ok(access),
-      new Response(null, { status: 204 }),
+      initiated(),
+      ok({ ...access, endpoint: 'oss-cn-shenzhen.aliyuncs.com/', SecurityToken: 'renewed' }),
     )
     const uploader = upload115(context)
-    const { state } = await uploader.start(input)
-    const [part] = await uploader.grants!(state, [1])
-    expect(part.headers?.['x-oss-security-token']).toBe('rotated')
-    expect(part.url).toContain('uploadId=upload-1')
-    await uploader.abort!(state)
-    expect(calls.at(-1)?.method).toBe('DELETE')
-    expect(calls.at(-1)?.url.href).toBe('https://fhnfile.oss-cn-shenzhen.aliyuncs.com/files/abc?uploadId=upload-1')
+    const { state, partSizeBytes } = await uploader.start({ ...input, partSizeBytes: 1024 })
+    expect(partSizeBytes).toBe(102400)
+    const [before] = await uploader.grants!(state, [1])
+    expect(before.headers?.['x-oss-security-token']).toBe('upload-ticket')
+    expect(calls).toHaveLength(3)
+    vi.setSystemTime(refreshAt)
+    const [after] = await uploader.grants!(state, [2])
+    expect(after.headers?.['x-oss-security-token']).toBe('renewed')
+    expect(new URL(after.url).origin).toBe('https://fhnfile.oss-cn-shenzhen.aliyuncs.com')
+    expect(calls[3].url.pathname).toBe('/open/upload/get_token')
+  })
+
+  it('[spec: cloud-drives/uploads] renews expiring STS grants without changing the upload id and aborts interrupted uploads', async () => {
+    for (const expiration of ['2000-01-01T00:00:00Z', undefined, 'unknown']) {
+      const { context, calls } = upstream(
+        combined,
+        miss,
+        ok({ ...access, expiration }),
+        initiated(),
+        ok({ ...access, SecurityToken: 'rotated' }),
+        ok({ ...access, SecurityToken: 'rotated-again' }),
+        new Response(null, { status: 204 }),
+      )
+      const uploader = upload115(context)
+      const { state } = await uploader.start(input)
+      const [part] = await uploader.grants!(state, [1])
+      expect(part.headers?.['x-oss-security-token']).toBe('rotated')
+      expect(part.url).toContain('uploadId=upload-1')
+      await uploader.abort!(state)
+      expect(calls.at(-1)?.method).toBe('DELETE')
+      expect(calls.at(-1)?.headers.get('x-oss-security-token')).toBe('rotated-again')
+      expect(calls.at(-1)?.url.href).toBe('https://fhnfile.oss-cn-shenzhen.aliyuncs.com/files/abc?uploadId=upload-1')
+    }
   })
 
   it('[spec: cloud-drives/uploads] denies off-domain tickets and sanitizes network and callback failures', async () => {
+    const invalidEndpoints = [
+      'https://oss-cn-1.aliyuncs.com.bad.test',
+      'https://fhnfile.oss-cn-shenzhen.aliyuncs.com',
+      'https://oss-cn-1.aliyuncs.com.oss-cn-2.aliyuncs.com',
+    ]
     const { context, calls } = upstream(
       combined,
-      miss,
-      ok({ ...access, endpoint: 'https://oss-cn-1.aliyuncs.com.bad.test' }),
+      ...invalidEndpoints.flatMap((endpoint) => [miss, ok({ ...access, endpoint })]),
       miss,
       ok(access),
       new Error(combined),
@@ -338,7 +453,10 @@ describe('115', () => {
       new Response(combined.slice(1)),
     )
     const uploader = upload115(context)
-    await expect(uploader.start(input)).rejects.toMatchObject({ reason: 'invalid' })
+    for (const endpoint of invalidEndpoints)
+      await expect(uploader.start(input), endpoint).rejects.toMatchObject({ reason: 'invalid' })
+    expect(calls).toHaveLength(6)
+    expect(calls.every((call) => call.url.hostname === 'proapi.115.com')).toBe(true)
     await expect(uploader.start(input)).rejects.toMatchObject({ reason: 'unavailable' })
     const { state } = await uploader.start(input)
     for (const reason of ['rejected', 'invalid']) {

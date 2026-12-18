@@ -184,7 +184,6 @@ async function createUploadDeps() {
         const updated: DownloadUploadRecord = {
           ...current,
           ...input,
-          completedParts: [],
           updatedAt: expectedUpdatedAt + 1,
         }
         uploads.set(uploadId, updated)
@@ -268,6 +267,120 @@ describe('download upload usecases', () => {
       })
     return { deps, submit, scope, getDownload, storageGateway }
   }
+
+  it('[spec: cloud-drives/instant] gives only the ticketed upload the seed and proof for the selected source', async () => {
+    const { deps, storage, storageGateway } = await createUploadDeps()
+    storage.kind = 'aliyundrive'
+    storage.credentialsEncrypted = await encryptConnectorPayload(SECRET, {
+      clientId: 'app',
+      clientSecret: 'secret',
+      refreshToken: 'refresh',
+    })
+    const rapidUploadSeed = vi.fn((access: string) => `seed-${access}`)
+    deps.storageGateways = {
+      aliyundrive: { ...storageGateway, rapidUploadSeed, listFiles: vi.fn(), locateUpload: vi.fn() },
+    }
+    const uploadTicket = await encryptConnectorPayload(SECRET, {
+      purpose: 'storage-upload-ticket',
+      storageId: storage.id,
+      accessToken: 'leased',
+      expiresAt: Date.now() + 3600000,
+    })
+    const contentHash = { sha1: 'abcdef', proof: 'bytes' }
+    const input = {
+      downloadId: claims.downloadId,
+      uploadTicket,
+      files: [{ ...movie, path: './movie.mkv', contentHash }],
+    }
+    await submitDownloadManifest(deps, SECRET, claims, input)
+    expect(rapidUploadSeed).toHaveBeenCalledWith('leased')
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ contentHash: { ...contentHash, seed: 'seed-leased' } }),
+    )
+  })
+
+  it('never assigns an unticketed hash to a different storage session', async () => {
+    const { deps, storageGateway } = await createUploadDeps()
+    await submitDownloadManifest(deps, SECRET, claims, {
+      downloadId: claims.downloadId,
+      files: [{ ...movie, contentHash: { sha1: 'untrusted', proof: 'file' } }],
+    })
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.not.objectContaining({ contentHash: expect.anything() }),
+    )
+  })
+
+  it('uses at most ten grants that came with the provider session before requesting more', async () => {
+    const { deps, storageGateway } = await createUploadDeps()
+    const initialParts = Array.from({ length: 12 }, (_, i) => ({
+      partNumber: i + 1,
+      url: `https://example.test/part/${i + 1}`,
+      method: 'PUT',
+      expiresAt: Date.now() + 600_000,
+    }))
+    const created = { providerUploadId: 'id', initialParts }
+    storageGateway.createMultipartUpload.mockResolvedValueOnce(created)
+    const { upload } = await submitOne(deps, { partSizeBytes: 4 })
+    expect(upload.parts).toEqual(initialParts.slice(0, 10))
+    expect(storageGateway.presignUploadPart).not.toHaveBeenCalled()
+  })
+
+  it('gives the node at most ten grants, even when it reopens a session with many missing parts', async () => {
+    const { deps, storageGateway } = await createUploadDeps()
+    const archive = () => submitOne(deps, { partSizeBytes: 4, uploadModes: ['sequential', 'resume_parts'] })
+    const ten = Array.from({ length: 10 }, (_, i) => i + 1)
+    const first = await archive()
+    expect(first.upload.parts?.map((p) => p.partNumber)).toEqual(ten)
+    expect((await archive()).upload.parts?.map((p) => p.partNumber)).toEqual(ten)
+    const held = [1, 3, 4, 5, 26].map((partNumber) => ({ partNumber, etag: 'etag' }))
+    const listUploadedParts = vi.fn(async () => held)
+    Object.assign(storageGateway, { uploadMode: 'sequential', listUploadedParts })
+    const partial = await archive()
+    expect(partial.upload.parts?.map((p) => p.partNumber)).toEqual([2, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+    expect(partial.upload.uploadedParts).toEqual(held.slice(0, 4))
+    listUploadedParts.mockResolvedValueOnce(Array.from({ length: 25 }, (_, i) => ({ partNumber: i + 1, etag: 'etag' })))
+    const all = await archive()
+    expect(all.upload.uploadedParts).toHaveLength(25)
+    expect(all.upload.parts).toEqual([])
+  })
+
+  it('does not restart a task canceled while a provider prepared the upload', async () => {
+    const { deps, setDownload, getDownload, storageGateway } = await createUploadDeps()
+    storageGateway.createMultipartUpload.mockImplementationOnce(async () => {
+      setDownload({ status: 'canceled' })
+      return { providerUploadId: 'prepared' }
+    })
+    await expect(submitOne(deps)).rejects.toBeInstanceOf(ResourceConflictError)
+    expect(getDownload().status).toBe('canceled')
+    const [upload] = await deps.downloadUploadsRepo!.listByDownload(claims.downloadId)
+    await expect(completeDownloadUpload(deps, SECRET, claims, claims.downloadId, upload.id, [])).rejects.toThrow(
+      'The download has ended.',
+    )
+    expect(storageGateway.completeMultipartUpload).not.toHaveBeenCalled()
+  })
+
+  it('restarts an ordered storage without a part listing and preserves the empty initial state', async () => {
+    const { deps, storageGateway } = await createUploadDeps()
+    Object.assign(storageGateway, { uploadMode: 'sequential' })
+    const submit = () => submitOne(deps, { uploadModes: ['sequential', 'resume_parts'] })
+    const first = await submit()
+    const again = await submit()
+    expect(storageGateway.abortMultipartUpload).toHaveBeenCalledOnce()
+    expect(again.upload.id).toBe(first.upload.id)
+    expect((await deps.downloadUploadsRepo!.get(claims.downloadId, first.upload.id))?.completedParts).toEqual([])
+  })
+
+  it('rejects paths that would map two different sets of digests to one manifest entry', async () => {
+    const { deps, storageGateway } = await createUploadDeps()
+    const original = { ...movie, digests: { md5: 'a' } }
+    const duplicate = { ...movie, path: './movie.mkv', digests: { md5: 'b' } }
+    await expect(
+      submitDownloadManifest(deps, SECRET, claims, { downloadId: claims.downloadId, files: [original, duplicate] }),
+    ).rejects.toThrow('Duplicate file in upload manifest.')
+    expect(storageGateway.createMultipartUpload).not.toHaveBeenCalled()
+  })
 
   it('[spec: cloud-drives/instant] forwards the exact evidence and bounds a 115 proof to this film', async () => {
     const challenge = new DriveProofRequired('range', 0, 99)
@@ -358,6 +471,32 @@ describe('download upload usecases', () => {
       'not received',
     )
     expect(storageGateway.completeMultipartUpload).not.toHaveBeenCalled()
+  })
+
+  it('[spec: cloud-drives/uploads] revokes the old node when the task or destination changes', async () => {
+    const { deps, setDownload } = await createUploadDeps()
+    const { upload } = await submitOne(deps)
+    const renew = () => createDownloadUploadPartGrants(deps, SECRET, claims, claims.downloadId, upload.id, [1])
+    for (const assignment of [
+      { storageId: 'other', downloaderId: claims.downloaderId },
+      { storageId: claims.storageId, downloaderId: 'other' },
+    ]) {
+      setDownload(assignment)
+      await expect(renew()).rejects.toBeInstanceOf(UploadTokenScopeMismatchError)
+      await expect(submitOne(deps)).rejects.toBeInstanceOf(UploadTokenScopeMismatchError)
+      await expect(openDownloadUploadChallenge(deps, SECRET, claims, claims.downloadId)).rejects.toBeInstanceOf(
+        UploadTokenScopeMismatchError,
+      )
+    }
+    setDownload({ downloaderId: claims.downloaderId, status: 'canceled' })
+    await expect(renew()).rejects.toThrow('The download or upload session has ended.')
+    setDownload({ status: 'running' })
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(upload.expiresAt)
+    try {
+      await expect(renew()).rejects.toThrow('The download or upload session has ended.')
+    } finally {
+      clock.mockRestore()
+    }
   })
 
   it('enforces upload token scope and completes multipart upload lifecycle', async () => {
@@ -969,8 +1108,9 @@ describe('download upload usecases', () => {
     expect(storageGateway.createMultipartUpload).toHaveBeenCalledTimes(1)
   })
 
-  it('names a season pack result by its first episode whatever order its files finish', async () => {
-    const { deps, setDownload, getDownload } = await createUploadDeps()
+  async function seasonDownload() {
+    const fixture = await createUploadDeps()
+    const { deps, setDownload, getDownload } = fixture
     Object.assign(deps, {
       mediaSourcesRepo: { findEnabled: async () => null },
       metadataCloud: { baseUrl: () => 'https://tmdb.example.test', providers: async () => ['tmdb'] },
@@ -979,7 +1119,32 @@ describe('download upload usecases', () => {
       },
     })
     setDownload({ resourceKey: 'tmdb:tv:95396', spec: { ...getDownload().spec, title: 'Severance S01 1080p' } })
+    return fixture
+  }
 
+  it('[spec: cloud-drives/instant] keeps uploading a season after one instant hit and resumes only the missing episode', async () => {
+    const { deps, storageGateway, getDownload } = await seasonDownload()
+    const hit = { providerUploadId: 'first', instant: true, resultEtag: '"hit"' }
+    storageGateway.createMultipartUpload.mockResolvedValueOnce(hit)
+    const episodes = () => manifest(deps, 'Severance.S01E01.mkv', 'Severance.S01E02.mkv')
+    const [first, second] = await episodes()
+    expect(first.upload.status).toBe('completed')
+    expect(second.upload.status).toBe('open')
+    expect(getDownload()).toMatchObject({ status: 'running', stage: 'uploading', totalBytes: 200 })
+    storageGateway.presignUploadPart.mockClear()
+    const [finished, pending] = await episodes()
+    expect(finished.upload).toMatchObject({ id: first.upload.id, status: 'completed', parts: [] })
+    expect(pending.upload.id).toBe(second.upload.id)
+    expect(storageGateway.presignUploadPart).toHaveBeenCalledOnce()
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledTimes(2)
+    await completeDownloadUpload(deps, SECRET, claims, claims.downloadId, second.upload.id, [
+      { partNumber: 1, etag: '"ok"' },
+    ])
+    expect(getDownload().status).toBe('completed')
+  })
+
+  it('names a season pack result by its first episode whatever order its files finish', async () => {
+    const { deps, getDownload } = await seasonDownload()
     const entries = await manifest(deps, 'Severance.S01E01.mkv', 'Severance.S01E02.mkv')
     expect(entries.map((entry) => entry.upload.objectKey)).toEqual([
       'media/Series/Severance (2022) [tmdbid-95396]/Season 01/Severance (2022) - S01E01.mkv',

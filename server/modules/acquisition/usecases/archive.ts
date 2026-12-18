@@ -1,3 +1,4 @@
+import type { DriveHashes } from '@server/modules/storage'
 import { resolveStorageDirectories } from '@shared/download-metadata'
 import { normalizeTitle } from '@shared/media-names'
 import type { LeftOutFile, LeftOutReason } from '@shared/types/acquisition'
@@ -16,6 +17,8 @@ export interface DownloadedFile {
   path: string
   sizeBytes: number
   fileIdx: number | null
+  contentHash?: { sha1: string; proof: string }
+  digests?: DriveHashes
   tags?: FileTags
   durationMs?: number
 }
@@ -175,7 +178,7 @@ function resolvedContentTypeOf(
   return resolvedFormat.contentType
 }
 
-function normalizePath(path: string): string | null {
+export function normalizePath(path: string): string | null {
   const segments = path.replaceAll('\\', '/').split('/')
   if (segments.some((part) => part === '..')) return null
   const kept = segments.filter((part) => part && part !== '.')

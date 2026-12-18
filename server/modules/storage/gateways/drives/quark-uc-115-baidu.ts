@@ -9,7 +9,7 @@ export const sha1 = z.string().regex(/^[a-f\d]{40}$/)
 export const cookie = z
   .string()
   .trim()
-  .regex(/^[^\s;=]+=[\x20-\x7e]+$/)
+  .regex(/^[!#$%&'*+.^_`|~a-zA-Z0-9-]+=[\x20-\x7e]+$/)
 
 export function checked<T>(schema: z.ZodType<T>, input: unknown, reason: DriveError['reason'] = 'invalid'): T {
   const result = schema.safeParse(input)

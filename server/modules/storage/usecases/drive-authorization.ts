@@ -48,7 +48,8 @@ export async function checkDriveSignIn(deps: StorageDeps, secret: string, scan: 
 }
 
 export async function driveApproval(secret: string, kind: DeviceDriveKind, input: StorageCredentialsInput) {
-  const approval = await unsealTransaction<Approval>(secret, input.authorization ?? '', 'drive-approval')
+  const approval =
+    input.authorization && (await unsealTransaction<Approval>(secret, input.authorization, 'drive-approval'))
   if (!approval || approval.client.kind !== kind || !isFresh(approval.expiresAt))
     throw new ResourceConflictError('Authorize this drive again before saving.')
   const { clientId, clientSecret } = approval.client

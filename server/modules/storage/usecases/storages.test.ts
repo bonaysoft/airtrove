@@ -1,4 +1,4 @@
-import { StaleWriteError } from '@server/kernel/errors'
+import { ResourceConflictError, StaleWriteError } from '@server/kernel/errors'
 import { decryptConnectorPayload, encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
 import { createMemoryLeases } from '@server/modules/platform/testing'
 import type { Deps } from '@server/modules/views/usecases/deps'
@@ -930,7 +930,7 @@ describe('drive accounts', () => {
       kind: 'quark' as const,
       name: 'Library',
       endpoint: 'https://other.test',
-      credentials: { driveSession: '  sid=private  ' },
+      credentials: { driveSession: '  sid=private  ', clientId: 'wrong-provider', refreshToken: 'ignored' },
     }
     for (const driveSession of ['', 'bad\nheader'])
       await expect(createStorage(deps, SECRET, { ...input, credentials: { driveSession } })).rejects.toThrow('Sign in')
@@ -957,10 +957,139 @@ describe('drive accounts', () => {
       kind: 'aliyundrive',
       credentials: { authorization, driveSession: 'old' },
     })
-    await updateStorage(deps, SECRET, created.id, created.updatedAt, { credentials: { driveSession: 'renewed' } })
+    await updateStorage(deps, SECRET, created.id, created.updatedAt, {
+      credentials: { authorization: '  ', driveSession: 'renewed' },
+    })
     expect((await resolveStorageConfig(deps, SECRET, created.id)).config.credentials).toMatchObject({
       refreshToken: 'alipan-refresh-1',
       driveSession: 'renewed',
     })
   })
+})
+
+it('[spec: cloud-drives/device] expires the scan at its deadline and limits the time to redeem approval', async () => {
+  const { deps } = createInMemoryDeps()
+  const client = { kind: '115' as const, clientId: 'app' }
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  const check = vi.fn(async () => ({ accessToken: 'access', refreshToken: 'secret', expiresAt: now + 3600_000 }))
+  const authorized = {
+    ...deps,
+    driveDeviceAuth: {
+      start: async () => ({ interval: 2, expiresIn: 180, state: { deviceCode: 'code' } }),
+      check,
+      refresh: vi.fn(),
+    },
+  }
+  try {
+    const scan = await beginDriveSignIn(authorized, SECRET, client)
+    expect(scan.expiresAt).toBe(now + 180_000)
+    const result = await checkDriveSignIn(authorized, SECRET, scan.scan)
+    const draft = await driveApproval(SECRET, client.kind, { authorization: result.authorization })
+    expect(draft.credentials).toMatchObject({ clientId: 'app', refreshToken: 'secret' })
+    clock.mockReturnValue(scan.expiresAt)
+    await expect(checkDriveSignIn(authorized, SECRET, scan.scan)).rejects.toThrow('expired')
+    expect(check).toHaveBeenCalledTimes(1)
+    clock.mockReturnValue(now + 600_000)
+    await expect(driveApproval(SECRET, client.kind, { authorization: result.authorization })).rejects.toThrow(
+      'Authorize',
+    )
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('rejects a removed account or a partial grant during a session rotation', async () => {
+  const { deps, store } = createInMemoryDeps()
+  const bound = { ...deps, leases: createMemoryLeases() }
+  const session = driveSession(bound, SECRET, 'unknown', '115', {})
+  await expect(session.accessToken()).rejects.toBeInstanceOf(ResourceConflictError)
+  await expect(session.accessToken()).rejects.toThrow('The 115 storage no longer exists.')
+  const created = await createStorage(deps, SECRET, {
+    kind: '115',
+    name: 'video',
+    credentials: { driveSession: 'token' },
+  })
+  const raw = driveSession(bound, SECRET, created.id, '115', {})
+  for (const credentials of [{ clientId: 'app' }, { refreshToken: 'grant' }]) {
+    store.get(created.id)!.credentialsEncrypted = await encryptConnectorPayload(SECRET, credentials)
+    await expect(raw.accessToken()).rejects.toThrow('Sign in to the drive again.')
+  }
+})
+
+it('probes and stores the same fixed drive endpoint for a token and permits an ordinary rename', async () => {
+  const { deps, probe } = createInMemoryDeps()
+  const adapter = { ...deps, storageGateways: { ...deps.storageGateways, '115': deps.storageGateways!.s3! } }
+  const draft = { kind: '115' as const, name: 'Movie', credentials: { driveSession: 'authorized' } }
+  await testStorageConnection(adapter, SECRET, draft)
+  expect(probe).toHaveBeenCalledWith(
+    expect.objectContaining({ credentials: draft.credentials, endpoint: 'https://115.com' }),
+  )
+  const saved = await createStorage(adapter, SECRET, draft)
+  const renamed = await updateStorage(adapter, SECRET, saved.id, saved.updatedAt, { name: 'Films' })
+  expect(renamed).toMatchObject({ name: 'Films', endpoint: 'https://115.com' })
+  expect((await resolveStorageConfig(adapter, SECRET, saved.id)).config.credentials).toEqual(draft.credentials)
+  await expect(
+    createStorage(adapter, SECRET, { ...draft, credentials: { driveSession: 'bad\nheader' } }),
+  ).rejects.toMatchObject({ field: 'credentials.driveSession' })
+})
+
+it('normalizes compatible endpoints and clears only optional credential fields', async () => {
+  const { deps, probe } = createInMemoryDeps()
+  const draft = {
+    kind: 's3' as const,
+    name: 'Films',
+    credentials: { accessKeyId: 'id', secretAccessKey: 'secret', sessionToken: 'temp' },
+  }
+  await testStorageConnection(deps, SECRET, draft)
+  expect(probe).toHaveBeenCalledWith(expect.objectContaining({ endpoint: '' }))
+  const saved = await createStorage(deps, SECRET, { ...draft, endpoint: '  https://store.test///  ' })
+  expect(saved.endpoint).toBe('https://store.test')
+  const updated = await updateStorage(deps, SECRET, saved.id, saved.updatedAt, {
+    endpoint: '  https://files.test///  ',
+    credentials: { accessKeyId: '', sessionToken: '' },
+  })
+  expect(updated?.endpoint).toBe('https://files.test')
+  expect((await resolveStorageConfig(deps, SECRET, saved.id)).config.credentials).toEqual({
+    accessKeyId: 'id',
+    secretAccessKey: 'secret',
+  })
+  const drive = await createStorage(deps, SECRET, {
+    kind: 'onedrive',
+    name: 'video',
+    credentials: {
+      clientId: 'client',
+      refreshToken: 'token',
+      clientSecret: 'secret',
+      tenantId: 'tenant',
+      tokenEndpoint: 'https://token.test',
+    },
+  })
+  await updateStorage(deps, SECRET, drive.id, drive.updatedAt, {
+    credentials: { clientId: ' ', clientSecret: '', tenantId: '', tokenEndpoint: '' },
+  })
+  expect((await resolveStorageConfig(deps, SECRET, drive.id)).config.credentials).toEqual({
+    clientId: 'client',
+    refreshToken: 'token',
+  })
+})
+
+it('can remove a web session without revoking Aliyun upload authorization', async () => {
+  const { deps } = createInMemoryDeps()
+  const credentials = { authorization: await authorizeAliyunDrive(deps), driveSession: 'web' }
+  const drive = await createStorage(deps, SECRET, { name: 'Films', kind: 'aliyundrive', credentials })
+  await updateStorage(deps, SECRET, drive.id, drive.updatedAt, { credentials: { driveSession: ' ' } })
+  const config = (await resolveStorageConfig(deps, SECRET, drive.id)).config
+  expect(config.credentials.driveSession).toBeUndefined()
+  expect(config.credentials.refreshToken).toBe('alipan-refresh-1')
+})
+
+it('keeps an unrelated OAuth client out of a session-based drive', async () => {
+  const { deps } = createInMemoryDeps()
+  const drive = await createStorage(deps, SECRET, {
+    name: 'one',
+    kind: 'uc',
+    credentials: { driveSession: 'cookie', clientId: 'client', refreshToken: 'refresh' },
+  })
+  expect((await resolveStorageConfig(deps, SECRET, drive.id)).config.credentials).toEqual({ driveSession: 'cookie' })
 })

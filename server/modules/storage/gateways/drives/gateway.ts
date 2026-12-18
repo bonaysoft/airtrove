@@ -2,7 +2,7 @@ import type { SessionDriveKind } from '@shared/types/storage'
 import { z } from 'zod'
 import type { DigestRequest, DriveHashes, PresignUploadPartInput, StorageConfig, StorageGateway } from '../../ports'
 import { joinPath, trimPath, walkFolders } from '../folder-walk'
-import { DriveError, type DriveFactory } from './client'
+import { type DriveClient, DriveError, type DriveFactory } from './client'
 import { openDriveShare } from './share'
 import {
   checkPage,
@@ -62,19 +62,32 @@ async function open(config: StorageConfig, input: { objectKey: string; providerU
 }
 
 function checkDigests(digests: DigestRequest, hashes: DriveHashes | undefined, totalBytes: number) {
-  if (!hashes || digests.algorithms.some((key) => !hashes[key])) throw new DriveError('invalid')
+  if (!hashes) throw new DriveError('invalid')
   if (
     digests.partSizeBytes &&
     (hashes.partSizeBytes !== digests.partSizeBytes ||
       hashes.partMd5?.length !== Math.ceil(totalBytes / digests.partSizeBytes))
   )
     throw new DriveError('invalid')
+  if (digests.algorithms.some((key) => !hashes[key])) throw new DriveError('invalid')
   return hashes
 }
 
 function checkUrl(value: string) {
   const url = new URL(value)
   if (url.protocol !== 'https:' || url.username || url.password) throw new DriveError('invalid')
+}
+
+async function confirmedFile(api: DriveClient, parent: string, name: string, size: number) {
+  for (const delay of [250, 750, 1500]) {
+    try {
+      return await listedFile(api, parent, name, size)
+    } catch (error) {
+      if (!(error instanceof DriveError) || error.reason !== 'pending') throw error
+      await new Promise((resolve) => setTimeout(resolve, delay))
+    }
+  }
+  return listedFile(api, parent, name, size)
 }
 
 type Batch = Omit<PresignUploadPartInput, 'partNumber'> & { partNumbers: number[] }
@@ -93,13 +106,22 @@ export function createDriveGateway(
       const ref = await open(config, input)
       const transfer = writer(config)
       if (!transfer.grants || kind === 'baidu') throw new DriveError('invalid')
-      const parts = await transfer.grants(ref.state, input.partNumbers)
+      const requested = new Set(input.partNumbers)
       if (
-        parts.length !== input.partNumbers.length ||
-        input.partNumbers.some((part) => !parts.some((grant) => grant.partNumber === part))
+        input.totalBytes !== ref.totalBytes ||
+        input.partSizeBytes !== ref.partSizeBytes ||
+        requested.size !== input.partNumbers.length ||
+        input.partNumbers.some(
+          (n) => !Number.isSafeInteger(n) || n < 1 || n > Math.ceil(ref.totalBytes / ref.partSizeBytes),
+        )
       )
         throw new DriveError('invalid')
-      for (const part of parts) checkUrl(part.url)
+      const parts = await transfer.grants(ref.state, input.partNumbers)
+      for (const part of parts) {
+        if (!requested.delete(part.partNumber)) throw new DriveError('invalid')
+        checkUrl(part.url)
+      }
+      if (requested.size) throw new DriveError('invalid')
       return parts
     })
   return {
@@ -159,7 +181,6 @@ export function createDriveGateway(
         const api = drive(config)
         const { name, parent } = splitKey(input.objectKey)
         const parentId = await folderId(api, parent, true)
-        if (parentId === null) throw new DriveError('invalid')
         if (named(await entries(api, parentId), name)) throw new DriveError('conflict')
         const partSize =
           digests.partSizeBytes ?? Math.max(input.partSizeBytes, Math.ceil(input.totalBytes / 10000), 1024 * 1024)
@@ -172,7 +193,7 @@ export function createDriveGateway(
           hashes,
         })
         if (started.instant) {
-          const file = await listedFile(api, parentId, name, input.totalBytes)
+          const file = await confirmedFile(api, parentId, name, input.totalBytes)
           return { providerUploadId: file.id, instant: true, resultEtag: started.resultEtag ?? file.revision ?? null }
         }
         const partSizeBytes = started.partSizeBytes ?? partSize
@@ -212,7 +233,7 @@ export function createDriveGateway(
         )
           throw new DriveError('invalid')
         const etag = await writer(config).complete(ref.state, parts)
-        const file = await listedFile(drive(config), ref.parentId, ref.name, ref.totalBytes)
+        const file = await confirmedFile(drive(config), ref.parentId, ref.name, ref.totalBytes)
         return { etag: etag ?? file.revision ?? null }
       }),
     abortMultipartUpload: (config, input) =>

@@ -65,7 +65,8 @@ export function quarkApi(context: DriveContext, kind: QuarkOrUC) {
     if ([401, 403].includes(result.status) || [31001, 31004].includes(result.code))
       throw new DriveError('authorization')
     if (result.status !== 200 || result.code !== 0 || result.need_captcha) throw new DriveError(reason)
-    const cookies = response.headers.get('set-cookie') ?? ''
+    const cookies = response.headers.get('set-cookie')
+    if (!cookies) return payload
     for (const [, key, value] of cookies.matchAll(/(?:^|,\s*)(__puus|__pus)=([^;,\s]+)/g)) {
       session = [...session.split(/;\s*/).filter((pair) => !pair.startsWith(`${key}=`)), `${key}=${value}`].join('; ')
     }

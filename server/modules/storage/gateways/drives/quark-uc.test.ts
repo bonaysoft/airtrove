@@ -1,9 +1,9 @@
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { upstream } from '@server/test-support/quark-uc-115-baidu-upstream'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DriveError } from './client'
 import { quarkDrive, ucDrive } from './quark-uc'
-import { upstream } from './quark-uc-115-baidu.fixture'
 import { quarkUpload, ucUpload } from './quark-uc-upload'
 
 const credential = '__uid=private; __puus=old'
@@ -16,7 +16,7 @@ const shared = { ...file, share_fid_token: 'movie-token' }
 const sources = ok({ list: [shared] }, { _total: 1 })
 const token = ok({ stoken: 'ticket+/=', expired_at: 0 })
 const accepted = ok({ task_id: 'task' })
-const hashes = { md5: 'a'.repeat(32), sha1: 'b'.repeat(40) }
+const hashes = { md5: 'a'.repeat(32), sha1: 'b2'.repeat(20) }
 const input = {
   totalBytes: 4194311,
   name: 'Film.mkv',
@@ -41,9 +41,35 @@ const prepare = (domain: string) =>
 const miss = ok({ finish: false })
 const signed = ok({ auth_key: 'OSS key:signature=' })
 const parts = [
-  { partNumber: 2, etag: 'D'.repeat(32) },
-  { partNumber: 1, etag: `"${'b'.repeat(32)}"` },
+  { partNumber: 2, etag: 'D1'.repeat(16) },
+  { partNumber: 1, etag: `"${'b2'.repeat(16)}"` },
 ]
+
+afterEach(() => vi.useRealTimers())
+
+it('[spec: cloud-drives/uploads] preserves the result of aborting an unused OSS upload even if disposing of the reply fails', async () => {
+  const cancel = vi.fn(async () => {
+    throw new Error(credential)
+  })
+  const { context, calls } = upstream(
+    credential,
+    prepare('quark.cn'),
+    miss,
+    signed,
+    new Response(null, { status: 403 }),
+    signed,
+    new Response(new ReadableStream({ cancel })),
+  )
+  const uploader = quarkUpload(context)
+  const { state } = await uploader.start(input)
+  await expect(uploader.abort!(state)).rejects.toMatchObject({ reason: 'authorization' })
+  await expect(uploader.abort!(state)).resolves.toBeUndefined()
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(calls.filter((call) => call.method === 'DELETE').map((call) => call.url.href)).toEqual([
+    'https://ul-zb.pds.quark.cn/object/key?uploadId=up-1',
+    'https://ul-zb.pds.quark.cn/object/key?uploadId=up-1',
+  ])
+})
 
 describe.each([
   {
@@ -106,6 +132,9 @@ describe.each([
       expect(call.url.origin).toBe(api)
       expect(call.redirect).toBe('manual')
       expect(call.headers.get('origin')).toBe(origin)
+      expect(call.headers.get('Content-Type')).toBe('application/json')
+      expect(call.headers.get('Accept')).toBe('application/json')
+      expect(call.headers.get('User-Agent')).toContain('Mozilla/5.0')
       expect(call.headers.get('cookie')).toContain('__uid=private')
       expect(call.url.searchParams.get('pr')).toBe(pr)
       expect(call.url.searchParams.get('fr')).toBe('pc')
@@ -115,6 +144,8 @@ describe.each([
       _page: '2',
       _size: '100',
       _fetch_total: '1',
+      _sort: 'file_type:asc,file_name:asc',
+      fetch_all_file: '1',
     })
     expect(JSON.parse(calls[2].body)).toEqual({
       pdir_fid: 'shows',
@@ -146,7 +177,9 @@ describe.each([
     await expect(share.save('other', [items[0]], 'dest')).rejects.toMatchObject({ reason: 'share' })
     await expect(share.save('shows', [], 'dest')).rejects.toMatchObject({ reason: 'share' })
     await expect(share.save('0', [directory], 'dest')).rejects.toMatchObject({ reason: 'share' })
-    await share.save(directory.id, [items[0]], 'dest')
+    vi.useFakeTimers()
+    const saved = share.save(directory.id, [items[0]], 'dest').catch((error: unknown) => error)
+    await vi.runAllTimersAsync()
     expect(calls.map((c) => c.url.pathname)).toEqual(
       [
         'share/sharepage/token',
@@ -157,6 +190,7 @@ describe.each([
         'task',
       ].map((path) => `/1/clouddrive/${path}`),
     )
+    expect(await saved).toBeUndefined()
     expect(JSON.parse(calls[0].body)).toEqual({
       pwd_id: 'code',
       passcode: 'pin',
@@ -166,6 +200,7 @@ describe.each([
       pwd_id: 'code',
       stoken: 'ticket+/=',
       ver: '2',
+      _fetch_share: '1',
       pdir_fid: 'shows',
     })
     expect(JSON.parse(calls[3].body)).toEqual({
@@ -182,10 +217,33 @@ describe.each([
     expect(Object.fromEntries(calls[5].url.searchParams)).toMatchObject({ task_id: 'task', retry_index: '1' })
   })
 
+  it('[spec: cloud-drives/providers] rotates both session cookies, leaves unrelated cookies alone and ignores spacing', async () => {
+    const { context, calls } = upstream(
+      '  __uid=private;__puus=old;  __pus=stale  ',
+      Response.json(ok({ list: [] }, { _total: 0 }), {
+        headers: { 'Set-Cookie': 'other=value; Path=/,   __puus=first; Secure,__pus=second; Path=/' },
+      }),
+      ok({ list: [] }, { _total: 0 }),
+    )
+    const client = drive(context)
+    await client.list('0', null)
+    await client.list('0', null)
+    expect(calls[1].headers.get('cookie')).toBe('__uid=private; __puus=first; __pus=second')
+  })
+
+  it('[spec: cloud-drives/providers] rejects malformed session names before making any request', () => {
+    const { context, calls } = upstream('bad\u0000name=value')
+    expect(() => drive(context)).toThrow(expect.objectContaining({ reason: 'authorization' }))
+    expect(calls).toHaveLength(0)
+  })
+
   it('[spec: cloud-drives/providers] rejects expired authorization, malformed listings, provider errors and challenges without leaking them', async () => {
     const { context } = upstream(
       credential,
       { ...rejected, code: 31001 },
+      { ...ok({ list: [] }, { _total: 0 }), status: 403 },
+      { ...ok({ list: [] }, { _total: 0 }), status: 400 },
+      { ...ok({ list: [] }, { _total: 0 }), code: 41001 },
       rejected,
       ok({ list: [{ ...file, dir: true }] }, { _total: 1 }),
       ok({ list: [] }, { _total: 1 }),
@@ -197,6 +255,9 @@ describe.each([
     const client = drive(context)
     for (const reason of [
       'authorization',
+      'authorization',
+      'rejected',
+      'rejected',
       'rejected',
       'invalid',
       'invalid',
@@ -212,6 +273,9 @@ describe.each([
       expect(result.cause).toBeUndefined()
     }
     expect(() => drive({ ...context, credential: 'uid=ok\r\nInjected: header' })).toThrow(DriveError)
+    expect(() => drive({ ...context, credential: 'invalid' })).toThrow(
+      expect.objectContaining({ reason: 'authorization' }),
+    )
     await expect(client.list('0', '0')).rejects.toMatchObject({ reason: 'invalid' })
   })
 
@@ -225,6 +289,82 @@ describe.each([
     ]
     const { context } = upstream(credential, ...urls.map((download_url) => ok([{ download_url }])))
     for (const _url of urls) await expect(drive(context).download(film)).rejects.toMatchObject({ reason: 'invalid' })
+  })
+
+  it('[spec: cloud-drives/providers] checks expiry at the exact cutoff and accepts only valid, readable share pages', async () => {
+    const now = Date.UTC(2030, 0, 1)
+    vi.useFakeTimers({ now })
+    const { context, calls } = upstream(
+      credential,
+      ok({ stoken: 'gone', expired_at: now }),
+      ok({ stoken: 'active', expired_at: now + 1 }),
+      rejected,
+      ok({ list: [shared], share: { status: 0 } }, { _total: 1 }),
+      ok({ list: [file] }, { _total: 1 }),
+      ok({ list: [] }, { _total: 0 }),
+      ok({ list: [] }, { _page: 2, _size: 5, _total: 5 }),
+      sources,
+      accepted,
+      rejected,
+    )
+    const client = drive(context)
+    await expect(client.openShare({ code: 'code' })).rejects.toMatchObject({ reason: 'share' })
+    const share = await client.openShare({ code: 'code' })
+    expect(JSON.parse(calls[1].body).passcode).toBe('')
+    for (let n = 0; n < 3; n++) await expect(share.list('0', null)).rejects.toMatchObject({ reason: 'share' })
+    expect(await share.list('child', null)).toEqual({ items: [], next: null })
+    expect(await share.list('0', '2')).toEqual({ items: [], next: null })
+    const { items } = await share.list('0', null)
+    await expect(
+      share.save('0', [{ ...items[0], extra: { code: 'other', parentId: '0', token: 'other' } }], 'dest'),
+    ).rejects.toMatchObject({ reason: 'share' })
+    expect(calls).toHaveLength(8)
+    await expect(share.save('0', items, 'dest')).rejects.toMatchObject({ reason: 'share' })
+    expect(calls.at(-1)?.url.pathname).toBe('/1/clouddrive/task')
+  })
+
+  it('[spec: cloud-drives/providers] honors the reported page size and rejects zero or stale page metadata', async () => {
+    const { context } = upstream(
+      credential,
+      ok({ list: [file] }, { _total: 1, _size: 0 }),
+      ok({ list: [file] }, { _total: 1, _page: 2 }),
+      ok({ list: [{ ...file, fid: '../movie' }] }, { _total: 1 }),
+      ok({ list: [{ ...file, fid: 'movie/..' }] }, { _total: 1 }),
+      ok({ list: [file, folder] }, { _total: 2, _size: 2 }),
+    )
+    const client = drive(context)
+    await expect(client.list('0', null)).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(client.list('0', null)).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(client.list('0', null)).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(client.list('0', null)).rejects.toMatchObject({ reason: 'invalid' })
+    expect((await client.list('0', null)).next).toBeNull()
+  })
+
+  it('[spec: cloud-drives/providers] polls at the default and capped intervals and stops immediately on the last pending reply', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2030, 0, 1) })
+    const { context, calls } = upstream(
+      credential,
+      token,
+      sources,
+      accepted,
+      { status: 200, code: 0, data: { status: 0 } },
+      ok({ status: 1 }, { tq_gap: 5000 }),
+      ok({ status: 1 }, { tq_gap: 250 }),
+    )
+    const share = await drive(context).openShare({ code: 'code' })
+    const { items } = await share.list('0', null)
+    const start = Date.now()
+    const result = expect(share.save('0', items, 'dest')).rejects.toMatchObject({ reason: 'pending' })
+    await vi.advanceTimersByTimeAsync(499)
+    expect(calls).toHaveLength(4)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(calls).toHaveLength(5)
+    await vi.advanceTimersByTimeAsync(1499)
+    expect(calls).toHaveLength(5)
+    await vi.runAllTimersAsync()
+    await result
+    expect(Date.now() - start).toBe(2000)
+    expect(calls.slice(3).map((c) => c.url.searchParams.get('retry_index'))).toEqual(['0', '1', '2'])
   })
 
   it('[spec: cloud-drives/providers] never treats refused, expired or unfinished transfers as a saved file', async () => {
@@ -252,9 +392,13 @@ describe.each([
     await expect(share.list('0', null)).rejects.toMatchObject({ reason: 'share' })
     await expect(share.list('0', null)).rejects.toMatchObject({ reason: 'share' })
     const { items } = await share.list('0', null)
-    for (const reason of ['share', 'share', 'pending'])
+    for (const reason of ['share', 'share'])
       await expect(share.save('0', items, 'dest')).rejects.toMatchObject({ reason })
+    vi.useFakeTimers()
+    const unfinished = share.save('0', items, 'dest').catch((error: unknown) => error)
+    await vi.runAllTimersAsync()
     expect(calls).toHaveLength(13)
+    expect(await unfinished).toMatchObject({ reason: 'pending' })
   })
 
   it('[spec: cloud-drives/instant] skips parts only on a confirmed hash hit', async () => {
@@ -270,6 +414,7 @@ describe.each([
       file_name: 'Film.mkv',
       size: input.totalBytes,
       format_type: 'application/octet-stream',
+      dir_name: '',
       ccp_hash_update: true,
     })
     expect(JSON.parse(calls[1].body)).toEqual({ task_id: 'task', ...hashes })
@@ -291,6 +436,7 @@ describe.each([
     expect(session.partSizeBytes).toBe(4194304)
     expect(session.instant).toBeUndefined()
     const state = JSON.parse(JSON.stringify(session.state))
+    vi.useFakeTimers({ now: Date.UTC(2030, 0, 1) })
     const grants = await uploader.grants!(state, [2, 1])
     expect(grants.map((g) => g.partNumber)).toEqual([2, 1])
     expect(JSON.stringify(grants)).not.toContain('private')
@@ -299,6 +445,8 @@ describe.each([
       expect(grant.url).toBe(`https://ul-zb.pds.${domain}/object/key?${query}`)
       expect(grant.method).toBe('PUT')
       expect(grant.expiresAt).toBeGreaterThan(Date.now())
+      expect(grant.expiresAt).toBe(Date.now() + 720_000)
+      expect(calls[index + 2].url.pathname).toBe('/1/clouddrive/file/upload/auth')
       const date = grant.headers?.['x-oss-date']
       expect(grant.headers).toEqual({
         Authorization: 'OSS key:signature=',
@@ -351,9 +499,73 @@ describe.each([
     )
     const uploader = upload(context)
     await expect(uploader.start({ ...input, hashes: {} })).rejects.toMatchObject({ reason: 'invalid' })
+    for (const key of ['md5', 'sha1'] as const) {
+      for (const bad of [`!${hashes[key]}`, `${hashes[key]}!`]) {
+        await expect(uploader.start({ ...input, hashes: { ...hashes, [key]: bad } })).rejects.toMatchObject({
+          reason: 'invalid',
+        })
+      }
+    }
+    expect(calls).toHaveLength(0)
     for (const reason of ['rejected', 'invalid', 'invalid'])
       await expect(uploader.start(input)).rejects.toMatchObject({ reason })
     expect(calls).toHaveLength(6)
+  })
+
+  it('[spec: cloud-drives/uploads] accepts nested objects on regional OSS endpoints but rejects ambiguous targets and incomplete callbacks', async () => {
+    const pre = prepare(domain)
+    const targets = [
+      { upload_id: '&upload' },
+      { upload_id: 'upload&x' },
+      { obj_key: '/object/key' },
+      { obj_key: 'object/key?' },
+      { bucket: 'other.ul-zb' },
+      { bucket: 'ul-zb.other' },
+      { upload_url: `https://bad.test/https://pds.${domain}` },
+      { callback: { callbackBody: 'missing URL' } },
+    ]
+    const prepared = (target: object) => ({ ...pre, data: { ...(pre.data as object), ...target } })
+    const { context, calls } = upstream(
+      credential,
+      ...targets.flatMap((target) => [prepared(target), miss]),
+      prepared({ upload_url: 'https://oss-cn-shenzhen.aliyuncs.com/', obj_key: 'nested/object/key.part' }),
+      miss,
+      signed,
+    )
+    const uploader = upload(context)
+    for (const _target of targets) await expect(uploader.start(input)).rejects.toMatchObject({ reason: 'invalid' })
+    const { state } = await uploader.start(input)
+    const [grant] = await uploader.grants!(state, [1])
+    expect(grant.url).toBe(
+      'https://ul-zb.oss-cn-shenzhen.aliyuncs.com/nested/object/key.part?partNumber=1&uploadId=up-1',
+    )
+    expect(calls.filter((c) => c.url.pathname.endsWith('/upload/auth'))).toHaveLength(1)
+  })
+
+  it('[spec: cloud-drives/uploads] refuses path normalization, malformed OSS signatures and partially quoted digests before submitting parts', async () => {
+    const { context, calls } = upstream(
+      credential,
+      prepare(domain),
+      miss,
+      ok({ auth_key: 'prefix OSS key:signature=' }),
+      ok({ auth_key: 'OSS key:signature= suffix' }),
+    )
+    const uploader = upload(context)
+    const { state } = await uploader.start(input)
+    for (const obj_key of ['object/./key', 'object/../key']) {
+      await expect(uploader.grants!({ ...(state as object), obj_key }, [1])).rejects.toMatchObject({
+        reason: 'invalid',
+      })
+    }
+    for (const etag of [`x${parts[0].etag}`, `${parts[1].etag}x`]) {
+      await expect(uploader.complete(state, [{ partNumber: 1, etag }, parts[0]])).rejects.toMatchObject({
+        reason: 'invalid',
+      })
+    }
+    expect(calls).toHaveLength(2)
+    await expect(uploader.grants!(state, [1])).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(uploader.grants!(state, [2])).rejects.toMatchObject({ reason: 'invalid' })
+    expect(calls).toHaveLength(4)
   })
 
   it('[spec: cloud-drives/uploads] requires a successful OSS callback and refuses a pending finish', async () => {
@@ -366,12 +578,16 @@ describe.each([
       signed,
       new Response('{}'),
       ok({ finish: false }),
+      signed,
+      new Response('{}'),
+      ok(null),
     )
     const uploader = upload(context)
     const { state } = await uploader.start(input)
     await expect(uploader.complete(state, parts)).rejects.toMatchObject({ reason: 'rejected' })
     await expect(uploader.complete(state, parts)).rejects.toMatchObject({ reason: 'pending' })
     expect(calls.filter(({ url }) => url.pathname.endsWith('/upload/finish'))).toHaveLength(1)
+    await expect(uploader.complete(state, parts)).resolves.toBe(hashes.md5)
   })
 
   it('[spec: cloud-drives/uploads] rejects gaps and failed callbacks, aborts only that upload and never finalizes an incomplete upload', async () => {
@@ -398,6 +614,7 @@ describe.each([
     expect(calls[5].method).toBe('DELETE')
     expect(calls[5].url.href).toBe(`https://ul-zb.pds.${domain}/object/key?uploadId=up-1`)
     expect(calls[5].headers.has('cookie')).toBe(false)
+    expect(calls[5].headers.has('Content-Type')).toBe(false)
     expect(calls).toHaveLength(6)
   })
 })

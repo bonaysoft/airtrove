@@ -73,7 +73,7 @@ const fileId = z.object({ fileId: nonempty })
 
 function guangya(context: DriveContext) {
   const device = crypto.randomUUID().replaceAll('-', '')
-  return async (path: string, body: object, allowed: number[] = []) => {
+  return async (path: string, body: object, allowed?: number[]) => {
     const share = path.includes('share')
     const result = read(
       response,
@@ -99,7 +99,7 @@ function guangya(context: DriveContext) {
     )
     if (result.code === 401 || result.code === 403) throw new DriveError('authorization')
     if (result.code === 159) throw new DriveError('conflict')
-    if (result.code !== undefined && allowed.includes(result.code)) return result
+    if (allowed?.some((code) => result.code === code)) return result
     if (
       result.code ||
       (result.code === undefined && !result.msg) ||
@@ -116,7 +116,7 @@ export const guangyaDrive: DriveFactory = (context) => {
   return {
     rootId: root,
     async list(parentId, cursor) {
-      const page = cursor === null ? 0 : read(bytes, Number(cursor))
+      const page = read(bytes, Number(cursor))
       const { list, total } = read(
         listing,
         (
@@ -190,9 +190,9 @@ export const guangyaDrive: DriveFactory = (context) => {
               })
             ).data,
           )
-          if (data.hasMore && (!data.cursor || data.cursor === cursor || !data.list.length))
-            throw new DriveError('invalid')
-          return { items: data.list, next: data.hasMore && data.cursor ? data.cursor : null }
+          if (!data.hasMore) return { items: data.list, next: null }
+          if (!data.cursor || data.cursor === cursor || !data.list.length) throw new DriveError('invalid')
+          return { items: data.list, next: data.cursor }
         },
         async save(_parentId, files, destinationId) {
           const { taskId } = read(
@@ -216,14 +216,19 @@ export const guangyaDrive: DriveFactory = (context) => {
   }
 }
 
+// [spec: cloud-drives/uploads]
+const aliyunEndpoint = z
+  .string()
+  .toLowerCase()
+  .refine((value) => value.endsWith('.aliyuncs.com') || value.endsWith('.aliyuncs.com/'))
 const ossToken = z.object({
   provider: z.literal(1),
-  endPoint: z.string().regex(/^(?:https?:\/\/)?(?:[\w-]+\.)?oss[-.][a-z0-9.-]+\.aliyuncs\.com\/?$/iu),
+  endPoint: aliyunEndpoint,
   bucketName: nonempty,
   objectPath: nonempty,
   creds: z.object({ accessKeyID: nonempty, secretAccessKey: nonempty, sessionToken: nonempty }),
 })
-const upload = task.extend({ oss: z.looseObject({}), count: z.int().positive() })
+const upload = task.extend({ oss: z.looseObject({ endpoint: aliyunEndpoint }), count: z.int().positive() })
 const digest = z
   .string()
   .regex(/^[\da-f]{40}$/u)

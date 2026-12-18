@@ -5,7 +5,7 @@ import type {
   StorageKind,
   StorageSummary,
 } from '@shared/types/storage'
-import { isSessionDrive } from '@shared/types/storage'
+import { DRIVE_REAUTHORIZATION_MESSAGE, isSessionDrive } from '@shared/types/storage'
 import {
   Check,
   ChevronDown,
@@ -424,7 +424,13 @@ export function EditStorageSheet({
                       ) : current.healthStatus === 'online' ? (
                         <DotLabel tone="ok">{t('storageHealthy')}</DotLabel>
                       ) : current.healthStatus === 'offline' ? (
-                        <DotLabel tone="warn">{t('storageUnreachable')}</DotLabel>
+                        <DotLabel tone="warn">
+                          {t(
+                            current.healthMessage === DRIVE_REAUTHORIZATION_MESSAGE
+                              ? 'storageDriveNeedsAuthorization'
+                              : 'storageUnreachable',
+                          )}
+                        </DotLabel>
                       ) : (
                         <DotLabel tone="off">{t('storageNotChecked')}</DotLabel>
                       )}

@@ -29,7 +29,7 @@ Airtrove is designed so that none of this reaches the people you share it with. 
 
 ## Highlights
 
-- **No hardware, no running costs.** No NAS, no disks, no open ports. Airtrove runs on Cloudflare's free plan, and your library lives in Google Drive, OneDrive, Aliyun Drive, S3, R2 or ZPan.
+- **No hardware, no running costs.** No NAS, no disks, no open ports. Airtrove runs on Cloudflare's free plan and keeps your library in a cloud drive or bucket you choose.
 - **Ask, and it arrives.** Pick a title and request it. Once it is approved, Airtrove picks a good release, downloads it into your drive, and files it, with no one touching it.
 - **A Jellyfin server built in.** No Plex, Jellyfin or Emby to install next to it. Airtrove itself speaks Jellyfin, so Infuse, Swiftfin and every Jellyfin app sign in and play your library.
 - **A Stremio addon for every member.** Each member installs their own addon and finds the library right inside Stremio, on any device it runs on.
@@ -45,10 +45,10 @@ Airtrove is designed so that none of this reaches the people you share it with. 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/how-it-works-dark.svg">
-  <img alt="Members ask Airtrove, which runs on your Cloudflare account; a download node fetches the title and saves it into your cloud drive; members play it streamed straight from the drive." src="docs/diagrams/how-it-works-light.svg">
+  <img alt="Members request a title from Airtrove on your Cloudflare account. A download node saves it to your cloud drive, where members can stream it." src="docs/diagrams/how-it-works-light.svg">
 </picture>
 
-Airtrove runs on Cloudflare Workers in your own account. When someone asks for a title, it sends the job to a download node, which saves the file straight into your cloud drive. Players then stream from the drive directly. The download node can be the hosted one, with a free monthly allowance, or a [small program](downloader/README.md) you run anywhere.
+Airtrove runs on Cloudflare Workers in your own account. When someone requests a title, a download node fetches it and saves it to your drive. If the drive recognizes the file by its hashes, the node can skip the upload. You can use the hosted node with its free monthly allowance or [run a node yourself](downloader/README.md).
 
 | | The usual setup | Airtrove |
 | --- | --- | --- |
@@ -86,7 +86,7 @@ A home server costs money before it plays anything: the NAS or mini PC, and abov
 | --- | --- | --- |
 | Where the app runs | A Docker container on your NAS or server | Serverless, on your Cloudflare account |
 | Where the library lives | Disks on that machine or your network | Your cloud drive |
-| How files arrive | A download client on your machine writes to local disk, then it is imported | A download node fetches and uploads straight into your drive, connecting out, with no open ports |
+| How files arrive | A download client on your machine writes to local disk, then it is imported | A download node fetches the files and saves them to your drive using only outbound connections |
 | How you play | Through a separate media server you run | Served by Airtrove itself, to Jellyfin apps, Stremio and the browser |
 | What you keep running | The machine, its disks, the download client, the media server | Nothing, with hosted download |
 
@@ -117,7 +117,7 @@ No. Connect a cloud account at [cloud.tftt.cc](https://cloud.tftt.cc) and hosted
 <details>
 <summary><b>Which cloud drives can hold the library?</b></summary>
 
-Google Drive, OneDrive, Aliyun Drive, ZPan, and S3 or anything compatible with it, such as Cloudflare R2 or MinIO.
+Google Drive, OneDrive, ZPan, Aliyun Drive, Quark, UC, 115, Baidu Netdisk, 123Pan, Tianyi Cloud, China Mobile Cloud Drive, Xunlei, PikPak and Guangya. You can also use S3 or a compatible service such as Cloudflare R2 or MinIO. See [drive setup and limits](docs/self-hosting.md#connect-a-cloud-drive).
 
 </details>
 <details>
@@ -143,7 +143,7 @@ Any app that signs in to a Jellyfin server, such as Infuse, Swiftfin and the Jel
 <details>
 <summary><b>Does my media pass through someone else's servers?</b></summary>
 
-Playback streams from your drive straight to the player. A download passes through the node that fetches it: with hosted download that node belongs to the hosted service, which uploads into your drive with a short-lived grant and never holds your drive's credentials. To keep downloads on your own hardware, run your own node.
+Your download node handles the files it fetches. A hosted node uses short-lived grants to upload them and never gets your account credentials. You can [run your own node](downloader/README.md) to keep downloads on your hardware. Most uploads go straight to storage. For Baidu Netdisk, your instance forwards the missing parts so the access token stays on the instance. During playback, the player streams from the drive directly when possible. Your instance streams files that require account credentials.
 
 </details>
 <details>

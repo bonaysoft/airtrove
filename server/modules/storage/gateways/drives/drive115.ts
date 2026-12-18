@@ -77,8 +77,8 @@ export function api115(context: DriveContext) {
     )
     const reply = await driveJson(response)
     const { state, code, errno } = checked(result, reply)
-    const errors = [code, errno].filter((value) => value !== undefined && value !== '0')
-    if (errors.some((value) => value === '99' || value?.startsWith('401'))) throw new DriveError('authorization')
+    const errors = [code, errno].filter((value): value is string => value !== undefined && value !== '0')
+    if (errors.some((value) => value === '99' || value.startsWith('401'))) throw new DriveError('authorization')
     if (!state || errors.length) throw new DriveError(reason)
     return reply
   }

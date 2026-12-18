@@ -1,5 +1,6 @@
 import type { HealthStatus } from './common'
 
+export const DRIVE_REAUTHORIZATION_MESSAGE = 'The drive needs to be authorized again.'
 export const DEVICE_DRIVES = ['115', 'baidu'] as const
 export type DeviceDriveKind = (typeof DEVICE_DRIVES)[number]
 export function isDeviceDrive(kind: string): kind is DeviceDriveKind {

@@ -69,7 +69,7 @@ function signed(auth: OssAccess, method: 'POST' | 'PUT' | 'DELETE', query: strin
 async function send(request: typeof fetch, auth: OssAccess, query: string, method: 'POST' | 'DELETE', body?: string) {
   const { url, headers } = signed(auth, method, query, body !== undefined)
   const response = await request(url, { method, headers, body, redirect: 'manual' })
-  if (method === 'DELETE' && response.status === 404) return ''
+  if (method === 'DELETE' && response.status === 404) return response.text()
   if (!response.ok) throw new DriveError('rejected')
   const result = await response.text()
   if (/<Error\b/u.test(result)) throw new DriveError('rejected')

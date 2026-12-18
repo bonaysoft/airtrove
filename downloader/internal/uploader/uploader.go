@@ -586,12 +586,8 @@ func (u *Uploader) putPartAttempts(
 			httpReq.Header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", offset, offset+length-1, totalBytes))
 		}
 
-		client := u.http
-		if len(currentGrant.Headers) > 0 {
-			scoped := *client
-			scoped.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-			client = &scoped
-		}
+		client := *u.http
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		resp, err := client.Do(httpReq)
 		if err == nil {
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))

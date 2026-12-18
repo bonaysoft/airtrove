@@ -1,6 +1,5 @@
 import { DEFAULT_KNABEN_ENDPOINT, type IndexerKind, type IndexerSummary } from '@shared/types/acquisition'
-import type { StorageKind, StorageSummary } from '@shared/types/storage'
-import { isSessionDrive } from '@shared/types/storage'
+import { isSessionDrive, type StorageKind, type StorageSummary } from '@shared/types/storage'
 import type { OnboardingStatus } from '@shared/types/views'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Check, Cloud, Database, LogOut, RefreshCw, Search, Server } from 'lucide-react'

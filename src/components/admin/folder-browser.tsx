@@ -40,8 +40,11 @@ export function FolderBrowser({
   const { t } = useTranslation()
   const [trail, setTrail] = useState<TrailStep[]>(() => initialTrail(kind, value))
   const parent = trail.at(-1)?.locator ?? ''
-  const signature = credentialSignature(credentials ?? {})
-  const credentialsKey = useMemo(() => ({ signature, key: crypto.randomUUID() }), [signature]).key
+  const signature = credentials && JSON.stringify(credentials)
+  const credentialsKey = useMemo(
+    () => (signature ? crypto.getRandomValues(new Uint32Array(4)).join('-') : null),
+    [signature],
+  )
 
   const listing = useQuery({
     queryKey: ['storage-folders', storageId ?? '', kind, endpoint, bucket, parent, credentialsKey],
@@ -147,20 +150,6 @@ export function FolderBrowser({
       )}
     </div>
   )
-}
-
-function credentialSignature(credentials: StorageCredentialsInput): string {
-  return [
-    credentials.clientId,
-    credentials.clientSecret,
-    credentials.refreshToken,
-    credentials.authorization,
-    credentials.driveSession,
-    credentials.tenantId,
-    credentials.tokenEndpoint,
-  ]
-    .map((part) => part ?? '')
-    .join('\u0000')
 }
 
 function initialTrail(kind: FolderBrowserProps['kind'], value: string): TrailStep[] {

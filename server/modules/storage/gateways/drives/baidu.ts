@@ -51,7 +51,7 @@ export function pathFor(parentId: string, name: string) {
   return `${dir === rootId ? '' : dir}/${checked(partName, name)}`
 }
 
-export async function baiduResult(response: Response, operation: 'xpan' | 'share' | 'part') {
+export async function baiduResult(response: Response, operation?: 'share' | 'part') {
   const content = await driveJson(response)
   const { errno, error_code, error_no, need_vcode, error } = checked(responseCode, content)
   const codes = [errno, error_code, error_no].filter((value) => value !== undefined && value !== 0)
@@ -73,7 +73,7 @@ export function baiduApi(context: DriveContext) {
       headers: { Accept: 'application/json', 'User-Agent': 'pan.baidu.com' },
       body: form ? new URLSearchParams(form) : undefined,
     })
-    return baiduResult(response, 'xpan')
+    return baiduResult(response)
   }
   return { xpan, accessToken, cookie }
 }
@@ -249,10 +249,16 @@ export const baiduDrive: DriveFactory = (context) => {
         'baidupcs.com',
         'pcs.baidu.com',
       ])
+      let decoded: string
+      try {
+        decoded = decodeURIComponent(location.href)
+      } catch {
+        throw new DriveError('invalid')
+      }
       if (
         location.searchParams.has('access_token') ||
         location.href.includes(accessToken) ||
-        Array.from(location.searchParams.values()).some((value) => value.includes(accessToken))
+        decoded.includes(accessToken)
       )
         throw new DriveError('invalid')
       return { url: location.href, headers, getOnly: true }

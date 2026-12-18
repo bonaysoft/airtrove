@@ -32,24 +32,30 @@ func (b *blockDigest) flush() {
 
 func (b *blockDigest) Write(p []byte) (int, error) {
 	n := len(p)
-	for len(p) > 0 {
+	for len(p) != 0 {
 		size := min(b.length-b.used, int64(len(p)))
 		b.hash.Write(p[:size])
 		b.used += size
-		if b.used == b.length {
-			b.flush()
+		if b.used != b.length {
+			break
 		}
+		b.flush()
 		p = p[size:]
 	}
 	return n, nil
 }
 
 func gcidBlockSize(size int64) int64 {
-	block := int64(256 << 10)
-	for block < 2<<20 && size > block*512 {
-		block *= 2
+	switch {
+	case size <= 128<<20:
+		return 256 << 10
+	case size <= 256<<20:
+		return 512 << 10
+	case size <= 512<<20:
+		return 1 << 20
+	default:
+		return 2 << 20
 	}
-	return block
 }
 
 func fileSection(f *os.File, h hash.Hash, start, length int64) error {
@@ -60,8 +66,9 @@ func fileSection(f *os.File, h hash.Hash, start, length int64) error {
 func computeCID(f *os.File, size int64) (string, error) {
 	const piece = 20 << 10
 	h := sha1.New()
-	if size < 3*piece {
-		if err := fileSection(f, h, 0, size); err != nil {
+	sample := min(size, 3*piece)
+	if sample == size {
+		if err := fileSection(f, h, 0, sample); err != nil {
 			return "", err
 		}
 	} else {
@@ -76,7 +83,7 @@ func computeCID(f *os.File, size int64) (string, error) {
 
 // [spec: cloud-drives/digests]
 func DriveDigests(ctx context.Context, path string, size int64, challenge *protocol.UploadChallenge) (*protocol.DriveHashes, error) {
-	if size <= 0 || len(challenge.Algorithms) == 0 {
+	if size <= 0 || challenge == nil || len(challenge.Algorithms) == 0 {
 		return nil, errors.New("empty file or digest challenge")
 	}
 	f, err := os.Open(path)
@@ -190,7 +197,7 @@ func (r *ProofRequest) Answer(files []protocol.ManifestFile, local map[string]st
 			continue
 		}
 		hashes := file.Digests
-		if hashes == nil || hashes.PrefixSHA1 == "" || hashes.SHA1 == "" || hashes.Proof != nil || r.Key == "" || len(r.Key) > 1024 || r.Start < 0 || r.End < r.Start || r.End >= file.SizeBytes || r.End-r.Start >= 16<<20 {
+		if hashes == nil || hashes.PrefixSHA1 == "" || hashes.SHA1 == "" || hashes.Proof != nil || r.Key == "" || len(r.Key) > 256 || r.Start < 0 || r.End < r.Start || r.End >= file.SizeBytes || r.End-r.Start >= 16<<20 {
 			return errors.New("invalid or repeated range proof challenge")
 		}
 		f, err := os.Open(local[file.Path])

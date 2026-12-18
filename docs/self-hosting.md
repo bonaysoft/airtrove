@@ -1,6 +1,6 @@
 # Self-hosting Airtrove
 
-You need a GitHub account, a Cloudflare account and a cloud drive Airtrove can write to: S3 or anything that speaks it (R2, MinIO and the like), ZPan, Google Drive, OneDrive or Aliyun Drive. Cloudflare builds and deploys your copy, so nothing runs on your machine.
+You need a GitHub account, a Cloudflare account and a cloud drive or S3-compatible bucket Airtrove can write to. Cloudflare builds and deploys your copy.
 
 ## Deploy your fork
 
@@ -23,6 +23,25 @@ The onboarding page then takes three steps in order:
 3. **Set up a downloader**: connect a cloud account at [cloud.tftt.cc](https://cloud.tftt.cc) to switch on hosted download, which comes with a free monthly allowance, or join a [download node](../downloader/README.md) you run.
 
 Metadata sources and members are set up in Admin once the three steps are done. Password-reset and notification mail goes out through [Cloudflare Email Service](https://developers.cloudflare.com/email-service/): onboard your sending domain, then set the sender address in Admin › Instance. [Accounts](accounts.md) covers account settings.
+
+## Connect a cloud drive
+
+In Admin › Storages, add an account, check the connection and choose a folder for downloads. If you run your own node, update it alongside Airtrove before choosing one of the new drives. Older nodes cannot answer the new file hash challenges. Existing Aliyun Drive and ZPan uploads use their original protocol.
+
+| Drive | What you need |
+| --- | --- |
+| 115 | An App ID and the 115 app to scan the code |
+| Baidu Netdisk | Your app's API Key and Secret Key, then approval in Baidu |
+| Aliyun Drive | Authorization through Aliyun Drive |
+| Quark, UC, Tianyi Cloud | A current web session cookie for that drive |
+| China Mobile Cloud Drive | The Basic authorization value from your session |
+| 123Pan, Guangya | The access token from your session |
+| PikPak | A personal access token |
+| Xunlei | The access token, device ID and captcha token from the same session |
+
+Keep these values private. Enter them only on an instance you trust. When a session expires or you revoke access, edit the storage to renew it. A web session for share access on Aliyun Drive, 115 or Baidu is optional. Ordinary downloads and uploads work without it.
+
+The node checks whether the drive already has the file and uploads any missing data. Baidu parts pass through your instance in chunks of at most 4 MiB. Guangya uploads currently require an Aliyun OSS destination. 123Pan supports 16 MiB and 32 MiB parts. The new drive integrations have been tested against simulated provider responses. Check a small upload and playback with your account before moving a library.
 
 ## Update
 
