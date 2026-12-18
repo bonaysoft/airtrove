@@ -200,6 +200,14 @@ describe('ZPan session', () => {
     expect(saveCredentials).not.toHaveBeenCalled()
   })
 
+  it('asks for a new authorization when the storage was removed while its session refreshed', async () => {
+    const { oauth } = fakeZpanOAuth()
+    const { deps, record, credentials } = await storageWith(oauth)
+    const removed = { ...deps, storagesRepo: { ...deps.storagesRepo, get: async () => null } as Deps['storagesRepo'] }
+    const session = createZpanSession(removed, SECRET, `${record.id}-removed`, credentials)
+    await expect(session.accessToken()).rejects.toThrow(ZpanAuthorizationError)
+  })
+
   it('keeps idle ZPan storages alive by refreshing their tokens', async () => {
     const { oauth } = fakeZpanOAuth()
     const { deps, record } = await storageWith(oauth)

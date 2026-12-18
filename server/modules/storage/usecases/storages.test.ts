@@ -3,7 +3,12 @@ import { decryptConnectorPayload, encryptConnectorPayload } from '@server/module
 import type { Deps } from '@server/modules/views/usecases/deps'
 import { proSiteSettings } from '@server/test-support/site-settings'
 import { describe, expect, it, vi } from 'vitest'
-import type { StorageRecord, ZpanOAuth } from '../ports'
+import type { AliyunDriveOAuth, StorageRecord, ZpanOAuth } from '../ports'
+import {
+  AliyunDriveAuthorizationError,
+  completeAliyunDriveAuthorization,
+  startAliyunDriveAuthorization,
+} from './aliyundrive-authorization'
 import {
   checkStorageHealth,
   createStorage,
@@ -54,6 +59,42 @@ async function authorizeZpan(deps: Deps, endpoint: string): Promise<string> {
     error: undefined,
     errorDescription: undefined,
     redirectUri: REDIRECT_URI,
+  })
+  return completed.authorization
+}
+
+function fakeAliyunDriveOAuth(): AliyunDriveOAuth {
+  let issued = 0
+  return {
+    authorizationUrl: (input) => `https://openapi.alipan.com/oauth/authorize?state=${input.state}`,
+    redeemCode: async () => {
+      issued += 1
+      return {
+        accessToken: `alipan-access-${issued}`,
+        refreshToken: `alipan-refresh-${issued}`,
+        expiresAt: Date.now() + 7_200_000,
+        account: 'Owner',
+      }
+    },
+    refresh: async () => {
+      throw new Error('not used')
+    },
+  }
+}
+
+async function authorizeAliyunDrive(deps: Deps): Promise<string> {
+  const redirectUri = 'https://app.test/api/storages/aliyundrive/callback'
+  const started = await startAliyunDriveAuthorization(deps, SECRET, {
+    client: { clientId: 'app-1', clientSecret: 'app-secret-1' },
+    redirectUri,
+  })
+  const completed = await completeAliyunDriveAuthorization(deps, SECRET, {
+    transaction: started.transaction,
+    state: new URL(started.authorizationUrl).searchParams.get('state') ?? undefined,
+    code: 'code',
+    error: undefined,
+    errorDescription: undefined,
+    redirectUri,
   })
   return completed.authorization
 }
@@ -162,8 +203,16 @@ function createInMemoryDeps() {
         completeMultipartUpload: vi.fn(),
         abortMultipartUpload: vi.fn(),
       },
+      aliyundrive: {
+        probe,
+        createMultipartUpload: vi.fn(),
+        presignUploadPart: vi.fn(),
+        completeMultipartUpload: vi.fn(),
+        abortMultipartUpload: vi.fn(),
+      },
     },
     zpanOAuth: fakeZpanOAuth(),
+    aliyunDriveOAuth: fakeAliyunDriveOAuth(),
     siteSettings: proSiteSettings(),
   } as unknown as Deps
   return { deps, store, probe }
@@ -446,6 +495,57 @@ describe('storages usecases', () => {
         credentials: { authorization: await authorizeZpan(deps, 'https://drive.zpan.space') },
       }),
     ).rejects.toThrow('not https://other.zpan.test')
+  })
+  it('keeps an Aliyun Drive storage’s tokens on an edit, replaces them on re-authorization, and needs one to save', async () => {
+    const { deps, store, probe } = createInMemoryDeps()
+    await expect(createStorage(deps, SECRET, { name: 'Alipan', kind: 'aliyundrive', credentials: {} })).rejects.toThrow(
+      AliyunDriveAuthorizationError,
+    )
+
+    const draft = await authorizeAliyunDrive(deps)
+    await expect(
+      testStorageConnection(deps, SECRET, { kind: 'aliyundrive', credentials: { authorization: draft } }),
+    ).resolves.toMatchObject({ status: 'online' })
+    expect(probe).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: 'aliyundrive',
+        endpoint: 'https://openapi.alipan.com',
+        bucket: 'resource',
+        credentials: { clientId: 'app-1', clientSecret: 'app-secret-1', refreshToken: 'alipan-refresh-1' },
+      }),
+    )
+
+    const created = await createStorage(deps, SECRET, {
+      name: 'Alipan',
+      kind: 'aliyundrive',
+      credentials: { authorization: draft },
+    })
+    expect(created.bucket).toBe('resource')
+    expect(JSON.stringify(created)).not.toContain('alipan-refresh-1')
+    const stored = () => decryptConnectorPayload(SECRET, store.get(created.id)?.credentialsEncrypted ?? '')
+    await expect(stored()).resolves.toEqual({
+      clientId: 'app-1',
+      clientSecret: 'app-secret-1',
+      refreshToken: 'alipan-refresh-1',
+    })
+
+    const renamed = await updateStorage(deps, SECRET, created.id, created.updatedAt, { name: 'Family Alipan' })
+    await expect(stored()).resolves.toMatchObject({ refreshToken: 'alipan-refresh-1' })
+
+    const reauthorized = await updateStorage(deps, SECRET, created.id, renamed?.updatedAt ?? 0, {
+      credentials: { authorization: await authorizeAliyunDrive(deps) },
+    })
+    expect(reauthorized?.name).toBe('Family Alipan')
+    await expect(stored()).resolves.toMatchObject({ refreshToken: 'alipan-refresh-2' })
+
+    await deps.storagesRepo?.saveCredentials(
+      created.id,
+      await encryptConnectorPayload(SECRET, { clientId: 'app-1', clientSecret: 'app-secret-1' }),
+    )
+    await expect(checkStorageHealth(deps, SECRET, created.id)).resolves.toMatchObject({
+      status: 'offline',
+      message: 'The Aliyun Drive storage is not authorized; authorize it again in Admin › Storages.',
+    })
   })
 })
 
