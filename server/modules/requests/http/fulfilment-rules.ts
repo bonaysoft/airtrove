@@ -1,14 +1,11 @@
 import { zValidator } from '@hono/zod-validator'
-import { problem } from '@server/kernel/http'
-import { IndexerNotConfiguredError, IndexerSearchError } from '@server/modules/acquisition'
 import { type FulfilmentRules, fulfilmentRulesSchema } from '@shared/fulfilment-rules'
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { getFulfilmentRules, previewCandidates, saveFulfilmentRules } from '../usecases/request-fulfilment'
+import { getFulfilmentRules, saveFulfilmentRules } from '../usecases/request-fulfilment'
 import { updateRequestPolicy } from '../usecases/request-policy'
 import type { RequestsEnv } from './env'
 
-const previewQuerySchema = z.object({ kind: z.enum(['video', 'music', 'book']) }).strict()
 const policyParamsSchema = z.object({ userId: z.string().trim().min(1).max(200) })
 const policySchema = z.object({ autoApprove: z.boolean() }).strict()
 
@@ -17,21 +14,6 @@ export function registerFulfilmentRoutes(routes: Hono<RequestsEnv>) {
 
   routes.put('/fulfilment-rules', zValidator('json', fulfilmentRulesSchema), async (c) => {
     return c.json(await saveFulfilmentRules(c.get('deps'), c.req.valid('json') as FulfilmentRules))
-  })
-
-  routes.get('/fulfilment-rules/preview', zValidator('query', previewQuerySchema), async (c) => {
-    c.header('Cache-Control', 'private, no-store')
-    try {
-      return c.json(await previewCandidates(c.get('deps'), c.req.valid('query').kind))
-    } catch (error) {
-      if (error instanceof IndexerNotConfiguredError) {
-        return problem(c, 409, 'indexer-not-configured', 'No indexer is enabled', error.message)
-      }
-      if (error instanceof IndexerSearchError) {
-        return problem(c, 502, 'indexer-search-failed', 'The indexers could not be searched', error.message)
-      }
-      throw error
-    }
   })
 
   routes.put(

@@ -32,7 +32,7 @@ import {
   summarizeRejections,
 } from '@shared/fulfilment-rules'
 import { airMetaIdOf } from '@shared/media-key'
-import type { IndexerMediaKind, IndexerSearchItem } from '@shared/types/acquisition'
+import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { FulfilmentMessage } from '@shared/types/requests'
 import type { RequestRecord } from '../ports'
 import type { Deps } from './deps'
@@ -74,32 +74,6 @@ export async function saveFulfilmentRules(deps: Deps, rules: FulfilmentRules): P
     await assertProFeature(deps, 'autoUpgrade')
   await deps.siteSettings.set('fulfilment_rules', rules, Date.now())
   return getFulfilmentRules(deps)
-}
-
-export interface RulesPreview {
-  sample: { mediaKey: string; title: string; year: string | null; imageUrl: string | null } | null
-  target: FulfilmentTarget | null
-  releases: IndexerSearchItem[]
-}
-
-export async function previewCandidates(deps: Deps, kind: IndexerMediaKind): Promise<RulesPreview> {
-  const { acquisition, request } = deps.mediaKinds[kind]
-  const { requestKind, mediaKey: fallbackKey } = request.preview
-  const recent = await deps.requestsRepo.list({ page: 1, pageSize: 50 })
-  const sample = recent.items.find((item) => item.kind === requestKind)
-  const [plan] = sample
-    ? await kindOfRequest(deps.mediaKinds.request, sample).requestPlans(deps, sample)
-    : fallbackKey
-      ? [await acquisition.searchPlan(deps, { mediaKey: fallbackKey, seasonNumber: null }, { bookFormat: 'ebook' })]
-      : []
-  const sampleKey = sample?.mediaKey ?? fallbackKey
-  if (!plan || !sampleKey) return { sample: null, target: null, releases: [] }
-  const outcome = await searchIndexersInPriority(deps, plan.mediaKind, plan.inputs, () => null)
-  return {
-    sample: { mediaKey: sampleKey, ...(sample?.display ?? plan.display) },
-    target: plan.target,
-    releases: outcome.releases,
-  }
 }
 
 export async function scheduleFulfilment(deps: Deps, env: Env, requestId: string, directSong = false): Promise<void> {

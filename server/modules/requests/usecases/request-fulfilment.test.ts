@@ -32,8 +32,6 @@ import { fulfilAlbumSongBySong, fulfilSongRequest } from './music-fulfilment'
 import {
   fulfilDueRequests,
   fulfilRequest,
-  getFulfilmentRules,
-  previewCandidates,
   reopenRequestOfRemovedFile,
   retryFulfilment,
   retryRefusedDownload,
@@ -1350,18 +1348,6 @@ describe('manual fulfilment and retries', () => {
     const error = 'download: connection reset'
     await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error })
     expect((await record('request-1'))?.nextSearchAt).toBeNull()
-  })
-
-  it('reads saved rules over the defaults and previews against the newest film request', async () => {
-    const { deps, put } = createDeps({
-      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.1080p')] },
-    })
-    expect(await getFulfilmentRules(deps)).toEqual(DEFAULT_FULFILMENT_RULES)
-    await put(requestRecord())
-    const preview = await previewCandidates(deps, 'video')
-    expect(preview.sample).toMatchObject({ mediaKey: 'tmdb:movie:467244', title: 'The Zone of Interest' })
-    expect(preview.releases).toHaveLength(1)
-    expect(await previewCandidates(deps, 'book')).toEqual({ sample: null, target: null, releases: [] })
   })
 })
 

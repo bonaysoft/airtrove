@@ -659,14 +659,6 @@ const sessionOperations: SessionOperation[] = [
   ['get', '/fulfilment-rules', 'getFulfilmentRules', 'Read the fulfilment rules', 'configuration', 'admin'],
   ['put', '/fulfilment-rules', 'replaceFulfilmentRules', 'Replace the fulfilment rules', 'configuration', 'admin'],
   [
-    'get',
-    '/fulfilment-rules/preview',
-    'getFulfilmentRulesPreview',
-    'Read the releases a rules preview is computed against',
-    'configuration',
-    'admin',
-  ],
-  [
     'put',
     '/request-policies/{userId}',
     'replaceRequestPolicy',
@@ -1080,7 +1072,6 @@ const sessionResponseSchemaByOperation: Record<string, string> = {
 
   getFulfilmentRules: 'FulfilmentRules',
   replaceFulfilmentRules: 'FulfilmentRules',
-  getFulfilmentRulesPreview: 'FulfilmentRulesPreview',
   replaceRequestPolicy: 'RequestPolicy',
   listCollections: 'CollectionCollection',
   getCollection: 'CollectionDetails',
@@ -1329,7 +1320,6 @@ function sessionQueryParameters(operationId: string): object[] {
     ],
     getCollection: [language],
     getTmdbCollection: [language],
-    getFulfilmentRulesPreview: [queryParameter('kind', { type: 'string', enum: ['video', 'music', 'book'] }, true)],
     listMissingSubtitles: [page, queryParameter('pageSize', { type: 'integer', minimum: 1, maximum: 50, default: 20 })],
   }
   return byOperation[operationId] ?? []
@@ -3326,27 +3316,6 @@ function schemas() {
             audiobookFormat: { type: 'string', enum: [...AUDIOBOOK_FORMATS] },
           },
         },
-      },
-    },
-    FulfilmentRulesPreview: {
-      type: 'object',
-      additionalProperties: false,
-      description: 'A sample title and every release the indexers find for it; the page applies the rules to them.',
-      required: ['sample', 'target', 'releases'],
-      properties: {
-        sample: {
-          type: ['object', 'null'],
-          additionalProperties: false,
-          required: ['mediaKey', 'title', 'year', 'imageUrl'],
-          properties: {
-            mediaKey: { type: 'string' },
-            title: { type: 'string' },
-            year: nullableString,
-            imageUrl: nullableString,
-          },
-        },
-        target: { type: ['object', 'null'], additionalProperties: true },
-        releases: { type: 'array', items: { type: 'object', additionalProperties: true } },
       },
     },
     RequestPolicy: {

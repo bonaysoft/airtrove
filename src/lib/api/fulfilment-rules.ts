@@ -1,5 +1,5 @@
-import type { FulfilmentRules, FulfilmentTarget } from '@shared/fulfilment-rules'
-import type { IndexerActivity, IndexerSearchItem } from '@shared/types/acquisition'
+import type { FulfilmentRules } from '@shared/fulfilment-rules'
+import type { IndexerActivity } from '@shared/types/acquisition'
 import { apiRequest } from './client'
 
 export function getFulfilmentRules() {
@@ -11,16 +11,6 @@ export function saveFulfilmentRules(rules: FulfilmentRules) {
     method: 'PUT',
     body: JSON.stringify(rules),
   })
-}
-
-export interface RulesPreview {
-  sample: { mediaKey: string; title: string; year: string | null; imageUrl: string | null } | null
-  target: FulfilmentTarget | null
-  releases: IndexerSearchItem[]
-}
-
-export function getRulesPreview(kind: 'video' | 'music' | 'book') {
-  return apiRequest<RulesPreview>(`/api/fulfilment-rules/preview?kind=${kind}`, 'Failed to load the preview.')
 }
 
 export async function listIndexerActivity(): Promise<IndexerActivity[]> {
