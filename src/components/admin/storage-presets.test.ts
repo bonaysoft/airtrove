@@ -118,10 +118,8 @@ describe('cloud drive accounts', () => {
     expect(driveCredentialsError('pikpak', form, true)).toBeUndefined()
     form.personalAccessToken = '  personal  '
     expect(buildWizardStorageInput(form).credentials).toEqual({ personalAccessToken: 'personal' })
-    for (const kind of ['uc', 'tianyi'] as const) {
-      expect(driveCredentials(kind, form)).toEqual({})
-      expect(driveCredentialsError(kind, form)).toBe('storageDriveUnavailable')
-    }
+    expect(driveCredentials('tianyi', form)).toEqual({})
+    expect(driveCredentialsError('tianyi', form)).toBe('storageDriveUnavailable')
   })
   it('keeps 123 application credentials together', () => {
     const form = createWizardForm('123pan', true)

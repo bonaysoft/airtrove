@@ -30,7 +30,7 @@ CREATE TABLE `__new_storages` (
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
 	`deleted_at` integer,
-	CONSTRAINT "storages_kind_check" CHECK("__new_storages"."kind" IN ('s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive', 'quark', '115', 'baidu', '123pan', 'tianyi', 'mobile', 'uc', 'pikpak', 'guangya')),
+	CONSTRAINT "storages_kind_check" CHECK("__new_storages"."kind" IN ('s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive', 'quark', '115', 'baidu', '123pan', 'tianyi', 'mobile', 'pikpak', 'guangya')),
 	CONSTRAINT "storages_health_status_check" CHECK("__new_storages"."health_status" IN ('unknown', 'online', 'offline'))
 );
 --> statement-breakpoint

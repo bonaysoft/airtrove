@@ -117,7 +117,7 @@ Airtrove 跑在你自己账号的 Cloudflare Workers 上。有人请求一部作
 <details>
 <summary><b>支持哪些网盘？</b></summary>
 
-支持夸克网盘、115 网盘、阿里云盘、百度网盘、123 云盘、移动云盘、PikPak、光鸭云盘，以及 Google Drive、OneDrive、ZPan 和兼容 S3 的对象存储（如 Cloudflare R2、MinIO）。UC 网盘和天翼云盘暂未开放新增账号授权。[部署指南](docs/self-hosting.md#connect-a-cloud-drive)列出了各网盘的授权方式和限制。
+支持夸克网盘、115 网盘、阿里云盘、百度网盘、123 云盘、移动云盘、PikPak、光鸭云盘，以及 Google Drive、OneDrive、ZPan 和兼容 S3 的对象存储（如 Cloudflare R2、MinIO）。天翼云盘暂未开放新增账号授权。[部署指南](docs/self-hosting.md#connect-a-cloud-drive)列出了各网盘的授权方式和限制。
 
 </details>
 <details>
