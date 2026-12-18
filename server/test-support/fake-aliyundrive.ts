@@ -24,6 +24,7 @@ export interface FakeAliyunDriveOptions {
   renewedAccessTokenSeconds?: number
   resourceDrive?: boolean
   rapidUploadId?: boolean
+  partsPerPage?: number
 }
 
 export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
@@ -240,6 +241,26 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
         if (parts.some(({ part_number }) => part_number > entry.partCount)) return failure(400, 'InvalidParameter')
         return Response.json({
           part_info_list: parts.map(({ part_number }) => ({ part_number, upload_url: uploadUrl(entry, part_number) })),
+        })
+      }
+      case '/adrive/v1.0/openFile/listUploadedParts': {
+        const entry = entries.get(String(body.file_id))
+        if (!entry || entry.uploadId !== body.upload_id) return failure(404, 'NotFound.UploadId')
+        const perPage = options.partsPerPage ?? 1000
+        const held = [...entry.parts.keys()].sort((a, b) => a - b)
+        const after = body.part_number_marker ? Number(body.part_number_marker) : 0
+        const page = held.filter((part) => part > after).slice(0, perPage)
+        const last = page.at(-1)
+        return Response.json({
+          drive_id: driveId,
+          upload_id: entry.uploadId,
+          parallelUpload: false,
+          uploaded_parts: page.map((part) => ({
+            part_number: part,
+            part_size: entry.parts.get(part)?.length ?? 0,
+            etag: `"etag-${part}"`,
+          })),
+          next_part_number_marker: last !== undefined && last < (held.at(-1) ?? 0) ? String(last) : '',
         })
       }
       case '/adrive/v1.0/openFile/complete': {

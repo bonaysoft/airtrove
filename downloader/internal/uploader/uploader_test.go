@@ -572,3 +572,96 @@ func TestUploaderSequentialModeSendsOnePartAtATimeInOrder(t *testing.T) {
 		t.Fatal("reassembled payload mismatch")
 	}
 }
+
+// [spec: storages/parts-in-order-resumed]
+func TestUploaderSendsOnlyThePartsTheStorageDoesNotHold(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "movie.mkv")
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 5)
+	if err := os.WriteFile(filePath, payload, 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	var (
+		mu        sync.Mutex
+		sent      []int
+		completed protocol.CompletionRequest
+	)
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-res/manifest":
+			var body protocol.ManifestRequest
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !slices.Contains(body.UploadModes, protocol.UploadModeResumeParts) {
+				http.Error(w, "node does not declare resumed parts", http.StatusConflict)
+				return
+			}
+			_ = writeManifest(w, protocol.UploadSession{
+				ID:            "up-res",
+				ObjectKey:     "Airtrove/movie.mkv",
+				TotalBytes:    int64(len(payload)),
+				PartSizeBytes: 16,
+				PartCount:     5,
+				Status:        protocol.UploadStatusOpen,
+				UploadMode:    protocol.UploadModeSequential,
+				UploadedParts: []protocol.CompletedPart{{PartNumber: 1, ETag: `"e1"`}, {PartNumber: 2, ETag: `"e2"`}},
+				Parts: []protocol.UploadPartGrant{{
+					PartNumber: 3,
+					URL:        srv.URL + "/drive/part/3",
+					Method:     http.MethodPut,
+					ExpiresAt:  time.Now().Add(time.Hour).UnixMilli(),
+				}},
+			})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/part-grants"):
+			var grants []protocol.UploadPartGrant
+			for _, number := range strings.Split(r.URL.Query().Get("partNumbers"), ",") {
+				pn, _ := strconv.Atoi(number)
+				grants = append(grants, protocol.UploadPartGrant{
+					PartNumber: pn,
+					URL:        fmt.Sprintf("%s/drive/part/%d", srv.URL, pn),
+					Method:     http.MethodPut,
+					ExpiresAt:  time.Now().Add(time.Hour).UnixMilli(),
+				})
+			}
+			_ = json.NewEncoder(w).Encode(protocol.PartGrantsResponse{UploadID: "up-res", Grants: grants})
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/drive/part/"):
+			partNum, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/drive/part/"))
+			mu.Lock()
+			sent = append(sent, partNum)
+			mu.Unlock()
+			w.Header().Set("ETag", fmt.Sprintf(`"e%d"`, partNum))
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-res/uploads/up-res/completion":
+			_ = json.NewDecoder(r.Body).Decode(&completed)
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(protocol.UploadSession{ID: "up-res", ObjectKey: "Airtrove/movie.mkv", Status: protocol.UploadStatusCompleted})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	var lastUploaded int64
+	u := New(Config{Concurrency: 4, PartSizeBytes: 16, MaxRetries: 0})
+	if _, err := upload(u, UploadRequest{
+		UploadBaseURL: srv.URL + "/api/downloads/dl-res/uploads",
+		UploadToken:   "tok-res",
+		FilePath:      filePath,
+		OnProgress:    func(uploaded, _, _ int64) { lastUploaded = uploaded },
+	}); err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+	if !slices.Equal(sent, []int{3, 4, 5}) {
+		t.Fatalf("expected only parts 3..5 sent, got %v", sent)
+	}
+	numbers := make([]int, 0, len(completed.Parts))
+	for _, part := range completed.Parts {
+		numbers = append(numbers, part.PartNumber)
+	}
+	if !slices.Equal(numbers, []int{1, 2, 3, 4, 5}) || completed.Parts[0].ETag != `"e1"` {
+		t.Fatalf("expected completion to list every part, got %+v", completed.Parts)
+	}
+	if lastUploaded != int64(len(payload)) {
+		t.Fatalf("expected progress to count held parts, got %d", lastUploaded)
+	}
+}

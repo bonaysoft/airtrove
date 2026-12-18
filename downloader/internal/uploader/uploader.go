@@ -401,20 +401,35 @@ func (u *Uploader) uploadMultipartConcurrent(
 	workCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	// [spec: storages/parts-in-order-resumed]
+	held := make(map[int]protocol.CompletedPart, len(session.UploadedParts))
+	for _, part := range session.UploadedParts {
+		if part.PartNumber >= 1 && part.PartNumber <= partCount {
+			held[part.PartNumber] = part
+		}
+	}
+	completed := make([]protocol.CompletedPart, 0, partCount)
 	jobs := make(chan int, partCount)
-	for i := range partCount {
-		jobs <- i + 1
+	for partNum := 1; partNum <= partCount; partNum++ {
+		if part, ok := held[partNum]; ok {
+			completed = append(completed, part)
+			tracker.Add(min(partSize, totalBytes-int64(partNum-1)*partSize))
+			continue
+		}
+		jobs <- partNum
 	}
 	close(jobs)
+	if len(completed) == partCount {
+		return completed, nil
+	}
 
 	var (
-		mu        sync.Mutex
-		completed = make([]protocol.CompletedPart, 0, partCount)
-		firstErr  error
-		errOnce   sync.Once
+		mu       sync.Mutex
+		firstErr error
+		errOnce  sync.Once
 	)
 
-	workers := min(u.cfg.Concurrency, partCount)
+	workers := min(u.cfg.Concurrency, partCount-len(completed))
 	if strings.EqualFold(strings.TrimSpace(session.UploadMode), protocol.UploadModeSequential) {
 		workers = 1
 	}

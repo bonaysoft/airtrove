@@ -31,6 +31,7 @@ const MAX_PART_SIZE_BYTES = 100 * 1024 * 1024
 const MAX_INITIAL_GRANTS = 10
 const DEFAULT_GRANT_TTL_SECONDS = 900
 const UPLOAD_SESSION_TTL_MS = 24 * 60 * 60 * 1000
+const RESUME_PARTS_MODE = 'resume_parts'
 
 export class NoMatchingFilesError extends NoArchivableFilesError {
   override message = 'No files in this download match the requested work.'
@@ -129,6 +130,13 @@ export async function submitDownloadManifest(
       if (existing.requestHash !== requestHash || existing.objectKey !== objectKey) throw new IdempotencyConflictError()
       if (existing.status !== 'open' || gateway.uploadMode !== 'sequential') {
         entries.push({ sourcePath: placement.sourcePath, upload: await resumeSession(gateway, config, existing) })
+        continue
+      }
+      const resumed = input.uploadModes?.includes(RESUME_PARTS_MODE)
+        ? await resumeUploadedParts(gateway, config, existing)
+        : null
+      if (resumed) {
+        entries.push({ sourcePath: placement.sourcePath, upload: resumed })
         continue
       }
       // [spec: storages/parts-in-order-restarted]
@@ -231,6 +239,28 @@ async function resumeSession(
       ? await presignPartBatch(gateway, config, upload, range(1, Math.min(upload.partCount, MAX_INITIAL_GRANTS)))
       : []
   return toSession(upload, parts, gateway)
+}
+
+// [spec: storages/parts-in-order-resumed]
+async function resumeUploadedParts(
+  gateway: StorageGateway,
+  config: Parameters<StorageGateway['presignUploadPart']>[0],
+  upload: DownloadUploadRecord,
+): Promise<DownloadUploadSession | null> {
+  if (!gateway.listUploadedParts) return null
+  const uploaded = await gateway.listUploadedParts(config, {
+    objectKey: upload.objectKey,
+    providerUploadId: upload.providerUploadId,
+  })
+  if (!uploaded) return null
+  const held = new Set(uploaded.map((part) => part.partNumber))
+  const missing = range(1, upload.partCount).filter((part) => !held.has(part))
+  const parts =
+    missing.length > 0 ? await presignPartBatch(gateway, config, upload, missing.slice(0, MAX_INITIAL_GRANTS)) : []
+  return {
+    ...toSession(upload, parts, gateway),
+    uploadedParts: uploaded.filter((part) => part.partNumber <= upload.partCount),
+  }
 }
 
 export async function getDownloadUpload(

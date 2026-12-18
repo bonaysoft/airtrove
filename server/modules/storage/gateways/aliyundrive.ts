@@ -31,6 +31,10 @@ const createdFile = z.object({
   rapid_upload: z.boolean().nullish(),
   part_info_list: z.array(partInfo).nullish(),
 })
+const uploadedParts = z.object({
+  uploaded_parts: z.array(z.object({ part_number: z.number().int().positive(), etag: z.string().nullish() })).nullish(),
+  next_part_number_marker: z.union([z.string(), z.number()]).nullish(),
+})
 const uploadRef = z.object({ driveId: z.string(), fileId: z.string(), uploadId: z.string(), parentId: z.string() })
 type UploadRef = z.infer<typeof uploadRef>
 const driveInfo = z.object({
@@ -314,6 +318,34 @@ export function createAliyunDriveStorageGateway(
 
     async completeMultipartUpload(config, input) {
       return { etag: await api(config).complete(parseRef(input.providerUploadId)) }
+    },
+
+    // [spec: storages/parts-in-order-resumed]
+    async listUploadedParts(config, input) {
+      const drive = api(config)
+      const ref = parseRef(input.providerUploadId)
+      const uploaded = new Map<number, string>()
+      let marker: string | null = null
+      do {
+        let listed: unknown
+        try {
+          listed = await drive.call('/adrive/v1.0/openFile/listUploadedParts', {
+            drive_id: ref.driveId,
+            file_id: ref.fileId,
+            upload_id: ref.uploadId,
+            ...(marker ? { part_number_marker: marker } : {}),
+          })
+        } catch (error) {
+          if (isNotFound(error)) return null
+          throw error
+        }
+        const page = uploadedParts.parse(listed)
+        for (const part of page.uploaded_parts ?? []) uploaded.set(part.part_number, part.etag ?? '')
+        const next = page.next_part_number_marker ? String(page.next_part_number_marker) : null
+        if (next && next === marker) throw new AliyunDriveStorageError('Aliyun Drive returned a repeated part marker.')
+        marker = next
+      } while (marker)
+      return [...uploaded].sort(([a], [b]) => a - b).map(([partNumber, etag]) => ({ partNumber, etag }))
     },
 
     async abortMultipartUpload(config, input) {

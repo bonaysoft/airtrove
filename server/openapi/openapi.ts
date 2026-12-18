@@ -6636,6 +6636,16 @@ function schemas() {
         createdAt: { type: 'integer' },
         updatedAt: { type: 'integer' },
         parts: { type: 'array', items: { $ref: '#/components/schemas/DownloadUploadPartGrant' } },
+        uploadedParts: {
+          type: 'array',
+          description:
+            'On a manifest replay for a node that lists `resume_parts`, the parts the storage already holds; the node sends only the others, and `parts` grants the first of them.',
+          items: {
+            type: 'object',
+            required: ['partNumber', 'etag'],
+            properties: { partNumber: { type: 'integer', minimum: 1 }, etag: { type: 'string' } },
+          },
+        },
         uploadMode: {
           type: 'string',
           enum: ['content_range', 'sequential'],
@@ -6712,7 +6722,7 @@ function schemas() {
           maxItems: 16,
           items: { type: 'string', minLength: 1, maxLength: 64 },
           description:
-            'The upload modes the node can follow. A storage that takes parts only in order refuses a node that does not list `sequential`.',
+            'The upload modes the node can follow. A storage that takes parts only in order refuses a node that does not list `sequential`, and resumes an unfinished file from the parts it holds only for a node that lists `resume_parts`.',
         },
         uploadTicket: {
           type: 'string',

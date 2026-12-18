@@ -352,6 +352,43 @@ describe('download upload usecases', () => {
     expect((await deps.downloadUploadsRepo!.get('download-1', first.upload.id))?.providerUploadId).toBe('provider-up-2')
   })
 
+  it('[spec: storages/parts-in-order-resumed] goes on from the parts a storage that takes parts only in order already holds', async () => {
+    const { deps, storageGateway } = await createUploadDeps()
+    const listUploadedParts = vi.fn(async () => [{ partNumber: 1, etag: '"e1"' }])
+    Object.assign(storageGateway, { uploadMode: 'sequential', listUploadedParts })
+    const modes = ['content_range', 'resumable', 'sequential', 'resume_parts']
+    const first = await submitOne(deps, { uploadModes: modes })
+
+    const again = await submitOne(deps, { uploadModes: modes })
+
+    expect(listUploadedParts).toHaveBeenCalledWith(expect.anything(), {
+      objectKey: plannedKey,
+      providerUploadId: 'provider-up-1',
+    })
+    expect(storageGateway.abortMultipartUpload).not.toHaveBeenCalled()
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledOnce()
+    expect(again.upload).toMatchObject({
+      id: first.upload.id,
+      uploadMode: 'sequential',
+      uploadedParts: [{ partNumber: 1, etag: '"e1"' }],
+    })
+    expect(again.upload.parts?.[0]?.partNumber).toBe(2)
+  })
+
+  it('[spec: storages/parts-in-order-resumed] starts a file over when the storage no longer holds its unfinished upload', async () => {
+    const { deps, storageGateway } = await createUploadDeps()
+    Object.assign(storageGateway, { uploadMode: 'sequential', listUploadedParts: vi.fn(async () => null) })
+    const modes = ['sequential', 'resume_parts']
+    await submitOne(deps, { uploadModes: modes })
+    storageGateway.createMultipartUpload.mockResolvedValueOnce({ providerUploadId: 'provider-up-2' })
+
+    const again = await submitOne(deps, { uploadModes: modes })
+
+    expect(storageGateway.abortMultipartUpload).toHaveBeenCalledOnce()
+    expect(again.upload.uploadedParts).toBeUndefined()
+    expect(again.upload.parts?.[0]?.partNumber).toBe(1)
+  })
+
   it('resumes the open session of a storage that takes parts in any order when a node reports a file again', async () => {
     const { deps, storageGateway } = await createUploadDeps()
     const first = await submitOne(deps)

@@ -49,6 +49,7 @@ const (
 	UploadModeContentRange = "content_range"
 	UploadModeResumable    = "resumable"
 	UploadModeSequential   = "sequential"
+	UploadModeResumeParts  = "resume_parts"
 )
 
 type Envelope struct {
@@ -188,7 +189,7 @@ type ManifestRequest struct {
 	UploadTicket  string         `json:"uploadTicket,omitempty"`
 }
 
-var SupportedUploadModes = []string{UploadModeContentRange, UploadModeResumable, UploadModeSequential}
+var SupportedUploadModes = []string{UploadModeContentRange, UploadModeResumable, UploadModeSequential, UploadModeResumeParts}
 
 type ManifestEntry struct {
 	SourcePath string        `json:"sourcePath"`
@@ -231,6 +232,7 @@ type UploadSession struct {
 	CompletedAt   *int64            `json:"completedAt"`
 	CanceledAt    *int64            `json:"canceledAt"`
 	Parts         []UploadPartGrant `json:"parts,omitempty"`
+	UploadedParts []CompletedPart   `json:"uploadedParts,omitempty"`
 }
 
 func (s UploadSession) IsInstantUpload() bool {

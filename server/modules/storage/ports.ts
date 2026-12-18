@@ -286,6 +286,10 @@ export interface StorageGateway {
     input: { objectKey: string; providerUploadId: string; parts: Array<{ partNumber: number; etag: string }> },
   ): Promise<{ etag: string | null }>
   abortMultipartUpload(config: StorageConfig, input: { objectKey: string; providerUploadId: string }): Promise<void>
+  listUploadedParts?(
+    config: StorageConfig,
+    input: { objectKey: string; providerUploadId: string },
+  ): Promise<Array<{ partNumber: number; etag: string }> | null>
   createDownloadLink?(config: StorageConfig, input: { objectKey: string; expiresInSeconds: number }): Promise<string>
   createDownloadRequest?(config: StorageConfig, input: { objectKey: string }): Promise<StoredFileRequest>
   listFiles(

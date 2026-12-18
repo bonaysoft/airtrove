@@ -206,6 +206,24 @@ describe('Aliyun Drive storage gateway', () => {
     expect(previous.trashed).toBe(true)
   })
 
+  it('[spec: storages/parts-in-order-resumed] lists the parts the drive already holds of an unfinished file, across pages', async () => {
+    const { fetchImpl, config, gateway } = await setup('resource', { partsPerPage: 1 })
+    const input = { objectKey: 'Airtrove/Film.mkv', fileName: 'Film.mkv', totalBytes: 250 * 1024, partSizeBytes: 1024 }
+    const created = await gateway.createMultipartUpload(config, input)
+    const ref = { objectKey: input.objectKey, providerUploadId: created.providerUploadId }
+    expect(await gateway.listUploadedParts?.(config, ref)).toEqual([])
+
+    await putParts(fetchImpl, (created.initialParts ?? []).slice(0, 2), ['a', 'b'])
+
+    expect(await gateway.listUploadedParts?.(config, ref)).toEqual([
+      { partNumber: 1, etag: '"etag-1"' },
+      { partNumber: 2, etag: '"etag-2"' },
+    ])
+    await gateway.abortMultipartUpload(config, ref)
+    const gone = JSON.stringify({ driveId: 'resource', fileId: 'missing', uploadId: 'x', parentId: 'root' })
+    expect(await gateway.listUploadedParts?.(config, { ...ref, providerUploadId: gone })).toBeNull()
+  })
+
   it('[spec: storages/aliyundrive-files] gives up an upload without touching the drive’s other files', async () => {
     const { drive, config, gateway } = await setup()
     const kept = drive.add('resource', 'root', 'Keep.mkv', 'file', 1)

@@ -64,8 +64,14 @@ Feature: Storages
   @storages/parts-in-order-restarted @unit
   Scenario: A node restarted in the middle of a file starts that file over at a storage that takes parts only in order
     Given a storage, such as Aliyun Drive, that accepts the parts of a file only in order and refuses a part it already holds
-    When a download node restarted while uploading a file to it reports the file again
+    When a download node that cannot resume a file, restarted while uploading the file to it, reports the file again
     Then Airtrove gives up the unfinished upload and opens a fresh one, so the node sends the file from its first part
+
+  @storages/parts-in-order-resumed @unit
+  Scenario: A node restarted in the middle of a file goes on from the parts the storage already holds
+    Given a storage, such as Aliyun Drive, that accepts the parts of a file only in order and refuses a part it already holds
+    When a download node restarted while uploading a file to it reports the file again
+    Then Airtrove tells the node which parts the storage holds, and the node sends only the parts after them
 
   @storages/parts-in-order-node-outdated @unit
   Scenario: A node too old to send parts in order is told to update instead of failing part by part

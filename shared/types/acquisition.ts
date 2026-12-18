@@ -211,6 +211,7 @@ export interface DownloadUploadSession {
   createdAt: number
   updatedAt: number
   parts?: DownloadUploadPartGrant[]
+  uploadedParts?: Array<{ partNumber: number; etag: string }>
   uploadMode?: 'content_range' | 'sequential'
   uploadUrl?: string
 }
