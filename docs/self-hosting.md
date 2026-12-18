@@ -10,7 +10,7 @@ You need a GitHub account, a Cloudflare account and a cloud drive Airtrove can w
 
 To play a film or an episode while it downloads, open [R2 Object Storage](https://dash.cloudflare.com/?to=/:account/r2/overview) and add the R2 subscription once, before or after the first deploy. It costs nothing within R2's free monthly usage. The next deploy creates the stream buffer bucket and binds it, and Admin › Instance shows playing while downloading as on. Without R2, a download plays once it is stored.
 
-The first deploy also generates the instance secret and stores it as the Worker secret `CRYPTO_SECRET`. Every session and stored credential is derived from it, and a Worker secret cannot be read back. To keep a copy, choose it yourself: run `wrangler secret put CRYPTO_SECRET` with at least 32 random characters before the first deploy.
+The first deploy also generates the instance secret and stores it as the Worker secret `CRYPTO_SECRET`; there is nothing to keep. If it is ever lost, the next deploy makes a new one: everyone signs in again, and the administrator enters the storage and Trakt credentials again.
 
 ## Set up the instance
 

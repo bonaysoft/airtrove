@@ -9,10 +9,10 @@ People sign in to Airtrove's own accounts, built on [Better Auth](https://better
 | Variable | Meaning |
 | --- | --- |
 | `PUBLIC_APP_ORIGIN` | Optional. Exact public origin, with no path. It is the cookie and passkey origin, and the passkey relying-party ID is its host name. Unset, it is the origin saved in Admin › Instance, which the first request sets until an administrator changes it. |
-| `CRYPTO_SECRET` | The instance secret, at least 32 characters, that the session, credential and download-reference secrets are derived from. `pnpm run deploy` sets it as a Worker secret, moving a copy an older instance kept in D1 out of the database; nothing else makes one up, so a Worker without it serves an error naming it. Changing it signs everyone out and makes stored credentials unreadable. |
+| `CRYPTO_SECRET` | The instance secret, at least 32 characters, that the session, credential and download-reference secrets are derived from. `pnpm run deploy` makes one whenever the Worker has none and sets it as a Worker secret; nothing else makes one up, so a Worker without it serves an error naming it. A new one signs everyone out, and the administrator enters the storage and Trakt credentials again. |
 | `EMAIL` binding | Cloudflare Email Service. With it and a sender address set in Admin › Instance, a forgotten password is reset through a mailed link that lasts 30 minutes. Without a sender, the reset screen tells people to ask the administrator, who sets a new initial password from Admin › Users. |
 
-`CRYPTO_SECRET` is a Worker secret the deploy sets. To choose the value yourself, set it before the first deploy with `wrangler secret put CRYPTO_SECRET`, because a Worker secret cannot be read back ([ADR 0031](adr/0031-the-instance-secret-is-a-worker-secret.md)). `pnpm dev` writes a local one to `.dev.vars` before it starts.
+`CRYPTO_SECRET` is a Worker secret the deploy sets, and makes again if it is lost ([ADR 0031](adr/0031-the-instance-secret-is-a-worker-secret.md)). `pnpm dev` writes a local one to `.dev.vars` before it starts.
 
 ## Sign-in rules
 

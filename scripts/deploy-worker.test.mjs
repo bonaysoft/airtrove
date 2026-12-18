@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   bucketPresence,
-  decideInstanceSecret,
   generateSecret,
   isProductionDeploy,
   MIN_SECRET_LENGTH,
+  needsInstanceSecret,
   validateSecret,
   R2_NOT_ENABLED,
   streamBufferBucket,
@@ -13,55 +13,11 @@ import {
   withoutStreamBuffer,
 } from './deploy-worker.mjs'
 
-const STORED = 'a-secret-d1-kept-0123456789abcdef'
-
-describe('decideInstanceSecret', () => {
-  it('keeps a secret the Worker already has', () => {
-    assert.deepEqual(decideInstanceSecret({ stored: STORED, secretNames: ['CRYPTO_SECRET'], workerExists: true, hasMembers: true }), {
-      action: 'keep',
-    })
-    assert.deepEqual(
-      decideInstanceSecret({ stored: undefined, secretNames: ['CRYPTO_SECRET', 'OTHER'], workerExists: true, hasMembers: true }),
-      { action: 'keep' },
-    )
-  })
-
-  it('refuses the name the secret had before, even with a copy in D1, instead of rotating it', () => {
-    assert.deepEqual(
-      decideInstanceSecret({ stored: STORED, secretNames: ['INSTANCE_SECRET'], workerExists: true, hasMembers: true }),
-      { action: 'legacy-name' },
-    )
-    assert.deepEqual(
-      decideInstanceSecret({ stored: undefined, secretNames: ['INSTANCE_SECRET'], workerExists: true, hasMembers: true }),
-      { action: 'legacy-name' },
-    )
-  })
-
-  it('moves the copy D1 keeps into the Worker secret', () => {
-    assert.deepEqual(decideInstanceSecret({ stored: STORED, secretNames: [], workerExists: true, hasMembers: true }), {
-      action: 'adopt',
-      value: STORED,
-    })
-  })
-
-  it('makes one for a Worker that does not exist yet', () => {
-    assert.deepEqual(decideInstanceSecret({ stored: undefined, secretNames: [], workerExists: false, hasMembers: false }), {
-      action: 'generate',
-      value: undefined,
-    })
-  })
-
-  it('makes one for a Worker that Connect GitHub created before its first build, while D1 has no members [spec: instance/first-deploy-makes-secret]', () => {
-    assert.deepEqual(decideInstanceSecret({ stored: undefined, secretNames: [], workerExists: true, hasMembers: false }), {
-      action: 'generate',
-      value: undefined,
-    })
-  })
-
-  it('stops when D1 has members that a new secret would sign out [spec: instance/deploy-keeps-members-signed-in]', () => {
-    assert.deepEqual(decideInstanceSecret({ stored: undefined, secretNames: [], workerExists: true, hasMembers: true }), {
-      action: 'unknown',
-    })
+describe('needsInstanceSecret', () => {
+  it('makes a secret for a Worker without CRYPTO_SECRET, new or one that lost it, and keeps one it has [spec: instance/deploy-makes-missing-secret]', () => {
+    assert.equal(needsInstanceSecret([]), true)
+    assert.equal(needsInstanceSecret(['INSTANCE_SECRET', 'OTHER']), true)
+    assert.equal(needsInstanceSecret(['CRYPTO_SECRET', 'OTHER']), false)
   })
 })
 

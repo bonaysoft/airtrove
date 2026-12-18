@@ -1,6 +1,11 @@
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceNotFoundError, ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors'
-import { assertWithinLimit, decryptConnectorPayload, encryptConnectorPayload } from '@server/modules/platform'
+import {
+  assertWithinLimit,
+  ConnectorCredentialsUnreadableError,
+  decryptConnectorPayload,
+  encryptConnectorPayload,
+} from '@server/modules/platform'
 import {
   DEFAULT_STORAGE_DIRECTORIES,
   hasConflictingAudioDirectories,
@@ -310,7 +315,7 @@ export async function updateStorage(
       throw new ZpanAuthorizationError('A ZPan storage moved to another address has to be authorized again.')
     }
   } else if (patch.credentials && Object.keys(patch.credentials).length > 0) {
-    const existing = await decryptStorageCredentials(credentialsSecret, current.credentialsEncrypted, current.kind)
+    const existing = await readableCredentials(credentialsSecret, current.credentialsEncrypted, current.kind)
     const merged = mergeCredentials(current.kind, existing, patch.credentials)
     credentialsEncrypted = await encryptConnectorPayload(credentialsSecret, merged)
   }
@@ -451,6 +456,20 @@ async function decryptStorageCredentials(
     throw new Error('Storage credentials are invalid.')
   }
   return normalizeCredentials(kind, payload)
+}
+
+// [spec: storages/new-credentials-after-new-secret]
+async function readableCredentials(
+  secret: string,
+  envelope: string,
+  kind: StorageKind,
+): Promise<StorageCredentialsInput> {
+  try {
+    return await decryptStorageCredentials(secret, envelope, kind)
+  } catch (error) {
+    if (error instanceof ConnectorCredentialsUnreadableError) return {}
+    throw error
+  }
 }
 
 function mergeCredentials(

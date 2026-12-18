@@ -221,6 +221,30 @@ describe('storages usecases', () => {
     expect(await getStorage(deps, created.id)).toBeNull()
   })
 
+  it('takes new credentials for a storage whose saved ones were sealed with an earlier instance secret [spec: storages/new-credentials-after-new-secret]', async () => {
+    const { deps, store } = createInMemoryDeps()
+    const created = await createStorage(deps, SECRET, {
+      name: 'Main S3',
+      kind: 's3',
+      endpoint: 'https://s3.example.test',
+      bucket: 'media',
+      region: 'us-east-1',
+      prefix: '',
+      isDefault: true,
+      credentials: { accessKeyId: 'AKIA_OLD', secretAccessKey: 'SECRET_OLD' },
+    })
+    const newSecret = 'fedcba9876543210fedcba9876543210'
+
+    const updated = await updateStorage(deps, newSecret, created.id, created.updatedAt, {
+      credentials: { accessKeyId: 'AKIA_NEW', secretAccessKey: 'SECRET_NEW' },
+    })
+    expect(updated?.credentialsConfigured).toBe(true)
+    expect(await decryptConnectorPayload(newSecret, store.get(created.id)?.credentialsEncrypted as string)).toEqual({
+      accessKeyId: 'AKIA_NEW',
+      secretAccessKey: 'SECRET_NEW',
+    })
+  })
+
   it('supports setting, updating, preserving, clearing, and validating capacityBytes for S3 storages', async () => {
     const { deps } = createInMemoryDeps()
 

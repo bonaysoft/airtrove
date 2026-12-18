@@ -13,4 +13,4 @@ Deployment owns the instance secret and supplies it to the Worker as `CRYPTO_SEC
 
 ## Consequences
 
-Restoring a database requires the matching secret. Deployments must preserve it across versions because rotating it invalidates sessions and makes stored credentials unreadable.
+Deployments keep it across versions because rotating it invalidates sessions and makes stored credentials unreadable. A Worker that has lost it gets a new one on the next deploy rather than a refusal: signing in again and entering the credentials again cost less than guarding a copy, so nobody is asked to keep one (amended 2026-12-17).

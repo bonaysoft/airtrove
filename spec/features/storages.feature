@@ -126,3 +126,9 @@ Feature: Storages
     When they open the edit sheet for a storage
     Then cloud drives display the chosen folder name with a folder picker rather than raw IDs or paths
     And saved connection and OAuth credential details stay tucked behind an explicit edit control without raw refresh token, drive path, or tenant ID inputs
+
+  @storages/new-credentials-after-new-secret @unit
+  Scenario: A storage takes new credentials after the instance secret changed
+    Given a storage whose saved credentials were sealed with an earlier instance secret
+    When an administrator enters its credentials again
+    Then the storage saves them and works, instead of failing on the credentials it can no longer read
