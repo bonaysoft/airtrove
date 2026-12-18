@@ -5,7 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { checkDriveSignIn, listStorageFolders, startDriveSignIn } from '@/lib/api'
 import { DriveFields } from './drive-fields'
 import { FolderBrowser } from './folder-browser'
-import { emptyDriveFields } from './storage-presets'
+import { ProviderGuideCard } from './provider-guide-card'
+import { emptyDriveFields, STORAGE_PRESETS } from './storage-presets'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -83,7 +84,10 @@ it('stops checking the previous Baidu application and offers a retry on expiry',
   expect(appSecret).toHaveAttribute('type', 'password')
   fireEvent.change(appSecret, { target: { value: 'secret' } })
   await signIn()
-  expect(screen.getByRole('link')).toHaveAttribute('href', 'https://openapi.baidu.com/device')
+  expect(screen.getByRole('link', { name: /Enter this code|Authorize on/ })).toHaveAttribute(
+    'href',
+    'https://openapi.baidu.com/device',
+  )
   expect(screen.getByText('abcd')).toBeVisible()
   fireEvent.change(appSecret, { target: { value: 'other' } })
   expect(screen.queryByText('abcd')).toBeNull()
@@ -178,13 +182,13 @@ it('opens the official Mobile consent page and redeems only after the owner retu
     appKey: 'public',
     clientSecret: 'private',
   })
-  expect(screen.getByRole('link')).toHaveAttribute('href', verificationUrl)
+  expect(screen.getByRole('link', { name: /Enter this code|Authorize on/ })).toHaveAttribute('href', verificationUrl)
   expect(checkDriveSignIn).not.toHaveBeenCalled()
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'I have approved access' }))
   })
   expect(checkDriveSignIn).toHaveBeenCalledWith('sealed')
-  expect(screen.queryByRole('link')).toBeNull()
+  expect(screen.queryByRole('link', { name: /Authorize on/ })).toBeNull()
 })
 
 it('opens Quark approval and polls without asking for account tokens', async () => {
@@ -207,7 +211,41 @@ it('opens Quark approval and polls without asking for account tokens', async () 
     clientId: 'Client ID',
     clientSecret: 'Sign Key',
   })
-  expect(screen.getByRole('link')).toHaveAttribute('href', verificationUrl)
+  expect(screen.getByRole('link', { name: /Enter this code|Authorize on/ })).toHaveAttribute('href', verificationUrl)
   await advance(3000)
   expect(screen.getByText('Drive authorized')).toBeVisible()
+})
+
+it.each(STORAGE_PRESETS.filter((p) => p.group === 'drive'))('guides $id users to the provider before authorization', ({
+  id,
+  consoleUrl,
+}) => {
+  const { container } = render(<ProviderGuideCard id={id} />)
+  const links = screen.getAllByRole('link')
+  expect(links[0]).toHaveAttribute('href', consoleUrl)
+  for (const link of links) {
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noreferrer')
+    expect(link.getAttribute('href')).toMatch(/^https:\/\//)
+  }
+  expect(screen.getAllByRole('listitem')).toHaveLength(3)
+  expect(container.textContent).not.toContain('storageWizard')
+  const path = {
+    mobile: '/admin/storages',
+    google_drive: '/api/storages/google-drive/callback',
+    onedrive: '/api/storages/onedrive/callback',
+    aliyundrive: '/api/storages/aliyundrive/callback',
+  }
+  expect(container.querySelector('code')?.textContent).toBe(
+    id in path ? window.location.origin + path[id as keyof typeof path] : undefined,
+  )
+})
+
+it('keeps Quark registration limits visible when reconnecting', () => {
+  render(<DriveFields kind="quark" value={emptyDriveFields} onChange={() => {}} editing />)
+  expect(screen.getByText(/Public app registration remains unconfirmed/)).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Quark authorization overview' })).toHaveAttribute(
+    'href',
+    'https://github.com/quark-clouddrive/quarkclouddrive_offical',
+  )
 })

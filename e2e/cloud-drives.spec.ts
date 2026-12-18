@@ -23,6 +23,14 @@ test('connects a drive in storage settings and chooses it as the movie destinati
     await expect(sheet.getByText(provider, { exact: true })).toBeVisible()
   }
   await sheet.getByRole('button', { name: /PikPak/ }).click()
+  await expect(sheet.getByRole('link', { name: 'Account and security' })).toHaveAttribute(
+    'href',
+    'https://mypikpak.com/drive/account/basic',
+  )
+  await expect(sheet.getByRole('link', { name: 'PikPak instructions' })).toHaveAttribute(
+    'href',
+    /create_personal_access_token$/u,
+  )
   const next = sheet.getByRole('button', { name: 'Continue' })
   await expect(next).toBeInViewport({ ratio: 1 })
   const credential = sheet.getByLabel('Personal access token', { exact: true })

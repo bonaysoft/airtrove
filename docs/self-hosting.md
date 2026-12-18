@@ -36,7 +36,7 @@ In Admin › Storages, add an account, check the connection and choose a folder 
 | Aliyun Drive | Authorization through Aliyun Drive |
 | 123 Pan | Your open platform Client ID and Client Secret |
 | China Mobile Cloud Drive | A [registered WEB application](https://open.yun.139.com/open/index.html#/help-document-new/index?type=API) with App ID, App Key and Secret Key. Approve at China Mobile and return to Airtrove. |
-| Guangya | Your application's Client ID and approval in the Guangya app. Public client registration is unconfirmed. |
+| Guangya | With a cloud membership, choose Become a developer in [TOKEN management](https://www.guangyapan.com/#/app/token). Enter the Client ID and approve in the Guangya app. Any additional device authorization permissions remain unverified. |
 | PikPak | A [personal access token](https://mypikpak.com/en-US/help-center/connected_apps/personal_access_tokens) with file permissions. PikPak requires Premium to create one. |
 
 Keep application secrets and personal tokens private. Airtrove stores credentials encrypted. Reconnect the drive if you revoke its grant. Drive setup never needs a browser cookie, a copied HTTP header or a second account for shares.

@@ -57,6 +57,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { checkStorageHealth, deleteStorage, getStorage, updateStorage } from '@/lib/api'
 import { DriveFields } from './drive-fields'
+import { ProviderGuideCard } from './provider-guide-card'
 
 const OFFICIAL_ZPAN_ENDPOINT = 'https://drive.zpan.space'
 
@@ -732,6 +733,7 @@ export function EditStorageSheet({
                   </div>
                 ) : null}
 
+                {form.kind === 'zpan' ? <ProviderGuideCard id={form.kind} /> : null}
                 {form.kind === 'zpan' ? (
                   <div className="overflow-hidden rounded-2xl border border-line bg-glass">
                     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
@@ -858,6 +860,7 @@ export function EditStorageSheet({
                             <span className="font-medium text-[12px] text-ink-3">{t('storageAliyunDriveOrApp')}</span>
                           </>
                         ) : null}
+                        <ProviderGuideCard id={form.kind} />
                         <div className="grid gap-3.5 sm:grid-cols-2">
                           <EditField label={t('storageClientId')} htmlFor="edit-storage-client-id">
                             <Input

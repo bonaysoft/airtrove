@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardPaste,
-  Copy,
   ExternalLink,
   Eye,
   EyeOff,
@@ -18,7 +17,6 @@ import {
 import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 import { AdminGlyph, GlyphTile } from '@/components/admin/admin-glyphs'
 import { adminButtonClass, adminButtonLightClass, DotLabel } from '@/components/admin/admin-ui'
 import { authorizeAliyunDrive } from '@/components/admin/aliyundrive-authorization'
@@ -53,6 +51,7 @@ import { Switch } from '@/components/ui/switch'
 import { checkStorageHealth, createStorage, testStorage } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { DriveFields } from './drive-fields'
+import { ProviderGuideCard } from './provider-guide-card'
 
 type WizardStep = 'choose' | 'connect' | 'location' | 'done'
 
@@ -369,10 +368,6 @@ export function AddStorageWizard({
   const stepIndex = STEPS.findIndex((item) => item.id === step)
   const resolvedEndpoint = resolveWizardEndpoint(form)
   const resolvedPrefix = resolveWizardPrefix(form)
-  const oauthCallbackUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/api/storages/${preset.kind === 'google_drive' ? 'google-drive' : preset.kind}/callback`
-      : '/api/storages/google-drive/callback'
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -526,7 +521,7 @@ export function AddStorageWizard({
                   error={fieldErrors.driveAuthorization}
                 />
               ) : preset.kind !== 'aliyundrive' || form.aliyunDriveMode === 'app' ? (
-                <ProviderGuideCard preset={preset} oauthCallbackUrl={oauthCallbackUrl} />
+                <ProviderGuideCard id={preset.id} />
               ) : null}
 
               {preset.kind === 'aliyundrive' ? (
@@ -1404,146 +1399,6 @@ function ProviderCard({ preset, onSelect }: { preset: StoragePreset; onSelect: (
         <span className="mt-0.5 block text-[12px] text-ink-3 leading-snug">{t(preset.descKey)}</span>
       </div>
     </button>
-  )
-}
-
-function ProviderGuideCard({ preset, oauthCallbackUrl }: { preset: StoragePreset; oauthCallbackUrl: string }) {
-  const { t } = useTranslation()
-  const isOAuth = preset.kind === 'google_drive' || preset.kind === 'onedrive' || preset.kind === 'aliyundrive'
-
-  const guideConfig: Partial<
-    Record<
-      StoragePresetId,
-      {
-        titleKey: string
-        consoleLabelKey?: string
-        secondaryLabelKey?: string
-        steps: readonly string[]
-      }
-    >
-  > = {
-    google_drive: {
-      titleKey: 'storageWizardGdriveGuideTitle',
-      consoleLabelKey: 'storageWizardGdriveConsoleLink',
-      secondaryLabelKey: 'storageWizardGdriveApiLink',
-      steps: ['storageWizardGdriveGuideStep1', 'storageWizardGdriveGuideStep2', 'storageWizardGdriveGuideStep3'],
-    },
-    onedrive: {
-      titleKey: 'storageWizardOneDriveGuideTitle',
-      consoleLabelKey: 'storageWizardOneDriveConsoleLink',
-      steps: ['storageWizardOneDriveGuideStep1', 'storageWizardOneDriveGuideStep2', 'storageWizardOneDriveGuideStep3'],
-    },
-    aliyundrive: {
-      titleKey: 'storageWizardAliyunDriveGuideTitle',
-      consoleLabelKey: 'storageWizardAliyunDriveConsoleLink',
-      steps: [
-        'storageWizardAliyunDriveGuideStep1',
-        'storageWizardAliyunDriveGuideStep2',
-        'storageWizardAliyunDriveGuideStep3',
-      ],
-    },
-    s3_r2: {
-      titleKey: 'storageWizardR2GuideTitle',
-      consoleLabelKey: 'storageWizardR2ConsoleLink',
-      secondaryLabelKey: 'storageWizardR2TokenLink',
-      steps: ['storageWizardR2GuideStep1', 'storageWizardR2GuideStep2', 'storageWizardR2GuideStep3'],
-    },
-    s3_b2: {
-      titleKey: 'storageWizardB2GuideTitle',
-      consoleLabelKey: 'storageWizardB2ConsoleLink',
-      secondaryLabelKey: 'storageWizardB2KeyLink',
-      steps: ['storageWizardB2GuideStep1', 'storageWizardB2GuideStep2', 'storageWizardB2GuideStep3'],
-    },
-    s3_aws: {
-      titleKey: 'storageWizardAwsGuideTitle',
-      consoleLabelKey: 'storageWizardAwsConsoleLink',
-      secondaryLabelKey: 'storageWizardAwsIamLink',
-      steps: ['storageWizardAwsGuideStep1', 'storageWizardAwsGuideStep2', 'storageWizardAwsGuideStep3'],
-    },
-    s3_oss: {
-      titleKey: 'storageWizardOssGuideTitle',
-      consoleLabelKey: 'storageWizardOssConsoleLink',
-      secondaryLabelKey: 'storageWizardOssRamLink',
-      steps: ['storageWizardOssGuideStep1', 'storageWizardOssGuideStep2', 'storageWizardOssGuideStep3'],
-    },
-    s3_cos: {
-      titleKey: 'storageWizardCosGuideTitle',
-      consoleLabelKey: 'storageWizardCosConsoleLink',
-      secondaryLabelKey: 'storageWizardCosCamLink',
-      steps: ['storageWizardCosGuideStep1', 'storageWizardCosGuideStep2', 'storageWizardCosGuideStep3'],
-    },
-    s3_minio: {
-      titleKey: 'storageWizardMinioGuideTitle',
-      consoleLabelKey: 'storageWizardMinioDocsLink',
-      steps: ['storageWizardMinioGuideStep1', 'storageWizardMinioGuideStep2', 'storageWizardMinioGuideStep3'],
-    },
-    s3_other: {
-      titleKey: 'storageWizardS3OtherGuideTitle',
-      steps: ['storageWizardS3OtherGuideStep1', 'storageWizardS3OtherGuideStep2'],
-    },
-  }
-
-  const config = guideConfig[preset.id]
-  if (!config) return null
-
-  return (
-    <div className="rounded-xl border border-line bg-glass p-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-semibold text-[13px] text-ink">{t(config.titleKey)}</span>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {preset.consoleUrl && config.consoleLabelKey ? (
-            <a
-              href={preset.consoleUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-md bg-glass-hover px-2.5 py-1 font-semibold text-[11px] text-ink hover:bg-ink/20"
-            >
-              {t(config.consoleLabelKey)}
-              <ExternalLink className="size-3" aria-hidden="true" />
-            </a>
-          ) : null}
-          {preset.secondaryConsoleUrl && config.secondaryLabelKey ? (
-            <a
-              href={preset.secondaryConsoleUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-md bg-glass-hover px-2.5 py-1 font-semibold text-[11px] text-ink hover:bg-ink/20"
-            >
-              {t(config.secondaryLabelKey)}
-              <ExternalLink className="size-3" aria-hidden="true" />
-            </a>
-          ) : null}
-        </div>
-      </div>
-
-      <ol className="mt-2.5 list-decimal space-y-1 pl-4 text-[12px] text-ink-2 leading-relaxed">
-        {config.steps.map((stepKey) => (
-          <li key={stepKey}>{t(stepKey)}</li>
-        ))}
-      </ol>
-
-      {isOAuth ? (
-        <div className="mt-3 border-line border-t pt-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-[12px] text-ink-2">{t('storageWizardCallbackUrl')}</span>
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(oauthCallbackUrl)
-                toast.success(t('storageWizardCopied'))
-              }}
-              className="inline-flex items-center gap-1 rounded-md bg-glass-hover px-2 py-1 font-semibold text-[11px] text-ink hover:bg-ink/20"
-            >
-              <Copy className="size-3" aria-hidden="true" />
-              {t('storageWizardCopy')}
-            </button>
-          </div>
-          <code className="mt-1.5 block truncate rounded-md bg-ground px-2.5 py-1.5 font-mono text-[11px] text-ink-2">
-            {oauthCallbackUrl}
-          </code>
-        </div>
-      ) : null}
-    </div>
   )
 }
 

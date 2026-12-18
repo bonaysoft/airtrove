@@ -61,6 +61,26 @@ const driveNames: Record<SessionDriveKind, string> = {
   guangya: '光鸭云盘',
 }
 
+const driveConsoles: Partial<Record<SessionDriveKind, Pick<StoragePreset, 'consoleUrl' | 'secondaryConsoleUrl'>>> = {
+  '115': { consoleUrl: 'https://open.115.com/' },
+  baidu: {
+    consoleUrl: 'https://pan.baidu.com/union/console/applist',
+    secondaryConsoleUrl: 'https://pan.baidu.com/union/doc/使用入门/创建应用/',
+  },
+  '123pan': { consoleUrl: 'https://yun.123pan.cn/developer' },
+  guangya: { consoleUrl: 'https://www.guangyapan.com/#/app/token' },
+  mobile: {
+    consoleUrl: 'https://open.yun.139.com/open/index.html',
+    secondaryConsoleUrl: 'https://open.yun.139.com/open/index.html#/help-document-new/index?type=API',
+  },
+  pikpak: {
+    consoleUrl: 'https://mypikpak.com/drive/account/basic',
+    secondaryConsoleUrl:
+      'https://mypikpak.com/zh-CN/help-center/connected_apps/personal_access_tokens/create_personal_access_token',
+  },
+  quark: { consoleUrl: 'https://github.com/quark-clouddrive/quarkclouddrive_offical' },
+}
+
 function drivePreset(kind: SessionDriveKind): StoragePreset {
   return {
     id: kind,
@@ -74,7 +94,7 @@ function drivePreset(kind: SessionDriveKind): StoragePreset {
     defaultBucket: '',
     defaultRegion: 'auto',
     defaultForcePathStyle: true,
-    consoleUrl: DRIVE_ORIGINS[kind],
+    ...driveConsoles[kind],
   }
 }
 

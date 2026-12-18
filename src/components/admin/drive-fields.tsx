@@ -6,15 +6,16 @@ import { useTranslation } from 'react-i18next'
 import { Input } from '@/components/ui/input'
 import { checkDriveSignIn, type DriveSignIn, startDriveSignIn } from '@/lib/api'
 import { adminButtonClass } from './admin-ui'
+import { ProviderGuideCard } from './provider-guide-card'
 import type { DriveFieldsState } from './storage-presets'
 
-const deviceFields = {
-  '115': { setup: 'storageDrive115Setup', label: 'App ID' },
-  mobile: { setup: 'storageDriveMobileSetup', label: 'App ID' },
-  baidu: { setup: 'storageDriveBaiduSetup', label: 'API Key' },
-  guangya: { setup: 'storageDriveGuangyaSetup', label: 'Client ID' },
-  quark: { setup: 'storageDriveQuarkSetup', label: 'Client ID' },
-} as const satisfies Record<DeviceDriveKind, { setup: string; label: string }>
+const clientIdLabels = {
+  '115': 'App ID',
+  mobile: 'App ID',
+  baidu: 'API Key',
+  guangya: 'Client ID',
+  quark: 'Client ID',
+} as const satisfies Record<DeviceDriveKind, string>
 type FieldProps = {
   kind: SessionDriveKind
   value: DriveFieldsState
@@ -123,10 +124,10 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
   )
   return (
     <div className="grid gap-3.5">
+      <ProviderGuideCard id={kind} />
       {device ? (
         <>
-          <p className="text-[13px] text-ink-2">{t(deviceFields[kind].setup)}</p>
-          {field('clientId', deviceFields[kind].label, false)}
+          {field('clientId', clientIdLabels[kind], false)}
           {kind === 'quark' ? field('clientSecret', 'Sign Key') : null}
           {kind === 'mobile' ? field('appKey', 'App Key') : null}
           {kind === 'baidu' || kind === 'mobile' ? field('clientSecret', 'Secret Key') : null}
@@ -198,13 +199,11 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
         </>
       ) : kind === '123pan' ? (
         <>
-          <p className="text-[13px] text-ink-2">{t('storageDrive123Setup')}</p>
           {field('clientId', 'Client ID', false)}
           {field('clientSecret', 'Client Secret')}
         </>
       ) : kind === 'pikpak' ? (
         <>
-          <p className="text-[13px] text-ink-2">{t('storageDrivePatHint')}</p>
           {field('personalAccessToken', t('storageDrivePat'))}
           <p className="text-[12px] text-ink-3">{t('storageDriveSessionExpiry')}</p>
         </>
