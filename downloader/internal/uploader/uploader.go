@@ -106,7 +106,11 @@ func (u *Uploader) SubmitManifest(ctx context.Context, manifestURL, token string
 	if strings.TrimSpace(token) == "" {
 		return nil, errors.New("UploadToken is required")
 	}
-	body, err := json.Marshal(protocol.ManifestRequest{Files: files, PartSizeBytes: u.cfg.PartSizeBytes})
+	body, err := json.Marshal(protocol.ManifestRequest{
+		Files:         files,
+		PartSizeBytes: u.cfg.PartSizeBytes,
+		UploadModes:   protocol.SupportedUploadModes,
+	})
 	if err != nil {
 		return nil, err
 	}

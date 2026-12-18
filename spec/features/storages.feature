@@ -61,6 +61,12 @@ Feature: Storages
     When a download node uploads a large file to it
     Then the node sends the parts one at a time, in order, instead of several at once
 
+  @storages/parts-in-order-node-outdated @unit
+  Scenario: A node too old to send parts in order is told to update instead of failing part by part
+    Given a storage, such as Aliyun Drive, that accepts the parts of a file only in order
+    When a download node that cannot send parts one at a time finishes a download for it
+    Then Airtrove opens no upload on the storage and the download fails saying the node must be updated
+
   @storages/folder-chosen @api
   Scenario: The library's folder is picked from the drive rather than pasted
     Given an administrator adding a cloud drive storage, with credentials the storage form has not saved yet

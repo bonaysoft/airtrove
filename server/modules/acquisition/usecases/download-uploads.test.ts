@@ -214,12 +214,13 @@ describe('download upload usecases', () => {
 
   async function submitOne(
     deps: Deps,
-    overrides: { sizeBytes?: number; partSizeBytes?: number; claims?: typeof claims } = {},
+    overrides: { sizeBytes?: number; partSizeBytes?: number; claims?: typeof claims; uploadModes?: string[] } = {},
   ) {
     const [entry] = await submitDownloadManifest(deps, SECRET, overrides.claims ?? claims, {
       downloadId: 'download-1',
       files: [{ ...movie, sizeBytes: overrides.sizeBytes ?? 100 }],
       partSizeBytes: overrides.partSizeBytes ?? 50,
+      uploadModes: overrides.uploadModes ?? ['content_range', 'resumable', 'sequential'],
     })
     return entry
   }
@@ -392,6 +393,16 @@ describe('download upload usecases', () => {
     expect(created.upload.uploadMode).toBe('sequential')
     expect(created.upload.uploadUrl).toBeUndefined()
     expect(created.upload.parts?.length).toBeGreaterThan(0)
+  })
+
+  // [spec: storages/parts-in-order-node-outdated]
+  it('tells a node that cannot send parts in order to update before opening any upload on such a storage', async () => {
+    const { deps, storageGateway } = await createUploadDeps()
+    Object.assign(storageGateway, { uploadMode: 'sequential' })
+
+    await expect(submitOne(deps, { uploadModes: [] })).rejects.toThrow(/update the download node/u)
+
+    expect(storageGateway.createMultipartUpload).not.toHaveBeenCalled()
   })
 
   it('cancels an open upload session idempotently', async () => {

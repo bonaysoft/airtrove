@@ -168,7 +168,10 @@ type FileTags struct {
 type ManifestRequest struct {
 	Files         []ManifestFile `json:"files"`
 	PartSizeBytes int64          `json:"partSizeBytes,omitempty"`
+	UploadModes   []string       `json:"uploadModes,omitempty"`
 }
+
+var SupportedUploadModes = []string{UploadModeContentRange, UploadModeResumable, UploadModeSequential}
 
 type ManifestEntry struct {
 	SourcePath string        `json:"sourcePath"`

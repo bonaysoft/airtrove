@@ -484,6 +484,7 @@ func TestUploaderReportsProgressEveryTenSecondsByDefault(t *testing.T) {
 }
 
 // [spec: storages/parts-in-order]
+// [spec: storages/parts-in-order-node-outdated]
 func TestUploaderSequentialModeSendsOnePartAtATimeInOrder(t *testing.T) {
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "movie.mkv")
@@ -503,6 +504,11 @@ func TestUploaderSequentialModeSendsOnePartAtATimeInOrder(t *testing.T) {
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-seq/manifest":
+			var body protocol.ManifestRequest
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !slices.Contains(body.UploadModes, protocol.UploadModeSequential) {
+				http.Error(w, "node does not declare sequential uploads", http.StatusConflict)
+				return
+			}
 			parts := make([]protocol.UploadPartGrant, 0, 5)
 			for pn := 1; pn <= 5; pn++ {
 				parts = append(parts, protocol.UploadPartGrant{

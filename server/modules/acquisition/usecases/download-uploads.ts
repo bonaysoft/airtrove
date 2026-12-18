@@ -38,6 +38,7 @@ export interface DownloadManifestInput {
   downloadId: string
   files: DownloadedFile[]
   partSizeBytes?: number
+  uploadModes?: string[]
 }
 
 export interface DownloadManifestEntry {
@@ -65,6 +66,13 @@ export async function submitDownloadManifest(
   }
 
   const { record: storage, config } = await resolveStorageConfig(deps, credentialsSecret, claims.storageId)
+  const gateway = requireStorageGateway(deps, config.kind)
+  // [spec: storages/parts-in-order-node-outdated]
+  if (gateway.uploadMode === 'sequential' && !input.uploadModes?.includes('sequential')) {
+    throw new ResourceConflictError(
+      `This download node is too old to upload to the ${storage.name} storage, which takes the parts of a file only in order; update the download node and retry the download.`,
+    )
+  }
   const directories = config.options.directories
   const work = await archiveSubject(deps.mediaKinds.acquisition, deps, download, directories)
   const { placements, leftOut } = planArchive(input.files, work, directories)
@@ -73,7 +81,6 @@ export async function submitDownloadManifest(
     await failDownloadOnRefusal(deps, claims.userId, download.id, uploadsRepo)
     throw new NoMatchingFilesError(leftOut)
   }
-  const gateway = requireStorageGateway(deps, config.kind)
   const prefix = config.prefix?.replace(/^\/+|\/+$/gu, '')
   const entries: DownloadManifestEntry[] = []
   let opened = 0

@@ -57,6 +57,7 @@ export const manifestSchema = z
       .positive()
       .max(100 * 1024 * 1024)
       .optional(),
+    uploadModes: z.array(z.string().trim().min(1).max(64)).max(16).optional(),
   })
   .strict()
 
@@ -108,6 +109,7 @@ export function registerDownloadUploadRoutes(routes: Hono<AcquisitionEnv>) {
         downloadId: params.data.downloadId,
         files: parsed.data.files.map((file) => ({ ...file, fileIdx: file.fileIdx ?? null })),
         partSizeBytes: parsed.data.partSizeBytes,
+        uploadModes: parsed.data.uploadModes,
       })
       c.header('Cache-Control', 'private, no-store')
       return c.json({ files })
