@@ -5011,10 +5011,27 @@ function schemas() {
       },
     },
     DriveAuthorizationCheckInput: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['scan'],
-      properties: { scan: { type: 'string', minLength: 1, maxLength: 8192 } },
+      oneOf: [
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['scan'],
+          properties: { scan: { type: 'string', minLength: 1, maxLength: 8192 } },
+        },
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['kind', 'source', 'clientId', 'clientSecret', 'accessToken', 'refreshToken'],
+          properties: {
+            kind: { type: 'string', const: 'quark' },
+            source: { type: 'string', const: 'openlist' },
+            clientId: { type: 'string', minLength: 1, maxLength: 256 },
+            clientSecret: { type: 'string', minLength: 1, maxLength: 512, writeOnly: true },
+            accessToken: { type: 'string', minLength: 1, maxLength: 1024, writeOnly: true },
+            refreshToken: { type: 'string', minLength: 1, maxLength: 1024, writeOnly: true },
+          },
+        },
+      ],
     },
     DriveAuthorizationCheck: {
       type: 'object',

@@ -81,10 +81,11 @@ const signed = z.object({
 })
 const pre = '/open/v1/file/upload_pre'
 const digest = (text: string) => createHash('md5').update(text).digest('hex')
-function sample(text: string, size: number) {
-  const seed = digest(digest(text))
+function sample(text: string, size: number, relay: boolean) {
+  const first = digest(text)
+  const seed = digest(first)
   const start = Number(BigInt(`0x${seed.slice(0, 16)}`) % BigInt(size))
-  return { seed, start, length: Math.min(8, size - start) }
+  return { seed: relay ? first : seed, start, length: Math.min(8, size - start) }
 }
 function part(state: z.infer<typeof pending>, n: number) {
   const part_number = checked(
@@ -107,12 +108,24 @@ export const quarkUpload: UploadFactory = (context) => {
       const now = Date.now()
       const time = proof ? Number(proof.key.split('.')[0]) : now
       if (!Number.isSafeInteger(time) || time > now || now - time > 120000) throw new DriveError('invalid')
+      const relay = 'source' in client
       const tag = createHmac('sha256', client.clientSecret)
-        .update(JSON.stringify([client.clientId, client.userId, client.deviceId, time, parentId, name, size, hash]))
+        .update(
+          JSON.stringify([
+            client.clientId,
+            client.userId,
+            relay ? client.source : client.deviceId,
+            time,
+            parentId,
+            name,
+            size,
+            hash,
+          ]),
+        )
         .digest('hex')
       const key = `${time}.${tag}`
-      const a = sample(client.userId + signature(client, 'POST', pre, time), size)
-      const b = sample(String(size), size)
+      const a = sample(client.userId + signature(client, 'POST', pre, time), size, relay)
+      const b = sample(String(size), size, relay)
       if (!proof) throw new DriveProofRequired(key, a.start, a.start + a.length - 1, b.start)
       if (
         key !== proof.key ||
@@ -130,10 +143,14 @@ export const quarkUpload: UploadFactory = (context) => {
           size,
           ...hash,
           format_type: 'application/octet-stream',
-          agent_id: quarkAgentId,
-          device_id: client.deviceId,
-          device_name: 'Airtrove',
-          same_path_file_reuse: true,
+          ...(relay
+            ? { same_path_reuse: true }
+            : {
+                agent_id: quarkAgentId,
+                device_id: client.deviceId,
+                device_name: 'Airtrove',
+                same_path_file_reuse: true,
+              }),
           l_created_at: time,
           l_updated_at: time,
           proof_version: 'v1',

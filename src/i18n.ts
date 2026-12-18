@@ -2230,6 +2230,12 @@ const resources = {
       storageKindOneDrive: 'OneDrive',
       storageDrive_quark: '夸克网盘',
       storageDriveQuarkAuthorize: '前往夸克网盘授权',
+      storageQuarkRelayLink: 'OpenList 授权页',
+      storageQuarkRelay: '导入 OpenList 授权',
+      storageQuarkRelayHelp:
+        '在 OpenList 选择「夸克网盘」，完成授权后复制两项令牌。还需提供与令牌匹配的 App ID 和 Sign Key。续期时会将 Refresh Token 发给 api.oplist.org。',
+      storageQuarkVerify: '验证并导入',
+      storageQuarkRelayFailed: '夸克无法确认账号，请检查令牌是否有效，以及 App ID 和 Sign Key 是否属于同一个授权应用。',
       storageDrive_115: '115 网盘',
       storageDrive_baidu: '百度网盘',
       storageDrive_123pan: '123 云盘',
@@ -2339,8 +2345,8 @@ const resources = {
       storageWizardQuarkConsoleLink: '夸克官方授权说明',
       storageWizardQuarkGuideStep1:
         '需要已获夸克 Agent 接入权限的应用。尚未找到公开申请入口。OpenList 的夸克授权页不提供 Agent 应用密钥。',
-      storageWizardQuarkGuideStep2: '如果已有获批应用，请填写该应用的 Client ID 和 Sign Key。',
-      storageWizardQuarkGuideStep3: '点击「开始授权」，打开夸克授权页并确认。无需复制网页登录凭据。',
+      storageWizardQuarkGuideStep2: '自有 Agent 应用请填写 Client ID 和 Sign Key，再前往夸克确认。',
+      storageWizardQuarkGuideStep3: '已有 OpenList 授权且持有匹配的应用密钥，可选择下方的导入方式。',
       storageWizardZpanGuideTitle: '如何连接 ZPan',
       storageWizardZpanConsoleLink: '打开 ZPan',
       storageWizardZpanGuideStep1: '使用官方服务可直接授权。自建服务请先在高级设置中填写 ZPan 地址。',
@@ -5167,6 +5173,13 @@ const resources = {
       storageKindOneDrive: 'OneDrive',
       storageDrive_quark: 'Quark Drive',
       storageDriveQuarkAuthorize: 'Authorize on Quark Drive',
+      storageQuarkRelayLink: 'OpenList authorization',
+      storageQuarkRelay: 'Import from OpenList',
+      storageQuarkRelayHelp:
+        'Select Quark Drive in OpenList, authorize and copy both tokens. Enter the matching App ID and Sign Key. Airtrove sends the refresh token to api.oplist.org for renewal.',
+      storageQuarkVerify: 'Verify and import',
+      storageQuarkRelayFailed:
+        'Quark could not verify this account. Check that the tokens are valid and match the App ID and Sign Key.',
       storageDrive_115: '115 Drive',
       storageDrive_baidu: 'Baidu Netdisk',
       storageDrive_123pan: '123 Pan',
@@ -5288,7 +5301,7 @@ const resources = {
       storageWizardQuarkGuideStep1:
         'Requires an app approved for Quark Agent access. OpenList does not issue Quark Agent keys. Public app registration remains unconfirmed.',
       storageWizardQuarkGuideStep2: 'If you have an approved app, enter its Client ID and Sign Key.',
-      storageWizardQuarkGuideStep3: 'Choose Authorize drive and confirm on Quark. Keep browser credentials private.',
+      storageWizardQuarkGuideStep3: 'To import OpenList tokens, use the signing credentials for the same application.',
       storageWizardZpanGuideTitle: 'How to connect ZPan',
       storageWizardZpanConsoleLink: 'Open ZPan',
       storageWizardZpanGuideStep1:

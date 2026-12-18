@@ -50,6 +50,7 @@ const guideConfig: Partial<
   quark: {
     titleKey: 'storageWizardQuarkGuideTitle',
     consoleLabelKey: 'storageWizardQuarkConsoleLink',
+    secondaryLabelKey: 'storageQuarkRelayLink',
     steps: ['storageWizardQuarkGuideStep1', 'storageWizardQuarkGuideStep2', 'storageWizardQuarkGuideStep3'],
   },
   zpan: {

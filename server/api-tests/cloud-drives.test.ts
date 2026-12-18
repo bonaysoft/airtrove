@@ -25,7 +25,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile') {
+async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile', openList = false) {
   const { cookie, userId } = await createAuthedUser('node-drive', 'admin')
   const source = await post(cookie, 'media-sources', {
     description: 'TMDB',
@@ -53,7 +53,7 @@ async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile') {
         return reply({ status: 'success', agent_auth_code: 'private-grant' })
       if (url.pathname === '/open/v1/user/info') {
         expect(url.searchParams.get('access_token')).toBe(secret)
-        expect(url.searchParams.get('device_id')).toBe('device')
+        expect(url.searchParams.get('device_id')).toBe(openList ? null : 'device')
         return reply({ user_id: 42 })
       }
       expect(url.pathname).toBe('/agent/v1/oauth/agent_auth_code')
@@ -65,15 +65,27 @@ async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile') {
         access_token_expires_at: Date.now() + 3600000,
       })
     })
-    const begin = await post(cookie, 'storages/drive-authorizations', {
-      kind,
-      clientId: 'app',
-      clientSecret: 'private-sign-key',
-    })
-    expect(begin.status, await begin.clone().text()).toBe(201)
-    const device = await begin.json<{ scan: string }>()
-    expect(JSON.stringify(device)).not.toContain('private-')
-    const check = await post(cookie, 'storages/drive-authorization-checks', { scan: device.scan })
+    const check = await (async () => {
+      if (openList)
+        return post(cookie, 'storages/drive-authorization-checks', {
+          kind,
+          source: 'openlist',
+          clientId: 'app',
+          clientSecret: 'private-sign-key',
+          accessToken: secret,
+          refreshToken: 'private-refresh',
+        })
+      const begin = await post(cookie, 'storages/drive-authorizations', {
+        kind,
+        clientId: 'app',
+        clientSecret: 'private-sign-key',
+      })
+      expect(begin.status, await begin.clone().text()).toBe(201)
+      const device = await begin.json<{ scan: string }>()
+      expect(JSON.stringify(device)).not.toContain('private-')
+      return post(cookie, 'storages/drive-authorization-checks', { scan: device.scan })
+    })()
+    expect(await check.clone().text()).not.toContain('private-')
     expect(check.status, await check.clone().text()).toBe(200)
     const approval = await check.json<{ authorization: string }>()
     expect(JSON.stringify(approval)).not.toContain('private-')
@@ -739,10 +751,12 @@ it('[spec: cloud-drives/node] archives a Mobile file using a task-bound POST wit
 })
 
 it.each([
-  true,
-  false,
-])('[spec: cloud-drives/node] uses one Quark grant from approval through upload (instant=%s)', async (instant) => {
-  const { manifest, auth, root } = await assigned('quark')
+  [true, false],
+  [false, false],
+  [true, true],
+  [false, true],
+])('[spec: cloud-drives/node] uses one Quark grant from approval through upload (instant=%s, OpenList=%s)', async (instant, openList) => {
+  const { manifest, auth, root } = await assigned('quark', openList)
   const { folders, name } = tree()
   let saved = false
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -767,6 +781,7 @@ it.each([
     }
     if (url.pathname.endsWith('/upload_pre')) {
       expect(data).toMatchObject({ md5, sha1: sha1(bytes), proof_version: 'v1' })
+      expect(data).toMatchObject(openList ? { same_path_reuse: true } : { agent_id: 'airtrove' })
       saved = instant
       return reply(
         instant ? { finish: true, fid: 'film' } : { finish: false, task_id: 'private-task', part_size: blockSize },

@@ -210,10 +210,21 @@ export function startDriveSignIn(input: {
   )
 }
 
-export function checkDriveSignIn(scan: string) {
+export function checkDriveSignIn(
+  scan:
+    | string
+    | {
+        kind: 'quark'
+        source: 'openlist'
+        clientId: string
+        clientSecret: string
+        accessToken: string
+        refreshToken: string
+      },
+) {
   return apiRequest<{ status: 'waiting' | 'scanned' } | { status: 'authorized'; authorization: string }>(
     '/api/storages/drive-authorization-checks',
     'Could not check drive authorization.',
-    jsonBody({ scan }),
+    jsonBody(typeof scan === 'string' ? { scan } : scan),
   )
 }

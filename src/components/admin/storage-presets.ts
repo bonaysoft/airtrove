@@ -76,7 +76,10 @@ const driveConsoles: Partial<Record<SessionDriveKind, Pick<StoragePreset, 'conso
     secondaryConsoleUrl:
       'https://mypikpak.com/zh-CN/help-center/connected_apps/personal_access_tokens/create_personal_access_token',
   },
-  quark: { consoleUrl: 'https://github.com/quark-clouddrive/quarkclouddrive_offical' },
+  quark: {
+    secondaryConsoleUrl: 'https://api.oplist.org/',
+    consoleUrl: 'https://github.com/quark-clouddrive/quarkclouddrive_offical',
+  },
 }
 
 function drivePreset(kind: SessionDriveKind): StoragePreset {
@@ -327,6 +330,8 @@ export function parseCapacityInput(value: string, unit: CapacityUnit): { bytes: 
 export type WizardLocationMode = 'root' | 'app-folder' | 'custom'
 
 export interface DriveFieldsState {
+  openListAccess?: string
+  openListRefresh?: string
   appKey: string
   personalAccessToken: string
   driveAuthorization: string
@@ -346,7 +351,12 @@ export function driveCredentialsError(kind: SessionDriveKind, form: DriveFieldsS
   if (isDeviceDrive(kind)) {
     if (
       !form.driveAuthorization &&
-      (!editing || form.clientId.trim() || form.clientSecret.trim() || form.appKey.trim())
+      (!editing ||
+        form.clientId.trim() ||
+        form.clientSecret.trim() ||
+        form.appKey.trim() ||
+        form.openListAccess ||
+        form.openListRefresh)
     )
       return 'storageDriveSignInRequired'
     return

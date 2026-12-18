@@ -10,7 +10,13 @@ import {
   completeAliyunDriveAuthorization,
   startAliyunDriveAuthorization,
 } from './aliyundrive-authorization'
-import { beginDriveSignIn, checkDriveSignIn, driveApproval, driveSession } from './drive-authorization'
+import {
+  beginDriveSignIn,
+  checkDriveSignIn,
+  driveApproval,
+  driveSession,
+  importDriveTokens,
+} from './drive-authorization'
 import {
   checkStorageHealth,
   createStorage,
@@ -900,6 +906,25 @@ describe('drive accounts', () => {
         },
       },
     }
+    const pair = { ...client, accessToken: 'private-access', refreshToken: 'private-refresh' }
+    await expect(importDriveTokens(authorized, SECRET, pair)).rejects.toThrow('unavailable')
+    const imported = await importDriveTokens(
+      {
+        ...authorized,
+        storageGateways: {
+          ...authorized.storageGateways,
+          baidu: {
+            ...authorized.storageGateways.baidu,
+            deviceAuth: { ...authorized.storageGateways.baidu.deviceAuth, importTokens: refresh },
+          },
+        },
+      },
+      SECRET,
+      pair,
+    )
+    expect(JSON.stringify(imported)).not.toContain('private-')
+    expect((await driveApproval(SECRET, 'baidu', imported)).credentials.refreshToken).toBe('next')
+    refresh.mockClear()
     const before = Date.now()
     const started = await beginDriveSignIn(authorized, SECRET, client)
     expect(started.expiresAt - before).toBeLessThan(601_000)

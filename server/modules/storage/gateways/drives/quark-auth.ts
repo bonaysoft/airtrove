@@ -12,7 +12,12 @@ export const quarkAgentId = 'airtrove'
 const device = z.object({ deviceId: id })
 const userId = z.union([id, sizeBytes.transform(String)])
 const grant = device.extend({ userId: id, accessToken: token, refreshToken: token, expiresAt: z.int().positive() })
-export const quarkSession = app.extend(device.shape).extend({ userId: id, accessToken: token })
+const relaySession = z.object({ source: z.literal('openlist'), userId: id, accessToken: token })
+const relayGrant = relaySession.extend({ refreshToken: token, expiresAt: z.int().positive() })
+export const quarkSession = z.union([
+  app.extend(relaySession.shape),
+  app.extend(device.shape).extend({ userId: id, accessToken: token }),
+])
 type Client = z.infer<typeof app> & { deviceId?: string; accessToken?: string }
 export function signature(client: Client, method: string, path: string, time: number) {
   return createHash('sha256').update(`${method}&${path}&${time}&${client.clientSecret}`).digest('hex')
@@ -47,10 +52,10 @@ export async function quarkRequest(
     await driveJson(reply),
   )
   if (result.errno || result.status)
-    throw new DriveError([10001, 11001, 31001].includes(result.errno ?? 0) ? 'authorization' : 'rejected')
+    throw new DriveError([10001, 11001, 14001, 31001].includes(result.errno ?? 0) ? 'authorization' : 'rejected')
   return result.data
 }
-function credentials(client: DriveDeviceClient, saved: z.infer<typeof grant>) {
+function credentials(client: DriveDeviceClient, saved: z.infer<typeof grant> | z.infer<typeof relayGrant>) {
   const { refreshToken, expiresAt, ...session } = saved
   return {
     accessToken: JSON.stringify({ ...checked(app, client), ...session }),
@@ -106,7 +111,57 @@ async function issued(
   if (account.user_id !== saved.userId) throw new DriveError('authorization')
   return credentials(client, saved)
 }
+async function verifyRelay(client: DriveDeviceClient, accessToken: string, refreshToken: string, expected?: string) {
+  const account = checked(
+    z.object({ user_id: userId }),
+    await quarkRequest(
+      fetch,
+      { ...checked(app, client, 'authorization'), accessToken: checked(token, accessToken, 'authorization') },
+      '/open/v1/user/info',
+    ),
+    'authorization',
+  )
+  if (expected && account.user_id !== expected) throw new DriveError('conflict')
+  return credentials(client, {
+    source: 'openlist',
+    userId: account.user_id,
+    accessToken,
+    refreshToken: checked(token, refreshToken, 'authorization'),
+    expiresAt: Date.now() + 600000,
+  })
+}
+async function refreshRelay(client: DriveDeviceClient, saved: z.infer<typeof relayGrant>) {
+  if (saved.expiresAt > Date.now() + 60000) return credentials(client, saved)
+  try {
+    return await verifyRelay(client, saved.accessToken, saved.refreshToken, saved.userId)
+  } catch (error) {
+    if (!(error instanceof DriveError) || error.reason !== 'authorization') throw error
+  }
+  const url = new URL('https://api.oplist.org/quarkyun/renewapi')
+  url.search = new URLSearchParams({
+    driver_txt: 'quarkyun_oa',
+    server_use: 'true',
+    refresh_ui: saved.refreshToken,
+  }).toString()
+  const response = await requestDrive(
+    fetch,
+    url,
+    {
+      method: 'GET',
+      headers: { Accept: 'application/json', 'Cache-Control': 'no-store' },
+      signal: AbortSignal.timeout(8000),
+    },
+    'authorization',
+  )
+  const pair = checked(
+    z.object({ access_token: token, refresh_token: token }),
+    await driveJson(response),
+    'authorization',
+  )
+  return verifyRelay(client, pair.access_token, pair.refresh_token, saved.userId)
+}
 export const quarkAuth: DriveDeviceAuth = {
+  importTokens: (client, accessToken, refreshToken) => driveCall(() => verifyRelay(client, accessToken, refreshToken)),
   start: (client) =>
     driveCall(async () => {
       const clientDeviceId = crypto.randomUUID()
@@ -160,7 +215,8 @@ export const quarkAuth: DriveDeviceAuth = {
     }),
   refresh: (client, refreshToken) =>
     driveCall(async () => {
-      const previous = checked(grant, parseJson(refreshToken, 'authorization'), 'authorization')
+      const previous = checked(z.union([relayGrant, grant]), parseJson(refreshToken, 'authorization'), 'authorization')
+      if ('source' in previous) return refreshRelay(client, previous)
       if (previous.expiresAt > Date.now() + 300000) return credentials(client, previous)
       const raw = await quarkRequest(
         fetch,

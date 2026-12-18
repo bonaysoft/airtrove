@@ -249,3 +249,35 @@ it('keeps Quark registration limits visible when reconnecting', () => {
     'https://github.com/quark-clouddrive/quarkclouddrive_offical',
   )
 })
+
+it('verifies both OpenList tokens with the signing app and clears them after approval', async () => {
+  vi.mocked(checkDriveSignIn).mockResolvedValue({ status: 'authorized', authorization: 'sealed' })
+  render(<Pair kind="quark" />)
+  expect(screen.getByRole('link', { name: 'OpenList authorization' })).toHaveAttribute(
+    'href',
+    'https://api.oplist.org/',
+  )
+  fireEvent.click(screen.getByLabelText('Import from OpenList'))
+  const submit = screen.getByRole('button', { name: 'Verify and import' })
+  for (const label of ['App ID', 'Sign Key', 'Access Token', 'Refresh Token']) {
+    expect(submit).toBeDisabled()
+    const field = screen.getByLabelText(label)
+    if (label !== 'App ID') expect(field).toHaveAttribute('type', 'password')
+    fireEvent.change(field, { target: { value: label } })
+  }
+  await act(async () => {
+    fireEvent.click(submit)
+  })
+  expect(checkDriveSignIn).toHaveBeenCalledWith({
+    kind: 'quark',
+    source: 'openlist',
+    clientId: 'App ID',
+    clientSecret: 'Sign Key',
+    accessToken: 'Access Token',
+    refreshToken: 'Refresh Token',
+  })
+  expect(screen.getByText('Drive authorized')).toBeVisible()
+  fireEvent.change(screen.getByLabelText('App ID'), { target: { value: 'changed' } })
+  expect(screen.getByLabelText('Refresh Token')).toHaveValue('')
+  expect(screen.getByLabelText('Access Token')).toHaveValue('')
+})

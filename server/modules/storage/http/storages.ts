@@ -27,7 +27,7 @@ import {
   startAliyunDriveAuthorization,
   startAliyunDriveScan,
 } from '../usecases/aliyundrive-authorization'
-import { beginDriveSignIn, checkDriveSignIn } from '../usecases/drive-authorization'
+import { beginDriveSignIn, checkDriveSignIn, importDriveTokens } from '../usecases/drive-authorization'
 import {
   completeGoogleDriveAuthorization,
   GoogleDriveAuthorizationError,
@@ -541,10 +541,24 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     )
   })
   routes.post('/storages/drive-authorization-checks', requireAdminMiddleware, async (c) => {
-    const parsed = z.strictObject({ scan: z.string().min(1).max(8192) }).safeParse(await readJsonBody(c))
+    const parsed = z
+      .union([
+        z.strictObject({ scan: z.string().min(1).max(8192) }),
+        z.strictObject({
+          kind: z.literal('quark'),
+          source: z.literal('openlist'),
+          clientId: z.string().trim().min(1).max(256),
+          clientSecret: z.string().trim().min(1).max(512),
+          accessToken: z.string().trim().min(1).max(1024),
+          refreshToken: z.string().trim().min(1).max(1024),
+        }),
+      ])
+      .safeParse(await readJsonBody(c))
     if (!parsed.success) return validationProblem(c, parsed.error, 'body')
     c.header('Cache-Control', 'private, no-store')
-    return c.json(await checkDriveSignIn(c.get('deps'), credentialsSecret(c), parsed.data.scan))
+    if ('scan' in parsed.data)
+      return c.json(await checkDriveSignIn(c.get('deps'), credentialsSecret(c), parsed.data.scan))
+    return c.json(await importDriveTokens(c.get('deps'), credentialsSecret(c), parsed.data))
   })
 
   routes.post('/storages/aliyundrive/scans', requireAdminMiddleware, async (c) => {

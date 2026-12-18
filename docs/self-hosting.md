@@ -30,7 +30,7 @@ In Admin › Storages, add an account, check the connection and choose a folder 
 
 | Drive | What you need |
 | --- | --- |
-| Quark Drive | A Quark Agent application with Client ID and Sign Key. Approve access on Quark. Public registration and large-file playback remain unverified. Membership alone may be insufficient. |
+| Quark Drive | A Quark Agent application, or both OpenList tokens and the matching App ID and Sign Key. Public registration and large-file playback remain unverified. Membership alone may be insufficient. |
 | 115 | An App ID and the 115 app to scan the code |
 | Baidu Netdisk | Your app's API Key and Secret Key, then approval in Baidu |
 | Aliyun Drive | Authorization through Aliyun Drive |
@@ -39,7 +39,7 @@ In Admin › Storages, add an account, check the connection and choose a folder 
 | Guangya | With a cloud membership, choose Become a developer in [TOKEN management](https://www.guangyapan.com/#/app/token). Enter the Client ID and approve in the Guangya app. Any additional device authorization permissions remain unverified. |
 | PikPak | A [personal access token](https://mypikpak.com/en-US/help-center/connected_apps/personal_access_tokens) with file permissions. PikPak requires Premium to create one. |
 
-The [OpenList Quark relay](https://github.com/OpenListTeam/OpenList-APIPages/blob/main/src/driver/quarkpan_oa.ts) sends the browser back to OpenList. It does not issue Quark Agent signing keys.
+The [OpenList Quark relay](https://github.com/OpenListTeam/OpenList-APIPages/blob/main/src/driver/quarkpan_oa.ts) sends the browser back to OpenList. It does not issue application signing keys. If you have the matching App ID and Sign Key, select Quark Drive on [OpenList](https://api.oplist.org/), approve access, then choose **Import from OpenList** in Airtrove. Paste the Access Token and Refresh Token into their separate fields. Airtrove verifies the account directly with Quark. Renewal sends the refresh token to `api.oplist.org` in a query parameter, which the relay may log. Agent grants never use this relay.
 
 Keep application secrets and personal tokens private. Airtrove stores credentials encrypted. Reconnect the drive if you revoke its grant. Drive setup never needs a browser cookie, a copied HTTP header or a second account for shares.
 

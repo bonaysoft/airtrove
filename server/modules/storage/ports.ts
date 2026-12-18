@@ -444,6 +444,7 @@ export interface DriveDeviceCode {
   challenge?: { verifier: string; time: number; sign: string }
 }
 export interface DriveDeviceAuth {
+  importTokens?(client: DriveDeviceClient, accessToken: string, refreshToken: string): Promise<StorageOAuthTokens>
   start(client: DriveDeviceClient): Promise<{
     state: DriveDeviceCode
     qrText?: string

@@ -85,4 +85,6 @@ Feature: Cloud drives
     When they approve access at the provider
     Then the instance keeps the renewable grant sealed and uses its current access token for storage operations
     And a refused, expired or unrelated approval grants no access
+    And an administrator can import OpenList tokens with the matching Quark application signing credentials
+    And only expired OpenList grants use the OpenList renewal service
     And Quark confirms the account on each new access token before the instance accepts it

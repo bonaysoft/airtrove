@@ -38,7 +38,26 @@ export async function checkDriveSignIn(deps: StorageDeps, secret: string, scan: 
     throw new ResourceConflictError('Drive authorization expired. Sign in again.')
   const { client, state } = transaction
   const tokens = await auth(deps, client.kind).check(client, state)
-  if (typeof tokens === 'string') return { status: tokens }
+  if (typeof tokens === 'string') return { status: tokens, authorization: undefined }
+  return sealApproval(secret, client, tokens)
+}
+
+export async function importDriveTokens(
+  deps: StorageDeps,
+  secret: string,
+  input: DriveDeviceClient & { accessToken: string; refreshToken: string },
+) {
+  const { accessToken, refreshToken, ...client } = input
+  const importer = auth(deps, client.kind).importTokens
+  if (!importer) throw new ResourceUnavailableError('Drive authorization is unavailable.')
+  return sealApproval(secret, client, await importer(client, accessToken, refreshToken))
+}
+
+async function sealApproval(
+  secret: string,
+  client: DriveDeviceClient,
+  tokens: Pick<Approval, 'accessToken' | 'refreshToken' | 'expiresAt'>,
+) {
   const approval: Approval = {
     purpose: 'drive-approval',
     client,
