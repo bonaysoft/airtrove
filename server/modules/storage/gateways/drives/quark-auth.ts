@@ -10,6 +10,7 @@ const token = z.string().regex(/^[\w.~+/-]+=*$/)
 const app = z.object({ clientId: id, clientSecret: nonempty })
 export const quarkAgentId = 'airtrove'
 const device = z.object({ deviceId: id })
+const userId = z.union([id, sizeBytes.transform(String)])
 const grant = device.extend({ userId: id, accessToken: token, refreshToken: token, expiresAt: z.int().positive() })
 export const quarkSession = app.extend(device.shape).extend({ userId: id, accessToken: token })
 type Client = z.infer<typeof app> & { deviceId?: string; accessToken?: string }
@@ -39,7 +40,7 @@ export async function quarkRequest(
       'x-pan-token': signature(client, method, path, time),
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(path.startsWith('/agent/') || path === '/open/v1/user/info' ? 10000 : 25000),
   })
   const result = checked(
     z.object({ status: z.int(), errno: z.int().optional(), data: z.unknown().optional() }),
@@ -57,7 +58,7 @@ function credentials(client: DriveDeviceClient, saved: z.infer<typeof grant>) {
     expiresAt,
   }
 }
-function issued(
+async function issued(
   client: DriveDeviceClient,
   previous: z.infer<typeof device> & Partial<z.infer<typeof grant>>,
   raw: unknown,
@@ -65,7 +66,7 @@ function issued(
   const data = checked(
     z.object({
       device_id: id.optional(),
-      user_id: z.union([id, sizeBytes.transform(String)]).optional(),
+      user_id: userId.optional(),
       access_token: token,
       refresh_token: token.optional(),
       access_token_expires_at: sizeBytes.optional(),
@@ -77,21 +78,33 @@ function issued(
   if (previous.userId && data.user_id && previous.userId !== data.user_id) throw new DriveError('authorization')
   const expiresAt = data.access_token_expires_at ?? (data.expires_in ? Date.now() + 1000 * data.expires_in : 0)
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) throw new DriveError('authorization')
-  return credentials(
-    client,
-    checked(
-      grant,
-      {
-        ...previous,
-        deviceId: data.device_id ?? previous.deviceId,
-        userId: data.user_id ?? previous.userId,
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token ?? previous.refreshToken,
-        expiresAt,
-      },
-      'authorization',
-    ),
+  const saved = checked(
+    grant,
+    {
+      ...previous,
+      deviceId: data.device_id ?? previous.deviceId,
+      userId: data.user_id ?? previous.userId,
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token ?? previous.refreshToken,
+      expiresAt,
+    },
+    'authorization',
   )
+  const account = checked(
+    z.object({ user_id: userId }),
+    await quarkRequest(
+      fetch,
+      {
+        ...checked(app, client),
+        deviceId: saved.deviceId,
+        accessToken: saved.accessToken,
+      },
+      '/open/v1/user/info',
+    ),
+    'authorization',
+  )
+  if (account.user_id !== saved.userId) throw new DriveError('authorization')
+  return credentials(client, saved)
 }
 export const quarkAuth: DriveDeviceAuth = {
   start: (client) =>

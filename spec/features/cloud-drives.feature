@@ -85,3 +85,4 @@ Feature: Cloud drives
     When they approve access at the provider
     Then the instance keeps the renewable grant sealed and uses its current access token for storage operations
     And a refused, expired or unrelated approval grants no access
+    And Quark confirms the account on each new access token before the instance accepts it

@@ -51,6 +51,11 @@ async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile') {
         })
       if (url.pathname.endsWith('/get_aac_by_pagecode'))
         return reply({ status: 'success', agent_auth_code: 'private-grant' })
+      if (url.pathname === '/open/v1/user/info') {
+        expect(url.searchParams.get('access_token')).toBe(secret)
+        expect(url.searchParams.get('device_id')).toBe('device')
+        return reply({ user_id: 42 })
+      }
       expect(url.pathname).toBe('/agent/v1/oauth/agent_auth_code')
       return reply({
         status: 'confirmed',

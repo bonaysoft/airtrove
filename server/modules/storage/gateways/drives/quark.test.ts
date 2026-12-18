@@ -35,11 +35,19 @@ afterEach(() => {
 // [spec: cloud-drives/device]
 it('binds the Quark approval to its original device and keeps rotation private', async () => {
   vi.useFakeTimers()
-  const { calls } = mock(page, { status: 'pending' }, success, issued, {
-    access_token: 'next',
-    refresh_token: 'rotated',
-    expires_in: 3600,
-  })
+  const { calls } = mock(
+    page,
+    { status: 'pending' },
+    success,
+    issued,
+    { user_id: 42 },
+    {
+      access_token: 'next',
+      refresh_token: 'rotated',
+      expires_in: 3600,
+    },
+    { user_id: '42' },
+  )
   const { state, ...display } = await quarkAuth.start(app)
   expect(display).toMatchObject({ interval: 3, expiresIn: 300 })
   const url = new URL(display.verificationUrl!)
@@ -67,14 +75,15 @@ it('binds the Quark approval to its original device and keeps rotation private',
   expect(JSON.parse(grant.accessToken)).toMatchObject(device)
   expect(grant.accessToken).not.toContain('renew')
   const rotated = await quarkAuth.refresh(app, grant.refreshToken)
-  expect(await calls[4].json()).toEqual({ device_id: 'device', refresh_token: 'renew' })
+  expect(await calls[5].json()).toEqual({ device_id: 'device', refresh_token: 'renew' })
   expect(JSON.parse(rotated.refreshToken)).toMatchObject({
     refreshToken: 'rotated',
     accessToken: 'next',
     expiresAt: Date.now() + 3600000,
   })
   expect(await quarkAuth.refresh(app, rotated.refreshToken)).toEqual(rotated)
-  expect(calls).toHaveLength(5)
+  expect(calls).toHaveLength(7)
+  expect(new URL(calls[6].url).searchParams.get('access_token')).toBe('next')
   for (const req of calls) {
     const url = new URL(req.url)
     expect(url.origin).toBe('https://open-api-drive.quark.cn')
@@ -83,6 +92,14 @@ it('binds the Quark approval to its original device and keeps rotation private',
       createHash('sha256').update(`${req.method}&${url.pathname}&${Date.now()}&private-key`).digest('hex'),
     )
   }
+})
+it('refuses Quark tokens belonging to another account even when rotation omits user_id', async () => {
+  const state = { deviceCode: 'code', clientDeviceId: 'local', deviceId: 'device' }
+  mock(success, issued, { user_id: 'other' }, { ...issued, user_id: undefined }, { user_id: 'other' })
+  await expect(quarkAuth.check(app, state)).rejects.toMatchObject({ reason: 'authorization' })
+  await expect(
+    quarkAuth.refresh(app, JSON.stringify({ ...device, refreshToken: 'renew', expiresAt: 1 })),
+  ).rejects.toMatchObject({ reason: 'authorization' })
 })
 it('rejects invalid approval origins, denied or incomplete grants, and identity changes', async () => {
   const state = { deviceCode: 'code', clientDeviceId: 'local', deviceId: 'device' }
