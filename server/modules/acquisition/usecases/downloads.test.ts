@@ -13,6 +13,7 @@ import {
   cancelLongPausedDownloads,
   createDownload,
   deleteDownload,
+  downloadOverview,
   forgetMember,
   forgetRequester,
   pausable,
@@ -24,6 +25,15 @@ import {
 } from './downloads'
 
 describe('unified download management', () => {
+  it('reads the caller’s download overview from the repo', async () => {
+    const overview = { counts: { running: 2 }, total: 5, downloadBps: 200 }
+    const deps = {
+      downloadsRepo: { overview: vi.fn(async () => overview) },
+    } as unknown as Deps
+    await expect(downloadOverview(deps, 'user-1')).resolves.toBe(overview)
+    expect(deps.downloadsRepo.overview).toHaveBeenCalledWith('user-1')
+  })
+
   it('marks an explicit downstream rejection failed without retrying it as uncertain', async () => {
     const secret = 'download-test-resource-reference-secret'
     const issued = await issueTorrentResourceRef(secret, 'user-1', 'tmdb:movie:550', torrent())

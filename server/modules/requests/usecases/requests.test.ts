@@ -16,6 +16,7 @@ import {
   approveRequest,
   assertRequestFulfillable,
   cancelRequest,
+  countRequests,
   createRequest,
   describeRequest,
   getOwnRequestPolicy,
@@ -300,6 +301,24 @@ describe('requests', () => {
 
     await expect(getRequest(deps, alice, fromBob.id)).rejects.toBeInstanceOf(ResourceNotFoundError)
     await expect(getRequest(deps, admin, fromBob.id)).resolves.toMatchObject({ id: fromBob.id })
+  })
+
+  it('counts a page’s tabs, a member only their own', async () => {
+    const { deps } = createDeps()
+    await made(deps, alice, { mediaKey: 'tmdb:movie:1' })
+    await made(deps, bob, { mediaKey: 'tmdb:movie:2' })
+
+    expect(await countRequests(deps, alice, {})).toEqual({
+      active: 1,
+      completed: 0,
+      rejected: 0,
+      pending: 1,
+      attention: 0,
+    })
+    await expect(countRequests(deps, alice, { requestedByUserId: 'bob' })).rejects.toBeInstanceOf(RequestForbiddenError)
+    expect(await countRequests(deps, alice, { requestedByUserId: 'alice' })).toMatchObject({ active: 1, pending: 1 })
+    expect(await countRequests(deps, admin, {})).toMatchObject({ active: 2, pending: 2 })
+    expect(await countRequests(deps, admin, { requestedByUserId: 'bob' })).toMatchObject({ active: 1, pending: 1 })
   })
 
   it('administrators approve or reject pending requests with a reason', async () => {

@@ -68,6 +68,27 @@ describe('requests read with their items [spec: requests/one-per-work]', () => {
     expect((await repo.list({ page: 1, pageSize: 10, status: 'completed' })).total).toBe(1)
   })
 
+  it('counts a page’s tabs in one call', async () => {
+    const { repo, catalog, film, ask } = await setup()
+    const other = await catalog.put(movieKey(605), { title: 'Another Film', year: 2000 })
+    await ask('r1', film, 'alice', 'approved')
+    await ask('r2', other, 'bob', 'pending')
+    expect(await repo.counts({ requestedByUserId: 'alice' })).toEqual({
+      active: 1,
+      completed: 0,
+      rejected: 0,
+      pending: 0,
+      attention: 0,
+    })
+    expect(await repo.counts({})).toEqual({
+      active: 2,
+      completed: 0,
+      rejected: 0,
+      pending: 1,
+      attention: 0,
+    })
+  })
+
   it('leaves out a request for an item the catalog cannot name yet, keeping pages and totals whole [spec: requests/unidentified-item]', async () => {
     const catalog = createMemoryLibraryCatalog()
     const repo = createMemoryRequestsRepo(catalog)
