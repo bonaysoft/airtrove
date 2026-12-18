@@ -25,6 +25,7 @@ import { toast } from 'sonner'
 import { AdminGlyph, GlyphTile, STORAGE_GLYPHS } from '@/components/admin/admin-glyphs'
 import { adminButtonClass, adminButtonLightClass, DotLabel } from '@/components/admin/admin-ui'
 import { authorizeAliyunDrive } from '@/components/admin/aliyundrive-authorization'
+import { AliyunDriveScanCard } from '@/components/admin/aliyundrive-scan'
 import { FolderBrowser } from '@/components/admin/folder-browser'
 import { authorizeGoogleDrive } from '@/components/admin/google-drive-authorization'
 import { AuthorizationCancelled } from '@/components/admin/oauth-popup'
@@ -36,7 +37,12 @@ import {
   type StorageDirectoriesForm,
   validateStorageDirectoriesForm,
 } from '@/components/admin/storage-directories-fields'
-import { type CapacityUnit, capacityBytesToInput, parseCapacityInput } from '@/components/admin/storage-presets'
+import {
+  ALIYUNDRIVE_DEFAULT_RELAY,
+  type CapacityUnit,
+  capacityBytesToInput,
+  parseCapacityInput,
+} from '@/components/admin/storage-presets'
 import { authorizeZpan } from '@/components/admin/zpan-authorization'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { Input } from '@/components/ui/input'
@@ -63,6 +69,7 @@ interface EditStorageFormState {
   secretAccessKey: string
   zpanAuthorization: string
   aliyunDriveAuthorization: string
+  aliyunDriveRelay: string
   clientId: string
   clientSecret: string
   refreshToken: string
@@ -88,6 +95,7 @@ function fromSummary(item: StorageSummary): EditStorageFormState {
     secretAccessKey: '',
     zpanAuthorization: '',
     aliyunDriveAuthorization: '',
+    aliyunDriveRelay: ALIYUNDRIVE_DEFAULT_RELAY,
     clientId: '',
     clientSecret: '',
     refreshToken: '',
@@ -797,6 +805,33 @@ export function EditStorageSheet({
 
                     {connectionOpen ? (
                       <div className="flex flex-col gap-4 border-line border-t bg-ground/35 px-4 py-4">
+                        {form.kind === 'aliyundrive' ? (
+                          <>
+                            <EditField
+                              label={t('storageAliyunDriveRelay')}
+                              htmlFor="edit-storage-aliyundrive-relay"
+                              hint={t('storageAliyunDriveRelayHint')}
+                            >
+                              <Input
+                                id="edit-storage-aliyundrive-relay"
+                                value={form.aliyunDriveRelay}
+                                onChange={(event) => updateForm({ aliyunDriveRelay: event.target.value })}
+                                className="font-mono mouse:text-[13px]"
+                              />
+                            </EditField>
+                            <AliyunDriveScanCard
+                              relay={form.aliyunDriveRelay}
+                              authorized={Boolean(form.aliyunDriveAuthorization)}
+                              authorizedAccount={oauthAccount}
+                              onRestart={() => setOauthError(null)}
+                              onAuthorized={(result) => {
+                                setOauthAccount(result.account)
+                                updateForm({ aliyunDriveAuthorization: result.authorization })
+                              }}
+                            />
+                            <span className="font-medium text-[12px] text-ink-3">{t('storageAliyunDriveOrApp')}</span>
+                          </>
+                        ) : null}
                         <div className="grid gap-3.5 sm:grid-cols-2">
                           <EditField label={t('storageClientId')} htmlFor="edit-storage-client-id">
                             <Input

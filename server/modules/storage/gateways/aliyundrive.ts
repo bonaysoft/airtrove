@@ -112,8 +112,7 @@ class AliyunDriveApi {
         }),
       )
     } catch (error) {
-      if (error instanceof AliyunDriveStorageError && (error.status === 404 || error.code?.startsWith('NotFound')))
-        return null
+      if (isNotFound(error)) return null
       throw error
     }
   }
@@ -284,7 +283,7 @@ export function createAliyunDriveStorageGateway(
       try {
         await api(config).call('/adrive/v1.0/openFile/delete', { drive_id: ref.driveId, file_id: ref.fileId })
       } catch (error) {
-        if (!(error instanceof AliyunDriveStorageError) || error.status !== 404) throw error
+        if (!isNotFound(error)) throw error
       }
     },
 
@@ -381,4 +380,10 @@ function storedFile(entry: Item, folder: string): StoredFile {
     sizeBytes: entry.size ?? 0,
     ...(entry.content_hash ? { revision: JSON.stringify(['aliyundrive', entry.file_id, entry.content_hash]) } : {}),
   }
+}
+
+function isNotFound(error: unknown): boolean {
+  return (
+    error instanceof AliyunDriveStorageError && (error.status === 404 || Boolean(error.code?.startsWith('NotFound')))
+  )
 }

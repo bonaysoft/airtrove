@@ -391,6 +391,8 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/storages/onedrive/callback': oneDriveCallbackPath(),
       '/storages/aliyundrive/authorizations': aliyunDriveAuthorizationCollectionPath(),
       '/storages/aliyundrive/callback': aliyunDriveCallbackPath(),
+      '/storages/aliyundrive/scans': aliyunDriveScanCollectionPath(),
+      '/storages/aliyundrive/scan-checks': aliyunDriveScanCheckPath(),
       '/storages/folder-listings': storageFolderListingPath(),
       '/storages/test': storageTestPath(),
       '/storages/routing': storageRoutingPath(),
@@ -6484,6 +6486,53 @@ function schemas() {
         authorizationUrl: { type: 'string', format: 'uri' },
       },
     },
+    AliyunDriveScanInput: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['relay'],
+      properties: {
+        relay: {
+          type: 'string',
+          format: 'uri',
+          maxLength: 512,
+          description:
+            'The online API that holds an Aliyun Drive open platform app and renews its sign-ins, such as OpenList’s https://api.oplist.org.',
+        },
+      },
+    },
+    AliyunDriveScan: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['qrCodeUrl', 'scan', 'expiresAt'],
+      properties: {
+        qrCodeUrl: {
+          type: 'string',
+          format: 'uri',
+          description: 'The image of the code to scan with the Aliyun Drive app.',
+        },
+        scan: { type: 'string', description: 'The sealed scan, sent back to check it.' },
+        expiresAt: { type: 'integer', description: 'When the scan stops being checked, in Unix milliseconds.' },
+      },
+    },
+    AliyunDriveScanCheckInput: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['scan'],
+      properties: { scan: { type: 'string', minLength: 1, maxLength: 8192 } },
+    },
+    AliyunDriveScanCheck: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['status'],
+      properties: {
+        status: { type: 'string', enum: ['waiting', 'scanned', 'authorized'] },
+        authorization: {
+          type: 'string',
+          description: 'Once authorized, the sealed sign-in the storage form sends as `credentials.authorization`.',
+        },
+        account: { type: ['string', 'null'], description: 'Once authorized, the name of the Aliyun Drive account.' },
+      },
+    },
     StorageFolderListingInput: {
       type: 'object',
       additionalProperties: false,
@@ -8158,6 +8207,52 @@ function aliyunDriveCallbackPath() {
       ],
       responses: {
         '200': aliyunDriveAuthorizationPage,
+        ...errors,
+      },
+    },
+  }
+}
+
+function aliyunDriveScanCollectionPath() {
+  return {
+    post: {
+      operationId: 'createAliyunDriveScan',
+      summary: 'Show a code that connects an Aliyun Drive account through an online API',
+      description:
+        'For a storage form without an Aliyun Drive open platform app of its own. Asks the online API for a code to scan with the Aliyun Drive app and answers with its image and the sealed scan to check.',
+      tags: ['configuration'],
+      security: sessionSecurity,
+      'x-local-role': 'admin',
+      parameters,
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/AliyunDriveScanInput' } } },
+      },
+      responses: {
+        '201': { ...success('#/components/schemas/AliyunDriveScan'), description: 'The code to scan' },
+        ...errors,
+      },
+    },
+  }
+}
+
+function aliyunDriveScanCheckPath() {
+  return {
+    post: {
+      operationId: 'createAliyunDriveScanCheck',
+      summary: 'Check whether the code was scanned and confirmed',
+      description:
+        'Answers `waiting` or `scanned` until the account owner confirms in the Aliyun Drive app, then redeems the sign-in through the online API once and answers `authorized` with a sealed sign-in the storage form cannot read. A code that expired answers 422.',
+      tags: ['configuration'],
+      security: sessionSecurity,
+      'x-local-role': 'admin',
+      parameters,
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/AliyunDriveScanCheckInput' } } },
+      },
+      responses: {
+        '200': success('#/components/schemas/AliyunDriveScanCheck'),
         ...errors,
       },
     },

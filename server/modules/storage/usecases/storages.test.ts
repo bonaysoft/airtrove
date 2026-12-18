@@ -540,6 +540,15 @@ describe('storages usecases', () => {
 
     await deps.storagesRepo?.saveCredentials(
       created.id,
+      await encryptConnectorPayload(SECRET, { relay: 'https://api.oplist.org', refreshToken: 'relay-refresh' }),
+    )
+    await expect(checkStorageHealth(deps, SECRET, created.id)).resolves.toMatchObject({ status: 'online' })
+    expect(probe).toHaveBeenLastCalledWith(
+      expect.objectContaining({ credentials: { relay: 'https://api.oplist.org', refreshToken: 'relay-refresh' } }),
+    )
+
+    await deps.storagesRepo?.saveCredentials(
+      created.id,
       await encryptConnectorPayload(SECRET, { clientId: 'app-1', clientSecret: 'app-secret-1' }),
     )
     await expect(checkStorageHealth(deps, SECRET, created.id)).resolves.toMatchObject({

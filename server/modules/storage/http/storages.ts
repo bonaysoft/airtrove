@@ -16,7 +16,9 @@ import { type StorageFolder, ZpanOAuthError } from '../ports'
 import {
   AliyunDriveAuthorizationError,
   completeAliyunDriveAuthorization,
+  pollAliyunDriveScan,
   startAliyunDriveAuthorization,
+  startAliyunDriveScan,
 } from '../usecases/aliyundrive-authorization'
 import {
   completeGoogleDriveAuthorization,
@@ -80,6 +82,19 @@ const aliyunDriveAuthorizationSchema = z
     clientSecret: z.string().trim().min(1).max(512),
   })
   .strict()
+
+const aliyunDriveScanSchema = z
+  .object({
+    relay: z
+      .string()
+      .trim()
+      .max(512)
+      .url()
+      .refine((value) => /^https?:\/\//iu.test(value), 'Must be an http(s) URL'),
+  })
+  .strict()
+
+const aliyunDriveScanCheckSchema = z.object({ scan: z.string().trim().min(1).max(8192) }).strict()
 
 const credentialsSchema = z
   .object({
@@ -474,6 +489,25 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     c.header('Location', started.authorizationUrl)
     c.header('Cache-Control', 'no-store')
     return c.json({ authorizationUrl: started.authorizationUrl }, 201)
+  })
+
+  routes.post('/storages/aliyundrive/scans', requireAdminMiddleware, async (c) => {
+    const body = await readJsonBody(c)
+    if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
+    const parsed = aliyunDriveScanSchema.safeParse(body)
+    if (!parsed.success) return validationProblem(c, parsed.error, 'body')
+    const started = await startAliyunDriveScan(c.get('deps'), credentialsSecret(c), parsed.data)
+    c.header('Cache-Control', 'no-store')
+    return c.json(started, 201)
+  })
+
+  routes.post('/storages/aliyundrive/scan-checks', requireAdminMiddleware, async (c) => {
+    const body = await readJsonBody(c)
+    if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
+    const parsed = aliyunDriveScanCheckSchema.safeParse(body)
+    if (!parsed.success) return validationProblem(c, parsed.error, 'body')
+    c.header('Cache-Control', 'no-store')
+    return c.json(await pollAliyunDriveScan(c.get('deps'), credentialsSecret(c), parsed.data.scan))
   })
 
   routes.get('/storages/aliyundrive/callback', requireAdminMiddleware, async (c) => {

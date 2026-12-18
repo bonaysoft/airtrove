@@ -558,9 +558,11 @@ function normalizeCredentials(kind: StorageKind, credentials: StorageCredentials
     return { clientId, clientSecret, refreshToken }
   }
   if (kind === 'aliyundrive') {
+    const relay = credentials.relay?.trim()
     const clientId = credentials.clientId?.trim()
     const clientSecret = credentials.clientSecret?.trim()
     const refreshToken = credentials.refreshToken?.trim()
+    if (relay && refreshToken) return { relay, refreshToken }
     if (!clientId || !clientSecret || !refreshToken) {
       throw new AliyunDriveAuthorizationError(
         'The Aliyun Drive storage is not authorized; authorize it again in Admin › Storages.',

@@ -85,6 +85,32 @@ export async function startAliyunDriveAuthorization(input: { clientId: string; c
   )
 }
 
+export interface AliyunDriveScan {
+  qrCodeUrl: string
+  scan: string
+  expiresAt: number
+}
+
+export type AliyunDriveScanCheck =
+  | { status: 'waiting' | 'scanned' }
+  | { status: 'authorized'; authorization: string; account: string | null }
+
+export async function startAliyunDriveScan(input: { relay: string }) {
+  return apiRequest<AliyunDriveScan>(
+    '/api/storages/aliyundrive/scans',
+    'Failed to show a code to scan with Aliyun Drive.',
+    jsonBody(input),
+  )
+}
+
+export async function checkAliyunDriveScan(input: { scan: string }) {
+  return apiRequest<AliyunDriveScanCheck>(
+    '/api/storages/aliyundrive/scan-checks',
+    'Failed to check the Aliyun Drive scan.',
+    jsonBody(input),
+  )
+}
+
 export interface StorageFolderListing {
   items: { name: string; locator: string }[]
   authorization?: string

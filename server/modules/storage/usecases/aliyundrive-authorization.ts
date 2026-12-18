@@ -3,9 +3,11 @@ import { encryptConnectorPayload } from '@server/modules/platform'
 import type { StorageCredentialsInput } from '@shared/types/storage'
 import {
   type AliyunDriveClient,
+  type AliyunDriveConnection,
   AliyunDriveGrantError,
   type AliyunDriveOAuth,
   AliyunDriveOAuthError,
+  type AliyunDriveRelay,
   type StorageDeps,
   type StorageSession,
 } from '../ports'
@@ -21,10 +23,17 @@ interface AliyunDriveAuthorizationTransaction {
   expiresAt: number
 }
 
+interface AliyunDriveScanTransaction {
+  purpose: 'aliyundrive-scan'
+  relay: string
+  sid: string
+  expiresAt: number
+}
+
 // [spec: storages/aliyundrive-authorized]
 interface AliyunDriveGrant {
   purpose: 'aliyundrive-grant'
-  client: AliyunDriveClient
+  client: AliyunDriveConnection
   refreshToken: string
   accessToken: string
   expiresAt: number
@@ -116,9 +125,63 @@ export async function completeAliyunDriveAuthorization(
   return { authorization: await encryptConnectorPayload(secret, grant), account: tokens.account }
 }
 
+// [spec: storages/aliyundrive-scanned]
+export async function startAliyunDriveScan(
+  deps: Pick<StorageDeps, 'aliyunDriveRelay'>,
+  secret: string,
+  input: { relay: string },
+  now = Date.now(),
+): Promise<{ qrCodeUrl: string; scan: string; expiresAt: number }> {
+  const relay = input.relay.trim().replace(/\/+$/u, '')
+  let started: Awaited<ReturnType<AliyunDriveRelay['startScan']>>
+  try {
+    started = await requireRelay(deps).startScan(relay)
+  } catch (error) {
+    if (error instanceof AliyunDriveOAuthError) throw new AliyunDriveAuthorizationError(error.message, { cause: error })
+    throw error
+  }
+  const expiresAt = now + AUTHORIZATION_TTL_MS
+  const transaction: AliyunDriveScanTransaction = { purpose: 'aliyundrive-scan', relay, sid: started.sid, expiresAt }
+  return { qrCodeUrl: started.qrCodeUrl, scan: await encryptConnectorPayload(secret, transaction), expiresAt }
+}
+
+export async function pollAliyunDriveScan(
+  deps: Pick<StorageDeps, 'aliyunDriveRelay'>,
+  secret: string,
+  scan: string,
+  now = Date.now(),
+): Promise<
+  { status: 'waiting' | 'scanned' } | { status: 'authorized'; authorization: string; account: string | null }
+> {
+  const relay = requireRelay(deps)
+  const transaction = await unsealTransaction<AliyunDriveScanTransaction>(secret, scan, 'aliyundrive-scan')
+  if (!transaction || transaction.expiresAt < now) throw expiredScan()
+  try {
+    const status = await relay.scanStatus(transaction.sid)
+    if (status === 'expired') throw expiredScan()
+    if (status !== 'confirmed') return { status }
+    const tokens = await relay.redeemScan({ relay: transaction.relay, sid: transaction.sid })
+    const grant: AliyunDriveGrant = {
+      purpose: 'aliyundrive-grant',
+      client: { relay: transaction.relay },
+      refreshToken: tokens.refreshToken,
+      accessToken: tokens.accessToken,
+      expiresAt: tokens.expiresAt,
+    }
+    return {
+      status: 'authorized',
+      authorization: await encryptConnectorPayload(secret, grant),
+      account: tokens.account,
+    }
+  } catch (error) {
+    if (error instanceof AliyunDriveOAuthError) throw new AliyunDriveAuthorizationError(error.message, { cause: error })
+    throw error
+  }
+}
+
 export async function redeemAliyunDriveGrant(secret: string, authorization: string): Promise<StorageCredentialsInput> {
   const grant = await unsealGrant(secret, authorization)
-  return { clientId: grant.client.clientId, clientSecret: grant.client.clientSecret, refreshToken: grant.refreshToken }
+  return grantCredentials(grant)
 }
 
 export async function openAliyunDriveDraftSession(
@@ -128,11 +191,7 @@ export async function openAliyunDriveDraftSession(
 ): Promise<{ credentials: StorageCredentialsInput; session: StorageSession }> {
   const grant = await unsealGrant(secret, authorization, now)
   return {
-    credentials: {
-      clientId: grant.client.clientId,
-      clientSecret: grant.client.clientSecret,
-      refreshToken: grant.refreshToken,
-    },
+    credentials: grantCredentials(grant),
     session: {
       async accessToken() {
         if (!isFresh(grant.expiresAt)) throw expiredGrant()
@@ -144,7 +203,7 @@ export async function openAliyunDriveDraftSession(
 }
 
 export function createAliyunDriveSession(
-  deps: Pick<StorageDeps, 'aliyunDriveOAuth' | 'storagesRepo' | 'leases'>,
+  deps: Pick<StorageDeps, 'aliyunDriveOAuth' | 'aliyunDriveRelay' | 'storagesRepo' | 'leases'>,
   secret: string,
   storageId: string,
   credentials: StorageCredentialsInput,
@@ -153,25 +212,23 @@ export function createAliyunDriveSession(
 }
 
 export async function refreshAliyunDriveSessions(
-  deps: Pick<StorageDeps, 'aliyunDriveOAuth' | 'storagesRepo' | 'leases'>,
+  deps: Pick<StorageDeps, 'aliyunDriveOAuth' | 'aliyunDriveRelay' | 'storagesRepo' | 'leases'>,
   secret: string,
 ): Promise<void> {
-  if (!deps.aliyunDriveOAuth) return
+  if (!deps.aliyunDriveOAuth && !deps.aliyunDriveRelay) return
   await refreshRotatingSessions(deps, secret, 'aliyundrive', aliyunDriveRotation(deps))
 }
 
-function aliyunDriveRotation(deps: Pick<StorageDeps, 'aliyunDriveOAuth'>): TokenRotation {
+function aliyunDriveRotation(deps: Pick<StorageDeps, 'aliyunDriveOAuth' | 'aliyunDriveRelay'>): TokenRotation {
   return {
     provider: 'Aliyun Drive',
     unauthorized: (message) => new AliyunDriveAuthorizationError(message),
-    async rotate({ clientId, clientSecret, refreshToken }) {
-      if (!clientId || !clientSecret || !refreshToken) {
-        throw new AliyunDriveAuthorizationError(
-          'The Aliyun Drive storage is not authorized; authorize it again in Admin › Storages.',
-        )
-      }
+    async rotate({ clientId, clientSecret, relay, refreshToken }) {
       try {
-        return await requireOAuth(deps).refresh({ client: { clientId, clientSecret }, refreshToken })
+        if (refreshToken && relay) return await requireRelay(deps).refresh({ relay, refreshToken })
+        if (refreshToken && clientId && clientSecret) {
+          return await requireOAuth(deps).refresh({ client: { clientId, clientSecret }, refreshToken })
+        }
       } catch (error) {
         if (error instanceof AliyunDriveGrantError) {
           throw new AliyunDriveAuthorizationError(
@@ -181,6 +238,9 @@ function aliyunDriveRotation(deps: Pick<StorageDeps, 'aliyunDriveOAuth'>): Token
         }
         throw error
       }
+      throw new AliyunDriveAuthorizationError(
+        'The Aliyun Drive storage is not authorized; authorize it again in Admin › Storages.',
+      )
     },
   }
 }
@@ -190,6 +250,20 @@ async function unsealGrant(secret: string, authorization: string, now = Date.now
   if (!grant) throw new AliyunDriveAuthorizationError('Authorize Airtrove in Aliyun Drive before saving the storage.')
   if (grant.expiresAt < now) throw expiredGrant()
   return grant
+}
+
+function grantCredentials(grant: AliyunDriveGrant): StorageCredentialsInput {
+  if ('relay' in grant.client) return { relay: grant.client.relay, refreshToken: grant.refreshToken }
+  return { clientId: grant.client.clientId, clientSecret: grant.client.clientSecret, refreshToken: grant.refreshToken }
+}
+
+function expiredScan(): AliyunDriveAuthorizationError {
+  return new AliyunDriveAuthorizationError('The code to scan expired; show a new one.')
+}
+
+function requireRelay(deps: Pick<StorageDeps, 'aliyunDriveRelay'>): AliyunDriveRelay {
+  if (!deps.aliyunDriveRelay) throw new ResourceUnavailableError('Aliyun Drive online API sign-in is not configured.')
+  return deps.aliyunDriveRelay
 }
 
 function expiredGrant(): AliyunDriveAuthorizationError {

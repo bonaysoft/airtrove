@@ -283,6 +283,8 @@ export interface WizardFormState {
   secretAccessKey: string
   zpanAuthorization: string
   aliyunDriveAuthorization: string
+  aliyunDriveMode: 'scan' | 'app'
+  aliyunDriveRelay: string
   clientId: string
   clientSecret: string
   refreshToken: string
@@ -290,6 +292,8 @@ export interface WizardFormState {
   forcePathStyle: boolean
   isDefault: boolean
 }
+
+export const ALIYUNDRIVE_DEFAULT_RELAY = 'https://api.oplist.org'
 
 export function createWizardForm(presetId: StoragePresetId, isDefault: boolean): WizardFormState {
   const preset = getStoragePreset(presetId)
@@ -311,6 +315,8 @@ export function createWizardForm(presetId: StoragePresetId, isDefault: boolean):
     secretAccessKey: '',
     zpanAuthorization: '',
     aliyunDriveAuthorization: '',
+    aliyunDriveMode: 'scan',
+    aliyunDriveRelay: ALIYUNDRIVE_DEFAULT_RELAY,
     clientId: '',
     clientSecret: '',
     refreshToken: '',

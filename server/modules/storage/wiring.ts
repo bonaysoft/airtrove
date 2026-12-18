@@ -7,6 +7,7 @@ import type { Storage } from './ports'
 import { createStoragesRepo } from './repos/storages'
 
 export { createAliyunDriveOAuth } from './gateways/aliyundrive-oauth'
+export { createAliyunDriveRelay } from './gateways/aliyundrive-relay'
 export { createGoogleDriveOAuth } from './gateways/google-drive-oauth'
 export { createOneDriveOAuth } from './gateways/onedrive-oauth'
 export { storageGateways } from './gateways/storages'

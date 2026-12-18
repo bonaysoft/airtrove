@@ -143,6 +143,21 @@ export interface AliyunDriveOAuth {
   refresh(input: { client: AliyunDriveClient; refreshToken: string }): Promise<AliyunDriveTokens>
 }
 
+export interface AliyunDriveRelayConnection {
+  relay: string
+}
+
+export type AliyunDriveConnection = AliyunDriveClient | AliyunDriveRelayConnection
+
+export type AliyunDriveScanStatus = 'waiting' | 'scanned' | 'confirmed' | 'expired'
+
+export interface AliyunDriveRelay {
+  startScan(relay: string): Promise<{ qrCodeUrl: string; sid: string }>
+  scanStatus(sid: string): Promise<AliyunDriveScanStatus>
+  redeemScan(input: { relay: string; sid: string }): Promise<AliyunDriveTokens & { account: string | null }>
+  refresh(input: { relay: string; refreshToken: string }): Promise<AliyunDriveTokens>
+}
+
 export class AliyunDriveOAuthError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options)
@@ -338,6 +353,7 @@ export interface StorageDeps {
   googleDriveOAuth?: GoogleDriveOAuth
   oneDriveOAuth?: OneDriveOAuth
   aliyunDriveOAuth?: AliyunDriveOAuth
+  aliyunDriveRelay?: AliyunDriveRelay
   leases: Leases
   siteSettings: SiteSettings
 }

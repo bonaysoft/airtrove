@@ -673,6 +673,8 @@ describe('StoragesPage', () => {
     const addButtons = await screen.findAllByRole('button', { name: 'Add storage' })
     fireEvent.click(addButtons[0]!)
     fireEvent.click(await screen.findByRole('button', { name: /Aliyun Drive/ }))
+    expect(screen.queryByText('How to create an Aliyun Drive open platform app')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Your own open platform app/ }))
     expect(screen.getByText('How to create an Aliyun Drive open platform app')).toBeInTheDocument()
     expect(screen.getByText(`${window.location.origin}/api/storages/aliyundrive/callback`)).toBeInTheDocument()
 
@@ -720,6 +722,84 @@ describe('StoragesPage', () => {
     })
     expect(JSON.stringify(createBody)).not.toContain('alipan-app-secret')
     open.mockRestore()
+  })
+
+  it('connects Aliyun Drive by a code scanned in the wizard, through the online API the form shows [spec: storages/add-guided]', async () => {
+    const created: StorageSummary = {
+      id: '01950000-0000-7000-8000-0000000000a3',
+      name: '阿里云盘',
+      kind: 'aliyundrive',
+      endpoint: 'https://openapi.alipan.com',
+      bucket: 'resource',
+      region: 'auto',
+      prefix: 'Airtrove',
+      directories: {},
+      capacityBytes: null,
+      forcePathStyle: true,
+      isDefault: true,
+      isEnabled: true,
+      credentialsConfigured: true,
+      healthStatus: 'online',
+      healthMessage: 'Connection check succeeded.',
+      healthCheckedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    }
+    let scanBody: unknown = null
+    const checks: unknown[] = []
+    let confirm = () => {}
+    const confirmed = new Promise<void>((resolve) => {
+      confirm = resolve
+    })
+    let createBody: Record<string, unknown> | null = null
+    server.use(
+      ...storageExtras(),
+      http.get('/api/storages', () =>
+        HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 } }),
+      ),
+      http.post('/api/storages/aliyundrive/scans', async ({ request }) => {
+        scanBody = await request.json()
+        return HttpResponse.json(
+          { qrCodeUrl: 'https://openapi.alipan.com/oauth/qrcode/sid-1', scan: 'sealed-scan', expiresAt: now + 600_000 },
+          { status: 201 },
+        )
+      }),
+      http.post('/api/storages/aliyundrive/scan-checks', async ({ request }) => {
+        checks.push(await request.json())
+        await confirmed
+        return HttpResponse.json({ status: 'authorized', authorization: 'sealed-scan-grant', account: 'Owner' })
+      }),
+      http.post('/api/storages', async ({ request }) => {
+        createBody = (await request.json()) as Record<string, unknown>
+        return HttpResponse.json(created, { status: 201 })
+      }),
+      http.get(`/api/storages/${created.id}/health`, () =>
+        HttpResponse.json({ status: 'online', message: 'Connection check succeeded.', checkedAt: now }),
+      ),
+    )
+
+    renderApp('/admin/storages')
+    const addButtons = await screen.findAllByRole('button', { name: 'Add storage' })
+    fireEvent.click(addButtons[0]!)
+    fireEvent.click(await screen.findByRole('button', { name: /Aliyun Drive/ }))
+    expect(screen.getByDisplayValue('https://api.oplist.org')).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('OAuth Client ID')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show code' }))
+    expect(await screen.findByRole('img', { name: 'Aliyun Drive sign-in code' })).toHaveAttribute(
+      'src',
+      'https://openapi.alipan.com/oauth/qrcode/sid-1',
+    )
+    expect(scanBody).toEqual({ relay: 'https://api.oplist.org' })
+    confirm()
+    expect(await screen.findByText('Authorized as Owner')).toBeInTheDocument()
+    expect(checks).toEqual([{ scan: 'sealed-scan' }])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish & connect' }))
+    await waitFor(() => {
+      expect(createBody).toMatchObject({ kind: 'aliyundrive', credentials: { authorization: 'sealed-scan-grant' } })
+    })
   })
 
   it('opens edit sheet with blank credential fields and sends merge-patch with If-Match', async () => {

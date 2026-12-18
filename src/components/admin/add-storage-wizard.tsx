@@ -21,6 +21,7 @@ import { toast } from 'sonner'
 import { AdminGlyph, GlyphTile } from '@/components/admin/admin-glyphs'
 import { adminButtonClass, adminButtonLightClass, DotLabel } from '@/components/admin/admin-ui'
 import { authorizeAliyunDrive } from '@/components/admin/aliyundrive-authorization'
+import { AliyunDriveScanCard } from '@/components/admin/aliyundrive-scan'
 import { FolderBrowser } from '@/components/admin/folder-browser'
 import { authorizeGoogleDrive } from '@/components/admin/google-drive-authorization'
 import { AuthorizationCancelled } from '@/components/admin/oauth-popup'
@@ -196,8 +197,12 @@ export function AddStorageWizard({
       if (!form.clientId.trim()) errors.clientId = t('storageWizardFieldRequired')
       if (!form.refreshToken.trim()) errors.refreshToken = t('storageWizardOAuthRequired')
     } else if (preset.kind === 'aliyundrive') {
-      if (!form.clientId.trim()) errors.clientId = t('storageWizardFieldRequired')
-      if (!form.clientSecret.trim()) errors.clientSecret = t('storageWizardFieldRequired')
+      if (form.aliyunDriveMode === 'app') {
+        if (!form.clientId.trim()) errors.clientId = t('storageWizardFieldRequired')
+        if (!form.clientSecret.trim()) errors.clientSecret = t('storageWizardFieldRequired')
+      } else if (!isValidHttpUrl(form.aliyunDriveRelay.trim())) {
+        errors.aliyunDriveRelay = t('storageWizardInvalidUrl')
+      }
       if (!form.aliyunDriveAuthorization) errors.refreshToken = t('storageWizardOAuthRequired')
     }
     return errors
@@ -502,7 +507,68 @@ export function AddStorageWizard({
                 </div>
               ) : null}
 
-              <ProviderGuideCard preset={preset} oauthCallbackUrl={oauthCallbackUrl} />
+              {preset.kind !== 'aliyundrive' || form.aliyunDriveMode === 'app' ? (
+                <ProviderGuideCard preset={preset} oauthCallbackUrl={oauthCallbackUrl} />
+              ) : null}
+
+              {preset.kind === 'aliyundrive' ? (
+                <div className="flex flex-col gap-4">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <LocationOptionCard
+                      selected={form.aliyunDriveMode === 'scan'}
+                      badge={t('storageWizardRecommended')}
+                      title={t('storageAliyunDriveModeScan')}
+                      description={t('storageAliyunDriveModeScanDesc')}
+                      onClick={() => {
+                        setAuthorizedAccount(null)
+                        updateForm({ aliyunDriveMode: 'scan', aliyunDriveAuthorization: '' })
+                      }}
+                    />
+                    <LocationOptionCard
+                      selected={form.aliyunDriveMode === 'app'}
+                      title={t('storageAliyunDriveModeApp')}
+                      description={t('storageAliyunDriveModeAppDesc')}
+                      onClick={() => {
+                        setAuthorizedAccount(null)
+                        updateForm({ aliyunDriveMode: 'app', aliyunDriveAuthorization: '' })
+                      }}
+                    />
+                  </div>
+                  {form.aliyunDriveMode === 'scan' ? (
+                    <>
+                      <WizardField
+                        label={t('storageAliyunDriveRelay')}
+                        error={fieldErrors.aliyunDriveRelay}
+                        hint={t('storageAliyunDriveRelayHint')}
+                      >
+                        <Input
+                          value={form.aliyunDriveRelay}
+                          onChange={(event) => {
+                            clearFieldError('aliyunDriveRelay')
+                            setAuthorizedAccount(null)
+                            updateForm({ aliyunDriveRelay: event.target.value, aliyunDriveAuthorization: '' })
+                          }}
+                          placeholder="https://api.oplist.org"
+                        />
+                      </WizardField>
+                      <AliyunDriveScanCard
+                        relay={form.aliyunDriveRelay}
+                        authorized={Boolean(form.aliyunDriveAuthorization)}
+                        authorizedAccount={authorizedAccount}
+                        onRestart={() => clearFieldError('refreshToken')}
+                        onAuthorized={(result) => {
+                          clearFieldError('refreshToken')
+                          setAuthorizedAccount(result.account)
+                          updateForm({ aliyunDriveAuthorization: result.authorization })
+                        }}
+                      />
+                      {fieldErrors.refreshToken ? (
+                        <p className="text-[12px] text-danger">{fieldErrors.refreshToken}</p>
+                      ) : null}
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
 
               {form.presetId === 's3_r2' ? (
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -722,7 +788,9 @@ export function AddStorageWizard({
                 </div>
               ) : null}
 
-              {preset.kind === 'google_drive' || preset.kind === 'onedrive' || preset.kind === 'aliyundrive' ? (
+              {preset.kind === 'google_drive' ||
+              preset.kind === 'onedrive' ||
+              (preset.kind === 'aliyundrive' && form.aliyunDriveMode === 'app') ? (
                 <div className="flex flex-col gap-4">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <WizardField label={t('storageClientId')} error={fieldErrors.clientId}>

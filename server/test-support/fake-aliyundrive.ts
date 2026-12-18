@@ -1,5 +1,8 @@
 export const ALIYUNDRIVE_ORIGIN = 'https://openapi.alipan.com'
 export const ALIYUNDRIVE_CLIENT = { clientId: 'alipan-app-id', clientSecret: 'alipan-app-secret' }
+export const ALIYUNDRIVE_RELAY = 'https://relay.fake-oplist.test'
+
+type ScanStatus = 'WaitLogin' | 'ScanSuccess' | 'LoginSuccess' | 'QRCodeExpired'
 
 interface Entry {
   id: string
@@ -27,8 +30,59 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
   const spentRefreshTokens: string[] = []
   const entries = new Map<string, Entry>()
   const calls: string[] = []
+  const scans = new Map<string, ScanStatus>()
   let issued = 0
   let ids = 0
+
+  function relayToken(kind: 'access' | 'refresh', expiresInSeconds: number): string {
+    const claims = btoa(JSON.stringify({ sub: 'user-1', exp: Math.floor(Date.now() / 1000) + expiresInSeconds }))
+    return `relay.${claims.replaceAll('=', '')}.${kind}-${issued}`
+  }
+
+  function issueThroughRelay(expiresIn: number | null) {
+    issued += 1
+    const accessToken = relayToken('access', expiresIn ?? options.renewedAccessTokenSeconds ?? 7200)
+    const refreshToken = relayToken('refresh', 90 * 24 * 3600)
+    refreshTokens.add(refreshToken)
+    accessTokens.add(accessToken)
+    return Response.json({
+      access_token: accessToken,
+      refresh_token: refreshToken,
+      ...(expiresIn === null ? {} : { token_type: 'Bearer', expires_in: expiresIn }),
+    })
+  }
+
+  function relay(url: URL, request: Request): Response {
+    const driver = url.searchParams.get('driver_txt')
+    const serverUse = url.searchParams.get('server_use')
+    if (url.pathname === '/alicloud/requests') {
+      if (driver !== 'alicloud_qr' || serverUse !== 'true')
+        return Response.json({ text: '传入参数缺少' }, { status: 500 })
+      const sid = `sid-${scans.size + 1}`
+      scans.set(sid, 'WaitLogin')
+      return Response.json({ text: `${ALIYUNDRIVE_ORIGIN}/oauth/qrcode/${sid}`, sid })
+    }
+    if (url.pathname === '/alicloud/callback') {
+      const cookie = request.headers.get('Cookie') ?? ''
+      if (!cookie.includes('driver_txt=alicloud_qr') || !cookie.includes('server_use=true'))
+        return Response.json({ text: 'No Cookies' }, { status: 401 })
+      const sid = url.searchParams.get('code') ?? ''
+      const status = scans.get(sid)
+      if (status !== 'LoginSuccess') return Response.json({ text: `Login failed:${status}` }, { status: 401 })
+      scans.delete(sid)
+      return issueThroughRelay(7200)
+    }
+    if (url.pathname === '/alicloud/renewapi') {
+      if (driver !== 'alicloud_qr' || serverUse !== 'true')
+        return Response.json({ text: '传入参数缺少' }, { status: 500 })
+      const refreshToken = url.searchParams.get('refresh_ui') ?? ''
+      if (!refreshTokens.delete(refreshToken))
+        return Response.json({ text: 'refresh token is invalid' }, { status: 500 })
+      spentRefreshTokens.push(refreshToken)
+      return issueThroughRelay(null)
+    }
+    return new Response(null, { status: 404 })
+  }
 
   function issue(seconds = 7200) {
     issued += 1
@@ -121,7 +175,7 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
         return Response.json({ personal_space_info: { used_size: 4_000, total_size: 1_000_000 } })
       case '/adrive/v1.0/openFile/get_by_path': {
         const found = byPath(driveId, String(body.file_path ?? ''))
-        if (!found || found === 'root') return failure(404, 'NotFound.File')
+        if (!found || found === 'root') return failure(400, 'NotFound.File')
         return Response.json(item(found))
       }
       case '/adrive/v1.0/openFile/list': {
@@ -159,7 +213,7 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
       }
       case '/adrive/v1.0/openFile/getUploadUrl': {
         const entry = entries.get(String(body.file_id))
-        if (!entry || entry.uploadId !== body.upload_id) return failure(404, 'NotFound.UploadId')
+        if (!entry || entry.uploadId !== body.upload_id) return failure(400, 'NotFound.UploadId')
         const parts = body.part_info_list as { part_number: number }[]
         if (parts.some(({ part_number }) => part_number > entry.partCount)) return failure(400, 'InvalidParameter')
         return Response.json({
@@ -168,7 +222,7 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
       }
       case '/adrive/v1.0/openFile/complete': {
         const entry = entries.get(String(body.file_id))
-        if (!entry || entry.uploadId !== body.upload_id) return failure(404, 'NotFound.UploadId')
+        if (!entry || entry.uploadId !== body.upload_id) return failure(400, 'NotFound.UploadId')
         if (entry.parts.size !== entry.partCount) return failure(400, 'PartNotEnough')
         entry.complete = true
         return Response.json(item(entry))
@@ -176,20 +230,20 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
       case '/adrive/v1.0/openFile/recyclebin/trash':
       case '/adrive/v1.0/openFile/delete': {
         const entry = entries.get(String(body.file_id))
-        if (!entry) return failure(404, 'NotFound.FileId')
+        if (!entry) return failure(400, 'NotFound.FileId')
         entry.trashed = true
         return Response.json({ drive_id: driveId, file_id: entry.id })
       }
       case '/adrive/v1.0/openFile/getDownloadUrl': {
         const entry = entries.get(String(body.file_id))
-        if (entry?.type !== 'file') return failure(404, 'NotFound.FileId')
+        if (entry?.type !== 'file') return failure(400, 'NotFound.FileId')
         return Response.json({
           url: `https://download.fake-alipan.test/${encodeURIComponent(entry.id)}?expires=${body.expire_sec}`,
           method: 'GET',
         })
       }
       default:
-        return failure(404, 'NotFound')
+        return failure(400, 'NotFound')
     }
   }
 
@@ -201,6 +255,9 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
     file(driveId: string, path: string) {
       const found = byPath(driveId, path)
       return found === 'root' ? null : found
+    },
+    scan(sid: string, status: ScanStatus) {
+      scans.set(sid, status)
     },
     revokeAll() {
       refreshTokens.clear()
@@ -236,8 +293,14 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
         const body = entry ? [...entry.parts.values()].join('') || 'stored-bytes' : ''
         return new Response(body, { status: 200, headers: { 'Content-Type': 'video/x-matroska' } })
       }
+      if (url.origin === ALIYUNDRIVE_RELAY && request.method === 'GET') return relay(url, request)
       if (url.origin !== ALIYUNDRIVE_ORIGIN) return undefined
       calls.push(url.pathname)
+      const scanned = /^\/oauth\/qrcode\/([^/]+)\/status$/u.exec(url.pathname)
+      if (scanned && request.method === 'GET') {
+        const status = scans.get(decodeURIComponent(scanned[1] ?? ''))
+        return status ? Response.json({ status, authCode: null }) : failure(404, 'NotFound.QRCode')
+      }
       if (url.pathname === '/oauth/access_token' && request.method === 'POST') {
         const body = (await request.json()) as Record<string, string>
         if (body.client_id !== ALIYUNDRIVE_CLIENT.clientId || body.client_secret !== ALIYUNDRIVE_CLIENT.clientSecret)

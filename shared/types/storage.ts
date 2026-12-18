@@ -48,6 +48,7 @@ export interface StorageCredentialsInput {
   refreshToken?: string
   tenantId?: string
   tokenEndpoint?: string
+  relay?: string
 }
 
 export interface StorageInput {

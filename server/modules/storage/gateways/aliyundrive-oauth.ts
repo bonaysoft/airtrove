@@ -65,7 +65,7 @@ export function createAliyunDriveOAuth(
         grant_type: 'authorization_code',
         code: input.code,
       })
-      return { ...tokens, account: await readAccount(fetchImpl, tokens.accessToken) }
+      return { ...tokens, account: await readAliyunDriveAccount(fetchImpl, tokens.accessToken) }
     },
 
     refresh(input) {
@@ -79,7 +79,7 @@ export function createAliyunDriveOAuth(
   }
 }
 
-async function readAccount(fetchImpl: typeof fetch, accessToken: string): Promise<string | null> {
+export async function readAliyunDriveAccount(fetchImpl: typeof fetch, accessToken: string): Promise<string | null> {
   const response = await fetchImpl(`${ALIYUNDRIVE_OPENAPI}/oauth/users/info`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   })

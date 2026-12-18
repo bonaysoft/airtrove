@@ -1,16 +1,20 @@
 import { decryptConnectorPayload, encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
 import { createMemoryLeases } from '@server/modules/platform/testing'
 import type { Deps } from '@server/modules/views/usecases/deps'
+import { ALIYUNDRIVE_RELAY, createFakeAliyunDrive } from '@server/test-support/fake-aliyundrive'
 import { describe, expect, it, vi } from 'vitest'
+import { createAliyunDriveRelay } from '../gateways/aliyundrive-relay'
 import { AliyunDriveGrantError, type AliyunDriveOAuth, AliyunDriveOAuthError, type StorageRecord } from '../ports'
 import {
   AliyunDriveAuthorizationError,
   completeAliyunDriveAuthorization,
   createAliyunDriveSession,
   openAliyunDriveDraftSession,
+  pollAliyunDriveScan,
   redeemAliyunDriveGrant,
   refreshAliyunDriveSessions,
   startAliyunDriveAuthorization,
+  startAliyunDriveScan,
 } from './aliyundrive-authorization'
 
 const SECRET = '0123456789abcdef0123456789abcdef'
@@ -189,5 +193,90 @@ describe('Aliyun Drive authorization', () => {
     expect(errors).toHaveBeenCalledWith(expect.stringContaining('storage.aliyundrive.refresh.failed'))
     errors.mockRestore()
     await expect(refreshAliyunDriveSessions({ ...deps, aliyunDriveOAuth: undefined }, SECRET)).resolves.toBeUndefined()
+  })
+
+  it('refuses a stored sign-in that has neither an app nor an online API', async () => {
+    const { oauth } = fakeOAuth()
+    const { deps, record } = await storageWith(oauth)
+    record.credentialsEncrypted = await encryptConnectorPayload(SECRET, { refreshToken: 'refresh-1' })
+    const session = createAliyunDriveSession(deps, SECRET, `${record.id}-bare`, { refreshToken: 'refresh-1' })
+    await expect(session.accessToken()).rejects.toThrow('not authorized')
+  })
+})
+
+function relayDeps() {
+  const fake = createFakeAliyunDrive()
+  const relayFetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+    (await fake.handle(new Request(input, init))) ?? new Response(null, { status: 404 })) as typeof fetch
+  return { fake, deps: { aliyunDriveRelay: createAliyunDriveRelay(relayFetch) } }
+}
+
+describe('Aliyun Drive scanned through an online API', () => {
+  it('follows the scan until it is confirmed, then seals the sign-in with the online API it came through', async () => {
+    const { fake, deps } = relayDeps()
+    const started = await startAliyunDriveScan(deps, SECRET, { relay: `${ALIYUNDRIVE_RELAY}/` })
+    expect(started.qrCodeUrl).toMatch(/^https:\/\/openapi\.alipan\.com\/oauth\/qrcode\//u)
+    expect(started.scan).not.toContain('sid-1')
+
+    await expect(pollAliyunDriveScan(deps, SECRET, started.scan)).resolves.toEqual({ status: 'waiting' })
+    fake.scan('sid-1', 'ScanSuccess')
+    await expect(pollAliyunDriveScan(deps, SECRET, started.scan)).resolves.toEqual({ status: 'scanned' })
+    fake.scan('sid-1', 'LoginSuccess')
+    const authorized = await pollAliyunDriveScan(deps, SECRET, started.scan)
+    if (authorized.status !== 'authorized') throw new Error('expected an authorized scan')
+    expect(authorized.account).toBe('Owner')
+
+    const credentials = await redeemAliyunDriveGrant(SECRET, authorized.authorization)
+    expect(credentials).toEqual({ relay: ALIYUNDRIVE_RELAY, refreshToken: expect.any(String) })
+    const draft = await openAliyunDriveDraftSession(SECRET, authorized.authorization)
+    expect(draft.credentials).toEqual(credentials)
+    expect(fake.spentRefreshTokens).toEqual([])
+  })
+
+  it('asks for a new code once the scan expired or the online API refused it', async () => {
+    const { fake, deps } = relayDeps()
+    const started = await startAliyunDriveScan(deps, SECRET, { relay: ALIYUNDRIVE_RELAY })
+    fake.scan('sid-1', 'QRCodeExpired')
+    await expect(pollAliyunDriveScan(deps, SECRET, started.scan)).rejects.toThrow('expired; show a new one')
+    await expect(pollAliyunDriveScan(deps, SECRET, started.scan, started.expiresAt + 1)).rejects.toThrow(
+      'expired; show a new one',
+    )
+    await expect(pollAliyunDriveScan(deps, SECRET, 'not-a-scan')).rejects.toBeInstanceOf(AliyunDriveAuthorizationError)
+    await expect(startAliyunDriveScan(deps, SECRET, { relay: 'https://relay.unknown.test' })).rejects.toBeInstanceOf(
+      AliyunDriveAuthorizationError,
+    )
+    await expect(startAliyunDriveScan({}, SECRET, { relay: ALIYUNDRIVE_RELAY })).rejects.toThrow('not configured')
+  })
+
+  it('renews a scanned storage through its online API and saves each newer sign-in', async () => {
+    const { fake, deps: relay } = relayDeps()
+    const started = await startAliyunDriveScan(relay, SECRET, { relay: ALIYUNDRIVE_RELAY })
+    fake.scan('sid-1', 'LoginSuccess')
+    const authorized = await pollAliyunDriveScan(relay, SECRET, started.scan)
+    if (authorized.status !== 'authorized') throw new Error('expected an authorized scan')
+    const credentials = await redeemAliyunDriveGrant(SECRET, authorized.authorization)
+    const record = {
+      id: 'scanned-storage',
+      kind: 'aliyundrive',
+      credentialsEncrypted: await encryptConnectorPayload(SECRET, credentials),
+    } as StorageRecord
+    const deps = {
+      ...relay,
+      leases: createMemoryLeases(),
+      storagesRepo: {
+        get: async () => record,
+        listEnabled: async () => [record],
+        saveCredentials: async (_id: string, sealed: string) => {
+          record.credentialsEncrypted = sealed
+        },
+      } as unknown as Deps['storagesRepo'],
+    }
+
+    const session = createAliyunDriveSession(deps, SECRET, record.id, credentials)
+    await expect(session.accessToken()).resolves.toEqual(expect.any(String))
+    expect(fake.spentRefreshTokens).toEqual([credentials.refreshToken])
+    const saved = (await decryptConnectorPayload(SECRET, record.credentialsEncrypted)) as { refreshToken: string }
+    expect(saved).toMatchObject({ relay: ALIYUNDRIVE_RELAY })
+    expect(saved.refreshToken).not.toBe(credentials.refreshToken)
   })
 })

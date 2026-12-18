@@ -93,6 +93,7 @@ import { forgetMember, moveSongRows, playlistRemoved } from './modules/shelf'
 import { createShelf } from './modules/shelf/wiring'
 import {
   createAliyunDriveOAuth,
+  createAliyunDriveRelay,
   createGoogleDriveOAuth,
   createOneDriveOAuth,
   createStorage,
@@ -280,6 +281,7 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
     googleDriveOAuth: createGoogleDriveOAuth(),
     oneDriveOAuth: createOneDriveOAuth(),
     aliyunDriveOAuth: createAliyunDriveOAuth(),
+    aliyunDriveRelay: createAliyunDriveRelay(),
     streamBuffer: env.STREAM_BUFFER ? createStreamBuffer(env.STREAM_BUFFER) : undefined,
     ...subscriptions,
     libraryImporters: { douban: doubanLibraryImporter },

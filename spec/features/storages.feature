@@ -40,6 +40,14 @@ Feature: Storages
     And testing the connection or browsing its folders before the storage is saved does not use up that sign-in
     And the storage keeps the newer sign-in Aliyun Drive hands back each time Airtrove renews its access
 
+  @storages/aliyundrive-scanned @api
+  Scenario: Aliyun Drive is connected by scanning a code, without an open platform app of one's own
+    Given an administrator who adds an Aliyun Drive storage and has no Aliyun Drive open platform app
+    When they scan the code Airtrove shows with the Aliyun Drive app and confirm
+    Then the storage is connected through the online API whose address the form shows, OpenList's by default
+    And the sign-in is kept sealed with the storage, and testing or browsing before saving does not use it up
+    And each time Airtrove renews its access through that online API, the storage keeps the newer sign-in
+
   @storages/aliyundrive-files @unit
   Scenario: An Aliyun Drive storage stores, lists and opens files by their paths
     Given an Aliyun Drive storage whose library is a folder of its resource or backup drive

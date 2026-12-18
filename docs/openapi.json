@@ -23849,6 +23849,186 @@
         }
       }
     },
+    "/storages/aliyundrive/scans": {
+      "post": {
+        "operationId": "createAliyunDriveScan",
+        "summary": "Show a code that connects an Aliyun Drive account through an online API",
+        "description": "For a storage form without an Aliyun Drive open platform app of its own. Asks the online API for a code to scan with the Aliyun Drive app and answers with its image and the sealed scan to check.",
+        "tags": [
+          "configuration"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "x-local-role": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AliyunDriveScanInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The code to scan",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AliyunDriveScan"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/storages/aliyundrive/scan-checks": {
+      "post": {
+        "operationId": "createAliyunDriveScanCheck",
+        "summary": "Check whether the code was scanned and confirmed",
+        "description": "Answers `waiting` or `scanned` until the account owner confirms in the Aliyun Drive app, then redeems the sign-in through the online API once and answers `authorized` with a sealed sign-in the storage form cannot read. A code that expired answers 422.",
+        "tags": [
+          "configuration"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "x-local-role": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AliyunDriveScanCheckInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AliyunDriveScanCheck"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/storages/folder-listings": {
       "post": {
         "operationId": "createStorageFolderListing",
@@ -46494,6 +46674,87 @@
           "authorizationUrl": {
             "type": "string",
             "format": "uri"
+          }
+        }
+      },
+      "AliyunDriveScanInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "relay"
+        ],
+        "properties": {
+          "relay": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 512,
+            "description": "The online API that holds an Aliyun Drive open platform app and renews its sign-ins, such as OpenList’s https://api.oplist.org."
+          }
+        }
+      },
+      "AliyunDriveScan": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "qrCodeUrl",
+          "scan",
+          "expiresAt"
+        ],
+        "properties": {
+          "qrCodeUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "The image of the code to scan with the Aliyun Drive app."
+          },
+          "scan": {
+            "type": "string",
+            "description": "The sealed scan, sent back to check it."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "When the scan stops being checked, in Unix milliseconds."
+          }
+        }
+      },
+      "AliyunDriveScanCheckInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scan"
+        ],
+        "properties": {
+          "scan": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        }
+      },
+      "AliyunDriveScanCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "scanned",
+              "authorized"
+            ]
+          },
+          "authorization": {
+            "type": "string",
+            "description": "Once authorized, the sealed sign-in the storage form sends as `credentials.authorization`."
+          },
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Once authorized, the name of the Aliyun Drive account."
           }
         }
       },
