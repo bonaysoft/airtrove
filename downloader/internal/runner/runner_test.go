@@ -252,6 +252,89 @@ func TestRunnerProvesTheContentOfItsFilesWhenTheInstanceChallengesIt(t *testing.
 	}
 }
 
+// [spec: downloads/tasks/routing/restart-keeps-data]
+func TestRunnerResumesATaskWhoseDataANodeRestartLeftOnDisk(t *testing.T) {
+	baseDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(baseDir, "task-kept", "Movie"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var resumed []bool
+	var mu sync.Mutex
+	eng := newFakeEngine(func(_ context.Context, req engine.DownloadRequest, _ engine.Callbacks) (*engine.DownloadResult, error) {
+		mu.Lock()
+		resumed = append(resumed, req.Resume)
+		mu.Unlock()
+		if err := os.MkdirAll(req.Dir, 0o755); err != nil {
+			return nil, err
+		}
+		path := filepath.Join(req.Dir, "movie.mkv")
+		if err := os.WriteFile(path, []byte("movie"), 0o644); err != nil {
+			return nil, err
+		}
+		return &engine.DownloadResult{TotalBytes: 5, Files: []engine.DownloadedFile{{Path: path, SizeBytes: 5}}}, nil
+	})
+	r := New(Config{DownloadDir: baseDir}, eng, &fakeUploader{res: &uploader.UploadResult{UploadID: "up", TotalBytes: 5}})
+	r.SetSender(&recordingSender{})
+	for _, id := range []string{"task-kept", "task-new"} {
+		r.OnTaskAssign(context.Background(), protocol.TaskAssign{
+			Type:          protocol.TypeTaskAssign,
+			DownloadID:    id,
+			UploadToken:   "upl",
+			ManifestURL:   "https://app.test/api/downloads/" + id + "/manifest",
+			UploadBaseURL: "https://app.test/api/downloads/" + id + "/uploads",
+			Resource:      protocol.TaskResource{SourceType: protocol.SourceTypeMagnet, URI: "magnet:?xt=urn:btih:abc"},
+		})
+		r.Wait()
+	}
+	if len(resumed) != 2 || !resumed[0] || resumed[1] {
+		t.Fatalf("expected only the task with data on disk to resume, got %v", resumed)
+	}
+}
+
+// [spec: downloads/tasks/routing/restart-keeps-data]
+func TestRunnerKeepsTheDataOfATaskTheNodeStopsInTheMiddleOf(t *testing.T) {
+	baseDir := t.TempDir()
+	started := make(chan struct{})
+	eng := newFakeEngine(func(ctx context.Context, req engine.DownloadRequest, _ engine.Callbacks) (*engine.DownloadResult, error) {
+		if err := os.MkdirAll(req.Dir, 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(req.Dir, "part.mkv"), []byte("half"), 0o644); err != nil {
+			return nil, err
+		}
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	sender := &recordingSender{}
+	r := New(Config{DownloadDir: baseDir}, eng, &fakeUploader{})
+	r.SetSender(sender)
+	ctx, stop := context.WithCancel(context.Background())
+	r.OnTaskAssign(ctx, protocol.TaskAssign{
+		Type:          protocol.TypeTaskAssign,
+		DownloadID:    "task-stopped",
+		UploadToken:   "upl",
+		ManifestURL:   "https://app.test/api/downloads/task-stopped/manifest",
+		UploadBaseURL: "https://app.test/api/downloads/task-stopped/uploads",
+		Resource:      protocol.TaskResource{SourceType: protocol.SourceTypeMagnet, URI: "magnet:?xt=urn:btih:abc"},
+	})
+	<-started
+	stop()
+	r.Wait()
+
+	if got := eng.released()["task-stopped"]; !got.paused {
+		t.Fatalf("expected the engine to keep the task's data, got %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(baseDir, "task-stopped", "part.mkv")); err != nil {
+		t.Fatalf("expected the downloaded data to stay on disk: %v", err)
+	}
+	for _, m := range sender.msgs {
+		if failed, ok := m.(protocol.TaskFailed); ok {
+			t.Fatalf("a node stopping must not fail its task, got %+v", failed)
+		}
+	}
+}
+
 func TestRunnerHandlesCancelAndAbort(t *testing.T) {
 	baseDir := t.TempDir()
 	sender := &recordingSender{}

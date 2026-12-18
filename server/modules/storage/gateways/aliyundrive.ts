@@ -282,6 +282,15 @@ export function createAliyunDriveStorageGateway(
             : {}),
         }),
       )
+      if (proven) {
+        console.info(
+          JSON.stringify({
+            event: 'storage.aliyundrive.rapid_upload',
+            stored: created.rapid_upload === true,
+            size: input.totalBytes,
+          }),
+        )
+      }
       if (proven && created.rapid_upload) {
         const ref: UploadRef = { driveId, fileId: created.file_id, uploadId: created.upload_id ?? '', parentId }
         let resultEtag: string | null = proven.sha1

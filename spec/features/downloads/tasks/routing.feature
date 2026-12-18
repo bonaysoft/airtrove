@@ -35,6 +35,13 @@ Feature: Routing a download
     Then the download finishes and is archived to storage
 
 
+  @downloads/tasks/routing/restart-keeps-data @unit
+  Scenario: A node stopped in the middle of a download keeps what it downloaded
+    Given a download a node has partly downloaded
+    When the node stops and starts again
+    Then it keeps the downloaded data and checks it, instead of downloading the whole again
+
+
   @downloads/tasks/routing/routing-order @unit
   Scenario: Downloads go to the nodes in the administrator's order
     Given an administrator has ordered hosted download before a node of their own
