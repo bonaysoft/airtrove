@@ -1069,10 +1069,11 @@ describe('progress reports', () => {
     const report = (frame: Record<string, unknown>) =>
       node.ws.send(JSON.stringify({ type: 'task.progress', downloadId: download.id, ...frame }))
 
+    const meteredBefore = await metered()
     report({ stage: 'downloading', downloadedBytes: 4, totalBytes: 16, downloadBps: 2 })
     await expect.poll(async () => (await row()).downloadedBytes).toBe(4)
     const stored = await row()
-    const meteredBefore = await metered()
+    await expect.poll(async () => await metered()).toBe(meteredBefore + 4)
 
     resetLiveEventThrottle()
     heard.length = 0
@@ -1086,7 +1087,7 @@ describe('progress reports', () => {
     await expect.poll(async () => (await row()).downloadedBytes).toBe(8)
     await expect.poll(() => progressHeard()).toEqual([expect.objectContaining({ downloadedBytes: 8, downloadBps: 2 })])
     expect((await row()).updatedAt).toBeGreaterThan(stored.updatedAt)
-    expect(await metered()).toBe(meteredBefore + 4)
+    await expect.poll(async () => await metered()).toBe(meteredBefore + 8)
     const afterBytes = await row()
 
     resetLiveEventThrottle()
@@ -1095,7 +1096,7 @@ describe('progress reports', () => {
     await expect.poll(async () => (await row()).downloadBps).toBe(0)
     await expect.poll(() => progressHeard()).toEqual([expect.objectContaining({ downloadedBytes: 8, downloadBps: 0 })])
     expect((await row()).updatedAt).toBeGreaterThan(afterBytes.updatedAt)
-    expect(await metered()).toBe(meteredBefore + 4)
+    expect(await metered()).toBe(meteredBefore + 8)
 
     resetLiveEventThrottle()
     heard.length = 0
