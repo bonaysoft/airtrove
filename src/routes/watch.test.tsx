@@ -619,10 +619,8 @@ describe('web player settings and devices', () => {
     tap(500, 'touch')
     await waitFor(() => expect(surface).toHaveClass('cursor-none'))
     expect(video.paused).toBe(false)
-    await new Promise((resolve) => setTimeout(resolve, 600))
     tap(500, 'touch')
     await waitFor(() => expect(surface).not.toHaveClass('cursor-none'))
-    await new Promise((resolve) => setTimeout(resolve, 600))
 
     video.currentTime = 100
     fireEvent(video, new Event('timeupdate'))
@@ -631,18 +629,20 @@ describe('web player settings and devices', () => {
     tap(900, 'touch')
     await waitFor(() => expect(video.currentTime).toBe(110))
     expect(document.querySelector('[data-direction="forward"]')).not.toBeNull()
-    await new Promise((resolve) => setTimeout(resolve, 600))
     tap(100, 'touch')
     tap(100, 'touch')
     await waitFor(() => expect(video.currentTime).toBe(100))
 
     const bar = screen.getByRole('button', { name: 'Playback settings' }).closest('[data-interactive]') as Element
-    await new Promise((resolve) => setTimeout(resolve, 600))
-    tap(900, 'touch', bar)
-    tap(900, 'touch', bar)
-    await new Promise((resolve) => setTimeout(resolve, 600))
-    tap(500, 'mouse', bar)
-    await new Promise((resolve) => setTimeout(resolve, 400))
+    vi.useFakeTimers()
+    try {
+      tap(900, 'touch', bar)
+      tap(900, 'touch', bar)
+      tap(500, 'mouse', bar)
+      await vi.advanceTimersByTimeAsync(250)
+    } finally {
+      vi.useRealTimers()
+    }
     expect(video.currentTime).toBe(100)
     expect(video.paused).toBe(false)
 
