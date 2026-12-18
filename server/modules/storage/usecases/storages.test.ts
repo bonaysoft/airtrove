@@ -243,6 +243,12 @@ describe('storages usecases', () => {
       accessKeyId: 'AKIA_NEW',
       secretAccessKey: 'SECRET_NEW',
     })
+
+    const saved = store.get(created.id) as StorageRecord
+    store.set(created.id, { ...saved, credentialsEncrypted: 'not-a-sealed-payload' })
+    await expect(
+      updateStorage(deps, newSecret, created.id, saved.updatedAt, { credentials: { accessKeyId: 'AKIA_NEXT' } }),
+    ).rejects.toThrow('unsupported format')
   })
 
   it('supports setting, updating, preserving, clearing, and validating capacityBytes for S3 storages', async () => {
