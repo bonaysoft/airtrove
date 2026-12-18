@@ -195,7 +195,7 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
   const overview = work?.overview ?? null
   const progress = getProgress(task)
   const status = getStatusMeta(task.status, t)
-  const primaryProgress = getPrimaryProgress(task.status, progress)
+  const primaryProgress = getPrimaryProgress(task, progress)
   const stageMetric = getStageMetric(task, primaryProgress, t)
   const ended = task.status === 'failed' || task.status === 'canceled'
   const retry = useRetryDownload()
@@ -429,11 +429,12 @@ function getProgress(task: DownloadSummary) {
   }
 }
 
+// [spec: downloads/tasks/progress/upload-share-shown]
 function getPrimaryProgress(
-  status: DownloadTaskStatus,
+  task: Pick<DownloadSummary, 'status' | 'stage'>,
   progress: ReturnType<typeof getProgress>,
 ): { value: number; label: string } {
-  return status === 'completed' ? progress.upload : progress.download
+  return task.status === 'completed' || task.stage === 'uploading' ? progress.upload : progress.download
 }
 
 function getStageMetric(task: DownloadSummary, progress: { value: number; label: string }, t: (key: string) => string) {

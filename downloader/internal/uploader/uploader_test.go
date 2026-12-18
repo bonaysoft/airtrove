@@ -665,3 +665,83 @@ func TestUploaderSendsOnlyThePartsTheStorageDoesNotHold(t *testing.T) {
 		t.Fatalf("expected progress to count held parts, got %d", lastUploaded)
 	}
 }
+
+// [spec: downloads/tasks/progress/upload-within-part]
+func TestUploaderReportsTheBytesOfAPartAsTheyAreSent(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "movie.mkv")
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 8192)
+	if err := os.WriteFile(filePath, payload, 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	total := int64(len(payload))
+
+	var puts atomic.Int32
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-p/manifest":
+			_ = writeManifest(w, protocol.UploadSession{
+				ID:            "up-p",
+				ObjectKey:     "Airtrove/movie.mkv",
+				TotalBytes:    total,
+				PartSizeBytes: total,
+				PartCount:     1,
+				Status:        protocol.UploadStatusOpen,
+				UploadMode:    protocol.UploadModeSequential,
+				Parts: []protocol.UploadPartGrant{{
+					PartNumber: 1,
+					URL:        srv.URL + "/drive/part/1",
+					Method:     http.MethodPut,
+					ExpiresAt:  time.Now().Add(time.Hour).UnixMilli(),
+				}},
+			})
+		case r.Method == http.MethodPut && r.URL.Path == "/drive/part/1":
+			_, _ = io.Copy(io.Discard, r.Body)
+			if puts.Add(1) == 1 {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-p/uploads/up-p/completion":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(protocol.UploadSession{ID: "up-p", ObjectKey: "Airtrove/movie.mkv", Status: protocol.UploadStatusCompleted})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	var (
+		mu       sync.Mutex
+		reported []int64
+	)
+	u := New(Config{
+		PartSizeBytes:    total,
+		MaxRetries:       1,
+		ProgressInterval: time.Nanosecond,
+		SleepFn:          func(context.Context, time.Duration) error { return nil },
+	})
+	if _, err := upload(u, UploadRequest{
+		UploadBaseURL: srv.URL + "/api/downloads/dl-p/uploads",
+		UploadToken:   "tok-p",
+		FilePath:      filePath,
+		OnProgress: func(uploaded, _, bps int64) {
+			mu.Lock()
+			defer mu.Unlock()
+			reported = append(reported, uploaded)
+			if bps < 0 {
+				t.Errorf("negative upload rate %d", bps)
+			}
+		},
+	}); err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+	within := slices.ContainsFunc(reported, func(v int64) bool { return v > 0 && v < total })
+	if !within {
+		t.Fatalf("expected progress within the part, got %v", reported)
+	}
+	if slices.Max(reported) > total || reported[len(reported)-1] != total {
+		t.Fatalf("expected a resent part to be counted once, ending at %d, got %v", total, reported)
+	}
+}

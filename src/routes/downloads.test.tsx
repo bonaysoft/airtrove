@@ -99,6 +99,30 @@ describe('playing a download', () => {
   })
 })
 
+describe('a download uploading to its storage', () => {
+  it('shows the share uploaded, not the share downloaded [spec: downloads/tasks/progress/upload-share-shown]', async () => {
+    const uploading = download('Sintel', {
+      stage: 'uploading',
+      progress: {
+        downloadedBytes: 100,
+        storageUploadedBytes: 40,
+        totalBytes: 100,
+        downloadBps: 0,
+        storageUploadBps: 2048,
+      },
+    })
+    server.use(
+      http.get('/api/downloads', () =>
+        HttpResponse.json({ items: [uploading], pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 } }),
+      ),
+    )
+    renderApp('/downloads')
+
+    expect(await screen.findByText(/\/s · 40%/u)).toBeTruthy()
+    expect(screen.queryByText(/\/s · 100%/u)).toBeNull()
+  })
+})
+
 describe('a download that failed', () => {
   it('shows why it failed and runs it again or removes it [spec: downloads/tasks/retry/retry-failed]', async () => {
     let retried: string | null = null

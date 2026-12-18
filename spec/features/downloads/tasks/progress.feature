@@ -53,6 +53,19 @@ Feature: Progress and live following
     And while a download moves, its node reports its progress at most every ten seconds unless the node is set otherwise
 
 
+  @downloads/tasks/progress/upload-within-part @unit
+  Scenario: A download's upload shows how much of the file the storage has received
+    Given a node uploading a downloaded file to a storage, part by part
+    When the node sends the bytes of a part
+    Then its progress counts those bytes as they go out, and a part sent again only once
+
+  @downloads/tasks/progress/upload-share-shown @web
+  Scenario: A download uploading to its storage shows the share uploaded
+    Given a download whose node has downloaded the whole file and is uploading it
+    When a member looks at the download
+    Then it shows the share of the file uploaded, not the share downloaded
+
+
   @downloads/tasks/progress/unchanged-progress-ignored @api
   Scenario: A progress report that changes nothing is neither stored nor announced
     Given a download running on a node, whose node reports the same progress again, as an older node does every few seconds

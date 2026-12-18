@@ -275,10 +275,9 @@ func (u *Uploader) uploadContentRangeSequential(
 			ContentRange: fmt.Sprintf("bytes %d-%d/%d", offset, offset+length-1, totalBytes),
 			Mode:         protocol.UploadModeContentRange,
 		}
-		etag, err := u.putPartAttempts(ctx, 0, file, offset, length, totalBytes, grant, nil)
+		etag, err := u.putPartAttempts(ctx, 0, file, offset, length, totalBytes, grant, nil, tracker.Add)
 		if err == nil {
 			finalETag = etag
-			tracker.Add(length)
 			offset += length
 			failures = 0
 			backoff = u.cfg.RetryBackoff
@@ -456,7 +455,7 @@ func (u *Uploader) uploadMultipartConcurrent(
 
 				etag, err := u.putPartWithRetry(workCtx, file, offset, length, totalBytes, grant, func(rctx context.Context) (protocol.UploadPartGrant, error) {
 					return cache.Get(rctx, partNum, true)
-				})
+				}, tracker.Add)
 				if err != nil {
 					errOnce.Do(func() {
 						firstErr = fmt.Errorf("upload part %d/%d: %w", partNum, partCount, err)
@@ -465,7 +464,6 @@ func (u *Uploader) uploadMultipartConcurrent(
 					return
 				}
 
-				tracker.Add(length)
 				mu.Lock()
 				completed = append(completed, protocol.CompletedPart{
 					PartNumber: partNum,
@@ -491,8 +489,35 @@ func (u *Uploader) putPartWithRetry(
 	totalBytes int64,
 	grant protocol.UploadPartGrant,
 	renewFn func(context.Context) (protocol.UploadPartGrant, error),
+	progress func(int64),
 ) (string, error) {
-	return u.putPartAttempts(ctx, u.cfg.MaxRetries, file, offset, length, totalBytes, grant, renewFn)
+	return u.putPartAttempts(ctx, u.cfg.MaxRetries, file, offset, length, totalBytes, grant, renewFn, progress)
+}
+
+type sentCounter struct {
+	reader   io.Reader
+	progress func(int64)
+	mu       sync.Mutex
+	sent     int64
+	settled  bool
+}
+
+func (c *sentCounter) Read(p []byte) (int, error) {
+	n, err := c.reader.Read(p)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n > 0 && !c.settled {
+		c.sent += int64(n)
+		c.progress(int64(n))
+	}
+	return n, err
+}
+
+func (c *sentCounter) settle() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.settled = true
+	return c.sent
 }
 
 func (u *Uploader) putPartAttempts(
@@ -504,27 +529,38 @@ func (u *Uploader) putPartAttempts(
 	totalBytes int64,
 	grant protocol.UploadPartGrant,
 	renewFn func(context.Context) (protocol.UploadPartGrant, error),
+	progress func(int64),
 ) (string, error) {
 	currentGrant := grant
 	backoff := u.cfg.RetryBackoff
+	if progress == nil {
+		progress = func(int64) {}
+	}
+	// [spec: downloads/tasks/progress/upload-within-part]
+	var counter *sentCounter
+	body := func() io.ReadCloser {
+		counter = &sentCounter{reader: io.NewSectionReader(file, offset, length), progress: progress}
+		return io.NopCloser(counter)
+	}
+	unsend := func() { progress(-counter.settle()) }
 
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
 
-		section := io.NewSectionReader(file, offset, length)
 		method := currentGrant.Method
 		if method == "" {
 			method = http.MethodPut
 		}
-		httpReq, err := http.NewRequestWithContext(ctx, method, currentGrant.URL, section)
+		httpReq, err := http.NewRequestWithContext(ctx, method, currentGrant.URL, body())
 		if err != nil {
 			return "", err
 		}
 		httpReq.ContentLength = length
 		httpReq.GetBody = func() (io.ReadCloser, error) {
-			return io.NopCloser(io.NewSectionReader(file, offset, length)), nil
+			unsend()
+			return body(), nil
 		}
 
 		for k, v := range currentGrant.Headers {
@@ -548,9 +584,11 @@ func (u *Uploader) putPartAttempts(
 				if etag == "" {
 					etag = fmt.Sprintf(`"part-%d-%d"`, currentGrant.PartNumber, length)
 				}
+				progress(length - counter.settle())
 				return etag, nil
 			}
 
+			unsend()
 			if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) &&
 				renewFn != nil && attempt < maxRetries {
 				renewed, rerr := renewFn(ctx)
@@ -566,6 +604,8 @@ func (u *Uploader) putPartAttempts(
 				return "", fmt.Errorf("storage rejected part %d with HTTP %d", currentGrant.PartNumber, resp.StatusCode)
 			}
 			err = fmt.Errorf("storage returned HTTP %d for part %d", resp.StatusCode, currentGrant.PartNumber)
+		} else {
+			unsend()
 		}
 
 		if attempt == maxRetries {
@@ -772,7 +812,7 @@ func (p *progressTracker) Add(delta int64) {
 	}
 	bps := int64(0)
 	if secs := elapsed.Seconds(); secs > 0 {
-		bps = int64(float64(uploaded-p.lastBytes) / secs)
+		bps = max(0, int64(float64(uploaded-p.lastBytes)/secs))
 	}
 	p.lastEmit = now
 	p.lastBytes = uploaded
