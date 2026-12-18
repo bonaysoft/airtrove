@@ -153,7 +153,7 @@ describe('Aliyun Drive storage gateway', () => {
       fileName: 'Film.mkv',
       totalBytes: content.length,
       partSizeBytes: 8 * 1024 * 1024,
-      contentHash: { sha1, proof },
+      contentHash: { sha1, proof, seed },
     })
     expect(rapid).toMatchObject({ instant: true, resultEtag: sha1 })
     expect(previous.trashed).toBe(true)
@@ -164,10 +164,46 @@ describe('Aliyun Drive storage gateway', () => {
       fileName: 'Other.mkv',
       totalBytes: 5,
       partSizeBytes: 8 * 1024 * 1024,
-      contentHash: { sha1: '0'.repeat(40), proof: 'AAAA' },
+      contentHash: { sha1: '0'.repeat(40), proof: 'AAAA', seed },
     })
     expect(plain.instant).toBeUndefined()
     expect(plain.initialParts).toHaveLength(1)
+  })
+
+  it('uploads a held file part by part when its proof was made for another access token', async () => {
+    const { drive, config, gateway } = await setup()
+    const content = new TextEncoder().encode('held-film-bytes')
+    drive.hold(content)
+    const sha1 = createHash('sha1').update(content).digest('hex').toUpperCase()
+    const created = await gateway.createMultipartUpload(config, {
+      objectKey: 'Airtrove/Film.mkv',
+      fileName: 'Film.mkv',
+      totalBytes: content.length,
+      partSizeBytes: 8 * 1024 * 1024,
+      contentHash: { sha1, proof: 'AAAA', seed: gateway.rapidUploadSeed!('an-earlier-token') },
+    })
+    expect(created.instant).toBeUndefined()
+    expect(created.initialParts).toHaveLength(1)
+  })
+
+  it('stores a held file even when Aliyun Drive opens no upload for it', async () => {
+    const { drive, config, gateway } = await setup('resource', { rapidUploadId: false })
+    const folder = drive.add('resource', 'root', 'Airtrove', 'folder')
+    const previous = drive.add('resource', folder.id, 'Film.mkv', 'file', 3)
+    const content = new TextEncoder().encode('held-film-bytes')
+    drive.hold(content)
+    const seed = gateway.rapidUploadSeed!(await config.session!.accessToken())
+    const offset = Number(BigInt(`0x${seed}`) % BigInt(content.length))
+    const sha1 = createHash('sha1').update(content).digest('hex').toUpperCase()
+    const created = await gateway.createMultipartUpload(config, {
+      objectKey: 'Airtrove/Film.mkv',
+      fileName: 'Film.mkv',
+      totalBytes: content.length,
+      partSizeBytes: 8 * 1024 * 1024,
+      contentHash: { sha1, proof: Buffer.from(content.slice(offset, offset + 8)).toString('base64'), seed },
+    })
+    expect(created).toMatchObject({ instant: true, resultEtag: sha1 })
+    expect(previous.trashed).toBe(true)
   })
 
   it('[spec: storages/aliyundrive-files] gives up an upload without touching the drive’s other files', async () => {

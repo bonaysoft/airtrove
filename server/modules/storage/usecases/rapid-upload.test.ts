@@ -28,23 +28,28 @@ describe('rapid upload challenge', () => {
     expect(challenge?.ticket).not.toContain('leased-token')
     expect(session.lease).toHaveBeenCalledWith(60 * 60 * 1000)
 
-    const ticketed = await redeemRapidUploadTicket(SECRET, 'storage-1', config, challenge?.ticket ?? '')
-    await expect(ticketed?.session?.accessToken()).resolves.toBe('leased-token')
-    ticketed?.session?.invalidate()
-    await expect(ticketed?.session?.accessToken()).resolves.toBe('current-token')
+    const ticketed = await redeemRapidUploadTicket(SECRET, 'storage-1', config, gateway, challenge?.ticket ?? '')
+    expect(ticketed?.seed).toBe('seed-of-leased-token')
+    await expect(ticketed?.config.session?.accessToken()).resolves.toBe('leased-token')
+    ticketed?.config.session?.invalidate()
+    await expect(ticketed?.config.session?.accessToken()).resolves.toBe('current-token')
     expect(session.invalidate).not.toHaveBeenCalled()
-    ticketed?.session?.invalidate()
+    ticketed?.config.session?.invalidate()
     expect(session.invalidate).toHaveBeenCalledTimes(1)
   })
 
   it('ignores a ticket of another storage, an expired one, or a forged one', async () => {
     const { config, gateway } = storage()
     const challenge = await openRapidUploadChallenge(SECRET, 'storage-1', config, gateway)
-    await expect(redeemRapidUploadTicket(SECRET, 'storage-2', config, challenge?.ticket ?? '')).resolves.toBeNull()
-    await expect(redeemRapidUploadTicket(SECRET, 'storage-1', config, 'forged')).resolves.toBeNull()
+    await expect(
+      redeemRapidUploadTicket(SECRET, 'storage-2', config, gateway, challenge?.ticket ?? ''),
+    ).resolves.toBeNull()
+    await expect(redeemRapidUploadTicket(SECRET, 'storage-1', config, gateway, 'forged')).resolves.toBeNull()
 
     const stale = storage(Date.now() + 30 * 1000)
     const expiring = await openRapidUploadChallenge(SECRET, 'storage-1', stale.config, stale.gateway)
-    await expect(redeemRapidUploadTicket(SECRET, 'storage-1', stale.config, expiring?.ticket ?? '')).resolves.toBeNull()
+    await expect(
+      redeemRapidUploadTicket(SECRET, 'storage-1', stale.config, stale.gateway, expiring?.ticket ?? ''),
+    ).resolves.toBeNull()
   })
 })

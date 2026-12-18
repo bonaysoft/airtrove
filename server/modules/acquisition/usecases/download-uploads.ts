@@ -112,7 +112,7 @@ export async function submitDownloadManifest(
   }
   const prefix = config.prefix?.replace(/^\/+|\/+$/gu, '')
   const ticketed = input.uploadTicket
-    ? await redeemRapidUploadTicket(credentialsSecret, claims.storageId, config, input.uploadTicket)
+    ? await redeemRapidUploadTicket(credentialsSecret, claims.storageId, config, gateway, input.uploadTicket)
     : null
   const contentHashes = new Map(input.files.map((file) => [file.path, file.contentHash]))
   const entries: DownloadManifestEntry[] = []
@@ -131,8 +131,9 @@ export async function submitDownloadManifest(
       continue
     }
 
-    const contentHash = ticketed ? contentHashes.get(placement.sourcePath) : undefined
-    const created = await gateway.createMultipartUpload(ticketed ?? config, {
+    const proof = ticketed ? contentHashes.get(placement.sourcePath) : undefined
+    const contentHash = proof && ticketed ? { ...proof, seed: ticketed.seed } : undefined
+    const created = await gateway.createMultipartUpload(ticketed?.config ?? config, {
       objectKey,
       fileName: placement.fileName,
       totalBytes: placement.sizeBytes,

@@ -187,11 +187,16 @@ class AliyunDriveApi {
         upload_id: ref.uploadId,
       }),
     )
+    await this.replaceSiblings(ref, completed.name)
+    return completed.content_hash ?? null
+  }
+
+  async replaceSiblings(ref: Omit<UploadRef, 'uploadId'>, name: string): Promise<void> {
     let marker: string | null = null
     do {
       const result = await this.list(ref.parentId, marker)
       for (const sibling of result.items) {
-        if (sibling.type === 'file' && sibling.name === completed.name && sibling.file_id !== ref.fileId) {
+        if (sibling.type === 'file' && sibling.name === name && sibling.file_id !== ref.fileId) {
           await this.call('/adrive/v1.0/openFile/recyclebin/trash', {
             drive_id: ref.driveId,
             file_id: sibling.file_id,
@@ -202,8 +207,16 @@ class AliyunDriveApi {
         throw new AliyunDriveStorageError('Aliyun Drive returned a repeated page marker.')
       marker = result.next
     } while (marker)
-    return completed.content_hash ?? null
   }
+
+  async tokenSeed(): Promise<string | null> {
+    const session = this.config.session
+    return session ? rapidUploadSeed(await session.accessToken()) : null
+  }
+}
+
+function rapidUploadSeed(accessToken: string): string {
+  return createHash('md5').update(accessToken).digest('hex').slice(0, 16)
 }
 
 export function createAliyunDriveStorageGateway(
@@ -221,9 +234,7 @@ export function createAliyunDriveStorageGateway(
   return {
     uploadMode: 'sequential',
 
-    rapidUploadSeed(accessToken) {
-      return createHash('md5').update(accessToken).digest('hex').slice(0, 16)
-    },
+    rapidUploadSeed,
 
     async probe(config) {
       await api(config).drive()
@@ -246,6 +257,10 @@ export function createAliyunDriveStorageGateway(
       const partSizeBytes = Math.max(MIN_PART_BYTES, input.partSizeBytes, Math.ceil(input.totalBytes / MAX_PARTS))
       const partCount = Math.max(1, Math.ceil(input.totalBytes / partSizeBytes))
       const driveId = await drive.drive()
+      const proven =
+        input.contentHash && input.totalBytes > 0 && input.contentHash.seed === (await drive.tokenSeed())
+          ? input.contentHash
+          : null
       // [spec: storages/rearchive-replaces-file]
       const created = createdFile.parse(
         await drive.call('/adrive/v1.0/openFile/create', {
@@ -257,27 +272,25 @@ export function createAliyunDriveStorageGateway(
           size: input.totalBytes,
           part_info_list: Array.from({ length: partCount }, (_, index) => ({ part_number: index + 1 })),
           // [spec: storages/aliyundrive-rapid-upload]
-          ...(input.contentHash && input.totalBytes > 0
+          ...(proven
             ? {
                 content_hash_name: 'sha1',
-                content_hash: input.contentHash.sha1,
-                proof_code: input.contentHash.proof,
+                content_hash: proven.sha1,
+                proof_code: proven.proof,
                 proof_version: 'v1',
               }
             : {}),
         }),
       )
+      if (proven && created.rapid_upload) {
+        const ref: UploadRef = { driveId, fileId: created.file_id, uploadId: created.upload_id ?? '', parentId }
+        let resultEtag: string | null = proven.sha1
+        if (created.upload_id) resultEtag = (await drive.complete(ref)) ?? proven.sha1
+        else await drive.replaceSiblings(ref, name)
+        return { providerUploadId: JSON.stringify(ref), partSizeBytes, partCount, instant: true, resultEtag }
+      }
       if (!created.upload_id) throw new AliyunDriveStorageError('Aliyun Drive did not open an upload for the file.')
       const ref: UploadRef = { driveId, fileId: created.file_id, uploadId: created.upload_id, parentId }
-      if (created.rapid_upload) {
-        return {
-          providerUploadId: JSON.stringify(ref),
-          partSizeBytes,
-          partCount,
-          instant: true,
-          resultEtag: await drive.complete(ref),
-        }
-      }
       return {
         providerUploadId: JSON.stringify(ref),
         partSizeBytes,

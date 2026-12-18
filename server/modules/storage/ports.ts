@@ -249,7 +249,7 @@ export interface CreateMultipartUploadInput {
   totalBytes: number
   partSizeBytes: number
   contentType?: string | null
-  contentHash?: { sha1: string; proof: string }
+  contentHash?: { sha1: string; proof: string; seed: string }
 }
 
 export interface CreateMultipartUploadResult {

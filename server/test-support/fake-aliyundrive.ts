@@ -23,6 +23,7 @@ interface Entry {
 export interface FakeAliyunDriveOptions {
   renewedAccessTokenSeconds?: number
   resourceDrive?: boolean
+  rapidUploadId?: boolean
 }
 
 export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
@@ -222,6 +223,8 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
         const parts = (body.part_info_list as { part_number: number }[]) ?? [{ part_number: 1 }]
         entry.partCount = rapid ? 0 : parts.length
         if (rapid) entry.contentHash = String(body.content_hash).toUpperCase()
+        if (rapid && options.rapidUploadId === false) entry.complete = true
+        if (rapid && options.rapidUploadId === false) return Response.json({ ...item(entry), rapid_upload: true })
         if (rapid) return Response.json({ ...item(entry), upload_id: entry.uploadId, rapid_upload: true })
         return Response.json({
           ...item(entry),

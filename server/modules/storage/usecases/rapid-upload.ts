@@ -34,11 +34,13 @@ export async function redeemRapidUploadTicket(
   secret: string,
   storageId: string,
   config: StorageConfig,
+  gateway: StorageGateway,
   ticket: string,
-): Promise<StorageConfig | null> {
+): Promise<{ config: StorageConfig; seed: string } | null> {
   const sealed = await unsealTransaction<UploadTicket>(secret, ticket, 'storage-upload-ticket')
   const fallback = config.session
   if (!sealed || sealed.storageId !== storageId || !isFresh(sealed.expiresAt) || !fallback) return null
+  if (!gateway.rapidUploadSeed) return null
   let invalidated = false
   const session: StorageSession = {
     async accessToken() {
@@ -49,5 +51,5 @@ export async function redeemRapidUploadTicket(
       invalidated = true
     },
   }
-  return { ...config, session }
+  return { config: { ...config, session }, seed: gateway.rapidUploadSeed(sealed.accessToken) }
 }
