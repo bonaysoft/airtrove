@@ -124,7 +124,7 @@ const resources = {
       onboardingIndexerConfigured_other: '已启用 {{count}} 个索引器。',
       onboardingStorageTitle: '配置存储',
       onboardingStorageLead:
-        '添加 S3、R2、MinIO、ZPan、Google Drive 或 OneDrive 存储并检查连通性，下载完成后会自动归档到你的网盘。',
+        '添加 S3、R2、MinIO、ZPan、Google Drive、OneDrive 或阿里云盘存储并检查连通性，下载完成后会自动归档到你的网盘。',
       onboardingStorageConfigured_other: '已配置 {{count}} 个存储（{{healthy}} 个正常）。',
       onboardingStoragePending_other: '已配置 {{count}} 个存储，但连通性检查尚未通过。',
       onboardingStorageMissing: '尚未配置存储。下载完成后，媒体文件会自动归档到你添加的网盘。',
@@ -2171,7 +2171,7 @@ const resources = {
       storages: '存储',
       storagesDescription: '下载完成后文件上传的目标，所有用户共用',
       addStorage: '添加存储',
-      addStorageDescription: '配置 S3、ZPan、Google Drive 或 OneDrive 存储目标与访问凭据。',
+      addStorageDescription: '配置 S3、ZPan、Google Drive、OneDrive 或阿里云盘 存储目标与访问凭据。',
       editStorage: '编辑存储',
       editStorageDescription: '更新存储配置。留空凭据将保持现有值不变。',
       storagesTabList: '存储',
@@ -2404,7 +2404,8 @@ const resources = {
       storageForcePathStyle: 'Path-style 地址',
       defaultStorage: '默认',
       noStorages: '还没有连接存储',
-      noStoragesDescription: '下载好的文件存到这里，播放时也从这里读取。可以连接 Google Drive、OneDrive、S3 或 ZPan。',
+      noStoragesDescription:
+        '下载好的文件存到这里，播放时也从这里读取。可以连接 Google Drive、OneDrive、阿里云盘、S3 或 ZPan。',
       storageCreated: '存储已创建',
       storageCreateFailed: '创建存储失败',
       storageUpdated: '存储已更新',
@@ -2869,7 +2870,7 @@ const resources = {
       onboardingIndexerConfigured_other: '{{count}} indexers configured.',
       onboardingStorageTitle: 'Add a storage',
       onboardingStorageLead:
-        'Connect an S3-compatible bucket, ZPan workspace, Google Drive or OneDrive and verify its health check so downloads archive to your drive.',
+        'Connect an S3-compatible bucket, ZPan workspace, Google Drive, OneDrive or Aliyun Drive and verify its health check so downloads archive to your drive.',
       onboardingStorageConfigured_one: '1 storage configured ({{healthy}} healthy).',
       onboardingStorageConfigured_other: '{{count}} storages configured ({{healthy}} healthy).',
       onboardingStoragePending_one: '1 storage configured, and its health check has not passed yet.',
@@ -5017,7 +5018,8 @@ const resources = {
       storages: 'Storages',
       storagesDescription: 'Where finished downloads are uploaded, shared by all users',
       addStorage: 'Add storage',
-      addStorageDescription: 'Configure an S3, ZPan, Google Drive, or OneDrive target and its credentials.',
+      addStorageDescription:
+        'Configure an S3, ZPan, Google Drive, OneDrive, or Aliyun Drive target and its credentials.',
       editStorage: 'Edit storage',
       editStorageDescription: 'Update storage settings. Leave credential fields blank to keep existing values.',
       storagesTabList: 'Storages',
@@ -5259,7 +5261,7 @@ const resources = {
       defaultStorage: 'Default',
       noStorages: 'No storage connected yet',
       noStoragesDescription:
-        'Downloads are kept here and played from here. Connect Google Drive, OneDrive, S3 or ZPan.',
+        'Downloads are kept here and played from here. Connect Google Drive, OneDrive, Aliyun Drive, S3 or ZPan.',
       storageCreated: 'Storage created',
       storageCreateFailed: 'Could not create storage.',
       storageUpdated: 'Storage updated',
