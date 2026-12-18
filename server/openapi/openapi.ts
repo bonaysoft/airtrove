@@ -413,6 +413,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/downloader-order': downloaderOrderPath(),
       '/downloaders/{downloaderId}/session': downloaderSessionPath(),
       '/downloads/{downloadId}/manifest': downloadManifestPath(),
+      '/downloads/{downloadId}/upload-challenges': downloadUploadChallengesPath(),
       '/downloads/{downloadId}/uploads/{uploadId}': downloadUploadItemPath(),
       '/downloads/{downloadId}/uploads/{uploadId}/part-grants': downloadUploadPartGrantsPath(),
       '/downloads/{downloadId}/uploads/{uploadId}/completion': downloadUploadCompletionPath(),
@@ -6722,10 +6723,50 @@ function schemas() {
                 minimum: 1,
                 description: "The file's playing time the node read from its content, in milliseconds.",
               },
+              contentHash: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['sha1', 'proof'],
+                description:
+                  'Sent with `uploadTicket`: the SHA-1 of the whole file and the base64 of the bytes the upload challenge selects, so a storage that already holds the content stores the file without its bytes.',
+                properties: {
+                  sha1: { type: 'string', pattern: '^[0-9a-fA-F]{40}$' },
+                  proof: { type: 'string', maxLength: 18 },
+                },
+              },
             },
           },
         },
         partSizeBytes: { type: 'integer', minimum: 1, maximum: 104857600 },
+        uploadModes: {
+          type: 'array',
+          maxItems: 16,
+          items: { type: 'string', minLength: 1, maxLength: 64 },
+          description:
+            'The upload modes the node can follow. A storage that takes parts only in order refuses a node that does not list `sequential`.',
+        },
+        uploadTicket: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 8192,
+          description: 'The `ticket` of the upload challenge the `contentHash` proofs answer.',
+        },
+      },
+    },
+    DownloadUploadChallenge: {
+      type: 'object',
+      required: ['challenge'],
+      properties: {
+        challenge: {
+          type: ['object', 'null'],
+          required: ['seed', 'ticket'],
+          description:
+            'Null when the storage cannot store a file by its content. Otherwise the node sends, for each file, its SHA-1 and the base64 of up to 8 bytes starting at `seed` (a hexadecimal 64-bit number) modulo the file size.',
+          properties: {
+            seed: { type: 'string', pattern: '^[0-9a-f]{16}$' },
+            ticket: { type: 'string', description: "Sent back as the manifest's `uploadTicket`." },
+          },
+        },
       },
     },
     DownloadManifest: {
@@ -8798,6 +8839,24 @@ function downloadManifestPath() {
           ...problemResponse('no-matching-files: no file of the download was archived; leftOutFiles says why for each'),
           content: { 'application/problem+json': { schema: { $ref: '#/components/schemas/NoMatchingFilesProblem' } } },
         },
+      },
+    },
+  }
+}
+
+function downloadUploadChallengesPath() {
+  return {
+    post: {
+      operationId: 'createDownloadUploadChallenge',
+      summary: 'Open a challenge that lets the node prove it holds the content of its files',
+      description:
+        "Before reporting its files, the node asks for a challenge. When the storage can store a file it already holds by its content, the node answers in the manifest with each file's SHA-1 and proof, and such a file is stored without its bytes.",
+      tags: ['downloads'],
+      security: [{ uploadBearer: [] }],
+      parameters: [...parameters, pathParameter('downloadId', { type: 'string', format: 'uuid' })],
+      responses: {
+        '201': success('#/components/schemas/DownloadUploadChallenge'),
+        ...errors,
       },
     },
   }

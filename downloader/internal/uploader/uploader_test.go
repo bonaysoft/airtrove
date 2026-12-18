@@ -461,7 +461,7 @@ func upload(u *Uploader, req UploadRequest) (*UploadResult, error) {
 		return nil, err
 	}
 	manifestURL := strings.TrimSuffix(req.UploadBaseURL, "/uploads") + "/manifest"
-	entries, err := u.SubmitManifest(context.Background(), manifestURL, req.UploadToken, []protocol.ManifestFile{
+	entries, err := u.SubmitManifest(context.Background(), manifestURL, req.UploadToken, "", []protocol.ManifestFile{
 		{Path: filepath.Base(req.FilePath), SizeBytes: info.Size()},
 	})
 	if err != nil {

@@ -2308,6 +2308,132 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(await revoked.json()).toMatchObject({ status: 'offline' })
   })
 
+  it('[spec: storages/aliyundrive-rapid-upload] stores a file Aliyun Drive already holds by its content, without its bytes', async () => {
+    const { cookie, userId } = await createAuthedUser('aliyundrive-rapid', 'admin')
+    const alipan = createFakeAliyunDrive()
+    alipan.add('resource', 'root', 'Media', 'folder')
+    const content = new TextEncoder().encode('film-the-drive-holds')
+    alipan.hold(content)
+    const originalFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      const handled = await alipan.handle(request)
+      if (handled) return handled
+      return originalFetch(input, init)
+    })
+
+    const start = await apiFetch('/api/storages/aliyundrive/scans', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({ relay: ALIYUNDRIVE_RELAY }),
+    })
+    const { scan } = (await start.json()) as { scan: string }
+    alipan.scan('sid-1', 'LoginSuccess')
+    const confirmed = await apiFetch('/api/storages/aliyundrive/scan-checks', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({ scan }),
+    })
+    const { authorization } = (await confirmed.json()) as { authorization: string }
+    const created = await apiFetch('/api/storages', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        name: '阿里云盘',
+        kind: 'aliyundrive',
+        bucket: 'resource',
+        prefix: 'Media',
+        credentials: { authorization },
+      }),
+    })
+    expect(created.status, await created.clone().text()).toBe(201)
+    const storage = (await created.json()) as { id: string }
+
+    const dlCreateRes = await apiFetch('/api/downloaders', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({ description: 'Agent', kind: 'agent', credentials: {}, options: {}, enabled: true }),
+    })
+    const downloader = (await dlCreateRes.json()) as { id: string }
+    const ws = (await connectNode(apiFetch, cookie, downloader.id)).webSocket!
+    ws.accept()
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '1.2.0' }))
+    await nextWsMessage(ws)
+
+    const { resourceRef } = await issueTorrentResourceRef(RESOURCE_REF_SECRET, userId, 'tmdb:movie:550', {
+      id: 'alipan-item-1',
+      downloadTarget: null,
+      title: 'Film 1080p',
+      fileName: 'film.mkv',
+      indexer: 'mock',
+      size: content.length,
+      seeders: 10,
+      leechers: 1,
+      files: 1,
+      protocol: 'torrent',
+      publishDate: '2026-11-30T00:00:00.000Z',
+      downloadUrl: null,
+      magnetUrl: 'magnet:?xt=urn:btih:3333333333333333333333333333333333333333',
+      infoUrl: null,
+      infoHash: '3333333333333333333333333333333333333333',
+      categories: ['Movies/HD'],
+      categoryIds: [2040],
+      indexerFlags: [],
+      imdbId: null,
+      tmdbId: 550,
+      tvdbId: null,
+    })
+    const assignPromise = nextWsMessage(ws)
+    const dlRes = await apiFetch('/api/downloads', {
+      method: 'POST',
+      cookie,
+      headers: { 'Idempotency-Key': 'dl-alipan-rapid' },
+      body: JSON.stringify({ resourceRef, downloaderId: downloader.id, storageId: storage.id }),
+    })
+    expect(dlRes.status, await dlRes.clone().text()).toBe(201)
+    const download = (await dlRes.json()) as { id: string }
+    const assignMsg = JSON.parse(await assignPromise) as { uploadToken: string; uploadChallengeUrl: string }
+    const challengePath = new URL(assignMsg.uploadChallengeUrl).pathname
+    expect(challengePath).toBe(`/api/downloads/${download.id}/upload-challenges`)
+    const bearer = { Authorization: `Bearer ${assignMsg.uploadToken}` }
+
+    expect((await apiFetch(challengePath, { method: 'POST' })).status).toBe(401)
+    const challengeRes = await apiFetch(challengePath, { method: 'POST', headers: bearer })
+    expect(challengeRes.status, await challengeRes.clone().text()).toBe(201)
+    const { challenge } = (await challengeRes.json()) as { challenge: { seed: string; ticket: string } }
+    expect(challenge.seed).toMatch(/^[0-9a-f]{16}$/u)
+    expect(challenge.ticket).not.toContain('access')
+
+    const offset = Number(BigInt(`0x${challenge.seed}`) % BigInt(content.length))
+    const proof = btoa(String.fromCharCode(...content.slice(offset, offset + 8)))
+    const sha1 = [...new Uint8Array(await crypto.subtle.digest('SHA-1', content))]
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase()
+    const uploadsBefore = alipan.calls.length
+    const manifestRes = await apiFetch(`/api/downloads/${download.id}/manifest`, {
+      method: 'PUT',
+      headers: bearer,
+      body: JSON.stringify({
+        files: [{ path: 'film.mkv', sizeBytes: content.length, contentHash: { sha1, proof } }],
+        uploadModes: ['content_range', 'resumable', 'sequential'],
+        uploadTicket: challenge.ticket,
+      }),
+    })
+    expect(manifestRes.status, await manifestRes.clone().text()).toBe(200)
+    expect(await manifestRes.json()).toMatchObject({
+      files: [{ sourcePath: 'film.mkv', upload: { status: 'completed', resultEtag: sha1, parts: [] } }],
+    })
+    expect(alipan.calls.slice(uploadsBefore)).toContain('/adrive/v1.0/openFile/complete')
+    const stored = [...alipan.entries.values()].find((entry) => entry.type === 'file' && entry.contentHash === sha1)
+    expect(stored).toMatchObject({ complete: true, size: content.length })
+    expect(stored?.parts.size).toBe(0)
+    const finished = await apiFetch(`/api/downloads/${download.id}`, { cookie })
+    expect(await finished.json()).toMatchObject({ status: 'completed' })
+
+    ws.close(1000, 'done')
+  })
+
   it('[spec: storages/folder-chosen] lists a drive the storage form has credentials for but has not saved, and keeps the picked folder', async () => {
     const { cookie } = await createAuthedUser('onedrive-folder', 'admin')
     const onedrive = createMockOneDrive()

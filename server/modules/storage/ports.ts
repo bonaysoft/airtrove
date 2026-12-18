@@ -29,6 +29,7 @@ export interface StorageConfig {
 export interface StorageSession {
   accessToken(): Promise<string>
   invalidate(): void
+  lease?(validForMs: number): Promise<{ accessToken: string; expiresAt: number }>
 }
 
 export interface ZpanOAuthClient {
@@ -248,6 +249,7 @@ export interface CreateMultipartUploadInput {
   totalBytes: number
   partSizeBytes: number
   contentType?: string | null
+  contentHash?: { sha1: string; proof: string }
 }
 
 export interface CreateMultipartUploadResult {
@@ -271,6 +273,7 @@ export interface PresignUploadPartInput {
 
 export interface StorageGateway {
   readonly uploadMode?: 'content_range' | 'sequential'
+  rapidUploadSeed?(accessToken: string): string
   probe(config: StorageConfig): Promise<void>
   createMultipartUpload(config: StorageConfig, input: CreateMultipartUploadInput): Promise<CreateMultipartUploadResult>
   presignUploadPart(config: StorageConfig, input: PresignUploadPartInput): Promise<DownloadUploadPartGrant>

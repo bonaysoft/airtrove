@@ -2,6 +2,9 @@ package runner
 
 import (
 	"context"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -71,17 +74,28 @@ func (f fakeEngine) Download(ctx context.Context, req engine.DownloadRequest, cb
 }
 
 type fakeUploader struct {
-	mu       sync.Mutex
-	manifest []protocol.ManifestFile
-	reqs     []uploader.UploadRequest
-	res      *uploader.UploadResult
-	err      error
+	mu           sync.Mutex
+	challenge    *protocol.UploadChallenge
+	challengeURL string
+	ticket       string
+	manifest     []protocol.ManifestFile
+	reqs         []uploader.UploadRequest
+	res          *uploader.UploadResult
+	err          error
 }
 
-func (f *fakeUploader) SubmitManifest(_ context.Context, _, _ string, files []protocol.ManifestFile) ([]protocol.ManifestEntry, error) {
+func (f *fakeUploader) OpenUploadChallenge(_ context.Context, challengeURL, _ string) (*protocol.UploadChallenge, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.challengeURL = challengeURL
+	return f.challenge, nil
+}
+
+func (f *fakeUploader) SubmitManifest(_ context.Context, _, _, ticket string, files []protocol.ManifestFile) ([]protocol.ManifestEntry, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.manifest = files
+	f.ticket = ticket
 	var entries []protocol.ManifestEntry
 	for _, file := range files {
 		if strings.HasSuffix(file.Path, ".mkv") {
@@ -190,6 +204,51 @@ func TestRunnerFullTaskFlowDownloadReportUploadAndCleanup(t *testing.T) {
 	if !sawMetadata || !sawDownloadProgress || !sawUploadProgress {
 		t.Fatalf("missing expected hub messages: metadata=%v dlProgress=%v upProgress=%v",
 			sawMetadata, sawDownloadProgress, sawUploadProgress)
+	}
+}
+
+func TestRunnerProvesTheContentOfItsFilesWhenTheInstanceChallengesIt(t *testing.T) {
+	baseDir := t.TempDir()
+	up := &fakeUploader{
+		challenge: &protocol.UploadChallenge{Seed: "0000000000000003", Ticket: "ticket-1"},
+		res:       &uploader.UploadResult{UploadID: "up-1", TotalBytes: 11},
+	}
+	eng := newFakeEngine(
+		func(_ context.Context, req engine.DownloadRequest, _ engine.Callbacks) (*engine.DownloadResult, error) {
+			if err := os.MkdirAll(req.Dir, 0o755); err != nil {
+				return nil, err
+			}
+			moviePath := filepath.Join(req.Dir, "movie.mkv")
+			if err := os.WriteFile(moviePath, []byte("movie-bytes"), 0o644); err != nil {
+				return nil, err
+			}
+			return &engine.DownloadResult{TotalBytes: 11, Files: []engine.DownloadedFile{{Path: moviePath, SizeBytes: 11}}}, nil
+		},
+	)
+	r := New(Config{DownloadDir: baseDir}, eng, up)
+	r.SetSender(&recordingSender{})
+	r.OnTaskAssign(context.Background(), protocol.TaskAssign{
+		Type:          protocol.TypeTaskAssign,
+		DownloadID:    "task-rapid",
+		StorageID:     "st-1",
+		UploadToken:   "upl_abc",
+		ManifestURL:   "https://app.test/api/downloads/task-rapid/manifest",
+		ChallengeURL:  "https://app.test/api/downloads/task-rapid/upload-challenges",
+		UploadBaseURL: "https://app.test/api/downloads/task-rapid/uploads",
+		Resource:      protocol.TaskResource{SourceType: protocol.SourceTypeMagnet, URI: "magnet:?xt=urn:btih:abc123"},
+	})
+	r.Wait()
+
+	sum := sha1.Sum([]byte("movie-bytes"))
+	want := protocol.ContentHash{
+		SHA1:  strings.ToUpper(hex.EncodeToString(sum[:])),
+		Proof: base64.StdEncoding.EncodeToString([]byte("ie-bytes")),
+	}
+	if up.challengeURL != "https://app.test/api/downloads/task-rapid/upload-challenges" || up.ticket != "ticket-1" {
+		t.Fatalf("expected the challenge to be opened and its ticket sent, got url=%q ticket=%q", up.challengeURL, up.ticket)
+	}
+	if len(up.manifest) != 1 || up.manifest[0].ContentHash == nil || *up.manifest[0].ContentHash != want {
+		t.Fatalf("expected the file's SHA-1 and the 8 bytes the seed selects, got %+v", up.manifest)
 	}
 }
 

@@ -99,7 +99,31 @@ func New(cfg Config) *Uploader {
 	}
 }
 
-func (u *Uploader) SubmitManifest(ctx context.Context, manifestURL, token string, files []protocol.ManifestFile) ([]protocol.ManifestEntry, error) {
+func (u *Uploader) OpenUploadChallenge(ctx context.Context, challengeURL, token string) (*protocol.UploadChallenge, error) {
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, challengeURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+token)
+	resp, err := u.http.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("open upload challenge: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusCreated {
+		return nil, readAPIError("open upload challenge", resp)
+	}
+	var body protocol.UploadChallengeResponse
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, fmt.Errorf("decode upload challenge: %w", err)
+	}
+	return body.Challenge, nil
+}
+
+func (u *Uploader) SubmitManifest(ctx context.Context, manifestURL, token, ticket string, files []protocol.ManifestFile) ([]protocol.ManifestEntry, error) {
 	if strings.TrimSpace(manifestURL) == "" {
 		return nil, errors.New("manifestUrl is required")
 	}
@@ -110,6 +134,7 @@ func (u *Uploader) SubmitManifest(ctx context.Context, manifestURL, token string
 		Files:         files,
 		PartSizeBytes: u.cfg.PartSizeBytes,
 		UploadModes:   protocol.SupportedUploadModes,
+		UploadTicket:  ticket,
 	})
 	if err != nil {
 		return nil, err

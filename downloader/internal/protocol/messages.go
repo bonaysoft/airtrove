@@ -85,6 +85,7 @@ type TaskAssign struct {
 	StorageID     string       `json:"storageId"`
 	UploadToken   string       `json:"uploadToken"`
 	ManifestURL   string       `json:"manifestUrl"`
+	ChallengeURL  string       `json:"uploadChallengeUrl,omitempty"`
 	UploadBaseURL string       `json:"uploadBaseUrl"`
 	Resource      TaskResource `json:"resource"`
 	Stream        *TaskStream  `json:"stream,omitempty"`
@@ -149,11 +150,26 @@ type TaskControl struct {
 }
 
 type ManifestFile struct {
-	Path       string    `json:"path"`
-	SizeBytes  int64     `json:"sizeBytes"`
-	FileIdx    *int      `json:"fileIdx,omitempty"`
-	Tags       *FileTags `json:"tags,omitempty"`
-	DurationMs *int64    `json:"durationMs,omitempty"`
+	Path        string       `json:"path"`
+	SizeBytes   int64        `json:"sizeBytes"`
+	FileIdx     *int         `json:"fileIdx,omitempty"`
+	Tags        *FileTags    `json:"tags,omitempty"`
+	DurationMs  *int64       `json:"durationMs,omitempty"`
+	ContentHash *ContentHash `json:"contentHash,omitempty"`
+}
+
+type ContentHash struct {
+	SHA1  string `json:"sha1"`
+	Proof string `json:"proof"`
+}
+
+type UploadChallenge struct {
+	Seed   string `json:"seed"`
+	Ticket string `json:"ticket"`
+}
+
+type UploadChallengeResponse struct {
+	Challenge *UploadChallenge `json:"challenge"`
 }
 
 type FileTags struct {
@@ -169,6 +185,7 @@ type ManifestRequest struct {
 	Files         []ManifestFile `json:"files"`
 	PartSizeBytes int64          `json:"partSizeBytes,omitempty"`
 	UploadModes   []string       `json:"uploadModes,omitempty"`
+	UploadTicket  string         `json:"uploadTicket,omitempty"`
 }
 
 var SupportedUploadModes = []string{UploadModeContentRange, UploadModeResumable, UploadModeSequential}

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { ALIYUNDRIVE_CLIENT, createFakeAliyunDrive } from '@server/test-support/fake-aliyundrive'
 import { describe, expect, it } from 'vitest'
 import type { StorageConfig } from '../ports'
@@ -133,6 +134,40 @@ describe('Aliyun Drive storage gateway', () => {
     })
     expect(previous.trashed).toBe(true)
     expect(drive.file('resource', 'Airtrove/Film.mkv')?.size).toBe(5)
+  })
+
+  it('stores a file the drive already holds by its content and still uploads one it does not hold', async () => {
+    const { drive, config, gateway } = await setup()
+    const folder = drive.add('resource', 'root', 'Airtrove', 'folder')
+    const previous = drive.add('resource', folder.id, 'Film.mkv', 'file', 3)
+    const content = new TextEncoder().encode('held-film-bytes')
+    drive.hold(content)
+    const token = await config.session!.accessToken()
+    const seed = gateway.rapidUploadSeed!(token)
+    const offset = Number(BigInt(`0x${seed}`) % BigInt(content.length))
+    const proof = Buffer.from(content.slice(offset, offset + 8)).toString('base64')
+    const sha1 = createHash('sha1').update(content).digest('hex').toUpperCase()
+
+    const rapid = await gateway.createMultipartUpload(config, {
+      objectKey: 'Airtrove/Film.mkv',
+      fileName: 'Film.mkv',
+      totalBytes: content.length,
+      partSizeBytes: 8 * 1024 * 1024,
+      contentHash: { sha1, proof },
+    })
+    expect(rapid).toMatchObject({ instant: true, resultEtag: sha1 })
+    expect(previous.trashed).toBe(true)
+    expect(drive.file('resource', 'Airtrove/Film.mkv')?.contentHash).toBe(sha1)
+
+    const plain = await gateway.createMultipartUpload(config, {
+      objectKey: 'Airtrove/Other.mkv',
+      fileName: 'Other.mkv',
+      totalBytes: 5,
+      partSizeBytes: 8 * 1024 * 1024,
+      contentHash: { sha1: '0'.repeat(40), proof: 'AAAA' },
+    })
+    expect(plain.instant).toBeUndefined()
+    expect(plain.initialParts).toHaveLength(1)
   })
 
   it('[spec: storages/aliyundrive-files] gives up an upload without touching the drive’s other files', async () => {

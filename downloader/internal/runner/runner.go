@@ -27,7 +27,8 @@ type DownloadEngine interface {
 }
 
 type DirectUploader interface {
-	SubmitManifest(ctx context.Context, manifestURL, token string, files []protocol.ManifestFile) ([]protocol.ManifestEntry, error)
+	OpenUploadChallenge(ctx context.Context, challengeURL, token string) (*protocol.UploadChallenge, error)
+	SubmitManifest(ctx context.Context, manifestURL, token, ticket string, files []protocol.ManifestFile) ([]protocol.ManifestEntry, error)
 	Transfer(ctx context.Context, req uploader.UploadRequest, session *protocol.UploadSession) (*uploader.UploadResult, error)
 }
 
@@ -585,6 +586,25 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 	return false
 }
 
+// [spec: storages/aliyundrive-rapid-upload]
+func (r *Runner) proveContent(ctx context.Context, assign protocol.TaskAssign, local map[string]string, files []protocol.ManifestFile) (string, error) {
+	if assign.ChallengeURL == "" {
+		return "", nil
+	}
+	challenge, err := r.uploader.OpenUploadChallenge(ctx, assign.ChallengeURL, assign.UploadToken)
+	if err != nil || challenge == nil {
+		return "", err
+	}
+	for i := range files {
+		hash, err := uploader.HashForChallenge(local[files[i].Path], files[i].SizeBytes, challenge.Seed)
+		if err != nil {
+			return "", err
+		}
+		files[i].ContentHash = hash
+	}
+	return challenge.Ticket, nil
+}
+
 func (r *Runner) archive(ctx context.Context, assign protocol.TaskAssign, uploadBaseURL, taskDir string, result *engine.DownloadResult, usage *meter) error {
 	local := make(map[string]string, len(result.Files))
 	files := make([]protocol.ManifestFile, 0, len(result.Files))
@@ -602,7 +622,11 @@ func (r *Runner) archive(ctx context.Context, assign protocol.TaskAssign, upload
 		}
 		files = append(files, file)
 	}
-	entries, err := r.uploader.SubmitManifest(ctx, assign.ManifestURL, assign.UploadToken, files)
+	ticket, err := r.proveContent(ctx, assign, local, files)
+	if err != nil {
+		return err
+	}
+	entries, err := r.uploader.SubmitManifest(ctx, assign.ManifestURL, assign.UploadToken, ticket, files)
 	if err != nil {
 		return err
 	}

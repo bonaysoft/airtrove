@@ -67,6 +67,12 @@ Feature: Storages
     When a download node that cannot send parts one at a time finishes a download for it
     Then Airtrove opens no upload on the storage and the download fails saying the node must be updated
 
+  @storages/aliyundrive-rapid-upload @api
+  Scenario: A file Aliyun Drive already holds is stored by its content instead of uploaded
+    Given an Aliyun Drive storage, and a download node that has downloaded a file the drive already holds
+    When the node proves it holds the file's content
+    Then Airtrove stores the file in the drive without the node sending its bytes
+
   @storages/folder-chosen @api
   Scenario: The library's folder is picked from the drive rather than pasted
     Given an administrator adding a cloud drive storage, with credentials the storage form has not saved yet

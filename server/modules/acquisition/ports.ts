@@ -396,6 +396,7 @@ export interface AgentTaskAssignment {
   storageId: string
   uploadToken: string
   manifestUrl: string
+  uploadChallengeUrl: string
   uploadBaseUrl: string
   resource: {
     sourceType: CreateDownloadInput['sourceType']

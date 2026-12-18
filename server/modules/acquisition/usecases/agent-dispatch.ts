@@ -75,6 +75,7 @@ export async function taskAssignment(
     storageId: record.storageId,
     uploadToken,
     manifestUrl: `${config.resourceUrl}/downloads/${record.id}/manifest`,
+    uploadChallengeUrl: `${config.resourceUrl}/downloads/${record.id}/upload-challenges`,
     uploadBaseUrl: `${config.resourceUrl}/downloads/${record.id}/uploads`,
     resource: {
       sourceType: record.spec.sourceType,

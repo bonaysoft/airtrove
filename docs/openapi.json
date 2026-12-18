@@ -26196,6 +26196,94 @@
         }
       }
     },
+    "/downloads/{downloadId}/upload-challenges": {
+      "post": {
+        "operationId": "createDownloadUploadChallenge",
+        "summary": "Open a challenge that lets the node prove it holds the content of its files",
+        "description": "Before reporting its files, the node asks for a challenge. When the storage can store a file it already holds by its content, the node answers in the manifest with each file's SHA-1 and proof, and such a file is stored without its bytes.",
+        "tags": [
+          "downloads"
+        ],
+        "security": [
+          {
+            "uploadBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "downloadId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadUploadChallenge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/downloads/{downloadId}/uploads/{uploadId}": {
       "get": {
         "operationId": "getDownloadUpload",
@@ -47154,6 +47242,25 @@
                   "type": "integer",
                   "minimum": 1,
                   "description": "The file's playing time the node read from its content, in milliseconds."
+                },
+                "contentHash": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "sha1",
+                    "proof"
+                  ],
+                  "description": "Sent with `uploadTicket`: the SHA-1 of the whole file and the base64 of the bytes the upload challenge selects, so a storage that already holds the content stores the file without its bytes.",
+                  "properties": {
+                    "sha1": {
+                      "type": "string",
+                      "pattern": "^[0-9a-fA-F]{40}$"
+                    },
+                    "proof": {
+                      "type": "string",
+                      "maxLength": 18
+                    }
+                  }
                 }
               }
             }
@@ -47162,6 +47269,51 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 104857600
+          },
+          "uploadModes": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "description": "The upload modes the node can follow. A storage that takes parts only in order refuses a node that does not list `sequential`."
+          },
+          "uploadTicket": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "description": "The `ticket` of the upload challenge the `contentHash` proofs answer."
+          }
+        }
+      },
+      "DownloadUploadChallenge": {
+        "type": "object",
+        "required": [
+          "challenge"
+        ],
+        "properties": {
+          "challenge": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "seed",
+              "ticket"
+            ],
+            "description": "Null when the storage cannot store a file by its content. Otherwise the node sends, for each file, its SHA-1 and the base64 of up to 8 bytes starting at `seed` (a hexadecimal 64-bit number) modulo the file size.",
+            "properties": {
+              "seed": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{16}$"
+              },
+              "ticket": {
+                "type": "string",
+                "description": "Sent back as the manifest's `uploadTicket`."
+              }
+            }
           }
         }
       },

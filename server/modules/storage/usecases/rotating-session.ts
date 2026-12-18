@@ -37,19 +37,29 @@ export function createRotatingSession(
   rotation: TokenRotation,
 ): StorageSession {
   const key = cacheKey(storageId, credentials.clientId)
+  const refresh = () => {
+    let pending = pendingRefreshes.get(key)
+    if (!pending) {
+      pending = refreshRotatingSession(deps, secret, storageId, rotation).finally(() => pendingRefreshes.delete(key))
+      pendingRefreshes.set(key, pending)
+    }
+    return pending
+  }
   return {
     async accessToken() {
       const cached = cachedAccessTokens.get(key)
       if (cached && isFresh(cached.expiresAt)) return cached.accessToken
-      let pending = pendingRefreshes.get(key)
-      if (!pending) {
-        pending = refreshRotatingSession(deps, secret, storageId, rotation).finally(() => pendingRefreshes.delete(key))
-        pendingRefreshes.set(key, pending)
-      }
-      return pending
+      return refresh()
     },
     invalidate() {
       cachedAccessTokens.delete(key)
+    },
+    async lease(validForMs) {
+      const cached = cachedAccessTokens.get(key)
+      if (cached && isFresh(cached.expiresAt, Date.now() + validForMs)) return { ...cached }
+      const accessToken = await refresh()
+      const refreshed = cachedAccessTokens.get(key)
+      return { accessToken, expiresAt: refreshed?.accessToken === accessToken ? refreshed.expiresAt : Date.now() }
     },
   }
 }

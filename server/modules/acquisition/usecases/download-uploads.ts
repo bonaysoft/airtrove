@@ -9,7 +9,13 @@ import {
   StaleWriteError,
 } from '@server/kernel/errors'
 import { hashSecret } from '@server/modules/identity'
-import { resolveStorageConfig, type StorageGateway } from '@server/modules/storage'
+import {
+  openRapidUploadChallenge,
+  type RapidUploadChallenge,
+  redeemRapidUploadTicket,
+  resolveStorageConfig,
+  type StorageGateway,
+} from '@server/modules/storage'
 import type { DownloadUploadSession, LeftOutFile } from '@shared/types/acquisition'
 import type { DownloadUploadPartGrant, StorageKind } from '@shared/types/storage'
 import type { DownloadRecord, DownloadUploadPartRecord, DownloadUploadRecord } from '../ports'
@@ -34,11 +40,17 @@ export class NoMatchingFilesError extends NoArchivableFilesError {
   }
 }
 
+export interface FileContentHash {
+  sha1: string
+  proof: string
+}
+
 export interface DownloadManifestInput {
   downloadId: string
-  files: DownloadedFile[]
+  files: Array<DownloadedFile & { contentHash?: FileContentHash }>
   partSizeBytes?: number
   uploadModes?: string[]
+  uploadTicket?: string
 }
 
 export interface DownloadManifestEntry {
@@ -50,20 +62,37 @@ export function downloadUploadEtag(record: Pick<DownloadUploadRecord, 'id' | 'up
   return `"download-upload-${record.id}-${record.updatedAt}"`
 }
 
+async function uploadingDownload(deps: Deps, claims: DownloadUploadTokenClaims, downloadId: string) {
+  if (claims.downloadId !== downloadId) throw new UploadTokenScopeMismatchError()
+  const download = await deps.downloadsRepo.get(claims.userId, downloadId)
+  if (!download) throw new ResourceNotFoundError('Download not found.')
+  if (download.storageId !== claims.storageId) throw new UploadTokenScopeMismatchError()
+  if (download.status === 'completed' || download.status === 'canceled' || download.status === 'failed') {
+    throw new ResourceConflictError('Upload sessions cannot be created for terminal downloads.')
+  }
+  return download
+}
+
+// [spec: storages/aliyundrive-rapid-upload]
+export async function openDownloadUploadChallenge(
+  deps: Deps,
+  credentialsSecret: string,
+  claims: DownloadUploadTokenClaims,
+  downloadId: string,
+): Promise<RapidUploadChallenge | null> {
+  await uploadingDownload(deps, claims, downloadId)
+  const { config } = await resolveStorageConfig(deps, credentialsSecret, claims.storageId)
+  return openRapidUploadChallenge(credentialsSecret, claims.storageId, config, requireStorageGateway(deps, config.kind))
+}
+
 export async function submitDownloadManifest(
   deps: Deps,
   credentialsSecret: string,
   claims: DownloadUploadTokenClaims,
   input: DownloadManifestInput,
 ): Promise<DownloadManifestEntry[]> {
-  if (claims.downloadId !== input.downloadId) throw new UploadTokenScopeMismatchError()
   const uploadsRepo = requireDownloadUploadsRepo(deps)
-  const download = await deps.downloadsRepo.get(claims.userId, input.downloadId)
-  if (!download) throw new ResourceNotFoundError('Download not found.')
-  if (download.storageId !== claims.storageId) throw new UploadTokenScopeMismatchError()
-  if (download.status === 'completed' || download.status === 'canceled' || download.status === 'failed') {
-    throw new ResourceConflictError('Upload sessions cannot be created for terminal downloads.')
-  }
+  const download = await uploadingDownload(deps, claims, input.downloadId)
 
   const { record: storage, config } = await resolveStorageConfig(deps, credentialsSecret, claims.storageId)
   const gateway = requireStorageGateway(deps, config.kind)
@@ -82,6 +111,10 @@ export async function submitDownloadManifest(
     throw new NoMatchingFilesError(leftOut)
   }
   const prefix = config.prefix?.replace(/^\/+|\/+$/gu, '')
+  const ticketed = input.uploadTicket
+    ? await redeemRapidUploadTicket(credentialsSecret, claims.storageId, config, input.uploadTicket)
+    : null
+  const contentHashes = new Map(input.files.map((file) => [file.path, file.contentHash]))
   const entries: DownloadManifestEntry[] = []
   let opened = 0
   for (const placement of placements) {
@@ -98,12 +131,14 @@ export async function submitDownloadManifest(
       continue
     }
 
-    const created = await gateway.createMultipartUpload(config, {
+    const contentHash = ticketed ? contentHashes.get(placement.sourcePath) : undefined
+    const created = await gateway.createMultipartUpload(ticketed ?? config, {
       objectKey,
       fileName: placement.fileName,
       totalBytes: placement.sizeBytes,
       partSizeBytes,
       contentType: placement.contentType,
+      ...(contentHash ? { contentHash } : {}),
     })
     const effectivePartSize = created.partSizeBytes ?? partSizeBytes
     const now = Date.now()

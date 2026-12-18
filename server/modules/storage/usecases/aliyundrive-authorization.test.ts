@@ -181,6 +181,21 @@ describe('Aliyun Drive authorization', () => {
     })
   })
 
+  it('lends the access token for a while ahead, renewing it first when it would run out sooner', async () => {
+    const { oauth } = fakeOAuth()
+    const { deps, record, credentials } = await storageWith(oauth)
+    const session = createAliyunDriveSession(deps, SECRET, `${record.id}-lease`, credentials)
+
+    const first = await session.lease!(60 * 60 * 1000)
+    expect(first.accessToken).toBe('access-2')
+    expect(first.expiresAt).toBeGreaterThan(Date.now() + 60 * 60 * 1000)
+    await expect(session.lease!(60 * 60 * 1000)).resolves.toEqual(first)
+    expect(oauth.refresh).toHaveBeenCalledTimes(1)
+
+    await expect(session.lease!(3 * 60 * 60 * 1000)).resolves.toMatchObject({ accessToken: 'access-3' })
+    await expect(session.accessToken()).resolves.toBe('access-3')
+  })
+
   it('asks for a new authorization once Aliyun Drive refuses the refresh token', async () => {
     const { oauth, revokeAll } = fakeOAuth()
     const { deps, record, credentials, saveCredentials } = await storageWith(oauth)

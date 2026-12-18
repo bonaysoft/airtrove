@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 export const ALIYUNDRIVE_ORIGIN = 'https://openapi.alipan.com'
 export const ALIYUNDRIVE_CLIENT = { clientId: 'alipan-app-id', clientSecret: 'alipan-app-secret' }
 export const ALIYUNDRIVE_RELAY = 'https://relay.fake-oplist.test'
@@ -31,6 +33,7 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
   const entries = new Map<string, Entry>()
   const calls: string[] = []
   const scans = new Map<string, ScanStatus>()
+  const held = new Map<string, Uint8Array>()
   let issued = 0
   let ids = 0
 
@@ -160,7 +163,19 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
     return `https://upload.fake-alipan.test/${encodeURIComponent(entry.id)}/${entry.uploadId}/${part}`
   }
 
-  async function api(path: string, body: Record<string, unknown>): Promise<Response> {
+  function rapidUpload(accessToken: string, body: Record<string, unknown>): boolean | Response {
+    if (typeof body.content_hash !== 'string') return false
+    if (body.content_hash_name !== 'sha1' || body.proof_version !== 'v1') return failure(400, 'InvalidParameter')
+    const content = held.get(body.content_hash.toUpperCase())
+    if (!content || content.length !== Number(body.size)) return false
+    const seed = BigInt(`0x${createHash('md5').update(accessToken).digest('hex').slice(0, 16)}`)
+    const offset = Number(seed % BigInt(content.length))
+    const proof = Buffer.from(content.slice(offset, Math.min(offset + 8, content.length))).toString('base64')
+    if (body.proof_code !== proof) return failure(400, 'InvalidParameter.ProofCode')
+    return true
+  }
+
+  async function api(path: string, body: Record<string, unknown>, accessToken: string): Promise<Response> {
     const driveId = String(body.drive_id ?? '')
     switch (path) {
       case '/adrive/v1.0/user/getDriveInfo':
@@ -199,11 +214,15 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
           if (existing && body.check_name_mode === 'refuse') return Response.json({ ...item(existing), exist: true })
           return Response.json(item(add(driveId, parentId, name, 'folder')))
         }
+        const rapid = rapidUpload(accessToken, body)
+        if (rapid instanceof Response) return rapid
         const entry = add(driveId, parentId, name, 'file', Number(body.size))
         entry.complete = false
         entry.uploadId = `upload-${entry.id}`
         const parts = (body.part_info_list as { part_number: number }[]) ?? [{ part_number: 1 }]
-        entry.partCount = parts.length
+        entry.partCount = rapid ? 0 : parts.length
+        if (rapid) entry.contentHash = String(body.content_hash).toUpperCase()
+        if (rapid) return Response.json({ ...item(entry), upload_id: entry.uploadId, rapid_upload: true })
         return Response.json({
           ...item(entry),
           upload_id: entry.uploadId,
@@ -252,6 +271,9 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
     spentRefreshTokens,
     entries,
     add,
+    hold(content: Uint8Array) {
+      held.set(createHash('sha1').update(content).digest('hex').toUpperCase(), content)
+    },
     file(driveId: string, path: string) {
       const found = byPath(driveId, path)
       return found === 'root' ? null : found
@@ -320,7 +342,11 @@ export function createFakeAliyunDrive(options: FakeAliyunDriveOptions = {}) {
       if (!accessTokens.has(header.replace(/^Bearer /u, ''))) return failure(401, 'AccessTokenInvalid')
       if (url.pathname === '/oauth/users/info') return Response.json({ id: 'user-1', name: 'Owner' })
       const text = await request.text()
-      return api(url.pathname, text ? (JSON.parse(text) as Record<string, unknown>) : {})
+      return api(
+        url.pathname,
+        text ? (JSON.parse(text) as Record<string, unknown>) : {},
+        header.replace(/^Bearer /u, ''),
+      )
     },
   }
 }

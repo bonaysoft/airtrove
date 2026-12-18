@@ -14,6 +14,7 @@ import {
   downloadUploadEtag,
   getDownloadUpload,
   NoMatchingFilesError,
+  openDownloadUploadChallenge,
   submitDownloadManifest,
 } from '../usecases/download-uploads'
 import type { AcquisitionEnv } from './env'
@@ -46,6 +47,13 @@ export const manifestSchema = z
             fileIdx: z.number().int().min(0).nullable().optional(),
             tags: fileTagsSchema.optional().catch(undefined),
             durationMs: z.number().int().positive().optional().catch(undefined),
+            contentHash: z
+              .object({
+                sha1: z.string().regex(/^[0-9a-fA-F]{40}$/u),
+                proof: z.string().regex(/^[A-Za-z0-9+/]{0,16}={0,2}$/u),
+              })
+              .strict()
+              .optional(),
           })
           .strict(),
       )
@@ -58,6 +66,7 @@ export const manifestSchema = z
       .max(100 * 1024 * 1024)
       .optional(),
     uploadModes: z.array(z.string().trim().min(1).max(64)).max(16).optional(),
+    uploadTicket: z.string().min(1).max(8192).optional(),
   })
   .strict()
 
@@ -110,9 +119,31 @@ export function registerDownloadUploadRoutes(routes: Hono<AcquisitionEnv>) {
         files: parsed.data.files.map((file) => ({ ...file, fileIdx: file.fileIdx ?? null })),
         partSizeBytes: parsed.data.partSizeBytes,
         uploadModes: parsed.data.uploadModes,
+        uploadTicket: parsed.data.uploadTicket,
       })
       c.header('Cache-Control', 'private, no-store')
       return c.json({ files })
+    } catch (error) {
+      return mapUploadError(c, error)
+    }
+  })
+
+  routes.post('/downloads/:downloadId/upload-challenges', async (c) => {
+    const params = downloadIdParamSchema.safeParse(c.req.param())
+    if (!params.success) return problem(c, 422, 'validation-error', 'Invalid downloadId')
+
+    const auth = await authenticateUploadToken(c)
+    if (auth instanceof Response) return auth
+
+    try {
+      const challenge = await openDownloadUploadChallenge(
+        c.get('deps'),
+        credentialsSecret(c),
+        auth,
+        params.data.downloadId,
+      )
+      c.header('Cache-Control', 'private, no-store')
+      return c.json({ challenge }, 201)
     } catch (error) {
       return mapUploadError(c, error)
     }
