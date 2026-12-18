@@ -61,14 +61,8 @@ export function deviceCredentials(accessToken: string, cookie?: string): Storage
   return { driveSession: JSON.stringify({ accessToken, ...(cookie ? { cookie } : {}) }) }
 }
 
-export function driveSession(
-  deps: StorageDeps,
-  secret: string,
-  id: string,
-  kind: DeviceDriveKind,
-  credentials: StorageCredentialsInput,
-) {
-  return createRotatingSession(deps, secret, id, credentials, {
+export function driveSession(deps: StorageDeps, secret: string, id: string, kind: DeviceDriveKind, sealed: string) {
+  return createRotatingSession(deps, secret, id, sealed, {
     provider: kind,
     unauthorized: (message) => new ResourceConflictError(message),
     async rotate({ clientId, clientSecret, refreshToken }) {

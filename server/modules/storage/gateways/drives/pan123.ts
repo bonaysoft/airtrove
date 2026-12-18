@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto'
 import { crc32 } from 'node:zlib'
 import { z } from 'zod'
 import { type DriveContext, DriveError, type DriveFactory } from './client'
+import { createDriveStorageGateway } from './gateway'
 import {
   bearer,
   bytes,
@@ -21,6 +22,7 @@ import {
   trustedUrl,
   waitForConfirmation,
 } from './guangya-mobile-pan123-tianyi'
+import { openDriveShare } from './share'
 import { listedFile } from './tree'
 import type { UploadFactory } from './upload'
 
@@ -43,7 +45,14 @@ const entries = z
       const item = { id: file.FileId, name: file.FileName }
       return file.Type === 1
         ? { ...item, folder: true, sizeBytes: 0, revision: file.UpdateAt }
-        : { ...item, folder: false, sizeBytes: file.Size, revision: file.Etag, extra: file.S3KeyFlag }
+        : {
+            ...item,
+            folder: false,
+            sizeBytes: file.Size,
+            revision: file.Etag,
+            digest: { algorithm: 'md5' as const, value: file.Etag },
+            extra: file.S3KeyFlag,
+          }
     }),
   )
 const page = z.object({
@@ -290,13 +299,14 @@ async function verifyReuse(context: DriveContext, result: unknown, target: Targe
   if (Info) {
     checkFile(Info, target)
     if (FileId && FileId !== '0' && FileId !== Info.FileId) throw new DriveError('conflict')
-    return
+    return Info.FileId
   }
   if (!FileId) throw new DriveError('invalid')
-  if (FileId !== '0') return
+  if (FileId !== '0') return FileId
   read(nonempty, Key)
   const file = await listedFile(drive123(context), target.parentId, target.name, target.total)
   if (read(nonempty, file.revision).toLowerCase() !== target.etag) throw new DriveError('conflict')
+  return file.id
 }
 
 function remote({ StorageNode, Bucket, Key, UploadId }: z.infer<typeof transfer>) {
@@ -324,8 +334,8 @@ export const upload123: UploadFactory = (context) => {
       const target = { parentId, name, total: totalBytes, etag }
       const { Reuse } = read(z.object({ Reuse: z.boolean() }), result)
       if (Reuse) {
-        await verifyReuse(context, result, target)
-        return { instant: true, state: null, resultEtag: etag }
+        const fileId = await verifyReuse(context, result, target)
+        return { instant: true, state: null, resultEtag: etag, fileId }
       }
       const { SliceSize: size, ...task } = read(transfer.extend({ SliceSize: requestedSize }), result)
       if (Math.ceil(totalBytes / size) > 10_000) throw new DriveError('rejected')
@@ -384,7 +394,14 @@ export const upload123: UploadFactory = (context) => {
       })
       const info = read(z.object({ file_info: identity.optional() }).nullish(), result)?.file_info
       if (info) checkFile(info, task)
-      return task.etag
+      return { resultEtag: task.etag, fileId: info?.FileId ?? task.FileId }
     },
   }
 }
+
+export const pan123StorageGateway = createDriveStorageGateway({
+  client: drive123,
+  uploader: upload123,
+  openShare: openDriveShare(drive123),
+  digests: { algorithms: ['md5'] },
+})

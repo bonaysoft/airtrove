@@ -111,6 +111,7 @@ export function api115(context: DriveContext) {
             folder,
             sizeBytes: folder ? 0 : checked(sizeBytes, file.s),
             ...(file.sha && { revision: file.sha }),
+            ...(file.sha && { digest: { algorithm: 'sha1' as const, value: file.sha } }),
             extra: { code, parentId },
           }
         })
@@ -153,6 +154,7 @@ export const drive115: DriveFactory = (context) => {
             folder,
             sizeBytes: folder ? 0 : checked(sizeBytes, file.fs),
             revision: file.sha1 || file.upt,
+            ...(file.sha1 && { digest: { algorithm: 'sha1' as const, value: file.sha1 } }),
             ...(!folder && { extra: { pickCode: checked(nonempty, file.pc) } }),
           }
         })

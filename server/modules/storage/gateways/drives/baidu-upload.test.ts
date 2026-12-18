@@ -39,10 +39,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Baidu Netdisk uploads', () => {
+  it('[spec: cloud-drives/instant] keeps a top-level id when precreate omits info', async () => {
+    const { context } = upstream(token, { errno: 0, return_type: 2, fs_id: done.fs_id })
+    expect((await baiduUpload(context).start(input)).fileId).toBe(done.fs_id)
+  })
   it('[spec: cloud-drives/instant] sends the whole, 256 KiB prefix and 4 MiB block digests to precreate and skips confirmed hits', async () => {
     const { context, calls } = upstream(token, { errno: 0, return_type: 2, info: done })
     const uploader = baiduUpload(context)
-    expect(await uploader.start(input)).toEqual({ instant: true, state: null, resultEtag: digest })
+    expect(await uploader.start(input)).toEqual({ instant: true, state: null, resultEtag: digest, fileId: done.fs_id })
     expect(calls).toHaveLength(1)
     expect(calls[0].method).toBe('POST')
     expect(calls[0].url.href).toBe(`https://pan.baidu.com/rest/2.0/xpan/file?method=precreate&access_token=${token}`)
@@ -138,7 +142,7 @@ describe('Baidu Netdisk uploads', () => {
       `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="file"\r\nContent-Type: application/octet-stream\r\n\r\nabc电影7\r\n--${boundary}--\r\n`,
     )
     expect(new TextEncoder().encode(part.body).length).toBe(fixedLength)
-    expect(await uploader.complete(state, quoted)).toBe(digest)
+    expect(await uploader.complete(state, quoted)).toEqual({ resultEtag: digest, fileId: done.fs_id })
     expect(calls[2].url.searchParams.get('method')).toBe('create')
     expect(form(calls[2].body)).toEqual({
       path,
@@ -251,7 +255,7 @@ describe('Baidu Netdisk uploads', () => {
     expect(supplied).toBe(digest)
     expect(calls[1].url.searchParams.get('partseq')).toBe('1')
     const parts = [{ partNumber: 2, etag: supplied }, ...uploadedParts!]
-    expect(await uploader.complete(state, parts)).toBe(full)
+    expect(await uploader.complete(state, parts)).toEqual({ resultEtag: full, fileId: done.fs_id })
     expect(form(calls[2].body).block_list).toBe(JSON.stringify(blocks))
   })
 

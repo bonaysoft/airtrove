@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { type DriveContext, DriveError, type DriveFactory } from './client'
+import { createDriveStorageGateway } from './gateway'
 import {
   bearer,
   bytes,
@@ -17,6 +18,7 @@ import {
   waitForConfirmation,
 } from './guangya-mobile-pan123-tianyi'
 import { abortOss, completeOss, ossGrants, startOss } from './oss'
+import { openDriveShare } from './share'
 import type { UploadFactory } from './upload'
 
 const api = 'https://api.guangyapan.com/userres'
@@ -57,6 +59,7 @@ const files = z
       folder: file.resType === 2,
       sizeBytes: file.resType === 2 ? 0 : file.fileSize,
       revision: file.gcid || file.utime?.toString(),
+      ...(file.gcid && { digest: { algorithm: 'gcid' as const, value: file.gcid } }),
     })),
   )
 const listing = z.object({ list: files, total: bytes.optional() })
@@ -245,12 +248,14 @@ export const guangyaUpload: UploadFactory = (context) => {
     }
   }
   async function verify(taskId: string) {
+    let savedId: string | undefined
     await waitForConfirmation(async () => {
       const result = await post('/v1/file/get_info_by_task_id', { taskId }, [145, 146, 155, 163])
       if (result.code) return false
-      read(fileId, result.data)
+      savedId = read(fileId, result.data).fileId
       return true
     })
+    return savedId
   }
   return {
     async start({ parentId, name, totalBytes, hashes }) {
@@ -268,14 +273,17 @@ export const guangyaUpload: UploadFactory = (context) => {
       )
       const { taskId } = read(task, result.data)
       if (result.code === 156) {
-        await verify(taskId)
-        return { instant: true, state: null, resultEtag: hashes.md5 }
+        return { instant: true, state: null, resultEtag: hashes.md5, fileId: await verify(taskId) }
       }
       if (proof) {
         const match = read(confirmed, (await post('/v1/check_can_flash_upload', { taskId, ...proof })).data)
         if (match.canFlashUpload) {
-          await verify(read(nonempty, match.taskId))
-          return { instant: true, state: null, resultEtag: proof.gcid }
+          return {
+            instant: true,
+            state: null,
+            resultEtag: proof.gcid,
+            fileId: await verify(read(nonempty, match.taskId)),
+          }
         }
       }
       const token = read(ossToken, result.data)
@@ -299,9 +307,8 @@ export const guangyaUpload: UploadFactory = (context) => {
     async complete(state, parts) {
       const { taskId, oss, count } = read(upload, state)
       checkComplete(count, parts)
-      const etag = await completeOss(ossRequest, oss, parts)
-      await verify(taskId)
-      return etag
+      const receipt = await completeOss(ossRequest, oss, parts)
+      return { ...receipt, fileId: await verify(taskId) }
     },
     async abort(state) {
       const { taskId, oss } = read(upload, state)
@@ -310,3 +317,11 @@ export const guangyaUpload: UploadFactory = (context) => {
     },
   }
 }
+
+export const guangyaStorageGateway = createDriveStorageGateway({
+  client: guangyaDrive,
+  uploader: guangyaUpload,
+  openShare: openDriveShare(guangyaDrive),
+  digests: { algorithms: ['md5', 'gcid', 'cid'] },
+  uploadMode: 'sequential',
+})

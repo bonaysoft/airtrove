@@ -97,6 +97,7 @@ function entries(raw: unknown, parentId: string, offset: number, code?: string) 
       folder,
       sizeBytes: folder ? 0 : checked(sizeBytes, file.size),
       revision: file.md5 || file.server_mtime,
+      ...(file.md5 && { digest: { algorithm: 'md5' as const, value: file.md5 } }),
       extra: code ? { code, parentId } : { path: file.path },
     }
   })

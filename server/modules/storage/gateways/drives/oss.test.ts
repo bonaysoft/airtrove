@@ -43,7 +43,9 @@ it('[spec: cloud-drives/uploads] signs each OSS operation and exposes only a sin
   request.mockResolvedValueOnce(
     new Response('<CompleteMultipartUploadResult><ETag>&quot;done&quot;</ETag></CompleteMultipartUploadResult>'),
   )
-  expect(await completeOss(request, started, [{ partNumber: 2, etag: 'DEF' }, ...parts])).toEqual('"done"')
+  expect(await completeOss(request, started, [{ partNumber: 2, etag: 'DEF' }, ...parts])).toEqual({
+    resultEtag: '"done"',
+  })
   expect(request.mock.calls[1][1]?.body).toBe(
     '<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"ABC"</ETag></Part><Part><PartNumber>2</PartNumber><ETag>"DEF"</ETag></Part></CompleteMultipartUpload>',
   )
@@ -54,7 +56,9 @@ it('[spec: cloud-drives/uploads] signs each OSS operation and exposes only a sin
 it('signs callbacks on completion and checks their result', async () => {
   const request = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({ state: true }))
   const callback = { ...state, callback: 'body', callbackVar: 'vars', endpoint: 'bucket.mypikpak.com' }
-  expect(await completeOss(request, callback, parts)).toBeNull()
+  const parse = vi.fn(() => ({ fileId: '42' }))
+  expect(await completeOss(request, callback, parts, parse)).toEqual({ fileId: '42' })
+  expect(parse).toHaveBeenCalledWith('{"state":true}')
   expect(request.mock.calls[0][1]?.headers).toMatchObject({
     'x-oss-callback': btoa('body'),
     'x-oss-callback-var': btoa('vars'),
@@ -75,8 +79,7 @@ it('signs callbacks on completion and checks their result', async () => {
   expect(headers.get('Authorization')).toBe(
     `OSS id:${createHmac('sha1', input.accessKeySecret).update(value).digest('base64')}`,
   )
-  request.mockResolvedValueOnce(Response.json({ state: false }))
-  await expect(completeOss(request, callback, parts)).rejects.toMatchObject({ reason: 'rejected' })
+  await expect(completeOss(request, callback, parts)).rejects.toMatchObject({ reason: 'invalid' })
 })
 it('refuses redirects, errors inside a successful response, unexpected hosts and malformed values', async () => {
   const request = vi.fn(async () => new Response('<Error/>'))

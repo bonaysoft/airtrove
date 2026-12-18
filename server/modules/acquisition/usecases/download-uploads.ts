@@ -195,7 +195,7 @@ export async function submitDownloadManifest(
       .catch((error: unknown) => {
         if (
           error instanceof DriveProofRequired &&
-          config.kind === '115' &&
+          gateway.rangeProof &&
           digests &&
           !digests.proof &&
           error.start >= 0 &&
@@ -493,7 +493,7 @@ async function presignPartBatch(
   upload: DownloadUploadRecord,
   partNumbers: number[],
 ): Promise<DownloadUploadPartGrant[]> {
-  if (gateway.relayPart) return relayGrants(config, claims, upload, partNumbers)
+  if (gateway.relayPart) return relayGrants(gateway, config, claims, upload, partNumbers)
   if (gateway.presignUploadParts) {
     return gateway.presignUploadParts(config, {
       objectKey: upload.objectKey,

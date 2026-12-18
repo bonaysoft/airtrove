@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import { constants, createCipheriv, createHash, createHmac, publicEncrypt } from 'node:crypto'
 import { z } from 'zod'
 import { type DriveContext, DriveError, type DriveFactory } from './client'
+import { createDriveStorageGateway } from './gateway'
 import {
   bytes,
   checkComplete,
@@ -19,6 +20,7 @@ import {
   trustedUrl,
   waitForConfirmation,
 } from './guangya-mobile-pan123-tianyi'
+import { openDriveShare } from './share'
 import type { UploadFactory } from './upload'
 
 const origin = 'https://cloud.189.cn'
@@ -120,6 +122,7 @@ function entries({ fileListAO }: z.infer<typeof directory>, cursor: string) {
       folder: false,
       sizeBytes: f.size,
       revision: f.md5 || f.lastOpTime,
+      ...(f.md5 && { digest: { algorithm: 'md5' as const, value: f.md5 } }),
     })),
   ]
   if ((fileListAO.count && !items.length) || items.length > fileListAO.count) throw new DriveError('invalid')
@@ -348,8 +351,15 @@ export const tianyiUpload: UploadFactory = (context) => {
     return result
   }
   async function commit({ uploadFileId, fileMd5, sliceMd5 }: z.infer<typeof session>) {
-    await upload('commitMultiUploadFile', { uploadFileId, fileMd5, sliceMd5, lazyCheck: '1', opertype: '1' })
-    return fileMd5
+    const reply = await upload('commitMultiUploadFile', {
+      uploadFileId,
+      fileMd5,
+      sliceMd5,
+      lazyCheck: '1',
+      opertype: '1',
+    })
+    const { data } = read(z.object({ data: z.object({ fileId: numericId.optional() }).nullish() }), reply)
+    return { resultEtag: fileMd5, fileId: data?.fileId }
   }
   return {
     async start({ parentId, name, totalBytes, hashes }) {
@@ -378,7 +388,7 @@ export const tianyiUpload: UploadFactory = (context) => {
         }),
       )
       const state = { uploadFileId: data.uploadFileId, fileMd5, sliceMd5, partMd5 }
-      if (data.fileDataExists === '1') return { instant: true, state: null, resultEtag: await commit(state) }
+      if (data.fileDataExists === '1') return { instant: true, state: null, ...(await commit(state)) }
       return { state, partSizeBytes: sliceSize }
     },
     async grants(state, partNumbers) {
@@ -410,3 +420,10 @@ export const tianyiUpload: UploadFactory = (context) => {
     },
   }
 }
+
+export const tianyiStorageGateway = createDriveStorageGateway({
+  client: tianyiDrive,
+  uploader: tianyiUpload,
+  openShare: openDriveShare(tianyiDrive),
+  digests: { algorithms: ['md5', 'partMd5'], partSizeBytes: sliceSize },
+})

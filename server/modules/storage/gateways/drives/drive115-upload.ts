@@ -1,8 +1,10 @@
 import { z } from 'zod'
 import { DriveError } from './client'
-import { api115 } from './drive115'
+import { api115, drive115 } from './drive115'
+import { createDriveStorageGateway } from './gateway'
 import { abortOss, completeOss, ossGrants, startOss } from './oss'
-import { checked, decimal, nonempty, sha1, sizeBytes } from './quark-uc-115-baidu'
+import { checked, decimal, nonempty, parseJson, sha1, sizeBytes } from './quark-uc-115-baidu'
+import { openDriveShare } from './share'
 import { DriveProofRequired, type UploadFactory } from './upload'
 
 const key = z
@@ -40,6 +42,15 @@ async function protect<T>(operation: Promise<T>) {
     if (error instanceof DriveError) throw error
     throw new DriveError(error instanceof SyntaxError ? 'invalid' : 'unavailable')
   }
+}
+
+function parseCallback(body: string) {
+  const response = checked(
+    z.object({ state: z.boolean(), data: z.object({ file_id: decimal.optional() }).nullish() }),
+    parseJson(body, 'invalid'),
+  )
+  if (!response.state) throw new DriveError('rejected')
+  return { fileId: response.data?.file_id }
 }
 
 export const upload115: UploadFactory = (context) => {
@@ -85,7 +96,8 @@ export const upload115: UploadFactory = (context) => {
         if (start > end || end >= totalBytes) throw new DriveError('invalid')
         throw new DriveProofRequired(sign_key, start, end)
       }
-      if (data.status === 2) return { instant: true, state: null, resultEtag: hash.sha1 }
+      if (data.status === 2)
+        return { instant: true, state: null, resultEtag: hash.sha1, fileId: checked(decimal.optional(), data.file_id) }
       if (data.status !== 1) throw new DriveError('rejected')
 
       const init = checked(pending, data)
@@ -111,8 +123,8 @@ export const upload115: UploadFactory = (context) => {
     async complete(raw, parts) {
       const state = checked(session, raw)
       if (parts.length !== state.count) throw new DriveError('invalid')
-      await protect(completeOss(ossRequest, await authorize(state), parts))
-      return state.sha1
+      const { fileId } = await protect(completeOss(ossRequest, await authorize(state), parts, parseCallback))
+      return { resultEtag: state.sha1, fileId }
     },
     async abort(raw) {
       const state = checked(session, raw)
@@ -120,3 +132,12 @@ export const upload115: UploadFactory = (context) => {
     },
   }
 }
+
+export const drive115StorageGateway = createDriveStorageGateway({
+  client: drive115,
+  uploader: upload115,
+  openShare: openDriveShare(drive115),
+  digests: { algorithms: ['sha1', 'prefixSha1'] },
+  uploadMode: 'sequential',
+  rangeProof: true,
+})

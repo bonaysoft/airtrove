@@ -2,10 +2,11 @@ import { decryptConnectorPayload, encryptConnectorPayload } from '@server/module
 import { SESSION_DRIVE_KINDS, type SessionDriveKind } from '@shared/types/storage'
 import { describe, expect, it, vi } from 'vitest'
 import { DriveProofRequired, type StorageConfig } from '../../ports'
+import { storageGateways } from '../storages'
 import { type DriveClient, type DriveEntry, DriveError } from './client'
-import { createDriveGateway } from './gateway'
+import { createDriveStorageGateway } from './gateway'
 import { checkPage, driveCall, driveContext, entries, folderId, listedFile, named, splitKey } from './tree'
-import type { DriveUploader, DriveUploadInput } from './upload'
+import type { DriveReceipt, DriveUploader, DriveUploadInput } from './upload'
 
 const secret = 'test-sealing-secret-of-at-least-32-characters'
 const MB = 1024 * 1024
@@ -65,17 +66,19 @@ function setup(kind: SessionDriveKind = 'quark') {
       expiresAt: 99999,
     }))
   })
-  const complete = vi.fn(async () => {
+  const complete = vi.fn(async (): Promise<DriveReceipt> => {
     children.movies.push(file)
-    return null
+    return {}
   })
   const sendPart = vi.fn(async () => 'abc')
   const abort = vi.fn()
-  const gateway = createDriveGateway(
-    kind,
-    () => api,
-    () => ({ start, grants, complete, abort, sendPart }),
-  )
+  const gateway = createDriveStorageGateway({
+    client: () => api,
+    uploader: () => ({ start, grants, complete, abort, sendPart }),
+    digests: storageGateways[kind].digests!,
+    relay: storageGateways[kind].relayPart ? true : undefined,
+    uploadMode: storageGateways[kind].uploadMode === 'sequential' ? 'sequential' : undefined,
+  })
   return { config, api, list, createFolder, children, gateway, start, grants, complete, abort, sendPart, download }
 }
 
@@ -237,7 +240,7 @@ describe('cloud drive storage', () => {
     expect(complete).not.toHaveBeenCalled()
     complete.mockImplementationOnce(async () => {
       children.movies.push({ ...file, sizeBytes: request.totalBytes })
-      return null
+      return {}
     })
     const resultTag = await gateway.completeMultipartUpload(config, {
       ...batch,
@@ -260,21 +263,24 @@ describe('cloud drive storage', () => {
       })
     }
     expect(abort).not.toHaveBeenCalled()
-    const simple = createDriveGateway(
-      'quark',
-      () => api,
-      () => ({ start, complete }),
-    )
+    const simple = createDriveStorageGateway({
+      client: () => ({ rootId: api.rootId, list: api.list, createFolder: api.createFolder, download: api.download }),
+      uploader: () => ({ start, complete }),
+      digests: gateway.digests!,
+    })
+    expect(simple.openShare).toBeUndefined()
     await expect(simple.abortMultipartUpload(config, part)).resolves.toBeUndefined()
     await expect(
       simple.presignUploadPart(config, { ...part, partNumber: 1, expiresInSeconds: 10 }),
     ).rejects.toMatchObject({ reason: 'invalid' })
     const baidu = setup('baidu')
-    const noRelay = createDriveGateway(
-      'baidu',
-      () => baidu.api,
-      () => ({ start, complete }),
-    )
+    const noRelay = createDriveStorageGateway({
+      client: () => baidu.api,
+      uploader: () => ({ start, complete }),
+      relay: true,
+      uploadMode: 'sequential',
+      digests: baidu.gateway.digests!,
+    })
     await expect(
       noRelay.createMultipartUpload(baidu.config, { ...input, digests: { ...digests, partSizeBytes: MB } }),
     ).rejects.toMatchObject({ reason: 'invalid' })
@@ -386,17 +392,17 @@ describe('cloud drive storage', () => {
     const { config } = setup()
     vi.stubGlobal('fetch', request)
     try {
-      const gateway = createDriveGateway(
-        'quark',
-        (context) => ({
+      const gateway = createDriveStorageGateway({
+        digests: { algorithms: ['md5'] },
+        client: (context) => ({
           ...setup().api,
           list: async () => {
             await context.fetch('https://drive.test/folders')
             return { items: [], next: null }
           },
         }),
-        vi.fn(),
-      )
+        uploader: vi.fn(),
+      })
       await gateway.probe(config)
       expect(request).toHaveBeenCalledWith(
         'https://drive.test/folders',
@@ -410,5 +416,57 @@ describe('cloud drive storage', () => {
     expect(request).toHaveBeenCalledWith('https://drive.test', expect.objectContaining({ redirect: 'manual' }))
     await context.fetch('https://drive.test', { redirect: 'manual' })
     expect(request).toHaveBeenCalledWith('https://drive.test', expect.objectContaining({ redirect: 'manual' }))
+  })
+})
+
+describe('matching the provider receipt to the directory [spec: cloud-drives/instant, cloud-drives/uploads]', () => {
+  it.each([
+    'md5',
+    'sha1',
+    'sha256',
+    'gcid',
+  ] as const)('checks the %s of the listed object on both upload paths', async (algorithm) => {
+    const { config, gateway, start, children, complete } = setup()
+    const digest = { algorithm, value: digests[algorithm].toUpperCase() }
+    const receipt = { fileId: file.id, resultEtag: 'upload-receipt' }
+    for (const [id, value] of [
+      ['other', digest.value],
+      [file.id, 'bad'],
+      [file.id, digest.value],
+    ]) {
+      for (const instant of [true, false]) {
+        children.movies = []
+        const finish = () => children.movies.push({ ...file, id, digest: { algorithm, value } })
+        if (instant)
+          start.mockImplementationOnce(async () => {
+            finish()
+            return { ...receipt, state: null, instant: true }
+          })
+        else
+          complete.mockImplementationOnce(async () => {
+            finish()
+            return receipt
+          })
+        const created = gateway.createMultipartUpload(config, input)
+        const result = instant
+          ? created
+          : gateway.completeMultipartUpload(config, { ...input, ...(await created), parts })
+        if (id !== file.id || value !== digest.value) await expect(result).rejects.toMatchObject({ reason: 'conflict' })
+        else
+          await expect(result).resolves.toMatchObject(
+            instant ? { providerUploadId: file.id, resultEtag: receipt.resultEtag } : { etag: receipt.resultEtag },
+          )
+      }
+    }
+  })
+  it('does not confuse an unrelated digest or an opaque revision with a comparable hash', async () => {
+    const { config, gateway, start, children } = setup()
+    start.mockImplementationOnce(async () => {
+      children.movies.push({ ...file, digest: { algorithm: 'gcid', value: 'other' } })
+      return { state: null, instant: true, fileId: file.id }
+    })
+    expect(
+      await gateway.createMultipartUpload(config, { ...input, digests: { sha1: digests.sha1, md5: digests.md5 } }),
+    ).toMatchObject({ providerUploadId: file.id, resultEtag: file.revision })
   })
 })

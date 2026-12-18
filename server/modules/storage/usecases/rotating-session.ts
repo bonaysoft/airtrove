@@ -1,4 +1,5 @@
-import { ResourceUnavailableError } from '@server/kernel/errors'
+import { createHash } from 'node:crypto'
+import { ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors'
 import { decryptConnectorPayload, encryptConnectorPayload } from '@server/modules/platform'
 import type { StorageCredentialsInput } from '@shared/types/storage'
 import type { StorageDeps, StorageRecord, StorageSession } from '../ports'
@@ -22,8 +23,21 @@ export interface TokenRotation {
 
 type SessionDeps = Pick<StorageDeps, 'storagesRepo' | 'leases'>
 
-const cachedAccessTokens = new Map<string, { accessToken: string; expiresAt: number }>()
-const pendingRefreshes = new Map<string, Promise<string>>()
+interface SessionState {
+  sealed: string
+  token?: { accessToken: string; expiresAt: number }
+  pending?: Promise<{ accessToken: string; expiresAt: number }>
+}
+
+const sessions = new Map<string, SessionState>()
+
+function sessionState(id: string, sealed: string): SessionState {
+  const current = sessions.get(id)
+  if (current?.sealed === sealed) return current
+  const state = { sealed }
+  sessions.set(id, state)
+  return state
+}
 
 export function isFresh(expiresAt: number, now = Date.now()): boolean {
   return expiresAt - EXPIRY_MARGIN_MS > now
@@ -33,33 +47,26 @@ export function createRotatingSession(
   deps: SessionDeps,
   secret: string,
   storageId: string,
-  credentials: StorageCredentialsInput,
+  sealed: string,
   rotation: TokenRotation,
 ): StorageSession {
-  const key = cacheKey(storageId, credentials.clientId)
-  const refresh = () => {
-    let pending = pendingRefreshes.get(key)
-    if (!pending) {
-      pending = refreshRotatingSession(deps, secret, storageId, rotation).finally(() => pendingRefreshes.delete(key))
-      pendingRefreshes.set(key, pending)
-    }
-    return pending
+  const state = sessionState(storageId, sealed)
+  const token = (validForMs: number) => {
+    if (state.token && isFresh(state.token.expiresAt, Date.now() + validForMs)) return state.token
+    state.pending ??= refreshRotatingSession(deps, secret, storageId, rotation, state).finally(() => {
+      state.pending = undefined
+    })
+    return state.pending
   }
   return {
     async accessToken() {
-      const cached = cachedAccessTokens.get(key)
-      if (cached && isFresh(cached.expiresAt)) return cached.accessToken
-      return refresh()
+      return (await token(0)).accessToken
     },
     invalidate() {
-      cachedAccessTokens.delete(key)
+      state.token = undefined
     },
     async lease(validForMs) {
-      const cached = cachedAccessTokens.get(key)
-      if (cached && isFresh(cached.expiresAt, Date.now() + validForMs)) return { ...cached }
-      const accessToken = await refresh()
-      const refreshed = cachedAccessTokens.get(key)
-      return { accessToken, expiresAt: refreshed?.accessToken === accessToken ? refreshed.expiresAt : Date.now() }
+      return { ...(await token(validForMs)) }
     },
   }
 }
@@ -74,7 +81,13 @@ export async function refreshRotatingSessions(
   const storages = (await deps.storagesRepo.listEnabled()).filter((record) => record.kind === kind)
   for (const storage of storages) {
     try {
-      await refreshRotatingSession(deps, secret, storage.id, rotation)
+      await refreshRotatingSession(
+        deps,
+        secret,
+        storage.id,
+        rotation,
+        sessionState(storage.id, storage.credentialsEncrypted),
+      )
     } catch (error) {
       console.error(
         JSON.stringify({
@@ -93,10 +106,13 @@ async function refreshRotatingSession(
   secret: string,
   storageId: string,
   rotation: TokenRotation,
-): Promise<string> {
+  state: SessionState,
+) {
   const repo = deps.storagesRepo
   if (!repo) throw new ResourceUnavailableError('Storage repository is not configured.')
-  const laneKey = `storage-session:${storageId}`
+  const expected = state.sealed
+  const generation = createHash('sha256').update(expected).digest('hex')
+  const laneKey = `storage-session:${storageId}:${generation}`
   for (let attempt = 0; attempt < REFRESH_ATTEMPTS; attempt += 1) {
     const owner = crypto.randomUUID()
     const startedAt = Date.now()
@@ -107,17 +123,14 @@ async function refreshRotatingSession(
     try {
       const record = await repo.get(storageId)
       if (!record) throw rotation.unauthorized(`The ${rotation.provider} storage no longer exists.`)
+      if (record.credentialsEncrypted !== expected) throw new StaleWriteError()
       const stored = (await decryptConnectorPayload(secret, record.credentialsEncrypted)) as StorageCredentialsInput
       const tokens = await rotation.rotate(stored, record)
-      await repo.saveCredentials(
-        storageId,
-        await encryptConnectorPayload(secret, { ...stored, refreshToken: tokens.refreshToken }),
-      )
-      cachedAccessTokens.set(cacheKey(storageId, stored.clientId), {
-        accessToken: tokens.accessToken,
-        expiresAt: tokens.expiresAt,
-      })
-      return tokens.accessToken
+      const sealed = await encryptConnectorPayload(secret, { ...stored, refreshToken: tokens.refreshToken })
+      if (!(await repo.saveCredentials(storageId, sealed, expected))) throw new StaleWriteError()
+      state.sealed = sealed
+      state.token = { accessToken: tokens.accessToken, expiresAt: tokens.expiresAt }
+      return state.token
     } finally {
       await deps.leases.release(laneKey, owner, Date.now())
     }
@@ -125,8 +138,4 @@ async function refreshRotatingSession(
   throw rotation.unauthorized(
     `Another request is still refreshing the ${rotation.provider} session; try again shortly.`,
   )
-}
-
-function cacheKey(storageId: string, clientId: string | undefined): string {
-  return `${storageId}\u0000${clientId ?? ''}`
 }

@@ -1,7 +1,7 @@
 import { ResourceConflictError, ResourceUpstreamError, StaleWriteError } from '@server/kernel/errors'
 import { hashSecret } from '@server/modules/identity'
 import { decryptConnectorPayload } from '@server/modules/platform'
-import { resolveStorageConfig, type StorageConfig } from '@server/modules/storage'
+import { resolveStorageConfig, type StorageConfig, type StorageGateway } from '@server/modules/storage'
 import type { DownloadUploadPartGrant } from '@shared/types/storage'
 import type { DownloadUploadPartRecord, DownloadUploadRecord } from '../ports'
 import type { Deps } from './deps'
@@ -15,6 +15,7 @@ export type GrantScope = DownloadUploadTokenClaims & { resourceUrl?: string }
 
 interface PartGrant extends Omit<DownloadUploadTokenClaims, 'exp'> {
   purpose: 'drive-upload-part'
+  kind: StorageConfig['kind']
   uploadId: string
   session: string
   partNumber: number
@@ -27,6 +28,7 @@ function sizeOf(upload: DownloadUploadRecord, partNumber: number) {
 }
 
 export async function relayGrants(
+  gateway: Pick<StorageGateway, 'relayPart'>,
   config: StorageConfig,
   scope: GrantScope,
   upload: DownloadUploadRecord,
@@ -34,7 +36,7 @@ export async function relayGrants(
 ): Promise<DownloadUploadPartGrant[]> {
   const vault = config.uploadState
   if (
-    config.kind !== 'baidu' ||
+    !gateway.relayPart ||
     !vault ||
     !scope.resourceUrl ||
     scope.storageId !== vault.storageId ||
@@ -52,6 +54,7 @@ export async function relayGrants(
         const size = sizeOf(upload, partNumber)
         const sealed = await vault.seal({
           purpose: 'drive-upload-part',
+          kind: config.kind,
           downloadId: scope.downloadId,
           storageId: scope.storageId,
           downloaderId: scope.downloaderId,
@@ -162,7 +165,7 @@ export async function relayUploadPart(
       throw new ResourceConflictError('This upload is closed or the part is out of sequence.')
     }
     const { config } = await resolveStorageConfig(deps, secret, grant.storageId)
-    const relay = config.kind === 'baidu' && deps.storageGateways?.baidu?.relayPart
+    const relay = grant.kind === config.kind && deps.storageGateways?.[config.kind]?.relayPart
     if (!relay) throw new UploadTokenScopeMismatchError()
     const { stream, consumed } = exactBody(input.body, grant.size)
     const value = await relay(config, {

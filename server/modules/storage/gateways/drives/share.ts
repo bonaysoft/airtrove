@@ -35,6 +35,16 @@ async function contents(share: DriveShare) {
   return sources
 }
 
+function verifyCopy(source: DriveEntry, copy: DriveEntry, id?: string) {
+  if (copy.folder || copy.sizeBytes !== source.sizeBytes || (id !== undefined && copy.id !== id))
+    throw new DriveError('conflict')
+  const expected = source.digest
+  const actual = copy.digest
+  if (!expected || !actual || expected.algorithm !== actual.algorithm) return false
+  if (expected.value.toLowerCase() !== actual.value.toLowerCase()) throw new DriveError('conflict')
+  return true
+}
+
 function session(api: DriveClient, share: DriveShare, sources: Map<string, Source>): OpenShare {
   return {
     files: Array.from(sources.values(), ({ file }) => ({ ...file })),
@@ -48,39 +58,40 @@ function session(api: DriveClient, share: DriveShare, sources: Map<string, Sourc
           found.file.revision !== source.revision
         )
           throw new DriveError('share')
-        const { sizeBytes } = found.file
         const progress = previous && { ...previous }
         const { name, parent } = splitKey(targetKey)
         const destination = await folderId(api, parent, !progress)
         if (destination === null) throw new DriveError('pending')
         let items = await entries(api, destination)
         const original = found.item.name
+        let expectedId = progress && progress.phase !== 'saving' ? progress.id : undefined
         if (!progress) {
           if (named(items, name) || named(items, original)) throw new DriveError('conflict')
           await checkpoint({ phase: 'saving' })
-          await share.save(found.parentId, [found.item], destination)
+          const receipt = await share.save(found.parentId, [found.item], destination)
+          expectedId = receipt?.get(found.item.id)
+          if (expectedId) await checkpoint({ phase: 'saved', id: expectedId })
           items = await entries(api, destination)
         }
-        let expectedId: string
-        if (!progress || progress.phase === 'saving') {
+        if (!expectedId) {
           const copy = named(items, original)
           if (!copy) throw new DriveError('pending')
-          if (copy.folder || copy.sizeBytes !== sizeBytes) throw new DriveError('conflict')
+          const sameContent = verifyCopy(found.item, copy)
+          if (progress && !sameContent) throw new DriveError('pending')
           expectedId = copy.id
           await checkpoint({ phase: 'saved', id: expectedId })
-        } else expectedId = progress.id
+        }
         const verified = progress?.phase === 'verified'
         let target = named(items, name)
         if (!target && !verified) {
           const copy = named(items, original)
-          if (!copy || copy.id !== expectedId || copy.folder || copy.sizeBytes !== sizeBytes)
-            throw new DriveError('conflict')
+          if (!copy) throw new DriveError('pending')
+          verifyCopy(found.item, copy, expectedId)
           await api.rename(copy, name)
           target = named(await entries(api, destination), name)
         }
         if (!target) throw new DriveError('pending')
-        if (target.id !== expectedId || target.folder || target.sizeBytes !== sizeBytes)
-          throw new DriveError('conflict')
+        verifyCopy(found.item, target, expectedId)
         if (!verified) await checkpoint({ phase: 'verified', id: target.id })
       }),
   }

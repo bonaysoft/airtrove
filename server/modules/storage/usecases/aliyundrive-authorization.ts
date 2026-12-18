@@ -206,9 +206,9 @@ export function createAliyunDriveSession(
   deps: Pick<StorageDeps, 'aliyunDriveOAuth' | 'aliyunDriveRelay' | 'storagesRepo' | 'leases'>,
   secret: string,
   storageId: string,
-  credentials: StorageCredentialsInput,
+  sealed: string,
 ): StorageSession {
-  return createRotatingSession(deps, secret, storageId, credentials, aliyunDriveRotation(deps))
+  return createRotatingSession(deps, secret, storageId, sealed, aliyunDriveRotation(deps))
 }
 
 export async function refreshAliyunDriveSessions(

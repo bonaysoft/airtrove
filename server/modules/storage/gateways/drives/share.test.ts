@@ -11,6 +11,7 @@ const video = {
   folder: false,
   sizeBytes: 99,
   revision: 'v1',
+  digest: { algorithm: 'md5' as const, value: 'a'.repeat(32) },
   extra: { shareToken: 'private' },
 }
 const folder = { id: 'folder', name: 'Collection', folder: true, sizeBytes: 0 }
@@ -18,7 +19,7 @@ const copy = { ...video, id: 'copy' }
 const key = 'Renamed.mkv'
 function setup() {
   const disk: DriveEntry[] = []
-  const save = vi.fn(async () => {
+  const save = vi.fn<DriveShare['save']>(async () => {
     disk.push({ ...copy })
   })
   const rename = vi.fn(async (item: DriveEntry, name: string) => {
@@ -340,4 +341,73 @@ it('uses the default transport only for the provider request and disables redire
   } finally {
     transport.mockRestore()
   }
+})
+
+describe('copy identity [spec: cloud-drives/copy]', () => {
+  it('pins the provider receipt before listing and never renames a different file of the same size', async () => {
+    const { open, save, rename, disk } = setup()
+    const session = await open(config, input)
+    const checkpoint = vi.fn()
+    save.mockImplementationOnce(async () => {
+      disk.push({ ...copy, id: 'other' })
+      return new Map([[video.id, copy.id]])
+    })
+    await expect(session.copy(session.files[0], key, undefined, checkpoint)).rejects.toMatchObject({
+      reason: 'conflict',
+    })
+    expect(checkpoint.mock.calls).toEqual([[{ phase: 'saving' }], [{ phase: 'saved', id: copy.id }]])
+    expect(rename).not.toHaveBeenCalled()
+    disk.length = 0
+    await expect(
+      session.copy(session.files[0], key, { phase: 'saved', id: copy.id }, checkpoint),
+    ).rejects.toMatchObject({ reason: 'pending' })
+    disk.push({ ...copy, digest: { ...video.digest, value: video.digest.value.toUpperCase() } })
+    await session.copy(session.files[0], key, { phase: 'saved', id: copy.id }, checkpoint)
+    expect(save).toHaveBeenCalledOnce()
+    expect(rename).toHaveBeenCalledOnce()
+    expect(checkpoint).toHaveBeenLastCalledWith({ phase: 'verified', id: copy.id })
+  })
+  it('rejects mismatched content even with the right name, length and saved id', async () => {
+    const { open, save, rename, disk } = setup()
+    const session = await open(config, input)
+    const unrelated = { ...copy, digest: { ...video.digest, value: 'b'.repeat(32) } }
+    save.mockImplementationOnce(async () => {
+      disk.push(unrelated)
+    })
+    const checkpoint = vi.fn()
+    for (const previous of [
+      undefined,
+      { phase: 'saving' },
+      { phase: 'saved', id: copy.id },
+      { phase: 'verified', id: copy.id },
+    ] as const) {
+      if (previous?.phase === 'verified') unrelated.name = key
+      await expect(session.copy(session.files[0], key, previous, checkpoint)).rejects.toMatchObject({
+        reason: 'conflict',
+      })
+    }
+    expect(save).toHaveBeenCalledOnce()
+    expect(rename).not.toHaveBeenCalled()
+    expect(checkpoint.mock.calls).toEqual([[{ phase: 'saving' }]])
+  })
+  it('does not infer a lost save from an unprovable same-name entry', async () => {
+    for (const [source, target] of [
+      [undefined, video.digest],
+      [video.digest, undefined],
+      [video.digest, { algorithm: 'sha1' as const, value: video.digest.value }],
+    ] as const) {
+      const { open, save, rename, share, disk } = setup()
+      share.list = async () => ({ items: [{ ...video, digest: source }], next: null })
+      const session = await open(config, input)
+      disk.push({ ...copy, digest: target })
+      const checkpoint = vi.fn()
+      const incomplete = { phase: 'saving', id: copy.id } as const
+      await expect(session.copy(session.files[0], key, incomplete, checkpoint)).rejects.toMatchObject({
+        reason: 'pending',
+      })
+      expect(checkpoint).not.toHaveBeenCalled()
+      expect(save).not.toHaveBeenCalled()
+      expect(rename).not.toHaveBeenCalled()
+    }
+  })
 })

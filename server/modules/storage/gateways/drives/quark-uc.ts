@@ -24,6 +24,7 @@ const entry = z
     dir: z.boolean().optional(),
     size: sizeBytes.optional(),
     updated_at: sizeBytes.optional(),
+    md5: z.string().optional(),
     share_fid_token: nonempty.optional(),
   })
   .refine((file) => file.file !== file.dir)
@@ -124,6 +125,7 @@ function drive(kind: QuarkOrUC): DriveFactory {
           folder,
           sizeBytes: folder ? 0 : checked(sizeBytes, file.size),
           ...(file.updated_at !== undefined && { revision: String(file.updated_at) }),
+          ...(file.md5 && { digest: { algorithm: 'md5' as const, value: file.md5 } }),
           ...(share &&
             !folder && {
               extra: { code: share.code, parentId, token: checked(nonempty, file.share_fid_token, 'share') },

@@ -25,6 +25,10 @@ it('[spec: cloud-drives/uploads] registers an ordinary upload, a content check a
     expect(gateway.completeMultipartUpload).toBeTypeOf('function')
     expect(gateway.openShare).toBeTypeOf('function')
     expect(gateway.createDownloadRequest).toBeTypeOf('function')
+    expect(Boolean(gateway.rangeProof)).toBe(kind === '115')
+    expect(gateway.uploadMode).toBe(
+      ['115', 'baidu', 'mobile', 'guangya', 'aliyundrive'].includes(kind) ? 'sequential' : undefined,
+    )
     expect(Boolean(gateway.relayPart)).toBe(kind === 'baidu')
     if (kind === 'aliyundrive') {
       expect(gateway.rapidUploadSeed).toBeTypeOf('function')

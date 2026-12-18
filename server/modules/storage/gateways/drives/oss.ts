@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto'
 import type { DownloadUploadPartGrant } from '@shared/types/storage'
 import { z } from 'zod'
 import { DriveError } from './client'
-import type { DrivePart } from './upload'
+import type { DrivePart, DriveReceipt } from './upload'
 
 const field = z
   .string()
@@ -93,7 +93,12 @@ export async function ossGrants(state: unknown, partNumbers: number[]): Promise<
   }))
 }
 
-export async function completeOss(request: typeof fetch, state: unknown, parts: DrivePart[]): Promise<string | null> {
+export async function completeOss(
+  request: typeof fetch,
+  state: unknown,
+  parts: DrivePart[],
+  parseCallback?: (body: string) => DriveReceipt,
+): Promise<DriveReceipt> {
   const auth = decode(session, state)
   const items = [...parts]
     .sort((a, b) => a.partNumber - b.partNumber)
@@ -110,14 +115,10 @@ export async function completeOss(request: typeof fetch, state: unknown, parts: 
     'POST',
     `<CompleteMultipartUpload>${items.join('')}</CompleteMultipartUpload>`,
   )
-  if (auth.callback) {
-    const response = decode(z.object({ state: z.boolean() }), JSON.parse(result))
-    if (!response.state) throw new DriveError('rejected')
-    return null
-  }
+  if (parseCallback) return parseCallback(result)
   const etag = /<ETag>([^<]+)<\/ETag>/u.exec(result)?.[1]
   if (!etag) throw new DriveError('invalid')
-  return etag.replaceAll('&quot;', '"')
+  return { resultEtag: etag.replaceAll('&quot;', '"') }
 }
 
 export async function abortOss(request: typeof fetch, state: unknown): Promise<void> {

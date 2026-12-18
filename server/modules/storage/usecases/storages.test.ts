@@ -160,9 +160,11 @@ function createInMemoryDeps() {
         store.set(id, { ...current, deletedAt: Date.now(), isDefault: false, isEnabled: false })
         return true
       },
-      async saveCredentials(id: string, credentialsEncrypted: string) {
+      async saveCredentials(id: string, credentialsEncrypted: string, expected: string) {
         const current = store.get(id)
-        if (current) store.set(id, { ...current, credentialsEncrypted })
+        if (current?.credentialsEncrypted !== expected) return false
+        store.set(id, { ...current, credentialsEncrypted })
+        return true
       },
       async setHealth(id: string, health: { status: 'online' | 'offline'; message: string; checkedAt: number }) {
         const current = store.get(id)
@@ -414,6 +416,11 @@ describe('storages usecases', () => {
     await checkStorageHealth(deps, SECRET, gdrive.id)
     await checkStorageHealth(deps, SECRET, onedrive.id)
     expect(probe).toHaveBeenCalledTimes(3)
+    expect(probe).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ session: expect.objectContaining({ accessToken: expect.any(Function) }) }),
+    )
+    expect(probe).toHaveBeenNthCalledWith(2, expect.not.objectContaining({ session: expect.anything() }))
   })
 
   it('gives every user the enabled storages as choices without connection details', async () => {
@@ -474,6 +481,7 @@ describe('storages usecases', () => {
     await deps.storagesRepo?.saveCredentials(
       created.id,
       await encryptConnectorPayload(SECRET, { ...rotated, refreshToken: 'refresh-rotated' }),
+      store.get(created.id)!.credentialsEncrypted,
     )
     const renamed = await updateStorage(deps, SECRET, created.id, created.updatedAt, { name: 'Family ZPan' })
     await expect(stored()).resolves.toMatchObject({ refreshToken: 'refresh-rotated' })
@@ -544,15 +552,20 @@ describe('storages usecases', () => {
     await deps.storagesRepo?.saveCredentials(
       created.id,
       await encryptConnectorPayload(SECRET, { relay: 'https://api.oplist.org', refreshToken: 'relay-refresh' }),
+      store.get(created.id)!.credentialsEncrypted,
     )
     await expect(checkStorageHealth(deps, SECRET, created.id)).resolves.toMatchObject({ status: 'online' })
     expect(probe).toHaveBeenLastCalledWith(
-      expect.objectContaining({ credentials: { relay: 'https://api.oplist.org', refreshToken: 'relay-refresh' } }),
+      expect.objectContaining({
+        credentials: { relay: 'https://api.oplist.org', refreshToken: 'relay-refresh' },
+        session: expect.objectContaining({ accessToken: expect.any(Function) }),
+      }),
     )
 
     await deps.storagesRepo?.saveCredentials(
       created.id,
       await encryptConnectorPayload(SECRET, { clientId: 'app-1', clientSecret: 'app-secret-1' }),
+      store.get(created.id)!.credentialsEncrypted,
     )
     await expect(checkStorageHealth(deps, SECRET, created.id)).resolves.toMatchObject({
       status: 'offline',
@@ -921,8 +934,14 @@ describe('drive accounts', () => {
       driveSession: JSON.stringify({ accessToken: 'rotated' }),
     })
     expect(refresh).toHaveBeenCalledTimes(2)
-    await authorized.storagesRepo!.saveCredentials(created.id, await encryptConnectorPayload(SECRET, {}))
-    await expect(driveSession(authorized, SECRET, created.id, 'baidu', {}).accessToken()).rejects.toThrow('Sign in')
+    await authorized.storagesRepo!.saveCredentials(
+      created.id,
+      await encryptConnectorPayload(SECRET, {}),
+      store.get(created.id)!.credentialsEncrypted,
+    )
+    await expect(
+      driveSession(authorized, SECRET, created.id, 'baidu', store.get(created.id)!.credentialsEncrypted).accessToken(),
+    ).rejects.toThrow('Sign in')
   })
   it('binds web sessions to a fixed host, and only replaces credentials on demand', async () => {
     const { deps } = createInMemoryDeps()
@@ -1002,7 +1021,7 @@ it('[spec: cloud-drives/device] expires the scan at its deadline and limits the 
 it('rejects a removed account or a partial grant during a session rotation', async () => {
   const { deps, store } = createInMemoryDeps()
   const bound = { ...deps, leases: createMemoryLeases() }
-  const session = driveSession(bound, SECRET, 'unknown', '115', {})
+  const session = driveSession(bound, SECRET, 'unknown', '115', '')
   await expect(session.accessToken()).rejects.toBeInstanceOf(ResourceConflictError)
   await expect(session.accessToken()).rejects.toThrow('The 115 storage no longer exists.')
   const created = await createStorage(deps, SECRET, {
@@ -1010,9 +1029,9 @@ it('rejects a removed account or a partial grant during a session rotation', asy
     name: 'video',
     credentials: { driveSession: 'token' },
   })
-  const raw = driveSession(bound, SECRET, created.id, '115', {})
   for (const credentials of [{ clientId: 'app' }, { refreshToken: 'grant' }]) {
     store.get(created.id)!.credentialsEncrypted = await encryptConnectorPayload(SECRET, credentials)
+    const raw = driveSession(bound, SECRET, created.id, '115', store.get(created.id)!.credentialsEncrypted)
     await expect(raw.accessToken()).rejects.toThrow('Sign in to the drive again.')
   }
 })
@@ -1092,4 +1111,59 @@ it('keeps an unrelated OAuth client out of a session-based drive', async () => {
     credentials: { driveSession: 'cookie', clientId: 'client', refreshToken: 'refresh' },
   })
   expect((await resolveStorageConfig(deps, SECRET, drive.id)).config.credentials).toEqual({ driveSession: 'cookie' })
+})
+
+it('[spec: cloud-drives/device] isolates simultaneous grants but shares refreshes through a rename', async () => {
+  const { deps, store } = createInMemoryDeps()
+  const leases = createMemoryLeases()
+  const created = await createStorage(deps, SECRET, {
+    kind: '115',
+    name: 'Library',
+    credentials: { driveSession: 'manual' },
+  })
+  const { id } = created
+  let release!: () => void
+  const held = new Promise<void>((done) => {
+    release = done
+  })
+  let started!: () => void
+  const refreshing = new Promise<void>((done) => {
+    started = done
+  })
+  const refresh = vi.fn(async (_client: unknown, grant: string) => {
+    if (grant === 'old') {
+      started()
+      await held
+    } else await updateStorage(deps, SECRET, id, created.updatedAt, { name: 'Renamed' })
+    return { accessToken: grant, refreshToken: `${grant}-next`, expiresAt: Date.now() + 900_000 }
+  })
+  const bound = { ...deps, leases, driveDeviceAuth: { start: vi.fn(), check: vi.fn(), refresh } }
+  const session = () => driveSession(bound, SECRET, id, '115', store.get(id)!.credentialsEncrypted)
+  const replace = async (refreshToken: string) => {
+    const sealed = await encryptConnectorPayload(SECRET, { clientId: 'app', refreshToken })
+    store.set(id, { ...store.get(id)!, credentialsEncrypted: sealed })
+  }
+  await replace('old')
+  const old = session()
+  const health = checkStorageHealth({ ...bound, storageGateways: { '115': deps.storageGateways!.s3! } }, SECRET, id)
+  await refreshing
+  const pending = old.accessToken()
+  await replace('new')
+  try {
+    await expect(Promise.all([session().accessToken(), session().accessToken()])).resolves.toEqual(['new', 'new'])
+    expect(leases.rows.size).toBe(2)
+    for (const key of leases.rows.keys()) expect(key).toMatch(/^storage-session:[^:]+:[a-f0-9]{64}$/u)
+  } finally {
+    release()
+  }
+  await expect(pending).rejects.toBeInstanceOf(StaleWriteError)
+  await expect(health).resolves.toEqual({ status: 'unknown', message: null, checkedAt: null })
+  expect(store.get(id)?.healthStatus).toBe('unknown')
+  await expect(old.accessToken()).rejects.toBeInstanceOf(StaleWriteError)
+  expect(store.get(id)?.name).toBe('Renamed')
+  await expect(session().accessToken()).resolves.toBe('new')
+  expect(refresh).toHaveBeenCalledTimes(2)
+  await expect(decryptConnectorPayload(SECRET, store.get(id)!.credentialsEncrypted)).resolves.toMatchObject({
+    refreshToken: 'new-next',
+  })
 })

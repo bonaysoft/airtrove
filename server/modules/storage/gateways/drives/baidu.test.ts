@@ -27,7 +27,7 @@ describe('Baidu Netdisk', () => {
       { errno: 0, list: [folder], has_more: '1' },
       { errno: 0, list: [], has_more: 0 },
       new Response(
-        `{"errno":0,"list":[{"fs_id":${id},"server_filename":"${name}","isdir":"0","path":"${path}","size":"7","server_mtime":101}]}`,
+        `{"errno":0,"list":[{"fs_id":${id},"server_filename":"${name}","isdir":"0","path":"${path}","size":"7","md5":"${'a'.repeat(32)}","server_mtime":101}]}`,
       ),
       { errno: 0, fs_id: '7', path: '/Movies/New', isdir: 1 },
       { errno: 0, info: [{ errno: 0, path }] },
@@ -44,7 +44,7 @@ describe('Baidu Netdisk', () => {
     })
     expect(await client.list('/', first.next)).toEqual({ items: [], next: null })
     const { items } = await client.list(first.items[0].id, null)
-    expect(items).toEqual([file])
+    expect(items).toEqual([{ ...file, revision: 'a'.repeat(32), digest: { algorithm: 'md5', value: 'a'.repeat(32) } }])
     expect(await client.createFolder('/Movies', 'New')).toBe('/Movies/New')
     await client.rename(items[0], 'renamed.mkv')
     const playback = await client.download(file)

@@ -2,12 +2,15 @@ import { ResourceUpstreamError } from '@server/kernel/errors'
 import { DRIVE_REAUTHORIZATION_MESSAGE } from '@shared/types/storage'
 import type { StorageSession, StoredFileRequest } from '../../ports'
 
+export type ContentDigest = { algorithm: 'md5' | 'sha1' | 'sha256' | 'gcid'; value: string }
+
 export interface DriveEntry {
   id: string
   name: string
   folder: boolean
   sizeBytes: number
   revision?: string
+  digest?: ContentDigest
   extra?: unknown
 }
 
@@ -22,13 +25,20 @@ export interface DriveTree {
 }
 
 export interface DriveShare extends DriveTree {
-  save(parentId: string, files: DriveEntry[], destinationId: string): Promise<void>
+  save(
+    parentId: string,
+    files: DriveEntry[],
+    destinationId: string,
+  ): Promise<void> | Promise<ReadonlyMap<string, string>>
 }
 
-export interface DriveClient extends DriveTree {
+export interface DriveFiles extends DriveTree {
   createFolder(parentId: string, name: string): Promise<string>
-  rename(file: DriveEntry, name: string): Promise<void>
   download(file: DriveEntry): Promise<StoredFileRequest>
+}
+
+export interface DriveClient extends DriveFiles {
+  rename(file: DriveEntry, name: string): Promise<void>
   openShare(input: { code: string; passcode?: string }): Promise<DriveShare>
 }
 

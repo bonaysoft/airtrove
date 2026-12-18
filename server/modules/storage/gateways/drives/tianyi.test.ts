@@ -95,7 +95,14 @@ describe('Tianyi', () => {
       next: '2',
       items: [
         { id: '50', name: 'Movies', folder: true, sizeBytes: 0, revision: 'today' },
-        { id, name: movie.name, folder: false, sizeBytes: 75, revision: 'v1' },
+        {
+          id,
+          name: movie.name,
+          folder: false,
+          sizeBytes: 75,
+          revision: 'v1',
+          digest: { algorithm: 'md5', value: 'v1' },
+        },
       ],
     })
     expect(await drive.list('-11', top.next)).toEqual({
@@ -348,9 +355,9 @@ describe('Tianyi', () => {
 
   it('[spec: cloud-drives/instant] commits a reuse hit using file and slice digests without overwriting or issuing part URLs', async () => {
     vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid)
-    const { context, calls } = upstream(cookie, user, rsa, hit, committed)
+    const { context, calls } = upstream(cookie, user, rsa, hit, { ...committed, data: { fileId: id } })
     const result = await tianyiUpload(context).start(single)
-    expect(result).toEqual({ state: null, instant: true, resultEtag: single.hashes.md5 })
+    expect(result).toEqual({ state: null, instant: true, resultEtag: single.hashes.md5, fileId: id })
     expect(calls).toHaveLength(4)
     expect(calls[0].url.pathname).toBe('/v2/getUserBriefInfo.action')
     expect(calls[1].url.pathname).toBe('/api/security/generateRsaKey.action')
@@ -480,7 +487,7 @@ describe('Tianyi', () => {
     expect(inspect(calls[3], 'getMultiUploadUrls')).toBe(`partInfo=2-${proof[1]},1-${proof[0]}&uploadFileId=job`)
     expect(JSON.stringify([grants, state])).not.toContain(cookie)
     expect(JSON.stringify([grants, state])).not.toContain(user.sessionKey)
-    expect(await writer.complete(state, parts)).toBe(single.hashes.md5)
+    expect(await writer.complete(state, parts)).toEqual({ resultEtag: single.hashes.md5 })
     expect(Object.fromEntries(new URLSearchParams(inspect(calls[4], 'commitMultiUploadFile')))).toEqual({
       fileMd5: multiple.hashes.md5,
       sliceMd5,

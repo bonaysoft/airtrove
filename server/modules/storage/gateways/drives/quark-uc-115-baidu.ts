@@ -17,7 +17,7 @@ export function checked<T>(schema: z.ZodType<T>, input: unknown, reason: DriveEr
   return result.data
 }
 
-function parseJson(text: string, reason: DriveError['reason']) {
+export function parseJson(text: string, reason: DriveError['reason']) {
   try {
     return JSON.parse(text, (_key: string, value: unknown, context?: { source?: string }) => {
       if (typeof value !== 'number' || Number.isSafeInteger(value) || !Number.isInteger(value)) return value

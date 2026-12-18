@@ -98,7 +98,7 @@ describe.each([
       Response.json(ok({ list: [folder] }, { _page: 1, _size: 1, _total: 2 }), {
         headers: { 'Set-Cookie': '__puus=rotated; Secure; Path=/' },
       }),
-      ok({ list: [file] }, { _page: 2, _size: 1, _total: 2 }),
+      ok({ list: [{ ...file, md5: hashes.md5 }] }, { _page: 2, _size: 1, _total: 2 }),
       ok({ fid: 'films' }),
       ok(null),
       ok([{ fid: file.fid, download_url: url }]),
@@ -108,7 +108,7 @@ describe.each([
     const first = await client.list(client.rootId, null)
     expect(first).toEqual({ items: [{ id: 'shows', name: 'Shows', folder: true, sizeBytes: 0 }], next: '2' })
     const second = await client.list('0', first.next)
-    expect(second).toEqual({ items: [film], next: null })
+    expect(second).toEqual({ items: [{ ...film, digest: { algorithm: 'md5', value: hashes.md5 } }], next: null })
     expect(await client.createFolder('shows', 'Films')).toBe('films')
     await client.rename(second.items[0], 'Movie.mkv')
     const playback = await client.download(second.items[0])
@@ -404,7 +404,7 @@ describe.each([
   it('[spec: cloud-drives/instant] skips parts only on a confirmed hash hit', async () => {
     const { context, calls } = upstream(credential, accepted, ok({ finish: true, fid: 'film' }))
     const result = await upload(context).start(input)
-    expect(result).toEqual({ instant: true, state: null, resultEtag: hashes.md5 })
+    expect(result).toEqual({ instant: true, state: null, resultEtag: hashes.md5, fileId: 'film' })
     expect(calls.map((c) => c.url.pathname)).toEqual([
       '/1/clouddrive/file/upload/pre',
       '/1/clouddrive/file/update/hash',
@@ -461,7 +461,7 @@ describe.each([
         auth_meta: `PUT\n\napplication/octet-stream\n${date}\nx-oss-date:${date}\nx-oss-user-agent:aliyun-sdk-js/6.6.1\n/ul-zb/object/key?${query}`,
       })
     }
-    await expect(uploader.complete(state, parts)).resolves.toBe(hashes.md5)
+    await expect(uploader.complete(state, parts)).resolves.toEqual({ resultEtag: hashes.md5 })
     const commit = calls[5]
     expect(commit.url.href).toBe(`https://ul-zb.pds.${domain}/object/key?uploadId=up-1`)
     expect(commit.method).toBe('POST')
@@ -587,7 +587,7 @@ describe.each([
     await expect(uploader.complete(state, parts)).rejects.toMatchObject({ reason: 'rejected' })
     await expect(uploader.complete(state, parts)).rejects.toMatchObject({ reason: 'pending' })
     expect(calls.filter(({ url }) => url.pathname.endsWith('/upload/finish'))).toHaveLength(1)
-    await expect(uploader.complete(state, parts)).resolves.toBe(hashes.md5)
+    await expect(uploader.complete(state, parts)).resolves.toEqual({ resultEtag: hashes.md5 })
   })
 
   it('[spec: cloud-drives/uploads] rejects gaps and failed callbacks, aborts only that upload and never finalizes an incomplete upload', async () => {

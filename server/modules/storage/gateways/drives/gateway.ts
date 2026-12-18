@@ -1,9 +1,7 @@
-import type { SessionDriveKind } from '@shared/types/storage'
 import { z } from 'zod'
 import type { DigestRequest, DriveHashes, PresignUploadPartInput, StorageConfig, StorageGateway } from '../../ports'
 import { joinPath, trimPath, walkFolders } from '../folder-walk'
-import { type DriveClient, DriveError, type DriveFactory } from './client'
-import { openDriveShare } from './share'
+import { type DriveContext, type DriveEntry, DriveError, type DriveFiles } from './client'
 import {
   checkPage,
   driveCall,
@@ -16,20 +14,17 @@ import {
   named,
   splitKey,
 } from './tree'
-import type { UploadFactory } from './upload'
+import type { DriveReceipt, UploadFactory } from './upload'
 
-const requests = {
-  quark: { algorithms: ['md5', 'sha1'] },
-  uc: { algorithms: ['md5', 'sha1'] },
-  '115': { algorithms: ['sha1', 'prefixSha1'] },
-  baidu: { algorithms: ['md5', 'prefixMd5', 'partMd5'], partSizeBytes: 4 * 1024 * 1024 },
-  '123pan': { algorithms: ['md5'] },
-  tianyi: { algorithms: ['md5', 'partMd5'], partSizeBytes: 10 * 1024 * 1024 },
-  mobile: { algorithms: ['sha256'] },
-  xunlei: { algorithms: ['gcid'] },
-  pikpak: { algorithms: ['gcid'] },
-  guangya: { algorithms: ['md5', 'gcid', 'cid'] },
-} as const satisfies Record<SessionDriveKind, DigestRequest>
+interface DriveOptions {
+  client: (context: DriveContext) => DriveFiles
+  uploader: UploadFactory
+  digests: DigestRequest
+  uploadMode?: 'sequential'
+  rangeProof?: true
+  relay?: true
+  openShare?: StorageGateway['openShare']
+}
 
 const upload = z.object({
   purpose: z.literal('drive-upload'),
@@ -40,6 +35,12 @@ const upload = z.object({
   name: z.string(),
   totalBytes: z.number().int().positive(),
   partSizeBytes: z.number().int().positive(),
+  hashes: z.object({
+    md5: z.string().optional(),
+    sha1: z.string().optional(),
+    sha256: z.string().optional(),
+    gcid: z.string().optional(),
+  }),
   state: z.unknown(),
 })
 
@@ -73,12 +74,21 @@ function checkDigests(digests: DigestRequest, hashes: DriveHashes | undefined, t
   return hashes
 }
 
+function confirmReceipt(file: DriveEntry, receipt: DriveReceipt, hashes: DriveHashes) {
+  if (receipt.fileId !== undefined && receipt.fileId !== file.id) throw new DriveError('conflict')
+  if (file.digest) {
+    const expected = hashes[file.digest.algorithm]
+    if (expected && expected.toLowerCase() !== file.digest.value.toLowerCase()) throw new DriveError('conflict')
+  }
+  return receipt.resultEtag ?? file.revision ?? null
+}
+
 function checkUrl(value: string) {
   const url = new URL(value)
   if (url.protocol !== 'https:' || url.username || url.password) throw new DriveError('invalid')
 }
 
-async function confirmedFile(api: DriveClient, parent: string, name: string, size: number) {
+async function confirmedFile(api: DriveFiles, parent: string, name: string, size: number) {
   for (const delay of [250, 750, 1500]) {
     try {
       return await listedFile(api, parent, name, size)
@@ -92,20 +102,17 @@ async function confirmedFile(api: DriveClient, parent: string, name: string, siz
 
 type Batch = Omit<PresignUploadPartInput, 'partNumber'> & { partNumbers: number[] }
 
-export function createDriveGateway(
-  kind: SessionDriveKind,
-  client: DriveFactory,
-  uploader: UploadFactory,
+export function createDriveStorageGateway(
+  { client, uploader, digests, uploadMode, rangeProof, relay, openShare }: DriveOptions,
   request: typeof fetch = (input, init) => globalThis.fetch(input, init),
 ): StorageGateway {
   const drive = (config: StorageConfig) => client(driveContext(config, request))
   const writer = (config: StorageConfig) => uploader(driveContext(config, request))
-  const digests: DigestRequest = requests[kind]
   const grants = (config: StorageConfig, input: Batch) =>
     driveCall(async () => {
       const ref = await open(config, input)
       const transfer = writer(config)
-      if (!transfer.grants || kind === 'baidu') throw new DriveError('invalid')
+      if (!transfer.grants || relay) throw new DriveError('invalid')
       const requested = new Set(input.partNumbers)
       if (
         input.totalBytes !== ref.totalBytes ||
@@ -126,11 +133,10 @@ export function createDriveGateway(
     })
   return {
     digests,
-    openShare: openDriveShare(client, request),
-    ...(kind === '115' || kind === 'baidu' || kind === 'mobile' || kind === 'guangya'
-      ? { uploadMode: 'sequential' as const }
-      : {}),
-    ...(kind === 'baidu'
+    openShare,
+    uploadMode,
+    rangeProof,
+    ...(relay
       ? {
           relayPart: async (config, input) =>
             driveCall(async () => {
@@ -194,7 +200,7 @@ export function createDriveGateway(
         })
         if (started.instant) {
           const file = await confirmedFile(api, parentId, name, input.totalBytes)
-          return { providerUploadId: file.id, instant: true, resultEtag: started.resultEtag ?? file.revision ?? null }
+          return { providerUploadId: file.id, instant: true, resultEtag: confirmReceipt(file, started, hashes) }
         }
         const partSizeBytes = started.partSizeBytes ?? partSize
         if (
@@ -206,12 +212,13 @@ export function createDriveGateway(
         const providerUploadId = await vault.seal({
           purpose: 'drive-upload',
           storageId: vault.storageId,
-          kind,
+          kind: config.kind,
           objectKey: input.objectKey,
           parentId,
           name,
           totalBytes: input.totalBytes,
           partSizeBytes,
+          hashes: { md5: hashes.md5, sha1: hashes.sha1, sha256: hashes.sha256, gcid: hashes.gcid },
           state: started.state,
         })
         return {
@@ -232,9 +239,9 @@ export function createDriveGateway(
           parts.some((part, i) => part.partNumber !== i + 1 || !part.etag.trim())
         )
           throw new DriveError('invalid')
-        const etag = await writer(config).complete(ref.state, parts)
+        const receipt = await writer(config).complete(ref.state, parts)
         const file = await confirmedFile(drive(config), ref.parentId, ref.name, ref.totalBytes)
-        return { etag: etag ?? file.revision ?? null }
+        return { etag: confirmReceipt(file, receipt, ref.hashes) }
       }),
     abortMultipartUpload: (config, input) =>
       driveCall(async () => {

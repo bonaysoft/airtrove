@@ -387,6 +387,7 @@ describe('download upload usecases', () => {
     const hit = { instant: true, providerUploadId: 'rapid', resultEtag: 'proof' }
     const create = vi.fn().mockRejectedValueOnce(challenge).mockResolvedValueOnce(hit)
     const { deps, scope, submit, getDownload, storageGateway } = await withDrive('115', {
+      rangeProof: true,
       digests: { algorithms: ['sha1', 'prefixSha1'] },
       createMultipartUpload: create,
     })
@@ -422,6 +423,7 @@ describe('download upload usecases', () => {
     ] as const) {
       const refusal = new DriveProofRequired('bad', start, end)
       const { submit } = await withDrive(kind, {
+        rangeProof: kind === '115' ? true : undefined,
         digests: { algorithms: ['sha1'] },
         createMultipartUpload: async () => {
           throw refusal
@@ -430,6 +432,7 @@ describe('download upload usecases', () => {
       await expect(submit({ ...hashes, ...(proof ? { proof: { key: 'key', ...hashes } } : {}) })).rejects.toBe(refusal)
     }
     const { submit } = await withDrive('115', {
+      rangeProof: true,
       digests: { algorithms: ['sha1'] },
       createMultipartUpload: async () => {
         throw new DriveProofRequired('single', 0, 0)

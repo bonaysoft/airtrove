@@ -190,9 +190,9 @@ export function createZpanSession(
   deps: Pick<StorageDeps, 'zpanOAuth' | 'storagesRepo' | 'leases'>,
   secret: string,
   storageId: string,
-  credentials: StorageCredentialsInput,
+  sealed: string,
 ): StorageSession {
-  return createRotatingSession(deps, secret, storageId, credentials, zpanRotation(deps))
+  return createRotatingSession(deps, secret, storageId, sealed, zpanRotation(deps))
 }
 
 export async function refreshZpanSessions(

@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { baiduApi, baiduPath, baiduResult, pathFor } from './baidu'
+import { baiduApi, baiduDrive, baiduPath, baiduResult, pathFor } from './baidu'
 import { DriveError } from './client'
+import { createDriveStorageGateway } from './gateway'
 import { checked, decimal, md5, nonempty, requestDrive, sizeBytes } from './quark-uc-115-baidu'
+import { openDriveShare } from './share'
 import type { UploadFactory } from './upload'
 
 const partSize = 4 * 1024 * 1024
@@ -67,7 +69,7 @@ export const baiduUpload: UploadFactory = (context) => {
       reply,
     )
     if (result.size !== state.totalBytes) throw new DriveError('invalid')
-    return state.md5
+    return { resultEtag: state.md5, fileId: result.fs_id }
   }
   return {
     async start({ parentId, name, hashes, totalBytes }) {
@@ -91,7 +93,13 @@ export const baiduUpload: UploadFactory = (context) => {
       )
       const { return_type } = checked(z.object({ return_type: z.union([z.literal(1), z.literal(2)]) }), pre)
       const instant = { instant: true, resultEtag: hash.md5, state: null }
-      if (return_type === 2) return instant
+      if (return_type === 2) {
+        const { info, fs_id } = checked(
+          z.object({ info: z.object({ fs_id: decimal.optional() }).nullish(), fs_id: decimal.optional() }),
+          pre,
+        )
+        return { ...instant, fileId: info?.fs_id ?? fs_id }
+      }
       const { uploadid, block_list } = checked(
         z.object({
           uploadid: nonempty,
@@ -115,8 +123,7 @@ export const baiduUpload: UploadFactory = (context) => {
         ...(block_list.length !== count && { required: block_list }),
       }
       if (!block_list.length) {
-        await create(state, hash.partMd5)
-        return instant
+        return { ...instant, ...(await create(state, hash.partMd5)) }
       }
       if (missing.size === count) return { state, partSizeBytes: partSize }
       const uploadedParts = hash.partMd5.flatMap((value, index) =>
@@ -187,3 +194,12 @@ export const baiduUpload: UploadFactory = (context) => {
     },
   }
 }
+
+export const baiduStorageGateway = createDriveStorageGateway({
+  client: baiduDrive,
+  uploader: baiduUpload,
+  openShare: openDriveShare(baiduDrive),
+  digests: { algorithms: ['md5', 'prefixMd5', 'partMd5'], partSizeBytes: partSize },
+  uploadMode: 'sequential',
+  relay: true,
+})

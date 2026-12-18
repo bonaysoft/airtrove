@@ -248,7 +248,7 @@ export interface StoragesRepo extends FailureStreaks {
   update(id: string, expectedUpdatedAt: number, input: UpdateStorageRecordInput): Promise<StorageRecord | null>
   softDelete(id: string, expectedUpdatedAt?: number): Promise<boolean>
   setHealth(id: string, health: StorageHealthPatch): Promise<StorageRecord | null>
-  saveCredentials(id: string, credentialsEncrypted: string): Promise<void>
+  saveCredentials(id: string, credentialsEncrypted: string, expectedEncrypted: string): Promise<boolean>
 }
 
 export interface DriveHashes {
@@ -332,6 +332,7 @@ export interface StorageGateway {
   openShare?(config: StorageConfig, input: { url: string; passcode?: string }): Promise<OpenShare>
   readonly uploadMode?: 'content_range' | 'sequential'
   readonly digests?: DigestRequest
+  readonly rangeProof?: true
   readonly relayPart?: (
     config: StorageConfig,
     input: {

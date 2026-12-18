@@ -146,6 +146,7 @@ function page(data: z.infer<typeof listing>, cursor: string | null): DrivePage {
       folder,
       sizeBytes,
       ...(item.hash ? { revision: item.hash } : {}),
+      ...(item.hash && { digest: { algorithm: 'gcid' as const, value: item.hash } }),
     })
   }
   return { items, next }

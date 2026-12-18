@@ -64,6 +64,7 @@ async function storageWith(oauth: ZpanOAuth) {
   } as StorageRecord
   const saveCredentials = vi.fn(async (_id: string, credentialsEncrypted: string) => {
     record.credentialsEncrypted = credentialsEncrypted
+    return true
   })
   const deps = {
     zpanOAuth: oauth,
@@ -169,8 +170,8 @@ describe('ZPan authorization', () => {
 describe('ZPan session', () => {
   it('refreshes once for concurrent callers, saves the rotated refresh token, and reuses the access token', async () => {
     const { oauth } = fakeZpanOAuth()
-    const { deps, record, credentials, saveCredentials } = await storageWith(oauth)
-    const session = createZpanSession(deps, SECRET, record.id, credentials)
+    const { deps, record, saveCredentials } = await storageWith(oauth)
+    const session = createZpanSession(deps, SECRET, record.id, record.credentialsEncrypted)
 
     const tokens = await Promise.all([session.accessToken(), session.accessToken(), session.accessToken()])
     expect(new Set(tokens)).toEqual(new Set(['access-2']))
@@ -193,18 +194,18 @@ describe('ZPan session', () => {
 
   it('asks for a new authorization once ZPan refuses the refresh token', async () => {
     const { oauth, revokeAll } = fakeZpanOAuth()
-    const { deps, record, credentials, saveCredentials } = await storageWith(oauth)
+    const { deps, record, saveCredentials } = await storageWith(oauth)
     revokeAll()
-    const session = createZpanSession(deps, SECRET, `${record.id}-revoked`, credentials)
+    const session = createZpanSession(deps, SECRET, `${record.id}-revoked`, record.credentialsEncrypted)
     await expect(session.accessToken()).rejects.toThrow('authorize the storage again')
     expect(saveCredentials).not.toHaveBeenCalled()
   })
 
   it('asks for a new authorization when the storage was removed while its session refreshed', async () => {
     const { oauth } = fakeZpanOAuth()
-    const { deps, record, credentials } = await storageWith(oauth)
+    const { deps, record } = await storageWith(oauth)
     const removed = { ...deps, storagesRepo: { ...deps.storagesRepo, get: async () => null } as Deps['storagesRepo'] }
-    const session = createZpanSession(removed, SECRET, `${record.id}-removed`, credentials)
+    const session = createZpanSession(removed, SECRET, `${record.id}-removed`, record.credentialsEncrypted)
     await expect(session.accessToken()).rejects.toThrow(ZpanAuthorizationError)
   })
 

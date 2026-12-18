@@ -65,7 +65,7 @@ describe('123 Pan', () => {
     const top = await drive.list(drive.rootId, null)
     expect(top.items).toEqual([
       { id: '12', name: 'Movies', folder: true, sizeBytes: 0, revision: 'now' },
-      { ...movie, id },
+      { ...movie, id, digest: { algorithm: 'md5', value: stored.Etag } },
     ])
     expect((await drive.list('0', top.next)).next).toBeNull()
     expect(await drive.createFolder('0', 'Films')).toBe('44')
@@ -279,7 +279,7 @@ describe('123 Pan', () => {
   it('[spec: cloud-drives/instant] accepts explicit MD5 reuse for this file and stops before any PUT', async () => {
     const { context, calls } = upstream(token, ok({ FileId: 42, Reuse: true }))
     const result = await upload123(context).start(input)
-    expect(result).toEqual({ instant: true, state: null, resultEtag: input.hashes.md5 })
+    expect(result).toEqual({ instant: true, state: null, resultEtag: input.hashes.md5, fileId: '42' })
     expect(calls).toHaveLength(1)
     expect(calls[0].url.pathname).toBe('/b/api/file/upload_request')
     expect(JSON.parse(calls[0].body)).toEqual({
@@ -324,7 +324,10 @@ describe('123 Pan', () => {
     ])
     expect(calls[1].url.pathname).toBe('/b/api/file/s3_upload_object/auth')
     expect(JSON.parse(calls[1].body)).toMatchObject({ partNumberStart: 1, partNumberEnd: 2 })
-    expect(await upload.complete(start.state, parts.slice(0, 1))).toBe(input.hashes.md5)
+    expect(await upload.complete(start.state, parts.slice(0, 1))).toEqual({
+      resultEtag: input.hashes.md5,
+      fileId: '42',
+    })
     expect(JSON.parse(calls[2].body)).toMatchObject({ isMultipart: false, fileId: 42, fileSize: 75 })
   })
 
@@ -333,7 +336,7 @@ describe('123 Pan', () => {
     const writer = upload123(context)
     const { state } = await writer.start({ ...input, totalBytes: 16 * MiB })
     expect((await writer.grants?.(state, [1]))?.[0].url).toBe(first)
-    expect(await writer.complete(state, [parts[0]])).toBe(input.hashes.md5)
+    expect(await writer.complete(state, [parts[0]])).toEqual({ resultEtag: input.hashes.md5, fileId: '42' })
     expect(calls[1].url.pathname).toBe('/b/api/file/s3_upload_object/auth')
     expect(JSON.parse(calls[2].body).isMultipart).toBe(false)
   })
@@ -377,7 +380,7 @@ describe('123 Pan', () => {
     expect(calls[1].url.pathname).toBe('/b/api/file/s3_list_upload_parts')
     expect(JSON.parse(calls[1].body)).toEqual(body)
     expect(JSON.parse(calls[2].body)).toEqual({ ...body, partNumberStart: 1, partNumberEnd: 3 })
-    expect(await upload.complete(state, parts)).toBe(input.hashes.md5)
+    expect(await upload.complete(state, parts)).toEqual({ resultEtag: input.hashes.md5, fileId: '42' })
     expect(calls[3].url.pathname).toBe('/b/api/file/upload_complete/v2')
     expect(JSON.parse(calls[3].body)).toEqual({ ...body, fileId: 42, fileSize: large.totalBytes, isMultipart: true })
   })
@@ -506,7 +509,7 @@ describe('123 Pan', () => {
     expect((await writer.grants?.(start.state, [6]))?.[0].url).toBe(second)
     expect(JSON.parse(calls[2].body)).toMatchObject({ partNumberStart: 6, partNumberEnd: 7 })
     const received = Array.from({ length: 6 }, (_, i) => ({ partNumber: i + 1, etag: 'etag' }))
-    expect(await writer.complete(start.state, received)).toBe(input.hashes.md5)
+    expect(await writer.complete(start.state, received)).toEqual({ resultEtag: input.hashes.md5, fileId: '97' })
     await expect(writer.complete(start.state, received)).rejects.toMatchObject({ reason: 'conflict' })
   })
 

@@ -25,6 +25,7 @@ const chosen = {
   folder: false,
   sizeBytes: movie.size,
   revision: JSON.stringify(['aliyundrive', movie.file_id, movie.content_hash]),
+  digest: { algorithm: 'sha1' as const, value: movie.content_hash },
 }
 const signed = JSON.stringify({ access_token: 'web-access', device_id: 'web-device', signature: 'web-signature' })
 const link = { share_id: 'share', share_token: 'share-session' }
@@ -199,7 +200,8 @@ describe('Aliyun Drive', () => {
     expect(root).toMatchObject({ items: [{ id: 'library', folder: true }], next: 'page' })
     const { items } = await tree.list(root.items[0].id, root.next)
     expect(items[0]).toEqual(chosen)
-    await timed(() => tree.save('library', [items[0], items[2]], 'destination'), 500)
+    const copies = await timed(async () => tree.save('library', [items[0], items[2]], 'destination'), 500)
+    expect(copies?.get(items[0].id)).toBe('new')
     expect(calls.map((c) => c.url)).toEqual([
       `${web}/v2/share_link/get_share_token`,
       `${web}/adrive/v2/file/list_by_share`,
@@ -258,7 +260,9 @@ describe('Aliyun Drive', () => {
     }
     const { client, calls } = setup(link, info, info, firstBatch, { responses: [direct] }, info, firstBatch)
     const tree = await client({ bucket: info.resource_drive_id }).openShare({ code: 'share' })
-    await tree.save('root', selected, 'dest')
+    const copies = await tree.save('root', selected, 'dest')
+    expect(copies?.get('source-99')).toBe('copy-source-99')
+    expect(copies?.get('source-100')).toBe('new')
     expect(calls[0].body).toEqual({ share_id: 'share', share_pwd: '' })
     expect(calls[3].body.requests).toHaveLength(100)
     expect(calls[4].body.requests).toMatchObject([
@@ -331,6 +335,30 @@ describe('Aliyun Drive', () => {
     )
   })
 
+  it('[spec: cloud-drives/copy] keeps asynchronous destination ids tied to their source across polls', async () => {
+    const receipt = { ...finished, body: { ...finished.body, file_id: 'later' } }
+    const initial = { ...job, body: { ...job.body, file_id: 'initial' } }
+    const { client } = setup(
+      link,
+      info,
+      info,
+      { responses: [job] },
+      { responses: [receipt] },
+      info,
+      { responses: [initial] },
+      { responses: [receipt] },
+      info,
+      { responses: [initial] },
+      { responses: [{ ...receipt, body: { ...receipt.body, file_id: 'initial' } }] },
+      info,
+      { responses: [initial] },
+      { responses: [finished] },
+    )
+    const tree = await client().openShare({ code: 'share' })
+    expect((await tree.save('root', [chosen], 'dest'))?.get(chosen.id)).toBe('later')
+    await refused(tree.save('root', [chosen], 'dest'), 'conflict')
+    for (let i = 0; i < 2; i++) expect((await tree.save('root', [chosen], 'dest'))?.get(chosen.id)).toBe('initial')
+  })
   it('[spec: cloud-drives/providers] rejects ambiguous or refused batch replies even when they include a file ID', async () => {
     for (const [response, reason] of [
       [{ responses: [direct, { ...direct, id: '1' }] }, 'invalid'],

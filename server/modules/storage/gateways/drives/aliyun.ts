@@ -184,6 +184,7 @@ function page(
         folder,
         sizeBytes,
         ...(row.content_hash ? { revision: JSON.stringify(['aliyundrive', row.file_id, row.content_hash]) } : {}),
+        ...(row.content_hash && { digest: { algorithm: 'sha1' as const, value: row.content_hash } }),
       }
     }),
   }
@@ -235,6 +236,7 @@ async function copy(
       return row.body
     })
   }
+  const copies = new Map<string, string>()
   for (let offset = 0; offset < ids.length; offset += 100) {
     const saved = await submit(
       '/file/copy',
@@ -247,8 +249,10 @@ async function copy(
         overwrite: false,
       })),
     )
-    let pending = saved.flatMap((row) => {
-      if (row.async_task_id) return [row.async_task_id]
+    let pending = saved.flatMap((row, index) => {
+      const source = ids[offset + index]
+      if (row.file_id) copies.set(source, row.file_id)
+      if (row.async_task_id) return [{ task: row.async_task_id, source }]
       if (!row.file_id) throw new DriveError('invalid')
       return []
     })
@@ -256,11 +260,18 @@ async function copy(
     const check = async () => {
       const rows = await submit(
         '/async_task/get',
-        pending.map((async_task_id) => ({ async_task_id })),
+        pending.map(({ task }) => ({ async_task_id: task })),
       )
       pending = rows.flatMap((row, index) => {
-        if (row.async_task_id !== pending[index]) throw new DriveError('invalid')
-        if (row.state === 'Succeed') return []
+        const { task, source } = pending[index]
+        if (row.async_task_id !== task) throw new DriveError('invalid')
+        if (row.state === 'Succeed') {
+          if (row.file_id) {
+            if (copies.has(source) && copies.get(source) !== row.file_id) throw new DriveError('conflict')
+            copies.set(source, row.file_id)
+          }
+          return []
+        }
         if (row.state !== 'Running') throw new DriveError('rejected')
         return [pending[index]]
       })
@@ -273,6 +284,7 @@ async function copy(
     }
     if (pending.length) throw new DriveError('pending')
   }
+  return copies
 }
 
 export const aliyunDrive: DriveFactory = (context) => {
@@ -355,7 +367,7 @@ export const aliyunDrive: DriveFactory = (context) => {
           if (!files.length || files.some((f) => f.folder || !id.safeParse(f.id).success))
             throw new DriveError('invalid')
           const { auth, target } = await client.bind()
-          await copy(
+          return copy(
             client,
             { ...auth, ...headers },
             code,

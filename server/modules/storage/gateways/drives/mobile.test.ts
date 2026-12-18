@@ -299,7 +299,7 @@ describe('China Mobile', () => {
   ])('[spec: cloud-drives/instant] confirms SHA-256 reuse via %s before uploading any part', async (flag) => {
     const { context, calls } = upstream(token, ok({ fileId: '42', [flag]: true, fileName: input.name }))
     const start = await mobileUpload(context).start(input)
-    expect(start).toEqual({ state: null, instant: true, resultEtag: input.hashes.sha256 })
+    expect(start).toEqual({ state: null, instant: true, resultEtag: input.hashes.sha256, fileId: '42' })
     expect(calls).toHaveLength(1)
     expect(calls[0].url.href).toBe(`${personal}create`)
     expect(JSON.parse(calls[0].body)).toMatchObject({
@@ -368,7 +368,7 @@ describe('China Mobile', () => {
       commonAccountInfo: account,
       partInfos: descriptors,
     })
-    expect(await writer.complete(start.state, parts)).toBe(input.hashes.sha256)
+    expect(await writer.complete(start.state, parts)).toEqual({ resultEtag: input.hashes.sha256, fileId: '42' })
     expect(calls[2].url.href).toBe(`${personal}complete`)
     expect(JSON.parse(calls[2].body)).toEqual({
       fileId: '42',

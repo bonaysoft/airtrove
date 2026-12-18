@@ -2,8 +2,10 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { DriveError } from './client'
-import { type QuarkOrUC, quarkApi } from './quark-uc'
+import { createDriveStorageGateway } from './gateway'
+import { type QuarkOrUC, quarkApi, quarkDrive, ucDrive } from './quark-uc'
 import { checked, driveText, md5, nonempty, requestDrive, sha1 } from './quark-uc-115-baidu'
+import { openDriveShare } from './share'
 import type { DrivePart, UploadFactory } from './upload'
 
 const mime = 'application/octet-stream'
@@ -87,8 +89,11 @@ function upload(kind: QuarkOrUC): UploadFactory {
         })
         const { task_id } = checked(z.object({ data: z.object({ task_id: nonempty }) }), pre).data
         const result = await call('file/update/hash', { body: { ...proof, task_id } })
-        const { finish } = checked(z.object({ data: z.object({ finish: z.boolean() }) }), result).data
-        if (finish) return { instant: true, resultEtag: proof.md5, state: null }
+        const { finish, fid } = checked(
+          z.object({ data: z.object({ finish: z.boolean(), fid: nonempty.optional() }) }),
+          result,
+        ).data
+        if (finish) return { instant: true, resultEtag: proof.md5, state: null, fileId: fid }
         const { data, metadata } = checked(
           z.object({ data: prepared, metadata: z.object({ part_size: z.int().positive() }) }),
           pre,
@@ -115,9 +120,12 @@ function upload(kind: QuarkOrUC): UploadFactory {
         const result = await driveText(response)
         if (response.status !== 200 || /<Error\b/.test(result)) throw new DriveError('rejected')
         const reply = await call('file/upload/finish', { body: { task_id: state.task_id, obj_key: state.obj_key } })
-        const { data } = checked(z.object({ data: z.object({ finish: z.boolean().optional() }).nullish() }), reply)
+        const { data } = checked(
+          z.object({ data: z.object({ finish: z.boolean().optional(), fid: nonempty.optional() }).nullish() }),
+          reply,
+        )
         if (data?.finish === false) throw new DriveError('pending')
-        return state.md5
+        return { resultEtag: state.md5, fileId: data?.fid }
       },
       async abort(raw) {
         const state = checked(session, raw)
@@ -131,3 +139,17 @@ function upload(kind: QuarkOrUC): UploadFactory {
 
 export const quarkUpload = upload('quark')
 export const ucUpload = upload('uc')
+
+export const quarkStorageGateway = createDriveStorageGateway({
+  client: quarkDrive,
+  uploader: quarkUpload,
+  openShare: openDriveShare(quarkDrive),
+  digests: { algorithms: ['md5', 'sha1'] },
+})
+
+export const ucStorageGateway = createDriveStorageGateway({
+  client: ucDrive,
+  uploader: ucUpload,
+  openShare: openDriveShare(ucDrive),
+  digests: { algorithms: ['md5', 'sha1'] },
+})

@@ -13,12 +13,16 @@ export interface DriveUploadInput {
   hashes: DriveHashes
 }
 
-export interface DriveUploadStart {
+export interface DriveReceipt {
+  fileId?: string
+  resultEtag?: string | null
+}
+
+export interface DriveUploadStart extends DriveReceipt {
   state: unknown
   partSizeBytes?: number
   uploadedParts?: DrivePart[]
   instant?: boolean
-  resultEtag?: string
 }
 
 export interface DrivePart {
@@ -29,7 +33,7 @@ export interface DrivePart {
 export interface DriveUploader {
   start(input: DriveUploadInput): Promise<DriveUploadStart>
   grants?(state: unknown, partNumbers: number[]): Promise<DownloadUploadPartGrant[]>
-  complete(state: unknown, parts: DrivePart[]): Promise<string | null>
+  complete(state: unknown, parts: DrivePart[]): Promise<DriveReceipt>
   abort?(state: unknown): Promise<void>
   sendPart?(state: unknown, partNumber: number, body: ReadableStream<Uint8Array>, size: number): Promise<string>
 }

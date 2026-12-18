@@ -6,6 +6,7 @@ Feature: Cloud drives
     Given an administrator with a cloud drive account
     When they connect it, test it, choose its library folder and later replace an expired sign-in
     Then the storage keeps the sign-in sealed and shows the administrator whether it works
+    And a late refresh of the previous sign-in cannot replace the new account or mark it offline
     And a member cannot inspect or replace the account
 
   @cloud-drives/providers @unit
@@ -20,6 +21,7 @@ Feature: Cloud drives
     Given a Quark, UC, 115, Baidu, Aliyun Drive, 123 Pan, Tianyi, China Mobile, Xunlei, PikPak or Guangya storage
     When the node uploads a downloaded file to the drive
     Then the node receives only the authorization for that upload and the drive stores the complete file
+    And a file whose ID or content digest conflicts with the upload receipt or node evidence stays out of the library
     And an interrupted upload never makes an incomplete file playable
 
   @cloud-drives/instant @unit
@@ -50,6 +52,7 @@ Feature: Cloud drives
     Then it verifies their identity and size at the destination
     And it refuses unrelated hosts, unsafe paths, changed files and overwrites
     And retries reconcile earlier saves without making duplicate copies
+    And after a lost save response, a matching name and size alone never authorize a rename
 
   @cloud-drives/setup @e2e
   Scenario: A drive appears among the ordinary destinations for a download

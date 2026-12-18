@@ -45,7 +45,14 @@ describe('Guangya', () => {
       next: '1',
       items: [
         { id: '12', name: 'Movies', folder: true, sizeBytes: 0, revision: '27' },
-        { id: '42', name: movie.name, folder: false, sizeBytes: 75, revision: 'v1' },
+        {
+          id: '42',
+          name: movie.name,
+          folder: false,
+          sizeBytes: 75,
+          revision: 'v1',
+          digest: { algorithm: 'gcid', value: 'v1' },
+        },
       ],
     })
     const last = await drive.list(drive.rootId, page.next)
@@ -281,7 +288,7 @@ describe('Guangya', () => {
     const { context, calls } = upstream(token, { code: 156, data: { taskId: 'small' } }, { code: 145 }, saved)
     const start = guangyaUpload(context).start(input)
     await vi.runAllTimersAsync()
-    expect(await start).toEqual({ instant: true, state: null, resultEtag: input.hashes.md5 })
+    expect(await start).toEqual({ instant: true, state: null, fileId: '42', resultEtag: input.hashes.md5 })
     expect(calls[0].url.href).toBe('https://api.guangyapan.com/userres/v2/get_res_center_token')
     expect(JSON.parse(calls[0].body)).toEqual({
       capacity: 2,
@@ -299,7 +306,7 @@ describe('Guangya', () => {
   it('[spec: cloud-drives/instant] proves a large file with both CID and GCID and verifies the resulting task', async () => {
     const { context, calls } = upstream(token, started, ok({ canFlashUpload: true, taskId: 'matched' }), saved)
     const start = await guangyaUpload(context).start({ ...input, totalBytes: MiB })
-    expect(start).toEqual({ instant: true, state: null, resultEtag: 'EF'.repeat(20) })
+    expect(start).toEqual({ instant: true, state: null, fileId: '42', resultEtag: 'EF'.repeat(20) })
     expect(calls).toHaveLength(3)
     expect(JSON.parse(calls[0].body).res).toEqual({ fileSize: MiB })
     expect(calls[1].url.href).toBe(`${api}check_can_flash_upload`)
@@ -376,7 +383,7 @@ describe('Guangya', () => {
     )
     expect(JSON.stringify(grants)).not.toContain(token)
     expect(JSON.stringify(grants)).not.toContain(uploadTask.creds.secretAccessKey)
-    expect(await upload.complete(state, [parts[1], parts[0]])).toBe('"etag"')
+    expect(await upload.complete(state, [parts[1], parts[0]])).toEqual({ fileId: '42', resultEtag: '"etag"' })
     expect(calls[3].url.href).toBe(`${base}uploadId=oss-up`)
     expect(calls[3].body).toContain('<ETag>"first"</ETag></Part><Part><PartNumber>2</PartNumber><ETag>"second"</ETag>')
     expect(calls[4].url.href).toBe(`${api}file/get_info_by_task_id`)

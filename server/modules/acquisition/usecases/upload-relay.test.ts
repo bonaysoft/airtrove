@@ -64,7 +64,8 @@ async function setup() {
     storagesRepo: { getEnabled: async () => storage },
     storageGateways: { baidu: { relayPart: relay } },
   } as unknown as Deps
-  const grants = await relayGrants(config, scope, upload, [1, 3])
+  const gateway = { relayPart: relay }
+  const grants = await relayGrants(gateway, config, scope, upload, [1, 3])
   const request = (index = 0) => ({
     downloadId: scope.downloadId,
     uploadId: upload.id,
@@ -73,7 +74,7 @@ async function setup() {
     size: index ? 2 : 4,
     body: index ? part(9, 10) : part(1, 2, 3, 4),
   })
-  return { grants, request, relay, upload, scope, download, deps, recordPart, config, storage }
+  return { gateway, grants, request, relay, upload, scope, download, deps, recordPart, config, storage }
 }
 
 it('[spec: cloud-drives/stream] waits for the upstream consumer before pulling bytes from a node', async () => {
@@ -113,14 +114,14 @@ it('[spec: cloud-drives/stream] streams with backpressure and refuses long and s
 })
 
 it('[spec: cloud-drives/stream] skips preexisting blocks and binds a grant to the task, storage, session and exact bytes', async () => {
-  const { grants, request, relay, upload, scope, download, deps, recordPart, config } = await setup()
+  const { gateway, grants, request, relay, upload, scope, download, deps, recordPart, config } = await setup()
   expect(grants[0]).toMatchObject({
     partNumber: 1,
     url: 'https://app.test/api/downloads/download/uploads/upload/parts/1',
     expiresAt: scope.exp,
   })
   expect(JSON.stringify(grants)).not.toMatch(/private|account token/u)
-  await expect(relayGrants({ ...config, kind: 'quark' }, scope, upload, [1])).rejects.toBeInstanceOf(
+  await expect(relayGrants({}, { ...config, kind: 'quark' }, scope, upload, [1])).rejects.toBeInstanceOf(
     UploadTokenScopeMismatchError,
   )
   for (const patch of [{ downloadId: 'bad' }, { uploadId: 'bad' }, { partNumber: 2 }, { size: 5 }]) {
@@ -131,7 +132,7 @@ it('[spec: cloud-drives/stream] skips preexisting blocks and binds a grant to th
   await expect(relayUploadPart(deps, secret, { ...request(), token: 'invalid' })).rejects.toBeInstanceOf(
     InvalidDownloadUploadTokenError,
   )
-  const [expired] = await relayGrants(config, { ...scope, exp: Date.now() }, upload, [1])
+  const [expired] = await relayGrants(gateway, config, { ...scope, exp: Date.now() }, upload, [1])
   await expect(
     relayUploadPart(deps, secret, { ...request(), token: expired.headers?.Authorization.slice(12) ?? '' }),
   ).rejects.toBeInstanceOf(InvalidDownloadUploadTokenError)
@@ -165,6 +166,7 @@ it('fails closed on a busy session, ended task, missing adapter, dangling stream
   await expect(relayUploadPart(deps, secret, request())).rejects.toThrow('closed')
   download.status = 'running'
   storage.kind = 'quark'
+  deps.storageGateways!.quark = deps.storageGateways!.baidu
   await expect(relayUploadPart(deps, secret, request())).rejects.toBeInstanceOf(UploadTokenScopeMismatchError)
   storage.kind = 'baidu'
   relay.mockResolvedValueOnce(value)
@@ -188,23 +190,25 @@ it('rejects the part at the grant expiry time before touching storage', async ()
 })
 
 it('authorizes only the missing parts of the same upload, including the last partial block', async () => {
-  const { config, scope, upload } = await setup()
+  const { gateway, config, scope, upload } = await setup()
   const otherStorage = { ...config, uploadState: { ...config.uploadState!, storageId: 'other' } }
-  await expect(relayGrants(otherStorage, scope, upload, [1])).rejects.toBeInstanceOf(UploadTokenScopeMismatchError)
+  await expect(relayGrants(gateway, otherStorage, scope, upload, [1])).rejects.toBeInstanceOf(
+    UploadTokenScopeMismatchError,
+  )
   for (const invalid of [{ resourceUrl: undefined }, { downloadId: 'other' }, { storageId: 'elsewhere' }]) {
-    await expect(relayGrants(config, { ...scope, ...invalid }, upload, [1])).rejects.toBeInstanceOf(
+    await expect(relayGrants(gateway, config, { ...scope, ...invalid }, upload, [1])).rejects.toBeInstanceOf(
       UploadTokenScopeMismatchError,
     )
   }
   for (const invalid of [{ downloadId: 'other' }, { storageId: 'other' }]) {
-    await expect(relayGrants(config, scope, { ...upload, ...invalid }, [1])).rejects.toBeInstanceOf(
+    await expect(relayGrants(gateway, config, scope, { ...upload, ...invalid }, [1])).rejects.toBeInstanceOf(
       UploadTokenScopeMismatchError,
     )
   }
-  await expect(relayGrants({ ...config, uploadState: undefined }, scope, upload, [1])).rejects.toBeInstanceOf(
+  await expect(relayGrants(gateway, { ...config, uploadState: undefined }, scope, upload, [1])).rejects.toBeInstanceOf(
     UploadTokenScopeMismatchError,
   )
-  const grants = await relayGrants(config, scope, upload, [1, 2, 3])
+  const grants = await relayGrants(gateway, config, scope, upload, [1, 2, 3])
   expect(grants.map((g) => g.partNumber)).toEqual([1, 3])
   expect(grants[1].headers).toMatchObject({ 'Content-Type': 'application/octet-stream' })
   expect(await decryptConnectorPayload(secret, grants[1].headers!.Authorization.slice(12))).toMatchObject({
@@ -217,7 +221,7 @@ it('authorizes only the missing parts of the same upload, including the last par
 })
 
 it('enforces the grant size and index independently of the recorded session', async () => {
-  const { deps, scope, upload, request, config, relay } = await setup()
+  const { gateway, deps, scope, upload, request, config, relay } = await setup()
   const max = 4 * 1024 * 1024
   const grant = (await decryptConnectorPayload(secret, request().token)) as Record<string, unknown>
   const acquire = vi.spyOn(deps.leases, 'acquire')
@@ -231,7 +235,7 @@ it('enforces the grant size and index independently of the recorded session', as
   upload.totalBytes = upload.partSizeBytes = max
   upload.partCount = 1
   upload.completedParts = []
-  const [full] = await relayGrants(config, scope, upload, [1])
+  const [full] = await relayGrants(gateway, config, scope, upload, [1])
   const body = new ReadableStream<Uint8Array>({
     start(c) {
       c.enqueue(new Uint8Array(max))

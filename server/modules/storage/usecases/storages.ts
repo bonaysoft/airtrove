@@ -362,7 +362,6 @@ export async function updateStorage(
     }
   } else if (isDeviceDrive(current.kind) && patch.credentials?.authorization) {
     const { credentials } = await driveApproval(credentialsSecret, current.kind, patch.credentials)
-    driveSession(deps, credentialsSecret, storageId, current.kind, credentials).invalidate()
     credentialsEncrypted = await encryptConnectorPayload(credentialsSecret, credentials)
   } else if (patch.credentials && Object.keys(patch.credentials).length > 0) {
     const existing = await readableCredentials(credentialsSecret, current.credentialsEncrypted, current.kind)
@@ -445,11 +444,15 @@ export async function checkStorageHealth(
     const config = await toStorageConfig(deps, credentialsSecret, record)
     await gateway.probe(config)
   } catch (error) {
+    if (error instanceof StaleWriteError) return storageHealth(await repo.get(storageId))
     status = 'offline'
     message = error instanceof Error ? error.message : 'Connection check failed.'
   }
 
-  const updated = await repo.setHealth(storageId, { status, message, checkedAt })
+  return storageHealth(await repo.setHealth(storageId, { status, message, checkedAt }))
+}
+
+function storageHealth(updated: StorageRecord | null): StorageHealth | null {
   if (!updated) return null
   return {
     status: updated.healthStatus,
@@ -479,7 +482,7 @@ async function toStorageConfig(
 ): Promise<StorageConfig> {
   let credentials = await decryptStorageCredentials(credentialsSecret, record.credentialsEncrypted, record.kind)
   if (isDeviceDrive(record.kind) && credentials.refreshToken) {
-    const session = driveSession(deps, credentialsSecret, record.id, record.kind, credentials)
+    const session = driveSession(deps, credentialsSecret, record.id, record.kind, record.credentialsEncrypted)
     credentials = deviceCredentials(await session.accessToken(), credentials.driveSession)
   }
   return {
@@ -499,9 +502,11 @@ async function toStorageConfig(
           },
         }
       : {}),
-    ...(record.kind === 'zpan' ? { session: createZpanSession(deps, credentialsSecret, record.id, credentials) } : {}),
+    ...(record.kind === 'zpan'
+      ? { session: createZpanSession(deps, credentialsSecret, record.id, record.credentialsEncrypted) }
+      : {}),
     ...(record.kind === 'aliyundrive'
-      ? { session: createAliyunDriveSession(deps, credentialsSecret, record.id, credentials) }
+      ? { session: createAliyunDriveSession(deps, credentialsSecret, record.id, record.credentialsEncrypted) }
       : {}),
   }
 }

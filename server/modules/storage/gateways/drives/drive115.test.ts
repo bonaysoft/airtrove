@@ -2,9 +2,10 @@ import { Buffer } from 'node:buffer'
 import { createHmac } from 'node:crypto'
 import { combined, upstream } from '@server/test-support/quark-uc-115-baidu-upstream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { StorageConfig } from '../../ports'
 import { DriveError } from './client'
 import { drive115 } from './drive115'
-import { upload115 } from './drive115-upload'
+import { drive115StorageGateway, upload115 } from './drive115-upload'
 import { DriveProofRequired } from './upload'
 
 const id = '1934779007199254751'
@@ -43,6 +44,44 @@ const parts = [
 describe('115', () => {
   afterEach(() => vi.useRealTimers())
 
+  it('[spec: cloud-drives/uploads] checks the OSS callback id against the listed file even when size and SHA1 match', async () => {
+    const config: StorageConfig = {
+      kind: '115',
+      endpoint: '',
+      bucket: 'disk',
+      region: 'auto',
+      prefix: '',
+      options: { forcePathStyle: true },
+      credentials: { driveSession: combined },
+      uploadState: {
+        storageId: 'disk',
+        seal: async (value) => JSON.stringify(value),
+        open: async (value) => JSON.parse(value),
+      },
+    }
+    const gateway = drive115StorageGateway
+    const request = { ...input, objectKey: input.name, fileName: input.name, digests: hashes }
+    for (const [reply, conflict] of [
+      [ok({ file_id: '42' }), true],
+      [ok({ file_id: '99' }), false],
+      [{ state: true }, false],
+    ] as const) {
+      const { context } = upstream(combined, { ...ok([]), count: 0 }, miss, ok(access), initiated(), reply, {
+        ...ok([{ fid: '99', fn: input.name, fc: 1, fs: input.totalBytes, pc: 'pc', sha1: hashes.sha1 }]),
+        count: 1,
+      })
+      vi.stubGlobal('fetch', context.fetch)
+      try {
+        const created = await gateway.createMultipartUpload(config, request)
+        const completed = gateway.completeMultipartUpload(config, { ...request, ...created, parts })
+        if (conflict) await expect(completed).rejects.toMatchObject({ reason: 'conflict' })
+        else await expect(completed).resolves.toEqual({ etag: hashes.sha1 })
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  })
+
   it('[spec: cloud-drives/providers] uses the Open API for pages, folders, renames and playback with the matching pick code', async () => {
     const playback = 'https://dl.115cdn.net/files/dl302?token=signed'
     const { context, calls } = upstream(
@@ -69,7 +108,10 @@ describe('115', () => {
     const first = await client.list('0', null)
     expect(first).toEqual({ items: [{ id: '7', name: 'Films', sizeBytes: 0, folder: true, revision: '9' }], next: '2' })
     const second = await client.list('0', first.next)
-    expect(second).toEqual({ items: [{ ...file, revision: 'abcdef' }], next: null })
+    expect(second).toEqual({
+      items: [{ ...file, revision: 'abcdef', digest: { algorithm: 'sha1', value: 'abcdef' } }],
+      next: null,
+    })
     expect(await client.createFolder('7', 'New')).toBe('123')
     await client.rename(second.items[0], 'Renamed.mkv')
     const request = await client.download(second.items[0])
@@ -150,9 +192,17 @@ describe('115', () => {
     )
     const share = await drive115(context).openShare(shareInfo)
     const folder = (await share.list(share.rootId, null)).items[0]
+    expect(folder).not.toHaveProperty('digest')
     expect(folder).toMatchObject({ id: '8', folder: true, name: 'Movies', sizeBytes: 0 })
     const page = await share.list(folder.id, null)
-    expect(page.items[0]).toMatchObject({ id, name: 'Film.mkv', sizeBytes: 21, folder: false, revision: 'hash' })
+    expect(page.items[0]).toMatchObject({
+      id,
+      name: 'Film.mkv',
+      sizeBytes: 21,
+      folder: false,
+      revision: 'hash',
+      digest: { algorithm: 'sha1', value: 'hash' },
+    })
     expect(page.next).toBe('3')
     expect((await share.list(folder.id, page.next)).next).toBeNull()
     await expect(share.save('8', [], '9')).rejects.toMatchObject({ reason: 'share' })
@@ -269,8 +319,13 @@ describe('115', () => {
   })
 
   it('[spec: cloud-drives/instant] uppercases the full and prefix SHA1 and reuses an immediate hit', async () => {
-    const { context, calls } = upstream('private-access-token', hit)
-    expect(await upload115(context).start(input)).toEqual({ instant: true, state: null, resultEtag: hashes.sha1 })
+    const { context, calls } = upstream('private-access-token', ok({ status: 2, file_id: id }))
+    expect(await upload115(context).start(input)).toEqual({
+      instant: true,
+      state: null,
+      resultEtag: hashes.sha1,
+      fileId: id,
+    })
     expect(calls).toHaveLength(1)
     expect(calls[0].url.href).toBe('https://proapi.115.com/open/upload/init')
     expect(calls[0].headers.get('authorization')).toBe('Bearer private-access-token')
@@ -380,7 +435,7 @@ describe('115', () => {
     await expect(uploader.complete(state, parts.slice(1))).rejects.toMatchObject({ reason: 'invalid' })
     await expect(uploader.complete(state, parts.slice(0, 1))).rejects.toMatchObject({ reason: 'invalid' })
     expect(calls).toHaveLength(3)
-    await expect(uploader.complete(state, parts)).resolves.toBe(hashes.sha1)
+    await expect(uploader.complete(state, parts)).resolves.toEqual({ resultEtag: hashes.sha1, fileId: '42' })
     expect(calls[3].url.href).toBe('https://fhnfile.oss-cn-shenzhen.aliyuncs.com/files/abc?uploadId=upload-1')
     expect(calls[3].headers.get('x-oss-callback')).toBe(Buffer.from(callback.callback).toString('base64'))
     expect(calls[3].headers.get('x-oss-callback-var')).toBe(Buffer.from(callback.callback_var).toString('base64'))

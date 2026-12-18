@@ -24,7 +24,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function assigned(kind: 'baidu' | '115' | 'quark') {
+async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan') {
   const { cookie, userId } = await createAuthedUser('node-drive', 'admin')
   const source = await post(cookie, 'media-sources', {
     description: 'TMDB',
@@ -197,7 +197,7 @@ async function expectFiled(cookie: string, storageId: string) {
   })
 }
 
-function baidu(instant = false) {
+function baidu(instant = false, substitute = false) {
   const entries = new Map<
     string,
     { path: string; fs_id: number; server_filename: string; size: number; isdir: number }
@@ -237,7 +237,9 @@ function baidu(instant = false) {
     if (method === 'list') {
       const parent = url.searchParams.get('dir')
       return reply({
-        list: [...entries.values()].filter((i) => (i.path.slice(0, i.path.lastIndexOf('/')) || '/') === parent),
+        list: [...entries.values()]
+          .filter((i) => (i.path.slice(0, i.path.lastIndexOf('/')) || '/') === parent)
+          .map((i) => (substitute && !i.isdir ? { ...i, fs_id: 99 } : i)),
       })
     }
     if (method === 'filemetas')
@@ -260,7 +262,7 @@ function baidu(instant = false) {
       expect(form.get('slice-md5')).toBe(md5)
       if (instant) {
         entries.set(path, entry)
-        return reply({ return_type: 2 })
+        return reply({ return_type: 2, info: entry })
       }
       return reply({ return_type: 1, uploadid: 'session', block_list: [size > blockSize ? 1 : 0] })
     }
@@ -556,4 +558,71 @@ it('[spec: cloud-drives/accounts] approves and refreshes a Baidu device without 
   const health = await apiFetch(`/api/storages/${id}/health`, { cookie })
   expect(await health.json()).toMatchObject({ status: 'online' })
   expect(seen).toEqual(['device_token', 'refresh_token'])
+})
+
+async function expectUnfiled(cookie: string, root: string) {
+  const index = await apiFetch('/api/media-files?tmdbId=550&mediaType=movie', { cookie })
+  expect(await index.json()).toMatchObject({ items: [] })
+  expect(await (await apiFetch(root, { cookie })).json()).not.toMatchObject({ status: 'completed' })
+}
+
+it.each([
+  true,
+  false,
+])('[spec: cloud-drives/node] refuses a same-sized replacement after Baidu confirms a different file (instant %s)', async (instant) => {
+  const { manifest, cookie, root, auth } = await assigned('baidu')
+  baidu(instant, true)
+  let response = await manifest(proof)
+  if (!instant) {
+    const session = await readSession(response)
+    const grant = session.parts![0]
+    const part = await apiFetch(new URL(grant.url).pathname, {
+      method: 'PUT',
+      headers: { ...grant.headers, 'Content-Length': String(bytes.length) },
+      body: bytes,
+    })
+    expect(part.status).toBe(204)
+    response = await apiFetch(`${root}/uploads/${session.id}/completion`, {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ parts: [{ partNumber: 1, etag: part.headers.get('etag') }] }),
+    })
+  }
+  expect(response.status, await response.clone().text()).toBe(502)
+  await expectUnfiled(cookie, root)
+})
+
+it.each([
+  [99, md5],
+  [42, digest('wrong bytes!')],
+  [42, md5],
+] as const)('[spec: cloud-drives/node] reconciles the 123 Pan reuse receipt and MD5 against the listed file (%s, %s)', async (fileId, etag) => {
+  const { manifest, cookie, root } = await assigned('123pan')
+  const { folders, name } = tree()
+  let created = false
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(new Request(input, init).url)
+    if (url.hostname === 'api.themoviedb.org') return metadata(url)
+    if (url.pathname.endsWith('/file/upload_request')) {
+      created = true
+      return Response.json({ code: 0, data: { Reuse: true, FileId: 42 } })
+    }
+    expect(url.pathname).toContain('/file/list/new')
+    const parent = Number(url.searchParams.get('parentFileId'))
+    const InfoList =
+      parent < folders.length
+        ? [{ Type: 1, FileName: folders[parent], FileId: parent + 1 }]
+        : created
+          ? [{ Type: 0, FileName: name, Size: bytes.length, FileId: fileId, Etag: etag }]
+          : []
+    return Response.json({ code: 0, data: { InfoList, Next: -1 } })
+  })
+  const response = await manifest({ md5 })
+  expect(created).toBe(true)
+  if (fileId === 42 && etag === md5) {
+    expect(await readSession(response)).toMatchObject({ status: 'completed', resultEtag: md5, parts: [] })
+  } else {
+    expect(response.status, await response.clone().text()).toBe(502)
+    await expectUnfiled(cookie, root)
+  }
 })

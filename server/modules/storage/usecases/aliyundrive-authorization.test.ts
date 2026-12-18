@@ -77,6 +77,7 @@ async function storageWith(oauth: AliyunDriveOAuth) {
   } as StorageRecord
   const saveCredentials = vi.fn(async (_id: string, credentialsEncrypted: string) => {
     record.credentialsEncrypted = credentialsEncrypted
+    return true
   })
   const deps = {
     aliyunDriveOAuth: oauth,
@@ -160,8 +161,8 @@ describe('Aliyun Drive authorization', () => {
 
   it('saves the next refresh token each time it renews access', async () => {
     const { oauth } = fakeOAuth()
-    const { deps, record, credentials, saveCredentials } = await storageWith(oauth)
-    const session = createAliyunDriveSession(deps, SECRET, record.id, credentials)
+    const { deps, record, saveCredentials } = await storageWith(oauth)
+    const session = createAliyunDriveSession(deps, SECRET, record.id, record.credentialsEncrypted)
 
     await expect(session.accessToken()).resolves.toBe('access-2')
     await expect(session.accessToken()).resolves.toBe('access-2')
@@ -183,8 +184,8 @@ describe('Aliyun Drive authorization', () => {
 
   it('lends the access token for a while ahead, renewing it first when it would run out sooner', async () => {
     const { oauth } = fakeOAuth()
-    const { deps, record, credentials } = await storageWith(oauth)
-    const session = createAliyunDriveSession(deps, SECRET, `${record.id}-lease`, credentials)
+    const { deps, record } = await storageWith(oauth)
+    const session = createAliyunDriveSession(deps, SECRET, `${record.id}-lease`, record.credentialsEncrypted)
 
     const first = await session.lease!(60 * 60 * 1000)
     expect(first.accessToken).toBe('access-2')
@@ -198,9 +199,9 @@ describe('Aliyun Drive authorization', () => {
 
   it('asks for a new authorization once Aliyun Drive refuses the refresh token', async () => {
     const { oauth, revokeAll } = fakeOAuth()
-    const { deps, record, credentials, saveCredentials } = await storageWith(oauth)
+    const { deps, record, saveCredentials } = await storageWith(oauth)
     revokeAll()
-    const session = createAliyunDriveSession(deps, SECRET, `${record.id}-revoked`, credentials)
+    const session = createAliyunDriveSession(deps, SECRET, `${record.id}-revoked`, record.credentialsEncrypted)
     await expect(session.accessToken()).rejects.toThrow('authorize the storage again')
     expect(saveCredentials).not.toHaveBeenCalled()
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -214,7 +215,7 @@ describe('Aliyun Drive authorization', () => {
     const { oauth } = fakeOAuth()
     const { deps, record } = await storageWith(oauth)
     record.credentialsEncrypted = await encryptConnectorPayload(SECRET, { refreshToken: 'refresh-1' })
-    const session = createAliyunDriveSession(deps, SECRET, `${record.id}-bare`, { refreshToken: 'refresh-1' })
+    const session = createAliyunDriveSession(deps, SECRET, `${record.id}-bare`, record.credentialsEncrypted)
     await expect(session.accessToken()).rejects.toThrow('not authorized')
   })
 })
@@ -283,11 +284,12 @@ describe('Aliyun Drive scanned through an online API', () => {
         listEnabled: async () => [record],
         saveCredentials: async (_id: string, sealed: string) => {
           record.credentialsEncrypted = sealed
+          return true
         },
       } as unknown as Deps['storagesRepo'],
     }
 
-    const session = createAliyunDriveSession(deps, SECRET, record.id, credentials)
+    const session = createAliyunDriveSession(deps, SECRET, record.id, record.credentialsEncrypted)
     await expect(session.accessToken()).resolves.toEqual(expect.any(String))
     expect(fake.spentRefreshTokens).toEqual([credentials.refreshToken])
     const saved = (await decryptConnectorPayload(SECRET, record.credentialsEncrypted)) as { refreshToken: string }

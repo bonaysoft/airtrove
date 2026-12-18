@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { type DriveContext, DriveError, type DriveFactory } from './client'
+import { createDriveStorageGateway } from './gateway'
 import {
   bytes,
   checkComplete,
@@ -16,6 +17,7 @@ import {
   trustedUrl,
   waitForConfirmation,
 } from './guangya-mobile-pan123-tianyi'
+import { openDriveShare } from './share'
 import type { UploadFactory } from './upload'
 
 const personal = 'https://personal-kd-njs.yun.139.com/hcy/file/'
@@ -364,7 +366,8 @@ export const mobileUpload: UploadFactory = (context) => {
       })
       const file = read(createResult, result)
       ensureName(file, name)
-      if (file.exist || file.rapidUpload) return { state: null, instant: true, resultEtag: contentHash }
+      if (file.exist || file.rapidUpload)
+        return { state: null, instant: true, resultEtag: contentHash, fileId: file.fileId }
       const { uploadId } = read(z.object({ uploadId: nonempty }), result)
       return { state: { fileId: file.fileId, uploadId, contentHash, total, size }, partSizeBytes: size }
     },
@@ -404,7 +407,15 @@ export const mobileUpload: UploadFactory = (context) => {
       const { fileId, uploadId, total, size, contentHash } = read(session, state)
       checkComplete(Math.ceil(total / size), parts)
       await post('complete', { fileId, uploadId, contentHash, contentHashAlgorithm: 'SHA256' })
-      return contentHash
+      return { resultEtag: contentHash, fileId }
     },
   }
 }
+
+export const mobileStorageGateway = createDriveStorageGateway({
+  client: mobileDrive,
+  uploader: mobileUpload,
+  openShare: openDriveShare(mobileDrive),
+  digests: { algorithms: ['sha256'] },
+  uploadMode: 'sequential',
+})

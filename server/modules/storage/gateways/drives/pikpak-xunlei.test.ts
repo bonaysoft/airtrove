@@ -34,7 +34,14 @@ const film = {
   size: '5412345678',
   hash: 'revision-1',
 }
-const entry = { id: film.id, name: film.name, folder: false, sizeBytes: 5412345678, revision: 'revision-1' }
+const entry = {
+  id: film.id,
+  name: film.name,
+  folder: false,
+  sizeBytes: 5412345678,
+  revision: 'revision-1',
+  digest: { algorithm: 'gcid' as const, value: film.hash },
+}
 const share = { share_status: 'OK', share_id: 'link', files: [film] }
 const finished = 'PHASE_TYPE_COMPLETE'
 const running = 'PHASE_TYPE_RUNNING'
@@ -180,7 +187,7 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
     const { items } = await link.list(root.items[0].id, null)
     expect(items[0]).toEqual(entry)
     expect(items[2].sizeBytes).toBe(21)
-    await timed(() => link.save('A', [items[0], items[2]], 'library'), 1500)
+    await timed(async () => link.save('A', [items[0], items[2]], 'library'), 1500)
     expect(calls.map((c) => [c.method, c.url.origin + c.url.pathname])).toEqual([
       ['GET', `${origin}/share`],
       ['GET', `${origin}/share/detail`],
@@ -242,7 +249,7 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
       { id: 'saved', phase: finished },
     )
     const link = await drive(context).openShare({ code: 'link' })
-    await timed(() => link.save(link.rootId, [entry], 'library'), 0)
+    await timed(async () => link.save(link.rootId, [entry], 'library'), 0)
     expect(calls.map((c) => c.url.pathname)).toEqual([
       '/drive/v1/share',
       '/drive/v1/share/restore',
@@ -379,7 +386,7 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
     const { context, calls } = requests(credential, { file: saved, upload_type: 'UPLOAD_TYPE_UNKNOWN' })
     const writer = upload(context)
     const hit = await writer.start(input)
-    expect(hit).toEqual({ state: null, instant: true, resultEtag: hash })
+    expect(hit).toEqual({ state: null, instant: true, resultEtag: hash, fileId: saved.id })
     await writer.abort!(hit.state)
     expect(calls).toHaveLength(1)
     expect(calls[0].url.href).toBe(`${origin}/files`)
@@ -534,7 +541,7 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
         ]),
       500,
     )
-    expect(result).toBe('"result"')
+    expect(result).toEqual({ fileId: saved.id, resultEtag: '"result"' })
     expect(calls.map((call) => [call.method, call.url.href])).toEqual([
       ['POST', `${origin}/files`],
       ['POST', `${target}?uploads`],

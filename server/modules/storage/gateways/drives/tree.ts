@@ -2,10 +2,10 @@ import type { StorageConfig } from '../../ports'
 import { DriveProofRequired } from '../../ports'
 import { joinPath, trimPath } from '../folder-walk'
 import {
-  type DriveClient,
   type DriveContext,
   type DriveEntry,
   DriveError,
+  type DriveFiles,
   type DrivePage,
   type DriveTree,
 } from './client'
@@ -83,9 +83,9 @@ export function named(items: DriveEntry[], name: string) {
   return matches.at(0)
 }
 
-export function folderId(drive: DriveClient, path: string, create: true): Promise<string>
-export function folderId(drive: DriveClient, path: string, create?: boolean): Promise<string | null>
-export async function folderId(drive: DriveClient, path: string, create = false): Promise<string | null> {
+export function folderId(drive: DriveFiles, path: string, create: true): Promise<string>
+export function folderId(drive: DriveFiles, path: string, create?: boolean): Promise<string | null>
+export async function folderId(drive: DriveFiles, path: string, create = false): Promise<string | null> {
   let parent = drive.rootId
   if (!path) return parent
   for (const step of path.split('/').map(fileName)) {
@@ -109,7 +109,7 @@ export async function folderId(drive: DriveClient, path: string, create = false)
   return parent
 }
 
-export async function findFile(drive: DriveClient, key: string) {
+export async function findFile(drive: DriveFiles, key: string) {
   const { name, parent } = splitKey(key)
   const id = await folderId(drive, parent)
   if (id === null) return null
@@ -117,14 +117,14 @@ export async function findFile(drive: DriveClient, key: string) {
   return match && !match.folder ? match : null
 }
 
-export async function listedFile(drive: DriveClient, parentId: string, name: string, size: number) {
+export async function listedFile(drive: DriveFiles, parentId: string, name: string, size: number) {
   const file = named(await entries(drive, parentId), name)
   if (!file) throw new DriveError('pending')
   if (file.folder || file.sizeBytes !== size) throw new DriveError('conflict')
   return file
 }
 
-export async function listFolderPage(drive: DriveClient, folder: { id: string; path: string }, cursor: string | null) {
+export async function listFolderPage(drive: DriveFiles, folder: { id: string; path: string }, cursor: string | null) {
   const { items, next } = checkPage(await drive.list(folder.id, cursor))
   return {
     files: items

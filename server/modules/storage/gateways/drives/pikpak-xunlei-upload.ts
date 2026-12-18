@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { DriveError } from './client'
+import { createDriveStorageGateway } from './gateway'
 import { abortOss, completeOss, ossGrants, startOss } from './oss'
 import {
   confirmDriveV1,
@@ -8,7 +9,10 @@ import {
   driveV1Entry,
   driveV1Parent,
   driveV1Size,
+  pikpakDrive,
+  xunleiDrive,
 } from './pikpak-xunlei'
+import { openDriveShare } from './share'
 import type { UploadFactory } from './upload'
 
 const field = z.string().regex(/\S/u)
@@ -121,7 +125,7 @@ function upload(provider: DriveV1Provider): UploadFactory {
         })
         if (verify(response.file, target)) {
           if (response.resumable) throw new DriveError('invalid')
-          return { state: null, instant: true, resultEtag: hash }
+          return { state: null, instant: true, resultEtag: hash, fileId: response.file.id }
         }
         if (response.upload_type !== 'UPLOAD_TYPE_RESUMABLE' || !response.resumable) throw new DriveError('invalid')
         const params = response.resumable.params
@@ -154,13 +158,13 @@ function upload(provider: DriveV1Provider): UploadFactory {
       async complete(value, parts) {
         const ref = read(value)
         if (parts.length !== ref.partCount) throw new DriveError('invalid')
-        const etag = await control(() => completeOss(context.fetch, ref.oss, parts))
+        const receipt = await control(() => completeOss(context.fetch, ref.oss, parts))
         await confirmDriveV1(async () => {
           const item = await api(`files/${encodeURIComponent(ref.fileId)}`, file)
           if (item.id !== ref.fileId) throw new DriveError('invalid')
           return verify(item, ref)
         })
-        return etag
+        return { ...receipt, fileId: ref.fileId }
       },
       async abort(value) {
         if (value !== null) await control(() => abortOss(context.fetch, read(value).oss))
@@ -171,3 +175,17 @@ function upload(provider: DriveV1Provider): UploadFactory {
 
 export const pikpakUpload = upload('pikpak')
 export const xunleiUpload = upload('xunlei')
+
+export const pikpakStorageGateway = createDriveStorageGateway({
+  client: pikpakDrive,
+  uploader: pikpakUpload,
+  openShare: openDriveShare(pikpakDrive),
+  digests: { algorithms: ['gcid'] },
+})
+
+export const xunleiStorageGateway = createDriveStorageGateway({
+  client: xunleiDrive,
+  uploader: xunleiUpload,
+  openShare: openDriveShare(xunleiDrive),
+  digests: { algorithms: ['gcid'] },
+})
