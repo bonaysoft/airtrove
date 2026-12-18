@@ -2,6 +2,7 @@ import type { FailureStreaks } from '@server/kernel/health'
 import type { Leases, SiteSettings } from '@server/modules/platform'
 import type { HealthStatus } from '@shared/types/common'
 import type {
+  DeviceDriveKind,
   DownloadUploadPartGrant,
   StorageCredentialsInput,
   StorageDirectories,
@@ -24,6 +25,11 @@ export interface StorageConfig {
   credentials: StorageCredentialsInput
   options: StorageOptions
   session?: StorageSession
+  uploadState?: {
+    storageId: string
+    seal(value: unknown): Promise<string>
+    open(sealed: string): Promise<unknown>
+  }
 }
 
 export interface StorageSession {
@@ -37,7 +43,9 @@ export interface ZpanOAuthClient {
   clientSecret: string
 }
 
-export interface ZpanTokens {
+export type ZpanTokens = StorageOAuthTokens
+
+interface StorageOAuthTokens {
   accessToken: string
   refreshToken: string
   expiresAt: number
@@ -243,7 +251,36 @@ export interface StoragesRepo extends FailureStreaks {
   saveCredentials(id: string, credentialsEncrypted: string): Promise<void>
 }
 
+export interface DriveHashes {
+  md5?: string
+  sha1?: string
+  sha256?: string
+  gcid?: string
+  cid?: string
+  prefixSha1?: string
+  prefixMd5?: string
+  partMd5?: string[]
+  partSizeBytes?: number
+  proof?: { key: string; sha1: string }
+}
+
+export class DriveProofRequired extends Error {
+  constructor(
+    readonly key: string,
+    readonly start: number,
+    readonly end: number,
+  ) {
+    super('The drive requires an additional file proof.')
+  }
+}
+
+export interface DigestRequest {
+  algorithms: readonly Exclude<keyof DriveHashes, 'proof' | 'partSizeBytes'>[]
+  partSizeBytes?: number
+}
+
 export interface CreateMultipartUploadInput {
+  digests?: DriveHashes
   objectKey: string
   fileName: string
   totalBytes: number
@@ -257,6 +294,7 @@ export interface CreateMultipartUploadResult {
   partSizeBytes?: number
   partCount?: number
   initialParts?: DownloadUploadPartGrant[]
+  uploadedParts?: Array<{ partNumber: number; etag: string }>
   instant?: boolean
   resultEtag?: string | null
   expiresAt?: number
@@ -271,8 +309,39 @@ export interface PresignUploadPartInput {
   expiresInSeconds: number
 }
 
+export interface ShareFile {
+  id: string
+  path: string
+  sizeBytes: number
+  revision?: string
+}
+
+export type CopyProgress = { phase: 'saving' } | { phase: 'saved' | 'verified'; id: string }
+
+export interface OpenShare {
+  files: ShareFile[]
+  copy(
+    source: ShareFile,
+    targetKey: string,
+    previous: CopyProgress | undefined,
+    checkpoint: (next: CopyProgress) => Promise<void>,
+  ): Promise<void>
+}
+
 export interface StorageGateway {
+  openShare?(config: StorageConfig, input: { url: string; passcode?: string }): Promise<OpenShare>
   readonly uploadMode?: 'content_range' | 'sequential'
+  readonly digests?: DigestRequest
+  readonly relayPart?: (
+    config: StorageConfig,
+    input: {
+      objectKey: string
+      providerUploadId: string
+      partNumber: number
+      size: number
+      body: ReadableStream<Uint8Array>
+    },
+  ) => Promise<string>
   rapidUploadSeed?(accessToken: string): string
   probe(config: StorageConfig): Promise<void>
   createMultipartUpload(config: StorageConfig, input: CreateMultipartUploadInput): Promise<CreateMultipartUploadResult>
@@ -352,7 +421,31 @@ export interface StoredFilePage {
   foldersVisited?: number
 }
 
+export interface DriveDeviceClient {
+  kind: DeviceDriveKind
+  clientId: string
+  clientSecret?: string
+}
+
+export interface DriveDeviceCode {
+  deviceCode: string
+  challenge?: { verifier: string; time: number; sign: string }
+}
+export interface DriveDeviceAuth {
+  start(client: DriveDeviceClient): Promise<{
+    state: DriveDeviceCode
+    qrText?: string
+    userCode?: string
+    verificationUrl?: string
+    interval: number
+    expiresIn: number
+  }>
+  check(client: DriveDeviceClient, state: DriveDeviceCode): Promise<'waiting' | 'scanned' | StorageOAuthTokens>
+  refresh(client: DriveDeviceClient, refreshToken: string): Promise<StorageOAuthTokens>
+}
+
 export interface StorageDeps {
+  driveDeviceAuth?: DriveDeviceAuth
   storagesRepo?: StoragesRepo
   storageGateways?: Partial<Record<StorageKind, StorageGateway>>
   storedFileAccessCache?: StoredFileAccessCache
@@ -366,6 +459,7 @@ export interface StorageDeps {
 }
 
 export interface Storage {
+  driveDeviceAuth: DriveDeviceAuth
   storagesRepo: StoragesRepo
   storageGateways: Partial<Record<StorageKind, StorageGateway>>
   storedFileProxy: StoredFileProxy

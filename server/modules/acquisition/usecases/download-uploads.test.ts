@@ -3,7 +3,7 @@ import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { createMemorySiteSettings } from '@server/modules/platform'
 import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
 import type { DomainEvent } from '@server/modules/platform/ports'
-import type { StorageRecord } from '@server/modules/storage'
+import { DriveProofRequired, type StorageGateway, type StorageRecord } from '@server/modules/storage'
 import { testMediaKinds } from '@server/test-support/media-kinds'
 import { describe, expect, it, vi } from 'vitest'
 import type { DownloadRecord } from '../domain/download'
@@ -15,6 +15,7 @@ import {
   completeDownloadUpload,
   createDownloadUploadPartGrants,
   getDownloadUpload,
+  ManifestProofRequired,
   NoMatchingFilesError,
   openDownloadUploadChallenge,
   submitDownloadManifest,
@@ -216,7 +217,15 @@ async function createUploadDeps() {
   const setDownload = (patch: Partial<DownloadRecord>) => {
     download = { ...download, ...patch }
   }
-  return { deps, storageGateway, streamBuffer, getDownload: () => download, setDownload, completedRequestDownloads }
+  return {
+    deps,
+    storage,
+    storageGateway,
+    streamBuffer,
+    getDownload: () => download,
+    setDownload,
+    completedRequestDownloads,
+  }
 }
 
 describe('download upload usecases', () => {
@@ -242,6 +251,114 @@ describe('download upload usecases', () => {
     })
     return entry
   }
+
+  async function withDrive(kind: '115' | 'baidu', gateway: Partial<StorageGateway>) {
+    const { deps, storage, storageGateway, getDownload } = await createUploadDeps()
+    storage.kind = kind
+    storage.credentialsEncrypted = await encryptConnectorPayload(SECRET, { driveSession: 'sealed-drive' })
+    const drive = Object.assign(storageGateway, { uploadMode: 'sequential' }, gateway)
+    deps.storageGateways = { [kind]: drive }
+    const scope = { ...claims, resourceUrl: 'https://app.test/api' }
+    const submit = (digests?: Parameters<typeof submitDownloadManifest>[3]['files'][number]['digests']) =>
+      submitDownloadManifest(deps, SECRET, scope, {
+        downloadId: claims.downloadId,
+        files: [{ ...movie, digests }],
+        partSizeBytes: 50,
+        uploadModes: ['sequential', 'resume_parts'],
+      })
+    return { deps, submit, scope, getDownload, storageGateway }
+  }
+
+  it('[spec: cloud-drives/instant] forwards the exact evidence and bounds a 115 proof to this film', async () => {
+    const challenge = new DriveProofRequired('range', 0, 99)
+    const hit = { instant: true, providerUploadId: 'rapid', resultEtag: 'proof' }
+    const create = vi.fn().mockRejectedValueOnce(challenge).mockResolvedValueOnce(hit)
+    const { deps, scope, submit, getDownload, storageGateway } = await withDrive('115', {
+      digests: { algorithms: ['sha1', 'prefixSha1'] },
+      createMultipartUpload: create,
+    })
+    const hashes = { sha1: '1'.repeat(40), prefixSha1: '2'.repeat(40) }
+    expect(await openDownloadUploadChallenge(deps, SECRET, scope, claims.downloadId)).toEqual({
+      algorithms: ['sha1', 'prefixSha1'],
+    })
+    await expect(submit()).rejects.toThrow('requires file digests')
+    await expect(submit(hashes)).rejects.toMatchObject({
+      message: 'The drive requires an additional proof for this file.',
+      proof: { path: movie.path, key: 'range', start: 0, end: 99 },
+    })
+    expect(create).toHaveBeenCalledTimes(1)
+    const proof = { ...hashes, proof: { key: 'range', sha1: 'a'.repeat(40) } }
+    const [result] = await submit(proof)
+    expect(create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: '115' }),
+      expect.objectContaining({ digests: proof, totalBytes: 100, objectKey: plannedKey }),
+    )
+    expect(result.upload).toMatchObject({ status: 'completed', resultEtag: 'proof', parts: [] })
+    expect(storageGateway.presignUploadPart).not.toHaveBeenCalled()
+    expect(getDownload().status).toBe('completed')
+  })
+
+  it('[spec: cloud-drives/instant] refuses repeated, unrelated and out-of-bounds proof requests', async () => {
+    const hashes = { sha1: 'a'.repeat(40) }
+    for (const [kind, start, end, proof] of [
+      ['115', -1, 2, false],
+      ['115', 3, 2, false],
+      ['115', 0, 100, false],
+      ['115', 1, 2, true],
+      ['baidu', 1, 2, false],
+    ] as const) {
+      const refusal = new DriveProofRequired('bad', start, end)
+      const { submit } = await withDrive(kind, {
+        digests: { algorithms: ['sha1'] },
+        createMultipartUpload: async () => {
+          throw refusal
+        },
+      })
+      await expect(submit({ ...hashes, ...(proof ? { proof: { key: 'key', ...hashes } } : {}) })).rejects.toBe(refusal)
+    }
+    const { submit } = await withDrive('115', {
+      digests: { algorithms: ['sha1'] },
+      createMultipartUpload: async () => {
+        throw new DriveProofRequired('single', 0, 0)
+      },
+    })
+    await expect(submit(hashes)).rejects.toBeInstanceOf(ManifestProofRequired)
+  })
+
+  it('[spec: cloud-drives/uploads] resumes Baidu from confirmed parts and rejects a manifest for other bytes at the same path', async () => {
+    const held = [{ partNumber: 1, etag: '"first"' }]
+    const create = vi.fn(async () => ({ providerUploadId: 'opaque', uploadedParts: held }))
+    const { deps, scope, submit, storageGateway } = await withDrive('baidu', {
+      digests: { algorithms: ['md5', 'partMd5'] },
+      createMultipartUpload: create,
+      relayPart: vi.fn(),
+    })
+    const hashes = { md5: 'a'.repeat(32), partMd5: ['1'.repeat(32), '2'.repeat(32)] }
+    const [{ upload }] = await submit(hashes)
+    expect(upload).toMatchObject({
+      status: 'open',
+      uploadMode: 'sequential',
+      uploadedParts: held,
+      parts: [
+        {
+          partNumber: 2,
+          url: `${scope.resourceUrl}/downloads/download-1/uploads/${upload.id}/parts/2`,
+          headers: { Authorization: expect.stringMatching(/^Bearer part_v1\./u) },
+        },
+      ],
+    })
+    expect(storageGateway.presignUploadPart).not.toHaveBeenCalled()
+    const [again] = await submit(hashes)
+    expect(again.upload.id).toBe(upload.id)
+    expect(again.upload.uploadedParts).toEqual(held)
+    expect(create).toHaveBeenCalledTimes(1)
+    await expect(submit({ ...hashes, md5: 'b'.repeat(32) })).rejects.toBeInstanceOf(IdempotencyConflictError)
+    await expect(submit({ ...hashes, partMd5: [hashes.md5] })).rejects.toBeInstanceOf(IdempotencyConflictError)
+    await expect(completeDownloadUpload(deps, SECRET, scope, claims.downloadId, upload.id, held)).rejects.toThrow(
+      'not received',
+    )
+    expect(storageGateway.completeMultipartUpload).not.toHaveBeenCalled()
+  })
 
   it('enforces upload token scope and completes multipart upload lifecycle', async () => {
     const { deps, getDownload, completedRequestDownloads } = await createUploadDeps()

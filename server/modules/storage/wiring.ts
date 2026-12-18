@@ -1,5 +1,6 @@
 import type { createDb } from '@server/db/client'
 import type { SecretSealer } from '@server/modules/platform'
+import { createDriveDeviceAuth } from './gateways/drives/device-auth'
 import { storageGateways } from './gateways/storages'
 import { createStoredFileAccessCache } from './gateways/stored-file-access-cache'
 import { storedFileProxy } from './gateways/stored-file-proxy'
@@ -17,6 +18,7 @@ export { createStoragesRepo } from './repos/storages'
 export function createStorage(db: ReturnType<typeof createDb>, sealer: SecretSealer): Storage {
   return {
     storagesRepo: createStoragesRepo(db),
+    driveDeviceAuth: createDriveDeviceAuth(),
     storageGateways,
     storedFileProxy,
     storedFileAccessCache: createStoredFileAccessCache({

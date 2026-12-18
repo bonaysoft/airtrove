@@ -1,49 +1,16 @@
 import { env } from 'cloudflare:test'
-import { app } from '@server/app'
 import { createDeps } from '@server/composition'
-import { createDownload } from '@server/modules/acquisition'
-import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
+import { createDownload, issueTorrentResourceRef } from '@server/modules/acquisition'
 import { ALIYUNDRIVE_CLIENT, ALIYUNDRIVE_RELAY, createFakeAliyunDrive } from '@server/test-support/fake-aliyundrive'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockGoogleDrive, GOOGLE_CLIENT } from './google-drive-oauth'
 import { connectNode } from './node-session'
 import { createMockOneDrive, ONEDRIVE_CLIENT } from './onedrive-oauth'
 import { seedProLicense } from './pro-license'
-import { sessionCookie, sessionInsert } from './sessions'
+import { apiFetch, createAuthedUser, nextWsMessage, RESOURCE_REF_SECRET, testEnv, torrentRef } from './storage-node'
 import { authorizeZpanStorage, createMockZpanOAuth } from './zpan-oauth'
 
-const CREDENTIALS_SECRET = '0123456789abcdef0123456789abcdef'
-const RESOURCE_REF_SECRET = 'fedcba9876543210fedcba9876543210'
 const MOCK_S3_ORIGIN = 'https://s3.mock.test'
-
-function testEnv() {
-  return {
-    ...env,
-    connectorCredentialsSecret: CREDENTIALS_SECRET,
-    downloadResourceRefSecret: RESOURCE_REF_SECRET,
-  }
-}
-
-function apiFetch(path: string, init?: RequestInit & { cookie?: string }) {
-  const headers = new Headers(init?.headers)
-  if (init?.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
-  if (init?.cookie) headers.set('cookie', init.cookie)
-  return app.fetch(new Request(`https://app.test${path}`, { ...init, headers }), testEnv())
-}
-
-async function createAuthedUser(label: string, role: 'admin' | 'user') {
-  const userId = crypto.randomUUID()
-  const sessionToken = crypto.randomUUID()
-  await env.DB.batch([
-    env.DB.prepare(
-      `INSERT INTO users
-        (id, name, email, role, disabled, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 0, ?, ?)`,
-    ).bind(userId, `User ${label}`, `${label}@app.test`, role, Date.now(), Date.now()),
-    sessionInsert(env.DB, userId, sessionToken),
-  ])
-  return { userId, cookie: await sessionCookie(sessionToken) }
-}
 
 function installMockS3() {
   const multipartUploads = new Map<
@@ -134,20 +101,6 @@ function installMockS3() {
   return { storedObjects, probeCalls }
 }
 
-function nextWsMessage(ws: WebSocket, timeoutMs = 5_000): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Timed out waiting for WebSocket message')), timeoutMs)
-    ws.addEventListener(
-      'message',
-      (event) => {
-        clearTimeout(timer)
-        resolve(typeof event.data === 'string' ? event.data : new TextDecoder().decode(event.data as ArrayBuffer))
-      },
-      { once: true },
-    )
-  })
-}
-
 async function waitFor<T>(predicate: () => Promise<T | null>, timeoutMs = 5_000): Promise<T> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
@@ -161,32 +114,6 @@ async function waitFor<T>(predicate: () => Promise<T | null>, timeoutMs = 5_000)
 afterEach(() => {
   vi.unstubAllGlobals()
 })
-
-function torrentRef(userId: string) {
-  return issueTorrentResourceRef(RESOURCE_REF_SECRET, userId, 'tmdb:movie:550', {
-    id: 'indexer-item-shared',
-    downloadTarget: null,
-    title: 'Fight Club 1080p',
-    fileName: 'fight-club.mkv',
-    indexer: 'mock',
-    size: 12,
-    seeders: 10,
-    leechers: 1,
-    files: 1,
-    protocol: 'torrent',
-    publishDate: '2026-11-30T00:00:00.000Z',
-    downloadUrl: null,
-    magnetUrl: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
-    infoUrl: null,
-    infoHash: '0123456789abcdef0123456789abcdef01234567',
-    categories: ['Movies/HD'],
-    categoryIds: [2040],
-    indexerFlags: [],
-    imdbId: null,
-    tmdbId: 550,
-    tvdbId: null,
-  })
-}
 
 async function configureSharedAgent() {
   const admin = await createAuthedUser('shared-admin', 'admin')

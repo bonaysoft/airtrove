@@ -1,0 +1,110 @@
+import { createHash } from 'node:crypto'
+import { describe, expect, it, vi } from 'vitest'
+import { createDriveDeviceAuth } from './device-auth'
+
+const baidu = { kind: 'baidu' as const, clientId: 'app', clientSecret: 'secret' }
+const drive115 = { kind: '115' as const, clientId: 'app' }
+const tokens = { access_token: 'access', refresh_token: 'renew', expires_in: 7200 }
+const wrap = (data: unknown) => ({ state: 1, data })
+const device = {
+  device_code: 'device',
+  user_code: '123456',
+  verification_url: 'http://openapi.baidu.com/device',
+  expires_in: 300,
+}
+function setup(...values: unknown[]) {
+  const request = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => {
+    const value = values.shift()
+    return value instanceof Response ? value : Response.json(value)
+  })
+  const api = createDriveDeviceAuth(request)
+  return {
+    request,
+    api,
+    form: (index: number) => Object.fromEntries(request.mock.calls[index][1]?.body as URLSearchParams),
+  }
+}
+
+// [spec: cloud-drives/device]
+describe('drive app authorization', () => {
+  it('pairs a 115 device with a random verifier and exchanges only after approval', async () => {
+    const { api, request, form } = setup(
+      wrap({ uid: 'd', time: 12, qrcode: 'qr', sign: 'signed' }),
+      wrap({ status: 0 }),
+      wrap({ status: 1 }),
+      wrap({ status: 2 }),
+      wrap(tokens),
+      wrap({ ...tokens, refresh_token: undefined }),
+    )
+    const scan = await api.start(drive115)
+    expect(scan).toMatchObject({ qrText: 'qr', interval: 2, expiresIn: 180, state: { deviceCode: 'd' } })
+    const verifier = scan.state.challenge?.verifier ?? ''
+    expect(verifier).toHaveLength(64)
+    expect(form(0)).toEqual({
+      client_id: 'app',
+      code_challenge_method: 'sha256',
+      code_challenge: createHash('sha256').update(verifier).digest('base64'),
+    })
+    expect(request.mock.calls[0][0]).toBe('https://passportapi.115.com/open/authDeviceCode')
+    expect(await api.check(drive115, scan.state)).toBe('waiting')
+    expect(request.mock.calls[1][0]).toBe('https://qrcodeapi.115.com/get/status/?uid=d&time=12&sign=signed')
+    expect(await api.check(drive115, scan.state)).toBe('scanned')
+    const grant = await api.check(drive115, scan.state)
+    expect(grant).toMatchObject({ accessToken: 'access', refreshToken: 'renew' })
+    expect(form(4)).toEqual({ uid: 'd', code_verifier: verifier })
+    expect(request.mock.calls[4][0]).toBe('https://passportapi.115.com/open/deviceCodeToToken')
+    expect(await api.refresh(drive115, 'old')).toMatchObject({ refreshToken: 'old' })
+    expect(request.mock.calls[5][0]).toBe('https://passportapi.115.com/open/refreshToken')
+    expect(form(5)).toEqual({ refresh_token: 'old' })
+    for (const [, init] of request.mock.calls) expect(init?.redirect).toBe('manual')
+  })
+  it('uses the Baidu device grant, keeps credentials out of URLs and renews the access token', async () => {
+    const { api, request, form } = setup(
+      { ...device, interval: 8 },
+      Response.json({ error: 'authorization_pending' }, { status: 400 }),
+      tokens,
+      tokens,
+    )
+    const scan = await api.start(baidu)
+    expect(scan).toEqual({
+      verificationUrl: 'https://openapi.baidu.com/device',
+      userCode: '123456',
+      expiresIn: 300,
+      interval: 8,
+      state: { deviceCode: 'device' },
+    })
+    expect(request.mock.calls[0][0]).toBe('https://openapi.baidu.com/oauth/2.0/device/code')
+    expect(form(0)).toEqual({ client_id: 'app', response_type: 'device_code', scope: 'basic,netdisk' })
+    expect(await api.check(baidu, scan.state)).toBe('waiting')
+    expect(await api.check(baidu, scan.state)).toMatchObject({ accessToken: 'access', refreshToken: 'renew' })
+    expect(request.mock.calls[2][0]).toBe('https://openapi.baidu.com/oauth/2.0/token')
+    expect(form(2)).toEqual({ client_id: 'app', client_secret: 'secret', grant_type: 'device_token', code: 'device' })
+    const now = Date.now()
+    const result = await api.refresh(baidu, 'previous')
+    expect(result.expiresAt).toBeGreaterThanOrEqual(now + 7200000)
+    expect(result.expiresAt).toBeLessThanOrEqual(Date.now() + 7200000)
+    expect(form(3)).toEqual({
+      client_id: 'app',
+      client_secret: 'secret',
+      grant_type: 'refresh_token',
+      refresh_token: 'previous',
+    })
+  })
+  it('does not accept an arbitrary sign-in URL, a refused login or incomplete tokens', async () => {
+    const { api } = setup(
+      { ...device, verification_url: 'https://openapi.baidu.com.fake.test/device' },
+      wrap({ status: -1 }),
+      new Response(null, { status: 403 }),
+      { error: 'access_denied' },
+      { ...tokens, refresh_token: undefined },
+    )
+    const state = { deviceCode: 'd' }
+    await expect(api.start(baidu)).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(api.check(drive115, state)).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(
+      api.check(drive115, { ...state, challenge: { verifier: 'v', time: 2, sign: 's' } }),
+    ).rejects.toMatchObject({ reason: 'authorization' })
+    await expect(api.check({ ...baidu, clientSecret: '' }, state)).rejects.toMatchObject({ reason: 'authorization' })
+    for (let i = 0; i < 3; i++) await expect(api.check(baidu, state)).rejects.toMatchObject({ reason: 'authorization' })
+  })
+})

@@ -55,6 +55,25 @@ export function createDownloadUploadsRepo(db: Db): DownloadUploadsRepo {
       return rows.map(toRecord)
     },
 
+    async recordPart(upload, part) {
+      const rows = await db
+        .update(downloadUploads)
+        .set({
+          completedPartsJson: JSON.stringify([...upload.completedParts, part]),
+          updatedAt: Math.max(Date.now(), upload.updatedAt + 1),
+        })
+        .where(
+          and(
+            eq(downloadUploads.id, upload.id),
+            eq(downloadUploads.downloadId, upload.downloadId),
+            eq(downloadUploads.status, 'open'),
+            eq(downloadUploads.updatedAt, upload.updatedAt),
+            isNull(downloadUploads.deletedAt),
+          ),
+        )
+        .returning({ id: downloadUploads.id })
+      return rows.length === 1
+    },
     async complete(downloadId, uploadId, expectedUpdatedAt, input) {
       const updatedAt = Math.max(Date.now(), expectedUpdatedAt + 1)
       const rows = await db
@@ -113,7 +132,7 @@ export function createDownloadUploadsRepo(db: Db): DownloadUploadsRepo {
           resultEtag: input.resultEtag,
           expiresAt: input.expiresAt,
           completedAt: input.completedAt,
-          completedPartsJson: '[]',
+          completedPartsJson: JSON.stringify(input.completedParts),
           updatedAt,
         })
         .where(

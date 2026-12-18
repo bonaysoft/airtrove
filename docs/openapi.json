@@ -23835,6 +23835,184 @@
         }
       }
     },
+    "/storages/drive-authorizations": {
+      "post": {
+        "operationId": "createDriveAuthorization",
+        "summary": "Start device authorization with 115 or Baidu",
+        "tags": [
+          "configuration"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "x-local-role": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveAuthorizationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveAuthorization"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/storages/drive-authorization-checks": {
+      "post": {
+        "operationId": "createDriveAuthorizationCheck",
+        "summary": "Check whether the drive approved the sign-in",
+        "tags": [
+          "configuration"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "x-local-role": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveAuthorizationCheckInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveAuthorizationCheck"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/storages/aliyundrive/scans": {
       "post": {
         "operationId": "createAliyunDriveScan",
@@ -26144,7 +26322,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "no-matching-files: no file of the download was archived; leftOutFiles says why for each",
+            "description": "No files matched the work, or the drive requires an additional proof before it can accept the manifest.",
             "headers": {
               "Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -26156,7 +26334,14 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoMatchingFilesProblem"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NoMatchingFilesProblem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UploadProofProblem"
+                    }
+                  ]
                 }
               }
             }
@@ -26186,7 +26371,7 @@
       "post": {
         "operationId": "createDownloadUploadChallenge",
         "summary": "Open a challenge that lets the node prove it holds the content of its files",
-        "description": "Before reporting its files, the node asks for a challenge. When the storage can store a file it already holds by its content, the node answers in the manifest with each file's SHA-1 and proof, and such a file is stored without its bytes.",
+        "description": "The node asks which hashes to include with each file before sending its manifest. The drive can then confirm a file without transferring its bytes.",
         "tags": [
           "downloads"
         ],
@@ -26210,6 +26395,17 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-Airtrove-Upload-Digests",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "The node can report drive-specific file hashes."
           }
         ],
         "responses": {
@@ -26330,6 +26526,122 @@
                 "schema": {
                   "$ref": "#/components/schemas/DownloadUploadSession"
                 }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/downloads/{downloadId}/uploads/{uploadId}/parts/{partNumber}": {
+      "put": {
+        "operationId": "replaceDownloadUploadPart",
+        "summary": "Stream one authorized part to a drive requiring an account token",
+        "description": "Use the bearer in this part’s grant. The part number and Content-Length must match. The instance sends the bytes to the drive and returns the confirmed ETag.",
+        "tags": [
+          "downloads"
+        ],
+        "security": [
+          {
+            "uploadBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "downloadId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "uploadId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "partNumber",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ConditionalIfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Part accepted",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
               }
             }
           },
@@ -27714,7 +28026,7 @@
       "uploadBearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Task-scoped upload token bound to a single downloadId and storageId."
+        "description": "A download token is scoped to one task and storage. A relayed upload part takes only its own narrower bearer supplied in the part grant."
       }
     },
     "parameters": {
@@ -41872,6 +42184,102 @@
           }
         }
       },
+      "DriveAuthorizationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "clientId"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "115",
+              "baidu"
+            ]
+          },
+          "clientId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "clientSecret": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "writeOnly": true,
+            "description": "Required for Baidu."
+          }
+        }
+      },
+      "DriveAuthorization": {
+        "type": "object",
+        "required": [
+          "scan",
+          "expiresAt",
+          "interval"
+        ],
+        "properties": {
+          "scan": {
+            "type": "string",
+            "description": "Sealed state to send to the approval check."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "Expiration time in Unix milliseconds."
+          },
+          "interval": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Minimum seconds between checks."
+          },
+          "qrText": {
+            "type": "string"
+          },
+          "userCode": {
+            "type": "string"
+          },
+          "verificationUrl": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "DriveAuthorizationCheckInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scan"
+        ],
+        "properties": {
+          "scan": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        }
+      },
+      "DriveAuthorizationCheck": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "scanned",
+              "authorized"
+            ]
+          },
+          "authorization": {
+            "type": "string",
+            "description": "Sealed approval to send with the storage credentials."
+          }
+        }
+      },
       "StorageCredentialsInput": {
         "type": "object",
         "additionalProperties": false,
@@ -41890,11 +42298,17 @@
             "type": "string",
             "maxLength": 4096
           },
+          "driveSession": {
+            "type": "string",
+            "maxLength": 32768,
+            "writeOnly": true,
+            "description": "The drive session. For a drive with an app authorization this optional session enables saving shares from the same account."
+          },
           "authorization": {
             "type": "string",
             "minLength": 1,
             "maxLength": 8192,
-            "description": "ZPan and Aliyun Drive: the sealed authorization their authorization callback posts back; required to create a ZPan or Aliyun Drive storage, and sent again to authorize one anew."
+            "description": "Sealed approval received from ZPan, Aliyun Drive, 115 or Baidu. Send a new approval to replace the stored authorization."
           },
           "clientId": {
             "type": "string",
@@ -41947,7 +42361,17 @@
               "zpan",
               "google_drive",
               "onedrive",
-              "aliyundrive"
+              "aliyundrive",
+              "quark",
+              "115",
+              "baidu",
+              "123pan",
+              "tianyi",
+              "mobile",
+              "uc",
+              "xunlei",
+              "pikpak",
+              "guangya"
             ]
           },
           "endpoint": {
@@ -46499,7 +46923,17 @@
               "zpan",
               "google_drive",
               "onedrive",
-              "aliyundrive"
+              "aliyundrive",
+              "quark",
+              "115",
+              "baidu",
+              "123pan",
+              "tianyi",
+              "mobile",
+              "uc",
+              "xunlei",
+              "pikpak",
+              "guangya"
             ]
           },
           "endpoint": {
@@ -46646,11 +47080,17 @@
                 "type": "string",
                 "maxLength": 4096
               },
+              "driveSession": {
+                "type": "string",
+                "maxLength": 32768,
+                "writeOnly": true,
+                "description": "The drive session. For a drive with an app authorization this optional session enables saving shares from the same account."
+              },
               "authorization": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 8192,
-                "description": "ZPan: a new sealed authorization; replaces the stored tokens."
+                "description": "A new sealed approval replaces the stored tokens."
               },
               "clientId": {
                 "type": "string",
@@ -46880,7 +47320,17 @@
               "zpan",
               "google_drive",
               "onedrive",
-              "aliyundrive"
+              "aliyundrive",
+              "quark",
+              "115",
+              "baidu",
+              "123pan",
+              "tianyi",
+              "mobile",
+              "uc",
+              "xunlei",
+              "pikpak",
+              "guangya"
             ]
           },
           "endpoint": {
@@ -46935,7 +47385,17 @@
               "zpan",
               "google_drive",
               "onedrive",
-              "aliyundrive"
+              "aliyundrive",
+              "quark",
+              "115",
+              "baidu",
+              "123pan",
+              "tianyi",
+              "mobile",
+              "uc",
+              "xunlei",
+              "pikpak",
+              "guangya"
             ]
           },
           "endpoint": {
@@ -47280,6 +47740,9 @@
                   "minimum": 1,
                   "description": "The file's playing time the node read from its content, in milliseconds."
                 },
+                "digests": {
+                  "$ref": "#/components/schemas/UploadDigests"
+                },
                 "contentHash": {
                   "type": "object",
                   "additionalProperties": false,
@@ -47325,6 +47788,122 @@
           }
         }
       },
+      "UploadDigests": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Lowercase hexadecimal hashes requested by the destination. Prefix lengths are 256 KiB for MD5 and 128 KiB for SHA-1. Hash the entire file if shorter.",
+        "properties": {
+          "md5": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$"
+          },
+          "sha1": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "gcid": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "cid": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "prefixSha1": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "prefixMd5": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$"
+          },
+          "partMd5": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50000,
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          },
+          "partSizeBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 104857600
+          },
+          "proof": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "sha1"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "sha1": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              }
+            }
+          }
+        }
+      },
+      "UploadProofProblem": {
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "proof"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "const": 409
+          },
+          "proof": {
+            "type": "object",
+            "required": [
+              "path",
+              "key",
+              "start",
+              "end"
+            ],
+            "description": "Only for an existing manifest entry. Hash both boundary bytes and all bytes between them with SHA-1 and return the key with the digest.",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "start": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
       "DownloadUploadChallenge": {
         "type": "object",
         "required": [
@@ -47336,12 +47915,29 @@
               "object",
               "null"
             ],
-            "required": [
-              "seed",
-              "ticket"
-            ],
-            "description": "Null when the storage cannot store a file by its content. Otherwise the node sends, for each file, its SHA-1 and the base64 of up to 8 bytes starting at `seed` (a hexadecimal 64-bit number) modulo the file size.",
+            "description": "Null when no proof is needed. Use the supplied algorithms, or for Aliyun Drive send SHA-1 and up to eight bytes starting at the hexadecimal seed modulo the file size.",
             "properties": {
+              "algorithms": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "md5",
+                    "sha1",
+                    "sha256",
+                    "prefixMd5",
+                    "prefixSha1",
+                    "partMd5",
+                    "gcid",
+                    "cid"
+                  ]
+                }
+              },
+              "partSizeBytes": {
+                "type": "integer",
+                "minimum": 1
+              },
               "seed": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{16}$"

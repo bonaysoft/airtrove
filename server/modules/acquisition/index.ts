@@ -59,6 +59,7 @@ export {
   downloadFailedOf,
 } from './usecases/download-events'
 export {
+  issueTorrentResourceRef,
   resolveTorrentLinkMagnet,
   resolveTorrentResourceRef,
   torrentDownloadUrl,

@@ -3,6 +3,10 @@ export { createGoogleDriveOAuth } from './gateways/google-drive-oauth'
 export { archivedFileError, respondWithArchivedFile } from './http/archived-files'
 export { credentialsSecret, storageRoutes } from './http/storages'
 export type {
+  CopyProgress,
+  DriveHashes,
+  OpenShare,
+  ShareFile,
   StorageChange,
   StorageChanges,
   StorageConfig,
@@ -14,6 +18,7 @@ export type {
   StoredFilePage,
   StoredFileProxy,
 } from './ports'
+export { DriveProofRequired } from './ports'
 export { AliyunDriveAuthorizationError, refreshAliyunDriveSessions } from './usecases/aliyundrive-authorization'
 export { openRapidUploadChallenge, type RapidUploadChallenge, redeemRapidUploadTicket } from './usecases/rapid-upload'
 export { countedStorages, resolveStorageConfig } from './usecases/storages'

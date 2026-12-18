@@ -1,6 +1,43 @@
 import type { HealthStatus } from './common'
 
-export const STORAGE_KINDS = ['s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive'] as const
+export const DEVICE_DRIVES = ['115', 'baidu'] as const
+export type DeviceDriveKind = (typeof DEVICE_DRIVES)[number]
+export function isDeviceDrive(kind: string): kind is DeviceDriveKind {
+  return kind === '115' || kind === 'baidu'
+}
+
+export const SESSION_DRIVE_KINDS = [
+  'quark',
+  '115',
+  'baidu',
+  '123pan',
+  'tianyi',
+  'mobile',
+  'uc',
+  'xunlei',
+  'pikpak',
+  'guangya',
+] as const
+export type SessionDriveKind = (typeof SESSION_DRIVE_KINDS)[number]
+export const DRIVE_ORIGINS: Record<SessionDriveKind, string> = {
+  quark: 'https://pan.quark.cn',
+  uc: 'https://drive.uc.cn',
+  '115': 'https://115.com',
+  baidu: 'https://pan.baidu.com',
+  '123pan': 'https://www.123pan.com',
+  tianyi: 'https://cloud.189.cn',
+  mobile: 'https://yun.139.com',
+  xunlei: 'https://pan.xunlei.com',
+  pikpak: 'https://mypikpak.com',
+  guangya: 'https://www.guangyapan.com',
+}
+export const SHARE_DRIVE_KINDS = ['aliyundrive', ...SESSION_DRIVE_KINDS] as const
+export type ShareDriveKind = (typeof SHARE_DRIVE_KINDS)[number]
+export const FOLDER_STORAGE_KINDS = ['zpan', 'google_drive', 'onedrive', ...SHARE_DRIVE_KINDS] as const
+export const STORAGE_KINDS = ['s3', ...FOLDER_STORAGE_KINDS] as const
+export function isSessionDrive(kind: string): kind is SessionDriveKind {
+  return SESSION_DRIVE_KINDS.some((drive) => drive === kind)
+}
 export type StorageKind = (typeof STORAGE_KINDS)[number]
 
 export const STORAGE_DIRECTORY_KEYS = ['movie', 'tv', 'music', 'ebook', 'audiobook'] as const
@@ -42,6 +79,7 @@ export interface StorageCredentialsInput {
   accessKeyId?: string
   secretAccessKey?: string
   sessionToken?: string
+  driveSession?: string
   authorization?: string
   clientId?: string
   clientSecret?: string

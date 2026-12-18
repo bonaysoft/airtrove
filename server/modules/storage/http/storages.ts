@@ -8,7 +8,14 @@ import {
   requireMergePatch,
   setPageLinks,
 } from '@server/kernel/http'
-import type { StorageChoice, StorageSummary } from '@shared/types/storage'
+import {
+  DEVICE_DRIVES,
+  FOLDER_STORAGE_KINDS,
+  isDeviceDrive,
+  STORAGE_KINDS,
+  type StorageChoice,
+  type StorageSummary,
+} from '@shared/types/storage'
 import { type Context, Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { z } from 'zod'
@@ -20,6 +27,7 @@ import {
   startAliyunDriveAuthorization,
   startAliyunDriveScan,
 } from '../usecases/aliyundrive-authorization'
+import { beginDriveSignIn, checkDriveSignIn } from '../usecases/drive-authorization'
 import {
   completeGoogleDriveAuthorization,
   GoogleDriveAuthorizationError,
@@ -101,6 +109,12 @@ const credentialsSchema = z
     accessKeyId: z.string().trim().min(1).max(256).optional(),
     secretAccessKey: z.string().trim().min(1).max(512).optional(),
     sessionToken: z.string().trim().max(4096).optional(),
+    driveSession: z
+      .string()
+      .trim()
+      .max(32768)
+      .regex(/^[^\r\n]*$/u)
+      .optional(),
     authorization: z.string().trim().min(1).max(8192).optional(),
     clientId: z.string().trim().min(1).max(512).optional(),
     clientSecret: z.string().trim().max(512).optional(),
@@ -139,7 +153,7 @@ const storageRoutingSchema = z
 const folderListingSchema = z
   .object({
     storageId: z.string().uuid().optional(),
-    kind: z.enum(['zpan', 'google_drive', 'onedrive', 'aliyundrive']),
+    kind: z.enum(FOLDER_STORAGE_KINDS),
     endpoint: z.string().trim().url().optional(),
     bucket: z.string().trim().max(255).optional(),
     parent: z.string().trim().max(4096).default(''),
@@ -158,7 +172,7 @@ const folderListingSchema = z
 
 const testStorageSchema = z
   .object({
-    kind: z.enum(['s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive']),
+    kind: z.enum(STORAGE_KINDS),
     endpoint: z.string().trim().url().optional(),
     bucket: z.string().trim().max(255).optional(),
     credentials: credentialsSchema,
@@ -242,13 +256,15 @@ const testStorageSchema = z
           message: 'Aliyun Drive storage requires the authorization from authorizing Airtrove in Aliyun Drive.',
         })
       }
+    } else if (!value.credentials.driveSession && !(isDeviceDrive(value.kind) && value.credentials.authorization)) {
+      ctx.addIssue({ code: 'custom', path: ['credentials', 'driveSession'], message: 'Sign in to the drive first.' })
     }
   })
 
 const createStorageSchema = z
   .object({
     name: z.string().trim().min(1).max(120),
-    kind: z.enum(['s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive']),
+    kind: z.enum(STORAGE_KINDS),
     endpoint: z.string().trim().url().optional(),
     bucket: z.string().trim().min(1).max(255).optional(),
     region: z.string().trim().min(1).max(64).default('auto'),
@@ -340,6 +356,8 @@ const createStorageSchema = z
           message: 'Aliyun Drive storage requires the authorization from authorizing Airtrove in Aliyun Drive.',
         })
       }
+    } else if (!value.credentials.driveSession && !(isDeviceDrive(value.kind) && value.credentials.authorization)) {
+      ctx.addIssue({ code: 'custom', path: ['credentials', 'driveSession'], message: 'Sign in to the drive first.' })
     }
     if (value.kind !== 's3' && value.capacityBytes != null) {
       ctx.addIssue({
@@ -489,6 +507,27 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     c.header('Location', started.authorizationUrl)
     c.header('Cache-Control', 'no-store')
     return c.json({ authorizationUrl: started.authorizationUrl }, 201)
+  })
+
+  routes.post('/storages/drive-authorizations', requireAdminMiddleware, async (c) => {
+    const body = await readJsonBody(c)
+    const parsed = z
+      .strictObject({
+        kind: z.enum(DEVICE_DRIVES),
+        clientId: z.string().trim().min(1).max(256),
+        clientSecret: z.string().trim().min(1).max(512).optional(),
+      })
+      .refine((value) => value.kind !== 'baidu' || Boolean(value.clientSecret))
+      .safeParse(body)
+    if (!parsed.success) return validationProblem(c, parsed.error, 'body')
+    c.header('Cache-Control', 'private, no-store')
+    return c.json(await beginDriveSignIn(c.get('deps'), credentialsSecret(c), parsed.data), 201)
+  })
+  routes.post('/storages/drive-authorization-checks', requireAdminMiddleware, async (c) => {
+    const parsed = z.strictObject({ scan: z.string().min(1).max(8192) }).safeParse(await readJsonBody(c))
+    if (!parsed.success) return validationProblem(c, parsed.error, 'body')
+    c.header('Cache-Control', 'private, no-store')
+    return c.json(await checkDriveSignIn(c.get('deps'), credentialsSecret(c), parsed.data.scan))
   })
 
   routes.post('/storages/aliyundrive/scans', requireAdminMiddleware, async (c) => {

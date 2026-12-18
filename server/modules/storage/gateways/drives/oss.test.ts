@@ -1,0 +1,84 @@
+import { createHmac } from 'node:crypto'
+import { expect, it, vi } from 'vitest'
+import { abortOss, completeOss, ossGrants, startOss } from './oss'
+
+const input = {
+  bucket: 'bucket',
+  endpoint: 'https://oss-cn-shenzhen.aliyuncs.com/',
+  key: 'v/文 字',
+  accessKeyId: 'id',
+  accessKeySecret: 'temporary secret',
+  securityToken: 'token',
+}
+const state = { ...input, uploadId: 'upload' }
+const xml = '<InitiateMultipartUploadResult><UploadId>upload</UploadId></InitiateMultipartUploadResult>'
+const parts = [{ partNumber: 1, etag: '"ABC"' }]
+
+it('[spec: cloud-drives/uploads] signs each OSS operation and exposes only a single-part signature to the node', async () => {
+  const request = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(xml))
+  const started = await startOss(request, { ...input, sequential: true })
+  expect(started).toEqual({ ...state, sequential: true })
+  expect(request.mock.calls[0][0]).toBe(
+    'https://bucket.oss-cn-shenzhen.aliyuncs.com/v/%E6%96%87%20%E5%AD%97?sequential&uploads',
+  )
+  const [one, two] = await ossGrants(started, [1, 2])
+  expect(one.url).toBe(
+    'https://bucket.oss-cn-shenzhen.aliyuncs.com/v/%E6%96%87%20%E5%AD%97?partNumber=1&uploadId=upload',
+  )
+  expect(JSON.stringify(one)).not.toContain(input.accessKeySecret)
+  const signature = createHmac('sha1', input.accessKeySecret)
+    .update(
+      `PUT\n\napplication/octet-stream\n${one.headers?.Date}\nx-oss-security-token:token\n/bucket/v/文 字?partNumber=1&uploadId=upload`,
+    )
+    .digest('base64')
+  expect(one.headers).toEqual({
+    'x-oss-security-token': 'token',
+    Date: expect.any(String),
+    'Content-Type': 'application/octet-stream',
+    Authorization: `OSS id:${signature}`,
+  })
+  expect(two.headers?.Authorization).not.toBe(one.headers?.Authorization)
+  expect(one.expiresAt).toBeGreaterThan(Date.now() + 600000)
+  request.mockResolvedValueOnce(
+    new Response('<CompleteMultipartUploadResult><ETag>&quot;done&quot;</ETag></CompleteMultipartUploadResult>'),
+  )
+  expect(await completeOss(request, started, [{ partNumber: 2, etag: 'DEF' }, ...parts])).toEqual('"done"')
+  expect(request.mock.calls[1][1]?.body).toBe(
+    '<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"ABC"</ETag></Part><Part><PartNumber>2</PartNumber><ETag>"DEF"</ETag></Part></CompleteMultipartUpload>',
+  )
+  request.mockResolvedValueOnce(new Response(null, { status: 404 }))
+  await abortOss(request, started)
+  expect(request.mock.calls[2][1]).toMatchObject({ method: 'DELETE', redirect: 'manual' })
+})
+it('signs callbacks on completion and checks their result', async () => {
+  const request = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json({ state: true }))
+  const callback = { ...state, callback: 'body', callbackVar: 'vars', endpoint: 'bucket.mypikpak.com' }
+  expect(await completeOss(request, callback, parts)).toBeNull()
+  expect(request.mock.calls[0][1]?.headers).toMatchObject({
+    'x-oss-callback': btoa('body'),
+    'x-oss-callback-var': btoa('vars'),
+  })
+  expect(request.mock.calls[0][0]).toContain('https://bucket.mypikpak.com/')
+  request.mockResolvedValueOnce(Response.json({ state: false }))
+  await expect(completeOss(request, callback, parts)).rejects.toMatchObject({ reason: 'rejected' })
+})
+it('refuses redirects, errors inside a successful response, unexpected hosts and malformed values', async () => {
+  const request = vi.fn(async () => new Response('<Error/>'))
+  for (const patch of [
+    { key: 'a/../b' },
+    { key: 'a//b' },
+    { endpoint: 'oss-cn-beijing.aliyuncs.com.bad.test' },
+    { bucket: 'BAD' },
+    { securityToken: 'token\nother' },
+  ]) {
+    await expect(startOss(request, { ...input, ...patch })).rejects.toMatchObject({ reason: 'invalid' })
+  }
+  for (const invalid of [[], [{ partNumber: 1, etag: '<tag>' }], [{ partNumber: 2, etag: '1' }]])
+    await expect(completeOss(request, state, invalid)).rejects.toMatchObject({ reason: 'invalid' })
+  expect(request).not.toHaveBeenCalled()
+  await expect(startOss(request, input)).rejects.toMatchObject({ reason: 'rejected' })
+  request.mockResolvedValueOnce(new Response('missing etag'))
+  await expect(completeOss(request, state, parts)).rejects.toMatchObject({ reason: 'invalid' })
+  request.mockResolvedValueOnce(new Response(null, { status: 307 }))
+  await expect(abortOss(request, state)).rejects.toMatchObject({ reason: 'rejected' })
+})

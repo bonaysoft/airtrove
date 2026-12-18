@@ -10,6 +10,8 @@ import {
 } from '@server/kernel/errors'
 import { hashSecret } from '@server/modules/identity'
 import {
+  type DriveHashes,
+  DriveProofRequired,
   openRapidUploadChallenge,
   type RapidUploadChallenge,
   redeemRapidUploadTicket,
@@ -25,6 +27,7 @@ import { downloadArchivedOf, downloadCompletedOf, downloadFailedOf } from './dow
 import { releaseDownloadStream } from './download-streams'
 import { type DownloadUploadTokenClaims, UploadTokenScopeMismatchError } from './download-upload-token'
 import { archiveSubject } from './kinds'
+import { type GrantScope, relayGrants, verifyRelayedParts } from './upload-relay'
 
 const DEFAULT_PART_SIZE_BYTES = 8 * 1024 * 1024
 const MAX_PART_SIZE_BYTES = 100 * 1024 * 1024
@@ -41,6 +44,12 @@ export class NoMatchingFilesError extends NoArchivableFilesError {
   }
 }
 
+export class ManifestProofRequired extends Error {
+  constructor(readonly proof: { path: string; key: string; start: number; end: number }) {
+    super('The drive requires an additional proof for this file.')
+  }
+}
+
 export interface FileContentHash {
   sha1: string
   proof: string
@@ -48,7 +57,7 @@ export interface FileContentHash {
 
 export interface DownloadManifestInput {
   downloadId: string
-  files: Array<DownloadedFile & { contentHash?: FileContentHash }>
+  files: Array<DownloadedFile & { contentHash?: FileContentHash; digests?: DriveHashes }>
   partSizeBytes?: number
   uploadModes?: string[]
   uploadTicket?: string
@@ -89,7 +98,7 @@ export async function openDownloadUploadChallenge(
 export async function submitDownloadManifest(
   deps: Deps,
   credentialsSecret: string,
-  claims: DownloadUploadTokenClaims,
+  claims: GrantScope,
   input: DownloadManifestInput,
 ): Promise<DownloadManifestEntry[]> {
   const uploadsRepo = requireDownloadUploadsRepo(deps)
@@ -115,25 +124,39 @@ export async function submitDownloadManifest(
   const ticketed = input.uploadTicket
     ? await redeemRapidUploadTicket(credentialsSecret, claims.storageId, config, gateway, input.uploadTicket)
     : null
-  const contentHashes = new Map(input.files.map((file) => [file.path, file.contentHash]))
+  const sources = new Map(input.files.map((file) => [file.path, file]))
   const entries: DownloadManifestEntry[] = []
   let opened = 0
   for (const placement of placements) {
     const partSizeBytes = normalizePartSize(input.partSizeBytes, placement.sizeBytes)
     const idempotencyKey = `manifest:${await hashSecret(placement.sourcePath)}`
     const requestHash = await hashSecret(
-      JSON.stringify({ sizeBytes: placement.sizeBytes, fileIdx: placement.fileIdx, fileCount: placements.length }),
+      JSON.stringify({
+        sizeBytes: placement.sizeBytes,
+        fileIdx: placement.fileIdx,
+        fileCount: placements.length,
+        ...(gateway.digests
+          ? {
+              content: gateway.digests.algorithms.map(
+                (algorithm) => sources.get(placement.sourcePath)?.digests?.[algorithm],
+              ),
+            }
+          : {}),
+      }),
     )
     const objectKey = [prefix, placement.path].filter(Boolean).join('/')
     const existing = await uploadsRepo.findByIdempotency(download.id, idempotencyKey)
     if (existing) {
       if (existing.requestHash !== requestHash || existing.objectKey !== objectKey) throw new IdempotencyConflictError()
       if (existing.status !== 'open' || gateway.uploadMode !== 'sequential') {
-        entries.push({ sourcePath: placement.sourcePath, upload: await resumeSession(gateway, config, existing) })
+        entries.push({
+          sourcePath: placement.sourcePath,
+          upload: await resumeSession(gateway, config, existing, claims),
+        })
         continue
       }
       const resumed = input.uploadModes?.includes(RESUME_PARTS_MODE)
-        ? await resumeUploadedParts(gateway, config, existing)
+        ? await resumeUploadedParts(gateway, config, existing, claims)
         : null
       if (resumed) {
         entries.push({ sourcePath: placement.sourcePath, upload: resumed })
@@ -146,16 +169,40 @@ export async function submitDownloadManifest(
       })
     }
 
-    const proof = ticketed ? contentHashes.get(placement.sourcePath) : undefined
+    const source = sources.get(placement.sourcePath)
+    const proof = ticketed ? source?.contentHash : undefined
+    const digests = gateway.digests ? source?.digests : undefined
+    if (gateway.digests && !digests)
+      throw new ResourceConflictError('This storage requires file digests. Update the download node and retry.')
     const contentHash = proof && ticketed ? { ...proof, seed: ticketed.seed } : undefined
-    const created = await gateway.createMultipartUpload(ticketed?.config ?? config, {
-      objectKey,
-      fileName: placement.fileName,
-      totalBytes: placement.sizeBytes,
-      partSizeBytes,
-      contentType: placement.contentType,
-      ...(contentHash ? { contentHash } : {}),
-    })
+    const created = await gateway
+      .createMultipartUpload(ticketed?.config ?? config, {
+        objectKey,
+        fileName: placement.fileName,
+        totalBytes: placement.sizeBytes,
+        partSizeBytes,
+        contentType: placement.contentType,
+        ...(contentHash ? { contentHash } : {}),
+        ...(digests ? { digests } : {}),
+      })
+      .catch((error: unknown) => {
+        if (
+          error instanceof DriveProofRequired &&
+          config.kind === '115' &&
+          !digests?.proof &&
+          error.start >= 0 &&
+          error.end >= error.start &&
+          error.end < placement.sizeBytes
+        ) {
+          throw new ManifestProofRequired({
+            path: placement.sourcePath,
+            key: error.key,
+            start: error.start,
+            end: error.end,
+          })
+        }
+        throw error
+      })
     const effectivePartSize = created.partSizeBytes ?? partSizeBytes
     const now = Date.now()
     const isInstant = created.instant === true
@@ -175,7 +222,7 @@ export async function submitDownloadManifest(
       partCount: created.partCount ?? Math.max(1, Math.ceil(placement.sizeBytes / effectivePartSize)),
       providerUploadId: created.providerUploadId,
       status: isInstant ? 'completed' : 'open',
-      completedParts: [],
+      completedParts: created.uploadedParts ?? [],
       resultEtag: isInstant ? (created.resultEtag ?? null) : null,
       expiresAt: created.expiresAt ?? now + UPLOAD_SESSION_TTL_MS,
       completedAt: isInstant ? now : null,
@@ -188,6 +235,7 @@ export async function submitDownloadManifest(
       const reopened = await uploadsRepo.reopen(download.id, existing.id, existing.updatedAt, {
         partSizeBytes: record.partSizeBytes,
         partCount: record.partCount,
+        completedParts: record.completedParts,
         providerUploadId: record.providerUploadId,
         status: record.status,
         resultEtag: record.resultEtag,
@@ -200,7 +248,7 @@ export async function submitDownloadManifest(
       const raced = await uploadsRepo.findByIdempotency(download.id, idempotencyKey)
       if (!raced || raced.requestHash !== requestHash || raced.objectKey !== objectKey)
         throw new IdempotencyConflictError()
-      entries.push({ sourcePath: placement.sourcePath, upload: await resumeSession(gateway, config, raced) })
+      entries.push({ sourcePath: placement.sourcePath, upload: await resumeSession(gateway, config, raced, claims) })
       continue
     }
     if (isInstant) {
@@ -209,9 +257,19 @@ export async function submitDownloadManifest(
       continue
     }
     opened += 1
+    if (gateway.relayPart) {
+      entries.push({ sourcePath: placement.sourcePath, upload: await resumeSession(gateway, config, record, claims) })
+      continue
+    }
     const parts = created.initialParts
       ? created.initialParts.slice(0, MAX_INITIAL_GRANTS)
-      : await presignPartBatch(gateway, config, record, range(1, Math.min(record.partCount, MAX_INITIAL_GRANTS)))
+      : await presignPartBatch(
+          gateway,
+          config,
+          claims,
+          record,
+          range(1, Math.min(record.partCount, MAX_INITIAL_GRANTS)),
+        )
     entries.push({ sourcePath: placement.sourcePath, upload: toSession(record, parts, gateway) })
   }
 
@@ -233,10 +291,21 @@ async function resumeSession(
   gateway: StorageGateway,
   config: Parameters<StorageGateway['presignUploadPart']>[0],
   upload: DownloadUploadRecord,
+  claims: GrantScope,
 ): Promise<DownloadUploadSession> {
+  if (gateway.relayPart && upload.status === 'open') {
+    const held = await resumeUploadedParts(gateway, config, upload, claims)
+    if (held) return held
+  }
   const parts =
     upload.status === 'open'
-      ? await presignPartBatch(gateway, config, upload, range(1, Math.min(upload.partCount, MAX_INITIAL_GRANTS)))
+      ? await presignPartBatch(
+          gateway,
+          config,
+          claims,
+          upload,
+          range(1, Math.min(upload.partCount, MAX_INITIAL_GRANTS)),
+        )
       : []
   return toSession(upload, parts, gateway)
 }
@@ -246,17 +315,21 @@ async function resumeUploadedParts(
   gateway: StorageGateway,
   config: Parameters<StorageGateway['presignUploadPart']>[0],
   upload: DownloadUploadRecord,
+  claims: GrantScope,
 ): Promise<DownloadUploadSession | null> {
-  if (!gateway.listUploadedParts) return null
-  const uploaded = await gateway.listUploadedParts(config, {
-    objectKey: upload.objectKey,
-    providerUploadId: upload.providerUploadId,
-  })
+  const uploaded = gateway.relayPart
+    ? upload.completedParts
+    : await gateway.listUploadedParts?.(config, {
+        objectKey: upload.objectKey,
+        providerUploadId: upload.providerUploadId,
+      })
   if (!uploaded) return null
   const held = new Set(uploaded.map((part) => part.partNumber))
   const missing = range(1, upload.partCount).filter((part) => !held.has(part))
   const parts =
-    missing.length > 0 ? await presignPartBatch(gateway, config, upload, missing.slice(0, MAX_INITIAL_GRANTS)) : []
+    missing.length > 0
+      ? await presignPartBatch(gateway, config, claims, upload, missing.slice(0, MAX_INITIAL_GRANTS))
+      : []
   return {
     ...toSession(upload, parts, gateway),
     uploadedParts: uploaded.filter((part) => part.partNumber <= upload.partCount),
@@ -276,7 +349,7 @@ export async function getDownloadUpload(
 export async function createDownloadUploadPartGrants(
   deps: Deps,
   credentialsSecret: string,
-  claims: DownloadUploadTokenClaims,
+  claims: GrantScope,
   downloadId: string,
   uploadId: string,
   partNumbers: number[],
@@ -293,7 +366,7 @@ export async function createDownloadUploadPartGrants(
   }
   const { config } = await resolveStorageConfig(deps, credentialsSecret, upload.storageId)
   const gateway = requireStorageGateway(deps, config.kind)
-  const grants = await presignPartBatch(gateway, config, upload, uniqueParts)
+  const grants = await presignPartBatch(gateway, config, claims, upload, uniqueParts)
   return { uploadId: upload.id, grants }
 }
 
@@ -316,6 +389,7 @@ export async function completeDownloadUpload(
   }
 
   const gateway = requireStorageGateway(deps, config.kind)
+  if (gateway.relayPart) verifyRelayedParts(upload, parts)
   const completedResult = await gateway.completeMultipartUpload(config, {
     objectKey: upload.objectKey,
     providerUploadId: upload.providerUploadId,
@@ -452,9 +526,11 @@ async function loadScopedUpload(deps: Deps, claims: DownloadUploadTokenClaims, d
 async function presignPartBatch(
   gateway: StorageGateway,
   config: Parameters<typeof gateway.presignUploadPart>[0],
+  claims: GrantScope,
   upload: DownloadUploadRecord,
   partNumbers: number[],
 ): Promise<DownloadUploadPartGrant[]> {
+  if (gateway.relayPart) return relayGrants(config, claims, upload, partNumbers)
   if (gateway.presignUploadParts) {
     return gateway.presignUploadParts(config, {
       objectKey: upload.objectKey,

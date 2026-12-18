@@ -73,3 +73,20 @@ describe('stored file proxy', () => {
     expect(cancelled).toBe(true)
   })
 })
+
+it('does not follow a storage redirect or return its location or body to a player', async () => {
+  const fetchMock = vi.fn(
+    async () => new Response('private', { status: 302, headers: { Location: 'https://other.test/' } }),
+  )
+  const result = await createStoredFileProxy(fetchMock).fetch(
+    { url: 'https://drive.test/video', headers: { Cookie: 'session=sensitive' } },
+    { method: 'GET' },
+  )
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+    'https://drive.test/video',
+    expect.objectContaining({ redirect: 'manual' }),
+  )
+  expect(result.status).toBe(502)
+  expect(result.headers.has('location')).toBe(false)
+  expect(await result.text()).toBe('')
+})

@@ -1,3 +1,4 @@
+import { readResourceConfig } from '@server/config'
 import { IdempotencyConflictError } from '@server/kernel/errors'
 import { problem } from '@server/kernel/http'
 import type { Context, Hono } from 'hono'
@@ -13,10 +14,12 @@ import {
   createDownloadUploadPartGrants,
   downloadUploadEtag,
   getDownloadUpload,
+  ManifestProofRequired,
   NoMatchingFilesError,
   openDownloadUploadChallenge,
   submitDownloadManifest,
 } from '../usecases/download-uploads'
+import { relayUploadPart } from '../usecases/upload-relay'
 import type { AcquisitionEnv } from './env'
 
 const downloadIdParamSchema = z.object({ downloadId: z.string().uuid() })
@@ -36,6 +39,29 @@ const fileTagsSchema = z
   })
   .strict()
 
+const md5 = z.string().regex(/^[0-9a-f]{32}$/u)
+const sha1 = z.string().regex(/^[0-9a-f]{40}$/u)
+const digestSchema = z.strictObject({
+  md5: md5.optional(),
+  sha1: sha1.optional(),
+  sha256: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/u)
+    .optional(),
+  gcid: sha1.optional(),
+  cid: sha1.optional(),
+  prefixSha1: sha1.optional(),
+  prefixMd5: md5.optional(),
+  partMd5: z.array(md5).min(1).max(50000).optional(),
+  partSizeBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(100 * 1024 * 1024)
+    .optional(),
+  proof: z.strictObject({ key: z.string().min(1).max(1024), sha1 }).optional(),
+})
+
 export const manifestSchema = z
   .object({
     files: z
@@ -47,6 +73,7 @@ export const manifestSchema = z
             fileIdx: z.number().int().min(0).nullable().optional(),
             tags: fileTagsSchema.optional().catch(undefined),
             durationMs: z.number().int().positive().optional().catch(undefined),
+            digests: digestSchema.optional(),
             contentHash: z
               .object({
                 sha1: z.string().regex(/^[0-9a-fA-F]{40}$/u),
@@ -143,7 +170,36 @@ export function registerDownloadUploadRoutes(routes: Hono<AcquisitionEnv>) {
         params.data.downloadId,
       )
       c.header('Cache-Control', 'private, no-store')
+      if (challenge?.algorithms && c.req.header('X-Airtrove-Upload-Digests') !== '1')
+        return problem(c, 409, 'node-outdated', 'This storage needs a newer download node. Update the node and retry.')
       return c.json({ challenge }, 201)
+    } catch (error) {
+      return mapUploadError(c, error)
+    }
+  })
+
+  routes.put('/downloads/:downloadId/uploads/:uploadId/parts/:partNumber', async (c) => {
+    const params = uploadParamsSchema
+      .extend({ partNumber: z.coerce.number().int().positive() })
+      .safeParse(c.req.param())
+    const size = Number(c.req.header('Content-Length'))
+    const body = c.req.raw.body
+    const token = /^Bearer\s+part_(\S+)$/iu.exec(c.req.header('Authorization') ?? '')?.[1]
+    if (!token) return mapUploadError(c, new InvalidDownloadUploadTokenError())
+    if (
+      !params.success ||
+      !body ||
+      !Number.isSafeInteger(size) ||
+      size <= 0 ||
+      c.req.header('Content-Encoding') ||
+      new URL(c.req.url).search
+    )
+      return problem(c, 422, 'validation-error', 'Expected one unencoded upload part of a known length.')
+    try {
+      const etag = await relayUploadPart(c.get('deps'), credentialsSecret(c), { ...params.data, size, body, token })
+      c.header('Cache-Control', 'private, no-store')
+      c.header('ETag', etag.startsWith('"') ? etag : `"${etag}"`)
+      return c.body(null, 204)
     } catch (error) {
       return mapUploadError(c, error)
     }
@@ -327,7 +383,10 @@ export async function authenticateUploadToken(c: Context<AcquisitionEnv>) {
     return problem(c, 401, 'authentication-required', 'Upload bearer token is required')
   }
   try {
-    return await verifyDownloadUploadToken(uploadTokenSecret(c), match[1])
+    return {
+      ...(await verifyDownloadUploadToken(uploadTokenSecret(c), match[1])),
+      resourceUrl: readResourceConfig(c.env).resourceUrl,
+    }
   } catch (error) {
     if (error instanceof InvalidDownloadUploadTokenError) {
       c.header('WWW-Authenticate', 'Bearer realm="upload", error="invalid_token"')
@@ -338,6 +397,14 @@ export async function authenticateUploadToken(c: Context<AcquisitionEnv>) {
 }
 
 export function mapUploadError(c: Context<AcquisitionEnv>, error: unknown) {
+  if (error instanceof ManifestProofRequired) {
+    c.header('Cache-Control', 'private, no-store')
+    return problem(c, 409, 'upload-proof-required', error.message, undefined, { proof: error.proof })
+  }
+  if (error instanceof InvalidDownloadUploadTokenError) {
+    c.header('WWW-Authenticate', 'Bearer realm="upload", error="invalid_token"')
+    return problem(c, 401, 'invalid-token', error.message)
+  }
   if (error instanceof UploadTokenScopeMismatchError) {
     return problem(c, 403, 'forbidden', error.message)
   }

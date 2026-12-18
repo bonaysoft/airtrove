@@ -1,5 +1,6 @@
 import { DEFAULT_KNABEN_ENDPOINT, type IndexerKind, type IndexerSummary } from '@shared/types/acquisition'
 import type { StorageKind, StorageSummary } from '@shared/types/storage'
+import { isSessionDrive } from '@shared/types/storage'
 import type { OnboardingStatus } from '@shared/types/views'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Check, Cloud, Database, LogOut, RefreshCw, Search, Server } from 'lucide-react'
@@ -405,6 +406,7 @@ function healthLabel(status: IndexerSummary['healthStatus'], t: (key: string) =>
 }
 
 function storageKindLabel(kind: StorageKind, t: (key: string, options?: Record<string, unknown>) => string): string {
+  if (isSessionDrive(kind)) return t(`storageDrive_${kind}`)
   return t(
     `storageKind${kind === 's3' ? 'S3' : kind === 'zpan' ? 'Zpan' : kind === 'google_drive' ? 'GoogleDrive' : kind === 'aliyundrive' ? 'AliyunDrive' : 'OneDrive'}`,
   )

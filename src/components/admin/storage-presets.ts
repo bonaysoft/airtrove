@@ -1,4 +1,13 @@
-import type { StorageCredentialsInput, StorageInput, StorageKind } from '@shared/types/storage'
+import {
+  DRIVE_ORIGINS,
+  isDeviceDrive,
+  isSessionDrive,
+  SESSION_DRIVE_KINDS,
+  type SessionDriveKind,
+  type StorageCredentialsInput,
+  type StorageInput,
+  type StorageKind,
+} from '@shared/types/storage'
 import type { AdminGlyphName } from './admin-glyphs'
 import {
   buildStorageDirectoriesCreate,
@@ -11,6 +20,7 @@ export type StoragePresetId =
   | 'google_drive'
   | 'onedrive'
   | 'aliyundrive'
+  | SessionDriveKind
   | 's3_r2'
   | 's3_b2'
   | 's3_aws'
@@ -36,6 +46,40 @@ export interface StoragePreset {
   regionSuggestions?: readonly string[]
   consoleUrl?: string
   secondaryConsoleUrl?: string
+}
+
+const driveNames: Record<SessionDriveKind, string> = {
+  quark: '夸克网盘',
+  uc: 'UC 网盘',
+  '115': '115 网盘',
+  baidu: '百度网盘',
+  '123pan': '123 云盘',
+  tianyi: '天翼云盘',
+  mobile: '移动云盘',
+  xunlei: '迅雷网盘',
+  pikpak: 'PikPak',
+  guangya: '光鸭云盘',
+}
+
+function drivePreset(kind: SessionDriveKind): StoragePreset {
+  return {
+    id: kind,
+    kind,
+    group: 'drive',
+    glyph: 'cloud',
+    labelKey: `storageDrive_${kind}`,
+    descKey: isDeviceDrive(kind)
+      ? 'storageDriveDeviceDesc'
+      : kind === 'pikpak'
+        ? 'storageDrivePat'
+        : new URL(DRIVE_ORIGINS[kind]).hostname,
+    defaultName: driveNames[kind],
+    defaultEndpoint: DRIVE_ORIGINS[kind],
+    defaultBucket: '',
+    defaultRegion: 'auto',
+    defaultForcePathStyle: true,
+    consoleUrl: DRIVE_ORIGINS[kind],
+  }
 }
 
 export const STORAGE_PRESETS: readonly StoragePreset[] = [
@@ -96,6 +140,7 @@ export const STORAGE_PRESETS: readonly StoragePreset[] = [
     defaultForcePathStyle: true,
     consoleUrl: 'https://www.alipan.com/developer',
   },
+  ...SESSION_DRIVE_KINDS.map(drivePreset),
   {
     id: 's3_r2',
     kind: 's3',
@@ -265,7 +310,55 @@ export function parseCapacityInput(value: string, unit: CapacityUnit): { bytes: 
 
 export type WizardLocationMode = 'root' | 'app-folder' | 'custom'
 
-export interface WizardFormState {
+export interface DriveFieldsState {
+  driveSession: string
+  driveDeviceId: string
+  driveCaptchaToken: string
+  driveAuthorization: string
+  clientId: string
+  clientSecret: string
+}
+
+export const emptyDriveFields: DriveFieldsState = {
+  driveSession: '',
+  driveDeviceId: '',
+  driveCaptchaToken: '',
+  driveAuthorization: '',
+  clientId: '',
+  clientSecret: '',
+}
+
+export function driveCredentialsError(kind: SessionDriveKind, form: DriveFieldsState, editing = false) {
+  if (isDeviceDrive(kind)) {
+    if (!form.driveAuthorization && (!editing || form.clientId.trim() || form.clientSecret.trim()))
+      return 'storageWizardOAuthRequired'
+    return
+  }
+  const fields =
+    kind === 'xunlei' ? [form.driveSession, form.driveDeviceId, form.driveCaptchaToken] : [form.driveSession]
+  if (editing && fields.every((value) => !value.trim())) return
+  if (fields.some((value) => !value.trim())) return 'storageWizardFieldRequired'
+}
+
+export function driveCredentials(kind: SessionDriveKind, form: DriveFieldsState): StorageCredentialsInput {
+  const session = form.driveSession.trim()
+  if (isDeviceDrive(kind))
+    return {
+      ...(form.driveAuthorization ? { authorization: form.driveAuthorization } : {}),
+      ...(session ? { driveSession: session } : {}),
+    }
+  if (kind === 'xunlei' && (session || form.driveDeviceId || form.driveCaptchaToken))
+    return {
+      driveSession: JSON.stringify({
+        access_token: session,
+        device_id: form.driveDeviceId.trim(),
+        captcha_token: form.driveCaptchaToken.trim(),
+      }),
+    }
+  return session ? { driveSession: session } : {}
+}
+
+export interface WizardFormState extends DriveFieldsState {
   presetId: StoragePresetId
   name: string
   r2AccountId: string
@@ -285,8 +378,6 @@ export interface WizardFormState {
   aliyunDriveAuthorization: string
   aliyunDriveMode: 'scan' | 'app'
   aliyunDriveRelay: string
-  clientId: string
-  clientSecret: string
   refreshToken: string
   tenantId: string
   forcePathStyle: boolean
@@ -317,8 +408,7 @@ export function createWizardForm(presetId: StoragePresetId, isDefault: boolean):
     aliyunDriveAuthorization: '',
     aliyunDriveMode: 'scan',
     aliyunDriveRelay: ALIYUNDRIVE_DEFAULT_RELAY,
-    clientId: '',
-    clientSecret: '',
+    ...emptyDriveFields,
     refreshToken: '',
     tenantId: '',
     forcePathStyle: preset.defaultForcePathStyle,
@@ -364,7 +454,10 @@ export function buildWizardStorageInput(form: WizardFormState): StorageInput {
   } else if (preset.kind === 'aliyundrive') {
     credentials = {
       authorization: form.aliyunDriveAuthorization,
+      ...(form.driveSession.trim() ? { driveSession: form.driveSession.trim() } : {}),
     }
+  } else if (isSessionDrive(preset.kind)) {
+    credentials = driveCredentials(preset.kind, form)
   } else if (preset.kind === 'google_drive') {
     credentials = {
       clientId: form.clientId.trim(),

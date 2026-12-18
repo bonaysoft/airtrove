@@ -5,6 +5,7 @@ import type {
   StorageKind,
   StorageSummary,
 } from '@shared/types/storage'
+import { isSessionDrive } from '@shared/types/storage'
 import {
   Check,
   ChevronDown,
@@ -41,6 +42,10 @@ import {
   ALIYUNDRIVE_DEFAULT_RELAY,
   type CapacityUnit,
   capacityBytesToInput,
+  type DriveFieldsState,
+  driveCredentials,
+  driveCredentialsError,
+  emptyDriveFields,
   parseCapacityInput,
 } from '@/components/admin/storage-presets'
 import { authorizeZpan } from '@/components/admin/zpan-authorization'
@@ -51,10 +56,11 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { checkStorageHealth, deleteStorage, getStorage, updateStorage } from '@/lib/api'
+import { AliyunShareSession, DriveFields } from './drive-fields'
 
 const OFFICIAL_ZPAN_ENDPOINT = 'https://drive.zpan.space'
 
-interface EditStorageFormState {
+interface EditStorageFormState extends DriveFieldsState {
   name: string
   kind: StorageKind
   endpoint: string
@@ -70,8 +76,6 @@ interface EditStorageFormState {
   zpanAuthorization: string
   aliyunDriveAuthorization: string
   aliyunDriveRelay: string
-  clientId: string
-  clientSecret: string
   refreshToken: string
   forcePathStyle: boolean
   isDefault: boolean
@@ -96,8 +100,7 @@ function fromSummary(item: StorageSummary): EditStorageFormState {
     zpanAuthorization: '',
     aliyunDriveAuthorization: '',
     aliyunDriveRelay: ALIYUNDRIVE_DEFAULT_RELAY,
-    clientId: '',
-    clientSecret: '',
+    ...emptyDriveFields,
     refreshToken: '',
     forcePathStyle: item.forcePathStyle,
     isDefault: item.isDefault,
@@ -114,6 +117,9 @@ function buildCredentialsPatch(form: EditStorageFormState): Partial<StorageCrede
     if (form.zpanAuthorization) patch.authorization = form.zpanAuthorization
   } else if (form.kind === 'aliyundrive') {
     if (form.aliyunDriveAuthorization) patch.authorization = form.aliyunDriveAuthorization
+    if (form.driveSession.trim()) patch.driveSession = form.driveSession.trim()
+  } else if (isSessionDrive(form.kind)) {
+    Object.assign(patch, driveCredentials(form.kind, form))
   } else {
     if (form.clientId.trim()) patch.clientId = form.clientId.trim()
     if (form.clientSecret.trim()) patch.clientSecret = form.clientSecret.trim()
@@ -123,6 +129,7 @@ function buildCredentialsPatch(form: EditStorageFormState): Partial<StorageCrede
 }
 
 function storageKindLabel(kind: StorageKind, t: (key: string) => string): string {
+  if (isSessionDrive(kind)) return t(`storageDrive_${kind}`)
   if (kind === 's3') return t('storageKindS3')
   if (kind === 'zpan') return t('storageKindZpan')
   if (kind === 'google_drive') return t('storageKindGoogleDrive')
@@ -191,6 +198,7 @@ export function EditStorageSheet({
   const [oauthPending, setOauthPending] = useState(false)
   const [oauthAccount, setOauthAccount] = useState<string | null>(null)
   const [oauthError, setOauthError] = useState<string | null>(null)
+  const [driveError, setDriveError] = useState<string>()
   const [submitError, setSubmitError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -209,6 +217,7 @@ export function EditStorageSheet({
     setOauthAccount(null)
     setOauthError(null)
     setSubmitError(null)
+    setDriveError(undefined)
 
     getStorage(storage.id)
       .then(({ item, etag: nextEtag }) => {
@@ -234,6 +243,7 @@ export function EditStorageSheet({
   function updateForm(patch: Partial<EditStorageFormState>) {
     setForm((prev) => (prev ? { ...prev, ...patch } : prev))
     setSubmitError(null)
+    setDriveError(undefined)
   }
 
   async function handleCheckHealth() {
@@ -317,6 +327,13 @@ export function EditStorageSheet({
     event.preventDefault()
     if (!current || !etag || !form) return
 
+    if (isSessionDrive(form.kind)) {
+      const error = driveCredentialsError(form.kind, form, true)
+      if (error) {
+        setDriveError(t(error))
+        return
+      }
+    }
     let capacityBytes: number | null | undefined
     if (form.kind === 's3') {
       const parsed = parseCapacityInput(form.capacityLimit, form.capacityUnit)
@@ -335,6 +352,7 @@ export function EditStorageSheet({
 
     setSaving(true)
     setSubmitError(null)
+    setDriveError(undefined)
     try {
       const credentials = buildCredentialsPatch(form)
       const { item, etag: nextEtag } = await updateStorage(current.id, etag, {
@@ -778,6 +796,15 @@ export function EditStorageSheet({
                   </div>
                 ) : null}
 
+                {isSessionDrive(form.kind) ? (
+                  <DriveFields kind={form.kind} value={form} onChange={updateForm} error={driveError} editing />
+                ) : null}
+                {form.kind === 'aliyundrive' ? (
+                  <AliyunShareSession
+                    value={form.driveSession}
+                    onChange={(driveSession) => updateForm({ driveSession })}
+                  />
+                ) : null}
                 {form.kind === 'google_drive' || form.kind === 'onedrive' || form.kind === 'aliyundrive' ? (
                   <div className="overflow-hidden rounded-2xl border border-line bg-glass">
                     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">

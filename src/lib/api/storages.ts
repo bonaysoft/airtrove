@@ -186,3 +186,28 @@ async function requestWithEtag<T>(
   const item = (await response.json()) as T
   return { item, etag: response.headers.get('ETag') }
 }
+
+export interface DriveSignIn {
+  scan: string
+  qrText?: string
+  userCode?: string
+  verificationUrl?: string
+  interval: number
+  expiresAt: number
+}
+
+export function startDriveSignIn(input: { kind: '115' | 'baidu'; clientId: string; clientSecret?: string }) {
+  return apiRequest<DriveSignIn>(
+    '/api/storages/drive-authorizations',
+    'Could not start drive authorization.',
+    jsonBody(input),
+  )
+}
+
+export function checkDriveSignIn(scan: string) {
+  return apiRequest<{ status: 'waiting' | 'scanned' } | { status: 'authorized'; authorization: string }>(
+    '/api/storages/drive-authorization-checks',
+    'Could not check drive authorization.',
+    jsonBody({ scan }),
+  )
+}

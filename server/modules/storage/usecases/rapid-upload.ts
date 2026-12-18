@@ -1,5 +1,5 @@
 import { encryptConnectorPayload } from '@server/modules/platform'
-import type { StorageConfig, StorageGateway, StorageSession } from '../ports'
+import type { DigestRequest, StorageConfig, StorageGateway, StorageSession } from '../ports'
 import { unsealTransaction } from './authorization-transaction'
 import { isFresh } from './rotating-session'
 
@@ -12,10 +12,9 @@ interface UploadTicket {
   expiresAt: number
 }
 
-export interface RapidUploadChallenge {
-  seed: string
-  ticket: string
-}
+export type RapidUploadChallenge =
+  | { seed: string; ticket: string; algorithms?: never }
+  | (DigestRequest & { seed?: never; ticket?: never })
 
 // [spec: storages/aliyundrive-rapid-upload]
 export async function openRapidUploadChallenge(
@@ -24,6 +23,7 @@ export async function openRapidUploadChallenge(
   config: StorageConfig,
   gateway: StorageGateway,
 ): Promise<RapidUploadChallenge | null> {
+  if (gateway.digests) return gateway.digests
   if (!gateway.rapidUploadSeed || !config.session?.lease) return null
   const { accessToken, expiresAt } = await config.session.lease(TICKET_VALIDITY_MS)
   const ticket: UploadTicket = { purpose: 'storage-upload-ticket', storageId, accessToken, expiresAt }

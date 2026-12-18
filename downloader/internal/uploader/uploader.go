@@ -105,6 +105,7 @@ func (u *Uploader) OpenUploadChallenge(ctx context.Context, challengeURL, token 
 		return nil, err
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+token)
+	httpReq.Header.Set("X-Airtrove-Upload-Digests", "1")
 	resp, err := u.http.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("open upload challenge: %w", err)
@@ -151,6 +152,19 @@ func (u *Uploader) SubmitManifest(ctx context.Context, manifestURL, token, ticke
 		return nil, fmt.Errorf("submit manifest: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusConflict {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		var problem struct {
+			Type  string        `json:"type"`
+			Proof *ProofRequest `json:"proof"`
+		}
+		if json.Unmarshal(body, &problem) == nil && problem.Proof != nil {
+			if kind, parseErr := url.Parse(problem.Type); parseErr == nil && kind.Path == "/problems/upload-proof-required" {
+				return nil, problem.Proof
+			}
+		}
+		return nil, fmt.Errorf("submit manifest failed with HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, readAPIError("submit manifest", resp)
 	}
@@ -555,7 +569,7 @@ func (u *Uploader) putPartAttempts(
 		}
 		httpReq, err := http.NewRequestWithContext(ctx, method, currentGrant.URL, body())
 		if err != nil {
-			return "", err
+			return "", errors.New("invalid upload part URL")
 		}
 		httpReq.ContentLength = length
 		httpReq.GetBody = func() (io.ReadCloser, error) {
@@ -572,14 +586,20 @@ func (u *Uploader) putPartAttempts(
 			httpReq.Header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", offset, offset+length-1, totalBytes))
 		}
 
-		resp, err := u.http.Do(httpReq)
+		client := u.http
+		if len(currentGrant.Headers) > 0 {
+			scoped := *client
+			scoped.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+			client = &scoped
+		}
+		resp, err := client.Do(httpReq)
 		if err == nil {
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
 			resp.Body.Close()
 
 			if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated ||
 				resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent ||
-				resp.StatusCode == http.StatusPermanentRedirect {
+				(resp.StatusCode == http.StatusPermanentRedirect && resp.Header.Get("Location") == "" && currentGrant.Mode == protocol.UploadModeContentRange) {
 				etag := strings.TrimSpace(resp.Header.Get("ETag"))
 				if etag == "" {
 					etag = fmt.Sprintf(`"part-%d-%d"`, currentGrant.PartNumber, length)
@@ -589,6 +609,9 @@ func (u *Uploader) putPartAttempts(
 			}
 
 			unsend()
+			if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+				return "", fmt.Errorf("storage redirected part %d with HTTP %d", currentGrant.PartNumber, resp.StatusCode)
+			}
 			if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) &&
 				renewFn != nil && attempt < maxRetries {
 				renewed, rerr := renewFn(ctx)
@@ -606,6 +629,10 @@ func (u *Uploader) putPartAttempts(
 			err = fmt.Errorf("storage returned HTTP %d for part %d", resp.StatusCode, currentGrant.PartNumber)
 		} else {
 			unsend()
+			var requestErr *url.Error
+			if errors.As(err, &requestErr) {
+				err = fmt.Errorf("part %d request failed: %w", currentGrant.PartNumber, requestErr.Err)
+			}
 		}
 
 		if attempt == maxRetries {

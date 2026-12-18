@@ -69,6 +69,7 @@ import {
   REQUEST_STATUSES,
 } from '@shared/types/requests'
 import { LIBRARY_MARK_ORDERS, PLAYLIST_KINDS, PLAYLIST_MEDIA, PLAYLIST_ORDERS } from '@shared/types/shelf'
+import { DEVICE_DRIVES, FOLDER_STORAGE_KINDS, STORAGE_KINDS } from '@shared/types/storage'
 import {
   AUTHOR_FOLLOW_FORMATS,
   IMPORT_LIST_FREQUENCIES,
@@ -401,6 +402,8 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/storages/onedrive/callback': oneDriveCallbackPath(),
       '/storages/aliyundrive/authorizations': aliyunDriveAuthorizationCollectionPath(),
       '/storages/aliyundrive/callback': aliyunDriveCallbackPath(),
+      '/storages/drive-authorizations': driveAuthorizationPath(false),
+      '/storages/drive-authorization-checks': driveAuthorizationPath(true),
       '/storages/aliyundrive/scans': aliyunDriveScanCollectionPath(),
       '/storages/aliyundrive/scan-checks': aliyunDriveScanCheckPath(),
       '/storages/folder-listings': storageFolderListingPath(),
@@ -425,6 +428,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/downloads/{downloadId}/manifest': downloadManifestPath(),
       '/downloads/{downloadId}/upload-challenges': downloadUploadChallengesPath(),
       '/downloads/{downloadId}/uploads/{uploadId}': downloadUploadItemPath(),
+      '/downloads/{downloadId}/uploads/{uploadId}/parts/{partNumber}': downloadUploadPartPath(),
       '/downloads/{downloadId}/uploads/{uploadId}/part-grants': downloadUploadPartGrantsPath(),
       '/downloads/{downloadId}/uploads/{uploadId}/completion': downloadUploadCompletionPath(),
       '/downloads/{downloadId}/uploads/{uploadId}/cancellation': downloadUploadCancellationPath(),
@@ -453,7 +457,8 @@ export function openapiDocument(config: { resourceUrl: string }) {
         uploadBearer: {
           type: 'http',
           scheme: 'bearer',
-          description: 'Task-scoped upload token bound to a single downloadId and storageId.',
+          description:
+            'A download token is scoped to one task and storage. A relayed upload part takes only its own narrower bearer supplied in the part grant.',
         },
       },
       parameters: {
@@ -4971,6 +4976,48 @@ function schemas() {
       required: ['downloadId', 'createdAt', 'links'],
       properties: { downloadId: { type: 'string', format: 'uuid' }, createdAt: dateTime, links },
     },
+    DriveAuthorizationInput: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'clientId'],
+      properties: {
+        kind: { type: 'string', enum: DEVICE_DRIVES },
+        clientId: { type: 'string', minLength: 1, maxLength: 256 },
+        clientSecret: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 512,
+          writeOnly: true,
+          description: 'Required for Baidu.',
+        },
+      },
+    },
+    DriveAuthorization: {
+      type: 'object',
+      required: ['scan', 'expiresAt', 'interval'],
+      properties: {
+        scan: { type: 'string', description: 'Sealed state to send to the approval check.' },
+        expiresAt: { type: 'integer', description: 'Expiration time in Unix milliseconds.' },
+        interval: { type: 'integer', minimum: 1, description: 'Minimum seconds between checks.' },
+        qrText: { type: 'string' },
+        userCode: { type: 'string' },
+        verificationUrl: { type: 'string', format: 'uri' },
+      },
+    },
+    DriveAuthorizationCheckInput: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['scan'],
+      properties: { scan: { type: 'string', minLength: 1, maxLength: 8192 } },
+    },
+    DriveAuthorizationCheck: {
+      type: 'object',
+      required: ['status'],
+      properties: {
+        status: { type: 'string', enum: ['waiting', 'scanned', 'authorized'] },
+        authorization: { type: 'string', description: 'Sealed approval to send with the storage credentials.' },
+      },
+    },
     StorageCredentialsInput: {
       type: 'object',
       additionalProperties: false,
@@ -4978,12 +5025,19 @@ function schemas() {
         accessKeyId: { type: 'string', minLength: 1, maxLength: 256 },
         secretAccessKey: { type: 'string', minLength: 1, maxLength: 512 },
         sessionToken: { type: 'string', maxLength: 4096 },
+        driveSession: {
+          type: 'string',
+          maxLength: 32768,
+          writeOnly: true,
+          description:
+            'The drive session. For a drive with an app authorization this optional session enables saving shares from the same account.',
+        },
         authorization: {
           type: 'string',
           minLength: 1,
           maxLength: 8192,
           description:
-            'ZPan and Aliyun Drive: the sealed authorization their authorization callback posts back; required to create a ZPan or Aliyun Drive storage, and sent again to authorize one anew.',
+            'Sealed approval received from ZPan, Aliyun Drive, 115 or Baidu. Send a new approval to replace the stored authorization.',
         },
         clientId: { type: 'string', minLength: 1, maxLength: 512 },
         clientSecret: { type: 'string', maxLength: 512 },
@@ -5001,7 +5055,7 @@ function schemas() {
       properties: {
         id: { type: 'string', format: 'uuid' },
         name: { type: 'string' },
-        kind: { type: 'string', enum: ['s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive'] },
+        kind: { type: 'string', enum: STORAGE_KINDS },
         endpoint: { type: 'string', format: 'uri' },
         bucket: { type: 'string' },
         region: { type: 'string' },
@@ -6406,7 +6460,7 @@ function schemas() {
       required: ['name', 'kind', 'credentials'],
       properties: {
         name: { type: 'string', minLength: 1, maxLength: 120 },
-        kind: { type: 'string', enum: ['s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive'] },
+        kind: { type: 'string', enum: STORAGE_KINDS },
         endpoint: { type: 'string', format: 'uri' },
         bucket: { type: 'string', minLength: 1, maxLength: 255 },
         region: { type: 'string', minLength: 1, maxLength: 64 },
@@ -6443,11 +6497,18 @@ function schemas() {
             accessKeyId: { type: 'string', minLength: 1, maxLength: 256 },
             secretAccessKey: { type: 'string', minLength: 1, maxLength: 512 },
             sessionToken: { type: 'string', maxLength: 4096 },
+            driveSession: {
+              type: 'string',
+              maxLength: 32768,
+              writeOnly: true,
+              description:
+                'The drive session. For a drive with an app authorization this optional session enables saving shares from the same account.',
+            },
             authorization: {
               type: 'string',
               minLength: 1,
               maxLength: 8192,
-              description: 'ZPan: a new sealed authorization; replaces the stored tokens.',
+              description: 'A new sealed approval replaces the stored tokens.',
             },
             clientId: { type: 'string', minLength: 1, maxLength: 512 },
             clientSecret: { type: 'string', maxLength: 512 },
@@ -6567,7 +6628,7 @@ function schemas() {
       required: ['kind'],
       properties: {
         storageId: { type: 'string', format: 'uuid' },
-        kind: { type: 'string', enum: ['zpan', 'google_drive', 'onedrive', 'aliyundrive'] },
+        kind: { type: 'string', enum: FOLDER_STORAGE_KINDS },
         endpoint: { type: 'string', format: 'uri' },
         bucket: { type: 'string', maxLength: 255 },
         parent: {
@@ -6597,7 +6658,7 @@ function schemas() {
       additionalProperties: false,
       required: ['kind', 'credentials'],
       properties: {
-        kind: { type: 'string', enum: ['s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive'] },
+        kind: { type: 'string', enum: STORAGE_KINDS },
         endpoint: { type: 'string', format: 'uri' },
         bucket: { type: 'string', maxLength: 255 },
         credentials: { $ref: '#/components/schemas/StorageCredentialsInput' },
@@ -6760,6 +6821,7 @@ function schemas() {
                 minimum: 1,
                 description: "The file's playing time the node read from its content, in milliseconds.",
               },
+              digests: { $ref: '#/components/schemas/UploadDigests' },
               contentHash: {
                 type: 'object',
                 additionalProperties: false,
@@ -6790,16 +6852,71 @@ function schemas() {
         },
       },
     },
+    UploadDigests: {
+      type: 'object',
+      additionalProperties: false,
+      description:
+        'Lowercase hexadecimal hashes requested by the destination. Prefix lengths are 256 KiB for MD5 and 128 KiB for SHA-1. Hash the entire file if shorter.',
+      properties: {
+        md5: { type: 'string', pattern: '^[0-9a-f]{32}$' },
+        sha1: { type: 'string', pattern: '^[0-9a-f]{40}$' },
+        sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+        gcid: { type: 'string', pattern: '^[0-9a-f]{40}$' },
+        cid: { type: 'string', pattern: '^[0-9a-f]{40}$' },
+        prefixSha1: { type: 'string', pattern: '^[0-9a-f]{40}$' },
+        prefixMd5: { type: 'string', pattern: '^[0-9a-f]{32}$' },
+        partMd5: { type: 'array', minItems: 1, maxItems: 50000, items: { type: 'string', pattern: '^[0-9a-f]{32}$' } },
+        partSizeBytes: { type: 'integer', minimum: 1, maximum: 104857600 },
+        proof: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['key', 'sha1'],
+          properties: {
+            key: { type: 'string', minLength: 1, maxLength: 1024 },
+            sha1: { type: 'string', pattern: '^[0-9a-f]{40}$' },
+          },
+        },
+      },
+    },
+    UploadProofProblem: {
+      type: 'object',
+      required: ['type', 'title', 'status', 'proof'],
+      properties: {
+        type: { type: 'string', format: 'uri' },
+        title: { type: 'string' },
+        status: { type: 'integer', const: 409 },
+        proof: {
+          type: 'object',
+          required: ['path', 'key', 'start', 'end'],
+          description:
+            'Only for an existing manifest entry. Hash both boundary bytes and all bytes between them with SHA-1 and return the key with the digest.',
+          properties: {
+            path: { type: 'string' },
+            key: { type: 'string' },
+            start: { type: 'integer', minimum: 0 },
+            end: { type: 'integer', minimum: 0 },
+          },
+        },
+      },
+    },
     DownloadUploadChallenge: {
       type: 'object',
       required: ['challenge'],
       properties: {
         challenge: {
           type: ['object', 'null'],
-          required: ['seed', 'ticket'],
           description:
-            'Null when the storage cannot store a file by its content. Otherwise the node sends, for each file, its SHA-1 and the base64 of up to 8 bytes starting at `seed` (a hexadecimal 64-bit number) modulo the file size.',
+            'Null when no proof is needed. Use the supplied algorithms, or for Aliyun Drive send SHA-1 and up to eight bytes starting at the hexadecimal seed modulo the file size.',
           properties: {
+            algorithms: {
+              type: 'array',
+              minItems: 1,
+              items: {
+                type: 'string',
+                enum: ['md5', 'sha1', 'sha256', 'prefixMd5', 'prefixSha1', 'partMd5', 'gcid', 'cid'],
+              },
+            },
+            partSizeBytes: { type: 'integer', minimum: 1 },
             seed: { type: 'string', pattern: '^[0-9a-f]{16}$' },
             ticket: { type: 'string', description: "Sent back as the manifest's `uploadTicket`." },
           },
@@ -8291,6 +8408,25 @@ function aliyunDriveCallbackPath() {
   }
 }
 
+function driveAuthorizationPath(check: boolean) {
+  const schema = check ? 'DriveAuthorizationCheck' : 'DriveAuthorization'
+  return {
+    post: {
+      operationId: check ? 'createDriveAuthorizationCheck' : 'createDriveAuthorization',
+      summary: check ? 'Check whether the drive approved the sign-in' : 'Start device authorization with 115 or Baidu',
+      tags: ['configuration'],
+      security: sessionSecurity,
+      'x-local-role': 'admin',
+      parameters,
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: { $ref: `#/components/schemas/${schema}Input` } } },
+      },
+      responses: { [check ? '200' : '201']: success(`#/components/schemas/${schema}`), ...errors },
+    },
+  }
+}
+
 function aliyunDriveScanCollectionPath() {
   return {
     post: {
@@ -8873,10 +9009,45 @@ function downloadManifestPath() {
         '200': success('#/components/schemas/DownloadManifest'),
         ...errors,
         '409': {
-          ...problemResponse('no-matching-files: no file of the download was archived; leftOutFiles says why for each'),
-          content: { 'application/problem+json': { schema: { $ref: '#/components/schemas/NoMatchingFilesProblem' } } },
+          ...problemResponse(
+            'No files matched the work, or the drive requires an additional proof before it can accept the manifest.',
+          ),
+          content: {
+            'application/problem+json': {
+              schema: {
+                oneOf: [
+                  { $ref: '#/components/schemas/NoMatchingFilesProblem' },
+                  { $ref: '#/components/schemas/UploadProofProblem' },
+                ],
+              },
+            },
+          },
         },
       },
+    },
+  }
+}
+
+function downloadUploadPartPath() {
+  return {
+    put: {
+      operationId: 'replaceDownloadUploadPart',
+      summary: 'Stream one authorized part to a drive requiring an account token',
+      description:
+        'Use the bearer in this part’s grant. The part number and Content-Length must match. The instance sends the bytes to the drive and returns the confirmed ETag.',
+      tags: ['downloads'],
+      security: [{ uploadBearer: [] }],
+      parameters: [
+        ...parameters,
+        pathParameter('downloadId', { type: 'string', format: 'uuid' }),
+        pathParameter('uploadId', { type: 'string', format: 'uuid' }),
+        pathParameter('partNumber', { type: 'integer', minimum: 1 }),
+      ],
+      requestBody: {
+        required: true,
+        content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
+      },
+      responses: { '204': { description: 'Part accepted', headers: etagHeaders() }, ...errors },
     },
   }
 }
@@ -8887,10 +9058,19 @@ function downloadUploadChallengesPath() {
       operationId: 'createDownloadUploadChallenge',
       summary: 'Open a challenge that lets the node prove it holds the content of its files',
       description:
-        "Before reporting its files, the node asks for a challenge. When the storage can store a file it already holds by its content, the node answers in the manifest with each file's SHA-1 and proof, and such a file is stored without its bytes.",
+        'The node asks which hashes to include with each file before sending its manifest. The drive can then confirm a file without transferring its bytes.',
       tags: ['downloads'],
       security: [{ uploadBearer: [] }],
-      parameters: [...parameters, pathParameter('downloadId', { type: 'string', format: 'uuid' })],
+      parameters: [
+        ...parameters,
+        pathParameter('downloadId', { type: 'string', format: 'uuid' }),
+        {
+          name: 'X-Airtrove-Upload-Digests',
+          in: 'header',
+          schema: { type: 'string', enum: ['1'] },
+          description: 'The node can report drive-specific file hashes.',
+        },
+      ],
       responses: {
         '201': success('#/components/schemas/DownloadUploadChallenge'),
         ...errors,

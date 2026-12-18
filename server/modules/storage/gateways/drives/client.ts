@@ -1,0 +1,61 @@
+import { ResourceUpstreamError } from '@server/kernel/errors'
+import type { StorageSession, StoredFileRequest } from '../../ports'
+
+export interface DriveEntry {
+  id: string
+  name: string
+  folder: boolean
+  sizeBytes: number
+  revision?: string
+  extra?: unknown
+}
+
+export interface DrivePage {
+  items: DriveEntry[]
+  next: string | null
+}
+
+export interface DriveTree {
+  rootId: string
+  list(parentId: string, cursor: string | null): Promise<DrivePage>
+}
+
+export interface DriveShare extends DriveTree {
+  save(parentId: string, files: DriveEntry[], destinationId: string): Promise<void>
+}
+
+export interface DriveClient extends DriveTree {
+  createFolder(parentId: string, name: string): Promise<string>
+  rename(file: DriveEntry, name: string): Promise<void>
+  download(file: DriveEntry): Promise<StoredFileRequest>
+  openShare(input: { code: string; passcode?: string }): Promise<DriveShare>
+}
+
+export interface DriveContext {
+  credential: string
+  bucket: string
+  session?: StorageSession
+  fetch: typeof fetch
+}
+
+export type DriveFactory = (context: DriveContext) => DriveClient
+
+const failures = {
+  authorization: 'The drive needs to be authorized again.',
+  share: 'The share is unavailable or the access code was refused.',
+  conflict: 'There is already a different file at this location.',
+  rejected: 'The drive refused the operation.',
+  unavailable: 'The drive did not respond.',
+  invalid: 'The drive returned an invalid response.',
+  pending: 'The drive has not yet confirmed the saved files.',
+}
+
+export class DriveError extends ResourceUpstreamError {
+  constructor(
+    readonly reason: keyof typeof failures,
+    options?: ErrorOptions,
+  ) {
+    super(failures[reason], options)
+    this.name = 'DriveError'
+  }
+}

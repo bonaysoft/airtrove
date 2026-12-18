@@ -376,6 +376,7 @@ export interface DownloadUploadRecord {
 }
 
 export interface DownloadUploadsRepo {
+  recordPart(upload: DownloadUploadRecord, part: DownloadUploadPartRecord): Promise<boolean>
   create(record: DownloadUploadRecord): Promise<boolean>
   get(downloadId: string, uploadId: string): Promise<DownloadUploadRecord | null>
   findByIdempotency(downloadId: string, idempotencyKey: string): Promise<DownloadUploadRecord | null>
@@ -398,7 +399,14 @@ export interface DownloadUploadsRepo {
     expectedUpdatedAt: number,
     input: Pick<
       DownloadUploadRecord,
-      'partSizeBytes' | 'partCount' | 'providerUploadId' | 'status' | 'resultEtag' | 'expiresAt' | 'completedAt'
+      | 'partSizeBytes'
+      | 'partCount'
+      | 'completedParts'
+      | 'providerUploadId'
+      | 'status'
+      | 'resultEtag'
+      | 'expiresAt'
+      | 'completedAt'
     >,
   ): Promise<DownloadUploadRecord | null>
   listUnfiled(now: number, limit: number): Promise<Array<ArchivedFile & { uploadId: string }>>

@@ -1,0 +1,309 @@
+import { createHash } from 'node:crypto'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { baiduUpload } from './baidu-upload'
+import { upstream } from './quark-uc-115-baidu.fixture'
+
+const token = 'private-access-token'
+const partSize = 4 * 1024 * 1024
+const bytes = new TextEncoder().encode('abc电影7')
+const md5 = (data: Uint8Array) => createHash('md5').update(data).digest('hex')
+const digest = md5(bytes)
+const hashes = { md5: digest, prefixMd5: digest, partMd5: [digest], partSizeBytes: partSize }
+const input = {
+  parentId: '/Movies',
+  name: '电影.mkv',
+  objectKey: 'Movies/电影.mkv',
+  totalBytes: bytes.length,
+  partSizeBytes: partSize * 2,
+  hashes,
+}
+const path = '/Movies/电影.mkv'
+const pre = { errno: 0, return_type: 1, uploadid: 'N-123', block_list: [0] }
+const done = { errno: 0, path, size: bytes.length, fs_id: '9999000900800800800', isdir: 0 }
+const form = (body: string) => Object.fromEntries(new URLSearchParams(body))
+const stream = (data = bytes) => new Response(data).body!
+const quoted = [{ partNumber: 1, etag: `"${digest}"` }]
+let fixedLength: number
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'FixedLengthStream',
+    class extends TransformStream<Uint8Array, Uint8Array> {
+      constructor(length: number) {
+        super()
+        fixedLength = length
+      }
+    },
+  )
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('Baidu Netdisk uploads', () => {
+  it('[spec: cloud-drives/instant] sends the whole, 256 KiB prefix and 4 MiB block digests to precreate and skips confirmed hits', async () => {
+    const { context, calls } = upstream(token, { errno: 0, return_type: 2, info: done })
+    const uploader = baiduUpload(context)
+    expect(await uploader.start(input)).toEqual({ instant: true, state: null, resultEtag: digest })
+    expect(calls).toHaveLength(1)
+    expect(calls[0].method).toBe('POST')
+    expect(calls[0].url.href).toBe(`https://pan.baidu.com/rest/2.0/xpan/file?method=precreate&access_token=${token}`)
+    expect(calls[0].headers.has('cookie')).toBe(false)
+    expect(form(calls[0].body)).toEqual({
+      path,
+      size: String(bytes.length),
+      isdir: '0',
+      rtype: '0',
+      autoinit: '1',
+      'content-md5': digest,
+      'slice-md5': digest,
+      block_list: JSON.stringify([digest]),
+    })
+  })
+
+  it('[spec: cloud-drives/instant] finalizes reusable blocks before reporting a hit, and never treats refusal as success', async () => {
+    const reusable = { ...pre, block_list: [] }
+    const { context, calls } = upstream(token, reusable, done, reusable, { errno: -8 })
+    const uploader = baiduUpload(context)
+    expect((await uploader.start(input)).instant).toBe(true)
+    await expect(uploader.start(input)).rejects.toMatchObject({ reason: 'conflict' })
+    expect(calls.map((c) => c.url.searchParams.get('method'))).toEqual(['precreate', 'create', 'precreate', 'create'])
+    expect(form(calls[1].body)).toEqual({
+      path,
+      isdir: '0',
+      size: String(bytes.length),
+      rtype: '0',
+      uploadid: 'N-123',
+      block_list: JSON.stringify([digest]),
+    })
+  })
+
+  it('[spec: cloud-drives/instant] rejects invalid node evidence, malformed precreate results and provider errors', async () => {
+    const { context, calls } = upstream(
+      token,
+      { errno: -6, return_type: 2 },
+      { errno: 0, need_vcode: 1, return_type: 2 },
+      { errno: 0, return_type: 3 },
+      { ...pre, block_list: [1] },
+      { ...pre, block_list: [0, 0] },
+      { ...pre, uploadid: '' },
+    )
+    const uploader = baiduUpload(context)
+    for (const changes of [
+      { prefixMd5: undefined },
+      { partSizeBytes: partSize * 2 },
+      { partMd5: [digest, digest] },
+      { md5: 'invalid' },
+    ]) {
+      await expect(uploader.start({ ...input, hashes: { ...hashes, ...changes } })).rejects.toMatchObject({
+        reason: 'invalid',
+      })
+    }
+    expect(calls).toHaveLength(0)
+    for (const reason of ['authorization', 'rejected', 'invalid', 'invalid', 'invalid', 'invalid'])
+      await expect(uploader.start(input)).rejects.toMatchObject({ reason })
+  })
+
+  it('[spec: cloud-drives/instant] [spec: cloud-drives/uploads] sends one multipart file to the fixed PCS origin on a miss and verifies quoted ETags before create', async () => {
+    const { context, calls } = upstream(
+      token,
+      { ...pre, upload_url: 'https://bad.test' },
+      { md5: digest, request_id: 42 },
+      done,
+    )
+    const uploader = baiduUpload(context)
+    expect(uploader.grants).toBeUndefined()
+    const result = await uploader.start(input)
+    expect(result.instant).toBeUndefined()
+    expect(result.partSizeBytes).toBe(partSize)
+    expect(JSON.stringify(result.state)).not.toContain('private')
+    const state = JSON.parse(JSON.stringify(result.state))
+    expect(await uploader.sendPart!({ ...state, url: 'https://bad.test' }, 1, stream(), bytes.length)).toBe(digest)
+    const part = calls[1]
+    expect(part.url.origin).toBe('https://d.pcs.baidu.com')
+    expect(part.url.pathname).toBe('/rest/2.0/pcs/superfile2')
+    expect(Object.fromEntries(part.url.searchParams)).toEqual({
+      method: 'upload',
+      access_token: token,
+      type: 'tmpfile',
+      path,
+      uploadid: 'N-123',
+      partseq: '0',
+    })
+    expect(part.method).toBe('POST')
+    expect(part.redirect).toBe('manual')
+    expect(part.headers.has('cookie')).toBe(false)
+    const type = part.headers.get('content-type')
+    expect(type).toMatch(/^multipart\/form-data; boundary=[\w-]+$/)
+    const boundary = type!.split('=')[1]
+    expect(part.body).toBe(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="file"\r\nContent-Type: application/octet-stream\r\n\r\nabc电影7\r\n--${boundary}--\r\n`,
+    )
+    expect(new TextEncoder().encode(part.body).length).toBe(fixedLength)
+    expect(await uploader.complete(state, quoted)).toBe(digest)
+    expect(calls[2].url.searchParams.get('method')).toBe('create')
+    expect(form(calls[2].body)).toEqual({
+      path,
+      isdir: '0',
+      size: String(bytes.length),
+      rtype: '0',
+      uploadid: 'N-123',
+      block_list: JSON.stringify([digest]),
+    })
+  })
+
+  it('[spec: cloud-drives/uploads] [spec: cloud-drives/stream] starts forwarding before the node finishes and preserves non-text bytes', async () => {
+    const payload = Uint8Array.of(0, 255, 13, 10, 91, 98, 231, 0, 242, 128)
+    const hash = md5(payload)
+    const { context } = upstream(token, pre)
+    const uploader = baiduUpload(context)
+    const { state } = await uploader.start({
+      ...input,
+      hashes: { ...hashes, md5: hash, prefixMd5: hash, partMd5: [hash] },
+      totalBytes: payload.length,
+    })
+    let incoming: ReadableStreamDefaultController<Uint8Array>
+    const src = new ReadableStream<Uint8Array>({
+      start(c) {
+        incoming = c
+        c.enqueue(payload.slice(0, 3))
+      },
+    })
+    const chunks: Uint8Array[] = []
+    context.fetch = async (_url, init) => {
+      const reader = (init!.body as ReadableStream<Uint8Array>).getReader()
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        chunks.push(value)
+        if (chunks.length === 2) {
+          incoming.enqueue(payload.slice(3))
+          incoming.close()
+        }
+      }
+      return Response.json({ md5: hash })
+    }
+    expect(await uploader.sendPart!(state, 1, src, payload.length)).toBe(hash)
+    expect(chunks[1]).toEqual(payload.slice(0, 3))
+    expect(chunks[2]).toEqual(payload.slice(3))
+    expect(chunks.reduce((n, chunk) => n + chunk.byteLength, 0)).toBe(fixedLength)
+  })
+
+  it('[spec: cloud-drives/uploads] [spec: cloud-drives/instant] uploads only missing blocks and commits verified MD5s in original order', async () => {
+    const first = new Uint8Array(partSize)
+    const blocks = [md5(first), digest]
+    const totalBytes = partSize + bytes.length
+    const full = createHash('md5').update(first).update(bytes).digest('hex')
+    const { context, calls } = upstream(
+      token,
+      { ...pre, block_list: [1] },
+      { errno: 0, md5: digest },
+      { ...done, size: totalBytes },
+    )
+    const uploader = baiduUpload(context)
+    const { state, uploadedParts } = await uploader.start({
+      ...input,
+      totalBytes,
+      hashes: { ...hashes, md5: full, prefixMd5: md5(first.slice(0, 256 * 1024)), partMd5: blocks },
+    })
+    expect(uploadedParts).toEqual([{ partNumber: 1, etag: `"${blocks[0]}"` }])
+    const body = new Response(first)
+    await expect(uploader.sendPart!(state, 1, body.body!, partSize)).rejects.toMatchObject({ reason: 'invalid' })
+    expect(body.bodyUsed).toBe(false)
+    expect(body.body!.locked).toBe(false)
+    expect(calls).toHaveLength(1)
+    const supplied = await uploader.sendPart!(state, 2, stream(), bytes.length)
+    expect(supplied).toBe(digest)
+    expect(calls[1].url.searchParams.get('partseq')).toBe('1')
+    const parts = [{ partNumber: 2, etag: supplied }, ...uploadedParts!]
+    expect(await uploader.complete(state, parts)).toBe(full)
+    expect(form(calls[2].body).block_list).toBe(JSON.stringify(blocks))
+  })
+
+  it('[spec: cloud-drives/uploads] [spec: cloud-drives/stream] rejects wrong indexes, short, long, corrupt and refused parts without leaking sign-in', async () => {
+    const { context, calls } = upstream(
+      token,
+      pre,
+      {},
+      {},
+      { md5: '0'.repeat(32) },
+      { error_code: 111, error_msg: token },
+      { error_code: 31034, error_msg: token },
+      new Error(token),
+      new Response(null, { status: 302, headers: { Location: 'https://bad.test' } }),
+    )
+    const uploader = baiduUpload(context)
+    const { state } = await uploader.start(input)
+    for (const [part, size] of [
+      [0, bytes.length],
+      [2, bytes.length],
+      [1, bytes.length + 1],
+    ]) {
+      await expect(uploader.sendPart!(state, part, stream(), size)).rejects.toMatchObject({ reason: 'invalid' })
+    }
+    expect(calls).toHaveLength(1)
+    for (const data of [bytes.slice(1), new Uint8Array(bytes.length + 1)]) {
+      await expect(uploader.sendPart!(state, 1, stream(data), bytes.length)).rejects.toMatchObject({
+        name: 'DriveError',
+      })
+    }
+    for (const reason of ['rejected', 'authorization', 'rejected', 'unavailable', 'rejected']) {
+      const error = await uploader.sendPart!(state, 1, stream(), bytes.length).catch((e) => e)
+      expect(error).toMatchObject({ name: 'DriveError', reason })
+      expect(String(error)).not.toContain(token)
+      expect(error.cause).toBeUndefined()
+    }
+    expect(calls.every((c) => c.redirect === 'manual')).toBe(true)
+  })
+
+  it('[spec: cloud-drives/stream] cancels an unfinished body when PCS rejects the account before consuming the upload', async () => {
+    const { context } = upstream(JSON.stringify({ accessToken: token }), pre)
+    const uploader = baiduUpload(context)
+    const { state } = await uploader.start(input)
+    const cancelled = vi.fn()
+    const unfinished = new ReadableStream<Uint8Array>({ cancel: cancelled })
+    context.fetch = async () => Response.json({ error_code: 111, error_msg: token })
+    await expect(uploader.sendPart!(state, 1, unfinished, bytes.length)).rejects.toMatchObject({
+      reason: 'authorization',
+    })
+    await vi.waitFor(() => expect(cancelled).toHaveBeenCalledOnce())
+  })
+
+  it('[spec: cloud-drives/stream] sanitizes a failing input stream and never creates a file from it', async () => {
+    const { context, calls } = upstream(token, pre)
+    const uploader = baiduUpload(context)
+    const { state } = await uploader.start(input)
+    const failed = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.error(new Error(token))
+      },
+    })
+    const error = await uploader.sendPart!(state, 1, failed, bytes.length).catch((e) => e)
+    expect(error).toMatchObject({ name: 'DriveError', reason: 'unavailable' })
+    expect(String(error)).not.toContain(token)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('[spec: cloud-drives/uploads] rejects incomplete or changed manifests and never finalizes abandoned blocks or deletes a namesake', async () => {
+    const { context, calls } = upstream(
+      token,
+      pre,
+      { ...done, size: 7 },
+      { ...done, path: '/elsewhere' },
+      { errno: -8 },
+    )
+    const uploader = baiduUpload(context)
+    const { state } = await uploader.start(input)
+    for (const parts of [
+      [],
+      [{ partNumber: 2, etag: digest }],
+      [{ partNumber: 1, etag: '0'.repeat(32) }],
+      [{ partNumber: 1, etag: '"invalid"' }],
+    ]) {
+      await expect(uploader.complete(state, parts)).rejects.toMatchObject({ reason: 'invalid' })
+    }
+    expect(uploader.abort).toBeUndefined()
+    expect(calls).toHaveLength(1)
+    for (const reason of ['invalid', 'invalid', 'conflict']) {
+      await expect(uploader.complete(state, quoted)).rejects.toMatchObject({ reason })
+    }
+  })
+})

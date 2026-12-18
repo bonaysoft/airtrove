@@ -1,4 +1,5 @@
 import type { StorageDirectoryKey, StorageHealth, StorageSummary } from '@shared/types/storage'
+import { isSessionDrive } from '@shared/types/storage'
 import {
   Check,
   ChevronDown,
@@ -31,6 +32,7 @@ import {
   buildWizardStorageInput,
   type CapacityUnit,
   createWizardForm,
+  driveCredentialsError,
   extractB2Region,
   getStoragePreset,
   isRegionDrivenPreset,
@@ -50,6 +52,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Switch } from '@/components/ui/switch'
 import { checkStorageHealth, createStorage, testStorage } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { AliyunShareSession, DriveFields } from './drive-fields'
 
 type WizardStep = 'choose' | 'connect' | 'location' | 'done'
 
@@ -189,6 +192,9 @@ export function AddStorageWizard({
       if (!endpoint) errors.endpoint = t('storageWizardFieldRequired')
       else if (!isValidHttpUrl(endpoint)) errors.endpoint = t('storageWizardInvalidUrl')
       if (!form.zpanAuthorization) errors.zpanAuthorization = t('storageWizardOAuthRequired')
+    } else if (isSessionDrive(preset.kind)) {
+      const error = driveCredentialsError(preset.kind, form)
+      if (error) errors.driveSession = t(error)
     } else if (preset.kind === 'google_drive') {
       if (!form.clientId.trim()) errors.clientId = t('storageWizardFieldRequired')
       if (!form.clientSecret.trim()) errors.clientSecret = t('storageWizardFieldRequired')
@@ -507,7 +513,17 @@ export function AddStorageWizard({
                 </div>
               ) : null}
 
-              {preset.kind !== 'aliyundrive' || form.aliyunDriveMode === 'app' ? (
+              {isSessionDrive(preset.kind) ? (
+                <DriveFields
+                  kind={preset.kind}
+                  value={form}
+                  onChange={(patch) => {
+                    clearFieldError('driveSession')
+                    updateForm(patch)
+                  }}
+                  error={fieldErrors.driveSession}
+                />
+              ) : preset.kind !== 'aliyundrive' || form.aliyunDriveMode === 'app' ? (
                 <ProviderGuideCard preset={preset} oauthCallbackUrl={oauthCallbackUrl} />
               ) : null}
 
@@ -876,7 +892,13 @@ export function AddStorageWizard({
                 </div>
               ) : null}
 
-              {preset.kind !== 'google_drive' ? (
+              {preset.kind === 'aliyundrive' ? (
+                <AliyunShareSession
+                  value={form.driveSession}
+                  onChange={(driveSession) => updateForm({ driveSession })}
+                />
+              ) : null}
+              {preset.kind !== 'google_drive' && !isSessionDrive(preset.kind) ? (
                 <div className="rounded-xl border border-line bg-glass px-3.5 py-2.5">
                   <button
                     type="button"

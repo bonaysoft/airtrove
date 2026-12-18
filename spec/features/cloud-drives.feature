@@ -1,0 +1,81 @@
+Feature: Cloud drives
+  A connected drive receives files from download nodes and supports saving files from its own shares.
+
+  @cloud-drives/accounts @api
+  Scenario: An administrator connects and renews a drive without disclosing the account
+    Given an administrator with a cloud drive account
+    When they connect it, test it, choose its library folder and later replace an expired sign-in
+    Then the storage keeps the sign-in sealed and shows the administrator whether it works
+    And a member cannot inspect or replace the account
+
+  @cloud-drives/providers @unit
+  Scenario: A drive can save a selection from its own service
+    Given an authorized Quark, UC, 115, Baidu, Aliyun Drive, 123 Pan, Tianyi, China Mobile, Xunlei, PikPak or Guangya account
+    When the drive is given a file from a share on that service to save to a library folder
+    Then the service receives only those files and the library can list, organize and open the saved copies
+    And a refused sign-in or inaccessible share never appears to be an empty directory or a successful save
+
+  @cloud-drives/uploads @unit
+  Scenario: Every connected drive accepts uploads from a download node
+    Given a Quark, UC, 115, Baidu, Aliyun Drive, 123 Pan, Tianyi, China Mobile, Xunlei, PikPak or Guangya storage
+    When the node uploads a downloaded file to the drive
+    Then the node receives only the authorization for that upload and the drive stores the complete file
+    And an interrupted upload never makes an incomplete file playable
+
+  @cloud-drives/instant @unit
+  Scenario: An ordinary upload skips the file bytes when the drive confirms it already has the content
+    Given a node with a downloaded file and a drive that can reuse content
+    When the drive checks the file's hashes and any additional proof that it requests
+    Then the confirmed file is archived without uploading parts
+    And a miss continues through ordinary part uploads while a refusal cannot be mistaken for a hit
+
+  @cloud-drives/digests @unit
+  Scenario: A node computes the proof the drive requests from the actual file
+    Given a file downloaded by the node
+    When the destination requires a file digest, piece digests or a proof for a range of bytes
+    Then the node reports exactly the requested evidence without sending the file contents as proof
+    And an incomplete file or invalid challenge is refused
+
+  @cloud-drives/node @api
+  Scenario: An ordinary download archives to the chosen drive
+    Given a film requested with a cloud drive as the download destination
+    When a download node reports its files, uploads them and finishes
+    Then the film is in that drive at its library path and playable
+    And no storage credential reaches the node
+
+  @cloud-drives/copy @unit
+  Scenario: The storage can copy selected files from its own service
+    Given a connected drive and a link issued by the same provider
+    When the storage is asked to inspect the share and save specific files
+    Then it verifies their identity and size at the destination
+    And it refuses unrelated hosts, unsafe paths, changed files and overwrites
+    And retries reconcile earlier saves without making duplicate copies
+
+  @cloud-drives/setup @e2e
+  Scenario: A drive appears among the ordinary destinations for a download
+    Given an administrator with a drive account
+    When they add the drive in storage settings
+    Then they can choose it as a destination for downloads
+
+  @cloud-drives/relay @api
+  Scenario: A drive without delegated uploads accepts one authorized part through the instance
+    Given a download to Baidu that missed rapid upload and requires an account token for each part
+    When the node uses the grant for a single part
+    Then the instance chooses a trusted Baidu host and streams that part with the account token
+    And the grant cannot authorize another task, storage, upload, part index or length
+    And a completed part, expired grant or ended task cannot be replayed
+    And neither the node nor an error or redirect receives the account token
+
+  @cloud-drives/stream @unit
+  Scenario: A relayed upload has a bounded body
+    Given the instance authorized one part of a known length
+    When the node streams that part
+    Then the instance forwards bytes as they arrive and aborts a short or long stream
+    And a drive that provides an upload grant never uses the relay
+
+  @cloud-drives/device @unit
+  Scenario: A drive authorizes the instance by device code
+    Given the administrator has an application on 115 or Baidu
+    When they approve access at the provider
+    Then the instance keeps the renewable grant sealed and uses its current access token for storage operations
+    And a refused, expired or unrelated approval grants no access

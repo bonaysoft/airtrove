@@ -1,5 +1,6 @@
 import { StaleWriteError } from '@server/kernel/errors'
 import { decryptConnectorPayload, encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
+import { createMemoryLeases } from '@server/modules/platform/testing'
 import type { Deps } from '@server/modules/views/usecases/deps'
 import { proSiteSettings } from '@server/test-support/site-settings'
 import { describe, expect, it, vi } from 'vitest'
@@ -9,6 +10,7 @@ import {
   completeAliyunDriveAuthorization,
   startAliyunDriveAuthorization,
 } from './aliyundrive-authorization'
+import { beginDriveSignIn, checkDriveSignIn, driveApproval, driveSession } from './drive-authorization'
 import {
   checkStorageHealth,
   createStorage,
@@ -20,6 +22,7 @@ import {
   listStorageFolders,
   listStorages,
   parseStorageEtag,
+  resolveStorageConfig,
   StorageValidationError,
   storageEtag,
   testStorageConnection,
@@ -847,5 +850,117 @@ describe('testing a storage connection with unsaved credentials', () => {
         credentials: { accessKeyId: 'AKIA', secretAccessKey: 'SECRET' },
       }),
     ).rejects.toThrow('The storage did not answer (HTTP 500).')
+  })
+})
+
+describe('drive accounts', () => {
+  it('[spec: cloud-drives/device] limits device approval to one service and renews the stored grant', async () => {
+    const { deps, store, probe } = createInMemoryDeps()
+    const client = { kind: 'baidu' as const, clientId: 'app', clientSecret: 'private-secret' }
+    await expect(beginDriveSignIn(deps, SECRET, client)).rejects.toThrow('unavailable')
+    let approved = false
+    const refresh = vi.fn(async () => ({
+      accessToken: 'rotated',
+      refreshToken: 'next',
+      expiresAt: Date.now() + 900_000,
+    }))
+    const authorized = {
+      ...deps,
+      leases: createMemoryLeases(),
+      storageGateways: { ...deps.storageGateways, baidu: deps.storageGateways!.s3! },
+      driveDeviceAuth: {
+        start: async () => ({ interval: 5, expiresIn: 1200, state: { deviceCode: 'private-code' }, userCode: '1234' }),
+        check: async () =>
+          approved
+            ? { accessToken: 'draft-access', refreshToken: 'original', expiresAt: Date.now() + 900_000 }
+            : ('waiting' as const),
+        refresh,
+      },
+    }
+    const before = Date.now()
+    const started = await beginDriveSignIn(authorized, SECRET, client)
+    expect(started.expiresAt - before).toBeLessThan(601_000)
+    expect(JSON.stringify(started)).not.toContain('private-')
+    await expect(checkDriveSignIn(authorized, SECRET, 'bad')).rejects.toThrow('expired')
+    await expect(checkDriveSignIn(authorized, SECRET, started.scan)).resolves.toEqual({ status: 'waiting' })
+    approved = true
+    const result = await checkDriveSignIn(authorized, SECRET, started.scan)
+    expect(result.status).toBe('authorized')
+    if (!result.authorization) throw new Error('missing approval')
+    const credentials = { authorization: result.authorization, driveSession: 'sid=web' }
+    await expect(driveApproval(SECRET, '115', credentials)).rejects.toThrow('again')
+    await expect(driveApproval(SECRET, 'baidu', {})).rejects.toThrow('again')
+    await expect(checkDriveSignIn(authorized, SECRET, result.authorization)).rejects.toThrow('expired')
+    const draft = { name: 'Films', kind: client.kind, endpoint: 'https://foreign.test', credentials }
+    await testStorageConnection(authorized, SECRET, draft)
+    expect(probe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        endpoint: 'https://pan.baidu.com',
+        credentials: { driveSession: JSON.stringify({ accessToken: 'draft-access', cookie: 'sid=web' }) },
+      }),
+    )
+    const created = await createStorage(authorized, SECRET, draft)
+    expect(JSON.stringify(created)).not.toContain('private-secret')
+    const { config } = await resolveStorageConfig(authorized, SECRET, created.id)
+    expect(config.credentials).toEqual({ driveSession: JSON.stringify({ accessToken: 'rotated', cookie: 'sid=web' }) })
+    expect(refresh).toHaveBeenCalledWith(client, 'original')
+    expect(await decryptConnectorPayload(SECRET, store.get(created.id)!.credentialsEncrypted)).toEqual({
+      clientId: 'app',
+      clientSecret: 'private-secret',
+      refreshToken: 'next',
+      driveSession: 'sid=web',
+    })
+    const state = await config.uploadState!.seal({ private: 'signed' })
+    expect(state).not.toContain('signed')
+    expect(await config.uploadState!.open(state)).toEqual({ private: 'signed' })
+    const updated = await updateStorage(authorized, SECRET, created.id, created.updatedAt, {
+      credentials: { authorization: result.authorization },
+    })
+    expect(updated?.credentialsConfigured).toBe(true)
+    expect((await resolveStorageConfig(authorized, SECRET, created.id)).config.credentials).toEqual({
+      driveSession: JSON.stringify({ accessToken: 'rotated' }),
+    })
+    expect(refresh).toHaveBeenCalledTimes(2)
+    await authorized.storagesRepo!.saveCredentials(created.id, await encryptConnectorPayload(SECRET, {}))
+    await expect(driveSession(authorized, SECRET, created.id, 'baidu', {}).accessToken()).rejects.toThrow('Sign in')
+  })
+  it('binds web sessions to a fixed host, and only replaces credentials on demand', async () => {
+    const { deps } = createInMemoryDeps()
+    const input = {
+      kind: 'quark' as const,
+      name: 'Library',
+      endpoint: 'https://other.test',
+      credentials: { driveSession: '  sid=private  ' },
+    }
+    for (const driveSession of ['', 'bad\nheader'])
+      await expect(createStorage(deps, SECRET, { ...input, credentials: { driveSession } })).rejects.toThrow('Sign in')
+    const created = await createStorage(deps, SECRET, input)
+    expect(created.endpoint).toBe('https://pan.quark.cn')
+    const updated = await updateStorage(deps, SECRET, created.id, created.updatedAt, {
+      name: 'Library 2',
+      endpoint: 'https://other.test',
+    })
+    expect(updated?.endpoint).toBe(created.endpoint)
+    expect((await resolveStorageConfig(deps, SECRET, created.id)).config.credentials).toEqual({
+      driveSession: 'sid=private',
+    })
+    await updateStorage(deps, SECRET, created.id, updated!.updatedAt, { credentials: { driveSession: 'sid=second' } })
+    expect((await resolveStorageConfig(deps, SECRET, created.id)).config.credentials).toEqual({
+      driveSession: 'sid=second',
+    })
+  })
+  it('preserves Aliyun Drive upload authorization when its optional web session changes', async () => {
+    const { deps } = createInMemoryDeps()
+    const authorization = await authorizeAliyunDrive(deps)
+    const created = await createStorage(deps, SECRET, {
+      name: 'Library',
+      kind: 'aliyundrive',
+      credentials: { authorization, driveSession: 'old' },
+    })
+    await updateStorage(deps, SECRET, created.id, created.updatedAt, { credentials: { driveSession: 'renewed' } })
+    expect((await resolveStorageConfig(deps, SECRET, created.id)).config.credentials).toMatchObject({
+      refreshToken: 'alipan-refresh-1',
+      driveSession: 'renewed',
+    })
   })
 })

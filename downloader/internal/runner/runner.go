@@ -611,6 +611,14 @@ func (r *Runner) proveContent(ctx context.Context, assign protocol.TaskAssign, l
 		return "", err
 	}
 	for i := range files {
+		if len(challenge.Algorithms) > 0 {
+			hashes, err := uploader.DriveDigests(ctx, local[files[i].Path], files[i].SizeBytes, challenge)
+			if err != nil {
+				return "", err
+			}
+			files[i].Digests = hashes
+			continue
+		}
 		hash, err := uploader.HashForChallenge(local[files[i].Path], files[i].SizeBytes, challenge.Seed)
 		if err != nil {
 			return "", err
@@ -642,9 +650,19 @@ func (r *Runner) archive(ctx context.Context, assign protocol.TaskAssign, upload
 	if err != nil {
 		return err
 	}
-	entries, err := r.uploader.SubmitManifest(ctx, assign.ManifestURL, assign.UploadToken, ticket, files)
-	if err != nil {
-		return err
+	var entries []protocol.ManifestEntry
+	for {
+		entries, err = r.uploader.SubmitManifest(ctx, assign.ManifestURL, assign.UploadToken, ticket, files)
+		var proof *uploader.ProofRequest
+		if !errors.As(err, &proof) {
+			if err != nil {
+				return err
+			}
+			break
+		}
+		if err := proof.Answer(files, local); err != nil {
+			return err
+		}
 	}
 
 	var totalBytes, doneBytes int64
@@ -663,15 +681,13 @@ func (r *Runner) archive(ctx context.Context, assign protocol.TaskAssign, upload
 			"sizeBytes", entry.Upload.TotalBytes,
 		)
 		base := doneBytes
-		instant := entry.Upload.IsInstantUpload()
+		held := entry.Upload.HeldBytes()
 		res, err := r.uploader.Transfer(ctx, uploader.UploadRequest{
 			UploadBaseURL: uploadBaseURL,
 			UploadToken:   assign.UploadToken,
 			FilePath:      path,
 			OnProgress: func(uploadedBytes, _, uploadBps int64) {
-				if !instant {
-					usage.observeStorageFile(uploadedBytes)
-				}
+				usage.observeStorageFile(uploadedBytes - held)
 				r.emitProgress(ctx, protocol.TaskProgress{
 					Type:                 protocol.TypeTaskProgress,
 					DownloadID:           assign.DownloadID,
@@ -687,11 +703,7 @@ func (r *Runner) archive(ctx context.Context, assign protocol.TaskAssign, upload
 			return fmt.Errorf("%s: %w", entry.SourcePath, err)
 		}
 		doneBytes += entry.Upload.TotalBytes
-		if instant {
-			usage.finishStorageFile(0)
-		} else {
-			usage.finishStorageFile(entry.Upload.TotalBytes)
-		}
+		usage.finishStorageFile(entry.Upload.TotalBytes - held)
 		r.logger.Info("archived file",
 			"downloadId", assign.DownloadID,
 			"uploadId", res.UploadID,
