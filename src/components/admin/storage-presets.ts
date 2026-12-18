@@ -50,6 +50,7 @@ export interface StoragePreset {
 
 const driveNames: Record<SessionDriveKind, string> = {
   quark: '夸克网盘',
+  uc: 'UC 网盘',
   '115': '115 网盘',
   baidu: '百度网盘',
   '123pan': '123 云盘',

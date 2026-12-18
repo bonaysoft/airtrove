@@ -57,7 +57,7 @@ it('[spec: cloud-drives/accounts] upgrading a populated D1 keeps previous drives
     "INSERT INTO storages (id,name,kind,endpoint,bucket,credentials_encrypted,is_default,created_at,updated_at) VALUES ('new','New',?,'https://mypikpak.com','','sealed',?,3,3)",
   )
   await expect(insert.bind('pikpak', 1).run()).rejects.toThrow('UNIQUE')
-  for (const kind of ['bogus', 'uc', 'xunlei']) {
+  for (const kind of ['bogus', 'xunlei']) {
     await expect(insert.bind(kind, 0).run()).rejects.toThrow('CHECK')
   }
   expect((await insert.bind('pikpak', 0).run()).success).toBe(true)

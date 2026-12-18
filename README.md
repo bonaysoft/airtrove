@@ -117,7 +117,7 @@ No. Connect a cloud account at [cloud.tftt.cc](https://cloud.tftt.cc) and hosted
 <details>
 <summary><b>Which cloud drives can hold the library?</b></summary>
 
-Google Drive, OneDrive, ZPan, Aliyun Drive, Quark, 115, Baidu Netdisk, 123Pan, China Mobile Cloud Drive, PikPak and Guangya. You can also use S3 or a compatible service such as Cloudflare R2 or MinIO. Tianyi Cloud is pending authorization support. See [drive setup and limits](docs/self-hosting.md#connect-a-cloud-drive).
+Google Drive, OneDrive, ZPan, Aliyun Drive, Quark, 115, Baidu Netdisk, 123Pan, China Mobile Cloud Drive, PikPak and Guangya. You can also use S3 or a compatible service such as Cloudflare R2 or MinIO. UC and Tianyi Cloud are pending authorization support. See [drive setup and limits](docs/self-hosting.md#connect-a-cloud-drive).
 
 </details>
 <details>

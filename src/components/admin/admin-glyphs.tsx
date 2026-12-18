@@ -124,6 +124,7 @@ export const STORAGE_GLYPHS: Record<StorageKind, AdminGlyphName> = {
   onedrive: 'onedrive',
   aliyundrive: 'cloud',
   quark: 'cloud',
+  uc: 'cloud',
   '115': 'cloud',
   baidu: 'cloud',
   '123pan': 'cloud',

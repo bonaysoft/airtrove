@@ -2235,6 +2235,7 @@ const resources = {
       storageDrive_123pan: '123 云盘',
       storageDrive_tianyi: '天翼云盘',
       storageDrive_mobile: '移动云盘',
+      storageDrive_uc: 'UC 网盘',
       storageDrive_pikpak: 'PikPak',
       storageDrive_guangya: '光鸭云盘',
       storageDriveDeviceDesc: '开放平台授权',
@@ -2338,7 +2339,7 @@ const resources = {
       storageWizardQuarkGuideTitle: '连接夸克前需要什么',
       storageWizardQuarkConsoleLink: '夸克官方授权说明',
       storageWizardQuarkGuideStep1:
-        '需要已获夸克 Agent 接入权限的应用。尚未找到公开申请入口。官方说明介绍用户授权，未提供应用密钥申请方式。',
+        '需要已获夸克 Agent 接入权限的应用。尚未找到公开申请入口。OpenList 的夸克授权页不提供 Agent 应用密钥。',
       storageWizardQuarkGuideStep2: '如果已有获批应用，请填写该应用的 Client ID 和 Sign Key。',
       storageWizardQuarkGuideStep3: '点击「开始授权」，打开夸克授权页并确认。无需复制网页登录凭据。',
       storageWizardZpanGuideTitle: '如何连接 ZPan',
@@ -5172,6 +5173,7 @@ const resources = {
       storageDrive_123pan: '123 Pan',
       storageDrive_tianyi: 'Tianyi Cloud',
       storageDrive_mobile: 'China Mobile Cloud',
+      storageDrive_uc: 'UC Drive',
       storageDrive_pikpak: 'PikPak',
       storageDrive_guangya: 'Guangya Drive',
       storageDriveDeviceDesc: 'Authorize with the provider',
@@ -5286,7 +5288,7 @@ const resources = {
       storageWizardQuarkGuideTitle: 'What you need to connect Quark',
       storageWizardQuarkConsoleLink: 'Quark authorization overview',
       storageWizardQuarkGuideStep1:
-        'Requires an app approved for Quark Agent access. The official guide covers account authorization. Public app registration remains unconfirmed.',
+        'Requires an app approved for Quark Agent access. OpenList does not issue Quark Agent keys. Public app registration remains unconfirmed.',
       storageWizardQuarkGuideStep2: 'If you have an approved app, enter its Client ID and Sign Key.',
       storageWizardQuarkGuideStep3: 'Choose Authorize drive and confirm on Quark. Keep browser credentials private.',
       storageWizardZpanGuideTitle: 'How to connect ZPan',

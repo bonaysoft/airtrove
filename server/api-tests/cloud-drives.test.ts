@@ -25,7 +25,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile') {
+async function assigned(kind: 'baidu' | '115' | 'quark' | 'uc' | '123pan' | 'mobile') {
   const { cookie, userId } = await createAuthedUser('node-drive', 'admin')
   const source = await post(cookie, 'media-sources', {
     description: 'TMDB',
@@ -107,7 +107,7 @@ async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile') {
               expiresAt: Date.now() + 864000000,
             }),
           }
-        : { driveSession: secret }
+        : { driveSession: kind === 'uc' ? `sid=${secret}` : secret }
     const sealed = await encryptConnectorPayload(env.connectorCredentialsSecret, credentials)
     await env.DB.prepare(
       "INSERT INTO storages (id,name,kind,endpoint,bucket,prefix,credentials_encrypted,created_at,updated_at) VALUES (?,'Media drive',?,?,'','Media',?,1,1)",
@@ -476,6 +476,79 @@ function tree() {
   const name = nodes.at(-1)!
   return { folders, name }
 }
+
+it('[spec: cloud-drives/node] sends the node a single UC OSS part, keeping the web session and signing context in the instance', async () => {
+  const { challenge, manifest, auth, root } = await assigned('uc')
+  const { folders, name } = tree()
+  expect(challenge.algorithms).toEqual(['md5', 'sha1'])
+  let finalized = false
+  const uploads: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init)
+    const url = new URL(request.url)
+    if (url.hostname === 'api.themoviedb.org') return metadata(url)
+    if (url.hostname === 'upload.pds.uc.cn') {
+      expect(request.headers.get('cookie')).toBeNull()
+      expect(request.headers.get('authorization')).toBe('OSS key:signed')
+      if (request.method === 'PUT') {
+        uploads.push(new TextDecoder().decode(await request.arrayBuffer()))
+        return new Response(null, { headers: { ETag: `"${md5}"` } })
+      }
+      expect(request.method).toBe('POST')
+      expect(new TextDecoder().decode(await request.arrayBuffer())).toContain(md5)
+      return new Response('<CompleteMultipartUploadResult/>')
+    }
+    expect(url.hostname).toBe('pc-api.uc.cn')
+    expect(request.headers.get('cookie')).toBe(`sid=${secret}`)
+    const reply = (data: object, metadata: object = {}) => Response.json({ status: 200, code: 0, data, metadata })
+    const op = url.pathname.slice('/1/clouddrive/'.length)
+    if (op === 'file/sort') {
+      const i = Number(url.searchParams.get('pdir_fid'))
+      const list =
+        i < folders.length
+          ? [{ fid: String(i + 1), file_name: folders[i], dir: true }]
+          : finalized
+            ? [{ fid: 'file', file: true, file_name: name, size: bytes.length }]
+            : []
+      return reply({ list }, { _total: list.length })
+    }
+    if (op === 'file/upload/pre')
+      return reply(
+        {
+          task_id: 'private-task',
+          auth_info: 'private-signing-context',
+          upload_id: 's',
+          obj_key: 'up/mkv',
+          bucket: 'upload',
+          upload_url: 'https://pds.uc.cn',
+          callback: { callbackUrl: 'https://pc-api.uc.cn/callback', callbackBody: 'task=1' },
+        },
+        { part_size: blockSize },
+      )
+    if (op === 'file/update/hash') {
+      expect(await request.json()).toMatchObject({ md5, sha1: sha1(bytes) })
+      return reply({ finish: false })
+    }
+    if (op === 'file/upload/auth') return reply({ auth_key: 'OSS key:signed' })
+    expect(op).toBe('file/upload/finish')
+    finalized = true
+    return reply({ finish: true })
+  })
+  const session = await readSession(await manifest({ md5, sha1: sha1(bytes) }))
+  expect(JSON.stringify(session)).not.toContain('private-')
+  expect(session.parts).toHaveLength(1)
+  const part = session.parts![0]
+  expect(part.url).toBe('https://upload.pds.uc.cn/up/mkv?partNumber=1&uploadId=s')
+  const response = await fetch(part.url, { method: part.method, headers: part.headers, body: bytes })
+  expect(uploads).toEqual([bytes])
+  const complete = await apiFetch(`${root}/uploads/${session.id}/completion`, {
+    method: 'PUT',
+    headers: auth,
+    body: JSON.stringify({ parts: [{ partNumber: 1, etag: response.headers.get('etag') }] }),
+  })
+  expect(complete.status, await complete.clone().text()).toBe(201)
+  expect(await complete.json()).toMatchObject({ status: 'completed', objectKey: destination, resultEtag: md5 })
+})
 
 it('[spec: cloud-drives/node] relays only a bounded 115 range challenge and accepts the proof as a rapid hit', async () => {
   const { challenge, manifest } = await assigned('115')

@@ -19,7 +19,7 @@ Feature: Cloud drives
 
   @cloud-drives/uploads @unit
   Scenario: Every connected drive accepts uploads from a download node
-    Given a Quark, 115, Baidu, Aliyun Drive, 123 Pan, Tianyi, China Mobile, PikPak or Guangya storage
+    Given a Quark, UC, 115, Baidu, Aliyun Drive, 123 Pan, Tianyi, China Mobile, PikPak or Guangya storage
     When the node uploads a downloaded file to the drive
     Then the node receives only the authorization for that upload and the drive stores the complete file
     And a file whose ID or content digest conflicts with the upload receipt or node evidence stays out of the library

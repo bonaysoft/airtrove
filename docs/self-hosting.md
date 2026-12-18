@@ -39,11 +39,13 @@ In Admin › Storages, add an account, check the connection and choose a folder 
 | Guangya | With a cloud membership, choose Become a developer in [TOKEN management](https://www.guangyapan.com/#/app/token). Enter the Client ID and approve in the Guangya app. Any additional device authorization permissions remain unverified. |
 | PikPak | A [personal access token](https://mypikpak.com/en-US/help-center/connected_apps/personal_access_tokens) with file permissions. PikPak requires Premium to create one. |
 
+The [OpenList Quark relay](https://github.com/OpenListTeam/OpenList-APIPages/blob/main/src/driver/quarkpan_oa.ts) sends the browser back to OpenList. It does not issue Quark Agent signing keys. The [OpenList UC TV driver](https://github.com/OpenListTeam/OpenList/blob/main/drivers/quark_uc_tv/meta.go) disables uploads. Neither flow currently lets Airtrove connect these accounts through the Aliyun Drive relay.
+
 Keep application secrets and personal tokens private. Airtrove stores credentials encrypted. Reconnect the drive if you revoke its grant. Drive setup never needs a browser cookie, a copied HTTP header or a second account for shares.
 
 The node checks whether the drive already has the file and uploads missing data. Baidu parts pass through your instance in chunks of at most 4 MiB. Guangya uploads currently require an Aliyun OSS destination. The 123 Pan V1 upload API limits each file to 10 GB. Its presigned URLs keep the account token off the node.
 
-The new integrations have been tested against simulated provider responses. China Mobile requires a signed developer agreement, IP and authorization URL allowlists, and an existing application folder. The node uploads sequential ranges to that folder. Tianyi is unavailable for new connections while application authorization is being verified. Check a small upload and playback with your account before moving a library.
+The new integrations have been tested against simulated provider responses. China Mobile requires a signed developer agreement, IP and authorization URL allowlists, and an existing application folder. The node uploads sequential ranges to that folder. UC and Tianyi are unavailable for new connections while application authorization is being verified. Check a small upload and playback with your account before moving a library.
 
 ## Update
 

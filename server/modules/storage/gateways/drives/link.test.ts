@@ -26,6 +26,7 @@ describe('provider-bound shares [spec: cloud-drives/copy]', () => {
     ['mobile', 'caiyun.139.com/w/i/abc?pwd=1234'],
     ['mobile', 'caiyun.139.com/m/i?abc&pwd=1234'],
     ['mobile', 'caiyun.feixin.10086.cn/abc?pwd=1234'],
+    ['uc', 'drive.uc.cn/s/abc?pass_code=1234'],
     ['pikpak', 'mypikpak.com/s/abc/subFolder?pwd=1234'],
     ['pikpak', 'mypikpak.com/s/abc/?pwd=1234'],
     ['guangya', 'guangyapan.com/s/abc?shareCode=1234'],
