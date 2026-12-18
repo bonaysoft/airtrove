@@ -16,6 +16,7 @@ import {
   createDownloadUploadPartGrants,
   getDownloadUpload,
   NoMatchingFilesError,
+  openDownloadUploadChallenge,
   submitDownloadManifest,
 } from './download-uploads'
 
@@ -314,6 +315,22 @@ describe('download upload usecases', () => {
     expect(storageGateway.completeMultipartUpload).toHaveBeenCalledTimes(1)
     expect(getDownload().status).toBe('completed')
     expect(getDownload().resultObjectId).toBe(plannedKey)
+  })
+
+  it('opens no upload challenge for a storage that cannot store a file by its content', async () => {
+    const { deps } = await createUploadDeps()
+    await expect(openDownloadUploadChallenge(deps, SECRET, claims, 'download-1')).resolves.toBeNull()
+  })
+
+  it('refuses an upload challenge for a download that already ended', async () => {
+    const { deps, setDownload } = await createUploadDeps()
+    setDownload({ status: 'failed', updatedAt: '2026-11-30T00:00:05.000Z' })
+    await expect(openDownloadUploadChallenge(deps, SECRET, claims, 'download-1')).rejects.toBeInstanceOf(
+      ResourceConflictError,
+    )
+    await expect(openDownloadUploadChallenge(deps, SECRET, claims, 'download-2')).rejects.toBeInstanceOf(
+      UploadTokenScopeMismatchError,
+    )
   })
 
   it('leaves a download canceled while the storage finished its file canceled', async () => {
