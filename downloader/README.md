@@ -10,7 +10,7 @@ Pure-outbound self-hosted download & direct-upload worker for [Airtrove](https:/
 - **Streaming while downloading**: when a player waits at a position of a torrent file, Airtrove sends `stream.want`; the agent raises the priority of the pieces from there on and uploads each verified piece to Airtrove's stream buffer as it completes.
 - **Optional seeding**: by default a torrent stops and its files are removed as soon as it is archived. Set `SEED_RATIO` and/or `SEED_TIME` to keep seeding until either limit is reached.
 - **Airtrove decides the layout**: when a download finishes, the agent reports every file it fetched to `manifestUrl`. Airtrove keeps the media files, chooses each one's storage path, and answers with an upload session per file; the agent sends each file's bytes to its session ([ADR 0005](../docs/adr/0005-the-instance-decides-storage-layout.md)).
-- **Concurrent multipart direct uploader**: streams slices via `io.SectionReader` with retry, `part-grants` renewal, instant-upload skip, and both per-part presigned PUT (S3/ZPan) and single-URL `Content-Range` PUT (Google Drive/OneDrive).
+- **Concurrent multipart direct uploader**: streams slices via `io.SectionReader` with retry, `part-grants` renewal, instant-upload skip, and both per-part presigned PUT (S3/ZPan, and one part at a time for Aliyun Drive, which accepts parts only in order) and single-URL `Content-Range` PUT (Google Drive/OneDrive).
 
 ## Quick Start
 

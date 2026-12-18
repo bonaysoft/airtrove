@@ -1,0 +1,384 @@
+import type { DownloadUploadPartGrant } from '@shared/types/storage'
+import { z } from 'zod'
+import type { StorageConfig, StorageFolder, StorageGateway, StoredFile } from '../ports'
+import { ALIYUNDRIVE_OPENAPI } from './aliyundrive-oauth'
+import { baseName, joinPath, listingFetch, trimPath, walkFolders } from './folder-walk'
+
+const MAX_PARTS = 10_000
+const MIN_PART_BYTES = 100 * 1024
+const INITIAL_PARTS = 10
+const UPLOAD_URL_TTL_MS = 50 * 60 * 1000
+const DOWNLOAD_URL_TTL_SECONDS = 900
+const LIST_LIMIT = 100
+
+const item = z.object({
+  file_id: z.string().regex(/\S/u),
+  name: z
+    .string()
+    .regex(/\S/u)
+    .refine((name) => !name.includes('/') && name !== '.' && name !== '..'),
+  type: z.enum(['file', 'folder']),
+  size: z.number().int().nonnegative().nullish(),
+  content_hash: z.string().nullish(),
+})
+type Item = z.infer<typeof item>
+const listing = z.object({ items: z.array(item), next_marker: z.string().nullish() })
+const partInfo = z.object({ part_number: z.number().int().positive(), upload_url: z.string().url() })
+const createdFile = z.object({
+  file_id: z.string().regex(/\S/u),
+  upload_id: z.string().nullish(),
+  rapid_upload: z.boolean().nullish(),
+  part_info_list: z.array(partInfo).nullish(),
+})
+const uploadRef = z.object({ driveId: z.string(), fileId: z.string(), uploadId: z.string(), parentId: z.string() })
+type UploadRef = z.infer<typeof uploadRef>
+const driveInfo = z.object({
+  resource_drive_id: z.string().nullish(),
+  backup_drive_id: z.string().nullish(),
+})
+
+export class AliyunDriveStorageError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly code?: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options)
+    this.name = 'AliyunDriveStorageError'
+  }
+}
+
+class AliyunDriveApi {
+  private driveId: Promise<string> | null = null
+
+  constructor(
+    private readonly fetchImpl: typeof fetch,
+    private readonly config: StorageConfig,
+  ) {}
+
+  async call<T = unknown>(path: string, body: Record<string, unknown> = {}, retried = false): Promise<T> {
+    const session = this.config.session
+    if (!session) throw new AliyunDriveStorageError('The Aliyun Drive storage is not authorized.')
+    const response = await this.fetchImpl(`${apiBase(this.config)}${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${await session.accessToken()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (response.status === 401 && !retried) {
+      session.invalidate()
+      return this.call(path, body, true)
+    }
+    const payload = (await response.json().catch(() => null)) as Record<string, unknown> | null
+    if (!response.ok) {
+      const code = typeof payload?.code === 'string' ? payload.code : undefined
+      const message = typeof payload?.message === 'string' ? payload.message : undefined
+      throw new AliyunDriveStorageError(
+        `Aliyun Drive ${path.split('/').pop()} failed with HTTP ${response.status}${code ? ` (${code})` : ''}${message ? `: ${message}` : '.'}`,
+        response.status,
+        code,
+      )
+    }
+    return payload as T
+  }
+
+  drive(): Promise<string> {
+    this.driveId ??= this.resolveDrive()
+    return this.driveId
+  }
+
+  private async resolveDrive(): Promise<string> {
+    const bucket = this.config.bucket.trim()
+    if (bucket !== 'resource' && bucket !== 'backup') return bucket
+    const info = driveInfo.parse(await this.call('/adrive/v1.0/user/getDriveInfo'))
+    const id = bucket === 'resource' ? info.resource_drive_id : info.backup_drive_id
+    if (!id) {
+      throw new AliyunDriveStorageError(
+        `Airtrove is not authorized for the ${bucket} drive of this Aliyun Drive account.`,
+        404,
+      )
+    }
+    return id
+  }
+
+  async byPath(path: string): Promise<Item | null> {
+    const trimmed = trimPath(path)
+    if (!trimmed) return { file_id: 'root', name: '/', type: 'folder' }
+    try {
+      return item.parse(
+        await this.call('/adrive/v1.0/openFile/get_by_path', {
+          drive_id: await this.drive(),
+          file_path: `/${trimmed}`,
+        }),
+      )
+    } catch (error) {
+      if (error instanceof AliyunDriveStorageError && (error.status === 404 || error.code?.startsWith('NotFound')))
+        return null
+      throw error
+    }
+  }
+
+  async folderId(path: string): Promise<string | null> {
+    const found = await this.byPath(path)
+    if (!found) return null
+    if (found.type !== 'folder') throw new AliyunDriveStorageError(`/${trimPath(path)} is a file, not a folder.`, 409)
+    return found.file_id
+  }
+
+  async ensureFolder(path: string): Promise<string> {
+    const existing = await this.folderId(path)
+    if (existing) return existing
+    let parentId = 'root'
+    let current = ''
+    for (const segment of trimPath(path).split('/')) {
+      current = joinPath(current, segment)
+      const found = await this.folderId(current)
+      if (found) {
+        parentId = found
+        continue
+      }
+      const created = createdFile.parse(
+        await this.call('/adrive/v1.0/openFile/create', {
+          drive_id: await this.drive(),
+          parent_file_id: parentId,
+          name: segment,
+          type: 'folder',
+          check_name_mode: 'refuse',
+        }),
+      )
+      parentId = created.file_id
+    }
+    return parentId
+  }
+
+  async list(parentId: string, marker: string | null, type?: 'folder') {
+    const result = listing.safeParse(
+      await this.call('/adrive/v1.0/openFile/list', {
+        drive_id: await this.drive(),
+        parent_file_id: parentId,
+        limit: LIST_LIMIT,
+        order_by: 'name',
+        order_direction: 'ASC',
+        ...(marker ? { marker } : {}),
+        ...(type ? { type } : {}),
+      }),
+    )
+    if (!result.success) throw new AliyunDriveStorageError('Aliyun Drive returned an invalid file listing.')
+    return { items: result.data.items, next: result.data.next_marker || null }
+  }
+
+  async uploadUrls(ref: UploadRef, partNumbers: number[]): Promise<z.infer<typeof partInfo>[]> {
+    const payload = z.object({ part_info_list: z.array(partInfo) }).parse(
+      await this.call('/adrive/v1.0/openFile/getUploadUrl', {
+        drive_id: ref.driveId,
+        file_id: ref.fileId,
+        upload_id: ref.uploadId,
+        part_info_list: partNumbers.map((part_number) => ({ part_number })),
+      }),
+    )
+    return payload.part_info_list
+  }
+}
+
+export function createAliyunDriveStorageGateway(
+  fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
+  now: () => Date = () => new Date(),
+): StorageGateway {
+  const api = (config: StorageConfig, request: typeof fetch = fetchImpl) => new AliyunDriveApi(request, config)
+  const grant = (part: z.infer<typeof partInfo>): DownloadUploadPartGrant => ({
+    partNumber: part.part_number,
+    url: part.upload_url,
+    method: 'PUT',
+    expiresAt: now().getTime() + UPLOAD_URL_TTL_MS,
+  })
+
+  return {
+    uploadMode: 'sequential',
+
+    async probe(config) {
+      await api(config).drive()
+    },
+
+    async readQuota(config) {
+      const space = z
+        .object({ personal_space_info: z.object({ total_size: z.number(), used_size: z.number() }).nullish() })
+        .parse(await api(config).call('/adrive/v1.0/user/getSpaceInfo'))
+      const info = space.personal_space_info
+      if (!info?.total_size) return null
+      return { totalBytes: info.total_size, usedBytes: info.used_size }
+    },
+
+    async createMultipartUpload(config, input) {
+      const drive = api(config)
+      const key = trimPath(input.objectKey)
+      const name = baseName(key)
+      const parentId = await drive.ensureFolder(key.slice(0, -name.length))
+      const partSizeBytes = Math.max(MIN_PART_BYTES, input.partSizeBytes, Math.ceil(input.totalBytes / MAX_PARTS))
+      const partCount = Math.max(1, Math.ceil(input.totalBytes / partSizeBytes))
+      const driveId = await drive.drive()
+      // [spec: storages/rearchive-replaces-file]
+      const created = createdFile.parse(
+        await drive.call('/adrive/v1.0/openFile/create', {
+          drive_id: driveId,
+          parent_file_id: parentId,
+          name,
+          type: 'file',
+          check_name_mode: 'ignore',
+          size: input.totalBytes,
+          part_info_list: Array.from({ length: partCount }, (_, index) => ({ part_number: index + 1 })),
+        }),
+      )
+      if (!created.upload_id) throw new AliyunDriveStorageError('Aliyun Drive did not open an upload for the file.')
+      const ref: UploadRef = { driveId, fileId: created.file_id, uploadId: created.upload_id, parentId }
+      return {
+        providerUploadId: JSON.stringify(ref),
+        partSizeBytes,
+        partCount,
+        initialParts: (created.part_info_list ?? []).slice(0, INITIAL_PARTS).map(grant),
+      }
+    },
+
+    async presignUploadPart(config, input) {
+      const [part] = await api(config).uploadUrls(parseRef(input.providerUploadId), [input.partNumber])
+      if (!part || part.part_number !== input.partNumber) {
+        throw new AliyunDriveStorageError(`Aliyun Drive gave no upload URL for part ${input.partNumber}.`)
+      }
+      return grant(part)
+    },
+
+    async presignUploadParts(config, input) {
+      const parts = await api(config).uploadUrls(parseRef(input.providerUploadId), input.partNumbers)
+      return parts.filter((part) => input.partNumbers.includes(part.part_number)).map(grant)
+    },
+
+    async completeMultipartUpload(config, input) {
+      const ref = parseRef(input.providerUploadId)
+      const drive = api(config)
+      const completed = z.object({ file_id: z.string(), name: z.string(), content_hash: z.string().nullish() }).parse(
+        await drive.call('/adrive/v1.0/openFile/complete', {
+          drive_id: ref.driveId,
+          file_id: ref.fileId,
+          upload_id: ref.uploadId,
+        }),
+      )
+      let marker: string | null = null
+      do {
+        const result = await drive.list(ref.parentId, marker)
+        for (const sibling of result.items) {
+          if (sibling.type === 'file' && sibling.name === completed.name && sibling.file_id !== ref.fileId) {
+            await drive.call('/adrive/v1.0/openFile/recyclebin/trash', {
+              drive_id: ref.driveId,
+              file_id: sibling.file_id,
+            })
+          }
+        }
+        if (result.next && result.next === marker)
+          throw new AliyunDriveStorageError('Aliyun Drive returned a repeated page marker.')
+        marker = result.next
+      } while (marker)
+      return { etag: completed.content_hash ?? null }
+    },
+
+    async abortMultipartUpload(config, input) {
+      const ref = parseRef(input.providerUploadId)
+      try {
+        await api(config).call('/adrive/v1.0/openFile/delete', { drive_id: ref.driveId, file_id: ref.fileId })
+      } catch (error) {
+        if (!(error instanceof AliyunDriveStorageError) || error.status !== 404) throw error
+      }
+    },
+
+    async createDownloadRequest(config, input) {
+      const drive = api(config)
+      const found = await drive.byPath(input.objectKey)
+      if (found?.type !== 'file') {
+        throw new AliyunDriveStorageError(`/${trimPath(input.objectKey)} is not in the Aliyun Drive storage.`, 404)
+      }
+      const link = z.object({ url: z.string().url() }).parse(
+        await drive.call('/adrive/v1.0/openFile/getDownloadUrl', {
+          drive_id: await drive.drive(),
+          file_id: found.file_id,
+          expire_sec: DOWNLOAD_URL_TTL_SECONDS,
+        }),
+      )
+      return { url: link.url, headers: {}, getOnly: true }
+    },
+
+    async listFiles(config, input) {
+      const drive = api(config, listingFetch(fetchImpl))
+      const path = trimPath(input.path)
+      let root = { id: '', path }
+      if (!input.cursor) {
+        const id = await drive.folderId(path)
+        if (!id) throw new AliyunDriveStorageError(`/${path} is not a folder in the Aliyun Drive storage.`, 404)
+        root = { id, path }
+      }
+      const folders: { id: string; path: string }[] = []
+      const batch = await walkFolders(
+        root,
+        input.cursor,
+        async (folder, page) => {
+          const result = await drive.list(folder.id, page)
+          const files: StoredFile[] = []
+          const children: { id: string; path: string }[] = []
+          for (const entry of result.items) {
+            if (entry.type === 'folder') children.push({ id: entry.file_id, path: joinPath(folder.path, entry.name) })
+            else files.push(storedFile(entry, folder.path))
+          }
+          folders.push(...children)
+          return { files, folders: children, next: result.next }
+        },
+        now,
+      )
+      return { ...batch, folders }
+    },
+
+    async listFolders(config, input) {
+      const drive = api(config)
+      const parent = trimPath(input.parent)
+      const parentId = await drive.folderId(parent)
+      if (!parentId) throw new AliyunDriveStorageError(`/${parent} is not a folder in the Aliyun Drive storage.`, 404)
+      const folders: StorageFolder[] = []
+      let marker: string | null = null
+      do {
+        const result = await drive.list(parentId, marker, 'folder')
+        for (const entry of result.items) {
+          if (entry.type === 'folder') folders.push({ name: entry.name, locator: joinPath(parent, entry.name) })
+        }
+        if (result.next && result.next === marker)
+          throw new AliyunDriveStorageError('Aliyun Drive returned a repeated page marker.')
+        marker = result.next
+      } while (marker)
+      return folders
+    },
+
+    async locateUpload(config, objectKey) {
+      const found = await api(config).byPath(objectKey)
+      return found?.type === 'file' ? objectKey : null
+    },
+  }
+}
+
+export const aliyunDriveStorageGateway: StorageGateway = createAliyunDriveStorageGateway()
+
+function apiBase(config: StorageConfig): string {
+  return (config.endpoint || ALIYUNDRIVE_OPENAPI).trim().replace(/\/+$/u, '')
+}
+
+function parseRef(providerUploadId: string): UploadRef {
+  try {
+    return uploadRef.parse(JSON.parse(providerUploadId))
+  } catch (cause) {
+    throw new AliyunDriveStorageError('Invalid Aliyun Drive upload reference.', undefined, undefined, { cause })
+  }
+}
+
+function storedFile(entry: Item, folder: string): StoredFile {
+  return {
+    key: joinPath(folder, entry.name),
+    objectId: entry.file_id,
+    name: entry.name,
+    sizeBytes: entry.size ?? 0,
+    ...(entry.content_hash ? { revision: JSON.stringify(['aliyundrive', entry.file_id, entry.content_hash]) } : {}),
+  }
+}

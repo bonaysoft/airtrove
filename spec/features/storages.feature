@@ -4,7 +4,7 @@ Feature: Storages
 
   @storages/credentials-never-shown @api
   Scenario: A storage's credentials are kept sealed, never shown back or handed to a node
-    Given an administrator who connects an S3-compatible bucket, ZPan, Google Drive or OneDrive
+    Given an administrator who connects an S3-compatible bucket, ZPan, Google Drive, OneDrive or Aliyun Drive
     When the storage is saved, read back and used by a download node
     Then its keys and sign-in are stored encrypted, never shown, and never sent to the node
 
@@ -31,6 +31,27 @@ Feature: Storages
     Given an administrator who adds a OneDrive storage with an OAuth app of their own
     When they authorize Airtrove to use that account in the browser
     Then the account's refresh token is kept sealed with the storage, which then works like any other drive
+
+  @storages/aliyundrive-authorized @api
+  Scenario: Aliyun Drive is connected by authorizing Airtrove with an Aliyun Drive account
+    Given an administrator who adds an Aliyun Drive storage with an Aliyun Drive open platform app of their own
+    When they authorize Airtrove to use that account in the browser
+    Then the account's refresh token is kept sealed with the storage, which then works like any other drive
+    And testing the connection or browsing its folders before the storage is saved does not use up that sign-in
+    And the storage keeps the newer sign-in Aliyun Drive hands back each time Airtrove renews its access
+
+  @storages/aliyundrive-files @unit
+  Scenario: An Aliyun Drive storage stores, lists and opens files by their paths
+    Given an Aliyun Drive storage whose library is a folder of its resource or backup drive
+    When a download is archived to it, it is scanned, or a stored file is played
+    Then files are written under their paths, folders are created as needed and a file already at a path is replaced
+    And a scan finds every file under the library folder, and playback opens a link Aliyun Drive gives for the file
+
+  @storages/parts-in-order @unit
+  Scenario: A node uploads one part after another to a storage that accepts parts only in order
+    Given a storage, such as Aliyun Drive, that accepts the parts of a file only in order
+    When a download node uploads a large file to it
+    Then the node sends the parts one at a time, in order, instead of several at once
 
   @storages/folder-chosen @api
   Scenario: The library's folder is picked from the drive rather than pasted
@@ -122,7 +143,7 @@ Feature: Storages
 
   @storages/edit-decluttered @web
   Scenario: Editing a storage shows only relevant controls and human-readable cloud folders
-    Given an administrator with connected S3, ZPan, Google Drive, or OneDrive storages
+    Given an administrator with connected S3, ZPan, Google Drive, OneDrive or Aliyun Drive storages
     When they open the edit sheet for a storage
     Then cloud drives display the chosen folder name with a folder picker rather than raw IDs or paths
     And saved connection and OAuth credential details stay tucked behind an explicit edit control without raw refresh token, drive path, or tenant ID inputs

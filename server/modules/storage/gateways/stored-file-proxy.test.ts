@@ -48,4 +48,28 @@ describe('stored file proxy', () => {
     )
     expect(untagged.headers.has('cache-control')).toBe(false)
   })
+
+  it('answers a HEAD from a GET when the link is signed for GET only', async () => {
+    let cancelled = false
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          new ReadableStream({
+            cancel() {
+              cancelled = true
+            },
+          }),
+          { headers: { 'Content-Length': '10' } },
+        ),
+    )
+    const proxy = createStoredFileProxy(fetchMock as unknown as typeof fetch)
+    const response = await proxy.fetch(
+      { url: 'https://download.example.test/f', headers: {}, getOnly: true },
+      { method: 'HEAD' },
+    )
+    expect((fetchMock.mock.calls[0] as unknown[])[1]).toMatchObject({ method: 'GET' })
+    expect(response.body).toBeNull()
+    expect(response.headers.get('content-length')).toBe('10')
+    expect(cancelled).toBe(true)
+  })
 })

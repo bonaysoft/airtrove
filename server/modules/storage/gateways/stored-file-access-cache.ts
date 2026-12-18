@@ -80,7 +80,14 @@ function toEntry(value: unknown): Entry | null {
     const headers = isRecord(access.request.headers) ? access.request.headers : {}
     if (!Object.values(headers).every((header) => typeof header === 'string')) return null
     return {
-      access: { kind: 'proxy', request: { url: access.request.url, headers: headers as Record<string, string> } },
+      access: {
+        kind: 'proxy',
+        request: {
+          url: access.request.url,
+          headers: headers as Record<string, string>,
+          ...(access.request.getOnly === true ? { getOnly: true } : {}),
+        },
+      },
       expiresAt: value.expiresAt,
     }
   }

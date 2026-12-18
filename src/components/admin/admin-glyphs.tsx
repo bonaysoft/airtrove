@@ -122,6 +122,7 @@ export function AdminGlyph({ name, className }: { name: AdminGlyphName; classNam
 export const STORAGE_GLYPHS: Record<StorageKind, AdminGlyphName> = {
   google_drive: 'gdrive',
   onedrive: 'onedrive',
+  aliyundrive: 'cloud',
   s3: 'bucket',
   zpan: 'zpan',
 }

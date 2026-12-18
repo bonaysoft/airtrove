@@ -29,7 +29,7 @@ Airtrove 要做的，就是不让这些麻烦落到家人朋友头上。它采�
 
 ## 亮点
 
-- **不用买硬件，也没有运行成本。** 不用 NAS，不用买硬盘，不用开端口。Airtrove 跑在 Cloudflare 的免费套餐上，片库存在 Google Drive、OneDrive、S3、R2 或 ZPan 里。
+- **不用买硬件，也没有运行成本。** 不用 NAS，不用买硬盘，不用开端口。Airtrove 跑在 Cloudflare 的免费套餐上，片库存在 Google Drive、OneDrive、阿里云盘、S3、R2 或 ZPan 里。
 - **想看什么，点一下就来。** 找到想看的，提个请求就行。审批通过后，Airtrove 会自动挑一个合适的资源，下载到你的网盘并整理好，全程不用人管。
 - **自带 Jellyfin 服务。** 不用另外装 Plex、Jellyfin 或 Emby。Airtrove 本身就兼容 Jellyfin 协议，Infuse、Swiftfin 和各种 Jellyfin 客户端登录就能播。
 - **每个成员一个 Stremio 插件。** 每人装上自己的插件，在 Stremio 里就能直接看片库，手边哪台设备装了 Stremio 都能看。
@@ -117,7 +117,7 @@ Airtrove 跑在你自己账号的 Cloudflare Workers 上。有人请求一部作
 <details>
 <summary><b>支持哪些网盘？</b></summary>
 
-Google Drive、OneDrive、ZPan，以及 S3 和兼容 S3 的存储，比如 Cloudflare R2、MinIO。
+Google Drive、OneDrive、阿里云盘、ZPan，以及 S3 和兼容 S3 的存储，比如 Cloudflare R2、MinIO。
 
 </details>
 <details>

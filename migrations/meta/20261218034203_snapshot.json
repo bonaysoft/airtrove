@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1fcf8050-b6fd-45fe-9d64-3c04d142d157",
-  "prevId": "80548c76-f536-4cf4-a7d1-79bb60a25155",
+  "id": "855f5898-2e00-4a82-b09b-75f9e03935a2",
+  "prevId": "1fcf8050-b6fd-45fe-9d64-3c04d142d157",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -6014,7 +6014,7 @@
       "checkConstraints": {
         "storages_kind_check": {
           "name": "storages_kind_check",
-          "value": "\"storages\".\"kind\" IN ('s3', 'zpan', 'google_drive', 'onedrive')"
+          "value": "\"storages\".\"kind\" IN ('s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive')"
         },
         "storages_health_status_check": {
           "name": "storages_health_status_check",

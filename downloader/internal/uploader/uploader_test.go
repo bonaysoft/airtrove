@@ -482,3 +482,87 @@ func TestUploaderReportsProgressEveryTenSecondsByDefault(t *testing.T) {
 		t.Fatalf("default upload progress interval = %s, want 10s", got)
 	}
 }
+
+// [spec: storages/parts-in-order]
+func TestUploaderSequentialModeSendsOnePartAtATimeInOrder(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "movie.mkv")
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 5)
+	if err := os.WriteFile(filePath, payload, 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	var (
+		mu       sync.Mutex
+		order    []int
+		inFlight atomic.Int32
+		overlap  atomic.Bool
+		received []byte
+	)
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-seq/manifest":
+			parts := make([]protocol.UploadPartGrant, 0, 5)
+			for pn := 1; pn <= 5; pn++ {
+				parts = append(parts, protocol.UploadPartGrant{
+					PartNumber: pn,
+					URL:        fmt.Sprintf("%s/drive/part/%d", srv.URL, pn),
+					Method:     http.MethodPut,
+					ExpiresAt:  time.Now().Add(time.Hour).UnixMilli(),
+				})
+			}
+			_ = writeManifest(w, protocol.UploadSession{
+				ID:            "up-seq",
+				ObjectKey:     "Airtrove/movie.mkv",
+				TotalBytes:    int64(len(payload)),
+				PartSizeBytes: 16,
+				PartCount:     5,
+				Status:        protocol.UploadStatusOpen,
+				UploadMode:    protocol.UploadModeSequential,
+				Parts:         parts,
+			})
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/drive/part/"):
+			if inFlight.Add(1) > 1 {
+				overlap.Store(true)
+			}
+			defer inFlight.Add(-1)
+			partNum, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/drive/part/"))
+			body, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			if len(order) != partNum-1 {
+				mu.Unlock()
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			order = append(order, partNum)
+			received = append(received, body...)
+			mu.Unlock()
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-seq/uploads/up-seq/completion":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(protocol.UploadSession{ID: "up-seq", ObjectKey: "Airtrove/movie.mkv", Status: protocol.UploadStatusCompleted})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	u := New(Config{Concurrency: 4, PartSizeBytes: 16, MaxRetries: 0})
+	if _, err := upload(u, UploadRequest{
+		UploadBaseURL: srv.URL + "/api/downloads/dl-seq/uploads",
+		UploadToken:   "tok-seq",
+		FilePath:      filePath,
+	}); err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+	if overlap.Load() {
+		t.Fatal("expected one part in flight at a time")
+	}
+	if !slices.Equal(order, []int{1, 2, 3, 4, 5}) {
+		t.Fatalf("expected parts in order, got %v", order)
+	}
+	if !bytes.Equal(received, payload) {
+		t.Fatal("reassembled payload mismatch")
+	}
+}

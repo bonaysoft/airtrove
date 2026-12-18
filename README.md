@@ -29,7 +29,7 @@ Airtrove is designed so that none of this reaches the people you share it with. 
 
 ## Highlights
 
-- **No hardware, no running costs.** No NAS, no disks, no open ports. Airtrove runs on Cloudflare's free plan, and your library lives in Google Drive, OneDrive, S3, R2 or ZPan.
+- **No hardware, no running costs.** No NAS, no disks, no open ports. Airtrove runs on Cloudflare's free plan, and your library lives in Google Drive, OneDrive, Aliyun Drive, S3, R2 or ZPan.
 - **Ask, and it arrives.** Pick a title and request it. Once it is approved, Airtrove picks a good release, downloads it into your drive, and files it, with no one touching it.
 - **A Jellyfin server built in.** No Plex, Jellyfin or Emby to install next to it. Airtrove itself speaks Jellyfin, so Infuse, Swiftfin and every Jellyfin app sign in and play your library.
 - **A Stremio addon for every member.** Each member installs their own addon and finds the library right inside Stremio, on any device it runs on.
@@ -117,7 +117,7 @@ No. Connect a cloud account at [cloud.tftt.cc](https://cloud.tftt.cc) and hosted
 <details>
 <summary><b>Which cloud drives can hold the library?</b></summary>
 
-Google Drive, OneDrive, ZPan, and S3 or anything compatible with it, such as Cloudflare R2 or MinIO.
+Google Drive, OneDrive, Aliyun Drive, ZPan, and S3 or anything compatible with it, such as Cloudflare R2 or MinIO.
 
 </details>
 <details>

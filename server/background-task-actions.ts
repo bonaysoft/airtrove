@@ -18,7 +18,7 @@ import { purgeRemovedMembers } from './modules/identity'
 import { searchSubtitles } from './modules/library'
 import { recoverJobs, syncLicense } from './modules/platform'
 import { backfillMusicArtwork, reconcileCollections, refreshPlaylistCovers } from './modules/shelf'
-import { refreshZpanSessions } from './modules/storage'
+import { refreshAliyunDriveSessions, refreshZpanSessions } from './modules/storage'
 import { sweepUnneededWorks } from './modules/views'
 import type { TraceContext } from './observability/trace'
 
@@ -63,6 +63,7 @@ const actions: Record<BackgroundTaskStep, (context: ActionContext) => Promise<un
   'recover-storage-scans': ({ deps }) => recoverJobs(deps, 'storage_scan'),
   'retry-unidentified-files': ({ deps, storageSecret }) => retryUnidentifiedFiles(deps, storageSecret()),
   'refresh-zpan-sessions': ({ deps, storageSecret }) => refreshZpanSessions(deps, storageSecret()),
+  'refresh-aliyundrive-sessions': ({ deps, storageSecret }) => refreshAliyunDriveSessions(deps, storageSecret()),
   'refresh-library-metadata': async ({ deps, storageSecret }) => {
     const refreshed = await refreshLibraryMetadata(deps, storageSecret())
     await sweepUnneededWorks(deps)

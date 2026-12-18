@@ -10,6 +10,7 @@ export type StoragePresetId =
   | 'zpan'
   | 'google_drive'
   | 'onedrive'
+  | 'aliyundrive'
   | 's3_r2'
   | 's3_b2'
   | 's3_aws'
@@ -80,6 +81,20 @@ export const STORAGE_PRESETS: readonly StoragePreset[] = [
     defaultRegion: 'auto',
     defaultForcePathStyle: true,
     consoleUrl: 'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade',
+  },
+  {
+    id: 'aliyundrive',
+    kind: 'aliyundrive',
+    group: 'drive',
+    glyph: 'cloud',
+    labelKey: 'storagePresetAliyunDrive',
+    descKey: 'storagePresetAliyunDriveDesc',
+    defaultName: '阿里云盘',
+    defaultEndpoint: 'https://openapi.alipan.com',
+    defaultBucket: 'resource',
+    defaultRegion: 'auto',
+    defaultForcePathStyle: true,
+    consoleUrl: 'https://www.alipan.com/developer',
   },
   {
     id: 's3_r2',
@@ -267,6 +282,7 @@ export interface WizardFormState {
   accessKeyId: string
   secretAccessKey: string
   zpanAuthorization: string
+  aliyunDriveAuthorization: string
   clientId: string
   clientSecret: string
   refreshToken: string
@@ -294,6 +310,7 @@ export function createWizardForm(presetId: StoragePresetId, isDefault: boolean):
     accessKeyId: '',
     secretAccessKey: '',
     zpanAuthorization: '',
+    aliyunDriveAuthorization: '',
     clientId: '',
     clientSecret: '',
     refreshToken: '',
@@ -337,6 +354,10 @@ export function buildWizardStorageInput(form: WizardFormState): StorageInput {
   } else if (preset.kind === 'zpan') {
     credentials = {
       authorization: form.zpanAuthorization,
+    }
+  } else if (preset.kind === 'aliyundrive') {
+    credentials = {
+      authorization: form.aliyunDriveAuthorization,
     }
   } else if (preset.kind === 'google_drive') {
     credentials = {

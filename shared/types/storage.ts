@@ -1,6 +1,6 @@
 import type { HealthStatus } from './common'
 
-export const STORAGE_KINDS = ['s3', 'zpan', 'google_drive', 'onedrive'] as const
+export const STORAGE_KINDS = ['s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive'] as const
 export type StorageKind = (typeof STORAGE_KINDS)[number]
 
 export const STORAGE_DIRECTORY_KEYS = ['movie', 'tv', 'music', 'ebook', 'audiobook'] as const

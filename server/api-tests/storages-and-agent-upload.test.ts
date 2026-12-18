@@ -3,6 +3,7 @@ import { app } from '@server/app'
 import { createDeps } from '@server/composition'
 import { createDownload } from '@server/modules/acquisition'
 import { issueTorrentResourceRef } from '@server/modules/acquisition/usecases/download-resource-ref'
+import { ALIYUNDRIVE_CLIENT, createFakeAliyunDrive } from '@server/test-support/fake-aliyundrive'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockGoogleDrive, GOOGLE_CLIENT } from './google-drive-oauth'
 import { connectNode } from './node-session'
@@ -2142,6 +2143,91 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(await health.json()).toMatchObject({ status: 'online' })
 
     onedrive.revokeAll()
+    const revoked = await apiFetch(`/api/storages/${storage.id}/health`, { cookie })
+    expect(await revoked.json()).toMatchObject({ status: 'offline' })
+  })
+
+  it('[spec: storages/aliyundrive-authorized] authorizes an Aliyun Drive storage, keeps its sign-in sealed and saves each refresh token Aliyun Drive hands back', async () => {
+    const { cookie } = await createAuthedUser('aliyundrive-oauth', 'admin')
+    const alipan = createFakeAliyunDrive({ renewedAccessTokenSeconds: 1 })
+    alipan.add('resource', 'root', 'Media', 'folder')
+    const originalFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      const handled = await alipan.handle(request)
+      if (handled) return handled
+      return originalFetch(input, init)
+    })
+
+    const start = await apiFetch('/api/storages/aliyundrive/authorizations', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify(ALIYUNDRIVE_CLIENT),
+    })
+    expect(start.status).toBe(201)
+    const { authorizationUrl } = (await start.json()) as { authorizationUrl: string }
+    expect(new URL(authorizationUrl).searchParams.get('redirect_uri')).toMatch(
+      /\/api\/storages\/aliyundrive\/callback$/u,
+    )
+    const transactionCookie = (start.headers.get('set-cookie') ?? '').split(';', 1)[0]
+    expect(transactionCookie).toMatch(/^aliyundrive_authorization=/u)
+
+    const callback = await apiFetch(alipan.approve(authorizationUrl), { cookie: `${cookie}; ${transactionCookie}` })
+    const page = await callback.text()
+    expect(callback.status, page).toBe(200)
+    const granted = JSON.parse(page.match(/var m=(\{.*?\});/u)?.[1] ?? 'null') as {
+      type: string
+      authorization: string
+      account: string
+    }
+    expect(granted).toMatchObject({ type: 'aliyundrive-authorization', account: 'Owner' })
+    expect(page).not.toContain('alipan-refresh-1')
+    const credentials = { authorization: granted.authorization }
+
+    const tested = await apiFetch('/api/storages/test', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({ kind: 'aliyundrive', bucket: 'resource', credentials }),
+    })
+    expect(tested.status, await tested.clone().text()).toBe(200)
+    const folders = await apiFetch('/api/storages/folder-listings', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({ kind: 'aliyundrive', bucket: 'resource', parent: '', credentials }),
+    })
+    expect(((await folders.json()) as { items: unknown[] }).items).toEqual([{ name: 'Media', locator: 'Media' }])
+    expect(alipan.spentRefreshTokens).toEqual([])
+
+    const unauthorized = await apiFetch('/api/storages', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({ name: 'No sign-in', kind: 'aliyundrive', credentials: { authorization: 'forged' } }),
+    })
+    expect(unauthorized.status).toBe(422)
+    expect(((await unauthorized.json()) as { type: string }).type).toMatch(/aliyundrive-authorization/u)
+
+    const created = await apiFetch('/api/storages', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({ name: '阿里云盘', kind: 'aliyundrive', bucket: 'resource', prefix: 'Media', credentials }),
+    })
+    expect(created.status, await created.clone().text()).toBe(201)
+    const storage = (await created.json()) as { id: string; credentialsConfigured: boolean; endpoint: string }
+    expect(storage).toMatchObject({ credentialsConfigured: true, endpoint: 'https://openapi.alipan.com' })
+
+    const read = await apiFetch(`/api/storages/${storage.id}`, { cookie })
+    const persisted = JSON.stringify(await read.json())
+    expect(persisted).not.toContain('alipan-refresh')
+    expect(persisted).not.toContain(ALIYUNDRIVE_CLIENT.clientSecret)
+    expect(persisted).not.toContain(granted.authorization)
+
+    const health = await apiFetch(`/api/storages/${storage.id}/health`, { cookie })
+    expect(await health.json()).toMatchObject({ status: 'online' })
+    const again = await apiFetch(`/api/storages/${storage.id}/health`, { cookie })
+    expect(await again.json()).toMatchObject({ status: 'online' })
+    expect(alipan.spentRefreshTokens).toEqual(['alipan-refresh-1', 'alipan-refresh-2'])
+
+    alipan.revokeAll()
     const revoked = await apiFetch(`/api/storages/${storage.id}/health`, { cookie })
     expect(await revoked.json()).toMatchObject({ status: 'offline' })
   })

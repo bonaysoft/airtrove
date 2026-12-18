@@ -91,7 +91,13 @@ import {
 import { createRequests } from './modules/requests/wiring'
 import { forgetMember, moveSongRows, playlistRemoved } from './modules/shelf'
 import { createShelf } from './modules/shelf/wiring'
-import { createGoogleDriveOAuth, createOneDriveOAuth, createStorage, createZpanOAuth } from './modules/storage/wiring'
+import {
+  createAliyunDriveOAuth,
+  createGoogleDriveOAuth,
+  createOneDriveOAuth,
+  createStorage,
+  createZpanOAuth,
+} from './modules/storage/wiring'
 import { moveSongFollows, removeSyncedPlaylist } from './modules/subscriptions'
 import {
   createImportListFetcher,
@@ -273,6 +279,7 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
     zpanOAuth: createZpanOAuth(),
     googleDriveOAuth: createGoogleDriveOAuth(),
     oneDriveOAuth: createOneDriveOAuth(),
+    aliyunDriveOAuth: createAliyunDriveOAuth(),
     streamBuffer: env.STREAM_BUFFER ? createStreamBuffer(env.STREAM_BUFFER) : undefined,
     ...subscriptions,
     libraryImporters: { douban: doubanLibraryImporter },

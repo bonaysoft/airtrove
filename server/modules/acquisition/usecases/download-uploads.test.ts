@@ -383,6 +383,17 @@ describe('download upload usecases', () => {
     expect(plain.upload.uploadUrl).toBeUndefined()
   })
 
+  it('tells the agent to send the parts one at a time to a storage that takes them only in order', async () => {
+    const { deps, storageGateway } = await createUploadDeps()
+    Object.assign(storageGateway, { uploadMode: 'sequential' })
+
+    const created = await submitOne(deps)
+
+    expect(created.upload.uploadMode).toBe('sequential')
+    expect(created.upload.uploadUrl).toBeUndefined()
+    expect(created.upload.parts?.length).toBeGreaterThan(0)
+  })
+
   it('cancels an open upload session idempotently', async () => {
     const { deps, storageGateway } = await createUploadDeps()
     const created = await submitOne(deps)

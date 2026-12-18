@@ -14,6 +14,11 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { z } from 'zod'
 import { type StorageFolder, ZpanOAuthError } from '../ports'
 import {
+  AliyunDriveAuthorizationError,
+  completeAliyunDriveAuthorization,
+  startAliyunDriveAuthorization,
+} from '../usecases/aliyundrive-authorization'
+import {
   completeGoogleDriveAuthorization,
   GoogleDriveAuthorizationError,
   startGoogleDriveAuthorization,
@@ -69,6 +74,13 @@ const oneDriveAuthorizationSchema = z
   })
   .strict()
 
+const aliyunDriveAuthorizationSchema = z
+  .object({
+    clientId: z.string().trim().min(1).max(512),
+    clientSecret: z.string().trim().min(1).max(512),
+  })
+  .strict()
+
 const credentialsSchema = z
   .object({
     accessKeyId: z.string().trim().min(1).max(256).optional(),
@@ -112,7 +124,7 @@ const storageRoutingSchema = z
 const folderListingSchema = z
   .object({
     storageId: z.string().uuid().optional(),
-    kind: z.enum(['zpan', 'google_drive', 'onedrive']),
+    kind: z.enum(['zpan', 'google_drive', 'onedrive', 'aliyundrive']),
     endpoint: z.string().trim().url().optional(),
     bucket: z.string().trim().max(255).optional(),
     parent: z.string().trim().max(4096).default(''),
@@ -131,7 +143,7 @@ const folderListingSchema = z
 
 const testStorageSchema = z
   .object({
-    kind: z.enum(['s3', 'zpan', 'google_drive', 'onedrive']),
+    kind: z.enum(['s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive']),
     endpoint: z.string().trim().url().optional(),
     bucket: z.string().trim().max(255).optional(),
     credentials: credentialsSchema,
@@ -207,13 +219,21 @@ const testStorageSchema = z
           message: 'OneDrive storage requires refreshToken.',
         })
       }
+    } else if (value.kind === 'aliyundrive') {
+      if (!value.credentials.authorization) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['credentials', 'authorization'],
+          message: 'Aliyun Drive storage requires the authorization from authorizing Airtrove in Aliyun Drive.',
+        })
+      }
     }
   })
 
 const createStorageSchema = z
   .object({
     name: z.string().trim().min(1).max(120),
-    kind: z.enum(['s3', 'zpan', 'google_drive', 'onedrive']),
+    kind: z.enum(['s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive']),
     endpoint: z.string().trim().url().optional(),
     bucket: z.string().trim().min(1).max(255).optional(),
     region: z.string().trim().min(1).max(64).default('auto'),
@@ -295,6 +315,14 @@ const createStorageSchema = z
           code: z.ZodIssueCode.custom,
           path: ['credentials', 'refreshToken'],
           message: 'OneDrive storage requires refreshToken.',
+        })
+      }
+    } else if (value.kind === 'aliyundrive') {
+      if (!value.credentials.authorization) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['credentials', 'authorization'],
+          message: 'Aliyun Drive storage requires the authorization from authorizing Airtrove in Aliyun Drive.',
         })
       }
     }
@@ -422,6 +450,53 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
       return authorizationPage(c, appOrigin, ONEDRIVE_AUTHORIZATION_CHANNEL, 'Microsoft authorization', {
         type: ONEDRIVE_AUTHORIZATION_CHANNEL,
         error: oneDriveAuthorizationFailure(error),
+      })
+    }
+  })
+
+  routes.post('/storages/aliyundrive/authorizations', requireAdminMiddleware, async (c) => {
+    const body = await readJsonBody(c)
+    if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
+    const parsed = aliyunDriveAuthorizationSchema.safeParse(body)
+    if (!parsed.success) return validationProblem(c, parsed.error, 'body')
+    const { appOrigin } = readResourceConfig(c.env)
+    const started = await startAliyunDriveAuthorization(c.get('deps'), credentialsSecret(c), {
+      client: parsed.data,
+      redirectUri: aliyunDriveRedirectUri(appOrigin),
+    })
+    setCookie(c, ALIYUNDRIVE_AUTHORIZATION_COOKIE, started.transaction, {
+      path: ALIYUNDRIVE_COOKIE_PATH,
+      httpOnly: true,
+      secure: appOrigin.startsWith('https:'),
+      sameSite: 'Lax',
+      maxAge: Math.floor((started.expiresAt - Date.now()) / 1000),
+    })
+    c.header('Location', started.authorizationUrl)
+    c.header('Cache-Control', 'no-store')
+    return c.json({ authorizationUrl: started.authorizationUrl }, 201)
+  })
+
+  routes.get('/storages/aliyundrive/callback', requireAdminMiddleware, async (c) => {
+    const { appOrigin } = readResourceConfig(c.env)
+    const transaction = getCookie(c, ALIYUNDRIVE_AUTHORIZATION_COOKIE)
+    deleteCookie(c, ALIYUNDRIVE_AUTHORIZATION_COOKIE, { path: ALIYUNDRIVE_COOKIE_PATH })
+    try {
+      const granted = await completeAliyunDriveAuthorization(c.get('deps'), credentialsSecret(c), {
+        transaction,
+        state: c.req.query('state'),
+        code: c.req.query('code'),
+        error: c.req.query('error'),
+        errorDescription: c.req.query('error_description'),
+        redirectUri: aliyunDriveRedirectUri(appOrigin),
+      })
+      return authorizationPage(c, appOrigin, ALIYUNDRIVE_AUTHORIZATION_CHANNEL, 'Aliyun Drive authorization', {
+        type: ALIYUNDRIVE_AUTHORIZATION_CHANNEL,
+        ...granted,
+      })
+    } catch (error) {
+      return authorizationPage(c, appOrigin, ALIYUNDRIVE_AUTHORIZATION_CHANNEL, 'Aliyun Drive authorization', {
+        type: ALIYUNDRIVE_AUTHORIZATION_CHANNEL,
+        error: aliyunDriveAuthorizationFailure(error),
       })
     }
   })
@@ -670,6 +745,9 @@ const ONEDRIVE_AUTHORIZATION_COOKIE = 'onedrive_authorization'
 const ONEDRIVE_AUTHORIZATION_CHANNEL = 'onedrive-authorization'
 const ONEDRIVE_COOKIE_PATH = '/api/storages/onedrive'
 const ONEDRIVE_DEFAULT_TENANT_ID = 'common'
+const ALIYUNDRIVE_AUTHORIZATION_COOKIE = 'aliyundrive_authorization'
+const ALIYUNDRIVE_AUTHORIZATION_CHANNEL = 'aliyundrive-authorization'
+const ALIYUNDRIVE_COOKIE_PATH = '/api/storages/aliyundrive'
 
 function zpanRedirectUri(appOrigin: string): string {
   return `${appOrigin}/api/storages/zpan/callback`
@@ -681,6 +759,16 @@ function googleDriveRedirectUri(appOrigin: string): string {
 
 function oneDriveRedirectUri(appOrigin: string): string {
   return `${appOrigin}/api/storages/onedrive/callback`
+}
+
+function aliyunDriveRedirectUri(appOrigin: string): string {
+  return `${appOrigin}/api/storages/aliyundrive/callback`
+}
+
+function aliyunDriveAuthorizationFailure(error: unknown): string {
+  if (error instanceof AliyunDriveAuthorizationError) return error.message
+  logAuthorizationFailure('storage.aliyundrive.authorization.failed', error)
+  return 'The Aliyun Drive authorization could not be completed.'
 }
 
 function zpanAuthorizationFailure(error: unknown): string {

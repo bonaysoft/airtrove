@@ -13,7 +13,7 @@ export interface FolderChoice {
 
 interface FolderBrowserProps {
   storageId?: string
-  kind: 'zpan' | 'google_drive' | 'onedrive'
+  kind: 'zpan' | 'google_drive' | 'onedrive' | 'aliyundrive'
   endpoint: string
   bucket: string
   credentials?: StorageCredentialsInput

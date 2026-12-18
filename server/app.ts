@@ -73,7 +73,7 @@ import {
   playStateRoutes,
   publicPlaylistCoverRoutes,
 } from './modules/shelf'
-import { storageRoutes, ZpanAuthorizationError } from './modules/storage'
+import { AliyunDriveAuthorizationError, storageRoutes, ZpanAuthorizationError } from './modules/storage'
 import { connectorRoutes, importListRoutes, subscriptionRoutes } from './modules/subscriptions'
 import {
   availabilityRoutes,
@@ -259,6 +259,9 @@ app.onError(async (error, c) => {
   }
   if (error instanceof ZpanAuthorizationError) {
     return problem(c, 422, 'zpan-authorization', 'The ZPan authorization is not usable', error.message)
+  }
+  if (error instanceof AliyunDriveAuthorizationError) {
+    return problem(c, 422, 'aliyundrive-authorization', 'The Aliyun Drive authorization is not usable', error.message)
   }
   if (error instanceof SubtitleCredentialsRejectedError)
     return problem(

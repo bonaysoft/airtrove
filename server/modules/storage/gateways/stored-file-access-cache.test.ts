@@ -79,4 +79,14 @@ describe('stored file access cache', () => {
     expect(await cache.get('k0')).toBeNull()
     expect(await cache.get('k299')).toEqual({ kind: 'redirect', location: 'https://cdn.test/299' })
   })
+
+  it('keeps that a proxied link is signed for GET only', async () => {
+    const { cache } = workersCache()
+    const getOnly: StoredFileAccess = {
+      kind: 'proxy',
+      request: { url: 'https://download.example.test/f', headers: {}, getOnly: true },
+    }
+    await createStoredFileAccessCache({ cache, sealer, memory: new Map() }).put('k', getOnly, 600)
+    expect(await createStoredFileAccessCache({ cache, sealer, memory: new Map() }).get('k')).toEqual(getOnly)
+  })
 })

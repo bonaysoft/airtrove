@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { AdminGlyph, GlyphTile, STORAGE_GLYPHS } from '@/components/admin/admin-glyphs'
 import { adminButtonClass, adminButtonLightClass, DotLabel } from '@/components/admin/admin-ui'
+import { authorizeAliyunDrive } from '@/components/admin/aliyundrive-authorization'
 import { FolderBrowser } from '@/components/admin/folder-browser'
 import { authorizeGoogleDrive } from '@/components/admin/google-drive-authorization'
 import { AuthorizationCancelled } from '@/components/admin/oauth-popup'
@@ -61,6 +62,7 @@ interface EditStorageFormState {
   accessKeyId: string
   secretAccessKey: string
   zpanAuthorization: string
+  aliyunDriveAuthorization: string
   clientId: string
   clientSecret: string
   refreshToken: string
@@ -85,6 +87,7 @@ function fromSummary(item: StorageSummary): EditStorageFormState {
     accessKeyId: '',
     secretAccessKey: '',
     zpanAuthorization: '',
+    aliyunDriveAuthorization: '',
     clientId: '',
     clientSecret: '',
     refreshToken: '',
@@ -101,6 +104,8 @@ function buildCredentialsPatch(form: EditStorageFormState): Partial<StorageCrede
     if (form.secretAccessKey.trim()) patch.secretAccessKey = form.secretAccessKey.trim()
   } else if (form.kind === 'zpan') {
     if (form.zpanAuthorization) patch.authorization = form.zpanAuthorization
+  } else if (form.kind === 'aliyundrive') {
+    if (form.aliyunDriveAuthorization) patch.authorization = form.aliyunDriveAuthorization
   } else {
     if (form.clientId.trim()) patch.clientId = form.clientId.trim()
     if (form.clientSecret.trim()) patch.clientSecret = form.clientSecret.trim()
@@ -113,6 +118,7 @@ function storageKindLabel(kind: StorageKind, t: (key: string) => string): string
   if (kind === 's3') return t('storageKindS3')
   if (kind === 'zpan') return t('storageKindZpan')
   if (kind === 'google_drive') return t('storageKindGoogleDrive')
+  if (kind === 'aliyundrive') return t('storageKindAliyunDrive')
   return t('storageKindOneDrive')
 }
 
@@ -264,13 +270,23 @@ export function EditStorageSheet({
 
   async function handleOAuthReauthorize() {
     if (!form) return
-    if (!form.clientId.trim() || (form.kind === 'google_drive' && !form.clientSecret.trim())) {
+    const secretRequired = form.kind === 'google_drive' || form.kind === 'aliyundrive'
+    if (!form.clientId.trim() || (secretRequired && !form.clientSecret.trim())) {
       setOauthError(t('storageEditOAuthNeedsClient'))
       return
     }
     setOauthError(null)
     setOauthPending(true)
     try {
+      if (form.kind === 'aliyundrive') {
+        const granted = await authorizeAliyunDrive({
+          clientId: form.clientId.trim(),
+          clientSecret: form.clientSecret.trim(),
+        })
+        setOauthAccount(granted.account)
+        updateForm({ aliyunDriveAuthorization: granted.authorization })
+        return
+      }
       const granted =
         form.kind === 'google_drive'
           ? await authorizeGoogleDrive({ clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim() })
@@ -754,7 +770,7 @@ export function EditStorageSheet({
                   </div>
                 ) : null}
 
-                {form.kind === 'google_drive' || form.kind === 'onedrive' ? (
+                {form.kind === 'google_drive' || form.kind === 'onedrive' || form.kind === 'aliyundrive' ? (
                   <div className="overflow-hidden rounded-2xl border border-line bg-glass">
                     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
                       <div className="min-w-0 flex-1">
@@ -822,12 +838,14 @@ export function EditStorageSheet({
                             <b className="block font-semibold text-[13px] text-ink">
                               {form.kind === 'google_drive'
                                 ? t('storageWizardAuthorizeGoogle')
-                                : t('storageWizardAuthorizeMicrosoft')}
+                                : form.kind === 'aliyundrive'
+                                  ? t('storageWizardAuthorizeAliyunDrive')
+                                  : t('storageWizardAuthorizeMicrosoft')}
                             </b>
                             <span className="mt-0.5 block text-[12px] text-ink-3">
                               {oauthAccount
                                 ? t('storageWizardAuthorizedAs', { account: oauthAccount })
-                                : form.refreshToken
+                                : form.refreshToken || form.aliyunDriveAuthorization
                                   ? t('storageWizardAuthorized')
                                   : t('storageEditReauthorizeHint')}
                             </span>

@@ -9,7 +9,9 @@ export function createStoredFileProxy(
     async fetch(request, input) {
       const headers = new Headers(request.headers)
       if (input.range) headers.set('Range', input.range)
-      const upstream = await fetchImpl(request.url, { method: input.method, headers })
+      const method = request.getOnly ? 'GET' : input.method
+      const upstream = await fetchImpl(request.url, { method, headers })
+      if (input.method === 'HEAD' && method === 'GET') await upstream.body?.cancel()
       const responseHeaders = new Headers()
       for (const name of RESPONSE_HEADERS) {
         const value = upstream.headers.get(name)

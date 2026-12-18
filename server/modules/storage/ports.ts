@@ -122,6 +122,41 @@ export class OneDriveOAuthError extends Error {
   }
 }
 
+export interface AliyunDriveClient {
+  clientId: string
+  clientSecret: string
+}
+
+export interface AliyunDriveTokens {
+  accessToken: string
+  refreshToken: string
+  expiresAt: number
+}
+
+export interface AliyunDriveOAuth {
+  authorizationUrl(input: { clientId: string; redirectUri: string; state: string }): string
+  redeemCode(input: {
+    client: AliyunDriveClient
+    code: string
+    redirectUri: string
+  }): Promise<AliyunDriveTokens & { account: string | null }>
+  refresh(input: { client: AliyunDriveClient; refreshToken: string }): Promise<AliyunDriveTokens>
+}
+
+export class AliyunDriveOAuthError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'AliyunDriveOAuthError'
+  }
+}
+
+export class AliyunDriveGrantError extends AliyunDriveOAuthError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'AliyunDriveGrantError'
+  }
+}
+
 export interface StorageRecord {
   id: string
   name: string
@@ -220,7 +255,7 @@ export interface PresignUploadPartInput {
 }
 
 export interface StorageGateway {
-  readonly uploadMode?: 'content_range'
+  readonly uploadMode?: 'content_range' | 'sequential'
   probe(config: StorageConfig): Promise<void>
   createMultipartUpload(config: StorageConfig, input: CreateMultipartUploadInput): Promise<CreateMultipartUploadResult>
   presignUploadPart(config: StorageConfig, input: PresignUploadPartInput): Promise<DownloadUploadPartGrant>
@@ -272,6 +307,7 @@ export interface StorageChanges {
 export interface StoredFileRequest {
   url: string
   headers: Record<string, string>
+  getOnly?: boolean
 }
 
 export type StoredFileAccess = { kind: 'redirect'; location: string } | { kind: 'proxy'; request: StoredFileRequest }
@@ -301,6 +337,7 @@ export interface StorageDeps {
   zpanOAuth?: ZpanOAuth
   googleDriveOAuth?: GoogleDriveOAuth
   oneDriveOAuth?: OneDriveOAuth
+  aliyunDriveOAuth?: AliyunDriveOAuth
   leases: Leases
   siteSettings: SiteSettings
 }

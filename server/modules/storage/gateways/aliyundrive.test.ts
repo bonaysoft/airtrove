@@ -1,0 +1,254 @@
+import { ALIYUNDRIVE_CLIENT, createFakeAliyunDrive } from '@server/test-support/fake-aliyundrive'
+import { describe, expect, it } from 'vitest'
+import type { StorageConfig } from '../ports'
+import { createAliyunDriveStorageGateway } from './aliyundrive'
+import { createAliyunDriveOAuth } from './aliyundrive-oauth'
+
+async function setup(bucket = 'resource', options: Parameters<typeof createFakeAliyunDrive>[0] = {}) {
+  const drive = createFakeAliyunDrive(options)
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(input, init)
+    return (await drive.handle(request)) ?? new Response('Not Found', { status: 404 })
+  }) as typeof fetch
+  const oauth = createAliyunDriveOAuth(fetchImpl)
+  const authorizationUrl = oauth.authorizationUrl({
+    clientId: ALIYUNDRIVE_CLIENT.clientId,
+    redirectUri: 'https://app.test/api/storages/aliyundrive/callback',
+    state: 'state-1',
+  })
+  const code = new URL(drive.approve(authorizationUrl), 'https://app.test').searchParams.get('code') ?? ''
+  const tokens = await oauth.redeemCode({ client: ALIYUNDRIVE_CLIENT, code, redirectUri: '' })
+  let accessToken = tokens.accessToken
+  let invalidated = 0
+  const config: StorageConfig = {
+    kind: 'aliyundrive',
+    endpoint: 'https://openapi.alipan.com',
+    bucket,
+    region: 'auto',
+    prefix: 'Airtrove',
+    credentials: { ...ALIYUNDRIVE_CLIENT, refreshToken: tokens.refreshToken },
+    options: { forcePathStyle: true },
+    session: {
+      async accessToken() {
+        return accessToken
+      },
+      invalidate() {
+        invalidated += 1
+      },
+    },
+  }
+  return {
+    drive,
+    fetchImpl,
+    config,
+    gateway: createAliyunDriveStorageGateway(fetchImpl, () => new Date('2026-12-17T00:00:00Z')),
+    expireAccessToken: () => {
+      accessToken = 'expired'
+    },
+    restoreAccessToken: (next: string) => {
+      accessToken = next
+    },
+    invalidations: () => invalidated,
+    account: tokens.account,
+  }
+}
+
+async function putParts(fetchImpl: typeof fetch, grants: { partNumber: number; url: string }[], chunks: string[]) {
+  for (const grant of grants) {
+    const body = new TextEncoder().encode(chunks[grant.partNumber - 1])
+    const response = await fetchImpl(grant.url, { method: 'PUT', body })
+    expect(response.status).toBe(200)
+  }
+}
+
+describe('Aliyun Drive storage gateway', () => {
+  it('[spec: storages/aliyundrive-files] writes a file under its path, creating folders, in parts sent in order', async () => {
+    const { drive, fetchImpl, config, gateway } = await setup()
+    expect(gateway.uploadMode).toBe('sequential')
+
+    const created = await gateway.createMultipartUpload(config, {
+      objectKey: 'Airtrove/Movies/Film (2024)/Film.mkv',
+      fileName: 'Film.mkv',
+      totalBytes: 250 * 1024,
+      partSizeBytes: 1024,
+      contentType: 'video/x-matroska',
+    })
+    expect(created.partSizeBytes).toBe(100 * 1024)
+    expect(created.partCount).toBe(3)
+    expect(created.initialParts?.map((part) => part.partNumber)).toEqual([1, 2, 3])
+    expect(created.initialParts?.every((part) => !part.headers)).toBe(true)
+    expect(drive.file('resource', 'Airtrove/Movies/Film (2024)')?.type).toBe('folder')
+
+    const renewed = await gateway.presignUploadParts?.(config, {
+      objectKey: 'Airtrove/Movies/Film (2024)/Film.mkv',
+      providerUploadId: created.providerUploadId,
+      partNumbers: [2, 3],
+      partSizeBytes: created.partSizeBytes ?? 0,
+      totalBytes: 250 * 1024,
+      expiresInSeconds: 900,
+    })
+    expect(renewed?.map((part) => part.partNumber)).toEqual([2, 3])
+    const one = await gateway.presignUploadPart(config, {
+      objectKey: 'Airtrove/Movies/Film (2024)/Film.mkv',
+      providerUploadId: created.providerUploadId,
+      partNumber: 1,
+      partSizeBytes: created.partSizeBytes ?? 0,
+      totalBytes: 250 * 1024,
+      expiresInSeconds: 900,
+    })
+    expect(one.expiresAt).toBe(Date.parse('2026-12-17T00:50:00Z'))
+
+    const outOfOrder = await fetchImpl(renewed?.[0]?.url ?? '', { method: 'PUT', body: new TextEncoder().encode('b') })
+    expect(outOfOrder.status).toBe(409)
+    await putParts(fetchImpl, [one, ...(renewed ?? [])], ['a', 'b', 'c'])
+
+    expect(await gateway.locateUpload(config, 'Airtrove/Movies/Film (2024)/Film.mkv')).toBeNull()
+    const completed = await gateway.completeMultipartUpload(config, {
+      objectKey: 'Airtrove/Movies/Film (2024)/Film.mkv',
+      providerUploadId: created.providerUploadId,
+      parts: [],
+    })
+    expect(completed.etag).toMatch(/^HASH/u)
+    expect(await gateway.locateUpload(config, 'Airtrove/Movies/Film (2024)/Film.mkv')).toBe(
+      'Airtrove/Movies/Film (2024)/Film.mkv',
+    )
+  })
+
+  it('[spec: storages/aliyundrive-files] replaces a file already at the path only once the new one is complete', async () => {
+    const { drive, fetchImpl, config, gateway } = await setup()
+    const folder = drive.add('resource', 'root', 'Airtrove', 'folder')
+    const previous = drive.add('resource', folder.id, 'Film.mkv', 'file', 3)
+    const created = await gateway.createMultipartUpload(config, {
+      objectKey: 'Airtrove/Film.mkv',
+      fileName: 'Film.mkv',
+      totalBytes: 5,
+      partSizeBytes: 8 * 1024 * 1024,
+    })
+    expect(drive.file('resource', 'Airtrove/Film.mkv')?.id).toBe(previous.id)
+    await putParts(fetchImpl, created.initialParts ?? [], ['fresh'])
+    await gateway.completeMultipartUpload(config, {
+      objectKey: 'Airtrove/Film.mkv',
+      providerUploadId: created.providerUploadId,
+      parts: [],
+    })
+    expect(previous.trashed).toBe(true)
+    expect(drive.file('resource', 'Airtrove/Film.mkv')?.size).toBe(5)
+  })
+
+  it('[spec: storages/aliyundrive-files] gives up an upload without touching the drive’s other files', async () => {
+    const { drive, config, gateway } = await setup()
+    const kept = drive.add('resource', 'root', 'Keep.mkv', 'file', 1)
+    const created = await gateway.createMultipartUpload(config, {
+      objectKey: 'Keep.mkv',
+      fileName: 'Keep.mkv',
+      totalBytes: 5,
+      partSizeBytes: 8 * 1024 * 1024,
+    })
+    await gateway.abortMultipartUpload(config, { objectKey: 'Keep.mkv', providerUploadId: created.providerUploadId })
+    await gateway.abortMultipartUpload(config, {
+      objectKey: 'Keep.mkv',
+      providerUploadId: JSON.stringify({ driveId: 'resource', fileId: 'missing', uploadId: 'x', parentId: 'root' }),
+    })
+    expect(kept.trashed).toBe(false)
+    await expect(
+      gateway.abortMultipartUpload(config, { objectKey: 'Keep.mkv', providerUploadId: 'not-json' }),
+    ).rejects.toThrow('Invalid Aliyun Drive upload reference.')
+  })
+
+  it('[spec: storages/aliyundrive-files] scans every file under the library folder across pages and folders', async () => {
+    const { drive, config, gateway } = await setup()
+    const root = drive.add('resource', 'root', 'Airtrove', 'folder')
+    const movies = drive.add('resource', root.id, 'Movies', 'folder')
+    for (let index = 0; index < 120; index += 1) {
+      drive.add('resource', movies.id, `Film ${String(index).padStart(3, '0')}.mkv`, 'file', index + 1)
+    }
+    const music = drive.add('resource', root.id, 'Music', 'folder')
+    drive.add('resource', music.id, 'Song.flac', 'file', 9)
+    drive.add('resource', 'root', 'Outside.mkv', 'file', 1)
+
+    const keys: string[] = []
+    let cursor: string | null = null
+    do {
+      const page = await gateway.listFiles(config, { path: 'Airtrove', cursor })
+      keys.push(...page.files.map((file) => file.key))
+      cursor = page.cursor
+    } while (cursor)
+    expect(keys).toHaveLength(121)
+    expect(keys).toContain('Airtrove/Music/Song.flac')
+    expect(keys).toContain('Airtrove/Movies/Film 119.mkv')
+    expect(keys).not.toContain('Outside.mkv')
+
+    const first = await gateway.listFiles(config, { path: '/Airtrove/', cursor: null })
+    const song = (await gateway.listFiles(config, { path: 'Airtrove/Music', cursor: null })).files[0]
+    expect(song).toMatchObject({ key: 'Airtrove/Music/Song.flac', name: 'Song.flac', sizeBytes: 9 })
+    expect(song?.revision).toContain('aliyundrive')
+    expect(first.folders?.map((folder) => folder.path)).toEqual(['Airtrove/Movies', 'Airtrove/Music'])
+    await expect(gateway.listFiles(config, { path: 'Missing', cursor: null })).rejects.toThrow('not a folder')
+  })
+
+  it('[spec: storages/aliyundrive-files] opens a stored file through a link Airtrove fetches itself', async () => {
+    const { drive, config, gateway } = await setup()
+    drive.add('resource', 'root', 'Film.mkv', 'file', 3)
+    const request = await gateway.createDownloadRequest?.(config, { objectKey: 'Film.mkv' })
+    expect(request).toMatchObject({ headers: {}, getOnly: true })
+    expect(request?.url).toContain('expires=900')
+    await expect(gateway.createDownloadRequest?.(config, { objectKey: 'Gone.mkv' })).rejects.toThrow(
+      'is not in the Aliyun Drive storage',
+    )
+  })
+
+  it('lists the folders of a drive for the folder picker, by path', async () => {
+    const { drive, config, gateway } = await setup('backup')
+    const media = drive.add('backup', 'root', 'Media', 'folder')
+    drive.add('backup', media.id, 'Library', 'folder')
+    drive.add('backup', 'root', 'notes.txt', 'file', 1)
+    drive.add('resource', 'root', 'Elsewhere', 'folder')
+    expect(await gateway.listFolders?.(config, { parent: '' })).toEqual([{ name: 'Media', locator: 'Media' }])
+    expect(await gateway.listFolders?.(config, { parent: 'Media' })).toEqual([
+      { name: 'Library', locator: 'Media/Library' },
+    ])
+  })
+
+  it('reads the space of the account and probes the chosen drive', async () => {
+    const { config, gateway } = await setup()
+    expect(await gateway.readQuota?.(config)).toEqual({ totalBytes: 1_000_000, usedBytes: 4_000 })
+    await gateway.probe(config)
+    await gateway.probe({ ...config, bucket: 'explicit-drive-id' })
+    const noResource = await setup('resource', { resourceDrive: false })
+    await expect(noResource.gateway.probe(noResource.config)).rejects.toThrow('not authorized for the resource drive')
+    const backup = await setup('backup', { resourceDrive: false })
+    await backup.gateway.probe(backup.config)
+  })
+
+  it('asks for a fresh access token once when the drive refuses the one it has', async () => {
+    const { config, gateway, expireAccessToken, invalidations } = await setup()
+    expireAccessToken()
+    await expect(gateway.probe(config)).rejects.toThrow(/HTTP 401 \(AccessTokenInvalid\)/u)
+    expect(invalidations()).toBe(1)
+    await expect(gateway.probe({ ...config, session: undefined })).rejects.toThrow('not authorized')
+  })
+})
+
+describe('Aliyun Drive OAuth', () => {
+  it('signs in with the app’s secret and names the account', async () => {
+    const { account, drive } = await setup()
+    expect(account).toBe('Owner')
+    expect(drive.calls).toContain('/oauth/access_token')
+  })
+
+  it('names a refused refresh as a grant Aliyun Drive no longer accepts', async () => {
+    const drive = createFakeAliyunDrive()
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      (await drive.handle(new Request(input, init))) ?? new Response(null, { status: 404 })) as typeof fetch
+    const oauth = createAliyunDriveOAuth(fetchImpl)
+    await expect(oauth.refresh({ client: ALIYUNDRIVE_CLIENT, refreshToken: 'unknown' })).rejects.toMatchObject({
+      name: 'AliyunDriveGrantError',
+    })
+    await expect(
+      oauth.refresh({ client: { ...ALIYUNDRIVE_CLIENT, clientSecret: 'wrong' }, refreshToken: 'unknown' }),
+    ).rejects.toMatchObject({ name: 'AliyunDriveGrantError' })
+    const url = new URL(oauth.authorizationUrl({ clientId: 'id', redirectUri: 'https://app.test/cb', state: 's' }))
+    expect(url.searchParams.get('scope')).toBe('user:base,file:all:read,file:all:write')
+    expect(url.searchParams.get('response_type')).toBe('code')
+  })
+})

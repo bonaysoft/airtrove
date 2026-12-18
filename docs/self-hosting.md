@@ -1,6 +1,6 @@
 # Self-hosting Airtrove
 
-You need a GitHub account, a Cloudflare account and a cloud drive Airtrove can write to: S3 or anything that speaks it (R2, MinIO and the like), ZPan, Google Drive or OneDrive. Cloudflare builds and deploys your copy, so nothing runs on your machine.
+You need a GitHub account, a Cloudflare account and a cloud drive Airtrove can write to: S3 or anything that speaks it (R2, MinIO and the like), ZPan, Google Drive, OneDrive or Aliyun Drive. Cloudflare builds and deploys your copy, so nothing runs on your machine.
 
 ## Deploy your fork
 

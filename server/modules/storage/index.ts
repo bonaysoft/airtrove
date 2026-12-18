@@ -14,6 +14,7 @@ export type {
   StoredFilePage,
   StoredFileProxy,
 } from './ports'
+export { AliyunDriveAuthorizationError, refreshAliyunDriveSessions } from './usecases/aliyundrive-authorization'
 export { countedStorages, resolveStorageConfig } from './usecases/storages'
 export {
   type ArchivedFileStream,

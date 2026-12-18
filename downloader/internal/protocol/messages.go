@@ -48,6 +48,7 @@ const (
 	UploadModeMultipart    = "multipart"
 	UploadModeContentRange = "content_range"
 	UploadModeResumable    = "resumable"
+	UploadModeSequential   = "sequential"
 )
 
 type Envelope struct {

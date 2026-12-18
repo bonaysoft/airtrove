@@ -434,7 +434,9 @@ function toSession(
   parts?: DownloadUploadPartGrant[],
   gateway?: Pick<StorageGateway, 'uploadMode'>,
 ): DownloadUploadSession {
-  const resumable = gateway?.uploadMode === 'content_range' && record.status === 'open'
+  const open = record.status === 'open'
+  const resumable = gateway?.uploadMode === 'content_range' && open
+  const sequential = gateway?.uploadMode === 'sequential' && open
   return {
     id: record.id,
     downloadId: record.downloadId,
@@ -455,5 +457,6 @@ function toSession(
     updatedAt: record.updatedAt,
     ...(parts ? { parts } : {}),
     ...(resumable ? { uploadMode: 'content_range' as const, uploadUrl: record.providerUploadId } : {}),
+    ...(sequential ? { uploadMode: 'sequential' as const } : {}),
   }
 }

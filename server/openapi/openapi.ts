@@ -389,6 +389,8 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/storages/google-drive/callback': googleDriveCallbackPath(),
       '/storages/onedrive/authorizations': oneDriveAuthorizationCollectionPath(),
       '/storages/onedrive/callback': oneDriveCallbackPath(),
+      '/storages/aliyundrive/authorizations': aliyunDriveAuthorizationCollectionPath(),
+      '/storages/aliyundrive/callback': aliyunDriveCallbackPath(),
       '/storages/folder-listings': storageFolderListingPath(),
       '/storages/test': storageTestPath(),
       '/storages/routing': storageRoutingPath(),
@@ -4973,7 +4975,7 @@ function schemas() {
           minLength: 1,
           maxLength: 8192,
           description:
-            'ZPan: the sealed authorization the ZPan authorization callback posts back; required to create a ZPan storage.',
+            'ZPan and Aliyun Drive: the sealed authorization their authorization callback posts back; required to create a ZPan or Aliyun Drive storage, and sent again to authorize one anew.',
         },
         clientId: { type: 'string', minLength: 1, maxLength: 512 },
         clientSecret: { type: 'string', maxLength: 512 },
@@ -4991,7 +4993,7 @@ function schemas() {
       properties: {
         id: { type: 'string', format: 'uuid' },
         name: { type: 'string' },
-        kind: { type: 'string', enum: ['s3', 'zpan', 'google_drive', 'onedrive'] },
+        kind: { type: 'string', enum: ['s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive'] },
         endpoint: { type: 'string', format: 'uri' },
         bucket: { type: 'string' },
         region: { type: 'string' },
@@ -6374,7 +6376,7 @@ function schemas() {
       required: ['name', 'kind', 'credentials'],
       properties: {
         name: { type: 'string', minLength: 1, maxLength: 120 },
-        kind: { type: 'string', enum: ['s3', 'zpan', 'google_drive', 'onedrive'] },
+        kind: { type: 'string', enum: ['s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive'] },
         endpoint: { type: 'string', format: 'uri' },
         bucket: { type: 'string', minLength: 1, maxLength: 255 },
         region: { type: 'string', minLength: 1, maxLength: 64 },
@@ -6465,19 +6467,37 @@ function schemas() {
         authorizationUrl: { type: 'string', format: 'uri' },
       },
     },
+    AliyunDriveAuthorizationInput: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['clientId', 'clientSecret'],
+      properties: {
+        clientId: { type: 'string', minLength: 1, maxLength: 512, description: 'The App ID of the caller’s own app.' },
+        clientSecret: { type: 'string', minLength: 1, maxLength: 512, description: 'The App Secret of that app.' },
+      },
+    },
+    AliyunDriveAuthorization: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['authorizationUrl'],
+      properties: {
+        authorizationUrl: { type: 'string', format: 'uri' },
+      },
+    },
     StorageFolderListingInput: {
       type: 'object',
       additionalProperties: false,
       required: ['kind'],
       properties: {
         storageId: { type: 'string', format: 'uuid' },
-        kind: { type: 'string', enum: ['zpan', 'google_drive', 'onedrive'] },
+        kind: { type: 'string', enum: ['zpan', 'google_drive', 'onedrive', 'aliyundrive'] },
         endpoint: { type: 'string', format: 'uri' },
         bucket: { type: 'string', maxLength: 255 },
         parent: {
           type: 'string',
           maxLength: 4096,
-          description: 'The folder to list: a folder id for Google Drive, a folder path for ZPan and OneDrive.',
+          description:
+            'The folder to list: a folder id for Google Drive, a folder path for ZPan, OneDrive and Aliyun Drive.',
         },
         credentials: { $ref: '#/components/schemas/StorageCredentialsInput' },
       },
@@ -6500,7 +6520,7 @@ function schemas() {
       additionalProperties: false,
       required: ['kind', 'credentials'],
       properties: {
-        kind: { type: 'string', enum: ['s3', 'zpan', 'google_drive', 'onedrive'] },
+        kind: { type: 'string', enum: ['s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive'] },
         endpoint: { type: 'string', format: 'uri' },
         bucket: { type: 'string', maxLength: 255 },
         credentials: { $ref: '#/components/schemas/StorageCredentialsInput' },
@@ -6524,7 +6544,7 @@ function schemas() {
         locator: {
           type: 'string',
           description:
-            'What the folder is called in the storage: a folder id for Google Drive, a path for ZPan and OneDrive.',
+            'What the folder is called in the storage: a folder id for Google Drive, a path for ZPan, OneDrive and Aliyun Drive.',
         },
       },
     },
@@ -6599,9 +6619,9 @@ function schemas() {
         parts: { type: 'array', items: { $ref: '#/components/schemas/DownloadUploadPartGrant' } },
         uploadMode: {
           type: 'string',
-          enum: ['content_range'],
+          enum: ['content_range', 'sequential'],
           description:
-            'Present when the storage takes the file as one resumable upload (Google Drive, OneDrive): the bytes are sent in order to `uploadUrl` with `Content-Range`, never in parallel.',
+            'Present when the storage limits how the parts are sent. `content_range`: the storage takes the file as one resumable upload (Google Drive, OneDrive), and the bytes are sent in order to `uploadUrl` with `Content-Range`, never in parallel. `sequential`: the storage takes each part at its own grant URL but only in order (Aliyun Drive), so the parts are sent one at a time, in order.',
         },
         uploadUrl: { type: 'string', format: 'uri', description: 'The resumable upload URL, with `uploadMode`.' },
       },
@@ -8083,6 +8103,65 @@ const oneDriveAuthorizationPage = {
     'A page that posts `{ type: "onedrive-authorization", refreshToken, account }`, or `{ type, error }` when the authorization failed, to the window that opened it, on this site’s origin only, and closes',
   headers: headers(),
   content: { 'text/html': { schema: { type: 'string' } } },
+}
+
+const aliyunDriveAuthorizationPage = {
+  description:
+    'A page that posts `{ type: "aliyundrive-authorization", authorization, account }`, or `{ type, error }` when the authorization failed, to the window that opened it, on this site’s origin only, and closes. `authorization` is the sealed sign-in the storage form sends as `credentials.authorization`.',
+  headers: headers(),
+  content: { 'text/html': { schema: { type: 'string' } } },
+}
+
+function aliyunDriveAuthorizationCollectionPath() {
+  return {
+    post: {
+      operationId: 'createAliyunDriveAuthorization',
+      summary: 'Start authorizing an Aliyun Drive account for an Aliyun Drive storage',
+      description:
+        'Called by the storage form before it opens the consent page in a popup. Starts the authorization code flow for the caller’s own Aliyun Drive open platform app, keeps it in a sealed cookie, and answers with the page the browser continues at.',
+      tags: ['configuration'],
+      security: sessionSecurity,
+      'x-local-role': 'admin',
+      parameters,
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/AliyunDriveAuthorizationInput' } } },
+      },
+      responses: {
+        '201': {
+          ...success('#/components/schemas/AliyunDriveAuthorization'),
+          description: 'The authorization, which continues at the consent page in Location',
+          headers: { ...headers(), Location: { $ref: '#/components/headers/Location' } },
+        },
+        ...errors,
+      },
+    },
+  }
+}
+
+function aliyunDriveCallbackPath() {
+  return {
+    get: {
+      operationId: 'getAliyunDriveAuthorizationCallback',
+      summary: 'Finish authorizing an Aliyun Drive account for an Aliyun Drive storage',
+      description:
+        'The OAuth redirect URI. Redeems the code and hands the storage form a sealed sign-in it cannot read, which the storage keeps when it is saved.',
+      tags: ['configuration'],
+      security: sessionSecurity,
+      'x-local-role': 'admin',
+      parameters: [
+        ...parameters,
+        queryParameter('code', { type: 'string' }),
+        queryParameter('state', { type: 'string' }),
+        queryParameter('error', { type: 'string' }),
+        queryParameter('error_description', { type: 'string' }),
+      ],
+      responses: {
+        '200': aliyunDriveAuthorizationPage,
+        ...errors,
+      },
+    },
+  }
 }
 
 function oneDriveAuthorizationCollectionPath() {

@@ -386,6 +386,9 @@ func (u *Uploader) uploadMultipartConcurrent(
 	)
 
 	workers := min(u.cfg.Concurrency, partCount)
+	if strings.EqualFold(strings.TrimSpace(session.UploadMode), protocol.UploadModeSequential) {
+		workers = 1
+	}
 	var wg sync.WaitGroup
 	wg.Add(workers)
 	for range workers {

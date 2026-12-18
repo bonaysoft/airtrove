@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { AdminGlyph, GlyphTile } from '@/components/admin/admin-glyphs'
 import { adminButtonClass, adminButtonLightClass, DotLabel } from '@/components/admin/admin-ui'
+import { authorizeAliyunDrive } from '@/components/admin/aliyundrive-authorization'
 import { FolderBrowser } from '@/components/admin/folder-browser'
 import { authorizeGoogleDrive } from '@/components/admin/google-drive-authorization'
 import { AuthorizationCancelled } from '@/components/admin/oauth-popup'
@@ -194,6 +195,10 @@ export function AddStorageWizard({
     } else if (preset.kind === 'onedrive') {
       if (!form.clientId.trim()) errors.clientId = t('storageWizardFieldRequired')
       if (!form.refreshToken.trim()) errors.refreshToken = t('storageWizardOAuthRequired')
+    } else if (preset.kind === 'aliyundrive') {
+      if (!form.clientId.trim()) errors.clientId = t('storageWizardFieldRequired')
+      if (!form.clientSecret.trim()) errors.clientSecret = t('storageWizardFieldRequired')
+      if (!form.aliyunDriveAuthorization) errors.refreshToken = t('storageWizardOAuthRequired')
     }
     return errors
   }
@@ -233,26 +238,31 @@ export function AddStorageWizard({
   function handleOAuthAuthorize() {
     const errors: Record<string, string> = {}
     if (!form.clientId.trim()) errors.clientId = t('storageWizardFieldRequired')
-    if (preset.kind === 'google_drive' && !form.clientSecret.trim()) {
+    if ((preset.kind === 'google_drive' || preset.kind === 'aliyundrive') && !form.clientSecret.trim()) {
       errors.clientSecret = t('storageWizardFieldRequired')
     }
     setFieldErrors(errors)
     if (Object.keys(errors).length > 0) return
     setOauthError(null)
     setOauthAuthorizing(true)
-    const granted =
-      preset.kind === 'google_drive'
-        ? authorizeGoogleDrive({ clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim() })
-        : authorizeOneDrive({
-            clientId: form.clientId.trim(),
-            ...(form.clientSecret.trim() ? { clientSecret: form.clientSecret.trim() } : {}),
-            ...(form.tenantId.trim() ? { tenantId: form.tenantId.trim() } : {}),
-          })
+    const granted: Promise<{ account: string | null; patch: Partial<WizardFormState> }> =
+      preset.kind === 'aliyundrive'
+        ? authorizeAliyunDrive({ clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim() }).then(
+            (result) => ({ account: result.account, patch: { aliyunDriveAuthorization: result.authorization } }),
+          )
+        : (preset.kind === 'google_drive'
+            ? authorizeGoogleDrive({ clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim() })
+            : authorizeOneDrive({
+                clientId: form.clientId.trim(),
+                ...(form.clientSecret.trim() ? { clientSecret: form.clientSecret.trim() } : {}),
+                ...(form.tenantId.trim() ? { tenantId: form.tenantId.trim() } : {}),
+              })
+          ).then((result) => ({ account: result.account, patch: { refreshToken: result.refreshToken } }))
     granted
       .then((granted) => {
         clearFieldError('refreshToken')
         setAuthorizedAccount(granted.account)
-        updateForm({ refreshToken: granted.refreshToken })
+        updateForm(granted.patch)
       })
       .catch((error: unknown) => {
         if (!(error instanceof AuthorizationCancelled)) {
@@ -348,7 +358,7 @@ export function AddStorageWizard({
   const resolvedPrefix = resolveWizardPrefix(form)
   const oauthCallbackUrl =
     typeof window !== 'undefined'
-      ? `${window.location.origin}/api/storages/${preset.kind === 'google_drive' ? 'google-drive' : 'onedrive'}/callback`
+      ? `${window.location.origin}/api/storages/${preset.kind === 'google_drive' ? 'google-drive' : preset.kind}/callback`
       : '/api/storages/google-drive/callback'
 
   return (
@@ -712,7 +722,7 @@ export function AddStorageWizard({
                 </div>
               ) : null}
 
-              {preset.kind === 'google_drive' || preset.kind === 'onedrive' ? (
+              {preset.kind === 'google_drive' || preset.kind === 'onedrive' || preset.kind === 'aliyundrive' ? (
                 <div className="flex flex-col gap-4">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <WizardField label={t('storageClientId')} error={fieldErrors.clientId}>
@@ -721,7 +731,7 @@ export function AddStorageWizard({
                         onChange={(event) => {
                           clearFieldError('clientId')
                           setAuthorizedAccount(null)
-                          updateForm({ clientId: event.target.value, refreshToken: '' })
+                          updateForm({ clientId: event.target.value, refreshToken: '', aliyunDriveAuthorization: '' })
                         }}
                         placeholder="OAuth Client ID"
                       />
@@ -738,7 +748,7 @@ export function AddStorageWizard({
                         onChange={(value) => {
                           clearFieldError('clientSecret')
                           setAuthorizedAccount(null)
-                          updateForm({ clientSecret: value, refreshToken: '' })
+                          updateForm({ clientSecret: value, refreshToken: '', aliyunDriveAuthorization: '' })
                         }}
                         placeholder="••••••••"
                       />
@@ -746,7 +756,7 @@ export function AddStorageWizard({
                   </div>
 
                   <div className="flex flex-col gap-2.5 rounded-xl border border-line bg-glass p-3.5">
-                    {form.refreshToken.trim() ? (
+                    {(preset.kind === 'aliyundrive' ? form.aliyunDriveAuthorization : form.refreshToken.trim()) ? (
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <DotLabel tone="ok">
                           {authorizedAccount
@@ -769,7 +779,9 @@ export function AddStorageWizard({
                           <span className="block font-semibold text-[13px] text-ink">
                             {preset.kind === 'google_drive'
                               ? t('storageWizardAuthorizeGoogle')
-                              : t('storageWizardAuthorizeMicrosoft')}
+                              : preset.kind === 'aliyundrive'
+                                ? t('storageWizardAuthorizeAliyunDrive')
+                                : t('storageWizardAuthorizeMicrosoft')}
                           </span>
                           <span className="block text-[12px] text-ink-3">{t('storageWizardAuthorizeDesc')}</span>
                         </div>
@@ -868,6 +880,32 @@ export function AddStorageWizard({
                             onCheckedChange={(checked) => updateForm({ forcePathStyle: checked })}
                           />
                         </div>
+                      ) : null}
+                      {preset.kind === 'aliyundrive' ? (
+                        <WizardField label={t('storageAliyunDrive')} hint={t('storageAliyunDriveHint')}>
+                          <Select
+                            value={form.bucket === 'backup' ? 'backup' : 'resource'}
+                            onValueChange={(value) => {
+                              if (value === 'resource' || value === 'backup') {
+                                updateForm({ bucket: value, prefix: '', folderPath: '' })
+                              }
+                            }}
+                          >
+                            <SelectTrigger aria-label={t('storageAliyunDrive')} className="w-full">
+                              <SelectValue>
+                                {form.bucket === 'backup'
+                                  ? t('storageAliyunDriveBackup')
+                                  : t('storageAliyunDriveResource')}
+                              </SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectGroup>
+                                <SelectItem value="resource">{t('storageAliyunDriveResource')}</SelectItem>
+                                <SelectItem value="backup">{t('storageAliyunDriveBackup')}</SelectItem>
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                        </WizardField>
                       ) : null}
                       {preset.kind === 'onedrive' ? (
                         <WizardField label={t('storageTenantId')}>
@@ -1015,7 +1053,9 @@ export function AddStorageWizard({
                     <FolderBrowser
                       kind={preset.kind}
                       endpoint={resolvedEndpoint}
-                      bucket={preset.kind === 'onedrive' ? form.bucket : preset.defaultBucket}
+                      bucket={
+                        preset.kind === 'onedrive' || preset.kind === 'aliyundrive' ? form.bucket : preset.defaultBucket
+                      }
                       credentials={buildWizardStorageInput(form).credentials}
                       value={preset.kind === 'google_drive' ? form.bucket : form.prefix}
                       onSelect={({ locator, path }) =>
@@ -1279,7 +1319,7 @@ function ProviderCard({ preset, onSelect }: { preset: StoragePreset; onSelect: (
 
 function ProviderGuideCard({ preset, oauthCallbackUrl }: { preset: StoragePreset; oauthCallbackUrl: string }) {
   const { t } = useTranslation()
-  const isOAuth = preset.kind === 'google_drive' || preset.kind === 'onedrive'
+  const isOAuth = preset.kind === 'google_drive' || preset.kind === 'onedrive' || preset.kind === 'aliyundrive'
 
   const guideConfig: Partial<
     Record<
@@ -1302,6 +1342,15 @@ function ProviderGuideCard({ preset, oauthCallbackUrl }: { preset: StoragePreset
       titleKey: 'storageWizardOneDriveGuideTitle',
       consoleLabelKey: 'storageWizardOneDriveConsoleLink',
       steps: ['storageWizardOneDriveGuideStep1', 'storageWizardOneDriveGuideStep2', 'storageWizardOneDriveGuideStep3'],
+    },
+    aliyundrive: {
+      titleKey: 'storageWizardAliyunDriveGuideTitle',
+      consoleLabelKey: 'storageWizardAliyunDriveConsoleLink',
+      steps: [
+        'storageWizardAliyunDriveGuideStep1',
+        'storageWizardAliyunDriveGuideStep2',
+        'storageWizardAliyunDriveGuideStep3',
+      ],
     },
     s3_r2: {
       titleKey: 'storageWizardR2GuideTitle',

@@ -97,7 +97,7 @@ const tasks = {
   'refresh-service-access': {
     area: 'system',
     canRunManually: false,
-    maintenance: ['refresh-zpan-sessions', 'sync-license'],
+    maintenance: ['refresh-zpan-sessions', 'refresh-aliyundrive-sessions', 'sync-license'],
   },
 } as const satisfies Record<string, TaskDefinition<string>>
 

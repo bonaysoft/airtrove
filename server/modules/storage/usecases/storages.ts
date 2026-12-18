@@ -27,6 +27,12 @@ import {
 } from '@shared/types/storage'
 import type { StorageConfig, StorageDeps, StorageFolder, StorageRecord, StorageSession } from '../ports'
 import {
+  AliyunDriveAuthorizationError,
+  createAliyunDriveSession,
+  openAliyunDriveDraftSession,
+  redeemAliyunDriveGrant,
+} from './aliyundrive-authorization'
+import {
   createZpanSession,
   openZpanDraftSession,
   redeemZpanGrant,
@@ -37,12 +43,14 @@ import {
 const DEFAULT_ENDPOINTS: Partial<Record<StorageKind, string>> = {
   google_drive: 'https://www.googleapis.com',
   onedrive: 'https://graph.microsoft.com',
+  aliyundrive: 'https://openapi.alipan.com',
 }
 
 const DEFAULT_BUCKETS: Partial<Record<StorageKind, string>> = {
   zpan: 'default',
   google_drive: 'root',
   onedrive: 'me/drive',
+  aliyundrive: 'resource',
 }
 
 export class StorageValidationError extends Error {
@@ -180,6 +188,10 @@ async function buildDraftStorageConfig(
     zpanDraft = draft
     credentials = draft.credentials
     session = draft.session
+  } else if (input.kind === 'aliyundrive') {
+    const draft = await openAliyunDriveDraftSession(credentialsSecret, requireAliyunDriveAuthorization(rawCredentials))
+    credentials = draft.credentials
+    session = draft.session
   } else {
     credentials = normalizeCredentials(input.kind, rawCredentials)
   }
@@ -259,7 +271,9 @@ export async function createStorage(
   const credentials =
     input.kind === 'zpan'
       ? await redeemZpanGrant(credentialsSecret, requireZpanAuthorization(input.credentials), endpoint)
-      : input.credentials
+      : input.kind === 'aliyundrive'
+        ? await redeemAliyunDriveGrant(credentialsSecret, requireAliyunDriveAuthorization(input.credentials))
+        : input.credentials
   const credentialsEncrypted = await encryptConnectorPayload(
     credentialsSecret,
     normalizeCredentials(input.kind, credentials),
@@ -313,6 +327,15 @@ export async function updateStorage(
       credentialsEncrypted = await encryptConnectorPayload(credentialsSecret, normalizeCredentials('zpan', credentials))
     } else if (endpoint !== current.endpoint) {
       throw new ZpanAuthorizationError('A ZPan storage moved to another address has to be authorized again.')
+    }
+  } else if (current.kind === 'aliyundrive') {
+    const authorization = patch.credentials?.authorization?.trim()
+    if (authorization) {
+      const credentials = await redeemAliyunDriveGrant(credentialsSecret, authorization)
+      credentialsEncrypted = await encryptConnectorPayload(
+        credentialsSecret,
+        normalizeCredentials('aliyundrive', credentials),
+      )
     }
   } else if (patch.credentials && Object.keys(patch.credentials).length > 0) {
     const existing = await readableCredentials(credentialsSecret, current.credentialsEncrypted, current.kind)
@@ -437,12 +460,23 @@ async function toStorageConfig(
     credentials,
     options: record.options,
     ...(record.kind === 'zpan' ? { session: createZpanSession(deps, credentialsSecret, record.id, credentials) } : {}),
+    ...(record.kind === 'aliyundrive'
+      ? { session: createAliyunDriveSession(deps, credentialsSecret, record.id, credentials) }
+      : {}),
   }
 }
 
 function requireZpanAuthorization(credentials: StorageCredentialsInput): string {
   const authorization = credentials.authorization?.trim()
   if (!authorization) throw new ZpanAuthorizationError('Authorize Airtrove in ZPan before saving the storage.')
+  return authorization
+}
+
+function requireAliyunDriveAuthorization(credentials: StorageCredentialsInput): string {
+  const authorization = credentials.authorization?.trim()
+  if (!authorization) {
+    throw new AliyunDriveAuthorizationError('Authorize Airtrove in Aliyun Drive before saving the storage.')
+  }
   return authorization
 }
 
@@ -520,6 +554,17 @@ function normalizeCredentials(kind: StorageKind, credentials: StorageCredentials
     const refreshToken = credentials.refreshToken?.trim()
     if (!clientId || !clientSecret || !refreshToken) {
       throw new ZpanAuthorizationError('The ZPan storage is not authorized; authorize it again in Admin › Storages.')
+    }
+    return { clientId, clientSecret, refreshToken }
+  }
+  if (kind === 'aliyundrive') {
+    const clientId = credentials.clientId?.trim()
+    const clientSecret = credentials.clientSecret?.trim()
+    const refreshToken = credentials.refreshToken?.trim()
+    if (!clientId || !clientSecret || !refreshToken) {
+      throw new AliyunDriveAuthorizationError(
+        'The Aliyun Drive storage is not authorized; authorize it again in Admin › Storages.',
+      )
     }
     return { clientId, clientSecret, refreshToken }
   }

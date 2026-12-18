@@ -406,7 +406,7 @@ function healthLabel(status: IndexerSummary['healthStatus'], t: (key: string) =>
 
 function storageKindLabel(kind: StorageKind, t: (key: string, options?: Record<string, unknown>) => string): string {
   return t(
-    `storageKind${kind === 's3' ? 'S3' : kind === 'zpan' ? 'Zpan' : kind === 'google_drive' ? 'GoogleDrive' : 'OneDrive'}`,
+    `storageKind${kind === 's3' ? 'S3' : kind === 'zpan' ? 'Zpan' : kind === 'google_drive' ? 'GoogleDrive' : kind === 'aliyundrive' ? 'AliyunDrive' : 'OneDrive'}`,
   )
 }
 

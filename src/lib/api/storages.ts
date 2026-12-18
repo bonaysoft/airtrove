@@ -3,6 +3,7 @@ import type {
   StorageCredentialsInput,
   StorageHealth,
   StorageInput,
+  StorageKind,
   StoragePatch,
   StorageRouting,
   StorageRoutingInput,
@@ -76,6 +77,14 @@ export async function startOneDriveAuthorization(input: {
   )
 }
 
+export async function startAliyunDriveAuthorization(input: { clientId: string; clientSecret: string }) {
+  return apiRequest<{ authorizationUrl: string }>(
+    '/api/storages/aliyundrive/authorizations',
+    'Failed to start the Aliyun Drive authorization.',
+    jsonBody(input),
+  )
+}
+
 export interface StorageFolderListing {
   items: { name: string; locator: string }[]
   authorization?: string
@@ -87,7 +96,7 @@ export interface StorageTest {
 }
 
 export async function testStorage(input: {
-  kind: 's3' | 'zpan' | 'google_drive' | 'onedrive'
+  kind: StorageKind
   endpoint?: string
   bucket?: string
   credentials: StorageCredentialsInput
@@ -97,7 +106,7 @@ export async function testStorage(input: {
 
 export async function listStorageFolders(input: {
   storageId?: string
-  kind: 'zpan' | 'google_drive' | 'onedrive'
+  kind: Exclude<StorageKind, 's3'>
   endpoint?: string
   bucket?: string
   parent: string

@@ -1,16 +1,13 @@
 import { ResourceUnavailableError } from '@server/kernel/errors'
-import { decryptConnectorPayload, encryptConnectorPayload } from '@server/modules/platform'
+import { encryptConnectorPayload } from '@server/modules/platform'
 import type { StorageCredentialsInput } from '@shared/types/storage'
 import type { StorageDeps } from '../ports'
 import { type StorageSession, ZpanGrantError, type ZpanOAuth, type ZpanOAuthClient } from '../ports'
 import { randomToken, s256CodeChallenge, unsealTransaction } from './authorization-transaction'
+import { createRotatingSession, isFresh, refreshRotatingSessions, type TokenRotation } from './rotating-session'
 
 const AUTHORIZATION_TTL_MS = 10 * 60 * 1000
 const GRANT_TTL_MS = 60 * 60 * 1000
-const EXPIRY_MARGIN_MS = 60 * 1000
-const REFRESH_LEASE_MS = 30 * 1000
-const REFRESH_WAIT_MS = 250
-const REFRESH_ATTEMPTS = 40
 
 interface ZpanAuthorizationTransaction {
   purpose: 'zpan-authorization'
@@ -157,7 +154,7 @@ export async function openZpanDraftSession(
     credentials: { clientId: client.clientId, clientSecret: client.clientSecret, refreshToken },
     session: {
       async accessToken() {
-        if (cached && cached.expiresAt - EXPIRY_MARGIN_MS > Date.now()) return cached.accessToken
+        if (cached && isFresh(cached.expiresAt)) return cached.accessToken
         const tokens = await oauth.refresh(grant.endpoint, { client, refreshToken })
         refreshToken = tokens.refreshToken
         cached = { accessToken: tokens.accessToken, expiresAt: tokens.expiresAt }
@@ -189,82 +186,34 @@ async function unsealZpanGrant(
   return grant
 }
 
-const cachedAccessTokens = new Map<string, { accessToken: string; expiresAt: number }>()
-const pendingRefreshes = new Map<string, Promise<string>>()
-
 export function createZpanSession(
   deps: Pick<StorageDeps, 'zpanOAuth' | 'storagesRepo' | 'leases'>,
   secret: string,
   storageId: string,
   credentials: StorageCredentialsInput,
 ): StorageSession {
-  const key = `${storageId}\u0000${credentials.clientId ?? ''}`
-  return {
-    async accessToken() {
-      const cached = cachedAccessTokens.get(key)
-      if (cached && cached.expiresAt - EXPIRY_MARGIN_MS > Date.now()) return cached.accessToken
-      let pending = pendingRefreshes.get(key)
-      if (!pending) {
-        pending = refreshZpanSession(deps, secret, storageId).finally(() => pendingRefreshes.delete(key))
-        pendingRefreshes.set(key, pending)
-      }
-      return pending
-    },
-    invalidate() {
-      cachedAccessTokens.delete(key)
-    },
-  }
+  return createRotatingSession(deps, secret, storageId, credentials, zpanRotation(deps))
 }
 
 export async function refreshZpanSessions(
   deps: Pick<StorageDeps, 'zpanOAuth' | 'storagesRepo' | 'leases'>,
   secret: string,
 ): Promise<void> {
-  if (!deps.storagesRepo || !deps.zpanOAuth) return
-  const storages = (await deps.storagesRepo.listEnabled()).filter((record) => record.kind === 'zpan')
-  for (const storage of storages) {
-    try {
-      await refreshZpanSession(deps, secret, storage.id)
-    } catch (error) {
-      console.error(
-        JSON.stringify({
-          event: 'storage.zpan.refresh.failed',
-          storageId: storage.id,
-          errorClass: error instanceof Error ? error.name : 'UnknownError',
-          message: error instanceof Error ? error.message : String(error),
-        }),
-      )
-    }
-  }
+  if (!deps.zpanOAuth) return
+  await refreshRotatingSessions(deps, secret, 'zpan', zpanRotation(deps))
 }
 
-async function refreshZpanSession(
-  deps: Pick<StorageDeps, 'zpanOAuth' | 'storagesRepo' | 'leases'>,
-  secret: string,
-  storageId: string,
-): Promise<string> {
-  const oauth = requireZpanOAuth(deps)
-  const repo = deps.storagesRepo
-  if (!repo) throw new ResourceUnavailableError('Storage repository is not configured.')
-  const laneKey = `storage-session:${storageId}`
-  for (let attempt = 0; attempt < REFRESH_ATTEMPTS; attempt += 1) {
-    const owner = crypto.randomUUID()
-    const startedAt = Date.now()
-    if (!(await deps.leases.acquire(laneKey, owner, startedAt, startedAt + REFRESH_LEASE_MS))) {
-      await new Promise((resolve) => setTimeout(resolve, REFRESH_WAIT_MS))
-      continue
-    }
-    try {
-      const record = await repo.get(storageId)
-      if (!record) throw new ZpanAuthorizationError('The ZPan storage no longer exists.')
-      const stored = (await decryptConnectorPayload(secret, record.credentialsEncrypted)) as StorageCredentialsInput
-      const { clientId, clientSecret, refreshToken } = stored
+function zpanRotation(deps: Pick<StorageDeps, 'zpanOAuth'>): TokenRotation {
+  return {
+    provider: 'ZPan',
+    unauthorized: (message) => new ZpanAuthorizationError(message),
+    async rotate({ clientId, clientSecret, refreshToken }, record) {
+      const oauth = requireZpanOAuth(deps)
       if (!clientId || !clientSecret || !refreshToken) {
         throw new ZpanAuthorizationError('The ZPan storage is not authorized; authorize it again in Admin › Storages.')
       }
-      let tokens: Awaited<ReturnType<ZpanOAuth['refresh']>>
       try {
-        tokens = await oauth.refresh(record.endpoint, { client: { clientId, clientSecret }, refreshToken })
+        return await oauth.refresh(record.endpoint, { client: { clientId, clientSecret }, refreshToken })
       } catch (error) {
         if (error instanceof ZpanGrantError) {
           throw new ZpanAuthorizationError(
@@ -274,20 +223,8 @@ async function refreshZpanSession(
         }
         throw error
       }
-      await repo.saveCredentials(
-        storageId,
-        await encryptConnectorPayload(secret, { ...stored, refreshToken: tokens.refreshToken }),
-      )
-      cachedAccessTokens.set(`${storageId}\u0000${clientId}`, {
-        accessToken: tokens.accessToken,
-        expiresAt: tokens.expiresAt,
-      })
-      return tokens.accessToken
-    } finally {
-      await deps.leases.release(laneKey, owner, Date.now())
-    }
+    },
   }
-  throw new ZpanAuthorizationError('Another request is still refreshing the ZPan session; try again shortly.')
 }
 
 function requireZpanOAuth(deps: Pick<StorageDeps, 'zpanOAuth'>): ZpanOAuth {

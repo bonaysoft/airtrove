@@ -618,6 +618,110 @@ describe('StoragesPage', () => {
     open.mockRestore()
   })
 
+  it('guides adding an Aliyun Drive storage: its app, a sign-in in a popup, its drive and a folder from it [spec: storages/add-guided]', async () => {
+    const created: StorageSummary = {
+      id: '01950000-0000-7000-8000-0000000000a1',
+      name: '阿里云盘',
+      kind: 'aliyundrive',
+      endpoint: 'https://openapi.alipan.com',
+      bucket: 'backup',
+      region: 'auto',
+      prefix: 'Movies',
+      directories: {},
+      capacityBytes: null,
+      forcePathStyle: true,
+      isDefault: true,
+      isEnabled: true,
+      credentialsConfigured: true,
+      healthStatus: 'online',
+      healthMessage: 'Connection check succeeded.',
+      healthCheckedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    }
+    let startBody: unknown = null
+    const listed: unknown[] = []
+    let createBody: Record<string, unknown> | null = null
+    server.use(
+      ...storageExtras(),
+      http.get('/api/storages', () =>
+        HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 } }),
+      ),
+      http.post('/api/storages/aliyundrive/authorizations', async ({ request }) => {
+        startBody = await request.json()
+        return HttpResponse.json(
+          { authorizationUrl: 'https://openapi.alipan.com/oauth/authorize?state=s1' },
+          { status: 201 },
+        )
+      }),
+      http.post('/api/storages/folder-listings', async ({ request }) => {
+        listed.push(await request.json())
+        return HttpResponse.json({ items: [{ name: 'Movies', locator: 'Movies' }] })
+      }),
+      http.post('/api/storages', async ({ request }) => {
+        createBody = (await request.json()) as Record<string, unknown>
+        return HttpResponse.json(created, { status: 201 })
+      }),
+      http.get(`/api/storages/${created.id}/health`, () =>
+        HttpResponse.json({ status: 'online', message: 'Connection check succeeded.', checkedAt: now }),
+      ),
+    )
+    const popup = { closed: false, close: vi.fn(), location: { replace: vi.fn() } }
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window)
+
+    renderApp('/admin/storages')
+    const addButtons = await screen.findAllByRole('button', { name: 'Add storage' })
+    fireEvent.click(addButtons[0]!)
+    fireEvent.click(await screen.findByRole('button', { name: /Aliyun Drive/ }))
+    expect(screen.getByText('How to create an Aliyun Drive open platform app')).toBeInTheDocument()
+    expect(screen.getByText(`${window.location.origin}/api/storages/aliyundrive/callback`)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }))
+    expect(open).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByPlaceholderText('OAuth Client ID'), { target: { value: 'alipan-app-id' } })
+    fireEvent.change(screen.getByPlaceholderText('••••••••'), { target: { value: 'alipan-app-secret' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }))
+    await waitFor(() =>
+      expect(popup.location.replace).toHaveBeenCalledWith('https://openapi.alipan.com/oauth/authorize?state=s1'),
+    )
+    expect(startBody).toEqual({ clientId: 'alipan-app-id', clientSecret: 'alipan-app-secret' })
+
+    const message = new MessageEvent('message', {
+      origin: window.location.origin,
+      data: { type: 'aliyundrive-authorization', authorization: 'sealed-grant', account: 'Owner' },
+    })
+    Object.defineProperty(message, 'source', { value: popup })
+    window.dispatchEvent(message)
+    expect(await screen.findByText('Authorized as Owner')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced options' }))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Drive' }))
+    const backup = await screen.findByRole('option', { name: 'Backup drive' })
+    fireEvent.pointerDown(backup, { pointerType: 'mouse', button: 0 })
+    fireEvent.click(backup, { detail: 1 })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Choose a folder/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Movies' }))
+    expect(listed[0]).toMatchObject({
+      kind: 'aliyundrive',
+      bucket: 'backup',
+      parent: '',
+      credentials: { authorization: 'sealed-grant' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & connect' }))
+    await waitFor(() => {
+      expect(createBody).toMatchObject({
+        kind: 'aliyundrive',
+        bucket: 'backup',
+        prefix: 'Movies',
+        credentials: { authorization: 'sealed-grant' },
+      })
+    })
+    expect(JSON.stringify(createBody)).not.toContain('alipan-app-secret')
+    open.mockRestore()
+  })
+
   it('opens edit sheet with blank credential fields and sends merge-patch with If-Match', async () => {
     let patchMethod = ''
     let patchContentType = ''
@@ -1580,5 +1684,69 @@ describe('StoragesPage', () => {
     expect(screen.queryByLabelText('Refresh Token')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Drive path')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Tenant ID')).not.toBeInTheDocument()
+  })
+  it('re-authorizes an Aliyun Drive storage from the edit sheet without raw tokens or drive ids [spec: storages/edit-decluttered]', async () => {
+    const alipan: StorageSummary = {
+      ...sampleStorages[3]!,
+      id: '01950000-0000-7000-8000-0000000000a2',
+      name: 'Family Aliyun Drive',
+      kind: 'aliyundrive',
+      endpoint: 'https://openapi.alipan.com',
+      bucket: 'resource',
+      prefix: 'Media',
+    }
+    let startBody: unknown = null
+    let patchedBody: Record<string, unknown> | null = null
+    server.use(
+      ...storageExtras(),
+      http.get('/api/storages', () =>
+        HttpResponse.json({ items: [alipan], pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } }),
+      ),
+      http.get(`/api/storages/${alipan.id}`, () =>
+        HttpResponse.json(alipan, { headers: { ETag: `"storage-${alipan.id}-${alipan.updatedAt}"` } }),
+      ),
+      http.post('/api/storages/aliyundrive/authorizations', async ({ request }) => {
+        startBody = await request.json()
+        return HttpResponse.json(
+          { authorizationUrl: 'https://openapi.alipan.com/oauth/authorize?state=s2' },
+          { status: 201 },
+        )
+      }),
+      http.patch(`/api/storages/${alipan.id}`, async ({ request }) => {
+        patchedBody = (await request.json()) as Record<string, unknown>
+        return HttpResponse.json(alipan, {
+          headers: { ETag: `"storage-${alipan.id}-${alipan.updatedAt + 1}"` },
+        })
+      }),
+    )
+    const popup = { closed: false, close: vi.fn(), location: { replace: vi.fn() } }
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window)
+
+    renderApp('/admin/storages')
+    fireEvent.click(await screen.findByRole('button', { name: `More for ${alipan.name}` }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit storage' }))
+    expect(await screen.findByText('/Media')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Update credentials' }))
+    expect(screen.queryByLabelText('Refresh Token')).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('resource')).not.toBeInTheDocument()
+    fireEvent.change(await screen.findByLabelText('Client ID'), { target: { value: 'alipan-app-id' } })
+    fireEvent.change(screen.getByLabelText('Client Secret'), { target: { value: 'alipan-app-secret' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Re-authorize' }))
+    await waitFor(() =>
+      expect(popup.location.replace).toHaveBeenCalledWith('https://openapi.alipan.com/oauth/authorize?state=s2'),
+    )
+    expect(startBody).toEqual({ clientId: 'alipan-app-id', clientSecret: 'alipan-app-secret' })
+    const message = new MessageEvent('message', {
+      origin: window.location.origin,
+      data: { type: 'aliyundrive-authorization', authorization: 'sealed-grant-2', account: 'Owner' },
+    })
+    Object.defineProperty(message, 'source', { value: popup })
+    window.dispatchEvent(message)
+    expect((await screen.findAllByText('Authorized as Owner')).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(patchedBody?.credentials).toEqual({ authorization: 'sealed-grant-2' }))
+    open.mockRestore()
   })
 })
