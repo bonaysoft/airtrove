@@ -52,10 +52,11 @@ export async function dispatchToHub(
   stream = record.spec.stream,
 ): Promise<void> {
   if (!deps.downloaderHub) throw new ResourceUpstreamError('Downloader hub is not configured.')
-  await deps.downloaderHub.assignTask(record.downloaderId, await taskAssignment(env, record, stream))
+  await deps.downloaderHub.assignTask(record.downloaderId, await taskAssignment(deps, env, record, stream))
 }
 
 export async function taskAssignment(
+  deps: Deps,
   env: Env,
   record: DownloadRecord,
   stream = record.spec.stream,
@@ -80,7 +81,7 @@ export async function taskAssignment(
       uri: record.spec.uri,
       title: record.spec.title,
     },
-    ...(stream ? { stream } : {}),
+    ...(stream && deps.streamBuffer ? { stream } : {}),
     acceptsTags: true,
     issuedAt: Date.now(),
   }
@@ -168,7 +169,7 @@ export async function claimHostedTask(
         suspensionCreatedAt: null,
         error: null,
       })
-      if (resumed) return taskAssignment(env, resumed, resumed.spec.stream)
+      if (resumed) return taskAssignment(deps, env, resumed, resumed.spec.stream)
       continue
     }
     if (current.downloaderNodeId && current.downloaderNodeId !== claim.nodeId) return refused('not-waiting')
@@ -184,7 +185,7 @@ export async function claimHostedTask(
       storageUploadBps: 0,
       error: null,
     })
-    if (claimed) return taskAssignment(env, claimed, claimed.spec.stream)
+    if (claimed) return taskAssignment(deps, env, claimed, claimed.spec.stream)
   }
   return refused('not-waiting')
 }

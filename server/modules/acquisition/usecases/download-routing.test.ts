@@ -40,7 +40,7 @@ function waiting(id: string, patch: Partial<DownloadRecord> = {}): DownloadRecor
 
 function fixture(input: { downloaders: DownloaderRecord[]; online: string[]; downloads?: DownloadRecord[] }) {
   const rows = new Map((input.downloads ?? []).map((row) => [row.id, row]))
-  const assignTask = vi.fn(async () => ({ delivered: true, queued: false }))
+  const assignTask = vi.fn(async (_downloaderId: string, _assignment: unknown) => ({ delivered: true, queued: false }))
   const enqueue = vi.fn(async () => undefined)
   const deps = {
     downloadersRepo: {
@@ -64,6 +64,7 @@ function fixture(input: { downloaders: DownloaderRecord[]; online: string[]; dow
     },
     siteSettings: createMemorySiteSettings(),
     downloadReconciliationQueue: { enqueue },
+    streamBuffer: {},
   } as unknown as Deps
   return { deps, rows, assignTask, enqueue }
 }
@@ -112,6 +113,20 @@ describe('routing automatic downloads (ADR 0014 decision 2)', () => {
       expect.objectContaining({ downloadId: 'd1', stream: { fileIdx: 1 } }),
     )
     expect(t.rows.get('stale')).toMatchObject({ downloaderId: 'hosted' })
+  })
+
+  it('moves them without their stream once the buffer is gone [spec: downloads/streaming/assignment-without-buffer]', async () => {
+    const downloaders = [downloader('hosted', 'hosted'), downloader('own-1')]
+    const t = fixture({
+      downloaders,
+      online: ['own-1'],
+      downloads: [waiting('d1')],
+    })
+    t.deps.streamBuffer = undefined
+    const moved = await rerouteQueuedDownloads(t.deps, env, undefined)
+    expect(moved.map((row) => [row.id, row.downloaderId, row.status])).toEqual([['d1', 'own-1', 'submitted']])
+    expect(t.assignTask).toHaveBeenCalledWith('own-1', expect.objectContaining({ downloadId: 'd1' }))
+    expect(t.assignTask.mock.calls[0]?.[1]).not.toHaveProperty('stream')
   })
 
   it('leaves them waiting while no other downloader is online, and moves only the one asked for', async () => {

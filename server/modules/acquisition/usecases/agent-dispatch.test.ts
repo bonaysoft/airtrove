@@ -112,7 +112,7 @@ async function setup(
         input.state ?? { downloadId: task.downloadId, status: 'queued', reason: 'account-limit' },
     ),
   }
-  const assignTask = vi.fn(async () => ({ delivered: true, queued: false }))
+  const assignTask = vi.fn(async (_downloaderId: string, _assignment: unknown) => ({ delivered: true, queued: false }))
   const enqueue = vi.fn(async () => undefined)
   const deps = {
     downloadersRepo: {
@@ -164,6 +164,7 @@ async function setup(
       })),
     },
     downloadReconciliationQueue: { enqueue },
+    streamBuffer: {},
   } as unknown as Deps
   return {
     deps,
@@ -443,5 +444,63 @@ describe('a lost hosted node', () => {
     const disabled = await setup({ downloader: downloader({ enabled: false }) })
     await requeueNodeDownloads(disabled.deps, env, { downloaderId: 'hosted-1', nodeId: 'node-a' })
     expect(disabled.cloud.submitTask).not.toHaveBeenCalled()
+  })
+})
+
+describe('without the stream buffer', () => {
+  it('drops the stream from a re-claimed assignment [spec: downloads/streaming/assignment-without-buffer]', async () => {
+    const t = await setup({
+      downloads: [
+        download({
+          status: 'queued',
+          queueReason: 'pool-full',
+          spec: { sourceType: 'magnet', uri: 'magnet:?xt=urn:btih:abc', stream: { fileIdx: 1 } },
+        }),
+      ],
+    })
+    t.deps.streamBuffer = undefined
+    const assignment = await claimHostedTask(t.deps, env, {
+      downloaderId: 'hosted-1',
+      nodeId: 'node-a',
+      downloadId: 'd1',
+    })
+    expect(assignment).toMatchObject({ type: 'task.assign', downloadId: 'd1' })
+    expect(assignment).not.toHaveProperty('stream')
+  })
+
+  it('drops the stream from a resumed assignment [spec: downloads/streaming/assignment-without-buffer]', async () => {
+    const t = await setup({
+      downloads: [
+        download({
+          status: 'paused',
+          downloaderNodeId: 'node-a',
+          spec: { sourceType: 'magnet', uri: 'magnet:?xt=urn:btih:abc', stream: { fileIdx: 1 } },
+        }),
+      ],
+    })
+    t.deps.streamBuffer = undefined
+    const assignment = await claimHostedTask(t.deps, env, {
+      downloaderId: 'hosted-1',
+      nodeId: 'node-a',
+      downloadId: 'd1',
+    })
+    expect(assignment).toMatchObject({ type: 'task.assign', downloadId: 'd1' })
+    expect(assignment).not.toHaveProperty('stream')
+  })
+
+  it('drops the stream from a new node assignment [spec: downloads/streaming/assignment-without-buffer]', async () => {
+    const t = await setup({ downloader: downloader({ id: 'own-1', kind: 'agent', attachment: null }) })
+    t.deps.streamBuffer = undefined
+    const record = download({
+      downloaderId: 'own-1',
+      spec: { sourceType: 'magnet', uri: 'magnet:?xt=urn:btih:abc', title: 'Release', stream: { fileIdx: 1 } },
+    })
+    t.rows.set('d1', record)
+    expect(await startDownloadTask(t.deps, env, record)).toMatchObject({ status: 'submitted', stage: 'downloading' })
+    expect(t.assignTask).toHaveBeenCalledWith(
+      'own-1',
+      expect.objectContaining({ type: 'task.assign', downloadId: 'd1' }),
+    )
+    expect(t.assignTask.mock.calls[0]?.[1]).not.toHaveProperty('stream')
   })
 })

@@ -425,7 +425,7 @@ export class DownloaderHub {
     for (const download of await deps.downloadsRepo.listAssigned(downloaderId, ON_NODE_STATUSES)) {
       if (restored.has(download.id)) continue
       try {
-        const assignment = await taskAssignment(env, download)
+        const assignment = await taskAssignment(deps, env, download)
         const current = await deps.downloadsRepo.getAssigned(downloaderId, download.id)
         if (ws.readyState !== WebSocket.OPEN) return
         if (current && ON_NODE_STATUSES.includes(current.status)) ws.send(JSON.stringify(assignment))

@@ -53,3 +53,9 @@ Feature: Playing while downloading
     When a member opens the film in the web app, or Stremio asks for its streams
     Then neither offers to play it while it downloads, and the node is not asked for its parts
     And once the film is stored it plays from the storage as usual
+
+  @downloads/streaming/assignment-without-buffer @unit
+  Scenario: Without the stream buffer, a download made while it existed is assigned without streaming
+    Given an instance deployed without the stream buffer, and a download made while the buffer existed
+    When the download is assigned, resumed, re-claimed, re-assigned or re-routed to a node
+    Then no assignment asks the node for its parts, so the node uploads none
