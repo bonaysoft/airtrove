@@ -742,4 +742,31 @@ describe('download upload usecases', () => {
     expect(first.upload.objectKey).toBe(plannedKey)
     expect(storageGateway.createMultipartUpload).toHaveBeenCalledTimes(1)
   })
+
+  it('names a season pack result by its first episode whatever order its files finish', async () => {
+    const { deps, setDownload, getDownload } = await createUploadDeps()
+    Object.assign(deps, {
+      mediaSourcesRepo: { findEnabled: async () => null },
+      metadataCloud: { baseUrl: () => 'https://tmdb.example.test', providers: async () => ['tmdb'] },
+      mediaProvider: {
+        details: async () => ({ title: 'Severance', englishTitle: 'Severance', releaseYear: '2022', aliases: [] }),
+      },
+    })
+    setDownload({ resourceKey: 'tmdb:tv:95396', spec: { ...getDownload().spec, title: 'Severance S01 1080p' } })
+
+    const entries = await manifest(deps, 'Severance.S01E01.mkv', 'Severance.S01E02.mkv')
+    expect(entries.map((entry) => entry.upload.objectKey)).toEqual([
+      'media/Series/Severance (2022) [tmdbid-95396]/Season 01/Severance (2022) - S01E01.mkv',
+      'media/Series/Severance (2022) [tmdbid-95396]/Season 01/Severance (2022) - S01E02.mkv',
+    ])
+
+    const parts = [{ partNumber: 1, etag: '"e1"' }]
+    await completeDownloadUpload(deps, SECRET, claims, 'download-1', entries[1]!.upload.id, parts)
+    expect(getDownload().status).not.toBe('completed')
+    await completeDownloadUpload(deps, SECRET, claims, 'download-1', entries[0]!.upload.id, parts)
+
+    expect(getDownload().status).toBe('completed')
+    expect(getDownload().resultObjectId).toBe(entries[0]!.upload.objectKey)
+    expect(getDownload().resultName).toBe(entries[0]!.upload.fileName)
+  })
 })

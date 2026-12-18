@@ -840,7 +840,8 @@ describe('storages and agent upload end-to-end slice', () => {
         progress: { storageUploadedBytes: number; totalBytes: number | null }
         result: { objectId: string; name: string } | null
       }
-    for (const [i, episode] of episodes.entries()) {
+    let storedEpisodes = 0
+    for (const [i, episode] of [...episodes.entries()].reverse()) {
       const session = sessions[i]!
       const put = await fetch(session.parts[0]!.url, { method: 'PUT', body: episode.body })
       expect(put.status).toBe(200)
@@ -851,7 +852,8 @@ describe('storages and agent upload end-to-end slice', () => {
       })
       expect(complete.status).toBe(201)
       expect(await complete.json()).toMatchObject({ status: 'completed', fileIdx: episode.fileIdx })
-      if (i === 0) expect((await statusOf()).status).not.toBe('completed')
+      storedEpisodes += 1
+      if (storedEpisodes < episodes.length) expect((await statusOf()).status).not.toBe('completed')
     }
 
     expect(await statusOf()).toMatchObject({

@@ -281,7 +281,7 @@ async function completeDownloadIfArchived(
   const live = uploads.filter((upload) => upload.status !== 'canceled')
   const archived = live
     .filter((upload) => upload.status === 'completed')
-    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    .sort((a, b) => a.objectKey.localeCompare(b.objectKey, 'en', { numeric: true }) || a.id.localeCompare(b.id))
   const expected = Math.max(1, ...live.map((upload) => upload.fileCount ?? 1))
   const [primary] = archived
   if (!primary || archived.length < expected) return
