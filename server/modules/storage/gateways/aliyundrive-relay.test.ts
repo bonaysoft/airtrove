@@ -88,6 +88,19 @@ describe('Aliyun Drive online API', () => {
     await expect(answering(Response.json({ text: '' }))).rejects.toThrow('without a code to scan')
   })
 
+  it('reports an online API or Aliyun Drive that cannot be reached as a refusal it can show', async () => {
+    const unreachable = createAliyunDriveRelay((async () => {
+      throw new TypeError('Network connection lost')
+    }) as typeof fetch)
+    await expect(unreachable.startScan(ALIYUNDRIVE_RELAY)).rejects.toThrow(
+      new AliyunDriveOAuthError(`Could not reach ${ALIYUNDRIVE_RELAY}: Network connection lost`),
+    )
+    await expect(unreachable.scanStatus('sid-1')).rejects.toBeInstanceOf(AliyunDriveOAuthError)
+    await expect(unreachable.refresh({ relay: ALIYUNDRIVE_RELAY, refreshToken: 'r' })).rejects.toBeInstanceOf(
+      AliyunDriveOAuthError,
+    )
+  })
+
   it('calls the global fetch when none is given', async () => {
     const fetchMock = vi.fn(async () => Response.json({ text: 'https://openapi.alipan.com/oauth/qrcode/s', sid: 's' }))
     vi.stubGlobal('fetch', fetchMock)

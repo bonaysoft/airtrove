@@ -18,8 +18,20 @@ export function createAliyunDriveRelay(
   fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
   now: () => number = () => Date.now(),
 ): AliyunDriveRelay {
+  const reach: typeof fetch = async (input, init) => {
+    try {
+      return await fetchImpl(input, init)
+    } catch (error) {
+      const origin = new URL(input instanceof Request ? input.url : input).origin
+      throw new AliyunDriveOAuthError(
+        `Could not reach ${origin}${error instanceof Error && error.message ? `: ${error.message}` : '.'}`,
+        { cause: error },
+      )
+    }
+  }
+
   async function relayJson(url: URL, init?: RequestInit): Promise<Record<string, unknown>> {
-    const response = await fetchImpl(url, { ...init, headers: { Accept: 'application/json', ...init?.headers } })
+    const response = await reach(url, { ...init, headers: { Accept: 'application/json', ...init?.headers } })
     const payload = (await response.json().catch(() => null)) as Record<string, unknown> | null
     if (!response.ok || !payload) {
       const text = typeof payload?.text === 'string' && payload.text ? `: ${payload.text}` : '.'
@@ -43,7 +55,7 @@ export function createAliyunDriveRelay(
     },
 
     async scanStatus(sid) {
-      const response = await fetchImpl(`${ALIYUNDRIVE_OPENAPI}/oauth/qrcode/${encodeURIComponent(sid)}/status`, {
+      const response = await reach(`${ALIYUNDRIVE_OPENAPI}/oauth/qrcode/${encodeURIComponent(sid)}/status`, {
         headers: { Accept: 'application/json' },
       })
       const payload = (await response.json().catch(() => null)) as { status?: unknown } | null
@@ -62,7 +74,7 @@ export function createAliyunDriveRelay(
         headers: { Cookie: `driver_txt=${RELAY_DRIVER.driver_txt}; server_use=${RELAY_DRIVER.server_use}` },
       })
       const tokens = readTokens(url, payload, null, now)
-      return { ...tokens, account: await readAliyunDriveAccount(fetchImpl, tokens.accessToken) }
+      return { ...tokens, account: await readAliyunDriveAccount(reach, tokens.accessToken) }
     },
 
     async refresh({ relay, refreshToken }) {
