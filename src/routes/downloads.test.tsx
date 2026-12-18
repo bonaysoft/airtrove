@@ -100,7 +100,7 @@ describe('playing a download', () => {
 })
 
 describe('a download that failed', () => {
-  it('shows why it failed and runs it again or removes it [spec: downloads/tasks/retry-failed]', async () => {
+  it('shows why it failed and runs it again or removes it [spec: downloads/tasks/retry/retry-failed]', async () => {
     let retried: string | null = null
     let removed: string | null = null
     server.use(
@@ -169,7 +169,7 @@ describe('a hosted download waiting in the cloud queue', () => {
 })
 
 describe('pausing a download', () => {
-  it('can cancel a download paused while its node is away [spec: downloads/tasks/cancel-paused]', async () => {
+  it('can cancel a download paused while its node is away [spec: downloads/tasks/pause/cancel-paused]', async () => {
     let item = download('Sintel', { status: 'paused', managementSupported: true })
     server.use(
       http.get('/api/downloads', () =>
@@ -284,7 +284,7 @@ describe('the download list', () => {
   })
 })
 
-it('has a label for each download status in both languages [spec: downloads/tasks/status-language]', () => {
+it('has a label for each download status in both languages [spec: downloads/tasks/showing/status-language]', () => {
   for (const { value: lng } of supportedLanguages) {
     const keys = DOWNLOAD_STATUSES.map((status) =>
       status === 'completed' ? 'downloadStatusCompleted' : `downloadStatus_${status}`,

@@ -195,7 +195,7 @@ describe('unified download management', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
-  it('retries a failed download as a new download that takes over its request [spec: downloads/tasks/retry-takes-over]', async () => {
+  it('retries a failed download as a new download that takes over its request [spec: downloads/tasks/retry/retry-takes-over]', async () => {
     const failed: DownloadRecord = {
       ...download(),
       storageId: 'storage-1',
@@ -250,7 +250,7 @@ describe('unified download management', () => {
     await expect(retryDownload(deps, env, failed.userId, retried.id)).rejects.toThrow('Only a failed or canceled')
   })
 
-  it('retries only a release download whose downloader and storage are still enabled [spec: downloads/tasks/retry-takes-over]', async () => {
+  it('retries only a release download whose downloader and storage are still enabled [spec: downloads/tasks/retry/retry-takes-over]', async () => {
     const failed: DownloadRecord = { ...download(), storageId: 'storage-1', status: 'failed' }
     const env = testEnv('download-retry-test-secret')
     const depsWith = (overrides: object) =>
@@ -328,7 +328,7 @@ describe('unified download management', () => {
     expect(await suspendDownload(t.deps, 'user-1', 'download-1')).toMatchObject({ status: 'canceled' })
   })
 
-  it('cancels the downloads paused longer than the pause limit [spec: downloads/tasks/pause-limit]', async () => {
+  it('cancels the downloads paused longer than the pause limit [spec: downloads/tasks/pause/pause-limit]', async () => {
     const t = pauseFixture({ ...download(), status: 'paused', suspensionCreatedAt: '2026-08-05T00:00:00.000Z' })
     const listPausedBefore = vi.fn(async (before: string) =>
       (t.current().suspensionCreatedAt ?? '') < before ? [t.current()] : [],

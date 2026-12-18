@@ -201,7 +201,7 @@ describe('planArchive', () => {
   })
 })
 
-describe('one archive pipeline [spec: downloads/tasks/archive-one-pipeline]', () => {
+describe('one archive pipeline [spec: downloads/tasks/archive/archive-one-pipeline]', () => {
   const track = { title: 'Airbag', discNumber: 1, trackNumber: 1, durationMs: null, songKey: null }
   const works = {
     film: sintel,

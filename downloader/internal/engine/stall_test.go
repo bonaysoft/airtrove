@@ -100,7 +100,7 @@ func (r running) stalled(t *testing.T, want string) {
 	}
 }
 
-// [spec: downloads/tasks/stalled-torrent-fails]
+// [spec: downloads/tasks/progress/stalled-torrent-fails]
 func TestTorrentWithoutMetadataFailsAfterTheLimit(t *testing.T) {
 	sw := newSwarm(t)
 	clock := &testClock{now: testModTime}
@@ -115,7 +115,7 @@ func TestTorrentWithoutMetadataFailsAfterTheLimit(t *testing.T) {
 	dl.stalled(t, "torrent stalled: no metadata within 1h0m0s")
 }
 
-// [spec: downloads/tasks/stalled-torrent-fails]
+// [spec: downloads/tasks/progress/stalled-torrent-fails]
 func TestTorrentWithoutNewBytesFailsAfterTheLimit(t *testing.T) {
 	sw := newSwarm(t)
 	clock := &testClock{now: testModTime}
@@ -136,7 +136,7 @@ func TestTorrentWithoutNewBytesFailsAfterTheLimit(t *testing.T) {
 	dl.stalled(t, "torrent stalled: no new bytes for 6h0m0s")
 }
 
-// [spec: downloads/tasks/stalled-torrent-fails]
+// [spec: downloads/tasks/progress/stalled-torrent-fails]
 func TestTorrentStallLimitsAreConfigurable(t *testing.T) {
 	sw := newSwarm(t)
 	clock := &testClock{now: testModTime}
@@ -156,7 +156,7 @@ func TestTorrentStallLimitsAreConfigurable(t *testing.T) {
 	}
 }
 
-// [spec: downloads/tasks/stalled-torrent-fails]
+// [spec: downloads/tasks/progress/stalled-torrent-fails]
 func TestTorrentPausedTimeDoesNotCountTowardTheLimit(t *testing.T) {
 	sw := newSwarm(t)
 	clock := &testClock{now: testModTime}
@@ -186,7 +186,7 @@ func TestTorrentPausedTimeDoesNotCountTowardTheLimit(t *testing.T) {
 	resumed.stalled(t, "no metadata within 1h0m0s")
 }
 
-// [spec: downloads/tasks/stalled-torrent-fails]
+// [spec: downloads/tasks/progress/stalled-torrent-fails]
 func TestStallWatchSparesSlowAndCompleteTorrents(t *testing.T) {
 	clock := &testClock{now: testModTime}
 	w := &stallWatch{limits: StallLimits{Metadata: time.Hour, Progress: 6 * time.Hour}, now: clock.Now}

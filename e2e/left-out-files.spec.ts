@@ -78,7 +78,7 @@ async function connectScriptedNode(api: APIRequestContext, downloaderId: string)
   return { socket, next }
 }
 
-test('a finished and a refused download list the files they left out, each with its reason in the member’s language [spec: downloads/tasks/left-out-files]', async ({
+test('a finished and a refused download list the files they left out, each with its reason in the member’s language [spec: downloads/tasks/archive/left-out-files]', async ({
   page,
   stack,
   rig,

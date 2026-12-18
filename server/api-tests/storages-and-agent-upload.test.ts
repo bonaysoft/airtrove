@@ -462,7 +462,7 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(backOffline.status).toBe('offline')
   })
 
-  it('dispatches task.assign over DO, uploads parts directly to S3, renews part-grants, and completes the download [spec: downloads/tasks/film-stored, storages/credentials-never-shown]', async () => {
+  it('dispatches task.assign over DO, uploads parts directly to S3, renews part-grants, and completes the download [spec: downloads/tasks/archive/film-stored, storages/credentials-never-shown]', async () => {
     const { userId, cookie } = await createAuthedUser('agent-upload', 'admin')
     const mockS3 = installMockS3()
 
@@ -721,7 +721,7 @@ describe('storages and agent upload end-to-end slice', () => {
     ws.close(1000, 'done')
   })
 
-  it('keeps a season pack running until every episode is archived, each with its file index [spec: downloads/tasks/season-pack-stored-per-episode]', async () => {
+  it('keeps a season pack running until every episode is archived, each with its file index [spec: downloads/tasks/archive/season-pack-stored-per-episode]', async () => {
     const { userId, cookie } = await createAuthedUser('agent-season-pack', 'admin')
     const mockS3 = installMockS3()
     const storage = (await (
@@ -1624,7 +1624,7 @@ describe('storages and agent upload end-to-end slice', () => {
     ws.close(1000, 'done')
   })
 
-  it('serves storages and downloaders configured by an administrator to every user [spec: downloads/tasks/shared-downloaders]', async () => {
+  it('serves storages and downloaders configured by an administrator to every user [spec: downloads/tasks/routing/shared-downloaders]', async () => {
     installMockS3()
     const { admin, storage, downloader, ws } = await configureSharedAgent()
     const user = await createAuthedUser('shared-reader', 'user')
@@ -1680,7 +1680,7 @@ describe('storages and agent upload end-to-end slice', () => {
     ws.close(1000, 'done')
   })
 
-  it('lets an administrator who configured nothing download on the shared downloader [spec: downloads/tasks/shared-downloaders]', async () => {
+  it('lets an administrator who configured nothing download on the shared downloader [spec: downloads/tasks/routing/shared-downloaders]', async () => {
     installMockS3()
     const { downloader, ws } = await configureSharedAgent()
     const user = await createAuthedUser('shared-downloader-user', 'admin')
@@ -1717,7 +1717,7 @@ describe('storages and agent upload end-to-end slice', () => {
     ws.close(1000, 'done')
   })
 
-  it('runs a download started for a storage on the node the instance picks [spec: downloads/tasks/stored-where-asked]', async () => {
+  it('runs a download started for a storage on the node the instance picks [spec: downloads/tasks/routing/stored-where-asked]', async () => {
     await seedProLicense()
     const { admin, downloader, ws } = await configureSharedAgent()
     const archiveRes = await apiFetch('/api/storages', {
@@ -1769,7 +1769,7 @@ describe('storages and agent upload end-to-end slice', () => {
     ws.close(1000, 'done')
   })
 
-  it('refuses a download started for a storage while no node is online [spec: downloads/tasks/stored-where-asked]', async () => {
+  it('refuses a download started for a storage while no node is online [spec: downloads/tasks/routing/stored-where-asked]', async () => {
     const admin = await createAuthedUser('no-node-admin', 'admin')
     const storageRes = await apiFetch('/api/storages', {
       method: 'POST',
@@ -1796,7 +1796,7 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(await created.json()).toMatchObject({ detail: 'No download node is online to take this download.' })
   })
 
-  it('pushes a node’s progress and a download’s state change to a signed-in browser, and refuses an anonymous one [spec: downloads/tasks/live-connection-signed-in-only]', async () => {
+  it('pushes a node’s progress and a download’s state change to a signed-in browser, and refuses an anonymous one [spec: downloads/tasks/progress/live-connection-signed-in-only]', async () => {
     installMockS3()
     const { admin, downloader, ws } = await configureSharedAgent()
     const user = await createAuthedUser('live-user', 'user')

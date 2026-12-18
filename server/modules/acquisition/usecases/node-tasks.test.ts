@@ -268,7 +268,7 @@ describe('getNodeTask', () => {
     expect(await getNodeTask(single, requestsOf(single), 'dl-run')).toMatchObject({ watch: null })
   })
 
-  it('shows each download as the work its views give it, and watches the season that work names [spec: downloads/tasks/started-from-stremio-shows-title]', async () => {
+  it('shows each download as the work its views give it, and watches the season that work names [spec: downloads/tasks/showing/started-from-stremio-shows-title]', async () => {
     const worksOf = vi.fn(
       async (downloads: readonly DownloadWorkSource[]) =>
         new Map(

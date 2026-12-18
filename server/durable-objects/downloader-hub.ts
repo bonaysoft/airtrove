@@ -510,7 +510,7 @@ export class DownloaderHub {
             ? Math.trunc(event.storageUploadBps)
             : current.storageUploadBps,
       } satisfies Partial<DownloadRecord>
-      // [spec: downloads/tasks/unchanged-progress-ignored]
+      // [spec: downloads/tasks/progress/unchanged-progress-ignored]
       if (changesNothing(current, patch)) return
       const updated = await deps.downloadsRepo.update(userId, current.id, current.updatedAt, patch)
       if (updated) {

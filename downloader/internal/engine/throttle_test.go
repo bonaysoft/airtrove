@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// [spec: downloads/tasks/quiet-progress]
+// [spec: downloads/tasks/progress/quiet-progress]
 func TestProgressIsReportedAtMostOncePerInterval(t *testing.T) {
 	if got := NewHTTP(HTTPConfig{}).progressInterval; got != 10*time.Second {
 		t.Fatalf("default progress interval = %s, want 10s", got)

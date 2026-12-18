@@ -70,7 +70,7 @@ func runProgressTask(t *testing.T, sender Sender, up DirectUploader, report func
 	return r
 }
 
-// [spec: downloads/tasks/quiet-progress]
+// [spec: downloads/tasks/progress/quiet-progress]
 func TestRunnerReportsUnchangedProgressOnce(t *testing.T) {
 	sender := &recordingSender{}
 	up := &fakeUploader{res: &uploader.UploadResult{}}
@@ -121,7 +121,7 @@ func (f *repeatingUploader) Transfer(_ context.Context, req uploader.UploadReque
 	return &uploader.UploadResult{}, nil
 }
 
-// [spec: downloads/tasks/quiet-progress]
+// [spec: downloads/tasks/progress/quiet-progress]
 func TestRunnerReportsUnchangedUploadProgressOnce(t *testing.T) {
 	sender := &recordingSender{}
 	runProgressTask(t, sender, &repeatingUploader{}, func(*Runner, engine.Callbacks) {})
@@ -137,7 +137,7 @@ func TestRunnerReportsUnchangedUploadProgressOnce(t *testing.T) {
 	}
 }
 
-// [spec: downloads/tasks/quiet-progress]
+// [spec: downloads/tasks/progress/quiet-progress]
 func TestRunnerResendsProgressTheServerMayNotHold(t *testing.T) {
 	sender := &flakySender{}
 	runProgressTask(t, sender, &fakeUploader{res: &uploader.UploadResult{}}, func(r *Runner, cb engine.Callbacks) {

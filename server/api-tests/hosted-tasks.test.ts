@@ -427,7 +427,7 @@ describe('hosted tasks in the cloud queue', () => {
     second.ws.close(1000, 'done')
   })
 
-  it('keeps a failed download terminal when late progress arrives [spec: downloads/tasks/terminal-stays-terminal]', async () => {
+  it('keeps a failed download terminal when late progress arrives [spec: downloads/tasks/progress/terminal-stays-terminal]', async () => {
     const instance = await hostedInstance()
     const own = await ownNode(instance)
     const session = await own.open()
@@ -689,7 +689,7 @@ describe('routing, pause and resume', () => {
     ownSession.ws.close(1000, 'done')
   })
 
-  it('pauses a submitted download while its node is away [spec: downloads/tasks/pause-offline]', async () => {
+  it('pauses a submitted download while its node is away [spec: downloads/tasks/pause/pause-offline]', async () => {
     const instance = await hostedInstance()
     const own = await ownNode(instance)
     const paused = await createDownload(instance, own.id)
@@ -768,7 +768,7 @@ describe('routing, pause and resume', () => {
   it.each([
     'member',
     'node',
-  ])('clears the stage when a %s cancels a download [spec: downloads/tasks/cancel-stage]', async (who) => {
+  ])('clears the stage when a %s cancels a download [spec: downloads/tasks/pause/cancel-stage]', async (who) => {
     const instance = await hostedInstance()
     const own = await ownNode(instance)
     const session = await own.open()
@@ -847,7 +847,7 @@ describe('routing, pause and resume', () => {
     node.ws.close(1000, 'done')
   })
 
-  it('clears stale speed and redispatches a running download when its node reconnects [spec: downloads/tasks/reconnect]', async () => {
+  it('clears stale speed and redispatches a running download when its node reconnects [spec: downloads/tasks/routing/reconnect]', async () => {
     const instance = await hostedInstance()
     const own = await ownNode(instance)
     const session = await own.open()
@@ -884,7 +884,7 @@ describe('routing, pause and resume', () => {
     again.ws.close(1000, 'done')
   })
 
-  it('gives a running download back to its node when the node restarts before its old session is seen closing [spec: downloads/tasks/reconnect]', async () => {
+  it('gives a running download back to its node when the node restarts before its old session is seen closing [spec: downloads/tasks/routing/reconnect]', async () => {
     const instance = await hostedInstance()
     const node = await joinHostedNode(instance, 'node-a')
     const download = await createDownload(instance)
@@ -1038,7 +1038,7 @@ describe('Stremio streams on the downloaders', () => {
 })
 
 describe('progress reports', () => {
-  it('neither stores nor announces a progress report that changes nothing, and stores and announces one that does [spec: downloads/tasks/unchanged-progress-ignored]', async () => {
+  it('neither stores nor announces a progress report that changes nothing, and stores and announces one that does [spec: downloads/tasks/progress/unchanged-progress-ignored]', async () => {
     const instance = await hostedInstance()
     const node = await joinHostedNode(instance, 'node-quiet')
     const download = await createDownload(instance)
@@ -1107,7 +1107,7 @@ describe('progress reports', () => {
     node.ws.close(1000, 'done')
   })
 
-  it('stores a reported zero speed and keeps the stored speed when an older node omits it [spec: downloads/tasks/zero-speed-stored]', async () => {
+  it('stores a reported zero speed and keeps the stored speed when an older node omits it [spec: downloads/tasks/progress/zero-speed-stored]', async () => {
     const instance = await hostedInstance()
     const node = await joinHostedNode(instance, 'node-zero-speed')
     const download = await createDownload(instance)

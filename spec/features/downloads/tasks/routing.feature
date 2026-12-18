@@ -1,0 +1,44 @@
+Feature: Routing a download
+  A download runs on the instance's download nodes and is stored in the storage the member asked for.
+  Downloads go to the nodes in the administrator's order, and a download returns to its node after
+  it restarts.
+
+  @downloads/tasks/routing/shared-downloaders @api
+  Scenario: Another administrator downloads on the shared nodes and storage without setting anything up
+    Given an administrator has added a download node and a default storage
+    And another administrator who has set up nothing
+    When that administrator starts a download
+    Then it runs on the shared node and is stored in the default storage, and every member sees the shared downloaders
+
+
+  @downloads/tasks/routing/stored-where-asked @api
+  Scenario: A download started for a storage runs on the node the instance picks
+    Given an administrator with a storage and a download node that is online
+    When an administrator starts a download for that storage, naming no node
+    Then it runs on the node the instance picks and is stored in that storage
+    And while no node is online it is refused, saying that none is
+
+
+  @downloads/tasks/routing/reconnect @api
+  Scenario: A download returns to its node after the node restarts
+    Given a download running on a node
+    When the node goes away
+    Then the download keeps its recorded progress and shows no transfer speed
+    When the node returns
+    Then it receives the download again
+
+
+  @downloads/tasks/routing/reconnect-finishes @e2e
+  Scenario: A download can finish after the node restarts
+    Given a download that has started transferring on a node
+    When the node restarts
+    Then the download finishes and is archived to storage
+
+
+  @downloads/tasks/routing/routing-order @unit
+  Scenario: Downloads go to the nodes in the administrator's order
+    Given an administrator has ordered hosted download before a node of their own
+    When a download is started without naming a node
+    Then it goes to hosted download
+    And while it still waits for a hosted node and the node of their own is online, it moves there
+    And a download that has already started stays where it is

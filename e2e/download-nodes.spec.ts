@@ -161,7 +161,7 @@ test('a torrent download on a joined node is archived to the storage [spec: down
   expect(stored?.bytes).toBe(video.size)
 })
 
-test('a user pauses a download on a node, which keeps what it downloaded, and resumes it where it stopped [spec: downloads/tasks/pause-resume]', async ({
+test('a user pauses a download on a node, which keeps what it downloaded, and resumes it where it stopped [spec: downloads/tasks/pause/pause-resume]', async ({
   page,
   stack,
   rig,
@@ -197,7 +197,7 @@ test('a user pauses a download on a node, which keeps what it downloaded, and re
   expect(outside.completed.at(-1)?.bytes).toBe(video.size)
 })
 
-test('a restarted node continues its download and finishes archiving it [spec: downloads/tasks/reconnect-finishes]', async ({
+test('a restarted node continues its download and finishes archiving it [spec: downloads/tasks/routing/reconnect-finishes]', async ({
   page,
   stack,
   rig,

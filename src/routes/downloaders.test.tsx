@@ -537,7 +537,7 @@ describe('Admin › Downloads › Tasks', () => {
     return { queries, actions }
   }
 
-  it('shows a download’s torrent, transfer, source, storage and files, and cancels it [spec: downloads/tasks/details]', async () => {
+  it('shows a download’s torrent, transfer, source, storage and files, and cancels it [spec: downloads/tasks/showing/details]', async () => {
     const { actions } = serveTasks()
     renderApp('/admin/downloaders?tab=tasks')
 
@@ -588,7 +588,7 @@ describe('Admin › Downloads › Tasks', () => {
     await waitFor(() => expect(calls).toEqual(['pause task-run', 'resume task-run']))
   })
 
-  it('filters by state, node and requester, and offers a failed download another release or a retry [spec: downloads/tasks/details]', async () => {
+  it('filters by state, node and requester, and offers a failed download another release or a retry [spec: downloads/tasks/showing/details]', async () => {
     const { queries, actions } = serveTasks()
     const { router } = renderApp('/admin/downloaders?tab=tasks')
 

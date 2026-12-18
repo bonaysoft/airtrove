@@ -62,7 +62,7 @@ function deps(): Deps {
 }
 
 describe('downloadWorks', () => {
-  it('names and pictures a download with no request by the title it was started for, as Stremio starts them [spec: downloads/tasks/started-from-stremio-shows-title]', async () => {
+  it('names and pictures a download with no request by the title it was started for, as Stremio starts them [spec: downloads/tasks/showing/started-from-stremio-shows-title]', async () => {
     const works = await downloadWorks(deps(), [
       source({ id: 'film', resourceKey: 'tmdb:movie:872585' }),
       source({ id: 'episode', resourceKey: 'tmdb:tv:95396', name: 'Severance.S02E07.2160p' }),

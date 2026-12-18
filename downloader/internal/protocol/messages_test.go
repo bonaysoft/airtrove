@@ -65,7 +65,7 @@ func TestTaskAssignStrictJSONRoundTrip(t *testing.T) {
 	}
 }
 
-// [spec: downloads/tasks/zero-speed-stored]
+// [spec: downloads/tasks/progress/zero-speed-stored]
 func TestTaskProgressSerializesZeroSpeed(t *testing.T) {
 	raw, err := json.Marshal(TaskProgress{
 		Type:             TypeTaskProgress,

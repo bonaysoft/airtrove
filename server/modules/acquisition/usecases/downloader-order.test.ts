@@ -27,7 +27,7 @@ function setup() {
   return { deps, siteSettings }
 }
 
-describe('downloader order [spec: downloads/tasks/routing-order]', () => {
+describe('downloader order [spec: downloads/tasks/routing/routing-order]', () => {
   it('lists the enabled node downloaders, the hosted one first until the administrator orders them', async () => {
     const { deps } = setup()
     expect((await getDownloaderOrder(deps)).items.map(({ id }) => id)).toEqual(['hosted', 'nas'])

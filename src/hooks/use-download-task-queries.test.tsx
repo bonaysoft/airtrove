@@ -53,7 +53,7 @@ describe('useDownloadTasks polling', () => {
 })
 
 describe('useDownloadTasks with the live connection', () => {
-  it('stops polling while the live connection is open and polls again while it is down [spec: downloads/tasks/polls-while-live-down, downloads/tasks/no-polling-while-live]', async () => {
+  it('stops polling while the live connection is open and polls again while it is down [spec: downloads/tasks/progress/polls-while-live-down, downloads/tasks/progress/no-polling-while-live]', async () => {
     vi.mocked(listDownloadTasks).mockResolvedValue(page([task('running')]))
     const sockets = stubWebSocket()
 

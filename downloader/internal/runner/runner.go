@@ -740,7 +740,7 @@ func (r *Runner) nextPendingAbort() (Sender, protocol.TaskControl, bool) {
 	return nil, protocol.TaskControl{}, false
 }
 
-// [spec: downloads/tasks/quiet-progress]
+// [spec: downloads/tasks/progress/quiet-progress]
 func (r *Runner) emitProgress(ctx context.Context, msg protocol.TaskProgress) {
 	r.mu.Lock()
 	last, sent := r.lastProgress[msg.DownloadID]

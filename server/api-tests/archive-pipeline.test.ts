@@ -198,7 +198,7 @@ async function finishRelease(
 }
 
 describe('archive pipeline', () => {
-  it('stores only the film, lists the other videos as left out, stores each part, and refuses another film [spec: downloads/tasks/film-main-feature]', async () => {
+  it('stores only the film, lists the other videos as left out, stores each part, and refuses another film [spec: downloads/tasks/archive/film-main-feature]', async () => {
     stubUpstreams()
     const instance = await configureInstance()
     const root = 'Fight.Club.1999.1080p.BluRay'
@@ -245,7 +245,7 @@ describe('archive pipeline', () => {
     instance.ws.close(1000, 'done')
   })
 
-  it('stores the numbered episodes, lists the unnumbered video as left out, and stores an anime episode by its absolute number [spec: downloads/tasks/episodes-need-numbers]', async () => {
+  it('stores the numbered episodes, lists the unnumbered video as left out, and stores an anime episode by its absolute number [spec: downloads/tasks/archive/episodes-need-numbers]', async () => {
     stubUpstreams()
     const instance = await configureInstance()
     const root = 'Game.of.Thrones.S01.1080p.WEB-DL'

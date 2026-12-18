@@ -29,7 +29,7 @@ func (w *stallWatch) reset(bytes int64) {
 	w.since, w.bytes = w.now(), bytes
 }
 
-// [spec: downloads/tasks/stalled-torrent-fails]
+// [spec: downloads/tasks/progress/stalled-torrent-fails]
 func (w *stallWatch) metadata() error {
 	if w.now().Sub(w.since) < w.limits.Metadata {
 		return nil
@@ -37,7 +37,7 @@ func (w *stallWatch) metadata() error {
 	return fmt.Errorf("%w: no metadata within %s", ErrTorrentStalled, w.limits.Metadata)
 }
 
-// [spec: downloads/tasks/stalled-torrent-fails]
+// [spec: downloads/tasks/progress/stalled-torrent-fails]
 func (w *stallWatch) progress(bytes int64, complete bool) error {
 	now := w.now()
 	if bytes > w.bytes || complete {

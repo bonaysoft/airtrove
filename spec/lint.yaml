@@ -21,15 +21,15 @@ waivers:
   - rule: testing/feature-split-at-30
     paths: ["spec/features/requests.feature"]
     reason: It was already past 30 scenarios on main; splitting it into a folder moves about 50 test references and is its own refactor (#754).
-  - rule: testing/feature-split-at-30
-    paths: ["spec/features/downloads/tasks.feature"]
-    reason: It already held 31 scenarios on main; splitting it into a folder of one file per sub-capability is its own refactor (#766).
   - rule: testing/proved-at-its-layer
     paths: ["downloader/internal/protocol/messages_test.go"]
     reason: The scenario's acceptance is the hub storing a reported zero speed (api), but the node's omission of zero speeds is a unit-level cause reproduced by this Go test; one scenario spans both layers.
   - rule: verification/scenario-text-changed
     paths: ["spec/features/music/get.feature"]
     reason: the approved split (#657) moved its scenarios into spec/features/music/get/ with their text, steps and layer tags unchanged; the diff-guard sees the moved lines as removed from the old file
+  - rule: verification/scenario-text-changed
+    paths: ["spec/features/downloads/tasks.feature"]
+    reason: the approved split (#766) moved its scenarios into spec/features/downloads/tasks/ with their text, steps and layer tags unchanged; the diff-guard sees the moved lines as removed from the old file
   - rule: project/no-other-documents
     paths: ["docs/self-hosting.md"]
     reason: the self-hosting guide is documentation the product publishes for the people who deploy it, linked from the README, which keeps only what a newcomer needs to decide
