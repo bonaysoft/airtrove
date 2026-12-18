@@ -639,7 +639,8 @@ async function settle(
     now,
   )
   if (needsHand(outcome) && before !== outcome.message) {
-    await notifyRequest(deps, 'fulfilment-failed', request)
+    const current = await deps.requestsRepo.get(request.id)
+    if (current?.status === 'approved') await notifyRequest(deps, 'fulfilment-failed', current)
   }
   return outcome
 }
