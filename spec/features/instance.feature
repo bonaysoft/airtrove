@@ -62,6 +62,24 @@ Feature: Instance
     When it deploys
     Then the deploy stops and says to set CRYPTO_SECRET to the value kept, instead of making a new one that would sign everyone out
 
+  @instance/deploy-without-r2 @unit
+  Scenario: A deploy to an account without R2 leaves out the stream buffer instead of stopping
+    Given a fork whose Cloudflare account has not enabled R2
+    When it deploys
+    Then the database and queue are created, the Worker is published without the stream buffer, and the deploy says how to add it
+
+  @instance/deploy-with-r2 @unit
+  Scenario: A deploy to an account with R2 gives the Worker the stream buffer
+    Given a fork whose Cloudflare account has enabled R2
+    When it deploys
+    Then the stream buffer bucket exists with its one-day expiry, and the Worker is published bound to it
+
+  @instance/streaming-state-shown @web
+  Scenario: The instance settings show whether downloads play while they download
+    Given an instance deployed with or without the stream buffer
+    When an administrator opens Admin › Instance
+    Then they see whether playing while downloading is on, and when it is off, that enabling R2 in Cloudflare and deploying again turns it on
+
   @instance/overview-marks-missing-setup @web
   Scenario: The overview shows each service's state and leads to setup for a missing one
     Given an instance with members and metadata sources, but no storage, download node or indexer

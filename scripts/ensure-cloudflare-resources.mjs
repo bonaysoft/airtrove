@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { experimental_readRawConfig } from 'wrangler'
+import { R2_NOT_ENABLED, STREAM_BUFFER_BINDING, streamBufferNotice } from './deploy-worker.mjs'
 
 const STREAM_BUFFER_ORPHAN_EXPIRY_DAYS = 1
 
@@ -32,9 +33,14 @@ for (const { database_name: name } of rawConfig.d1_databases ?? []) {
 
 for (const { binding, bucket_name: name } of rawConfig.r2_buckets ?? []) {
   const lifecycle =
-    binding === 'STREAM_BUFFER'
+    binding === STREAM_BUFFER_BINDING
       ? [['r2', 'bucket', 'lifecycle', 'add', name, 'expire-orphans', '--expire-days', String(STREAM_BUFFER_ORPHAN_EXPIRY_DAYS), '--force']]
       : []
+  const info = wrangler(['r2', 'bucket', 'info', name])
+  if (binding === STREAM_BUFFER_BINDING && !info.ok && R2_NOT_ENABLED.test(info.output)) {
+    console.log(`R2 bucket ${name}: skipped. ${streamBufferNotice()}`)
+    continue
+  }
   ensure('R2 bucket', name, ['r2', 'bucket', 'info', name], ['r2', 'bucket', 'create', name, '--no-update-config'], lifecycle)
 }
 

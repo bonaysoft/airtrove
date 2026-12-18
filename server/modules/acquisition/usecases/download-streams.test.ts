@@ -274,6 +274,39 @@ describe('opening a stream', () => {
   })
 })
 
+describe('without the stream buffer', () => {
+  const withoutBuffer = () => {
+    const f = fixture()
+    return { ...f, deps: { ...f.deps, streamBuffer: undefined } as Deps }
+  }
+
+  it('plays a download only once it is stored [spec: downloads/streaming/off-without-buffer]', async () => {
+    const f = withoutBuffer()
+    await expect(open(f.deps)).rejects.toMatchObject({ reason: 'not-streamable' })
+    expect(f.hub.waitForPiece).not.toHaveBeenCalled()
+    expect(await listStreamableFiles(f.deps, user1, 'download-1')).toEqual([])
+
+    f.setDownload({ status: 'completed' })
+    f.uploads.push(upload())
+    expect(await listStreamableFiles(f.deps, user1, 'download-1')).toEqual([
+      { fileIdx: 1, path: 'Sintel (2010).mp4', sizeBytes: 60 },
+    ])
+  })
+
+  it('takes no pieces from the node [spec: downloads/streaming/off-without-buffer]', async () => {
+    const f = withoutBuffer()
+    await expect(
+      storeStreamPiece(f.deps, claims, {
+        downloadId: 'download-1',
+        piece: 4,
+        length: 6,
+        body: new ReadableStream<Uint8Array>(),
+      }),
+    ).rejects.toBeInstanceOf(ResourceConflictError)
+    expect(f.hub.pieceStored).not.toHaveBeenCalled()
+  })
+})
+
 describe('storing a piece', () => {
   const body = () => new ReadableStream<Uint8Array>()
 
@@ -615,6 +648,13 @@ describe('starting a stream on a connected downloader', () => {
     expect(await startStreamingDownload(deps, env, actor, 'k', { magnet, fileIdx: 1 })).toMatchObject({
       id: started.id,
     })
+  })
+
+  it('starts the download without asking the node for its parts when there is no stream buffer [spec: downloads/streaming/off-without-buffer]', async () => {
+    const { deps, assignTask } = startFixture()
+    const magnet = 'magnet:?xt=urn:btih:08ADA5A7A6183AAE1E09D831DF6748D566095A10&dn=Sintel'
+    await startStreamingDownload({ ...deps, streamBuffer: undefined }, env, actor, 'k', { magnet, fileIdx: 1 })
+    expect(assignTask).toHaveBeenCalledWith('online-1', expect.not.objectContaining({ stream: expect.anything() }))
   })
 
   it('gives the node the full resolved magnet and publishes only its info hash', async () => {

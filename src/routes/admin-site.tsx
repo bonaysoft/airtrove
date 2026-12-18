@@ -365,6 +365,7 @@ function SiteSettings({ settings }: { settings: InstanceSettings }) {
         <StremioLimitRow settings={settings} />
       </SettingsGroup>
       <SettingsGroup id="site-downloads-heading" title={t('siteDownloadsTitle')}>
+        <StreamingRow settings={settings} />
         <DownloaderOrderRow />
         <PauseLimitRow settings={settings} />
       </SettingsGroup>
@@ -553,6 +554,18 @@ function SiteOriginRow({ settings }: { settings: InstanceSettings }) {
           </form>
         ) : null
       }
+    />
+  )
+}
+
+function StreamingRow({ settings }: { settings: InstanceSettings }) {
+  const { t } = useTranslation()
+  const on = settings.streaming.available
+  return (
+    <SettingRow
+      title={t('siteStreamingTitle')}
+      status={<DotLabel tone={on ? 'ok' : 'warn'}>{t(on ? 'siteStreamingOn' : 'siteStreamingOff')}</DotLabel>}
+      description={t(on ? 'siteStreamingOnHint' : 'siteStreamingOffHint')}
     />
   )
 }

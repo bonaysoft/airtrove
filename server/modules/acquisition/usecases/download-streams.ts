@@ -17,7 +17,7 @@ import {
   type StreamLayout,
   streamContentType,
 } from '../domain/download-stream'
-import type { DownloadActor, DownloaderRecord, DownloadRecord } from '../ports'
+import type { DownloadActor, DownloaderRecord, DownloadRecord, StreamBuffer } from '../ports'
 import { startDownloadTask } from './agent-dispatch'
 import type { Deps } from './deps'
 import { NoDownloaderOnlineError, pickAutomaticDownloader, rerouteQueuedDownloads } from './download-routing'
@@ -69,6 +69,8 @@ export async function storeStreamPiece(
   input: { downloadId: string; piece: number; length: number; body: ReadableStream<Uint8Array> },
 ): Promise<void> {
   if (claims.downloadId !== input.downloadId) throw new UploadTokenScopeMismatchError()
+  const buffer = deps.streamBuffer
+  if (!buffer) throw new ResourceConflictError('This instance has no stream buffer, so it takes no pieces.')
   const hub = requireHub(deps)
   const download = await deps.downloadsRepo.getAssigned(claims.downloaderId, input.downloadId)
   if (!download) throw new ResourceNotFoundError('Download not found.')
@@ -82,7 +84,7 @@ export async function storeStreamPiece(
   if (input.length !== expected) {
     throw new DownloadStreamError('invalid-piece', `Piece ${input.piece} is ${expected} bytes, not ${input.length}.`)
   }
-  await deps.streamBuffer.putPiece(download.id, input.piece, input.body, input.length)
+  await buffer.putPiece(download.id, input.piece, input.body, input.length)
   const current = await deps.downloadsRepo.getAssigned(claims.downloaderId, download.id)
   if (!current || !ACTIVE_STATUSES.includes(current.status)) {
     await releaseDownloadStream(deps, download)
@@ -95,7 +97,7 @@ export async function releaseDownloadStream(
   deps: Deps,
   download: Pick<DownloadRecord, 'id' | 'downloaderId'>,
 ): Promise<void> {
-  await deps.streamBuffer.deleteDownload(download.id)
+  await deps.streamBuffer?.deleteDownload(download.id)
   await deps.downloaderHub?.releaseStream(download.downloaderId, download.id)
 }
 
@@ -114,7 +116,7 @@ export async function listStreamableFiles(deps: Deps, viewer: Viewer, downloadId
       .map((upload) => ({ fileIdx: upload.fileIdx as number, path: upload.fileName, sizeBytes: upload.totalBytes }))
       .sort((a, b) => a.fileIdx - b.fileIdx)
   }
-  if (!ACTIVE_STATUSES.includes(download.status)) return []
+  if (!ACTIVE_STATUSES.includes(download.status) || !deps.streamBuffer) return []
   const layout = await requireHub(deps).getStreamLayout(download.downloaderId, download.id)
   return (layout?.files ?? [])
     .filter((file) => file.length > 0 && isVideoFile(file.path))
@@ -150,6 +152,8 @@ export async function openDownloadStream(
   if (!ACTIVE_STATUSES.includes(download.status) || download.spec.sourceType === 'http') {
     throw new DownloadStreamError('not-streamable', 'Only a running torrent download streams.')
   }
+  const buffer = deps.streamBuffer
+  if (!buffer) throw new DownloadStreamError('not-streamable', 'This instance plays a download only once it is stored.')
   const layout = await waitForLayout(deps, download, timing)
   const file = layout.files.find((candidate) => candidate.fileIdx === input.fileIdx && candidate.length > 0)
   if (!file) throw new DownloadStreamError('file-not-found', 'The download has no such file.')
@@ -159,7 +163,8 @@ export async function openDownloadStream(
   const slices = pieceSlices(layout, file, range)
   const readerId = crypto.randomUUID()
   let gone = false
-  const waitForPiece = (piece: number) => ensurePiece(deps, download, file, layout, piece, timing, readerId, () => gone)
+  const waitForPiece = (piece: number) =>
+    ensurePiece(deps, buffer, download, file, layout, piece, timing, readerId, () => gone)
   const [first] = slices
   if (first) await waitForPiece(first.piece)
 
@@ -176,7 +181,7 @@ export async function openDownloadStream(
   const done = (async () => {
     try {
       for (const slice of slices) {
-        const body = await Promise.race([readSlice(deps, download.id, slice, waitForPiece), playerLeft])
+        const body = await Promise.race([readSlice(buffer, download.id, slice, waitForPiece), playerLeft])
         await copyTo(body, writer)
       }
       await writer.close()
@@ -212,15 +217,15 @@ class PlayerLeftError extends Error {
 }
 
 async function readSlice(
-  deps: Deps,
+  buffer: StreamBuffer,
   downloadId: string,
   slice: PieceSlice,
   waitForPiece: (piece: number) => Promise<void>,
 ): Promise<ReadableStream<Uint8Array>> {
-  const body = await deps.streamBuffer.readPiece(downloadId, slice.piece, slice)
+  const body = await buffer.readPiece(downloadId, slice.piece, slice)
   if (body) return body
   await waitForPiece(slice.piece)
-  const late = await deps.streamBuffer.readPiece(downloadId, slice.piece, slice)
+  const late = await buffer.readPiece(downloadId, slice.piece, slice)
   if (!late) throw new DownloadStreamError('not-streamable', 'The download stopped streaming.')
   return late
 }
@@ -241,6 +246,7 @@ async function copyTo(body: ReadableStream<Uint8Array>, writer: WritableStreamDe
 
 async function ensurePiece(
   deps: Deps,
+  buffer: StreamBuffer,
   download: DownloadRecord,
   file: StreamFile,
   layout: StreamLayout,
@@ -249,7 +255,7 @@ async function ensurePiece(
   readerId: string,
   left: () => boolean,
 ): Promise<void> {
-  if (await deps.streamBuffer.hasPiece(download.id, piece)) return
+  if (await buffer.hasPiece(download.id, piece)) return
   const offset = Math.max(0, piece * layout.pieceLength - file.offset)
   const deadline = Date.now() + (timing.pieceWaitMs ?? STREAM_PIECE_WAIT_MS)
   for (;;) {
@@ -373,7 +379,7 @@ export async function startStreamingDownload(
   }
   const started = await startDownloadTask(deps, env, record, {
     downloader,
-    ...(input.fileIdx === undefined ? {} : { stream: { fileIdx: input.fileIdx } }),
+    ...(input.fileIdx === undefined || !deps.streamBuffer ? {} : { stream: { fileIdx: input.fileIdx } }),
   })
   if (started.status !== 'queued') return started
   const [moved] = await rerouteQueuedDownloads(deps, env, started.id)

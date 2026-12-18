@@ -2429,6 +2429,13 @@ const resources = {
       siteEnvManaged: '环境变量',
       siteMailReady: '已接入',
       siteMailUnavailableShort: '未绑定 EMAIL',
+      siteStreamingTitle: '边下边播',
+      siteStreamingOn: '已开启',
+      siteStreamingOff: '未开启',
+      siteStreamingOnHint:
+        '正在下载的影片和剧集可以在网页、Jellyfin 客户端和 Stremio 里直接播放，下载中的片段暂存在 R2。',
+      siteStreamingOffHint:
+        '下载完成并存入存储后才能播放。在 Cloudflare 控制台开通 R2，然后重新部署（Sync fork 或等待自动升级），即可开启。',
       siteTraktConfigured: '已配置',
       siteProUnlocked: '全部能力已解锁',
       siteViewCertificate: '查看证书',
@@ -5265,6 +5272,13 @@ const resources = {
       siteEnvManaged: 'Environment',
       siteMailReady: 'Ready',
       siteMailUnavailableShort: 'No EMAIL binding',
+      siteStreamingTitle: 'Play while downloading',
+      siteStreamingOn: 'On',
+      siteStreamingOff: 'Off',
+      siteStreamingOnHint:
+        'Films and episodes on their way play in the web app, Jellyfin clients and Stremio while they download, through parts kept in R2.',
+      siteStreamingOffHint:
+        'A download plays once it is stored. Enable R2 in the Cloudflare dashboard, then deploy again (Sync fork, or wait for the automatic upgrade) to turn it on.',
       siteTraktConfigured: 'Configured',
       siteProUnlocked: 'Everything unlocked',
       siteViewCertificate: 'View certificate',

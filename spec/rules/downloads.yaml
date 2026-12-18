@@ -14,8 +14,8 @@
 
 - id: app/stream-buffer-in-r2
   level: error
-  source: adr:0004
-  message: The Worker binds one R2 bucket, STREAM_BUFFER, that answers stream Range requests while a file downloads.
+  source: adr:0044
+  message: wrangler.toml declares the R2 bucket STREAM_BUFFER that answers stream Range requests while a file downloads; the deploy binds it when the account has R2.
   scope: {include: ["wrangler.toml"]}
   check: {engine: grep, pattern: "binding = \"STREAM_BUFFER\"", require: true}
 

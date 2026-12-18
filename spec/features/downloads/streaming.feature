@@ -1,6 +1,7 @@
 Feature: Playing while downloading
   A film or an episode on its way plays in the web player, Jellyfin clients and Stremio while it
-  downloads, reading from the node, and goes on from the storage once it is stored.
+  downloads, reading from the node, and goes on from the storage once it is stored. It needs the
+  stream buffer, which the deploy gives the Worker only when the Cloudflare account has R2.
 
   @downloads/streaming/play-while-downloading @e2e
   Scenario: A film plays while it downloads, and seeks past what has arrived
@@ -45,3 +46,10 @@ Feature: Playing while downloading
     Given a film played while it downloads, whose node reports its progress while the storage takes the last file
     When the storage has the file
     Then the download is completed, and the player goes on from the stored file instead of waiting on the node
+
+  @downloads/streaming/off-without-buffer @unit
+  Scenario: Without the stream buffer, a download plays only once it is stored
+    Given an instance deployed without the stream buffer, and a film a download node is downloading
+    When a member opens the film in the web app, or Stremio asks for its streams
+    Then neither offers to play it while it downloads, and the node is not asked for its parts
+    And once the film is stored it plays from the storage as usual

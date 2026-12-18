@@ -94,7 +94,7 @@ export async function getTitleAvailability(
       versions,
       seasons,
       downloads: titleDownloads.map((download) =>
-        availabilityDownload(download, viewer, requestersOf(fulfilled, download.id), links),
+        availabilityDownload(deps, download, viewer, requestersOf(fulfilled, download.id), links),
       ),
       requests: titleRequests.map(availabilityRequest),
     }
@@ -138,7 +138,7 @@ export async function getSeasonAvailability(
   const episodeDownloads = new Map<number, EpisodeDownload>()
   let wholeSeason = false
   for (const download of holding) {
-    const playable = isPlayable(download, viewer, requestersOf(fulfilled, download.id))
+    const playable = isPlayable(deps, download, viewer, requestersOf(fulfilled, download.id))
     const held = downloadEpisodes(download.spec.title ?? null, await torrentFiles(deps, download), seasonNumber)
     if (held.wholeSeason) {
       wholeSeason = true
@@ -183,7 +183,7 @@ export async function getSeasonAvailability(
       .sort(compareFileQuality)
       .map((file) => playableFile(file, links)),
     downloads: holding.map((download) =>
-      availabilityDownload(download, viewer, requestersOf(fulfilled, download.id), links),
+      availabilityDownload(deps, download, viewer, requestersOf(fulfilled, download.id), links),
     ),
     request: request ? availabilityRequest(request) : null,
   }
@@ -221,20 +221,27 @@ function requestersOf(requests: readonly RequestRecord[], downloadId: string): s
   return requests.filter((request) => request.downloadId === downloadId).map((request) => request.requestedByUserId)
 }
 
-function isPlayable(download: DownloadRecord, viewer: Viewer, requesterIds: readonly string[]): boolean {
+function isPlayable(
+  deps: Pick<Deps, 'streamBuffer'>,
+  download: DownloadRecord,
+  viewer: Viewer,
+  requesterIds: readonly string[],
+): boolean {
   return (
+    Boolean(deps.streamBuffer) &&
     isStreamableNow({ status: download.status, sourceType: download.spec.sourceType }) &&
     mayOpenDownload(viewer, download, requesterIds)
   )
 }
 
 function availabilityDownload(
+  deps: Pick<Deps, 'streamBuffer'>,
   download: DownloadRecord,
   viewer: Viewer,
   requesterIds: readonly string[],
   links: AvailabilityLinks,
 ): AvailabilityDownload {
-  const playable = isPlayable(download, viewer, requesterIds)
+  const playable = isPlayable(deps, download, viewer, requesterIds)
   return {
     id: download.id,
     status: download.status,

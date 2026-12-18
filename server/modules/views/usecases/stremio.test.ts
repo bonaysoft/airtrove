@@ -422,6 +422,40 @@ describe('the streams of a title', () => {
     expect(f.assignTask).not.toHaveBeenCalled()
   })
 
+  it('offers only what the drive holds, and starts no download, on an instance without the stream buffer [spec: downloads/streaming/off-without-buffer]', async () => {
+    const active = download({
+      id: 'dl-active',
+      userId: 'user-1',
+      resourceKey: 'tmdb:movie:45745',
+      infoHash: HASH_A,
+      spec: { sourceType: 'magnet', uri: `magnet:?xt=urn:btih:${HASH_A}`, title: 'Sintel 2010 1080p BluRay' },
+      status: 'running',
+    })
+    const f = fixture({ downloads: [active], releases: [{ title: 'Sintel 2010 1080p WEB-DL', infoHash: HASH_B }] })
+    const deps = { ...f.deps, streamBuffer: undefined }
+    expect(await listStremioStreams(deps, secret, { userId: 'user-1', type: 'movie', id: 'tt1727587', links })).toEqual(
+      [],
+    )
+    expect(f.search).not.toHaveBeenCalled()
+
+    const ticket: LiveTicket = {
+      kind: 'live',
+      userId: 'user-1',
+      magnet: `magnet:?xt=urn:btih:${HASH_B}`,
+      infoHash: HASH_B,
+      mediaKey: 'tmdb:movie:45745',
+      title: 'Sintel 2010',
+      season: null,
+      episode: null,
+      exp: 0,
+    }
+    await expect(openLiveStream(deps, env, secret, { ticket, limit: 2 })).rejects.toMatchObject({
+      reason: 'not-streamable',
+    })
+    expect(f.assignTask).not.toHaveBeenCalled()
+    expect(f.downloads).toHaveLength(1)
+  })
+
   it('offers nothing it cannot place', async () => {
     const read = (deps: Deps, type: string, id: string) =>
       listStremioStreams(deps, secret, { userId: 'user-1', type, id, links })

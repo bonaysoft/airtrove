@@ -273,7 +273,7 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
     zpanOAuth: createZpanOAuth(),
     googleDriveOAuth: createGoogleDriveOAuth(),
     oneDriveOAuth: createOneDriveOAuth(),
-    streamBuffer: createStreamBuffer(env.STREAM_BUFFER),
+    streamBuffer: env.STREAM_BUFFER ? createStreamBuffer(env.STREAM_BUFFER) : undefined,
     ...subscriptions,
     libraryImporters: { douban: doubanLibraryImporter },
     importListFetcher: createImportListFetcher(),

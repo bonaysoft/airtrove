@@ -541,7 +541,7 @@ export class DownloaderHub {
         storageUploadBps: 0,
       })
       this.releaseStream(current.id)
-      await deps.streamBuffer.deleteDownload(current.id)
+      await deps.streamBuffer?.deleteDownload(current.id)
       if (failed) await deps.events.publish(downloadFailedOf(failed))
       return
     }
@@ -560,7 +560,7 @@ export class DownloaderHub {
         cancellationCreatedAt: current.cancellationCreatedAt ?? new Date().toISOString(),
       })
       this.releaseStream(current.id)
-      await deps.streamBuffer.deleteDownload(current.id)
+      await deps.streamBuffer?.deleteDownload(current.id)
     }
   }
 

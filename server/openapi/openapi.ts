@@ -5412,7 +5412,7 @@ function schemas() {
     InstanceSettings: {
       type: 'object',
       additionalProperties: false,
-      required: ['site', 'mail', 'trakt', 'stremioLiveStreamLimit', 'pauseLimitMinutes'],
+      required: ['site', 'mail', 'streaming', 'trakt', 'stremioLiveStreamLimit', 'pauseLimitMinutes'],
       properties: {
         site: {
           type: 'object',
@@ -5430,6 +5430,18 @@ function schemas() {
           properties: {
             available: { type: 'boolean', description: 'Whether the Cloudflare Email Service binding is attached.' },
             from: { type: ['string', 'null'], format: 'email' },
+          },
+        },
+        streaming: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['available'],
+          properties: {
+            available: {
+              type: 'boolean',
+              description:
+                'Whether the Worker is bound to the R2 stream buffer, so downloads play while they download.',
+            },
           },
         },
         trakt: {

@@ -42800,6 +42800,7 @@
         "required": [
           "site",
           "mail",
+          "streaming",
           "trakt",
           "stremioLiveStreamLimit",
           "pauseLimitMinutes"
@@ -42851,6 +42852,19 @@
                   "null"
                 ],
                 "format": "email"
+              }
+            }
+          },
+          "streaming": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "available"
+            ],
+            "properties": {
+              "available": {
+                "type": "boolean",
+                "description": "Whether the Worker is bound to the R2 stream buffer, so downloads play while they download."
               }
             }
           },

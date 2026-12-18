@@ -1,6 +1,6 @@
 import type { StorageRouting } from '@shared/types/storage'
 
-type OptionalVars = 'PUBLIC_APP_ORIGIN' | 'CRYPTO_SECRET' | 'EMAIL'
+type OptionalVars = 'PUBLIC_APP_ORIGIN' | 'CRYPTO_SECRET' | 'EMAIL' | 'STREAM_BUFFER'
 
 export type RawEnv = Omit<Cloudflare.Env, OptionalVars> & {
   PUBLIC_APP_ORIGIN?: string
@@ -12,6 +12,7 @@ export type RawEnv = Omit<Cloudflare.Env, OptionalVars> & {
   RELEASES_API_URL?: string
   APP_VERSION?: string
   EMAIL?: SendEmail
+  STREAM_BUFFER?: R2Bucket
 }
 
 export interface RuntimeSettings {

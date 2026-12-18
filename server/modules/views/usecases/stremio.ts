@@ -149,6 +149,7 @@ export async function listStremioStreams(
   const title = parseStremioId(input.type, input.id)
   if (!title) return []
   const cached = await cachedStreams(deps, ticketSecret, input.userId, title, input.links)
+  if (!deps.streamBuffer) return cached.streams
   try {
     const live = await liveStreams(deps, ticketSecret, input.userId, title, input.links, cached.hashes)
     return [...cached.streams, ...live]
@@ -373,6 +374,9 @@ export async function openLiveStream(
   timing: StreamTiming & { filesWaitMs?: number; filesPollMs?: number } = {},
 ): Promise<DownloadStream> {
   const { ticket } = input
+  if (!deps.streamBuffer) {
+    throw new DownloadStreamError('not-streamable', 'This instance plays a download only once it is stored.')
+  }
   const viewer = await stremioViewer(deps, ticket.userId)
   const download = await streamDownload(deps, env, viewer, ticket, input.limit)
   await pauseOtherStreams(deps, ticket.userId, download)

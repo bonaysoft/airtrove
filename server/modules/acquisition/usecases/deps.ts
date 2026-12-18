@@ -16,7 +16,7 @@ export type Deps = Acquisition &
     mediaKinds: { acquisition: readonly AcquisitionKind[] }
     licensing: Licensing
     downloadReconciliationQueue?: DownloadReconciliationQueue
-    streamBuffer: StreamBuffer
+    streamBuffer?: StreamBuffer
     downloadSourceContent: DownloadSourceContentGateway
     events: Events
     defer?: (work: () => Promise<void>) => void

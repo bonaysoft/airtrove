@@ -516,5 +516,5 @@ async function endHostedDownload(deps: Deps, now: number) {
     ENTITLEMENT_ENDED_ERROR,
     new Date(now).toISOString(),
   )
-  for (const download of failed) await deps.streamBuffer.deleteDownload(download.id)
+  for (const download of failed) await deps.streamBuffer?.deleteDownload(download.id)
 }

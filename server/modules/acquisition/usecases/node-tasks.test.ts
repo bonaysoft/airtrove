@@ -52,6 +52,7 @@ const forRequest = {
 
 function deps(overrides: Record<string, unknown> = {}) {
   const built = {
+    streamBuffer: {},
     downloadsRepo: {
       listAll: vi.fn(async () => ({
         items: [record({}), record({ id: 'dl-done', status: 'completed', ...forRequest })],
@@ -228,6 +229,12 @@ describe('getNodeTask', () => {
     expect(await getNodeTask(fromRelease, requestsOf(fromRelease), 'dl-run')).toMatchObject({
       watch: { kind: 'movie', tmdbId: 792307 },
     })
+  })
+
+  it('offers nothing to watch while a download runs on an instance without the stream buffer [spec: downloads/streaming/off-without-buffer]', async () => {
+    const off = deps({ streamBuffer: undefined, requestsRepo: { listByDownloads: vi.fn(async () => []) } })
+    off.downloadsRepo.findOwnedById = vi.fn(async () => record({ resourceKey: 'tmdb:movie:792307' }))
+    expect(await getNodeTask(off, requestsOf(off), 'dl-run')).toMatchObject({ watch: null })
   })
 
   it('offers the first episode a season download holds once its node reports the files', async () => {

@@ -5,9 +5,10 @@ You need a GitHub account, a Cloudflare account and a cloud drive Airtrove can w
 ## Deploy your fork
 
 1. [Fork the repository](https://github.com/bonaysoft/airtrove/fork) into your GitHub account.
-2. In the Cloudflare dashboard, open [R2 Object Storage](https://dash.cloudflare.com/?to=/:account/r2/overview) and add the R2 subscription once. It costs nothing within R2's free monthly usage, and the deploy cannot create its bucket without it.
-3. Open [Create a Worker](https://dash.cloudflare.com/?to=/:account/workers-and-pages/create), choose **Connect GitHub**, and pick your fork.
-4. Clear the **Build command**, set the **Deploy command** to `pnpm run deploy`, and deploy. The first deploy creates the D1 database, R2 bucket and queue, applies migrations, and deploys the Worker.
+2. Open [Create a Worker](https://dash.cloudflare.com/?to=/:account/workers-and-pages/create), choose **Connect GitHub**, and pick your fork.
+3. Clear the **Build command**, set the **Deploy command** to `pnpm run deploy`, and deploy. The first deploy creates the D1 database and queue, applies migrations, and deploys the Worker.
+
+To play a film or an episode while it downloads, open [R2 Object Storage](https://dash.cloudflare.com/?to=/:account/r2/overview) and add the R2 subscription once, before or after the first deploy. It costs nothing within R2's free monthly usage. The next deploy creates the stream buffer bucket and binds it, and Admin › Instance shows playing while downloading as on. Without R2, a download plays once it is stored.
 
 The first deploy also generates the instance secret and stores it as the Worker secret `CRYPTO_SECRET`. Every session and stored credential is derived from it, and a Worker secret cannot be read back. To keep a copy, choose it yourself: run `wrangler secret put CRYPTO_SECRET` with at least 32 random characters before the first deploy.
 

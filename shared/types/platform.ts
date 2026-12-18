@@ -1,6 +1,7 @@
 export interface InstanceSettings {
   site: { origin: string | null; source: 'environment' | 'setting' | null }
   mail: { available: boolean; from: string | null }
+  streaming: { available: boolean }
   trakt: { clientId: string | null; configured: boolean }
   stremioLiveStreamLimit: number
   pauseLimitMinutes: number

@@ -62,6 +62,7 @@ function view(c: Context<PlatformEnv>, origin: string | undefined, settings: Run
       source: origin ? (c.env.siteOriginSource === 'environment' ? 'environment' : 'setting') : null,
     },
     mail: { available: Boolean(c.env.EMAIL), from: settings.mailFrom },
+    streaming: { available: Boolean(c.env.STREAM_BUFFER) },
     trakt: { clientId: settings.trakt?.clientId ?? null, configured: Boolean(settings.trakt) },
     stremioLiveStreamLimit: settings.stremioLiveStreamLimit,
     pauseLimitMinutes: settings.pauseLimitMinutes,

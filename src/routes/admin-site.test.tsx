@@ -10,6 +10,7 @@ import { renderApp } from '@/test/render-app'
 const defaults: InstanceSettings = {
   site: { origin: 'https://first.app.test', source: 'setting' },
   mail: { available: true, from: null },
+  streaming: { available: true },
   trakt: { clientId: null, configured: false },
   stremioLiveStreamLimit: 2,
   pauseLimitMinutes: 30,
@@ -182,6 +183,24 @@ describe('Admin › Site', () => {
 
     fireEvent.click(within(integrations).getByRole('button', { name: 'Increase limit' }))
     await waitFor(() => expect(patches.at(-1)).toEqual({ stremioLiveStreamLimit: 3 }))
+  })
+
+  it('shows whether downloads play while they download, and how to turn it on [spec: instance/streaming-state-shown]', async () => {
+    serveEdition(editionSummary())
+    serveSettings({ ...defaults, streaming: { available: false } })
+    const view = renderApp('/admin/site')
+
+    const downloads = await screen.findByRole('region', { name: 'Downloads' })
+    expect(within(downloads).getByText('Play while downloading')).toBeInTheDocument()
+    expect(within(downloads).getByText('Off')).toBeInTheDocument()
+    expect(within(downloads).getByText(/Enable R2 in the Cloudflare dashboard, then deploy again/)).toBeInTheDocument()
+    view.unmount()
+
+    serveSettings(defaults)
+    renderApp('/admin/site')
+    const on = await screen.findByRole('region', { name: 'Downloads' })
+    expect(await within(on).findByText('On')).toBeInTheDocument()
+    expect(within(on).queryByText(/Enable R2/)).not.toBeInTheDocument()
   })
 
   it('shows an origin the environment sets as read-only, and says when mail cannot be sent', async () => {

@@ -142,6 +142,7 @@ function fakeDeps(state: {
     return state.layout ?? null
   })
   const deps = {
+    streamBuffer: {},
     mediaFilesRepo: {
       listByTitles: async (mediaType: string, tmdbIds: number[], seasonNumber?: number) =>
         files.filter(
@@ -243,6 +244,12 @@ describe('title availability', () => {
 
     const [asAdmin] = await getTitleAvailability(other.deps, { userId: 'x', isAdmin: true }, ['tmdb:movie:603'], links)
     expect(asAdmin?.downloads[0]?.playable).toBe(true)
+  })
+
+  it('does not offer to play a running download on an instance without the stream buffer [spec: downloads/streaming/off-without-buffer]', async () => {
+    const { deps } = fakeDeps({ downloads: [download({ userId: 'member' })] })
+    const [item] = await getTitleAvailability({ ...deps, streamBuffer: undefined }, member, ['tmdb:movie:603'], links)
+    expect(item).toMatchObject({ state: 'downloading', downloads: [{ playable: false, links: null }] })
   })
 
   it('does not offer to play a download that cannot stream yet', async () => {

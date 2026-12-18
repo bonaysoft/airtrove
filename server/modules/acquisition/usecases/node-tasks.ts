@@ -78,7 +78,7 @@ export async function getNodeTask(
     storage: storage ? { id: storage.id, name: storage.name } : null,
     destination: record.resultTargetFolder ?? record.spec.targetFolder ?? null,
     ...torrent,
-    watch: watchTarget(record, described.request, described.task.work, torrentFiles),
+    watch: deps.streamBuffer ? watchTarget(record, described.request, described.task.work, torrentFiles) : null,
   }
 }
 
