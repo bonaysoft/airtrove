@@ -486,6 +486,23 @@ describe('automatic fulfilment', () => {
     told.mockRestore()
   })
 
+  it('does not tell the administrators when the request was withdrawn while the search ran', async () => {
+    const notifications = await import('./notifications')
+    const told = vi.spyOn(notifications, 'notifyRequest').mockResolvedValue()
+    const { deps, put, requestsRepo } = createDeps({ releases: {} })
+    await put(requestRecord())
+    const search = deps.indexerGateways.knaben.search
+    deps.indexerGateways.knaben.search = async (config, input, satisfied) => {
+      const row = requestsRepo.store.rows.get('request-1')
+      if (row) Object.assign(row, { deletedAt: 1 })
+      return search(config, input, satisfied)
+    }
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'waiting', message: 'no-release' })
+    expect(told).not.toHaveBeenCalled()
+    told.mockRestore()
+  })
+
   it('a search whose releases all fail the rules records how many it found and why [spec: requests/waiting-says-why]', async () => {
     const { deps, put, record } = createDeps({
       releases: {
