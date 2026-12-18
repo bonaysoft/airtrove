@@ -1,10 +1,10 @@
 import type { HealthStatus } from './common'
 
 export const DRIVE_REAUTHORIZATION_MESSAGE = 'The drive needs to be authorized again.'
-export const DEVICE_DRIVES = ['115', 'baidu'] as const
+export const DEVICE_DRIVES = ['115', 'baidu', 'guangya', 'mobile'] as const
 export type DeviceDriveKind = (typeof DEVICE_DRIVES)[number]
 export function isDeviceDrive(kind: string): kind is DeviceDriveKind {
-  return kind === '115' || kind === 'baidu'
+  return DEVICE_DRIVES.some((provider) => provider === kind)
 }
 
 export const SESSION_DRIVE_KINDS = [
@@ -80,7 +80,7 @@ export interface StorageCredentialsInput {
   accessKeyId?: string
   secretAccessKey?: string
   sessionToken?: string
-  driveSession?: string
+  personalAccessToken?: string
   authorization?: string
   clientId?: string
   clientSecret?: string
@@ -130,7 +130,8 @@ export interface StorageHealth {
 export interface DownloadUploadPartGrant {
   partNumber: number
   url: string
-  method: 'PUT'
+  method: 'PUT' | 'POST'
+  responseCheck?: 'xml-result-code'
   expiresAt: number
   headers?: Record<string, string>
   offset?: number

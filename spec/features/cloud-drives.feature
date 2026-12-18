@@ -1,5 +1,5 @@
 Feature: Cloud drives
-  A connected drive receives files from download nodes and supports saving files from its own shares.
+  A connected drive receives files from download nodes and can expose share operations when the same authorization permits them.
 
   @cloud-drives/accounts @api
   Scenario: An administrator connects and renews a drive without disclosing the account
@@ -8,10 +8,11 @@ Feature: Cloud drives
     Then the storage keeps the sign-in sealed and shows the administrator whether it works
     And a late refresh of the previous sign-in cannot replace the new account or mark it offline
     And a member cannot inspect or replace the account
+    And the API refuses raw web sessions for every drive
 
   @cloud-drives/providers @unit
   Scenario: A drive can save a selection from its own service
-    Given an authorized Quark, UC, 115, Baidu, Aliyun Drive, 123 Pan, Tianyi, China Mobile, Xunlei, PikPak or Guangya account
+    Given a drive whose storage authorization permits reading and saving shares
     When the drive is given a file from a share on that service to save to a library folder
     Then the service receives only those files and the library can list, organize and open the saved copies
     And a refused sign-in or inaccessible share never appears to be an empty directory or a successful save
@@ -23,6 +24,7 @@ Feature: Cloud drives
     Then the node receives only the authorization for that upload and the drive stores the complete file
     And a file whose ID or content digest conflicts with the upload receipt or node evidence stays out of the library
     And an interrupted upload never makes an incomplete file playable
+    And a rejected part on China Mobile Cloud Drive keeps the file out of the library
 
   @cloud-drives/instant @unit
   Scenario: An ordinary upload skips the file bytes when the drive confirms it already has the content
@@ -78,7 +80,7 @@ Feature: Cloud drives
 
   @cloud-drives/device @unit
   Scenario: A drive authorizes the instance by device code
-    Given the administrator has an application on 115 or Baidu
+    Given the administrator has an application on 115, Baidu, Guangya or China Mobile Cloud Drive
     When they approve access at the provider
     Then the instance keeps the renewable grant sealed and uses its current access token for storage operations
     And a refused, expired or unrelated approval grants no access

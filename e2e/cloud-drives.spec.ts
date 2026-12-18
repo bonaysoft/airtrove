@@ -11,30 +11,26 @@ test('connects a drive in storage settings and chooses it as the movie destinati
   await page.getByRole('button', { name: 'Add storage', exact: true }).click()
   const sheet = page.getByRole('dialog')
   for (const provider of [
-    'Quark Drive',
     '115 Drive',
     'Baidu Netdisk',
     'Aliyun Drive',
     '123 Pan',
-    'Tianyi Cloud',
-    'China Mobile Cloud',
-    'UC Drive',
-    'Xunlei Drive',
     'PikPak',
     'Guangya Drive',
+    'China Mobile Cloud',
   ]) {
     await expect(sheet.getByText(provider, { exact: true })).toBeVisible()
   }
-  await sheet.getByRole('button', { name: /Quark Drive/ }).click()
+  await sheet.getByRole('button', { name: /PikPak/ }).click()
   const next = sheet.getByRole('button', { name: 'Continue' })
   await expect(next).toBeInViewport({ ratio: 1 })
-  const credential = sheet.getByLabel('Cookie', { exact: true })
+  const credential = sheet.getByLabel('Personal access token', { exact: true })
   await expect(credential).toHaveAttribute('type', 'password')
   await next.click()
   await expect(sheet.getByText('This field is required')).toBeVisible()
-  await credential.fill('expired-session')
+  await credential.fill('invalid token')
   await next.click()
-  await sheet.getByPlaceholder('Quark Drive').fill('Cloud Movies')
+  await sheet.getByPlaceholder('PikPak').fill('Cloud Movies')
   const health = page.waitForResponse(
     (response) => response.url().endsWith('/health') && response.url().includes('/storages/'),
   )
@@ -51,7 +47,7 @@ test('connects a drive in storage settings and chooses it as the movie destinati
     await page.getByRole('menuitem', { name: 'Edit storage' }).click()
     await expect(sheet.getByText('Reauthorization required')).toBeVisible()
     await expect(credential).toHaveValue('')
-    await credential.fill('sid=renewed')
+    await credential.fill('renewed-pat')
     await sheet.getByRole('button', { name: 'Save changes' }).click()
     await expect(sheet).toHaveCount(0)
     await page.getByRole('link', { name: 'Routing rules' }).click()
@@ -64,7 +60,7 @@ test('connects a drive in storage settings and chooses it as the movie destinati
     const target = await request.get(storage)
     expect(target.status()).toBe(200)
     expect(await target.json()).toMatchObject({
-      kind: 'quark',
+      kind: 'pikpak',
       name: 'Cloud Movies',
       prefix: 'Airtrove',
       credentialsConfigured: true,

@@ -61,10 +61,6 @@ const driveNames: Record<SessionDriveKind, string> = {
   guangya: '光鸭云盘',
 }
 
-export function usesDriveCookie(kind: SessionDriveKind) {
-  return kind === 'quark' || kind === 'uc' || kind === 'tianyi'
-}
-
 function drivePreset(kind: SessionDriveKind): StoragePreset {
   return {
     id: kind,
@@ -72,15 +68,7 @@ function drivePreset(kind: SessionDriveKind): StoragePreset {
     group: 'drive',
     glyph: 'cloud',
     labelKey: `storageDrive_${kind}`,
-    descKey: isDeviceDrive(kind)
-      ? 'storageDriveDeviceDesc'
-      : kind === 'pikpak'
-        ? 'storageDrivePat'
-        : kind === 'xunlei'
-          ? 'storageDriveXunleiDesc'
-          : usesDriveCookie(kind)
-            ? 'storageDriveCookieDesc'
-            : 'storageDriveHeaderDesc',
+    descKey: kind === 'pikpak' ? 'storageDrivePat' : 'storageDriveDeviceDesc',
     defaultName: driveNames[kind],
     defaultEndpoint: DRIVE_ORIGINS[kind],
     defaultBucket: '',
@@ -148,7 +136,9 @@ export const STORAGE_PRESETS: readonly StoragePreset[] = [
     defaultForcePathStyle: true,
     consoleUrl: 'https://www.alipan.com/developer',
   },
-  ...SESSION_DRIVE_KINDS.map(drivePreset),
+  ...SESSION_DRIVE_KINDS.filter((kind) => isDeviceDrive(kind) || kind === '123pan' || kind === 'pikpak').map(
+    drivePreset,
+  ),
   {
     id: 's3_r2',
     kind: 's3',
@@ -319,18 +309,16 @@ export function parseCapacityInput(value: string, unit: CapacityUnit): { bytes: 
 export type WizardLocationMode = 'root' | 'app-folder' | 'custom'
 
 export interface DriveFieldsState {
-  driveSession: string
-  driveDeviceId: string
-  driveCaptchaToken: string
+  appKey: string
+  personalAccessToken: string
   driveAuthorization: string
   clientId: string
   clientSecret: string
 }
 
 export const emptyDriveFields: DriveFieldsState = {
-  driveSession: '',
-  driveDeviceId: '',
-  driveCaptchaToken: '',
+  appKey: '',
+  personalAccessToken: '',
   driveAuthorization: '',
   clientId: '',
   clientSecret: '',
@@ -338,32 +326,29 @@ export const emptyDriveFields: DriveFieldsState = {
 
 export function driveCredentialsError(kind: SessionDriveKind, form: DriveFieldsState, editing = false) {
   if (isDeviceDrive(kind)) {
-    if (!form.driveAuthorization && (!editing || form.clientId.trim() || form.clientSecret.trim()))
+    if (
+      !form.driveAuthorization &&
+      (!editing || form.clientId.trim() || form.clientSecret.trim() || form.appKey.trim())
+    )
       return 'storageDriveSignInRequired'
     return
   }
-  const fields =
-    kind === 'xunlei' ? [form.driveSession, form.driveDeviceId, form.driveCaptchaToken] : [form.driveSession]
-  if (editing && fields.every((value) => !value.trim())) return
-  if (fields.some((value) => !value.trim())) return 'storageWizardFieldRequired'
+  if (kind === '123pan') {
+    if (editing && !form.clientId.trim() && !form.clientSecret.trim()) return
+    if (!form.clientId.trim() || !form.clientSecret.trim()) return 'storageWizardFieldRequired'
+    return
+  }
+  if (kind === 'pikpak') return !editing && !form.personalAccessToken.trim() ? 'storageWizardFieldRequired' : undefined
+  if (!editing) return 'storageDriveUnavailable'
 }
 
 export function driveCredentials(kind: SessionDriveKind, form: DriveFieldsState): StorageCredentialsInput {
-  const session = form.driveSession.trim()
-  if (isDeviceDrive(kind))
-    return {
-      ...(form.driveAuthorization ? { authorization: form.driveAuthorization } : {}),
-      ...(session ? { driveSession: session } : {}),
-    }
-  if (kind === 'xunlei' && (session || form.driveDeviceId.trim() || form.driveCaptchaToken.trim()))
-    return {
-      driveSession: JSON.stringify({
-        access_token: session,
-        device_id: form.driveDeviceId.trim(),
-        captcha_token: form.driveCaptchaToken.trim(),
-      }),
-    }
-  return session ? { driveSession: session } : {}
+  if (isDeviceDrive(kind) && form.driveAuthorization) return { authorization: form.driveAuthorization }
+  if (kind === '123pan' && form.clientId.trim() && form.clientSecret.trim())
+    return { clientId: form.clientId.trim(), clientSecret: form.clientSecret.trim() }
+  if (kind === 'pikpak' && form.personalAccessToken.trim())
+    return { personalAccessToken: form.personalAccessToken.trim() }
+  return {}
 }
 
 export interface WizardFormState extends DriveFieldsState {
@@ -462,7 +447,6 @@ export function buildWizardStorageInput(form: WizardFormState): StorageInput {
   } else if (preset.kind === 'aliyundrive') {
     credentials = {
       authorization: form.aliyunDriveAuthorization,
-      ...(form.driveSession.trim() ? { driveSession: form.driveSession.trim() } : {}),
     }
   } else if (isSessionDrive(preset.kind)) {
     credentials = driveCredentials(preset.kind, form)

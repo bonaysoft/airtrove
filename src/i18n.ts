@@ -2239,11 +2239,15 @@ const resources = {
       storageDrive_pikpak: 'PikPak',
       storageDrive_guangya: '光鸭云盘',
       storageDriveDeviceDesc: '开放平台授权',
-      storageDriveCookieDesc: '网页 Cookie',
-      storageDriveHeaderDesc: '网页 Authorization 请求头',
-      storageDriveXunleiDesc: '网页登录令牌和设备 ID',
       storageDriveSignInRequired: '请先点击「开始授权」连接网盘。',
       storageDriveConfirm115: '已扫码，请在 115 App 中确认授权。',
+      storageDriveMobileSetup: '填写移动云盘开放平台 WEB 应用的三项密钥。在移动云盘完成授权后，回到此处确认。',
+      storageDriveMobileAuthorize: '前往移动云盘授权',
+      storageDriveMobileFinish: '我已完成授权',
+      storageDriveGuangyaSetup: '填写光鸭应用的 Client ID，再用光鸭 App 扫码授权。',
+      storageDriveScanGuangya: '请用光鸭 App 扫码确认授权。',
+      storageDrive123Setup: '填写 123 云盘开放平台应用的 Client ID 和 Client Secret。节点直传单文件上限为 10 GB。',
+      storageDriveUnavailable: '该网盘暂未开放新账号授权。',
       storageDrivePat: '个人访问令牌',
       storageDrive115Setup: '填写 115 开放平台应用的 App ID，再用 115 App 扫码授权。',
       storageDriveBaiduSetup: '填写百度网盘开放平台应用的密钥，再到百度确认设备码。',
@@ -2254,18 +2258,8 @@ const resources = {
       storageDriveBaiduAuthorize: '在百度授权页输入下方设备码',
       storageDriveSignInExpired: '设备码已过期，请重新授权。',
       storageDriveSignInFailed: '授权未完成，请检查应用信息后重试。',
-      storageDriveCookieHint:
-        '登录网盘网页版，在浏览器开发者工具的网络面板中，找到列出文件的请求，复制请求头中的 Cookie 值。',
-      storageDriveHeaderHint:
-        '登录网盘网页版，在浏览器开发者工具的网络面板中，找到列出文件的请求，复制请求头中的 Authorization 值。',
-      storageDriveXunleiHint: '使用迅雷网盘同一次网页登录的访问令牌、设备 ID 和验证令牌。',
-      storageDrivePatHint: '在 PikPak 账号中创建个人访问令牌，并在下方填写。',
+      storageDrivePatHint: '在 PikPak 会员账号的「个人访问令牌」中创建令牌，授予文件读写权限。',
       storageDriveSessionExpiry: '此凭据可访问你的网盘，仅在本实例加密保存。过期后，请在编辑存储时更新凭据。',
-      storageDriveOptionalSession: '同盘转存授权（可选）',
-      storageDriveOptionalCookieHint:
-        '仅转存需要同一账号的网页 Cookie。上传和秒传只用开放平台授权。Cookie 过期后需更新。',
-      storageDriveAliyunShareHint:
-        '仅转存需要同一账号的网页访问令牌。需要设备签名时，请提供包含 access_token、device_id 和 signature 的 JSON。令牌过期后需更新。',
       storageKindAliyunDrive: '阿里云盘',
       storageWizardChooseDesc: '选择你的网盘或对象存储服务，按引导完成连接。',
       storageWizardConnectDesc: '填写 {{provider}} 的连接凭据，建议先测试连接再继续。',
@@ -5144,11 +5138,17 @@ const resources = {
       storageDrive_pikpak: 'PikPak',
       storageDrive_guangya: 'Guangya Drive',
       storageDriveDeviceDesc: 'Authorize with the provider',
-      storageDriveCookieDesc: 'Web session cookie',
-      storageDriveHeaderDesc: 'Web Authorization header',
-      storageDriveXunleiDesc: 'Web tokens and device ID',
       storageDriveSignInRequired: 'Select Authorize drive to connect your account first.',
       storageDriveConfirm115: 'Code scanned. Confirm access in the 115 app.',
+      storageDriveMobileSetup:
+        'Enter your China Mobile Cloud Drive web app credentials. Approve access on the provider site, then return here to confirm.',
+      storageDriveMobileAuthorize: 'Authorize on China Mobile Cloud Drive',
+      storageDriveMobileFinish: 'I have approved access',
+      storageDriveGuangyaSetup: 'Enter your Guangya client ID, then scan the code in the Guangya app.',
+      storageDriveScanGuangya: 'Scan and confirm in the Guangya app.',
+      storageDrive123Setup:
+        'Enter the Client ID and Client Secret of your 123 Pan app. Direct uploads support files up to 10 GB.',
+      storageDriveUnavailable: 'New connections are currently unavailable for this drive.',
       storageDrivePat: 'Personal access token',
       storageDrive115Setup: 'Enter the App ID from the 115 Open Platform, then scan the code in the 115 app.',
       storageDriveBaiduSetup: 'Enter the keys for your Baidu Netdisk app, then confirm the device code at Baidu.',
@@ -5159,20 +5159,10 @@ const resources = {
       storageDriveBaiduAuthorize: 'Enter this code on the Baidu authorization page',
       storageDriveSignInExpired: 'The device code expired. Start authorization again.',
       storageDriveSignInFailed: 'Could not authorize the drive. Check your app details and try again.',
-      storageDriveCookieHint:
-        'Sign in to the drive on the web. In the Network panel of your browser’s developer tools, copy the Cookie header value from a file listing request.',
-      storageDriveHeaderHint:
-        'Sign in to the drive on the web. In the Network panel of your browser’s developer tools, copy the Authorization header value from a file listing request.',
-      storageDriveXunleiHint:
-        'Use the access token, device ID and verification token from the same signed-in Xunlei web session.',
-      storageDrivePatHint: 'Create a personal access token in your PikPak account and enter it below.',
+      storageDrivePatHint:
+        'Create a personal access token with file read and write permissions in your PikPak Premium account.',
       storageDriveSessionExpiry:
         'This credential grants access to your drive. This instance stores it encrypted. Update it in Edit storage when it expires.',
-      storageDriveOptionalSession: 'Same-drive transfers (optional)',
-      storageDriveOptionalCookieHint:
-        'Only transfers require the web cookie from the same account. Uploads use the app authorization. Replace the cookie when it expires.',
-      storageDriveAliyunShareHint:
-        'Only transfers require a web access token from the same account. If device signing is required, enter JSON with access_token, device_id and signature. Replace expired tokens here.',
       storageKindAliyunDrive: 'Aliyun Drive',
       storageWizardChooseDesc: 'Pick your cloud drive or object storage to connect step by step.',
       storageWizardConnectDesc: 'Enter credentials for {{provider}} and test the connection before continuing.',

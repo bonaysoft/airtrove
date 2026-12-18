@@ -1,4 +1,5 @@
 import type {
+  DeviceDriveKind,
   StorageChoice,
   StorageCredentialsInput,
   StorageHealth,
@@ -196,7 +197,12 @@ export interface DriveSignIn {
   expiresAt: number
 }
 
-export function startDriveSignIn(input: { kind: '115' | 'baidu'; clientId: string; clientSecret?: string }) {
+export function startDriveSignIn(input: {
+  kind: DeviceDriveKind
+  appKey?: string
+  clientId: string
+  clientSecret?: string
+}) {
   return apiRequest<DriveSignIn>(
     '/api/storages/drive-authorizations',
     'Could not start drive authorization.',

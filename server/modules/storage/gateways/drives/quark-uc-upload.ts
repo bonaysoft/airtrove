@@ -1,11 +1,13 @@
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import type { DigestRequest, StorageGateway } from '../../ports'
 import { DriveError } from './client'
-import { createDriveStorageGateway } from './gateway'
+import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { type QuarkOrUC, quarkApi, quarkDrive, ucDrive } from './quark-uc'
 import { checked, driveText, md5, nonempty, requestDrive, sha1 } from './quark-uc-115-baidu'
-import { openDriveShare } from './share'
+import { listShareFiles, transferShare } from './share'
+import { download, listFiles, listFolders, locateUpload, probe } from './tree'
 import type { DrivePart, UploadFactory } from './upload'
 
 const mime = 'application/octet-stream'
@@ -140,16 +142,38 @@ function upload(kind: QuarkOrUC): UploadFactory {
 export const quarkUpload = upload('quark')
 export const ucUpload = upload('uc')
 
-export const quarkStorageGateway = createDriveStorageGateway({
-  client: quarkDrive,
-  uploader: quarkUpload,
-  openShare: openDriveShare(quarkDrive),
-  digests: { algorithms: ['md5', 'sha1'] },
-})
+const quarkDigests: DigestRequest = { algorithms: ['md5', 'sha1'] }
+const quarkParts = signParts(quarkUpload)
+export const quarkStorageGateway: StorageGateway = {
+  digests: quarkDigests,
+  listShareFiles: listShareFiles(quarkDrive),
+  transferShare: transferShare(quarkDrive),
+  probe: probe(quarkDrive),
+  listFolders: listFolders(quarkDrive),
+  listFiles: listFiles(quarkDrive),
+  locateUpload: locateUpload(quarkDrive),
+  createDownloadRequest: download(quarkDrive),
+  createMultipartUpload: beginUpload(quarkDrive, quarkUpload, quarkDigests),
+  presignUploadPart: signPart(quarkParts),
+  presignUploadParts: quarkParts,
+  completeMultipartUpload: finishUpload(quarkDrive, quarkUpload),
+  abortMultipartUpload: abortUpload(quarkUpload),
+}
 
-export const ucStorageGateway = createDriveStorageGateway({
-  client: ucDrive,
-  uploader: ucUpload,
-  openShare: openDriveShare(ucDrive),
-  digests: { algorithms: ['md5', 'sha1'] },
-})
+const ucDigests: DigestRequest = { algorithms: ['md5', 'sha1'] }
+const ucParts = signParts(ucUpload)
+export const ucStorageGateway: StorageGateway = {
+  digests: ucDigests,
+  listShareFiles: listShareFiles(ucDrive),
+  transferShare: transferShare(ucDrive),
+  probe: probe(ucDrive),
+  listFolders: listFolders(ucDrive),
+  listFiles: listFiles(ucDrive),
+  locateUpload: locateUpload(ucDrive),
+  createDownloadRequest: download(ucDrive),
+  createMultipartUpload: beginUpload(ucDrive, ucUpload, ucDigests),
+  presignUploadPart: signPart(ucParts),
+  presignUploadParts: ucParts,
+  completeMultipartUpload: finishUpload(ucDrive, ucUpload),
+  abortMultipartUpload: abortUpload(ucUpload),
+}

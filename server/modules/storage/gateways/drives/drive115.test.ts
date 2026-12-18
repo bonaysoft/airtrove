@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { createHmac } from 'node:crypto'
-import { combined, upstream } from '@server/test-support/quark-uc-115-baidu-upstream'
+import { openCredential, upstream } from '@server/test-support/quark-uc-115-baidu-upstream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StorageConfig } from '../../ports'
 import { DriveError } from './client'
@@ -11,9 +11,8 @@ import { DriveProofRequired } from './upload'
 const id = '1934779007199254751'
 const file = { id, name: 'Film.mkv', sizeBytes: 21, folder: false, extra: { pickCode: 'pc1' } }
 const ok = (data: unknown) => ({ state: true, code: 0, data })
-const failed = { state: false, code: 500, error: combined }
+const failed = { state: false, code: 500, error: openCredential }
 const form = (body: string) => Object.fromEntries(new URLSearchParams(body))
-const shareInfo = { code: 's1234', passcode: '1234' }
 const hashes = { sha1: 'ab'.repeat(20), prefixSha1: 'cd'.repeat(20) }
 const proof = { key: 'range-key', sha1: 'ef'.repeat(20) }
 const input = {
@@ -52,7 +51,7 @@ describe('115', () => {
       region: 'auto',
       prefix: '',
       options: { forcePathStyle: true },
-      credentials: { driveSession: combined },
+      credentials: { driveSession: openCredential },
       uploadState: {
         storageId: 'disk',
         seal: async (value) => JSON.stringify(value),
@@ -66,7 +65,7 @@ describe('115', () => {
       [ok({ file_id: '99' }), false],
       [{ state: true }, false],
     ] as const) {
-      const { context } = upstream(combined, { ...ok([]), count: 0 }, miss, ok(access), initiated(), reply, {
+      const { context } = upstream(openCredential, { ...ok([]), count: 0 }, miss, ok(access), initiated(), reply, {
         ...ok([{ fid: '99', fn: input.name, fc: 1, fs: input.totalBytes, pc: 'pc', sha1: hashes.sha1 }]),
         count: 1,
       })
@@ -104,7 +103,6 @@ describe('115', () => {
     )
     const client = drive115(context)
     expect(client.rootId).toBe('0')
-    await expect(client.openShare(shareInfo)).rejects.toMatchObject({ reason: 'authorization' })
     const first = await client.list('0', null)
     expect(first).toEqual({ items: [{ id: '7', name: 'Films', sizeBytes: 0, folder: true, revision: '9' }], next: '2' })
     const second = await client.list('0', first.next)
@@ -152,7 +150,7 @@ describe('115', () => {
   it('[spec: cloud-drives/providers] distinguishes a stale offset from the end of an empty directory and accepts only provider download hosts', async () => {
     const urls = ['https://115.com/files/one', 'https://dl.115cdn.com/files/two']
     const { context, calls } = upstream(
-      '  {"accessToken": "  private-access-token  "}  ',
+      '  private-access-token  ',
       { ...ok([]), count: 0, offset: 1 },
       { ...ok([]), count: 0, offset: 0 },
       { ...ok([]), count: 0 },
@@ -170,102 +168,13 @@ describe('115', () => {
     expect(calls.every(({ headers }) => headers.get('Authorization') === 'Bearer private-access-token')).toBe(true)
   })
 
-  it('[spec: cloud-drives/providers] uses a separate web session for the share and sends exactly the chosen file ids', async () => {
-    const { context, calls } = upstream(
-      combined,
-      ok({
-        count: 1,
-        share_state: 1,
-        shareinfo: { share_state: '1', forbid_reason: '' },
-        list: [{ cid: '8', fc: 0, n: 'Movies' }],
-      }),
-      ok({
-        count: 4,
-        list: [
-          { fid: id, fc: '1', cid: 8, n: 'Film.mkv', s: '21', sha: 'hash' },
-          { fid: 5, n: 'Extras', s: 7 },
-          { fid: 6, n: 'Film.srt', s: 4 },
-        ],
-      }),
-      ok({ count: 4, list: [{ fid: 7, n: 'poster', s: 22 }] }),
-      ok({}),
-    )
-    const share = await drive115(context).openShare(shareInfo)
-    const folder = (await share.list(share.rootId, null)).items[0]
-    expect(folder).not.toHaveProperty('digest')
-    expect(folder).toMatchObject({ id: '8', folder: true, name: 'Movies', sizeBytes: 0 })
-    const page = await share.list(folder.id, null)
-    expect(page.items[0]).toMatchObject({
-      id,
-      name: 'Film.mkv',
-      sizeBytes: 21,
-      folder: false,
-      revision: 'hash',
-      digest: { algorithm: 'sha1', value: 'hash' },
-    })
-    expect(page.next).toBe('3')
-    expect((await share.list(folder.id, page.next)).next).toBeNull()
-    await expect(share.save('8', [], '9')).rejects.toMatchObject({ reason: 'share' })
-    await expect(share.save('0', [folder], '9')).rejects.toMatchObject({ reason: 'share' })
-    await expect(share.save('0', page.items, '9')).rejects.toMatchObject({ reason: 'share' })
-    await share.save('8', [page.items[0], page.items[2]], '9')
-    for (const { headers, url, redirect } of calls) {
-      expect(url.origin).toBe('https://webapi.115.com')
-      expect(headers.get('cookie')).toBe('SID=private-session')
-      expect(headers.get('Referer')).toBe('https://115.com/s/s1234')
-      expect(headers.get('X-Requested-With')).toBe('XMLHttpRequest')
-      expect(headers.has('authorization')).toBe(false)
-      expect(redirect).toBe('manual')
-    }
-    expect(calls[2].url.pathname).toBe('/share/snap')
-    expect(Object.fromEntries(calls[2].url.searchParams)).toMatchObject({
-      cid: '8',
-      offset: '3',
-      share_code: 's1234',
-      receive_code: '1234',
-    })
-    expect(calls[3].url.pathname).toBe('/share/receive')
-    expect(calls[3].method).toBe('POST')
-    expect(form(calls[3].body)).toEqual({ share_code: 's1234', receive_code: '1234', file_id: `${id},6`, cid: '9' })
-  })
-
-  it('[spec: cloud-drives/providers] allows an empty child or later page, and rejects mixed or foreign selections before calling receive', async () => {
-    const empty = ok({ count: 0, list: [] })
-    const { context, calls } = upstream(
-      combined,
-      empty,
-      empty,
-      ok({
-        count: 2,
-        list: [
-          { fid: id, n: 'Film.mkv', s: 21 },
-          { cid: 42, n: 'Shows' },
-        ],
-      }),
-    )
-    const share = await drive115(context).openShare(shareInfo)
-    await expect(share.list('42', null)).resolves.toEqual({ items: [], next: null })
-    await expect(share.list('0', '100')).resolves.toEqual({ items: [], next: null })
-    const { items } = await share.list('0', null)
-    const [movie] = items
-    for (const selection of [
-      items,
-      [{ ...movie, extra: undefined }],
-      [{ ...movie, extra: { code: 'other', parentId: '0' } }],
-      [{ ...movie, id: 'x123' }],
-      [{ ...movie, id: '123x' }],
-    ])
-      await expect(share.save('0', selection, '7')).rejects.toMatchObject({ reason: 'share' })
-    expect(calls.map((call) => call.url.pathname)).toEqual(['/share/snap', '/share/snap', '/share/snap'])
-  })
-
   it('[spec: cloud-drives/providers] refuses malformed accounts, stale pages, errors and untrusted playback URLs', async () => {
     const { context } = upstream(
-      combined,
-      { state: false, code: 40140125, message: combined },
+      openCredential,
+      { state: false, code: 40140125, message: openCredential },
       { ...failed, code: 99 },
       failed,
-      new Response(combined, { status: 403 }),
+      new Response(openCredential, { status: 403 }),
       { ...ok([]), count: 1 },
       { ...ok([]), count: 0, cid: 99 },
       { ...ok([{ fid: 1, fc: 1, fn: 'bad' }]), count: 1 },
@@ -297,27 +206,6 @@ describe('115', () => {
       await expect(client.download(item)).rejects.toMatchObject({ reason: 'invalid' })
   })
 
-  it('[spec: cloud-drives/providers] rejects a missing passcode, disabled shares and unsuccessful receives', async () => {
-    const shared = { fid: 1, n: 'Film', s: 21 }
-    const { context } = upstream(
-      combined,
-      failed,
-      ok({ count: 0, list: [] }),
-      ok({ count: 1, share_state: 4, list: [shared] }),
-      ok({ count: 1, shareinfo: { forbid_reason: 'blocked' }, list: [shared] }),
-      ok({ count: 1, list: [{ ...shared, fc: 0 }] }),
-      ok({ count: 1, list: [shared] }),
-      { state: true, errno: 10003 },
-    )
-    const client = drive115(context)
-    await expect(client.openShare({ code: 'c' })).rejects.toMatchObject({ reason: 'share' })
-    const share = await client.openShare(shareInfo)
-    for (const reason of ['share', 'share', 'share', 'share', 'invalid'])
-      await expect(share.list('0', null)).rejects.toMatchObject({ reason })
-    const { items } = await share.list('0', null)
-    await expect(share.save('0', items, '2')).rejects.toMatchObject({ reason: 'share' })
-  })
-
   it('[spec: cloud-drives/instant] uppercases the full and prefix SHA1 and reuses an immediate hit', async () => {
     const { context, calls } = upstream('private-access-token', ok({ status: 2, file_id: id }))
     expect(await upload115(context).start(input)).toEqual({
@@ -343,7 +231,7 @@ describe('115', () => {
   it.each([
     6, 7, 8,
   ])('[spec: cloud-drives/instant] requests the inclusive range for status %i, then submits the node proof', async (status) => {
-    const { context, calls } = upstream(combined, ok({ status, sign_key: proof.key, sign_check: '11-42' }), hit)
+    const { context, calls } = upstream(openCredential, ok({ status, sign_key: proof.key, sign_check: '11-42' }), hit)
     const uploader = upload115(context)
     const challenge = await uploader.start(input).catch((e) => e)
     expect(challenge).toBeInstanceOf(DriveProofRequired)
@@ -358,7 +246,7 @@ describe('115', () => {
 
   it('[spec: cloud-drives/instant] accepts a single final byte as an inclusive proof and rejects a missing status', async () => {
     const { context } = upstream(
-      combined,
+      openCredential,
       ok({ status: 7, sign_key: proof.key, sign_check: '8388608-8388608' }),
       ok({}),
     )
@@ -370,7 +258,7 @@ describe('115', () => {
   it('[spec: cloud-drives/instant] rejects extra ranges or unsafe challenge keys before forwarding proof requests', async () => {
     const challenge = { status: 7, sign_key: proof.key, sign_check: '0-1' }
     const { context } = upstream(
-      combined,
+      openCredential,
       ok({ ...challenge, sign_check: '1-2-3' }),
       ok({ ...challenge, sign_key: ' key' }),
       ok({ ...challenge, sign_key: 'key ' }),
@@ -382,7 +270,7 @@ describe('115', () => {
   it('[spec: cloud-drives/instant] never accepts malformed ranges, repeated challenges or refusals', async () => {
     const request = (sign_check: string) => ok({ status: 7, sign_key: 'key', sign_check })
     const { context, calls } = upstream(
-      combined,
+      openCredential,
       request('4-1'),
       request('0-8388609'),
       request('0--1'),
@@ -403,13 +291,7 @@ describe('115', () => {
   })
 
   it('[spec: cloud-drives/instant] [spec: cloud-drives/uploads] on a miss, signs scoped sequential OSS parts and finishes through the 115 callback', async () => {
-    const { context, calls } = upstream(
-      JSON.stringify({ accessToken: 'private-access-token' }),
-      miss,
-      ok(access),
-      initiated(),
-      ok({ file_id: '42' }),
-    )
+    const { context, calls } = upstream(openCredential, miss, ok(access), initiated(), ok({ file_id: '42' }))
     const uploader = upload115(context)
     const start = await uploader.start({ ...input, hashes: { ...hashes, proof } })
     expect(start.instant).toBeUndefined()
@@ -447,7 +329,7 @@ describe('115', () => {
     const refreshAt = Date.parse(access.expiration) - 720_000
     vi.useFakeTimers({ now: refreshAt - 1 })
     const { context, calls } = upstream(
-      combined,
+      openCredential,
       miss,
       ok(access),
       initiated(),
@@ -469,7 +351,7 @@ describe('115', () => {
   it('[spec: cloud-drives/uploads] renews expiring STS grants without changing the upload id and aborts interrupted uploads', async () => {
     for (const expiration of ['2000-01-01T00:00:00Z', undefined, 'unknown']) {
       const { context, calls } = upstream(
-        combined,
+        openCredential,
         miss,
         ok({ ...access, expiration }),
         initiated(),
@@ -496,16 +378,16 @@ describe('115', () => {
       'https://oss-cn-1.aliyuncs.com.oss-cn-2.aliyuncs.com',
     ]
     const { context, calls } = upstream(
-      combined,
+      openCredential,
       ...invalidEndpoints.flatMap((endpoint) => [miss, ok({ ...access, endpoint })]),
       miss,
       ok(access),
-      new Error(combined),
+      new Error(openCredential),
       miss,
       ok(access),
       initiated(),
       failed,
-      new Response(combined.slice(1)),
+      new Response(openCredential.slice(1)),
     )
     const uploader = upload115(context)
     for (const endpoint of invalidEndpoints)

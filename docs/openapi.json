@@ -23838,7 +23838,7 @@
     "/storages/drive-authorizations": {
       "post": {
         "operationId": "createDriveAuthorization",
-        "summary": "Start device authorization with 115 or Baidu",
+        "summary": "Start authorization with 115, Baidu, Guangya or China Mobile Cloud Drive",
         "tags": [
           "configuration"
         ],
@@ -42196,8 +42196,16 @@
             "type": "string",
             "enum": [
               "115",
-              "baidu"
+              "baidu",
+              "guangya",
+              "mobile"
             ]
+          },
+          "appKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Required for China Mobile Cloud Drive."
           },
           "clientId": {
             "type": "string",
@@ -42209,7 +42217,7 @@
             "minLength": 1,
             "maxLength": 512,
             "writeOnly": true,
-            "description": "Required for Baidu."
+            "description": "Required for Baidu and China Mobile Cloud Drive."
           }
         }
       },
@@ -42298,17 +42306,18 @@
             "type": "string",
             "maxLength": 4096
           },
-          "driveSession": {
+          "personalAccessToken": {
             "type": "string",
-            "maxLength": 32768,
+            "minLength": 1,
+            "maxLength": 4096,
             "writeOnly": true,
-            "description": "The drive session. For a drive with an app authorization this optional session enables saving shares from the same account."
+            "description": "PikPak personal access token. Other providers require their own authorization."
           },
           "authorization": {
             "type": "string",
             "minLength": 1,
             "maxLength": 8192,
-            "description": "Sealed approval received from ZPan, Aliyun Drive, 115 or Baidu. Send a new approval to replace the stored authorization."
+            "description": "Sealed approval received from ZPan, Aliyun Drive, 115, Guangya or Baidu. Send a new approval to replace the stored authorization."
           },
           "clientId": {
             "type": "string",
@@ -47080,11 +47089,12 @@
                 "type": "string",
                 "maxLength": 4096
               },
-              "driveSession": {
+              "personalAccessToken": {
                 "type": "string",
-                "maxLength": 32768,
+                "minLength": 1,
+                "maxLength": 4096,
                 "writeOnly": true,
-                "description": "The drive session. For a drive with an app authorization this optional session enables saving shares from the same account."
+                "description": "PikPak personal access token. Other providers require their own authorization."
               },
               "authorization": {
                 "type": "string",
@@ -47496,7 +47506,14 @@
           },
           "method": {
             "type": "string",
-            "const": "PUT"
+            "enum": [
+              "PUT",
+              "POST"
+            ]
+          },
+          "responseCheck": {
+            "type": "string",
+            "const": "xml-result-code"
           },
           "expiresAt": {
             "type": "integer"

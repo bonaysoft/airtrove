@@ -19,13 +19,14 @@ interface Approval {
   expiresAt: number
 }
 
-function auth(deps: StorageDeps) {
-  if (!deps.driveDeviceAuth) throw new ResourceUnavailableError('Drive authorization is unavailable.')
-  return deps.driveDeviceAuth
+function auth(deps: StorageDeps, kind: DeviceDriveKind) {
+  const provider = deps.storageGateways?.[kind]?.deviceAuth
+  if (!provider) throw new ResourceUnavailableError('Drive authorization is unavailable.')
+  return provider
 }
 
 export async function beginDriveSignIn(deps: StorageDeps, secret: string, client: DriveDeviceClient) {
-  const { state, expiresIn, ...display } = await auth(deps).start(client)
+  const { state, expiresIn, ...display } = await auth(deps, client.kind).start(client)
   const expiresAt = Date.now() + Math.min(600, expiresIn) * 1000
   const transaction: DeviceTransaction = { purpose: 'drive-device', client, state, expiresAt }
   return { ...display, expiresAt, scan: await encryptConnectorPayload(secret, transaction) }
@@ -36,7 +37,7 @@ export async function checkDriveSignIn(deps: StorageDeps, secret: string, scan: 
   if (!transaction || transaction.expiresAt <= Date.now())
     throw new ResourceConflictError('Drive authorization expired. Sign in again.')
   const { client, state } = transaction
-  const tokens = await auth(deps).check(client, state)
+  const tokens = await auth(deps, client.kind).check(client, state)
   if (typeof tokens === 'string') return { status: tokens }
   const approval: Approval = {
     purpose: 'drive-approval',
@@ -53,12 +54,12 @@ export async function driveApproval(secret: string, kind: DeviceDriveKind, input
   if (!approval || approval.client.kind !== kind || !isFresh(approval.expiresAt))
     throw new ResourceConflictError('Authorize this drive again before saving.')
   const { clientId, clientSecret } = approval.client
-  const credentials = { clientId, clientSecret, refreshToken: approval.refreshToken, driveSession: input.driveSession }
-  return { credentials, draft: deviceCredentials(approval.accessToken, input.driveSession) }
+  const credentials = { clientId, clientSecret, refreshToken: approval.refreshToken }
+  return { credentials, draft: deviceCredentials(approval.accessToken) }
 }
 
-export function deviceCredentials(accessToken: string, cookie?: string): StorageCredentialsInput {
-  return { driveSession: JSON.stringify({ accessToken, ...(cookie ? { cookie } : {}) }) }
+export function deviceCredentials(accessToken: string) {
+  return { driveSession: accessToken }
 }
 
 export function driveSession(deps: StorageDeps, secret: string, id: string, kind: DeviceDriveKind, sealed: string) {
@@ -67,7 +68,7 @@ export function driveSession(deps: StorageDeps, secret: string, id: string, kind
     unauthorized: (message) => new ResourceConflictError(message),
     async rotate({ clientId, clientSecret, refreshToken }) {
       if (!clientId || !refreshToken) throw new ResourceConflictError('Sign in to the drive again.')
-      return auth(deps).refresh({ kind, clientId, clientSecret }, refreshToken)
+      return auth(deps, kind).refresh({ kind, clientId, clientSecret }, refreshToken)
     },
   })
 }

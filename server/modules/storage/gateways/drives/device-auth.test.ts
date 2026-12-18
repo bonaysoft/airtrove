@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import { createDriveDeviceAuth } from './device-auth'
+import { baiduAuth, drive115Auth } from './device-auth'
 
 const baidu = { kind: 'baidu' as const, clientId: 'app', clientSecret: 'secret' }
 const drive115 = { kind: '115' as const, clientId: 'app' }
@@ -17,10 +17,12 @@ function setup(...values: unknown[]) {
     const value = values.shift()
     return value instanceof Response ? value : Response.json(value)
   })
-  const api = createDriveDeviceAuth(request)
+  const api = baiduAuth(request)
+  const qrApi = drive115Auth(request)
   return {
     request,
     api,
+    qrApi,
     form: (index: number) => Object.fromEntries(request.mock.calls[index][1]?.body as URLSearchParams),
   }
 }
@@ -28,7 +30,7 @@ function setup(...values: unknown[]) {
 // [spec: cloud-drives/device]
 describe('drive app authorization', () => {
   it('pairs a 115 device with a random verifier and exchanges only after approval', async () => {
-    const { api, request, form } = setup(
+    const { qrApi, request, form } = setup(
       wrap({ uid: 'd', time: 12, qrcode: 'qr', sign: 'signed' }),
       wrap({ status: 0 }),
       wrap({ status: 1 }),
@@ -36,7 +38,7 @@ describe('drive app authorization', () => {
       wrap(tokens),
       wrap({ ...tokens, refresh_token: undefined }),
     )
-    const scan = await api.start(drive115)
+    const scan = await qrApi.start(drive115)
     expect(scan).toMatchObject({ qrText: 'qr', interval: 2, expiresIn: 180, state: { deviceCode: 'd' } })
     const verifier = scan.state.challenge?.verifier ?? ''
     expect(verifier).toHaveLength(64)
@@ -46,14 +48,14 @@ describe('drive app authorization', () => {
       code_challenge: createHash('sha256').update(verifier).digest('base64'),
     })
     expect(request.mock.calls[0][0]).toBe('https://passportapi.115.com/open/authDeviceCode')
-    expect(await api.check(drive115, scan.state)).toBe('waiting')
+    expect(await qrApi.check(drive115, scan.state)).toBe('waiting')
     expect(request.mock.calls[1][0]).toBe('https://qrcodeapi.115.com/get/status/?uid=d&time=12&sign=signed')
-    expect(await api.check(drive115, scan.state)).toBe('scanned')
-    const grant = await api.check(drive115, scan.state)
+    expect(await qrApi.check(drive115, scan.state)).toBe('scanned')
+    const grant = await qrApi.check(drive115, scan.state)
     expect(grant).toMatchObject({ accessToken: 'access', refreshToken: 'renew' })
     expect(form(4)).toEqual({ uid: 'd', code_verifier: verifier })
     expect(request.mock.calls[4][0]).toBe('https://passportapi.115.com/open/deviceCodeToToken')
-    expect(await api.refresh(drive115, 'old')).toMatchObject({ refreshToken: 'old' })
+    expect(await qrApi.refresh(drive115, 'old')).toMatchObject({ refreshToken: 'old' })
     expect(request.mock.calls[5][0]).toBe('https://passportapi.115.com/open/refreshToken')
     expect(form(5)).toEqual({ refresh_token: 'old' })
     expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(['POST', 'GET', 'GET', 'GET', 'POST', 'POST'])
@@ -92,7 +94,7 @@ describe('drive app authorization', () => {
     })
   })
   it('does not accept an arbitrary sign-in URL, a refused login or incomplete tokens', async () => {
-    const { api } = setup(
+    const { api, qrApi } = setup(
       { ...device, verification_url: 'https://openapi.baidu.com.fake.test/device' },
       wrap({ status: -1 }),
       new Response(null, { status: 403 }),
@@ -101,9 +103,9 @@ describe('drive app authorization', () => {
     )
     const state = { deviceCode: 'd' }
     await expect(api.start(baidu)).rejects.toMatchObject({ reason: 'invalid' })
-    await expect(api.check(drive115, state)).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(qrApi.check(drive115, state)).rejects.toMatchObject({ reason: 'invalid' })
     await expect(
-      api.check(drive115, { ...state, challenge: { verifier: 'v', time: 2, sign: 's' } }),
+      qrApi.check(drive115, { ...state, challenge: { verifier: 'v', time: 2, sign: 's' } }),
     ).rejects.toMatchObject({ reason: 'authorization' })
     await expect(api.check({ ...baidu, clientSecret: '' }, state)).rejects.toMatchObject({ reason: 'authorization' })
     for (let i = 0; i < 3; i++) await expect(api.check(baidu, state)).rejects.toMatchObject({ reason: 'authorization' })
@@ -114,7 +116,8 @@ it('rejects malformed or unsuccessful approvals and respects provider polling de
   const request = vi.fn<typeof fetch>()
   vi.stubGlobal('fetch', request)
   try {
-    const auth = createDriveDeviceAuth()
+    const auth = baiduAuth()
+    const qrApi = drive115Auth()
     for (const host of ['pan.baidu.com', 'openapi.baidu.cn']) {
       request.mockResolvedValueOnce(Response.json({ ...device, verification_url: `https://${host}/device?ui=web` }))
       expect(await auth.start(baidu)).toMatchObject({ interval: 5, verificationUrl: `https://${host}/device?ui=web` })
@@ -122,7 +125,7 @@ it('rejects malformed or unsuccessful approvals and respects provider polling de
     request.mockResolvedValueOnce(Response.json({ error: 'slow_down' }, { status: 400 }))
     await expect(auth.check(baidu, { deviceCode: 'device' })).resolves.toBe('waiting')
     request.mockResolvedValueOnce(new Response('not-json'))
-    await expect(auth.refresh(drive115, 'secret')).rejects.toMatchObject({ reason: 'invalid' })
+    await expect(qrApi.refresh(drive115, 'secret')).rejects.toMatchObject({ reason: 'invalid' })
     request.mockResolvedValueOnce(new Response(null, { status: 500 }))
     await expect(auth.refresh(baidu, 'secret')).rejects.toMatchObject({ reason: 'unavailable' })
     for (const response of [
@@ -131,10 +134,10 @@ it('rejects malformed or unsuccessful approvals and respects provider polling de
       Response.json({ state: 0, data: tokens }),
     ]) {
       request.mockResolvedValueOnce(response)
-      await expect(auth.refresh(drive115, 'secret')).rejects.toMatchObject({ reason: 'authorization' })
+      await expect(qrApi.refresh(drive115, 'secret')).rejects.toMatchObject({ reason: 'authorization' })
     }
     request.mockResolvedValueOnce(Response.json(wrap(tokens), { status: 403 }))
-    await expect(auth.refresh(drive115, 'secret')).rejects.toMatchObject({ reason: 'authorization' })
+    await expect(qrApi.refresh(drive115, 'secret')).rejects.toMatchObject({ reason: 'authorization' })
     request.mockResolvedValueOnce(Response.json(tokens))
     await auth.refresh(baidu, 'secret')
     expect(request).toHaveBeenLastCalledWith(

@@ -109,10 +109,11 @@ const credentialsSchema = z
     accessKeyId: z.string().trim().min(1).max(256).optional(),
     secretAccessKey: z.string().trim().min(1).max(512).optional(),
     sessionToken: z.string().trim().max(4096).optional(),
-    driveSession: z
+    personalAccessToken: z
       .string()
       .trim()
-      .max(32768)
+      .min(1)
+      .max(4096)
       .regex(/^[^\r\n]*$/u)
       .optional(),
     authorization: z.string().trim().min(1).max(8192).optional(),
@@ -123,6 +124,12 @@ const credentialsSchema = z
     tokenEndpoint: z.string().trim().url().optional(),
   })
   .strict()
+
+function hasDriveGrant(kind: string, credentials: z.infer<typeof credentialsSchema>) {
+  if (kind === 'pikpak') return Boolean(credentials.personalAccessToken)
+  if (kind === '123pan') return Boolean(credentials.clientId && credentials.clientSecret)
+  return isDeviceDrive(kind) && Boolean(credentials.authorization)
+}
 
 const directoryPathSchema = z.string().trim().max(500).nullable().optional()
 
@@ -256,8 +263,8 @@ const testStorageSchema = z
           message: 'Aliyun Drive storage requires the authorization from authorizing Airtrove in Aliyun Drive.',
         })
       }
-    } else if (!value.credentials.driveSession && !(isDeviceDrive(value.kind) && value.credentials.authorization)) {
-      ctx.addIssue({ code: 'custom', path: ['credentials', 'driveSession'], message: 'Sign in to the drive first.' })
+    } else if (!hasDriveGrant(value.kind, value.credentials)) {
+      ctx.addIssue({ code: 'custom', path: ['credentials'], message: 'Sign in to the drive first.' })
     }
   })
 
@@ -356,8 +363,8 @@ const createStorageSchema = z
           message: 'Aliyun Drive storage requires the authorization from authorizing Airtrove in Aliyun Drive.',
         })
       }
-    } else if (!value.credentials.driveSession && !(isDeviceDrive(value.kind) && value.credentials.authorization)) {
-      ctx.addIssue({ code: 'custom', path: ['credentials', 'driveSession'], message: 'Sign in to the drive first.' })
+    } else if (!hasDriveGrant(value.kind, value.credentials)) {
+      ctx.addIssue({ code: 'custom', path: ['credentials'], message: 'Sign in to the drive first.' })
     }
     if (value.kind !== 's3' && value.capacityBytes != null) {
       ctx.addIssue({
@@ -514,14 +521,24 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     const parsed = z
       .strictObject({
         kind: z.enum(DEVICE_DRIVES),
+        appKey: z.string().trim().min(1).max(256).optional(),
         clientId: z.string().trim().min(1).max(256),
         clientSecret: z.string().trim().min(1).max(512).optional(),
       })
       .refine((value) => value.kind !== 'baidu' || Boolean(value.clientSecret))
+      .refine((value) => value.kind !== 'mobile' || Boolean(value.appKey && value.clientSecret))
       .safeParse(body)
     if (!parsed.success) return validationProblem(c, parsed.error, 'body')
     c.header('Cache-Control', 'private, no-store')
-    return c.json(await beginDriveSignIn(c.get('deps'), credentialsSecret(c), parsed.data), 201)
+    return c.json(
+      await beginDriveSignIn(c.get('deps'), credentialsSecret(c), {
+        ...parsed.data,
+        ...(parsed.data.kind === 'mobile'
+          ? { redirectUri: new URL('/admin/storages', readResourceConfig(c.env).appOrigin).href }
+          : {}),
+      }),
+      201,
+    )
   })
   routes.post('/storages/drive-authorization-checks', requireAdminMiddleware, async (c) => {
     const parsed = z.strictObject({ scan: z.string().min(1).max(8192) }).safeParse(await readJsonBody(c))

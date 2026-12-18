@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import type { DigestRequest, StorageGateway } from '../../ports'
 import { DriveError } from './client'
-import { createDriveStorageGateway } from './gateway'
+import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { abortOss, completeOss, ossGrants, startOss } from './oss'
 import {
   confirmDriveV1,
@@ -12,7 +13,8 @@ import {
   pikpakDrive,
   xunleiDrive,
 } from './pikpak-xunlei'
-import { openDriveShare } from './share'
+import { listShareFiles, transferShare } from './share'
+import { download, listFiles, listFolders, locateUpload, probe } from './tree'
 import type { UploadFactory } from './upload'
 
 const field = z.string().regex(/\S/u)
@@ -176,16 +178,38 @@ function upload(provider: DriveV1Provider): UploadFactory {
 export const pikpakUpload = upload('pikpak')
 export const xunleiUpload = upload('xunlei')
 
-export const pikpakStorageGateway = createDriveStorageGateway({
-  client: pikpakDrive,
-  uploader: pikpakUpload,
-  openShare: openDriveShare(pikpakDrive),
-  digests: { algorithms: ['gcid'] },
-})
+const pikpakDigests: DigestRequest = { algorithms: ['gcid'] }
+const pikpakParts = signParts(pikpakUpload)
+export const pikpakStorageGateway: StorageGateway = {
+  digests: pikpakDigests,
+  listShareFiles: listShareFiles(pikpakDrive),
+  transferShare: transferShare(pikpakDrive),
+  probe: probe(pikpakDrive),
+  listFolders: listFolders(pikpakDrive),
+  listFiles: listFiles(pikpakDrive),
+  locateUpload: locateUpload(pikpakDrive),
+  createDownloadRequest: download(pikpakDrive),
+  createMultipartUpload: beginUpload(pikpakDrive, pikpakUpload, pikpakDigests),
+  presignUploadPart: signPart(pikpakParts),
+  presignUploadParts: pikpakParts,
+  completeMultipartUpload: finishUpload(pikpakDrive, pikpakUpload),
+  abortMultipartUpload: abortUpload(pikpakUpload),
+}
 
-export const xunleiStorageGateway = createDriveStorageGateway({
-  client: xunleiDrive,
-  uploader: xunleiUpload,
-  openShare: openDriveShare(xunleiDrive),
-  digests: { algorithms: ['gcid'] },
-})
+const xunleiDigests: DigestRequest = { algorithms: ['gcid'] }
+const xunleiParts = signParts(xunleiUpload)
+export const xunleiStorageGateway: StorageGateway = {
+  digests: xunleiDigests,
+  listShareFiles: listShareFiles(xunleiDrive),
+  transferShare: transferShare(xunleiDrive),
+  probe: probe(xunleiDrive),
+  listFolders: listFolders(xunleiDrive),
+  listFiles: listFiles(xunleiDrive),
+  locateUpload: locateUpload(xunleiDrive),
+  createDownloadRequest: download(xunleiDrive),
+  createMultipartUpload: beginUpload(xunleiDrive, xunleiUpload, xunleiDigests),
+  presignUploadPart: signPart(xunleiParts),
+  presignUploadParts: xunleiParts,
+  completeMultipartUpload: finishUpload(xunleiDrive, xunleiUpload),
+  abortMultipartUpload: abortUpload(xunleiUpload),
+}

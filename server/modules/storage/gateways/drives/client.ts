@@ -37,8 +37,11 @@ export interface DriveFiles extends DriveTree {
   download(file: DriveEntry): Promise<StoredFileRequest>
 }
 
-export interface DriveClient extends DriveFiles {
+export interface ManagedFiles extends DriveFiles {
   rename(file: DriveEntry, name: string): Promise<void>
+}
+
+export interface DriveClient extends ManagedFiles {
   openShare(input: { code: string; passcode?: string }): Promise<DriveShare>
 }
 

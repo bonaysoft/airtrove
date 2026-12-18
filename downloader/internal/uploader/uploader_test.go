@@ -745,3 +745,30 @@ func TestUploaderReportsTheBytesOfAPartAsTheyAreSent(t *testing.T) {
 		t.Fatalf("expected a resent part to be counted once, ending at %d, got %v", total, reported)
 	}
 }
+
+// [spec: cloud-drives/uploads]
+func TestMobilePartResult(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err = file.WriteString("source"); err != nil {
+		t.Fatal(err)
+	}
+	for _, reply := range []string{"<result><resultCode>0</resultCode></result>", "<result><resultCode>9111</resultCode></result>", "<result/>", "<result><resultCode>0</resultCode><resultCode>1</resultCode></result>", "invalid"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			data, _ := io.ReadAll(r.Body)
+			if r.Method != "POST" || r.Header.Get("Range") != "bytes=0-5" || string(data) != "source" {
+				t.Error("unexpected part")
+			}
+			io.WriteString(w, reply)
+		}))
+		grant := protocol.UploadPartGrant{URL: server.URL, Method: http.MethodPost, PartNumber: 1, ResponseCheck: "xml-result-code", Headers: map[string]string{"Range": "bytes=0-5"}}
+		_, err = New(Config{}).putPartAttempts(t.Context(), 0, file, 0, 6, 6, grant, nil, nil)
+		server.Close()
+		if (err == nil) != (reply == "<result><resultCode>0</resultCode></result>") {
+			t.Fatalf("reply %s, err %v", reply, err)
+		}
+	}
+}

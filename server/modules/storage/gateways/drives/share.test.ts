@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CopyProgress, StorageConfig } from '../../ports'
 import type { DriveClient, DriveEntry, DriveShare } from './client'
-import { openDriveShare } from './share'
+import { listShareFiles, openDriveShare, transferShare } from './share'
 
 const config = { kind: 'quark', bucket: 'drive', credentials: { driveSession: 'cookie' } } as StorageConfig
 const input = { url: 'https://pan.quark.cn/s/test?pwd=1234' }
@@ -410,4 +410,13 @@ describe('copy identity [spec: cloud-drives/copy]', () => {
       expect(rename).not.toHaveBeenCalled()
     }
   })
+})
+
+it('[spec: cloud-drives/copy] reopens the share with the same storage authorization before copying', async () => {
+  const { api, save } = setup()
+  const client = () => api
+  const [source] = await listShareFiles(client)(config, input)
+  await transferShare(client)(config, { ...input, source, targetKey: key, checkpoint: vi.fn() })
+  expect(api.openShare).toHaveBeenCalledTimes(2)
+  expect(save).toHaveBeenCalledWith('folder', [video], 'target')
 })

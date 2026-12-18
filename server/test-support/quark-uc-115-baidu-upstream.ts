@@ -26,4 +26,4 @@ export function upstream(credential: string, ...responses: unknown[]) {
   return { calls, context: { bucket: 'ignored.example', credential, fetch: request } }
 }
 
-export const combined = JSON.stringify({ accessToken: 'private-access-token', cookie: 'SID=private-session' })
+export const openCredential = 'private-access-token'

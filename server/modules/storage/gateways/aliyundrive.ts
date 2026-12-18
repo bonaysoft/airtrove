@@ -3,8 +3,6 @@ import type { DownloadUploadPartGrant } from '@shared/types/storage'
 import { z } from 'zod'
 import type { StorageConfig, StorageFolder, StorageGateway, StoredFile } from '../ports'
 import { ALIYUNDRIVE_OPENAPI } from './aliyundrive-oauth'
-import { aliyunDrive } from './drives/aliyun'
-import { openDriveShare } from './drives/share'
 import { baseName, joinPath, listingFetch, trimPath, walkFolders } from './folder-walk'
 
 const MAX_PARTS = 10_000
@@ -238,7 +236,6 @@ export function createAliyunDriveStorageGateway(
   })
 
   return {
-    openShare: openDriveShare(aliyunDrive, fetchImpl),
     uploadMode: 'sequential',
 
     rapidUploadSeed,

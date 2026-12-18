@@ -52,7 +52,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Switch } from '@/components/ui/switch'
 import { checkStorageHealth, createStorage, testStorage } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { AliyunShareSession, DriveFields } from './drive-fields'
+import { DriveFields } from './drive-fields'
 
 type WizardStep = 'choose' | 'connect' | 'location' | 'done'
 
@@ -196,7 +196,7 @@ export function AddStorageWizard({
       if (!form.zpanAuthorization) errors.zpanAuthorization = t('storageWizardOAuthRequired')
     } else if (isSessionDrive(preset.kind)) {
       const error = driveCredentialsError(preset.kind, form)
-      if (error) errors.driveSession = t(error)
+      if (error) errors.driveAuthorization = t(error)
     } else if (preset.kind === 'google_drive') {
       if (!form.clientId.trim()) errors.clientId = t('storageWizardFieldRequired')
       if (!form.clientSecret.trim()) errors.clientSecret = t('storageWizardFieldRequired')
@@ -520,10 +520,10 @@ export function AddStorageWizard({
                   kind={preset.kind}
                   value={form}
                   onChange={(patch) => {
-                    clearFieldError('driveSession')
+                    clearFieldError('driveAuthorization')
                     updateForm(patch)
                   }}
-                  error={fieldErrors.driveSession}
+                  error={fieldErrors.driveAuthorization}
                 />
               ) : preset.kind !== 'aliyundrive' || form.aliyunDriveMode === 'app' ? (
                 <ProviderGuideCard preset={preset} oauthCallbackUrl={oauthCallbackUrl} />
@@ -894,12 +894,6 @@ export function AddStorageWizard({
                 </div>
               ) : null}
 
-              {preset.kind === 'aliyundrive' ? (
-                <AliyunShareSession
-                  value={form.driveSession}
-                  onChange={(driveSession) => updateForm({ driveSession })}
-                />
-              ) : null}
               {preset.kind !== 'google_drive' && !isSessionDrive(preset.kind) ? (
                 <div className="rounded-xl border border-line bg-glass px-3.5 py-2.5">
                   <button

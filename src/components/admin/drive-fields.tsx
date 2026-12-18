@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Input } from '@/components/ui/input'
 import { checkDriveSignIn, type DriveSignIn, startDriveSignIn } from '@/lib/api'
 import { adminButtonClass } from './admin-ui'
-import { type DriveFieldsState, usesDriveCookie } from './storage-presets'
+import type { DriveFieldsState } from './storage-presets'
 
 type FieldProps = {
   kind: SessionDriveKind
@@ -50,10 +50,12 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
       const result = await startDriveSignIn({
         kind,
         clientId: value.clientId.trim(),
+        ...(kind === 'mobile' ? { appKey: value.appKey.trim(), clientSecret: value.clientSecret.trim() } : {}),
         ...(kind === 'baidu' ? { clientSecret: value.clientSecret.trim() } : {}),
       })
       if (id !== run.current) return
       setScan(result)
+      if (kind === 'mobile') return
       while (id === run.current && Date.now() < result.expiresAt) {
         await new Promise((resolve) => setTimeout(resolve, result.interval * 1000))
         if (id !== run.current) return
@@ -72,26 +74,28 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
     } finally {
       if (id === run.current) {
         setPending(false)
+        if (kind !== 'mobile') setScan(null)
+      }
+    }
+  }
+  async function finishMobile() {
+    if (!scan) return
+    const id = ++run.current
+    setPending(true)
+    try {
+      const result = await checkDriveSignIn(scan.scan)
+      if (id !== run.current) return
+      if (result.status === 'authorized') onChange({ driveAuthorization: result.authorization })
+      else setFailure(t('storageDriveSignInFailed'))
+    } catch {
+      if (id === run.current) setFailure(t('storageDriveSignInFailed'))
+    } finally {
+      if (id === run.current) {
+        setPending(false)
         setScan(null)
       }
     }
   }
-  const cookie = usesDriveCookie(kind)
-  const fields: Array<[keyof DriveFieldsState, string]> =
-    kind === 'xunlei'
-      ? [
-          ['driveSession', 'access_token'],
-          ['driveDeviceId', 'device_id'],
-          ['driveCaptchaToken', 'captcha_token'],
-        ]
-      : [['driveSession', cookie ? 'Cookie' : kind === 'pikpak' ? t('storageDrivePat') : 'Authorization']]
-  const hint = cookie
-    ? 'storageDriveCookieHint'
-    : kind === 'pikpak'
-      ? 'storageDrivePatHint'
-      : kind === 'xunlei'
-        ? 'storageDriveXunleiHint'
-        : 'storageDriveHeaderHint'
   const field = (key: keyof DriveFieldsState, label: string, secret = true) => (
     <label key={key} htmlFor={`${idPrefix}-${key}`} className="grid gap-1.5 font-semibold text-[13px] text-ink">
       {label}
@@ -115,10 +119,23 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
       {device ? (
         <>
           <p className="text-[13px] text-ink-2">
-            {t(kind === '115' ? 'storageDrive115Setup' : 'storageDriveBaiduSetup')}
+            {t(
+              kind === 'mobile'
+                ? 'storageDriveMobileSetup'
+                : kind === '115'
+                  ? 'storageDrive115Setup'
+                  : kind === 'guangya'
+                    ? 'storageDriveGuangyaSetup'
+                    : 'storageDriveBaiduSetup',
+            )}
           </p>
-          {field('clientId', kind === '115' ? 'App ID' : 'API Key', false)}
-          {kind === 'baidu' ? field('clientSecret', 'Secret Key') : null}
+          {field(
+            'clientId',
+            kind === '115' || kind === 'mobile' ? 'App ID' : kind === 'guangya' ? 'Client ID' : 'API Key',
+            false,
+          )}
+          {kind === 'mobile' ? field('appKey', 'App Key') : null}
+          {kind === 'baidu' || kind === 'mobile' ? field('clientSecret', 'Secret Key') : null}
           {value.driveAuthorization ? (
             <p className="text-[13px] text-ready" role="status">
               {t('storageDriveLinked')}
@@ -128,7 +145,12 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
               type="button"
               className={`${adminButtonClass} justify-self-start`}
               onClick={signIn}
-              disabled={pending || !value.clientId.trim() || (kind === 'baidu' && !value.clientSecret.trim())}
+              disabled={
+                pending ||
+                (kind === 'mobile' && (!value.appKey.trim() || !value.clientSecret.trim())) ||
+                !value.clientId.trim() ||
+                (kind === 'baidu' && !value.clientSecret.trim())
+              }
             >
               {pending ? <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden="true" /> : null}
               {t(pending ? 'storageDriveSignInPending' : 'storageDriveSignIn')}
@@ -141,43 +163,53 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
             >
               {scan.qrText ? (
                 <>
-                  <QRCodeSVG title={t('storageDriveScan115')} value={scan.qrText} size={176} marginSize={4} />
-                  <span>{t(scanned ? 'storageDriveConfirm115' : 'storageDriveScan115')}</span>
+                  <QRCodeSVG
+                    title={t(kind === 'guangya' ? 'storageDriveScanGuangya' : 'storageDriveScan115')}
+                    value={scan.qrText}
+                    size={176}
+                    marginSize={4}
+                  />
+                  <span>
+                    {t(
+                      kind === 'guangya'
+                        ? 'storageDriveScanGuangya'
+                        : scanned
+                          ? 'storageDriveConfirm115'
+                          : 'storageDriveScan115',
+                    )}
+                  </span>
                 </>
               ) : null}
               {scan.verificationUrl ? (
                 <>
                   <a href={scan.verificationUrl} target="_blank" rel="noreferrer" className="text-ink underline">
-                    {t('storageDriveBaiduAuthorize')}
+                    {t(kind === 'mobile' ? 'storageDriveMobileAuthorize' : 'storageDriveBaiduAuthorize')}
                   </a>
+                  {kind === 'mobile' ? (
+                    <button type="button" className={adminButtonClass} disabled={pending} onClick={finishMobile}>
+                      {t('storageDriveMobileFinish')}
+                    </button>
+                  ) : null}
                   <strong className="select-all font-mono text-ink text-lg tracking-widest">{scan.userCode}</strong>
                 </>
               ) : null}
             </div>
           ) : null}
-          <details className="text-[13px] text-ink-2">
-            <summary className="cursor-pointer">{t('storageDriveOptionalSession')}</summary>
-            <p className="my-2 text-ink-3">{t('storageDriveOptionalCookieHint')}</p>
-            <label htmlFor={`${idPrefix}-cookie`} className="grid gap-1.5">
-              Cookie
-              <Input
-                id={`${idPrefix}-cookie`}
-                name="webCookie"
-                spellCheck={false}
-                type="password"
-                autoComplete="new-password"
-                value={value.driveSession}
-                onChange={(e) => onChange({ driveSession: e.target.value })}
-              />
-            </label>
-          </details>
         </>
-      ) : (
+      ) : kind === '123pan' ? (
         <>
-          <p className="text-[13px] text-ink-2">{t(hint)}</p>
-          {fields.map(([key, label]) => field(key, label))}
+          <p className="text-[13px] text-ink-2">{t('storageDrive123Setup')}</p>
+          {field('clientId', 'Client ID', false)}
+          {field('clientSecret', 'Client Secret')}
+        </>
+      ) : kind === 'pikpak' ? (
+        <>
+          <p className="text-[13px] text-ink-2">{t('storageDrivePatHint')}</p>
+          {field('personalAccessToken', t('storageDrivePat'))}
           <p className="text-[12px] text-ink-3">{t('storageDriveSessionExpiry')}</p>
         </>
+      ) : (
+        <p>{t('storageDriveUnavailable')}</p>
       )}
       {failure || error ? (
         <p id={`${idPrefix}-error`} className="text-danger text-sm" role="alert">
@@ -185,28 +217,5 @@ export function DriveFields({ kind, value, onChange, editing, error }: FieldProp
         </p>
       ) : null}
     </div>
-  )
-}
-
-export function AliyunShareSession({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const { t } = useTranslation()
-  const id = useId()
-  return (
-    <details className="text-[13px] text-ink-2">
-      <summary className="cursor-pointer">{t('storageDriveOptionalSession')}</summary>
-      <p className="my-2 break-words text-ink-3">{t('storageDriveAliyunShareHint')}</p>
-      <label htmlFor={id} className="grid gap-1.5">
-        access_token
-        <Input
-          id={id}
-          name="webAccessToken"
-          spellCheck={false}
-          type="password"
-          autoComplete="new-password"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </label>
-    </details>
   )
 }

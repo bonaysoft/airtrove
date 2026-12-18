@@ -1,15 +1,13 @@
 import { z } from 'zod'
-import { type DriveContext, DriveError, type DriveFactory, type DriveShare } from './client'
+import { type DriveContext, DriveError, type ManagedFiles } from './client'
 import {
   checked,
   decimal,
   downloadUrl,
   driveJson,
-  driveText,
   nonempty,
-  openAndWeb,
+  openToken,
   requestDrive,
-  selectedIds,
   sizeBytes,
 } from './quark-uc-115-baidu'
 
@@ -44,26 +42,24 @@ const responseCode = z.object({
   need_vcode: bit.optional(),
   error: nonempty.optional(),
 })
-const shareRef = z.object({ code: nonempty, parentId: baiduPath })
-
 export function pathFor(parentId: string, name: string) {
   const dir = checked(baiduPath, parentId)
   return `${dir === rootId ? '' : dir}/${checked(partName, name)}`
 }
 
-export async function baiduResult(response: Response, operation?: 'share' | 'part') {
+export async function baiduResult(response: Response, operation?: 'part') {
   const content = await driveJson(response)
   const { errno, error_code, error_no, need_vcode, error } = checked(responseCode, content)
   const codes = [errno, error_code, error_no].filter((value) => value !== undefined && value !== 0)
   if (codes.some((value) => [-6, 110, 111, 20016, 20017].includes(Number(value)))) throw new DriveError('authorization')
   if (codes.some((value) => value === -8 || value === -30)) throw new DriveError('conflict')
-  if (codes.length || error || need_vcode) throw new DriveError(operation === 'share' ? 'share' : 'rejected')
+  if (codes.length || error || need_vcode) throw new DriveError('rejected')
   if (errno === undefined && operation !== 'part') throw new DriveError('invalid')
   return content
 }
 
 export function baiduApi(context: DriveContext) {
-  const { accessToken, cookie } = openAndWeb(context.credential)
+  const accessToken = openToken(context.credential)
   async function xpan(method: string, query: Record<string, string>, form?: Record<string, string>) {
     const service = method === 'filemetas' ? 'multimedia' : 'file'
     const url = new URL(`${origin}/rest/2.0/xpan/${service}`)
@@ -75,10 +71,10 @@ export function baiduApi(context: DriveContext) {
     })
     return baiduResult(response)
   }
-  return { xpan, accessToken, cookie }
+  return { xpan, accessToken }
 }
 
-function entries(raw: unknown, parentId: string, offset: number, code?: string) {
+function entries(raw: unknown, parentId: string, offset: number) {
   const { list, has_more, cur_total } = checked(listing, raw)
   const more =
     has_more !== undefined
@@ -87,10 +83,9 @@ function entries(raw: unknown, parentId: string, offset: number, code?: string) 
         ? offset + list.length < cur_total
         : list.length === limit
   if (!list.length && more) throw new DriveError('invalid')
-  if (code && parentId === rootId && !offset && !list.length) throw new DriveError('share')
   const items = list.map((file) => {
     const folder = file.isdir === 1
-    if (!code && file.path !== pathFor(parentId, file.server_filename)) throw new DriveError('invalid')
+    if (file.path !== pathFor(parentId, file.server_filename)) throw new DriveError('invalid')
     return {
       id: folder ? file.path : file.fs_id,
       name: file.server_filename,
@@ -98,118 +93,14 @@ function entries(raw: unknown, parentId: string, offset: number, code?: string) 
       sizeBytes: folder ? 0 : checked(sizeBytes, file.size),
       revision: file.md5 || file.server_mtime,
       ...(file.md5 && { digest: { algorithm: 'md5' as const, value: file.md5 } }),
-      extra: code ? { code, parentId } : { path: file.path },
+      extra: { path: file.path },
     }
   })
   return { items, more }
 }
 
-function shareCredentials(page: string) {
-  const tokens: Record<string, string> = {}
-  const field = /[{,]\s*"(loginstate|bdstoken|shareid|share_uk)"\s*:\s*(?:"([\w-]+)"|(\d+))(?=\s*[,}])/g
-  for (const [, name, text, number] of page.matchAll(field)) {
-    const value = text ?? number
-    if (tokens[name] && tokens[name] !== value) throw new DriveError('share')
-    tokens[name] = value
-  }
-  const session = checked(
-    z.object({ loginstate: bit, bdstoken: nonempty, shareid: decimal, share_uk: decimal }),
-    tokens,
-    'share',
-  )
-  if (!session.loginstate) throw new DriveError('authorization')
-  return session
-}
-
-async function openShare(
-  context: DriveContext,
-  cookie: string | undefined,
-  code: string,
-  passcode?: string,
-): Promise<DriveShare> {
-  if (!cookie) throw new DriveError('authorization')
-  if (!/^1[\w-]+$/.test(code)) throw new DriveError('share')
-  const short = code.slice(1)
-  const referer = `${origin}/s/${code}`
-  const headers = {
-    Cookie: cookie
-      .split(/;\s*/)
-      .filter((pair) => !pair.startsWith('BDCLND='))
-      .join('; '),
-    Referer: referer,
-    Origin: origin,
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
-  }
-  const web = { web: '1', app_id: '250528', channel: 'chunlei', clienttype: '0' }
-  async function call(
-    path: 'verify' | 'list' | 'transfer',
-    query: Record<string, string>,
-    form?: Record<string, string>,
-  ) {
-    const url = new URL(`${origin}/share/${path}`)
-    url.search = new URLSearchParams({ ...web, ...query }).toString()
-    const response = await requestDrive(
-      context.fetch,
-      url,
-      {
-        method: form ? 'POST' : 'GET',
-        headers: { ...headers, 'X-Requested-With': 'XMLHttpRequest' },
-        body: form ? new URLSearchParams(form) : undefined,
-      },
-      'share',
-    )
-    return baiduResult(response, 'share')
-  }
-  let sekey: string | undefined
-  if (passcode) {
-    const verified = await call('verify', { surl: short }, { pwd: passcode, vcode: '', vcode_str: '' })
-    sekey = checked(z.object({ randsk: z.string().regex(/^[\w%+./=-]+$/) }), verified, 'share').randsk
-    headers.Cookie += `; BDCLND=${sekey}`
-  }
-  const page = await requestDrive(context.fetch, new URL(referer), { headers }, 'share')
-  const { bdstoken, shareid, share_uk } = shareCredentials(await driveText(page))
-  return {
-    rootId,
-    async list(parentId, cursor) {
-      const current = cursor === null ? 1 : checked(sizeBytes, cursor)
-      if (!current) throw new DriveError('invalid')
-      const raw = await call('list', {
-        shorturl: short,
-        uk: share_uk,
-        shareid,
-        bdstoken,
-        page: String(current),
-        num: String(limit),
-        order: 'name',
-        desc: '0',
-        ...(sekey && { sekey, is_from_web: '1' }),
-        ...(parentId === rootId ? { root: '1' } : { dir: checked(baiduPath, parentId) }),
-      })
-      const { items, more } = entries(raw, parentId, (current - 1) * limit, code)
-      return { items, next: more ? String(current + 1) : null }
-    },
-    async save(parentId, files, destinationId) {
-      const ids = selectedIds(files)
-      for (const file of files) {
-        const ref = checked(shareRef, file.extra, 'share')
-        if (ref.parentId !== parentId || ref.code !== code) throw new DriveError('share')
-      }
-      const reply = await call(
-        'transfer',
-        { shareid, from: share_uk, bdstoken, ondup: 'fail', async: '0' },
-        {
-          fsidlist: `[${ids.join(',')}]`,
-          path: checked(baiduPath, destinationId),
-        },
-      )
-      const { info } = checked(z.object({ info: z.array(z.object({ errno: z.int().optional() })).optional() }), reply)
-      if (info?.some((row) => row.errno)) throw new DriveError('share')
-    },
-  }
-}
-
-export const baiduDrive: DriveFactory = (context) => {
-  const { xpan, accessToken, cookie } = baiduApi(context)
+export const baiduDrive = (context: DriveContext): ManagedFiles => {
+  const { xpan, accessToken } = baiduApi(context)
   return {
     rootId,
     async list(parentId, cursor) {
@@ -263,9 +154,6 @@ export const baiduDrive: DriveFactory = (context) => {
       )
         throw new DriveError('invalid')
       return { url: location.href, headers, getOnly: true }
-    },
-    openShare({ code, passcode }) {
-      return openShare(context, cookie, code, passcode)
     },
   }
 }

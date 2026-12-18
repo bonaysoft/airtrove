@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import type { DigestRequest, StorageGateway } from '../../ports'
 import { type DriveContext, DriveError, type DriveFactory } from './client'
-import { createDriveStorageGateway } from './gateway'
+import { checkGuangya, refreshGuangya, startGuangya } from './guangya-auth'
 import {
   bearer,
   bytes,
@@ -17,8 +18,10 @@ import {
   trustedUrl,
   waitForConfirmation,
 } from './guangya-mobile-pan123-tianyi'
+import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { abortOss, completeOss, ossGrants, startOss } from './oss'
-import { openDriveShare } from './share'
+import { listShareFiles, transferShare } from './share'
+import { download, driveCall, listFiles, listFolders, locateUpload, probe } from './tree'
 import type { UploadFactory } from './upload'
 
 const api = 'https://api.guangyapan.com/userres'
@@ -318,10 +321,26 @@ export const guangyaUpload: UploadFactory = (context) => {
   }
 }
 
-export const guangyaStorageGateway = createDriveStorageGateway({
-  client: guangyaDrive,
-  uploader: guangyaUpload,
-  openShare: openDriveShare(guangyaDrive),
-  digests: { algorithms: ['md5', 'gcid', 'cid'] },
+const guangyaDigests: DigestRequest = { algorithms: ['md5', 'gcid', 'cid'] }
+const guangyaParts = signParts(guangyaUpload)
+export const guangyaStorageGateway: StorageGateway = {
+  deviceAuth: {
+    start: (client) => driveCall(() => startGuangya(client, fetch)),
+    check: (_, state) => driveCall(() => checkGuangya(state, fetch)),
+    refresh: (_, token) => driveCall(() => refreshGuangya(token, fetch)),
+  },
   uploadMode: 'sequential',
-})
+  digests: guangyaDigests,
+  listShareFiles: listShareFiles(guangyaDrive),
+  transferShare: transferShare(guangyaDrive),
+  probe: probe(guangyaDrive),
+  listFolders: listFolders(guangyaDrive),
+  listFiles: listFiles(guangyaDrive),
+  locateUpload: locateUpload(guangyaDrive),
+  createDownloadRequest: download(guangyaDrive),
+  createMultipartUpload: beginUpload(guangyaDrive, guangyaUpload, guangyaDigests),
+  presignUploadPart: signPart(guangyaParts),
+  presignUploadParts: guangyaParts,
+  completeMultipartUpload: finishUpload(guangyaDrive, guangyaUpload),
+  abortMultipartUpload: abortUpload(guangyaUpload),
+}

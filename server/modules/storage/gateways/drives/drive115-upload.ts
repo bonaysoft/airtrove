@@ -1,10 +1,13 @@
 import { z } from 'zod'
+import type { DigestRequest, StorageGateway } from '../../ports'
 import { DriveError } from './client'
+import { drive115Auth } from './device-auth'
 import { api115, drive115 } from './drive115'
-import { createDriveStorageGateway } from './gateway'
+import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { abortOss, completeOss, ossGrants, startOss } from './oss'
 import { checked, decimal, nonempty, parseJson, sha1, sizeBytes } from './quark-uc-115-baidu'
-import { openDriveShare } from './share'
+import { download, listFiles, listFolders, locateUpload, probe } from './tree'
+
 import { DriveProofRequired, type UploadFactory } from './upload'
 
 const key = z
@@ -133,11 +136,21 @@ export const upload115: UploadFactory = (context) => {
   }
 }
 
-export const drive115StorageGateway = createDriveStorageGateway({
-  client: drive115,
-  uploader: upload115,
-  openShare: openDriveShare(drive115),
-  digests: { algorithms: ['sha1', 'prefixSha1'] },
+const drive115Digests: DigestRequest = { algorithms: ['sha1', 'prefixSha1'] }
+const drive115Parts = signParts(upload115)
+export const drive115StorageGateway: StorageGateway = {
+  deviceAuth: drive115Auth(),
   uploadMode: 'sequential',
   rangeProof: true,
-})
+  digests: drive115Digests,
+  probe: probe(drive115),
+  listFolders: listFolders(drive115),
+  listFiles: listFiles(drive115),
+  locateUpload: locateUpload(drive115),
+  createDownloadRequest: download(drive115),
+  createMultipartUpload: beginUpload(drive115, upload115, drive115Digests),
+  presignUploadPart: signPart(drive115Parts),
+  presignUploadParts: drive115Parts,
+  completeMultipartUpload: finishUpload(drive115, upload115),
+  abortMultipartUpload: abortUpload(upload115),
+}

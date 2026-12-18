@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -590,12 +591,22 @@ func (u *Uploader) putPartAttempts(
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		resp, err := client.Do(httpReq)
 		if err == nil {
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
+			reply, readErr := io.ReadAll(io.LimitReader(resp.Body, 8193))
 			resp.Body.Close()
 
 			if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated ||
 				resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent ||
 				(resp.StatusCode == http.StatusPermanentRedirect && resp.Header.Get("Location") == "" && currentGrant.Mode == protocol.UploadModeContentRange) {
+				if currentGrant.ResponseCheck != "" {
+					var result struct {
+						XMLName xml.Name `xml:"result"`
+						Codes   []string `xml:"resultCode"`
+					}
+					if currentGrant.ResponseCheck != "xml-result-code" || readErr != nil || len(reply) > 8192 || xml.Unmarshal(reply, &result) != nil || len(result.Codes) != 1 || strings.TrimSpace(result.Codes[0]) != "0" {
+						unsend()
+						return "", fmt.Errorf("storage did not confirm part %d", currentGrant.PartNumber)
+					}
+				}
 				etag := strings.TrimSpace(resp.Header.Get("ETag"))
 				if etag == "" {
 					etag = fmt.Sprintf(`"part-%d-%d"`, currentGrant.PartNumber, length)

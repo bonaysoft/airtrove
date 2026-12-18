@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { type DriveEntry, DriveError } from './client'
+import { DriveError } from './client'
 
 export const nonempty = z.string().min(1)
 export const decimal = z.union([z.int().nonnegative(), z.string().regex(/^\d+$/)]).transform(String)
@@ -29,17 +29,13 @@ export function parseJson(text: string, reason: DriveError['reason']) {
   }
 }
 
-export function openAndWeb(credential: string) {
-  const value = credential.trim()
+export function openToken(value: string) {
   return checked(
-    z.object({
-      accessToken: z
-        .string()
-        .trim()
-        .regex(/^[\w~./+-]+=*$/),
-      cookie: cookie.optional(),
-    }),
-    value.startsWith('{') ? parseJson(value, 'authorization') : { accessToken: value },
+    z
+      .string()
+      .trim()
+      .regex(/^[\w~./+-]+=*$/),
+    value,
     'authorization',
   )
 }
@@ -88,9 +84,4 @@ export function downloadUrl(value: string, domains: string[]): URL {
   )
     throw new DriveError('invalid')
   return url
-}
-
-export function selectedIds(files: DriveEntry[]) {
-  if (!files.length || files.some((file) => file.folder)) throw new DriveError('share')
-  return files.map((file) => checked(z.string().regex(/^[1-9]\d*$/), file.id, 'share'))
 }

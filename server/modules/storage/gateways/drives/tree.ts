@@ -1,6 +1,6 @@
-import type { StorageConfig } from '../../ports'
+import type { StorageConfig, StorageGateway } from '../../ports'
 import { DriveProofRequired } from '../../ports'
-import { joinPath, trimPath } from '../folder-walk'
+import { joinPath, trimPath, walkFolders } from '../folder-walk'
 import {
   type DriveContext,
   type DriveEntry,
@@ -139,4 +139,59 @@ export async function listFolderPage(drive: DriveFiles, folder: { id: string; pa
     folders: items.filter((item) => item.folder).map(({ id, name }) => ({ id, path: joinPath(folder.path, name) })),
     next,
   }
+}
+
+export type Files = (context: DriveContext) => DriveFiles
+export const files = (client: Files, config: StorageConfig) => client(driveContext(config, fetch))
+export function checkUrl(value: string) {
+  const url = new URL(value)
+  if (url.protocol !== 'https:' || url.username || url.password) throw new DriveError('invalid')
+}
+
+export function probe(client: Files): NonNullable<StorageGateway['probe']> {
+  return (config) =>
+    driveCall(async () => {
+      const api = files(client, config)
+      checkPage(await api.list(api.rootId, null))
+    })
+}
+
+export function listFolders(client: Files): NonNullable<StorageGateway['listFolders']> {
+  return (config, { parent }) =>
+    driveCall(async () => {
+      const api = files(client, config)
+      const path = trimPath(parent)
+      const id = await folderId(api, path)
+      if (id === null) throw new DriveError('invalid')
+      return (await entries(api, id))
+        .filter((entry) => entry.folder)
+        .map(({ name }) => ({ name, locator: joinPath(path, name) }))
+    })
+}
+
+export function listFiles(client: Files): NonNullable<StorageGateway['listFiles']> {
+  return (config, input) =>
+    driveCall(async () => {
+      const api = files(client, config)
+      const path = trimPath(input.path)
+      const id = input.cursor ? api.rootId : await folderId(api, path)
+      if (id === null) return { files: [], cursor: null }
+      return walkFolders({ id, path }, input.cursor, (folder, page) => listFolderPage(api, folder, page))
+    })
+}
+
+export function locateUpload(client: Files): NonNullable<StorageGateway['locateUpload']> {
+  return (config, key) => driveCall(async () => ((await findFile(files(client, config), key)) ? key : null))
+}
+
+export function download(client: Files): NonNullable<StorageGateway['createDownloadRequest']> {
+  return (config, { objectKey }) =>
+    driveCall(async () => {
+      const api = files(client, config)
+      const entry = await findFile(api, objectKey)
+      if (!entry) throw new DriveError('invalid')
+      const result = await api.download(entry)
+      checkUrl(result.url)
+      return result
+    })
 }

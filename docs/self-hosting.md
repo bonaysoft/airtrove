@@ -33,15 +33,16 @@ In Admin › Storages, add an account, check the connection and choose a folder 
 | 115 | An App ID and the 115 app to scan the code |
 | Baidu Netdisk | Your app's API Key and Secret Key, then approval in Baidu |
 | Aliyun Drive | Authorization through Aliyun Drive |
-| Quark, UC, Tianyi Cloud | A current web session cookie for that drive |
-| China Mobile Cloud Drive | The Basic authorization value from your session |
-| 123Pan, Guangya | The access token from your session |
-| PikPak | A personal access token |
-| Xunlei | The access token, device ID and captcha token from the same session |
+| 123 Pan | Your open platform Client ID and Client Secret |
+| China Mobile Cloud Drive | A [registered WEB application](https://open.yun.139.com/open/index.html#/help-document-new/index?type=API) with App ID, App Key and Secret Key. Approve at China Mobile and return to Airtrove. |
+| Guangya | Your application's Client ID and approval in the Guangya app. Public client registration is unconfirmed. |
+| PikPak | A [personal access token](https://mypikpak.com/en-US/help-center/connected_apps/personal_access_tokens) with file permissions. PikPak requires Premium to create one. |
 
-Keep these values private. Enter them only on an instance you trust. When a session expires or you revoke access, edit the storage to renew it. A web session for share access on Aliyun Drive, 115 or Baidu is optional. Ordinary downloads and uploads work without it.
+Keep application secrets and personal tokens private. Airtrove stores credentials encrypted. Reconnect the drive if you revoke its grant. Drive setup never needs a browser cookie, a copied HTTP header or a second account for shares.
 
-The node checks whether the drive already has the file and uploads any missing data. Baidu parts pass through your instance in chunks of at most 4 MiB. Guangya uploads currently require an Aliyun OSS destination. 123Pan supports 16 MiB and 32 MiB parts. The new drive integrations have been tested against simulated provider responses. Check a small upload and playback with your account before moving a library.
+The node checks whether the drive already has the file and uploads missing data. Baidu parts pass through your instance in chunks of at most 4 MiB. Guangya uploads currently require an Aliyun OSS destination. The 123 Pan V1 upload API limits each file to 10 GB. Its presigned URLs keep the account token off the node.
+
+The new integrations have been tested against simulated provider responses. China Mobile requires a signed developer agreement, IP and authorization URL allowlists, and an existing application folder. The node uploads sequential ranges to that folder. Quark, UC, Tianyi and Xunlei are unavailable for new connections while application authorization is being verified. Check a small upload and playback with your account before moving a library.
 
 ## Update
 

@@ -5,7 +5,6 @@ export { credentialsSecret, storageRoutes } from './http/storages'
 export type {
   CopyProgress,
   DriveHashes,
-  OpenShare,
   ShareFile,
   StorageChange,
   StorageChanges,

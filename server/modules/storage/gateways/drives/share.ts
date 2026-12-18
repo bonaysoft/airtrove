@@ -1,8 +1,18 @@
-import type { OpenShare, ShareFile, StorageGateway } from '../../ports'
+import type { CopyProgress, ShareFile, ShareInput, StorageConfig, StorageGateway } from '../../ports'
 import { joinPath } from '../folder-walk'
 import { type DriveClient, type DriveEntry, DriveError, type DriveFactory, type DriveShare } from './client'
 import { parseShareLink } from './link'
 import { driveCall, driveContext, entries, entryPages, folderId, named, splitKey } from './tree'
+
+interface OpenShare {
+  files: ShareFile[]
+  copy(
+    source: ShareFile,
+    targetKey: string,
+    previous: CopyProgress | undefined,
+    checkpoint: (next: CopyProgress) => Promise<void>,
+  ): Promise<void>
+}
 
 interface Source {
   parentId: string
@@ -100,7 +110,7 @@ function session(api: DriveClient, share: DriveShare, sources: Map<string, Sourc
 export function openDriveShare(
   client: DriveFactory,
   request: typeof fetch = (input, init) => globalThis.fetch(input, init),
-): NonNullable<StorageGateway['openShare']> {
+): (config: StorageConfig, input: ShareInput) => Promise<OpenShare> {
   return (config, input) =>
     driveCall(async () => {
       const link = parseShareLink(input.url, input.passcode)
@@ -109,4 +119,17 @@ export function openDriveShare(
       const share = await api.openShare({ code: link.code, passcode: link.passcode })
       return session(api, share, await contents(share))
     })
+}
+
+export function listShareFiles(client: DriveFactory): NonNullable<StorageGateway['listShareFiles']> {
+  const open = openDriveShare(client)
+  return async (config, input) => (await open(config, input)).files
+}
+
+export function transferShare(client: DriveFactory): NonNullable<StorageGateway['transferShare']> {
+  const open = openDriveShare(client)
+  return async (config, input) => {
+    const share = await open(config, input)
+    return share.copy(input.source, input.targetKey, input.previous, input.checkpoint)
+  }
 }

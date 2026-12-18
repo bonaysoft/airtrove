@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceNotFoundError, ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors'
 import {
@@ -36,6 +37,7 @@ import {
   redeemAliyunDriveGrant,
 } from './aliyundrive-authorization'
 import { deviceCredentials, driveApproval, driveSession } from './drive-authorization'
+import { isFresh } from './rotating-session'
 import {
   createZpanSession,
   openZpanDraftSession,
@@ -184,7 +186,7 @@ async function buildDraftStorageConfig(
   const rawCredentials = input.credentials ?? {}
   const endpoint = storageEndpoint(input.kind, input.endpoint)
 
-  let credentials: StorageCredentialsInput
+  let credentials: StorageConfig['credentials']
   let session: StorageSession | undefined
   let zpanDraft: ZpanDraftSession | null = null
   if (input.kind === 'zpan') {
@@ -201,7 +203,11 @@ async function buildDraftStorageConfig(
     const draft = await openAliyunDriveDraftSession(credentialsSecret, requireAliyunDriveAuthorization(rawCredentials))
     credentials = draft.credentials
     session = draft.session
-  } else if (isDeviceDrive(input.kind) && rawCredentials.authorization) {
+  } else if (deps.storageGateways?.[input.kind]?.authorizeApplication) {
+    credentials = deviceCredentials(
+      (await applicationCredentials(deps, input.kind, rawCredentials)).applicationToken.accessToken,
+    )
+  } else if (isDeviceDrive(input.kind)) {
     credentials = (await driveApproval(credentialsSecret, input.kind, rawCredentials)).draft
   } else {
     credentials = normalizeCredentials(input.kind, rawCredentials)
@@ -283,13 +289,12 @@ export async function createStorage(
     input.kind === 'zpan'
       ? await redeemZpanGrant(credentialsSecret, requireZpanAuthorization(input.credentials), endpoint)
       : input.kind === 'aliyundrive'
-        ? {
-            ...(await redeemAliyunDriveGrant(credentialsSecret, requireAliyunDriveAuthorization(input.credentials))),
-            driveSession: input.credentials.driveSession,
-          }
-        : isDeviceDrive(input.kind) && input.credentials.authorization
+        ? await redeemAliyunDriveGrant(credentialsSecret, requireAliyunDriveAuthorization(input.credentials))
+        : isDeviceDrive(input.kind)
           ? (await driveApproval(credentialsSecret, input.kind, input.credentials)).credentials
-          : input.credentials
+          : deps.storageGateways?.[input.kind]?.authorizeApplication
+            ? await applicationCredentials(deps, input.kind, input.credentials)
+            : input.credentials
   const credentialsEncrypted = await encryptConnectorPayload(
     credentialsSecret,
     normalizeCredentials(input.kind, credentials),
@@ -345,24 +350,21 @@ export async function updateStorage(
       throw new ZpanAuthorizationError('A ZPan storage moved to another address has to be authorized again.')
     }
   } else if (current.kind === 'aliyundrive') {
-    const { authorization: grant, driveSession } = patch.credentials ?? {}
+    const { authorization: grant } = patch.credentials ?? {}
     const authorization = grant?.trim()
     if (authorization) {
       const credentials = await redeemAliyunDriveGrant(credentialsSecret, authorization)
       credentialsEncrypted = await encryptConnectorPayload(
         credentialsSecret,
-        normalizeCredentials(current.kind, { ...credentials, driveSession }),
-      )
-    } else if (patch.credentials?.driveSession !== undefined) {
-      const existing = await readableCredentials(credentialsSecret, current.credentialsEncrypted, current.kind)
-      credentialsEncrypted = await encryptConnectorPayload(
-        credentialsSecret,
-        mergeCredentials(current.kind, existing, patch.credentials),
+        normalizeCredentials(current.kind, credentials),
       )
     }
-  } else if (isDeviceDrive(current.kind) && patch.credentials?.authorization) {
+  } else if (isDeviceDrive(current.kind) && patch.credentials) {
     const { credentials } = await driveApproval(credentialsSecret, current.kind, patch.credentials)
     credentialsEncrypted = await encryptConnectorPayload(credentialsSecret, credentials)
+  } else if (deps.storageGateways?.[current.kind]?.authorizeApplication && patch.credentials) {
+    const fresh = await applicationCredentials(deps, current.kind, patch.credentials)
+    credentialsEncrypted = await encryptConnectorPayload(credentialsSecret, fresh)
   } else if (patch.credentials && Object.keys(patch.credentials).length > 0) {
     const existing = await readableCredentials(credentialsSecret, current.credentialsEncrypted, current.kind)
     const merged = mergeCredentials(current.kind, existing, patch.credentials)
@@ -475,15 +477,56 @@ export async function resolveStorageConfig(
   }
 }
 
+type ApplicationToken = { accessToken: string; expiresAt: number }
+type StoredCredentials = StorageConfig['credentials'] & { applicationToken?: ApplicationToken }
+const applications = new Map<string, { pending: Promise<ApplicationToken>; expiresAt?: number }>()
+async function applicationCredentials(deps: StorageDeps, kind: StorageKind, input: StorageCredentialsInput) {
+  const clientId = input.clientId?.trim()
+  const clientSecret = input.clientSecret?.trim()
+  const authorize = deps.storageGateways?.[kind]?.authorizeApplication
+  if (!clientId || !clientSecret || !authorize)
+    throw new StorageValidationError('credentials', 'Sign in to the drive first.')
+  const key = createHash('sha256')
+    .update(JSON.stringify([kind, clientId, clientSecret]))
+    .digest('hex')
+  const cached = applications.get(key)
+  if (cached && (cached.expiresAt === undefined || isFresh(cached.expiresAt)))
+    return { clientId, clientSecret, applicationToken: await cached.pending }
+  if (applications.size >= 64) applications.delete(applications.keys().next().value!)
+  const entry: { pending: Promise<ApplicationToken>; expiresAt?: number } = {
+    pending: authorize(clientId, clientSecret),
+  }
+  applications.set(key, entry)
+  try {
+    const applicationToken = await entry.pending
+    entry.expiresAt = applicationToken.expiresAt
+    return { clientId, clientSecret, applicationToken }
+  } catch (error) {
+    if (applications.get(key) === entry) applications.delete(key)
+    throw error
+  }
+}
+
 async function toStorageConfig(
   deps: StorageDeps,
   credentialsSecret: string,
   record: StorageRecord,
 ): Promise<StorageConfig> {
   let credentials = await decryptStorageCredentials(credentialsSecret, record.credentialsEncrypted, record.kind)
+  if (deps.storageGateways?.[record.kind]?.authorizeApplication) {
+    let token = credentials.applicationToken
+    if (!token || !isFresh(token.expiresAt)) {
+      const renewed = await applicationCredentials(deps, record.kind, credentials)
+      const sealed = await encryptConnectorPayload(credentialsSecret, renewed)
+      if (!(await requireStoragesRepo(deps).saveCredentials(record.id, sealed, record.credentialsEncrypted)))
+        throw new StaleWriteError()
+      token = renewed.applicationToken
+    }
+    credentials = deviceCredentials(token.accessToken)
+  }
   if (isDeviceDrive(record.kind) && credentials.refreshToken) {
     const session = driveSession(deps, credentialsSecret, record.id, record.kind, record.credentialsEncrypted)
-    credentials = deviceCredentials(await session.accessToken(), credentials.driveSession)
+    credentials = deviceCredentials(await session.accessToken())
   }
   return {
     kind: record.kind,
@@ -529,8 +572,8 @@ async function decryptStorageCredentials(
   secret: string,
   envelope: string,
   kind: StorageKind,
-): Promise<StorageCredentialsInput> {
-  const payload = (await decryptConnectorPayload(secret, envelope)) as Partial<StorageCredentialsInput> | null
+): Promise<StoredCredentials> {
+  const payload = (await decryptConnectorPayload(secret, envelope)) as StoredCredentials | null
   if (!payload || typeof payload !== 'object') {
     throw new Error('Storage credentials are invalid.')
   }
@@ -538,11 +581,7 @@ async function decryptStorageCredentials(
 }
 
 // [spec: storages/new-credentials-after-new-secret]
-async function readableCredentials(
-  secret: string,
-  envelope: string,
-  kind: StorageKind,
-): Promise<StorageCredentialsInput> {
+async function readableCredentials(secret: string, envelope: string, kind: StorageKind): Promise<StoredCredentials> {
   try {
     return await decryptStorageCredentials(secret, envelope, kind)
   } catch (error) {
@@ -553,15 +592,15 @@ async function readableCredentials(
 
 function mergeCredentials(
   kind: StorageKind,
-  existing: StorageCredentialsInput,
+  existing: StoredCredentials,
   patch: Partial<StorageCredentialsInput>,
 ): StorageCredentialsInput {
-  const merged: StorageCredentialsInput = { ...existing }
+  const merged: StoredCredentials = { ...existing }
   const keys: Array<keyof StorageCredentialsInput> = [
     'accessKeyId',
     'secretAccessKey',
     'sessionToken',
-    'driveSession',
+    'personalAccessToken',
     'clientId',
     'clientSecret',
     'refreshToken',
@@ -574,26 +613,34 @@ function mergeCredentials(
     const trimmed = incoming.trim()
     if (trimmed) {
       merged[key] = trimmed
-    } else if (['driveSession', 'sessionToken', 'clientSecret', 'tenantId', 'tokenEndpoint'].includes(key)) {
+    } else if (['sessionToken', 'clientSecret', 'tenantId', 'tokenEndpoint'].includes(key)) {
       delete merged[key]
     }
   }
   return normalizeCredentials(kind, merged)
 }
 
-function normalizeCredentials(kind: StorageKind, credentials: StorageCredentialsInput): StorageCredentialsInput {
-  const driveSession = credentials.driveSession?.trim()
+function normalizeCredentials(kind: StorageKind, credentials: StoredCredentials): StoredCredentials {
+  if (credentials.applicationToken && credentials.clientId && credentials.clientSecret) {
+    return {
+      clientId: credentials.clientId,
+      clientSecret: credentials.clientSecret,
+      applicationToken: credentials.applicationToken,
+    }
+  }
+  const driveSession = (
+    kind === 'pikpak' ? (credentials.personalAccessToken ?? credentials.driveSession) : credentials.driveSession
+  )?.trim()
   if (isDeviceDrive(kind) && credentials.clientId && credentials.refreshToken) {
     return {
       clientId: credentials.clientId,
       clientSecret: credentials.clientSecret,
       refreshToken: credentials.refreshToken,
-      driveSession,
     }
   }
   if (isSessionDrive(kind)) {
     if (!driveSession || /[\r\n]/u.test(driveSession))
-      throw new StorageValidationError('credentials.driveSession', 'Sign in to the drive first.')
+      throw new StorageValidationError('credentials.personalAccessToken', 'Sign in to the drive first.')
     return { driveSession }
   }
   if (kind === 's3') {
@@ -622,14 +669,13 @@ function normalizeCredentials(kind: StorageKind, credentials: StorageCredentials
     const clientId = credentials.clientId?.trim()
     const clientSecret = credentials.clientSecret?.trim()
     const refreshToken = credentials.refreshToken?.trim()
-    const share = driveSession ? { driveSession } : {}
-    if (relay && refreshToken) return { relay, refreshToken, ...share }
+    if (relay && refreshToken) return { relay, refreshToken }
     if (!clientId || !clientSecret || !refreshToken) {
       throw new AliyunDriveAuthorizationError(
         'The Aliyun Drive storage is not authorized; authorize it again in Admin › Storages.',
       )
     }
-    return { clientId, clientSecret, refreshToken, ...share }
+    return { clientId, clientSecret, refreshToken }
   }
   if (kind === 'google_drive') {
     const clientId = credentials.clientId?.trim()

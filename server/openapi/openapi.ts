@@ -4982,13 +4982,14 @@ function schemas() {
       required: ['kind', 'clientId'],
       properties: {
         kind: { type: 'string', enum: DEVICE_DRIVES },
+        appKey: { type: 'string', minLength: 1, maxLength: 256, description: 'Required for China Mobile Cloud Drive.' },
         clientId: { type: 'string', minLength: 1, maxLength: 256 },
         clientSecret: {
           type: 'string',
           minLength: 1,
           maxLength: 512,
           writeOnly: true,
-          description: 'Required for Baidu.',
+          description: 'Required for Baidu and China Mobile Cloud Drive.',
         },
       },
     },
@@ -5025,19 +5026,19 @@ function schemas() {
         accessKeyId: { type: 'string', minLength: 1, maxLength: 256 },
         secretAccessKey: { type: 'string', minLength: 1, maxLength: 512 },
         sessionToken: { type: 'string', maxLength: 4096 },
-        driveSession: {
+        personalAccessToken: {
           type: 'string',
-          maxLength: 32768,
+          minLength: 1,
+          maxLength: 4096,
           writeOnly: true,
-          description:
-            'The drive session. For a drive with an app authorization this optional session enables saving shares from the same account.',
+          description: 'PikPak personal access token. Other providers require their own authorization.',
         },
         authorization: {
           type: 'string',
           minLength: 1,
           maxLength: 8192,
           description:
-            'Sealed approval received from ZPan, Aliyun Drive, 115 or Baidu. Send a new approval to replace the stored authorization.',
+            'Sealed approval received from ZPan, Aliyun Drive, 115, Guangya or Baidu. Send a new approval to replace the stored authorization.',
         },
         clientId: { type: 'string', minLength: 1, maxLength: 512 },
         clientSecret: { type: 'string', maxLength: 512 },
@@ -6497,12 +6498,12 @@ function schemas() {
             accessKeyId: { type: 'string', minLength: 1, maxLength: 256 },
             secretAccessKey: { type: 'string', minLength: 1, maxLength: 512 },
             sessionToken: { type: 'string', maxLength: 4096 },
-            driveSession: {
+            personalAccessToken: {
               type: 'string',
-              maxLength: 32768,
+              minLength: 1,
+              maxLength: 4096,
               writeOnly: true,
-              description:
-                'The drive session. For a drive with an app authorization this optional session enables saving shares from the same account.',
+              description: 'PikPak personal access token. Other providers require their own authorization.',
             },
             authorization: {
               type: 'string',
@@ -6703,7 +6704,8 @@ function schemas() {
       properties: {
         partNumber: { type: 'integer', minimum: 1 },
         url: { type: 'string', format: 'uri' },
-        method: { type: 'string', const: 'PUT' },
+        method: { type: 'string', enum: ['PUT', 'POST'] },
+        responseCheck: { type: 'string', const: 'xml-result-code' },
         expiresAt: { type: 'integer' },
         headers: { type: 'object', additionalProperties: { type: 'string' } },
         offset: { type: 'integer', minimum: 0 },
@@ -8413,7 +8415,9 @@ function driveAuthorizationPath(check: boolean) {
   return {
     post: {
       operationId: check ? 'createDriveAuthorizationCheck' : 'createDriveAuthorization',
-      summary: check ? 'Check whether the drive approved the sign-in' : 'Start device authorization with 115 or Baidu',
+      summary: check
+        ? 'Check whether the drive approved the sign-in'
+        : 'Start authorization with 115, Baidu, Guangya or China Mobile Cloud Drive',
       tags: ['configuration'],
       security: sessionSecurity,
       'x-local-role': 'admin',

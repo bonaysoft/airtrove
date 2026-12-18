@@ -222,15 +222,16 @@ type ManifestResponse struct {
 }
 
 type UploadPartGrant struct {
-	PartNumber   int               `json:"partNumber"`
-	URL          string            `json:"url"`
-	Method       string            `json:"method"`
-	Headers      map[string]string `json:"headers,omitempty"`
-	ContentRange string            `json:"contentRange,omitempty"`
-	RangeStart   *int64            `json:"rangeStart,omitempty"`
-	RangeEnd     *int64            `json:"rangeEnd,omitempty"`
-	Mode         string            `json:"mode,omitempty"`
-	ExpiresAt    int64             `json:"expiresAt"`
+	ResponseCheck string            `json:"responseCheck,omitempty"`
+	PartNumber    int               `json:"partNumber"`
+	URL           string            `json:"url"`
+	Method        string            `json:"method"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	ContentRange  string            `json:"contentRange,omitempty"`
+	RangeStart    *int64            `json:"rangeStart,omitempty"`
+	RangeEnd      *int64            `json:"rangeEnd,omitempty"`
+	Mode          string            `json:"mode,omitempty"`
+	ExpiresAt     int64             `json:"expiresAt"`
 }
 
 type UploadSession struct {

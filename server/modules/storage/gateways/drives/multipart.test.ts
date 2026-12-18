@@ -1,12 +1,28 @@
 import { decryptConnectorPayload, encryptConnectorPayload } from '@server/modules/platform'
 import { SESSION_DRIVE_KINDS, type SessionDriveKind } from '@shared/types/storage'
 import { describe, expect, it, vi } from 'vitest'
+import type { DigestRequest, StorageGateway } from '../../ports'
 import { DriveProofRequired, type StorageConfig } from '../../ports'
 import { storageGateways } from '../storages'
+import type { DriveContext, DriveFiles } from './client'
 import { type DriveClient, type DriveEntry, DriveError } from './client'
-import { createDriveStorageGateway } from './gateway'
-import { checkPage, driveCall, driveContext, entries, folderId, listedFile, named, splitKey } from './tree'
-import type { DriveReceipt, DriveUploader, DriveUploadInput } from './upload'
+import { abortUpload, beginUpload, finishUpload, relayPart, signPart, signParts } from './multipart'
+import {
+  checkPage,
+  download,
+  driveCall,
+  driveContext,
+  entries,
+  folderId,
+  listedFile,
+  listFiles,
+  listFolders,
+  locateUpload,
+  named,
+  probe,
+  splitKey,
+} from './tree'
+import type { DriveReceipt, DriveUploader, DriveUploadInput, UploadFactory } from './upload'
 
 const secret = 'test-sealing-secret-of-at-least-32-characters'
 const MB = 1024 * 1024
@@ -26,6 +42,37 @@ const input = { objectKey: key, fileName: 'Video.mkv', totalBytes: 100, partSize
 const parts = [{ partNumber: 1, etag: 'etag' }]
 const file: DriveEntry = { id: 'video', name: 'Video.mkv', sizeBytes: 100, folder: false, revision: 'rev1' }
 const folder: DriveEntry = { id: 'library', name: 'Media', folder: true, sizeBytes: 0 }
+
+function testAdapter({
+  client,
+  uploader,
+  digests,
+  relay,
+  uploadMode,
+}: {
+  client: (context: DriveContext) => DriveFiles
+  uploader: UploadFactory
+  digests: DigestRequest
+  relay?: boolean
+  uploadMode?: 'sequential'
+}) {
+  const parts = signParts(uploader)
+  return {
+    digests,
+    uploadMode,
+    relayPart: relay ? relayPart(uploader) : undefined,
+    probe: probe(client),
+    listFolders: listFolders(client),
+    listFiles: listFiles(client),
+    locateUpload: locateUpload(client),
+    createDownloadRequest: download(client),
+    createMultipartUpload: beginUpload(client, uploader, digests),
+    presignUploadPart: signPart(parts),
+    presignUploadParts: parts,
+    completeMultipartUpload: finishUpload(client, uploader),
+    abortMultipartUpload: abortUpload(uploader),
+  } satisfies StorageGateway
+}
 
 function setup(kind: SessionDriveKind = 'quark') {
   const config: StorageConfig = {
@@ -72,9 +119,9 @@ function setup(kind: SessionDriveKind = 'quark') {
   })
   const sendPart = vi.fn(async () => 'abc')
   const abort = vi.fn()
-  const gateway = createDriveStorageGateway({
+  const gateway = testAdapter({
     client: () => api,
-    uploader: () => ({ start, grants, complete, abort, sendPart }),
+    uploader: () => ({ start, grants: kind === 'baidu' ? undefined : grants, complete, abort, sendPart }),
     digests: storageGateways[kind].digests!,
     relay: storageGateways[kind].relayPart ? true : undefined,
     uploadMode: storageGateways[kind].uploadMode === 'sequential' ? 'sequential' : undefined,
@@ -263,18 +310,18 @@ describe('cloud drive storage', () => {
       })
     }
     expect(abort).not.toHaveBeenCalled()
-    const simple = createDriveStorageGateway({
+    const simple = testAdapter({
       client: () => ({ rootId: api.rootId, list: api.list, createFolder: api.createFolder, download: api.download }),
       uploader: () => ({ start, complete }),
       digests: gateway.digests!,
     })
-    expect(simple.openShare).toBeUndefined()
+    expect(simple).not.toHaveProperty('transferShare')
     await expect(simple.abortMultipartUpload(config, part)).resolves.toBeUndefined()
     await expect(
       simple.presignUploadPart(config, { ...part, partNumber: 1, expiresInSeconds: 10 }),
     ).rejects.toMatchObject({ reason: 'invalid' })
     const baidu = setup('baidu')
-    const noRelay = createDriveStorageGateway({
+    const noRelay = testAdapter({
       client: () => baidu.api,
       uploader: () => ({ start, complete }),
       relay: true,
@@ -392,7 +439,7 @@ describe('cloud drive storage', () => {
     const { config } = setup()
     vi.stubGlobal('fetch', request)
     try {
-      const gateway = createDriveStorageGateway({
+      const gateway = testAdapter({
         digests: { algorithms: ['md5'] },
         client: (context) => ({
           ...setup().api,

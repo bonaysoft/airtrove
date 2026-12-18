@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { type DriveContext, type DriveEntry, DriveError, type DriveFactory, type DrivePage } from './client'
 
@@ -57,9 +56,6 @@ function authorization(provider: DriveV1Provider, credential: string): Record<st
     if (!token.safeParse(credential).success) throw new DriveError('authorization')
     return {
       Authorization: `Bearer ${credential}`,
-      'X-Client-Id': 'aal7sToC85zMXEpJ',
-      'X-Client-Version': '1.0.0',
-      'X-Device-Id': createHash('sha256').update(credential).digest('hex').slice(0, 32),
     }
   }
   let session: z.infer<typeof xunleiSession>

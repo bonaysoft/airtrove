@@ -319,7 +319,7 @@ describe('Baidu Netdisk uploads', () => {
   })
 
   it('[spec: cloud-drives/stream] cancels an unfinished body when PCS rejects the account before consuming the upload', async () => {
-    const { context } = upstream(JSON.stringify({ accessToken: token }), pre)
+    const { context } = upstream(token, pre)
     const uploader = baiduUpload(context)
     const { state } = await uploader.start(input)
     const cancelled = vi.fn()

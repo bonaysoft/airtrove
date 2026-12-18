@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test'
 import { createHash } from 'node:crypto'
+import { encryptConnectorPayload } from '@server/modules/platform'
 import type { DownloadUploadSession } from '@shared/types/acquisition'
 import { DRIVE_ORIGINS, SESSION_DRIVE_KINDS } from '@shared/types/storage'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -24,7 +25,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan') {
+async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile') {
   const { cookie, userId } = await createAuthedUser('node-drive', 'admin')
   const source = await post(cookie, 'media-sources', {
     description: 'TMDB',
@@ -35,14 +36,42 @@ async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan') {
     enabled: true,
   })
   expect(source.status, await source.clone().text()).toBe(201)
-  const created = await post(cookie, 'storages', {
-    kind,
-    name: 'Media drive',
-    prefix: 'Media',
-    credentials: { driveSession: kind === 'quark' ? `sid=${secret}` : secret },
-  })
-  expect(created.status, await created.clone().text()).toBe(201)
-  const storage = await created.json<{ id: string }>()
+  const storage: { id: string } = { id: crypto.randomUUID() }
+  if (kind === '123pan') {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      expect(request.url).toBe('https://open-api.123pan.com/api/v1/access_token')
+      expect(await request.json()).toEqual({ clientID: 'app', clientSecret: 'private' })
+      return Response.json({ code: 0, data: { accessToken: secret, expiredAt: '2099-03-23T15:48:37+08:00' } })
+    })
+    const created = await post(cookie, 'storages', {
+      kind,
+      name: 'Media drive',
+      prefix: 'Media',
+      credentials: { clientId: 'app', clientSecret: 'private' },
+    })
+    expect(created.status, await created.clone().text()).toBe(201)
+    storage.id = (await created.json<{ id: string }>()).id
+  } else {
+    const credentials =
+      kind === 'mobile'
+        ? {
+            clientId: 'partner',
+            clientSecret: 'private-secret',
+            refreshToken: JSON.stringify({
+              deviceId: 'private-device',
+              token: secret,
+              expiresAt: Date.now() + 864000000,
+            }),
+          }
+        : { driveSession: kind === 'quark' ? `sid=${secret}` : secret }
+    const sealed = await encryptConnectorPayload(env.connectorCredentialsSecret, credentials)
+    await env.DB.prepare(
+      "INSERT INTO storages (id,name,kind,endpoint,bucket,prefix,credentials_encrypted,created_at,updated_at) VALUES (?,'Media drive',?,?,'','Media',?,1,1)",
+    )
+      .bind(storage.id, kind, DRIVE_ORIGINS[kind], sealed)
+      .run()
+  }
   const downloader = await (
     await post(cookie, 'downloaders', {
       description: 'Node',
@@ -97,16 +126,25 @@ async function readSession(request: Response) {
   return (JSON.parse(text) as { files: { upload: DownloadUploadSession }[] }).files[0].upload
 }
 
-it('[spec: cloud-drives/accounts, storages/credentials-never-shown] stores every new kind in D1 and keeps credentials out of all storage responses', async () => {
+it('[spec: cloud-drives/accounts, storages/credentials-never-shown] rejects raw sessions and keeps credentials out of all storage responses', async () => {
   await seedProLicense()
   const { cookie } = await createAuthedUser('owner', 'admin')
   const member = await createAuthedUser('member', 'user')
   for (const kind of SESSION_DRIVE_KINDS) {
+    for (const credentials of [
+      { driveSession: secret },
+      ...(kind === 'pikpak' ? [] : [{ personalAccessToken: secret }]),
+    ]) {
+      const denied = await post(cookie, 'storages', { kind, name: 'Refused', credentials })
+      expect([400, 422]).toContain(denied.status)
+      expect(await denied.text()).not.toContain(secret)
+    }
+    if (kind !== 'pikpak') continue
     const create = await post(cookie, 'storages', {
       name: `Drive ${kind}`,
       kind,
       endpoint: 'https://other.test',
-      credentials: { driveSession: secret },
+      credentials: { personalAccessToken: secret },
     })
     const text = await create.text()
     expect(create.status, text).toBe(201)
@@ -126,7 +164,7 @@ it('[spec: cloud-drives/accounts, storages/credentials-never-shown] stores every
       cookie: member.cookie,
       method: 'PATCH',
       headers: { 'If-Match': '*', 'Content-Type': 'application/merge-patch+json' },
-      body: JSON.stringify({ credentials: { driveSession: 'other' } }),
+      body: JSON.stringify({ credentials: { personalAccessToken: 'other' } }),
     })
     expect(patch.status).toBe(403)
   }
@@ -140,42 +178,45 @@ it('[spec: cloud-drives/accounts, storages/credentials-never-shown] stores every
   }
 })
 
-it('[spec: cloud-drives/accounts] probes the draft, lists folders and renews an expired Quark session', async () => {
+it('[spec: cloud-drives/accounts] approves Guangya once for testing, folder selection and renewal', async () => {
   const { cookie } = await createAuthedUser('account', 'admin')
-  const credentials = { driveSession: `sid=${secret}` }
-  let accepted = credentials.driveSession
+  const kind = 'guangya'
+  const grants: string[] = []
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init)
-    expect(new URL(request.url).hostname).toBe('drive-pc.quark.cn')
-    if (request.headers.get('cookie') !== accepted) return new Response(secret, { status: 401 })
-    return Response.json({
-      status: 200,
-      code: 0,
-      data: { list: [{ fid: 'media', file_name: 'Media', dir: true }] },
-      metadata: { _total: 1 },
-    })
+    const url = new URL(request.url)
+    if (url.pathname === '/v1/auth/device/code')
+      return Response.json({
+        device_code: 'hidden',
+        verification_uri_complete: 'https://account.guangyapan.com/verify?code=123',
+        expires_in: 180,
+        interval: 3,
+      })
+    if (url.pathname === '/v1/auth/token') {
+      const form = await request.json<{ grant_type: string }>()
+      grants.push(form.grant_type)
+      return Response.json({ access_token: secret, refresh_token: 'renew', expires_in: 3600 })
+    }
+    expect(url.hostname).toBe('api.guangyapan.com')
+    expect(request.headers.get('Authorization')).toBe(`Bearer ${secret}`)
+    return Response.json({ code: 0, data: { list: [{ fileId: 'media', fileName: 'Media', resType: 2 }], total: 1 } })
   })
-  const draft = { kind: 'quark', credentials }
+  const start = await post(cookie, 'storages/drive-authorizations', { kind, clientId: 'own-app' })
+  expect(await start.clone().text()).not.toContain('hidden')
+  const { scan } = await start.json<{ scan: string }>()
+  const check = await post(cookie, 'storages/drive-authorization-checks', { scan })
+  expect(await check.clone().text()).not.toContain(secret)
+  const { authorization } = await check.json<{ authorization: string }>()
+  const draft = { kind, credentials: { authorization } }
   const test = await post(cookie, 'storages/test', draft)
   expect(test.status, await test.clone().text()).toBe(200)
-  const listing = await post(cookie, 'storages/folder-listings', draft)
-  expect(await listing.json()).toMatchObject({ items: [{ name: 'Media', locator: 'Media' }] })
-  const created = await post(cookie, 'storages', { ...draft, name: 'Drive', prefix: 'Media' })
-  const path = `/api/storages/${(await created.json<{ id: string }>()).id}`
-  accepted = 'sid=renewed'
-  const expired = await apiFetch(`${path}/health`, { cookie })
-  const health = await expired.text()
-  expect(health).not.toContain(secret)
-  expect(JSON.parse(health)).toMatchObject({ status: 'offline' })
-  const updated = await apiFetch(path, {
-    cookie,
-    method: 'PATCH',
-    headers: { 'If-Match': created.headers.get('etag')!, 'Content-Type': 'application/merge-patch+json' },
-    body: JSON.stringify({ credentials: { driveSession: accepted } }),
+  expect(await (await post(cookie, 'storages/folder-listings', draft)).json()).toMatchObject({
+    items: [{ name: 'Media', locator: 'Media' }],
   })
-  expect(updated.status, await updated.clone().text()).toBe(200)
-  expect(await updated.text()).not.toContain(accepted)
-  expect(await (await apiFetch(`${path}/health`, { cookie })).json()).toMatchObject({ status: 'online' })
+  const created = await post(cookie, 'storages', { ...draft, name: 'Drive' })
+  const { id } = await created.json<{ id: string }>()
+  expect(await (await apiFetch(`/api/storages/${id}/health`, { cookie })).json()).toMatchObject({ status: 'online' })
+  expect(grants).toEqual(['urn:ietf:params:oauth:grant-type:device_code', 'refresh_token'])
 })
 
 function metadata(url: URL) {
@@ -603,19 +644,19 @@ it.each([
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(new Request(input, init).url)
     if (url.hostname === 'api.themoviedb.org') return metadata(url)
-    if (url.pathname.endsWith('/file/upload_request')) {
+    if (url.pathname.endsWith('/upload/v1/file/create')) {
       created = true
-      return Response.json({ code: 0, data: { Reuse: true, FileId: 42 } })
+      return Response.json({ code: 0, data: { reuse: true, fileID: 42 } })
     }
-    expect(url.pathname).toContain('/file/list/new')
+    expect(url.pathname).toContain('/api/v2/file/list')
     const parent = Number(url.searchParams.get('parentFileId'))
-    const InfoList =
+    const fileList =
       parent < folders.length
-        ? [{ Type: 1, FileName: folders[parent], FileId: parent + 1 }]
+        ? [{ type: 1, trashed: 0, filename: folders[parent], fileId: parent + 1 }]
         : created
-          ? [{ Type: 0, FileName: name, Size: bytes.length, FileId: fileId, Etag: etag }]
+          ? [{ type: 0, trashed: 0, filename: name, size: bytes.length, fileId, etag }]
           : []
-    return Response.json({ code: 0, data: { InfoList, Next: -1 } })
+    return Response.json({ code: 0, data: { fileList, lastFileId: -1 } })
   })
   const response = await manifest({ md5 })
   expect(created).toBe(true)
@@ -625,4 +666,99 @@ it.each([
     expect(response.status, await response.clone().text()).toBe(502)
     await expectUnfiled(cookie, root)
   }
+})
+
+it('[spec: cloud-drives/accounts] exchanges a Mobile application grant without disclosing the app secret or login token', async () => {
+  const { cookie } = await createAuthedUser('mobile', 'admin')
+  const app = { kind: 'mobile', clientId: 'partner', appKey: 'public-key', clientSecret: 'private-secret' }
+  const start = await post(cookie, 'storages/drive-authorizations', app)
+  expect(start.status, await start.clone().text()).toBe(201)
+  const { scan, verificationUrl } = await start.json<{ scan: string; verificationUrl: string }>()
+  const params = new URLSearchParams(new URL(verificationUrl).hash.split('?')[1])
+  expect(verificationUrl).not.toContain(app.clientSecret)
+  expect(params.get('redirectUrl')).toMatch(/\/admin\/storages$/u)
+  const calls: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init)
+    const url = new URL(req.url)
+    expect(url.hostname).toBe('miniapp.yun.139.com')
+    calls.push(url.pathname)
+    if (url.pathname.endsWith('/accessToken1')) {
+      expect(await req.json()).toEqual({ uuid: params.get('uuid') })
+      return Response.json({ code: 0, data: { accesstoken: secret, expiresIn: 720 } })
+    }
+    expect(req.headers.get('deviceid')).toBe(params.get('deviceId'))
+    expect(req.headers.get('secretkey')).toBe(app.clientSecret)
+    expect(req.headers.get('accesstoken')).toBe(secret)
+    if (url.pathname.endsWith('/getAppFileId'))
+      return Response.json({ code: 0, data: { exist: true, appFileId: 'app-root' } })
+    expect(await req.text()).toContain('<catalogID>app-root</catalogID>')
+    return new Response('<result resultCode="0"><getDiskResult><nodeCount>0</nodeCount></getDiskResult></result>')
+  })
+  const approved = await post(cookie, 'storages/drive-authorization-checks', { scan })
+  expect(await approved.clone().text()).not.toContain(secret)
+  const { authorization } = await approved.json<{ authorization: string }>()
+  const saved = await post(cookie, 'storages', { kind: app.kind, name: 'Mobile', credentials: { authorization } })
+  expect(saved.status, await saved.clone().text()).toBe(201)
+  const { id } = await saved.json<{ id: string }>()
+  expect(await (await apiFetch(`/api/storages/${id}/health`, { cookie })).json()).toMatchObject({ status: 'online' })
+  expect(calls).toEqual([
+    '/open-mpplatform/oauth2/accessToken1',
+    '/richlifeApp/devapp/getAppFileId',
+    '/richlifeApp/devapp/getdisk',
+  ])
+})
+
+it('[spec: cloud-drives/node] archives a Mobile file using a task-bound POST with no account headers', async () => {
+  const { challenge, manifest, auth, root, cookie, storageId } = await assigned('mobile')
+  expect(challenge.algorithms).toEqual(['md5'])
+  const { folders, name } = tree()
+  let visible = false
+  const target = 'https://upload.yun.139.com/storageWeb/servlet/pcUploadFile?code=task'
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init)
+    const url = new URL(request.url)
+    if (url.hostname === 'api.themoviedb.org') return metadata(url)
+    const body = new TextDecoder().decode(await request.arrayBuffer())
+    if (url.href === target) {
+      expect(request.method).toBe('POST')
+      expect(request.headers.get('Range')).toBe('bytes=0-11')
+      expect(request.headers.get('rangeType')).toBe('2')
+      expect(request.headers.get('uploadtaskID')).toBe('task')
+      expect(body).toBe(bytes)
+      visible = true
+      return new Response('<result><resultCode>0</resultCode></result>')
+    }
+    expect(url.hostname).toBe('miniapp.yun.139.com')
+    expect(request.headers.get('accesstoken')).toBe(secret)
+    const reply = (text: string) => new Response(`<result resultCode="0">${text}</result>`)
+    if (url.pathname.endsWith('/getAppFileId')) return Response.json({ code: 0, data: { exist: true, appFileId: '0' } })
+    if (url.pathname.endsWith('/pcUploadFileRequest')) {
+      expect(body).toContain(`<digest>${md5.toUpperCase()}</digest>`)
+      return reply(
+        `<uploadResult><uploadTaskID>task</uploadTaskID><redirectionUrl>${target}</redirectionUrl><newContentIDList><newContent><contentID>42</contentID><contentName>${name}</contentName><isNeedUpload>1</isNeedUpload></newContent></newContentIDList></uploadResult>`,
+      )
+    }
+    expect(url.pathname).toContain('/getdisk')
+    const i = Number(body.match(/<catalogID>(\d+)</u)?.[1])
+    const list =
+      i < folders.length
+        ? `<catalogList><catalogInfo><catalogID>${i + 1}</catalogID><catalogName>${folders[i]}</catalogName></catalogInfo></catalogList>`
+        : visible
+          ? `<contentList><contentInfo><contentID>42</contentID><contentName>${name}</contentName><contentSize>${bytes.length}</contentSize><digest>${md5}</digest></contentInfo></contentList>`
+          : ''
+    return reply(`<getDiskResult><nodeCount>${list ? 1 : 0}</nodeCount>${list}</getDiskResult>`)
+  })
+  const session = await readSession(await manifest({ md5 }))
+  expect(JSON.stringify(session)).not.toContain('private-')
+  const part = session.parts![0]
+  expect(part).toMatchObject({ method: 'POST', url: target, responseCheck: 'xml-result-code' })
+  await fetch(part.url, { method: part.method, headers: part.headers, body: bytes })
+  const complete = await apiFetch(`${root}/uploads/${session.id}/completion`, {
+    method: 'PUT',
+    headers: auth,
+    body: JSON.stringify({ parts: [{ partNumber: 1, etag: 'part-1-12' }] }),
+  })
+  expect(complete.status, await complete.clone().text()).toBe(201)
+  await expectFiled(cookie, storageId)
 })

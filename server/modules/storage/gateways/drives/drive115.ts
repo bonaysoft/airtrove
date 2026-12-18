@@ -1,14 +1,13 @@
 import { z } from 'zod'
-import { type DriveContext, DriveError, type DriveFactory } from './client'
+import { type DriveContext, DriveError, type ManagedFiles } from './client'
 import {
   checked,
   decimal,
   downloadUrl,
   driveJson,
   nonempty,
-  openAndWeb,
+  openToken,
   requestDrive,
-  selectedIds,
   sizeBytes,
 } from './quark-uc-115-baidu'
 
@@ -26,24 +25,7 @@ const item = z.object({
   upt: decimal.optional(),
   fta: decimal.optional(),
 })
-const shared = z.object({
-  fid: decimal.optional(),
-  cid: decimal.optional(),
-  n: nonempty,
-  s: sizeBytes.optional(),
-  sha: z.string().optional(),
-  fc: binary.optional(),
-})
-const snapshot = z.object({
-  data: z.object({
-    list: z.array(shared),
-    count: sizeBytes,
-    share_state: binary.optional(),
-    shareinfo: z.object({ share_state: binary.optional(), forbid_reason: z.literal('').optional() }).optional(),
-  }),
-})
 const pick = z.object({ pickCode: nonempty })
-const source = z.object({ code: nonempty, parentId: decimal })
 const page = z.object({ count: sizeBytes, offset: sizeBytes.optional(), cid: decimal.optional(), data: z.array(item) })
 
 function pagination(parentId: string, cursor: string | null) {
@@ -62,9 +44,9 @@ function next(offset: string, count: number, length: number) {
 }
 
 export function api115(context: DriveContext) {
-  const { accessToken, cookie } = openAndWeb(context.credential)
-  async function request(url: URL, headers: Record<string, string>, form?: Record<string, string>, share = false) {
-    const reason = share ? 'share' : 'rejected'
+  const accessToken = openToken(context.credential)
+  async function request(url: URL, headers: Record<string, string>, form?: Record<string, string>) {
+    const reason = 'rejected'
     const response = await requestDrive(
       context.fetch,
       url,
@@ -87,55 +69,11 @@ export function api115(context: DriveContext) {
     url.search = new URLSearchParams(query).toString()
     return request(url, { Authorization: `Bearer ${accessToken}` }, form)
   }
-  function share(code: string, passcode: string) {
-    if (!cookie) throw new DriveError('authorization')
-    const ref = { share_code: code, receive_code: passcode }
-    const headers = {
-      Cookie: cookie,
-      Referer: `https://115.com/s/${encodeURIComponent(code)}`,
-      'X-Requested-With': 'XMLHttpRequest',
-    }
-    return {
-      async contents(parentId: string, cursor: string | null) {
-        const params = pagination(parentId, cursor)
-        const url = new URL('https://webapi.115.com/share/snap')
-        url.search = new URLSearchParams({ ...ref, ...params }).toString()
-        const { data } = checked(snapshot, await request(url, headers, undefined, true), 'share')
-        if (!data.list.length && parentId === rootId && cursor === null) throw new DriveError('share')
-        const items = data.list.map((file) => {
-          const folder = file.fid === undefined
-          if (file.fc !== undefined && file.fc !== Number(!folder)) throw new DriveError('invalid')
-          return {
-            id: checked(decimal, folder ? file.cid : file.fid),
-            name: file.n,
-            folder,
-            sizeBytes: folder ? 0 : checked(sizeBytes, file.s),
-            ...(file.sha && { revision: file.sha }),
-            ...(file.sha && { digest: { algorithm: 'sha1' as const, value: file.sha } }),
-            extra: { code, parentId },
-          }
-        })
-        return { items, next: next(params.offset, data.count, data.list.length) }
-      },
-      async receive(ids: string[], destinationId: string) {
-        await request(
-          new URL('https://webapi.115.com/share/receive'),
-          headers,
-          {
-            ...ref,
-            file_id: ids.join(','),
-            cid: checked(decimal, destinationId),
-          },
-          true,
-        )
-      },
-    }
-  }
-  return { open, share }
+  return { open }
 }
 
-export const drive115: DriveFactory = (context) => {
-  const { open, share } = api115(context)
+export const drive115 = (context: DriveContext): ManagedFiles => {
+  const { open } = api115(context)
   return {
     rootId,
     async list(parentId, cursor) {
@@ -176,22 +114,6 @@ export const drive115: DriveFactory = (context) => {
       )
       const url = downloadUrl(checked(nonempty, data[file.id]?.url.url), ['115.com', '115cdn.com', '115cdn.net'])
       return { url: url.href, headers: { 'User-Agent': userAgent }, getOnly: true }
-    },
-    async openShare({ code, passcode }) {
-      if (!passcode) throw new DriveError('share')
-      const { contents, receive } = share(code, passcode)
-      return {
-        rootId,
-        list: contents,
-        async save(parentId, files, destinationId) {
-          const ids = selectedIds(files)
-          for (const file of files) {
-            const ref = checked(source, file.extra, 'share')
-            if (ref.code !== code || ref.parentId !== parentId) throw new DriveError('share')
-          }
-          await receive(ids, destinationId)
-        },
-      }
     },
   }
 }

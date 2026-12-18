@@ -36,55 +36,76 @@ function grant(data: unknown, existing?: string) {
   return { accessToken: result.access_token, refreshToken, expiresAt: Date.now() + result.expires_in * 1000 }
 }
 
-export function createDriveDeviceAuth(
-  request: typeof fetch = (input, init) => globalThis.fetch(input, init),
-): DriveDeviceAuth {
-  const send = async (url: string, form?: Record<string, string>) => {
-    const response = await request(url, {
-      method: form ? 'POST' : 'GET',
-      body: form ? new URLSearchParams(form) : undefined,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(30_000),
-    })
-    if (response.status >= 500) throw new DriveError('unavailable')
-    if (!response.ok && response.status !== 400) throw new DriveError('authorization')
-    try {
-      return await response.json()
-    } catch {
-      throw new DriveError('invalid')
-    }
+async function send(request: typeof fetch, url: string, form?: Record<string, string>) {
+  const response = await request(url, {
+    method: form ? 'POST' : 'GET',
+    body: form ? new URLSearchParams(form) : undefined,
+    redirect: 'manual',
+    signal: AbortSignal.timeout(30_000),
+  })
+  if (response.status >= 500) throw new DriveError('unavailable')
+  if (!response.ok && response.status !== 400) throw new DriveError('authorization')
+  try {
+    return await response.json()
+  } catch {
+    throw new DriveError('invalid')
   }
+}
+export function drive115Auth(request: typeof fetch = (input, init) => globalThis.fetch(input, init)): DriveDeviceAuth {
   const account = async (url: string, form?: Record<string, string>) => {
     const result = parse(
       z.object({ state: z.union([z.literal(1), z.literal(true)]), data: z.unknown() }),
-      await send(url, form),
+      await send(request, url, form),
     )
     return result.data
   }
   return {
     start: (client) =>
       driveCall(async () => {
-        if (client.kind === '115') {
-          const verifier = crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '')
-          const challenge = createHash('sha256').update(verifier).digest('base64')
-          const result = parse(
-            qr,
-            await account(`${passport}/authDeviceCode`, {
-              client_id: client.clientId,
-              code_challenge: challenge,
-              code_challenge_method: 'sha256',
-            }),
-          )
-          return {
-            state: { deviceCode: result.uid, challenge: { verifier, time: result.time, sign: result.sign } },
-            qrText: result.qrcode,
-            interval: 2,
-            expiresIn: 180,
-          }
+        const verifier = crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '')
+        const challenge = createHash('sha256').update(verifier).digest('base64')
+        const result = parse(
+          qr,
+          await account(`${passport}/authDeviceCode`, {
+            client_id: client.clientId,
+            code_challenge: challenge,
+            code_challenge_method: 'sha256',
+          }),
+        )
+        return {
+          state: { deviceCode: result.uid, challenge: { verifier, time: result.time, sign: result.sign } },
+          qrText: result.qrcode,
+          interval: 2,
+          expiresIn: 180,
         }
+      }),
+    check: (_client, state) =>
+      driveCall(async () => {
+        if (!state.challenge) throw new DriveError('invalid')
+        const { time, sign, verifier } = state.challenge
+        const qs = new URLSearchParams({ uid: state.deviceCode, time: String(time), sign })
+        const { status } = parse(
+          z.object({ status: z.number() }),
+          await account(`https://qrcodeapi.115.com/get/status/?${qs}`),
+        )
+        if (status === 0) return 'waiting' as const
+        if (status === 1) return 'scanned' as const
+        if (status !== 2) throw new DriveError('authorization')
+        return grant(await account(`${passport}/deviceCodeToToken`, { uid: state.deviceCode, code_verifier: verifier }))
+      }),
+    refresh: (_client, refreshToken) =>
+      driveCall(async () =>
+        grant(await account(`${passport}/refreshToken`, { refresh_token: refreshToken }), refreshToken),
+      ),
+  }
+}
+export function baiduAuth(request: typeof fetch = (input, init) => globalThis.fetch(input, init)): DriveDeviceAuth {
+  return {
+    start: (client) =>
+      driveCall(async () => {
         const result = parse(
           code,
-          await send(`${baidu}/device/code`, {
+          await send(request, `${baidu}/device/code`, {
             client_id: client.clientId,
             response_type: 'device_code',
             scope: 'basic,netdisk',
@@ -109,22 +130,7 @@ export function createDriveDeviceAuth(
       }),
     check: (client, state) =>
       driveCall(async () => {
-        if (client.kind === '115') {
-          if (!state.challenge) throw new DriveError('invalid')
-          const { time, sign, verifier } = state.challenge
-          const qs = new URLSearchParams({ uid: state.deviceCode, time: String(time), sign })
-          const { status } = parse(
-            z.object({ status: z.number() }),
-            await account(`https://qrcodeapi.115.com/get/status/?${qs}`),
-          )
-          if (status === 0) return 'waiting' as const
-          if (status === 1) return 'scanned' as const
-          if (status !== 2) throw new DriveError('authorization')
-          return grant(
-            await account(`${passport}/deviceCodeToToken`, { uid: state.deviceCode, code_verifier: verifier }),
-          )
-        }
-        const result = await send(`${baidu}/token`, {
+        const result = await send(request, `${baidu}/token`, {
           ...app(client),
           grant_type: 'device_token',
           code: state.deviceCode,
@@ -134,12 +140,15 @@ export function createDriveDeviceAuth(
         return grant(result)
       }),
     refresh: (client, refreshToken) =>
-      driveCall(async () => {
-        const value =
-          client.kind === '115'
-            ? await account(`${passport}/refreshToken`, { refresh_token: refreshToken })
-            : await send(`${baidu}/token`, { ...app(client), grant_type: 'refresh_token', refresh_token: refreshToken })
-        return grant(value, refreshToken)
-      }),
+      driveCall(async () =>
+        grant(
+          await send(request, `${baidu}/token`, {
+            ...app(client),
+            grant_type: 'refresh_token',
+            refresh_token: refreshToken,
+          }),
+          refreshToken,
+        ),
+      ),
   }
 }

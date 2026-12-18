@@ -56,7 +56,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { checkStorageHealth, deleteStorage, getStorage, updateStorage } from '@/lib/api'
-import { AliyunShareSession, DriveFields } from './drive-fields'
+import { DriveFields } from './drive-fields'
 
 const OFFICIAL_ZPAN_ENDPOINT = 'https://drive.zpan.space'
 
@@ -117,7 +117,6 @@ function buildCredentialsPatch(form: EditStorageFormState): Partial<StorageCrede
     if (form.zpanAuthorization) patch.authorization = form.zpanAuthorization
   } else if (form.kind === 'aliyundrive') {
     if (form.aliyunDriveAuthorization) patch.authorization = form.aliyunDriveAuthorization
-    if (form.driveSession.trim()) patch.driveSession = form.driveSession.trim()
   } else if (isSessionDrive(form.kind)) {
     Object.assign(patch, driveCredentials(form.kind, form))
   } else {
@@ -804,12 +803,6 @@ export function EditStorageSheet({
 
                 {isSessionDrive(form.kind) ? (
                   <DriveFields kind={form.kind} value={form} onChange={updateForm} error={driveError} editing />
-                ) : null}
-                {form.kind === 'aliyundrive' ? (
-                  <AliyunShareSession
-                    value={form.driveSession}
-                    onChange={(driveSession) => updateForm({ driveSession })}
-                  />
                 ) : null}
                 {form.kind === 'google_drive' || form.kind === 'onedrive' || form.kind === 'aliyundrive' ? (
                   <div className="overflow-hidden rounded-2xl border border-line bg-glass">

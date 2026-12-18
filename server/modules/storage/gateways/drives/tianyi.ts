@@ -1,8 +1,8 @@
 import { Buffer } from 'node:buffer'
 import { constants, createCipheriv, createHash, createHmac, publicEncrypt } from 'node:crypto'
 import { z } from 'zod'
+import type { DigestRequest, StorageGateway } from '../../ports'
 import { type DriveContext, DriveError, type DriveFactory } from './client'
-import { createDriveStorageGateway } from './gateway'
 import {
   bytes,
   checkComplete,
@@ -20,7 +20,9 @@ import {
   trustedUrl,
   waitForConfirmation,
 } from './guangya-mobile-pan123-tianyi'
-import { openDriveShare } from './share'
+import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
+import { listShareFiles, transferShare } from './share'
+import { download, listFiles, listFolders, locateUpload, probe } from './tree'
 import type { UploadFactory } from './upload'
 
 const origin = 'https://cloud.189.cn'
@@ -421,9 +423,20 @@ export const tianyiUpload: UploadFactory = (context) => {
   }
 }
 
-export const tianyiStorageGateway = createDriveStorageGateway({
-  client: tianyiDrive,
-  uploader: tianyiUpload,
-  openShare: openDriveShare(tianyiDrive),
-  digests: { algorithms: ['md5', 'partMd5'], partSizeBytes: sliceSize },
-})
+const tianyiDigests: DigestRequest = { algorithms: ['md5', 'partMd5'], partSizeBytes: sliceSize }
+const tianyiParts = signParts(tianyiUpload)
+export const tianyiStorageGateway: StorageGateway = {
+  digests: tianyiDigests,
+  listShareFiles: listShareFiles(tianyiDrive),
+  transferShare: transferShare(tianyiDrive),
+  probe: probe(tianyiDrive),
+  listFolders: listFolders(tianyiDrive),
+  listFiles: listFiles(tianyiDrive),
+  locateUpload: locateUpload(tianyiDrive),
+  createDownloadRequest: download(tianyiDrive),
+  createMultipartUpload: beginUpload(tianyiDrive, tianyiUpload, tianyiDigests),
+  presignUploadPart: signPart(tianyiParts),
+  presignUploadParts: tianyiParts,
+  completeMultipartUpload: finishUpload(tianyiDrive, tianyiUpload),
+  abortMultipartUpload: abortUpload(tianyiUpload),
+}

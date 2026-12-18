@@ -11,19 +11,21 @@ const plans = {
   uc: { algorithms: ['md5', 'sha1'] },
   '123pan': { algorithms: ['md5'] },
   tianyi: { algorithms: ['md5', 'partMd5'], partSizeBytes: 10485760 },
-  mobile: { algorithms: ['sha256'] },
+  mobile: { algorithms: ['md5'] },
   guangya: { algorithms: ['md5', 'gcid', 'cid'] },
   pikpak: { algorithms: ['gcid'] },
   xunlei: { algorithms: ['gcid'] },
 }
 
-it('[spec: cloud-drives/uploads] registers an ordinary upload, a content check and same-drive copy on all eleven providers', async () => {
+it('[spec: cloud-drives/uploads] registers an upload and content check on all eleven providers and only declares authorized copy methods', async () => {
   expect([...SHARE_DRIVE_KINDS].sort()).toEqual([...Object.keys(plans), 'aliyundrive'].sort())
   for (const kind of SHARE_DRIVE_KINDS) {
     const gateway = storageGateways[kind]
     expect(gateway.createMultipartUpload).toBeTypeOf('function')
     expect(gateway.completeMultipartUpload).toBeTypeOf('function')
-    expect(gateway.openShare).toBeTypeOf('function')
+    const canTransfer = !['aliyundrive', 'baidu', '115', '123pan', 'mobile'].includes(kind)
+    expect(Boolean(gateway.listShareFiles)).toBe(canTransfer)
+    expect(Boolean(gateway.transferShare)).toBe(canTransfer)
     expect(gateway.createDownloadRequest).toBeTypeOf('function')
     expect(Boolean(gateway.rangeProof)).toBe(kind === '115')
     expect(gateway.uploadMode).toBe(

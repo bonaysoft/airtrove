@@ -19,7 +19,7 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-function Pair({ kind }: { kind: '115' | 'baidu' }) {
+function Pair({ kind }: { kind: '115' | 'baidu' | 'guangya' | 'mobile' }) {
   const [value, setValue] = useState(emptyDriveFields)
   return (
     <DriveFields kind={kind} value={value} onChange={(patch) => setValue((previous) => ({ ...previous, ...patch }))} />
@@ -105,12 +105,12 @@ it('separates folder results when an account changes and keeps its session out o
   vi.mocked(listStorageFolders)
     .mockResolvedValueOnce({ items: [{ name: 'Account A films', locator: 'films' }] })
     .mockResolvedValueOnce({ items: [{ name: 'Account B videos', locator: 'videos' }] })
-  const form = (driveSession: string) => (
+  const form = (authorization: string) => (
     <QueryClientProvider client={client}>
       <FolderBrowser
-        kind="quark"
-        endpoint="https://pan.quark.cn"
-        credentials={{ driveSession }}
+        kind="115"
+        endpoint="https://115.com"
+        credentials={{ authorization }}
         bucket=""
         value=""
         onSelect={select}
@@ -125,7 +125,7 @@ it('separates folder results when an account changes and keeps its session out o
   expect(await screen.findByText('Account B videos')).toBeVisible()
   expect(screen.queryByText('Account A films')).toBeNull()
   expect(listStorageFolders).toHaveBeenLastCalledWith(
-    expect.objectContaining({ credentials: { driveSession: 'next-secret' } }),
+    expect.objectContaining({ credentials: { authorization: 'next-secret' } }),
   )
   expect(
     JSON.stringify(
@@ -135,4 +135,54 @@ it('separates folder results when an account changes and keeps its session out o
         .map((q) => q.queryKey),
     ),
   ).not.toContain('secret')
+})
+
+it('keeps a single account grant for Guangya with no secondary web credential', async () => {
+  vi.useFakeTimers()
+  vi.mocked(startDriveSignIn).mockResolvedValue({
+    scan: 'sealed',
+    qrText: 'qr',
+    interval: 2,
+    expiresAt: Date.now() + 60000,
+  })
+  vi.mocked(checkDriveSignIn).mockResolvedValue({ status: 'authorized', authorization: 'approved' })
+  render(<Pair kind="guangya" />)
+  expect(screen.queryByLabelText(/Cookie|Authorization|captcha_token|device_id/)).toBeNull()
+  fireEvent.change(screen.getByLabelText('Client ID'), { target: { value: 'user-app' } })
+  await signIn()
+  expect(screen.getByText('Scan and confirm in the Guangya app.', { selector: 'span' })).toBeVisible()
+  await advance(2000)
+  expect(screen.getByText('Drive authorized')).toBeVisible()
+})
+
+it('opens the official Mobile consent page and redeems only after the owner returns', async () => {
+  const verificationUrl = 'https://miniapp.yun.139.com/middle/index.html#/middlePage?uuid=123'
+  vi.mocked(startDriveSignIn).mockResolvedValue({
+    scan: 'sealed',
+    verificationUrl,
+    interval: 5,
+    expiresAt: Date.now() + 600000,
+  })
+  vi.mocked(checkDriveSignIn).mockResolvedValue({ status: 'authorized', authorization: 'approved' })
+  render(<Pair kind="mobile" />)
+  for (const [label, value] of [
+    ['App ID', 'own'],
+    ['App Key', 'public'],
+    ['Secret Key', 'private'],
+  ])
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  await signIn()
+  expect(startDriveSignIn).toHaveBeenCalledWith({
+    kind: 'mobile',
+    clientId: 'own',
+    appKey: 'public',
+    clientSecret: 'private',
+  })
+  expect(screen.getByRole('link')).toHaveAttribute('href', verificationUrl)
+  expect(checkDriveSignIn).not.toHaveBeenCalled()
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'I have approved access' }))
+  })
+  expect(checkDriveSignIn).toHaveBeenCalledWith('sealed')
+  expect(screen.queryByRole('link')).toBeNull()
 })

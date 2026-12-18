@@ -112,67 +112,38 @@ describe('storage-presets', () => {
 })
 
 describe('cloud drive accounts', () => {
-  it.each([
-    'quark',
-    'uc',
-    'tianyi',
-    'mobile',
-    '123pan',
-    'pikpak',
-    'guangya',
-  ] as const)('keeps only the intended %s credential and library location', (kind) => {
-    const form = createWizardForm(kind, false)
-    expect(driveCredentialsError(kind, form)).toBe('storageWizardFieldRequired')
-    expect(driveCredentialsError(kind, form, true)).toBeUndefined()
-    expect(driveCredentials(kind, form)).toEqual({})
-    Object.assign(form, {
-      driveSession: '  session  ',
-      clientSecret: 'unrelated',
-      refreshToken: 'unrelated',
-      driveAuthorization: 'unrelated',
-      locationMode: 'custom',
-      prefix: 'My folder/Media',
-    })
-    expect(driveCredentialsError(kind, form)).toBeUndefined()
-    const payload = buildWizardStorageInput(form)
-    expect(payload).toMatchObject({ kind, prefix: 'My folder/Media', isEnabled: true, isDefault: false })
-    expect(payload.credentials).toEqual({ driveSession: 'session' })
+  it('only accepts a personal access token for PikPak', () => {
+    const form = createWizardForm('pikpak', true)
+    expect(driveCredentialsError('pikpak', form)).toBe('storageWizardFieldRequired')
+    expect(driveCredentialsError('pikpak', form, true)).toBeUndefined()
+    form.personalAccessToken = '  personal  '
+    expect(buildWizardStorageInput(form).credentials).toEqual({ personalAccessToken: 'personal' })
+    for (const kind of ['quark', 'uc', 'tianyi', 'xunlei'] as const) {
+      expect(driveCredentials(kind, form)).toEqual({})
+      expect(driveCredentialsError(kind, form)).toBe('storageDriveUnavailable')
+    }
   })
-  it('keeps the saved Xunlei identity for a blank edit and replaces its three values together', () => {
-    const form = createWizardForm('xunlei', true)
-    form.driveDeviceId = ' '
-    expect(driveCredentials('xunlei', form)).toEqual({})
-    expect(driveCredentialsError('xunlei', form, true)).toBeUndefined()
-    form.driveDeviceId = 'device'
-    form.driveSession = 'token'
-    expect(driveCredentialsError('xunlei', form, true)).toBe('storageWizardFieldRequired')
-    form.driveCaptchaToken = 'check'
-    expect(driveCredentialsError('xunlei', form, true)).toBeUndefined()
-    expect(JSON.parse(buildWizardStorageInput(form).credentials.driveSession!)).toEqual({
-      access_token: 'token',
-      device_id: 'device',
-      captcha_token: 'check',
-    })
+  it('keeps 123 application credentials together', () => {
+    const form = createWizardForm('123pan', true)
+    expect(driveCredentialsError('123pan', form, true)).toBeUndefined()
+    form.clientSecret = ' secret '
+    expect(driveCredentialsError('123pan', form, true)).toBe('storageWizardFieldRequired')
+    form.clientId = ' app '
+    expect(driveCredentialsError('123pan', form)).toBeUndefined()
+    expect(buildWizardStorageInput(form).credentials).toEqual({ clientId: 'app', clientSecret: 'secret' })
   })
-  it.each(['115', 'baidu'] as const)('sends the approval for %s without echoing the application secret', (kind) => {
+  it.each(['115', 'baidu', 'guangya', 'mobile'] as const)('sends only the sealed approval for %s', (kind) => {
     const form = createWizardForm(kind, true)
-    form.driveSession = 'web'
     expect(driveCredentialsError(kind, form)).toBe('storageDriveSignInRequired')
     expect(driveCredentialsError(kind, form, true)).toBeUndefined()
     form.clientId = 'app'
-    form.clientSecret = 'secret'
     expect(driveCredentialsError(kind, form, true)).toBe('storageDriveSignInRequired')
     form.driveAuthorization = 'approval'
-    expect(driveCredentialsError(kind, form)).toBeUndefined()
-    expect(buildWizardStorageInput(form).credentials).toEqual({ authorization: 'approval', driveSession: 'web' })
-    form.driveSession = ''
     expect(buildWizardStorageInput(form).credentials).toEqual({ authorization: 'approval' })
   })
-  it('leaves the optional Aliyun web session out of regular uploads', () => {
+  it('sends only the original Aliyun approval', () => {
     const form = createWizardForm('aliyundrive', true)
     form.aliyunDriveAuthorization = 'approval'
     expect(buildWizardStorageInput(form).credentials).toEqual({ authorization: 'approval' })
-    form.driveSession = ' web '
-    expect(buildWizardStorageInput(form).credentials).toEqual({ authorization: 'approval', driveSession: 'web' })
   })
 })

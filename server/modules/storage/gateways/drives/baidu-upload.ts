@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import type { DigestRequest, StorageGateway } from '../../ports'
 import { baiduApi, baiduDrive, baiduPath, baiduResult, pathFor } from './baidu'
 import { DriveError } from './client'
-import { createDriveStorageGateway } from './gateway'
+import { baiduAuth } from './device-auth'
+import { abortUpload, beginUpload, finishUpload, relayPart, signPart, signParts } from './multipart'
 import { checked, decimal, md5, nonempty, requestDrive, sizeBytes } from './quark-uc-115-baidu'
-import { openDriveShare } from './share'
+import { download, listFiles, listFolders, locateUpload, probe } from './tree'
+
 import type { UploadFactory } from './upload'
 
 const partSize = 4 * 1024 * 1024
@@ -195,11 +198,21 @@ export const baiduUpload: UploadFactory = (context) => {
   }
 }
 
-export const baiduStorageGateway = createDriveStorageGateway({
-  client: baiduDrive,
-  uploader: baiduUpload,
-  openShare: openDriveShare(baiduDrive),
-  digests: { algorithms: ['md5', 'prefixMd5', 'partMd5'], partSizeBytes: partSize },
+const baiduDigests: DigestRequest = { algorithms: ['md5', 'prefixMd5', 'partMd5'], partSizeBytes: partSize }
+const baiduParts = signParts(baiduUpload)
+export const baiduStorageGateway: StorageGateway = {
+  deviceAuth: baiduAuth(),
   uploadMode: 'sequential',
-  relay: true,
-})
+  digests: baiduDigests,
+  relayPart: relayPart(baiduUpload),
+  probe: probe(baiduDrive),
+  listFolders: listFolders(baiduDrive),
+  listFiles: listFiles(baiduDrive),
+  locateUpload: locateUpload(baiduDrive),
+  createDownloadRequest: download(baiduDrive),
+  createMultipartUpload: beginUpload(baiduDrive, baiduUpload, baiduDigests),
+  presignUploadPart: signPart(baiduParts),
+  presignUploadParts: baiduParts,
+  completeMultipartUpload: finishUpload(baiduDrive, baiduUpload),
+  abortMultipartUpload: abortUpload(baiduUpload),
+}

@@ -22,7 +22,7 @@ export interface StorageConfig {
   bucket: string
   region: string
   prefix: string | null
-  credentials: StorageCredentialsInput
+  credentials: StorageCredentialsInput & { driveSession?: string }
   options: StorageOptions
   session?: StorageSession
   uploadState?: {
@@ -318,18 +318,22 @@ export interface ShareFile {
 
 export type CopyProgress = { phase: 'saving' } | { phase: 'saved' | 'verified'; id: string }
 
-export interface OpenShare {
-  files: ShareFile[]
-  copy(
-    source: ShareFile,
-    targetKey: string,
-    previous: CopyProgress | undefined,
-    checkpoint: (next: CopyProgress) => Promise<void>,
-  ): Promise<void>
+export interface ShareInput {
+  url: string
+  passcode?: string
+}
+export interface TransferShareInput extends ShareInput {
+  source: ShareFile
+  targetKey: string
+  previous?: CopyProgress
+  checkpoint: (next: CopyProgress) => Promise<void>
 }
 
 export interface StorageGateway {
-  openShare?(config: StorageConfig, input: { url: string; passcode?: string }): Promise<OpenShare>
+  deviceAuth?: DriveDeviceAuth
+  authorizeApplication?(clientId: string, clientSecret: string): Promise<{ accessToken: string; expiresAt: number }>
+  listShareFiles?(config: StorageConfig, input: ShareInput): Promise<ShareFile[]>
+  transferShare?(config: StorageConfig, input: TransferShareInput): Promise<void>
   readonly uploadMode?: 'content_range' | 'sequential'
   readonly digests?: DigestRequest
   readonly rangeProof?: true
@@ -423,12 +427,17 @@ export interface StoredFilePage {
 }
 
 export interface DriveDeviceClient {
+  appKey?: string
+  redirectUri?: string
   kind: DeviceDriveKind
   clientId: string
   clientSecret?: string
 }
 
 export interface DriveDeviceCode {
+  deviceId?: string
+  clientId?: string
+  deadline?: number
   deviceCode: string
   challenge?: { verifier: string; time: number; sign: string }
 }
@@ -446,7 +455,6 @@ export interface DriveDeviceAuth {
 }
 
 export interface StorageDeps {
-  driveDeviceAuth?: DriveDeviceAuth
   storagesRepo?: StoragesRepo
   storageGateways?: Partial<Record<StorageKind, StorageGateway>>
   storedFileAccessCache?: StoredFileAccessCache
@@ -460,7 +468,6 @@ export interface StorageDeps {
 }
 
 export interface Storage {
-  driveDeviceAuth: DriveDeviceAuth
   storagesRepo: StoragesRepo
   storageGateways: Partial<Record<StorageKind, StorageGateway>>
   storedFileProxy: StoredFileProxy
