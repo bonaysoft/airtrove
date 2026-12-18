@@ -82,7 +82,7 @@ export function AliyunDriveScanCard({
           <img
             src={state.qrCodeUrl}
             alt={t('storageAliyunDriveScanCode')}
-            className="size-36 rounded-lg border border-line bg-white p-1.5"
+            className="size-36 rounded-lg border border-line"
           />
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <span className="font-semibold text-[13px] text-ink">
