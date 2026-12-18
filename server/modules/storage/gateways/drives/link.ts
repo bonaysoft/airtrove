@@ -4,10 +4,6 @@ function provider(host: string): ShareDriveKind | undefined {
   switch (host) {
     case 'pan.quark.cn':
       return 'quark'
-    case 'drive.uc.cn':
-      return 'uc'
-    case 'pan.xunlei.com':
-      return 'xunlei'
     case 'mypikpak.com':
       return 'pikpak'
     case 'guangyapan.com':

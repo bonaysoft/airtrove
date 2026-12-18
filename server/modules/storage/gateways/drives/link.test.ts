@@ -26,11 +26,10 @@ describe('provider-bound shares [spec: cloud-drives/copy]', () => {
     ['mobile', 'caiyun.139.com/w/i/abc?pwd=1234'],
     ['mobile', 'caiyun.139.com/m/i?abc&pwd=1234'],
     ['mobile', 'caiyun.feixin.10086.cn/abc?pwd=1234'],
-    ['uc', 'drive.uc.cn/s/abc?pass_code=1234'],
     ['pikpak', 'mypikpak.com/s/abc/subFolder?pwd=1234'],
     ['pikpak', 'mypikpak.com/s/abc/?pwd=1234'],
     ['guangya', 'guangyapan.com/s/abc?shareCode=1234'],
-    ['xunlei', 'pan.xunlei.com/s/abc?提取码：1234'],
+    ['pikpak', 'mypikpak.com/s/abc?提取码：1234'],
   ])('recognizes %s while retaining only the share identifier and code (%#)', (kind, path) => {
     expect(parseShareLink(`https://${path}`)).toEqual({ kind, code: 'abc', passcode: '1234' })
   })
@@ -111,8 +110,8 @@ describe('untrusted share links', () => {
   })
 
   it('preserves only complete, valid access codes and rejects invalid explicit overrides', () => {
-    const url = 'https://pan.xunlei.com/s/abc'
-    const without = { kind: 'xunlei', code: 'abc' }
+    const url = 'https://mypikpak.com/s/abc'
+    const without = { kind: 'pikpak', code: 'abc' }
     for (const suffix of ['?前提取码:1234', '?提取码:1234!', '?pwd=12', '?pwd=K12', '#not-a-code']) {
       expect(parseShareLink(url + suffix)).toEqual(without)
     }

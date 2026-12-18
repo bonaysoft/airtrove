@@ -1,31 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { type DriveContext, DriveError } from './client'
-import { pikpakDrive, xunleiDrive } from './pikpak-xunlei'
-import { pikpakUpload, xunleiUpload } from './pikpak-xunlei-upload'
+import { pikpakDrive } from './pikpak'
+import { pikpakUpload } from './pikpak-upload'
 
-const xunleiCredential = JSON.stringify({
-  access_token: 'xunlei-access',
-  device_id: 'session-device',
-  captcha_token: 'session-verification',
-})
-const cases = [
-  {
-    label: 'PikPak',
-    drive: pikpakDrive,
-    upload: pikpakUpload,
-    credential: 'pikpak-pat',
-    api: 'https://api-drive.mypikpak.com',
-    cdn: 'dl.mypikpak.net',
-  },
-  {
-    label: 'Xunlei',
-    drive: xunleiDrive,
-    upload: xunleiUpload,
-    credential: xunleiCredential,
-    api: 'https://api-pan.xunlei.com',
-    cdn: 'dl.sandai.net',
-  },
-]
+const drive = pikpakDrive
+const upload = pikpakUpload
+const credential = 'pikpak-pat'
+const api = 'https://api-drive.mypikpak.com'
+const cdn = 'dl.mypikpak.net'
 const folder = { id: 'A', name: 'Library', kind: 'drive#folder' }
 const film = {
   id: '9876543210987654321000123456',
@@ -86,10 +68,8 @@ async function refused(result: Promise<unknown>, reason: DriveError['reason']) {
   expect(JSON.stringify(error)).toEqual(JSON.stringify(new DriveError(reason)))
 }
 
-describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) => {
-  const isPikPak = label === 'PikPak'
-  const space = isPikPak ? {} : { space: '' }
-  const auth = isPikPak ? 'pikpak-pat' : 'xunlei-access'
+describe('PikPak', () => {
+  const auth = credential
   const origin = `${api}/drive/v1`
 
   it('[spec: cloud-drives/providers] lists only finished items, creates the destination, renames and plays by exact id', async () => {
@@ -121,17 +101,16 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
     for (const call of calls) {
       expect(call.redirect).toBe('manual')
       expect(call.headers.get('Authorization')).toBe(`Bearer ${auth}`)
-      expect(call.headers.get('X-Device-Id')).toBe(isPikPak ? null : 'session-device')
-      expect(call.headers.get('X-Captcha-Token')).toBe(isPikPak ? null : 'session-verification')
-      expect(call.headers.get('X-Client-Id')).toBe(isPikPak ? null : 'Xqp0kJBXWhwaTpB6')
-      expect(call.headers.get('X-Client-Version')).toBe(isPikPak ? null : '1.0.0')
-      expect(call.headers.get('Referer')).toBe(isPikPak ? null : 'https://pan.xunlei.com/')
+      expect(call.headers.get('X-Device-Id')).toBe(null)
+      expect(call.headers.get('X-Captcha-Token')).toBe(null)
+      expect(call.headers.get('X-Client-Id')).toBe(null)
+      expect(call.headers.get('X-Client-Version')).toBe(null)
+      expect(call.headers.get('Referer')).toBe(null)
       expect(call.headers.get('Accept')).toBe('application/json')
       expect(call.headers.get('Content-Type')).toBe('application/json')
       expect(call.url.href + call.body).not.toContain(auth)
     }
     expect(Object.fromEntries(calls[0].url.searchParams)).toEqual({
-      ...space,
       parent_id: '',
       limit: '100',
       page_token: '',
@@ -140,9 +119,9 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
     })
     expect(calls[1].url.searchParams.get('page_token')).toBe('next/+')
     expect(calls[1].url.searchParams.get('parent_id')).toBe('A')
-    expect(JSON.parse(calls[2].body)).toEqual({ ...space, parent_id: 'A', kind: 'drive#folder', name: 'Movies' })
-    expect(JSON.parse(calls[3].body)).toEqual({ ...space, name: 'New.mkv' })
-    expect(Object.fromEntries(calls[4].url.searchParams)).toEqual(isPikPak ? { usage: 'ALL' } : space)
+    expect(JSON.parse(calls[2].body)).toEqual({ parent_id: 'A', kind: 'drive#folder', name: 'Movies' })
+    expect(JSON.parse(calls[3].body)).toEqual({ name: 'New.mkv' })
+    expect(Object.fromEntries(calls[4].url.searchParams)).toEqual({ usage: 'ALL' })
   })
 
   it('[spec: cloud-drives/providers] resumes a root listing with a nonempty cursor ID and sends the empty root ID to the service', async () => {
@@ -198,7 +177,6 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
       ['GET', `${origin}/tasks/task-1`],
     ])
     expect(Object.fromEntries(calls[0].url.searchParams)).toEqual({
-      ...(isPikPak ? {} : { scene: 'NORMAL', thumbnail_size: 'SIZE_MEDIUM' }),
       share_id: 'link',
       pass_code: 'a+b',
       limit: '100',
@@ -206,7 +184,6 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
     expect(calls[1].url.searchParams.get('page_token')).toBe('root-next')
     expect(calls[1].url.searchParams.get('parent_id')).toBe('')
     expect(Object.fromEntries(calls[2].url.searchParams)).toEqual({
-      ...(isPikPak ? {} : { scene: 'NORMAL', thumbnail_size: 'SIZE_MEDIUM' }),
       share_id: 'link',
       pass_code_token: 'share-key',
       parent_id: 'A',
@@ -220,7 +197,6 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
       file_ids: [film.id, 'caption'],
       parent_id: 'library',
       specify_parent_id: true,
-      ...(isPikPak ? {} : { ancestor_ids: [] }),
     })
     expect(calls[3].headers.get('Authorization')).toBe(`Bearer ${auth}`)
   })
@@ -362,9 +338,9 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
     size: '5',
     hash: hash.toUpperCase(),
   }
-  const endpoint = isPikPak ? 'vip-lixian-07.upload-a10b.mypikpak.net' : 'https://oss-cn-shenzhen.aliyuncs.com'
-  const bucket = isPikPak ? 'vip-lixian-07' : 'thunder-files'
-  const host = isPikPak ? 'vip-lixian-07.mypikpak.com' : 'thunder-files.oss-cn-shenzhen.aliyuncs.com'
+  const endpoint = 'vip-lixian-07.upload-a10b.mypikpak.net'
+  const bucket = 'vip-lixian-07'
+  const host = 'vip-lixian-07.mypikpak.com'
   const params = {
     endpoint,
     bucket,
@@ -396,15 +372,11 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
       name: input.name,
       kind: 'drive#file',
       upload_type: 'UPLOAD_TYPE_RESUMABLE',
-      ...(isPikPak
-        ? {
-            size: '5',
-            hash: hash.toUpperCase(),
-            id: '',
-            folder_type: 'NORMAL',
-            resumable: { provider: 'PROVIDER_ALIYUN' },
-          }
-        : { size: 5, hash, space: '', resumable: { supported_providers: ['PROVIDER_ALIYUN'] } }),
+      size: '5',
+      hash: hash.toUpperCase(),
+      id: '',
+      folder_type: 'NORMAL',
+      resumable: { provider: 'PROVIDER_ALIYUN' },
     })
   })
 
@@ -445,7 +417,7 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
         file: { ...saved, phase: 'PHASE_TYPE_PENDING', parent_id: undefined },
         resumable: {
           ...miss.resumable,
-          params: { ...params, endpoint: isPikPak ? 'https://mypikpak.net/' : `${endpoint}/` },
+          params: { ...params, endpoint: 'https://mypikpak.net/' },
         },
       }
       const { context, calls } = requests(credential, target, new Response(start), target, new Response(start), target)
@@ -460,10 +432,7 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
       const [grant] = await writer.grants!(larger.state, [1])
       expect(grant.expiresAt).toBe(expire)
       await refused(writer.grants!(larger.state, [1, 2]), 'invalid')
-      await refused(
-        writer.grants!({ ...Object(larger.state), provider: isPikPak ? 'xunlei' : 'pikpak' }, [1]),
-        'invalid',
-      )
+      await refused(writer.grants!({ ...Object(larger.state), provider: 'other' }, [1]), 'invalid')
       clock.mockReturnValue(expire)
       await refused(writer.grants!(larger.state, [1]), 'authorization')
       await refused(writer.start(root), 'authorization')
@@ -481,7 +450,6 @@ describe.each(cases)('$label', ({ label, api, credential, drive, upload, cdn }) 
       'oss-cn-https://shenzhen.aliyuncs.com',
       'upload-a10b.mypikpak.net.attacker.test',
       'other.mypikpak.com',
-      ...(!isPikPak ? ['mypikpak.com'] : []),
     ]) {
       const { context, calls } = requests(credential, {
         ...miss,

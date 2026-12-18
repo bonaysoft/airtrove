@@ -7,28 +7,15 @@ export function isDeviceDrive(kind: string): kind is DeviceDriveKind {
   return DEVICE_DRIVES.some((provider) => provider === kind)
 }
 
-export const SESSION_DRIVE_KINDS = [
-  'quark',
-  '115',
-  'baidu',
-  '123pan',
-  'tianyi',
-  'mobile',
-  'uc',
-  'xunlei',
-  'pikpak',
-  'guangya',
-] as const
+export const SESSION_DRIVE_KINDS = ['quark', '115', 'baidu', '123pan', 'tianyi', 'mobile', 'pikpak', 'guangya'] as const
 export type SessionDriveKind = (typeof SESSION_DRIVE_KINDS)[number]
 export const DRIVE_ORIGINS: Record<SessionDriveKind, string> = {
   quark: 'https://pan.quark.cn',
-  uc: 'https://drive.uc.cn',
   '115': 'https://115.com',
   baidu: 'https://pan.baidu.com',
   '123pan': 'https://www.123pan.com',
   tianyi: 'https://cloud.189.cn',
   mobile: 'https://yun.139.com',
-  xunlei: 'https://pan.xunlei.com',
   pikpak: 'https://mypikpak.com',
   guangya: 'https://www.guangyapan.com',
 }

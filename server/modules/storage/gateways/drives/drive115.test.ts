@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { createHmac } from 'node:crypto'
-import { openCredential, upstream } from '@server/test-support/quark-uc-115-baidu-upstream'
+import { openCredential, upstream } from '@server/test-support/drive-request-upstream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StorageConfig } from '../../ports'
 import { DriveError } from './client'

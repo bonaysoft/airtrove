@@ -1,6 +1,6 @@
-import { upstream } from '@server/test-support/quark-uc-115-baidu-upstream'
+import { upstream } from '@server/test-support/drive-request-upstream'
 import { describe, expect, it, vi } from 'vitest'
-import { driveJson, requestDrive } from './quark-uc-115-baidu'
+import { driveJson, requestDrive } from './drive-request'
 
 describe('drive responses', () => {
   it('[spec: cloud-drives/providers] rejects malformed JSON without exposing the response or losing large numeric ids', async () => {

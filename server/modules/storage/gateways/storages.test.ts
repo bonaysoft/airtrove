@@ -8,16 +8,14 @@ const plans = {
   '115': { algorithms: ['sha1', 'prefixSha1'] },
   baidu: { algorithms: ['md5', 'prefixMd5', 'partMd5'], partSizeBytes: 4194304 },
   quark: { algorithms: ['md5', 'sha1'] },
-  uc: { algorithms: ['md5', 'sha1'] },
   '123pan': { algorithms: ['md5'] },
   tianyi: { algorithms: ['md5', 'partMd5'], partSizeBytes: 10485760 },
   mobile: { algorithms: ['md5'] },
   guangya: { algorithms: ['md5', 'gcid', 'cid'] },
   pikpak: { algorithms: ['gcid'] },
-  xunlei: { algorithms: ['gcid'] },
 }
 
-it('[spec: cloud-drives/uploads] registers an upload and content check on all eleven providers and only declares authorized copy methods', async () => {
+it('[spec: cloud-drives/uploads] registers an upload and content check on all registered cloud drives and only declares authorized copy methods', async () => {
   expect([...SHARE_DRIVE_KINDS].sort()).toEqual([...Object.keys(plans), 'aliyundrive'].sort())
   for (const kind of SHARE_DRIVE_KINDS) {
     const gateway = storageGateways[kind]

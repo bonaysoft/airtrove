@@ -416,7 +416,7 @@ describe('cloud drive storage', () => {
     await expect(gateway.abortMultipartUpload(config, { ...part, objectKey: 'other' })).rejects.toMatchObject({
       reason: 'invalid',
     })
-    await expect(gateway.abortMultipartUpload({ ...config, kind: 'uc' }, part)).rejects.toMatchObject({
+    await expect(gateway.abortMultipartUpload({ ...config, kind: '115' }, part)).rejects.toMatchObject({
       reason: 'invalid',
     })
     grants.mockResolvedValueOnce([])

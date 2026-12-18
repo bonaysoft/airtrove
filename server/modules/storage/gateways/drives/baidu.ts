@@ -1,15 +1,6 @@
 import { z } from 'zod'
 import { type DriveContext, DriveError, type ManagedFiles } from './client'
-import {
-  checked,
-  decimal,
-  downloadUrl,
-  driveJson,
-  nonempty,
-  openToken,
-  requestDrive,
-  sizeBytes,
-} from './quark-uc-115-baidu'
+import { checked, decimal, downloadUrl, driveJson, nonempty, openToken, requestDrive, sizeBytes } from './drive-request'
 
 const origin = 'https://pan.baidu.com'
 const rootId = '/'

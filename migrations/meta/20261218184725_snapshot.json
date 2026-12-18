@@ -6014,7 +6014,7 @@
       "checkConstraints": {
         "storages_kind_check": {
           "name": "storages_kind_check",
-          "value": "\"storages\".\"kind\" IN ('s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive', 'quark', '115', 'baidu', '123pan', 'tianyi', 'mobile', 'uc', 'xunlei', 'pikpak', 'guangya')"
+          "value": "\"storages\".\"kind\" IN ('s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive', 'quark', '115', 'baidu', '123pan', 'tianyi', 'mobile', 'pikpak', 'guangya')"
         },
         "storages_health_status_check": {
           "name": "storages_health_status_check",

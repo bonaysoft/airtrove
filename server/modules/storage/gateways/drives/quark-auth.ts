@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { DriveDeviceAuth, DriveDeviceClient } from '../../ports'
 import { DriveError } from './client'
-import { checked, downloadUrl, driveJson, nonempty, parseJson, requestDrive, sizeBytes } from './quark-uc-115-baidu'
+import { checked, downloadUrl, driveJson, nonempty, parseJson, requestDrive, sizeBytes } from './drive-request'
 import { driveCall } from './tree'
 
 const id = z.string().regex(/^[\w.-]+$/)

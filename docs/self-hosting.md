@@ -43,7 +43,7 @@ Keep application secrets and personal tokens private. Airtrove stores credential
 
 The node checks whether the drive already has the file and uploads missing data. Baidu parts pass through your instance in chunks of at most 4 MiB. Guangya uploads currently require an Aliyun OSS destination. The 123 Pan V1 upload API limits each file to 10 GB. Its presigned URLs keep the account token off the node.
 
-The new integrations have been tested against simulated provider responses. China Mobile requires a signed developer agreement, IP and authorization URL allowlists, and an existing application folder. The node uploads sequential ranges to that folder. UC, Tianyi and Xunlei are unavailable for new connections while application authorization is being verified. Check a small upload and playback with your account before moving a library.
+The new integrations have been tested against simulated provider responses. China Mobile requires a signed developer agreement, IP and authorization URL allowlists, and an existing application folder. The node uploads sequential ranges to that folder. Tianyi is unavailable for new connections while application authorization is being verified. Check a small upload and playback with your account before moving a library.
 
 ## Update
 

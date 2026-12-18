@@ -6,10 +6,6 @@ export const decimal = z.union([z.int().nonnegative(), z.string().regex(/^\d+$/)
 export const sizeBytes = decimal.transform(Number).pipe(z.int().nonnegative())
 export const md5 = z.string().regex(/^[a-f\d]{32}$/)
 export const sha1 = z.string().regex(/^[a-f\d]{40}$/)
-export const cookie = z
-  .string()
-  .trim()
-  .regex(/^[!#$%&'*+.^_`|~a-zA-Z0-9-]+=[\x20-\x7e]+$/)
 
 export function checked<T>(schema: z.ZodType<T>, input: unknown, reason: DriveError['reason'] = 'invalid'): T {
   const result = schema.safeParse(input)

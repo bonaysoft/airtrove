@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { upstream } from '@server/test-support/quark-uc-115-baidu-upstream'
+import { upstream } from '@server/test-support/drive-request-upstream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { baiduUpload } from './baidu-upload'
 

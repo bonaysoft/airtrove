@@ -1,4 +1,4 @@
-import { openCredential, upstream } from '@server/test-support/quark-uc-115-baidu-upstream'
+import { openCredential, upstream } from '@server/test-support/drive-request-upstream'
 import { describe, expect, it } from 'vitest'
 import { baiduDrive } from './baidu'
 

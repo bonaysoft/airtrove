@@ -1,15 +1,6 @@
 import { z } from 'zod'
 import { type DriveContext, DriveError, type ManagedFiles } from './client'
-import {
-  checked,
-  decimal,
-  downloadUrl,
-  driveJson,
-  nonempty,
-  openToken,
-  requestDrive,
-  sizeBytes,
-} from './quark-uc-115-baidu'
+import { checked, decimal, downloadUrl, driveJson, nonempty, openToken, requestDrive, sizeBytes } from './drive-request'
 
 const rootId = '0'
 const userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'
