@@ -1,0 +1,329 @@
+import type { ArchivedFile } from '@server/kernel/domain/media-file'
+import type { ShareFile, StorageConfig, StorageRecord } from '@server/modules/storage'
+import type { IndexerSearchItem } from '@shared/types/acquisition'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
+import type { Deps } from './deps'
+import { instantTransferShare } from './instant-share-transfer'
+import type { AcquisitionKind } from './kinds/kind'
+import { filmWork } from './kinds/video-archive'
+
+vi.mock('@server/modules/storage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@server/modules/storage')>()
+  return { ...actual, resolveStorageConfig: vi.fn(), instantTransferFromDigest: vi.fn() }
+})
+
+import { instantTransferFromDigest, resolveStorageConfig } from '@server/modules/storage'
+
+const RELEASE: IndexerSearchItem = {
+  id: 'airindex-share-1',
+  downloadTarget: null,
+  title: 'Film.2023.1080p.WEB-DL.H.264',
+  fileName: null,
+  indexer: 'AirIndex',
+  size: 4 * 1024 ** 3,
+  seeders: 0,
+  leechers: null,
+  files: 1,
+  protocol: 'cloudshare',
+  publishDate: null,
+  downloadUrl: 'https://pan.quark.cn/s/abc',
+  magnetUrl: null,
+  infoUrl: null,
+  infoHash: null,
+  categories: [],
+  categoryIds: [],
+  indexerFlags: [],
+  imdbId: null,
+  tmdbId: 123,
+  tvdbId: null,
+  provider: 'quark',
+  passcode: 'abcd',
+}
+
+const FILE: ShareFile = {
+  id: 'file-1',
+  path: 'Film.2023.1080p.WEB-DL.H.264.mkv',
+  sizeBytes: 4 * 1024 ** 3,
+  digest: { algorithm: 'md5', value: 'd41d8cd98f00b204e9800998ecf8427e' },
+}
+
+const TARGET: StorageRecord = {
+  id: 'target-1',
+  name: '123 Pan',
+  kind: '123pan',
+  endpoint: 'https://www.123pan.com',
+  bucket: 'media',
+  region: 'auto',
+  prefix: null,
+  capacityBytes: null,
+  credentialsEncrypted: 'sealed',
+  options: { forcePathStyle: true },
+  isDefault: true,
+  isEnabled: true,
+  healthStatus: 'online',
+  healthMessage: null,
+  healthCheckedAt: null,
+  createdAt: 0,
+  updatedAt: 0,
+  deletedAt: null,
+}
+
+const SOURCE: StorageRecord = { ...TARGET, id: 'source-1', name: 'Quark', kind: 'quark' }
+
+const TARGET_CONFIG = { kind: '123pan', prefix: null, options: { forcePathStyle: true } } as unknown as StorageConfig
+const SOURCE_CONFIG = { kind: 'quark', prefix: null, options: { forcePathStyle: true } } as unknown as StorageConfig
+
+function memoryRepo(): { repo: ShareTransfersRepo; records(): ShareTransferRecord[] } {
+  const rows = new Map<string, ShareTransferRecord>()
+  return {
+    records: () => [...rows.values()],
+    repo: {
+      async create(record) {
+        if (rows.has(record.id)) return false
+        rows.set(record.id, { ...record })
+        return true
+      },
+      async findById(id) {
+        return rows.get(id) ?? null
+      },
+      async findForRelease(requestId, releaseId, storageId) {
+        return (
+          [...rows.values()].find(
+            (record) =>
+              record.requestId === requestId && record.releaseId === releaseId && record.storageId === storageId,
+          ) ?? null
+        )
+      },
+      async resume(id, expectedUpdatedAt) {
+        const record = rows.get(id)
+        if (!record || record.updatedAt !== expectedUpdatedAt) return null
+        const updated = { ...record, status: 'transferring' as const, error: null, updatedAt: expectedUpdatedAt + 1 }
+        rows.set(id, updated)
+        return updated
+      },
+      async saveProgress(id, progress, expectedUpdatedAt) {
+        const record = rows.get(id)
+        if (!record || record.updatedAt !== expectedUpdatedAt) return null
+        const updated = { ...record, progress: { ...progress }, updatedAt: expectedUpdatedAt + 1 }
+        rows.set(id, updated)
+        return updated
+      },
+      async complete(id, filedAt, expectedUpdatedAt) {
+        const record = rows.get(id)
+        if (!record || record.updatedAt !== expectedUpdatedAt) return null
+        const updated = {
+          ...record,
+          status: 'completed' as const,
+          error: null,
+          filedAt,
+          updatedAt: expectedUpdatedAt + 1,
+        }
+        rows.set(id, updated)
+        return updated
+      },
+      async fail(id, error, expectedUpdatedAt) {
+        const record = rows.get(id)
+        if (!record || record.updatedAt !== expectedUpdatedAt) return null
+        const updated = { ...record, status: 'failed' as const, error, updatedAt: expectedUpdatedAt + 1 }
+        rows.set(id, updated)
+        return updated
+      },
+    },
+  }
+}
+
+const kinds: AcquisitionKind[] = [
+  {
+    id: 'video',
+    async archiveSubject(_deps, subject) {
+      return filmWork({
+        tmdbId: 123,
+        releaseTitle: subject.spec.title ?? null,
+        title: 'Film',
+        year: 2023,
+        titles: ['Film'],
+      })
+    },
+    async searchPlan() {
+      throw new Error('not used')
+    },
+  },
+]
+
+function makeDeps(input: {
+  repo: ShareTransfersRepo
+  listShareFiles: ReturnType<typeof vi.fn>
+  published: ArchivedFile[]
+}) {
+  return {
+    shareTransfersRepo: input.repo,
+    storageGateways: {
+      '123pan': { digests: { algorithms: ['md5'] }, probe: async () => undefined },
+      quark: { listShareFiles: input.listShareFiles, probe: async () => undefined },
+    },
+    mediaKinds: { acquisition: kinds },
+    events: {
+      publish: vi.fn(async (event: { payload: ArchivedFile }) => {
+        input.published.push(event.payload)
+      }),
+    },
+  } as unknown as Deps
+}
+
+const input = {
+  requestId: 'request-1',
+  indexerId: null,
+  mediaKey: 'tmdb:movie:123',
+  release: RELEASE,
+  targetStorageId: 'target-1',
+  sourceStorageId: 'source-1',
+}
+
+describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(resolveStorageConfig).mockImplementation(async (_deps, _secret, storageId) =>
+      storageId === 'target-1' ? { record: TARGET, config: TARGET_CONFIG } : { record: SOURCE, config: SOURCE_CONFIG },
+    )
+  })
+
+  it('reuses the share by digest on the target and files it once', async () => {
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => [FILE])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+
+    const first = await instantTransferShare(deps, 'secret', input)
+    expect(first?.transferId).toBeTruthy()
+    expect(instantTransferFromDigest).toHaveBeenCalledWith(
+      deps,
+      'secret',
+      expect.objectContaining({ storageId: 'target-1', digest: FILE.digest, sizeBytes: FILE.sizeBytes }),
+    )
+    expect(published).toHaveLength(1)
+    expect(published[0]).toMatchObject({ storageId: 'target-1', mediaKey: 'tmdb:movie:123' })
+
+    const before = published.length
+    const second = await instantTransferShare(deps, 'secret', input)
+    expect(second?.transferId).toBe(first?.transferId)
+    expect(instantTransferFromDigest).toHaveBeenCalledTimes(1)
+    expect(published).toHaveLength(before)
+  })
+
+  it('returns nothing on a miss and records the attempt', async () => {
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => [FILE])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'miss' })
+
+    await expect(instantTransferShare(deps, 'secret', input)).resolves.toBeNull()
+    expect(published).toHaveLength(0)
+    expect(memory.records()[0]).toMatchObject({
+      status: 'failed',
+      error: 'The target drive does not hold this content.',
+    })
+  })
+
+  it('returns nothing when the source share reports no digest', async () => {
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => [{ ...FILE, digest: undefined }])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
+
+    await expect(instantTransferShare(deps, 'secret', input)).resolves.toBeNull()
+    expect(instantTransferFromDigest).not.toHaveBeenCalled()
+    expect(published).toHaveLength(0)
+  })
+
+  it('refuses when the target cannot reuse content by digest', async () => {
+    const memory = memoryRepo()
+    const deps = {
+      shareTransfersRepo: memory.repo,
+      storageGateways: {
+        '123pan': { probe: async () => undefined },
+        quark: { listShareFiles: vi.fn(), probe: async () => undefined },
+      },
+      mediaKinds: { acquisition: kinds },
+      events: { publish: vi.fn() },
+    } as unknown as Deps
+
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow('cannot reuse content by digest')
+  })
+
+  it('refuses when the source cannot read shares', async () => {
+    const memory = memoryRepo()
+    const deps = {
+      shareTransfersRepo: memory.repo,
+      storageGateways: {
+        '123pan': { digests: { algorithms: ['md5'] }, probe: async () => undefined },
+        quark: { probe: async () => undefined },
+      },
+      mediaKinds: { acquisition: kinds },
+      events: { publish: vi.fn() },
+    } as unknown as Deps
+
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow('cannot read shares')
+  })
+
+  it('records a failed share whose files cannot be listed', async () => {
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => {
+      throw new Error('share gone')
+    })
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
+
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow('The share could not be read.')
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'The share could not be read.' })
+    expect(published).toHaveLength(0)
+  })
+
+  it('resumes a failed attempt and files it once', async () => {
+    const memory = memoryRepo()
+    const now = Date.now()
+    await memory.repo.create({
+      id: 'transfer-seed',
+      requestId: input.requestId,
+      indexerId: null,
+      storageId: input.targetStorageId,
+      mediaKey: input.mediaKey,
+      category: null,
+      releaseId: input.release.id,
+      releaseTitle: input.release.title,
+      shareUrl: input.release.downloadUrl ?? '',
+      passcode: input.release.passcode ?? null,
+      status: 'failed',
+      error: 'previous miss',
+      progress: {},
+      filedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    const listShareFiles = vi.fn(async () => [FILE])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+
+    const result = await instantTransferShare(deps, 'secret', input)
+    expect(result?.transferId).toBe('transfer-seed')
+    expect(memory.records()[0]).toMatchObject({ status: 'completed', id: 'transfer-seed' })
+    expect(published).toHaveLength(1)
+  })
+
+  it('records a failed share whose files do not match the film', async () => {
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => [{ id: 'nfo', path: 'Film.2023.1080p.nfo', sizeBytes: 10 }])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
+
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow('No files in this share match')
+    expect(memory.records()[0]).toMatchObject({
+      status: 'failed',
+      error: 'No files in this share match the requested work.',
+    })
+    expect(published).toHaveLength(0)
+  })
+})

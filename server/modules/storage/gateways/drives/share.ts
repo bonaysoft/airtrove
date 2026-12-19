@@ -36,7 +36,13 @@ async function contents(share: DriveShare) {
           pending.push({ id: item.id, path: key, depth: depth + 1 })
         } else {
           if (sources.size >= 5000) throw new DriveError('invalid')
-          const file = { id: item.id, path: key, sizeBytes: item.sizeBytes, revision: item.revision }
+          const file = {
+            id: item.id,
+            path: key,
+            sizeBytes: item.sizeBytes,
+            revision: item.revision,
+            ...(item.digest && { digest: item.digest }),
+          }
           sources.set(key, { parentId: id, item, file })
         }
       }

@@ -165,6 +165,7 @@ function fixture(
       return {
         plan,
         transferable: [],
+        crossDisk: [],
         outcome: { choice, indexerId: choice ? 'airindex' : null, releases, answered: true, origins: new Map() },
       }
     })
@@ -312,6 +313,7 @@ describe('albums no indexer lists whole [spec: music/get/albums/album-song-by-so
     run.search.mockImplementationOnce(async (plan) => ({
       plan,
       transferable: [],
+      crossDisk: [],
       outcome: {
         choice: pickRelease(DEFAULT_FULFILMENT_RULES, plan.target, [file('Radiohead - Paranoid Android [FLAC]')]),
         indexerId: 'airindex',

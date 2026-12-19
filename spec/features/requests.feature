@@ -265,3 +265,10 @@ Feature: Requests
     Then a torrent or HTTP release fulfils it as before
     And on an instance whose storage cannot transfer a share, a request that finds only shares waits as it does when nothing acceptable was found
     And a share's extraction code never appears in a response or a log
+
+  @requests/cross-disk-instant @unit
+  Scenario: A share on another drive is reused by its digest before a download
+    Given a film request whose rules accept 4K and 1080p releases, on an instance whose target storage is a different provider than the shares
+    When a same-drive share fails to transfer and a 1080p share on another connected drive matches by digest
+    Then the 1080p share is reused on the target storage and filed into the library with no download dispatched, before a 4K torrent is downloaded
+    And a cross-drive share whose digest the target cannot reuse falls through to the next candidate before any download starts

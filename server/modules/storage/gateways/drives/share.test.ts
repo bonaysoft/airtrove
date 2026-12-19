@@ -50,7 +50,13 @@ it('[spec: cloud-drives/copy] verifies the remote id before renaming and never s
   const session = await open(config, input)
   expect(api.openShare).toHaveBeenCalledWith({ code: 'test', passcode: '1234' })
   const file = session.files[0]
-  expect(file).toEqual({ path: 'Collection/Film.mkv', id: video.id, revision: 'v1', sizeBytes: 99 })
+  expect(file).toEqual({
+    path: 'Collection/Film.mkv',
+    id: video.id,
+    revision: 'v1',
+    sizeBytes: 99,
+    digest: video.digest,
+  })
   const checkpoints: CopyProgress[] = []
   const remember = async (progress: CopyProgress) => {
     checkpoints.push(progress)

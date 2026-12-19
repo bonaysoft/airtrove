@@ -3,6 +3,7 @@ export { createGoogleDriveOAuth } from './gateways/google-drive-oauth'
 export { archivedFileError, respondWithArchivedFile } from './http/archived-files'
 export { credentialsSecret, storageRoutes } from './http/storages'
 export type {
+  ContentDigest,
   CookieCloudClient,
   CookieCloudErrorReason,
   CopyProgress,
@@ -21,6 +22,11 @@ export type {
 } from './ports'
 export { CookieCloudError, DriveProofRequired } from './ports'
 export { AliyunDriveAuthorizationError, refreshAliyunDriveSessions } from './usecases/aliyundrive-authorization'
+export {
+  type InstantTransferInput,
+  type InstantTransferOutcome,
+  instantTransferFromDigest,
+} from './usecases/instant-transfer'
 export { openRapidUploadChallenge, type RapidUploadChallenge, redeemRapidUploadTicket } from './usecases/rapid-upload'
 export { countedStorages, resolveStorageConfig } from './usecases/storages'
 export {

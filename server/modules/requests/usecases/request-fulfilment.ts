@@ -12,6 +12,7 @@ import {
   HTTP_RELEASE_REF_PREFIX,
   IndexerNotConfiguredError,
   IndexerSearchError,
+  instantTransferShare,
   pickTargetStorage,
   resolveTorrentLinkMagnet,
   ShareTransferError,
@@ -469,22 +470,46 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   )
   const candidates = (releases: IndexerSearchItem[]) =>
     refused.size === 0 ? releases : releases.filter((release) => !refused.has(rejectionIdentity(release)))
-  // [spec: requests/share-outranks-torrent]
-  type ShareSupport = { storage: Awaited<ReturnType<typeof pickTargetStorage>>; canTransferShares: boolean }
-  let shareSupport: Promise<ShareSupport> | null = null
-  const resolveShareSupport = (): Promise<ShareSupport> =>
-    (shareSupport ??= (async () => {
+  // [spec: requests/share-outranks-torrent] [spec: requests/cross-disk-instant]
+  type TransferSupport = {
+    storage: Awaited<ReturnType<typeof pickTargetStorage>>
+    canTransferShares: boolean
+    canInstant: boolean
+    sourceStorages: Map<string, string>
+  }
+  let transferSupport: Promise<TransferSupport> | null = null
+  const resolveTransferSupport = (): Promise<TransferSupport> =>
+    (transferSupport ??= (async () => {
       const resourceType = parseTmdbMediaKey(request.mediaKey)?.kind ?? null
       const storage = await pickTargetStorage(deps, env, resourceType)
       const gateway = storage ? deps.storageGateways?.[storage.kind] : undefined
-      return { storage, canTransferShares: Boolean(gateway?.listShareFiles && gateway?.transferShare) }
+      const sourceStorages = new Map<string, string>()
+      if (storage) {
+        for (const record of (await deps.storagesRepo?.listEnabled()) ?? []) {
+          if (record.kind === storage.kind) continue
+          if (deps.storageGateways?.[record.kind]?.listShareFiles) sourceStorages.set(record.kind, record.id)
+        }
+      }
+      return {
+        storage,
+        canTransferShares: Boolean(gateway?.listShareFiles && gateway?.transferShare),
+        canInstant: Boolean(gateway?.digests),
+        sourceStorages,
+      }
     })())
-  const transferable = (release: IndexerSearchItem, support: ShareSupport | null) =>
+  const sameDiskShare = (release: IndexerSearchItem, support: TransferSupport | null) =>
     isShareRelease(release) &&
     support !== null &&
     support.storage !== null &&
     support.canTransferShares &&
     release.provider === support.storage.kind
+  const crossDiskShare = (release: IndexerSearchItem, support: TransferSupport | null) =>
+    isShareRelease(release) &&
+    support !== null &&
+    support.storage !== null &&
+    support.canInstant &&
+    release.provider !== undefined &&
+    support.sourceStorages.has(release.provider)
   const torrentSearch = async (plan: SearchPlan, narrowed: FulfilmentRules): Promise<Found> => {
     const resolved = new Map<string, Awaited<ReturnType<typeof resolveTorrentLinkMagnet>>>()
     const torrent = await searchIndexersInPriority(
@@ -524,39 +549,50 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       },
       (choice) => choice.release,
     )
-    return { plan, transferable: [], outcome: torrent }
+    return { plan, transferable: [], crossDisk: [], outcome: torrent }
   }
   const search = async (plan: SearchPlan, narrowed: FulfilmentRules = rules): Promise<Found> => {
-    // [spec: requests/share-outranks-torrent]
-    const support = plan.target.kind === 'movie' ? await resolveShareSupport() : null
-    const share = support?.canTransferShares
-      ? await searchIndexersInPriority(
-          deps,
-          plan.mediaKind,
-          plan.inputs.map((input) => ({ ...input, protocol: 'cloudshare' })),
-          () => null,
-          undefined,
-        ).catch(() => null)
-      : null
+    // [spec: requests/share-outranks-torrent] [spec: requests/cross-disk-instant]
+    const support = plan.target.kind === 'movie' ? await resolveTransferSupport() : null
+    const share =
+      support && (support.canTransferShares || support.canInstant)
+        ? await searchIndexersInPriority(
+            deps,
+            plan.mediaKind,
+            plan.inputs.map((input) => ({ ...input, protocol: 'cloudshare' })),
+            () => null,
+            undefined,
+          ).catch(() => null)
+        : null
     const shareReleases = share?.releases ?? []
     const shareOrigins = share?.origins ?? new Map<IndexerSearchItem, string>()
-    const transferablePicks = rankReleases(
-      narrowed,
-      plan.target,
-      candidates(shareReleases).filter((release) => transferable(release, support)),
-      {
-        downloadable: () => true,
-      },
-    ).map((pick) => ({ ...pick, transfer: true as const }))
-    if (transferablePicks.length === 0) return torrentSearch(plan, narrowed)
+    const transferablePicks = support?.canTransferShares
+      ? rankReleases(
+          narrowed,
+          plan.target,
+          candidates(shareReleases).filter((release) => sameDiskShare(release, support)),
+          { downloadable: () => true },
+        ).map((pick) => ({ ...pick, transfer: true as const }))
+      : []
+    const crossDiskPicks = support?.canInstant
+      ? rankReleases(
+          narrowed,
+          plan.target,
+          candidates(shareReleases).filter((release) => crossDiskShare(release, support)),
+          { downloadable: () => true },
+        ).map((pick) => ({ ...pick, transfer: true as const }))
+      : []
+    if (transferablePicks.length === 0 && crossDiskPicks.length === 0) return torrentSearch(plan, narrowed)
+    const firstPick = transferablePicks[0] ?? crossDiskPicks[0]
     // [spec: requests/share-falls-back]
     return {
       plan,
       transferable: transferablePicks,
+      crossDisk: crossDiskPicks,
       normal: () => torrentSearch(plan, narrowed),
       outcome: {
         choice: null,
-        indexerId: shareOrigins.get(transferablePicks[0].release) ?? null,
+        indexerId: firstPick ? (shareOrigins.get(firstPick.release) ?? null) : null,
         releases: candidates(shareReleases),
         answered: share?.answered ?? false,
         origins: shareOrigins,
@@ -568,11 +604,13 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     env,
     search,
     async find(plans) {
+      const picked = (candidate: Found) =>
+        candidate.outcome.choice || candidate.transferable.length > 0 || candidate.crossDisk.length > 0
       let found: Found | null = null
       for (const plan of plans) {
         const next = await search(plan)
-        if (!found || next.outcome.choice || next.transferable.length > 0 || !next.outcome.answered) found = next
-        if (next.outcome.choice || next.transferable.length > 0 || !next.outcome.answered) break
+        if (!found || picked(next) || !next.outcome.answered) found = next
+        if (picked(next) || !next.outcome.answered) break
       }
       if (!found) throw new ResourceNotFoundError('Nothing to search for.')
       return found
@@ -597,7 +635,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     async transfer(found) {
       const { choice } = found.outcome
       if (!choice || !isShareRelease(choice.release)) throw new ResourceConflictError('No share was found.')
-      const { storage } = await resolveShareSupport()
+      const { storage } = await resolveTransferSupport()
       if (!storage) throw new ResourceConflictError('An enabled storage is required to transfer a share.')
       view.forget()
       return transferShareRelease(deps, env.connectorCredentialsSecret, {
@@ -606,6 +644,26 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
         mediaKey: request.mediaKey,
         release: choice.release,
         targetStorageId: storage.id,
+      })
+    },
+    // [spec: requests/cross-disk-instant]
+    async instantTransfer(found) {
+      const { choice } = found.outcome
+      if (!choice || !isShareRelease(choice.release)) throw new ResourceConflictError('No share was found.')
+      const support = await resolveTransferSupport()
+      const provider = choice.release.provider
+      const sourceStorageId = provider ? support.sourceStorages.get(provider) : undefined
+      if (!support.storage || !sourceStorageId) {
+        throw new ResourceConflictError('An enabled storage of the share provider is required to read it.')
+      }
+      view.forget()
+      return instantTransferShare(deps, env.connectorCredentialsSecret, {
+        requestId: request.id,
+        indexerId: found.outcome.indexerId,
+        mediaKey: request.mediaKey,
+        release: choice.release,
+        targetStorageId: support.storage.id,
+        sourceStorageId,
       })
     },
     async take(found) {
@@ -626,9 +684,27 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
           await run.completeIfHeld()
           return { kind: 'started', downloadIds: [], transferIds: [transferred.transferId] }
         }
-        // [spec: requests/share-falls-back]
-        if (found.normal) found = await found.normal()
       }
+      // [spec: requests/cross-disk-instant]
+      if (found.crossDisk.length > 0) {
+        for (const pick of found.crossDisk) {
+          const transferred = await run
+            .instantTransfer({
+              ...found,
+              outcome: { ...found.outcome, choice: pick, indexerId: found.outcome.origins.get(pick.release) ?? null },
+            })
+            .catch((error: unknown) => {
+              if (error instanceof ShareTransferError || error instanceof ShareTransferUnavailableError) return null
+              throw error
+            })
+          if (!transferred) continue
+          await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
+          await run.completeIfHeld()
+          return { kind: 'started', downloadIds: [], transferIds: [transferred.transferId] }
+        }
+      }
+      // [spec: requests/share-falls-back]
+      if (found.normal) found = await found.normal()
       const { outcome, plan } = found
       if (!outcome.choice) {
         const message: FulfilmentMessage = !outcome.answered

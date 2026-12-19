@@ -316,11 +316,17 @@ export interface PresignUploadPartInput {
   expiresInSeconds: number
 }
 
+export interface ContentDigest {
+  algorithm: 'md5' | 'sha1' | 'sha256' | 'gcid'
+  value: string
+}
+
 export interface ShareFile {
   id: string
   path: string
   sizeBytes: number
   revision?: string
+  digest?: ContentDigest
 }
 
 export type CopyProgress = { phase: 'saving' } | { phase: 'saved' | 'verified'; id: string }

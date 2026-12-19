@@ -34,6 +34,8 @@ export interface Found {
   outcome: FulfilmentSearchOutcome<ReleasePick & { resolvedMagnet?: string; transfer?: boolean }>
   /** [spec: requests/share-outranks-torrent] */
   transferable: Array<ReleasePick & { transfer: true }>
+  /** [spec: requests/cross-disk-instant] */
+  crossDisk: Array<ReleasePick & { transfer: true }>
   /** [spec: requests/share-falls-back] */
   normal?: () => Promise<Found>
 }
@@ -57,6 +59,7 @@ export interface FulfilmentRun extends RequestView {
   find(plans: readonly SearchPlan[]): Promise<Found>
   start(found: Found, attempt: string): Promise<DownloadRecord>
   transfer(found: Found): Promise<{ transferId: string }>
+  instantTransfer(found: Found): Promise<{ transferId: string } | null>
   take(found: Found): Promise<FulfilmentOutcome>
   settle(
     outcome: { kind: 'waiting' | 'failed'; message: FulfilmentMessage },

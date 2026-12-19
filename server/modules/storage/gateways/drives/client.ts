@@ -1,8 +1,6 @@
 import { ResourceUpstreamError } from '@server/kernel/errors'
 import { DRIVE_REAUTHORIZATION_MESSAGE } from '@shared/types/storage'
-import type { StorageSession, StoredFileRequest } from '../../ports'
-
-export type ContentDigest = { algorithm: 'md5' | 'sha1' | 'sha256' | 'gcid'; value: string }
+import type { ContentDigest, StorageSession, StoredFileRequest } from '../../ports'
 
 export interface DriveEntry {
   id: string
