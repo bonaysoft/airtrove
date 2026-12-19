@@ -70,6 +70,54 @@ describe('Torznab indexers [spec: indexing/torznab]', () => {
     expect(torrent?.indexer).toBe('')
   })
 
+  it('reads a cloudshare item with its provider and extraction code', () => {
+    const [share] = parseTorznabFeed(`<rss><channel>
+      <item>
+        <title>Film.2023.1080p.WEB-DL</title>
+        <guid>airindex-share-1</guid>
+        <enclosure url="https://pan.quark.cn/s/abc" type="application/x-directory" />
+        <torznab:attr name="protocol" value="cloudshare" />
+        <torznab:attr name="provider" value="quark" />
+        <torznab:attr name="passcode" value="abcd" />
+      </item>
+    </channel></rss>`)
+    expect(share).toMatchObject({
+      id: 'airindex-share-1',
+      protocol: 'cloudshare',
+      provider: 'quark',
+      passcode: 'abcd',
+      downloadUrl: 'https://pan.quark.cn/s/abc',
+      magnetUrl: null,
+    })
+  })
+
+  it('sends the protocol parameter when a search asks for one', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response('<rss><channel></channel></rss>', { status: 200 }))
+    vi.stubGlobal('fetch', fetch)
+    await searchTorznab('http://127.0.0.1:9117/api/', 'secret', { query: 'Film 2023', protocol: 'cloudshare' })
+    const url = new URL(String(fetch.mock.calls[0]?.[0]))
+    expect(url.searchParams.get('protocol')).toBe('cloudshare')
+  })
+
+  it('reads the protocols a routing-aware indexer declares', async () => {
+    const config = { endpoint: 'https://indexer.test/', credentials: { apiKey: 'k' }, options: {} }
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          '<caps><server title="AirIndex"/><routing version="1" kinds="movie,tv" protocols="torrent,cloudshare" direct="yes"/></caps>',
+        ),
+      )
+    vi.stubGlobal('fetch', fetch)
+    const caps = await torznabIndexerGateway.capabilities!(config, true)
+    expect(caps).toMatchObject({
+      enabled: true,
+      kinds: ['movie', 'tv'],
+      protocols: ['torrent', 'cloudshare'],
+      direct: true,
+    })
+  })
+
   it('reads each item as a release, keeping the API key out of links', () => {
     const [first, second] = parseTorznabFeed(feed)
     expect(first).toMatchObject({

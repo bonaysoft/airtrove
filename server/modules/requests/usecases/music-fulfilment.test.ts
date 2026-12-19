@@ -162,7 +162,11 @@ function fixture(
   const run = (mediaKey: string, now: number, overrides?: Partial<RequestRecord>) => {
     const search = vi.fn(async (plan: Found['plan']): Promise<Found> => {
       const choice = pickRelease(DEFAULT_FULFILMENT_RULES, plan.target, releases)
-      return { plan, outcome: { choice, indexerId: choice ? 'airindex' : null, releases, answered: true } }
+      return {
+        plan,
+        transferable: [],
+        outcome: { choice, indexerId: choice ? 'airindex' : null, releases, answered: true, origins: new Map() },
+      }
     })
     const start = vi.fn(async (_found: Found, attempt: string) => ({ id: `download-${attempt}` }) as DownloadRecord)
     const take = vi.fn(async (found: Found) =>
@@ -307,11 +311,13 @@ describe('albums no indexer lists whole [spec: music/get/albums/album-song-by-so
     const run = f.run(ALBUM, 0)
     run.search.mockImplementationOnce(async (plan) => ({
       plan,
+      transferable: [],
       outcome: {
         choice: pickRelease(DEFAULT_FULFILMENT_RULES, plan.target, [file('Radiohead - Paranoid Android [FLAC]')]),
         indexerId: 'airindex',
         releases: [],
         answered: true,
+        origins: new Map(),
       },
     }))
     run.search.mockRejectedValueOnce(new IndexerSearchError('down'))

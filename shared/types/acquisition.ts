@@ -59,6 +59,10 @@ export interface IndexerSearchItem {
   magnetUrl: string | null
   infoUrl: string | null
   infoHash: string | null
+  /** [spec: requests/share-same-rules] */
+  provider?: string
+  /** [spec: requests/share-falls-back] */
+  passcode?: string
   categories: string[]
   categoryIds: number[]
   indexerFlags: string[]
@@ -120,6 +124,9 @@ export type IndexerKind = (typeof INDEXER_KINDS)[number]
 export const INDEXER_CHECK_KINDS = ['probe', 'search'] as const
 export type IndexerCheckKind = (typeof INDEXER_CHECK_KINDS)[number]
 export const DEFAULT_KNABEN_ENDPOINT = 'https://api.knaben.org/v1'
+
+export const SHARE_TRANSFER_STATUSES = ['transferring', 'completed', 'failed'] as const
+export type ShareTransferStatus = (typeof SHARE_TRANSFER_STATUSES)[number]
 
 export const INDEXER_MEDIA_KINDS = ['video', 'music', 'book'] as const
 export type IndexerMediaKind = (typeof INDEXER_MEDIA_KINDS)[number]

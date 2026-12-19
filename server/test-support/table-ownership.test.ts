@@ -53,6 +53,7 @@ const OWNERS: Record<string, string> = {
   downloader_join_codes: 'acquisition',
   downloads: 'acquisition',
   download_uploads: 'acquisition',
+  request_share_transfers: 'acquisition',
   hosted_download_usages: 'acquisition',
   requests: 'requests',
   subscriptions: 'subscriptions',

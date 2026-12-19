@@ -1,0 +1,170 @@
+import type { ArchivedFile } from '@server/kernel/domain/media-file'
+import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
+import { ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors'
+import { requireStorageGateway, resolveStorageConfig, type ShareFile } from '@server/modules/storage'
+import { isShareRelease } from '@shared/fulfilment-rules'
+import type { IndexerSearchItem } from '@shared/types/acquisition'
+import type { ArchivePlacement, DownloadedFile } from './archive'
+import { normalizePath, planArchive } from './archive'
+import type { Deps } from './deps'
+import { downloadArchivedOf } from './download-events'
+import { archiveSubject } from './kinds'
+
+/** [spec: requests/share-falls-back] */
+export class ShareTransferError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'ShareTransferError'
+  }
+}
+
+export class ShareTransferUnavailableError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ShareTransferUnavailableError'
+  }
+}
+
+export interface ShareTransferInput {
+  requestId: string
+  indexerId: string | null
+  mediaKey: string
+  release: IndexerSearchItem
+  targetStorageId: string
+}
+
+export async function transferShareRelease(
+  deps: Deps,
+  credentialsSecret: string,
+  input: ShareTransferInput,
+): Promise<{ transferId: string }> {
+  const repo = requireShareTransfersRepo(deps)
+  const { config } = await resolveStorageConfig(deps, credentialsSecret, input.targetStorageId)
+  const gateway = requireStorageGateway(deps, config.kind)
+  if (!gateway.listShareFiles || !gateway.transferShare) {
+    throw new ShareTransferUnavailableError(`A ${config.kind} storage cannot transfer shares.`)
+  }
+  const release = input.release
+  const shareUrl = release.downloadUrl
+  if (!isShareRelease(release) || !shareUrl) throw new ShareTransferError('The release is not a share.')
+  const passcode = release.passcode ?? null
+
+  let record = await repo.findForRelease(input.requestId, release.id, input.targetStorageId)
+  if (record?.status === 'completed') return { transferId: record.id }
+  if (!record) {
+    const now = Date.now()
+    record = {
+      id: generateUuidV7(now),
+      requestId: input.requestId,
+      indexerId: input.indexerId,
+      storageId: input.targetStorageId,
+      mediaKey: input.mediaKey,
+      category: null,
+      releaseId: release.id,
+      releaseTitle: release.title,
+      shareUrl,
+      passcode,
+      status: 'transferring',
+      error: null,
+      progress: {},
+      filedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    }
+    if (!(await repo.create(record))) {
+      record = await repo.findForRelease(input.requestId, release.id, input.targetStorageId)
+      if (!record) throw new ShareTransferError('The transfer could not be recorded.')
+    }
+  }
+  if (record.status === 'failed') {
+    const resumed = await repo.resume(record.id, record.updatedAt)
+    if (resumed) record = resumed
+  }
+
+  const files: ShareFile[] = await gateway.listShareFiles(config, { url: shareUrl, ...(passcode ? { passcode } : {}) })
+  const work = await archiveSubject(
+    deps.mediaKinds.acquisition,
+    deps,
+    { id: record.id, resourceKey: input.mediaKey, spec: { title: release.title } },
+    config.options.directories,
+  )
+  const downloaded: DownloadedFile[] = files.map((file, fileIdx) => ({
+    path: file.path,
+    sizeBytes: file.sizeBytes,
+    fileIdx,
+  }))
+  const { placements } = planArchive(downloaded, work, config.options.directories)
+  if (placements.length === 0) {
+    await repo.fail(record.id, 'No files in this share match the requested work.', record.updatedAt)
+    throw new ShareTransferError('No files in this share match the requested work.')
+  }
+
+  const prefix = config.prefix?.replace(/^\/+|\/+$/gu, '')
+  const byPath = new Map(files.map((file) => [normalizePath(file.path) ?? file.path, file]))
+  let progress = { ...record.progress }
+  let updatedAt = record.updatedAt
+  for (const placement of placements) {
+    const source = byPath.get(placement.sourcePath)
+    if (!source) {
+      await repo.fail(record.id, 'The share no longer lists a file it was to transfer.', updatedAt)
+      throw new ShareTransferError('The share no longer lists a file it was to transfer.')
+    }
+    const targetKey = [prefix, placement.path].filter(Boolean).join('/')
+    await gateway.transferShare(config, {
+      url: shareUrl,
+      ...(passcode ? { passcode } : {}),
+      source,
+      targetKey,
+      previous: progress[targetKey],
+      checkpoint: async (next) => {
+        progress = { ...progress, [targetKey]: next }
+        const saved = await repo.saveProgress(record.id, progress, updatedAt)
+        if (!saved) throw new StaleWriteError()
+        updatedAt = saved.updatedAt
+      },
+    })
+  }
+
+  if (!record.filedAt) {
+    for (const placement of placements) {
+      const targetKey = [prefix, placement.path].filter(Boolean).join('/')
+      await deps.events.publish(
+        downloadArchivedOf(
+          archivedFile(record.id, input.mediaKey, release.title, input.targetStorageId, placement, targetKey),
+        ),
+      )
+    }
+    const completed = await repo.complete(record.id, Date.now(), updatedAt)
+    if (!completed) throw new StaleWriteError()
+  }
+
+  return { transferId: record.id }
+}
+
+function archivedFile(
+  transferId: string,
+  mediaKey: string,
+  releaseTitle: string,
+  storageId: string,
+  placement: ArchivePlacement,
+  objectKey: string,
+): ArchivedFile {
+  return {
+    downloadId: transferId,
+    mediaKey,
+    releaseTitle,
+    infoHash: null,
+    storageId,
+    objectKey,
+    fileName: placement.fileName,
+    contentType: placement.contentType,
+    sizeBytes: placement.sizeBytes,
+    fileIdx: placement.fileIdx,
+    category: null,
+  }
+}
+
+function requireShareTransfersRepo(deps: Deps): NonNullable<Deps['shareTransfersRepo']> {
+  if (!deps.shareTransfersRepo) throw new ResourceUnavailableError('Share transfers are not configured.')
+  return deps.shareTransfersRepo
+}

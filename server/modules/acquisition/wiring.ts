@@ -12,6 +12,7 @@ import { createHostedUsageRepo } from './repos/hosted-usage'
 import { createIndexerChecksRepo } from './repos/indexer-checks'
 import { createIndexersRepo } from './repos/indexers'
 import { createReleaseSearchesRepo } from './repos/release-searches'
+import { createShareTransfersRepo } from './repos/share-transfers'
 import { withLiveDownloaders, withLiveDownloads } from './usecases/live-events'
 
 export { createDownloaderHubGateway } from './gateways/downloader-hub'
@@ -20,6 +21,7 @@ export { createDownloadersRepo } from './repos/downloaders'
 export { createDownloadsRepo } from './repos/downloads'
 export { createIndexersRepo } from './repos/indexers'
 export { createReleaseSearchesRepo } from './repos/release-searches'
+export { createShareTransfersRepo } from './repos/share-transfers'
 
 export function createAcquisition(
   db: ReturnType<typeof createDb>,
@@ -39,6 +41,7 @@ export function createAcquisition(
     indexerChecksRepo: createIndexerChecksRepo(db),
     indexerGateways,
     releaseSearchesRepo: createReleaseSearchesRepo(db),
+    shareTransfersRepo: createShareTransfersRepo(db),
   }
 }
 export { downloadSourceContentGateway } from './gateways/download-source-content'

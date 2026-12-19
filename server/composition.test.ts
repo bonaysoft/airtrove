@@ -137,6 +137,7 @@ describe('event subscribers (ADR 0025)', () => {
       `${backgroundTaskFailed.name} → notifications.tell-background-task-failed`,
       `${downloadArchived.name} → library.file-downloaded-file`,
       `${fileFiled.name} → requests.complete-request-of-filed-file`,
+      `${fileFiled.name} → requests.complete-request-of-transferred-file`,
       `${fileRemoved.name} → requests.reopen-request-of-removed-file`,
       `${downloadCompleted.name} → requests.settle-request`,
       `${downloadFailed.name} → requests.notify-download-failed`,

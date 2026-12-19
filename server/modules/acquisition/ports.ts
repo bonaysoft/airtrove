@@ -1,6 +1,7 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import type { FailureStreaks } from '@server/kernel/health'
 import type { HostedUsageRecord } from '@server/modules/platform'
+import type { CopyProgress } from '@server/modules/storage'
 import type { DownloadStatus } from '@shared/downloads'
 import type {
   CreateDownloadInput,
@@ -15,6 +16,7 @@ import type {
   IndexerSearchItem,
   LeftOutFile,
   NodePublicKey,
+  ShareTransferStatus,
 } from '@shared/types/acquisition'
 import type { RequestKind } from '@shared/types/common'
 import type { MusicExternalId } from '@shared/types/metadata'
@@ -148,6 +150,8 @@ export interface IndexerSearchInput {
   imdbId?: string
   tmdbId?: number
   tvdbId?: number
+  /** [spec: requests/share-outranks-torrent] */
+  protocol?: string
 }
 
 export type ResolvedDownloadSource = Pick<CreateDownloadInput, 'uri' | 'sourceType'>
@@ -155,6 +159,8 @@ export type ResolvedDownloadSource = Pick<CreateDownloadInput, 'uri' | 'sourceTy
 export interface SearchCapabilities {
   enabled: boolean
   kinds?: string[]
+  /** [spec: requests/share-outranks-torrent] */
+  protocols?: string[]
   direct?: boolean
 }
 export interface IndexerGateway {
@@ -184,6 +190,40 @@ export interface FulfilmentSearchOutcome<T> {
   indexerId: string | null
   releases: IndexerSearchItem[]
   answered: boolean
+  origins: Map<IndexerSearchItem, string>
+}
+
+export interface ShareTransferRecord {
+  id: string
+  requestId: string
+  indexerId: string | null
+  storageId: string
+  mediaKey: string
+  category: string | null
+  releaseId: string
+  releaseTitle: string
+  shareUrl: string
+  passcode: string | null
+  status: ShareTransferStatus
+  error: string | null
+  progress: Record<string, CopyProgress>
+  filedAt: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ShareTransfersRepo {
+  create(record: ShareTransferRecord): Promise<boolean>
+  findById(id: string): Promise<ShareTransferRecord | null>
+  findForRelease(requestId: string, releaseId: string, storageId: string): Promise<ShareTransferRecord | null>
+  resume(id: string, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
+  saveProgress(
+    id: string,
+    progress: Record<string, CopyProgress>,
+    expectedUpdatedAt: number,
+  ): Promise<ShareTransferRecord | null>
+  complete(id: string, filedAt: number, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
+  fail(id: string, error: string, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
 }
 
 export class IndexerNotConfiguredError extends Error {
@@ -476,6 +516,7 @@ export interface Acquisition {
   indexerChecksRepo?: IndexerChecksRepo
   indexerGateways: Record<IndexerKind, IndexerGateway>
   releaseSearchesRepo: ReleaseSearchesRepo
+  shareTransfersRepo?: ShareTransfersRepo
 }
 
 export interface DownloadSourceFile {

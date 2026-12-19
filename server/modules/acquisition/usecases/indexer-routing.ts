@@ -57,11 +57,9 @@ export async function withSearchGroups<T>(
     const groups = await searchGroups(deps, media, input, leases)
     return await run(groups, async (row) => leases.delete(row) || admit(deps, row, Date.now()))
   } finally {
-    await Promise.all(
-      Array.from(leases, async ([row, previous]) => {
-        if (await deps.indexersRepo.claimRetry(row, previous)) row.recovery!.retryAt = previous
-      }),
-    )
+    for (const [row, previous] of leases) {
+      if (await deps.indexersRepo.claimRetry(row, previous)) row.recovery!.retryAt = previous
+    }
   }
 }
 
@@ -101,6 +99,8 @@ async function searchGroups(
       if (input.intent?.kind === 'album' && caps?.kinds?.includes('song')) songOnly = true
       continue
     }
+    // [spec: requests/share-outranks-torrent]
+    if (input.protocol && !caps?.protocols?.includes(input.protocol)) continue
     const group = groups.get(rank) ?? []
     group.push({ row, caps })
     groups.set(rank, group)
@@ -108,7 +108,8 @@ async function searchGroups(
   if (!groups.size) {
     const unavailable = targets.find((target) => target?.unavailable)
     if (unavailable) throw new IndexerSearchError('Indexers unavailable or cooling down', { cause: unavailable.error })
-    if (!songOnly) throw new IndexerNotConfiguredError()
+    // ! A protocol search over no indexers is an empty answer, not a failure.
+    if (!songOnly && !input.protocol) throw new IndexerNotConfiguredError()
   }
   return [...groups].sort(([a], [b]) => a - b).map(([, group]) => group)
 }

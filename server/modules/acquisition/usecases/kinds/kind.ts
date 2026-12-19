@@ -4,7 +4,7 @@ import type { IndexerMediaKind } from '@shared/types/acquisition'
 import type { BookFormat } from '@shared/types/library'
 import type { MediaSearchItem } from '@shared/types/metadata'
 import type { StorageDirectories } from '@shared/types/storage'
-import type { DownloadRecord, IndexerSearchInput } from '../../ports'
+import type { IndexerSearchInput } from '../../ports'
 import type { ArchiveWork } from '../archive'
 
 export type AcquisitionKindDeps = LibraryKindDeps & { itemCards: ItemCardsRepo }
@@ -28,11 +28,17 @@ export interface SearchWanted {
   bookFormat: BookFormat
 }
 
+export interface ArchiveSubjectInput {
+  id: string
+  resourceKey: string
+  spec: { title?: string; category?: string; songKey?: string }
+}
+
 export interface AcquisitionKind {
   readonly id: 'video' | 'music' | 'book'
   archiveSubject(
     deps: AcquisitionKindDeps,
-    download: DownloadRecord,
+    subject: ArchiveSubjectInput,
     directories?: StorageDirectories | null,
   ): Promise<ArchiveWork | null>
   searchPlan(

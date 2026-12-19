@@ -298,7 +298,7 @@ export async function searchIndexersInPriority<T>(
           const choice = found.length ? await choose(found) : null
           if (choice !== null) {
             const winner = selected ? selected(choice) : found[0]
-            return { choice, indexerId: origins.get(winner) ?? null, releases, answered }
+            return { choice, indexerId: origins.get(winner) ?? null, releases, answered, origins }
           }
         }
       }
@@ -308,7 +308,7 @@ export async function searchIndexersInPriority<T>(
         cause: lastError,
       })
     }
-    return { choice: null, indexerId: null, releases, answered }
+    return { choice: null, indexerId: null, releases, answered, origins }
   })
 }
 

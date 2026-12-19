@@ -5,6 +5,8 @@ import {
   ebookFormat,
   type FulfilmentRules,
   isBrowserPlayable,
+  isShareRelease,
+  isTorrentRelease,
   isUpgrade,
   judgeRelease,
   musicFormat,
@@ -551,5 +553,94 @@ describe('stored rules', () => {
       automation: { retryEvery: '3d', upgrade: true, upgradeCeiling: { video: '2160p' } },
       video: { tiers: DEFAULT_FULFILMENT_RULES.video.tiers },
     })
+  })
+})
+
+describe('shares [spec: requests/share-same-rules]', () => {
+  const share = (title: string, overrides: Partial<IndexerSearchItem> = {}) =>
+    release(title, {
+      protocol: 'cloudshare',
+      provider: 'quark',
+      downloadUrl: 'https://pan.quark.cn/s/abc',
+      seeders: 0,
+      infoHash: null,
+      magnetUrl: null,
+      ...overrides,
+    })
+
+  it('treats a cloudshare release as a share, not a torrent or file', () => {
+    expect(isShareRelease(share('Film.2023.1080p'))).toBe(true)
+    expect(isTorrentRelease(share('Film.2023.1080p'))).toBe(false)
+    expect(isShareRelease(release('Film.2023.1080p'))).toBe(false)
+    expect(isTorrentRelease(release('Film.2023.1080p'))).toBe(true)
+  })
+
+  it('accepts a share without seeders, which only constrain torrents', () => {
+    expect(judgeRelease(rules(), film, share('Film.2023.1080p.WEB-DL.H.264'), {})).toMatchObject({
+      accepted: true,
+      grade: '1080p',
+    })
+    expect(judgeRelease(rules(), film, release('Film.2023.1080p.WEB-DL.H.264', { seeders: 0 }), {})).toMatchObject({
+      accepted: false,
+      reason: 'too-few-seeders',
+    })
+  })
+
+  it('holds a share to the release rules of its title and tier', () => {
+    const wanted = { kind: 'movie' as const, subject: { titles: ['Film'], year: '2023', imdbId: null, tmdbId: null } }
+    expect(judgeRelease(rules(), wanted, share('Other.2023.1080p.WEB-DL.H.264'), {})).toMatchObject({
+      accepted: false,
+      reason: 'wrong-title',
+    })
+    expect(judgeRelease(rules(), wanted, share('Film.2023.720p.WEB-DL.H.264', { size: 20 * GB }), {})).toMatchObject({
+      accepted: false,
+      reason: 'too-large',
+    })
+  })
+})
+
+describe('same-disk transfer [spec: requests/share-outranks-torrent]', () => {
+  const share = (title: string) =>
+    release(title, {
+      protocol: 'cloudshare',
+      provider: 'quark',
+      downloadUrl: 'https://pan.quark.cn/s/abc',
+      seeders: 0,
+      infoHash: null,
+      magnetUrl: null,
+    })
+  const preferred = (candidate: IndexerSearchItem) => isShareRelease(candidate) && candidate.provider === 'quark'
+
+  it('ranks a same-disk share ahead of a higher-tier torrent', () => {
+    const uhd = release('Film.2023.2160p.WEB-DL.DV.HDR.H.265', { seeders: 50 })
+    const hd = share('Film.2023.1080p.WEB-DL.H.264')
+    const ranked = rankReleases(rules(), film, [uhd, hd], { downloadable: () => true, preferredTransfer: preferred })
+    expect(ranked.map((pick) => pick.release)).toEqual([hd, uhd])
+  })
+
+  it('keeps the tier order among transfer shares', () => {
+    const hd = share('Film.2023.1080p.WEB-DL.H.264')
+    const sd = share('Film.2023.720p.WEB-DL.H.264')
+    const ranked = rankReleases(rules(), film, [sd, hd], { downloadable: () => true, preferredTransfer: () => true })
+    expect(ranked.map((pick) => pick.release)).toEqual([hd, sd])
+  })
+})
+
+describe('share fallback [spec: requests/share-falls-back]', () => {
+  it('passes over a share on another storage so a torrent fulfils the request', () => {
+    const otherDrive = release('Film.2023.1080p.WEB-DL.H.264', {
+      protocol: 'cloudshare',
+      provider: '115',
+      downloadUrl: 'https://115.com/s/xyz',
+      seeders: 0,
+      infoHash: null,
+      magnetUrl: null,
+    })
+    const torrent = release('Film.2023.1080p.WEB-DL.H.264', { seeders: 900 })
+    const ranked = rankReleases(rules(), film, [otherDrive, torrent], {
+      downloadable: () => true,
+      preferredTransfer: (candidate) => isShareRelease(candidate) && candidate.provider === 'quark',
+    })
+    expect(ranked[0]?.release).toBe(torrent)
   })
 })

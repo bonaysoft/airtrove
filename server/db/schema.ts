@@ -11,6 +11,7 @@ import {
   DOWNLOADER_KINDS,
   INDEXER_CHECK_KINDS,
   INDEXER_KINDS,
+  SHARE_TRANSFER_STATUSES,
 } from '@shared/types/acquisition'
 import { HEALTH_STATUSES } from '@shared/types/common'
 import { APP_PASSWORD_KINDS } from '@shared/types/identity'
@@ -1210,3 +1211,37 @@ export const subscriptionItems = sqliteTable(
     index('subscription_items_item_idx').on(table.itemId),
   ],
 )
+
+export const shareTransfers = sqliteTable(
+  'request_share_transfers',
+  {
+    id: text('id').primaryKey(),
+    requestId: text('request_id')
+      .notNull()
+      .references((): AnySQLiteColumn => requests.id, { onDelete: 'cascade' }),
+    indexerId: text('indexer_id').references((): AnySQLiteColumn => indexers.id, { onDelete: 'set null' }),
+    storageId: text('storage_id')
+      .notNull()
+      .references(() => storages.id, { onDelete: 'restrict' }),
+    mediaKey: text('media_key').notNull(),
+    category: text('category'),
+    releaseId: text('release_id').notNull(),
+    releaseTitle: text('release_title').notNull(),
+    shareUrl: text('share_url').notNull(),
+    passcode: text('passcode'),
+    status: text('status', { enum: SHARE_TRANSFER_STATUSES }).notNull(),
+    error: text('error'),
+    progressJson: text('progress_json').notNull().default('{}'),
+    filedAt: integer('filed_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [
+    check('request_share_transfers_status_check', oneOf(table.status, SHARE_TRANSFER_STATUSES)),
+    index('request_share_transfers_request_created_live_idx')
+      .on(table.requestId, table.createdAt)
+      .where(sql`${table.deletedAt} IS NULL`),
+  ],
+)
+export type ShareTransferRow = typeof shareTransfers.$inferSelect

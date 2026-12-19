@@ -11,14 +11,14 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
   return {
     id: 'book',
 
-    async archiveSubject(deps, download) {
-      if (!library.owns({ mediaKey: download.resourceKey })) return null
-      const format = downloadBookFormat(download.spec.category)
-      const book = await library.read(deps, download.resourceKey).catch(() => null)
+    async archiveSubject(deps, subject) {
+      if (!library.owns({ mediaKey: subject.resourceKey })) return null
+      const format = downloadBookFormat(subject.spec.category)
+      const book = await library.read(deps, subject.resourceKey).catch(() => null)
       const author = book?.authors[0]?.trim()
       if (!book || book.degraded || !book.title.trim() || !author || /^unknown author$/iu.test(author))
         throw new NoArchivableFilesError()
-      const key = bookKey(download.resourceKey, format)
+      const key = bookKey(subject.resourceKey, format)
       if (key) {
         await deps.libraryCatalog
           .describe({ collection: 'books', items: [{ key, card: bookCard(book), fresh: true }] })
@@ -30,7 +30,7 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
         author,
         year: book.firstPublishYear,
         ...bookNames(book),
-        releaseTitle: download.spec.title ?? '',
+        releaseTitle: subject.spec.title ?? '',
       })
     },
 

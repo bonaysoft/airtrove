@@ -99,4 +99,6 @@ export { createMusicAcquisitionKind, songSearchPlan } from './usecases/kinds/mus
 export { createVideoAcquisitionKind, type VideoAcquisitionKind } from './usecases/kinds/video'
 export { resetLiveEventThrottle } from './usecases/live-events'
 export { getNodeTask, listNodeTasks } from './usecases/node-tasks'
+export { ShareTransferError, ShareTransferUnavailableError, transferShareRelease } from './usecases/share-transfer'
+export { pickTargetStorage } from './usecases/storage-routing'
 export { refileUnfiledUploads } from './usecases/unfiled-uploads'

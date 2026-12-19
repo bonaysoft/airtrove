@@ -237,3 +237,31 @@ Feature: Requests
     When the request cannot read the item
     Then a turned-off source tells the member it is off and where to turn it on
     And an unknown id says the id may be stale and keeps the source's own message
+
+  @requests/share-outranks-torrent @unit
+  Scenario: A matching share on the member's own storage is transferred before a torrent is downloaded
+    Given a member requests a film whose rules accept 4K and 1080p releases, on an instance whose download nodes are offline
+    When the indexers first find a matching 4K torrent and a later search finds a matching 1080p share on the member's own storage
+    Then the share is transferred onto that storage and filed into the library, and no download is dispatched for the film
+    And the request completes
+
+  @requests/share-same-rules @unit
+  Scenario: A share is held to the same rules as any release and transferred into the target storage
+    Given a film request whose rules accept a range of tiers and require subtitles
+    When the indexers answer with shares of another work, a share above the wanted tiers, a share without the required subtitles and one matching share
+    Then only the matching share is transferred, into the request's target storage
+    And the others are recorded as the rule that turned them down
+
+  @requests/share-transfer-resumes @unit
+  Scenario: A share transfer that lost its result resumes and files the work once
+    Given a matching share whose transfer was submitted but whose result is unknown
+    When the request is searched again
+    Then the transfer resumes and verifies what it already saved, the work is filed into the library once, and the request completes without downloading
+
+  @requests/share-falls-back @unit
+  Scenario: A request falls back to a torrent or file when no share can be transferred, and keeps a share's extraction code private
+    Given a film request whose shares cannot be transferred or which finds no share
+    When it is searched
+    Then a torrent or HTTP release fulfils it as before
+    And on an instance whose storage cannot transfer a share, a request that finds only shares waits as it does when nothing acceptable was found
+    And a share's extraction code never appears in a response or a log

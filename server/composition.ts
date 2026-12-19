@@ -75,6 +75,7 @@ import {
 import {
   announceRequestChanged,
   completeRequestOfFiledFile,
+  completeRequestOfTransferredFile,
   createBookRequestKind,
   createMusicRequestKind,
   createVideoRequestKind,
@@ -130,6 +131,9 @@ export function eventSubscribers(deps: AppDeps, credentialsSecret: () => string)
       { readsMetadata: true },
     ),
     on(fileFiled, 'requests.complete-request-of-filed-file', (filed) => completeRequestOfFiledFile(deps, filed)),
+    on(fileFiled, 'requests.complete-request-of-transferred-file', (filed) =>
+      completeRequestOfTransferredFile(deps, filed),
+    ),
     on(fileRemoved, 'requests.reopen-request-of-removed-file', (removed) => reopenRequestOfRemovedFile(deps, removed)),
     on(downloadCompleted, 'requests.settle-request', (download) => settleRequestForDownload(deps, download)),
     on(downloadFailed, 'requests.notify-download-failed', (download) => notifyDownloadFailed(deps, download)),

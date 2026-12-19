@@ -18,11 +18,11 @@ export function createVideoAcquisitionKind(library: LibraryKind, titleCard: Titl
   return {
     id: 'video',
 
-    async archiveSubject(deps, download) {
-      if (!library.owns({ mediaKey: download.resourceKey, category: download.spec.category ?? null })) return null
-      const media = parseTmdbMediaKey(download.resourceKey)
+    async archiveSubject(deps, subject) {
+      if (!library.owns({ mediaKey: subject.resourceKey, category: subject.spec.category ?? null })) return null
+      const media = parseTmdbMediaKey(subject.resourceKey)
       if (!media) return null
-      const releaseTitle = download.spec.title ?? null
+      const releaseTitle = subject.spec.title ?? null
       const named = await resolveSourceTarget(deps, 'tmdb')
         .then((source) => deps.mediaProvider.details(source, media.kind, media.tmdbId, 'US'))
         .then(
@@ -31,7 +31,7 @@ export function createVideoAcquisitionKind(library: LibraryKind, titleCard: Titl
             year: Number(details.releaseYear) || null,
             titles: uniqueStrings([details.title, details.originalTitle, details.englishTitle, ...details.aliases]),
           }),
-          () => ({ title: releaseTitle || download.id, year: null, titles: [] }),
+          () => ({ title: releaseTitle || subject.id, year: null, titles: [] }),
         )
       return media.kind === 'movie'
         ? filmWork({ tmdbId: media.tmdbId, releaseTitle, ...named })

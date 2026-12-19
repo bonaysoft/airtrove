@@ -14,14 +14,14 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
   return {
     id: 'music',
 
-    async archiveSubject(deps, download) {
-      let albumKey = download.resourceKey
-      let songKey = download.spec.songKey ?? null
-      if (airMetaIdOf(download.resourceKey, 'song')) {
-        const recording = await readMusicRecording(deps, download.resourceKey).catch(() => null)
+    async archiveSubject(deps, subject) {
+      let albumKey = subject.resourceKey
+      let songKey = subject.spec.songKey ?? null
+      if (airMetaIdOf(subject.resourceKey, 'song')) {
+        const recording = await readMusicRecording(deps, subject.resourceKey).catch(() => null)
         if (!recording?.album) throw new NoArchivableFilesError()
         albumKey = recording.album.mediaKey
-        songKey = download.resourceKey
+        songKey = subject.resourceKey
       } else if (!isAlbumKey(albumKey)) return null
 
       const album = await readMusicAlbum(deps, albumKey).catch(() => null)
@@ -63,7 +63,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
         artist: album.artist,
         year: album.releaseYear ? Number(album.releaseYear) : null,
         ...albumNames(album),
-        releaseTitle: download.spec.title ?? '',
+        releaseTitle: subject.spec.title ?? '',
         tracks,
         songKey,
         sourceTrack,

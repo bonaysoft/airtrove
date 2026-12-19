@@ -59,7 +59,7 @@ waivers:
     paths: ["migrations/20261206124055_baseline.sql", "migrations/20261207071744_curly_rattler.sql", "migrations/20261207164211_widen_scan_collection_types.sql", "migrations/20261209033952_right_shatterstar.sql"]
     reason: every unique index is partial on deleted_at IS NULL, written by drizzle as "table"."deleted_at", which the pinned bstack-lint does not read (https://github.com/saltbo/bstack/issues/64)
   - rule: database/enum-checks
-    paths: ["migrations/20261206124055_baseline.sql", "migrations/20261207071744_curly_rattler.sql", "migrations/20261207164211_widen_scan_collection_types.sql"]
+    paths: ["migrations/20261206124055_baseline.sql", "migrations/20261207071744_curly_rattler.sql", "migrations/20261207164211_widen_scan_collection_types.sql", "migrations/20261219064936_amazing_dark_beast.sql"]
     reason: the CHECKs are there, written by drizzle as CHECK("table"."column" IN ...), which the pinned bstack-lint does not read (https://github.com/saltbo/bstack/issues/64); connectors.kind and connector_login_attempts.kind carry none because they hold keys of the injected music-platform registry (ConnectorKind is string), not a closed set
   - rule: database/redundant-indexes
     paths: ["migrations/20261206124055_baseline.sql"]

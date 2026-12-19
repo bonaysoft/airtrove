@@ -24,14 +24,16 @@ export interface RequestTarget {
 }
 
 export type FulfilmentOutcome =
-  | { kind: 'started'; downloadIds: string[] }
+  | { kind: 'started'; downloadIds: string[]; transferIds?: string[] }
   | { kind: 'waiting'; message: FulfilmentMessage }
   | { kind: 'failed'; message: FulfilmentMessage }
   | { kind: 'skipped' }
 
 export interface Found {
   plan: SearchPlan
-  outcome: FulfilmentSearchOutcome<ReleasePick & { resolvedMagnet?: string }>
+  outcome: FulfilmentSearchOutcome<ReleasePick & { resolvedMagnet?: string; transfer?: boolean }>
+  /** [spec: requests/share-outranks-torrent] */
+  transferable: Array<ReleasePick & { transfer: true }>
 }
 
 export type { WantedSong }
@@ -52,6 +54,7 @@ export interface FulfilmentRun extends RequestView {
   search(plan: SearchPlan, rules?: FulfilmentRules): Promise<Found>
   find(plans: readonly SearchPlan[]): Promise<Found>
   start(found: Found, attempt: string): Promise<DownloadRecord>
+  transfer(found: Found): Promise<{ transferId: string }>
   take(found: Found): Promise<FulfilmentOutcome>
   settle(
     outcome: { kind: 'waiting' | 'failed'; message: FulfilmentMessage },

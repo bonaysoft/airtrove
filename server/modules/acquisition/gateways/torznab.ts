@@ -72,6 +72,7 @@ export async function searchTorznab(
   const type = input.searchType === 'audiosearch' ? 'music' : input.searchType === 'booksearch' ? 'book' : 'search'
   url.searchParams.set('t', type)
   url.searchParams.set('q', input.query)
+  if (input.protocol) url.searchParams.set('protocol', input.protocol)
   if (input.categories?.length) url.searchParams.set('cat', input.categories.join(','))
   return (await requestFeed(url)).items
 }
@@ -88,6 +89,11 @@ function remember(id: string, body: string) {
   const result = {
     enabled,
     kinds: enabled ? kinds?.split(',').filter(Boolean) : undefined,
+    protocols: /\bprotocols=["']([^"']*)["']/i
+      .exec(tag)?.[1]
+      ?.split(',')
+      .map((value) => value.trim())
+      .filter(Boolean),
     direct: /\bdirect=["']yes["']/i.test(tag),
     until: Date.now() + 300_000,
   }
@@ -118,6 +124,7 @@ function routedUrl(url: URL, input: IndexerSearchInput) {
   const params = url.searchParams
   params.set('t', 'search')
   params.set('q', input.query)
+  if (input.protocol) params.set('protocol', input.protocol)
   switch (intent.kind) {
     case 'movie':
     case 'tv':
@@ -155,7 +162,7 @@ async function routedSearch(url: URL, input: IndexerSearchInput, satisfied?: (it
   const items: IndexerSearchItem[] = []
   for (let batch = 0; ; batch++) {
     if (satisfied) params.set('batch', String(batch))
-    const page = await requestFeed(new URL(url))
+    const page = await requestFeed(url)
     items.push(...page.items)
     if (!satisfied || page.next !== String(batch + 1) || batch >= 10000 || (items.length && satisfied(items)))
       return items
@@ -214,6 +221,8 @@ export function parseTorznabFeed(xml: string): IndexerSearchItem[] {
       magnetUrl,
       infoUrl: text(body, 'comments'),
       infoHash: attr('infohash') ?? null,
+      ...(attr('provider') ? { provider: attr('provider') } : {}),
+      ...(attr('passcode') ? { passcode: attr('passcode') } : {}),
       categories: [],
       categoryIds: (attrs.get('category') ?? []).flatMap((value) => number(value) ?? []),
       indexerFlags: [],

@@ -238,6 +238,8 @@ export interface ReleasePick {
 
 export interface JudgeOptions {
   downloadable?: boolean | ((release: IndexerSearchItem) => boolean)
+  /** [spec: requests/share-outranks-torrent] */
+  preferredTransfer?: (release: IndexerSearchItem) => boolean
 }
 
 export function pickRelease(
@@ -268,8 +270,10 @@ export function rankReleases(
   const wantChinese =
     target.kind === 'movie' || target.kind === 'tv' ? rules.video.subtitles === 'prefer-chinese' : false
   const preferPlayable = (target.kind === 'movie' || target.kind === 'tv') && rules.video.preferBrowserPlayable
+  const transferRank = (release: IndexerSearchItem) => (options.preferredTransfer?.(release) ? 1 : 0)
   return accepted.sort(
     (a, b) =>
+      transferRank(b.release) - transferRank(a.release) ||
       order.indexOf(a.grade) - order.indexOf(b.grade) ||
       (preferPlayable ? Number(b.browserPlayable) - Number(a.browserPlayable) : 0) ||
       (wantChinese ? Number(hasChinese(b.release)) - Number(hasChinese(a.release)) : 0) ||
@@ -312,7 +316,13 @@ export function judgeRelease(
     browserPlayable,
   })
   const downloadable = typeof options.downloadable === 'function' ? options.downloadable(release) : options.downloadable
-  if (!downloadable && !releaseMagnet(release) && !releaseHttpLink(release) && !release.resourceRef)
+  if (
+    !downloadable &&
+    !releaseMagnet(release) &&
+    !releaseHttpLink(release) &&
+    !release.resourceRef &&
+    !isShareRelease(release)
+  )
     return verdict('no-magnet', null)
   if (target.kind === 'music') {
     const format = musicFormat(release.title)
@@ -346,7 +356,7 @@ export function judgeRelease(
     return verdict('wrong-season', tier, playable)
   }
   if (hasExcludedWord(release.title, video.excludedWords)) return verdict('excluded-word', tier, playable)
-  if (!isFileRelease(release) && (release.seeders ?? 0) < video.minSeeders)
+  if (isTorrentRelease(release) && (release.seeders ?? 0) < video.minSeeders)
     return verdict('too-few-seeders', tier, playable)
   if (video.maxSizeGb !== null && release.size !== null) {
     const episodes = target.kind === 'tv' && isSeasonPack(release.title) ? target.episodeCount : 1
@@ -469,6 +479,14 @@ export function isFileRelease(release: Pick<IndexerSearchItem, 'protocol'>): boo
   return release.protocol === 'http'
 }
 
+export function isShareRelease(release: Pick<IndexerSearchItem, 'protocol'>): boolean {
+  return release.protocol === 'cloudshare'
+}
+
+export function isTorrentRelease(release: Pick<IndexerSearchItem, 'protocol'>): boolean {
+  return !isFileRelease(release) && !isShareRelease(release)
+}
+
 export function releaseHttpLink(release: Pick<IndexerSearchItem, 'protocol' | 'downloadUrl'>): string | null {
   if (!isFileRelease(release) || !release.downloadUrl) return null
   return /^https?:\/\//i.test(release.downloadUrl) ? release.downloadUrl : null
@@ -501,7 +519,7 @@ function judgeMusic(
   verdict: (reason: RejectionReason | null, grade: string | null) => ReleaseVerdict,
 ): ReleaseVerdict {
   const format = musicFormat(release.title)
-  if (!isFileRelease(release) && (release.seeders ?? 0) < rules.minSeeders) return verdict('too-few-seeders', format)
+  if (isTorrentRelease(release) && (release.seeders ?? 0) < rules.minSeeders) return verdict('too-few-seeders', format)
   if (!format || !rules.formats.includes(format)) return verdict('format-not-wanted', format)
   return verdict(null, format)
 }
