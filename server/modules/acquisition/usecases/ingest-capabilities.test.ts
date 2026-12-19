@@ -1,0 +1,69 @@
+import type { StorageGateway, StorageRecord } from '@server/modules/storage'
+import { describe, expect, it } from 'vitest'
+import type { Deps } from './deps'
+import { ingestCapabilities, listIngestDestinations } from './ingest-capabilities'
+
+function storage(id: string, kind: string): StorageRecord {
+  return { id, name: id, kind, isEnabled: true } as StorageRecord
+}
+
+const reads = { listShareFiles: async () => [], createShareDownloadRequest: async () => ({ url: '', headers: {} }) }
+const gateways = {
+  quark: { ...reads, transferShare: async () => undefined },
+  '123pan': { digests: { algorithms: ['md5'] } },
+  s3: {},
+} as unknown as Record<string, StorageGateway>
+
+const QUARK = storage('quark-1', 'quark')
+const PAN = storage('pan-1', '123pan')
+const S3 = storage('s3-1', 's3')
+
+function deps(enabled: StorageRecord[]) {
+  return {
+    storageGateways: gateways,
+    storagesRepo: { listEnabled: async () => enabled },
+  } as unknown as Pick<Deps, 'storagesRepo' | 'storageGateways'>
+}
+
+describe('ingest capabilities [spec: requests/manual-ingest-methods]', () => {
+  it('tells what each enabled drive can do with a share', async () => {
+    const destinations = await listIngestDestinations(deps([QUARK, PAN, S3]))
+    expect(destinations.map(({ storage, capabilities }) => [storage.id, capabilities])).toEqual([
+      [
+        'quark-1',
+        {
+          storageKind: 'quark',
+          transfersShares: true,
+          reusesDigests: false,
+          shareSources: [],
+          readableShares: ['quark'],
+        },
+      ],
+      [
+        'pan-1',
+        {
+          storageKind: '123pan',
+          transfersShares: false,
+          reusesDigests: true,
+          shareSources: ['quark'],
+          readableShares: ['quark'],
+        },
+      ],
+      [
+        's3-1',
+        {
+          storageKind: 's3',
+          transfersShares: false,
+          reusesDigests: false,
+          shareSources: ['quark'],
+          readableShares: ['quark'],
+        },
+      ],
+    ])
+  })
+
+  it('reads no share of a drive no enabled storage connects', async () => {
+    expect(await ingestCapabilities(deps([PAN]), PAN)).toMatchObject({ shareSources: [], readableShares: [] })
+    expect(await listIngestDestinations({ storageGateways: gateways } as never)).toEqual([])
+  })
+})

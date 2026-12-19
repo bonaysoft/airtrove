@@ -15,6 +15,13 @@ vi.mock('@server/modules/storage', async (importOriginal) => {
 
 import { resolveStorageConfig } from '@server/modules/storage'
 
+vi.mock('./archive', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./archive')>()
+  return { ...actual, planArchive: vi.fn(actual.planArchive) }
+})
+
+import { planArchive } from './archive'
+
 const RELEASE: IndexerSearchItem = {
   id: 'airindex-share-1',
   downloadTarget: null,
@@ -195,6 +202,24 @@ describe('transferShareRelease [spec: requests/share-transfer-resumes]', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(resolveStorageConfig).mockResolvedValue({ record: STORAGE, config: CONFIG })
+  })
+
+  it('records a failed share that no longer lists a file it planned', async () => {
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => [FILE])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, transfer: vi.fn(), listShareFiles, published })
+    const planned = vi.mocked(planArchive)
+    const original = planned.getMockImplementation()
+    planned.mockImplementationOnce((files, work, directories) => {
+      const plan = original?.(files, work, directories) ?? { placements: [], leftOut: [] }
+      return { ...plan, placements: plan.placements.map((placement) => ({ ...placement, sourcePath: 'gone.mkv' })) }
+    })
+
+    await expect(transferShareRelease(deps, 'secret', input)).rejects.toThrow(
+      'The share no longer lists a file it was to transfer.',
+    )
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'file-missing' })
   })
 
   it('transfers the share into the storage and files it once', async () => {

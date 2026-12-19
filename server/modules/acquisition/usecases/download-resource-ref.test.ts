@@ -6,6 +6,7 @@ import {
   issueTorrentResourceRef,
   resolveTorrentLinkMagnet,
   resolveTorrentResourceRef,
+  shareReleaseId,
   torrentDownloadUrl,
 } from './download-resource-ref'
 
@@ -35,6 +36,22 @@ const item: IndexerSearchItem = {
 }
 
 describe('download resource references', () => {
+  it('names a share release by its link without revealing it [spec: requests/manual-ingest-methods]', async () => {
+    const share = {
+      ...item,
+      protocol: 'cloudshare',
+      magnetUrl: null,
+      infoHash: null,
+      downloadUrl: 'https://pan.quark.cn/s/abc',
+    }
+    const id = await shareReleaseId(secret, 'user-1', share)
+    expect(id).toMatch(/^torrent:[0-9a-f]{64}$/)
+    expect(id).not.toContain('abc')
+    expect(await shareReleaseId(secret, 'user-1', share)).toBe(id)
+    expect(await shareReleaseId(secret, 'user-2', share)).not.toBe(id)
+    expect(await shareReleaseId(secret, 'user-1', { ...share, id: 'candidate-2' })).not.toBe(id)
+  })
+
   it('round-trips a one-hour user-bound encrypted release reference', async () => {
     const now = new Date()
     const issued = await issueTorrentResourceRef(secret, 'user-1', 'tmdb:tv:44652', item, now)

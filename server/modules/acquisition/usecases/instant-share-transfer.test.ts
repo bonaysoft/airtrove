@@ -15,6 +15,13 @@ vi.mock('@server/modules/storage', async (importOriginal) => {
 
 import { instantTransferFromDigest, resolveStorageConfig } from '@server/modules/storage'
 
+vi.mock('./archive', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./archive')>()
+  return { ...actual, planArchive: vi.fn(actual.planArchive) }
+})
+
+import { planArchive } from './archive'
+
 const RELEASE: IndexerSearchItem = {
   id: 'airindex-share-1',
   downloadTarget: null,
@@ -205,6 +212,24 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
     vi.mocked(resolveStorageConfig).mockImplementation(async (_deps, _secret, storageId) =>
       storageId === 'target-1' ? { record: TARGET, config: TARGET_CONFIG } : { record: SOURCE, config: SOURCE_CONFIG },
     )
+  })
+
+  it('records a failed share that no longer lists a file it planned', async () => {
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => [FILE])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
+    const planned = vi.mocked(planArchive)
+    const original = planned.getMockImplementation()
+    planned.mockImplementationOnce((files, work, directories) => {
+      const plan = original?.(files, work, directories) ?? { placements: [], leftOut: [] }
+      return { ...plan, placements: plan.placements.map((placement) => ({ ...placement, sourcePath: 'gone.mkv' })) }
+    })
+
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow(
+      'The share no longer lists a file it was to transfer.',
+    )
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'file-missing' })
   })
 
   it('reuses the share by digest on the target and files it once', async () => {
