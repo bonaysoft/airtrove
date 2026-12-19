@@ -306,7 +306,12 @@ export const aliyunShareDrive: DriveFactory = (context) => {
     async createFolder(parentId, name) {
       const created = await client.open(
         'openFile/create',
-        z.object({ file_id: id, type: z.literal('folder'), name: z.literal(name) }),
+        z.object({
+          file_id: id,
+          type: z.literal('folder'),
+          file_name: z.string().optional(),
+          name: z.string().nullish(),
+        }),
         {
           drive_id: await client.driveId(),
           parent_file_id: parentId,
@@ -315,15 +320,25 @@ export const aliyunShareDrive: DriveFactory = (context) => {
           check_name_mode: 'refuse',
         },
       )
+      if ((created.file_name ?? created.name) !== name) throw new DriveError('invalid')
       return created.file_id
     },
     async rename(file, name) {
-      await client.open('openFile/update', z.object({ file_id: z.literal(file.id), name: z.literal(name) }), {
-        drive_id: await client.driveId(),
-        file_id: file.id,
-        name,
-        check_name_mode: 'refuse',
-      })
+      const renamed = await client.open(
+        'openFile/update',
+        z.object({
+          file_id: z.literal(file.id),
+          file_name: z.string().optional(),
+          name: z.string().nullish(),
+        }),
+        {
+          drive_id: await client.driveId(),
+          file_id: file.id,
+          name,
+          check_name_mode: 'refuse',
+        },
+      )
+      if ((renamed.file_name ?? renamed.name) !== name) throw new DriveError('invalid')
     },
     async download(file) {
       const result = await client.open('openFile/getDownloadUrl', z.object({ url: z.string() }), {

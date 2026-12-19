@@ -92,8 +92,8 @@ describe('Aliyun Drive', () => {
       info,
       { items: [folder], next_marker: 'p/+' },
       { items: [{ ...movie, drive_id: info.resource_drive_id }], next_marker: '' },
-      { ...folder, file_id: 'child', name: 'New' },
-      { ...movie, name: 'Renamed.mkv' },
+      { ...folder, file_id: 'child', name: null, file_name: 'New' },
+      { ...movie, name: null, file_name: 'Renamed.mkv' },
       { url },
     )
     const drive = client({ credential: '' })
