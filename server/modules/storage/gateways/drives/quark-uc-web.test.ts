@@ -57,6 +57,55 @@ it('[spec: cloud-drives/uploads] aborts the upload task through the Quark API', 
   expect(JSON.parse(calls[2].body)).toEqual({ task_id: 'task' })
 })
 
+it('[spec: cloud-drives/quark-large-file-playback] asks Quark for a large file as its PC client and plays it with the same headers', async () => {
+  const { context, calls } = upstream(
+    credential,
+    ok([{ fid: file.fid, download_url: 'https://dl.quark.cn/media?ticket=one' }]),
+  )
+  const playback = await quarkWebDrive(context).download({ ...film, name: 'Album.flac' })
+  const agent = calls[0].headers.get('User-Agent')
+  expect(agent).toContain('quark-cloud-drive/')
+  expect(playback.headers?.['User-Agent']).toBe(agent)
+
+  const uc = upstream(credential, ok([{ fid: file.fid, download_url: 'https://dl.uc.cn/media?ticket=one' }]))
+  await ucWebDrive(uc.context).download({ ...film, name: 'Album.flac' })
+  expect(uc.calls[0].headers.get('User-Agent')).not.toContain('quark-cloud-drive/')
+})
+
+it('[spec: cloud-drives/quark-playback] plays a Quark video from the best transcode its account may watch', async () => {
+  const video = (resolution: string, accessable: boolean, url?: string) => ({
+    resolution,
+    accessable,
+    video_info: url ? { url } : {},
+  })
+  const { context, calls } = upstream(
+    credential,
+    ok({
+      video_list: [
+        video('super', false),
+        video('low', true, 'https://video-play-c-sz.drive.quark.cn/low.mp4'),
+        video('normal', true, 'https://video-play-c-sz.drive.quark.cn/normal.mp4'),
+      ],
+    }),
+    ok({ video_list: [video('super', false), video('low', false)] }),
+    ok([{ fid: file.fid, download_url: 'https://dl.quark.cn/film.mkv' }]),
+    ok([{ fid: file.fid, download_url: 'https://dl.quark.cn/film.srt' }]),
+  )
+  const client = quarkWebDrive(context)
+  const played = await client.download(film)
+  expect(played).toMatchObject({ url: 'https://video-play-c-sz.drive.quark.cn/normal.mp4', getOnly: true })
+  expect(played.headers.Cookie).toContain('__uid=private')
+  expect(JSON.parse(calls[0].body)).toMatchObject({ fid: 'movie' })
+  expect((await client.download(film)).url).toBe('https://dl.quark.cn/film.mkv')
+  expect((await client.download({ ...film, name: 'Film.srt' })).url).toBe('https://dl.quark.cn/film.srt')
+  expect(calls.map(({ url }) => url.pathname)).toEqual([
+    '/1/clouddrive/file/v2/play',
+    '/1/clouddrive/file/v2/play',
+    '/1/clouddrive/file/download',
+    '/1/clouddrive/file/download',
+  ])
+})
+
 describe.each([
   {
     kind: 'quark',
@@ -78,7 +127,7 @@ describe.each([
     pr: 'UCBrowser',
     origin: 'https://drive.uc.cn',
   },
-])('$kind', ({ drive, upload, api, shareApi, domain, pr, origin }) => {
+])('$kind', ({ kind, drive, upload, api, shareApi, domain, pr, origin }) => {
   it('[spec: cloud-drives/providers] pages the signed-in drive, creates a folder, renames and opens a file on its own CDN', async () => {
     const url = `https://dl.${domain}/media?ticket=one`
     const { context, calls } = upstream(
@@ -89,6 +138,7 @@ describe.each([
       ok({ list: [{ ...file, md5: hashes.md5 }] }, { _page: 2, _size: 1, _total: 2 }),
       ok({ fid: 'films' }),
       ok(null),
+      ...(kind === 'quark' ? [ok({ video_list: [] })] : []),
       ok([{ fid: file.fid, download_url: url }]),
     )
     const client = drive(context)
@@ -106,7 +156,7 @@ describe.each([
       headers: {
         Cookie: '__uid=private; __puus=rotated',
         Referer: `${origin}/`,
-        'User-Agent': calls[4].headers.get('User-Agent'),
+        'User-Agent': calls.at(-1)?.headers.get('User-Agent'),
       },
     })
     expect(calls.map(({ url, method }) => [url.pathname, method])).toEqual([
@@ -114,6 +164,7 @@ describe.each([
       ['/1/clouddrive/file/sort', 'GET'],
       ['/1/clouddrive/file', 'POST'],
       ['/1/clouddrive/file/rename', 'POST'],
+      ...(kind === 'quark' ? [['/1/clouddrive/file/v2/play', 'POST']] : []),
       ['/1/clouddrive/file/download', 'POST'],
     ])
     for (const call of calls) {
@@ -142,7 +193,7 @@ describe.each([
       dir_path: '',
     })
     expect(JSON.parse(calls[3].body)).toEqual({ fid: 'movie', file_name: 'Movie.mkv' })
-    expect(JSON.parse(calls[4].body)).toEqual({ fids: ['movie'] })
+    expect(JSON.parse(calls.at(-1)?.body ?? '')).toEqual({ fids: ['movie'] })
   })
 
   it('[spec: cloud-drives/providers] saves only the selected child and checks the provider task', async () => {
@@ -273,7 +324,8 @@ describe.each([
       'invalid',
     ]
     const { context } = upstream(credential, ...urls.map((download_url) => ok([{ download_url }])))
-    for (const _url of urls) await expect(drive(context).download(film)).rejects.toMatchObject({ reason: 'invalid' })
+    for (const _url of urls)
+      await expect(drive(context).download({ ...film, name: 'Film.srt' })).rejects.toMatchObject({ reason: 'invalid' })
   })
 
   it('[spec: cloud-drives/providers] checks expiry at the exact cutoff and accepts only valid, readable share pages', async () => {

@@ -68,11 +68,17 @@ const listing = z.object({
 })
 const source = z.object({ code: nonempty, parentId: fid, token: nonempty })
 
+const PLAY_RESOLUTIONS = ['4k', '2k', 'super', 'high', 'normal', 'low']
+const VIDEO = /\.(?:mkv|mp4|m4v|mov|avi|wmv|flv|ts|m2ts|rmvb|webm|iso)$/i
+
 type Options = { query?: Record<string, string>; body?: Record<string, unknown>; share?: boolean }
 
 export function quarkApi(context: DriveContext, kind: QuarkOrUC) {
   const { api, shareApi, origin, pr, domain } = providers[kind]
-  const userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'
+  const userAgent =
+    kind === 'quark'
+      ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch'
+      : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'
   let session = checked(cookie, context.credential, 'authorization')
   function headers() {
     return { Cookie: session, Referer: `${origin}/`, 'User-Agent': userAgent }
@@ -111,6 +117,22 @@ function drive(kind: QuarkOrUC): DriveFactory {
   return (context) => {
     const { call, headers, origin, domain } = quarkApi(context, kind)
     const rootId = '0'
+
+    async function play(id: string) {
+      const payload = await call('file/v2/play', {
+        body: { fid: id, resolutions: PLAY_RESOLUTIONS.join(','), supports: 'fmp4,m3u8' },
+      })
+      const video = z.object({
+        resolution: z.string(),
+        accessable: z.boolean().optional(),
+        video_info: z.object({ url: nonempty.optional() }).optional(),
+      })
+      const { data } = checked(z.object({ data: z.object({ video_list: z.array(video) }) }), payload)
+      const best = data.video_list
+        .filter((item) => item.accessable !== false && item.video_info?.url)
+        .sort((a, b) => PLAY_RESOLUTIONS.indexOf(a.resolution) - PLAY_RESOLUTIONS.indexOf(b.resolution))[0]
+      return best?.video_info?.url ? downloadUrl(best.video_info.url, [domain]).href : null
+    }
 
     async function list(
       parentId: string,
@@ -232,6 +254,9 @@ function drive(kind: QuarkOrUC): DriveFactory {
         await call('file/rename', { body: { fid: file.id, file_name: name } })
       },
       async download(file) {
+        // [spec: cloud-drives/quark-playback]
+        const transcode = kind === 'quark' && VIDEO.test(file.name) ? await play(file.id).catch(() => null) : null
+        if (transcode) return { url: transcode, headers: headers(), getOnly: true }
         const payload = await call('file/download', { body: { fids: [file.id] } })
         const link = z.object({ fid: z.literal(file.id).optional(), download_url: nonempty })
         const { data } = checked(z.object({ data: z.tuple([link]) }), payload)

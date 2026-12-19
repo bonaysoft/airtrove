@@ -96,3 +96,17 @@ Feature: Cloud drives
     And an administrator can import OpenList tokens with the matching Quark application signing credentials
     And only expired OpenList grants use the OpenList renewal service
     And Quark confirms the account on each new access token before the instance accepts it
+
+  @cloud-drives/quark-large-file-playback @unit
+  Scenario: A large file on Quark plays
+    Given a film of several gigabytes stored on a Quark drive signed in through its web session
+    When it is played
+    Then Airtrove asks Quark for the file as Quark's PC client, which serves files above the web size limit, and streams it with the same headers
+
+  @cloud-drives/quark-playback @unit
+  Scenario: A film on Quark plays in the browser from Quark's own transcode
+    Given a film stored on a Quark drive, which Quark serves to its account at full speed only as a transcode
+    When it is played in Airtrove's web player
+    Then Airtrove streams the best transcode the account may watch, as Quark's own page does
+    And a file Quark has no transcode for is streamed as itself
+
