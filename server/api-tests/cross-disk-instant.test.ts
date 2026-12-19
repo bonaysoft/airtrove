@@ -5,6 +5,7 @@ import { encryptConnectorPayload } from '@server/modules/platform'
 import { fulfilDueRequests } from '@server/modules/requests'
 import type { ShareFile, StorageGateway } from '@server/modules/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { connectNode } from './node-session'
 import { insertRequest, requestedItemId } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
 import { addTmdbSource } from './tmdb-source'
@@ -113,12 +114,13 @@ const TORRENT_4K = item(
 
 const held = new Set<string>([MD5_PART1])
 
-function targetGateway(): StorageGateway {
+function targetGateway(seen?: Map<string, number>): StorageGateway {
   return {
     digests: { algorithms: ['md5'] },
     async probe() {},
     async createMultipartUpload(_config, input) {
       const md5 = input.digests?.md5
+      if (seen && md5) seen.set(md5, (seen.get(md5) ?? 0) + 1)
       if (md5 && held.has(md5)) return { providerUploadId: 'up', instant: true, resultEtag: md5 }
       return { providerUploadId: 'up', partSizeBytes: 1, partCount: 1 }
     },
@@ -251,6 +253,32 @@ async function installIndexer(admin: Session) {
     }),
   })
   expect(indexer.status).toBe(201)
+}
+
+async function connectOnlineNode(admin: Session): Promise<WebSocket> {
+  const downloader = await api('/api/downloaders', admin, {
+    method: 'POST',
+    body: JSON.stringify({ description: 'Agent', kind: 'agent', credentials: {}, options: {}, enabled: true }),
+  })
+  expect(downloader.status).toBe(201)
+  const downloaderId = ((await downloader.json()) as { id: string }).id
+  const session = await connectNode((path, init) => api(path, admin, init), admin.cookie, downloaderId)
+  const ws = session.webSocket as WebSocket
+  ws.accept()
+  const welcome = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Timed out waiting for the node')), 5_000)
+    ws.addEventListener(
+      'message',
+      () => {
+        clearTimeout(timer)
+        resolve()
+      },
+      { once: true },
+    )
+  })
+  ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '1.0.0' }))
+  await welcome
+  return ws
 }
 
 describe('a film request reuses a cross-drive share by digest [spec: requests/cross-disk-instant]', () => {
@@ -392,5 +420,82 @@ describe('a film request reuses a cross-drive share by digest [spec: requests/cr
     expect(await downloadCount()).toBe(0)
     const asked = (await (await api(`/api/requests/${requestId}`, member)).json()) as { status: string }
     expect(asked.status).toBe('completed')
+  })
+
+  it('keeps a confirmed part and waits instead of downloading the whole film when a later part misses [spec: requests/cross-disk-instant-partial-miss]', async () => {
+    await installIndexer(admin)
+    const ws = await connectOnlineNode(admin)
+    const deps = createDeps(runEnv)
+    const seen = new Map<string, number>()
+    deps.storageGateways = {
+      ...(deps.storageGateways ?? {}),
+      [TARGET_KIND]: targetGateway(seen),
+      [SOURCE_KIND]: sourceGateway(() => [
+        {
+          id: 'cd1',
+          path: 'Film 9002 (2026) CD1.mkv',
+          sizeBytes: 2 * 1024 ** 3,
+          digest: { algorithm: 'md5', value: MD5_PART1 },
+        },
+        {
+          id: 'cd2',
+          path: 'Film 9002 (2026) CD2.mkv',
+          sizeBytes: 2 * 1024 ** 3,
+          digest: { algorithm: 'md5', value: MD5_PART2 },
+        },
+      ]),
+    }
+
+    const twoPartShare = item(
+      {
+        protocol: 'cloudshare',
+        provider: SOURCE_KIND,
+        passcode: 'parts2-pin',
+        tmdbid: '9002',
+        size: '4000000000',
+        seeders: '10',
+      },
+      `      <title>Film 9002 (2026) 1080p WEB-DL H.264</title>
+      <guid>share-parts2</guid>
+      <link>https://mock.test/s/share-parts2</link>`,
+    )
+
+    const answer = movieUpstream()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input))
+      if (url.origin === INDEX && url.pathname === '/api') {
+        if (url.searchParams.get('t') === 'caps') return new Response(caps())
+        if (url.searchParams.get('protocol') === 'cloudshare') return new Response(feed([twoPartShare]))
+        return new Response(feed([TORRENT_4K]))
+      }
+      return answer(input, init)
+    })
+
+    const requestId = await describeMovieRequest(member)
+
+    await fulfilDueRequests(deps, runEnv, Date.now())
+    const afterFirst = await transferRows()
+    expect(afterFirst).toHaveLength(1)
+    expect(afterFirst[0]).toMatchObject({ releaseId: 'share-parts2', status: 'failed' })
+    expect(Object.keys(afterFirst[0].progress)).toHaveLength(1)
+    expect(seen.get(MD5_PART1)).toBe(1)
+    expect(await downloadCount()).toBe(0)
+    const afterFirstRequest = (await (await api(`/api/requests/${requestId}`, member)).json()) as { status: string }
+    expect(afterFirstRequest.status).toBe('approved')
+
+    held.add(MD5_PART2)
+    await env.DB.prepare('UPDATE requests SET next_search_at = ? WHERE id = ?')
+      .bind(Date.now() - 1, requestId)
+      .run()
+    await fulfilDueRequests(deps, runEnv, Date.now())
+
+    const afterRetry = await transferRows()
+    expect(afterRetry[0]).toMatchObject({ releaseId: 'share-parts2', status: 'completed' })
+    expect(Object.keys(afterRetry[0].progress)).toHaveLength(2)
+    expect(seen.get(MD5_PART1)).toBe(1)
+    expect(await downloadCount()).toBe(0)
+    const asked = (await (await api(`/api/requests/${requestId}`, member)).json()) as { status: string }
+    expect(asked.status).toBe('completed')
+    ws.close(1000, 'done')
   })
 })

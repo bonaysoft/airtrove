@@ -278,3 +278,10 @@ Feature: Requests
     Given a film request whose cross-drive share was partially transferred before its result was lost
     When the request is searched again
     Then the transfer resumes, reusing the files it already confirmed, and files the work once without a download
+
+  @requests/cross-disk-instant-partial-miss @unit
+  Scenario: A multi-part share whose later part misses keeps the parts already on the target and waits instead of downloading
+    Given a film request whose multi-part cross-drive share has one part on the target and a later part the target does not hold
+    When the request is searched
+    Then the transfer keeps the confirmed part and records the missing one, and the request waits without downloading the whole film
+    And when the request is searched again after the missing part reaches the target, it reuses the confirmed part and files the work once without a download

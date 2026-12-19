@@ -1,7 +1,14 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors'
-import { instantTransferFromDigest, requireStorageGateway, resolveStorageConfig } from '@server/modules/storage'
+import {
+  type ContentDigest,
+  type CopyProgress,
+  instantTransferFromDigest,
+  requireStorageGateway,
+  resolveStorageConfig,
+  type ShareFile,
+} from '@server/modules/storage'
 import { isShareRelease } from '@shared/fulfilment-rules'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { ArchivePlacement, DownloadedFile } from './archive'
@@ -10,6 +17,17 @@ import type { Deps } from './deps'
 import { downloadArchivedOf } from './download-events'
 import { archiveSubject } from './kinds'
 import { ShareTransferError, ShareTransferUnavailableError } from './share-transfer'
+
+/** [spec: requests/cross-disk-instant-partial-miss] */
+export class ShareTransferPartialError extends Error {
+  constructor(
+    readonly transferId: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'ShareTransferPartialError'
+  }
+}
 
 export interface InstantShareTransferInput {
   requestId: string
@@ -104,29 +122,48 @@ export async function instantTransferShare(
   const byPath = new Map(files.map((file) => [normalizePath(file.path) ?? file.path, file]))
   let progress = { ...record.progress }
   let updatedAt = record.updatedAt
+
+  // [spec: requests/cross-disk-instant-partial-miss]
+  const pending: Array<{
+    placement: ArchivePlacement
+    sourceFile: ShareFile
+    targetKey: string
+    digest: ContentDigest
+  }> = []
   for (const placement of placements) {
-    const sourceFile = byPath.get(placement.sourcePath)
-    if (!sourceFile) {
-      await repo.fail(record.id, 'The share no longer lists a file it was to transfer.', updatedAt)
-      throw new ShareTransferError('The share no longer lists a file it was to transfer.')
-    }
     const targetKey = [prefix, placement.path].filter(Boolean).join('/')
     const confirmed = progress[targetKey]
     if (confirmed && confirmed.phase !== 'saving') continue
-    if (!sourceFile.digest) {
+    const sourceFile = byPath.get(placement.sourcePath)
+    if (!sourceFile) {
+      await repo.fail(record.id, 'The share no longer lists a file it was to transfer.', updatedAt)
+      if (hasConfirmedPart(progress))
+        throw new ShareTransferPartialError(record.id, 'The share no longer lists a file it was to transfer.')
+      throw new ShareTransferError('The share no longer lists a file it was to transfer.')
+    }
+    const digest = sourceFile.digest
+    if (!digest) {
       await repo.fail(record.id, 'The source share reports no digest for this file.', updatedAt)
+      if (hasConfirmedPart(progress))
+        throw new ShareTransferPartialError(record.id, 'The source share reports no digest for this file.')
       return null
     }
+    pending.push({ placement, sourceFile, targetKey, digest })
+  }
+
+  for (const { placement, sourceFile, targetKey, digest } of pending) {
     const outcome = await instantTransferFromDigest(deps, credentialsSecret, {
       storageId: input.targetStorageId,
       objectKey: targetKey,
       fileName: placement.fileName,
       contentType: placement.contentType,
       sizeBytes: sourceFile.sizeBytes,
-      digest: sourceFile.digest,
+      digest,
     })
     if (outcome.kind !== 'hit') {
       await repo.fail(record.id, 'The target drive does not hold this content.', updatedAt)
+      if (hasConfirmedPart(progress))
+        throw new ShareTransferPartialError(record.id, 'The target drive does not hold this content.')
       return null
     }
     progress = { ...progress, [targetKey]: { phase: 'verified', id: outcome.resultEtag ?? targetKey } }
@@ -172,6 +209,10 @@ function archivedFile(
     fileIdx: placement.fileIdx,
     category: null,
   }
+}
+
+function hasConfirmedPart(progress: Record<string, CopyProgress>): boolean {
+  return Object.values(progress).some((entry) => entry.phase === 'saved' || entry.phase === 'verified')
 }
 
 function requireShareTransfersRepo(deps: Deps): NonNullable<Deps['shareTransfersRepo']> {

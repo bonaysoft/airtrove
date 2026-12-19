@@ -16,6 +16,7 @@ import {
   pickTargetStorage,
   resolveTorrentLinkMagnet,
   ShareTransferError,
+  ShareTransferPartialError,
   ShareTransferUnavailableError,
   searchIndexersInPriority,
   startStreamingDownload,
@@ -688,15 +689,20 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       // [spec: requests/cross-disk-instant]
       if (found.crossDisk.length > 0) {
         for (const pick of found.crossDisk) {
-          const transferred = await run
-            .instantTransfer({
+          let transferred: { transferId: string } | null
+          try {
+            transferred = await run.instantTransfer({
               ...found,
               outcome: { ...found.outcome, choice: pick, indexerId: found.outcome.origins.get(pick.release) ?? null },
             })
-            .catch((error: unknown) => {
-              if (error instanceof ShareTransferError || error instanceof ShareTransferUnavailableError) return null
-              throw error
-            })
+          } catch (error: unknown) {
+            if (error instanceof ShareTransferPartialError) {
+              // [spec: requests/cross-disk-instant-partial-miss]
+              return run.settle({ kind: 'waiting', message: 'no-release' }, now + run.interval)
+            }
+            if (error instanceof ShareTransferError || error instanceof ShareTransferUnavailableError) continue
+            throw error
+          }
           if (!transferred) continue
           await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
           await run.completeIfHeld()

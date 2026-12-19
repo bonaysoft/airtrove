@@ -7,6 +7,7 @@ import {
   instantTransferShare,
   probeEnabledIndexers,
   ShareTransferError,
+  ShareTransferPartialError,
   startStreamingDownload,
   transferShareRelease,
 } from '@server/modules/acquisition'
@@ -2069,5 +2070,21 @@ describe('a film request with a cross-disk share', () => {
 
     expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
     expect(startStreamingDownload).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits instead of downloading when a cross-drive share is partially transferred [spec: requests/cross-disk-instant-partial-miss]', async () => {
+    vi.mocked(instantTransferShare).mockRejectedValue(
+      new ShareTransferPartialError('transfer-1', 'The target drive does not hold this content.'),
+    )
+    const { deps, put } = crossDiskCapableDeps({
+      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
+      shares: {
+        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'quark' })],
+      },
+    })
+    await put(requestRecord({ status: 'approved' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'waiting', message: 'no-release' })
+    expect(startStreamingDownload).not.toHaveBeenCalled()
   })
 })

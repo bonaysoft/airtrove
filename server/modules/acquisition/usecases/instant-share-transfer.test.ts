@@ -4,7 +4,7 @@ import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
 import type { Deps } from './deps'
-import { instantTransferShare } from './instant-share-transfer'
+import { instantTransferShare, ShareTransferPartialError } from './instant-share-transfer'
 import type { AcquisitionKind } from './kinds/kind'
 import { filmWork } from './kinds/video-archive'
 
@@ -353,7 +353,7 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
       .mockResolvedValueOnce({ kind: 'hit', objectKey: 'pt1', resultEtag: 'etag-1' })
       .mockResolvedValueOnce({ kind: 'miss' })
 
-    await expect(instantTransferShare(deps, 'secret', input)).resolves.toBeNull()
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toBeInstanceOf(ShareTransferPartialError)
     const failed = memory.records()[0]
     expect(failed).toMatchObject({ status: 'failed' })
     expect(Object.values(failed.progress)).toEqual([{ phase: 'verified', id: 'etag-1' }])
@@ -368,6 +368,55 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
     })
     expect(memory.records()[0]).toMatchObject({ status: 'completed', id: failed.id })
     expect(published).toHaveLength(2)
+  })
+
+  it('checks every file for a digest before transferring any, leaving no partial copy', async () => {
+    // [spec: requests/cross-disk-instant-partial-miss]
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => [FILE_CD1, { ...FILE_CD2, digest: undefined }])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
+
+    await expect(instantTransferShare(deps, 'secret', input)).resolves.toBeNull()
+    expect(instantTransferFromDigest).not.toHaveBeenCalled()
+    expect(published).toHaveLength(0)
+    expect(memory.records()[0]).toMatchObject({ status: 'failed' })
+    expect(Object.keys(memory.records()[0].progress)).toHaveLength(0)
+  })
+
+  it('keeps a partially-transferred share partial when the missing part still misses on retry', async () => {
+    // [spec: requests/cross-disk-instant-partial-miss]
+    const memory = memoryRepo()
+    const now = Date.now()
+    await memory.repo.create({
+      id: 'transfer-partial-miss',
+      requestId: input.requestId,
+      indexerId: null,
+      storageId: input.targetStorageId,
+      mediaKey: input.mediaKey,
+      category: null,
+      releaseId: input.release.id,
+      releaseTitle: input.release.title,
+      shareUrl: input.release.downloadUrl ?? '',
+      passcode: input.release.passcode ?? null,
+      status: 'failed',
+      error: 'The target drive does not hold this content.',
+      progress: { [PART_PATH]: { phase: 'verified', id: 'etag-1' } },
+      filedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    const listShareFiles = vi.fn(async () => [FILE_CD1, FILE_CD2])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'miss' })
+
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toBeInstanceOf(ShareTransferPartialError)
+    expect(instantTransferFromDigest).toHaveBeenCalledTimes(1)
+    expect(published).toHaveLength(0)
+    const record = memory.records()[0]
+    expect(record).toMatchObject({ status: 'failed', id: 'transfer-partial-miss' })
+    expect(Object.values(record.progress)).toEqual([{ phase: 'verified', id: 'etag-1' }])
   })
 
   it('verifies a partially-transferred record whose result is unknown without rewriting it', async () => {
