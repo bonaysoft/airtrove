@@ -469,12 +469,22 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   )
   const candidates = (releases: IndexerSearchItem[]) =>
     refused.size === 0 ? releases : releases.filter((release) => !refused.has(rejectionIdentity(release)))
-  const resourceType = parseTmdbMediaKey(request.mediaKey)?.kind ?? null
-  const targetStorage = await pickTargetStorage(deps, env, resourceType)
-  const targetGateway = targetStorage ? deps.storageGateways?.[targetStorage.kind] : undefined
-  const canTransferShares = Boolean(targetGateway?.listShareFiles && targetGateway?.transferShare)
-  const transferable = (release: IndexerSearchItem) =>
-    isShareRelease(release) && targetStorage !== null && canTransferShares && release.provider === targetStorage.kind
+  // [spec: requests/share-outranks-torrent]
+  type ShareSupport = { storage: Awaited<ReturnType<typeof pickTargetStorage>>; canTransferShares: boolean }
+  let shareSupport: Promise<ShareSupport> | null = null
+  const resolveShareSupport = (): Promise<ShareSupport> =>
+    (shareSupport ??= (async () => {
+      const resourceType = parseTmdbMediaKey(request.mediaKey)?.kind ?? null
+      const storage = await pickTargetStorage(deps, env, resourceType)
+      const gateway = storage ? deps.storageGateways?.[storage.kind] : undefined
+      return { storage, canTransferShares: Boolean(gateway?.listShareFiles && gateway?.transferShare) }
+    })())
+  const transferable = (release: IndexerSearchItem, support: ShareSupport | null) =>
+    isShareRelease(release) &&
+    support !== null &&
+    support.storage !== null &&
+    support.canTransferShares &&
+    release.provider === support.storage.kind
   const torrentSearch = async (plan: SearchPlan, narrowed: FulfilmentRules): Promise<Found> => {
     const resolved = new Map<string, Awaited<ReturnType<typeof resolveTorrentLinkMagnet>>>()
     const torrent = await searchIndexersInPriority(
@@ -518,21 +528,26 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   }
   const search = async (plan: SearchPlan, narrowed: FulfilmentRules = rules): Promise<Found> => {
     // [spec: requests/share-outranks-torrent]
-    const share =
-      plan.target.kind === 'movie' && canTransferShares
-        ? await searchIndexersInPriority(
-            deps,
-            plan.mediaKind,
-            plan.inputs.map((input) => ({ ...input, protocol: 'cloudshare' })),
-            () => null,
-            undefined,
-          ).catch(() => null)
-        : null
+    const support = plan.target.kind === 'movie' ? await resolveShareSupport() : null
+    const share = support?.canTransferShares
+      ? await searchIndexersInPriority(
+          deps,
+          plan.mediaKind,
+          plan.inputs.map((input) => ({ ...input, protocol: 'cloudshare' })),
+          () => null,
+          undefined,
+        ).catch(() => null)
+      : null
     const shareReleases = share?.releases ?? []
     const shareOrigins = share?.origins ?? new Map<IndexerSearchItem, string>()
-    const transferablePicks = rankReleases(narrowed, plan.target, candidates(shareReleases).filter(transferable), {
-      downloadable: () => true,
-    }).map((pick) => ({ ...pick, transfer: true as const }))
+    const transferablePicks = rankReleases(
+      narrowed,
+      plan.target,
+      candidates(shareReleases).filter((release) => transferable(release, support)),
+      {
+        downloadable: () => true,
+      },
+    ).map((pick) => ({ ...pick, transfer: true as const }))
     if (transferablePicks.length === 0) return torrentSearch(plan, narrowed)
     // [spec: requests/share-falls-back]
     return {
@@ -582,14 +597,15 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     async transfer(found) {
       const { choice } = found.outcome
       if (!choice || !isShareRelease(choice.release)) throw new ResourceConflictError('No share was found.')
-      if (!targetStorage) throw new ResourceConflictError('An enabled storage is required to transfer a share.')
+      const { storage } = await resolveShareSupport()
+      if (!storage) throw new ResourceConflictError('An enabled storage is required to transfer a share.')
       view.forget()
       return transferShareRelease(deps, env.connectorCredentialsSecret, {
         requestId: request.id,
         indexerId: found.outcome.indexerId,
         mediaKey: request.mediaKey,
         release: choice.release,
-        targetStorageId: targetStorage.id,
+        targetStorageId: storage.id,
       })
     },
     async take(found) {
