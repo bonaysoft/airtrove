@@ -33,6 +33,14 @@ Feature: Cloud drives
     Then the confirmed file is archived without uploading parts
     And a miss continues through ordinary part uploads while a refusal cannot be mistaken for a hit
 
+  @cloud-drives/instant-cross @unit
+  Scenario: A drive reuses a file another provider lists by its digest
+    Given a drive that can reuse content by digest and a file whose digest another connected provider's share listed
+    When the storage is asked to transfer that file onto the drive
+    Then the drive confirms the hit and the file is archived without reading its bytes
+    And a miss releases the temporary session and leaves nothing in the library
+    And an incompatible digest or a proof request never touches the destination
+
   @cloud-drives/digests @unit
   Scenario: A node computes the proof the drive requests from the actual file
     Given a file downloaded by the node

@@ -4,9 +4,11 @@ import {
   type DownloadRecord,
   DownloadStreamError,
   IndexerNotConfiguredError,
+  instantTransferShare,
   probeEnabledIndexers,
   ShareDownloadUnavailableError,
   ShareTransferError,
+  ShareTransferPartialError,
   startShareDownload,
   startStreamingDownload,
   transferShareRelease,
@@ -69,6 +71,11 @@ vi.mock('@server/modules/acquisition/usecases/share-transfer', async (original) 
 vi.mock('@server/modules/acquisition/usecases/share-download', async (original) => ({
   ...(await original<typeof import('@server/modules/acquisition/usecases/share-download')>()),
   startShareDownload: vi.fn(),
+}))
+
+vi.mock('@server/modules/acquisition/usecases/instant-share-transfer', async (original) => ({
+  ...(await original<typeof import('@server/modules/acquisition/usecases/instant-share-transfer')>()),
+  instantTransferShare: vi.fn(),
 }))
 
 vi.mock('./music-fulfilment', async (original) => ({
@@ -196,7 +203,7 @@ function shareCapableDeps(
     search: fixture.deps.indexerGateways.knaben.search,
   }
   Object.assign(fixture.deps, {
-    storagesRepo: { getDefault: vi.fn(async () => SHARE_STORAGE) },
+    storagesRepo: { getDefault: vi.fn(async () => SHARE_STORAGE), listEnabled: vi.fn(async () => [SHARE_STORAGE]) },
     storageGateways: { s3: { listShareFiles: vi.fn(), transferShare: vi.fn() } },
   })
   return fixture
@@ -405,6 +412,7 @@ beforeEach(() => {
   vi.mocked(startStreamingDownload).mockReset()
   vi.mocked(transferShareRelease).mockReset()
   vi.mocked(startShareDownload).mockReset()
+  vi.mocked(instantTransferShare).mockReset()
   vi.mocked(fulfilSongRequest).mockClear()
   vi.mocked(fulfilAlbumSongBySong).mockClear()
 })
@@ -2072,5 +2080,107 @@ describe('a film request with a readable share', () => {
     expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).toMatchObject({
       magnet: expect.stringContaining('magnet:'),
     })
+  })
+})
+
+const CROSS_TARGET_STORAGE = { ...SHARE_STORAGE, id: 'target-123pan', name: '123 Pan', kind: '123pan' }
+const CROSS_SOURCE_STORAGE = { ...SHARE_STORAGE, id: 'source-quark', name: 'Quark', kind: 'quark' }
+
+function crossDiskCapableDeps(
+  options: { releases?: Record<string, IndexerSearchItem[]>; shares?: Record<string, IndexerSearchItem[]> } = {},
+) {
+  const fixture = createDeps({
+    indexers: [indexer('airindex', { kind: 'torznab' })],
+    releases: options.releases,
+    shares: options.shares,
+  })
+  fixture.deps.indexerGateways.torznab = {
+    ...torznabIndexerGateway,
+    capabilities: vi.fn(async () => ({ enabled: false, kinds: ['movie'], protocols: ['torrent', 'cloudshare'] })),
+    search: fixture.deps.indexerGateways.knaben.search,
+  }
+  Object.assign(fixture.deps, {
+    storagesRepo: {
+      getDefault: vi.fn(async () => CROSS_TARGET_STORAGE),
+      listEnabled: vi.fn(async () => [CROSS_TARGET_STORAGE, CROSS_SOURCE_STORAGE]),
+    },
+    storageGateways: {
+      '123pan': { digests: { algorithms: ['md5'] } },
+      quark: { listShareFiles: vi.fn() },
+    },
+  })
+  return fixture
+}
+
+describe('a film request with a cross-disk share', () => {
+  it('reuses a cross-drive 1080p share before a 4K torrent is downloaded [spec: requests/cross-disk-instant]', async () => {
+    vi.mocked(instantTransferShare).mockResolvedValue({ transferId: 'transfer-1' })
+    const { deps, put } = crossDiskCapableDeps({
+      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
+      shares: {
+        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'quark' })],
+      },
+    })
+    await put(requestRecord({ status: 'approved' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({
+      kind: 'started',
+      downloadIds: [],
+      transferIds: ['transfer-1'],
+    })
+    expect(instantTransferShare).toHaveBeenCalledTimes(1)
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+  })
+
+  it('falls through to the next cross-drive candidate before any download [spec: requests/cross-disk-instant]', async () => {
+    vi.mocked(instantTransferShare).mockResolvedValueOnce(null).mockResolvedValueOnce({ transferId: 'transfer-2' })
+    const { deps, put } = crossDiskCapableDeps({
+      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
+      shares: {
+        'The Zone of Interest 2023': [
+          shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'quark' }),
+          shareRelease('The.Zone.of.Interest.2023.720p.WEB-DL', { provider: 'quark' }),
+        ],
+      },
+    })
+    await put(requestRecord({ status: 'approved' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({
+      kind: 'started',
+      downloadIds: [],
+      transferIds: ['transfer-2'],
+    })
+    expect(instantTransferShare).toHaveBeenCalledTimes(2)
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+  })
+
+  it('falls back to a download when every cross-drive share misses [spec: requests/cross-disk-instant]', async () => {
+    vi.mocked(instantTransferShare).mockResolvedValue(null)
+    const { deps, put } = crossDiskCapableDeps({
+      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
+      shares: {
+        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'quark' })],
+      },
+    })
+    await put(requestRecord({ status: 'approved' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
+    expect(startStreamingDownload).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits instead of downloading when a cross-drive share is partially transferred [spec: requests/cross-disk-instant-partial-miss]', async () => {
+    vi.mocked(instantTransferShare).mockRejectedValue(
+      new ShareTransferPartialError('transfer-1', 'The target drive does not hold this content.'),
+    )
+    const { deps, put } = crossDiskCapableDeps({
+      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
+      shares: {
+        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'quark' })],
+      },
+    })
+    await put(requestRecord({ status: 'approved' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'waiting', message: 'no-release' })
+    expect(startStreamingDownload).not.toHaveBeenCalled()
   })
 })

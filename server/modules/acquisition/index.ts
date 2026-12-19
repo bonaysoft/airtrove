@@ -94,6 +94,11 @@ export {
 } from './usecases/downloads'
 export { meterHostedTraffic } from './usecases/hosted-usage'
 export { countedIndexers, probeEnabledIndexers, searchIndexersInPriority } from './usecases/indexers'
+export {
+  type InstantShareTransferInput,
+  instantTransferShare,
+  ShareTransferPartialError,
+} from './usecases/instant-share-transfer'
 export { createBookAcquisitionKind } from './usecases/kinds/book'
 export type { AcquisitionKind, AcquisitionKindDeps, SearchPlan, TitleCardRead } from './usecases/kinds/kind'
 export { createMusicAcquisitionKind, songSearchPlan } from './usecases/kinds/music'

@@ -279,3 +279,23 @@ Feature: Requests
     Given a film request with a share that splits the film into several volumes on a drive that can read but not transfer them
     When it is searched
     Then the node downloads every volume through one task and files the whole film into the library
+
+  @requests/cross-disk-instant @unit
+  Scenario: A share on another drive is reused by its digest before a download
+    Given a film request whose rules accept 4K and 1080p releases, on an instance whose target storage is a different provider than the shares
+    When a same-drive share fails to transfer and a 1080p share on another connected drive matches by digest
+    Then the 1080p share is reused on the target storage and filed into the library with no download dispatched, before a 4K torrent is downloaded
+    And a cross-drive share whose digest the target cannot reuse falls through to the next candidate before any download starts
+
+  @requests/cross-disk-instant-resumes @unit
+  Scenario: A cross-drive share transfer that was interrupted resumes without rewriting the files it already confirmed
+    Given a film request whose cross-drive share was partially transferred before its result was lost
+    When the request is searched again
+    Then the transfer resumes, reusing the files it already confirmed, and files the work once without a download
+
+  @requests/cross-disk-instant-partial-miss @unit
+  Scenario: A multi-part share whose later part misses keeps the parts already on the target and waits instead of downloading
+    Given a film request whose multi-part cross-drive share has one part on the target and a later part the target does not hold
+    When the request is searched
+    Then the transfer keeps the confirmed part and records the missing one, and the request waits without downloading the whole film
+    And when the request is searched again after the missing part reaches the target, it reuses the confirmed part and files the work once without a download
