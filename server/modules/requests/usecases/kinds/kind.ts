@@ -34,6 +34,8 @@ export interface Found {
   outcome: FulfilmentSearchOutcome<ReleasePick & { resolvedMagnet?: string; transfer?: boolean }>
   /** [spec: requests/share-outranks-torrent] */
   transferable: Array<ReleasePick & { transfer: true }>
+  /** [spec: requests/share-falls-back] */
+  normal?: () => Promise<Found>
 }
 
 export type { WantedSong }

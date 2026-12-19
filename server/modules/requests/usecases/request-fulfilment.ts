@@ -475,7 +475,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   const canTransferShares = Boolean(targetGateway?.listShareFiles && targetGateway?.transferShare)
   const transferable = (release: IndexerSearchItem) =>
     isShareRelease(release) && targetStorage !== null && canTransferShares && release.provider === targetStorage.kind
-  const search = async (plan: SearchPlan, narrowed: FulfilmentRules = rules): Promise<Found> => {
+  const torrentSearch = async (plan: SearchPlan, narrowed: FulfilmentRules): Promise<Found> => {
     const resolved = new Map<string, Awaited<ReturnType<typeof resolveTorrentLinkMagnet>>>()
     const torrent = await searchIndexersInPriority(
       deps,
@@ -514,9 +514,12 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       },
       (choice) => choice.release,
     )
+    return { plan, transferable: [], outcome: torrent }
+  }
+  const search = async (plan: SearchPlan, narrowed: FulfilmentRules = rules): Promise<Found> => {
     // [spec: requests/share-outranks-torrent]
     const share =
-      plan.target.kind === 'movie'
+      plan.target.kind === 'movie' && canTransferShares
         ? await searchIndexersInPriority(
             deps,
             plan.mediaKind,
@@ -530,16 +533,18 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     const transferablePicks = rankReleases(narrowed, plan.target, candidates(shareReleases).filter(transferable), {
       downloadable: () => true,
     }).map((pick) => ({ ...pick, transfer: true as const }))
-    const choice = transferablePicks[0] ? { ...transferablePicks[0], transfer: true as const } : torrent.choice
+    if (transferablePicks.length === 0) return torrentSearch(plan, narrowed)
+    // [spec: requests/share-falls-back]
     return {
       plan,
       transferable: transferablePicks,
+      normal: () => torrentSearch(plan, narrowed),
       outcome: {
-        choice,
-        indexerId: transferablePicks[0] ? (shareOrigins.get(transferablePicks[0].release) ?? null) : torrent.indexerId,
-        releases: candidates([...torrent.releases, ...shareReleases]),
-        answered: torrent.answered,
-        origins: new Map([...torrent.origins, ...shareOrigins]),
+        choice: null,
+        indexerId: shareOrigins.get(transferablePicks[0].release) ?? null,
+        releases: candidates(shareReleases),
+        answered: share?.answered ?? false,
+        origins: shareOrigins,
       },
     }
   }
@@ -551,8 +556,8 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       let found: Found | null = null
       for (const plan of plans) {
         const next = await search(plan)
-        if (!found || next.outcome.choice || !next.outcome.answered) found = next
-        if (next.outcome.choice || !next.outcome.answered) break
+        if (!found || next.outcome.choice || next.transferable.length > 0 || !next.outcome.answered) found = next
+        if (next.outcome.choice || next.transferable.length > 0 || !next.outcome.answered) break
       }
       if (!found) throw new ResourceNotFoundError('Nothing to search for.')
       return found
@@ -588,6 +593,26 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       })
     },
     async take(found) {
+      // [spec: requests/share-outranks-torrent]
+      if (found.transferable.length > 0) {
+        for (const pick of found.transferable) {
+          const transferred = await run
+            .transfer({
+              ...found,
+              outcome: { ...found.outcome, choice: pick, indexerId: found.outcome.origins.get(pick.release) ?? null },
+            })
+            .catch((error: unknown) => {
+              if (error instanceof ShareTransferError || error instanceof ShareTransferUnavailableError) return null
+              throw error
+            })
+          if (!transferred) continue
+          await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
+          await run.completeIfHeld()
+          return { kind: 'started', downloadIds: [], transferIds: [transferred.transferId] }
+        }
+        // [spec: requests/share-falls-back]
+        if (found.normal) found = await found.normal()
+      }
       const { outcome, plan } = found
       if (!outcome.choice) {
         const message: FulfilmentMessage = !outcome.answered
@@ -602,22 +627,6 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
               })
             : null
         return run.settle({ kind: 'waiting', message }, now + run.interval, detail)
-      }
-      // [spec: requests/share-falls-back]
-      for (const pick of found.transferable) {
-        const transferred = await run
-          .transfer({
-            ...found,
-            outcome: { ...found.outcome, choice: pick, indexerId: found.outcome.origins.get(pick.release) ?? null },
-          })
-          .catch((error: unknown) => {
-            if (error instanceof ShareTransferError || error instanceof ShareTransferUnavailableError) return null
-            throw error
-          })
-        if (!transferred) continue
-        await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
-        await run.completeIfHeld()
-        return { kind: 'started', downloadIds: [], transferIds: [transferred.transferId] }
       }
       const download = await run.start(found, `${now}`)
       await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })

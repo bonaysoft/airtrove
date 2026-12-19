@@ -67,7 +67,19 @@ export function createVideoRequestKind(library: LibraryKind, acquisition: Acquis
       const plan = await acquisition.searchPlan(run.deps, request, { bookFormat: 'ebook' })
       const upgradeRules: FulfilmentRules = { ...rules, video: { ...rules.video, tiers: upgradeTiers(rules, current) } }
       const found = await run.search(plan, upgradeRules)
-      if (!found.outcome.choice || !isUpgrade(rules, 'video', current, found.outcome.choice.grade)) {
+      const upgrade = found.transferable[0] ?? found.outcome.choice
+      if (!upgrade || !isUpgrade(rules, 'video', current, upgrade.grade)) {
+        await run.note({
+          fulfilment: null,
+          fulfilmentMessage: null,
+          lastSearchedAt: now,
+          nextSearchAt: now + run.interval,
+        })
+        return { kind: 'skipped' }
+      }
+      if (found.transferable.length > 0) {
+        const taken = await run.take(found)
+        if (taken.kind === 'started') return taken
         await run.note({
           fulfilment: null,
           fulfilmentMessage: null,

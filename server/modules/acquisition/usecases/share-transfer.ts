@@ -81,7 +81,14 @@ export async function transferShareRelease(
     if (resumed) record = resumed
   }
 
-  const files: ShareFile[] = await gateway.listShareFiles(config, { url: shareUrl, ...(passcode ? { passcode } : {}) })
+  let files: ShareFile[]
+  try {
+    files = await gateway.listShareFiles(config, { url: shareUrl, ...(passcode ? { passcode } : {}) })
+  } catch (error) {
+    if (error instanceof ShareTransferError || error instanceof ShareTransferUnavailableError) throw error
+    await repo.fail(record.id, 'The share could not be read.', record.updatedAt)
+    throw new ShareTransferError('The share could not be read.', { cause: error })
+  }
   const work = await archiveSubject(
     deps.mediaKinds.acquisition,
     deps,
@@ -110,19 +117,30 @@ export async function transferShareRelease(
       throw new ShareTransferError('The share no longer lists a file it was to transfer.')
     }
     const targetKey = [prefix, placement.path].filter(Boolean).join('/')
-    await gateway.transferShare(config, {
-      url: shareUrl,
-      ...(passcode ? { passcode } : {}),
-      source,
-      targetKey,
-      previous: progress[targetKey],
-      checkpoint: async (next) => {
-        progress = { ...progress, [targetKey]: next }
-        const saved = await repo.saveProgress(record.id, progress, updatedAt)
-        if (!saved) throw new StaleWriteError()
-        updatedAt = saved.updatedAt
-      },
-    })
+    try {
+      await gateway.transferShare(config, {
+        url: shareUrl,
+        ...(passcode ? { passcode } : {}),
+        source,
+        targetKey,
+        previous: progress[targetKey],
+        checkpoint: async (next) => {
+          progress = { ...progress, [targetKey]: next }
+          const saved = await repo.saveProgress(record.id, progress, updatedAt)
+          if (!saved) throw new StaleWriteError()
+          updatedAt = saved.updatedAt
+        },
+      })
+    } catch (error) {
+      if (
+        error instanceof ShareTransferError ||
+        error instanceof ShareTransferUnavailableError ||
+        error instanceof StaleWriteError
+      )
+        throw error
+      await repo.fail(record.id, 'The share transfer failed.', updatedAt)
+      throw new ShareTransferError('The share transfer failed.', { cause: error })
+    }
   }
 
   if (!record.filedAt) {
