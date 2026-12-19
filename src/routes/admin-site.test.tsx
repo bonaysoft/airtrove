@@ -16,7 +16,8 @@ const defaults: InstanceSettings = {
   pauseLimitMinutes: 30,
 }
 
-const full = { storages: 1, downloadNodes: 1, members: 5, indexers: 1, notificationChannels: 1, listLinks: 0 }
+const full = { storages: 1, downloadNodes: 1, members: 5, indexers: 1, notificationChannels: 1 }
+const communityFull = { storages: 2, downloadNodes: 2, members: 5, indexers: 2, notificationChannels: 2 }
 const ACCOUNT = { id: 'acc_1', name: 'Saltbo' }
 
 const pro = editionSummary({
@@ -32,7 +33,7 @@ const plus = editionSummary({
   features: [],
   used: full,
   account: ACCOUNT,
-  limits: { storages: 3, downloadNodes: 2, members: 15, indexers: 3, notificationChannels: 3, listLinks: 5 },
+  limits: { storages: 3, downloadNodes: 2, members: 15, indexers: 3, notificationChannels: 3 },
   upgrades: [editionUpgrade('pro', 'Pro')],
   license: { id: 'lic_plus', edition: 'plus', syncedAt: new Date().toISOString() },
 })
@@ -221,18 +222,16 @@ describe('Admin › Site', () => {
 
   it('shows Community usage against each limit beside what Pro unlocks, bought in the cloud with no code [spec: editions/license-page]', async () => {
     serveSettings(defaults)
-    const state = serveEdition(editionSummary({ used: full, account: ACCOUNT }))
+    const state = serveEdition(editionSummary({ used: communityFull, account: ACCOUNT }))
     renderApp('/admin/site')
 
     const community = await screen.findByRole('region', { name: 'Airtrove' })
     expect(within(community).getByText('Community')).toBeInTheDocument()
-    expect(within(community).getByText(/Free to use\. The 6 items below have limits; 5 are full/u)).toBeInTheDocument()
+    expect(within(community).getByText(/Free to use\. The 5 items below have limits; 5 are full/u)).toBeInTheDocument()
     const storages = within(community).getByText('Storages').closest('li') as HTMLElement
-    expect(within(storages).getByText('1 / 1')).toBeInTheDocument()
+    expect(within(storages).getByText('2 / 2')).toBeInTheDocument()
     expect(storages).toHaveAttribute('data-full', 'true')
-    const lists = within(community).getByText('Synced lists').closest('li') as HTMLElement
-    expect(within(lists).getByText('0 / 1')).toBeInTheDocument()
-    expect(lists).not.toHaveAttribute('data-full')
+    expect(within(community).queryByText('Synced lists')).not.toBeInTheDocument()
 
     const offer = screen.getByRole('region', { name: 'Upgrade' })
     expect(within(offer).getByText('No cap on any limit')).toBeInTheDocument()

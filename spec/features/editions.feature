@@ -10,6 +10,8 @@ Feature: Editions
     When an administrator adds another of any of them
     Then the action is refused as needing a higher edition
     And the existing storage, node, members, indexer and channel keep working and can still be changed
+    And without rules Community allows two storages, two download nodes, two indexers, two notification channels and five members
+    And no edition caps how many lists are followed
 
   @editions/verified-rules @unit
   Scenario: The caps and the features come from the rules the cloud signs

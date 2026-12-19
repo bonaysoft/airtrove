@@ -4525,7 +4525,7 @@ function schemas() {
             properties: {
               limit: {
                 type: 'string',
-                enum: ['storages', 'downloadNodes', 'members', 'indexers', 'notificationChannels', 'listLinks'],
+                enum: ['storages', 'downloadNodes', 'members', 'indexers', 'notificationChannels'],
               },
               used: { type: 'integer', minimum: 0 },
               max: {

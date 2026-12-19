@@ -268,13 +268,13 @@ describe('Admin › Downloads › Nodes', () => {
     expect(within(dialog).getByRole('link', { name: 'Compare editions' })).toHaveAttribute('href', '/admin/site')
   })
 
-  it('explains that a second own node needs Pro instead of opening Add node', async () => {
+  it('explains that a third own node needs Pro instead of opening Add node', async () => {
     serveNodes([nas], [])
     let served = false
     server.use(
       http.get('/api/edition', () => {
         served = true
-        return HttpResponse.json(editionSummary({ used: { downloadNodes: 1 } }))
+        return HttpResponse.json(editionSummary({ used: { downloadNodes: 2 } }))
       }),
     )
     renderApp('/admin/downloaders')

@@ -185,7 +185,7 @@ describe('StoragesPage', () => {
       http.get('/api/edition', () =>
         HttpResponse.json(
           editionSummary({
-            used: { storages: 1 },
+            used: { storages: 2 },
             upgrades: [editionUpgrade('plus', 'Plus', { storages: 3 }), editionUpgrade('pro', 'Pro')],
           }),
         ),

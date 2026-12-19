@@ -104,10 +104,11 @@ async function connect(h: Harness, cookie: string) {
 }
 
 describe('editions (ADR 0011)', () => {
-  it('refuses a second own node on Community, then Pro bought in the cloud unlocks at the next sync [spec: editions/pro-from-sync]', async () => {
+  it('refuses a third own node on Community, then Pro bought in the cloud unlocks at the next sync [spec: editions/pro-from-sync]', async () => {
     const h = withCloud()
     const { cookie } = await createUser('admin')
 
+    expect((await addNode(h.env, cookie)).status).toBe(201)
     expect((await addNode(h.env, cookie)).status).toBe(201)
     const refused = await addNode(h.env, cookie)
     expect(refused.status).toBe(403)
@@ -115,7 +116,7 @@ describe('editions (ADR 0011)', () => {
     expect(await refused.json()).toMatchObject({
       type: `${ORIGIN}/problems/pro-required`,
       limit: 'downloadNodes',
-      max: 1,
+      max: 2,
     })
     const { instanceId } = await sync(h.env, cookie)
     expect((await edition(h.env, cookie)).edition).toBe('community')
@@ -147,7 +148,6 @@ describe('editions (ADR 0011)', () => {
       members: 15,
       indexers: 3,
       notificationChannels: 3,
-      listLinks: 5,
     })
     expect(plus.upgrades.map((upgrade) => upgrade.key)).toEqual(['pro'])
 
@@ -268,7 +268,7 @@ describe('editions (ADR 0011)', () => {
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE email = 'sixth@app.test'").first('n')).toBe(0)
   })
 
-  it('refuses a second notification channel on Community before it is saved', async () => {
+  it('refuses a third notification channel on Community before it is saved', async () => {
     const h = withCloud()
     const { cookie } = await createUser('admin')
     const channel = (label: string) =>
@@ -283,12 +283,12 @@ describe('editions (ADR 0011)', () => {
         }),
       })
     const before = (await edition(h.env, cookie)).usage.find((item) => item.limit === 'notificationChannels')?.used ?? 0
-    if (before === 0) expect((await channel('first')).status).toBe(201)
-    const response = await channel('second')
+    for (const label of ['first', 'second'].slice(before)) expect((await channel(label)).status).toBe(201)
+    const response = await channel('third')
     expect(response.status).toBe(403)
-    expect(await response.json()).toMatchObject({ limit: 'notificationChannels', max: 1 })
+    expect(await response.json()).toMatchObject({ limit: 'notificationChannels', max: 2 })
     expect(
-      await env.DB.prepare("SELECT COUNT(*) AS n FROM notification_channels WHERE label = 'second'").first('n'),
+      await env.DB.prepare("SELECT COUNT(*) AS n FROM notification_channels WHERE label = 'third'").first('n'),
     ).toBe(0)
   })
 

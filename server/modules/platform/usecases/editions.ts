@@ -38,7 +38,6 @@ const LIMIT_NAMES: Record<EditionLimit, { one: string; many: string }> = {
   members: { one: 'member', many: 'members' },
   indexers: { one: 'indexer', many: 'indexers' },
   notificationChannels: { one: 'notification channel', many: 'notification channels' },
-  listLinks: { one: 'list link', many: 'list links' },
 }
 
 const FEATURE_NAMES: Record<ProFeature, string> = {

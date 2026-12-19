@@ -3,7 +3,7 @@ import type { PageOf, PageWindow } from '@server/kernel/domain/page-window'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { MetadataBusyError, ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { notify } from '@server/modules/notifications'
-import { assertWithinLimit, dispatchJob, enqueueJob, type Job, type JobOutcome } from '@server/modules/platform'
+import { dispatchJob, enqueueJob, type Job, type JobOutcome } from '@server/modules/platform'
 import type {
   ImportListFrequency,
   ImportListInput,
@@ -46,14 +46,9 @@ async function ownList(deps: Deps, userId: string, id: string): Promise<Subscrip
   return list
 }
 
-export async function countedListLinks(deps: Pick<Deps, 'subscriptionsRepo'>): Promise<string[]> {
-  return (await deps.subscriptionsRepo.listLive('list', 10_000)).map((item) => item.title ?? item.sourceKey)
-}
-
 export async function addImportList(deps: Deps, userId: string, input: ImportListInput): Promise<ImportListSummary> {
   const ref = parseImportListUrl(input.url)
   if (!ref) throw new ImportListUrlError(isImdbLink(input.url) ? 'imdb' : 'unsupported')
-  await assertWithinLimit(deps, 'listLinks', async () => (await countedListLinks(deps)).length)
   const now = Date.now()
   const record = await deps.subscriptionsRepo.create({
     id: generateUuidV7(now),

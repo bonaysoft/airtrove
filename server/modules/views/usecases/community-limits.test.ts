@@ -51,6 +51,7 @@ function setup(
   const usage = new Map<string, HostedUsageRecord>()
   const downloaders = [
     { id: 'node-1', kind: 'agent', description: 'NAS', node: { nodeName: 'nas' } },
+    { id: 'node-2', kind: 'agent', description: 'Mini', node: { nodeName: 'mini' } },
     { id: 'hosted', kind: HOSTED_DOWNLOADER_KIND, description: 'Hosted download', node: null },
   ]
   const indexers = [
@@ -84,7 +85,7 @@ function setup(
     siteSettings,
     userSettings,
     storagesRepo: {
-      list: async () => ({ items: [{ name: 'Google Drive' }], total: 1 }),
+      list: async () => ({ items: [{ name: 'Google Drive' }, { name: 'Quark' }], total: 2 }),
       create: vi.fn(),
     },
     downloadersRepo: {
@@ -103,10 +104,12 @@ function setup(
       update: vi.fn(async (id: string) => ({ ...indexers.find((item) => item.id === id), config: {} })),
     },
     notificationsRepo: {
-      listChannels: async () => [{ id: 'tg', label: 'Telegram' }],
+      listChannels: async () => [
+        { id: 'tg', label: 'Telegram' },
+        { id: 'bark', label: 'Bark' },
+      ],
       saveChannel: vi.fn(),
     },
-    subscriptionsRepo: { listLive: async () => [] as Array<{ title: string }> },
     hostedUsageRepo: {
       get: async (period: string) => usage.get(period) ?? { period, downloadedBytes: 0, uploadedBytes: 0 },
       add: vi.fn(async (period: string, input: { downloadedBytes: number; uploadedBytes: number }) => {
@@ -149,29 +152,28 @@ describe('Community limits [spec: editions/community-limit]', () => {
     expect(fakes.indexersRepo.create).not.toHaveBeenCalled()
   })
 
-  it('counts all configured indexers, excludes the hosted downloader and starts with no synced lists', async () => {
+  it('counts all configured indexers, excludes the hosted downloader and caps no synced lists', async () => {
     const { deps } = setup()
     const summary = await summaryOf(deps)
     expect(Object.fromEntries(summary.usage.map((item) => [item.limit, [item.used, item.max]]))).toEqual({
-      storages: [1, 1],
-      downloadNodes: [1, 1],
+      storages: [2, 2],
+      downloadNodes: [2, 2],
       members: [5, 5],
-      indexers: [2, 1],
-      notificationChannels: [1, 1],
-      listLinks: [0, 1],
+      indexers: [2, 2],
+      notificationChannels: [2, 2],
     })
-    expect(summary.usage.find((item) => item.limit === 'downloadNodes')?.names).toEqual(['nas'])
+    expect(summary.usage.find((item) => item.limit === 'downloadNodes')?.names).toEqual(['nas', 'mini'])
     expect(summary.usage.find((item) => item.limit === 'indexers')?.names).toEqual(['knaben', 'Prowlarr'])
-    await expect(assertWithinLimit(deps, 'listLinks', countOf(deps, 'listLinks'))).resolves.toBeUndefined()
   })
 
-  it('refuses following a second list link across the library', async () => {
+  it('follows any number of list links', async () => {
     const { deps } = setup()
     const create = vi.fn()
     const withList = {
       ...deps,
       subscriptionsRepo: {
-        listLive: async () => [{ title: 'Letterboxd · 2020s', sourceKey: 'letterboxd:dave/x' }],
+        listLive: async () =>
+          Array.from({ length: 5 }, (_, index) => ({ title: `List ${index}`, sourceKey: `letterboxd:dave/${index}` })),
         create,
       },
     } as unknown as Deps
@@ -181,8 +183,8 @@ describe('Community limits [spec: editions/community-limit]', () => {
         frequency: 'daily',
         policy: 'save',
       } as never),
-    ).rejects.toEqual(proRequired({ limit: 'listLinks' }))
-    expect(create).not.toHaveBeenCalled()
+    ).rejects.not.toBeInstanceOf(ProRequiredError)
+    expect(create).toHaveBeenCalled()
   })
 
   it('keeps existing items working: an indexer at the limit can still be changed', async () => {

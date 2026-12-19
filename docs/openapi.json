@@ -41722,8 +41722,7 @@
                     "downloadNodes",
                     "members",
                     "indexers",
-                    "notificationChannels",
-                    "listLinks"
+                    "notificationChannels"
                   ]
                 },
                 "used": {
