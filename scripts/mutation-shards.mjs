@@ -8,6 +8,7 @@ const TARGET_SECONDS = 90
 
 function secondsPerMutant(file) {
   if (file.startsWith('server/modules/library/domain/')) return 1.6
+  if (file.startsWith('server/modules/storage/')) return 0.14
   switch (unitOf(file)) {
     case 'server/modules/library':
     case 'server/modules/acquisition':
