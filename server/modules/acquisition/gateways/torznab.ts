@@ -73,6 +73,8 @@ export async function searchTorznab(
   url.searchParams.set('t', type)
   url.searchParams.set('q', input.query)
   if (input.protocol) url.searchParams.set('protocol', input.protocol)
+  if (input.protocol === 'cloudshare' && input.providers?.length)
+    url.searchParams.set('provider', input.providers.join(','))
   if (input.categories?.length) url.searchParams.set('cat', input.categories.join(','))
   return (await requestFeed(url)).items
 }
@@ -125,6 +127,7 @@ function routedUrl(url: URL, input: IndexerSearchInput) {
   params.set('t', 'search')
   params.set('q', input.query)
   if (input.protocol) params.set('protocol', input.protocol)
+  if (input.protocol === 'cloudshare' && input.providers?.length) params.set('provider', input.providers.join(','))
   switch (intent.kind) {
     case 'movie':
     case 'tv':

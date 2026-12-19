@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_FULFILMENT_RULES, type FulfilmentRules, judgeRelease } from './fulfilment-rules'
-import { type IngestCapabilities, ingestMethods, rankForIngest } from './ingest-plan'
+import { type IngestCapabilities, ingestMethods, rankForIngest, shareProviders } from './ingest-plan'
 import { analyzeIndexerRelease } from './release-analysis'
 import type { IndexerSearchItem } from './types/acquisition'
 
@@ -80,6 +80,36 @@ const fourKAnd1080p: FulfilmentRules = {
   video: { ...DEFAULT_FULFILMENT_RULES.video, tiers: ['2160p-hdr', '2160p', '1080p'] },
 }
 const always = { downloadable: () => true }
+
+describe('shareProviders', () => {
+  const providers = [
+    'quark',
+    'uc',
+    'xunlei',
+    'pikpak',
+    'guangya',
+    'tianyi',
+    'mobile',
+    '115',
+    'aliyundrive',
+    'baidu',
+    '123pan',
+  ]
+
+  it('is exactly the drives ingestMethods could bring a share in from [spec: requests/share-search-scope]', () => {
+    const plain = { ...quark, transfersShares: false, reusesDigests: false, readableShares: [] }
+    const reading = { ...plain, readableShares: ['baidu'] }
+    const copying = { ...plain, reusesDigests: true }
+    for (const capabilities of [quark, plain, reading, copying, null]) {
+      const usable = providers.filter(
+        (provider) => ingestMethods({ protocol: 'cloudshare', provider }, capabilities).length > 0,
+      )
+      expect([...shareProviders(capabilities)].sort()).toEqual(usable.sort())
+    }
+    expect(shareProviders(quark).sort()).toEqual(['aliyundrive', 'quark'])
+    expect(shareProviders(plain)).toEqual([])
+  })
+})
 
 describe('rankForIngest', () => {
   it('lists the own-drive share, then the other-drive share, then the 4K torrent, and turns down 720p [spec: requests/manual-ingest-order]', () => {

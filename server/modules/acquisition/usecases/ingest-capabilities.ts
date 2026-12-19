@@ -1,5 +1,5 @@
 import type { StorageRecord } from '@server/modules/storage'
-import type { IngestCapabilities } from '@shared/ingest-plan'
+import { type IngestCapabilities, shareProviders } from '@shared/ingest-plan'
 import type { Deps } from './deps'
 
 type CapabilityDeps = Pick<Deps, 'storagesRepo' | 'storageGateways'>
@@ -31,6 +31,12 @@ export async function ingestCapabilities(
     shareSources: [...shareSources],
     readableShares: [...readableShares],
   }
+}
+
+// [spec: requests/share-search-scope]
+export async function shareSearchScope(deps: CapabilityDeps): Promise<string[]> {
+  const destinations = await listIngestDestinations(deps)
+  return [...new Set(destinations.flatMap(({ capabilities }) => shareProviders(capabilities)))]
 }
 
 // [spec: requests/manual-ingest-methods]

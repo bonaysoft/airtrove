@@ -34,6 +34,16 @@ export function ingestMethods(
   return methods
 }
 
+// [spec: requests/share-search-scope]
+export function shareProviders(capabilities: IngestCapabilities | null): string[] {
+  if (!capabilities) return []
+  const providers = new Set<string>()
+  if (capabilities.transfersShares) providers.add(capabilities.storageKind)
+  if (capabilities.reusesDigests) for (const source of capabilities.shareSources) providers.add(source)
+  for (const readable of capabilities.readableShares) providers.add(readable)
+  return [...providers]
+}
+
 export interface IngestPick extends ReleasePick {
   method: IngestMethod
 }

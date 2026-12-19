@@ -355,6 +355,19 @@ Feature: Requests
     When they search by hand for a film or a season, from the title's page or from its request
     Then shares are listed beside torrents and files, each marked with how the chosen drive would bring it in
 
+  @requests/share-search-scope @unit
+  Scenario: Shares are asked for only on the drives the instance can bring them in from
+    Given an instance whose storage transfers shares of its own provider, reuses others by digest, and reads some shares
+    When shares are searched for, automatically for a request or by hand from a title page
+    Then the indexer is asked for exactly the drives a share could be brought in from, on cloudshare searches only
+    And a request whose instance can bring in no share does not search for shares
+
+  @requests/movie-share-search-stops @unit
+  Scenario: A film's share search stops at the first batch that yields a share it can bring in
+    Given an indexer that answers shares in batches
+    When a film request's first batch holds a matching share its storage can transfer
+    Then no further batch is read and the share is brought in
+
   @requests/manual-ingest-order @unit
   Scenario: A search by hand lists releases in the order an automatic search would bring them in
     Given rules that accept 4K and 1080p, a drive that transfers shares of its own provider and reuses others by digest

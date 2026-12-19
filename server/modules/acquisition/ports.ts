@@ -153,6 +153,8 @@ export interface IndexerSearchInput {
   tvdbId?: number
   /** [spec: requests/share-outranks-torrent] */
   protocol?: string
+  /** [spec: requests/share-search-scope] */
+  providers?: string[]
 }
 
 export type ResolvedDownloadSource = Pick<CreateDownloadInput, 'uri' | 'sourceType'>

@@ -2453,3 +2453,55 @@ describe('a season search', () => {
     ])
   })
 })
+
+describe('a film share search', () => {
+  it('asks only for the drives a share could be brought in from, and not at all when there are none [spec: requests/share-search-scope]', async () => {
+    vi.mocked(transferShareRelease).mockResolvedValue({ transferId: 'transfer-1' })
+    const asked: Array<{ protocol?: string; providers?: string[] }> = []
+    const { deps, put } = shareCapableDeps({
+      shares: { 'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL')] },
+    })
+    const search = deps.indexerGateways.torznab.search
+    deps.indexerGateways.torznab = {
+      ...deps.indexerGateways.torznab,
+      search: ((config: never, input: { protocol?: string; providers?: string[] }, ...rest: never[]) => {
+        asked.push(input)
+        return (search as (...args: unknown[]) => unknown)(config, input, ...rest)
+      }) as never,
+    }
+    await put(requestRecord({ status: 'approved' }))
+    await fulfilRequest(deps, env, 'request-1')
+    expect(asked.filter((input) => input.protocol === 'cloudshare').map((input) => input.providers)).toEqual([['s3']])
+    expect(asked.filter((input) => input.protocol !== 'cloudshare').every((input) => !input.providers)).toBe(true)
+
+    asked.length = 0
+    Object.assign(deps.storageGateways ?? {}, { s3: {} })
+    await put(requestRecord({ id: 'request-2', status: 'approved' }))
+    await fulfilRequest(deps, env, 'request-2')
+    expect(asked.some((input) => input.protocol === 'cloudshare')).toBe(false)
+  })
+
+  it('reads no further batch once a batch holds a share it can transfer [spec: requests/movie-share-search-stops]', async () => {
+    vi.mocked(transferShareRelease).mockResolvedValue({ transferId: 'transfer-1' })
+    const { deps, put } = shareCapableDeps()
+    const asked: string[] = []
+    const pages = [
+      [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { id: 'first' })],
+      [shareRelease('The.Zone.of.Interest.2023.2160p.WEB-DL', { id: 'later' })],
+    ]
+    deps.indexerGateways.torznab = {
+      ...torznabIndexerGateway,
+      capabilities: vi.fn(async () => ({ enabled: true, kinds: ['movie'], protocols: ['torrent', 'cloudshare'] })),
+      searchPage: vi.fn(async (_config: unknown, input: { protocol?: string }, batch: number) => {
+        asked.push(`${input.protocol ?? 'torrent'}#${batch}`)
+        return input.protocol === 'cloudshare'
+          ? { items: pages[batch] ?? [], more: batch + 1 < pages.length }
+          : { items: [], more: false }
+      }),
+    } as never
+    await put(requestRecord({ status: 'approved' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ transferIds: ['transfer-1'] })
+    expect(asked.filter((entry) => entry.startsWith('cloudshare'))).toEqual(['cloudshare#0'])
+  })
+})

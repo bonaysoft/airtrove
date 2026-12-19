@@ -16,6 +16,7 @@ import {
 } from '../ports'
 import { issueTorrentResourceRef, shareReleaseId } from '../usecases/download-resource-ref'
 import { searchIndexers } from '../usecases/indexers'
+import { shareSearchScope } from '../usecases/ingest-capabilities'
 import type { AcquisitionEnv } from './env'
 
 const torrentQuerySchema = z.object({
@@ -131,6 +132,8 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
   const { mediaKind, ...search } = input.target
     ? targets[input.target]
     : { mediaKind: 'video' as const, searchType: 'search' as const, categories: undefined }
+  // [spec: requests/share-search-scope]
+  const providers = !snapshot && input.protocol ? await shareSearchScope(c.get('deps')) : []
   let results =
     snapshot?.releases.map((release) => release.item) ??
     (await searchIndexers(c.get('deps'), mediaKind, {
@@ -138,6 +141,7 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
       ...search,
       intent,
       ...(input.protocol ? { protocol: input.protocol } : {}),
+      ...(providers.length ? { providers } : {}),
     }))
   if (!snapshot && input.target && results.length === 0) {
     results = await searchIndexers(c.get('deps'), mediaKind, {

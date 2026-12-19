@@ -44,7 +44,13 @@ import {
   releaseMagnet,
   summarizeRejections,
 } from '@shared/fulfilment-rules'
-import { type IngestCapabilities, type IngestMethod, ingestMethods, rankForIngest } from '@shared/ingest-plan'
+import {
+  type IngestCapabilities,
+  type IngestMethod,
+  ingestMethods,
+  rankForIngest,
+  shareProviders,
+} from '@shared/ingest-plan'
 import { airMetaIdOf, parseTmdbMediaKey } from '@shared/media-key'
 import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
 import type { FulfilmentMessage } from '@shared/types/requests'
@@ -623,6 +629,9 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       !(capabilities.transfersShares || capabilities.reusesDigests || capabilities.readableShares.length > 0)
     )
       return null
+    // [spec: requests/share-search-scope]
+    const providers = shareProviders(capabilities)
+    if (providers.length === 0) return null
     const sort = (releases: IndexerSearchItem[], origins: Map<IndexerSearchItem, string>): SeasonShares => {
       const usable = candidates(releases)
       // [spec: requests/manual-ingest-order]
@@ -641,7 +650,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     const share = await searchIndexersInPriority(
       deps,
       plan.mediaKind,
-      plan.inputs.map((input) => ({ ...input, protocol: 'cloudshare' })),
+      plan.inputs.map((input) => ({ ...input, protocol: 'cloudshare', providers })),
       (releases) => (enough(sort(releases, new Map())) ? true : null),
       undefined,
       pages,
@@ -669,7 +678,12 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     if (plan.target.kind !== 'movie') {
       return torrentSearch(plan, narrowed, options.shares, options.origins, options.packs)
     }
-    const shares = await findShares(plan, narrowed)
+    // [spec: requests/movie-share-search-stops]
+    const shares = await findShares(
+      plan,
+      narrowed,
+      (found) => found.transferable.length > 0 || found.crossDisk.length > 0,
+    )
     const shareReleases = shares ? [...shares.origins.keys()] : []
     const shareOrigins = shares?.origins ?? new Map<IndexerSearchItem, string>()
     const transferablePicks = (shares?.transferable ?? []).map((pick) => ({ ...pick, transfer: true as const }))

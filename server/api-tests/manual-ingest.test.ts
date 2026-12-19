@@ -140,12 +140,13 @@ function useGateways(transfers: string[]): void {
   })
 }
 
-function upstream(searches: string[]) {
+function upstream(searches: string[], providers: Array<string | null> = []) {
   return async (input: RequestInfo | URL) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
     if (url.origin === INDEX && url.pathname === '/api') {
       if (url.searchParams.get('t') === 'caps') return new Response(caps())
       searches.push(url.searchParams.get('protocol') ?? 'torrent')
+      if (url.searchParams.get('protocol') === 'cloudshare') providers.push(url.searchParams.get('provider'))
       return new Response(feed(url.searchParams.get('protocol') === 'cloudshare' ? SHARES : []))
     }
     if (url.origin === 'https://api.themoviedb.org' && /^\/3\/movie\/\d+$/.test(url.pathname)) {
@@ -278,11 +279,13 @@ describe('a release picked by hand is brought in only the way chosen', () => {
   let member: Session
   let transfers: string[]
   let searches: string[]
+  let providers: Array<string | null>
 
   beforeEach(async () => {
     transfers = []
     searches = []
-    vi.stubGlobal('fetch', upstream(searches))
+    providers = []
+    vi.stubGlobal('fetch', upstream(searches, providers))
     await addTmdbSource()
     await insertStorage(QUARK_ID, 'Quark', 'quark', true)
     await insertStorage(PAN_ID, '123 Pan', '123pan', false)
@@ -309,6 +312,8 @@ describe('a release picked by hand is brought in only the way chosen', () => {
     expect(found.text).not.toContain('pin-')
     expect(found.text).not.toContain('pan.quark.cn')
     expect(searches).toEqual(['cloudshare'])
+    // [spec: requests/share-search-scope]
+    expect(providers).toEqual(['quark'])
     expect((await api(`/api/torrents?q=Film&protocol=cloudshare`, admin)).status).toBe(422)
 
     const destinations = (await (await api('/api/ingest-destinations', admin)).json()) as {
