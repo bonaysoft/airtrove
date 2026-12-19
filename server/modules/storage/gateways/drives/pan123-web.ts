@@ -64,8 +64,12 @@ const envelope = z.object({ code: z.int(), data: z.unknown().optional(), success
 const task = z.object({ taskID: z.union([nonempty, numericId]) })
 const taskState = z.object({ status: z.int(), errorCode: z.int().optional() })
 
-function numberId(value: string) {
-  return (JSON as JSON & { rawJSON(value: string): unknown }).rawJSON(read(z.string().regex(/^(0|[1-9]\d*)$/u), value))
+type RawJsonNumber = { readonly rawJSON: string }
+
+function numberId(value: string): RawJsonNumber {
+  return (JSON as JSON & { rawJSON(value: string): RawJsonNumber }).rawJSON(
+    read(z.string().regex(/^(0|[1-9]\d*)$/u), value),
+  )
 }
 
 function sign(url: URL) {
@@ -114,7 +118,8 @@ function pan(context: DriveContext) {
 }
 
 async function resolveDownload(request: typeof fetch, raw: string) {
-  const outer = new URL(trustedUrl(raw, domains))
+  const outer = URL.parse(trustedUrl(raw, domains))
+  if (!outer) throw new DriveError('invalid')
   const encoded = outer.searchParams.get('params')
   const url = encoded ? trustedUrl(Buffer.from(encoded, 'base64').toString('utf8'), domains) : outer.href
   try {
@@ -314,12 +319,12 @@ function checkFile(info: z.infer<typeof identity>, target: Target) {
 }
 
 async function verifyReuse(context: DriveContext, result: unknown, target: Target) {
-  const { FileId, Key, Info } = read(reuse, result)
+  const { Key, Info } = read(reuse, result)
   if (Info) {
     checkFile(Info, target)
-    if (FileId && FileId !== '0' && FileId !== Info.FileId) throw new DriveError('conflict')
     return Info.FileId
   }
+  const { FileId } = read(reuse, result)
   if (!FileId) throw new DriveError('invalid')
   if (FileId !== '0') return FileId
   read(nonempty, Key)
@@ -360,7 +365,7 @@ export const pan123WebUpload: UploadFactory = (context) => {
       if (Math.ceil(totalBytes / size) > 10_000) throw new DriveError('rejected')
       if (totalBytes > size) {
         const listed = await api('/file/s3_list_upload_parts', { body: remote(task) })
-        read(z.object({ Parts: z.null() }), listed)
+        read(z.object({ Parts: z.union([z.null(), z.array(z.unknown()).length(0)]) }), listed)
       }
       return { state: { ...task, ...target, size }, partSizeBytes: size }
     },

@@ -276,6 +276,31 @@ describe('123 Pan', () => {
     expect(calls).toHaveLength(2)
   })
 
+  it('[spec: cloud-drives/instant] uses the created file info when reuse also returns a separate account upload id', async () => {
+    const { context } = upstream(
+      token,
+      ok({
+        FileId: 171676530329395,
+        Reuse: true,
+        Key: 'dedup',
+        Info: {
+          FileId: 39902486,
+          FileName: input.name,
+          ParentFileId: Number(input.parentId),
+          Type: 0,
+          Size: input.totalBytes,
+          Etag: input.hashes.md5,
+        },
+      }),
+    )
+    await expect(upload123(context).start(input)).resolves.toEqual({
+      instant: true,
+      state: null,
+      resultEtag: input.hashes.md5,
+      fileId: '39902486',
+    })
+  })
+
   it('[spec: cloud-drives/instant] accepts explicit MD5 reuse for this file and stops before any PUT', async () => {
     const { context, calls } = upstream(token, ok({ FileId: 42, Reuse: true }))
     const result = await upload123(context).start(input)
@@ -345,7 +370,7 @@ describe('123 Pan', () => {
     const { context, calls } = upstream(
       token,
       ok(transfer),
-      ok({ Parts: null }),
+      ok({ Parts: [] }),
       ok({ presignedUrls: { 1: first } }),
       ok({ presignedUrls: { 10000: second } }),
     )
@@ -473,7 +498,6 @@ describe('123 Pan', () => {
       expect(calls).toHaveLength(1)
     }
     for (const mismatch of [
-      { FileId: 99, Info },
       { Info: { ...Info, Size: 2 } },
       { Info: { ...Info, ParentFileId: 13 } },
       { Info: { ...Info, FileName: 'Different.mkv' } },

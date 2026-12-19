@@ -127,7 +127,8 @@ function entries({ fileListAO }: z.infer<typeof directory>, cursor: string) {
       ...(f.md5 && { digest: { algorithm: 'md5' as const, value: f.md5 } }),
     })),
   ]
-  if ((fileListAO.count && !items.length) || items.length > fileListAO.count) throw new DriveError('invalid')
+  const total = Math.max(fileListAO.count, fileListAO.folderList?.length ?? 0, fileListAO.fileList?.length ?? 0)
+  if ((fileListAO.count && !items.length) || items.length > total) throw new DriveError('invalid')
   const n = Number(cursor)
   const more = items.length === pageSize || (n - 1) * pageSize + items.length < fileListAO.count
   return { items, next: more ? String(n + 1) : null }
@@ -138,22 +139,34 @@ function downloadUrl(raw: string) {
 }
 
 async function resolveDownload(request: typeof fetch, cookie: string, initial: string) {
-  const url = downloadUrl(initial)
-  if (URL.parse(url)?.origin !== origin) return url
-  try {
-    const response = await request(url, {
-      redirect: 'manual',
-      headers: { Cookie: cookie, Referer: `${origin}/`, Range: 'bytes=0-0' },
-    })
-    await response.body?.cancel()
-    if (response.status === 401 || response.status === 403) throw new DriveError('authorization')
-    if (response.ok && !response.headers.get('Content-Type')?.includes('text/html')) return url
-    if (response.status !== 302) throw new DriveError('rejected')
-    return downloadUrl(read(nonempty, response.headers.get('Location')))
-  } catch (error) {
-    if (error instanceof DriveError) throw error
-    throw new DriveError('unavailable')
+  let url = downloadUrl(initial)
+  for (let hop = 0; hop < 4; hop++) {
+    const parsed = URL.parse(url)
+    if (!parsed) throw new DriveError('invalid')
+    const accountOrigin = parsed.origin === origin
+    if (!accountOrigin && !parsed.hostname.endsWith('.cloud.189.cn')) return url
+    try {
+      const response = await request(url, {
+        redirect: 'manual',
+        headers: {
+          ...(accountOrigin ? { Cookie: cookie } : {}),
+          Referer: `${origin}/`,
+          Range: 'bytes=0-0',
+        },
+      })
+      await response.body?.cancel()
+      if (response.status === 401 || response.status === 403) throw new DriveError('authorization')
+      if (response.ok && !response.headers.get('Content-Type')?.includes('text/html')) return url
+      if (response.status !== 302) throw new DriveError('rejected')
+      const next = downloadUrl(read(nonempty, response.headers.get('Location')))
+      if (next === url) throw new DriveError('rejected')
+      url = next
+    } catch (error) {
+      if (error instanceof DriveError) throw error
+      throw new DriveError('unavailable')
+    }
   }
+  throw new DriveError('rejected')
 }
 
 export const tianyiDrive: DriveFactory = (context) => {
@@ -378,13 +391,13 @@ export const tianyiUpload: UploadFactory = (context) => {
     if (code !== 'SUCCESS') throw new DriveError('rejected')
     return result
   }
-  async function commit({ uploadFileId, fileMd5, sliceMd5 }: z.infer<typeof session>) {
+  async function commit({ uploadFileId, fileMd5, sliceMd5 }: z.infer<typeof session>, opertype: '1' | '3' = '1') {
     const reply = await upload('commitMultiUploadFile', {
       uploadFileId,
       fileMd5,
       sliceMd5,
       lazyCheck: '1',
-      opertype: '1',
+      opertype,
     })
     const { data } = read(z.object({ data: z.object({ fileId: numericId.optional() }).nullish() }), reply)
     return { resultEtag: fileMd5, fileId: data?.fileId }
@@ -404,19 +417,31 @@ export const tianyiUpload: UploadFactory = (context) => {
       }
       const sliceMd5 =
         partMd5.length === 1 ? fileMd5 : createHash('md5').update(partMd5.join('\n').toUpperCase()).digest('hex')
-      const { data } = read(
-        init,
-        await upload('initMultiUpload', {
-          parentFolderId: read(folderId, parentId),
-          fileName: encodeURIComponent(name).replaceAll('%20', '+'),
+      const parentFolderId = read(folderId, parentId)
+      const fileName = encodeURIComponent(name).replaceAll('%20', '+')
+      const initialize = (extra: Record<string, string>) =>
+        upload('initMultiUpload', {
+          parentFolderId,
+          fileName,
           fileSize: String(totalBytes),
           sliceSize: String(sliceSize),
-          fileMd5,
-          sliceMd5,
-        }),
-      )
-      const state = { uploadFileId: data.uploadFileId, fileMd5, sliceMd5, partMd5 }
-      if (data.fileDataExists === '1') return { instant: true, state: null, ...(await commit(state)) }
+          ...extra,
+        }).then((response) => read(init, response))
+      const first = await initialize({ fileMd5, sliceMd5 })
+      let state = { uploadFileId: first.data.uploadFileId, fileMd5, sliceMd5, partMd5 }
+      if (first.data.fileDataExists === '1') {
+        const existing = z
+          .union([z.literal('1'), z.literal(1), z.literal('0'), z.literal(0)])
+          .transform(String)
+          .optional()
+        const checked = read(
+          z.object({ data: z.object({ fileDataExists: existing }).optional() }),
+          await upload('checkTransSecond', { fileMd5, sliceMd5, uploadFileId: first.data.uploadFileId }),
+        )
+        if (checked.data?.fileDataExists === '1') return { instant: true, state: null, ...(await commit(state, '3')) }
+        const plain = await initialize({ lazyCheck: '1' })
+        state = { ...state, uploadFileId: plain.data.uploadFileId }
+      }
       return { state, partSizeBytes: sliceSize }
     },
     async grants(state, partNumbers) {

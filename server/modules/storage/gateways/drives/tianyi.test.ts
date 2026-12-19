@@ -202,6 +202,15 @@ describe('Tianyi', () => {
     await expect(tianyiDrive(context).list('-11', null)).rejects.toEqual(new DriveError('authorization'))
   })
 
+  it('[spec: cloud-drives/providers] accepts a folder page whose count omits newly created subfolders', async () => {
+    const { context } = upstream(cookie, { ...ok, fileListAO: { count: 0, folderList: [folder], fileList: [] } })
+    const page = await tianyiDrive(context).list('-11', null)
+    expect(page).toEqual({
+      next: null,
+      items: [{ id: '50', name: 'Movies', folder: true, sizeBytes: 0, revision: 'today' }],
+    })
+  })
+
   it('[spec: cloud-drives/providers] probes after a full page and terminates a partial page exactly at the total', async () => {
     const full = Array.from({ length: 60 }, (_, i) => ({ ...film, id: i + 1 }))
     const { context } = upstream(
@@ -241,6 +250,26 @@ describe('Tianyi', () => {
     expect(calls[1].headers.get('Referer')).toBe(`${root}/`)
     expect(calls[1].redirect).toBe('manual')
     expect(calls.every((c) => c.url.origin === root && c.headers.get('Cookie') === cookie)).toBe(true)
+  })
+
+  it('[spec: cloud-drives/providers] follows account subdomain redirects without cookies before playback', async () => {
+    const hop = 'https://download.cloud.189.cn/file/downloadFile.action?ticket=1'
+    const { context, calls } = upstream(
+      cookie,
+      { ...ok, fileDownloadUrl: `${root}/ticket` },
+      new Response(null, { status: 302, headers: { Location: hop.replace('https:', 'http:') } }),
+      new Response(null, { status: 302, headers: { Location: cdn } }),
+    )
+    expect(await tianyiDrive(context).download(movie)).toEqual({
+      url: cdn,
+      headers: { Referer: `${root}/` },
+      getOnly: true,
+    })
+    expect(calls).toHaveLength(3)
+    expect(calls[1].url.href).toBe(`${root}/ticket`)
+    expect(calls[2].url.href).toBe(hop)
+    expect(calls[1].headers.get('Cookie')).toBe(cookie)
+    expect(calls[2].headers.has('Cookie')).toBe(false)
   })
 
   it('[spec: cloud-drives/providers] rejects unsafe redirects, login pages and revoked or failed downloads', async () => {
@@ -380,10 +409,17 @@ describe('Tianyi', () => {
 
   it('[spec: cloud-drives/instant] commits a reuse hit using file and slice digests without overwriting or issuing part URLs', async () => {
     vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid)
-    const { context, calls } = upstream(cookie, user, rsa, hit, { ...committed, data: { fileId: id } })
+    const { context, calls } = upstream(
+      cookie,
+      user,
+      rsa,
+      hit,
+      { code: 'SUCCESS', data: { fileDataExists: 1 } },
+      { ...committed, data: { fileId: id } },
+    )
     const result = await tianyiUpload(context).start(single)
     expect(result).toEqual({ state: null, instant: true, resultEtag: single.hashes.md5, fileId: id })
-    expect(calls).toHaveLength(4)
+    expect(calls).toHaveLength(5)
     expect(calls[0].url.pathname).toBe('/v2/getUserBriefInfo.action')
     expect(calls[1].url.pathname).toBe('/api/security/generateRsaKey.action')
     expect(calls.slice(0, 2).every((c) => c.url.origin === root && c.headers.get('Cookie') === cookie)).toBe(true)
@@ -395,12 +431,45 @@ describe('Tianyi', () => {
       fileSize: '75',
       sliceSize: '10485760',
     })
-    expect(Object.fromEntries(new URLSearchParams(inspect(calls[3], 'commitMultiUploadFile')))).toEqual({
+    expect(Object.fromEntries(new URLSearchParams(inspect(calls[3], 'checkTransSecond')))).toEqual({
+      fileMd5: single.hashes.md5,
+      sliceMd5: single.hashes.md5,
+      uploadFileId: 'job',
+    })
+    expect(Object.fromEntries(new URLSearchParams(inspect(calls[4], 'commitMultiUploadFile')))).toEqual({
       fileMd5: single.hashes.md5,
       sliceMd5: single.hashes.md5,
       uploadFileId: 'job',
       lazyCheck: '1',
-      opertype: '1',
+      opertype: '3',
+    })
+  })
+
+  it('[spec: cloud-drives/instant] falls back to a normal upload when rapid confirmation finds no reusable data', async () => {
+    vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid)
+    const { context, calls } = upstream(
+      cookie,
+      user,
+      rsa,
+      hit,
+      { code: 'SUCCESS', data: { fileDataExists: 0 } },
+      { code: 'SUCCESS', data: { uploadFileId: 'plain', fileDataExists: 0 } },
+    )
+    const result = await tianyiUpload(context).start(single)
+    expect(result.instant).toBeUndefined()
+    expect(result.state).toMatchObject({ uploadFileId: 'plain' })
+    expect(calls).toHaveLength(5)
+    expect(Object.fromEntries(new URLSearchParams(inspect(calls[3], 'checkTransSecond')))).toEqual({
+      fileMd5: single.hashes.md5,
+      sliceMd5: single.hashes.md5,
+      uploadFileId: 'job',
+    })
+    expect(Object.fromEntries(new URLSearchParams(inspect(calls[4], 'initMultiUpload')))).toEqual({
+      parentFolderId: '12',
+      fileName: single.name,
+      fileSize: '75',
+      sliceSize: '10485760',
+      lazyCheck: '1',
     })
   })
 

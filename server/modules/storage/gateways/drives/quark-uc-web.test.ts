@@ -46,28 +46,15 @@ const parts = [
 
 afterEach(() => vi.useRealTimers())
 
-it('[spec: cloud-drives/uploads] preserves the result of aborting an unused OSS upload even if disposing of the reply fails', async () => {
-  const cancel = vi.fn(async () => {
-    throw new Error(credential)
-  })
-  const { context, calls } = upstream(
-    credential,
-    prepare('quark.cn'),
-    miss,
-    signed,
-    new Response(null, { status: 403 }),
-    signed,
-    new Response(new ReadableStream({ cancel })),
-  )
+it('[spec: cloud-drives/uploads] aborts the upload task through the Quark API', async () => {
+  const { context, calls } = upstream(credential, prepare('quark.cn'), miss, ok({ status_code: 204 }))
   const uploader = quarkWebUpload(context)
   const { state } = await uploader.start(input)
-  await expect(uploader.abort!(state)).rejects.toMatchObject({ reason: 'authorization' })
-  await expect(uploader.abort!(state)).resolves.toBeUndefined()
-  expect(cancel).toHaveBeenCalledOnce()
-  expect(calls.filter((call) => call.method === 'DELETE').map((call) => call.url.href)).toEqual([
-    'https://ul-zb.pds.quark.cn/object/key?uploadId=up-1',
-    'https://ul-zb.pds.quark.cn/object/key?uploadId=up-1',
-  ])
+  await uploader.abort!(state)
+  expect(calls).toHaveLength(3)
+  expect(calls[2].method).toBe('POST')
+  expect(calls[2].url.href).toBe('https://drive-pc.quark.cn/1/clouddrive/file/upload/abort?pr=ucpro&fr=pc')
+  expect(JSON.parse(calls[2].body)).toEqual({ task_id: 'task' })
 })
 
 describe.each([
@@ -596,8 +583,7 @@ describe.each([
       miss,
       signed,
       new Response('<Error/>'),
-      signed,
-      new Response(null, { status: 204 }),
+      ok({ status_code: 204 }),
     )
     const uploader = upload(context)
     const { state } = await uploader.start(input)
@@ -609,11 +595,9 @@ describe.each([
     })
     await expect(uploader.complete(state, parts)).rejects.toMatchObject({ reason: 'rejected' })
     await uploader.abort!(state)
-    expect(JSON.parse(calls[4].body).auth_meta).toMatch(/^DELETE\n\n\n/)
-    expect(calls[5].method).toBe('DELETE')
-    expect(calls[5].url.href).toBe(`https://ul-zb.pds.${domain}/object/key?uploadId=up-1`)
-    expect(calls[5].headers.has('cookie')).toBe(false)
-    expect(calls[5].headers.has('Content-Type')).toBe(false)
-    expect(calls).toHaveLength(6)
+    expect(calls[4].method).toBe('POST')
+    expect(calls[4].url.href).toBe(`${api}/1/clouddrive/file/upload/abort?pr=${pr}&fr=pc`)
+    expect(JSON.parse(calls[4].body)).toEqual({ task_id: 'task' })
+    expect(calls).toHaveLength(5)
   })
 })

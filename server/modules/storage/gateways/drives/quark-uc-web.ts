@@ -66,7 +66,8 @@ export function quarkApi(context: DriveContext, kind: QuarkOrUC) {
     return { Cookie: session, Referer: `${origin}/`, 'User-Agent': userAgent }
   }
   async function call(path: string, { query, body, share }: Options = {}) {
-    const url = new URL(`${api}/1/clouddrive/${path}`)
+    const url = URL.parse(`${api}/1/clouddrive/${path}`)
+    if (!url) throw new DriveError('invalid')
     url.search = new URLSearchParams({ pr, fr: 'pc', ...query }).toString()
     const reason = share ? 'share' : 'rejected'
     const response = await requestDrive(
@@ -304,12 +305,14 @@ function manifest(parts: DrivePart[], count: number) {
 function upload(kind: QuarkOrUC): UploadFactory {
   return (context) => {
     const { call, origin } = quarkApi(context, kind)
-    async function sign(state: Upload, method: 'PUT' | 'POST' | 'DELETE', query: string, body?: string) {
-      const host = new URL(state.upload_url).hostname
-      const url = new URL(`https://${state.bucket}.${host}/${state.obj_key}?${query}`)
+    async function sign(state: Upload, method: 'PUT' | 'POST', query: string, body?: string) {
+      const host = URL.parse(state.upload_url)?.hostname
+      if (!host) throw new DriveError('invalid')
+      const url = URL.parse(`https://${state.bucket}.${host}/${state.obj_key}?${query}`)
+      if (!url) throw new DriveError('invalid')
       const resource = `/${state.bucket}/${state.obj_key}?${query}`
       const date = new Date().toUTCString()
-      const contentType = method === 'PUT' ? mime : method === 'POST' ? 'application/xml' : ''
+      const contentType = method === 'PUT' ? mime : 'application/xml'
       const digest = body ? createHash('md5').update(body).digest('base64') : ''
       const oss: Record<string, string> = { 'x-oss-date': date, 'x-oss-user-agent': 'aliyun-sdk-js/6.6.1' }
       if (body) oss['x-oss-callback'] = Buffer.from(JSON.stringify(state.callback)).toString('base64')
@@ -394,9 +397,7 @@ function upload(kind: QuarkOrUC): UploadFactory {
       },
       async abort(raw) {
         const state = checked(session, raw)
-        const { url, headers } = await sign(state, 'DELETE', `uploadId=${state.upload_id}`)
-        const response = await requestDrive(context.fetch, url, { method: 'DELETE', headers })
-        await response.body?.cancel().catch(() => {})
+        await call('file/upload/abort', { body: { task_id: state.task_id } })
       },
     }
   }
