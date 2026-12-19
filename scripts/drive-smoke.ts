@@ -693,6 +693,7 @@ async function deleteByKind(resolved: ResolvedStorage, entries: DriveEntry[], pr
     const token = String(config.credentials.driveSession ?? '')
     const account = Buffer.from(token.trim().replace(/^Basic +/iu, ''), 'base64').toString('utf8').split(':')[1] ?? ''
     const candidates: Array<[string, Record<string, unknown>]> = [
+      ['https://personal-kd-njs.yun.139.com/hcy/file/batchDelete', { fileIds: [folder.id] }],
       ['https://personal-kd-njs.yun.139.com/hcy/recyclebin/batchTrash', { fileIds: [folder.id] }],
       ['https://yun.139.com/recyclebin/batchTrash', { fileIds: [folder.id] }],
       [
@@ -776,10 +777,287 @@ async function cleanupSmoke(resolved: ResolvedStorage, prefix: string) {
   await deleteByKind(resolved, entries, prefix)
   for (let attempt = 0; attempt < 6; attempt++) {
     const folders = await resolved.gateway.listFolders!(resolved.config, { parent: '' })
-    if (!folders.some((folder) => folder.name === prefix)) return
+    if (!folders.some((folder) => folder.name === prefix)) return purgeSmokeRecycle(resolved)
     await delay(400)
   }
   throw new Error(`${prefix} is still listed after cleanup`)
+}
+
+function isSmokeText(value: unknown) {
+  return (
+    typeof value === 'string' &&
+    (value.includes('__airtrove_') || value.includes('airtrove-verify-') || value.includes('airtrove-probe'))
+  )
+}
+
+async function purgeQuarkRecycle(resolved: ResolvedStorage) {
+  const kind = resolved.row.kind
+  if (kind !== 'quark' && kind !== 'uc') return 'no smoke items'
+  const cookie = String(resolved.config.credentials.driveSession ?? '')
+  const api = kind === 'quark' ? 'https://drive-pc.quark.cn' : 'https://pc-api.uc.cn'
+  const origin = kind === 'quark' ? 'https://pan.quark.cn' : 'https://drive.uc.cn'
+  const pr = kind === 'quark' ? 'ucpro' : 'UCBrowser'
+  const headers = {
+    Cookie: cookie,
+    Referer: `${origin}/`,
+    Origin: origin,
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    'User-Agent': UA,
+  }
+  const itemSchema = z.object({ record_id: z.string(), file_name: z.string().optional() })
+  const listSchema = z.object({
+    status: z.int(),
+    code: z.int(),
+    data: z.object({ list: z.array(itemSchema), total: z.int().optional() }).optional(),
+  })
+  const resultSchema = z.object({ status: z.int(), code: z.int() })
+  const records: string[] = []
+  for (let page = 1; page <= 50; page++) {
+    const url = new URL(`${api}/1/clouddrive/file/recycle/list`)
+    url.search = new URLSearchParams({
+      _page: String(page),
+      _size: '100',
+      pr,
+      fr: 'pc',
+      uc_param_str: '',
+    }).toString()
+    const response = await fetch(url, { headers })
+    const parsed = listSchema.parse(await response.json())
+    if (!response.ok || parsed.status !== 200 || parsed.code !== 0) {
+      throw new Error(`${kind} recycle list failed HTTP ${response.status}`)
+    }
+    const list = parsed.data?.list ?? []
+    for (const item of list) if (isSmokeText(item.file_name)) records.push(item.record_id)
+    if (list.length < 100) break
+  }
+  if (!records.length) return 'no smoke items'
+  for (let offset = 0; offset < records.length; offset += 100) {
+    const url = new URL(`${api}/1/clouddrive/file/recycle/remove`)
+    url.search = new URLSearchParams({ pr, fr: 'pc', uc_param_str: '' }).toString()
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ select_mode: 2, record_list: records.slice(offset, offset + 100) }),
+    })
+    const parsed = resultSchema.parse(await response.json())
+    if (!response.ok || parsed.status !== 200 || parsed.code !== 0) {
+      throw new Error(`${kind} recycle remove failed HTTP ${response.status}`)
+    }
+  }
+  return `removed ${records.length}`
+}
+
+async function purgeTianyiRecycle(config: StorageConfig) {
+  const cookie = String(config.credentials.driveSession ?? '').trim()
+  const headers = {
+    Accept: 'application/json;charset=UTF-8',
+    Cookie: cookie,
+    Referer: 'https://cloud.189.cn/web/main/recycle',
+  }
+  const entrySchema = z.looseObject({
+    id: z.union([z.string(), z.number()]).optional(),
+    fileId: z.union([z.string(), z.number()]).optional(),
+    name: z.string().optional(),
+    fileName: z.string().optional(),
+    pathStr: z.string().optional(),
+    type: z.string().optional(),
+    isFolder: z.union([z.boolean(), z.number()]).optional(),
+  })
+  const listSchema = z.object({
+    res_code: z.int(),
+    count: z.int().optional(),
+    fileList: z.array(entrySchema).optional(),
+    folderList: z.array(entrySchema).optional(),
+  })
+  const listRecycle = async () => {
+    const items: z.infer<typeof entrySchema>[] = []
+    for (let page = 1; page <= 50; page++) {
+      const response = await fetch(
+        `https://cloud.189.cn/api/portal/listRecycleBinFilesV3.action?noCache=${randomUUID()}&pageNum=${page}&pageSize=200&iconOption=1&family=false`,
+        { headers },
+      )
+      const parsed = listSchema.parse(await response.json())
+      if (!response.ok || parsed.res_code !== 0) throw new Error(`tianyi recycle list failed HTTP ${response.status}`)
+      const added = [...(parsed.fileList ?? []), ...(parsed.folderList ?? [])]
+      items.push(...added)
+      if (!added.length || (parsed.count !== undefined && items.length >= parsed.count)) break
+    }
+    return items
+  }
+  const all = await listRecycle()
+  const smoke = all.filter((item) => isSmokeText(item.name) || isSmokeText(item.fileName) || isSmokeText(item.pathStr))
+  if (!smoke.length) return 'no smoke items'
+  const type = smoke.length === all.length ? 'EMPTY_RECYCLE' : 'CLEAR_RECYCLE'
+  const taskInfos =
+    type === 'EMPTY_RECYCLE'
+      ? '[]'
+      : JSON.stringify(
+          smoke.map((item) => ({
+            fileId: String(item.fileId ?? item.id ?? ''),
+            fileName: String(item.name ?? item.fileName ?? ''),
+            isFolder: item.isFolder === true || item.isFolder === 1 || item.type === 'folder' ? 1 : 0,
+          })),
+        )
+  const taskSchema = z.object({ res_code: z.int(), taskId: z.union([z.string(), z.number()]) })
+  const create = await fetch(`https://cloud.189.cn/api/open/batch/createBatchTask.action?noCache=${randomUUID()}`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+    body: new URLSearchParams({ type, targetFolderId: '', taskInfos }),
+  })
+  const created = taskSchema.parse(await create.json())
+  if (!create.ok || created.res_code !== 0) throw new Error(`tianyi recycle clear failed HTTP ${create.status}`)
+  const checkSchema = z.object({
+    res_code: z.int(),
+    taskStatus: z.int(),
+    failedCount: z.int().optional(),
+  })
+  let done = false
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const check = await fetch(`https://cloud.189.cn/api/open/batch/checkBatchTask.action?noCache=${randomUUID()}`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body: new URLSearchParams({ type, taskId: String(created.taskId) }),
+    })
+    const status = checkSchema.parse(await check.json())
+    if (status.res_code !== 0) throw new Error('tianyi recycle task failed')
+    if (status.taskStatus === 4) {
+      if (status.failedCount) throw new Error('tianyi recycle task failed')
+      done = true
+      break
+    }
+    if (status.taskStatus !== 1 && status.taskStatus !== 3) throw new Error('tianyi recycle task rejected')
+    await delay(400)
+  }
+  if (!done) throw new Error('tianyi recycle task pending')
+  const remaining = await listRecycle()
+  if (remaining.some((item) => isSmokeText(item.name) || isSmokeText(item.fileName) || isSmokeText(item.pathStr))) {
+    throw new Error('tianyi smoke entries remain in recycle')
+  }
+  return `removed ${smoke.length}`
+}
+
+async function purgeMobileRecycle(config: StorageConfig) {
+  const listSchema = z.object({
+    items: z
+      .array(z.looseObject({ fileId: z.string(), name: z.string().optional(), fileName: z.string().optional() }))
+      .optional(),
+    nextPageCursor: z.string().nullish(),
+  })
+  const collect = async () => {
+    const smoke: string[] = []
+    let cursor: string | null = null
+    for (let page = 0; page < 50; page++) {
+      const data = listSchema.parse(
+        await mobileCall(config, 'https://personal-kd-njs.yun.139.com/hcy/recyclebin/list', {
+          pageInfo: { pageSize: 100, pageCursor: cursor },
+        }),
+      )
+      for (const item of data.items ?? []) {
+        if (isSmokeText(item.name) || isSmokeText(item.fileName)) smoke.push(item.fileId)
+      }
+      if (!data.nextPageCursor) break
+      cursor = data.nextPageCursor
+    }
+    return smoke
+  }
+  const ids = await collect()
+  if (!ids.length) return 'no smoke items'
+  await mobileCall(config, 'https://personal-kd-njs.yun.139.com/hcy/file/batchDelete', { fileIds: ids })
+  for (let attempt = 0; attempt < 10; attempt++) {
+    await delay(300)
+    if (!(await collect()).length) return `removed ${ids.length}`
+  }
+  throw new Error('mobile smoke entries remain in recycle')
+}
+
+async function purgeBaiduRecycle(config: StorageConfig) {
+  const cookie = String(config.credentials.shareSession ?? '')
+  const accessToken = String(config.credentials.driveSession ?? '')
+  if (!cookie || !accessToken) return 'skipped without browser session'
+  const headers = {
+    Cookie: cookie,
+    'User-Agent': 'netdisk;7.0.0',
+    Accept: 'application/json',
+    Referer: 'https://pan.baidu.com/disk/main',
+  }
+  const listSchema = z.object({
+    errno: z.int(),
+    list: z.array(z.looseObject({ fs_id: z.union([z.string(), z.number()]), server_filename: z.string(), path: z.string() })).optional(),
+  })
+  const list = async () => {
+    const response = await fetch('https://pan.baidu.com/api/recycle/list?num=100&page=1', { headers })
+    const parsed = listSchema.parse(await response.json())
+    if (!response.ok || parsed.errno !== 0) throw new Error(`baidu recycle list failed HTTP ${response.status}`)
+    return parsed.list ?? []
+  }
+  const items = await list()
+  const smoke = items.filter((item) => isSmokeText(item.server_filename) || isSmokeText(item.path))
+  if (!smoke.length) return 'no smoke items'
+  if (smoke.length !== items.length) throw new Error('baidu recycle contains unrelated files')
+  const url = requiredUrl('https://pcs.baidu.com/rest/2.0/pcs/file')
+  url.search = new URLSearchParams({ method: 'delete', type: 'recycle', access_token: accessToken }).toString()
+  const response = await fetch(url, { method: 'POST', headers: { 'User-Agent': 'netdisk;7.0.0' } })
+  if (!response.ok) throw new Error(`baidu recycle clear failed HTTP ${response.status}`)
+  for (let attempt = 0; attempt < 10; attempt++) {
+    await delay(300)
+    if (!(await list()).some((item) => isSmokeText(item.server_filename) || isSmokeText(item.path))) {
+      return `removed ${smoke.length}`
+    }
+  }
+  throw new Error('baidu smoke entries remain in recycle')
+}
+
+async function purge123Recycle(config: StorageConfig) {
+  const data = (await pan123Call(config, '/file/list/new', {
+    query: {
+      limit: '100',
+      next: '0',
+      orderBy: 'file_id',
+      orderDirection: 'desc',
+      Page: '1',
+      parentFileId: '0',
+      driveId: '0',
+      trashed: 'true',
+      SearchData: '',
+      OnlyLookAbnormalFile: '0',
+      event: 'homeListFile',
+      operateType: '4',
+      inDirectSpace: 'false',
+    },
+  })) as { InfoList?: Array<Record<string, unknown>> } | null
+  const items = data?.InfoList ?? []
+  const smoke = items.filter((item) => isSmokeText(item.FileName) || isSmokeText(item.Path))
+  if (!smoke.length) return 'no smoke items'
+  await pan123Call(config, '/file/delete', {
+    body: {
+      fileIdList: smoke.map((item) => ({ fileId: Number(item.FileId) })),
+      event: 'recycleDelete',
+      operatePlace: 1,
+      RequestSource: null,
+    },
+  })
+  return `removed ${smoke.length}`
+}
+
+async function purgeSmokeRecycle(resolved: ResolvedStorage) {
+  switch (resolved.row.kind) {
+    case 'quark':
+    case 'uc':
+      return purgeQuarkRecycle(resolved)
+    case 'tianyi':
+      return purgeTianyiRecycle(resolved.config)
+    case 'mobile':
+      return purgeMobileRecycle(resolved.config)
+    case 'baidu':
+      return purgeBaiduRecycle(resolved.config)
+    case '123pan':
+      return purge123Recycle(resolved.config)
+    case 'pikpak':
+      return 'no smoke items'
+    default:
+      return 'unsupported'
+  }
 }
 
 function multipartSize(kind: StorageKind) {
@@ -797,6 +1075,7 @@ async function smokeDrive(resolved: ResolvedStorage, runId: string, options: { m
   const report: DriveReport = { row, checks: [] }
   const prefix = `__airtrove_smoke_${runId}`
   let sample: { key: string } | undefined
+  let cleanupDetail = ''
   try {
     await step(report, 'probe', async () => {
       await gateway.probe(config)
@@ -943,7 +1222,7 @@ async function smokeDrive(resolved: ResolvedStorage, runId: string, options: { m
     }
   } finally {
     try {
-      await cleanupSmoke(resolved, prefix)
+      cleanupDetail = await cleanupSmoke(resolved, prefix)
       report.cleanup = 'removed'
     } catch (error) {
       report.cleanup = `failed: ${errorText(error)}`
@@ -951,7 +1230,12 @@ async function smokeDrive(resolved: ResolvedStorage, runId: string, options: { m
     }
   }
   if (report.cleanup === 'removed') {
-    report.checks.push({ name: 'cleanup', status: 'pass', ms: 0, detail: 'smoke folder removed' })
+    report.checks.push({
+      name: 'cleanup',
+      status: 'pass',
+      ms: 0,
+      detail: `smoke folder removed; recycle ${cleanupDetail || 'checked'}`,
+    })
   }
   return report
 }
@@ -970,6 +1254,7 @@ async function main() {
   const onlyArg = process.argv.find((arg) => arg.startsWith('--only='))
   const only = onlyArg ? new Set(onlyArg.slice('--only='.length).split(',').filter(Boolean)) : null
   const multipart = !process.argv.includes('--no-multipart')
+  const cleanupOnly = process.argv.includes('--cleanup-only')
   const { rows, key, sessions } = await loadRows(root)
   const selected = only ? rows.filter((row) => only.has(row.kind)) : rows
   if (!selected.length) {
@@ -980,6 +1265,25 @@ async function main() {
   console.log(`Drive smoke ${runId} | ${selected.map((row) => row.kind).join(', ')} | multipart=${multipart}`)
   const reports = await Promise.all(
     selected.map(async (row) => {
+      if (cleanupOnly) {
+        try {
+          const resolved = await resolveStorage(row, key, sessions)
+          const detail = await purgeSmokeRecycle(resolved)
+          console.log(`CLEAN ${row.kind.padEnd(8)} ${row.name} | ${detail}`)
+          return {
+            row,
+            checks: [{ name: 'recycle-cleanup', status: 'pass', ms: 0, detail }],
+            cleanup: 'checked',
+          } satisfies DriveReport
+        } catch (error) {
+          console.log(`FAIL  ${row.kind.padEnd(8)} ${row.name} | ${errorText(error)}`)
+          return {
+            row,
+            checks: [{ name: 'recycle-cleanup', status: 'fail', ms: 0, detail: errorText(error) }],
+            cleanup: 'failed',
+          } satisfies DriveReport
+        }
+      }
       let report: DriveReport
       try {
         const resolved = await resolveStorage(row, key, sessions)
@@ -1002,7 +1306,7 @@ async function main() {
     console.error(`Failures:\n${failures.join('\n')}`)
     process.exit(1)
   }
-  console.log('All drive smoke checks passed.')
+  console.log(cleanupOnly ? 'All smoke artifacts cleaned.' : 'All drive smoke checks passed.')
 }
 
 main().catch((error) => {
