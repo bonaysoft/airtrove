@@ -2211,7 +2211,7 @@ describe('a film request with a cross-disk share', () => {
     expect(instantTransferShare).toHaveBeenCalledTimes(1)
   })
 
-  it('still downloads a torrent when the share search fails [spec: requests/manual-share-search-unavailable]', async () => {
+  it('still downloads a torrent when the share search fails [spec: requests/share-falls-back]', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { deps, put } = crossDiskCapableDeps({
       releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
