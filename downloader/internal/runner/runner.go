@@ -517,6 +517,17 @@ func (r *Runner) engineID(downloadID string) string {
 	return r.cfg.Scope + "/" + downloadID
 }
 
+func httpFiles(files []protocol.TaskFile) []engine.HTTPFile {
+	if len(files) == 0 {
+		return nil
+	}
+	out := make([]engine.HTTPFile, len(files))
+	for i, file := range files {
+		out[i] = engine.HTTPFile{Path: file.Path, SizeBytes: file.SizeBytes, URI: file.URI}
+	}
+	return out
+}
+
 func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state *activeTask, resume bool) (paused bool) {
 	taskDir := r.taskDir(assign.DownloadID)
 	engineID := r.engineID(assign.DownloadID)
@@ -551,6 +562,7 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 		URI:        assign.Resource.URI,
 		Dir:        taskDir,
 		Resume:     resume,
+		Files:      httpFiles(assign.Resource.Files),
 	}, engine.Callbacks{
 		OnMetadata: func(meta engine.Metadata) {
 			files := make([]protocol.TorrentFile, 0, len(meta.Files))

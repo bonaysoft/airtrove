@@ -46,7 +46,7 @@ export async function openShareDownloadSource(
     request = await gateway.createShareDownloadRequest(config, {
       url: source.shareUrl,
       ...(source.passcode ? { passcode: source.passcode } : {}),
-      file: source.file,
+      file: { id: claims.fileId, path: claims.filePath, sizeBytes: claims.fileSizeBytes },
     })
   } catch (error) {
     if (error instanceof ShareDownloadUnavailableError) throw error
@@ -65,9 +65,15 @@ async function requireShareDownload(
   if (download.spec.sourceType !== 'http' || !download.spec.shareSource) {
     throw new ResourceNotFoundError('Download not found.')
   }
-  const file = download.spec.shareSource.file
+  const file = download.spec.shareSource.files.find(
+    (candidate) =>
+      candidate.id === claims.fileId &&
+      candidate.path === claims.filePath &&
+      candidate.sizeBytes === claims.fileSizeBytes,
+  )
   if (
     download.downloaderId !== claims.downloaderId ||
+    !file ||
     file.id !== claims.fileId ||
     file.path !== claims.filePath ||
     file.sizeBytes !== claims.fileSizeBytes

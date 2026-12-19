@@ -70,7 +70,7 @@ export async function taskAssignment(
     downloaderId: record.downloaderId,
     userId: record.userId,
   })
-  const resourceUri = await shareSourceUri(env, record)
+  const resource = await shareSourceResource(env, record)
   return {
     type: 'task.assign',
     downloadId: record.id,
@@ -81,8 +81,9 @@ export async function taskAssignment(
     uploadBaseUrl: `${config.resourceUrl}/downloads/${record.id}/uploads`,
     resource: {
       sourceType: record.spec.sourceType,
-      uri: resourceUri,
+      uri: resource.uri,
       title: record.spec.title,
+      ...(resource.files ? { files: resource.files } : {}),
     },
     ...(stream && deps.streamBuffer ? { stream } : {}),
     acceptsTags: true,
@@ -263,16 +264,31 @@ function hostedTaskClass(sourceType: DownloadRecord['spec']['sourceType']): Host
   return sourceType === 'http' ? 'direct' : 'torrent'
 }
 
-async function shareSourceUri(env: Env, record: DownloadRecord): Promise<string> {
+interface ShareSourceResource {
+  uri: string
+  files?: Array<{ path: string; sizeBytes: number; uri: string }>
+}
+
+async function shareSourceResource(env: Env, record: DownloadRecord): Promise<ShareSourceResource> {
   const source = record.spec.shareSource
-  if (!source) return record.spec.uri
-  const token = await issueShareSourceToken(env.downloadResourceRefSecret, {
-    downloadId: record.id,
-    downloaderId: record.downloaderId,
-    fileId: source.file.id,
-    filePath: source.file.path,
-    fileSizeBytes: source.file.sizeBytes,
-  })
-  const separator = record.spec.uri.includes('?') ? '&' : '?'
-  return `${record.spec.uri}${separator}token=${encodeURIComponent(token)}`
+  if (!source) return { uri: record.spec.uri }
+  const files = await Promise.all(
+    source.files.map(async (file) => {
+      const token = await issueShareSourceToken(env.downloadResourceRefSecret, {
+        downloadId: record.id,
+        downloaderId: record.downloaderId,
+        fileId: file.id,
+        filePath: file.path,
+        fileSizeBytes: file.sizeBytes,
+      })
+      const separator = record.spec.uri.includes('?') ? '&' : '?'
+      return {
+        path: file.path,
+        sizeBytes: file.sizeBytes,
+        uri: `${record.spec.uri}${separator}token=${encodeURIComponent(token)}`,
+      }
+    }),
+  )
+  const [first] = files
+  return { uri: first?.uri ?? record.spec.uri, ...(files.length > 1 ? { files } : {}) }
 }

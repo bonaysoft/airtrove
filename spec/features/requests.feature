@@ -273,3 +273,9 @@ Feature: Requests
     Then the node downloads the matching file from the share and files it into the library
     And a share on a drive that can neither read nor transfer is left out, so a request that finds only such shares waits as it does when nothing acceptable was found
     And the share's extraction code never reaches the node or appears in a log
+
+  @requests/share-multipart @unit
+  Scenario: A share that splits a film into volumes is downloaded whole
+    Given a film request with a share that splits the film into several volumes on a drive that can read but not transfer them
+    When it is searched
+    Then the node downloads every volume through one task and files the whole film into the library

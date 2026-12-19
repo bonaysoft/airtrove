@@ -51,7 +51,7 @@ function download(overrides: Record<string, unknown> = {}) {
         shareUrl: 'https://pan.quark.cn/s/abc',
         passcode: 'abcd',
         releaseId: 'share-1',
-        file: FILE,
+        files: [FILE],
       },
     },
     ...overrides,

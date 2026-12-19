@@ -182,6 +182,110 @@ func TestHTTPNamesARedirectedFileByTheResponseThatNamesIt(t *testing.T) {
 	}
 }
 
+func TestHTTPDownloadsSeveralFilesForOneTask(t *testing.T) {
+	cd1 := []byte(strings.Repeat("cd1 ", 1000))
+	cd2 := []byte(strings.Repeat("cd2 ", 2000))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/Movie/CD1.mkv":
+			_, _ = w.Write(cd1)
+		case "/Movie/CD2.mkv":
+			_, _ = w.Write(cd2)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	dir := t.TempDir()
+
+	res, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{
+		DownloadID: "task-1",
+		SourceType: "http",
+		Dir:        dir,
+		Files: []HTTPFile{
+			{Path: "Movie/CD1.mkv", SizeBytes: int64(len(cd1)), URI: server.URL + "/Movie/CD1.mkv"},
+			{Path: "Movie/CD2.mkv", SizeBytes: int64(len(cd2)), URI: server.URL + "/Movie/CD2.mkv"},
+		},
+	}, Callbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Files) != 2 {
+		t.Fatalf("files = %+v", res.Files)
+	}
+	for i, want := range []string{filepath.Join(dir, "Movie", "CD1.mkv"), filepath.Join(dir, "Movie", "CD2.mkv")} {
+		if res.Files[i].Path != want || res.Files[i].FileIndex == nil || *res.Files[i].FileIndex != i {
+			t.Fatalf("files[%d] = %+v, want path %s with index %d", i, res.Files[i], want, i)
+		}
+	}
+	if got, err := os.ReadFile(res.Files[0].Path); err != nil || !bytes.Equal(got, cd1) {
+		t.Fatalf("CD1 differs: err=%v", err)
+	}
+	if got, err := os.ReadFile(res.Files[1].Path); err != nil || !bytes.Equal(got, cd2) {
+		t.Fatalf("CD2 differs: err=%v", err)
+	}
+	if res.TotalBytes != int64(len(cd1)+len(cd2)) {
+		t.Fatalf("total = %d", res.TotalBytes)
+	}
+}
+
+func TestHTTPMultiFileKeepsWholeFilesOnResume(t *testing.T) {
+	cd1 := []byte(strings.Repeat("cd1 ", 1000))
+	cd2 := []byte(strings.Repeat("cd2 ", 2000))
+	var ranges []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ranges = append(ranges, r.Header.Get("Range"))
+		if r.URL.Path == "/CD1.mkv" {
+			_, _ = w.Write(cd1)
+			return
+		}
+		_, _ = w.Write(cd2)
+	}))
+	t.Cleanup(server.Close)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "Movie"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Movie", "CD1.mkv"), cd1, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{
+		SourceType: "http",
+		Dir:        dir,
+		Resume:     true,
+		Files: []HTTPFile{
+			{Path: "Movie/CD1.mkv", SizeBytes: int64(len(cd1)), URI: server.URL + "/CD1.mkv"},
+			{Path: "Movie/CD2.mkv", SizeBytes: int64(len(cd2)), URI: server.URL + "/CD2.mkv"},
+		},
+	}, Callbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Files) != 2 {
+		t.Fatalf("files = %+v", res.Files)
+	}
+	if got, _ := os.ReadFile(res.Files[1].Path); !bytes.Equal(got, cd2) {
+		t.Fatalf("CD2 differs")
+	}
+	// [spec: requests/share-multipart]
+	if len(ranges) != 1 {
+		t.Fatalf("requests = %d, want 1", len(ranges))
+	}
+}
+
+func TestHTTPMultiFileRejectsUnsafePaths(t *testing.T) {
+	eng := NewHTTP(HTTPConfig{})
+	_, err := eng.Download(context.Background(), DownloadRequest{
+		SourceType: "http",
+		Dir:        t.TempDir(),
+		Files:      []HTTPFile{{Path: "../outside.mkv", SizeBytes: 1, URI: "https://example.test/a.mkv"}},
+	}, Callbacks{})
+	if err == nil || !strings.Contains(err.Error(), "unsafe file path") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestHTTPResumesPartialFileWithRange(t *testing.T) {
 	payload := []byte(strings.Repeat("0123456789", 1000))
 	server, ranges := servePayload(t, payload, nil)

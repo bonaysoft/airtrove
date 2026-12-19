@@ -663,4 +663,122 @@ describe('a film request downloads a readable share [spec: requests/share-downlo
     expect(row?.result_object_id).toMatch(/Movies\//)
     ws.close(1000, 'done')
   })
+
+  it('downloads and archives every volume of a multi-part film before completing [spec: requests/share-multipart]', async () => {
+    await installIndexer(admin)
+    const downloaderId = await configureDownloader(admin)
+    const session = await connectNode((path, init) => api(path, admin, init), admin.cookie, downloaderId)
+    const ws = session.webSocket as WebSocket
+    ws.accept()
+    const next = () =>
+      new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Timed out waiting for the node')), 5_000)
+        ws.addEventListener(
+          'message',
+          (event) => {
+            clearTimeout(timer)
+            resolve(String(event.data))
+          },
+          { once: true },
+        )
+      })
+    const welcome = next()
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '1.0.0' }))
+    await welcome
+
+    const CD1: ShareFile = { id: 'file-cd1', path: 'Film 9001 (2026) CD1.mkv', sizeBytes: 4 * 1024 ** 3 }
+    const CD2: ShareFile = { id: 'file-cd2', path: 'Film 9001 (2026) CD2.mkv', sizeBytes: 4 * 1024 ** 3 }
+    const cd1Bytes = Uint8Array.from([0x00, 0x01, 0x02, 0x03])
+    const cd2Bytes = Uint8Array.from([0x04, 0x05, 0x06, 0x07])
+    const { gateway } = mockGateway({
+      files: () => [CD1, CD2],
+      download: (file) => ({ url: `https://dl.quark.cn/file/${file.id}`, headers: {} }),
+      noTransfer: true,
+    })
+    const deps = createDeps(runEnv)
+    ;(deps.storageGateways as Record<string, StorageGateway>)[STORAGE_KIND] = gateway
+
+    const answer = movieUpstream()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      const url = new URL(request.url)
+      if (url.origin === INDEX && url.pathname === '/api') {
+        if (url.searchParams.get('t') === 'caps') return new Response(caps())
+        if (url.searchParams.get('protocol') === 'cloudshare') return new Response(feed([MATCHING_SHARE]))
+        return new Response(feed([]))
+      }
+      if (url.origin === 'https://dl.quark.cn') {
+        return new Response(url.pathname.endsWith('/file-cd1') ? cd1Bytes : cd2Bytes)
+      }
+      if (url.origin === 'https://s3.mock.test') {
+        if (request.method === 'PUT') return new Response(null, { headers: { ETag: '"part-1"' } })
+      }
+      return answer(input, init)
+    })
+
+    await describeMovieRequest(member)
+    const assigned = next()
+    await fulfilDueRequests(deps, runEnv, Date.now())
+
+    const task = JSON.parse(await assigned) as {
+      downloadId: string
+      uploadToken: string
+      resource: { uri: string; files: Array<{ path: string; sizeBytes: number; uri: string }> }
+    }
+    expect(task.resource.files).toHaveLength(2)
+    expect(task.resource.uri).toBe(task.resource.files[0].uri)
+    for (const file of task.resource.files) {
+      expect(file.uri).toMatch(/\/downloads\/[0-9a-f-]+\/share-source\?token=shs_/)
+      expect(file.uri).not.toContain('secret-pin')
+    }
+
+    const readCD1 = await app.fetch(new Request(task.resource.files[0].uri), runEnv)
+    expect(readCD1.status).toBe(200)
+    expect(new Uint8Array(await readCD1.arrayBuffer())).toEqual(cd1Bytes)
+    const readCD2 = await app.fetch(new Request(task.resource.files[1].uri), runEnv)
+    expect(readCD2.status).toBe(200)
+    expect(new Uint8Array(await readCD2.arrayBuffer())).toEqual(cd2Bytes)
+
+    const auth = { Authorization: `Bearer ${task.uploadToken}`, 'Content-Type': 'application/json' }
+    const manifest = await app.fetch(
+      new Request(`https://app.test/api/downloads/${task.downloadId}/manifest`, {
+        method: 'PUT',
+        headers: auth,
+        body: JSON.stringify({
+          files: [
+            { path: CD1.path, sizeBytes: CD1.sizeBytes, fileIdx: 0 },
+            { path: CD2.path, sizeBytes: CD2.sizeBytes, fileIdx: 1 },
+          ],
+        }),
+      }),
+      runEnv,
+    )
+    expect(manifest.status).toBe(200)
+    const { files } = (await manifest.json()) as {
+      files: Array<{ upload: { id: string; parts: Array<{ url: string }> } }>
+    }
+    expect(files).toHaveLength(2)
+    for (const [index, file] of files.entries()) {
+      const part = await fetch('https://s3.mock.test/part-1', {
+        method: 'PUT',
+        body: index === 0 ? cd1Bytes : cd2Bytes,
+      })
+      const completion = await app.fetch(
+        new Request(`https://app.test/api/downloads/${task.downloadId}/uploads/${file.upload.id}/completion`, {
+          method: 'PUT',
+          headers: auth,
+          body: JSON.stringify({ parts: [{ partNumber: 1, etag: part.headers.get('ETag') }] }),
+        }),
+        runEnv,
+      )
+      expect(completion.status).toBe(201)
+    }
+
+    const row = await env.DB.prepare('SELECT status, result_object_id FROM downloads WHERE id = ?')
+      .bind(task.downloadId)
+      .first<{ status: string; result_object_id: string | null }>()
+    expect(row?.status).toBe('completed')
+    expect(row?.result_object_id).toMatch(/Movies\//)
+    ws.close(1000, 'done')
+  })
 })

@@ -6,7 +6,7 @@ import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { StorageKind } from '@shared/types/storage'
 import type { DownloadRecord } from '../ports'
 import type { DownloadedFile } from './archive'
-import { planArchive } from './archive'
+import { normalizePath, planArchive } from './archive'
 import type { Deps } from './deps'
 import { startStreamingDownload } from './download-streams'
 import { archiveSubject } from './kinds'
@@ -65,10 +65,16 @@ export async function startShareDownload(
     fileIdx,
   }))
   const { placements } = planArchive(downloaded, work, config.options.directories)
-  const main = placements[0]
-  if (!main) throw new ShareDownloadUnavailableError('No files in this share match the requested work.')
-  const sourceFile = files.find((file) => file.path === main.sourcePath)
-  if (!sourceFile) throw new ShareDownloadUnavailableError('The share no longer lists the file to download.')
+  if (placements.length === 0) {
+    throw new ShareDownloadUnavailableError('No files in this share match the requested work.')
+  }
+  // [spec: requests/share-multipart]
+  const byPath = new Map(files.map((file) => [normalizePath(file.path) ?? file.path, file]))
+  const sourceFiles = placements.map((placement) => {
+    const sourceFile = byPath.get(placement.sourcePath)
+    if (!sourceFile) throw new ShareDownloadUnavailableError('The share no longer lists a file it was to download.')
+    return sourceFile
+  })
 
   return startStreamingDownload(
     deps,
@@ -81,7 +87,7 @@ export async function startShareDownload(
         shareUrl,
         passcode,
         releaseId: release.id,
-        file: sourceFile,
+        files: sourceFiles,
       },
       title: release.title,
       mediaKey: input.fileAs?.mediaKey ?? input.mediaKey,

@@ -154,7 +154,7 @@ describe('startShareDownload [spec: requests/share-downloads]', () => {
         shareUrl: 'https://pan.quark.cn/s/abc',
         passcode: 'abcd',
         releaseId: 'airindex-share-1',
-        file: { id: 'file-1', path: 'Film.2023.1080p.WEB-DL.H.264.mkv', sizeBytes: 4 * 1024 ** 3 },
+        files: [{ id: 'file-1', path: 'Film.2023.1080p.WEB-DL.H.264.mkv', sizeBytes: 4 * 1024 ** 3 }],
       },
       title: 'Film.2023.1080p.WEB-DL.H.264',
       requestId: 'request-1',
@@ -202,5 +202,34 @@ describe('startShareDownload [spec: requests/share-downloads]', () => {
     await expect(startShareDownload(deps, env, input)).rejects.toBeInstanceOf(ShareDownloadUnavailableError)
     await expect(startShareDownload(deps, env, input)).rejects.toThrow('No quark storage is connected')
     expect(listShareFiles).not.toHaveBeenCalled()
+  })
+
+  it('downloads every volume of a multi-part film through the one node task [spec: requests/share-multipart]', async () => {
+    const CD1 = { id: 'cd1', path: 'Film 2023/Film.2023.CD1.mkv', sizeBytes: 4 * 1024 ** 3 }
+    const CD2 = { id: 'cd2', path: 'Film 2023/Film.2023.CD2.mkv', sizeBytes: 4 * 1024 ** 3 }
+    const listShareFiles = vi.fn(async () => [CD1, CD2])
+    const createShareDownloadRequest = vi.fn(async () => ({ url: 'https://dl.quark.cn/file', headers: {} }))
+    const deps = makeDeps({ listShareFiles, createShareDownloadRequest })
+
+    const download = await startShareDownload(deps, env, input)
+    expect(download).toEqual({ id: 'download-1' })
+    expect(startStreamingDownload).toHaveBeenCalledTimes(1)
+    const started = vi.mocked(startStreamingDownload).mock.calls[0]?.[4]
+    expect(started).toMatchObject({
+      shareSource: {
+        storageId: 'storage-1',
+        shareUrl: 'https://pan.quark.cn/s/abc',
+        passcode: 'abcd',
+        releaseId: 'airindex-share-1',
+        files: [
+          { id: 'cd1', path: 'Film 2023/Film.2023.CD1.mkv', sizeBytes: 4 * 1024 ** 3 },
+          { id: 'cd2', path: 'Film 2023/Film.2023.CD2.mkv', sizeBytes: 4 * 1024 ** 3 },
+        ],
+      },
+      title: 'Film.2023.1080p.WEB-DL.H.264',
+      requestId: 'request-1',
+    })
+    expect(started).not.toHaveProperty('http')
+    expect(started).not.toHaveProperty('magnet')
   })
 })
