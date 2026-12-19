@@ -124,6 +124,17 @@ export async function submitDownloadManifest(
     await failDownloadOnRefusal(deps, claims.userId, download.id, uploadsRepo)
     throw new NoMatchingFilesError(leftOut)
   }
+  // [spec: requests/share-multipart]
+  const shareFiles = download.spec.shareSource?.files
+  if (shareFiles && shareFiles.length > 1) {
+    const reported = new Set(placements.map((placement) => placement.sourcePath))
+    const missing = shareFiles.filter((file) => !reported.has(normalizePath(file.path) ?? file.path))
+    if (missing.length > 0) {
+      throw new ResourceConflictError(
+        'This download node is too old to download every volume of a multi-part share; update the download node and retry the download.',
+      )
+    }
+  }
   const prefix = config.prefix?.replace(/^\/+|\/+$/gu, '')
   const ticketed = input.uploadTicket
     ? await redeemRapidUploadTicket(credentialsSecret, claims.storageId, config, gateway, input.uploadTicket)

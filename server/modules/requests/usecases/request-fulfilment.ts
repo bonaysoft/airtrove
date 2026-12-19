@@ -764,7 +764,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
         }
       }
       // [spec: requests/share-falls-back]
-      if (found.normal) found = await found.normal()
+      if ((found.transferable.length > 0 || found.crossDisk.length > 0) && found.normal) found = await found.normal()
       for (;;) {
         const { outcome, plan } = found
         if (!outcome.choice) {
