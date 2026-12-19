@@ -5,7 +5,9 @@ import {
   DownloadStreamError,
   IndexerNotConfiguredError,
   probeEnabledIndexers,
+  ShareTransferError,
   startStreamingDownload,
+  transferShareRelease,
 } from '@server/modules/acquisition'
 import { downloadSourceContentGateway } from '@server/modules/acquisition/gateways/download-source-content'
 import { torznabIndexerGateway } from '@server/modules/acquisition/gateways/torznab'
@@ -30,6 +32,7 @@ import type { Deps } from './deps'
 import { MISSING_FORMAT_SEARCH_MS } from './kinds/book'
 import { fulfilAlbumSongBySong, fulfilSongRequest } from './music-fulfilment'
 import {
+  completeRequestOfTransferredFile,
   fulfilDueRequests,
   fulfilRequest,
   reopenRequestOfRemovedFile,
@@ -53,6 +56,11 @@ vi.mock('@server/modules/acquisition/usecases/download-uploads', async (original
 vi.mock('@server/modules/acquisition/usecases/download-streams', async (original) => ({
   ...(await original<typeof import('@server/modules/acquisition/usecases/download-streams')>()),
   startStreamingDownload: vi.fn(),
+}))
+
+vi.mock('@server/modules/acquisition/usecases/share-transfer', async (original) => ({
+  ...(await original<typeof import('@server/modules/acquisition/usecases/share-transfer')>()),
+  transferShareRelease: vi.fn(),
 }))
 
 vi.mock('./music-fulfilment', async (original) => ({
@@ -134,6 +142,58 @@ function torznabRequest(releases: IndexerSearchItem[]) {
   return fixture
 }
 
+const SHARE_STORAGE = {
+  id: 'storage-1',
+  name: 'Mock',
+  kind: 's3' as const,
+  endpoint: 'https://mock.test',
+  bucket: 'media',
+  region: 'auto',
+  prefix: null,
+  capacityBytes: null,
+  credentialsEncrypted: '',
+  options: { forcePathStyle: true },
+  isDefault: true,
+  isEnabled: true,
+  healthStatus: 'online' as const,
+  healthMessage: null,
+  healthCheckedAt: null,
+  createdAt: 0,
+  updatedAt: 0,
+  deletedAt: null,
+}
+
+function shareRelease(title: string, overrides: Partial<IndexerSearchItem> = {}): IndexerSearchItem {
+  return release(title, {
+    protocol: 'cloudshare',
+    provider: 's3',
+    infoHash: null,
+    downloadUrl: 'https://mock.test/s/share',
+    seeders: 0,
+    ...overrides,
+  })
+}
+
+function shareCapableDeps(
+  options: { releases?: Record<string, IndexerSearchItem[]>; shares?: Record<string, IndexerSearchItem[]> } = {},
+) {
+  const fixture = createDeps({
+    indexers: [indexer('airindex', { kind: 'torznab' })],
+    releases: options.releases,
+    shares: options.shares,
+  })
+  fixture.deps.indexerGateways.torznab = {
+    ...torznabIndexerGateway,
+    capabilities: vi.fn(async () => ({ enabled: false, kinds: ['movie'], protocols: ['torrent', 'cloudshare'] })),
+    search: fixture.deps.indexerGateways.knaben.search,
+  }
+  Object.assign(fixture.deps, {
+    storagesRepo: { getDefault: vi.fn(async () => SHARE_STORAGE) },
+    storageGateways: { s3: { listShareFiles: vi.fn(), transferShare: vi.fn() } },
+  })
+  return fixture
+}
+
 interface RequestSpec {
   id: string
   requestedByUserId: string
@@ -168,6 +228,7 @@ function requestRecord(overrides: Partial<RequestSpec> = {}): RequestSpec {
 function createDeps(
   options: {
     releases?: Record<string, IndexerSearchItem[]>
+    shares?: Record<string, IndexerSearchItem[]>
     indexers?: IndexerRecord[]
     heldBookFormats?: string[]
   } = {},
@@ -176,10 +237,12 @@ function createDeps(
   const searches: Array<{ indexer: string; query: string }> = []
   const indexers = options.indexers ?? [indexer('knaben')]
   const releases = options.releases ?? {}
-  const search = vi.fn(async (config: { endpoint: string }, input: { query: string }) => {
+  const shares = options.shares ?? {}
+  const search = vi.fn(async (config: { endpoint: string }, input: { query: string; protocol?: string }) => {
     const id = new URL(config.endpoint).hostname.split('.')[0] ?? ''
     searches.push({ indexer: id, query: input.query })
     if (id === 'broken') throw new Error('connect ECONNREFUSED')
+    if (input.protocol === 'cloudshare') return shares[input.query] ?? []
     return releases[`${id}:${input.query}`] ?? releases[input.query] ?? []
   })
   const libraryCatalog = createMemoryLibraryCatalog()
@@ -332,6 +395,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
   vi.mocked(startStreamingDownload).mockReset()
+  vi.mocked(transferShareRelease).mockReset()
   vi.mocked(fulfilSongRequest).mockClear()
   vi.mocked(fulfilAlbumSongBySong).mockClear()
 })
@@ -1828,5 +1892,89 @@ describe('a request for a book catalogued only under a legacy external id', () =
       fulfilment: null,
       fulfilmentMessage: null,
     })
+  })
+})
+
+describe('a film request with a same-disk share', () => {
+  it('transfers the share instead of starting a download, deferring the normal search [spec: requests/share-outranks-torrent]', async () => {
+    vi.mocked(transferShareRelease).mockResolvedValue({ transferId: 'transfer-1' })
+    const { deps, put, searches } = shareCapableDeps({
+      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
+      shares: { 'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL')] },
+    })
+    await put(requestRecord({ status: 'approved' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({
+      kind: 'started',
+      downloadIds: [],
+      transferIds: ['transfer-1'],
+    })
+    expect(transferShareRelease).toHaveBeenCalledTimes(1)
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+    expect(searches).toHaveLength(1)
+  })
+
+  it('falls back to a torrent when the share cannot be transferred [spec: requests/share-falls-back]', async () => {
+    vi.mocked(transferShareRelease).mockRejectedValue(new ShareTransferError('dead share'))
+    const { deps, put } = shareCapableDeps({
+      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
+      shares: { 'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL')] },
+    })
+    await put(requestRecord({ status: 'approved' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
+    expect(transferShareRelease).toHaveBeenCalledTimes(1)
+    expect(startStreamingDownload).toHaveBeenCalledTimes(1)
+  })
+
+  it('upgrades a completed film from a same-disk share [spec: requests/upgrade]', async () => {
+    vi.mocked(transferShareRelease).mockResolvedValue({ transferId: 'transfer-1' })
+    const { deps, put, record } = shareCapableDeps({
+      shares: { 'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.2160p.WEB-DL')] },
+    })
+    await saveFulfilmentRules(deps, {
+      ...DEFAULT_FULFILMENT_RULES,
+      automation: {
+        ...DEFAULT_FULFILMENT_RULES.automation,
+        upgrade: true,
+        upgradeCeiling: { ...DEFAULT_FULFILMENT_RULES.automation.upgradeCeiling, video: '2160p' },
+      },
+    })
+    await put(
+      requestRecord({
+        status: 'completed',
+        download: {
+          id: 'download-old',
+          status: 'completed',
+          title: 'The.Zone.of.Interest.2023.1080p',
+          indexerId: 'airindex',
+        },
+      }),
+    )
+    await settleRequestForDownload(deps, { requestId: 'request-1', releaseTitle: null })
+
+    await fulfilDueRequests(deps, env, NOW + DAY)
+    expect(transferShareRelease).toHaveBeenCalledTimes(1)
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+    expect(await record('request-1')).toMatchObject({ status: 'completed' })
+  })
+
+  it('completes a request once its transferred file is filed [spec: requests/share-transfer-resumes]', async () => {
+    const { deps, put, record, libraryCatalog } = createDeps()
+    await put(requestRecord({ status: 'approved' }))
+    await libraryCatalog.hold({ type: 'Movie', provider: 'tmdb-movie', externalId: '467244' })
+    Object.assign(deps, {
+      shareTransfersRepo: {
+        findById: vi.fn(async () => ({
+          id: 'transfer-1',
+          requestId: 'request-1',
+          filedAt: NOW,
+          status: 'completed',
+        })),
+      },
+    })
+
+    await completeRequestOfTransferredFile(deps, { downloadId: 'transfer-1' })
+    expect(await record('request-1')).toMatchObject({ status: 'completed' })
   })
 })
