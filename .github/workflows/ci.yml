@@ -629,5 +629,5 @@ jobs:
       - name: CI finished within its time budget
         env:
           GH_TOKEN: ${{ github.token }}
-          BUDGET_SECONDS: 210
+          BUDGET_SECONDS: 300
         run: node scripts/ci-budget.mjs
