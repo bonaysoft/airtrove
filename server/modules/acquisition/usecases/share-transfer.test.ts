@@ -267,4 +267,48 @@ describe('transferShareRelease [spec: requests/share-transfer-resumes]', () => {
     await expect(transferShareRelease(deps, 'secret', input)).rejects.toThrow('No files in this share match')
     expect(transfer).not.toHaveBeenCalled()
   })
+
+  it('refuses when the storage cannot transfer shares', async () => {
+    const memory = memoryRepo()
+    const gateway = {
+      probe: async () => undefined,
+      createMultipartUpload: async () => ({ providerUploadId: 'up', partSizeBytes: 1, partCount: 1 }),
+      presignUploadPart: async () => ({ url: '', headers: {} }),
+      completeMultipartUpload: async () => ({ etag: null }),
+      abortMultipartUpload: async () => undefined,
+      listFiles: async () => ({ files: [], cursor: null }),
+      locateUpload: async () => null,
+    }
+    const deps = { shareTransfersRepo: memory.repo, storageGateways: { quark: gateway } } as unknown as Deps
+
+    await expect(transferShareRelease(deps, 'secret', input)).rejects.toThrow('cannot transfer shares')
+  })
+
+  it('records a failed share whose files cannot be listed', async () => {
+    const memory = memoryRepo()
+    const transfer = vi.fn()
+    const listShareFiles = vi.fn(async () => {
+      throw new Error('share gone')
+    })
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, transfer, listShareFiles, published })
+
+    await expect(transferShareRelease(deps, 'secret', input)).rejects.toThrow('The share could not be read.')
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'The share could not be read.' })
+    expect(transfer).not.toHaveBeenCalled()
+  })
+
+  it('records a failed share whose copy throws', async () => {
+    const memory = memoryRepo()
+    const transfer = vi.fn(async () => {
+      throw new Error('drive refused')
+    })
+    const listShareFiles = vi.fn(async () => [FILE])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, transfer, listShareFiles, published })
+
+    await expect(transferShareRelease(deps, 'secret', input)).rejects.toThrow('The share transfer failed.')
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'The share transfer failed.' })
+    expect(published).toHaveLength(0)
+  })
 })
