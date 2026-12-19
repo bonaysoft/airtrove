@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { changedLinesInScope, unitOf } from '../stryker.config.mjs'
 
@@ -148,10 +148,20 @@ export function verifyReports(expected, reports) {
   console.log(`Verified ${targets.length} mutation targets`)
 }
 
-export async function verifyShard(lines, report) {
-  const { mutants } = await instrument(lines)
+export async function verifyShard(lines, reports, read) {
+  const { mutants } = await instrument(lines, read)
   const expected = digest(mutants.map((m) => target(m.fileName, m, 1)))
-  verifyReports(expected, [report])
+  // ! Stryker writes no report when the shard's lines hold no mutant.
+  if (reports.length === 0 && mutants.length === 0) return verifyReports(expected, [])
+  if (reports.length !== 1) throw new Error(`Expected one mutation report for the shard, found ${reports.length}`)
+  verifyReports(expected, reports)
+}
+
+function shardReports() {
+  if (!existsSync('reports/mutation')) return []
+  return readdirSync('reports/mutation')
+    .filter((name) => name.startsWith('stryker-') && name.endsWith('.json'))
+    .map(readReport)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -164,11 +174,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       reports.map(readReport),
     )
   } else if (process.argv[2] === 'verify-shard') {
-    const reports = readdirSync('reports/mutation').filter(
-      (name) => name.startsWith('stryker-') && name.endsWith('.json'),
-    )
-    if (reports.length !== 1) throw new Error(`Expected one mutation report for the shard, found ${reports.length}`)
-    await verifyShard(changedLinesInScope, readReport(reports[0]))
+    await verifyShard(changedLinesInScope, shardReports())
   } else {
     const { shards, targets } = await plan(changedLinesInScope)
     console.log(`shards=${JSON.stringify(shards)}`)

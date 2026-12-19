@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
-import { instrument, plan, verifyReports } from './mutation-shards.mjs'
+import { instrument, plan, verifyReports, verifyShard } from './mutation-shards.mjs'
 
 function config(env) {
   return JSON.parse(
@@ -94,6 +94,8 @@ test('only unit sources enter the matrix, including changes without mutants', as
   const lines = 'shared/types.ts:1-1'
   const { shards } = await plan([lines], () => 'export type Book = string')
   assert.deepEqual(shards, [{ unit: 'shared', lines, id: 1 }])
+  await verifyShard([lines], [], () => 'export type Book = string')
+  await assert.rejects(verifyShard([`${hot}:1-4`], [], () => functions), /Expected one mutation report/)
 })
 
 test('weekly runs keep their whole unit, test settings and report name', () => {
