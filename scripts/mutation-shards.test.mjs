@@ -70,7 +70,7 @@ test('the job limit is shared across units without dropping small units or cross
   const units = ['server/modules/library', 'server/modules/acquisition', 'server/kernel', 'shared']
   const lines = units.map((unit, i) => `${unit}/domain/hot.ts:1-${i === 3 ? 1 : 320}`)
   const { shards } = await plan(lines, () => functions)
-  assert.equal(shards.length, 14)
+  assert.equal(shards.length, 17)
   assert.deepEqual(new Set(shards.map((s) => s.unit)), new Set(units))
   assert.deepEqual(
     shards.filter((s) => s.unit === 'shared').map((s) => s.lines),

@@ -3,12 +3,14 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { changedLinesInScope, unitOf } from '../stryker.config.mjs'
 
-const MAX_JOBS = 14
+const MAX_JOBS = 17
 const TARGET_SECONDS = 90
 
 function secondsPerMutant(file) {
   if (file.startsWith('server/modules/library/domain/')) return 1.6
   if (file.startsWith('server/modules/storage/')) return 0.14
+  if (file.endsWith('/usecases/upload-relay.ts')) return 0.16
+  if (file.endsWith('/usecases/download-uploads.ts')) return 1.5
   switch (unitOf(file)) {
     case 'server/modules/library':
     case 'server/modules/acquisition':
@@ -62,14 +64,22 @@ function indivisibleRanges({ file, start, end }, mutants) {
 }
 
 function distribute({ unit, ranges, parts, count }) {
-  if (count === 1) return [{ unit, lines: ranges.map((r) => `${r.file}:${r.start}-${r.end}`).join(',') }]
+  if (count === 1) {
+    return [
+      {
+        unit,
+        lines: ranges.map((r) => `${r.file}:${r.start}-${r.end}`).join(','),
+        seconds: parts.reduce((sum, part) => sum + part.seconds, 0),
+      },
+    ]
+  }
   const jobs = Array.from({ length: count }, () => ({ seconds: 0, lines: [] }))
   for (const part of parts.sort((a, b) => b.seconds - a.seconds)) {
     const job = jobs.reduce((a, b) => (a.seconds <= b.seconds ? a : b))
     job.lines.push(`${part.file}:${part.start}-${part.end}`)
     job.seconds += part.seconds
   }
-  return jobs.map((job) => ({ unit, lines: job.lines.join(',') }))
+  return jobs.map((job) => ({ unit, lines: job.lines.join(','), seconds: job.seconds }))
 }
 
 function target(file, { location: { start, end }, mutatorName, replacement }, offset) {
@@ -112,8 +122,19 @@ export async function plan(lines, read) {
     next.count++
   }
   return {
-    shards: units.flatMap(distribute).map((shard, index) => ({ ...shard, id: index + 1 })),
+    shards: units
+      .flatMap(distribute)
+      .sort((a, b) => b.seconds - a.seconds)
+      .map(({ unit, lines }, index) => ({ unit, lines, id: index + 1 })),
     targets: digest(mutants.map((m) => target(m.fileName, m, 1))),
+  }
+}
+
+function readReport(name) {
+  try {
+    return JSON.parse(readFileSync(`reports/mutation/${name}`, 'utf8'))
+  } catch (error) {
+    throw new Error(`Mutation report ${name} is not valid JSON`, { cause: error })
   }
 }
 
@@ -127,6 +148,12 @@ export function verifyReports(expected, reports) {
   console.log(`Verified ${targets.length} mutation targets`)
 }
 
+export async function verifyShard(lines, report) {
+  const { mutants } = await instrument(lines)
+  const expected = digest(mutants.map((m) => target(m.fileName, m, 1)))
+  verifyReports(expected, [report])
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === 'verify') {
     const reports = readdirSync('reports/mutation').filter(
@@ -134,8 +161,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     )
     verifyReports(
       process.env.MUTATE_TARGETS,
-      reports.map((name) => JSON.parse(readFileSync(`reports/mutation/${name}`, 'utf8'))),
+      reports.map(readReport),
     )
+  } else if (process.argv[2] === 'verify-shard') {
+    const reports = readdirSync('reports/mutation').filter(
+      (name) => name.startsWith('stryker-') && name.endsWith('.json'),
+    )
+    if (reports.length !== 1) throw new Error(`Expected one mutation report for the shard, found ${reports.length}`)
+    await verifyShard(changedLinesInScope, readReport(reports[0]))
   } else {
     const { shards, targets } = await plan(changedLinesInScope)
     console.log(`shards=${JSON.stringify(shards)}`)
