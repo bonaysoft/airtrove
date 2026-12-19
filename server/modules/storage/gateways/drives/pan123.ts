@@ -16,7 +16,7 @@ import {
 } from './guangya-mobile-pan123-tianyi'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { pan123WebDrive, pan123WebUpload } from './pan123-web'
-import { listShareFiles, readShareFile, transferShare } from './share'
+import { listShareFiles, transferShare } from './share'
 import { download, type Files, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { UploadFactory } from './upload'
 
@@ -215,7 +215,6 @@ export const pan123StorageGateway: StorageGateway = {
   authorizeApplication: (id, secret) => pan123Token(id, secret, fetch),
   listShareFiles: listShareFiles(pan123ShareClient),
   transferShare: transferShare(pan123ShareClient),
-  createShareDownloadRequest: readShareFile(pan123ShareClient),
   probe: probe(pan123UnifiedFiles),
   readQuota: readQuota(pan123UnifiedFiles),
   listFolders: listFolders(pan123UnifiedFiles),

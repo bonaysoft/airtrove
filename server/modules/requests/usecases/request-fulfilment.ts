@@ -263,7 +263,10 @@ function stalledTorrent(error: string | null): boolean {
 function passedOver(request: RequestRecord, download: DownloadRecord): boolean {
   if (download.status !== 'failed') return false
   if (stalledTorrent(download.error)) return true
-  return (request.kind === 'book' || request.kind === 'music') && refusedRelease(download.error)
+  if (!refusedRelease(download.error)) return false
+  // [spec: requests/share-downloads]
+  if (download.spec?.shareSource) return true
+  return request.kind === 'book' || request.kind === 'music'
 }
 
 function downloadIdentity(download: DownloadRecord): string | null {

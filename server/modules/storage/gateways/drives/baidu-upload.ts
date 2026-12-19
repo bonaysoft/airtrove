@@ -7,7 +7,7 @@ import { baiduAuth } from './device-auth'
 import { checked, decimal, driveJson, md5, nonempty, requestDrive, sizeBytes } from './drive-request'
 import { trustedUrl } from './guangya-mobile-pan123-tianyi'
 import { abortUpload, beginUpload, finishUpload, relayPart, signPart, signParts } from './multipart'
-import { listShareFiles, readShareFile, transferShare } from './share'
+import { listShareFiles, transferShare } from './share'
 import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 
 import type { UploadFactory } from './upload'
@@ -247,7 +247,6 @@ export const baiduStorageGateway: StorageGateway = {
   relayPart: relayPart(baiduUpload),
   listShareFiles: listShareFiles(baiduDrive),
   transferShare: transferShare(baiduDrive),
-  createShareDownloadRequest: readShareFile(baiduDrive),
   probe: probe(baiduDrive),
   readQuota: readQuota(baiduDrive),
   listFolders: listFolders(baiduDrive),

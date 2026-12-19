@@ -32,6 +32,7 @@ function setup() {
       next: null,
     }),
     save,
+    download: vi.fn(),
   }
   const api: DriveClient = {
     rootId: 'target',
@@ -422,20 +423,29 @@ it('[spec: cloud-drives/copy] reopens the share with the same storage authorizat
 })
 
 it('[spec: requests/share-downloads] reads one share file through the drive download and refuses unrelated hosts', async () => {
-  const { api } = setup()
+  const { api, share } = setup()
   const client = () => api
   const source = (await listShareFiles(client)(config, input))[0]
   expect(source.path).toBe('Collection/Film.mkv')
 
-  vi.mocked(api.download).mockResolvedValue({ url: 'https://dl.quark.cn/file', headers: {} })
+  vi.mocked(share.download!).mockResolvedValue({ url: 'https://dl.quark.cn/file', headers: {} })
   const request = await readShareFile(client)(config, { ...input, file: source })
   expect(request).toEqual({ url: 'https://dl.quark.cn/file', headers: {} })
-  expect(api.download).toHaveBeenCalledWith(expect.objectContaining({ id: video.id }))
+  expect(share.download).toHaveBeenCalledWith(expect.objectContaining({ id: video.id }))
+  expect(api.download).not.toHaveBeenCalled()
 
-  vi.mocked(api.download).mockResolvedValue({ url: 'http://dl.quark.cn/file', headers: {} })
+  vi.mocked(share.download!).mockResolvedValue({ url: 'http://dl.quark.cn/file', headers: {} })
   await expect(readShareFile(client)(config, { ...input, file: source })).rejects.toMatchObject({ reason: 'invalid' })
 
   await expect(readShareFile(client)(config, { ...input, file: { ...source, id: 'missing' } })).rejects.toMatchObject({
     reason: 'share',
   })
+})
+
+it('[spec: requests/share-downloads] refuses a share whose drive exposes no share download', async () => {
+  const { api, share } = setup()
+  delete share.download
+  const client = () => api
+  const source = (await listShareFiles(client)(config, input))[0]
+  await expect(readShareFile(client)(config, { ...input, file: source })).rejects.toMatchObject({ reason: 'share' })
 })

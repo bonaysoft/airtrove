@@ -20,7 +20,7 @@ import {
 } from './guangya-mobile-pan123-tianyi'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { abortOss, completeOss, ossGrants, startOss } from './oss'
-import { listShareFiles, readShareFile, transferShare } from './share'
+import { listShareFiles, transferShare } from './share'
 import { download, driveCall, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { UploadFactory } from './upload'
 
@@ -342,7 +342,6 @@ export const guangyaStorageGateway: StorageGateway = {
   digests: guangyaDigests,
   listShareFiles: listShareFiles(guangyaDrive),
   transferShare: transferShare(guangyaDrive),
-  createShareDownloadRequest: readShareFile(guangyaDrive),
   probe: probe(guangyaDrive),
   readQuota: readQuota(guangyaDrive),
   listFolders: listFolders(guangyaDrive),

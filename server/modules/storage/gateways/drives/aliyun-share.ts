@@ -166,14 +166,11 @@ function page(
 ): DrivePage {
   const next = data.next_marker || null
   if (next && cursor === next) throw new DriveError('invalid')
+  const share = 'shareId' in source
   return {
     next,
     items: data.items.map((row) => {
-      if (
-        'shareId' in source
-          ? row.share_id && row.share_id !== source.shareId
-          : row.drive_id && row.drive_id !== source.driveId
-      )
+      if (share ? row.share_id && row.share_id !== source.shareId : row.drive_id && row.drive_id !== source.driveId)
         throw new DriveError('invalid')
       const folder = row.type === 'folder'
       const sizeBytes = folder ? 0 : row.size
@@ -185,6 +182,7 @@ function page(
         sizeBytes,
         ...(row.content_hash ? { revision: JSON.stringify(['aliyundrive', row.file_id, row.content_hash]) } : {}),
         ...(row.content_hash && { digest: { algorithm: 'sha1' as const, value: row.content_hash } }),
+        ...(share && row.drive_id ? { extra: { drive_id: row.drive_id } } : {}),
       }
     }),
   }
@@ -377,6 +375,23 @@ export const aliyunShareDrive: DriveFactory = (context) => {
             true,
           )
           return page(result, cursor, { shareId: code })
+        },
+        async download(file) {
+          const driveId = (file.extra as { drive_id?: string } | undefined)?.drive_id
+          if (!driveId || !id.safeParse(driveId).success) throw new DriveError('invalid')
+          const result = await client.post(
+            `${web}/v2/file/get_share_link_download_url`,
+            z.object({ download_url: z.string() }),
+            {
+              drive_id: driveId,
+              file_id: file.id,
+              share_id: code,
+              expire_sec: 600,
+            },
+            headers,
+            true,
+          )
+          return { url: downloadUrl(result.download_url), headers: {}, getOnly: true }
         },
         async save(_parentId, files, destinationId) {
           if (!files.length || files.some((f) => f.folder || !id.safeParse(f.id).success))

@@ -16,6 +16,11 @@ const plans = {
   pikpak: { algorithms: ['gcid'] },
 }
 
+it('[spec: requests/share-downloads] declares a share read protocol only for the drive that has one', async () => {
+  const readable = SHARE_DRIVE_KINDS.filter((kind) => Boolean(storageGateways[kind].createShareDownloadRequest))
+  expect(readable).toEqual(['aliyundrive'])
+})
+
 it('[spec: cloud-drives/uploads] registers an upload, content check and share transfer on all registered cloud drives', async () => {
   expect([...SHARE_DRIVE_KINDS].sort()).toEqual([...Object.keys(plans), 'aliyundrive'].sort())
   for (const kind of SHARE_DRIVE_KINDS) {

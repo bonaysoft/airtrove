@@ -14,6 +14,7 @@ import {
 import type { Deps } from './deps'
 import { issueDownloadUploadToken } from './download-upload-token'
 import { recoverOfflineHostedDownloader } from './downloaders'
+import { issueShareSourceToken } from './share-source-token'
 
 export async function startDownloadTask(
   deps: Deps,
@@ -69,6 +70,7 @@ export async function taskAssignment(
     downloaderId: record.downloaderId,
     userId: record.userId,
   })
+  const resourceUri = await shareSourceUri(env, record)
   return {
     type: 'task.assign',
     downloadId: record.id,
@@ -79,7 +81,7 @@ export async function taskAssignment(
     uploadBaseUrl: `${config.resourceUrl}/downloads/${record.id}/uploads`,
     resource: {
       sourceType: record.spec.sourceType,
-      uri: record.spec.uri,
+      uri: resourceUri,
       title: record.spec.title,
     },
     ...(stream && deps.streamBuffer ? { stream } : {}),
@@ -259,4 +261,18 @@ async function hostedTask(
 
 function hostedTaskClass(sourceType: DownloadRecord['spec']['sourceType']): HostedTaskClass {
   return sourceType === 'http' ? 'direct' : 'torrent'
+}
+
+async function shareSourceUri(env: Env, record: DownloadRecord): Promise<string> {
+  const source = record.spec.shareSource
+  if (!source) return record.spec.uri
+  const token = await issueShareSourceToken(env.downloadResourceRefSecret, {
+    downloadId: record.id,
+    downloaderId: record.downloaderId,
+    fileId: source.file.id,
+    filePath: source.file.path,
+    fileSizeBytes: source.file.sizeBytes,
+  })
+  const separator = record.spec.uri.includes('?') ? '&' : '?'
+  return `${record.spec.uri}${separator}token=${encodeURIComponent(token)}`
 }

@@ -73,8 +73,8 @@ function session(api: DriveClient, share: DriveShare, sources: Map<string, Sourc
           (source) =>
             source.file.id === file.id && source.file.path === file.path && source.file.sizeBytes === file.sizeBytes,
         )
-        if (!found) throw new DriveError('share')
-        const result = await api.download(found.item)
+        if (!found || !share.download) throw new DriveError('share')
+        const result = await share.download(found.item)
         checkUrl(result.url)
         return result
       }),

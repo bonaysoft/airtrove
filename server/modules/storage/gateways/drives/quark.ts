@@ -7,7 +7,7 @@ import { checked, downloadUrl, md5, nonempty, parseJson, sha1, sizeBytes } from 
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { quarkAgentId, quarkAuth, quarkRequest, quarkSession, signature } from './quark-auth'
 import { quarkWebDrive, quarkWebUpload } from './quark-uc-web'
-import { listShareFiles, readShareFile, transferShare } from './share'
+import { listShareFiles, transferShare } from './share'
 import { download, type Files, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { UploadFactory } from './upload'
 
@@ -232,7 +232,6 @@ export const quarkStorageGateway: StorageGateway = {
   uploadMode: 'sequential',
   listShareFiles: listShareFiles(quarkShareClient),
   transferShare: transferShare(quarkShareClient),
-  createShareDownloadRequest: readShareFile(quarkShareClient),
   probe: probe(quarkUnifiedFiles),
   readQuota: readQuota(quarkUnifiedFiles),
   listFolders: listFolders(quarkUnifiedFiles),

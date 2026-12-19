@@ -2045,4 +2045,32 @@ describe('a film request with a readable share', () => {
     expect(startStreamingDownload).not.toHaveBeenCalled()
     expect(await record('request-1')).toMatchObject({ fulfilment: 'waiting', fulfilmentMessage: 'no-release' })
   })
+
+  it('does not re-dispatch a movie share whose source was refused [spec: requests/share-downloads]', async () => {
+    vi.mocked(startShareDownload).mockResolvedValue({ id: 'download-1' } as never)
+    const share = shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL')
+    const { deps, put, downloads } = readableGatewayDeps({
+      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
+      shares: { 'The Zone of Interest 2023': [share] },
+    })
+    await put(requestRecord({ status: 'approved', download: { id: 'failed', status: 'failed' } }))
+    Object.assign(downloads[0]!, {
+      error: 'download: http source returned 409 Conflict: The share could not be read.',
+      infoHash: null,
+      resourceRef: `http-release:${share.id}`,
+      spec: {
+        ...downloads[0]!.spec,
+        sourceType: 'http',
+        shareSource: { file: { id: 'file-1', path: 'p', sizeBytes: 1 } },
+      },
+    })
+
+    const result = await fulfilRequest(deps, env, 'request-1')
+    expect(result).toMatchObject({ kind: 'started' })
+    expect(startShareDownload).not.toHaveBeenCalled()
+    expect(startStreamingDownload).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).toMatchObject({
+      magnet: expect.stringContaining('magnet:'),
+    })
+  })
 })

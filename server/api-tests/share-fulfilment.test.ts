@@ -138,7 +138,12 @@ function mockGateway(behaviour: GatewayBehaviour): { gateway: StorageGateway; tr
       return { providerUploadId: 'up', partSizeBytes: 1, partCount: 1 }
     },
     async presignUploadPart() {
-      return { partNumber: 1, url: '', method: 'PUT' as const, expiresAt: Date.now() + 60_000 }
+      return {
+        partNumber: 1,
+        url: 'https://s3.mock.test/part-1',
+        method: 'PUT' as const,
+        expiresAt: Date.now() + 60_000,
+      }
     },
     async completeMultipartUpload() {
       return { etag: null }
@@ -537,7 +542,7 @@ describe('a film request downloads a readable share [spec: requests/share-downlo
 
     const task = JSON.parse(await assigned) as { type: string; resource: { uri: string; sourceType: string } }
     expect(task).toMatchObject({ type: 'task.assign', resource: { sourceType: 'http' } })
-    expect(task.resource.uri).toMatch(/\/downloads\/[0-9a-f-]+\/share-source$/)
+    expect(task.resource.uri).toMatch(/\/downloads\/[0-9a-f-]+\/share-source\?token=shs_/)
     expect(task.resource.uri).not.toContain('secret-pin')
 
     const rows = await transferRows()
@@ -557,6 +562,105 @@ describe('a film request downloads a readable share [spec: requests/share-downlo
     }
     expect(spec.uri).toMatch(/\/downloads\/[0-9a-f-]+\/share-source$/)
     expect(spec.shareSource.passcode).toBe('secret-pin')
+    ws.close(1000, 'done')
+  })
+
+  it('reads the share bytes through the token-bound proxy and archives them [spec: requests/share-downloads]', async () => {
+    await installIndexer(admin)
+    const downloaderId = await configureDownloader(admin)
+    const session = await connectNode((path, init) => api(path, admin, init), admin.cookie, downloaderId)
+    const ws = session.webSocket as WebSocket
+    ws.accept()
+    const next = () =>
+      new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Timed out waiting for the node')), 5_000)
+        ws.addEventListener(
+          'message',
+          (event) => {
+            clearTimeout(timer)
+            resolve(String(event.data))
+          },
+          { once: true },
+        )
+      })
+    const welcome = next()
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '1.0.0' }))
+    await welcome
+
+    const bytes = Uint8Array.from([0x46, 0x69, 0x6c, 0x6d, 0x00, 0x01, 0x02, 0x03])
+    const { gateway } = mockGateway({
+      files: () => [MOVIE_FILE],
+      download: () => ({ url: 'https://dl.quark.cn/file', headers: {} }),
+      noTransfer: true,
+    })
+    const deps = createDeps(runEnv)
+    ;(deps.storageGateways as Record<string, StorageGateway>)[STORAGE_KIND] = gateway
+
+    const answer = movieUpstream()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      const url = new URL(request.url)
+      if (url.origin === INDEX && url.pathname === '/api') {
+        if (url.searchParams.get('t') === 'caps') return new Response(caps())
+        if (url.searchParams.get('protocol') === 'cloudshare') return new Response(feed([MATCHING_SHARE]))
+        return new Response(feed([]))
+      }
+      if (url.origin === 'https://dl.quark.cn') return new Response(bytes)
+      if (url.origin === 'https://s3.mock.test') {
+        if (request.method === 'PUT') return new Response(null, { headers: { ETag: '"part-1"' } })
+      }
+      return answer(input, init)
+    })
+
+    await describeMovieRequest(member)
+    const assigned = next()
+    await fulfilDueRequests(deps, runEnv, Date.now())
+
+    const task = JSON.parse(await assigned) as {
+      downloadId: string
+      uploadToken: string
+      resource: { uri: string }
+    }
+    expect(task.resource.uri).toMatch(/\/downloads\/[0-9a-f-]+\/share-source\?token=shs_/)
+    expect(task.resource.uri).not.toContain('secret-pin')
+
+    const read = await app.fetch(new Request(task.resource.uri), runEnv)
+    expect(read.status).toBe(200)
+    expect(new Uint8Array(await read.arrayBuffer())).toEqual(bytes)
+
+    const stripped = task.resource.uri.replace(/\?token=.*$/, '')
+    expect((await app.fetch(new Request(stripped), runEnv)).status).toBe(401)
+
+    const auth = { Authorization: `Bearer ${task.uploadToken}`, 'Content-Type': 'application/json' }
+    const manifest = await app.fetch(
+      new Request(`https://app.test/api/downloads/${task.downloadId}/manifest`, {
+        method: 'PUT',
+        headers: auth,
+        body: JSON.stringify({ files: [{ path: MOVIE_FILE.path, sizeBytes: MOVIE_FILE.sizeBytes, fileIdx: 0 }] }),
+      }),
+      runEnv,
+    )
+    expect(manifest.status).toBe(200)
+    const { files } = (await manifest.json()) as {
+      files: Array<{ upload: { id: string; parts: Array<{ url: string }> } }>
+    }
+    expect(files[0].upload.parts[0].url).toBe('https://s3.mock.test/part-1')
+    const part = await fetch('https://s3.mock.test/part-1', { method: 'PUT', body: bytes })
+    const completion = await app.fetch(
+      new Request(`https://app.test/api/downloads/${task.downloadId}/uploads/${files[0].upload.id}/completion`, {
+        method: 'PUT',
+        headers: auth,
+        body: JSON.stringify({ parts: [{ partNumber: 1, etag: part.headers.get('ETag') }] }),
+      }),
+      runEnv,
+    )
+    expect(completion.status).toBe(201)
+
+    const row = await env.DB.prepare('SELECT status, result_object_id FROM downloads WHERE id = ?')
+      .bind(task.downloadId)
+      .first<{ status: string; result_object_id: string | null }>()
+    expect(row?.status).toBe('completed')
+    expect(row?.result_object_id).toMatch(/Movies\//)
     ws.close(1000, 'done')
   })
 })
