@@ -38,6 +38,8 @@ import {
   DOWNLOAD_WORK_KINDS,
   INDEXER_KINDS,
   INDEXER_MEDIA_KINDS,
+  INGEST_ATTEMPT_KINDS,
+  INGEST_ATTEMPT_STATUSES,
   LEFT_OUT_REASONS,
   SHARE_TRANSFER_FAILURES,
 } from '@shared/types/acquisition'
@@ -65,8 +67,6 @@ import { HOSTED_FAILURES, HOSTED_QUEUE_REASONS } from '@shared/types/platform'
 import {
   FULFILMENT_MESSAGES,
   REJECTION_REASONS,
-  REQUEST_ATTEMPT_KINDS,
-  REQUEST_ATTEMPT_STATUSES,
   REQUEST_LIST_GROUPS,
   REQUEST_STAGES,
   REQUEST_STATUSES,
@@ -1405,7 +1405,7 @@ function torrentQueryParameters(): object[] {
     {
       ...queryParameter('protocol', { type: 'string', enum: ['cloudshare'] }),
       description:
-        'Search the indexers for cloud-drive shares instead of torrents. Only for a film named by a tmdb mediaKey; a share result carries its drive in provider and never its link or passcode.',
+        'Search the indexers for cloud-drive shares instead of torrents. Only for a film or series named by a tmdb mediaKey; a share result carries its drive in provider and never its link or passcode. Answered with 503 share-indexers-not-configured when no enabled indexer serves shares.',
     },
     {
       ...queryParameter('snapshotId', { type: 'string', format: 'uuid' }),
@@ -5004,23 +5004,23 @@ function schemas() {
       },
     },
     IngestDestinationCollection: collection('#/components/schemas/IngestDestination'),
-    RequestAttempt: {
+    IngestAttempt: {
       type: 'object',
       additionalProperties: false,
       required: ['id', 'kind', 'releaseTitle', 'storageName', 'status', 'reason', 'detail', 'createdAt', 'updatedAt'],
       properties: {
         id: { type: 'string' },
-        kind: { type: 'string', enum: [...REQUEST_ATTEMPT_KINDS] },
+        kind: { type: 'string', enum: [...INGEST_ATTEMPT_KINDS] },
         releaseTitle: { type: 'string' },
         storageName: nullableString,
-        status: { type: 'string', enum: [...REQUEST_ATTEMPT_STATUSES] },
+        status: { type: 'string', enum: [...INGEST_ATTEMPT_STATUSES] },
         reason: { type: ['string', 'null'], enum: [...SHARE_TRANSFER_FAILURES, null] },
         detail: nullableString,
         createdAt: dateTime,
         updatedAt: dateTime,
       },
     },
-    RequestAttemptCollection: collection('#/components/schemas/RequestAttempt'),
+    IngestAttemptCollection: collection('#/components/schemas/IngestAttempt'),
     RequestAttemptInput: {
       type: 'object',
       additionalProperties: false,
@@ -5031,7 +5031,18 @@ function schemas() {
         method: { type: 'string', enum: ['transfer', 'instant', 'download'] },
       },
     },
-    RequestAttemptFailedProblem: {
+    IngestAttemptInput: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['releaseId', 'storageId', 'method', 'mediaKey'],
+      properties: {
+        releaseId: { type: 'string', pattern: '^torrent:[0-9a-f]{64}$' },
+        storageId: { type: 'string', format: 'uuid' },
+        method: { type: 'string', enum: ['transfer', 'instant', 'download'] },
+        mediaKey: { type: 'string', description: 'The film or series the share is filed as, such as tmdb:movie:603.' },
+      },
+    },
+    IngestAttemptFailedProblem: {
       allOf: [
         { $ref: '#/components/schemas/Problem' },
         {
@@ -7306,7 +7317,7 @@ function requestFulfilmentPaths() {
     },
     '/requests/{requestId}/attempts': {
       get: operation('listRequestAttempts', 'List what was tried to bring in an approved request (administrators)', {
-        responses: { '200': success('#/components/schemas/RequestAttemptCollection'), ...errors },
+        responses: { '200': success('#/components/schemas/IngestAttemptCollection'), ...errors },
       }),
       post: operation('createRequestAttempt', 'Bring in a hand-picked share release the way chosen (administrators)', {
         description:
@@ -7316,7 +7327,7 @@ function requestFulfilmentPaths() {
         responses: {
           ...errors,
           '201': {
-            ...success('#/components/schemas/RequestAttempt'),
+            ...success('#/components/schemas/IngestAttempt'),
             description: 'Attempt run',
             headers: { ...headers(), Location: { $ref: '#/components/headers/Location' } },
           },
@@ -7324,11 +7335,48 @@ function requestFulfilmentPaths() {
             description: 'The attempt failed',
             headers: headers(),
             content: {
-              'application/problem+json': { schema: { $ref: '#/components/schemas/RequestAttemptFailedProblem' } },
+              'application/problem+json': { schema: { $ref: '#/components/schemas/IngestAttemptFailedProblem' } },
             },
           },
         },
       }),
+    },
+    '/ingest-attempts': {
+      post: {
+        operationId: 'createIngestAttempt',
+        summary: 'Bring in a share found by hand on a title page, the way chosen, without a request (administrators)',
+        description:
+          'Runs only the chosen release and method and files the work into the library; a failure is answered with its reason and never falls back to another release or method.',
+        tags: ['downloads'],
+        security: sessionSecurity,
+        parameters: [...parameters, { $ref: '#/components/parameters/IdempotencyKey' }],
+        requestBody: { required: true, content: json({ $ref: '#/components/schemas/IngestAttemptInput' }) },
+        responses: {
+          ...errors,
+          '201': {
+            ...success('#/components/schemas/IngestAttempt'),
+            description: 'Attempt run',
+            headers: { ...headers(), Location: { $ref: '#/components/headers/Location' } },
+          },
+          '409': {
+            description: 'The attempt failed',
+            headers: headers(),
+            content: {
+              'application/problem+json': { schema: { $ref: '#/components/schemas/IngestAttemptFailedProblem' } },
+            },
+          },
+        },
+      },
+    },
+    '/ingest-attempts/{id}': {
+      get: {
+        operationId: 'getIngestAttempt',
+        summary: 'Get a share brought in by hand (administrators)',
+        tags: ['downloads'],
+        security: sessionSecurity,
+        parameters: [...parameters, pathParameter('id')],
+        responses: { '200': success('#/components/schemas/IngestAttempt'), ...errors },
+      },
     },
     '/ingest-destinations': {
       get: {

@@ -6,26 +6,27 @@ import {
   ResourceConflictError,
   ResourceNotFoundError,
 } from '@server/kernel/errors'
-import type { SearchPages, SearchPlan } from '@server/modules/acquisition'
+import type { SearchPages, SearchPlan, ShareIngestInput } from '@server/modules/acquisition'
 import {
   type DownloadRecord,
   DownloadStreamError,
   HTTP_RELEASE_REF_PREFIX,
   IndexerNotConfiguredError,
   IndexerSearchError,
+  IngestMethodUnavailableError,
   ingestCapabilities,
-  instantTransferShare,
+  ingestShare,
   pickTargetStorage,
+  requestOfFiledTransfer,
   resolveTorrentLinkMagnet,
   ShareDownloadUnavailableError,
+  ShareIndexersNotConfiguredError,
   ShareTransferError,
   ShareTransferPartialError,
   ShareTransferUnavailableError,
   searchIndexersInPriority,
-  startShareDownload,
   startStreamingDownload,
   torrentDownloadUrl,
-  transferShareRelease,
 } from '@server/modules/acquisition'
 import { bookCard, PROVIDERS, songItemKey } from '@server/modules/library'
 import { assertProFeature } from '@server/modules/platform'
@@ -43,7 +44,7 @@ import {
   releaseMagnet,
   summarizeRejections,
 } from '@shared/fulfilment-rules'
-import { type IngestCapabilities, type IngestMethod, ingestMethods } from '@shared/ingest-plan'
+import { type IngestCapabilities, type IngestMethod, ingestMethods, rankForIngest } from '@shared/ingest-plan'
 import { airMetaIdOf, parseTmdbMediaKey } from '@shared/media-key'
 import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
 import type { FulfilmentMessage } from '@shared/types/requests'
@@ -392,10 +393,10 @@ export async function completeRequestOfTransferredFile(
   deps: Deps,
   filed: { downloadId: string | null },
 ): Promise<void> {
-  if (!filed.downloadId || !deps.shareTransfersRepo) return
-  const transfer = await deps.shareTransfersRepo.findById(filed.downloadId)
-  if (!transfer || transfer.filedAt === null || !transfer.requestId) return
-  const request = await deps.requestsRepo.get(transfer.requestId)
+  if (!filed.downloadId) return
+  const requestId = await requestOfFiledTransfer(deps, filed.downloadId)
+  if (!requestId) return
+  const request = await deps.requestsRepo.get(requestId)
   if (request?.status !== 'approved') return
   const run = await createView(deps, request, Date.now())
   await run.completeIfHeld()
@@ -494,26 +495,38 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   type TransferSupport = {
     storage: Awaited<ReturnType<typeof pickTargetStorage>>
     capabilities: IngestCapabilities | null
-    sourceStorages: Map<string, string>
   }
   let transferSupport: Promise<TransferSupport> | null = null
   const resolveTransferSupport = (): Promise<TransferSupport> =>
     (transferSupport ??= (async () => {
       const resourceType = parseTmdbMediaKey(request.mediaKey)?.kind ?? null
       const storage = await pickTargetStorage(deps, env, resourceType)
-      const enabled = (await deps.storagesRepo?.listEnabled()) ?? []
-      const sourceStorages = new Map<string, string>()
-      for (const record of enabled) if (!sourceStorages.has(record.kind)) sourceStorages.set(record.kind, record.id)
-      return {
-        storage,
-        capabilities: storage ? await ingestCapabilities(deps, storage, enabled) : null,
-        sourceStorages,
-      }
+      return { storage, capabilities: storage ? await ingestCapabilities(deps, storage) : null }
     })())
   const methodsOf = (release: IndexerSearchItem, support: TransferSupport | null) =>
     isShareRelease(release) ? ingestMethods(release, support?.capabilities ?? null) : []
-  const firstMethod = (release: IndexerSearchItem, support: TransferSupport): IngestMethod | null =>
-    methodsOf(release, support)[0] ?? null
+  const ingest = async (
+    release: IndexerSearchItem,
+    method: IngestMethod,
+    indexerId: string | null,
+    options: Pick<ShareIngestInput, 'episodes' | 'fileAs' | 'category'> & { attempt?: string } = {},
+  ) => {
+    const { storage } = await resolveTransferSupport()
+    if (!storage) throw new ResourceConflictError('An enabled storage is required to bring a share in.')
+    view.forget()
+    const { attempt, ...rest } = options
+    return ingestShare(deps, env, {
+      release,
+      method,
+      storage,
+      mediaKey: request.mediaKey,
+      requestId: request.id,
+      userId: request.requestedByUserId,
+      indexerId,
+      attempt: attempt ?? `${now}`,
+      ...rest,
+    })
+  }
   const torrentSearch = async (
     plan: SearchPlan,
     narrowed: FulfilmentRules,
@@ -612,11 +625,15 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       return null
     const sort = (releases: IndexerSearchItem[], origins: Map<IndexerSearchItem, string>): SeasonShares => {
       const usable = candidates(releases)
-      const rank = (keep: (release: IndexerSearchItem) => boolean) =>
-        rankReleases(narrowed, plan.target, usable.filter(keep), { downloadable: () => true })
+      // [spec: requests/manual-ingest-order]
+      const ranked = rankForIngest(narrowed, plan.target, usable, capabilities, { downloadable: () => true })
+      const routed = (method: IngestMethod) =>
+        ranked
+          .filter((pick) => pick.method === method)
+          .map(({ release, grade, browserPlayable }) => ({ release, grade, browserPlayable }))
       return {
-        transferable: rank((release) => firstMethod(release, support) === 'transfer'),
-        crossDisk: rank((release) => firstMethod(release, support) === 'instant'),
+        transferable: routed('transfer'),
+        crossDisk: routed('instant'),
         readable: usable.filter((release) => methodsOf(release, support).includes('download')),
         origins,
       }
@@ -628,7 +645,19 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       (releases) => (enough(sort(releases, new Map())) ? true : null),
       undefined,
       pages,
-    ).catch(() => null)
+    ).catch((error: unknown) => {
+      // [spec: requests/manual-share-search-unavailable]
+      if (!(error instanceof ShareIndexersNotConfiguredError)) {
+        console.warn(
+          JSON.stringify({
+            event: 'request.fulfilment.share-search-failed',
+            requestId: request.id,
+            errorClass: error instanceof Error ? error.name : 'UnknownError',
+          }),
+        )
+      }
+      return null
+    })
     const origins = share?.origins ?? new Map<IndexerSearchItem, string>()
     return { ...sort(share?.releases ?? [], origins), answered: share?.answered ?? false }
   }
@@ -683,6 +712,24 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     async start(found, attempt, episodes) {
       const { choice } = found.outcome
       if (!choice) throw new ResourceConflictError('No release was found.')
+      if (isShareRelease(choice.release)) {
+        const category = kindOfRequest(deps.mediaKinds.request, request).downloadCategory(
+          request,
+          choice.release.title,
+          found.plan.target,
+        )
+        const result = await ingest(choice.release, 'download', found.outcome.indexerId, {
+          attempt,
+          ...(episodes ? { episodes } : {}),
+          ...(found.plan.fileAs ? { fileAs: found.plan.fileAs } : {}),
+          ...(category ? { category } : {}),
+        }).catch((error: unknown) => {
+          if (error instanceof IngestMethodUnavailableError) throw new ShareDownloadUnavailableError(error.message)
+          throw error
+        })
+        if (result?.method !== 'download') throw new ShareDownloadUnavailableError('The share was not downloaded.')
+        return result.download
+      }
       view.forget()
       return startRelease(
         deps,
@@ -725,31 +772,22 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       }
     },
     async transferEpisodes(pick, route, shares, episodes) {
-      const support = await resolveTransferSupport()
-      if (!support.storage) throw new ResourceConflictError('An enabled storage is required to transfer a share.')
-      const input = {
-        requestId: request.id,
-        indexerId: shares.origins.get(pick.release) ?? null,
-        mediaKey: request.mediaKey,
-        release: pick.release,
-        targetStorageId: support.storage.id,
-        episodes,
-      }
-      const sourceStorageId = pick.release.provider ? support.sourceStorages.get(pick.release.provider) : undefined
-      view.forget()
       try {
-        const result =
-          route === 'same-disk'
-            ? await transferShareRelease(deps, env.connectorCredentialsSecret, input)
-            : sourceStorageId
-              ? await instantTransferShare(deps, env.connectorCredentialsSecret, { ...input, sourceStorageId })
-              : null
-        return result ? { transferId: result.transferId, episodeNumbers: result.episodeNumbers ?? [] } : null
+        const result = await ingest(
+          pick.release,
+          route === 'same-disk' ? 'transfer' : 'instant',
+          shares.origins.get(pick.release) ?? null,
+          { episodes },
+        )
+        return result && result.method !== 'download'
+          ? { transferId: result.transferId, episodeNumbers: result.episodeNumbers ?? [] }
+          : null
       } catch (error) {
         if (
           error instanceof ShareTransferError ||
           error instanceof ShareTransferUnavailableError ||
-          error instanceof ShareTransferPartialError
+          error instanceof ShareTransferPartialError ||
+          error instanceof IngestMethodUnavailableError
         )
           return null
         throw error
@@ -758,36 +796,16 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     async transfer(found) {
       const { choice } = found.outcome
       if (!choice || !isShareRelease(choice.release)) throw new ResourceConflictError('No share was found.')
-      const { storage } = await resolveTransferSupport()
-      if (!storage) throw new ResourceConflictError('An enabled storage is required to transfer a share.')
-      view.forget()
-      return transferShareRelease(deps, env.connectorCredentialsSecret, {
-        requestId: request.id,
-        indexerId: found.outcome.indexerId,
-        mediaKey: request.mediaKey,
-        release: choice.release,
-        targetStorageId: storage.id,
-      })
+      const result = await ingest(choice.release, 'transfer', found.outcome.indexerId)
+      if (!result || result.method === 'download') throw new ShareTransferError('The share was not transferred.')
+      return { transferId: result.transferId }
     },
     // [spec: requests/cross-disk-instant]
     async instantTransfer(found) {
       const { choice } = found.outcome
       if (!choice || !isShareRelease(choice.release)) throw new ResourceConflictError('No share was found.')
-      const support = await resolveTransferSupport()
-      const provider = choice.release.provider
-      const sourceStorageId = provider ? support.sourceStorages.get(provider) : undefined
-      if (!support.storage || !sourceStorageId) {
-        throw new ResourceConflictError('An enabled storage of the share provider is required to read it.')
-      }
-      view.forget()
-      return instantTransferShare(deps, env.connectorCredentialsSecret, {
-        requestId: request.id,
-        indexerId: found.outcome.indexerId,
-        mediaKey: request.mediaKey,
-        release: choice.release,
-        targetStorageId: support.storage.id,
-        sourceStorageId,
-      })
+      const result = await ingest(choice.release, 'instant', found.outcome.indexerId)
+      return result && result.method !== 'download' ? { transferId: result.transferId } : null
     },
     async take(found) {
       // [spec: requests/share-outranks-torrent]
@@ -799,7 +817,12 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
               outcome: { ...found.outcome, choice: pick, indexerId: found.outcome.origins.get(pick.release) ?? null },
             })
             .catch((error: unknown) => {
-              if (error instanceof ShareTransferError || error instanceof ShareTransferUnavailableError) return null
+              if (
+                error instanceof ShareTransferError ||
+                error instanceof ShareTransferUnavailableError ||
+                error instanceof IngestMethodUnavailableError
+              )
+                return null
               throw error
             })
           if (!transferred) continue
@@ -822,7 +845,12 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
               // [spec: requests/cross-disk-instant-partial-miss]
               return run.settle({ kind: 'waiting', message: 'share-incomplete' }, now + run.interval)
             }
-            if (error instanceof ShareTransferError || error instanceof ShareTransferUnavailableError) continue
+            if (
+              error instanceof ShareTransferError ||
+              error instanceof ShareTransferUnavailableError ||
+              error instanceof IngestMethodUnavailableError
+            )
+              continue
             throw error
           }
           if (!transferred) continue
@@ -880,24 +908,6 @@ async function startRelease(
   attempt: string,
 ): Promise<DownloadRecord> {
   const { env, request } = run
-  if (isShareRelease(pick.release)) {
-    const category = kindOfRequest(deps.mediaKinds.request, request).downloadCategory(
-      request,
-      pick.release.title,
-      pick.target,
-    )
-    return startShareDownload(deps, env, {
-      requestId: request.id,
-      requestedByUserId: request.requestedByUserId,
-      indexerId: pick.indexerId,
-      mediaKey: request.mediaKey,
-      release: pick.release,
-      ...(pick.fileAs ? { fileAs: pick.fileAs } : {}),
-      ...(category ? { category } : {}),
-      ...(pick.episodes ? { episodes: pick.episodes } : {}),
-      attempt,
-    })
-  }
   const magnet = pick.resolvedMagnet ?? releaseMagnet(pick.release)?.uri
   const link = magnet ? null : releaseHttpLink(pick.release)
   if (!magnet && !link) throw new ResourceConflictError('The release has no magnet link.')

@@ -13934,7 +13934,7 @@
                 "cloudshare"
               ]
             },
-            "description": "Search the indexers for cloud-drive shares instead of torrents. Only for a film named by a tmdb mediaKey; a share result carries its drive in provider and never its link or passcode."
+            "description": "Search the indexers for cloud-drive shares instead of torrents. Only for a film or series named by a tmdb mediaKey; a share result carries its drive in provider and never its link or passcode. Answered with 503 share-indexers-not-configured when no enabled indexer serves shares."
           },
           {
             "name": "snapshotId",
@@ -22513,7 +22513,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RequestAttemptCollection"
+                  "$ref": "#/components/schemas/IngestAttemptCollection"
                 }
               }
             }
@@ -22613,7 +22613,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RequestAttempt"
+                  "$ref": "#/components/schemas/IngestAttempt"
                 }
               }
             }
@@ -22643,10 +22643,201 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RequestAttemptFailedProblem"
+                  "$ref": "#/components/schemas/IngestAttemptFailedProblem"
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/ingest-attempts": {
+      "post": {
+        "operationId": "createIngestAttempt",
+        "summary": "Bring in a share found by hand on a title page, the way chosen, without a request (administrators)",
+        "description": "Runs only the chosen release and method and files the work into the library; a failure is answered with its reason and never falls back to another release or method.",
+        "tags": [
+          "downloads"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestAttemptInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Attempt run",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestAttempt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The attempt failed",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestAttemptFailedProblem"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/ingest-attempts/{id}": {
+      "get": {
+        "operationId": "getIngestAttempt",
+        "summary": "Get a share brought in by hand (administrators)",
+        "tags": [
+          "downloads"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestAttempt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType"
@@ -42846,7 +43037,7 @@
           }
         }
       },
-      "RequestAttempt": {
+      "IngestAttempt": {
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -42921,7 +43112,7 @@
           }
         }
       },
-      "RequestAttemptCollection": {
+      "IngestAttemptCollection": {
         "type": "object",
         "required": [
           "items",
@@ -42931,7 +43122,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RequestAttempt"
+              "$ref": "#/components/schemas/IngestAttempt"
             }
           },
           "pagination": {
@@ -42986,7 +43177,39 @@
           }
         }
       },
-      "RequestAttemptFailedProblem": {
+      "IngestAttemptInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "releaseId",
+          "storageId",
+          "method",
+          "mediaKey"
+        ],
+        "properties": {
+          "releaseId": {
+            "type": "string",
+            "pattern": "^torrent:[0-9a-f]{64}$"
+          },
+          "storageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "transfer",
+              "instant",
+              "download"
+            ]
+          },
+          "mediaKey": {
+            "type": "string",
+            "description": "The film or series the share is filed as, such as tmdb:movie:603."
+          }
+        }
+      },
+      "IngestAttemptFailedProblem": {
         "allOf": [
           {
             "$ref": "#/components/schemas/Problem"

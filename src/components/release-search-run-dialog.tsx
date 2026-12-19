@@ -25,8 +25,9 @@ export function ReleaseSearchRunDialog({
   const navigate = useNavigate()
   const rules = useFulfilmentRules()
   const shown = context ?? preview
-  // [spec: requests/manual-ingest-methods]
-  const search = useReleaseSearch(context, { shares: Boolean(requestId) && shown?.fulfilmentTarget.kind === 'movie' })
+  // [spec: requests/manual-ingest-methods] [spec: requests/manual-search-shares]
+  const withShares = context ? searchesShares(context) : false
+  const search = useReleaseSearch(context, { shares: withShares })
   if (!shown) return null
   return (
     <ReleaseSearchDialog
@@ -35,6 +36,8 @@ export function ReleaseSearchRunDialog({
       items={search.items}
       loading={search.loading}
       error={search.error}
+      withShares={withShares}
+      shareSearch={search.shares}
       progress={search.progress}
       canSearchMore={search.canSearchMore}
       onSearch={search.search}
@@ -56,4 +59,9 @@ export function ReleaseSearchRunDialog({
       onClose={onClose}
     />
   )
+}
+
+function searchesShares(context: ReleaseSearchContext): boolean {
+  if (context.mode !== 'media' || !context.search.tmdbId) return false
+  return context.search.kind === 'movie' || (context.search.kind === 'tv' && context.search.seasonNumber != null)
 }

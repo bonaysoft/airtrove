@@ -42,7 +42,7 @@ export function createShareTransfersRepo(db: Db): ShareTransfersRepo {
         .from(shareTransfers)
         .where(
           and(
-            eq(shareTransfers.requestId, requestId),
+            requestId === null ? isNull(shareTransfers.requestId) : eq(shareTransfers.requestId, requestId),
             eq(shareTransfers.releaseId, releaseId),
             eq(shareTransfers.storageId, storageId),
             isNull(shareTransfers.deletedAt),

@@ -348,3 +348,29 @@ Feature: Requests
     When an administrator opens its attempts
     Then each attempt shows how it was tried, the release, the drive, how it ended and why it failed
     And a member cannot read the attempts, and their view of the request carries no share link, extraction code, indexer or reason
+
+  @requests/manual-search-shares @web
+  Scenario: A search by hand asks for shares for a film or a season, from its page or its request
+    Given an administrator on an instance whose indexer offers shares
+    When they search by hand for a film or a season, from the title's page or from its request
+    Then shares are listed beside torrents and files, each marked with how the chosen drive would bring it in
+
+  @requests/manual-ingest-order @unit
+  Scenario: A search by hand lists releases in the order an automatic search would bring them in
+    Given rules that accept 4K and 1080p, a drive that transfers shares of its own provider and reuses others by digest
+    When a 4K torrent, a 1080p share on another drive, a 1080p share on the drive's own provider and a 720p torrent are ordered for that drive
+    Then the own-provider share comes first, the other-drive share second and the 4K torrent third, each showing its resolution, and the 720p torrent is turned down by the rules
+    And an automatic search over the same releases brings in the first one
+
+  @requests/manual-ingest-without-request @api
+  Scenario: A share found on a title's page is brought in without a request
+    Given an administrator who found shares by hand on a film's page
+    When they bring one onto a drive, by the way they choose
+    Then that share is brought in that way and filed into the library, and no request is created or changed
+    And a share that fails is reported with its reason, and a member cannot bring in a share this way
+
+  @requests/manual-share-search-unavailable @web
+  Scenario: A search by hand says when shares could not be searched
+    Given an instance whose indexers do not offer shares, or whose share search fails
+    When an administrator searches a film by hand
+    Then torrents are listed as before and a notice says shares were not searched, and why

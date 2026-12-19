@@ -5,6 +5,7 @@ import {
   IndexerSearchError,
   type IndexerSearchInput,
   type SearchCapabilities,
+  ShareIndexersNotConfiguredError,
 } from '../ports'
 import type { Deps } from './deps'
 
@@ -108,8 +109,8 @@ async function searchGroups(
   if (!groups.size) {
     const unavailable = targets.find((target) => target?.unavailable)
     if (unavailable) throw new IndexerSearchError('Indexers unavailable or cooling down', { cause: unavailable.error })
-    // ! A protocol search over no indexers is an empty answer, not a failure.
-    if (!songOnly && !input.protocol) throw new IndexerNotConfiguredError()
+    if (input.protocol) throw new ShareIndexersNotConfiguredError()
+    if (!songOnly) throw new IndexerNotConfiguredError()
   }
   return [...groups].sort(([a], [b]) => a - b).map(([, group]) => group)
 }

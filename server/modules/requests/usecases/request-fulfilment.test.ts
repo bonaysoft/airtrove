@@ -9,7 +9,6 @@ import {
   ShareDownloadUnavailableError,
   ShareTransferError,
   ShareTransferPartialError,
-  startShareDownload,
   startStreamingDownload,
   transferShareRelease,
 } from '@server/modules/acquisition'
@@ -17,6 +16,7 @@ import { downloadSourceContentGateway } from '@server/modules/acquisition/gatewa
 import { torznabIndexerGateway } from '@server/modules/acquisition/gateways/torznab'
 import type { IndexerRecord } from '@server/modules/acquisition/ports'
 import { listIndexerActivity } from '@server/modules/acquisition/usecases/indexers'
+import { startShareDownload } from '@server/modules/acquisition/usecases/share-download'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { albumKey, bookKey, episodeKey, PROVIDERS } from '@server/modules/library'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
@@ -1929,6 +1929,35 @@ describe('a film request with a same-disk share', () => {
     expect(transferShareRelease).toHaveBeenCalledTimes(1)
     expect(startStreamingDownload).not.toHaveBeenCalled()
     expect(searches).toHaveLength(1)
+  })
+
+  it('brings in first the release a search by hand lists first [spec: requests/manual-ingest-order]', async () => {
+    vi.mocked(transferShareRelease).mockResolvedValue({ transferId: 'transfer-1' })
+    const ownDrive = shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264')
+    const otherDrive = shareRelease('The.Zone.of.Interest.2023.1080p.BluRay.x264', { provider: 'quark' })
+    const { deps, put } = shareCapableDeps({
+      releases: {
+        'The Zone of Interest 2023': [
+          release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265'),
+          release('The.Zone.of.Interest.2023.720p.WEB-DL.H.264'),
+        ],
+      },
+      shares: { 'The Zone of Interest 2023': [otherDrive, ownDrive] },
+    })
+    Object.assign(deps.storagesRepo ?? {}, {
+      listEnabled: vi.fn(async () => [SHARE_STORAGE, CROSS_SOURCE_STORAGE]),
+    })
+    Object.assign(deps.storageGateways ?? {}, {
+      s3: { listShareFiles: vi.fn(), transferShare: vi.fn(), digests: { algorithms: ['md5'] } },
+      quark: { listShareFiles: vi.fn() },
+    })
+    await put(requestRecord({ status: 'approved' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ transferIds: ['transfer-1'] })
+    expect(transferShareRelease).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(transferShareRelease).mock.calls[0]?.[2].release.title).toBe(ownDrive.title)
+    expect(instantTransferShare).not.toHaveBeenCalled()
+    expect(startStreamingDownload).not.toHaveBeenCalled()
   })
 
   it('falls back to a torrent when the share cannot be transferred [spec: requests/share-falls-back]', async () => {

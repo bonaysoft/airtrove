@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/api'
 import {
   type ReleaseSearchProgress,
   type ReleaseSearchProgressHandler,
+  type ShareSearchState,
   searchMediaReleasesInSteps,
   searchResourceReleasesInSteps,
 } from '@/lib/release-search'
@@ -18,11 +19,12 @@ export interface ReleaseSearchState {
   progress: ReleaseSearchProgress | null
   canSearchMore: boolean
   error: ReleaseSearchError | null
+  shares: ShareSearchState | null
   search: () => void
   searchMore: () => void
 }
 
-const idle = { items: [], loading: true, progress: null, canSearchMore: false, error: null }
+const idle = { items: [], loading: true, progress: null, canSearchMore: false, error: null, shares: null }
 
 export function useReleaseSearch(
   context: ReleaseSearchContext | null,
@@ -60,11 +62,19 @@ export function useReleaseSearch(
             progress: null,
             canSearchMore: outcome.stoppedEarly,
             error: null,
+            shares: outcome.shares ?? null,
           })
         },
         (error: unknown) => {
           if (own.signal.aborted) return
-          setState({ items: [], loading: false, progress: null, canSearchMore: false, error: searchError(error, t) })
+          setState({
+            items: [],
+            loading: false,
+            progress: null,
+            canSearchMore: false,
+            error: searchError(error, t),
+            shares: null,
+          })
         },
       )
     },

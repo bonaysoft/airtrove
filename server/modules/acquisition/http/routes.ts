@@ -5,6 +5,7 @@ import { registerDownloaderRoutes, registerPublicDownloaderSessionRoutes } from 
 import { registerDownloadRoutes } from './downloads'
 import type { AcquisitionEnv } from './env'
 import { registerIndexerRoutes } from './indexers'
+import { registerIngestAttemptRoutes } from './ingest-attempts'
 import { registerIngestDestinationRoutes } from './ingest-destinations'
 import { registerPublicLocalDownloadRoutes } from './local-downloads'
 import { registerShareSourceRoutes } from './share-source'
@@ -25,6 +26,7 @@ export const indexerRoutes = routesOf(registerIndexerRoutes)
 export const torrentRoutes = routesOf((routes) => {
   registerTorrentRoutes(routes)
   registerIngestDestinationRoutes(routes)
+  registerIngestAttemptRoutes(routes)
 })
 export const downloaderRoutes = routesOf(registerDownloaderRoutes)
 export const downloadRoutes = routesOf(registerDownloadRoutes)

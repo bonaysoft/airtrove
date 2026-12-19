@@ -196,7 +196,7 @@ export interface FulfilmentSearchOutcome<T> {
 
 export interface ShareTransferRecord {
   id: string
-  requestId: string
+  requestId: string | null
   indexerId: string | null
   storageId: string
   mediaKey: string
@@ -217,7 +217,7 @@ export interface ShareTransfersRepo {
   create(record: ShareTransferRecord): Promise<boolean>
   findById(id: string): Promise<ShareTransferRecord | null>
   listForRequest(requestId: string): Promise<ShareTransferRecord[]>
-  findForRelease(requestId: string, releaseId: string, storageId: string): Promise<ShareTransferRecord | null>
+  findForRelease(requestId: string | null, releaseId: string, storageId: string): Promise<ShareTransferRecord | null>
   resume(id: string, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
   saveProgress(
     id: string,
@@ -232,6 +232,14 @@ export class IndexerNotConfiguredError extends Error {
   constructor() {
     super('No enabled indexers are configured.')
     this.name = 'IndexerNotConfiguredError'
+  }
+}
+
+/** [spec: requests/manual-share-search-unavailable] */
+export class ShareIndexersNotConfiguredError extends Error {
+  constructor() {
+    super('No enabled indexer serves cloud-drive shares.')
+    this.name = 'ShareIndexersNotConfiguredError'
   }
 }
 

@@ -8,7 +8,12 @@ import { analyzeIndexerRelease, getReleaseAvailabilityTier } from '@shared/relea
 import type { DownloadSearchTarget, IndexerSearchItem, ReleaseFull, Torrent } from '@shared/types/acquisition'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { IndexerNotConfiguredError, IndexerSearchError, type SearchIntent } from '../ports'
+import {
+  IndexerNotConfiguredError,
+  IndexerSearchError,
+  type SearchIntent,
+  ShareIndexersNotConfiguredError,
+} from '../ports'
 import { issueTorrentResourceRef, shareReleaseId } from '../usecases/download-resource-ref'
 import { searchIndexers } from '../usecases/indexers'
 import type { AcquisitionEnv } from './env'
@@ -42,8 +47,9 @@ export function registerTorrentRoutes(routes: Hono<AcquisitionEnv>) {
       return problem(c, 422, 'validation-error', 'The media association and requested target must be compatible')
     }
     // [spec: requests/manual-ingest-methods]
-    if (input.protocol && !(input.mediaKey && parseTmdbMediaKey(input.mediaKey)?.kind === 'movie')) {
-      return problem(c, 422, 'validation-error', 'Shares are searched for a film')
+    // [spec: requests/manual-search-shares]
+    if (input.protocol && !(input.mediaKey && parseTmdbMediaKey(input.mediaKey))) {
+      return problem(c, 422, 'validation-error', 'Shares are searched for a film or a series')
     }
     try {
       const result = await torrents(c, input, snapshotId)
@@ -182,6 +188,10 @@ function torrentHref(c: Context<AcquisitionEnv>, torrentId: string): string {
 }
 
 function indexerSearchError(c: Context<AcquisitionEnv>, error: unknown): Response {
+  // [spec: requests/manual-share-search-unavailable]
+  if (error instanceof ShareIndexersNotConfiguredError) {
+    return problem(c, 503, 'share-indexers-not-configured', 'No indexer serves shares', error.message)
+  }
   if (error instanceof IndexerNotConfiguredError) {
     return problem(c, 503, 'indexer-not-configured', 'No indexer is configured', error.message)
   }

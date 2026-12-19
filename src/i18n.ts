@@ -1390,6 +1390,9 @@ const resources = {
       ingestMethod_instant: '可尝试秒传',
       ingestMethod_download: '需下载',
       ingestMethodNone: '无法存入此盘',
+      shareSearchSkippedTitle: '这次没有搜网盘分享',
+      shareSearchUnconfigured: '没有已启用的索引器提供网盘分享，下面只有种子和文件。在索引器里接入提供分享的源后再搜。',
+      shareSearchFailed: '网盘分享搜索失败了，下面只有种子和文件。稍后再搜一次。',
       ingestMethodTooltip_transfer: '分享在这块盘上，可以直接转存进来',
       ingestMethodTooltip_instant: '分享在另一块已连接的盘上，可按内容尝试秒传；是否命中要试过才知道',
       ingestMethodTooltip_download: '需要由下载节点下载后再上传',
@@ -4391,6 +4394,10 @@ const resources = {
       ingestMethod_instant: 'Can try instant copy',
       ingestMethod_download: 'Needs download',
       ingestMethodNone: 'Cannot go to this drive',
+      shareSearchSkippedTitle: 'Shares were not searched',
+      shareSearchUnconfigured:
+        'No enabled indexer offers cloud-drive shares, so only torrents and files are listed. Connect an indexer that serves shares, then search again.',
+      shareSearchFailed: 'The share search failed, so only torrents and files are listed. Search again in a moment.',
       ingestMethodTooltip_transfer: 'The share is on this drive and can be transferred directly',
       ingestMethodTooltip_instant:
         'The share is on another connected drive; an instant copy by content can be tried, and only trying tells whether it hits',

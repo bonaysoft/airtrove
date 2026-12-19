@@ -610,7 +610,7 @@ describe('requests', () => {
         attempts.push(await request.json())
         return HttpResponse.json(
           {
-            type: 'https://app.test/problems/request-attempt-failed',
+            type: 'https://app.test/problems/ingest-attempt-failed',
             title: 'The chosen release was not brought in',
             status: 409,
             reason: 'not-on-target',

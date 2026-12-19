@@ -13,7 +13,7 @@ import { archiveSubject } from './kinds'
 import { ShareDownloadUnavailableError } from './share-source'
 
 export interface StartShareDownloadInput {
-  requestId: string
+  requestId: string | null
   requestedByUserId: string
   indexerId: string | null
   mediaKey: string
@@ -60,7 +60,7 @@ export async function startShareDownload(
     deps.mediaKinds.acquisition,
     deps,
     {
-      id: input.requestId,
+      id: input.requestId ?? release.id,
       resourceKey: input.mediaKey,
       spec: { title: release.title, ...(input.episodes ? { episodes: input.episodes } : {}) },
     },
@@ -87,7 +87,7 @@ export async function startShareDownload(
     deps,
     env,
     { userId: input.requestedByUserId, isAdmin: false },
-    `request:${input.requestId}:${input.attempt}`,
+    input.requestId ? `request:${input.requestId}:${input.attempt}` : `share:${input.attempt}`,
     {
       shareSource: {
         storageId: sourceStorage.id,
@@ -99,8 +99,7 @@ export async function startShareDownload(
       title: release.title,
       mediaKey: input.fileAs?.mediaKey ?? input.mediaKey,
       ...(input.fileAs ? { songKey: input.fileAs.songKey } : {}),
-      requestId: input.requestId,
-      forUserId: input.requestedByUserId,
+      ...(input.requestId ? { requestId: input.requestId, forUserId: input.requestedByUserId } : {}),
       indexerId: input.indexerId,
       ...(input.category ? { category: input.category } : {}),
       ...(input.episodes ? { episodes: input.episodes } : {}),

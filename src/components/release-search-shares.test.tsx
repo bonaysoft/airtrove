@@ -1,0 +1,280 @@
+import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
+import type { IngestDestinationSummary, ShareReleaseFull, TorrentFull } from '@shared/types/acquisition'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import '@/i18n'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { HttpResponse, http } from 'msw'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ReleaseSearchRunDialog } from '@/components/release-search-run-dialog'
+import type { ReleaseSearchContext } from '@/lib/release-search-context'
+import { server } from '@/test/msw'
+
+const QUARK_ID = '7a000000-0000-4000-8000-0000000000a1'
+const FILM_ID = 438631
+const SERIES_ID = 1399
+
+beforeEach(() => {
+  mockDesktop()
+  server.use(
+    http.get('/api/fulfilment-rules', () => HttpResponse.json(DEFAULT_FULFILMENT_RULES)),
+    http.get('/api/storages', () =>
+      HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 } }),
+    ),
+    http.get('/api/ingest-destinations', () =>
+      HttpResponse.json({
+        items: [quarkDrive()],
+        pagination: { page: 1, pageSize: 1, totalItems: 1, totalPages: 1 },
+      }),
+    ),
+  )
+})
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('a search by hand from a title page', () => {
+  it('lists shares beside torrents for a film, first the one the drive transfers, and brings one in without a request [spec: requests/manual-search-shares]', async () => {
+    const searched: Array<{ mediaKey: string | null; protocol: string | null }> = []
+    const attempts: unknown[] = []
+    server.use(
+      http.get('/api/torrents', ({ request }) => {
+        const params = new URL(request.url).searchParams
+        searched.push({ mediaKey: params.get('mediaKey'), protocol: params.get('protocol') })
+        const items =
+          params.get('protocol') === 'cloudshare'
+            ? [share('share-quark', 'Dune.2021.1080p.WEB-DL.H.264', 'quark', `tmdb:movie:${FILM_ID}`)]
+            : [torrent('torrent-uhd', 'Dune.2021.2160p.WEB-DL.DV.HDR.H.265', FILM_ID)]
+        return HttpResponse.json({ items, pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } })
+      }),
+      http.post('/api/ingest-attempts', async ({ request }) => {
+        attempts.push(await request.json())
+        return HttpResponse.json(
+          {
+            id: 'transfer-1',
+            kind: 'share',
+            releaseTitle: 'Dune.2021.1080p.WEB-DL.H.264',
+            storageName: 'Quark',
+            status: 'completed',
+            reason: null,
+            detail: null,
+            createdAt: '2026-12-19T00:00:00.000Z',
+            updatedAt: '2026-12-19T00:00:00.000Z',
+          },
+          { status: 201 },
+        )
+      }),
+    )
+
+    renderRunDialog(filmContext())
+
+    const dialog = await screen.findByRole('dialog')
+    const shareRow = card(await within(dialog).findByText('Dune.2021.1080p.WEB-DL.H.264'))
+    const torrentRow = card(await within(dialog).findByText('Dune.2021.2160p.WEB-DL.DV.HDR.H.265'))
+    await waitFor(() => expect(shareRow).toHaveTextContent('Can transfer'))
+    expect(shareRow).toHaveTextContent('1080p')
+    expect(torrentRow).toHaveTextContent('4K')
+    expect(shareRow.compareDocumentPosition(torrentRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(searched).toContainEqual({ mediaKey: `tmdb:movie:${FILM_ID}`, protocol: 'cloudshare' })
+
+    fireEvent.click(within(shareRow).getByRole('button', { name: 'Choose how to bring it in' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Transfer to Quark' }))
+    await waitFor(() =>
+      expect(attempts).toEqual([
+        { releaseId: 'share-quark', storageId: QUARK_ID, method: 'transfer', mediaKey: `tmdb:movie:${FILM_ID}` },
+      ]),
+    )
+  })
+
+  it('asks for shares for a season too [spec: requests/manual-search-shares]', async () => {
+    const searched: Array<{ mediaKey: string | null; protocol: string | null }> = []
+    server.use(
+      http.get('/api/torrents', ({ request }) => {
+        const params = new URL(request.url).searchParams
+        searched.push({ mediaKey: params.get('mediaKey'), protocol: params.get('protocol') })
+        const items =
+          params.get('protocol') === 'cloudshare'
+            ? [share('share-season', 'Game.of.Thrones.S01.1080p.WEB-DL', 'quark', `tmdb:tv:${SERIES_ID}`)]
+            : []
+        return HttpResponse.json({ items, pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } })
+      }),
+    )
+
+    renderRunDialog(seasonContext())
+
+    const dialog = await screen.findByRole('dialog')
+    const row = card(await within(dialog).findByText('Game.of.Thrones.S01.1080p.WEB-DL'))
+    await waitFor(() => expect(row).toHaveTextContent('Can transfer'))
+    expect(searched).toContainEqual({ mediaKey: `tmdb:tv:${SERIES_ID}`, protocol: 'cloudshare' })
+  })
+})
+
+describe('a search by hand whose shares could not be searched', () => {
+  it.each([
+    [
+      503,
+      'share-indexers-not-configured',
+      'No enabled indexer offers cloud-drive shares, so only torrents and files are listed.',
+    ],
+    [502, 'indexer-search-failed', 'The share search failed, so only torrents and files are listed.'],
+  ])('lists torrents and says why shares are missing (%s) [spec: requests/manual-share-search-unavailable]', async (status, type, notice) => {
+    server.use(
+      http.get('/api/torrents', ({ request }) => {
+        if (new URL(request.url).searchParams.get('protocol') === 'cloudshare') {
+          return HttpResponse.json(
+            { type: `https://app.test/problems/${type}`, title: 'Shares unavailable', status },
+            { status, headers: { 'content-type': 'application/problem+json' } },
+          )
+        }
+        const items = [torrent('torrent-hd', 'Dune.2021.1080p.WEB-DL.H.264', FILM_ID)]
+        return HttpResponse.json({ items, pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } })
+      }),
+    )
+
+    renderRunDialog(filmContext())
+
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('Dune.2021.1080p.WEB-DL.H.264')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Shares were not searched')).toBeInTheDocument()
+    expect(within(dialog).getByText(new RegExp(notice.replace(/[.]/g, '\\.')))).toBeInTheDocument()
+  })
+})
+
+function renderRunDialog(context: ReleaseSearchContext) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/title']}>
+        <Routes>
+          <Route path="/title" element={<ReleaseSearchRunDialog context={context} onClose={() => undefined} />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+function filmContext(): ReleaseSearchContext {
+  return {
+    mode: 'media',
+    media: { id: FILM_ID, kind: 'movie', title: 'Dune', releaseYear: '2021' } as ReleaseSearchContext['media'],
+    displayQuery: 'Dune 2021',
+    search: { query: 'Dune 2021', title: 'Dune', aliases: [], kind: 'movie', year: '2021', tmdbId: FILM_ID },
+    fulfilmentTarget: {
+      kind: 'movie',
+      subject: { titles: ['Dune'], year: '2021', imdbId: null, tmdbId: FILM_ID },
+    },
+    fingerprint: `movie:${FILM_ID}`,
+  }
+}
+
+function seasonContext(): ReleaseSearchContext {
+  return {
+    mode: 'media',
+    media: {
+      id: SERIES_ID,
+      kind: 'tv',
+      title: 'Game of Thrones',
+      releaseYear: '2011',
+    } as ReleaseSearchContext['media'],
+    displayQuery: 'Game of Thrones S01',
+    search: {
+      query: 'Game of Thrones S01',
+      title: 'Game of Thrones',
+      aliases: [],
+      kind: 'tv',
+      year: '2011',
+      tmdbId: SERIES_ID,
+      seasonNumber: 1,
+    },
+    fulfilmentTarget: {
+      kind: 'tv',
+      seasonNumber: 1,
+      episodeCount: 10,
+      subject: { titles: ['Game of Thrones'], year: '2011', imdbId: null, tmdbId: SERIES_ID },
+    },
+    fingerprint: `tv:${SERIES_ID}:1`,
+  } as ReleaseSearchContext
+}
+
+function quarkDrive(): IngestDestinationSummary {
+  return {
+    storageId: QUARK_ID,
+    name: 'Quark',
+    kind: 'quark',
+    isDefault: true,
+    capabilities: {
+      storageKind: 'quark',
+      transfersShares: true,
+      reusesDigests: false,
+      shareSources: [],
+      readableShares: ['quark'],
+    },
+  }
+}
+
+function torrent(id: string, title: string, tmdbId: number): TorrentFull {
+  return {
+    id,
+    downloadTarget: null,
+    title,
+    fileName: null,
+    indexer: 'Knaben',
+    size: 4_000_000_000,
+    quality: {
+      resolution: title.includes('2160p') ? '2160p' : '1080p',
+      source: 'webdl',
+      codec: null,
+      hdr: null,
+      audio: null,
+      tier: 'good',
+      warnings: [],
+    },
+    availability: { tier: 'high' },
+    seeders: 100,
+    leechers: 0,
+    files: 1,
+    publishDate: null,
+    links: { self: `/api/torrents/${id}` },
+    sourceType: 'torrent_url',
+    infoUrl: null,
+    categories: [],
+    categoryIds: [],
+    indexerFlags: [],
+    imdbId: null,
+    tmdbId,
+    tvdbId: null,
+  }
+}
+
+function share(id: string, title: string, provider: string, mediaKey: string): ShareReleaseFull {
+  const tmdbId = Number(mediaKey.split(':').at(-1))
+  return {
+    ...torrent(id, title, tmdbId),
+    mediaKey,
+    seeders: null,
+    leechers: null,
+    sourceType: 'share',
+    provider,
+  } as ShareReleaseFull
+}
+
+function card(element: HTMLElement): HTMLElement {
+  const found = element.closest('[data-slot="card"]')
+  if (!(found instanceof HTMLElement)) throw new Error('The release is not in a card.')
+  return found
+}
+
+function mockDesktop() {
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query: string) =>
+      ({
+        matches: true,
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }) as MediaQueryList,
+  )
+}

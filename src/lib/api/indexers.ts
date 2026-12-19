@@ -1,9 +1,11 @@
+import type { IngestMethod } from '@shared/ingest-plan'
 import type {
   DownloadSearchTarget,
   IndexerDetails,
   IndexerHealth,
   IndexerInput,
   IndexerSummary,
+  IngestAttempt,
   IngestDestinationSummary,
   ReleaseFull,
   Torrent,
@@ -43,6 +45,18 @@ export async function listIngestDestinations() {
   return (
     await apiRequest<{ items: IngestDestinationSummary[] }>('/api/ingest-destinations', 'Failed to load storages.')
   ).items
+}
+
+/** [spec: requests/manual-ingest-without-request] */
+export function createIngestAttempt(input: {
+  releaseId: string
+  storageId: string
+  method: IngestMethod
+  mediaKey: string
+}): Promise<IngestAttempt> {
+  const init = jsonBody(input)
+  init.headers = { 'Idempotency-Key': crypto.randomUUID() }
+  return apiRequest('/api/ingest-attempts', 'Failed to bring in the release.', init)
 }
 
 export async function getTorrentResourceRef(self: string, context?: Pick<TorrentFull, 'mediaKey' | 'downloadTarget'>) {

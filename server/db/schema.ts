@@ -1213,12 +1213,10 @@ export const subscriptionItems = sqliteTable(
 )
 
 export const shareTransfers = sqliteTable(
-  'request_share_transfers',
+  'share_transfers',
   {
     id: text('id').primaryKey(),
-    requestId: text('request_id')
-      .notNull()
-      .references((): AnySQLiteColumn => requests.id, { onDelete: 'cascade' }),
+    requestId: text('request_id').references((): AnySQLiteColumn => requests.id, { onDelete: 'set null' }),
     indexerId: text('indexer_id').references((): AnySQLiteColumn => indexers.id, { onDelete: 'set null' }),
     storageId: text('storage_id')
       .notNull()
@@ -1238,10 +1236,10 @@ export const shareTransfers = sqliteTable(
     deletedAt: integer('deleted_at'),
   },
   (table) => [
-    check('request_share_transfers_status_check', oneOf(table.status, SHARE_TRANSFER_STATUSES)),
-    index('request_share_transfers_request_created_live_idx')
+    check('share_transfers_status_check', oneOf(table.status, SHARE_TRANSFER_STATUSES)),
+    index('share_transfers_request_created_live_idx')
       .on(table.requestId, table.createdAt)
-      .where(sql`${table.deletedAt} IS NULL`),
+      .where(sql`${table.requestId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
   ],
 )
 export type ShareTransferRow = typeof shareTransfers.$inferSelect

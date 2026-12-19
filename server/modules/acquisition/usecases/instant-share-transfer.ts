@@ -30,7 +30,7 @@ export class ShareTransferPartialError extends Error {
 }
 
 export interface InstantShareTransferInput {
-  requestId: string
+  requestId: string | null
   indexerId: string | null
   mediaKey: string
   release: IndexerSearchItem

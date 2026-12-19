@@ -9,7 +9,7 @@ import {
   uniqueReleases,
 } from '@shared/indexer-search'
 import type { DownloadSearchTarget, ReleaseFull } from '@shared/types/acquisition'
-import { searchIndexerOnce } from '@/lib/api'
+import { ApiError, searchIndexerOnce } from '@/lib/api'
 
 export interface ReleaseSearchProgress {
   completed: number
@@ -29,9 +29,13 @@ export interface ReleaseSearchStepProgress {
 
 export type ReleaseSearchStepKind = ReleaseTitleSearchKind | 'targeted' | 'fallback'
 
+/** [spec: requests/manual-share-search-unavailable] */
+export type ShareSearchState = 'searched' | 'unconfigured' | 'failed'
+
 export interface ReleaseSearchOutcome {
   items: ReleaseFull[]
   stoppedEarly: boolean
+  shares?: ShareSearchState
 }
 
 export interface MediaReleaseSearchOptions {
@@ -74,13 +78,23 @@ export async function searchMediaReleasesInSteps(
     ),
   ]
 
+  const shareResults: Array<Error | null> = []
+  const shareState = (): ShareSearchState | undefined => {
+    if (!options.shares) return undefined
+    if (
+      shareResults.some((error) => error instanceof ApiError && error.problemType === 'share-indexers-not-configured')
+    )
+      return 'unconfigured'
+    return shareResults.length > 0 && shareResults.every(Boolean) ? 'failed' : 'searched'
+  }
+
   for (const [batchIndex, searchesInBatch] of batches.entries()) {
     const titles = searchesInBatch.map((search) => ({
       mediaKey: input.tmdbId && input.kind ? `tmdb:${input.kind}:${input.tmdbId}` : undefined,
       query: search.query,
       kind: search.titleKind,
     }))
-    // [spec: requests/manual-ingest-methods]
+    // [spec: requests/manual-ingest-methods] [spec: requests/manual-search-shares]
     const batch = options.shares
       ? [...titles, ...titles.map((search) => ({ ...search, protocol: 'cloudshare' as const }))]
       : titles
@@ -92,18 +106,21 @@ export async function searchMediaReleasesInSteps(
       getResults,
       batch.length,
       options.signal,
+      (search, failure) => {
+        if (search.protocol) shareResults.push(failure)
+      },
     )
     firstError ??= error
 
     const results = getResults(collected)
     if (!options.exhaustive && results.length >= automaticReleaseResultLimit && batchIndex < batches.length - 1) {
-      return { items: results, stoppedEarly: true }
+      return { items: results, stoppedEarly: true, shares: shareState() }
     }
   }
 
   const results = getResults(collected)
   if (results.length === 0 && firstError && collected.length === 0) throw firstError
-  return { items: results, stoppedEarly: false }
+  return { items: results, stoppedEarly: false, shares: shareState() }
 }
 
 export async function searchResourceReleasesInSteps(
@@ -140,6 +157,7 @@ async function runSearches(
   getResults: (items: ReleaseFull[]) => ReleaseFull[],
   concurrency: number,
   signal?: AbortSignal,
+  onSettled?: (search: SearchTask, error: Error | null) => void,
 ): Promise<Error | null> {
   signal?.throwIfAborted()
   let firstError: Error | null = null
@@ -191,10 +209,14 @@ async function runSearches(
             collected.push(...payload.results)
             const resultCount = getResults(collected).length - previousResultCount
             steps[index] = { ...steps[index], status: 'completed', resultCount }
+            onSettled?.(searches[index], null)
           })
           .catch((error) => {
-            firstError ??= error instanceof Error ? error : new Error('Indexer search failed.')
+            const failure = error instanceof Error ? error : new Error('Indexer search failed.')
+            // ! A share search that fails is reported as a notice; it never fails the search for torrents.
+            if (!searches[index].protocol) firstError ??= failure
             steps[index] = { ...steps[index], status: 'failed', resultCount: 0 }
+            onSettled?.(searches[index], failure)
           })
           .finally(() => {
             active -= 1

@@ -163,6 +163,28 @@ export const SHARE_TRANSFER_FAILURES = [
 ] as const
 export type ShareTransferFailure = (typeof SHARE_TRANSFER_FAILURES)[number]
 
+/** [spec: requests/manual-ingest-attempts] */
+export const INGEST_ATTEMPT_KINDS = ['share', 'share-download', 'download'] as const
+export type IngestAttemptKind = (typeof INGEST_ATTEMPT_KINDS)[number]
+export const INGEST_ATTEMPT_STATUSES = ['active', 'completed', 'failed', 'canceled'] as const
+export type IngestAttemptStatus = (typeof INGEST_ATTEMPT_STATUSES)[number]
+
+export interface IngestAttempt {
+  id: string
+  kind: IngestAttemptKind
+  releaseTitle: string
+  storageName: string | null
+  status: IngestAttemptStatus
+  reason: ShareTransferFailure | null
+  detail: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface IngestAttemptFailedProblem {
+  reason: ShareTransferFailure | null
+}
+
 export const INDEXER_MEDIA_KINDS = ['video', 'music', 'book'] as const
 export type IndexerMediaKind = (typeof INDEXER_MEDIA_KINDS)[number]
 

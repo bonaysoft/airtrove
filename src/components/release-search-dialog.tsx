@@ -6,9 +6,13 @@ import {
   type IndexerReleaseAnalysis,
   type ReleaseSourceTier,
 } from '@shared/release-analysis'
-import type { DownloadWorkLabel, IngestDestinationSummary, ReleaseFull } from '@shared/types/acquisition'
+import type {
+  DownloadWorkLabel,
+  IngestAttemptFailedProblem,
+  IngestDestinationSummary,
+  ReleaseFull,
+} from '@shared/types/acquisition'
 import type { MediaSearchItem } from '@shared/types/metadata'
-import type { RequestAttemptFailedProblem } from '@shared/types/requests'
 import type { StorageChoice } from '@shared/types/storage'
 import { useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
@@ -50,10 +54,10 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIngestDestinations, useStorageChoices } from '@/hooks/use-storage-queries'
-import { ApiError, createDownload, createRequestAttempt, getTorrentResourceRef } from '@/lib/api'
+import { ApiError, createDownload, createIngestAttempt, createRequestAttempt, getTorrentResourceRef } from '@/lib/api'
 import { startLocalDownload } from '@/lib/local-download'
 import { queryKeys } from '@/lib/query-keys'
-import type { ReleaseSearchProgress } from '@/lib/release-search'
+import type { ReleaseSearchProgress, ShareSearchState } from '@/lib/release-search'
 import { judgeReleases, type ReleaseVerdict, releaseIngestMethods } from '@/lib/release-search-verdicts'
 import { cn, formatBytes } from '@/lib/utils'
 
@@ -90,6 +94,8 @@ interface ReleaseSearchContentProps {
   rulesFailed: boolean
   target: FulfilmentTarget
   requestId?: string
+  withShares?: boolean
+  shareSearch?: ShareSearchState | null
 }
 
 const DownloadWorkContext = createContext<DownloadWorkLabel | undefined>(undefined)
@@ -113,6 +119,8 @@ export function ReleaseSearchDialog({
   target,
   requestId,
   work,
+  withShares = false,
+  shareSearch = null,
 }: {
   media: ReleaseSearchMedia
   query: string
@@ -132,6 +140,8 @@ export function ReleaseSearchDialog({
   target: FulfilmentTarget
   requestId?: string
   work?: DownloadWorkLabel
+  withShares?: boolean
+  shareSearch?: ShareSearchState | null
 }) {
   const isDesktop = useIsDesktop()
   useFixedBodyScrollLock(!isDesktop)
@@ -155,6 +165,8 @@ export function ReleaseSearchDialog({
         rulesFailed={rulesFailed}
         target={target}
         requestId={requestId}
+        withShares={withShares}
+        shareSearch={shareSearch}
       />
     </DownloadWorkContext.Provider>
   )
@@ -198,6 +210,8 @@ function ReleaseSearchContent({
   rulesFailed,
   target,
   requestId,
+  withShares = false,
+  shareSearch = null,
 }: ReleaseSearchContentProps) {
   const { t } = useTranslation()
   const [tab, setTab] = useState<ReleaseTab>('matches')
@@ -208,12 +222,17 @@ function ReleaseSearchContent({
   const [sort, setSort] = useState<ReleaseSort>('best')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const storages = useStorageChoices()
-  const requestMode = Boolean(requestId)
-  const destinations = useIngestDestinations(requestMode)
+  const ingestMode = Boolean(requestId) || withShares
+  const destinations = useIngestDestinations(ingestMode)
   const [destinationId, setDestinationId] = useState<string | null>(null)
-  const destination = requestMode ? pickDestination(destinations.data ?? [], destinationId) : null
+  const destination = ingestMode ? pickDestination(destinations.data ?? [], destinationId) : null
   const indexers = getReleaseIndexers(items)
-  const judged = useMemo(() => (rules ? judgeReleases(rules, target, items) : null), [rules, target, items])
+  // [spec: requests/manual-ingest-order]
+  const judged = useMemo(
+    () =>
+      rules ? judgeReleases(rules, target, items, ingestMode ? (destination?.capabilities ?? null) : undefined) : null,
+    [rules, target, items, ingestMode, destination],
+  )
   const selectedIds = useMemo(
     () => new Set(selectReleases({ items, keyword, indexer, quality, sourceFilter }).map((item) => item.id)),
     [items, keyword, indexer, quality, sourceFilter],
@@ -323,7 +342,7 @@ function ReleaseSearchContent({
         showFilters={showFilters}
         onOpenFilters={() => setFiltersOpen(true)}
         destinationPicker={
-          requestMode ? (
+          ingestMode ? (
             <ReleaseDestinationSelect
               destinations={destinations.data ?? []}
               destination={destination}
@@ -343,6 +362,10 @@ function ReleaseSearchContent({
 
       {summaryShown ? <div className="border-b bg-muted/30 px-4 py-1.5 md:hidden">{summary}</div> : null}
 
+      {shareSearch === 'unconfigured' || shareSearch === 'failed' ? (
+        <ShareSearchNotice state={shareSearch} onConfigureIndexers={onConfigureIndexers} />
+      ) : null}
+
       <div className="min-h-0 flex-1 overflow-auto overscroll-contain p-4 sm:p-5">
         <ReleasePanel
           items={rows}
@@ -356,9 +379,10 @@ function ReleaseSearchContent({
           storages={enabledStorages}
           storagesLoading={storages.isLoading}
           destination={destination}
-          destinationsLoading={destinations.isPending && requestMode}
+          destinationsLoading={destinations.isPending && ingestMode}
           onConfigureIndexers={onConfigureIndexers}
           requestId={requestId}
+          withShares={withShares}
           empty={
             tab === 'matches' ? (
               <ReleaseMatchesEmpty
@@ -1120,6 +1144,7 @@ function ReleasePanel({
   onRetry,
   filtered,
   requestId,
+  withShares,
   onConfigureIndexers,
   empty,
 }: {
@@ -1136,6 +1161,7 @@ function ReleasePanel({
   onRetry: () => void
   filtered: boolean
   requestId?: string
+  withShares?: boolean
   onConfigureIndexers?: () => void
   empty?: ReactNode
 }) {
@@ -1149,6 +1175,7 @@ function ReleasePanel({
       destination={destination}
       destinationsLoading={destinationsLoading}
       requestId={requestId}
+      withShares={withShares}
       tab={tab}
       verdict={verdicts?.get(item.id)}
     />
@@ -1277,6 +1304,7 @@ function ReleaseRow({
   destinationsLoading,
   item,
   requestId,
+  withShares = false,
   tab,
   verdict,
 }: {
@@ -1286,6 +1314,7 @@ function ReleaseRow({
   destinationsLoading: boolean
   item: ReleaseFull
   requestId?: string
+  withShares?: boolean
   tab: ReleaseTab
   verdict?: ReleaseVerdict
 }) {
@@ -1330,7 +1359,9 @@ function ReleaseRow({
   const downloadLabel = t('downloadTo')
   const analysis = analyzeIndexerRelease(item)
   const destinations = [...storages].sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
-  const methods = requestId ? releaseIngestMethods(item, destination) : null
+  // [spec: requests/manual-search-shares]
+  const methods =
+    requestId || (withShares && item.sourceType === 'share') ? releaseIngestMethods(item, destination) : null
 
   return (
     <Card size="sm" className="grid grid-cols-[minmax(0,1fr)_72px] gap-0 overflow-hidden p-0">
@@ -1411,7 +1442,7 @@ function ReleaseRow({
         </div>
       </CardContent>
       <div className="flex items-center justify-center border-l px-4 py-3">
-        {methods && requestId ? (
+        {methods ? (
           <ReleaseIngestMenu
             item={item}
             requestId={requestId}
@@ -1495,7 +1526,7 @@ function ReleaseIngestMenu({
   disabled,
 }: {
   item: ReleaseFull
-  requestId: string
+  requestId?: string
   methods: IngestMethod[]
   destination: IngestDestinationSummary | null
   disabled: boolean
@@ -1511,9 +1542,12 @@ function ReleaseIngestMenu({
     setSubmitting(true)
     try {
       if (item.sourceType === 'share') {
-        await createRequestAttempt(requestId, { releaseId: item.id, storageId: destination.storageId, method })
+        const input = { releaseId: item.id, storageId: destination.storageId, method }
+        if (requestId) await createRequestAttempt(requestId, input)
+        else if (item.mediaKey) await createIngestAttempt({ ...input, mediaKey: item.mediaKey })
+        else throw new Error(t('ingestFailed'))
         toast.success(t(`ingestSucceeded_${method}`))
-      } else {
+      } else if (requestId) {
         const candidate = item.resourceRef ? item : await getTorrentResourceRef(item.links.self, item)
         if (!candidate.resourceRef) throw new Error('Torrent has no resource reference.')
         await createDownload({ resourceRef: candidate.resourceRef, storageId: destination.storageId, requestId })
@@ -1599,6 +1633,36 @@ function ReleaseDestinationSelect({
   )
 }
 
+// [spec: requests/manual-share-search-unavailable]
+function ShareSearchNotice({
+  state,
+  onConfigureIndexers,
+}: {
+  state: 'unconfigured' | 'failed'
+  onConfigureIndexers?: () => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className="border-b px-4 py-2 sm:px-5">
+      <Alert role="status">
+        <ServerOff />
+        <AlertTitle>{t('shareSearchSkippedTitle')}</AlertTitle>
+        <AlertDescription>
+          {t(state === 'unconfigured' ? 'shareSearchUnconfigured' : 'shareSearchFailed')}
+        </AlertDescription>
+        {state === 'unconfigured' && onConfigureIndexers ? (
+          <div className="col-start-2 mt-2">
+            <Button type="button" size="sm" variant="outline" onClick={onConfigureIndexers}>
+              <Settings data-icon="inline-start" />
+              {t('configureIndexers')}
+            </Button>
+          </div>
+        ) : null}
+      </Alert>
+    </div>
+  )
+}
+
 function pickDestination(
   destinations: IngestDestinationSummary[],
   storageId: string | null,
@@ -1612,8 +1676,8 @@ function pickDestination(
 }
 
 function ingestFailureMessage(error: unknown, t: TFunction): string {
-  if (error instanceof ApiError && error.problemType === 'request-attempt-failed') {
-    const reason = (error.problem as Partial<RequestAttemptFailedProblem> | undefined)?.reason
+  if (error instanceof ApiError && error.problemType === 'ingest-attempt-failed') {
+    const reason = (error.problem as Partial<IngestAttemptFailedProblem> | undefined)?.reason
     return reason ? t('ingestFailedReason', { reason: t(`attemptReason_${reason}`) }) : t('ingestFailed')
   }
   return error instanceof Error ? error.message : t('ingestFailed')

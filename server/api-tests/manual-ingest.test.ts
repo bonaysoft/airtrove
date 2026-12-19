@@ -3,8 +3,8 @@ import { app } from '@server/app'
 import { createDeps } from '@server/composition'
 import { encryptConnectorPayload } from '@server/modules/platform'
 import type { ShareFile, StorageGateway } from '@server/modules/storage'
-import type { IngestDestinationSummary, ReleaseFull } from '@shared/types/acquisition'
-import type { RequestAttempt } from '@shared/types/requests'
+import type { IngestAttempt, IngestDestinationSummary, ReleaseFull } from '@shared/types/acquisition'
+import type { TitleAvailability } from '@shared/types/views'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { connectNode } from './node-session'
 import { insertRequest, requestedItemId } from './request-rows'
@@ -243,7 +243,7 @@ async function attemptsOf(session: Session, requestId: string) {
   return api(`/api/requests/${requestId}/attempts`, session)
 }
 
-async function count(table: 'downloads' | 'request_share_transfers') {
+async function count(table: 'downloads' | 'share_transfers') {
   return (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())?.n ?? 0
 }
 
@@ -319,7 +319,7 @@ describe('a release picked by hand is brought in only the way chosen', () => {
       shareSources: ['quark'],
     })
     expect((await api('/api/ingest-destinations', member)).status).toBe(403)
-    expect(await count('request_share_transfers')).toBe(0)
+    expect(await count('share_transfers')).toBe(0)
     expect(await count('downloads')).toBe(0)
 
     const id = (title: string) => found.items.find((item) => item.title === title)?.id ?? ''
@@ -331,7 +331,7 @@ describe('a release picked by hand is brought in only the way chosen', () => {
     expect(missed.status).toBe(409)
     expect(await missed.json()).toMatchObject({ reason: 'not-on-target' })
     expect(transfers).toEqual([])
-    expect(await count('request_share_transfers')).toBe(1)
+    expect(await count('share_transfers')).toBe(1)
     expect(await count('downloads')).toBe(0)
     expect(((await (await api(`/api/requests/${requestId}`, member)).json()) as { status: string }).status).toBe(
       'approved',
@@ -388,7 +388,7 @@ describe('a release picked by hand is brought in only the way chosen', () => {
     const text = await listed.text()
     expect(text).not.toContain('pin-')
     expect(text).not.toContain('pan.quark.cn')
-    const items = (JSON.parse(text) as { items: RequestAttempt[] }).items
+    const items = (JSON.parse(text) as { items: IngestAttempt[] }).items
     expect(items.map((item) => [item.kind, item.releaseTitle, item.storageName, item.status, item.reason])).toEqual([
       ['share-download', 'Film 9003 (2026) 720p WEB-DL', '123 Pan', 'active', null],
       ['share', 'Film 9003 (2026) 1080p BluRay x264', '123 Pan', 'failed', 'not-on-target'],
@@ -400,5 +400,120 @@ describe('a release picked by hand is brought in only the way chosen', () => {
     expect(own).not.toContain('pan.quark.cn')
     expect(own).not.toContain('not-on-target')
     expect(own).not.toContain('AirIndex')
+  })
+})
+
+describe('a share found on a title page is brought in without a request', () => {
+  let admin: Session
+  let member: Session
+  let transfers: string[]
+
+  beforeEach(async () => {
+    transfers = []
+    vi.stubGlobal('fetch', upstream([]))
+    await addTmdbSource()
+    await insertStorage(QUARK_ID, 'Quark', 'quark', true)
+    await insertStorage(PAN_ID, '123 Pan', '123pan', false)
+    admin = await signIn('Admin', 'admin')
+    member = await signIn('Member', 'user')
+    useGateways(transfers)
+    await installIndexer(admin)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  function ingest(session: Session, body: Record<string, string>) {
+    return api('/api/ingest-attempts', session, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify(body),
+    })
+  }
+
+  it('transfers only the picked share, files the film and touches no request [spec: requests/manual-ingest-without-request]', async () => {
+    const found = await searchShares(admin)
+    const id = (title: string) => found.items.find((item) => item.title === title)?.id ?? ''
+
+    const missed = await ingest(admin, {
+      releaseId: id('Film 9003 (2026) 1080p BluRay x264'),
+      storageId: PAN_ID,
+      method: 'instant',
+      mediaKey: MOVIE_KEY,
+    })
+    expect(missed.status).toBe(409)
+    expect(await missed.json()).toMatchObject({ reason: 'not-on-target' })
+    expect(transfers).toEqual([])
+
+    expect(
+      (
+        await ingest(member, {
+          releaseId: id('Film 9003 (2026) 1080p WEB-DL H.264'),
+          storageId: QUARK_ID,
+          method: 'transfer',
+          mediaKey: MOVIE_KEY,
+        })
+      ).status,
+    ).toBe(403)
+
+    const transferred = await ingest(admin, {
+      releaseId: id('Film 9003 (2026) 1080p WEB-DL H.264'),
+      storageId: QUARK_ID,
+      method: 'transfer',
+      mediaKey: MOVIE_KEY,
+    })
+    expect(transferred.status).toBe(201)
+    const attempt = (await transferred.json()) as IngestAttempt
+    expect(attempt).toMatchObject({ kind: 'share', status: 'completed', storageName: 'Quark' })
+    expect(transferred.headers.get('Location')).toBe(`https://app.test/api/ingest-attempts/${attempt.id}`)
+    expect(transfers).toEqual(['https://pan.quark.cn/s/share-transfer'])
+    expect(await count('downloads')).toBe(0)
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM requests').first<{ n: number }>())?.n ?? 0).toBe(0)
+
+    const read = await api(`/api/ingest-attempts/${attempt.id}`, admin)
+    expect(read.status).toBe(200)
+    expect(await read.json()).toEqual(attempt)
+    expect((await api(`/api/ingest-attempts/${attempt.id}`, member)).status).toBe(403)
+
+    const availability = (await (
+      await api(`/api/availability?mediaKeys=${encodeURIComponent(MOVIE_KEY)}`, admin)
+    ).json()) as { items: TitleAvailability[] }
+    expect(availability.items[0]?.versions.length).toBe(1)
+  })
+
+  it('refuses a key that is not a film or series', async () => {
+    const found = await searchShares(admin)
+    const response = await ingest(admin, {
+      releaseId: found.items[0]?.id ?? '',
+      storageId: QUARK_ID,
+      method: 'transfer',
+      mediaKey: 'airmeta:album:x',
+    })
+    expect(response.status).toBe(422)
+  })
+})
+
+describe('a share search for a series or with no share indexer', () => {
+  let admin: Session
+
+  beforeEach(async () => {
+    vi.stubGlobal('fetch', upstream([]))
+    await addTmdbSource()
+    admin = await signIn('Admin', 'admin')
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('searches shares for a season and says when no indexer serves them', async () => {
+    const series = `/api/torrents?mediaKey=${encodeURIComponent('tmdb:tv:9004')}&q=${encodeURIComponent('Show S01')}&protocol=cloudshare`
+    const unconfigured = await api(series, admin)
+    expect(unconfigured.status).toBe(503)
+    expect(((await unconfigured.json()) as { type: string }).type).toMatch(/\/share-indexers-not-configured$/)
+
+    await installIndexer(admin)
+    expect((await api(series, admin)).status).toBe(200)
   })
 })

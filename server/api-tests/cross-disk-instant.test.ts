@@ -215,7 +215,7 @@ async function insertStorage(input: { id: string; name: string; kind: '123pan' |
 async function transferRows() {
   const rows = (
     await env.DB.prepare(
-      'SELECT request_id, release_id, status, error, filed_at, progress_json FROM request_share_transfers ORDER BY created_at',
+      'SELECT request_id, release_id, status, error, filed_at, progress_json FROM share_transfers ORDER BY created_at',
     ).all()
   ).results as Array<{
     request_id: string

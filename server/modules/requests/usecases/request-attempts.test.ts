@@ -2,31 +2,34 @@ import type { Env } from '@server/env'
 import { ResourceNotFoundError } from '@server/kernel/errors'
 import {
   type DownloadRecord,
+  IngestAttemptFailedError,
+  IngestMethodUnavailableError,
   instantTransferShare,
   ShareDownloadUnavailableError,
   ShareTransferError,
-  startShareDownload,
   transferShareRelease,
 } from '@server/modules/acquisition'
 import type { ShareTransferRecord } from '@server/modules/acquisition/ports'
+import { startShareDownload } from '@server/modules/acquisition/usecases/share-download'
 import type { StorageGateway, StorageRecord } from '@server/modules/storage'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RequestForbiddenError } from '../errors'
 import type { Deps } from './deps'
-import {
-  attemptRequestRelease,
-  IngestMethodUnavailableError,
-  listRequestAttempts,
-  RequestAttemptFailedError,
-} from './request-attempts'
+import { attemptRequestRelease, listRequestAttempts } from './request-attempts'
 import { completeRequestOfTransferredFile } from './request-fulfilment'
 import { assertRequestFulfillable } from './requests'
 
-vi.mock('@server/modules/acquisition', async (original) => ({
-  ...(await original<typeof import('@server/modules/acquisition')>()),
+vi.mock('@server/modules/acquisition/usecases/share-transfer', async (original) => ({
+  ...(await original<typeof import('@server/modules/acquisition/usecases/share-transfer')>()),
   transferShareRelease: vi.fn(),
+}))
+vi.mock('@server/modules/acquisition/usecases/instant-share-transfer', async (original) => ({
+  ...(await original<typeof import('@server/modules/acquisition/usecases/instant-share-transfer')>()),
   instantTransferShare: vi.fn(),
+}))
+vi.mock('@server/modules/acquisition/usecases/share-download', async (original) => ({
+  ...(await original<typeof import('@server/modules/acquisition/usecases/share-download')>()),
   startShareDownload: vi.fn(),
 }))
 vi.mock('./requests', async (original) => ({
@@ -184,7 +187,7 @@ describe('attemptRequestRelease', () => {
       updatedAt: '2026-12-01T00:01:00.000Z',
     })
     expect(transferShareRelease).toHaveBeenCalledWith(
-      deps,
+      expect.anything(),
       'secret',
       expect.objectContaining({ targetStorageId: QUARK.id }),
     )
@@ -198,10 +201,10 @@ describe('attemptRequestRelease', () => {
     vi.mocked(instantTransferShare).mockResolvedValue(null)
 
     const failure = await attempt(deps, 'instant', PAN.id).catch((error: unknown) => error)
-    expect(failure).toBeInstanceOf(RequestAttemptFailedError)
-    expect((failure as RequestAttemptFailedError).reason).toBe('not-on-target')
+    expect(failure).toBeInstanceOf(IngestAttemptFailedError)
+    expect((failure as IngestAttemptFailedError).reason).toBe('not-on-target')
     expect(instantTransferShare).toHaveBeenCalledWith(
-      deps,
+      expect.anything(),
       'secret',
       expect.objectContaining({ targetStorageId: PAN.id, sourceStorageId: QUARK.id }),
     )
@@ -228,7 +231,7 @@ describe('attemptRequestRelease', () => {
       status: 'active',
     })
     expect(startShareDownload).toHaveBeenCalledWith(
-      deps,
+      expect.anything(),
       ENV,
       expect.objectContaining({ storageId: S3.id, attempt: 'key-1', requestedByUserId: 'member-1' }),
     )

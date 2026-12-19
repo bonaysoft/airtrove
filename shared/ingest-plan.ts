@@ -1,4 +1,11 @@
-import { isShareRelease } from './fulfilment-rules'
+import {
+  type FulfilmentRules,
+  type FulfilmentTarget,
+  isShareRelease,
+  type JudgeOptions,
+  type ReleasePick,
+  rankReleases,
+} from './fulfilment-rules'
 import type { IndexerSearchItem, IngestCapabilities } from './types/acquisition'
 
 export type { IngestCapabilities }
@@ -25,4 +32,25 @@ export function ingestMethods(
     methods.push('instant')
   if (capabilities.readableShares.includes(provider)) methods.push('download')
   return methods
+}
+
+export interface IngestPick extends ReleasePick {
+  method: IngestMethod
+}
+
+/** [spec: requests/share-outranks-torrent] [spec: requests/manual-ingest-order] */
+export function rankForIngest(
+  rules: FulfilmentRules,
+  target: FulfilmentTarget,
+  releases: readonly IndexerSearchItem[],
+  capabilities: IngestCapabilities | null,
+  options: JudgeOptions = {},
+): IngestPick[] {
+  const tier: Record<IngestMethod, number> = { transfer: 0, instant: 1, download: 2 }
+  return rankReleases(rules, target, releases, options)
+    .flatMap((pick) => {
+      const method = ingestMethods(pick.release, capabilities)[0]
+      return method ? [{ ...pick, method }] : []
+    })
+    .sort((left, right) => tier[left.method] - tier[right.method])
 }

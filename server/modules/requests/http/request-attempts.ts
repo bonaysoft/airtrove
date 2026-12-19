@@ -1,16 +1,10 @@
 import { zValidator } from '@hono/zod-validator'
 import { problem } from '@server/kernel/http'
-import { DownloadStreamError } from '@server/modules/acquisition'
+import { ingestAttemptProblem } from '@server/modules/acquisition'
 import { INGEST_METHODS } from '@shared/ingest-plan'
-import type { RequestAttemptFailedProblem } from '@shared/types/requests'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import {
-  attemptRequestRelease,
-  IngestMethodUnavailableError,
-  listRequestAttempts,
-  RequestAttemptFailedError,
-} from '../usecases/request-attempts'
+import { attemptRequestRelease, listRequestAttempts } from '../usecases/request-attempts'
 import type { RequestsEnv } from './env'
 import { actor, requestError } from './requests'
 
@@ -61,17 +55,5 @@ export function registerRequestAttemptRoutes(routes: Hono<RequestsEnv>) {
 }
 
 function attemptError(c: Context<RequestsEnv>, error: unknown): Response {
-  if (error instanceof IngestMethodUnavailableError) {
-    return problem(c, 422, 'ingest-method-unavailable', 'The release cannot be brought in that way', error.message)
-  }
-  if (error instanceof RequestAttemptFailedError) {
-    const extensions: RequestAttemptFailedProblem = { reason: error.reason }
-    return problem(c, 409, 'request-attempt-failed', 'The chosen release was not brought in', error.message, extensions)
-  }
-  if (error instanceof DownloadStreamError) {
-    return problem(c, 409, 'request-attempt-failed', 'The chosen release was not brought in', error.message, {
-      reason: null,
-    } satisfies RequestAttemptFailedProblem)
-  }
-  return requestError(c, error)
+  return ingestAttemptProblem(c, error) ?? requestError(c, error)
 }

@@ -1,4 +1,5 @@
-import type { RequestAttempt, RequestSummary } from '@shared/types/requests'
+import type { IngestAttempt } from '@shared/types/acquisition'
+import type { RequestSummary } from '@shared/types/requests'
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
@@ -43,7 +44,7 @@ export function RequestAttemptsDialog({ request, onClose }: { request: RequestSu
   )
 }
 
-function AttemptRow({ attempt }: { attempt: RequestAttempt }) {
+function AttemptRow({ attempt }: { attempt: IngestAttempt }) {
   const { t, i18n } = useTranslation()
   const reason = attempt.reason ? t(`attemptReason_${attempt.reason}`) : attempt.detail
   return (

@@ -16,6 +16,7 @@ export type { DownloadRecord } from './domain/download'
 export type { StreamFile, StreamLayout } from './domain/download-stream'
 export { credentialsSecret, respondWithStream, streamError, viewer } from './http/download-streams'
 export { createdDownload, downloadProblem, downloadRepresentation, publicDownloadError } from './http/downloads'
+export { ingestAttemptProblem } from './http/ingest-attempts'
 export { localDownloadRepresentation } from './http/local-downloads'
 export {
   downloaderRoutes,
@@ -39,6 +40,7 @@ export {
   IndexerNotConfiguredError,
   IndexerSearchError,
   RequestRefusedDownloadError,
+  ShareIndexersNotConfiguredError,
   type StreamPieceWait,
   type StreamPieceWaitResult,
   type TaskViews,
@@ -106,7 +108,17 @@ export { createMusicAcquisitionKind, songSearchPlan } from './usecases/kinds/mus
 export { createVideoAcquisitionKind, type VideoAcquisitionKind } from './usecases/kinds/video'
 export { resetLiveEventThrottle } from './usecases/live-events'
 export { getNodeTask, listNodeTasks } from './usecases/node-tasks'
-export { startShareDownload } from './usecases/share-download'
+export {
+  findListedRelease,
+  IngestAttemptFailedError,
+  IngestMethodUnavailableError,
+  ingestChosenShare,
+  ingestShare,
+  listRequestIngestAttempts,
+  requestOfFiledTransfer,
+  type ShareIngestInput,
+  type ShareIngestResult,
+} from './usecases/share-ingest'
 export { ShareDownloadUnavailableError } from './usecases/share-source'
 export { ShareTransferError, ShareTransferUnavailableError, transferShareRelease } from './usecases/share-transfer'
 export { pickTargetStorage } from './usecases/storage-routing'

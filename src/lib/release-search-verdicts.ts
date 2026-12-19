@@ -5,7 +5,7 @@ import {
   type RejectionReason,
   rankReleases,
 } from '@shared/fulfilment-rules'
-import { type IngestMethod, ingestMethods } from '@shared/ingest-plan'
+import { type IngestCapabilities, type IngestMethod, ingestMethods, rankForIngest } from '@shared/ingest-plan'
 import type { IndexerSearchItem, IngestDestinationSummary, ReleaseFull } from '@shared/types/acquisition'
 
 export interface ReleaseVerdict {
@@ -21,10 +21,12 @@ export interface ReleaseVerdicts {
   rejections: Array<{ reason: RejectionReason; count: number }>
 }
 
+/** [spec: requests/manual-ingest-order] */
 export function judgeReleases(
   rules: FulfilmentRules,
   target: FulfilmentTarget,
   items: readonly ReleaseFull[],
+  capabilities?: IngestCapabilities | null,
 ): ReleaseVerdicts {
   const judgeable = items.map(asJudgeable)
   const options = { downloadable: true }
@@ -41,8 +43,14 @@ export function judgeReleases(
     if (verdict.reason) counts.set(verdict.reason, (counts.get(verdict.reason) ?? 0) + 1)
   }
 
-  const matched = rankReleases(rules, target, judgeable, options).flatMap((pick) => {
-    const item = items.find((candidate) => candidate.id === pick.release.id)
+  const ranked = rankReleases(rules, target, judgeable, options).map((pick) => pick.release)
+  const ingestible =
+    capabilities === undefined
+      ? []
+      : rankForIngest(rules, target, judgeable, capabilities, options).map((pick) => pick.release)
+  const ordered = [...ingestible, ...ranked.filter((release) => !ingestible.includes(release))]
+  const matched = ordered.flatMap((release) => {
+    const item = items.find((candidate) => candidate.id === release.id)
     return item ? [item] : []
   })
   const rejections = [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count)

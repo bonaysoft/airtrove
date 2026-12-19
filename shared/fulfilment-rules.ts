@@ -238,8 +238,6 @@ export interface ReleasePick {
 
 export interface JudgeOptions {
   downloadable?: boolean | ((release: IndexerSearchItem) => boolean)
-  /** [spec: requests/share-outranks-torrent] */
-  preferredTransfer?: (release: IndexerSearchItem) => boolean
 }
 
 export function pickRelease(
@@ -270,10 +268,8 @@ export function rankReleases(
   const wantChinese =
     target.kind === 'movie' || target.kind === 'tv' ? rules.video.subtitles === 'prefer-chinese' : false
   const preferPlayable = (target.kind === 'movie' || target.kind === 'tv') && rules.video.preferBrowserPlayable
-  const transferRank = (release: IndexerSearchItem) => (options.preferredTransfer?.(release) ? 1 : 0)
   return accepted.sort(
     (a, b) =>
-      transferRank(b.release) - transferRank(a.release) ||
       order.indexOf(a.grade) - order.indexOf(b.grade) ||
       (preferPlayable ? Number(b.browserPlayable) - Number(a.browserPlayable) : 0) ||
       (wantChinese ? Number(hasChinese(b.release)) - Number(hasChinese(a.release)) : 0) ||

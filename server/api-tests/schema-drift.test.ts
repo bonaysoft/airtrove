@@ -36,7 +36,7 @@ const OWN_TABLES = [
   'downloader_join_codes',
   'downloads',
   'download_uploads',
-  'request_share_transfers',
+  'share_transfers',
   'hosted_download_usages',
   'requests',
   'subscriptions',

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { type IngestCapabilities, ingestMethods } from './ingest-plan'
+import { DEFAULT_FULFILMENT_RULES, type FulfilmentRules, judgeRelease } from './fulfilment-rules'
+import { type IngestCapabilities, ingestMethods, rankForIngest } from './ingest-plan'
+import { analyzeIndexerRelease } from './release-analysis'
+import type { IndexerSearchItem } from './types/acquisition'
 
 const quark: IngestCapabilities = {
   storageKind: 'quark',
@@ -27,5 +30,88 @@ describe('ingestMethods', () => {
     expect(ingestMethods({ protocol: 'cloudshare', provider: 'baidu' }, quark)).toEqual([])
     expect(ingestMethods({ protocol: 'cloudshare' }, quark)).toEqual([])
     expect(ingestMethods({ protocol: 'cloudshare', provider: 'quark' }, null)).toEqual([])
+  })
+})
+
+const GB = 1024 ** 3
+let next = 0
+
+function release(title: string, overrides: Partial<IndexerSearchItem> = {}): IndexerSearchItem {
+  next += 1
+  return {
+    id: `r${next}`,
+    downloadTarget: null,
+    title,
+    fileName: null,
+    indexer: 'AirIndex',
+    size: 4 * GB,
+    seeders: 100,
+    leechers: 0,
+    files: 1,
+    protocol: 'torrent',
+    publishDate: null,
+    downloadUrl: null,
+    magnetUrl: null,
+    infoUrl: null,
+    infoHash: String(next).padStart(40, '0'),
+    categories: [],
+    categoryIds: [],
+    indexerFlags: [],
+    imdbId: null,
+    tmdbId: null,
+    tvdbId: null,
+    ...overrides,
+  }
+}
+
+function share(title: string, provider: string): IndexerSearchItem {
+  return release(title, {
+    protocol: 'cloudshare',
+    provider,
+    downloadUrl: `https://${provider}.test/s/${next}`,
+    seeders: 0,
+    infoHash: null,
+  })
+}
+
+const film = { kind: 'movie' as const }
+const fourKAnd1080p: FulfilmentRules = {
+  ...DEFAULT_FULFILMENT_RULES,
+  video: { ...DEFAULT_FULFILMENT_RULES.video, tiers: ['2160p-hdr', '2160p', '1080p'] },
+}
+const always = { downloadable: () => true }
+
+describe('rankForIngest', () => {
+  it('lists the own-drive share, then the other-drive share, then the 4K torrent, and turns down 720p [spec: requests/manual-ingest-order]', () => {
+    const uhdTorrent = release('Film.2023.2160p.WEB-DL.DV.HDR.H.265', { seeders: 500 })
+    const otherDrive = share('Film.2023.1080p.BluRay.x264', 'aliyundrive')
+    const ownDrive = share('Film.2023.1080p.WEB-DL.H.264', 'quark')
+    const sdTorrent = release('Film.2023.720p.WEB-DL.H.264', { seeders: 900 })
+    const releases = [uhdTorrent, otherDrive, ownDrive, sdTorrent]
+
+    const ranked = rankForIngest(fourKAnd1080p, film, releases, quark, always)
+
+    expect(ranked.map((pick) => [pick.release, pick.method])).toEqual([
+      [ownDrive, 'transfer'],
+      [otherDrive, 'instant'],
+      [uhdTorrent, 'download'],
+    ])
+    expect(ranked.map((pick) => analyzeIndexerRelease(pick.release).resolution.id)).toEqual(['1080p', '1080p', '2160p'])
+    expect(judgeRelease(fourKAnd1080p, film, sdTorrent, always)).toMatchObject({ accepted: false })
+  })
+
+  it('ranks a same-disk share ahead of a higher-tier torrent, keeping the tier order among shares [spec: requests/share-outranks-torrent]', () => {
+    const uhd = release('Film.2023.2160p.WEB-DL.DV.HDR.H.265', { seeders: 50 })
+    const hd = share('Film.2023.1080p.WEB-DL.H.264', 'quark')
+    const sd = share('Film.2023.720p.WEB-DL.H.264', 'quark')
+    const ranked = rankForIngest(DEFAULT_FULFILMENT_RULES, film, [uhd, sd, hd], quark, always)
+    expect(ranked.map((pick) => pick.release)).toEqual([hd, sd, uhd])
+  })
+
+  it('leaves out a share the drive cannot bring in, so a torrent comes first [spec: requests/share-falls-back]', () => {
+    const elsewhere = share('Film.2023.1080p.WEB-DL.H.264', '115')
+    const torrent = release('Film.2023.1080p.WEB-DL.H.264', { seeders: 900 })
+    const ranked = rankForIngest(DEFAULT_FULFILMENT_RULES, film, [elsewhere, torrent], quark, always)
+    expect(ranked.map((pick) => pick.release)).toEqual([torrent])
   })
 })

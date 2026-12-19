@@ -26,7 +26,7 @@ export class ShareTransferUnavailableError extends Error {
 }
 
 export interface ShareTransferInput {
-  requestId: string
+  requestId: string | null
   indexerId: string | null
   mediaKey: string
   release: IndexerSearchItem
