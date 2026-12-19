@@ -1,5 +1,42 @@
 # Changelog
 
+## [1.2.0](https://github.com/bonaysoft/airtrove/compare/v1.1.0...v1.2.0) (2026-12-19)
+
+
+### Features
+
+* **downloads:** make the R2 stream buffer optional ([#770](https://github.com/bonaysoft/airtrove/issues/770)) ([8e4f0ee](https://github.com/bonaysoft/airtrove/commit/8e4f0eef7b8d7a6226f96f06b89a7f3145542f16))
+* **requests:** bring in a hand-picked share the way chosen and show what was tried ([#796](https://github.com/bonaysoft/airtrove/issues/796)) ([458eb10](https://github.com/bonaysoft/airtrove/commit/458eb1018b5623362f5c116c21146ed4ed705a22))
+* **requests:** download a readable share through the node when it cannot transfer ([#794](https://github.com/bonaysoft/airtrove/issues/794)) ([4ac6072](https://github.com/bonaysoft/airtrove/commit/4ac607266570573a27e6ce28ee85584a5dd14d00))
+* **requests:** gather a season episode by episode from shares before downloading ([#795](https://github.com/bonaysoft/airtrove/issues/795)) ([e4cd61d](https://github.com/bonaysoft/airtrove/commit/e4cd61dce1e351d66bd778f36cce5c24163f1228))
+* **requests:** reuse a share on another drive by digest before downloading ([#793](https://github.com/bonaysoft/airtrove/issues/793)) ([89b2c5c](https://github.com/bonaysoft/airtrove/commit/89b2c5c090d7a818c658aba5d726545999d97ffc))
+* **requests:** search shares by hand from a title page and bring them in the way the automatic search would ([#797](https://github.com/bonaysoft/airtrove/issues/797)) ([30c9d43](https://github.com/bonaysoft/airtrove/commit/30c9d437d3f43ad764ac5275f559eec9488dff0f))
+* **requests:** transfer a same-disk share before downloading a film ([#792](https://github.com/bonaysoft/airtrove/issues/792)) ([5cc31cb](https://github.com/bonaysoft/airtrove/commit/5cc31cb3cc255145555bf263093574620f0860bc))
+* **storages:** add Aliyun Drive storage ([#773](https://github.com/bonaysoft/airtrove/issues/773)) ([99f5977](https://github.com/bonaysoft/airtrove/commit/99f597765d8a680e565e9bff4edeac27ef4f287e))
+* **storages:** connect Aliyun Drive by scanning a code ([#778](https://github.com/bonaysoft/airtrove/issues/778)) ([d73bdbd](https://github.com/bonaysoft/airtrove/commit/d73bdbd941470453a2131512671d317f19718abd))
+* **storages:** store a file Aliyun Drive already holds by its content ([#783](https://github.com/bonaysoft/airtrove/issues/783)) ([ff3e4c8](https://github.com/bonaysoft/airtrove/commit/ff3e4c8c9705740395183159ff556a8f924a7e1d))
+* **storage:** unify cloud drive adapters, provider authorization and node uploads ([#791](https://github.com/bonaysoft/airtrove/issues/791)) ([a0d0902](https://github.com/bonaysoft/airtrove/commit/a0d0902bb946858f3d3394a19e4ac099f089f6b3))
+* **views:** compose the Downloads and Requests filter counts on the server ([#372](https://github.com/bonaysoft/airtrove/issues/372)) ([#789](https://github.com/bonaysoft/airtrove/issues/789)) ([03aa3e1](https://github.com/bonaysoft/airtrove/commit/03aa3e1d9a11711ae4df13f51aadea1fa36f4c9c))
+
+
+### Bug Fixes
+
+* **deploy:** make a new instance secret whenever the Worker has none ([#772](https://github.com/bonaysoft/airtrove/issues/772)) ([18b0906](https://github.com/bonaysoft/airtrove/commit/18b0906e562c4dbe0b2ac460fa1b5f541358d854))
+* **deploy:** make the instance secret on a fork's first deploy ([#765](https://github.com/bonaysoft/airtrove/issues/765)) ([1a83053](https://github.com/bonaysoft/airtrove/commit/1a83053078765c83e3b9bf4afa0019506d58259a))
+* **downloader:** keep a download's data when the node stops, and resume from it ([#787](https://github.com/bonaysoft/airtrove/issues/787)) ([b4eb503](https://github.com/bonaysoft/airtrove/commit/b4eb503016bd6378fcca47c0325f22e658c05097))
+* **downloads:** drop stream from assignments when the stream buffer is gone ([#776](https://github.com/bonaysoft/airtrove/issues/776)) ([cf1f24f](https://github.com/bonaysoft/airtrove/commit/cf1f24fd45b262b7b97f036ca81ca36d6c3c7bec))
+* **downloads:** fail a stalled torrent and pass its release over ([#763](https://github.com/bonaysoft/airtrove/issues/763)) ([22d9961](https://github.com/bonaysoft/airtrove/commit/22d996178f9b26c49071662752bcbb730ae058a7))
+* **downloads:** name a season pack's result by its first episode ([#777](https://github.com/bonaysoft/airtrove/issues/777)) ([01b5d27](https://github.com/bonaysoft/airtrove/commit/01b5d27586c342f4e37e043400be2152aa7a5557))
+* **downloads:** send a zero transfer speed so a stall clears the stored speed ([#768](https://github.com/bonaysoft/airtrove/issues/768)) ([aa67dc9](https://github.com/bonaysoft/airtrove/commit/aa67dc94a158cde54139df3680f67fc053f26fad))
+* **downloads:** send and store a download's progress only when it changes ([#762](https://github.com/bonaysoft/airtrove/issues/762)) ([1cf165a](https://github.com/bonaysoft/airtrove/commit/1cf165a2807274d48b2804910467126ed0b3af05))
+* **downloads:** show upload progress as the bytes go out ([#790](https://github.com/bonaysoft/airtrove/issues/790)) ([665f519](https://github.com/bonaysoft/airtrove/commit/665f51920322a779d926cb9bb3d9eeeaeec5c80f))
+* **mobile:** size dialogs and the inbox with dvh instead of vh ([#750](https://github.com/bonaysoft/airtrove/issues/750)) ([a2e9756](https://github.com/bonaysoft/airtrove/commit/a2e9756c8b25eeb0debd52c1d7316debe68ab035))
+* **requests:** judge torrent-link releases by their rules in why a request waits ([#755](https://github.com/bonaysoft/airtrove/issues/755)) ([da1ecda](https://github.com/bonaysoft/airtrove/commit/da1ecda76647acab07f681da498827010e55100d))
+* **requests:** tell administrators of a failed fulfilment only while the request is still approved ([#782](https://github.com/bonaysoft/airtrove/issues/782)) ([30088b5](https://github.com/bonaysoft/airtrove/commit/30088b57a763f2df8343dc4d602054670a4b5e85))
+* **storages:** resume a file from the parts an in-order storage already holds ([#788](https://github.com/bonaysoft/airtrove/issues/788)) ([3ae319f](https://github.com/bonaysoft/airtrove/commit/3ae319f6f5560655bfaef6643ac6c22b8c46f075))
+* **storages:** start a file over when a restarted node reports it to an in-order storage ([#784](https://github.com/bonaysoft/airtrove/issues/784)) ([234d342](https://github.com/bonaysoft/airtrove/commit/234d342b1822c8dab931ad75dd6a704bf1824d4e))
+* **storages:** tell a node too old for in-order parts to update before uploading ([#780](https://github.com/bonaysoft/airtrove/issues/780)) ([7b5cf43](https://github.com/bonaysoft/airtrove/commit/7b5cf43220ddbb900b0fbd36b33d298a43d234d7))
+
 ## [1.1.0](https://github.com/bonaysoft/airtrove/compare/v1.0.0...v1.1.0) (2026-12-17)
 
 
