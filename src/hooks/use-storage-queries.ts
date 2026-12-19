@@ -34,10 +34,11 @@ export function useStorageRouting() {
   })
 }
 
-export function useCookieCloud() {
+export function useCookieCloud(enabled = true) {
   return useQuery({
     queryKey: queryKeys.cookieCloud,
     queryFn: getCookieCloud,
+    enabled,
   })
 }
 

@@ -810,6 +810,7 @@ function StorageStep({ status }: { status: OnboardingStatus }) {
       <AddStorageWizard
         open={wizardOpen}
         existingCount={status.steps.storage.count}
+        existingStorages={storages.data}
         onOpenChange={setWizardOpen}
         onCreated={() => {
           void refreshStorageState()

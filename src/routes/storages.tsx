@@ -175,8 +175,6 @@ export function StoragesPage() {
           open={createOpen}
           existingCount={items.length}
           existingStorages={items}
-          cookieCloud={cookieCloud.data}
-          onOpenCookieCloud={() => setCookieCloudOpen(true)}
           onOpenChange={setCreateOpen}
           onCreated={handleCreated}
           onScanCreated={(storage) => startScan.mutate({ storageId: storage.id })}

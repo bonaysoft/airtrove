@@ -300,6 +300,22 @@ describe('OnboardingPage', () => {
     expect(screen.queryByText(/Community allows 1 of indexers/)).not.toBeInTheDocument()
   })
 
+  it('sets up CookieCloud from the storage step to add a Quark drive [spec: storages/cookiecloud-from-wizard]', async () => {
+    server.use(
+      http.get('/api/onboarding', () => HttpResponse.json(onboardingStatus({ steps: steps({ indexer: true }) }))),
+      http.get('/api/edition', editionResponse),
+      http.get('/api/storages', () => HttpResponse.json({ items: [] })),
+    )
+    renderApp('/onboarding?step=storage', { role: 'admin' })
+
+    const [add] = await screen.findAllByRole('button', { name: 'Add storage' })
+    fireEvent.click(add!)
+    fireEvent.click(await screen.findByRole('button', { name: /Quark Drive/u }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up CookieCloud' }))
+
+    expect(await screen.findByRole('heading', { name: 'CookieCloud Session Sync' })).toBeVisible()
+  })
+
   it('continues to the next step from a finished one', async () => {
     server.use(
       http.get('/api/onboarding', () =>

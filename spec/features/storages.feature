@@ -186,3 +186,9 @@ Feature: Storages
     Given a storage whose saved credentials were sealed with an earlier instance secret
     When an administrator enters its credentials again
     Then the storage saves them and works, instead of failing on the credentials it can no longer read
+
+  @storages/cookiecloud-from-wizard @web
+  Scenario: CookieCloud is set up from the add-storage wizard wherever it opens
+    Given an administrator adding a drive that signs in through CookieCloud, from the storages page or the setup guide
+    When CookieCloud is not set up yet
+    Then the wizard offers to set it up, opens its settings over the wizard and shows the drive as ready once synced
