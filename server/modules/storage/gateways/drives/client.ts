@@ -32,9 +32,16 @@ export interface DriveShare extends DriveTree {
   ): Promise<void> | Promise<ReadonlyMap<string, string>>
 }
 
+export interface DriveQuota {
+  totalBytes: number
+  usedBytes: number
+  account?: { name?: string | null; tier?: string | null } | null
+}
+
 export interface DriveFiles extends DriveTree {
   createFolder(parentId: string, name: string): Promise<string>
   download(file: DriveEntry): Promise<StoredFileRequest>
+  quota?(): Promise<DriveQuota | null>
 }
 
 export interface ManagedFiles extends DriveFiles {
@@ -47,6 +54,8 @@ export interface DriveClient extends ManagedFiles {
 
 export interface DriveContext {
   credential: string
+  shareCredential?: string
+  authMode?: 'open' | 'web'
   bucket: string
   session?: StorageSession
   fetch: typeof fetch

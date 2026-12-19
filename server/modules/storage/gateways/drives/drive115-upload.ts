@@ -6,7 +6,8 @@ import { checked, decimal, nonempty, parseJson, sha1, sizeBytes } from './drive-
 import { api115, drive115 } from './drive115'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { abortOss, completeOss, ossGrants, startOss } from './oss'
-import { download, listFiles, listFolders, locateUpload, probe } from './tree'
+import { listShareFiles, transferShare } from './share'
+import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 
 import { DriveProofRequired, type UploadFactory } from './upload'
 
@@ -143,7 +144,10 @@ export const drive115StorageGateway: StorageGateway = {
   uploadMode: 'sequential',
   rangeProof: true,
   digests: drive115Digests,
+  listShareFiles: listShareFiles(drive115),
+  transferShare: transferShare(drive115),
   probe: probe(drive115),
+  readQuota: readQuota(drive115),
   listFolders: listFolders(drive115),
   listFiles: listFiles(drive115),
   locateUpload: locateUpload(drive115),

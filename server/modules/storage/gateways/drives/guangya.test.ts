@@ -29,6 +29,19 @@ const ossComplete = '<CompleteMultipartUploadResult><ETag>&quot;etag&quot;</ETag
 afterEach(() => vi.useRealTimers())
 
 describe('Guangya', () => {
+  it('[spec: cloud-drives/providers] reads total and used space from the drive assets API', async () => {
+    const { context, calls } = upstream(
+      token,
+      ok({ totalSpaceSize: 1024, usedSpaceSize: 512 }),
+      ok({ totalSpaceSize: 0, usedSpaceSize: 0 }),
+    )
+    const drive = guangyaDrive(context)
+    expect(await drive.quota?.()).toEqual({ totalBytes: 1024, usedBytes: 512 })
+    expect(await drive.quota?.()).toBeNull()
+    expect(calls[0].url.href).toBe('https://api.guangyapan.com/nd.bizassets.s/v1/get_assets')
+    expect(calls[0].headers.get('Authorization')).toBe(`Bearer ${token}`)
+    expect(calls[0].method).toBe('POST')
+  })
   it('[spec: cloud-drives/providers] lists a paginated directory, makes a folder, renames and signs playback', async () => {
     const { context, calls } = upstream(
       `  bEARer   ${token} \t`,

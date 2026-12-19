@@ -55,6 +55,7 @@ test('connects a drive in storage settings and chooses it as the movie destinati
     await card.getByRole('button', { name: /Cloud Movies/ }).click()
     await page.getByRole('menuitem', { name: 'Edit storage' }).click()
     await expect(sheet.getByText('Reauthorization required')).toBeVisible()
+    await sheet.getByRole('button', { name: 'Update credentials' }).click()
     await expect(credential).toHaveValue('')
     await credential.fill('renewed-pat')
     await sheet.getByRole('button', { name: 'Save changes' }).click()
@@ -80,7 +81,7 @@ test('connects a drive in storage settings and chooses it as the movie destinati
   }
 })
 
-test('allows an administrator to choose OpenList for Quark without mixing credentials [spec: cloud-drives/setup]', async ({
+test('keeps Quark connected through CookieCloud without mixing developer credentials [spec: cloud-drives/setup]', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 720 })
@@ -88,20 +89,10 @@ test('allows an administrator to choose OpenList for Quark without mixing creden
   await page.getByRole('button', { name: 'Add storage', exact: true }).click()
   const sheet = page.getByRole('dialog')
   await sheet.getByRole('button', { name: /Quark Drive/ }).click()
-  await expect(sheet.getByRole('link', { name: 'OpenList authorization' })).toHaveAttribute(
-    'href',
-    'https://api.oplist.org/',
-  )
-  const toggle = sheet.getByRole('checkbox', { name: 'Import from OpenList' })
-  await toggle.check()
-  for (const label of ['App ID', 'Sign Key', 'Access Token', 'Refresh Token']) {
-    const field = sheet.getByLabel(label, { exact: true })
-    if (label !== 'App ID') await expect(field).toHaveAttribute('type', 'password')
-    await field.fill('test-value')
-  }
-  await expect(sheet.getByRole('button', { name: 'Verify and import' })).toBeEnabled()
-  await toggle.uncheck()
-  await expect(sheet.getByLabel('Sign Key', { exact: true })).toHaveValue('')
+  await expect(sheet.getByText('Connect via CookieCloud sync', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('CookieCloud is not configured yet', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('Own developer app', { exact: true })).toHaveCount(0)
   await expect(sheet.getByLabel('Access Token', { exact: true })).toHaveCount(0)
-  await expect(sheet.getByRole('button', { name: 'Authorize drive' })).toBeDisabled()
+  await sheet.getByRole('button', { name: 'Set up CookieCloud' }).click()
+  await expect(page.getByRole('dialog', { name: 'CookieCloud Session Sync' })).toBeVisible()
 })

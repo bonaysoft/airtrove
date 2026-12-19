@@ -30,22 +30,24 @@ In Admin › Storages, add an account, check the connection and choose a folder 
 
 | Drive | What you need |
 | --- | --- |
-| Quark Drive | A Quark Agent application, or both OpenList tokens and the matching App ID and Sign Key. Public registration and large-file playback remain unverified. Membership alone may be insufficient. |
-| 115 | An App ID and the 115 app to scan the code |
-| Baidu Netdisk | Your app's API Key and Secret Key, then approval in Baidu |
-| Aliyun Drive | Authorization through Aliyun Drive |
-| 123 Pan | Your open platform Client ID and Client Secret |
-| China Mobile Cloud Drive | A [registered WEB application](https://open.yun.139.com/open/index.html#/help-document-new/index?type=API) with App ID, App Key and Secret Key. Approve at China Mobile and return to Airtrove. |
-| Guangya | With a cloud membership, choose Become a developer in [TOKEN management](https://www.guangyapan.com/#/app/token). Enter the Client ID and approve in the Guangya app. Any additional device authorization permissions remain unverified. |
+| Quark Drive | CookieCloud sync (recommended, also enables share transfers), a Quark Agent application, or OpenList tokens with the matching App ID and Sign Key |
+| UC Drive | CookieCloud sync (with `drive.uc.cn` in your CookieCloud domain whitelist) |
+| 115 | An App ID and the 115 app to scan the code; optional CookieCloud sync enables share transfers |
+| Baidu Netdisk | Your app's API Key and Secret Key, then approval in Baidu; optional CookieCloud sync enables share transfers |
+| Aliyun Drive | Authorization through Aliyun Drive; optional CookieCloud sync (with `localStorage` enabled) enables share transfers |
+| 123 Pan | Your open platform Client ID and Client Secret, or CookieCloud sync (with `localStorage` enabled) |
+| Tianyi Cloud | CookieCloud sync (with `cloud.189.cn` in your CookieCloud domain whitelist) |
+| China Mobile Cloud Drive | A [registered WEB application](https://open.yun.139.com/open/index.html#/help-document-new/index?type=API) with App ID, App Key and Secret Key, or CookieCloud sync |
+| Guangya | With a cloud membership, choose Become a developer in [TOKEN management](https://www.guangyapan.com/#/app/token). Enter the Client ID and approve in the Guangya app. |
 | PikPak | A [personal access token](https://mypikpak.com/en-US/help-center/connected_apps/personal_access_tokens) with file permissions. PikPak requires Premium to create one. |
+
+For CookieCloud sync, configure your CookieCloud server URL, UUID and end-to-end password once in Admin › Storages. Airtrove fetches only the encrypted payload (`GET /get/:uuid`) and decrypts it locally — your password is never sent to the CookieCloud server, and only whitelisted sessions for supported cloud drives are stored encrypted in D1; all unrelated websites are discarded immediately.
 
 The [OpenList Quark relay](https://github.com/OpenListTeam/OpenList-APIPages/blob/main/src/driver/quarkpan_oa.ts) sends the browser back to OpenList. It does not issue application signing keys. If you have the matching App ID and Sign Key, select Quark Drive on [OpenList](https://api.oplist.org/), approve access, then choose **Import from OpenList** in Airtrove. Paste the Access Token and Refresh Token into their separate fields. Airtrove verifies the account directly with Quark. Renewal sends the refresh token to `api.oplist.org` in a query parameter, which the relay may log. Agent grants never use this relay.
 
-Keep application secrets and personal tokens private. Airtrove stores credentials encrypted. Reconnect the drive if you revoke its grant. Drive setup never needs a browser cookie, a copied HTTP header or a second account for shares.
+Keep application secrets, CookieCloud passwords and personal tokens private. Airtrove stores credentials encrypted. Reconnect the drive or re-sync CookieCloud if a session expires.
 
-The node checks whether the drive already has the file and uploads missing data. Baidu parts pass through your instance in chunks of at most 4 MiB. Guangya uploads currently require an Aliyun OSS destination. The 123 Pan V1 upload API limits each file to 10 GB. Its presigned URLs keep the account token off the node.
-
-The new integrations have been tested against simulated provider responses. China Mobile requires a signed developer agreement, IP and authorization URL allowlists, and an existing application folder. The node uploads sequential ranges to that folder. Tianyi is unavailable for new connections. The [application process](https://miniapp.cloud.189.cn/doc/miniapp/introduction/quickstart/register/create.html) requires a verified developer and approval. Its [mini program authorization](https://miniapp.cloud.189.cn/doc/miniapp/develop/server/mp/ecloud/getECloudToken.html) requires a mini program session and [approved server IP addresses](https://miniapp.cloud.189.cn/doc/miniapp/develop/server/tutorial/usage.html). The mini program must call `ok.login` to obtain a temporary code. An ordinary web login cannot supply this code. Airtrove has no published Tianyi mini program and the file driver cannot yet use the resulting grant. Check a small upload and playback with your account before moving a library.
+The node checks whether the drive already has the file and uploads missing data. Baidu parts pass through your instance in chunks of at most 4 MiB. Guangya uploads currently require an Aliyun OSS destination. The 123 Pan V1 open-platform upload API limits each file to 10 GB; CookieCloud web mode uses the web multipart protocol. Check a small upload and playback with your account before moving a library.
 
 ## Update
 

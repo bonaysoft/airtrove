@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { DigestRequest, StorageGateway } from '../../ports'
 import { baiduApi, baiduDrive, baiduPath, baiduResult, pathFor } from './baidu'
-import { DriveError } from './client'
+import { type DriveContext, DriveError } from './client'
 import { baiduAuth } from './device-auth'
-import { checked, decimal, md5, nonempty, requestDrive, sizeBytes } from './drive-request'
+import { checked, decimal, driveJson, md5, nonempty, requestDrive, sizeBytes } from './drive-request'
+import { trustedUrl } from './guangya-mobile-pan123-tianyi'
 import { abortUpload, beginUpload, finishUpload, relayPart, signPart, signParts } from './multipart'
-import { download, listFiles, listFolders, locateUpload, probe } from './tree'
+import { listShareFiles, transferShare } from './share'
+import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 
 import type { UploadFactory } from './upload'
 
@@ -19,8 +21,39 @@ const session = z.object({
   md5,
   manifest: z.string().regex(/^[a-f\d]{64}$/),
   required: z.array(z.int().nonnegative()).optional(),
+  server: z.string().optional(),
 })
 type Session = z.infer<typeof session>
+const fallbackServer = 'https://d.pcs.baidu.com'
+const located = z.object({
+  error_code: z.int().optional(),
+  servers: z.array(z.object({ server: nonempty })).optional(),
+  bak_servers: z.array(z.object({ server: nonempty })).optional(),
+})
+
+async function uploadServer(context: DriveContext, path: string, uploadId: string) {
+  try {
+    const url = new URL(`${fallbackServer}/rest/2.0/pcs/file`)
+    url.search = new URLSearchParams({
+      method: 'locateupload',
+      appid: '250528',
+      path,
+      uploadid: uploadId,
+      upload_version: '2.0',
+    }).toString()
+    const response = await requestDrive(context.fetch, url, { method: 'GET', headers: { Accept: 'application/json' } })
+    const reply = checked(located, await driveJson(response))
+    if (reply.error_code) return fallbackServer
+    for (const candidate of [...(reply.servers ?? []), ...(reply.bak_servers ?? [])]) {
+      try {
+        return new URL(trustedUrl(candidate.server, ['pcs.baidu.com'])).origin
+      } catch {}
+    }
+  } catch {
+    return fallbackServer
+  }
+  return fallbackServer
+}
 
 function manifest(blocks: string[]) {
   return createHash('sha256').update(blocks.join('')).digest('hex')
@@ -128,6 +161,8 @@ export const baiduUpload: UploadFactory = (context) => {
       if (!block_list.length) {
         return { ...instant, ...(await create(state, hash.partMd5)) }
       }
+      const server = await uploadServer(context, path, uploadid)
+      state.server = server
       if (missing.size === count) return { state, partSizeBytes: partSize }
       const uploadedParts = hash.partMd5.flatMap((value, index) =>
         missing.has(index) ? [] : [{ partNumber: index + 1, etag: `"${value}"` }],
@@ -161,7 +196,7 @@ export const baiduUpload: UploadFactory = (context) => {
           },
         }),
       )
-      const url = new URL('https://d.pcs.baidu.com/rest/2.0/pcs/superfile2')
+      const url = new URL('/rest/2.0/pcs/superfile2', trustedUrl(state.server ?? fallbackServer, ['pcs.baidu.com']))
       url.search = new URLSearchParams({
         access_token: accessToken,
         method: 'upload',
@@ -171,7 +206,12 @@ export const baiduUpload: UploadFactory = (context) => {
         partseq: String(index),
       }).toString()
       const part = multipart(stream, size)
-      const receipt = requestDrive(context.fetch, url, { method: 'POST', body: part.body, headers: part.headers })
+      const receipt = requestDrive(context.fetch, url, {
+        method: 'POST',
+        body: part.body,
+        headers: part.headers,
+        ...({ duplex: 'half' } as Record<string, unknown>),
+      })
         .then((response) => baiduResult(response, 'part'))
         .then((reply) => checked(z.object({ md5 }), reply))
       try {
@@ -205,7 +245,10 @@ export const baiduStorageGateway: StorageGateway = {
   uploadMode: 'sequential',
   digests: baiduDigests,
   relayPart: relayPart(baiduUpload),
+  listShareFiles: listShareFiles(baiduDrive),
+  transferShare: transferShare(baiduDrive),
   probe: probe(baiduDrive),
+  readQuota: readQuota(baiduDrive),
   listFolders: listFolders(baiduDrive),
   listFiles: listFiles(baiduDrive),
   locateUpload: locateUpload(baiduDrive),

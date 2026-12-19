@@ -78,6 +78,31 @@ afterEach(() => {
 })
 
 describe('Tianyi', () => {
+  it('[spec: cloud-drives/providers] reads capacity and nickname from the portal user info', async () => {
+    const { context, calls } = upstream(
+      cookie,
+      {
+        ...ok,
+        loginName: '185****4536@189.cn',
+        available: 9062491107,
+        capacity: 32212254720,
+        userExtResp: { nickName: '185****4536' },
+      },
+      { ...ok, capacity: 0 },
+    )
+    const drive = tianyiDrive(context)
+    expect(await drive.quota?.()).toEqual({
+      totalBytes: 32212254720,
+      usedBytes: 23149763613,
+      account: { name: '185****4536' },
+    })
+    expect(await drive.quota?.()).toBeNull()
+    expect(calls.map((call) => call.url.origin + call.url.pathname)).toEqual([
+      'https://cloud.189.cn/api/open/user/getUserInfoForPortal.action',
+      'https://cloud.189.cn/api/open/user/getUserInfoForPortal.action',
+    ])
+  })
+
   it('[spec: cloud-drives/providers] pages through special folders and exact long IDs, creates and renames folders and files', async () => {
     const data = { ...ok, fileListAO: { ...fileListAO, count: 61 } }
     const { context, calls } = upstream(
@@ -563,6 +588,17 @@ describe('Tianyi', () => {
     for (let i = 0; i < invalid.length; i++)
       await expect(writer.grants?.(state, [1])).rejects.toEqual(new DriveError('invalid'))
     expect(calls.every((c) => [root, uploadHost].includes(c.url.origin))).toBe(true)
+  })
+
+  it('[spec: cloud-drives/uploads] accepts signed part PUT URLs on Tianyi OSS hosts', async () => {
+    const requestURL = 'https://media-qhxn-fj-person.qh6oss.ctyunxs.cn/object?part=1'
+    const { context } = upstream(cookie, user, rsa, miss, {
+      code: 'SUCCESS',
+      uploadUrls: { partNumber_1: { ...part, requestURL } },
+    })
+    const writer = tianyiUpload(context)
+    const { state } = await writer.start(single)
+    expect((await writer.grants?.(state, [1]))?.map((grant) => grant.url)).toEqual([requestURL])
   })
 
   it('[spec: cloud-drives/uploads] treats an embedded auth scheme as part of a cookie when checking for credential echoes', async () => {

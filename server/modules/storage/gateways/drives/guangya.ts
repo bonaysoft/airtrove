@@ -21,7 +21,7 @@ import {
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { abortOss, completeOss, ossGrants, startOss } from './oss'
 import { listShareFiles, transferShare } from './share'
-import { download, driveCall, listFiles, listFolders, locateUpload, probe } from './tree'
+import { download, driveCall, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { UploadFactory } from './upload'
 
 const api = 'https://api.guangyapan.com/userres'
@@ -77,16 +77,16 @@ const task = z.object({ taskId: nonempty })
 const taskStatus = z.object({ status: z.int(), detail: z.object({ code: z.int().optional() }).nullish() })
 const fileId = z.object({ fileId: nonempty })
 
-function guangya(context: DriveContext) {
+function guangya(context: DriveContext, base = api) {
   const device = crypto.randomUUID().replaceAll('-', '')
-  return async (path: string, body: object, allowed?: number[]) => {
+  return async (path: string, body: Record<string, unknown>, allowed?: number[]) => {
     const share = path.includes('share')
     const result = read(
       response,
       parseJson(
         await requestText(
           context.fetch,
-          api + path,
+          base + path,
           {
             method: 'POST',
             headers: {
@@ -119,8 +119,17 @@ function guangya(context: DriveContext) {
 
 export const guangyaDrive: DriveFactory = (context) => {
   const post = guangya(context)
+  const assets = guangya(context, 'https://api.guangyapan.com')
   return {
     rootId: root,
+    async quota() {
+      const info = read(
+        z.object({ totalSpaceSize: bytes, usedSpaceSize: bytes }),
+        (await assets('/nd.bizassets.s/v1/get_assets', {})).data,
+      )
+      if (info.totalSpaceSize <= 0) return null
+      return { totalBytes: info.totalSpaceSize, usedBytes: info.usedSpaceSize }
+    },
     async list(parentId, cursor) {
       const page = read(bytes, Number(cursor))
       const { list, total } = read(
@@ -334,6 +343,7 @@ export const guangyaStorageGateway: StorageGateway = {
   listShareFiles: listShareFiles(guangyaDrive),
   transferShare: transferShare(guangyaDrive),
   probe: probe(guangyaDrive),
+  readQuota: readQuota(guangyaDrive),
   listFolders: listFolders(guangyaDrive),
   listFiles: listFiles(guangyaDrive),
   locateUpload: locateUpload(guangyaDrive),

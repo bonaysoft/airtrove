@@ -1,4 +1,5 @@
 import type {
+  CookieCloudSummary,
   StorageCredentialsInput,
   StorageDirectoryKey,
   StorageHealth,
@@ -102,6 +103,14 @@ function fromSummary(item: StorageSummary): EditStorageFormState {
     aliyunDriveAuthorization: '',
     aliyunDriveRelay: ALIYUNDRIVE_DEFAULT_RELAY,
     ...emptyDriveFields,
+    ...(item.kind === 'baidu'
+      ? {
+          baiduMode: 'openlist' as const,
+          baiduRelay: ALIYUNDRIVE_DEFAULT_RELAY,
+          baiduAccessToken: '',
+          baiduRefreshToken: '',
+        }
+      : {}),
     refreshToken: '',
     forcePathStyle: item.forcePathStyle,
     isDefault: item.isDefault,
@@ -109,7 +118,10 @@ function fromSummary(item: StorageSummary): EditStorageFormState {
   }
 }
 
-function buildCredentialsPatch(form: EditStorageFormState): Partial<StorageCredentialsInput> | undefined {
+function buildCredentialsPatch(
+  form: EditStorageFormState,
+  connectionOpen: boolean,
+): Partial<StorageCredentialsInput> | undefined {
   const patch: Partial<StorageCredentialsInput> = {}
   if (form.kind === 's3') {
     if (form.accessKeyId.trim()) patch.accessKeyId = form.accessKeyId.trim()
@@ -119,7 +131,7 @@ function buildCredentialsPatch(form: EditStorageFormState): Partial<StorageCrede
   } else if (form.kind === 'aliyundrive') {
     if (form.aliyunDriveAuthorization) patch.authorization = form.aliyunDriveAuthorization
   } else if (isSessionDrive(form.kind)) {
-    Object.assign(patch, driveCredentials(form.kind, form))
+    if (connectionOpen) Object.assign(patch, driveCredentials(form.kind, form))
   } else {
     if (form.clientId.trim()) patch.clientId = form.clientId.trim()
     if (form.clientSecret.trim()) patch.clientSecret = form.clientSecret.trim()
@@ -169,6 +181,9 @@ function resolveCloudFolderDisplay(
 
 export function EditStorageSheet({
   storage,
+  existingStorages = [],
+  cookieCloud,
+  onOpenCookieCloud,
   open,
   onOpenChange,
   onUpdated,
@@ -176,6 +191,9 @@ export function EditStorageSheet({
   onHealthChecked,
 }: {
   storage: StorageSummary | null
+  existingStorages?: StorageSummary[]
+  cookieCloud?: CookieCloudSummary
+  onOpenCookieCloud?: () => void
   open: boolean
   onOpenChange: (open: boolean) => void
   onUpdated: (item: StorageSummary) => void
@@ -354,7 +372,7 @@ export function EditStorageSheet({
     setSubmitError(null)
     setDriveError(undefined)
     try {
-      const credentials = buildCredentialsPatch(form)
+      const credentials = buildCredentialsPatch(form, connectionOpen)
       const { item, etag: nextEtag } = await updateStorage(current.id, etag, {
         name: form.name.trim(),
         ...(form.endpoint.trim() ? { endpoint: form.endpoint.trim() } : {}),
@@ -397,7 +415,7 @@ export function EditStorageSheet({
     }
   }
 
-  const credentialsPatch = form ? buildCredentialsPatch(form) : undefined
+  const credentialsPatch = form ? buildCredentialsPatch(form, connectionOpen) : undefined
   const cloudFolder = form && form.kind !== 's3' ? resolveCloudFolderDisplay(form, t) : null
 
   return (
@@ -804,7 +822,52 @@ export function EditStorageSheet({
                 ) : null}
 
                 {isSessionDrive(form.kind) ? (
-                  <DriveFields kind={form.kind} value={form} onChange={updateForm} error={driveError} editing />
+                  <div className="overflow-hidden rounded-2xl border border-line bg-glass">
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <b className="font-semibold text-[13px] text-ink">{storageKindLabel(form.kind, t)}</b>
+                          <span className="inline-flex items-center gap-1 text-[12px] text-ready">
+                            <Check className="size-3" aria-hidden="true" />
+                            {t('storageEditCredentialsSaved')}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setConnectionOpen((v) => !v)}
+                        aria-expanded={connectionOpen}
+                        className={adminButtonClass}
+                      >
+                        <KeyRound className="size-3.5" aria-hidden="true" />
+                        {connectionOpen ? t('storageEditHideConnection') : t('storageEditUpdateCredentials')}
+                      </button>
+                    </div>
+                    {connectionOpen ? (
+                      <div className="flex flex-col gap-4 border-line border-t bg-ground/35 px-4 py-4">
+                        <DriveFields
+                          kind={form.kind}
+                          value={form}
+                          cookieCloud={cookieCloud}
+                          cookieCloudTaken={existingStorages.some(
+                            (item) =>
+                              item.id !== current?.id &&
+                              item.kind === form.kind &&
+                              Boolean(
+                                item.cookieCloud ||
+                                  item.kind === 'quark' ||
+                                  item.kind === 'uc' ||
+                                  item.kind === 'tianyi',
+                              ),
+                          )}
+                          onOpenCookieCloud={onOpenCookieCloud}
+                          onChange={updateForm}
+                          error={driveError}
+                          editing
+                        />
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
                 {form.kind === 'google_drive' || form.kind === 'onedrive' || form.kind === 'aliyundrive' ? (
                   <div className="overflow-hidden rounded-2xl border border-line bg-glass">

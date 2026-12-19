@@ -118,11 +118,17 @@ describe('cloud drive accounts', () => {
     expect(driveCredentialsError('pikpak', form, true)).toBeUndefined()
     form.personalAccessToken = '  personal  '
     expect(buildWizardStorageInput(form).credentials).toEqual({ personalAccessToken: 'personal' })
-    expect(driveCredentials('tianyi', form)).toEqual({})
-    expect(driveCredentialsError('tianyi', form)).toBe('storageDriveUnavailable')
+    expect(driveCredentials('tianyi', form)).toEqual({ cookieCloud: true })
+    expect(driveCredentialsError('tianyi', form)).toBeUndefined()
+    expect(driveCredentials('uc', form)).toEqual({ cookieCloud: true })
+    expect(driveCredentialsError('uc', form)).toBeUndefined()
+    expect(driveCredentials('quark', form)).toEqual({ cookieCloud: true })
+    expect(driveCredentialsError('quark', form)).toBeUndefined()
   })
-  it('keeps 123 application credentials together', () => {
+  it('defaults CookieCloud primary drives to CookieCloud and keeps 123 application credentials together', () => {
     const form = createWizardForm('123pan', true)
+    expect(buildWizardStorageInput(form).credentials).toEqual({ cookieCloud: true })
+    form.useCookieCloud = false
     expect(driveCredentialsError('123pan', form, true)).toBeUndefined()
     form.clientSecret = ' secret '
     expect(driveCredentialsError('123pan', form, true)).toBe('storageWizardFieldRequired')
@@ -130,8 +136,9 @@ describe('cloud drive accounts', () => {
     expect(driveCredentialsError('123pan', form)).toBeUndefined()
     expect(buildWizardStorageInput(form).credentials).toEqual({ clientId: 'app', clientSecret: 'secret' })
   })
-  it.each(['115', 'baidu', 'guangya', 'mobile', 'quark'] as const)('sends only the sealed approval for %s', (kind) => {
+  it.each(['115', 'baidu', 'guangya', 'mobile'] as const)('sends only the sealed approval for %s', (kind) => {
     const form = createWizardForm(kind, true)
+    form.useCookieCloud = false
     expect(driveCredentialsError(kind, form)).toBe('storageDriveSignInRequired')
     expect(driveCredentialsError(kind, form, true)).toBeUndefined()
     form.clientId = 'app'

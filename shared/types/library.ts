@@ -271,10 +271,16 @@ export type StorageScanFileCandidate =
   | (ScanCandidateRank & { kind: 'album'; album: MusicAlbumSearchItem })
   | (ScanCandidateRank & { kind: 'book'; book: BookSearchItem })
 
+export interface StorageAccountInfo {
+  name?: string | null
+  tier?: string | null
+}
+
 export interface StorageUsage {
   storageId: string
   totalBytes: number | null
   usedBytes: number | null
+  account?: StorageAccountInfo | null
   byKind: { movie: number; series: number; music: number; book: number; unidentified: number }
 }
 

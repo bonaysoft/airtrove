@@ -6,7 +6,9 @@ import { type DriveContext, DriveError } from './client'
 import { checked, downloadUrl, md5, nonempty, parseJson, sha1, sizeBytes } from './drive-request'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { quarkAgentId, quarkAuth, quarkRequest, quarkSession, signature } from './quark-auth'
-import { download, type Files, listFiles, listFolders, locateUpload, probe } from './tree'
+import { quarkWebDrive, quarkWebUpload } from './quark-uc-web'
+import { listShareFiles, transferShare } from './share'
+import { download, type Files, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { UploadFactory } from './upload'
 
 const session = (context: DriveContext) =>
@@ -212,21 +214,31 @@ export const quarkUpload: UploadFactory = (context) => {
     },
   }
 }
+const isWebQuark = (context: DriveContext) => context.authMode === 'web' || !context.credential.trim().startsWith('{')
+const quarkUnifiedFiles: Files = (context) => (isWebQuark(context) ? quarkWebDrive(context) : quarkFiles(context))
+const quarkUnifiedUpload: UploadFactory = (context) =>
+  isWebQuark(context) ? quarkWebUpload(context) : quarkUpload(context)
+const quarkShareClient = (context: DriveContext) =>
+  quarkWebDrive({ ...context, credential: context.shareCredential ?? context.credential })
+
 const digests: DigestRequest = { algorithms: ['md5', 'sha1'] }
-const grants = signParts(quarkUpload)
+const grants = signParts(quarkUnifiedUpload)
 export const quarkStorageGateway: StorageGateway = {
   deviceAuth: quarkAuth,
   digests,
   rangeProof: true,
   uploadMode: 'sequential',
-  probe: probe(quarkFiles),
-  listFolders: listFolders(quarkFiles),
-  listFiles: listFiles(quarkFiles),
-  locateUpload: locateUpload(quarkFiles),
-  createDownloadRequest: download(quarkFiles),
-  createMultipartUpload: beginUpload(quarkFiles, quarkUpload, digests),
+  listShareFiles: listShareFiles(quarkShareClient),
+  transferShare: transferShare(quarkShareClient),
+  probe: probe(quarkUnifiedFiles),
+  readQuota: readQuota(quarkUnifiedFiles),
+  listFolders: listFolders(quarkUnifiedFiles),
+  listFiles: listFiles(quarkUnifiedFiles),
+  locateUpload: locateUpload(quarkUnifiedFiles),
+  createDownloadRequest: download(quarkUnifiedFiles),
+  createMultipartUpload: beginUpload(quarkUnifiedFiles, quarkUnifiedUpload, digests),
   presignUploadPart: signPart(grants),
   presignUploadParts: grants,
-  completeMultipartUpload: finishUpload(quarkFiles, quarkUpload),
-  abortMultipartUpload: abortUpload(quarkUpload),
+  completeMultipartUpload: finishUpload(quarkUnifiedFiles, quarkUnifiedUpload),
+  abortMultipartUpload: abortUpload(quarkUnifiedUpload),
 }

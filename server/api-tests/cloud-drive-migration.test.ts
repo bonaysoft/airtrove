@@ -2,7 +2,7 @@ import { applyD1Migrations, env, reset } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 
 it('[spec: cloud-drives/accounts] upgrading a populated D1 keeps previous drives, open uploads and scan results intact', async () => {
-  const index = env.TEST_MIGRATIONS.findIndex((m) => m.name.includes('20261218184725_cloud_drive_storage_kinds'))
+  const index = env.TEST_MIGRATIONS.findIndex((m) => m.name.includes('cloud_drive_storage_kinds'))
   expect(index).toBeGreaterThan(0)
   await reset()
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.slice(0, index))
@@ -57,8 +57,17 @@ it('[spec: cloud-drives/accounts] upgrading a populated D1 keeps previous drives
     "INSERT INTO storages (id,name,kind,endpoint,bucket,credentials_encrypted,is_default,created_at,updated_at) VALUES ('new','New',?,'https://mypikpak.com','','sealed',?,3,3)",
   )
   await expect(insert.bind('pikpak', 1).run()).rejects.toThrow('UNIQUE')
-  for (const kind of ['bogus', 'uc', 'xunlei']) {
+  for (const kind of ['bogus', 'xunlei']) {
     await expect(insert.bind(kind, 0).run()).rejects.toThrow('CHECK')
   }
-  expect((await insert.bind('pikpak', 0).run()).success).toBe(true)
+  expect((await insert.bind('uc', 0).run()).success).toBe(true)
+  expect(
+    (
+      await db
+        .prepare(
+          "INSERT INTO storages (id,name,kind,endpoint,bucket,credentials_encrypted,is_default,created_at,updated_at) VALUES ('new-pikpak','PikPak','pikpak','https://mypikpak.com','','sealed',0,3,3)",
+        )
+        .run()
+    ).success,
+  ).toBe(true)
 })

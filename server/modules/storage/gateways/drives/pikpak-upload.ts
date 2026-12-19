@@ -5,7 +5,7 @@ import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './m
 import { abortOss, completeOss, ossGrants, startOss } from './oss'
 import { confirmDriveV1, driveV1, driveV1Entry, driveV1Parent, driveV1Size, pikpakDrive } from './pikpak'
 import { listShareFiles, transferShare } from './share'
-import { download, listFiles, listFolders, locateUpload, probe } from './tree'
+import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { UploadFactory } from './upload'
 
 const field = z.string().regex(/\S/u)
@@ -167,6 +167,7 @@ export const pikpakStorageGateway: StorageGateway = {
   listShareFiles: listShareFiles(pikpakDrive),
   transferShare: transferShare(pikpakDrive),
   probe: probe(pikpakDrive),
+  readQuota: readQuota(pikpakDrive),
   listFolders: listFolders(pikpakDrive),
   listFiles: listFiles(pikpakDrive),
   locateUpload: locateUpload(pikpakDrive),

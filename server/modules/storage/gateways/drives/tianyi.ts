@@ -22,12 +22,12 @@ import {
 } from './guangya-mobile-pan123-tianyi'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { listShareFiles, transferShare } from './share'
-import { download, listFiles, listFolders, locateUpload, probe } from './tree'
+import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { UploadFactory } from './upload'
 
 const origin = 'https://cloud.189.cn'
 const uploadOrigin = 'https://upload.cloud.189.cn'
-const domains = ['cloud.189.cn', 'ctyun.cn', 'ctyunapi.cn']
+const domains = ['cloud.189.cn', 'ctyun.cn', 'ctyunapi.cn', 'ctyunxs.cn']
 const accept = 'application/json;charset=UTF-8'
 const pageSize = 60
 const sliceSize = 10 * MiB
@@ -139,7 +139,7 @@ function downloadUrl(raw: string) {
 
 async function resolveDownload(request: typeof fetch, cookie: string, initial: string) {
   const url = downloadUrl(initial)
-  if (new URL(url).origin !== origin) return url
+  if (URL.parse(url)?.origin !== origin) return url
   try {
     const response = await request(url, {
       redirect: 'manual',
@@ -160,6 +160,32 @@ export const tianyiDrive: DriveFactory = (context) => {
   const { call, cookie } = tianyi(context)
   return {
     rootId: '-11',
+    async quota() {
+      const info = read(
+        z.object({
+          loginName: z.string().optional(),
+          userExtResp: z.object({ nickName: z.string().optional() }).optional(),
+          available: z.coerce.number().nonnegative().optional(),
+          capacity: z.coerce.number().nonnegative().optional(),
+          usedSize: z.coerce.number().nonnegative().optional(),
+          cloudCapacityInfo: z
+            .object({
+              totalSize: z.coerce.number().nonnegative(),
+              usedSize: z.coerce.number().nonnegative(),
+            })
+            .optional(),
+        }),
+        await call('/api/open/user/getUserInfoForPortal'),
+      )
+      const total = info.cloudCapacityInfo?.totalSize ?? info.capacity ?? 0
+      if (total <= 0) return null
+      const used =
+        info.cloudCapacityInfo?.usedSize ??
+        info.usedSize ??
+        (info.available !== undefined ? Math.max(0, total - info.available) : 0)
+      const name = info.userExtResp?.nickName?.trim() || info.loginName?.trim() || undefined
+      return { totalBytes: total, usedBytes: used, ...(name ? { account: { name } } : {}) }
+    },
     async list(folderId, cursor) {
       const pagination = page(cursor)
       return entries(
@@ -269,7 +295,7 @@ export const tianyiDrive: DriveFactory = (context) => {
 const header = z.string().regex(/^[^\s\r\n]+$/u)
 const brief = z.object({ sessionKey: header })
 const rsa = z.object({ pkId: header, pubKey: z.base64().min(1) })
-const uploadId = z.string().regex(/^[\w.+/=-]+$/u)
+const uploadId = z.string().regex(/^[\w.~+/=-]+$/u)
 const session = z.object({ uploadFileId: uploadId, fileMd5: md5, sliceMd5: md5, partMd5: z.array(md5).min(1) })
 const init = z.object({
   data: z.object({
@@ -430,6 +456,7 @@ export const tianyiStorageGateway: StorageGateway = {
   listShareFiles: listShareFiles(tianyiDrive),
   transferShare: transferShare(tianyiDrive),
   probe: probe(tianyiDrive),
+  readQuota: readQuota(tianyiDrive),
   listFolders: listFolders(tianyiDrive),
   listFiles: listFiles(tianyiDrive),
   locateUpload: locateUpload(tianyiDrive),

@@ -13,6 +13,8 @@ import {
 export function driveContext(config: StorageConfig, request: typeof fetch): DriveContext {
   return {
     credential: config.credentials.driveSession ?? '',
+    shareCredential: config.credentials.shareSession,
+    authMode: config.credentials.authMode,
     bucket: config.bucket,
     session: config.session,
     fetch: (input, init) =>
@@ -193,5 +195,21 @@ export function download(client: Files): NonNullable<StorageGateway['createDownl
       const result = await api.download(entry)
       checkUrl(result.url)
       return result
+    })
+}
+
+export function readQuota(client: Files): NonNullable<StorageGateway['readQuota']> {
+  return (config) =>
+    driveCall(async () => {
+      const api = files(client, config)
+      const quota = await api.quota?.()
+      if (!quota || !Number.isFinite(quota.totalBytes) || quota.totalBytes <= 0) return null
+      const name = quota.account?.name?.trim() || null
+      const tier = quota.account?.tier?.trim() || null
+      return {
+        totalBytes: Math.round(quota.totalBytes),
+        usedBytes: Math.max(0, Math.round(Number.isFinite(quota.usedBytes) ? quota.usedBytes : 0)),
+        ...(name || tier ? { account: { ...(name ? { name } : {}), ...(tier ? { tier } : {}) } } : {}),
+      }
     })
 }

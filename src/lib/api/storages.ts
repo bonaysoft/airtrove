@@ -1,4 +1,6 @@
 import type {
+  CookieCloudInput,
+  CookieCloudSummary,
   DeviceDriveKind,
   StorageChoice,
   StorageCredentialsInput,
@@ -146,6 +148,26 @@ export async function listStorageFolders(input: {
   )
 }
 
+export async function getCookieCloud() {
+  return apiRequest<CookieCloudSummary>('/api/storages/cookie-cloud', 'Failed to load CookieCloud status.', {
+    method: 'GET',
+    cache: 'no-store',
+  })
+}
+
+export async function syncCookieCloud(input: CookieCloudInput) {
+  return apiRequest<CookieCloudSummary>('/api/storages/cookie-cloud', 'Failed to sync CookieCloud.', {
+    ...jsonBody(input),
+    method: 'PUT',
+  })
+}
+
+export async function deleteCookieCloud() {
+  return apiRequest<void>('/api/storages/cookie-cloud', 'Failed to disconnect CookieCloud.', {
+    method: 'DELETE',
+  })
+}
+
 export async function getStorageRouting() {
   const response = await apiRequest<{ routing: StorageRouting }>(
     '/api/storages/routing',
@@ -218,6 +240,13 @@ export function checkDriveSignIn(
         source: 'openlist'
         clientId: string
         clientSecret: string
+        accessToken: string
+        refreshToken: string
+      }
+    | {
+        kind: 'baidu'
+        source: 'openlist'
+        relay: string
         accessToken: string
         refreshToken: string
       },

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9ee57ece-8c48-4309-acca-cbbfcc2bc597",
+  "id": "6de20139-8bfc-4b5e-946c-58f0f6918105",
   "prevId": "855f5898-2e00-4a82-b09b-75f9e03935a2",
   "tables": {
     "accounts": {
@@ -5355,7 +5355,7 @@
       "checkConstraints": {
         "site_settings_key_check": {
           "name": "site_settings_key_check",
-          "value": "\"site_settings\".\"key\" IN ('instance_secret', 'site_origin', 'mail_from', 'trakt_app', 'stremio_live_stream_limit', 'downloader_order', 'storage_routing', 'pause_limit_minutes', 'metadata_busy_until', 'item_sweep_after', 'fulfilment_rules', 'metadata_preferences', 'subtitle_preferences', 'subtitle_translation_key', 'notification_routes', 'cloud_registration', 'cloud_registration_key', 'license_certificate_image')"
+          "value": "\"site_settings\".\"key\" IN ('instance_secret', 'site_origin', 'mail_from', 'trakt_app', 'stremio_live_stream_limit', 'downloader_order', 'storage_routing', 'cookie_cloud_config', 'cookie_cloud_sessions', 'pause_limit_minutes', 'metadata_busy_until', 'item_sweep_after', 'fulfilment_rules', 'metadata_preferences', 'subtitle_preferences', 'subtitle_translation_key', 'notification_routes', 'cloud_registration', 'cloud_registration_key', 'license_certificate_image')"
         },
         "site_settings_value_check": {
           "name": "site_settings_value_check",
@@ -6014,7 +6014,7 @@
       "checkConstraints": {
         "storages_kind_check": {
           "name": "storages_kind_check",
-          "value": "\"storages\".\"kind\" IN ('s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive', 'quark', '115', 'baidu', '123pan', 'tianyi', 'mobile', 'pikpak', 'guangya')"
+          "value": "\"storages\".\"kind\" IN ('s3', 'zpan', 'google_drive', 'onedrive', 'aliyundrive', 'quark', 'uc', '115', 'baidu', '123pan', 'tianyi', 'mobile', 'pikpak', 'guangya')"
         },
         "storages_health_status_check": {
           "name": "storages_health_status_check",

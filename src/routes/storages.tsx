@@ -25,6 +25,7 @@ import {
   spokenDay,
   storageCapacity,
 } from '@/components/admin/admin-ui'
+import { CookieCloudSheet, CookieCloudTrigger } from '@/components/admin/cookie-cloud-sheet'
 import { EditStorageSheet } from '@/components/admin/edit-storage-sheet'
 import { StorageRoutingTab } from '@/components/admin/storage-routing-tab'
 import {
@@ -39,6 +40,7 @@ import { useProGate } from '@/features/license/pro-gate'
 import { StorageScanProgress } from '@/features/storage-scans'
 import {
   isScanning,
+  useCookieCloud,
   useStorageScans,
   useStorages,
   useStorageUsage,
@@ -57,6 +59,7 @@ export function StoragesPage() {
   const items = storages.data ?? []
   const loading = storages.isLoading
   const [createOpen, setCreateOpen] = useState(false)
+  const [cookieCloudOpen, setCookieCloudOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [editStorage, setEditStorage] = useState<StorageSummary | null>(null)
   const [checkingId, setCheckingId] = useState<string | null>(null)
@@ -64,6 +67,7 @@ export function StoragesPage() {
   const matching = searchParams.get('match') === '1'
   const tab = searchParams.get('tab') === 'routing' ? 'routing' : 'storages'
   const usage = useStorageUsage()
+  const cookieCloud = useCookieCloud()
   const scans = useStorageScans()
   const unidentified = useUnidentifiedCounts()
 
@@ -170,6 +174,9 @@ export function StoragesPage() {
         <AddStorageWizard
           open={createOpen}
           existingCount={items.length}
+          existingStorages={items}
+          cookieCloud={cookieCloud.data}
+          onOpenCookieCloud={() => setCookieCloudOpen(true)}
           onOpenChange={setCreateOpen}
           onCreated={handleCreated}
           onScanCreated={(storage) => startScan.mutate({ storageId: storage.id })}
@@ -183,6 +190,9 @@ export function StoragesPage() {
 
         <EditStorageSheet
           storage={editStorage}
+          existingStorages={items}
+          cookieCloud={cookieCloud.data}
+          onOpenCookieCloud={() => setCookieCloudOpen(true)}
           open={editOpen}
           onOpenChange={setEditOpen}
           onUpdated={handleUpdated}
@@ -190,18 +200,23 @@ export function StoragesPage() {
           onHealthChecked={applyHealth}
         />
 
+        <CookieCloudSheet open={cookieCloudOpen} summary={cookieCloud.data} onOpenChange={setCookieCloudOpen} />
+
         {tab === 'routing' ? (
           <StorageRoutingTab storages={items} loadingStorages={loading} />
         ) : (
           <AdminSection
             title={t('storages')}
             actions={
-              items.length > 0 ? (
-                <button type="button" className={adminButtonLightClass} onClick={openCreate}>
-                  <AdminGlyph name="plus" />
-                  {t('addStorage')}
-                </button>
-              ) : null
+              <>
+                <CookieCloudTrigger summary={cookieCloud.data} onClick={() => setCookieCloudOpen(true)} />
+                {items.length > 0 ? (
+                  <button type="button" className={adminButtonLightClass} onClick={openCreate}>
+                    <AdminGlyph name="plus" />
+                    {t('addStorage')}
+                  </button>
+                ) : null}
+              </>
             }
           >
             {loading ? (
@@ -275,8 +290,13 @@ function StorageCard({
       <div className="flex flex-wrap items-center gap-3.5">
         <GlyphTile name={STORAGE_GLYPHS[item.kind]} />
         <div className="min-w-0 flex-auto basis-36">
-          <b className="block truncate font-semibold text-[17px] text-ink">{item.name}</b>
-          <small className="mt-[3px] block truncate text-[13px] text-ink-3">{storageSubtitle(item, t)}</small>
+          <div className="flex flex-wrap items-center gap-2">
+            <b className="truncate font-semibold text-[17px] text-ink">{item.name}</b>
+            {usage?.account?.tier ? <StorageTierBadge tier={usage.account.tier} /> : null}
+          </div>
+          <small className="mt-[3px] block truncate text-[13px] text-ink-3">
+            {storageSubtitle(item, t, usage?.account?.name)}
+          </small>
         </div>
         <div className="ml-auto flex items-center gap-2">
           {capacity.nearlyFull ? (
@@ -375,9 +395,35 @@ function StorageCard({
   )
 }
 
-function storageSubtitle(item: StorageSummary, t: (key: string) => string): string {
+function StorageTierBadge({ tier }: { tier: string }) {
+  const { t } = useTranslation()
+  const normalized = tier.toLowerCase()
+  const label =
+    normalized === 'svip'
+      ? t('storageTierSvip')
+      : normalized === 'vip'
+        ? t('storageTierVip')
+        : normalized === 'free'
+          ? t('storageTierFree')
+          : tier
+  const paid = normalized === 'svip' || normalized === 'vip' || (normalized !== 'free' && tier.length > 0)
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 font-medium text-[11px] leading-none',
+        paid ? 'border-ready/30 bg-ready/10 text-ready' : 'border-line bg-glass text-ink-3',
+      )}
+    >
+      {label}
+    </span>
+  )
+}
+
+function storageSubtitle(item: StorageSummary, t: (key: string) => string, accountName?: string | null): string {
   const location = item.kind === 'google_drive' ? item.folderPath : item.prefix
-  const parts = [location ? `/${location.replace(/^\/+|\/+$/gu, '')}` : '/']
+  const parts: string[] = []
+  if (accountName?.trim()) parts.push(accountName.trim())
+  parts.push(location ? `/${location.replace(/^\/+|\/+$/gu, '')}` : '/')
   if (item.isDefault) parts.push(t('storageDefaultRole'))
   if (!item.isEnabled) parts.push(t('disabled'))
   return parts.join(' · ')

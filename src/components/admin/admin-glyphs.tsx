@@ -1,6 +1,39 @@
 import type { StorageKind } from '@shared/types/storage'
+import drive115Logo from '@/assets/drives/115.png'
+import pan123Logo from '@/assets/drives/123pan.png'
+import aliyundriveLogo from '@/assets/drives/aliyundrive.png'
+import baiduLogo from '@/assets/drives/baidu.png'
+import googleDriveLogo from '@/assets/drives/google_drive.png'
+import guangyaLogo from '@/assets/drives/guangya.png'
+import mobileLogo from '@/assets/drives/mobile.png'
+import onedriveLogo from '@/assets/drives/onedrive.png'
+import pikpakLogo from '@/assets/drives/pikpak.png'
+import quarkLogo from '@/assets/drives/quark.png'
+import tianyiLogo from '@/assets/drives/tianyi.png'
+import ucLogo from '@/assets/drives/uc.png'
 import zpanLogo from '@/assets/zpan-logo.svg'
 import { cn } from '@/lib/utils'
+
+const BRAND_LOGOS = {
+  gdrive: googleDriveLogo,
+  onedrive: onedriveLogo,
+  aliyundrive: aliyundriveLogo,
+  quark: quarkLogo,
+  uc: ucLogo,
+  '115': drive115Logo,
+  baidu: baiduLogo,
+  '123pan': pan123Logo,
+  tianyi: tianyiLogo,
+  mobile: mobileLogo,
+  pikpak: pikpakLogo,
+  guangya: guangyaLogo,
+} as const
+
+type BrandLogoName = keyof typeof BRAND_LOGOS
+
+function isBrandLogo(name: AdminGlyphName): name is BrandLogoName {
+  return name in BRAND_LOGOS
+}
 
 const GLYPHS = {
   db: (
@@ -9,13 +42,6 @@ const GLYPHS = {
       <path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5M3 12c0 1.7 4 3 9 3s9-1.3 9-3" />
     </>
   ),
-  gdrive: (
-    <>
-      <path d="M8 3h8l6 11-4 7H6l-4-7z" />
-      <path d="M8 3l6 11M16 3 10 14M2 14h20" />
-    </>
-  ),
-  onedrive: <path d="M7 18a5 5 0 0 1-.7-9.95A6 6 0 0 1 17.6 7 4.5 4.5 0 0 1 18 18z" />,
   bucket: (
     <>
       <path d="M4 6h16l-2 14H6z" />
@@ -100,9 +126,19 @@ const GLYPHS = {
   ),
 } as const
 
-export type AdminGlyphName = keyof typeof GLYPHS
+export type AdminGlyphName = keyof typeof GLYPHS | BrandLogoName
 
 export function AdminGlyph({ name, className }: { name: AdminGlyphName; className?: string }) {
+  if (isBrandLogo(name)) {
+    return (
+      <img
+        src={BRAND_LOGOS[name]}
+        alt=""
+        aria-hidden="true"
+        className={cn('size-4 shrink-0 rounded-[5px] object-cover', className)}
+      />
+    )
+  }
   return (
     <svg
       viewBox="0 0 24 24"
@@ -122,15 +158,16 @@ export function AdminGlyph({ name, className }: { name: AdminGlyphName; classNam
 export const STORAGE_GLYPHS: Record<StorageKind, AdminGlyphName> = {
   google_drive: 'gdrive',
   onedrive: 'onedrive',
-  aliyundrive: 'cloud',
-  quark: 'cloud',
-  '115': 'cloud',
-  baidu: 'cloud',
-  '123pan': 'cloud',
-  tianyi: 'cloud',
-  mobile: 'cloud',
-  pikpak: 'cloud',
-  guangya: 'cloud',
+  aliyundrive: 'aliyundrive',
+  quark: 'quark',
+  uc: 'uc',
+  '115': '115',
+  baidu: 'baidu',
+  '123pan': '123pan',
+  tianyi: 'tianyi',
+  mobile: 'mobile',
+  pikpak: 'pikpak',
+  guangya: 'guangya',
   s3: 'bucket',
   zpan: 'zpan',
 }
@@ -138,7 +175,7 @@ export const STORAGE_GLYPHS: Record<StorageKind, AdminGlyphName> = {
 export function GlyphTile({ name }: { name: AdminGlyphName }) {
   return (
     <span className="grid size-11 flex-none place-items-center rounded-xl bg-glass-hover">
-      <AdminGlyph name={name} className="size-[22px]" />
+      <AdminGlyph name={name} className={isBrandLogo(name) ? 'size-7 rounded-[7px]' : 'size-[22px]'} />
     </span>
   )
 }

@@ -138,15 +138,27 @@ const downloadHosts = ['mypikpak.com', 'mypikpak.net', 'pikpakdrive.com', 'pikpa
 function playback(link: string) {
   const url = URL.canParse(link) ? new URL(link) : null
   if (
-    url?.protocol !== 'https:' ||
+    !url ||
+    (url.protocol !== 'https:' && url.protocol !== 'http:') ||
     url.port ||
     url.username ||
     url.password ||
     !downloadHosts.some((domain) => url.hostname.endsWith(`.${domain}`))
   )
     throw new DriveError('invalid')
+  url.protocol = 'https:'
   return { url: url.href, headers: {}, getOnly: true }
 }
+
+const aboutQuota = z.object({
+  quota: z
+    .object({
+      limit: z.coerce.number().nonnegative(),
+      usage: z.coerce.number().nonnegative(),
+    })
+    .optional(),
+  expires_at: z.string().optional(),
+})
 
 const task = z.object({ id: id.optional(), phase: z.string() })
 const restore = z.object({ restore_status: z.string(), restore_task_id: z.string().optional() })
@@ -155,6 +167,13 @@ export const pikpakDrive: DriveFactory = (context) => {
   const api = driveV1(context)
   return {
     rootId,
+    async quota() {
+      const info = await api('about', aboutQuota)
+      if (!info.quota || info.quota.limit <= 0) return null
+      const expiresAt = info.expires_at ? Date.parse(info.expires_at) : Number.NaN
+      const tier = Number.isFinite(expiresAt) && expiresAt > Date.now() ? 'vip' : 'free'
+      return { totalBytes: info.quota.limit, usedBytes: info.quota.usage, account: { tier } }
+    },
     async list(parentId, cursor) {
       const result = await api('files', listing, {
         query: {

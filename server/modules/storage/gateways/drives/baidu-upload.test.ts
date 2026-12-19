@@ -19,6 +19,11 @@ const input = {
 }
 const path = '/Movies/电影.mkv'
 const pre = { errno: 0, return_type: 1, uploadid: 'N-123', block_list: [0] }
+const locate = {
+  error_code: 0,
+  servers: [{ server: 'https://c10.pcs.baidu.com' }],
+  bak_servers: [{ server: 'https://c.pcs.baidu.com' }],
+}
 const done = { errno: 0, path, size: bytes.length, fs_id: '9999000900800800800', isdir: 0 }
 const form = (body: string) => Object.fromEntries(new URLSearchParams(body))
 const stream = (data = bytes) => new Response(data).body!
@@ -106,10 +111,11 @@ describe('Baidu Netdisk uploads', () => {
       await expect(uploader.start(input)).rejects.toMatchObject({ reason })
   })
 
-  it('[spec: cloud-drives/instant] [spec: cloud-drives/uploads] sends one multipart file to the fixed PCS origin on a miss and verifies quoted ETags before create', async () => {
+  it('[spec: cloud-drives/instant] [spec: cloud-drives/uploads] sends one multipart file to the located PCS origin on a miss and verifies quoted ETags before create', async () => {
     const { context, calls } = upstream(
       token,
       { ...pre, upload_url: 'https://bad.test' },
+      locate,
       { md5: digest, request_id: 42 },
       done,
     )
@@ -121,8 +127,20 @@ describe('Baidu Netdisk uploads', () => {
     expect(JSON.stringify(result.state)).not.toContain('private')
     const state = JSON.parse(JSON.stringify(result.state))
     expect(await uploader.sendPart!({ ...state, url: 'https://bad.test' }, 1, stream(), bytes.length)).toBe(digest)
-    const part = calls[1]
-    expect(part.url.origin).toBe('https://d.pcs.baidu.com')
+    const located = calls[1]
+    expect(located.url.origin).toBe('https://d.pcs.baidu.com')
+    expect(located.url.pathname).toBe('/rest/2.0/pcs/file')
+    expect(located.method).toBe('GET')
+    expect(Object.fromEntries(located.url.searchParams)).toEqual({
+      method: 'locateupload',
+      appid: '250528',
+      path,
+      uploadid: 'N-123',
+      upload_version: '2.0',
+    })
+    expect(located.headers.has('cookie')).toBe(false)
+    const part = calls[2]
+    expect(part.url.origin).toBe('https://c10.pcs.baidu.com')
     expect(part.url.pathname).toBe('/rest/2.0/pcs/superfile2')
     expect(Object.fromEntries(part.url.searchParams)).toEqual({
       method: 'upload',
@@ -143,8 +161,8 @@ describe('Baidu Netdisk uploads', () => {
     )
     expect(new TextEncoder().encode(part.body).length).toBe(fixedLength)
     expect(await uploader.complete(state, quoted)).toEqual({ resultEtag: digest, fileId: done.fs_id })
-    expect(calls[2].url.searchParams.get('method')).toBe('create')
-    expect(form(calls[2].body)).toEqual({
+    expect(calls[3].url.searchParams.get('method')).toBe('create')
+    expect(form(calls[3].body)).toEqual({
       path,
       isdir: '0',
       size: String(bytes.length),
@@ -154,10 +172,38 @@ describe('Baidu Netdisk uploads', () => {
     })
   })
 
+  it('[spec: cloud-drives/uploads] falls back to the fixed PCS origin when the upload locator fails or offers no trusted server', async () => {
+    for (const reply of [
+      { error_code: 31023 },
+      { error_code: 0, servers: [{ server: 'https://evil.test' }, { server: 'http://c10.pcs.baidu.com' }] },
+      new Response('unavailable', { status: 500 }),
+    ]) {
+      const { context, calls } = upstream(token, pre, reply, { md5: digest })
+      const uploader = baiduUpload(context)
+      const { state } = await uploader.start(input)
+      expect(await uploader.sendPart!(state, 1, stream(), bytes.length)).toBe(digest)
+      expect(calls[2].url.origin).toBe('https://d.pcs.baidu.com')
+    }
+    const { context, calls } = upstream(
+      token,
+      pre,
+      {
+        error_code: 0,
+        servers: [{ server: 'https://evil.test' }],
+        bak_servers: [{ server: 'https://c.pcs.baidu.com' }],
+      },
+      { md5: digest },
+    )
+    const uploader = baiduUpload(context)
+    const { state } = await uploader.start(input)
+    await uploader.sendPart!(state, 1, stream(), bytes.length)
+    expect(calls[2].url.origin).toBe('https://c.pcs.baidu.com')
+  })
+
   it('[spec: cloud-drives/uploads] [spec: cloud-drives/stream] starts forwarding before the node finishes and preserves non-text bytes', async () => {
     const payload = Uint8Array.of(0, 255, 13, 10, 91, 98, 231, 0, 242, 128)
     const hash = md5(payload)
-    const { context } = upstream(token, pre)
+    const { context } = upstream(token, pre, locate)
     const uploader = baiduUpload(context)
     const { state } = await uploader.start({
       ...input,
@@ -195,7 +241,7 @@ describe('Baidu Netdisk uploads', () => {
     const first = new Uint8Array(partSize)
     const blockMd5 = md5(first)
     const blocks = [blockMd5, blockMd5]
-    const { context, calls } = upstream(token, { ...pre, block_list: [1, 0] }, { md5: blocks[0] })
+    const { context, calls } = upstream(token, { ...pre, block_list: [1, 0] }, locate, { md5: blocks[0] })
     const uploader = baiduUpload(context)
     const result = await uploader.start({
       ...input,
@@ -223,9 +269,9 @@ describe('Baidu Netdisk uploads', () => {
     const empty = new Response(new Uint8Array())
     await expect(uploader.sendPart!(result.state, 3, empty.body!, 0)).rejects.toMatchObject({ reason: 'invalid' })
     expect(empty.bodyUsed).toBe(false)
-    expect(calls).toHaveLength(1)
+    expect(calls).toHaveLength(2)
     await expect(uploader.sendPart!(result.state, 1, stream(first), partSize)).resolves.toBe(blocks[0])
-    expect(calls[1].url.searchParams.get('partseq')).toBe('0')
+    expect(calls[2].url.searchParams.get('partseq')).toBe('0')
   })
 
   it('[spec: cloud-drives/uploads] [spec: cloud-drives/instant] uploads only missing blocks and commits verified MD5s in original order', async () => {
@@ -236,6 +282,7 @@ describe('Baidu Netdisk uploads', () => {
     const { context, calls } = upstream(
       token,
       { ...pre, block_list: [1] },
+      locate,
       { errno: 0, md5: digest },
       { ...done, size: totalBytes },
     )
@@ -250,19 +297,20 @@ describe('Baidu Netdisk uploads', () => {
     await expect(uploader.sendPart!(state, 1, body.body!, partSize)).rejects.toMatchObject({ reason: 'invalid' })
     expect(body.bodyUsed).toBe(false)
     expect(body.body!.locked).toBe(false)
-    expect(calls).toHaveLength(1)
+    expect(calls).toHaveLength(2)
     const supplied = await uploader.sendPart!(state, 2, stream(), bytes.length)
     expect(supplied).toBe(digest)
-    expect(calls[1].url.searchParams.get('partseq')).toBe('1')
+    expect(calls[2].url.searchParams.get('partseq')).toBe('1')
     const parts = [{ partNumber: 2, etag: supplied }, ...uploadedParts!]
     expect(await uploader.complete(state, parts)).toEqual({ resultEtag: full, fileId: done.fs_id })
-    expect(form(calls[2].body).block_list).toBe(JSON.stringify(blocks))
+    expect(form(calls[3].body).block_list).toBe(JSON.stringify(blocks))
   })
 
   it('[spec: cloud-drives/uploads] [spec: cloud-drives/stream] rejects wrong indexes, short, long, corrupt and refused parts without leaking sign-in', async () => {
     const { context, calls } = upstream(
       token,
       pre,
+      locate,
       { md5: md5(bytes.slice(1)) },
       { md5: md5(new Uint8Array(bytes.length + 1)) },
       { md5: '0'.repeat(32) },
@@ -280,7 +328,7 @@ describe('Baidu Netdisk uploads', () => {
     ]) {
       await expect(uploader.sendPart!(state, part, stream(), size)).rejects.toMatchObject({ reason: 'invalid' })
     }
-    expect(calls).toHaveLength(1)
+    expect(calls).toHaveLength(2)
     for (const data of [bytes.slice(1), new Uint8Array(bytes.length + 1)]) {
       await expect(uploader.sendPart!(state, 1, stream(data), bytes.length)).rejects.toMatchObject({
         name: 'DriveError',
@@ -297,7 +345,7 @@ describe('Baidu Netdisk uploads', () => {
   })
 
   it('[spec: cloud-drives/stream] cancels the source on the first oversized chunk without waiting for the end of the part', async () => {
-    const { context } = upstream(token, pre)
+    const { context } = upstream(token, pre, locate)
     const uploader = baiduUpload(context)
     const { state } = await uploader.start(input)
     const cancel = vi.fn()
@@ -319,7 +367,7 @@ describe('Baidu Netdisk uploads', () => {
   })
 
   it('[spec: cloud-drives/stream] cancels an unfinished body when PCS rejects the account before consuming the upload', async () => {
-    const { context } = upstream(token, pre)
+    const { context } = upstream(token, pre, locate)
     const uploader = baiduUpload(context)
     const { state } = await uploader.start(input)
     const cancelled = vi.fn()
@@ -332,7 +380,7 @@ describe('Baidu Netdisk uploads', () => {
   })
 
   it('[spec: cloud-drives/stream] sanitizes a failing input stream and never creates a file from it', async () => {
-    const { context, calls } = upstream(token, pre)
+    const { context, calls } = upstream(token, pre, locate)
     const uploader = baiduUpload(context)
     const { state } = await uploader.start(input)
     const failed = new ReadableStream<Uint8Array>({
@@ -343,13 +391,14 @@ describe('Baidu Netdisk uploads', () => {
     const error = await uploader.sendPart!(state, 1, failed, bytes.length).catch((e) => e)
     expect(error).toMatchObject({ name: 'DriveError', reason: 'unavailable' })
     expect(String(error)).not.toContain(token)
-    expect(calls).toHaveLength(1)
+    expect(calls).toHaveLength(2)
   })
 
   it('[spec: cloud-drives/uploads] rejects incomplete or changed manifests and never finalizes abandoned blocks or deletes a namesake', async () => {
     const { context, calls } = upstream(
       token,
       pre,
+      locate,
       { ...done, size: 7 },
       { ...done, path: '/elsewhere' },
       { errno: -8 },
@@ -369,7 +418,7 @@ describe('Baidu Netdisk uploads', () => {
     const restored = { ...JSON.parse(JSON.stringify(state)), totalBytes: partSize + 1 }
     await expect(uploader.complete(restored, quoted)).rejects.toMatchObject({ reason: 'invalid' })
     expect(uploader.abort).toBeUndefined()
-    expect(calls).toHaveLength(1)
+    expect(calls).toHaveLength(2)
     for (const reason of ['invalid', 'invalid', 'conflict']) {
       await expect(uploader.complete(state, quoted)).rejects.toMatchObject({ reason })
     }

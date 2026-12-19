@@ -17,7 +17,8 @@ import {
 import { NOTIFICATION_EVENTS, type NotificationEvent } from './types/notifications'
 import { HOSTED_FAILURES, HOSTED_REFUSALS, type HostedFailure, type HostedRefusal } from './types/platform'
 import type { WeeklyQuotas } from './types/requests'
-import type { StorageRouting } from './types/storage'
+import type { CookieCloudDriveKind, StorageRouting } from './types/storage'
+import { COOKIE_CLOUD_DRIVE_KINDS } from './types/storage'
 
 export const MAX_STREMIO_LIVE_STREAM_LIMIT = 20
 export const MAX_PAUSE_LIMIT_MINUTES = 24 * 60
@@ -88,6 +89,23 @@ export interface CloudRegistrationKey {
   thumbprint: string
 }
 
+export interface CookieCloudConfig {
+  endpoint: string
+  uuid: string
+  password: string
+}
+
+export interface CookieCloudDriveSession {
+  cookie?: string
+  token?: string
+  updatedAt: number
+}
+
+export interface CookieCloudSessions {
+  syncedAt: number
+  drives: Partial<Record<CookieCloudDriveKind, CookieCloudDriveSession>>
+}
+
 export interface SiteSettingValues {
   instance_secret: string
   site_origin: string
@@ -96,6 +114,8 @@ export interface SiteSettingValues {
   stremio_live_stream_limit: number
   downloader_order: string[]
   storage_routing: StorageRouting
+  cookie_cloud_config: CookieCloudConfig
+  cookie_cloud_sessions: CookieCloudSessions
   pause_limit_minutes: number
   metadata_busy_until: number
   item_sweep_after: { itemId: string; createdAt: number }
@@ -115,6 +135,8 @@ export const SECRET_SITE_SETTING_KEYS = [
   'trakt_app',
   'subtitle_translation_key',
   'cloud_registration_key',
+  'cookie_cloud_config',
+  'cookie_cloud_sessions',
 ] as const satisfies readonly SiteSettingKey[]
 
 const stringRecord = <T extends z.ZodType>(value: T) => z.record(z.string(), value)
@@ -135,6 +157,24 @@ export const siteSettingSchemas: { [K in SiteSettingKey]: z.ZodType<SiteSettingV
       audiobook: z.string().min(1).optional(),
     })
     .strip(),
+  cookie_cloud_config: z.object({
+    endpoint: z.string().url(),
+    uuid: z.string().min(1),
+    password: z.string().min(1),
+  }),
+  cookie_cloud_sessions: z.object({
+    syncedAt: z.number().int().nonnegative(),
+    drives: z
+      .partialRecord(
+        z.enum(COOKIE_CLOUD_DRIVE_KINDS),
+        z.object({
+          cookie: z.string().min(1).optional(),
+          token: z.string().min(1).optional(),
+          updatedAt: z.number().int().nonnegative(),
+        }),
+      )
+      .transform((record) => record as Partial<Record<CookieCloudDriveKind, CookieCloudDriveSession>>),
+  }),
   pause_limit_minutes: z.number().int().min(1).max(MAX_PAUSE_LIMIT_MINUTES),
   metadata_busy_until: z.number().int(),
   item_sweep_after: z.object({ itemId: z.string().min(1), createdAt: z.number().int() }),

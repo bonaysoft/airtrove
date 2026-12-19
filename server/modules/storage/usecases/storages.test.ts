@@ -3,13 +3,15 @@ import { decryptConnectorPayload, encryptConnectorPayload } from '@server/module
 import { createMemoryLeases } from '@server/modules/platform/testing'
 import type { Deps } from '@server/modules/views/usecases/deps'
 import { proSiteSettings } from '@server/test-support/site-settings'
+import { DRIVE_REAUTHORIZATION_MESSAGE } from '@shared/types/storage'
 import { describe, expect, it, vi } from 'vitest'
-import type { AliyunDriveOAuth, StorageRecord, ZpanOAuth } from '../ports'
+import type { AliyunDriveOAuth, CookieCloudClient, StorageRecord, ZpanOAuth } from '../ports'
 import {
   AliyunDriveAuthorizationError,
   completeAliyunDriveAuthorization,
   startAliyunDriveAuthorization,
 } from './aliyundrive-authorization'
+import { resetCookieCloudRefreshCooldownForTest, syncCookieCloud } from './cookie-cloud'
 import {
   beginDriveSignIn,
   checkDriveSignIn,
@@ -1227,3 +1229,76 @@ async function createTest115(deps: Deps) {
   })
   return createStorage(deps, SECRET, { kind: '115', name: 'Library', credentials: { authorization } })
 }
+
+it('connects CookieCloud primary drives and auto-refreshes once when a health check sees an expired session', async () => {
+  resetCookieCloudRefreshCooldownForTest()
+  const { deps, probe } = createInMemoryDeps()
+  let cookieValue = '__pus=first'
+  let allowSession = true
+  const cookieCloud: CookieCloudClient = {
+    fetchSessions: vi.fn(async (_config, now = Date.now()) => ({
+      syncedAt: now,
+      drives: allowSession ? { uc: { cookie: cookieValue, updatedAt: now } } : {},
+    })),
+  }
+  const adapter: Deps = {
+    ...deps,
+    cookieCloud,
+    storageGateways: { ...deps.storageGateways, uc: deps.storageGateways!.s3! },
+  }
+  const draft = { name: 'UC Drive', kind: 'uc' as const, credentials: { cookieCloud: true } }
+
+  await expect(testStorageConnection(adapter, SECRET, draft)).rejects.toBeInstanceOf(StorageValidationError)
+  await expect(createStorage(adapter, SECRET, draft)).rejects.toBeInstanceOf(StorageValidationError)
+
+  await syncCookieCloud(adapter, { endpoint: 'https://cc.test', uuid: 'u1', password: 'p1' })
+
+  await testStorageConnection(adapter, SECRET, draft)
+  expect(probe).toHaveBeenCalledWith(
+    expect.objectContaining({
+      credentials: { driveSession: '__pus=first', shareSession: '__pus=first', authMode: 'web' },
+    }),
+  )
+
+  const created = await createStorage(adapter, SECRET, draft)
+  expect(created.cookieCloud).toBe(true)
+  await expect(createStorage(adapter, SECRET, { ...draft, name: 'Duplicate UC' })).rejects.toBeInstanceOf(
+    ResourceConflictError,
+  )
+  const resolved = await resolveStorageConfig(adapter, SECRET, created.id)
+  expect(resolved.config.credentials).toEqual({
+    driveSession: '__pus=first',
+    shareSession: '__pus=first',
+    authMode: 'web',
+  })
+
+  const updated = await updateStorage(adapter, SECRET, created.id, created.updatedAt, {
+    credentials: { cookieCloud: true },
+  })
+  expect(updated?.credentialsConfigured).toBe(true)
+  expect(updated?.cookieCloud).toBe(true)
+
+  cookieValue = '__pus=refreshed'
+  probe.mockRejectedValueOnce(new Error(DRIVE_REAUTHORIZATION_MESSAGE))
+  const health = await checkStorageHealth(adapter, SECRET, created.id)
+  expect(health?.status).toBe('online')
+  expect(probe).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      credentials: { driveSession: '__pus=refreshed', shareSession: '__pus=refreshed', authMode: 'web' },
+    }),
+  )
+
+  allowSession = false
+  resetCookieCloudRefreshCooldownForTest()
+  await adapter.siteSettings.set('cookie_cloud_sessions', { syncedAt: Date.now(), drives: {} }, Date.now())
+  await expect(
+    updateStorage(adapter, SECRET, created.id, updated!.updatedAt, { credentials: { cookieCloud: true } }),
+  ).rejects.toBeInstanceOf(StorageValidationError)
+  await expect(resolveStorageConfig(adapter, SECRET, created.id)).rejects.toBeInstanceOf(ResourceConflictError)
+
+  await deleteStorage(adapter, created.id)
+  allowSession = true
+  resetCookieCloudRefreshCooldownForTest()
+  const recreated = await createStorage(adapter, SECRET, draft)
+  expect(recreated.cookieCloud).toBe(true)
+})

@@ -6,7 +6,7 @@ import { checkDriveSignIn, listStorageFolders, startDriveSignIn } from '@/lib/ap
 import { DriveFields } from './drive-fields'
 import { FolderBrowser } from './folder-browser'
 import { ProviderGuideCard } from './provider-guide-card'
-import { emptyDriveFields, STORAGE_PRESETS } from './storage-presets'
+import { type DriveFieldsState, emptyDriveFields, STORAGE_PRESETS } from './storage-presets'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -103,6 +103,40 @@ it('stops checking the previous Baidu application and offers a retry on expiry',
   expect(document.body.textContent).not.toContain('private error')
 })
 
+it('connects Baidu Netdisk through OpenList online API without requiring developer app secrets', async () => {
+  vi.mocked(checkDriveSignIn).mockResolvedValue({ status: 'authorized', authorization: 'sealed-baidu' })
+  function BaiduOpenList() {
+    const [value, setValue] = useState<DriveFieldsState>({
+      ...emptyDriveFields,
+      baiduMode: 'openlist',
+      baiduRelay: 'https://api.oplist.org',
+      baiduAccessToken: '',
+      baiduRefreshToken: '',
+    })
+    return <DriveFields kind="baidu" value={value} onChange={(patch) => setValue((prev) => ({ ...prev, ...patch }))} />
+  }
+  render(<BaiduOpenList />)
+  expect(screen.queryByLabelText('API Key')).toBeNull()
+  expect(screen.queryByLabelText('Secret Key')).toBeNull()
+  const submit = screen.getByRole('button', { name: 'Verify and authorize' })
+  expect(submit).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Refresh Token'), { target: { value: '  baidu-rt  ' } })
+  expect(submit).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Access Token'), { target: { value: '  baidu-at  ' } })
+  expect(submit).toBeEnabled()
+  await act(async () => {
+    fireEvent.click(submit)
+  })
+  expect(checkDriveSignIn).toHaveBeenCalledWith({
+    kind: 'baidu',
+    source: 'openlist',
+    relay: 'https://api.oplist.org',
+    accessToken: 'baidu-at',
+    refreshToken: 'baidu-rt',
+  })
+  expect(screen.getByText('Drive authorized')).toBeVisible()
+})
+
 it('separates folder results when an account changes and keeps its session out of the query key', async () => {
   const client = new QueryClient()
   const select = vi.fn()
@@ -191,29 +225,22 @@ it('opens the official Mobile consent page and redeems only after the owner retu
   expect(screen.queryByRole('link', { name: /Authorize on/ })).toBeNull()
 })
 
-it('opens Quark approval and polls without asking for account tokens', async () => {
-  vi.useFakeTimers()
-  const verificationUrl = 'https://pan.quark.cn/authorize'
-  vi.mocked(startDriveSignIn).mockResolvedValue({
-    scan: 'sealed',
-    verificationUrl,
-    expiresAt: Date.now() + 60000,
-    interval: 3,
-  })
-  vi.mocked(checkDriveSignIn).mockResolvedValue({ status: 'authorized', authorization: 'approved' })
-  render(<Pair kind="quark" />)
-  for (const label of ['Client ID', 'Sign Key'])
-    fireEvent.change(screen.getByLabelText(label), { target: { value: label } })
-  expect(screen.getByLabelText('Sign Key')).toHaveAttribute('type', 'password')
-  await signIn()
-  expect(startDriveSignIn).toHaveBeenCalledWith({
-    kind: 'quark',
-    clientId: 'Client ID',
-    clientSecret: 'Sign Key',
-  })
-  expect(screen.getByRole('link', { name: /Enter this code|Authorize on/ })).toHaveAttribute('href', verificationUrl)
-  await advance(3000)
-  expect(screen.getByText('Drive authorized')).toBeVisible()
+it('connects Quark directly via CookieCloud without asking for developer app keys', () => {
+  const onOpenCookieCloud = vi.fn()
+  render(
+    <DriveFields
+      kind="quark"
+      value={emptyDriveFields}
+      cookieCloud={{ configured: true, endpoint: 'https://cc.test', uuid: 'u1', syncedAt: 1, drives: ['quark'] }}
+      onOpenCookieCloud={onOpenCookieCloud}
+      onChange={() => {}}
+    />,
+  )
+  expect(screen.getByText('CookieCloud session ready for this drive')).toBeVisible()
+  expect(screen.queryByLabelText('Client ID')).toBeNull()
+  expect(screen.queryByLabelText('Sign Key')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Configure' }))
+  expect(onOpenCookieCloud).toHaveBeenCalledOnce()
 })
 
 it.each(STORAGE_PRESETS.filter((p) => p.group === 'drive'))('guides $id users to the provider before authorization', ({
@@ -239,45 +266,4 @@ it.each(STORAGE_PRESETS.filter((p) => p.group === 'drive'))('guides $id users to
   expect(container.querySelector('code')?.textContent).toBe(
     id in path ? window.location.origin + path[id as keyof typeof path] : undefined,
   )
-})
-
-it('keeps Quark registration limits visible when reconnecting', () => {
-  render(<DriveFields kind="quark" value={emptyDriveFields} onChange={() => {}} editing />)
-  expect(screen.getByText(/Public app registration remains unconfirmed/)).toBeVisible()
-  expect(screen.getByRole('link', { name: 'Quark authorization overview' })).toHaveAttribute(
-    'href',
-    'https://github.com/quark-clouddrive/quarkclouddrive_offical',
-  )
-})
-
-it('verifies both OpenList tokens with the signing app and clears them after approval', async () => {
-  vi.mocked(checkDriveSignIn).mockResolvedValue({ status: 'authorized', authorization: 'sealed' })
-  render(<Pair kind="quark" />)
-  expect(screen.getByRole('link', { name: 'OpenList authorization' })).toHaveAttribute(
-    'href',
-    'https://api.oplist.org/',
-  )
-  fireEvent.click(screen.getByLabelText('Import from OpenList'))
-  const submit = screen.getByRole('button', { name: 'Verify and import' })
-  for (const label of ['App ID', 'Sign Key', 'Access Token', 'Refresh Token']) {
-    expect(submit).toBeDisabled()
-    const field = screen.getByLabelText(label)
-    if (label !== 'App ID') expect(field).toHaveAttribute('type', 'password')
-    fireEvent.change(field, { target: { value: label } })
-  }
-  await act(async () => {
-    fireEvent.click(submit)
-  })
-  expect(checkDriveSignIn).toHaveBeenCalledWith({
-    kind: 'quark',
-    source: 'openlist',
-    clientId: 'App ID',
-    clientSecret: 'Sign Key',
-    accessToken: 'Access Token',
-    refreshToken: 'Refresh Token',
-  })
-  expect(screen.getByText('Drive authorized')).toBeVisible()
-  fireEvent.change(screen.getByLabelText('App ID'), { target: { value: 'changed' } })
-  expect(screen.getByLabelText('Refresh Token')).toHaveValue('')
-  expect(screen.getByLabelText('Access Token')).toHaveValue('')
 })

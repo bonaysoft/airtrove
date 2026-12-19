@@ -2,6 +2,7 @@ import type { StorageScan, StorageScanFileMatch } from '@shared/types/library'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import {
+  getCookieCloud,
   getStorageRouting,
   getStorageUsage,
   listScanFileCandidates,
@@ -29,6 +30,13 @@ export function useStorageRouting() {
   return useQuery({
     queryKey: queryKeys.storageRouting,
     queryFn: getStorageRouting,
+  })
+}
+
+export function useCookieCloud() {
+  return useQuery({
+    queryKey: queryKeys.cookieCloud,
+    queryFn: getCookieCloud,
   })
 }
 

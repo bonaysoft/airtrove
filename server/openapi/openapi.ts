@@ -69,7 +69,7 @@ import {
   REQUEST_STATUSES,
 } from '@shared/types/requests'
 import { LIBRARY_MARK_ORDERS, PLAYLIST_KINDS, PLAYLIST_MEDIA, PLAYLIST_ORDERS } from '@shared/types/shelf'
-import { DEVICE_DRIVES, FOLDER_STORAGE_KINDS, STORAGE_KINDS } from '@shared/types/storage'
+import { COOKIE_CLOUD_DRIVE_KINDS, DEVICE_DRIVES, FOLDER_STORAGE_KINDS, STORAGE_KINDS } from '@shared/types/storage'
 import {
   AUTHOR_FOLLOW_FORMATS,
   IMPORT_LIST_FREQUENCIES,
@@ -408,6 +408,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/storages/aliyundrive/scan-checks': aliyunDriveScanCheckPath(),
       '/storages/folder-listings': storageFolderListingPath(),
       '/storages/test': storageTestPath(),
+      '/storages/cookie-cloud': storageCookieCloudPath(),
       '/storages/routing': storageRoutingPath(),
       '/downloaders/{downloaderId}/join-codes': downloaderJoinCodesPath(),
       '/downloaders/{downloaderId}/join-codes/{codeId}': downloaderJoinCodePath(),
@@ -5031,6 +5032,18 @@ function schemas() {
             refreshToken: { type: 'string', minLength: 1, maxLength: 1024, writeOnly: true },
           },
         },
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['kind', 'source', 'relay', 'accessToken', 'refreshToken'],
+          properties: {
+            kind: { type: 'string', const: 'baidu' },
+            source: { type: 'string', const: 'openlist' },
+            relay: { type: 'string', format: 'uri', minLength: 1, maxLength: 512 },
+            accessToken: { type: 'string', minLength: 1, maxLength: 4096, writeOnly: true },
+            refreshToken: { type: 'string', minLength: 1, maxLength: 4096, writeOnly: true },
+          },
+        },
       ],
     },
     DriveAuthorizationCheck: {
@@ -5062,6 +5075,11 @@ function schemas() {
           description:
             'Sealed approval received from ZPan, Aliyun Drive, 115, Guangya or Baidu. Send a new approval to replace the stored authorization.',
         },
+        cookieCloud: {
+          type: 'boolean',
+          description:
+            'Use the whitelisted drive session synced from CookieCloud for Quark, UC, Tianyi, 123 Pan or China Mobile Cloud Drive.',
+        },
         clientId: { type: 'string', minLength: 1, maxLength: 512 },
         clientSecret: { type: 'string', maxLength: 512 },
         refreshToken: { type: 'string', minLength: 1, maxLength: 4096 },
@@ -5090,6 +5108,7 @@ function schemas() {
         isDefault: { type: 'boolean' },
         isEnabled: { type: 'boolean' },
         credentialsConfigured: { type: 'boolean' },
+        cookieCloud: { type: 'boolean' },
         healthStatus: { type: 'string', enum: ['unknown', 'online', 'offline'] },
         healthMessage: nullableString,
         healthCheckedAt: { type: ['integer', 'null'] },
@@ -6232,6 +6251,14 @@ function schemas() {
                 description: 'The drive quota; null for a storage that reports none (S3) or could not be reached.',
               },
               usedBytes: { type: ['integer', 'null'] },
+              account: {
+                type: ['object', 'null'],
+                additionalProperties: false,
+                properties: {
+                  name: nullableString,
+                  tier: nullableString,
+                },
+              },
               byKind: {
                 type: 'object',
                 additionalProperties: false,
@@ -6469,6 +6496,27 @@ function schemas() {
         audiobook: { type: ['string', 'null'], format: 'uuid' },
       },
     },
+    CookieCloudInput: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        endpoint: { type: 'string', minLength: 1, maxLength: 512 },
+        uuid: { type: 'string', minLength: 1, maxLength: 128 },
+        password: { type: 'string', minLength: 1, maxLength: 512, writeOnly: true },
+      },
+    },
+    CookieCloudSummary: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['configured', 'endpoint', 'uuid', 'syncedAt', 'drives'],
+      properties: {
+        configured: { type: 'boolean' },
+        endpoint: { type: ['string', 'null'] },
+        uuid: { type: ['string', 'null'] },
+        syncedAt: { type: ['integer', 'null'] },
+        drives: { type: 'array', items: { type: 'string', enum: [...COOKIE_CLOUD_DRIVE_KINDS] } },
+      },
+    },
     StorageRoutingDocument: {
       type: 'object',
       additionalProperties: false,
@@ -6532,6 +6580,10 @@ function schemas() {
               minLength: 1,
               maxLength: 8192,
               description: 'A new sealed approval replaces the stored tokens.',
+            },
+            cookieCloud: {
+              type: 'boolean',
+              description: 'Switch this drive to use the whitelisted session synced from CookieCloud.',
             },
             clientId: { type: 'string', minLength: 1, maxLength: 512 },
             clientSecret: { type: 'string', maxLength: 512 },
@@ -8740,6 +8792,48 @@ function instanceSettingsPath() {
         '415': problemResponse('unsupported-media-type: PATCH requires application/merge-patch+json'),
         '422': problemResponse('invalid-instance-setting: a value is not valid'),
       },
+    },
+  }
+}
+
+function storageCookieCloudPath() {
+  return {
+    get: {
+      operationId: 'getCookieCloud',
+      summary: 'Read CookieCloud sync status and detected supported drives',
+      tags: ['configuration'],
+      security: sessionSecurity,
+      'x-local-role': 'admin',
+      parameters,
+      responses: { '200': success('#/components/schemas/CookieCloudSummary'), ...errors },
+    },
+    put: {
+      operationId: 'replaceCookieCloud',
+      summary: 'Save CookieCloud credentials and sync whitelisted drive sessions',
+      tags: ['configuration'],
+      security: sessionSecurity,
+      'x-local-role': 'admin',
+      parameters,
+      requestBody: {
+        required: true,
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/CookieCloudInput' } } },
+      },
+      responses: {
+        '200': success('#/components/schemas/CookieCloudSummary'),
+        ...errors,
+        '404': problemResponse('cookie-cloud-not-found: no data exists for that UUID'),
+        '422': problemResponse('cookie-cloud-invalid: configuration or decryption failed'),
+        '502': problemResponse('cookie-cloud-unavailable: the CookieCloud server could not be reached'),
+      },
+    },
+    delete: {
+      operationId: 'deleteCookieCloud',
+      summary: 'Remove CookieCloud configuration and all synced drive sessions',
+      tags: ['configuration'],
+      security: sessionSecurity,
+      'x-local-role': 'admin',
+      parameters,
+      responses: { '204': { description: 'CookieCloud configuration removed.', headers: headers() }, ...errors },
     },
   }
 }

@@ -1,5 +1,6 @@
 import type { FailureStreaks } from '@server/kernel/health'
 import type { Leases, SiteSettings } from '@server/modules/platform'
+import type { CookieCloudConfig, CookieCloudSessions } from '@shared/settings'
 import type { HealthStatus } from '@shared/types/common'
 import type {
   DeviceDriveKind,
@@ -14,6 +15,7 @@ export interface StorageOptions {
   forcePathStyle: boolean
   directories?: StorageDirectories
   folderPath?: string
+  cookieCloud?: boolean
 }
 
 export interface StorageConfig {
@@ -22,7 +24,11 @@ export interface StorageConfig {
   bucket: string
   region: string
   prefix: string | null
-  credentials: StorageCredentialsInput & { driveSession?: string }
+  credentials: StorageCredentialsInput & {
+    driveSession?: string
+    shareSession?: string
+    authMode?: 'open' | 'web'
+  }
   options: StorageOptions
   session?: StorageSession
   uploadState?: {
@@ -375,7 +381,11 @@ export interface StorageGateway {
   readChanges?(config: StorageConfig, root: string, checkpoint: string): Promise<StorageChanges | null>
   listFolders?(config: StorageConfig, input: { parent: string }): Promise<StorageFolder[]>
   locateUpload(config: StorageConfig, objectKey: string): Promise<string | null>
-  readQuota?(config: StorageConfig): Promise<{ totalBytes: number; usedBytes: number } | null>
+  readQuota?(config: StorageConfig): Promise<{
+    totalBytes: number
+    usedBytes: number
+    account?: { name?: string | null; tier?: string | null } | null
+  } | null>
 }
 
 export interface StorageFolder {
@@ -457,10 +467,28 @@ export interface DriveDeviceAuth {
   refresh(client: DriveDeviceClient, refreshToken: string): Promise<StorageOAuthTokens>
 }
 
+export type CookieCloudErrorReason = 'config' | 'unavailable' | 'not_found' | 'decryption' | 'invalid'
+
+export class CookieCloudError extends Error {
+  constructor(
+    readonly reason: CookieCloudErrorReason,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options)
+    this.name = 'CookieCloudError'
+  }
+}
+
+export interface CookieCloudClient {
+  fetchSessions(config: CookieCloudConfig, now?: number): Promise<CookieCloudSessions>
+}
+
 export interface StorageDeps {
   storagesRepo?: StoragesRepo
   storageGateways?: Partial<Record<StorageKind, StorageGateway>>
   storedFileAccessCache?: StoredFileAccessCache
+  cookieCloud?: CookieCloudClient
   zpanOAuth?: ZpanOAuth
   googleDriveOAuth?: GoogleDriveOAuth
   oneDriveOAuth?: OneDriveOAuth
@@ -475,4 +503,5 @@ export interface Storage {
   storageGateways: Partial<Record<StorageKind, StorageGateway>>
   storedFileProxy: StoredFileProxy
   storedFileAccessCache: StoredFileAccessCache
+  cookieCloud: CookieCloudClient
 }

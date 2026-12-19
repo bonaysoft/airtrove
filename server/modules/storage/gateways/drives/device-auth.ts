@@ -99,6 +99,102 @@ export function drive115Auth(request: typeof fetch = (input, init) => globalThis
       ),
   }
 }
+const BAIDU_RELAY_DEFAULT_EXPIRES_SECONDS = 25 * 24 * 3600
+const baiduRelayEnvelope = z.object({
+  source: z.literal('openlist'),
+  accessToken: text,
+  refreshToken: text,
+  expiresAt: z.number().int().positive(),
+})
+
+function parseBaiduRelayEnvelope(raw: string) {
+  if (!raw.trim().startsWith('{')) return null
+  try {
+    const parsed = baiduRelayEnvelope.safeParse(JSON.parse(raw))
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
+}
+
+function normalizeBaiduRelay(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/u, '')
+  const url = URL.parse(trimmed)
+  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) {
+    throw new DriveError('authorization')
+  }
+  const basePath = url.pathname.replace(/\/+$/u, '')
+  const path = basePath.endsWith('/baiduyun/renewapi') ? basePath : `${basePath}/baiduyun/renewapi`
+  return `${url.origin}${path}`
+}
+
+async function verifyBaiduRelayAccessToken(
+  request: typeof fetch,
+  relay: string,
+  rawAccessToken: string,
+  rawRefreshToken: string,
+) {
+  normalizeBaiduRelay(relay)
+  const accessToken = rawAccessToken.trim()
+  const refreshToken = rawRefreshToken.trim()
+  if (!accessToken || !refreshToken) throw new DriveError('authorization')
+  const quotaUrl = new URL('https://pan.baidu.com/api/quota')
+  quotaUrl.search = new URLSearchParams({ access_token: accessToken, checkfree: '1', checkexpire: '1' }).toString()
+  const result = await send(request, quotaUrl.href)
+  parse(z.object({ errno: z.literal(0) }), result)
+  const expiresAt = Date.now() + BAIDU_RELAY_DEFAULT_EXPIRES_SECONDS * 1000
+  return {
+    accessToken,
+    refreshToken: JSON.stringify({
+      source: 'openlist' as const,
+      accessToken,
+      refreshToken,
+      expiresAt,
+    }),
+    expiresAt,
+  }
+}
+
+async function refreshBaiduRelay(request: typeof fetch, relay: string, rawRefreshToken: string) {
+  const cached = parseBaiduRelayEnvelope(rawRefreshToken)
+  if (cached && cached.expiresAt > Date.now() + 60_000) {
+    return {
+      accessToken: cached.accessToken,
+      refreshToken: rawRefreshToken,
+      expiresAt: cached.expiresAt,
+    }
+  }
+  const token = (cached ? cached.refreshToken : rawRefreshToken).trim()
+  if (!token) throw new DriveError('authorization')
+  const endpoint = new URL(normalizeBaiduRelay(relay))
+  endpoint.search = new URLSearchParams({
+    driver_txt: 'baiduyun_go',
+    refresh_ui: token,
+    server_use: 'true',
+  }).toString()
+  const result = await send(request, endpoint.href)
+  const parsed = parse(
+    z.object({
+      access_token: text,
+      refresh_token: text.optional(),
+      expires_in: seconds.optional(),
+    }),
+    result,
+  )
+  const nextRefresh = parsed.refresh_token ?? token
+  const expiresAt = Date.now() + (parsed.expires_in ?? BAIDU_RELAY_DEFAULT_EXPIRES_SECONDS) * 1000
+  return {
+    accessToken: parsed.access_token,
+    refreshToken: JSON.stringify({
+      source: 'openlist' as const,
+      accessToken: parsed.access_token,
+      refreshToken: nextRefresh,
+      expiresAt,
+    }),
+    expiresAt,
+  }
+}
+
 export function baiduAuth(request: typeof fetch = (input, init) => globalThis.fetch(input, init)): DriveDeviceAuth {
   return {
     start: (client) =>
@@ -139,16 +235,21 @@ export function baiduAuth(request: typeof fetch = (input, init) => globalThis.fe
           return 'waiting' as const
         return grant(result)
       }),
+    importTokens: (client, accessToken, refreshToken) =>
+      driveCall(() => verifyBaiduRelayAccessToken(request, client.clientId, accessToken, refreshToken)),
     refresh: (client, refreshToken) =>
-      driveCall(async () =>
-        grant(
+      driveCall(async () => {
+        if (!client.clientSecret && /^https?:\/\//iu.test(client.clientId)) {
+          return refreshBaiduRelay(request, client.clientId, refreshToken)
+        }
+        return grant(
           await send(request, `${baidu}/token`, {
             ...app(client),
             grant_type: 'refresh_token',
             refresh_token: refreshToken,
           }),
           refreshToken,
-        ),
-      ),
+        )
+      }),
   }
 }

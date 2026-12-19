@@ -403,4 +403,32 @@ describe('115', () => {
     }
     expect(calls.every((c) => !c.url.hostname.endsWith('bad.test'))).toBe(true)
   })
+
+  it('[spec: cloud-drives/providers] uses the CookieCloud share session to list and receive selected 115 share files', async () => {
+    const { context, calls } = upstream(
+      openCredential,
+      ok({
+        count: 2,
+        list: [
+          { cid: '90', n: 'Extras', fc: 0 },
+          { fid: '91', n: 'Film.mkv', s: 41, sha: 'a'.repeat(40), fc: 1 },
+        ],
+      }),
+      ok({}),
+    )
+    const drive = drive115({ ...context, shareCredential: 'UID=1; CID=2; SEID=3' })
+    const share = await drive.openShare({ code: 'sw123', passcode: 'ab12' })
+    const page = await share.list('0', null)
+    expect(page.items).toHaveLength(2)
+    await share.save('0', [page.items[1]], '77')
+    expect(calls[0].url.href).toContain('https://webapi.115.com/share/snap')
+    expect(calls[0].headers.get('cookie')).toBe('UID=1; CID=2; SEID=3')
+    expect(calls[1].url.href).toBe('https://webapi.115.com/share/receive')
+    expect(calls[1].body).toContain('file_id=91')
+    expect(calls[1].body).toContain('cid=77')
+    await expect(drive115(context).openShare({ code: 'sw123', passcode: 'ab12' })).rejects.toMatchObject({
+      reason: 'authorization',
+    })
+    await expect(drive.openShare({ code: 'sw123' })).rejects.toMatchObject({ reason: 'share' })
+  })
 })

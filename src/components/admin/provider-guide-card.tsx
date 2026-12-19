@@ -50,8 +50,17 @@ const guideConfig: Partial<
   quark: {
     titleKey: 'storageWizardQuarkGuideTitle',
     consoleLabelKey: 'storageWizardQuarkConsoleLink',
-    secondaryLabelKey: 'storageQuarkRelayLink',
-    steps: ['storageWizardQuarkGuideStep1', 'storageWizardQuarkGuideStep2', 'storageWizardQuarkGuideStep3'],
+    steps: ['storageWizardCookieCloudStep1', 'storageWizardCookieCloudStep2', 'storageWizardCookieCloudStep3'],
+  },
+  uc: {
+    titleKey: 'storageWizardUcGuideTitle',
+    consoleLabelKey: 'storageWizardUcConsoleLink',
+    steps: ['storageWizardCookieCloudStep1', 'storageWizardCookieCloudStep2', 'storageWizardCookieCloudStep3'],
+  },
+  tianyi: {
+    titleKey: 'storageWizardTianyiGuideTitle',
+    consoleLabelKey: 'storageWizardTianyiConsoleLink',
+    steps: ['storageWizardCookieCloudStep1', 'storageWizardCookieCloudStep2', 'storageWizardCookieCloudStep3'],
   },
   zpan: {
     titleKey: 'storageWizardZpanGuideTitle',

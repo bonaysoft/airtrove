@@ -51,7 +51,13 @@ describe('storageUsage', () => {
         getEnabled: async (id: string) => storages.find((entry) => entry.id === id) ?? null,
       },
       storageGateways: {
-        google_drive: { readQuota: vi.fn(async () => ({ totalBytes: 5_000, usedBytes: 2_100 })) },
+        google_drive: {
+          readQuota: vi.fn(async () => ({
+            totalBytes: 5_000,
+            usedBytes: 2_100,
+            account: { name: 'owner@example.test', tier: 'vip' },
+          })),
+        },
         s3: {},
         onedrive: { readQuota: vi.fn(async () => Promise.reject(new Error('401'))) },
       },
@@ -70,6 +76,7 @@ describe('storageUsage', () => {
           storageId: 'drive',
           totalBytes: 5_000,
           usedBytes: 2_100,
+          account: { name: 'owner@example.test', tier: 'vip' },
           byKind: { movie: 1_300, series: 600, music: 200, book: 40, unidentified: 20 },
         },
         {

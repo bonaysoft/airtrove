@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test'
-import { createHash } from 'node:crypto'
+import { Buffer } from 'node:buffer'
+import { createCipheriv, createHash } from 'node:crypto'
 import { encryptConnectorPayload } from '@server/modules/platform'
 import type { DownloadUploadSession } from '@shared/types/acquisition'
 import { DRIVE_ORIGINS, SESSION_DRIVE_KINDS } from '@shared/types/storage'
@@ -12,6 +13,7 @@ const secret = 'private-access-token'
 const bytes = 'hello world!'
 const digest = (value: string) => createHash('md5').update(value).digest('hex')
 const sha1 = (value: string) => createHash('sha1').update(value).digest('hex')
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const md5 = digest(bytes)
 const blockSize = 4194304
 const destination = 'Media/Movies/Fight Club (1999) [tmdbid-550]/Fight Club (1999).mkv'
@@ -319,12 +321,20 @@ function baidu(instant = false, substitute = false) {
         headers: { 'Content-Range': 'bytes 0-4/12', 'Set-Cookie': secret },
       })
     }
+    if (method === 'locateupload') {
+      expect(url.hostname).toBe('d.pcs.baidu.com')
+      expect(url.pathname).toBe('/rest/2.0/pcs/file')
+      expect(request.method).toBe('GET')
+      expect(url.searchParams.has('access_token')).toBe(false)
+      expect(request.redirect).toBe('manual')
+      return Response.json({ error_code: 0, servers: [{ server: 'https://upload.pcs.baidu.com' }] })
+    }
     expect(url.searchParams.get('access_token')).toBe(secret)
     expect(request.redirect).toBe('manual')
     if (url.hostname === 'd.pcs.baidu.com' && request.method === 'HEAD')
       return new Response(null, { status: 302, headers: { Location: 'https://media.baidupcs.com/file' } })
     if (method === 'upload') {
-      expect(url.origin + url.pathname).toBe('https://d.pcs.baidu.com/rest/2.0/pcs/superfile2')
+      expect(url.origin + url.pathname).toBe('https://upload.pcs.baidu.com/rest/2.0/pcs/superfile2')
       expect(url.searchParams.get('uploadid')).toBe('session')
       const file = (await request.formData()).get('file') as File
       const content = await file.text()
@@ -698,7 +708,7 @@ it('[spec: cloud-drives/accounts] exchanges a Mobile application grant without d
 
 it('[spec: cloud-drives/node] archives a Mobile file using a task-bound POST with no account headers', async () => {
   const { challenge, manifest, auth, root, cookie, storageId } = await assigned('mobile')
-  expect(challenge.algorithms).toEqual(['md5'])
+  expect(challenge.algorithms).toEqual(['md5', 'sha256'])
   const { folders, name } = tree()
   let visible = false
   const target = 'https://upload.yun.139.com/storageWeb/servlet/pcUploadFile?code=task'
@@ -736,7 +746,7 @@ it('[spec: cloud-drives/node] archives a Mobile file using a task-bound POST wit
           : ''
     return reply(`<getDiskResult><nodeCount>${list ? 1 : 0}</nodeCount>${list}</getDiskResult>`)
   })
-  const session = await readSession(await manifest({ md5 }))
+  const session = await readSession(await manifest({ md5, sha256: sha256(bytes) }))
   expect(JSON.stringify(session)).not.toContain('private-')
   const part = session.parts![0]
   expect(part).toMatchObject({ method: 'POST', url: target, responseCheck: 'xml-result-code' })
@@ -825,4 +835,75 @@ it.each([
   })
   expect(complete.status, await complete.clone().text()).toBe(201)
   expect(await complete.json()).toMatchObject({ status: 'completed', objectKey: destination, resultEtag: md5 })
+})
+
+it('[spec: cloud-drives/accounts] syncs whitelisted CookieCloud sessions encrypted and connects Quark, UC and Tianyi without raw cookies', async () => {
+  const { cookie } = await createAuthedUser('cookie-cloud-admin', 'admin')
+  await seedProLicense()
+  const uuid = 'cc-test-uuid'
+  const password = 'cc-secret-password'
+  const baseKey = Buffer.from(
+    createHash('md5').update(`${uuid}-${password}`, 'utf8').digest('hex').slice(0, 16),
+    'utf8',
+  )
+  const cipher = createCipheriv('aes-128-cbc', baseKey, Buffer.alloc(16, 0))
+  const payload = {
+    cookie_data: {
+      'github.com': [{ name: 'user_session', value: 'unrelated-github-secret', domain: '.github.com' }],
+      'pan.quark.cn': [{ name: '__pus', value: 'quark-secret', domain: '.quark.cn' }],
+      'drive.uc.cn': [{ name: '__pus', value: 'uc-secret', domain: '.uc.cn' }],
+      'cloud.189.cn': [{ name: 'COOKIE_LOGIN_USER', value: 'tianyi-secret', domain: '.cloud.189.cn' }],
+    },
+  }
+  const encrypted = Buffer.concat([
+    cipher.update(Buffer.from(JSON.stringify(payload), 'utf8')),
+    cipher.final(),
+  ]).toString('base64')
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(input instanceof Request ? input.url : String(input))
+    if (url.hostname === 'cc.example.test') {
+      expect(url.pathname).toBe(`/get/${uuid}`)
+      expect(url.href).not.toContain(password)
+      return Response.json({ encrypted, crypto_type: 'aes-128-cbc-fixed' })
+    }
+    if (url.hostname === 'drive-pc.quark.cn' || url.hostname === 'pc-api.uc.cn') {
+      return Response.json({ status: 200, code: 0, data: { list: [] }, metadata: { _total: 0 } })
+    }
+    if (url.hostname === 'cloud.189.cn') {
+      return Response.json({ res_code: 0, fileListAO: { count: 0, fileList: [], folderList: [] } })
+    }
+    throw new Error(`Unexpected upstream call: ${url.href}`)
+  })
+
+  const synced = await apiFetch('/api/storages/cookie-cloud', {
+    cookie,
+    method: 'PUT',
+    body: JSON.stringify({ endpoint: 'https://cc.example.test', uuid, password }),
+  })
+  expect(synced.status, await synced.clone().text()).toBe(200)
+  const summary = await synced.json<{ configured: boolean; drives: string[] }>()
+  expect(summary.configured).toBe(true)
+  expect(summary.drives).toEqual(['quark', 'uc', 'tianyi'])
+  expect(JSON.stringify(summary)).not.toContain(password)
+  expect(JSON.stringify(summary)).not.toContain('quark-secret')
+
+  const settingsRows = (await env.DB.prepare('SELECT key, value, value_encrypted FROM site_settings').all()).results
+  expect(JSON.stringify(settingsRows)).not.toContain('unrelated-github-secret')
+  expect(JSON.stringify(settingsRows)).not.toContain('quark-secret')
+
+  for (const kind of ['quark', 'uc', 'tianyi'] as const) {
+    const tested = await post(cookie, 'storages/test', { kind, credentials: { cookieCloud: true } })
+    expect(tested.status, `${kind}: ${await tested.clone().text()}`).toBe(200)
+    const created = await post(cookie, 'storages', {
+      name: `Drive ${kind}`,
+      kind,
+      credentials: { cookieCloud: true },
+    })
+    expect(created.status, `${kind}: ${await created.clone().text()}`).toBe(201)
+  }
+
+  const removed = await apiFetch('/api/storages/cookie-cloud', { cookie, method: 'DELETE' })
+  expect(removed.status).toBe(204)
+  const after = await apiFetch('/api/storages/cookie-cloud', { cookie })
+  expect(await after.json()).toEqual({ configured: false, endpoint: null, uuid: null, syncedAt: null, drives: [] })
 })

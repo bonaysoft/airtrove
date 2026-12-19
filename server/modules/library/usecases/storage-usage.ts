@@ -26,6 +26,7 @@ export async function storageUsage(deps: StorageUsageDeps, credentialsSecret: st
         storageId: storage.id,
         totalBytes,
         usedBytes,
+        ...(quota?.account ? { account: quota.account } : {}),
         byKind,
       }
     }),

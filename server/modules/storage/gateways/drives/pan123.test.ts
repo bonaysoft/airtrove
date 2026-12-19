@@ -91,7 +91,7 @@ describe('123 Pan open platform', () => {
       expect(c.headers.has('Cookie')).toBe(false)
       expect(c.redirect).toBe('manual')
     }
-    expect(gateway.transferShare).toBeUndefined()
+    expect(gateway.transferShare).toBeTypeOf('function')
   })
   it('[spec: cloud-drives/providers] creates a directory and verifies instant upload by id, size and md5', async () => {
     const { config, calls } = setup(page(), ok({ dirID: 12 }), page(), ok({ reuse: true, fileID: 42 }), page(file))

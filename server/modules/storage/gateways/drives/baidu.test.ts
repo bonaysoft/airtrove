@@ -38,7 +38,7 @@ describe('Baidu Netdisk', () => {
     })
     expect(await client.list('/', first.next)).toEqual({ items: [], next: null })
     const { items } = await client.list(first.items[0].id, null)
-    expect(items).toEqual([{ ...file, revision: 'a'.repeat(32), digest: { algorithm: 'md5', value: 'a'.repeat(32) } }])
+    expect(items).toEqual([{ ...file, revision: 'a'.repeat(32) }])
     expect(await client.createFolder('/Movies', 'New')).toBe('/Movies/New')
     await client.rename(items[0], 'renamed.mkv')
     const playback = await client.download(file)
@@ -81,6 +81,14 @@ describe('Baidu Netdisk', () => {
     expect(Object.fromEntries(calls[5].url.searchParams)).toMatchObject({ fsids: `[${id}]`, dlink: '1' })
     expect(calls[6]).toMatchObject({ method: 'HEAD', redirect: 'manual' })
     expect(calls[6].url.href).toBe(`${dlink}&access_token=${token}`)
+  })
+
+  it('[spec: cloud-drives/providers] does not expose Baidu md5 as a verified digest', async () => {
+    const encrypted = '239f77dfane378d8a8809b7c255f3110'
+    const { context } = upstream(token, { errno: 0, list: [{ ...item, md5: encrypted }] })
+    const { items } = await baiduDrive(context).list('/Movies', null)
+    expect(items[0]).toMatchObject({ revision: encrypted })
+    expect(items[0].digest).toBeUndefined()
   })
 
   it('[spec: cloud-drives/providers] uses explicit pagination flags, totals and then full pages to determine whether to continue', async () => {
@@ -235,5 +243,30 @@ describe('Baidu Netdisk', () => {
     }
     for (const reason of ['conflict', 'rejected'])
       await expect(client.rename(file, 'new.mkv')).rejects.toMatchObject({ reason })
+  })
+
+  it('[spec: cloud-drives/providers] uses the CookieCloud share session to verify passcode and transfer selected Baidu files', async () => {
+    const html = new Response(
+      '<script>{"shareid":"555","share_uk":"99999","bdstoken":"local-token","loginstate":1}</script>',
+    )
+    const { context, calls } = upstream(
+      token,
+      { errno: 0, randsk: 'sk%2Bvalue' },
+      html,
+      { errno: 0, list: [{ fs_id: '5', path: '/Film.mkv', server_filename: 'Film.mkv', isdir: 0, size: 41 }] },
+      { errno: 0, info: [{ errno: 0 }] },
+    )
+    const drive = baiduDrive({ ...context, shareCredential: 'BDUSS=auth; STOKEN=st' })
+    const share = await drive.openShare({ code: '1abcd-5', passcode: '1234' })
+    const page = await share.list('/', null)
+    expect(page.items).toHaveLength(1)
+    await share.save('/', page.items, '/Dest')
+    expect(calls[0].url.pathname).toBe('/share/verify')
+    expect(calls[3].url.pathname).toBe('/share/transfer')
+    expect(calls[3].headers.get('cookie')).toBe('BDUSS=auth; STOKEN=st; BDCLND=sk%2Bvalue')
+    await expect(baiduDrive(context).openShare({ code: '1abcd-5', passcode: '1234' })).rejects.toMatchObject({
+      reason: 'authorization',
+    })
+    await expect(drive.openShare({ code: 'bad' })).rejects.toMatchObject({ reason: 'share' })
   })
 })

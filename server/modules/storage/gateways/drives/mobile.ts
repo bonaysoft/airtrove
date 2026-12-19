@@ -15,8 +15,10 @@ import {
   trustedUrl,
 } from './guangya-mobile-pan123-tianyi'
 import { mobileAuth, mobileHeaders } from './mobile-auth'
+import { mobileWebDrive, mobileWebUpload } from './mobile-web'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
-import { download, listFiles, listFolders, locateUpload, probe } from './tree'
+import { listShareFiles, transferShare } from './share'
+import { download, type Files, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { UploadFactory } from './upload'
 
 const origin = 'https://miniapp.yun.139.com/richlifeApp/devapp/'
@@ -205,20 +207,30 @@ export const mobileUpload: UploadFactory = (context) => {
     },
   }
 }
-const mobileDigests: DigestRequest = { algorithms: ['md5'] }
-const mobileParts = signParts(mobileUpload)
+const isWebMobile = (context: DriveContext) => context.authMode === 'web' || !context.credential.trim().startsWith('{')
+const mobileUnifiedFiles: Files = (context) => (isWebMobile(context) ? mobileWebDrive(context) : mobileDrive(context))
+const mobileUnifiedUpload: UploadFactory = (context) =>
+  isWebMobile(context) ? mobileWebUpload(context) : mobileUpload(context)
+const mobileShareClient = (context: DriveContext) =>
+  mobileWebDrive({ ...context, credential: context.shareCredential ?? context.credential })
+
+const mobileDigests: DigestRequest = { algorithms: ['md5', 'sha256'] }
+const mobileParts = signParts(mobileUnifiedUpload)
 export const mobileStorageGateway: StorageGateway = {
   deviceAuth: mobileAuth,
   uploadMode: 'sequential',
   digests: mobileDigests,
-  probe: probe(mobileDrive),
-  listFolders: listFolders(mobileDrive),
-  listFiles: listFiles(mobileDrive),
-  locateUpload: locateUpload(mobileDrive),
-  createDownloadRequest: download(mobileDrive),
-  createMultipartUpload: beginUpload(mobileDrive, mobileUpload, mobileDigests),
+  listShareFiles: listShareFiles(mobileShareClient),
+  transferShare: transferShare(mobileShareClient),
+  probe: probe(mobileUnifiedFiles),
+  readQuota: readQuota(mobileUnifiedFiles),
+  listFolders: listFolders(mobileUnifiedFiles),
+  listFiles: listFiles(mobileUnifiedFiles),
+  locateUpload: locateUpload(mobileUnifiedFiles),
+  createDownloadRequest: download(mobileUnifiedFiles),
+  createMultipartUpload: beginUpload(mobileUnifiedFiles, mobileUnifiedUpload, mobileDigests),
   presignUploadPart: signPart(mobileParts),
   presignUploadParts: mobileParts,
-  completeMultipartUpload: finishUpload(mobileDrive, mobileUpload),
-  abortMultipartUpload: abortUpload(mobileUpload),
+  completeMultipartUpload: finishUpload(mobileUnifiedFiles, mobileUnifiedUpload),
+  abortMultipartUpload: abortUpload(mobileUnifiedUpload),
 }

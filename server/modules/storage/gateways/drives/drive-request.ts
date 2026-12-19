@@ -1,11 +1,15 @@
 import { z } from 'zod'
-import { DriveError } from './client'
+import { type DriveEntry, DriveError } from './client'
 
 export const nonempty = z.string().min(1)
 export const decimal = z.union([z.int().nonnegative(), z.string().regex(/^\d+$/)]).transform(String)
 export const sizeBytes = decimal.transform(Number).pipe(z.int().nonnegative())
 export const md5 = z.string().regex(/^[a-f\d]{32}$/)
 export const sha1 = z.string().regex(/^[a-f\d]{40}$/)
+export const cookie = z
+  .string()
+  .trim()
+  .regex(/^[!#$%&'*+.^_`|~a-zA-Z0-9-]+=[\x20-\x7e]+$/)
 
 export function checked<T>(schema: z.ZodType<T>, input: unknown, reason: DriveError['reason'] = 'invalid'): T {
   const result = schema.safeParse(input)
@@ -80,4 +84,9 @@ export function downloadUrl(value: string, domains: string[]): URL {
   )
     throw new DriveError('invalid')
   return url
+}
+
+export function selectedIds(files: DriveEntry[]) {
+  if (!files.length || files.some((file) => file.folder)) throw new DriveError('share')
+  return files.map((file) => checked(z.string().regex(/^[1-9]\d*$/), file.id, 'share'))
 }

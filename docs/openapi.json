@@ -24373,6 +24373,278 @@
         }
       }
     },
+    "/storages/cookie-cloud": {
+      "get": {
+        "operationId": "getCookieCloud",
+        "summary": "Read CookieCloud sync status and detected supported drives",
+        "tags": [
+          "configuration"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "x-local-role": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CookieCloudSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceCookieCloud",
+        "summary": "Save CookieCloud credentials and sync whitelisted drive sessions",
+        "tags": [
+          "configuration"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "x-local-role": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CookieCloudInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CookieCloudSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "cookie-cloud-not-found: no data exists for that UUID",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "description": "cookie-cloud-invalid: configuration or decryption failed",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "description": "cookie-cloud-unavailable: the CookieCloud server could not be reached",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteCookieCloud",
+        "summary": "Remove CookieCloud configuration and all synced drive sessions",
+        "tags": [
+          "configuration"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "x-local-role": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "CookieCloud configuration removed.",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/storages/routing": {
       "get": {
         "operationId": "getStorageRouting",
@@ -42315,6 +42587,45 @@
                 "writeOnly": true
               }
             }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "source",
+              "relay",
+              "accessToken",
+              "refreshToken"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "baidu"
+              },
+              "source": {
+                "type": "string",
+                "const": "openlist"
+              },
+              "relay": {
+                "type": "string",
+                "format": "uri",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "accessToken": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "writeOnly": true
+              },
+              "refreshToken": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "writeOnly": true
+              }
+            }
           }
         ]
       },
@@ -42369,6 +42680,10 @@
             "maxLength": 8192,
             "description": "Sealed approval received from ZPan, Aliyun Drive, 115, Guangya or Baidu. Send a new approval to replace the stored authorization."
           },
+          "cookieCloud": {
+            "type": "boolean",
+            "description": "Use the whitelisted drive session synced from CookieCloud for Quark, UC, Tianyi, 123 Pan or China Mobile Cloud Drive."
+          },
           "clientId": {
             "type": "string",
             "minLength": 1,
@@ -42422,6 +42737,7 @@
               "onedrive",
               "aliyundrive",
               "quark",
+              "uc",
               "115",
               "baidu",
               "123pan",
@@ -42473,6 +42789,9 @@
             "type": "boolean"
           },
           "credentialsConfigured": {
+            "type": "boolean"
+          },
+          "cookieCloud": {
             "type": "boolean"
           },
           "healthStatus": {
@@ -46359,6 +46678,27 @@
                     "null"
                   ]
                 },
+                "account": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tier": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
                 "byKind": {
                   "type": "object",
                   "additionalProperties": false,
@@ -46947,6 +47287,78 @@
           }
         }
       },
+      "CookieCloudInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "uuid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "writeOnly": true
+          }
+        }
+      },
+      "CookieCloudSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "configured",
+          "endpoint",
+          "uuid",
+          "syncedAt",
+          "drives"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "uuid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "syncedAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "drives": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "quark",
+                "uc",
+                "tianyi",
+                "115",
+                "baidu",
+                "123pan",
+                "mobile",
+                "aliyundrive"
+              ]
+            }
+          }
+        }
+      },
       "StorageRoutingDocument": {
         "type": "object",
         "additionalProperties": false,
@@ -46982,6 +47394,7 @@
               "onedrive",
               "aliyundrive",
               "quark",
+              "uc",
               "115",
               "baidu",
               "123pan",
@@ -47147,6 +47560,10 @@
                 "minLength": 1,
                 "maxLength": 8192,
                 "description": "A new sealed approval replaces the stored tokens."
+              },
+              "cookieCloud": {
+                "type": "boolean",
+                "description": "Switch this drive to use the whitelisted session synced from CookieCloud."
               },
               "clientId": {
                 "type": "string",
@@ -47378,6 +47795,7 @@
               "onedrive",
               "aliyundrive",
               "quark",
+              "uc",
               "115",
               "baidu",
               "123pan",
@@ -47441,6 +47859,7 @@
               "onedrive",
               "aliyundrive",
               "quark",
+              "uc",
               "115",
               "baidu",
               "123pan",

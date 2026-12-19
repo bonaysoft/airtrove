@@ -93,6 +93,56 @@ describe('drive app authorization', () => {
       refresh_token: 'previous',
     })
   })
+  it('verifies pasted Baidu OpenList tokens directly and renews through the relay only after expiry', async () => {
+    const { api, request } = setup(
+      { errno: 0, total: 1000, used: 100 },
+      { access_token: 'relay-access-2', refresh_token: 'relay-refresh-2', expires_in: 3600 },
+      { errno: -6 },
+    )
+    const relayClient = { kind: 'baidu' as const, clientId: 'https://api.oplist.org/' }
+    const imported = await api.importTokens!(relayClient, '  relay-access-1  ', '  initial-refresh  ')
+    expect(imported.accessToken).toBe('relay-access-1')
+    expect(JSON.parse(imported.refreshToken)).toMatchObject({
+      source: 'openlist',
+      accessToken: 'relay-access-1',
+      refreshToken: 'initial-refresh',
+    })
+    expect(imported.expiresAt).toBeGreaterThan(Date.now() + 86_400_000)
+    expect(request.mock.calls[0][0]).toBe(
+      'https://pan.baidu.com/api/quota?access_token=relay-access-1&checkfree=1&checkexpire=1',
+    )
+    const reused = await api.refresh(relayClient, imported.refreshToken)
+    expect(reused).toEqual(imported)
+    expect(request).toHaveBeenCalledTimes(1)
+    const expiredEnvelope = JSON.stringify({
+      source: 'openlist',
+      accessToken: 'relay-access-1',
+      refreshToken: 'initial-refresh',
+      expiresAt: Date.now() - 1000,
+    })
+    const renewed = await api.refresh(
+      { kind: 'baidu', clientId: 'https://api.oplist.org.cn/baiduyun/renewapi' },
+      expiredEnvelope,
+    )
+    expect(renewed.accessToken).toBe('relay-access-2')
+    expect(JSON.parse(renewed.refreshToken)).toMatchObject({
+      source: 'openlist',
+      accessToken: 'relay-access-2',
+      refreshToken: 'relay-refresh-2',
+    })
+    expect(request.mock.calls[1][0]).toBe(
+      'https://api.oplist.org.cn/baiduyun/renewapi?driver_txt=baiduyun_go&refresh_ui=initial-refresh&server_use=true',
+    )
+    await expect(api.importTokens!(relayClient, 'bad-access', 'initial-refresh')).rejects.toMatchObject({
+      reason: 'authorization',
+    })
+    await expect(api.importTokens!(relayClient, '', 'initial-refresh')).rejects.toMatchObject({
+      reason: 'authorization',
+    })
+    await expect(
+      api.importTokens!({ kind: 'baidu', clientId: 'https://user:pass@api.oplist.org' }, 'at', 'tok'),
+    ).rejects.toMatchObject({ reason: 'authorization' })
+  })
   it('does not accept an arbitrary sign-in URL, a refused login or incomplete tokens', async () => {
     const { api, qrApi } = setup(
       { ...device, verification_url: 'https://openapi.baidu.com.fake.test/device' },

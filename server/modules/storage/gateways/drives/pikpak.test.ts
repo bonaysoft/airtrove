@@ -302,9 +302,19 @@ describe('PikPak', () => {
   })
 
   it('[spec: cloud-drives/providers] will not fetch a foreign file path or return credentials, insecure URLs or lookalike hosts', async () => {
+    const { context: httpCtx } = requests(credential, { web_content_link: `http://${cdn}/plain` })
+    const upgraded = await pikpakDrive(httpCtx).download({ id: 'file-1', name: 'x', folder: false, sizeBytes: 1 })
+    expect(upgraded.url).toBe(`https://${cdn}/plain`)
+    const { context: quotaCtx } = requests(credential, { quota: { limit: '6442450944', usage: '12893054' } })
+    expect(await pikpakDrive(quotaCtx).quota?.()).toEqual({
+      totalBytes: 6442450944,
+      usedBytes: 12893054,
+      account: { tier: 'free' },
+    })
+
     const links = [
       'bad',
-      `http://${cdn}/plain`,
+      `ftp://${cdn}/plain`,
       `https://a:secret@${cdn}/`,
       `https://${cdn}:81/file`,
       `https://${cdn}.evil.test/`,

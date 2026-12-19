@@ -45,6 +45,7 @@ export const queryKeys = {
   instanceSettings: ['instance-settings'] as const,
   storages: ['storages'] as const,
   storageRouting: ['storages', 'routing'] as const,
+  cookieCloud: ['storages', 'cookie-cloud'] as const,
   storageScans: ['storage-scans'] as const,
   storageUsage: ['storage-usage'] as const,
   scanFiles: {

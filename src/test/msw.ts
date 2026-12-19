@@ -26,6 +26,15 @@ export const server = setupServer(
       },
     }),
   ),
+  http.get('/api/storages/cookie-cloud', () =>
+    HttpResponse.json({
+      configured: false,
+      endpoint: null,
+      uuid: null,
+      syncedAt: null,
+      drives: [],
+    }),
+  ),
   live.addEventListener('connection', ({ client }) => {
     if (!liveOpen) client.close(1011, 'down')
   }),

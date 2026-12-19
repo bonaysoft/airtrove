@@ -1,5 +1,5 @@
-import type { StorageDirectoryKey, StorageHealth, StorageSummary } from '@shared/types/storage'
-import { DRIVE_REAUTHORIZATION_MESSAGE, isSessionDrive } from '@shared/types/storage'
+import type { CookieCloudSummary, StorageDirectoryKey, StorageHealth, StorageSummary } from '@shared/types/storage'
+import { DRIVE_REAUTHORIZATION_MESSAGE, isCookieCloudPrimaryDrive, isSessionDrive } from '@shared/types/storage'
 import {
   Check,
   ChevronDown,
@@ -64,6 +64,9 @@ type TestStatus =
 interface AddStorageWizardProps {
   open: boolean
   existingCount: number
+  existingStorages?: StorageSummary[]
+  cookieCloud?: CookieCloudSummary
+  onOpenCookieCloud?: () => void
   onOpenChange: (open: boolean) => void
   onCreated: (storage: StorageSummary, health?: StorageHealth) => void
   onScanCreated: (storage: StorageSummary) => void
@@ -80,6 +83,9 @@ const STEPS: readonly { id: Exclude<WizardStep, 'done'>; labelKey: string }[] = 
 export function AddStorageWizard({
   open,
   existingCount,
+  existingStorages = [],
+  cookieCloud,
+  onOpenCookieCloud,
   onOpenChange,
   onCreated,
   onScanCreated,
@@ -145,10 +151,18 @@ export function AddStorageWizard({
   const preset = getStoragePreset(form.presetId)
   const drivePresets = STORAGE_PRESETS.filter((item) => item.group === 'drive')
   const objectPresets = STORAGE_PRESETS.filter((item) => item.group === 'object')
+  const usedCookieCloudDrives = new Set(
+    existingStorages
+      .filter((item) => item.cookieCloud || item.kind === 'quark' || item.kind === 'uc' || item.kind === 'tianyi')
+      .map((item) => item.kind),
+  )
 
   function selectPreset(presetId: StoragePresetId) {
     const next = createWizardForm(presetId, isFirstStorage)
     if (isSessionDrive(presetId)) next.name = t(getStoragePreset(presetId).labelKey)
+    if (isCookieCloudPrimaryDrive(presetId) && usedCookieCloudDrives.has(presetId)) {
+      next.useCookieCloud = false
+    }
     setForm(next)
     setFieldErrors({})
     setOauthError(null)
@@ -424,9 +438,20 @@ export function AddStorageWizard({
                   {t('storageWizardGroupDrives')}
                 </h3>
                 <div className="grid gap-2.5 sm:grid-cols-2">
-                  {drivePresets.map((item) => (
-                    <ProviderCard key={item.id} preset={item} onSelect={() => selectPreset(item.id)} />
-                  ))}
+                  {drivePresets.map((item) => {
+                    const alreadyAdded =
+                      (item.kind === 'quark' || item.kind === 'uc' || item.kind === 'tianyi') &&
+                      usedCookieCloudDrives.has(item.kind)
+                    return (
+                      <ProviderCard
+                        key={item.id}
+                        preset={item}
+                        disabled={alreadyAdded}
+                        badge={alreadyAdded ? t('storageDriveAlreadyAdded') : undefined}
+                        onSelect={() => selectPreset(item.id)}
+                      />
+                    )
+                  })}
                 </div>
               </div>
 
@@ -514,13 +539,16 @@ export function AddStorageWizard({
                 <DriveFields
                   kind={preset.kind}
                   value={form}
+                  cookieCloud={cookieCloud}
+                  cookieCloudTaken={isCookieCloudPrimaryDrive(preset.kind) && usedCookieCloudDrives.has(preset.kind)}
+                  onOpenCookieCloud={onOpenCookieCloud}
                   onChange={(patch) => {
                     clearFieldError('driveAuthorization')
                     updateForm(patch)
                   }}
                   error={fieldErrors.driveAuthorization}
                 />
-              ) : preset.kind !== 'aliyundrive' || form.aliyunDriveMode === 'app' ? (
+              ) : preset.kind !== 'zpan' && (preset.kind !== 'aliyundrive' || form.aliyunDriveMode === 'app') ? (
                 <ProviderGuideCard id={preset.id} />
               ) : null}
 
@@ -580,6 +608,22 @@ export function AddStorageWizard({
                       ) : null}
                     </>
                   ) : null}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-glass/50 px-3.5 py-2.5 text-[12px]">
+                    {cookieCloud?.drives?.includes('aliyundrive') ? (
+                      <DotLabel tone="ok">{t('storageDriveCookieCloudShareReady')}</DotLabel>
+                    ) : (
+                      <span className="text-ink-3">{t('storageDriveCookieCloudShareHint')}</span>
+                    )}
+                    {onOpenCookieCloud && !cookieCloud?.drives?.includes('aliyundrive') ? (
+                      <button
+                        type="button"
+                        onClick={onOpenCookieCloud}
+                        className="font-semibold text-[12px] text-ink underline underline-offset-4 hover:text-ink-2"
+                      >
+                        {t('cookieCloudConfigure')}
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
 
@@ -1385,17 +1429,38 @@ export function AddStorageWizard({
   )
 }
 
-function ProviderCard({ preset, onSelect }: { preset: StoragePreset; onSelect: () => void }) {
+function ProviderCard({
+  preset,
+  disabled,
+  badge,
+  onSelect,
+}: {
+  preset: StoragePreset
+  disabled?: boolean
+  badge?: string
+  onSelect: () => void
+}) {
   const { t } = useTranslation()
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={onSelect}
-      className="group flex items-start gap-3 rounded-xl border border-line bg-ground p-3.5 text-left transition-colors hover:border-ink/25 hover:bg-glass-hover"
+      className={cn(
+        'group flex items-start gap-3 rounded-xl border border-line bg-ground p-3.5 text-left transition-colors',
+        disabled ? 'cursor-not-allowed opacity-55' : 'hover:border-ink/25 hover:bg-glass-hover',
+      )}
     >
       <GlyphTile name={preset.glyph} />
       <div className="min-w-0 flex-1">
-        <b className="block truncate font-semibold text-[14px] text-ink">{t(preset.labelKey)}</b>
+        <div className="flex items-center justify-between gap-2">
+          <b className="block truncate font-semibold text-[14px] text-ink">{t(preset.labelKey)}</b>
+          {badge ? (
+            <span className="shrink-0 rounded-full border border-line bg-glass px-2 py-0.5 font-medium text-[11px] text-ink-3">
+              {badge}
+            </span>
+          ) : null}
+        </div>
         <span className="mt-0.5 block text-[12px] text-ink-3 leading-snug">{t(preset.descKey)}</span>
       </div>
     </button>
