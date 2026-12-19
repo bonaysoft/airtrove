@@ -5,10 +5,10 @@ import {
   instantTransferShare,
   ShareDownloadUnavailableError,
   ShareTransferError,
-  type ShareTransferRecord,
   startShareDownload,
   transferShareRelease,
 } from '@server/modules/acquisition'
+import type { ShareTransferRecord } from '@server/modules/acquisition/ports'
 import type { StorageGateway, StorageRecord } from '@server/modules/storage'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
