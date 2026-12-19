@@ -245,6 +245,63 @@ describe('Baidu Netdisk', () => {
       await expect(client.rename(file, 'new.mkv')).rejects.toMatchObject({ reason })
   })
 
+  it('[spec: cloud-drives/providers] reads quota and account identity with the Open API token', async () => {
+    const { context, calls } = upstream(
+      token,
+      { errno: 0, total: 1000, used: 250 },
+      { errno: 0, netdisk_name: '  nova  ', baidu_name: 'ignored', vip_type: 2 },
+    )
+    await expect(baiduDrive(context).quota!()).resolves.toEqual({
+      totalBytes: 1000,
+      usedBytes: 250,
+      account: { name: 'nova', tier: 'svip' },
+    })
+    expect(calls[0]).toMatchObject({ method: 'GET', redirect: 'manual' })
+    expect(calls[0].url.pathname).toBe('/api/quota')
+    expect(Object.fromEntries(calls[0].url.searchParams)).toEqual({
+      access_token: token,
+      checkfree: '1',
+      checkexpire: '1',
+    })
+    expect(calls[1]).toMatchObject({ method: 'GET', redirect: 'manual' })
+    expect(calls[1].url.pathname).toBe('/rest/2.0/xpan/nas')
+    expect(Object.fromEntries(calls[1].url.searchParams)).toEqual({ method: 'uinfo', access_token: token })
+  })
+
+  it.each([
+    [
+      { baidu_name: 'legacy', vip_type: 1 },
+      { name: 'legacy', tier: 'vip' },
+    ],
+    [
+      { netdisk_name: '', baidu_name: 'fallback', vip_type: 0 },
+      { name: 'fallback', tier: 'free' },
+    ],
+    [{ netdisk_name: '  ', baidu_name: ' ', vip_type: 3 }, undefined],
+    [{}, undefined],
+  ])('[spec: cloud-drives/providers] derives quota account fields from the uinfo reply %#', async (uinfo, account) => {
+    const { context } = upstream(token, { errno: 0, total: 100, used: 10 }, { errno: 0, ...uinfo })
+    await expect(baiduDrive(context).quota!()).resolves.toEqual({
+      totalBytes: 100,
+      usedBytes: 10,
+      ...(account ? { account } : {}),
+    })
+  })
+
+  it('[spec: cloud-drives/providers] returns no quota when Baidu reports no capacity', async () => {
+    const { context, calls } = upstream(token, { errno: 0, total: 0, used: 0 })
+    await expect(baiduDrive(context).quota!()).resolves.toBeNull()
+    expect(calls).toHaveLength(1)
+  })
+
+  it.each([
+    new Error('offline'),
+    { errno: -6 },
+  ])('[spec: cloud-drives/providers] keeps the quota when account details cannot be read %#', async (failure) => {
+    const { context } = upstream(token, { errno: 0, total: 500, used: 100 }, failure)
+    await expect(baiduDrive(context).quota!()).resolves.toEqual({ totalBytes: 500, usedBytes: 100 })
+  })
+
   it('[spec: cloud-drives/providers] uses the CookieCloud share session to verify passcode and transfer selected Baidu files', async () => {
     const html = new Response(
       '<script>{"shareid":"555","share_uk":"99999","bdstoken":"local-token","loginstate":1}</script>',
