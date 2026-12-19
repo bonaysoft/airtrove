@@ -331,6 +331,27 @@ export function openapiDocument(config: { resourceUrl: string }) {
           },
         },
       },
+      '/downloads/{downloadId}/share-source': {
+        get: {
+          operationId: 'getDownloadShareSource',
+          summary: 'Stream the selected file of a share download',
+          description:
+            'The download node reads the file of a share release through this instance, which holds the drive authorization. The node holds only the download id, never the share passcode or the drive credentials.',
+          tags: ['downloads'],
+          security: [],
+          parameters: [...parameters, pathParameter('downloadId', { type: 'string', format: 'uuid' })],
+          responses: {
+            '200': {
+              description: 'File stream; drive URLs and headers are not exposed',
+              headers: headers(),
+              content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
+            },
+            '404': problemResponse('Download not found'),
+            '409': problemResponse('The share source is unavailable'),
+            ...publicErrors,
+          },
+        },
+      },
       '/downloads/{downloadId}/suspension': managedSingletonPath('DownloadSuspension'),
       '/downloads/{downloadId}/cancellation': managedSingletonPath('DownloadCancellation', false),
       '/downloads/{downloadId}/retries': {

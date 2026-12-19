@@ -265,3 +265,11 @@ Feature: Requests
     Then a torrent or HTTP release fulfils it as before
     And on an instance whose storage cannot transfer a share, a request that finds only shares waits as it does when nothing acceptable was found
     And a share's extraction code never appears in a response or a log
+
+  @requests/share-downloads @unit
+  Scenario: A share a drive can read but not transfer is downloaded by the node
+    Given a film request with a share on a drive that can read the file but not transfer it
+    When it is searched
+    Then the node downloads the matching file from the share and files it into the library
+    And a share on a drive that can neither read nor transfer is left out, so a request that finds only such shares waits as it does when nothing acceptable was found
+    And the share's extraction code never reaches the node or appears in a log

@@ -329,6 +329,9 @@ export interface ShareInput {
   url: string
   passcode?: string
 }
+export interface ShareDownloadInput extends ShareInput {
+  file: ShareFile
+}
 export interface TransferShareInput extends ShareInput {
   source: ShareFile
   targetKey: string
@@ -341,6 +344,7 @@ export interface StorageGateway {
   authorizeApplication?(clientId: string, clientSecret: string): Promise<{ accessToken: string; expiresAt: number }>
   listShareFiles?(config: StorageConfig, input: ShareInput): Promise<ShareFile[]>
   transferShare?(config: StorageConfig, input: TransferShareInput): Promise<void>
+  createShareDownloadRequest?(config: StorageConfig, input: ShareDownloadInput): Promise<StoredFileRequest>
   readonly uploadMode?: 'content_range' | 'sequential'
   readonly digests?: DigestRequest
   readonly rangeProof?: true

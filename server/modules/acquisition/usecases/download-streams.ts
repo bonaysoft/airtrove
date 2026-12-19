@@ -1,11 +1,13 @@
+import { readConfig } from '@server/config'
 import type { Env } from '@server/env'
+import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { hashSecret } from '@server/modules/identity'
 import { type ArchivedFileStream, openArchivedFile } from '@server/modules/storage'
 import { parseDownloadResourceType } from '@shared/download-metadata'
 import { parseTmdbMediaKey } from '@shared/media-key'
 import { mayOpenDownload, type Viewer } from '../domain/availability'
-import { newDownloadRecord } from '../domain/download'
+import { newDownloadRecord, type ShareDownloadSpec } from '../domain/download'
 import {
   type ByteRange,
   isVideoFile,
@@ -321,6 +323,7 @@ export interface StartStreamInput {
   requestId?: string
   forUserId?: string
   indexerId?: string | null
+  shareSource?: ShareDownloadSpec
 }
 
 export async function startStreamingDownload(
@@ -330,7 +333,8 @@ export async function startStreamingDownload(
   idempotencyKey: string,
   input: StartStreamInput,
 ): Promise<DownloadRecord> {
-  const source = releaseSource(input)
+  const recordId = generateUuidV7(Date.now())
+  const source = releaseSource(input, recordId, readConfig(env).resourceUrl)
   const requestHash = await hashSecret(
     JSON.stringify({
       stream: source.resourceRef,
@@ -351,6 +355,7 @@ export async function startStreamingDownload(
   const storage = await pickTargetStorage(deps, env, resourceType, input.storageId)
   if (!storage) throw new ResourceConflictError('An enabled storage is required for agent downloads.')
   const record = newDownloadRecord({
+    id: recordId,
     userId: actor.userId,
     idempotencyKey,
     requestHash,
@@ -366,6 +371,7 @@ export async function startStreamingDownload(
       tags: [],
       ...(input.category ? { category: input.category } : {}),
       ...(input.songKey ? { songKey: input.songKey } : {}),
+      ...(input.shareSource ? { shareSource: input.shareSource } : {}),
     },
     isAutoRouted: true,
     requestId: input.requestId ?? null,
@@ -408,7 +414,17 @@ interface ReleaseSource {
   infoHash: string | null
 }
 
-function releaseSource(input: StartStreamInput): ReleaseSource {
+function releaseSource(input: StartStreamInput, recordId: string, resourceUrl: string): ReleaseSource {
+  if (input.shareSource) {
+    const resourceRef = `${HTTP_RELEASE_REF_PREFIX}${input.shareSource.releaseId}`
+    return {
+      sourceType: 'http',
+      uri: `${resourceUrl}/downloads/${recordId}/share-source`,
+      resourceRef,
+      resourceKey: resourceRef,
+      infoHash: null,
+    }
+  }
   if (input.http) {
     const uri = httpUri(input.http.url)
     const resourceRef = `${HTTP_RELEASE_REF_PREFIX}${input.http.releaseId}`
@@ -421,11 +437,19 @@ function releaseSource(input: StartStreamInput): ReleaseSource {
 }
 
 function httpUri(value: string): string {
-  const url = URL.canParse(value.trim()) ? new URL(value.trim()) : null
+  const url = parseHttpUrl(value.trim())
   if (url?.protocol !== 'http:' && url?.protocol !== 'https:') {
     throw new ResourceConflictError('The download link is invalid.')
   }
   return url.toString()
+}
+
+function parseHttpUrl(value: string): URL | null {
+  try {
+    return new URL(value)
+  } catch {
+    return null
+  }
 }
 
 function magnetUri(input: StartStreamInput): string {

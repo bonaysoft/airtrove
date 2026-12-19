@@ -6,6 +6,7 @@ import { registerDownloadRoutes } from './downloads'
 import type { AcquisitionEnv } from './env'
 import { registerIndexerRoutes } from './indexers'
 import { registerPublicLocalDownloadRoutes } from './local-downloads'
+import { registerShareSourceRoutes } from './share-source'
 import { registerTorrentRoutes } from './torrents'
 
 function routesOf(register: (routes: Hono<AcquisitionEnv>) => void): Hono<AcquisitionEnv> {
@@ -16,6 +17,7 @@ function routesOf(register: (routes: Hono<AcquisitionEnv>) => void): Hono<Acquis
 
 export const publicLocalDownloadRoutes = routesOf(registerPublicLocalDownloadRoutes)
 export const publicDownloaderSessionRoutes = routesOf(registerPublicDownloaderSessionRoutes)
+export const shareSourceRoutes = routesOf(registerShareSourceRoutes)
 export const downloadUploadRoutes = routesOf(registerDownloadUploadRoutes)
 export const streamPieceRoutes = routesOf(registerStreamPieceRoutes)
 export const indexerRoutes = routesOf(registerIndexerRoutes)

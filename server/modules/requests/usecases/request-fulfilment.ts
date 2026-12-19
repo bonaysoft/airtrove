@@ -14,9 +14,11 @@ import {
   IndexerSearchError,
   pickTargetStorage,
   resolveTorrentLinkMagnet,
+  ShareDownloadUnavailableError,
   ShareTransferError,
   ShareTransferUnavailableError,
   searchIndexersInPriority,
+  startShareDownload,
   startStreamingDownload,
   torrentDownloadUrl,
   transferShareRelease,
@@ -39,6 +41,7 @@ import {
 import { airMetaIdOf, parseTmdbMediaKey } from '@shared/media-key'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { FulfilmentMessage } from '@shared/types/requests'
+import type { StorageKind } from '@shared/types/storage'
 import type { RequestRecord } from '../ports'
 import type { Deps } from './deps'
 import { type Found, type FulfilmentOutcome, type FulfilmentRun, kindOfRequest, type RequestView } from './kinds'
@@ -470,14 +473,25 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   const candidates = (releases: IndexerSearchItem[]) =>
     refused.size === 0 ? releases : releases.filter((release) => !refused.has(rejectionIdentity(release)))
   // [spec: requests/share-outranks-torrent]
-  type ShareSupport = { storage: Awaited<ReturnType<typeof pickTargetStorage>>; canTransferShares: boolean }
+  type ShareSupport = {
+    storage: Awaited<ReturnType<typeof pickTargetStorage>>
+    canTransferShares: boolean
+    canDownloadShares: boolean
+  }
   let shareSupport: Promise<ShareSupport> | null = null
   const resolveShareSupport = (): Promise<ShareSupport> =>
     (shareSupport ??= (async () => {
       const resourceType = parseTmdbMediaKey(request.mediaKey)?.kind ?? null
       const storage = await pickTargetStorage(deps, env, resourceType)
       const gateway = storage ? deps.storageGateways?.[storage.kind] : undefined
-      return { storage, canTransferShares: Boolean(gateway?.listShareFiles && gateway?.transferShare) }
+      const canDownloadShares = Object.values(deps.storageGateways ?? {}).some((candidate) =>
+        Boolean(candidate?.createShareDownloadRequest),
+      )
+      return {
+        storage,
+        canTransferShares: Boolean(gateway?.listShareFiles && gateway?.transferShare),
+        canDownloadShares,
+      }
     })())
   const transferable = (release: IndexerSearchItem, support: ShareSupport | null) =>
     isShareRelease(release) &&
@@ -485,7 +499,16 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     support.storage !== null &&
     support.canTransferShares &&
     release.provider === support.storage.kind
-  const torrentSearch = async (plan: SearchPlan, narrowed: FulfilmentRules): Promise<Found> => {
+  const shareDownloadable = (release: IndexerSearchItem): boolean => {
+    if (!isShareRelease(release) || !release.provider) return false
+    return Boolean(deps.storageGateways?.[release.provider as StorageKind]?.createShareDownloadRequest)
+  }
+  const torrentSearch = async (
+    plan: SearchPlan,
+    narrowed: FulfilmentRules,
+    extraShares: IndexerSearchItem[] = [],
+    shareOrigins = new Map<IndexerSearchItem, string>(),
+  ): Promise<Found> => {
     const resolved = new Map<string, Awaited<ReturnType<typeof resolveTorrentLinkMagnet>>>()
     const torrent = await searchIndexersInPriority(
       deps,
@@ -524,20 +547,52 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       },
       (choice) => choice.release,
     )
-    return { plan, transferable: [], outcome: torrent }
+    const reSearch = () => torrentSearch(plan, narrowed, extraShares, shareOrigins)
+    if (extraShares.length === 0) {
+      return { plan, transferable: [], normal: reSearch, outcome: torrent }
+    }
+    const downloadable = (release: IndexerSearchItem) =>
+      shareDownloadable(release) ||
+      releaseMagnet(release) !== null ||
+      releaseHttpLink(release) !== null ||
+      torrentDownloadUrl(release) !== null
+    const winner = rankReleases(
+      narrowed,
+      plan.target,
+      candidates([...(torrent.choice?.release ? [torrent.choice.release] : []), ...extraShares]),
+      {
+        downloadable,
+      },
+    )[0]
+    if (!winner || winner.release === torrent.choice?.release) {
+      return { plan, transferable: [], normal: reSearch, outcome: torrent }
+    }
+    return {
+      plan,
+      transferable: [],
+      normal: reSearch,
+      outcome: {
+        choice: winner,
+        indexerId: shareOrigins.get(winner.release) ?? null,
+        releases: candidates([...torrent.releases, ...extraShares]),
+        answered: torrent.answered || shareOrigins.size > 0,
+        origins: shareOrigins,
+      },
+    }
   }
   const search = async (plan: SearchPlan, narrowed: FulfilmentRules = rules): Promise<Found> => {
     // [spec: requests/share-outranks-torrent]
     const support = plan.target.kind === 'movie' ? await resolveShareSupport() : null
-    const share = support?.canTransferShares
-      ? await searchIndexersInPriority(
-          deps,
-          plan.mediaKind,
-          plan.inputs.map((input) => ({ ...input, protocol: 'cloudshare' })),
-          () => null,
-          undefined,
-        ).catch(() => null)
-      : null
+    const share =
+      support && (support.canTransferShares || support.canDownloadShares)
+        ? await searchIndexersInPriority(
+            deps,
+            plan.mediaKind,
+            plan.inputs.map((input) => ({ ...input, protocol: 'cloudshare' })),
+            () => null,
+            undefined,
+          ).catch(() => null)
+        : null
     const shareReleases = share?.releases ?? []
     const shareOrigins = share?.origins ?? new Map<IndexerSearchItem, string>()
     const transferablePicks = rankReleases(
@@ -548,12 +603,13 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
         downloadable: () => true,
       },
     ).map((pick) => ({ ...pick, transfer: true as const }))
-    if (transferablePicks.length === 0) return torrentSearch(plan, narrowed)
+    const readableShares = candidates(shareReleases).filter(shareDownloadable)
+    if (transferablePicks.length === 0) return torrentSearch(plan, narrowed, readableShares, shareOrigins)
     // [spec: requests/share-falls-back]
     return {
       plan,
       transferable: transferablePicks,
-      normal: () => torrentSearch(plan, narrowed),
+      normal: () => torrentSearch(plan, narrowed, readableShares, shareOrigins),
       outcome: {
         choice: null,
         indexerId: shareOrigins.get(transferablePicks[0].release) ?? null,
@@ -629,24 +685,33 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
         // [spec: requests/share-falls-back]
         if (found.normal) found = await found.normal()
       }
-      const { outcome, plan } = found
-      if (!outcome.choice) {
-        const message: FulfilmentMessage = !outcome.answered
-          ? 'indexers-unreachable'
-          : plan.unreleased
-            ? 'not-released'
-            : 'no-release'
-        const detail =
-          message === 'no-release'
-            ? summarizeRejections(rules, plan.target, outcome.releases, {
-                downloadable: (release) => torrentDownloadUrl(release) !== null,
-              })
-            : null
-        return run.settle({ kind: 'waiting', message }, now + run.interval, detail)
+      for (;;) {
+        const { outcome, plan } = found
+        if (!outcome.choice) {
+          const message: FulfilmentMessage = !outcome.answered
+            ? 'indexers-unreachable'
+            : plan.unreleased
+              ? 'not-released'
+              : 'no-release'
+          const detail =
+            message === 'no-release'
+              ? summarizeRejections(rules, plan.target, outcome.releases, {
+                  downloadable: (release) => torrentDownloadUrl(release) !== null,
+                })
+              : null
+          return run.settle({ kind: 'waiting', message }, now + run.interval, detail)
+        }
+        try {
+          const download = await run.start(found, `${now}`)
+          await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
+          return { kind: 'started', downloadIds: [download.id] }
+        } catch (error) {
+          if (!(error instanceof ShareDownloadUnavailableError) || !found.normal) throw error
+          // [spec: requests/share-downloads]
+          refused.add(outcome.choice.release.id)
+          found = await found.normal()
+        }
       }
-      const download = await run.start(found, `${now}`)
-      await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
-      return { kind: 'started', downloadIds: [download.id] }
     },
     settle: (outcome, nextSearchAt, detail = null) => settle(deps, request, now, outcome, nextSearchAt, detail),
   }
@@ -666,6 +731,23 @@ async function startRelease(
   attempt: string,
 ): Promise<DownloadRecord> {
   const { env, request } = run
+  if (isShareRelease(pick.release)) {
+    const category = kindOfRequest(deps.mediaKinds.request, request).downloadCategory(
+      request,
+      pick.release.title,
+      pick.target,
+    )
+    return startShareDownload(deps, env, {
+      requestId: request.id,
+      requestedByUserId: request.requestedByUserId,
+      indexerId: pick.indexerId,
+      mediaKey: request.mediaKey,
+      release: pick.release,
+      ...(pick.fileAs ? { fileAs: pick.fileAs } : {}),
+      ...(category ? { category } : {}),
+      attempt,
+    })
+  }
   const magnet = pick.resolvedMagnet ?? releaseMagnet(pick.release)?.uri
   const link = magnet ? null : releaseHttpLink(pick.release)
   if (!magnet && !link) throw new ResourceConflictError('The release has no magnet link.')
@@ -695,7 +777,7 @@ async function startRelease(
 }
 
 function rejectionIdentity(release: IndexerSearchItem): string {
-  return releaseMagnet(release)?.infoHash ?? (releaseHttpLink(release) ? release.id : '')
+  return releaseMagnet(release)?.infoHash ?? release.id
 }
 
 async function settle(

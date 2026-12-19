@@ -126,6 +126,8 @@ const MOVIE_FILE: ShareFile = { id: 'file-1', path: 'Film 9001 (2026) 1080p.mkv'
 interface GatewayBehaviour {
   files: (url: string) => ShareFile[]
   transfer?: (input: Parameters<NonNullable<StorageGateway['transferShare']>>[1]) => Promise<void>
+  download?: (file: ShareFile) => { url: string; headers: Record<string, string> }
+  noTransfer?: boolean
 }
 
 function mockGateway(behaviour: GatewayBehaviour): { gateway: StorageGateway; transfers: string[] } {
@@ -151,10 +153,21 @@ function mockGateway(behaviour: GatewayBehaviour): { gateway: StorageGateway; tr
     async listShareFiles(_config, input) {
       return behaviour.files(input.url)
     },
-    async transferShare(_config, input) {
-      transfers.push(input.url)
-      if (behaviour.transfer) await behaviour.transfer(input)
-    },
+    ...(behaviour.noTransfer
+      ? {}
+      : {
+          async transferShare(_config, input) {
+            transfers.push(input.url)
+            if (behaviour.transfer) await behaviour.transfer(input)
+          },
+        }),
+    ...(behaviour.download
+      ? {
+          async createShareDownloadRequest(_config, input) {
+            return behaviour.download?.(input.file) ?? { url: '', headers: {} }
+          },
+        }
+      : {}),
   }
   return { gateway, transfers }
 }
@@ -457,6 +470,93 @@ describe('a film request prefers a same-disk share [spec: requests/share-outrank
     }
     expect(asked.status).toBe('approved')
     expect(asked.download?.status).toBe('submitted')
+    ws.close(1000, 'done')
+  })
+})
+
+describe('a film request downloads a readable share [spec: requests/share-downloads]', () => {
+  let admin: Session
+  let member: Session
+
+  beforeEach(async () => {
+    vi.stubGlobal('fetch', movieUpstream())
+    await addTmdbSource()
+    await insertDefaultStorage()
+    admin = await signIn('Admin', 'admin')
+    member = await signIn('Member', 'user')
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('hands the node a proxy source with no passcode when the drive can read but not transfer', async () => {
+    await installIndexer(admin)
+    const downloaderId = await configureDownloader(admin)
+    const session = await connectNode((path, init) => api(path, admin, init), admin.cookie, downloaderId)
+    const ws = session.webSocket as WebSocket
+    ws.accept()
+    const next = () =>
+      new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Timed out waiting for the node')), 5_000)
+        ws.addEventListener(
+          'message',
+          (event) => {
+            clearTimeout(timer)
+            resolve(String(event.data))
+          },
+          { once: true },
+        )
+      })
+    const welcome = next()
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '1.0.0' }))
+    await welcome
+
+    const { gateway } = mockGateway({
+      files: () => [MOVIE_FILE],
+      download: () => ({ url: 'https://dl.quark.cn/file', headers: { Cookie: 'private' } }),
+      noTransfer: true,
+    })
+    const deps = createDeps(runEnv)
+    deps.storageGateways = { ...(deps.storageGateways ?? {}), [STORAGE_KIND]: gateway }
+
+    const answer = movieUpstream()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input))
+      if (url.origin === INDEX && url.pathname === '/api') {
+        if (url.searchParams.get('t') === 'caps') return new Response(caps())
+        if (url.searchParams.get('protocol') === 'cloudshare') return new Response(feed([MATCHING_SHARE]))
+        return new Response(feed([]))
+      }
+      return answer(input, init)
+    })
+
+    const requestId = await describeMovieRequest(member)
+    const assigned = next()
+    await fulfilDueRequests(deps, runEnv, Date.now())
+
+    const task = JSON.parse(await assigned) as { type: string; resource: { uri: string; sourceType: string } }
+    expect(task).toMatchObject({ type: 'task.assign', resource: { sourceType: 'http' } })
+    expect(task.resource.uri).toMatch(/\/downloads\/[0-9a-f-]+\/share-source$/)
+    expect(task.resource.uri).not.toContain('secret-pin')
+
+    const rows = await transferRows()
+    expect(rows).toHaveLength(0)
+    const asked = (await (await api(`/api/requests/${requestId}?include=download`, member)).json()) as {
+      status: string
+      download: { status: string } | null
+    }
+    expect(asked.status).toBe('approved')
+    expect(asked.download?.status).toBe('submitted')
+    const row = await env.DB.prepare('SELECT spec_json FROM downloads WHERE request_id = ?')
+      .bind(requestId)
+      .first<{ spec_json: string }>()
+    const spec = JSON.parse(row?.spec_json ?? '{}') as {
+      uri: string
+      shareSource: { passcode: string | null }
+    }
+    expect(spec.uri).toMatch(/\/downloads\/[0-9a-f-]+\/share-source$/)
+    expect(spec.shareSource.passcode).toBe('secret-pin')
     ws.close(1000, 'done')
   })
 })

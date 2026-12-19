@@ -7,7 +7,7 @@ import { checked, downloadUrl, md5, nonempty, parseJson, sha1, sizeBytes } from 
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { quarkAgentId, quarkAuth, quarkRequest, quarkSession, signature } from './quark-auth'
 import { quarkWebDrive, quarkWebUpload } from './quark-uc-web'
-import { listShareFiles, transferShare } from './share'
+import { listShareFiles, readShareFile, transferShare } from './share'
 import { download, type Files, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { UploadFactory } from './upload'
 
@@ -30,7 +30,8 @@ const page = z.object({
 })
 export const quarkFiles: Files = (context) => {
   const client = session(context)
-  const post = (path: string, body: object) => quarkRequest(context.fetch, client, `/open/v1/${path}`, body)
+  const post = (path: string, body: Record<string, unknown>) =>
+    quarkRequest(context.fetch, client, `/open/v1/${path}`, body)
   return {
     rootId: '0',
     async list(parentId, cursor) {
@@ -101,7 +102,8 @@ function part(state: z.infer<typeof pending>, n: number) {
 }
 export const quarkUpload: UploadFactory = (context) => {
   const client = session(context)
-  const post = (path: string, body: object) => quarkRequest(context.fetch, client, `/open/v1/file/${path}`, body)
+  const post = (path: string, body: Record<string, unknown>) =>
+    quarkRequest(context.fetch, client, `/open/v1/file/${path}`, body)
   return {
     async start({ name, parentId, totalBytes, hashes }) {
       const size = checked(z.int().positive(), totalBytes)
@@ -230,6 +232,7 @@ export const quarkStorageGateway: StorageGateway = {
   uploadMode: 'sequential',
   listShareFiles: listShareFiles(quarkShareClient),
   transferShare: transferShare(quarkShareClient),
+  createShareDownloadRequest: readShareFile(quarkShareClient),
   probe: probe(quarkUnifiedFiles),
   readQuota: readQuota(quarkUnifiedFiles),
   listFolders: listFolders(quarkUnifiedFiles),

@@ -3,6 +3,14 @@ import type { DownloadStatus } from '@shared/downloads'
 import type { CreateDownloadInput, DownloadWorkLabel, LeftOutFile } from '@shared/types/acquisition'
 import type { HostedQueueReason } from '@shared/types/platform'
 
+export interface ShareDownloadSpec {
+  storageId: string
+  shareUrl: string
+  passcode: string | null
+  releaseId: string
+  file: { id: string; path: string; sizeBytes: number }
+}
+
 export interface DownloadSpec {
   sourceType: CreateDownloadInput['sourceType']
   uri: string
@@ -14,6 +22,7 @@ export interface DownloadSpec {
   stream?: { fileIdx: number }
   songKey?: string
   work?: DownloadWorkLabel
+  shareSource?: ShareDownloadSpec
 }
 
 export interface DownloadRecord {

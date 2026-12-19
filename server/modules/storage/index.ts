@@ -18,6 +18,7 @@ export type {
   StoredFileAccess,
   StoredFilePage,
   StoredFileProxy,
+  StoredFileRequest,
 } from './ports'
 export { CookieCloudError, DriveProofRequired } from './ports'
 export { AliyunDriveAuthorizationError, refreshAliyunDriveSessions } from './usecases/aliyundrive-authorization'

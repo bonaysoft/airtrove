@@ -28,6 +28,7 @@ import {
   ManagedDownloaderError,
   publicDownloaderSessionRoutes,
   publicLocalDownloadRoutes,
+  shareSourceRoutes,
   streamPieceRoutes,
   torrentRoutes,
 } from './modules/acquisition'
@@ -136,6 +137,7 @@ routes.route('/', publicContractRoutes)
 routes.use('*', withDependencies)
 routes.route('/', publicLocalDownloadRoutes)
 routes.route('/', publicDownloaderSessionRoutes)
+routes.route('/', shareSourceRoutes)
 routes.route('/', downloadUploadRoutes)
 routes.route('/', streamPieceRoutes)
 routes.route('/', publicPlayRoutes)

@@ -1,11 +1,20 @@
-import type { CopyProgress, ShareFile, ShareInput, StorageConfig, StorageGateway } from '../../ports'
+import type {
+  CopyProgress,
+  ShareDownloadInput,
+  ShareFile,
+  ShareInput,
+  StorageConfig,
+  StorageGateway,
+  StoredFileRequest,
+} from '../../ports'
 import { joinPath } from '../folder-walk'
 import { type DriveClient, type DriveEntry, DriveError, type DriveFactory, type DriveShare } from './client'
 import { parseShareLink } from './link'
-import { driveCall, driveContext, entries, entryPages, folderId, named, splitKey } from './tree'
+import { checkUrl, driveCall, driveContext, entries, entryPages, folderId, named, splitKey } from './tree'
 
 interface OpenShare {
   files: ShareFile[]
+  download(file: ShareFile): Promise<StoredFileRequest>
   copy(
     source: ShareFile,
     targetKey: string,
@@ -58,6 +67,17 @@ function verifyCopy(source: DriveEntry, copy: DriveEntry, id?: string) {
 function session(api: DriveClient, share: DriveShare, sources: Map<string, Source>): OpenShare {
   return {
     files: Array.from(sources.values(), ({ file }) => ({ ...file })),
+    download: (file) =>
+      driveCall(async () => {
+        const found = Array.from(sources.values()).find(
+          (source) =>
+            source.file.id === file.id && source.file.path === file.path && source.file.sizeBytes === file.sizeBytes,
+        )
+        if (!found) throw new DriveError('share')
+        const result = await api.download(found.item)
+        checkUrl(result.url)
+        return result
+      }),
     copy: (source, targetKey, previous, checkpoint) =>
       driveCall(async () => {
         const found = sources.get(source.path)
@@ -124,6 +144,11 @@ export function openDriveShare(
 export function listShareFiles(client: DriveFactory): NonNullable<StorageGateway['listShareFiles']> {
   const open = openDriveShare(client)
   return async (config, input) => (await open(config, input)).files
+}
+
+export function readShareFile(client: DriveFactory): NonNullable<StorageGateway['createShareDownloadRequest']> {
+  const open = openDriveShare(client)
+  return async (config, input: ShareDownloadInput) => (await open(config, input)).download(input.file)
 }
 
 export function transferShare(client: DriveFactory): NonNullable<StorageGateway['transferShare']> {

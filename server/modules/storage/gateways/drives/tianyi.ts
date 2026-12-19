@@ -21,7 +21,7 @@ import {
   waitForConfirmation,
 } from './guangya-mobile-pan123-tianyi'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
-import { listShareFiles, transferShare } from './share'
+import { listShareFiles, readShareFile, transferShare } from './share'
 import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { UploadFactory } from './upload'
 
@@ -480,6 +480,7 @@ export const tianyiStorageGateway: StorageGateway = {
   digests: tianyiDigests,
   listShareFiles: listShareFiles(tianyiDrive),
   transferShare: transferShare(tianyiDrive),
+  createShareDownloadRequest: readShareFile(tianyiDrive),
   probe: probe(tianyiDrive),
   readQuota: readQuota(tianyiDrive),
   listFolders: listFolders(tianyiDrive),

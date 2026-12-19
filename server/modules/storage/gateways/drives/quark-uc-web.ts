@@ -16,7 +16,7 @@ import {
   sizeBytes,
 } from './drive-request'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
-import { listShareFiles, transferShare } from './share'
+import { listShareFiles, readShareFile, transferShare } from './share'
 import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { DrivePart, UploadFactory } from './upload'
 
@@ -433,6 +433,7 @@ export const ucStorageGateway: StorageGateway = {
   digests: ucDigests,
   listShareFiles: listShareFiles(ucWebDrive),
   transferShare: transferShare(ucWebDrive),
+  createShareDownloadRequest: readShareFile(ucWebDrive),
   probe: probe(ucWebDrive),
   readQuota: readQuota(ucWebDrive),
   listFolders: listFolders(ucWebDrive),

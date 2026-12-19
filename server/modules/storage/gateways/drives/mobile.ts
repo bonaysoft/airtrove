@@ -17,7 +17,7 @@ import {
 import { mobileAuth, mobileHeaders } from './mobile-auth'
 import { mobileWebDrive, mobileWebUpload } from './mobile-web'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
-import { listShareFiles, transferShare } from './share'
+import { listShareFiles, readShareFile, transferShare } from './share'
 import { download, type Files, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { UploadFactory } from './upload'
 
@@ -222,6 +222,7 @@ export const mobileStorageGateway: StorageGateway = {
   digests: mobileDigests,
   listShareFiles: listShareFiles(mobileShareClient),
   transferShare: transferShare(mobileShareClient),
+  createShareDownloadRequest: readShareFile(mobileShareClient),
   probe: probe(mobileUnifiedFiles),
   readQuota: readQuota(mobileUnifiedFiles),
   listFolders: listFolders(mobileUnifiedFiles),
