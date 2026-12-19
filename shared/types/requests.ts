@@ -44,6 +44,7 @@ export const REJECTION_REASONS = [
   'excluded-word',
   'too-few-seeders',
   'too-large',
+  'tier-unknown',
   'tier-not-wanted',
   'dubbed',
   'no-chinese-subtitles',

@@ -91,6 +91,19 @@ describe('Torznab indexers [spec: indexing/torznab]', () => {
     })
   })
 
+  it('keeps the file name an indexer reports beside the title', () => {
+    const [share] = parseTorznabFeed(`<rss><channel>
+      <item>
+        <title>挽救计划 Project Hail Mary (2026)</title>
+        <guid>quark:abc</guid>
+        <link>https://pan.quark.cn/s/abc</link>
+        <torznab:attr name="protocol" value="cloudshare" />
+        <torznab:attr name="filename" value="Project.Hail.Mary.2026.2160p.WEB-DL.mkv" />
+      </item>
+    </channel></rss>`)
+    expect(share).toMatchObject({ protocol: 'cloudshare', fileName: 'Project.Hail.Mary.2026.2160p.WEB-DL.mkv' })
+  })
+
   it('sends the protocol parameter when a search asks for one', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response('<rss><channel></channel></rss>', { status: 200 }))
     vi.stubGlobal('fetch', fetch)

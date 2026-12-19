@@ -22,6 +22,7 @@ Feature: Indexing
     When the rules choose for a film, a season, an album and a book
     Then the first wanted tier with an acceptable release wins, and within a tier the one a browser can play comes first
     And releases with too few seeders, too large, of an unwanted tier or with an excluded word are never chosen
+    And a release whose name gives no quality is turned down as of unknown quality, not as an unwanted one
 
   @indexing/release-of-title @unit
   Scenario: Only a release of the wanted title is chosen
@@ -99,6 +100,7 @@ Feature: Indexing
     When it is searched
     Then each result becomes a release with its seeders, size and magnet link, and the indexer's key is never in a link
     And a result the indexer marks as an HTTP download becomes a file release with its download link
+    And a result's reported file name is kept beside its title, so its quality is read from either
 
   @indexing/http-release @unit
   Scenario: A release served as a file at a web link is fetched without seeders

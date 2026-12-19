@@ -360,7 +360,8 @@ export function judgeRelease(
       return verdict('too-large', tier, playable)
     }
   }
-  if (!tier || !video.tiers.includes(tier)) return verdict('tier-not-wanted', tier, playable)
+  if (!tier) return verdict('tier-unknown', tier, playable)
+  if (!video.tiers.includes(tier)) return verdict('tier-not-wanted', tier, playable)
   if (video.audio === 'original' && isDubbed(release.title)) return verdict('dubbed', tier, playable)
   if (video.subtitles === 'require-chinese' && !hasChinese(release))
     return verdict('no-chinese-subtitles', tier, playable)

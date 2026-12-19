@@ -110,6 +110,10 @@ describe('fulfilment rules [spec: indexing/rules-pick]', () => {
       judgeRelease(base, film, release('Film.1080p.WEB-DL', { infoHash: null }), { downloadable: true }).accepted,
     ).toBe(true)
     expect(judgeRelease(base, film, release('Film.720p.WEB-DL')).reason).toBe('tier-not-wanted')
+    expect(judgeRelease(base, film, release('Film (2020) WEB-DL')).reason).toBe('tier-unknown')
+    expect(judgeRelease(base, film, release('Film (2020)', { fileName: 'Film.2020.1080p.WEB-DL.mkv' })).accepted).toBe(
+      true,
+    )
     expect(judgeRelease(rules({ subtitles: 'require-chinese' }), film, release('Film.1080p.WEB-DL')).reason).toBe(
       'no-chinese-subtitles',
     )

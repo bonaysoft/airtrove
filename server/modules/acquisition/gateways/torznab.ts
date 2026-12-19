@@ -209,7 +209,7 @@ export function parseTorznabFeed(xml: string): IndexerSearchItem[] {
       id: guid ?? attr('infohash') ?? magnetUrl ?? downloadUrl ?? crypto.randomUUID(),
       downloadTarget: null,
       title,
-      fileName: null,
+      fileName: attr('filename') ?? null,
       indexer: text(body, 'jackettindexer') ?? attr('source') ?? '',
       size: number(attr('size')) ?? number(text(body, 'size')),
       seeders,
