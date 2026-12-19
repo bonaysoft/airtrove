@@ -25,7 +25,7 @@ function deps(enabled: StorageRecord[]) {
   } as unknown as Pick<Deps, 'storagesRepo' | 'storageGateways'>
 }
 
-describe('ingest capabilities [spec: requests/manual-ingest-methods]', () => {
+describe('ingest capabilities', () => {
   it('tells what each enabled drive can do with a share', async () => {
     const destinations = await listIngestDestinations(deps([QUARK, PAN, S3]))
     expect(destinations.map(({ storage, capabilities }) => [storage.id, capabilities])).toEqual([

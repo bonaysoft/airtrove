@@ -36,7 +36,7 @@ const item: IndexerSearchItem = {
 }
 
 describe('download resource references', () => {
-  it('names a share release by its link without revealing it [spec: requests/manual-ingest-methods]', async () => {
+  it('names a share release by its link without revealing it', async () => {
     const share = {
       ...item,
       protocol: 'cloudshare',

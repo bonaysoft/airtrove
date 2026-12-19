@@ -162,7 +162,7 @@ function attempt(deps: Deps, method: 'transfer' | 'instant' | 'download', storag
   })
 }
 
-describe('attemptRequestRelease [spec: requests/manual-ingest-chosen-only]', () => {
+describe('attemptRequestRelease', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(assertRequestFulfillable).mockResolvedValue(REQUEST as never)
@@ -283,7 +283,7 @@ describe('attemptRequestRelease [spec: requests/manual-ingest-chosen-only]', () 
   })
 })
 
-describe('listRequestAttempts [spec: requests/manual-ingest-attempts]', () => {
+describe('listRequestAttempts', () => {
   it('lists share transfers and downloads, newest first, with the drive and the failure reason', async () => {
     const deps = makeDeps({
       transfers: [
