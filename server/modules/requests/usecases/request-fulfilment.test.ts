@@ -2197,6 +2197,37 @@ describe('a film request with a cross-disk share', () => {
     expect(startStreamingDownload).toHaveBeenCalledTimes(1)
   })
 
+  it('downloads the torrent when the cross-drive share cannot be transferred [spec: requests/share-falls-back]', async () => {
+    vi.mocked(instantTransferShare).mockRejectedValue(new ShareTransferError('The source drive refused the share.'))
+    const { deps, put } = crossDiskCapableDeps({
+      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
+      shares: {
+        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'quark' })],
+      },
+    })
+    await put(requestRecord({ status: 'approved' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
+    expect(instantTransferShare).toHaveBeenCalledTimes(1)
+  })
+
+  it('still downloads a torrent when the share search fails [spec: requests/manual-share-search-unavailable]', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { deps, put } = crossDiskCapableDeps({
+      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
+    })
+    const search = deps.indexerGateways.torznab!.search
+    deps.indexerGateways.torznab!.search = vi.fn(async (...args: Parameters<typeof search>) => {
+      if (args[1]?.protocol === 'cloudshare') throw new Error('share indexer unreachable')
+      return search(...args)
+    }) as typeof search
+    await put(requestRecord({ status: 'approved' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
+    expect(warn.mock.calls.some(([line]) => String(line).includes('request.fulfilment.share-search-failed'))).toBe(true)
+    warn.mockRestore()
+  })
+
   it('waits instead of downloading when a cross-drive share is partially transferred [spec: requests/cross-disk-instant-partial-miss]', async () => {
     vi.mocked(instantTransferShare).mockRejectedValue(
       new ShareTransferPartialError('transfer-1', 'The target drive does not hold this content.'),
