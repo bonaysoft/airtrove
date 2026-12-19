@@ -4,7 +4,7 @@ import { createDeps } from '@server/composition'
 import { encryptConnectorPayload } from '@server/modules/platform'
 import { fulfilDueRequests } from '@server/modules/requests'
 import type { ShareFile, StorageGateway } from '@server/modules/storage'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { connectNode } from './node-session'
 import { insertRequest, requestedItemId } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
@@ -175,6 +175,15 @@ function mockGateway(behaviour: GatewayBehaviour): { gateway: StorageGateway; tr
       : {}),
   }
   return { gateway, transfers }
+}
+
+function swapSharedGatewayUntilTestEnds(deps: ReturnType<typeof createDeps>, gateway: StorageGateway): void {
+  const registry = deps.storageGateways as Record<string, StorageGateway>
+  const original = registry[STORAGE_KIND]
+  registry[STORAGE_KIND] = gateway
+  onTestFinished(() => {
+    registry[STORAGE_KIND] = original
+  })
 }
 
 function movieUpstream() {
@@ -594,7 +603,7 @@ describe('a film request downloads a readable share [spec: requests/share-downlo
       noTransfer: true,
     })
     const deps = createDeps(runEnv)
-    ;(deps.storageGateways as Record<string, StorageGateway>)[STORAGE_KIND] = gateway
+    swapSharedGatewayUntilTestEnds(deps, gateway)
 
     const answer = movieUpstream()
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -696,7 +705,7 @@ describe('a film request downloads a readable share [spec: requests/share-downlo
       noTransfer: true,
     })
     const deps = createDeps(runEnv)
-    ;(deps.storageGateways as Record<string, StorageGateway>)[STORAGE_KIND] = gateway
+    swapSharedGatewayUntilTestEnds(deps, gateway)
 
     const answer = movieUpstream()
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -812,7 +821,7 @@ describe('a film request downloads a readable share [spec: requests/share-downlo
       noTransfer: true,
     })
     const deps = createDeps(runEnv)
-    ;(deps.storageGateways as Record<string, StorageGateway>)[STORAGE_KIND] = gateway
+    swapSharedGatewayUntilTestEnds(deps, gateway)
 
     const answer = movieUpstream()
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {

@@ -722,6 +722,38 @@ describe('starting a stream on a connected downloader', () => {
     }
   })
 
+  it('starts a readable share as a download from its own share-source proxy, keyed by the share release [spec: requests/share-downloads]', async () => {
+    const { deps, assignTask } = startFixture()
+    const shareSource = {
+      storageId: 'storage-1',
+      shareUrl: 'https://pan.quark.cn/s/abc',
+      passcode: 'pin-1',
+      releaseId: 'share-1',
+      files: [{ id: 'file-1', path: 'Film (2026).mkv', sizeBytes: 4 }],
+    }
+    const started = await startStreamingDownload(deps, env, actor, 'k', {
+      shareSource,
+      title: 'Film (2026) 1080p',
+      mediaKey: 'tmdb:movie:9001',
+    })
+    expect(started).toMatchObject({
+      status: 'submitted',
+      resourceRef: 'http-release:share-1',
+      infoHash: null,
+      spec: {
+        sourceType: 'http',
+        uri: `https://app.test/api/downloads/${started.id}/share-source`,
+        shareSource,
+      },
+    })
+    const assignment = (assignTask.mock.calls[0] as unknown[] | undefined)?.[1] as { resource: { uri: string } }
+    expect(assignment.resource.uri).toMatch(
+      new RegExp(`^https://app\\.test/api/downloads/${started.id}/share-source\\?token=shs_`),
+    )
+    expect(JSON.stringify(assignment)).not.toContain('pin-1')
+    expect(JSON.stringify(assignment)).not.toContain('pan.quark.cn')
+  })
+
   it('refuses a key another request raced to', async () => {
     const { deps } = startFixture(false)
     await expect(
