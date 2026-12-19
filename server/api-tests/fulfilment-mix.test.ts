@@ -10,7 +10,7 @@ import { insertRequest, requestedItemId } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
 import { addTmdbSource } from './tmdb-source'
 
-const INDEX = 'https://airindex.test'
+const INDEX = 'https://airindex-mix.test'
 const TARGET_KIND = '123pan' as const
 const TARGET_ID = 'storage-123pan'
 const SOURCE_KIND = 'quark' as const

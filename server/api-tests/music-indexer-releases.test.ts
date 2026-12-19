@@ -10,7 +10,7 @@ import { sessionCookie, sessionInsert } from './sessions'
 import { authorizeZpanStorage, createMockZpanOAuth } from './zpan-oauth'
 
 const AIRMETA = 'https://airmeta-songs.app.test'
-const INDEX = 'https://airindex.test'
+const INDEX = 'https://airindex-songs.test'
 const SONG_ID = '019ff41a-7da6-708f-8b05-44d4d0373691'
 const ALBUM_ID = '019ff41a-7da6-708f-8b05-44d4d0373692'
 const SONG_KEY = `airmeta:song:${SONG_ID}`

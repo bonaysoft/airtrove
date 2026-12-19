@@ -10,7 +10,7 @@ import { insertRequest, requestedItemId } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
 import { addTmdbSource } from './tmdb-source'
 
-const INDEX = 'https://airindex.test'
+const INDEX = 'https://airindex-shares.test'
 const STORAGE_KIND = 's3' as const
 const STORAGE_ID = 'storage-1'
 const MOVIE_KEY = 'tmdb:movie:9001'
