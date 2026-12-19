@@ -482,6 +482,8 @@ jobs:
         include: ${{ fromJSON(needs.mutation-scope.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
 
@@ -507,6 +509,8 @@ jobs:
           MUTATE_SHARD: ${{ matrix.id }}
 
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
 
       - name: Check surviving mutants
         run: uvx --from "git+https://github.com/saltbo/bstack@${BSTACK_COMMIT}#subdirectory=lint" bstack-lint --base "$COVERAGE_DIFF_BASE" --rule testing/mutant-survives
