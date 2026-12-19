@@ -4,7 +4,7 @@ import { isAdministrator, problem, type RequestEnv } from '@server/kernel/http'
 import { INGEST_METHODS } from '@shared/ingest-plan'
 import { parseTmdbMediaKey } from '@shared/media-key'
 import type { IngestAttemptFailedProblem } from '@shared/types/acquisition'
-import type { Context, Hono } from 'hono'
+import type { Context, Hono, MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import { DownloadStreamError } from '../usecases/download-streams'
 import {
@@ -31,8 +31,9 @@ const paramsSchema = z.object({ id: z.string().uuid() })
 
 // [spec: requests/manual-ingest-without-request]
 export function registerIngestAttemptRoutes(routes: Hono<AcquisitionEnv>) {
+  routes.use('/ingest-attempts', administratorOnly)
+  routes.use('/ingest-attempts/*', administratorOnly)
   routes.post('/ingest-attempts', zValidator('json', createSchema), async (c) => {
-    if (!isAdministrator(c)) return problem(c, 403, 'administrator-required', 'Administrator access required')
     const key = c.req.header('Idempotency-Key')?.trim()
     if (!key || key.length > 200)
       return problem(c, 400, 'idempotency-key-required', 'Idempotency-Key is required for an ingest attempt')
@@ -60,12 +61,16 @@ export function registerIngestAttemptRoutes(routes: Hono<AcquisitionEnv>) {
   })
 
   routes.get('/ingest-attempts/:id', zValidator('param', paramsSchema), async (c) => {
-    if (!isAdministrator(c)) return problem(c, 403, 'administrator-required', 'Administrator access required')
     const attempt = await getIngestAttempt(c.get('deps'), c.req.valid('param').id)
     if (!attempt) return problem(c, 404, 'not-found', 'Ingest attempt not found')
     c.header('Cache-Control', 'private, no-store')
     return c.json(attempt)
   })
+}
+
+const administratorOnly: MiddlewareHandler<AcquisitionEnv> = async (c, next) => {
+  if (!isAdministrator(c)) return problem(c, 403, 'administrator-required', 'Administrator access required')
+  await next()
 }
 
 export function ingestAttemptProblem<E extends RequestEnv>(c: Context<E>, error: unknown): Response | null {

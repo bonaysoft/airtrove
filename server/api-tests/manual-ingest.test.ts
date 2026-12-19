@@ -456,6 +456,7 @@ describe('a share found on a title page is brought in without a request', () => 
         })
       ).status,
     ).toBe(403)
+    expect((await ingest(member, {})).status).toBe(403)
 
     const transferred = await ingest(admin, {
       releaseId: id('Film 9003 (2026) 1080p WEB-DL H.264'),
