@@ -63,6 +63,7 @@ describe.each([
     drive: quarkWebDrive,
     upload: quarkWebUpload,
     api: 'https://drive-pc.quark.cn',
+    shareApi: 'https://drive-h.quark.cn',
     domain: 'quark.cn',
     pr: 'ucpro',
     origin: 'https://pan.quark.cn',
@@ -72,11 +73,12 @@ describe.each([
     drive: ucWebDrive,
     upload: ucWebUpload,
     api: 'https://pc-api.uc.cn',
+    shareApi: 'https://pc-api.uc.cn',
     domain: 'uc.cn',
     pr: 'UCBrowser',
     origin: 'https://drive.uc.cn',
   },
-])('$kind', ({ drive, upload, api, domain, pr, origin }) => {
+])('$kind', ({ drive, upload, api, shareApi, domain, pr, origin }) => {
   it('[spec: cloud-drives/providers] pages the signed-in drive, creates a folder, renames and opens a file on its own CDN', async () => {
     const url = `https://dl.${domain}/media?ticket=one`
     const { context, calls } = upstream(
@@ -176,16 +178,15 @@ describe.each([
         'task',
       ].map((path) => `/1/clouddrive/${path}`),
     )
+    expect(calls.map((c) => c.url.origin)).toEqual(Array(6).fill(shareApi))
     expect(await saved).toBeUndefined()
     expect(JSON.parse(calls[0].body)).toEqual({
       pwd_id: 'code',
       passcode: 'pin',
-      support_visit_limit_private_share: true,
     })
     expect(Object.fromEntries(calls[2].url.searchParams)).toMatchObject({
       pwd_id: 'code',
       stoken: 'ticket+/=',
-      ver: '2',
       _fetch_share: '1',
       pdir_fid: 'shows',
     })
@@ -197,8 +198,6 @@ describe.each([
       stoken: 'ticket+/=',
       pdir_fid: 'shows',
       scene: 'link',
-      pdir_save_all: false,
-      exclude_fids: [],
     })
     expect(Object.fromEntries(calls[5].url.searchParams)).toMatchObject({ task_id: 'task', retry_index: '1' })
   })

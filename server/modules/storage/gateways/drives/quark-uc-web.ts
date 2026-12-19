@@ -21,8 +21,20 @@ import { download, listFiles, listFolders, locateUpload, probe, readQuota } from
 import type { DrivePart, UploadFactory } from './upload'
 
 const providers = {
-  quark: { api: 'https://drive-pc.quark.cn', origin: 'https://pan.quark.cn', pr: 'ucpro', domain: 'quark.cn' },
-  uc: { api: 'https://pc-api.uc.cn', origin: 'https://drive.uc.cn', pr: 'UCBrowser', domain: 'uc.cn' },
+  quark: {
+    api: 'https://drive-pc.quark.cn',
+    shareApi: 'https://drive-h.quark.cn',
+    origin: 'https://pan.quark.cn',
+    pr: 'ucpro',
+    domain: 'quark.cn',
+  },
+  uc: {
+    api: 'https://pc-api.uc.cn',
+    shareApi: 'https://pc-api.uc.cn',
+    origin: 'https://drive.uc.cn',
+    pr: 'UCBrowser',
+    domain: 'uc.cn',
+  },
 }
 
 export type QuarkOrUC = keyof typeof providers
@@ -59,14 +71,14 @@ const source = z.object({ code: nonempty, parentId: fid, token: nonempty })
 type Options = { query?: Record<string, string>; body?: Record<string, unknown>; share?: boolean }
 
 export function quarkApi(context: DriveContext, kind: QuarkOrUC) {
-  const { api, origin, pr, domain } = providers[kind]
+  const { api, shareApi, origin, pr, domain } = providers[kind]
   const userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'
   let session = checked(cookie, context.credential, 'authorization')
   function headers() {
     return { Cookie: session, Referer: `${origin}/`, 'User-Agent': userAgent }
   }
   async function call(path: string, { query, body, share }: Options = {}) {
-    const url = URL.parse(`${api}/1/clouddrive/${path}`)
+    const url = URL.parse(`${share ? shareApi : api}/1/clouddrive/${path}`)
     if (!url) throw new DriveError('invalid')
     url.search = new URLSearchParams({ pr, fr: 'pc', ...query }).toString()
     const reason = share ? 'share' : 'rejected'
@@ -117,7 +129,18 @@ function drive(kind: QuarkOrUC): DriveFactory {
       const payload = share
         ? await call('share/sharepage/detail', {
             share: true,
-            query: { ...common, pwd_id: share.code, stoken: share.stoken, ver: '2', _fetch_share: '1' },
+            query: {
+              pdir_fid: parentId,
+              force: '0',
+              _page: String(page),
+              _size: '50',
+              _fetch_banner: '1',
+              _fetch_share: '1',
+              _fetch_total: '1',
+              _sort: 'file_type:asc,updated_at:desc',
+              pwd_id: share.code,
+              stoken: share.stoken,
+            },
           })
         : await call('file/sort', { query: { ...common, fetch_all_file: '1' } })
       const { data, metadata } = checked(listing, payload)
@@ -129,7 +152,7 @@ function drive(kind: QuarkOrUC): DriveFactory {
           (parentId === rootId && page === 1 && data.list.length === 0))
       )
         throw new DriveError('share')
-      const limit = metadata._size ?? pageSize
+      const limit = metadata._size ?? (share ? 50 : pageSize)
       if (
         !limit ||
         (metadata._page !== undefined && metadata._page !== page) ||
@@ -217,7 +240,7 @@ function drive(kind: QuarkOrUC): DriveFactory {
       async openShare({ code, passcode }) {
         const payload = await call('share/sharepage/token', {
           share: true,
-          body: { pwd_id: code, passcode: passcode ?? '', support_visit_limit_private_share: true },
+          body: { pwd_id: code, passcode: passcode ?? '' },
         })
         const { stoken } = checked(
           z.object({ data: z.object({ stoken: nonempty, expired_at: expires }) }),
@@ -244,8 +267,6 @@ function drive(kind: QuarkOrUC): DriveFactory {
                 stoken,
                 pdir_fid: parentId,
                 scene: 'link',
-                pdir_save_all: false,
-                exclude_fids: [],
               },
             })
             const { task_id } = checked(z.object({ data: z.object({ task_id: nonempty }) }), reply).data
