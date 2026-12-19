@@ -12,6 +12,7 @@ vi.mock('@/hooks/use-downloader-queries', () => ({
 
 vi.mock('@/hooks/use-storage-queries', () => ({
   useStorageChoices: () => ({ data: [], error: null, isLoading: false }),
+  useIngestDestinations: () => ({ data: [], error: null, isPending: false }),
 }))
 
 describe('ReleaseSearchDialog scroll lock', () => {

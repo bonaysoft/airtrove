@@ -20,6 +20,7 @@ export interface StartShareDownloadInput {
   release: IndexerSearchItem
   fileAs?: { mediaKey: string; songKey: string }
   category?: string
+  storageId?: string
   attempt: string
   /** [spec: requests/season-share-episodes] */
   episodes?: WantedEpisodes
@@ -103,6 +104,7 @@ export async function startShareDownload(
       indexerId: input.indexerId,
       ...(input.category ? { category: input.category } : {}),
       ...(input.episodes ? { episodes: input.episodes } : {}),
+      ...(input.storageId ? { storageId: input.storageId } : {}),
     },
   )
 }

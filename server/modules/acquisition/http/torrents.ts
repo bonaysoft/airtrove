@@ -2,14 +2,14 @@ import { zValidator } from '@hono/zod-validator'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { problem, setPageLinks } from '@server/kernel/http'
-import { releaseHttpLink } from '@shared/fulfilment-rules'
-import { getMediaKeyLibraryKind, musicRequestTarget } from '@shared/media-key'
+import { isShareRelease, releaseHttpLink } from '@shared/fulfilment-rules'
+import { getMediaKeyLibraryKind, musicRequestTarget, parseTmdbMediaKey } from '@shared/media-key'
 import { analyzeIndexerRelease, getReleaseAvailabilityTier } from '@shared/release-analysis'
-import type { DownloadSearchTarget, IndexerSearchItem, Torrent, TorrentFull } from '@shared/types/acquisition'
+import type { DownloadSearchTarget, IndexerSearchItem, ReleaseFull, Torrent } from '@shared/types/acquisition'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { IndexerNotConfiguredError, IndexerSearchError, type SearchIntent } from '../ports'
-import { issueTorrentResourceRef } from '../usecases/download-resource-ref'
+import { issueTorrentResourceRef, shareReleaseId } from '../usecases/download-resource-ref'
 import { searchIndexers } from '../usecases/indexers'
 import type { AcquisitionEnv } from './env'
 
@@ -18,6 +18,7 @@ const torrentQuerySchema = z.object({
   q: z.string().trim().min(1).max(300),
   target: z.enum(['music', 'ebook', 'audiobook']).optional(),
   view: z.enum(['compact', 'full']).default('compact'),
+  protocol: z.literal('cloudshare').optional(),
 })
 const indexerSearchQuerySchema = torrentQuerySchema
   .extend({
@@ -39,6 +40,10 @@ export function registerTorrentRoutes(routes: Hono<AcquisitionEnv>) {
       return problem(c, 422, 'validation-error', 'Use the snapshotId returned by the first page')
     if (!validAssociation(input.mediaKey, input.target)) {
       return problem(c, 422, 'validation-error', 'The media association and requested target must be compatible')
+    }
+    // [spec: requests/manual-ingest-methods]
+    if (input.protocol && !(input.mediaKey && parseTmdbMediaKey(input.mediaKey)?.kind === 'movie')) {
+      return problem(c, 422, 'validation-error', 'Shares are searched for a film')
     }
     try {
       const result = await torrents(c, input, snapshotId)
@@ -102,7 +107,12 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
     kind === 'movie' || kind === 'tv' || kind === 'album' || kind === 'song'
       ? { kind, title: input.q }
       : { kind: input.target ?? ('video' as const) }
-  const querySignature = JSON.stringify({ q: input.q, target: input.target, kind: intent.kind })
+  const querySignature = JSON.stringify({
+    q: input.q,
+    target: input.target,
+    kind: intent.kind,
+    ...(input.protocol ? { protocol: input.protocol } : {}),
+  })
   const snapshot = snapshotId ? await c.get('deps').releaseSearchesRepo.get(userId, snapshotId, now.getTime()) : null
   if (snapshotId && !snapshot) throw new ResourceNotFoundError('Torrent query snapshot not found or expired')
   if (snapshot && snapshot.querySignature !== querySignature)
@@ -121,6 +131,7 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
       query: input.q,
       ...search,
       intent,
+      ...(input.protocol ? { protocol: input.protocol } : {}),
     }))
   if (!snapshot && input.target && results.length === 0) {
     results = await searchIndexers(c.get('deps'), mediaKind, {
@@ -133,7 +144,7 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
   const secret = c.env.downloadResourceRefSecret
   const principal = c.get('principal')
   const expiresAt = snapshot?.expiresAt ?? new Date(now.getTime() + torrentSnapshotLifetimeMs).toISOString()
-  const downloadable = results.filter(isDownloadableRelease)
+  const downloadable = results.filter(input.protocol ? isListedShare : isDownloadableRelease)
   const candidates = await Promise.all(
     downloadable.map((item) =>
       serializeTorrent(secret, principal.userId, input.mediaKey ?? '', item, input.target, input.view, {
@@ -154,6 +165,10 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
       createdAt: now.toISOString(),
     })
   return { items: candidates, snapshotId: id, expiresAt }
+}
+
+function isListedShare(item: IndexerSearchItem): boolean {
+  return isShareRelease(item) && Boolean(item.provider && item.downloadUrl)
 }
 
 export function isDownloadableRelease(item: IndexerSearchItem): boolean {
@@ -184,13 +199,16 @@ export async function serializeTorrent(
   target: DownloadSearchTarget | undefined,
   view: 'compact' | 'full',
   options: { includeResourceRef?: boolean; selfHref?: (torrentId: string) => string; expiresAt?: string } = {},
-): Promise<Torrent | TorrentFull> {
+): Promise<Torrent | ReleaseFull> {
   const normalized = target ? { ...item, downloadTarget: target } : item
-  const issued = await issueTorrentResourceRef(secret, userId, mediaKey, normalized)
+  const issued = isShareRelease(item)
+    ? { torrentId: await shareReleaseId(secret, userId, item), sourceType: 'share' as const }
+    : await issueTorrentResourceRef(secret, userId, mediaKey, normalized)
   const analysis = analyzeIndexerRelease(item)
-  const resourceRef = options.includeResourceRef
-    ? { resourceRef: issued.resourceRef, resourceRefExpiresAt: issued.resourceRefExpiresAt }
-    : {}
+  const resourceRef =
+    options.includeResourceRef && 'resourceRef' in issued
+      ? { resourceRef: issued.resourceRef, resourceRefExpiresAt: issued.resourceRefExpiresAt }
+      : {}
   const compact: Torrent = {
     id: issued.torrentId,
     ...(mediaKey ? { mediaKey } : {}),
@@ -207,7 +225,12 @@ export async function serializeTorrent(
       tier: analysis.source.tier,
       warnings: analysis.warnings,
     },
-    availability: { tier: issued.sourceType === 'http' ? 'direct' : getReleaseAvailabilityTier(item.seeders) },
+    availability: {
+      tier:
+        issued.sourceType === 'http' || issued.sourceType === 'share'
+          ? 'direct'
+          : getReleaseAvailabilityTier(item.seeders),
+    },
     links: { self: options.selfHref?.(issued.torrentId) ?? `/api/torrents/${issued.torrentId}` },
     ...resourceRef,
   }
@@ -222,6 +245,7 @@ export async function serializeTorrent(
     leechers: item.leechers,
     files: item.files,
     sourceType: issued.sourceType,
+    ...(issued.sourceType === 'share' && item.provider ? { provider: item.provider } : {}),
     infoUrl: item.infoUrl,
     categories: item.categories,
     categoryIds: item.categoryIds,

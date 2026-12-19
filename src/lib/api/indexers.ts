@@ -4,6 +4,8 @@ import type {
   IndexerHealth,
   IndexerInput,
   IndexerSummary,
+  IngestDestinationSummary,
+  ReleaseFull,
   Torrent,
   TorrentFull,
 } from '@shared/types/acquisition'
@@ -16,14 +18,16 @@ export async function searchIndexerOnce(
     searchType?: 'search' | 'audiosearch' | 'booksearch'
     categories?: number[]
     target?: DownloadSearchTarget
+    protocol?: 'cloudshare'
   },
   signal?: AbortSignal,
 ) {
-  const response = await apiRequest<{ items: TorrentFull[] }>(
+  const response = await apiRequest<{ items: ReleaseFull[] }>(
     `/api/torrents${query({
       mediaKey: input.mediaKey,
       q: input.query,
       target: input.target,
+      protocol: input.protocol,
       view: 'full',
       page: 1,
       pageSize: 50,
@@ -32,6 +36,13 @@ export async function searchIndexerOnce(
     signal ? { signal } : undefined,
   )
   return { results: response.items }
+}
+
+// [spec: requests/manual-ingest-methods]
+export async function listIngestDestinations() {
+  return (
+    await apiRequest<{ items: IngestDestinationSummary[] }>('/api/ingest-destinations', 'Failed to load storages.')
+  ).items
 }
 
 export async function getTorrentResourceRef(self: string, context?: Pick<TorrentFull, 'mediaKey' | 'downloadTarget'>) {

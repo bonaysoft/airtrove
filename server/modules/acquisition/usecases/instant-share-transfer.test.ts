@@ -103,6 +103,9 @@ function memoryRepo(): { repo: ShareTransfersRepo; records(): ShareTransferRecor
       async findById(id) {
         return rows.get(id) ?? null
       },
+      async listForRequest(requestId) {
+        return [...rows.values()].filter((record) => record.requestId === requestId)
+      },
       async findForRelease(requestId, releaseId, storageId) {
         return (
           [...rows.values()].find(
@@ -239,7 +242,7 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
     expect(published).toHaveLength(0)
     expect(memory.records()[0]).toMatchObject({
       status: 'failed',
-      error: 'The target drive does not hold this content.',
+      error: 'not-on-target',
     })
   })
 
@@ -293,7 +296,7 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
     const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
 
     await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow('The share could not be read.')
-    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'The share could not be read.' })
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'share-unreadable' })
     expect(published).toHaveLength(0)
   })
 
@@ -312,7 +315,7 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
       shareUrl: input.release.downloadUrl ?? '',
       passcode: input.release.passcode ?? null,
       status: 'failed',
-      error: 'previous miss',
+      error: 'not-on-target',
       progress: {},
       filedAt: null,
       createdAt: now,
@@ -338,7 +341,7 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
     await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow('No files in this share match')
     expect(memory.records()[0]).toMatchObject({
       status: 'failed',
-      error: 'No files in this share match the requested work.',
+      error: 'no-matching-files',
     })
     expect(published).toHaveLength(0)
   })
@@ -400,7 +403,7 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
       shareUrl: input.release.downloadUrl ?? '',
       passcode: input.release.passcode ?? null,
       status: 'failed',
-      error: 'The target drive does not hold this content.',
+      error: 'not-on-target',
       progress: { [PART_PATH]: { phase: 'verified', id: 'etag-1' } },
       filedAt: null,
       createdAt: now,

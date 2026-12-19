@@ -5,6 +5,7 @@ import {
   getCookieCloud,
   getStorageRouting,
   getStorageUsage,
+  listIngestDestinations,
   listScanFileCandidates,
   listStorageChoices,
   listStorageScans,
@@ -44,6 +45,15 @@ export function useStorageChoices() {
   return useQuery({
     queryKey: queryKeys.storageChoices,
     queryFn: async () => (await listStorageChoices()).items,
+  })
+}
+
+// [spec: requests/manual-ingest-methods]
+export function useIngestDestinations(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.ingestDestinations,
+    queryFn: listIngestDestinations,
+    enabled,
   })
 }
 

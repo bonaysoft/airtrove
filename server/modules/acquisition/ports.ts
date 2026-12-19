@@ -16,6 +16,7 @@ import type {
   IndexerSearchItem,
   LeftOutFile,
   NodePublicKey,
+  ShareTransferFailure,
   ShareTransferStatus,
 } from '@shared/types/acquisition'
 import type { RequestKind } from '@shared/types/common'
@@ -205,7 +206,7 @@ export interface ShareTransferRecord {
   shareUrl: string
   passcode: string | null
   status: ShareTransferStatus
-  error: string | null
+  error: ShareTransferFailure | null
   progress: Record<string, CopyProgress>
   filedAt: number | null
   createdAt: number
@@ -215,6 +216,7 @@ export interface ShareTransferRecord {
 export interface ShareTransfersRepo {
   create(record: ShareTransferRecord): Promise<boolean>
   findById(id: string): Promise<ShareTransferRecord | null>
+  listForRequest(requestId: string): Promise<ShareTransferRecord[]>
   findForRelease(requestId: string, releaseId: string, storageId: string): Promise<ShareTransferRecord | null>
   resume(id: string, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
   saveProgress(
@@ -223,7 +225,7 @@ export interface ShareTransfersRepo {
     expectedUpdatedAt: number,
   ): Promise<ShareTransferRecord | null>
   complete(id: string, filedAt: number, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
-  fail(id: string, error: string, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
+  fail(id: string, error: ShareTransferFailure, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
 }
 
 export class IndexerNotConfiguredError extends Error {

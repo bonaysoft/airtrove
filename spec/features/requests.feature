@@ -327,3 +327,24 @@ Feature: Requests
     When the shares found fill every missing episode
     Then no torrent search is made and share pages stop being read once every missing episode has a share
     And when episodes are searched one by one, a page already read in the same search is not asked for again
+
+  @requests/manual-ingest-methods @web
+  Scenario: A search by hand says how each release would come in for the chosen drive, without claiming a hit
+    Given an administrator searching by hand for a film request on an instance with drives that can take shares
+    When results arrive batch by batch and the administrator switches the drive to save to
+    Then each release is marked as one the drive can transfer, one whose instant copy can be tried, or one that needs a download, and the marks follow the drive
+    And no release is called an instant hit before it is tried, and searching writes nothing to a drive
+
+  @requests/manual-ingest-chosen-only @api
+  Scenario: A release picked by hand is brought in only the way chosen, and a failure picks no other version
+    Given an approved film request and the shares an administrator found for it by hand
+    When the administrator transfers one share, tries an instant copy of another or downloads a third
+    Then only that share is brought in, that way, onto the chosen drive, and a transfer that succeeds completes the request
+    And a share that fails is reported with its reason, and no other release is transferred or downloaded in its place
+
+  @requests/manual-ingest-attempts @api
+  Scenario: An administrator sees what was tried for a request and why it fell back, while a member sees only how it stands
+    Given a film request whose same-drive transfer, cross-drive instant copy and download were each tried
+    When an administrator opens its attempts
+    Then each attempt shows how it was tried, the release, the drive, how it ended and why it failed
+    And a member cannot read the attempts, and their view of the request carries no share link, extraction code, indexer or reason

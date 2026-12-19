@@ -1,7 +1,8 @@
 import type { createDb } from '@server/db/client'
 import { type ShareTransferRow, shareTransfers } from '@server/db/schema'
 import type { CopyProgress } from '@server/modules/storage'
-import { and, eq, isNull } from 'drizzle-orm'
+import { SHARE_TRANSFER_FAILURES, type ShareTransferFailure } from '@shared/types/acquisition'
+import { and, desc, eq, isNull } from 'drizzle-orm'
 import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
 
 type Db = ReturnType<typeof createDb>
@@ -15,6 +16,15 @@ export function createShareTransfersRepo(db: Db): ShareTransfersRepo {
         .onConflictDoNothing()
         .returning({ id: shareTransfers.id })
       return rows.length === 1
+    },
+
+    async listForRequest(requestId) {
+      const rows = await db
+        .select()
+        .from(shareTransfers)
+        .where(and(eq(shareTransfers.requestId, requestId), isNull(shareTransfers.deletedAt)))
+        .orderBy(desc(shareTransfers.createdAt), desc(shareTransfers.id))
+      return rows.map(toRecord)
     },
 
     async findById(id) {
@@ -147,12 +157,17 @@ function toRecord(row: ShareTransferRow): ShareTransferRecord {
     shareUrl: row.shareUrl,
     passcode: row.passcode,
     status: row.status,
-    error: row.error,
+    error: failureOf(row.error),
     progress: parseProgress(row.progressJson),
     filedAt: row.filedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   }
+}
+
+function failureOf(value: string | null): ShareTransferFailure | null {
+  if (value === null) return null
+  return SHARE_TRANSFER_FAILURES.find((failure) => failure === value) ?? 'transfer-failed'
 }
 
 function parseProgress(value: string | null): Record<string, CopyProgress> {

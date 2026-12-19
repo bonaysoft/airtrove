@@ -13925,6 +13925,18 @@
             }
           },
           {
+            "name": "protocol",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cloudshare"
+              ]
+            },
+            "description": "Search the indexers for cloud-drive shares instead of torrents. Only for a film named by a tmdb mediaKey; a share result carries its drive in provider and never its link or passcode."
+          },
+          {
             "name": "snapshotId",
             "in": "query",
             "required": false,
@@ -22456,6 +22468,281 @@
             "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
+      }
+    },
+    "/requests/{requestId}/attempts": {
+      "get": {
+        "operationId": "listRequestAttempts",
+        "summary": "List what was tried to bring in an approved request (administrators)",
+        "tags": [
+          "requests"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestAttemptCollection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "description": "Bounded collection, returned whole: What was tried for one request."
+      },
+      "post": {
+        "operationId": "createRequestAttempt",
+        "summary": "Bring in a hand-picked share release the way chosen (administrators)",
+        "tags": [
+          "requests"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "description": "Runs only the chosen release and method; a failure is answered with its reason and never falls back to another release or method.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestAttemptInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Attempt run",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestAttempt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The attempt failed",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestAttemptFailedProblem"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/ingest-destinations": {
+      "get": {
+        "operationId": "listIngestDestinations",
+        "summary": "List the drives a hand-picked release can go to and how each brings in a share (administrators)",
+        "tags": [
+          "downloads"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestDestinationCollection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "description": "Bounded collection, returned whole: The enabled storages of the instance."
       }
     },
     "/requests/{requestId}/fulfilment": {
@@ -36205,8 +36492,13 @@
             "enum": [
               "http",
               "magnet",
-              "torrent_url"
+              "torrent_url",
+              "share"
             ]
+          },
+          "provider": {
+            "type": "string",
+            "description": "The cloud drive a share release lives on; only on a share."
           },
           "infoUrl": {
             "type": [
@@ -42442,6 +42734,288 @@
           }
         }
       },
+      "IngestCapabilities": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "storageKind",
+          "transfersShares",
+          "reusesDigests",
+          "shareSources",
+          "readableShares"
+        ],
+        "properties": {
+          "storageKind": {
+            "type": "string"
+          },
+          "transfersShares": {
+            "type": "boolean",
+            "description": "The drive saves a share of its own kind into itself."
+          },
+          "reusesDigests": {
+            "type": "boolean",
+            "description": "The drive can try to copy a file by its digest."
+          },
+          "shareSources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Drives whose shares it can try to copy."
+          },
+          "readableShares": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Drives whose shares a node can download."
+          }
+        }
+      },
+      "IngestDestination": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "storageId",
+          "name",
+          "kind",
+          "isDefault",
+          "capabilities"
+        ],
+        "properties": {
+          "storageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "capabilities": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngestCapabilities"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "IngestDestinationCollection": {
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IngestDestination"
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "required": [
+              "page",
+              "pageSize",
+              "totalItems",
+              "totalPages"
+            ],
+            "properties": {
+              "page": {
+                "type": "integer"
+              },
+              "pageSize": {
+                "type": "integer"
+              },
+              "totalItems": {
+                "type": "integer"
+              },
+              "totalPages": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "RequestAttempt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "releaseTitle",
+          "storageName",
+          "status",
+          "reason",
+          "detail",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "share",
+              "share-download",
+              "download"
+            ]
+          },
+          "releaseTitle": {
+            "type": "string"
+          },
+          "storageName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "completed",
+              "failed",
+              "canceled"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "share-unreadable",
+              "no-matching-files",
+              "file-missing",
+              "no-digest",
+              "not-on-target",
+              "transfer-failed",
+              null
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RequestAttemptCollection": {
+        "type": "object",
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestAttempt"
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "required": [
+              "page",
+              "pageSize",
+              "totalItems",
+              "totalPages"
+            ],
+            "properties": {
+              "page": {
+                "type": "integer"
+              },
+              "pageSize": {
+                "type": "integer"
+              },
+              "totalItems": {
+                "type": "integer"
+              },
+              "totalPages": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "RequestAttemptInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "releaseId",
+          "storageId",
+          "method"
+        ],
+        "properties": {
+          "releaseId": {
+            "type": "string",
+            "pattern": "^torrent:[0-9a-f]{64}$"
+          },
+          "storageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "transfer",
+              "instant",
+              "download"
+            ]
+          }
+        }
+      },
+      "RequestAttemptFailedProblem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Problem"
+          },
+          {
+            "type": "object",
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "share-unreadable",
+                  "no-matching-files",
+                  "file-missing",
+                  "no-digest",
+                  "not-on-target",
+                  "transfer-failed",
+                  null
+                ]
+              }
+            }
+          }
+        ]
+      },
       "DownloadOverview": {
         "type": "object",
         "additionalProperties": false,
@@ -46988,6 +47562,7 @@
               "request-source-off",
               "request-item-unknown",
               "no-release",
+              "share-incomplete",
               "not-released",
               "not-aired",
               "no-indexer",

@@ -8,7 +8,7 @@ import {
   scoreResourceResults,
   uniqueReleases,
 } from '@shared/indexer-search'
-import type { DownloadSearchTarget, TorrentFull } from '@shared/types/acquisition'
+import type { DownloadSearchTarget, ReleaseFull } from '@shared/types/acquisition'
 import { searchIndexerOnce } from '@/lib/api'
 
 export interface ReleaseSearchProgress {
@@ -30,16 +30,17 @@ export interface ReleaseSearchStepProgress {
 export type ReleaseSearchStepKind = ReleaseTitleSearchKind | 'targeted' | 'fallback'
 
 export interface ReleaseSearchOutcome {
-  items: TorrentFull[]
+  items: ReleaseFull[]
   stoppedEarly: boolean
 }
 
 export interface MediaReleaseSearchOptions {
   exhaustive?: boolean
+  shares?: boolean
   signal?: AbortSignal
 }
 
-export type ReleaseSearchProgressHandler = (progress: ReleaseSearchProgress, results: TorrentFull[]) => void
+export type ReleaseSearchProgressHandler = (progress: ReleaseSearchProgress, results: ReleaseFull[]) => void
 
 interface SearchTask {
   mediaKey?: string
@@ -48,6 +49,7 @@ interface SearchTask {
   searchType?: 'search' | 'audiosearch' | 'booksearch'
   categories?: number[]
   target?: DownloadSearchTarget
+  protocol?: 'cloudshare'
 }
 
 export const automaticReleaseResultLimit = 30
@@ -60,8 +62,8 @@ export async function searchMediaReleasesInSteps(
   options: MediaReleaseSearchOptions = {},
 ): Promise<ReleaseSearchOutcome> {
   const searches = buildTitleSearches(input)
-  const collected: TorrentFull[] = []
-  const getResults = (items: TorrentFull[]) => uniqueReleases(filterExactMediaMatches(items, input))
+  const collected: ReleaseFull[] = []
+  const getResults = (items: ReleaseFull[]) => uniqueReleases(filterExactMediaMatches(items, input))
   let firstError: Error | null = null
   const preferred = searches.filter((search) => search.titleKind === 'original' || search.titleKind === 'english')
   const supplemental = searches.filter((search) => search.titleKind !== 'original' && search.titleKind !== 'english')
@@ -73,11 +75,15 @@ export async function searchMediaReleasesInSteps(
   ]
 
   for (const [batchIndex, searchesInBatch] of batches.entries()) {
-    const batch = searchesInBatch.map((search) => ({
+    const titles = searchesInBatch.map((search) => ({
       mediaKey: input.tmdbId && input.kind ? `tmdb:${input.kind}:${input.tmdbId}` : undefined,
       query: search.query,
       kind: search.titleKind,
     }))
+    // [spec: requests/manual-ingest-methods]
+    const batch = options.shares
+      ? [...titles, ...titles.map((search) => ({ ...search, protocol: 'cloudshare' as const }))]
+      : titles
     const error = await runSearches(
       batch,
       options.exhaustive ? 'exhaustive' : 'automatic',
@@ -105,7 +111,7 @@ export async function searchResourceReleasesInSteps(
   onProgress: ReleaseSearchProgressHandler,
   options: Pick<MediaReleaseSearchOptions, 'signal'> = {},
 ): Promise<ReleaseSearchOutcome> {
-  const collected: TorrentFull[] = []
+  const collected: ReleaseFull[] = []
   const targeted = getResourceSearchQueries(input, true).map((search) => ({
     ...search,
     mediaKey: input.mediaKey,
@@ -129,9 +135,9 @@ export async function searchResourceReleasesInSteps(
 async function runSearches(
   searches: SearchTask[],
   phase: ReleaseSearchProgress['phase'],
-  collected: TorrentFull[],
+  collected: ReleaseFull[],
   onProgress: ReleaseSearchProgressHandler,
-  getResults: (items: TorrentFull[]) => TorrentFull[],
+  getResults: (items: ReleaseFull[]) => ReleaseFull[],
   concurrency: number,
   signal?: AbortSignal,
 ): Promise<Error | null> {
@@ -141,7 +147,7 @@ async function runSearches(
   let active = 0
   let completed = 0
   const steps: ReleaseSearchStepProgress[] = searches.map((search, index) => ({
-    id: `${phase}-${index}-${search.query}`,
+    id: `${phase}-${index}-${search.protocol ?? 'torrent'}-${search.query}`,
     query: search.query,
     kind: search.kind,
     status: 'pending',
@@ -176,6 +182,7 @@ async function runSearches(
             searchType: searches[index].searchType,
             categories: searches[index].categories,
             target: searches[index].target,
+            protocol: searches[index].protocol,
           },
           signal,
         )

@@ -1,4 +1,4 @@
-import type { TorrentFull } from '@shared/types/acquisition'
+import type { ReleaseFull } from '@shared/types/acquisition'
 import type { TFunction } from 'i18next'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,7 +13,7 @@ import {
 import type { ReleaseSearchContext } from '@/lib/release-search-context'
 
 export interface ReleaseSearchState {
-  items: TorrentFull[]
+  items: ReleaseFull[]
   loading: boolean
   progress: ReleaseSearchProgress | null
   canSearchMore: boolean
@@ -24,13 +24,17 @@ export interface ReleaseSearchState {
 
 const idle = { items: [], loading: true, progress: null, canSearchMore: false, error: null }
 
-export function useReleaseSearch(context: ReleaseSearchContext | null): ReleaseSearchState {
+export function useReleaseSearch(
+  context: ReleaseSearchContext | null,
+  options: { shares?: boolean } = {},
+): ReleaseSearchState {
   const { t } = useTranslation()
   const [state, setState] = useState<Omit<ReleaseSearchState, 'search' | 'searchMore'>>(idle)
   const controller = useRef<AbortController | null>(null)
   const fingerprint = context?.fingerprint
   const contextRef = useRef(context)
   contextRef.current = context
+  const shares = Boolean(options.shares)
 
   const run = useCallback(
     (exhaustive: boolean) => {
@@ -45,7 +49,7 @@ export function useReleaseSearch(context: ReleaseSearchContext | null): ReleaseS
       }
       const searching =
         current.mode === 'media'
-          ? searchMediaReleasesInSteps(current.search, onProgress, { exhaustive, signal: own.signal })
+          ? searchMediaReleasesInSteps(current.search, onProgress, { exhaustive, shares, signal: own.signal })
           : searchResourceReleasesInSteps(current.search, onProgress, { signal: own.signal })
       searching.then(
         (outcome) => {
@@ -64,7 +68,7 @@ export function useReleaseSearch(context: ReleaseSearchContext | null): ReleaseS
         },
       )
     },
-    [t],
+    [t, shares],
   )
 
   useEffect(() => {

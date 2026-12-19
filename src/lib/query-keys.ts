@@ -61,6 +61,7 @@ export const queryKeys = {
     detail: (userId: string) => ['members', userId] as const,
   },
   storageChoices: ['storages', 'choices'] as const,
+  ingestDestinations: ['storages', 'ingest-destinations'] as const,
   downloadTasksRoot: ['downloads'] as const,
   downloadTasks: (status: string, language?: string) => ['downloads', status, language] as const,
   downloadOverview: ['downloads', 'overview'] as const,
@@ -78,6 +79,7 @@ export const queryKeys = {
     count: (status: string, requestedByUserId: string | undefined) =>
       ['requests', 'count', status, requestedByUserId ?? 'all'] as const,
     policy: ['requests', 'policy'] as const,
+    attempts: (requestId: string) => ['requests', 'attempts', requestId] as const,
   },
   availability: {
     root: ['availability'] as const,

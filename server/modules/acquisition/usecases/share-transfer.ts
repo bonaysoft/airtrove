@@ -94,7 +94,7 @@ export async function transferShareRelease(
     files = await gateway.listShareFiles(config, { url: shareUrl, ...(passcode ? { passcode } : {}) })
   } catch (error) {
     if (error instanceof ShareTransferError || error instanceof ShareTransferUnavailableError) throw error
-    await repo.fail(record.id, 'The share could not be read.', record.updatedAt)
+    await repo.fail(record.id, 'share-unreadable', record.updatedAt)
     throw new ShareTransferError('The share could not be read.', { cause: error })
   }
   const work = await archiveSubject(
@@ -110,7 +110,7 @@ export async function transferShareRelease(
   }))
   const { placements } = planArchive(downloaded, work, config.options.directories)
   if (placements.length === 0) {
-    await repo.fail(record.id, 'No files in this share match the requested work.', record.updatedAt)
+    await repo.fail(record.id, 'no-matching-files', record.updatedAt)
     throw new ShareTransferError('No files in this share match the requested work.')
   }
 
@@ -163,7 +163,7 @@ export async function transferShareRelease(
       if (placement.episodeNumber !== undefined) done.push(placement.episodeNumber)
     }
     if (missed) {
-      await repo.fail(record.id, 'The share transfer failed for some episodes.', updatedAt)
+      await repo.fail(record.id, 'transfer-failed', updatedAt)
       if (done.length === 0) throw new ShareTransferError('The share transfer failed.')
     } else if (!(await repo.complete(record.id, Date.now(), updatedAt))) throw new StaleWriteError()
     return { transferId: record.id, episodeNumbers: done }
@@ -172,7 +172,7 @@ export async function transferShareRelease(
   for (const placement of placements) {
     const source = byPath.get(placement.sourcePath)
     if (!source) {
-      await repo.fail(record.id, 'The share no longer lists a file it was to transfer.', updatedAt)
+      await repo.fail(record.id, 'file-missing', updatedAt)
       throw new ShareTransferError('The share no longer lists a file it was to transfer.')
     }
     const targetKey = [prefix, placement.path].filter(Boolean).join('/')
@@ -185,7 +185,7 @@ export async function transferShareRelease(
         error instanceof StaleWriteError
       )
         throw error
-      await repo.fail(record.id, 'The share transfer failed.', updatedAt)
+      await repo.fail(record.id, 'transfer-failed', updatedAt)
       throw new ShareTransferError('The share transfer failed.', { cause: error })
     }
   }

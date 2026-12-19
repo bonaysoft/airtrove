@@ -5,7 +5,8 @@ import {
   type RejectionReason,
   rankReleases,
 } from '@shared/fulfilment-rules'
-import type { IndexerSearchItem, TorrentFull } from '@shared/types/acquisition'
+import { type IngestMethod, ingestMethods } from '@shared/ingest-plan'
+import type { IndexerSearchItem, IngestDestinationSummary, ReleaseFull } from '@shared/types/acquisition'
 
 export interface ReleaseVerdict {
   accepted: boolean
@@ -15,7 +16,7 @@ export interface ReleaseVerdict {
 }
 
 export interface ReleaseVerdicts {
-  matched: TorrentFull[]
+  matched: ReleaseFull[]
   verdicts: Map<string, ReleaseVerdict>
   rejections: Array<{ reason: RejectionReason; count: number }>
 }
@@ -23,7 +24,7 @@ export interface ReleaseVerdicts {
 export function judgeReleases(
   rules: FulfilmentRules,
   target: FulfilmentTarget,
-  items: readonly TorrentFull[],
+  items: readonly ReleaseFull[],
 ): ReleaseVerdicts {
   const judgeable = items.map(asJudgeable)
   const options = { downloadable: true }
@@ -49,7 +50,15 @@ export function judgeReleases(
   return { matched, verdicts, rejections }
 }
 
-function asJudgeable(item: TorrentFull): IndexerSearchItem {
+// [spec: requests/manual-ingest-methods]
+export function releaseIngestMethods(
+  item: ReleaseFull,
+  destination: Pick<IngestDestinationSummary, 'capabilities'> | null,
+): IngestMethod[] {
+  return ingestMethods(asJudgeable(item), destination?.capabilities ?? null)
+}
+
+function asJudgeable(item: ReleaseFull): IndexerSearchItem {
   return {
     id: item.id,
     resourceRef: item.resourceRef,
@@ -62,7 +71,8 @@ function asJudgeable(item: TorrentFull): IndexerSearchItem {
     seeders: item.seeders,
     leechers: item.leechers,
     files: item.files,
-    protocol: item.sourceType === 'http' ? 'http' : null,
+    protocol: item.sourceType === 'http' ? 'http' : item.sourceType === 'share' ? 'cloudshare' : null,
+    ...(item.sourceType === 'share' ? { provider: item.provider } : {}),
     publishDate: item.publishDate,
     downloadUrl: null,
     magnetUrl: null,

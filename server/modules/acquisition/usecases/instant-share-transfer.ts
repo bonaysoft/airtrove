@@ -101,7 +101,7 @@ export async function instantTransferShare(
     files = await sourceGateway.listShareFiles(source.config, { url: shareUrl, ...(passcode ? { passcode } : {}) })
   } catch (error) {
     if (error instanceof ShareTransferError || error instanceof ShareTransferUnavailableError) throw error
-    await repo.fail(record.id, 'The share could not be read.', record.updatedAt)
+    await repo.fail(record.id, 'share-unreadable', record.updatedAt)
     throw new ShareTransferError('The share could not be read.', { cause: error })
   }
   const work = await archiveSubject(
@@ -117,7 +117,7 @@ export async function instantTransferShare(
   }))
   const { placements } = planArchive(downloaded, work, target.config.options.directories)
   if (placements.length === 0) {
-    await repo.fail(record.id, 'No files in this share match the requested work.', record.updatedAt)
+    await repo.fail(record.id, 'no-matching-files', record.updatedAt)
     throw new ShareTransferError('No files in this share match the requested work.')
   }
 
@@ -164,7 +164,7 @@ export async function instantTransferShare(
       if (placement.episodeNumber !== undefined) done.push(placement.episodeNumber)
     }
     if (missed) {
-      await repo.fail(record.id, 'The target drive does not hold some episodes.', updatedAt)
+      await repo.fail(record.id, 'not-on-target', updatedAt)
       if (done.length === 0) return null
     } else if (!(await repo.complete(record.id, Date.now(), updatedAt))) throw new StaleWriteError()
     return { transferId: record.id, episodeNumbers: done }
@@ -183,14 +183,14 @@ export async function instantTransferShare(
     if (confirmed && confirmed.phase !== 'saving') continue
     const sourceFile = byPath.get(placement.sourcePath)
     if (!sourceFile) {
-      await repo.fail(record.id, 'The share no longer lists a file it was to transfer.', updatedAt)
+      await repo.fail(record.id, 'file-missing', updatedAt)
       if (hasConfirmedPart(progress))
         throw new ShareTransferPartialError(record.id, 'The share no longer lists a file it was to transfer.')
       throw new ShareTransferError('The share no longer lists a file it was to transfer.')
     }
     const digest = sourceFile.digest
     if (!digest) {
-      await repo.fail(record.id, 'The source share reports no digest for this file.', updatedAt)
+      await repo.fail(record.id, 'no-digest', updatedAt)
       if (hasConfirmedPart(progress))
         throw new ShareTransferPartialError(record.id, 'The source share reports no digest for this file.')
       return null
@@ -208,7 +208,7 @@ export async function instantTransferShare(
       digest,
     })
     if (outcome.kind !== 'hit') {
-      await repo.fail(record.id, 'The target drive does not hold this content.', updatedAt)
+      await repo.fail(record.id, 'not-on-target', updatedAt)
       if (hasConfirmedPart(progress))
         throw new ShareTransferPartialError(record.id, 'The target drive does not hold this content.')
       return null

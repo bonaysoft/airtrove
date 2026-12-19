@@ -1,13 +1,16 @@
 import type { FulfilmentRules, FulfilmentTarget, RejectionReason } from '@shared/fulfilment-rules'
+import type { IngestMethod } from '@shared/ingest-plan'
 import {
   analyzeIndexerRelease,
   compareIndexerReleasesByRecommendation,
   type IndexerReleaseAnalysis,
   type ReleaseSourceTier,
 } from '@shared/release-analysis'
-import type { DownloadWorkLabel, TorrentFull } from '@shared/types/acquisition'
+import type { DownloadWorkLabel, IngestDestinationSummary, ReleaseFull } from '@shared/types/acquisition'
 import type { MediaSearchItem } from '@shared/types/metadata'
+import type { RequestAttemptFailedProblem } from '@shared/types/requests'
 import type { StorageChoice } from '@shared/types/storage'
+import { useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import type { TFunction } from 'i18next'
 import {
@@ -46,11 +49,12 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useStorageChoices } from '@/hooks/use-storage-queries'
-import { createDownload, getTorrentResourceRef } from '@/lib/api'
+import { useIngestDestinations, useStorageChoices } from '@/hooks/use-storage-queries'
+import { ApiError, createDownload, createRequestAttempt, getTorrentResourceRef } from '@/lib/api'
 import { startLocalDownload } from '@/lib/local-download'
+import { queryKeys } from '@/lib/query-keys'
 import type { ReleaseSearchProgress } from '@/lib/release-search'
-import { judgeReleases, type ReleaseVerdict } from '@/lib/release-search-verdicts'
+import { judgeReleases, type ReleaseVerdict, releaseIngestMethods } from '@/lib/release-search-verdicts'
 import { cn, formatBytes } from '@/lib/utils'
 
 export interface ReleaseSearchMedia extends MediaSearchItem {
@@ -72,7 +76,7 @@ type ReleaseSourceFilter = 'all' | 'high' | 'watchable' | 'low' | 'unknown'
 interface ReleaseSearchContentProps {
   media: ReleaseSearchMedia
   query: string
-  items: TorrentFull[]
+  items: ReleaseFull[]
   loading: boolean
   error: ReleaseSearchError | null
   progress?: ReleaseSearchProgress | null
@@ -112,7 +116,7 @@ export function ReleaseSearchDialog({
 }: {
   media: ReleaseSearchMedia
   query: string
-  items: TorrentFull[]
+  items: ReleaseFull[]
   loading: boolean
   error: ReleaseSearchError | null
   progress?: ReleaseSearchProgress | null
@@ -204,6 +208,10 @@ function ReleaseSearchContent({
   const [sort, setSort] = useState<ReleaseSort>('best')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const storages = useStorageChoices()
+  const requestMode = Boolean(requestId)
+  const destinations = useIngestDestinations(requestMode)
+  const [destinationId, setDestinationId] = useState<string | null>(null)
+  const destination = requestMode ? pickDestination(destinations.data ?? [], destinationId) : null
   const indexers = getReleaseIndexers(items)
   const judged = useMemo(() => (rules ? judgeReleases(rules, target, items) : null), [rules, target, items])
   const selectedIds = useMemo(
@@ -314,6 +322,16 @@ function ReleaseSearchContent({
         allCount={items.length}
         showFilters={showFilters}
         onOpenFilters={() => setFiltersOpen(true)}
+        destinationPicker={
+          requestMode ? (
+            <ReleaseDestinationSelect
+              destinations={destinations.data ?? []}
+              destination={destination}
+              loading={destinations.isPending}
+              onChange={setDestinationId}
+            />
+          ) : null
+        }
       />
 
       {showFilters || summaryShown ? (
@@ -337,6 +355,8 @@ function ReleaseSearchContent({
           filtered={hasFilters}
           storages={enabledStorages}
           storagesLoading={storages.isLoading}
+          destination={destination}
+          destinationsLoading={destinations.isPending && requestMode}
           onConfigureIndexers={onConfigureIndexers}
           requestId={requestId}
           empty={
@@ -523,6 +543,7 @@ function ReleaseSearchHeader({
   matchCount,
   allCount,
   onOpenFilters,
+  destinationPicker,
 }: {
   media: ReleaseSearchMedia
   query: string
@@ -533,6 +554,7 @@ function ReleaseSearchHeader({
   matchCount: number
   allCount: number
   onOpenFilters: () => void
+  destinationPicker: ReactNode
 }) {
   const { t } = useTranslation()
 
@@ -544,6 +566,7 @@ function ReleaseSearchHeader({
       <ReleaseStatusPill status={status} />
       <div className="flex w-full items-center gap-2 md:w-auto">
         <ReleaseTabs tab={tab} matchCount={matchCount} allCount={allCount} onTabChange={onTabChange} />
+        {destinationPicker}
         <span className="flex-1 md:hidden" />
         {showFilters ? (
           <Button
@@ -1086,6 +1109,8 @@ function ReleaseStatusPill({ status }: { status: ReleaseStatusPillValue | null }
 function ReleasePanel({
   storages,
   storagesLoading,
+  destination,
+  destinationsLoading,
   items,
   tab,
   verdicts,
@@ -1100,7 +1125,9 @@ function ReleasePanel({
 }: {
   storages: StorageChoice[]
   storagesLoading: boolean
-  items: TorrentFull[]
+  destination: IngestDestinationSummary | null
+  destinationsLoading: boolean
+  items: ReleaseFull[]
   tab: ReleaseTab
   verdicts?: Map<string, ReleaseVerdict>
   loading: boolean
@@ -1119,6 +1146,8 @@ function ReleasePanel({
       item={item}
       storages={storages}
       storagesLoading={storagesLoading}
+      destination={destination}
+      destinationsLoading={destinationsLoading}
       requestId={requestId}
       tab={tab}
       verdict={verdicts?.get(item.id)}
@@ -1244,6 +1273,8 @@ function ReleaseRowSkeleton({ count }: { count: number }) {
 function ReleaseRow({
   storages,
   storagesLoading,
+  destination,
+  destinationsLoading,
   item,
   requestId,
   tab,
@@ -1251,7 +1282,9 @@ function ReleaseRow({
 }: {
   storages: StorageChoice[]
   storagesLoading: boolean
-  item: TorrentFull
+  destination: IngestDestinationSummary | null
+  destinationsLoading: boolean
+  item: ReleaseFull
   requestId?: string
   tab: ReleaseTab
   verdict?: ReleaseVerdict
@@ -1297,12 +1330,14 @@ function ReleaseRow({
   const downloadLabel = t('downloadTo')
   const analysis = analyzeIndexerRelease(item)
   const destinations = [...storages].sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+  const methods = requestId ? releaseIngestMethods(item, destination) : null
 
   return (
     <Card size="sm" className="grid grid-cols-[minmax(0,1fr)_72px] gap-0 overflow-hidden p-0">
       <CardContent className="min-w-0 px-4 py-3">
         <div className="min-w-0 space-y-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {methods && destination ? <ReleaseMethodTag methods={methods} /> : null}
             <ReleaseQualityTags analysis={analysis} />
             <ReleaseSpecTags analysis={analysis} />
             {tab === 'matches' && verdict?.browserPlayable ? (
@@ -1321,7 +1356,7 @@ function ReleaseRow({
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             <span className="font-medium text-foreground">{item.indexer}</span>
-            {item.sourceType === 'http' ? null : (
+            {item.sourceType === 'http' || item.sourceType === 'share' ? null : (
               <>
                 <span className="font-medium text-foreground">
                   {item.seeders ?? 0} {t('seeders')}
@@ -1354,11 +1389,13 @@ function ReleaseRow({
               <span className="text-muted-foreground">{item.categories.slice(0, 2).join(' / ')}</span>
             ) : null}
             <span className="text-muted-foreground">
-              {item.sourceType === 'http'
-                ? t('fileDownload')
-                : item.sourceType === 'magnet'
-                  ? t('magnetReady')
-                  : t('torrentUrl')}
+              {item.sourceType === 'share'
+                ? t('shareOnDrive', { drive: t(`storageDrive_${item.provider}`, { defaultValue: item.provider }) })
+                : item.sourceType === 'http'
+                  ? t('fileDownload')
+                  : item.sourceType === 'magnet'
+                    ? t('magnetReady')
+                    : t('torrentUrl')}
             </span>
             {item.infoUrl ? (
               <a
@@ -1374,47 +1411,212 @@ function ReleaseRow({
         </div>
       </CardContent>
       <div className="flex items-center justify-center border-l px-4 py-3">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                size="icon-lg"
-                disabled={disabled}
-                aria-label={downloadLabel}
-                title={downloadLabel}
-              />
-            }
-          >
-            {submitting ? <LoaderCircle className="animate-spin" /> : <Download />}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>{t('chooseDownloadDestination')}</DropdownMenuLabel>
-              {requestId ? null : (
-                <DropdownMenuItem onClick={() => void handleLocalDownload()}>
-                  <Download />
-                  <span>{t('downloadToLocal')}</span>
-                </DropdownMenuItem>
-              )}
-              {destinations.map((storage) => (
-                <DropdownMenuItem key={storage.id} onClick={() => void handleDownload(storage)}>
-                  <HardDrive />
-                  <span className="truncate">{storage.name}</span>
-                </DropdownMenuItem>
-              ))}
-              {destinations.length === 0 ? (
-                <DropdownMenuItem disabled>
-                  <HardDrive />
-                  <span>{t('noStorages')}</span>
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {methods && requestId ? (
+          <ReleaseIngestMenu
+            item={item}
+            requestId={requestId}
+            methods={methods}
+            destination={destination}
+            disabled={destinationsLoading}
+          />
+        ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-lg"
+                  disabled={disabled}
+                  aria-label={downloadLabel}
+                  title={downloadLabel}
+                />
+              }
+            >
+              {submitting ? <LoaderCircle className="animate-spin" /> : <Download />}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{t('chooseDownloadDestination')}</DropdownMenuLabel>
+                {requestId ? null : (
+                  <DropdownMenuItem onClick={() => void handleLocalDownload()}>
+                    <Download />
+                    <span>{t('downloadToLocal')}</span>
+                  </DropdownMenuItem>
+                )}
+                {destinations.map((storage) => (
+                  <DropdownMenuItem key={storage.id} onClick={() => void handleDownload(storage)}>
+                    <HardDrive />
+                    <span className="truncate">{storage.name}</span>
+                  </DropdownMenuItem>
+                ))}
+                {destinations.length === 0 ? (
+                  <DropdownMenuItem disabled>
+                    <HardDrive />
+                    <span>{t('noStorages')}</span>
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
     </Card>
   )
+}
+
+function ReleaseMethodTag({ methods }: { methods: IngestMethod[] }) {
+  const { t } = useTranslation()
+  const method = methods[0]
+  if (!method) {
+    return (
+      <ReleaseTag className="border-ink-2/25 bg-ink-2/8 font-medium text-ink-3">{t('ingestMethodNone')}</ReleaseTag>
+    )
+  }
+  return (
+    <ReleaseTag
+      className={cn(
+        'font-semibold',
+        method === 'download'
+          ? 'border-border bg-muted/50 text-muted-foreground'
+          : 'border-ready/30 bg-ready/10 text-ready',
+      )}
+      tooltip={t(`ingestMethodTooltip_${method}`)}
+    >
+      {t(`ingestMethod_${method}`)}
+    </ReleaseTag>
+  )
+}
+
+function ReleaseIngestMenu({
+  item,
+  requestId,
+  methods,
+  destination,
+  disabled,
+}: {
+  item: ReleaseFull
+  requestId: string
+  methods: IngestMethod[]
+  destination: IngestDestinationSummary | null
+  disabled: boolean
+}) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const [submitting, setSubmitting] = useState(false)
+  const label = t('ingestChoose')
+
+  // [spec: requests/manual-ingest-methods]
+  async function onIngest(method: IngestMethod) {
+    if (!destination) return
+    setSubmitting(true)
+    try {
+      if (item.sourceType === 'share') {
+        await createRequestAttempt(requestId, { releaseId: item.id, storageId: destination.storageId, method })
+        toast.success(t(`ingestSucceeded_${method}`))
+      } else {
+        const candidate = item.resourceRef ? item : await getTorrentResourceRef(item.links.self, item)
+        if (!candidate.resourceRef) throw new Error('Torrent has no resource reference.')
+        await createDownload({ resourceRef: candidate.resourceRef, storageId: destination.storageId, requestId })
+        toast.success(t('requestDownloadSubmitted'))
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.requests.root })
+    } catch (error) {
+      toast.error(ingestFailureMessage(error, t))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-lg"
+            disabled={disabled || submitting || !destination || methods.length === 0}
+            aria-label={label}
+            title={label}
+          />
+        }
+      >
+        {submitting ? <LoaderCircle className="animate-spin" /> : <Download />}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{label}</DropdownMenuLabel>
+          {destination
+            ? methods.map((method) => (
+                <DropdownMenuItem key={method} onClick={() => void onIngest(method)}>
+                  <HardDrive />
+                  <span className="truncate">{t(`ingestAction_${method}`, { name: destination.name })}</span>
+                </DropdownMenuItem>
+              ))
+            : null}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function ReleaseDestinationSelect({
+  destinations,
+  destination,
+  loading,
+  onChange,
+}: {
+  destinations: IngestDestinationSummary[]
+  destination: IngestDestinationSummary | null
+  loading: boolean
+  onChange: (storageId: string) => void
+}) {
+  const { t } = useTranslation()
+  const label = t('ingestDestination')
+  const items = destinations.map((item) => ({ label: item.name, value: item.storageId }))
+  return (
+    <Select
+      items={items}
+      value={destination?.storageId ?? null}
+      onValueChange={(value) => {
+        if (value) onChange(value)
+      }}
+      disabled={loading || destinations.length === 0}
+    >
+      <SelectTrigger className="h-8 max-w-48" aria-label={label}>
+        <HardDrive className="size-3.5 text-muted-foreground" aria-hidden="true" />
+        <SelectValue placeholder={loading ? t('loading') : t('noStorages')} />
+      </SelectTrigger>
+      <SelectContent align="start" alignItemWithTrigger={false}>
+        <SelectGroup>
+          {destinations.map((item) => (
+            <SelectItem key={item.storageId} value={item.storageId}>
+              {item.name}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+}
+
+function pickDestination(
+  destinations: IngestDestinationSummary[],
+  storageId: string | null,
+): IngestDestinationSummary | null {
+  return (
+    destinations.find((item) => item.storageId === storageId) ??
+    destinations.find((item) => item.isDefault) ??
+    destinations[0] ??
+    null
+  )
+}
+
+function ingestFailureMessage(error: unknown, t: TFunction): string {
+  if (error instanceof ApiError && error.problemType === 'request-attempt-failed') {
+    const reason = (error.problem as Partial<RequestAttemptFailedProblem> | undefined)?.reason
+    return reason ? t('ingestFailedReason', { reason: t(`attemptReason_${reason}`) }) : t('ingestFailed')
+  }
+  return error instanceof Error ? error.message : t('ingestFailed')
 }
 
 function ReleaseQualityTags({ analysis }: { analysis: IndexerReleaseAnalysis }) {
@@ -1617,11 +1819,11 @@ function getEditionTooltip(label: string, t: TFunction) {
   return t('releaseEditionTooltip')
 }
 
-function getReleaseIndexers(items: TorrentFull[]) {
+function getReleaseIndexers(items: ReleaseFull[]) {
   return Array.from(new Set(items.map((item) => item.indexer))).sort((left, right) => left.localeCompare(right))
 }
 
-function sortReleases(items: TorrentFull[], sort: ReleaseSort) {
+function sortReleases(items: ReleaseFull[], sort: ReleaseSort) {
   return [...items].sort((left, right) => {
     if (sort === 'best') {
       return compareIndexerReleasesByRecommendation(left, right)
@@ -1650,7 +1852,7 @@ function selectReleases({
   quality,
   sourceFilter,
 }: {
-  items: TorrentFull[]
+  items: ReleaseFull[]
   keyword: string
   indexer: string
   quality: ReleaseQuality

@@ -1,6 +1,8 @@
+import type { IngestMethod } from '@shared/ingest-plan'
 import type { BookFormat } from '@shared/types/library'
 import type {
   OwnRequestPolicy,
+  RequestAttempt,
   RequestCounts,
   RequestListGroup,
   RequestStatus,
@@ -82,4 +84,24 @@ export function searchRequestNow(id: string): Promise<void> {
   return apiRequest(`/api/requests/${encodeURIComponent(id)}/fulfilment`, 'Failed to search for the request.', {
     method: 'DELETE',
   })
+}
+
+// [spec: requests/manual-ingest-chosen-only]
+export function createRequestAttempt(
+  requestId: string,
+  input: { releaseId: string; storageId: string; method: IngestMethod },
+): Promise<RequestAttempt> {
+  const init = jsonBody(input)
+  init.headers = { 'Idempotency-Key': crypto.randomUUID() }
+  return apiRequest(`/api/requests/${encodeURIComponent(requestId)}/attempts`, 'Failed to bring in the release.', init)
+}
+
+// [spec: requests/manual-ingest-attempts]
+export async function listRequestAttempts(requestId: string): Promise<RequestAttempt[]> {
+  return (
+    await apiRequest<{ items: RequestAttempt[] }>(
+      `/api/requests/${encodeURIComponent(requestId)}/attempts`,
+      'Failed to load the attempts.',
+    )
+  ).items
 }

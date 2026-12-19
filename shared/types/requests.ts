@@ -1,4 +1,4 @@
-import type { DownloadTaskStatus } from './acquisition'
+import type { DownloadTaskStatus, ShareTransferFailure } from './acquisition'
 import type { RequestKind } from './common'
 import type { BookFormat } from './library'
 
@@ -24,6 +24,7 @@ export function isRequestMetadataProblem(code: string | null | undefined): code 
 export const FULFILMENT_MESSAGES = [
   ...REQUEST_METADATA_PROBLEMS,
   'no-release',
+  'share-incomplete',
   'not-released',
   'not-aired',
   'no-indexer',
@@ -126,4 +127,26 @@ export interface OwnWeeklyQuota {
   limit: number
   remaining: number
   retryAt: string | null
+}
+
+/** [spec: requests/manual-ingest-attempts] */
+export const REQUEST_ATTEMPT_KINDS = ['share', 'share-download', 'download'] as const
+export type RequestAttemptKind = (typeof REQUEST_ATTEMPT_KINDS)[number]
+export const REQUEST_ATTEMPT_STATUSES = ['active', 'completed', 'failed', 'canceled'] as const
+export type RequestAttemptStatus = (typeof REQUEST_ATTEMPT_STATUSES)[number]
+
+export interface RequestAttempt {
+  id: string
+  kind: RequestAttemptKind
+  releaseTitle: string
+  storageName: string | null
+  status: RequestAttemptStatus
+  reason: ShareTransferFailure | null
+  detail: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface RequestAttemptFailedProblem {
+  reason: ShareTransferFailure | null
 }

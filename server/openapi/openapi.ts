@@ -39,6 +39,7 @@ import {
   INDEXER_KINDS,
   INDEXER_MEDIA_KINDS,
   LEFT_OUT_REASONS,
+  SHARE_TRANSFER_FAILURES,
 } from '@shared/types/acquisition'
 import {
   LIBRARY_TITLE_KINDS,
@@ -64,6 +65,8 @@ import { HOSTED_FAILURES, HOSTED_QUEUE_REASONS } from '@shared/types/platform'
 import {
   FULFILMENT_MESSAGES,
   REJECTION_REASONS,
+  REQUEST_ATTEMPT_KINDS,
+  REQUEST_ATTEMPT_STATUSES,
   REQUEST_LIST_GROUPS,
   REQUEST_STAGES,
   REQUEST_STATUSES,
@@ -1400,6 +1403,11 @@ function torrentQueryParameters(): object[] {
     queryParameter('target', { type: 'string', enum: ['music', 'ebook', 'audiobook'] }),
     queryParameter('view', { type: 'string', enum: ['compact', 'full'], default: 'compact' }),
     {
+      ...queryParameter('protocol', { type: 'string', enum: ['cloudshare'] }),
+      description:
+        'Search the indexers for cloud-drive shares instead of torrents. Only for a film named by a tmdb mediaKey; a share result carries its drive in provider and never its link or passcode.',
+    },
+    {
       ...queryParameter('snapshotId', { type: 'string', format: 'uuid' }),
       description:
         'Follow the returned pagination links. Required after page 1; binds pagination to the original owned query snapshot.',
@@ -1552,6 +1560,8 @@ type OpenApiDocument = {
 }
 
 export const BOUNDED_COLLECTIONS: Record<string, string> = {
+  '/ingest-destinations': 'The enabled storages of the instance.',
+  '/requests/{requestId}/attempts': 'What was tried for one request.',
   '/background-tasks': 'The background tasks are defined in code.',
   '/catalog/movies/{id}/watch-links': 'The watch providers of one film in one region.',
   '/catalog/series/{id}/watch-links': 'The watch providers of one series in one region.',
@@ -2958,7 +2968,8 @@ function schemas() {
         seeders: { type: ['integer', 'null'], minimum: 0 },
         leechers: { type: ['integer', 'null'], minimum: 0 },
         files: { type: ['integer', 'null'], minimum: 0 },
-        sourceType: { type: 'string', enum: ['http', 'magnet', 'torrent_url'] },
+        sourceType: { type: 'string', enum: ['http', 'magnet', 'torrent_url', 'share'] },
+        provider: { type: 'string', description: 'The cloud drive a share release lives on; only on a share.' },
         infoUrl: { type: ['string', 'null'], format: 'uri' },
         categories: { type: 'array', items: { type: 'string' } },
         categoryIds: { type: 'array', items: { type: 'integer' } },
@@ -4960,6 +4971,76 @@ function schemas() {
       ],
     },
     DownloadCollection: collection('#/components/schemas/RemoteDownload'),
+    IngestCapabilities: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['storageKind', 'transfersShares', 'reusesDigests', 'shareSources', 'readableShares'],
+      properties: {
+        storageKind: { type: 'string' },
+        transfersShares: { type: 'boolean', description: 'The drive saves a share of its own kind into itself.' },
+        reusesDigests: { type: 'boolean', description: 'The drive can try to copy a file by its digest.' },
+        shareSources: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Drives whose shares it can try to copy.',
+        },
+        readableShares: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Drives whose shares a node can download.',
+        },
+      },
+    },
+    IngestDestination: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['storageId', 'name', 'kind', 'isDefault', 'capabilities'],
+      properties: {
+        storageId: { type: 'string', format: 'uuid' },
+        name: { type: 'string' },
+        kind: { type: 'string' },
+        isDefault: { type: 'boolean' },
+        capabilities: { anyOf: [{ $ref: '#/components/schemas/IngestCapabilities' }, { type: 'null' }] },
+      },
+    },
+    IngestDestinationCollection: collection('#/components/schemas/IngestDestination'),
+    RequestAttempt: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'kind', 'releaseTitle', 'storageName', 'status', 'reason', 'detail', 'createdAt', 'updatedAt'],
+      properties: {
+        id: { type: 'string' },
+        kind: { type: 'string', enum: [...REQUEST_ATTEMPT_KINDS] },
+        releaseTitle: { type: 'string' },
+        storageName: nullableString,
+        status: { type: 'string', enum: [...REQUEST_ATTEMPT_STATUSES] },
+        reason: { type: ['string', 'null'], enum: [...SHARE_TRANSFER_FAILURES, null] },
+        detail: nullableString,
+        createdAt: dateTime,
+        updatedAt: dateTime,
+      },
+    },
+    RequestAttemptCollection: collection('#/components/schemas/RequestAttempt'),
+    RequestAttemptInput: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['releaseId', 'storageId', 'method'],
+      properties: {
+        releaseId: { type: 'string', pattern: '^torrent:[0-9a-f]{64}$' },
+        storageId: { type: 'string', format: 'uuid' },
+        method: { type: 'string', enum: ['transfer', 'instant', 'download'] },
+      },
+    },
+    RequestAttemptFailedProblem: {
+      allOf: [
+        { $ref: '#/components/schemas/Problem' },
+        {
+          type: 'object',
+          required: ['reason'],
+          properties: { reason: { type: ['string', 'null'], enum: [...SHARE_TRANSFER_FAILURES, null] } },
+        },
+      ],
+    },
     DownloadOverview: {
       type: 'object',
       additionalProperties: false,
@@ -7222,6 +7303,42 @@ function requestFulfilmentPaths() {
           responses: { '200': success('#/components/schemas/OwnRequestPolicy'), ...errors },
         },
       ),
+    },
+    '/requests/{requestId}/attempts': {
+      get: operation('listRequestAttempts', 'List what was tried to bring in an approved request (administrators)', {
+        responses: { '200': success('#/components/schemas/RequestAttemptCollection'), ...errors },
+      }),
+      post: operation('createRequestAttempt', 'Bring in a hand-picked share release the way chosen (administrators)', {
+        description:
+          'Runs only the chosen release and method; a failure is answered with its reason and never falls back to another release or method.',
+        parameters: [...parameters, requestId, { $ref: '#/components/parameters/IdempotencyKey' }],
+        requestBody: { required: true, content: json({ $ref: '#/components/schemas/RequestAttemptInput' }) },
+        responses: {
+          ...errors,
+          '201': {
+            ...success('#/components/schemas/RequestAttempt'),
+            description: 'Attempt run',
+            headers: { ...headers(), Location: { $ref: '#/components/headers/Location' } },
+          },
+          '409': {
+            description: 'The attempt failed',
+            headers: headers(),
+            content: {
+              'application/problem+json': { schema: { $ref: '#/components/schemas/RequestAttemptFailedProblem' } },
+            },
+          },
+        },
+      }),
+    },
+    '/ingest-destinations': {
+      get: {
+        operationId: 'listIngestDestinations',
+        summary: 'List the drives a hand-picked release can go to and how each brings in a share (administrators)',
+        tags: ['downloads'],
+        security: sessionSecurity,
+        parameters,
+        responses: { '200': success('#/components/schemas/IngestDestinationCollection'), ...errors },
+      },
     },
     '/requests/{requestId}/fulfilment': {
       delete: operation(

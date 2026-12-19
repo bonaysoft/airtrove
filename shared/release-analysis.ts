@@ -141,7 +141,10 @@ export function analyzeIndexerRelease(item: ReleaseAnalysisInput): IndexerReleas
   }
 }
 
-export function compareIndexerReleasesByRecommendation(left: TorrentFull, right: TorrentFull): number {
+export function compareIndexerReleasesByRecommendation(
+  left: ReleaseAnalysisInput,
+  right: ReleaseAnalysisInput,
+): number {
   const leftAnalysis = analyzeIndexerRelease(left)
   const rightAnalysis = analyzeIndexerRelease(right)
   return (

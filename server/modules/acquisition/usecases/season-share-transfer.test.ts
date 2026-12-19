@@ -93,6 +93,9 @@ function memoryRepo(): { repo: ShareTransfersRepo; records(): ShareTransferRecor
       async findById(id) {
         return rows.get(id) ?? null
       },
+      async listForRequest(requestId) {
+        return [...rows.values()].filter((record) => record.requestId === requestId)
+      },
       async findForRelease(requestId, releaseId, storageId) {
         return (
           [...rows.values()].find(

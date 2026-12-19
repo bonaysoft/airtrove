@@ -121,6 +121,11 @@ function torrentSource(item: IndexerSearchItem): { sourceType: DownloadSourceTyp
   return null
 }
 
+// [spec: requests/manual-ingest-methods]
+export async function shareReleaseId(secret: string, userId: string, item: IndexerSearchItem): Promise<string> {
+  return torrentId(secret, userId, item, item.downloadUrl ?? item.id)
+}
+
 export function torrentDownloadUrl(item: IndexerSearchItem): string | null {
   if (item.protocol !== null && item.protocol.toLowerCase() !== 'torrent') return null
   const url = item.downloadUrl && URL.canParse(item.downloadUrl) ? new URL(item.downloadUrl) : null

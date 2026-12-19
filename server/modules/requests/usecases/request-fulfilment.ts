@@ -13,6 +13,7 @@ import {
   HTTP_RELEASE_REF_PREFIX,
   IndexerNotConfiguredError,
   IndexerSearchError,
+  ingestCapabilities,
   instantTransferShare,
   pickTargetStorage,
   resolveTorrentLinkMagnet,
@@ -42,10 +43,10 @@ import {
   releaseMagnet,
   summarizeRejections,
 } from '@shared/fulfilment-rules'
+import { type IngestCapabilities, type IngestMethod, ingestMethods } from '@shared/ingest-plan'
 import { airMetaIdOf, parseTmdbMediaKey } from '@shared/media-key'
 import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
 import type { FulfilmentMessage } from '@shared/types/requests'
-import type { StorageKind } from '@shared/types/storage'
 import type { RequestRecord } from '../ports'
 import type { Deps } from './deps'
 import {
@@ -492,9 +493,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   // [spec: requests/share-outranks-torrent] [spec: requests/cross-disk-instant] [spec: requests/share-downloads]
   type TransferSupport = {
     storage: Awaited<ReturnType<typeof pickTargetStorage>>
-    canTransferShares: boolean
-    canInstant: boolean
-    canDownloadShares: boolean
+    capabilities: IngestCapabilities | null
     sourceStorages: Map<string, string>
   }
   let transferSupport: Promise<TransferSupport> | null = null
@@ -502,42 +501,19 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     (transferSupport ??= (async () => {
       const resourceType = parseTmdbMediaKey(request.mediaKey)?.kind ?? null
       const storage = await pickTargetStorage(deps, env, resourceType)
-      const gateway = storage ? deps.storageGateways?.[storage.kind] : undefined
-      const canDownloadShares = Object.values(deps.storageGateways ?? {}).some((candidate) =>
-        Boolean(candidate?.createShareDownloadRequest),
-      )
+      const enabled = (await deps.storagesRepo?.listEnabled()) ?? []
       const sourceStorages = new Map<string, string>()
-      if (storage) {
-        for (const record of (await deps.storagesRepo?.listEnabled()) ?? []) {
-          if (record.kind === storage.kind) continue
-          if (deps.storageGateways?.[record.kind]?.listShareFiles) sourceStorages.set(record.kind, record.id)
-        }
-      }
+      for (const record of enabled) if (!sourceStorages.has(record.kind)) sourceStorages.set(record.kind, record.id)
       return {
         storage,
-        canTransferShares: Boolean(gateway?.listShareFiles && gateway?.transferShare),
-        canInstant: Boolean(gateway?.digests),
-        canDownloadShares,
+        capabilities: storage ? await ingestCapabilities(deps, storage, enabled) : null,
         sourceStorages,
       }
     })())
-  const sameDiskShare = (release: IndexerSearchItem, support: TransferSupport | null) =>
-    isShareRelease(release) &&
-    support !== null &&
-    support.storage !== null &&
-    support.canTransferShares &&
-    release.provider === support.storage.kind
-  const crossDiskShare = (release: IndexerSearchItem, support: TransferSupport | null) =>
-    isShareRelease(release) &&
-    support !== null &&
-    support.storage !== null &&
-    support.canInstant &&
-    release.provider !== undefined &&
-    support.sourceStorages.has(release.provider)
-  const shareDownloadable = (release: IndexerSearchItem): boolean => {
-    if (!isShareRelease(release) || !release.provider) return false
-    return Boolean(deps.storageGateways?.[release.provider as StorageKind]?.createShareDownloadRequest)
-  }
+  const methodsOf = (release: IndexerSearchItem, support: TransferSupport | null) =>
+    isShareRelease(release) ? ingestMethods(release, support?.capabilities ?? null) : []
+  const firstMethod = (release: IndexerSearchItem, support: TransferSupport): IngestMethod | null =>
+    methodsOf(release, support)[0] ?? null
   const torrentSearch = async (
     plan: SearchPlan,
     narrowed: FulfilmentRules,
@@ -592,7 +568,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       return { plan, transferable: [], crossDisk: [], normal: reSearch, outcome: torrent }
     }
     const downloadable = (release: IndexerSearchItem) =>
-      shareDownloadable(release) ||
+      isShareRelease(release) ||
       releaseMagnet(release) !== null ||
       releaseHttpLink(release) !== null ||
       torrentDownloadUrl(release) !== null
@@ -628,15 +604,20 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   ) => {
     // [spec: requests/share-outranks-torrent] [spec: requests/cross-disk-instant] [spec: requests/share-downloads]
     const support = await resolveTransferSupport()
-    if (!support.canTransferShares && !support.canInstant && !support.canDownloadShares) return null
+    const capabilities = support.capabilities
+    if (
+      !capabilities ||
+      !(capabilities.transfersShares || capabilities.reusesDigests || capabilities.readableShares.length > 0)
+    )
+      return null
     const sort = (releases: IndexerSearchItem[], origins: Map<IndexerSearchItem, string>): SeasonShares => {
       const usable = candidates(releases)
       const rank = (keep: (release: IndexerSearchItem) => boolean) =>
         rankReleases(narrowed, plan.target, usable.filter(keep), { downloadable: () => true })
       return {
-        transferable: support.canTransferShares ? rank((release) => sameDiskShare(release, support)) : [],
-        crossDisk: support.canInstant ? rank((release) => crossDiskShare(release, support)) : [],
-        readable: usable.filter(shareDownloadable),
+        transferable: rank((release) => firstMethod(release, support) === 'transfer'),
+        crossDisk: rank((release) => firstMethod(release, support) === 'instant'),
+        readable: usable.filter((release) => methodsOf(release, support).includes('download')),
         origins,
       }
     }
@@ -839,7 +820,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
           } catch (error: unknown) {
             if (error instanceof ShareTransferPartialError) {
               // [spec: requests/cross-disk-instant-partial-miss]
-              return run.settle({ kind: 'waiting', message: 'no-release' }, now + run.interval)
+              return run.settle({ kind: 'waiting', message: 'share-incomplete' }, now + run.interval)
             }
             if (error instanceof ShareTransferError || error instanceof ShareTransferUnavailableError) continue
             throw error
@@ -978,7 +959,7 @@ async function settle(
 }
 
 function needsHand(outcome: { kind: 'waiting' | 'failed'; message: FulfilmentMessage }): boolean {
-  return outcome.kind === 'failed' || outcome.message === 'no-release'
+  return outcome.kind === 'failed' || outcome.message === 'no-release' || outcome.message === 'share-incomplete'
 }
 
 function failureOf(error: unknown): { kind: 'failed'; message: FulfilmentMessage } | null {

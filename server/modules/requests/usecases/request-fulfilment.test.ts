@@ -2180,7 +2180,7 @@ describe('a film request with a cross-disk share', () => {
     })
     await put(requestRecord({ status: 'approved' }))
 
-    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'waiting', message: 'no-release' })
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'waiting', message: 'share-incomplete' })
     expect(startStreamingDownload).not.toHaveBeenCalled()
   })
 })

@@ -1,6 +1,6 @@
 import type { RequestSummary } from '@shared/types/requests'
 import dayjs from 'dayjs'
-import { Check, LoaderCircle, Search } from 'lucide-react'
+import { Check, History, LoaderCircle, Search } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
@@ -12,6 +12,7 @@ import {
   requestButtonLight,
   requestButtonQuiet,
 } from '@/components/requests/request-actions'
+import { RequestAttemptsDialog } from '@/components/requests/request-attempts-dialog'
 import { canSearchRequestReleases, RequestReleaseDialog } from '@/components/requests/request-release-dialog'
 import {
   dateLocale,
@@ -53,6 +54,7 @@ export function AdminRequestsPage() {
   const [rejecting, setRejecting] = useState<RequestSummary | null>(null)
   const pickingId = searchParams.get('pick')
   const picking = items.find((item) => item.id === pickingId) ?? null
+  const inspecting = items.find((item) => item.id === searchParams.get('attempts')) ?? null
 
   function setParam(key: string, value: string | null) {
     const params = new URLSearchParams(searchParams)
@@ -118,6 +120,7 @@ export function AdminRequestsPage() {
                     tab={tab}
                     onReject={() => setRejecting(item)}
                     onPick={() => setParam('pick', item.id)}
+                    onInspect={() => setParam('attempts', item.id)}
                   />
                 ))}
               </tbody>
@@ -129,6 +132,7 @@ export function AdminRequestsPage() {
       {picking && canSearchRequestReleases(picking) ? (
         <RequestReleaseDialog request={picking} onClose={() => setParam('pick', null)} />
       ) : null}
+      {inspecting ? <RequestAttemptsDialog request={inspecting} onClose={() => setParam('attempts', null)} /> : null}
     </>
   )
 }
@@ -138,11 +142,13 @@ function ApprovalRow({
   tab,
   onReject,
   onPick,
+  onInspect,
 }: {
   request: RequestSummary
   tab: ApprovalTab
   onReject: () => void
   onPick: () => void
+  onInspect: () => void
 }) {
   const { t, i18n } = useTranslation()
   const approve = useApproveRequest()
@@ -210,6 +216,12 @@ function ApprovalRow({
                 {t('requestApprove')}
               </button>
             </>
+          ) : null}
+          {request.status === 'approved' || request.status === 'completed' ? (
+            <button type="button" className={cn(requestButtonClass, requestButtonQuiet)} onClick={onInspect}>
+              <History aria-hidden="true" />
+              {t('requestAttempts')}
+            </button>
           ) : null}
           {attention ? (
             <>

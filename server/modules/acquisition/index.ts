@@ -94,6 +94,7 @@ export {
 } from './usecases/downloads'
 export { meterHostedTraffic } from './usecases/hosted-usage'
 export { countedIndexers, probeEnabledIndexers, type SearchPages, searchIndexersInPriority } from './usecases/indexers'
+export { type IngestDestination, ingestCapabilities, listIngestDestinations } from './usecases/ingest-capabilities'
 export {
   type InstantShareTransferInput,
   instantTransferShare,

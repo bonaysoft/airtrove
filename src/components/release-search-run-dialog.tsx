@@ -24,8 +24,9 @@ export function ReleaseSearchRunDialog({
 }) {
   const navigate = useNavigate()
   const rules = useFulfilmentRules()
-  const search = useReleaseSearch(context)
   const shown = context ?? preview
+  // [spec: requests/manual-ingest-methods]
+  const search = useReleaseSearch(context, { shares: Boolean(requestId) && shown?.fulfilmentTarget.kind === 'movie' })
   if (!shown) return null
   return (
     <ReleaseSearchDialog

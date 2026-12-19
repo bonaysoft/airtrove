@@ -87,6 +87,9 @@ function memoryRepo(): { repo: ShareTransfersRepo; records(): ShareTransferRecor
       async findById(id) {
         return rows.get(id) ?? null
       },
+      async listForRequest(requestId) {
+        return [...rows.values()].filter((record) => record.requestId === requestId)
+      },
       async findForRelease(requestId, releaseId, storageId) {
         return (
           [...rows.values()].find(
@@ -294,7 +297,7 @@ describe('transferShareRelease [spec: requests/share-transfer-resumes]', () => {
     const deps = makeDeps({ repo: memory.repo, transfer, listShareFiles, published })
 
     await expect(transferShareRelease(deps, 'secret', input)).rejects.toThrow('The share could not be read.')
-    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'The share could not be read.' })
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'share-unreadable' })
     expect(transfer).not.toHaveBeenCalled()
   })
 
@@ -308,7 +311,7 @@ describe('transferShareRelease [spec: requests/share-transfer-resumes]', () => {
     const deps = makeDeps({ repo: memory.repo, transfer, listShareFiles, published })
 
     await expect(transferShareRelease(deps, 'secret', input)).rejects.toThrow('The share transfer failed.')
-    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'The share transfer failed.' })
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'transfer-failed' })
     expect(published).toHaveLength(0)
   })
 })

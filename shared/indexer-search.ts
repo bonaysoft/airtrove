@@ -1,6 +1,6 @@
 import { normalizeTitle } from './media-names'
 import { releaseCoversSeason, seasonSearchToken } from './release-season'
-import type { DownloadSearchTarget, TorrentFull } from './types/acquisition'
+import type { DownloadSearchTarget, ReleaseFull } from './types/acquisition'
 import type { MediaKind } from './types/common'
 
 export interface ReleaseMatchCriteria {
@@ -107,7 +107,7 @@ function titleSearchQuery(title: string, input: ReleaseMatchCriteria): string {
   return [title, input.year].filter(Boolean).join(' ')
 }
 
-export function filterExactMediaMatches(items: TorrentFull[], input: ReleaseMatchCriteria): TorrentFull[] {
+export function filterExactMediaMatches(items: ReleaseFull[], input: ReleaseMatchCriteria): ReleaseFull[] {
   const imdbId = parseImdbNumber(input.imdbId ?? undefined)
   const seasonNumber = input.seasonNumber
   return items.filter((item) => {
@@ -132,21 +132,21 @@ export function getResourceSearchQueries(
   }))
 }
 
-export function scoreResourceResults(items: TorrentFull[], input: ResourceDownloadSearchInput): TorrentFull[] {
-  const scoredItems: Array<{ item: TorrentFull; score: number | null }> = items.map((item) => ({
+export function scoreResourceResults(items: ReleaseFull[], input: ResourceDownloadSearchInput): ReleaseFull[] {
+  const scoredItems: Array<{ item: ReleaseFull; score: number | null }> = items.map((item) => ({
     item: { ...item, downloadTarget: input.target },
     score: scoreResourceResult(item, input),
   }))
   const scored = scoredItems
-    .filter((entry): entry is { item: TorrentFull; score: number } => entry.score !== null)
+    .filter((entry): entry is { item: ReleaseFull; score: number } => entry.score !== null)
     .sort((left, right) => right.score - left.score || (right.item.seeders ?? 0) - (left.item.seeders ?? 0))
 
   return uniqueById(scored.map((entry) => entry.item))
 }
 
-export function uniqueById(items: TorrentFull[]): TorrentFull[] {
+export function uniqueById(items: ReleaseFull[]): ReleaseFull[] {
   const seen = new Set<string>()
-  const unique: TorrentFull[] = []
+  const unique: ReleaseFull[] = []
   for (const item of items) {
     if (seen.has(item.id)) continue
     seen.add(item.id)
@@ -155,9 +155,9 @@ export function uniqueById(items: TorrentFull[]): TorrentFull[] {
   return unique
 }
 
-export function uniqueReleases(items: TorrentFull[]): TorrentFull[] {
+export function uniqueReleases(items: ReleaseFull[]): ReleaseFull[] {
   const seen = new Set<string>()
-  const unique: TorrentFull[] = []
+  const unique: ReleaseFull[] = []
   for (const item of items) {
     if (seen.has(item.id)) continue
     seen.add(item.id)
@@ -278,7 +278,7 @@ function buildResourceQueries(input: ResourceDownloadSearchInput): string[] {
   ]).slice(0, 8)
 }
 
-function scoreResourceResult(item: TorrentFull, input: ResourceDownloadSearchInput): number | null {
+function scoreResourceResult(item: ReleaseFull, input: ResourceDownloadSearchInput): number | null {
   const config = targetConfigs[input.target]
   const haystack = normalizeReleaseText(
     [item.title, item.fileName, item.categories.join(' ')].filter(Boolean).join(' '),
@@ -315,7 +315,7 @@ function scoreResourceResult(item: TorrentFull, input: ResourceDownloadSearchInp
   return score >= config.minimumScore ? score : null
 }
 
-function matchesExpectedTitle(item: TorrentFull, input: ReleaseMatchCriteria): boolean {
+function matchesExpectedTitle(item: ReleaseFull, input: ReleaseMatchCriteria): boolean {
   if (input.kind === 'movie' && looksLikeMovieCollection(item.title)) return false
 
   const expectedTitles = uniqueStrings([
@@ -335,11 +335,11 @@ function matchesExpectedTitle(item: TorrentFull, input: ReleaseMatchCriteria): b
   return releaseTitle.includes(input.year) || !hasReleaseYear(releaseTitle)
 }
 
-function hasCategoryEvidence(item: TorrentFull): boolean {
+function hasCategoryEvidence(item: ReleaseFull): boolean {
   return item.categoryIds.length > 0 || item.categories.length > 0
 }
 
-function hasTargetCategory(item: TorrentFull, config: TargetConfig): boolean {
+function hasTargetCategory(item: ReleaseFull, config: TargetConfig): boolean {
   if (item.categoryIds.some((id) => config.categories.includes(id))) return true
   const categoryText = normalizeReleaseText(item.categories.join(' '))
   return config.categoryTerms.some((term) => textIncludesPhrase(categoryText, normalizeReleaseText(term)))

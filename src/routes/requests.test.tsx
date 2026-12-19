@@ -1,5 +1,6 @@
 import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
-import type { TorrentFull } from '@shared/types/acquisition'
+import type { IngestCapabilities } from '@shared/ingest-plan'
+import type { IngestDestinationSummary, ShareReleaseFull, TorrentFull } from '@shared/types/acquisition'
 import type { RequestSummary } from '@shared/types/requests'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
@@ -193,6 +194,30 @@ const zoneOfInterestReleases = [
 
 function storage() {
   return { id: STORAGE_ID, name: 'Downloads', kind: 's3', isDefault: true, isEnabled: true, healthStatus: 'online' }
+}
+
+const QUARK_ID = '90000000-0000-4000-8000-000000000002'
+const ALIYUN_ID = '90000000-0000-4000-8000-000000000003'
+const noShares = { transfersShares: false, reusesDigests: false, shareSources: [], readableShares: [] }
+
+function destination(
+  storageId: string,
+  name: string,
+  kind: string,
+  isDefault: boolean,
+  capabilities: Omit<IngestCapabilities, 'storageKind'>,
+): IngestDestinationSummary {
+  return { storageId, name, kind, isDefault, capabilities: { storageKind: kind, ...capabilities } }
+}
+
+function share(id: string, title: string, provider: string): ShareReleaseFull {
+  return { ...torrent(id, title, 4_000_000_000, 0), seeders: null, leechers: null, sourceType: 'share', provider }
+}
+
+function card(element: HTMLElement): HTMLElement {
+  const found = element.closest('[data-slot="card"]')
+  if (!(found instanceof HTMLElement)) throw new Error('The release is not in a card.')
+  return found
 }
 
 function zoneOfInterestDetails() {
@@ -478,11 +503,19 @@ describe('requests', () => {
       http.get('/api/storages', () =>
         HttpResponse.json({ items: [storage()], pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } }),
       ),
+      http.get('/api/ingest-destinations', () =>
+        HttpResponse.json({
+          items: [destination(STORAGE_ID, 'Downloads', 's3', true, noShares)],
+          pagination: { page: 1, pageSize: 1, totalItems: 1, totalPages: 1 },
+        }),
+      ),
       http.get('/api/torrents', ({ request }) => {
-        searched.push(new URL(request.url).searchParams)
+        const params = new URL(request.url).searchParams
+        searched.push(params)
+        const items = params.get('protocol') === 'cloudshare' ? [] : zoneOfInterestReleases
         return HttpResponse.json({
-          items: zoneOfInterestReleases,
-          pagination: { page: 1, pageSize: 50, totalItems: 2, totalPages: 1 },
+          items,
+          pagination: { page: 1, pageSize: 50, totalItems: items.length, totalPages: 1 },
         })
       }),
       http.post('/api/downloads', async ({ request }) => {
@@ -505,13 +538,126 @@ describe('requests', () => {
     fireEvent.click(within(dialog).getByRole('tab', { name: /^All/ }))
     expect(await within(dialog).findByText('too large')).toBeInTheDocument()
 
-    const download = within(dialog).getAllByRole('button', { name: 'Download' })[0] as HTMLElement
+    expect(within(dialog).getAllByText('Needs download')).toHaveLength(2)
+    const download = within(dialog).getAllByRole('button', { name: 'Choose how to bring it in' })[0] as HTMLElement
     fireEvent.click(download)
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Downloads' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Download to Downloads' }))
     await waitFor(() =>
       expect(downloaded).toEqual([{ resourceRef: pickedRef, storageId: STORAGE_ID, requestId: 'request-waiting' }]),
     )
     expect(await screen.findByText('Download started. The request completes when it finishes.')).toBeInTheDocument()
+  })
+
+  it('marks each release by how it would come in for the chosen drive, and brings in only the one picked [spec: requests/manual-ingest-methods]', async () => {
+    const api = serveRequests([
+      requestFixture({
+        id: 'request-waiting',
+        title: 'The Zone of Interest',
+        status: 'approved',
+        fulfilmentMessage: 'no-release',
+        fulfilmentDetail: null,
+        mediaKey: 'tmdb:movie:467244',
+        requester: { id: 'other-1', name: 'Mum' },
+      }),
+    ])
+    api.as('admin')
+    let releaseShares: () => void = () => {}
+    const sharesHeld = new Promise<void>((resolve) => {
+      releaseShares = resolve
+    })
+    const attempts: unknown[] = []
+    const downloads: unknown[] = []
+    server.use(
+      http.get('/api/catalog/movies/:id', () => HttpResponse.json(zoneOfInterestDetails())),
+      http.get('/api/fulfilment-rules', () => HttpResponse.json(DEFAULT_FULFILMENT_RULES)),
+      http.get('/api/storages', () =>
+        HttpResponse.json({ items: [storage()], pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } }),
+      ),
+      http.get('/api/ingest-destinations', () =>
+        HttpResponse.json({
+          items: [
+            destination(QUARK_ID, 'Quark', 'quark', true, {
+              transfersShares: true,
+              reusesDigests: false,
+              shareSources: ['aliyundrive'],
+              readableShares: ['quark'],
+            }),
+            destination(ALIYUN_ID, 'Aliyun', 'aliyundrive', false, {
+              transfersShares: true,
+              reusesDigests: true,
+              shareSources: ['quark'],
+              readableShares: ['quark'],
+            }),
+          ],
+          pagination: { page: 1, pageSize: 2, totalItems: 2, totalPages: 1 },
+        }),
+      ),
+      http.get('/api/torrents', async ({ request }) => {
+        const shares = new URL(request.url).searchParams.get('protocol') === 'cloudshare'
+        if (shares) await sharesHeld
+        const items = shares
+          ? [
+              share('share-quark', 'The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-QK', 'quark'),
+              share('share-aliyun', 'The.Zone.of.Interest.2023.1080p.BluRay.x264-AL', 'aliyundrive'),
+            ]
+          : [zoneOfInterestReleases[1]]
+        return HttpResponse.json({
+          items,
+          pagination: { page: 1, pageSize: 50, totalItems: items.length, totalPages: 1 },
+        })
+      }),
+      http.post('/api/requests/:requestId/attempts', async ({ request }) => {
+        attempts.push(await request.json())
+        return HttpResponse.json(
+          {
+            type: 'https://app.test/problems/request-attempt-failed',
+            title: 'The chosen release was not brought in',
+            status: 409,
+            reason: 'not-on-target',
+          },
+          { status: 409, headers: { 'content-type': 'application/problem+json' } },
+        )
+      }),
+      http.post('/api/downloads', async ({ request }) => {
+        downloads.push(await request.json())
+        return HttpResponse.json({ id: 'download-picked', status: 'submitted' }, { status: 201 })
+      }),
+    )
+    renderApp('/admin/requests?tab=attention&pick=request-waiting', { role: 'admin' })
+    const dialog = await screen.findByRole('dialog', { name: 'The Zone of Interest' })
+    fireEvent.click(within(dialog).getByRole('tab', { name: /^All/ }))
+    const torrentRow = await within(dialog).findByText('The.Zone.of.Interest.2023.1080p.WEB-DL.AAC.H.264')
+    expect(within(dialog).queryByText(/-QK$/)).toBeNull()
+    expect(card(torrentRow)).toHaveTextContent('Needs download')
+
+    releaseShares()
+    const quark = card(await within(dialog).findByText('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-QK'))
+    const aliyun = card(await within(dialog).findByText('The.Zone.of.Interest.2023.1080p.BluRay.x264-AL'))
+    await waitFor(() => expect(quark).toHaveTextContent('Can transfer'))
+    expect(aliyun).toHaveTextContent('Cannot go to this drive')
+    expect(within(aliyun).getByRole('button', { name: 'Choose how to bring it in' })).toBeDisabled()
+
+    const picker = within(dialog).getByRole('combobox', { name: 'Save to' })
+    fireEvent.click(picker)
+    const option = await screen.findByRole('option', { name: 'Aliyun' })
+    fireEvent.pointerDown(option, { pointerType: 'mouse', button: 0 })
+    fireEvent.click(option, { detail: 1 })
+    await waitFor(() => expect(quark).toHaveTextContent('Can try instant copy'))
+    expect(quark).not.toHaveTextContent(/hit/i)
+    expect(aliyun).toHaveTextContent('Can transfer')
+    expect(attempts).toEqual([])
+    expect(downloads).toEqual([])
+
+    fireEvent.click(within(quark).getByRole('button', { name: 'Choose how to bring it in' }))
+    expect(await screen.findByRole('menuitem', { name: 'Download to Aliyun' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Try instant copy to Aliyun' }))
+    expect(
+      await screen.findByText(
+        'Not brought in: the target drive does not hold this content, so the instant copy missed. No other version was picked',
+      ),
+    ).toBeInTheDocument()
+    expect(attempts).toEqual([{ releaseId: 'share-quark', storageId: ALIYUN_ID, method: 'instant' }])
+    expect(downloads).toEqual([])
   })
 
   it('shows a failed song request in the member’s language [spec: requests/fulfilment-failure-message]', async () => {

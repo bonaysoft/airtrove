@@ -119,6 +119,31 @@ export interface TorrentFull extends Torrent {
   durationMs?: number
 }
 
+/** [spec: requests/manual-ingest-methods] */
+export interface ShareReleaseFull extends Omit<TorrentFull, 'sourceType'> {
+  sourceType: 'share'
+  provider: string
+}
+
+export type ReleaseFull = TorrentFull | ShareReleaseFull
+
+/** [spec: requests/manual-ingest-methods] */
+export interface IngestCapabilities {
+  storageKind: string
+  transfersShares: boolean
+  reusesDigests: boolean
+  shareSources: string[]
+  readableShares: string[]
+}
+
+export interface IngestDestinationSummary {
+  storageId: string
+  name: string
+  kind: string
+  isDefault: boolean
+  capabilities: IngestCapabilities
+}
+
 export const INDEXER_KINDS = ['prowlarr', 'knaben', 'jackett', 'torznab', 'yts', 'torrentscsv', 'subsplease'] as const
 export type IndexerKind = (typeof INDEXER_KINDS)[number]
 export const INDEXER_CHECK_KINDS = ['probe', 'search'] as const
@@ -127,6 +152,16 @@ export const DEFAULT_KNABEN_ENDPOINT = 'https://api.knaben.org/v1'
 
 export const SHARE_TRANSFER_STATUSES = ['transferring', 'completed', 'failed'] as const
 export type ShareTransferStatus = (typeof SHARE_TRANSFER_STATUSES)[number]
+/** [spec: requests/manual-ingest-attempts] */
+export const SHARE_TRANSFER_FAILURES = [
+  'share-unreadable',
+  'no-matching-files',
+  'file-missing',
+  'no-digest',
+  'not-on-target',
+  'transfer-failed',
+] as const
+export type ShareTransferFailure = (typeof SHARE_TRANSFER_FAILURES)[number]
 
 export const INDEXER_MEDIA_KINDS = ['video', 'music', 'book'] as const
 export type IndexerMediaKind = (typeof INDEXER_MEDIA_KINDS)[number]
