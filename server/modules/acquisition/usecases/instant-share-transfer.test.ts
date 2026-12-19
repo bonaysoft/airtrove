@@ -48,6 +48,22 @@ const FILE: ShareFile = {
   digest: { algorithm: 'md5', value: 'd41d8cd98f00b204e9800998ecf8427e' },
 }
 
+const FILE_CD1: ShareFile = {
+  id: 'file-cd1',
+  path: 'Film.2023.CD1.mkv',
+  sizeBytes: 2 * 1024 ** 3,
+  digest: { algorithm: 'md5', value: '11111111111111111111111111111111' },
+}
+
+const FILE_CD2: ShareFile = {
+  id: 'file-cd2',
+  path: 'Film.2023.CD2.mkv',
+  sizeBytes: 2 * 1024 ** 3,
+  digest: { algorithm: 'md5', value: '22222222222222222222222222222222' },
+}
+
+const PART_PATH = 'Movies/Film (2023) [tmdbid-123]/Film (2023) - pt1.mkv'
+
 const TARGET: StorageRecord = {
   id: 'target-1',
   name: '123 Pan',
@@ -325,5 +341,110 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
       error: 'No files in this share match the requested work.',
     })
     expect(published).toHaveLength(0)
+  })
+
+  it('keeps per-file progress so a retry leaves a confirmed part alone', async () => {
+    // [spec: requests/cross-disk-instant-resumes]
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => [FILE_CD1, FILE_CD2])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
+    vi.mocked(instantTransferFromDigest)
+      .mockResolvedValueOnce({ kind: 'hit', objectKey: 'pt1', resultEtag: 'etag-1' })
+      .mockResolvedValueOnce({ kind: 'miss' })
+
+    await expect(instantTransferShare(deps, 'secret', input)).resolves.toBeNull()
+    const failed = memory.records()[0]
+    expect(failed).toMatchObject({ status: 'failed' })
+    expect(Object.values(failed.progress)).toEqual([{ phase: 'verified', id: 'etag-1' }])
+    expect(published).toHaveLength(0)
+
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'pt2', resultEtag: 'etag-2' })
+    const retried = await instantTransferShare(deps, 'secret', input)
+    expect(retried?.transferId).toBe(failed.id)
+    expect(instantTransferFromDigest).toHaveBeenCalledTimes(3)
+    expect(vi.mocked(instantTransferFromDigest).mock.calls[2][2]).toMatchObject({
+      objectKey: expect.stringContaining('pt2'),
+    })
+    expect(memory.records()[0]).toMatchObject({ status: 'completed', id: failed.id })
+    expect(published).toHaveLength(2)
+  })
+
+  it('verifies a partially-transferred record whose result is unknown without rewriting it', async () => {
+    // [spec: requests/cross-disk-instant-resumes]
+    const memory = memoryRepo()
+    const now = Date.now()
+    await memory.repo.create({
+      id: 'transfer-partial',
+      requestId: input.requestId,
+      indexerId: null,
+      storageId: input.targetStorageId,
+      mediaKey: input.mediaKey,
+      category: null,
+      releaseId: input.release.id,
+      releaseTitle: input.release.title,
+      shareUrl: input.release.downloadUrl ?? '',
+      passcode: input.release.passcode ?? null,
+      status: 'transferring',
+      error: null,
+      progress: { [PART_PATH]: { phase: 'verified', id: 'etag-1' } },
+      filedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    const listShareFiles = vi.fn(async () => [FILE_CD1, FILE_CD2])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'pt2', resultEtag: 'etag-2' })
+
+    const result = await instantTransferShare(deps, 'secret', input)
+    expect(result?.transferId).toBe('transfer-partial')
+    expect(instantTransferFromDigest).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(instantTransferFromDigest).mock.calls[0][2]).toMatchObject({
+      objectKey: expect.stringContaining('pt2'),
+    })
+    expect(memory.records()[0]).toMatchObject({ status: 'completed', id: 'transfer-partial' })
+    expect(published).toHaveLength(2)
+  })
+
+  it('returns the completed transfer when a concurrent run created the record first', async () => {
+    // [spec: requests/cross-disk-instant-resumes]
+    const memory = memoryRepo()
+    const now = Date.now()
+    const completed: ShareTransferRecord = {
+      id: 'concurrent-done',
+      requestId: input.requestId,
+      indexerId: null,
+      storageId: input.targetStorageId,
+      mediaKey: input.mediaKey,
+      category: null,
+      releaseId: input.release.id,
+      releaseTitle: input.release.title,
+      shareUrl: input.release.downloadUrl ?? '',
+      passcode: input.release.passcode ?? null,
+      status: 'completed',
+      error: null,
+      progress: {},
+      filedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    }
+    const repo = {
+      ...memory.repo,
+      findForRelease: vi
+        .fn(async (): Promise<ShareTransferRecord | null> => null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(completed),
+      create: vi.fn(async () => false),
+    } as unknown as ShareTransfersRepo
+    const listShareFiles = vi.fn(async () => [FILE])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo, listShareFiles, published })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+
+    const result = await instantTransferShare(deps, 'secret', input)
+    expect(result?.transferId).toBe('concurrent-done')
+    expect(listShareFiles).not.toHaveBeenCalled()
+    expect(instantTransferFromDigest).not.toHaveBeenCalled()
   })
 })

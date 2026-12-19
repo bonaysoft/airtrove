@@ -272,3 +272,9 @@ Feature: Requests
     When a same-drive share fails to transfer and a 1080p share on another connected drive matches by digest
     Then the 1080p share is reused on the target storage and filed into the library with no download dispatched, before a 4K torrent is downloaded
     And a cross-drive share whose digest the target cannot reuse falls through to the next candidate before any download starts
+
+  @requests/cross-disk-instant-resumes @unit
+  Scenario: A cross-drive share transfer that was interrupted resumes without rewriting the files it already confirmed
+    Given a film request whose cross-drive share was partially transferred before its result was lost
+    When the request is searched again
+    Then the transfer resumes, reusing the files it already confirmed, and files the work once without a download

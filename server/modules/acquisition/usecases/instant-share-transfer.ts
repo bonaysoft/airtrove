@@ -1,6 +1,6 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
-import { ResourceUnavailableError } from '@server/kernel/errors'
+import { ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors'
 import { instantTransferFromDigest, requireStorageGateway, resolveStorageConfig } from '@server/modules/storage'
 import { isShareRelease } from '@shared/fulfilment-rules'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
@@ -67,6 +67,7 @@ export async function instantTransferShare(
     if (!(await repo.create(record))) {
       record = await repo.findForRelease(input.requestId, release.id, input.targetStorageId)
       if (!record) throw new ShareTransferError('The transfer could not be recorded.')
+      if (record.status === 'completed') return { transferId: record.id }
     }
   }
   if (record.status === 'failed') {
@@ -101,17 +102,21 @@ export async function instantTransferShare(
 
   const prefix = target.config.prefix?.replace(/^\/+|\/+$/gu, '')
   const byPath = new Map(files.map((file) => [normalizePath(file.path) ?? file.path, file]))
+  let progress = { ...record.progress }
+  let updatedAt = record.updatedAt
   for (const placement of placements) {
     const sourceFile = byPath.get(placement.sourcePath)
     if (!sourceFile) {
-      await repo.fail(record.id, 'The share no longer lists a file it was to transfer.', record.updatedAt)
+      await repo.fail(record.id, 'The share no longer lists a file it was to transfer.', updatedAt)
       throw new ShareTransferError('The share no longer lists a file it was to transfer.')
     }
+    const targetKey = [prefix, placement.path].filter(Boolean).join('/')
+    const confirmed = progress[targetKey]
+    if (confirmed && confirmed.phase !== 'saving') continue
     if (!sourceFile.digest) {
-      await repo.fail(record.id, 'The source share reports no digest for this file.', record.updatedAt)
+      await repo.fail(record.id, 'The source share reports no digest for this file.', updatedAt)
       return null
     }
-    const targetKey = [prefix, placement.path].filter(Boolean).join('/')
     const outcome = await instantTransferFromDigest(deps, credentialsSecret, {
       storageId: input.targetStorageId,
       objectKey: targetKey,
@@ -121,9 +126,13 @@ export async function instantTransferShare(
       digest: sourceFile.digest,
     })
     if (outcome.kind !== 'hit') {
-      await repo.fail(record.id, 'The target drive does not hold this content.', record.updatedAt)
+      await repo.fail(record.id, 'The target drive does not hold this content.', updatedAt)
       return null
     }
+    progress = { ...progress, [targetKey]: { phase: 'verified', id: outcome.resultEtag ?? targetKey } }
+    const saved = await repo.saveProgress(record.id, progress, updatedAt)
+    if (!saved) throw new StaleWriteError()
+    updatedAt = saved.updatedAt
   }
 
   if (!record.filedAt) {
@@ -135,8 +144,8 @@ export async function instantTransferShare(
         ),
       )
     }
-    const completed = await repo.complete(record.id, Date.now(), record.updatedAt)
-    if (!completed) throw new ShareTransferError('The transfer could not be recorded.')
+    const completed = await repo.complete(record.id, Date.now(), updatedAt)
+    if (!completed) throw new StaleWriteError()
   }
 
   return { transferId: record.id }
