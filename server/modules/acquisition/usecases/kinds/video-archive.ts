@@ -1,6 +1,7 @@
 import { readAbsoluteEpisode, readEpisode } from '@server/kernel/domain/media-file'
 import { episodePath, filmPartPath, filmPath, seriesFilePath } from '@server/modules/library'
 import { releaseSeasons } from '@shared/release-season'
+import type { WantedEpisodes } from '@shared/types/acquisition'
 import { parseVideoPath } from '@tftt/airfin-core'
 import {
   type ArchiveCandidate,
@@ -65,8 +66,11 @@ export function filmWork(film: Film): ArchiveWork & Film {
   }
 }
 
-export function episodesWork(series: Series): ArchiveWork & Series {
+// [spec: requests/season-share-episodes]
+export function episodesWork(series: Series, wanted?: WantedEpisodes): ArchiveWork & Series {
   const season = onlySeason(series.releaseTitle)
+  const wants = (seasonNumber: number | null, episodeNumber: number) =>
+    !wanted || (seasonNumber === wanted.seasonNumber && wanted.episodeNumbers.includes(episodeNumber))
   return {
     kind: 'series',
     ...series,
@@ -80,20 +84,25 @@ export function episodesWork(series: Series): ArchiveWork & Series {
           const name = baseName(file.path)
           const episode = readEpisode(name)
           if (episode) {
+            if (!wants(episode.seasonNumber, episode.episodeNumber)) return { file, reason: 'not-wanted-episode' }
             const path = episodePath(series, episode, extension, directories)
-            return { file, path, position: path.toLowerCase() }
+            return { file, path, position: path.toLowerCase(), episodeNumber: episode.episodeNumber }
           }
-          if (readAbsoluteEpisode(name) !== null) {
-            const path = seriesFilePath(series, season, name, extension, directories)
-            return { file, path, position: path.toLowerCase() }
+          const absolute = readAbsoluteEpisode(name)
+          if (absolute !== null) {
+            const fileSeason = wanted ? (onlySeason(file.path) ?? season ?? wanted.seasonNumber) : season
+            if (!wants(fileSeason, absolute)) return { file, reason: 'not-wanted-episode' }
+            const path = seriesFilePath(series, fileSeason, name, extension, directories)
+            return { file, path, position: path.toLowerCase(), ...(wanted ? { episodeNumber: absolute } : {}) }
           }
           const parsed = parseVideoPath(file.path, 'tvshows')
           if (parsed.mediaType !== 'episode' || parsed.seasonNumber == null || parsed.episodeNumber == null) {
             return { file, reason: 'no-episode-number' }
           }
+          if (!wants(parsed.seasonNumber, parsed.episodeNumber)) return { file, reason: 'not-wanted-episode' }
           const numbered = { seasonNumber: parsed.seasonNumber, episodeNumber: parsed.episodeNumber }
           const path = episodePath(series, numbered, extension, directories)
-          return { file, path, position: path.toLowerCase() }
+          return { file, path, position: path.toLowerCase(), episodeNumber: parsed.episodeNumber }
         })
     },
   }

@@ -93,7 +93,7 @@ export {
   suspendDownload,
 } from './usecases/downloads'
 export { meterHostedTraffic } from './usecases/hosted-usage'
-export { countedIndexers, probeEnabledIndexers, searchIndexersInPriority } from './usecases/indexers'
+export { countedIndexers, probeEnabledIndexers, type SearchPages, searchIndexersInPriority } from './usecases/indexers'
 export {
   type InstantShareTransferInput,
   instantTransferShare,

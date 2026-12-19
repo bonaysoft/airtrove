@@ -1,6 +1,6 @@
 import type { ItemCardsRepo, LibraryKindDeps } from '@server/modules/library'
 import type { FulfilmentTarget } from '@shared/fulfilment-rules'
-import type { IndexerMediaKind } from '@shared/types/acquisition'
+import type { IndexerMediaKind, WantedEpisodes } from '@shared/types/acquisition'
 import type { BookFormat } from '@shared/types/library'
 import type { MediaSearchItem } from '@shared/types/metadata'
 import type { StorageDirectories } from '@shared/types/storage'
@@ -31,7 +31,7 @@ export interface SearchWanted {
 export interface ArchiveSubjectInput {
   id: string
   resourceKey: string
-  spec: { title?: string; category?: string; songKey?: string }
+  spec: { title?: string; category?: string; songKey?: string; episodes?: WantedEpisodes }
 }
 
 export interface AcquisitionKind {

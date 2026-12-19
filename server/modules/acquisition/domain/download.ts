@@ -1,6 +1,6 @@
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import type { DownloadStatus } from '@shared/downloads'
-import type { CreateDownloadInput, DownloadWorkLabel, LeftOutFile } from '@shared/types/acquisition'
+import type { CreateDownloadInput, DownloadWorkLabel, LeftOutFile, WantedEpisodes } from '@shared/types/acquisition'
 import type { HostedQueueReason } from '@shared/types/platform'
 
 export interface ShareDownloadFile {
@@ -29,6 +29,8 @@ export interface DownloadSpec {
   songKey?: string
   work?: DownloadWorkLabel
   shareSource?: ShareDownloadSpec
+  /** [spec: requests/season-share-episodes] */
+  episodes?: WantedEpisodes
 }
 
 export interface DownloadRecord {

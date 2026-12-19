@@ -347,9 +347,16 @@ export const LEFT_OUT_REASONS = [
   'duplicate-position',
   'chapter-gap',
   'chapter-count-mismatch',
+  'not-wanted-episode',
 ] as const
 
 export type LeftOutReason = (typeof LEFT_OUT_REASONS)[number]
+
+/** [spec: requests/season-share-episodes] */
+export interface WantedEpisodes {
+  seasonNumber: number
+  episodeNumbers: number[]
+}
 
 export interface LeftOutFile {
   path: string

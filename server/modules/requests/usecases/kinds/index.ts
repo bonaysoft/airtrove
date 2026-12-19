@@ -13,6 +13,8 @@ export type {
   RequestKindDeps,
   RequestTarget,
   RequestView,
+  SearchOptions,
+  SeasonShares,
   WantedSong,
 } from './kind'
 export { createMusicRequestKind } from './music'

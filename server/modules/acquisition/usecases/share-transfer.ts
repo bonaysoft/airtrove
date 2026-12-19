@@ -3,7 +3,7 @@ import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors'
 import { requireStorageGateway, resolveStorageConfig, type ShareFile } from '@server/modules/storage'
 import { isShareRelease } from '@shared/fulfilment-rules'
-import type { IndexerSearchItem } from '@shared/types/acquisition'
+import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
 import type { ArchivePlacement, DownloadedFile } from './archive'
 import { normalizePath, planArchive } from './archive'
 import type { Deps } from './deps'
@@ -31,13 +31,20 @@ export interface ShareTransferInput {
   mediaKey: string
   release: IndexerSearchItem
   targetStorageId: string
+  /** [spec: requests/season-share-episodes] */
+  episodes?: WantedEpisodes
+}
+
+export interface ShareTransferResult {
+  transferId: string
+  episodeNumbers?: number[]
 }
 
 export async function transferShareRelease(
   deps: Deps,
   credentialsSecret: string,
   input: ShareTransferInput,
-): Promise<{ transferId: string }> {
+): Promise<ShareTransferResult> {
   const repo = requireShareTransfersRepo(deps)
   const { config } = await resolveStorageConfig(deps, credentialsSecret, input.targetStorageId)
   const gateway = requireStorageGateway(deps, config.kind)
@@ -49,8 +56,9 @@ export async function transferShareRelease(
   if (!isShareRelease(release) || !shareUrl) throw new ShareTransferError('The release is not a share.')
   const passcode = release.passcode ?? null
 
+  const episodes = input.episodes
   let record = await repo.findForRelease(input.requestId, release.id, input.targetStorageId)
-  if (record?.status === 'completed') return { transferId: record.id }
+  if (record?.status === 'completed' && !episodes) return { transferId: record.id }
   if (!record) {
     const now = Date.now()
     record = {
@@ -92,7 +100,7 @@ export async function transferShareRelease(
   const work = await archiveSubject(
     deps.mediaKinds.acquisition,
     deps,
-    { id: record.id, resourceKey: input.mediaKey, spec: { title: release.title } },
+    { id: record.id, resourceKey: input.mediaKey, spec: { title: release.title, ...(episodes ? { episodes } : {}) } },
     config.options.directories,
   )
   const downloaded: DownloadedFile[] = files.map((file, fileIdx) => ({
@@ -110,6 +118,57 @@ export async function transferShareRelease(
   const byPath = new Map(files.map((file) => [normalizePath(file.path) ?? file.path, file]))
   let progress = { ...record.progress }
   let updatedAt = record.updatedAt
+  const copy = async (source: ShareFile, targetKey: string) =>
+    gateway.transferShare?.(config, {
+      url: shareUrl,
+      ...(passcode ? { passcode } : {}),
+      source,
+      targetKey,
+      previous: progress[targetKey],
+      checkpoint: async (next) => {
+        progress = { ...progress, [targetKey]: next }
+        const saved = await repo.saveProgress(record.id, progress, updatedAt)
+        if (!saved) throw new StaleWriteError()
+        updatedAt = saved.updatedAt
+      },
+    })
+  const file = (placement: ArchivePlacement, targetKey: string) =>
+    deps.events.publish(
+      downloadArchivedOf(
+        archivedFile(record.id, input.mediaKey, release.title, input.targetStorageId, placement, targetKey),
+      ),
+    )
+
+  // [spec: requests/season-share-episodes]
+  if (episodes) {
+    const done: number[] = []
+    let missed = false
+    for (const placement of placements) {
+      const targetKey = [prefix, placement.path].filter(Boolean).join('/')
+      const source = byPath.get(placement.sourcePath)
+      if (progress[targetKey]?.phase !== 'verified') {
+        if (!source) {
+          missed = true
+          continue
+        }
+        try {
+          await copy(source, targetKey)
+        } catch (error) {
+          if (error instanceof StaleWriteError || error instanceof ShareTransferUnavailableError) throw error
+          missed = true
+          continue
+        }
+      }
+      await file(placement, targetKey)
+      if (placement.episodeNumber !== undefined) done.push(placement.episodeNumber)
+    }
+    if (missed) {
+      await repo.fail(record.id, 'The share transfer failed for some episodes.', updatedAt)
+      if (done.length === 0) throw new ShareTransferError('The share transfer failed.')
+    } else if (!(await repo.complete(record.id, Date.now(), updatedAt))) throw new StaleWriteError()
+    return { transferId: record.id, episodeNumbers: done }
+  }
+
   for (const placement of placements) {
     const source = byPath.get(placement.sourcePath)
     if (!source) {
@@ -118,19 +177,7 @@ export async function transferShareRelease(
     }
     const targetKey = [prefix, placement.path].filter(Boolean).join('/')
     try {
-      await gateway.transferShare(config, {
-        url: shareUrl,
-        ...(passcode ? { passcode } : {}),
-        source,
-        targetKey,
-        previous: progress[targetKey],
-        checkpoint: async (next) => {
-          progress = { ...progress, [targetKey]: next }
-          const saved = await repo.saveProgress(record.id, progress, updatedAt)
-          if (!saved) throw new StaleWriteError()
-          updatedAt = saved.updatedAt
-        },
-      })
+      await copy(source, targetKey)
     } catch (error) {
       if (
         error instanceof ShareTransferError ||
@@ -144,14 +191,7 @@ export async function transferShareRelease(
   }
 
   if (!record.filedAt) {
-    for (const placement of placements) {
-      const targetKey = [prefix, placement.path].filter(Boolean).join('/')
-      await deps.events.publish(
-        downloadArchivedOf(
-          archivedFile(record.id, input.mediaKey, release.title, input.targetStorageId, placement, targetKey),
-        ),
-      )
-    }
+    for (const placement of placements) await file(placement, [prefix, placement.path].filter(Boolean).join('/'))
     const completed = await repo.complete(record.id, Date.now(), updatedAt)
     if (!completed) throw new StaleWriteError()
   }

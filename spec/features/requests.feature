@@ -299,3 +299,31 @@ Feature: Requests
     When the request is searched
     Then the transfer keeps the confirmed part and records the missing one, and the request waits without downloading the whole film
     And when the request is searched again after the missing part reaches the target, it reuses the confirmed part and files the work once without a download
+
+  @requests/season-share-episodes @unit
+  Scenario: A season share moves only the episodes the season still needs
+    Given a season request with some episodes aired, some held, one on its way and others not yet aired
+    When a share of the whole season is found, holding other seasons, wrong episodes, samples and files that are not video too
+    Then only the aired episodes that are neither held nor on their way are moved onto the storage and filed
+    And every other file of the share is left out
+
+  @requests/season-mixed-routes @api
+  Scenario: A season is gathered from same-drive shares, other-drive shares and a download, and a retry moves nothing twice
+    Given a season request for ten aired episodes, with a share on the member's own drive holding six, a share on another connected drive whose content the target holds for three, and a torrent for the last
+    When the request is searched, and one episode fails to move on the first search
+    Then the episodes that moved are filed, and only the failed episode and the last are searched for again
+    And on the next search the failed episode moves, the last is downloaded alone, no file already moved is moved again, and the request completes once the library holds the season
+
+  @requests/season-pack-waits @unit
+  Scenario: A season pack never takes the place of episode shares, and is not downloaded again for what is already here
+    Given a finished season whose whole-season torrent is found before its episode shares
+    When the request is searched
+    Then the shares are moved first and the torrent is not downloaded
+    And for the episodes still missing, a share of the season is dispatched for those episodes' files only, while a torrent or file holding the whole season is passed over so nothing held is downloaded again
+
+  @requests/season-search-once @unit
+  Scenario: A season search stops once it has enough, asks no torrent source when shares fill the season, and never asks for the same page twice
+    Given a season request on an indexer that answers both shares and torrents
+    When the shares found fill every missing episode
+    Then no torrent search is made and share pages stop being read once every missing episode has a share
+    And when episodes are searched one by one, a page already read in the same search is not asked for again

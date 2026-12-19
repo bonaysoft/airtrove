@@ -32,10 +32,11 @@ export interface ArchiveCandidate extends DownloadedFile {
 export interface ArchivePlacement extends ArchiveCandidate {
   sourcePath: string
   fileName: string
+  episodeNumber?: number
 }
 
 export type Identified =
-  | { file: ArchiveCandidate; path: string; position: string }
+  | { file: ArchiveCandidate; path: string; position: string; episodeNumber?: number }
   | { file: ArchiveCandidate; reason: LeftOutReason }
 
 export interface ArchiveWork {
@@ -151,7 +152,13 @@ export function planArchive(
   }
   return {
     placements: placed
-      .map(({ file, path }) => ({ ...file, sourcePath: file.path, path, fileName: baseName(path) }))
+      .map(({ file, path, episodeNumber }) => ({
+        ...file,
+        sourcePath: file.path,
+        path,
+        fileName: baseName(path),
+        ...(episodeNumber === undefined ? {} : { episodeNumber }),
+      }))
       .sort((a, b) => a.path.localeCompare(b.path, 'en', { numeric: true })),
     leftOut,
   }

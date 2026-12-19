@@ -6,6 +6,7 @@ import { hashSecret } from '@server/modules/identity'
 import { type ArchivedFileStream, openArchivedFile } from '@server/modules/storage'
 import { parseDownloadResourceType } from '@shared/download-metadata'
 import { parseTmdbMediaKey } from '@shared/media-key'
+import type { WantedEpisodes } from '@shared/types/acquisition'
 import { mayOpenDownload, type Viewer } from '../domain/availability'
 import { newDownloadRecord, type ShareDownloadSpec } from '../domain/download'
 import {
@@ -324,6 +325,7 @@ export interface StartStreamInput {
   forUserId?: string
   indexerId?: string | null
   shareSource?: ShareDownloadSpec
+  episodes?: WantedEpisodes
 }
 
 export async function startStreamingDownload(
@@ -341,6 +343,7 @@ export async function startStreamingDownload(
       fileIdx: input.fileIdx,
       ...(input.mediaKey ? { mediaKey: input.mediaKey } : {}),
       ...(input.songKey ? { songKey: input.songKey } : {}),
+      ...(input.episodes ? { episodes: input.episodes } : {}),
     }),
   )
   const existing = await deps.downloadsRepo.findByIdempotency(actor.userId, idempotencyKey)
@@ -372,6 +375,7 @@ export async function startStreamingDownload(
       ...(input.category ? { category: input.category } : {}),
       ...(input.songKey ? { songKey: input.songKey } : {}),
       ...(input.shareSource ? { shareSource: input.shareSource } : {}),
+      ...(input.episodes ? { episodes: input.episodes } : {}),
     },
     isAutoRouted: true,
     requestId: input.requestId ?? null,

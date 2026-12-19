@@ -10,13 +10,13 @@ import {
   type ShareFile,
 } from '@server/modules/storage'
 import { isShareRelease } from '@shared/fulfilment-rules'
-import type { IndexerSearchItem } from '@shared/types/acquisition'
+import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
 import type { ArchivePlacement, DownloadedFile } from './archive'
 import { normalizePath, planArchive } from './archive'
 import type { Deps } from './deps'
 import { downloadArchivedOf } from './download-events'
 import { archiveSubject } from './kinds'
-import { ShareTransferError, ShareTransferUnavailableError } from './share-transfer'
+import { ShareTransferError, type ShareTransferResult, ShareTransferUnavailableError } from './share-transfer'
 
 /** [spec: requests/cross-disk-instant-partial-miss] */
 export class ShareTransferPartialError extends Error {
@@ -36,6 +36,8 @@ export interface InstantShareTransferInput {
   release: IndexerSearchItem
   targetStorageId: string
   sourceStorageId: string
+  /** [spec: requests/season-share-episodes] */
+  episodes?: WantedEpisodes
 }
 
 // [spec: requests/cross-disk-instant]
@@ -43,7 +45,7 @@ export async function instantTransferShare(
   deps: Deps,
   credentialsSecret: string,
   input: InstantShareTransferInput,
-): Promise<{ transferId: string } | null> {
+): Promise<ShareTransferResult | null> {
   const repo = requireShareTransfersRepo(deps)
   const release = input.release
   const shareUrl = release.downloadUrl
@@ -60,8 +62,9 @@ export async function instantTransferShare(
     throw new ShareTransferUnavailableError(`A ${source.config.kind} storage cannot read shares.`)
   }
 
+  const episodes = input.episodes
   let record = await repo.findForRelease(input.requestId, release.id, input.targetStorageId)
-  if (record?.status === 'completed') return { transferId: record.id }
+  if (record?.status === 'completed' && !episodes) return { transferId: record.id }
   if (!record) {
     const now = Date.now()
     record = {
@@ -85,7 +88,7 @@ export async function instantTransferShare(
     if (!(await repo.create(record))) {
       record = await repo.findForRelease(input.requestId, release.id, input.targetStorageId)
       if (!record) throw new ShareTransferError('The transfer could not be recorded.')
-      if (record.status === 'completed') return { transferId: record.id }
+      if (record.status === 'completed' && !episodes) return { transferId: record.id }
     }
   }
   if (record.status === 'failed') {
@@ -104,7 +107,7 @@ export async function instantTransferShare(
   const work = await archiveSubject(
     deps.mediaKinds.acquisition,
     deps,
-    { id: record.id, resourceKey: input.mediaKey, spec: { title: release.title } },
+    { id: record.id, resourceKey: input.mediaKey, spec: { title: release.title, ...(episodes ? { episodes } : {}) } },
     target.config.options.directories,
   )
   const downloaded: DownloadedFile[] = files.map((file, fileIdx) => ({
@@ -122,6 +125,50 @@ export async function instantTransferShare(
   const byPath = new Map(files.map((file) => [normalizePath(file.path) ?? file.path, file]))
   let progress = { ...record.progress }
   let updatedAt = record.updatedAt
+
+  const file = (placement: ArchivePlacement, targetKey: string) =>
+    deps.events.publish(
+      downloadArchivedOf(
+        archivedFile(record.id, input.mediaKey, release.title, input.targetStorageId, placement, targetKey),
+      ),
+    )
+
+  // [spec: requests/season-share-episodes]
+  if (episodes) {
+    const done: number[] = []
+    let missed = false
+    for (const placement of placements) {
+      const targetKey = [prefix, placement.path].filter(Boolean).join('/')
+      if (progress[targetKey]?.phase !== 'verified') {
+        const digest = byPath.get(placement.sourcePath)?.digest
+        const outcome = digest
+          ? await instantTransferFromDigest(deps, credentialsSecret, {
+              storageId: input.targetStorageId,
+              objectKey: targetKey,
+              fileName: placement.fileName,
+              contentType: placement.contentType,
+              sizeBytes: placement.sizeBytes,
+              digest,
+            })
+          : null
+        if (outcome?.kind !== 'hit') {
+          missed = true
+          continue
+        }
+        progress = { ...progress, [targetKey]: { phase: 'verified', id: outcome.resultEtag ?? targetKey } }
+        const saved = await repo.saveProgress(record.id, progress, updatedAt)
+        if (!saved) throw new StaleWriteError()
+        updatedAt = saved.updatedAt
+      }
+      await file(placement, targetKey)
+      if (placement.episodeNumber !== undefined) done.push(placement.episodeNumber)
+    }
+    if (missed) {
+      await repo.fail(record.id, 'The target drive does not hold some episodes.', updatedAt)
+      if (done.length === 0) return null
+    } else if (!(await repo.complete(record.id, Date.now(), updatedAt))) throw new StaleWriteError()
+    return { transferId: record.id, episodeNumbers: done }
+  }
 
   // [spec: requests/cross-disk-instant-partial-miss]
   const pending: Array<{
@@ -173,14 +220,7 @@ export async function instantTransferShare(
   }
 
   if (!record.filedAt) {
-    for (const placement of placements) {
-      const targetKey = [prefix, placement.path].filter(Boolean).join('/')
-      await deps.events.publish(
-        downloadArchivedOf(
-          archivedFile(record.id, input.mediaKey, release.title, input.targetStorageId, placement, targetKey),
-        ),
-      )
-    }
+    for (const placement of placements) await file(placement, [prefix, placement.path].filter(Boolean).join('/'))
     const completed = await repo.complete(record.id, Date.now(), updatedAt)
     if (!completed) throw new StaleWriteError()
   }

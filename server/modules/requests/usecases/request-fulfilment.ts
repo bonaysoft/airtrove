@@ -1,11 +1,12 @@
 import type { Env } from '@server/env'
+import { readEpisode } from '@server/kernel/domain/media-file'
 import {
   MetadataBusyError,
   MetadataPendingError,
   ResourceConflictError,
   ResourceNotFoundError,
 } from '@server/kernel/errors'
-import type { SearchPlan } from '@server/modules/acquisition'
+import type { SearchPages, SearchPlan } from '@server/modules/acquisition'
 import {
   type DownloadRecord,
   DownloadStreamError,
@@ -35,18 +36,27 @@ import {
   isShareRelease,
   RETRY_INTERVAL_MS,
   type RejectionSummary,
+  type ReleasePick,
   rankReleases,
   releaseHttpLink,
   releaseMagnet,
   summarizeRejections,
 } from '@shared/fulfilment-rules'
 import { airMetaIdOf, parseTmdbMediaKey } from '@shared/media-key'
-import type { IndexerSearchItem } from '@shared/types/acquisition'
+import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
 import type { FulfilmentMessage } from '@shared/types/requests'
 import type { StorageKind } from '@shared/types/storage'
 import type { RequestRecord } from '../ports'
 import type { Deps } from './deps'
-import { type Found, type FulfilmentOutcome, type FulfilmentRun, kindOfRequest, type RequestView } from './kinds'
+import {
+  type Found,
+  type FulfilmentOutcome,
+  type FulfilmentRun,
+  kindOfRequest,
+  type RequestView,
+  type SearchOptions,
+  type SeasonShares,
+} from './kinds'
 import { notifyRequest, notifyRequestCompleted, notifyRequestEpisode } from './notifications'
 import {
   describeRequest,
@@ -477,6 +487,8 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   )
   const candidates = (releases: IndexerSearchItem[]) =>
     refused.size === 0 ? releases : releases.filter((release) => !refused.has(rejectionIdentity(release)))
+  // [spec: requests/season-search-once]
+  const pages: SearchPages = new Map()
   // [spec: requests/share-outranks-torrent] [spec: requests/cross-disk-instant] [spec: requests/share-downloads]
   type TransferSupport = {
     storage: Awaited<ReturnType<typeof pickTargetStorage>>
@@ -531,15 +543,19 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     narrowed: FulfilmentRules,
     extraShares: IndexerSearchItem[] = [],
     shareOrigins = new Map<IndexerSearchItem, string>(),
+    packs = true,
   ): Promise<Found> => {
     const resolved = new Map<string, Awaited<ReturnType<typeof resolveTorrentLinkMagnet>>>()
+    // [spec: requests/season-pack-waits]
+    const fetchable = (releases: IndexerSearchItem[]) =>
+      packs ? candidates(releases) : candidates(releases).filter((release) => readEpisode(release.title) !== null)
     const torrent = await searchIndexersInPriority(
       deps,
       plan.mediaKind,
       plan.inputs,
       async (releases) => {
         const torrentLinks = new Map<IndexerSearchItem, string>()
-        const downloadable = candidates(releases).filter((release) => {
+        const downloadable = fetchable(releases).filter((release) => {
           if (releaseMagnet(release) || releaseHttpLink(release)) return true
           const link = torrentDownloadUrl(release)
           if (!link) return false
@@ -569,8 +585,9 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
         return null
       },
       (choice) => choice.release,
+      pages,
     )
-    const reSearch = () => torrentSearch(plan, narrowed, extraShares, shareOrigins)
+    const reSearch = () => torrentSearch(plan, narrowed, extraShares, shareOrigins, packs)
     if (extraShares.length === 0) {
       return { plan, transferable: [], crossDisk: [], normal: reSearch, outcome: torrent }
     }
@@ -604,38 +621,50 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       },
     }
   }
-  const search = async (plan: SearchPlan, narrowed: FulfilmentRules = rules): Promise<Found> => {
+  const findShares = async (
+    plan: SearchPlan,
+    narrowed: FulfilmentRules,
+    enough: (shares: SeasonShares) => boolean = () => false,
+  ) => {
     // [spec: requests/share-outranks-torrent] [spec: requests/cross-disk-instant] [spec: requests/share-downloads]
-    const support = plan.target.kind === 'movie' ? await resolveTransferSupport() : null
-    const share =
-      support && (support.canTransferShares || support.canInstant || support.canDownloadShares)
-        ? await searchIndexersInPriority(
-            deps,
-            plan.mediaKind,
-            plan.inputs.map((input) => ({ ...input, protocol: 'cloudshare' })),
-            () => null,
-            undefined,
-          ).catch(() => null)
-        : null
-    const shareReleases = share?.releases ?? []
-    const shareOrigins = share?.origins ?? new Map<IndexerSearchItem, string>()
-    const transferablePicks = support?.canTransferShares
-      ? rankReleases(
-          narrowed,
-          plan.target,
-          candidates(shareReleases).filter((release) => sameDiskShare(release, support)),
-          { downloadable: () => true },
-        ).map((pick) => ({ ...pick, transfer: true as const }))
-      : []
-    const crossDiskPicks = support?.canInstant
-      ? rankReleases(
-          narrowed,
-          plan.target,
-          candidates(shareReleases).filter((release) => crossDiskShare(release, support)),
-          { downloadable: () => true },
-        ).map((pick) => ({ ...pick, transfer: true as const }))
-      : []
-    const readableShares = candidates(shareReleases).filter(shareDownloadable)
+    const support = await resolveTransferSupport()
+    if (!support.canTransferShares && !support.canInstant && !support.canDownloadShares) return null
+    const sort = (releases: IndexerSearchItem[], origins: Map<IndexerSearchItem, string>): SeasonShares => {
+      const usable = candidates(releases)
+      const rank = (keep: (release: IndexerSearchItem) => boolean) =>
+        rankReleases(narrowed, plan.target, usable.filter(keep), { downloadable: () => true })
+      return {
+        transferable: support.canTransferShares ? rank((release) => sameDiskShare(release, support)) : [],
+        crossDisk: support.canInstant ? rank((release) => crossDiskShare(release, support)) : [],
+        readable: usable.filter(shareDownloadable),
+        origins,
+      }
+    }
+    const share = await searchIndexersInPriority(
+      deps,
+      plan.mediaKind,
+      plan.inputs.map((input) => ({ ...input, protocol: 'cloudshare' })),
+      (releases) => (enough(sort(releases, new Map())) ? true : null),
+      undefined,
+      pages,
+    ).catch(() => null)
+    const origins = share?.origins ?? new Map<IndexerSearchItem, string>()
+    return { ...sort(share?.releases ?? [], origins), answered: share?.answered ?? false }
+  }
+  const search = async (
+    plan: SearchPlan,
+    narrowed: FulfilmentRules = rules,
+    options: SearchOptions = {},
+  ): Promise<Found> => {
+    if (plan.target.kind !== 'movie') {
+      return torrentSearch(plan, narrowed, options.shares, options.origins, options.packs)
+    }
+    const shares = await findShares(plan, narrowed)
+    const shareReleases = shares ? [...shares.origins.keys()] : []
+    const shareOrigins = shares?.origins ?? new Map<IndexerSearchItem, string>()
+    const transferablePicks = (shares?.transferable ?? []).map((pick) => ({ ...pick, transfer: true as const }))
+    const crossDiskPicks = (shares?.crossDisk ?? []).map((pick) => ({ ...pick, transfer: true as const }))
+    const readableShares = shares?.readable ?? []
     if (transferablePicks.length === 0 && crossDiskPicks.length === 0)
       return torrentSearch(plan, narrowed, readableShares, shareOrigins)
     const firstPick = transferablePicks[0] ?? crossDiskPicks[0]
@@ -649,7 +678,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
         choice: null,
         indexerId: firstPick ? (shareOrigins.get(firstPick.release) ?? null) : null,
         releases: candidates(shareReleases),
-        answered: share?.answered ?? false,
+        answered: shares?.answered ?? false,
         origins: shareOrigins,
       },
     }
@@ -670,7 +699,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       if (!found) throw new ResourceNotFoundError('Nothing to search for.')
       return found
     },
-    async start(found, attempt) {
+    async start(found, attempt, episodes) {
       const { choice } = found.outcome
       if (!choice) throw new ResourceConflictError('No release was found.')
       view.forget()
@@ -683,9 +712,67 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
           target: found.plan.target,
           fileAs: found.plan.fileAs,
           resolvedMagnet: choice.resolvedMagnet,
+          ...(episodes ? { episodes } : {}),
         },
         attempt,
       )
+    },
+    // [spec: requests/season-share-episodes] [spec: requests/season-search-once]
+    async seasonShares(plan, wanted) {
+      const enough = (shares: SeasonShares) => {
+        const covered = new Set<number>()
+        for (const pick of [...shares.transferable, ...shares.crossDisk]) {
+          const episode = readEpisode(pick.release.title)
+          if (!episode) return true
+          if (episode.seasonNumber === wanted.seasonNumber) covered.add(episode.episodeNumber)
+        }
+        return wanted.episodeNumbers.every((number) => covered.has(number))
+      }
+      const shares = await findShares(plan, rules, enough)
+      if (!shares) return null
+      const wants = (pick: ReleasePick) => {
+        const episode = readEpisode(pick.release.title)
+        return (
+          !episode ||
+          (episode.seasonNumber === wanted.seasonNumber && wanted.episodeNumbers.includes(episode.episodeNumber))
+        )
+      }
+      return {
+        ...shares,
+        transferable: shares.transferable.filter(wants),
+        crossDisk: shares.crossDisk.filter(wants),
+      }
+    },
+    async transferEpisodes(pick, route, shares, episodes) {
+      const support = await resolveTransferSupport()
+      if (!support.storage) throw new ResourceConflictError('An enabled storage is required to transfer a share.')
+      const input = {
+        requestId: request.id,
+        indexerId: shares.origins.get(pick.release) ?? null,
+        mediaKey: request.mediaKey,
+        release: pick.release,
+        targetStorageId: support.storage.id,
+        episodes,
+      }
+      const sourceStorageId = pick.release.provider ? support.sourceStorages.get(pick.release.provider) : undefined
+      view.forget()
+      try {
+        const result =
+          route === 'same-disk'
+            ? await transferShareRelease(deps, env.connectorCredentialsSecret, input)
+            : sourceStorageId
+              ? await instantTransferShare(deps, env.connectorCredentialsSecret, { ...input, sourceStorageId })
+              : null
+        return result ? { transferId: result.transferId, episodeNumbers: result.episodeNumbers ?? [] } : null
+      } catch (error) {
+        if (
+          error instanceof ShareTransferError ||
+          error instanceof ShareTransferUnavailableError ||
+          error instanceof ShareTransferPartialError
+        )
+          return null
+        throw error
+      }
     },
     async transfer(found) {
       const { choice } = found.outcome
@@ -807,6 +894,7 @@ async function startRelease(
     target: FulfilmentTarget | null
     fileAs?: SearchPlan['fileAs']
     resolvedMagnet?: string
+    episodes?: WantedEpisodes
   },
   attempt: string,
 ): Promise<DownloadRecord> {
@@ -825,6 +913,7 @@ async function startRelease(
       release: pick.release,
       ...(pick.fileAs ? { fileAs: pick.fileAs } : {}),
       ...(category ? { category } : {}),
+      ...(pick.episodes ? { episodes: pick.episodes } : {}),
       attempt,
     })
   }
@@ -852,6 +941,7 @@ async function startRelease(
       forUserId: request.requestedByUserId,
       indexerId: pick.indexerId,
       ...(category ? { category } : {}),
+      ...(pick.episodes ? { episodes: pick.episodes } : {}),
     },
   )
 }

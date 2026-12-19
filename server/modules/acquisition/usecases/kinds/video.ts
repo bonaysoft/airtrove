@@ -35,7 +35,10 @@ export function createVideoAcquisitionKind(library: LibraryKind, titleCard: Titl
         )
       return media.kind === 'movie'
         ? filmWork({ tmdbId: media.tmdbId, releaseTitle, ...named })
-        : episodesWork({ tmdbId: media.tmdbId, releaseTitle, title: named.title, year: named.year })
+        : episodesWork(
+            { tmdbId: media.tmdbId, releaseTitle, title: named.title, year: named.year },
+            subject.spec.episodes,
+          )
     },
 
     async searchPlan(deps, work, wanted) {

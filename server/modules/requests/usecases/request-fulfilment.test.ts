@@ -2184,3 +2184,206 @@ describe('a film request with a cross-disk share', () => {
     expect(startStreamingDownload).not.toHaveBeenCalled()
   })
 })
+
+const SEVERANCE = 'tmdb:tv:95396'
+
+function endedSeason(episodes: number, airDate = '2026-11-01') {
+  return {
+    seasonNumber: 3,
+    episodeCount: episodes,
+    episodes: Array.from({ length: episodes }, (_, index) => ({ episodeNumber: index + 1, airDate })),
+  }
+}
+
+function seasonShareDeps(
+  options: { releases?: Record<string, IndexerSearchItem[]>; shares?: Record<string, IndexerSearchItem[]> } = {},
+) {
+  const fixture = shareCapableDeps(options)
+  fixture.deps.indexerGateways.torznab = {
+    ...torznabIndexerGateway,
+    capabilities: vi.fn(async () => ({ enabled: false, kinds: ['movie', 'tv'], protocols: ['torrent', 'cloudshare'] })),
+    search: fixture.deps.indexerGateways.knaben.search,
+  }
+  return fixture
+}
+
+const episodes = (...episodeNumbers: number[]) => ({ seasonNumber: 3, episodeNumbers })
+
+describe('a season request with shares', () => {
+  it('moves only the aired episodes that are neither held nor on their way [spec: requests/season-share-episodes]', async () => {
+    vi.mocked(transferShareRelease).mockResolvedValue({ transferId: 'transfer-1', episodeNumbers: [3, 4] })
+    const { deps, put, searches } = seasonShareDeps({
+      releases: { 'Severance S03': [release('Severance.S03.1080p.WEB-DL.H.264', { size: 12 * GB })] },
+      shares: {
+        'Severance S03': [
+          shareRelease('Severance.S03E01.1080p.WEB-DL', { id: 'held-share' }),
+          shareRelease('Severance.S02.1080p.WEB-DL', { id: 'other-season' }),
+          shareRelease('Severance.S03.1080p.WEB-DL', { id: 'season-share' }),
+        ],
+      },
+    })
+    vi.mocked(deps.mediaProvider.season).mockResolvedValue({
+      ...endedSeason(5),
+      episodes: [1, 2, 3, 4, 5].map((episodeNumber) => ({
+        episodeNumber,
+        airDate: episodeNumber < 5 ? '2026-11-01' : '2026-12-30',
+      })),
+    } as never)
+    vi.mocked(deps.mediaFilesRepo.listByTitles).mockResolvedValue([{ episodeNumber: 1 }] as never)
+    await put(
+      requestRecord({
+        mediaKey: SEVERANCE,
+        seasonNumber: 3,
+        download: { id: 'download-0', status: 'running', title: 'Severance.S03E02.1080p' },
+      }),
+    )
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({
+      kind: 'started',
+      downloadIds: [],
+      transferIds: ['transfer-1'],
+    })
+    expect(transferShareRelease).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(transferShareRelease).mock.lastCall?.[2]).toMatchObject({
+      release: expect.objectContaining({ id: 'season-share' }),
+      episodes: episodes(3, 4),
+    })
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+    expect(searches.map((search) => search.query)).toEqual(['Severance S03'])
+  })
+
+  it('moves episode shares before a whole-season torrent that came first, and fetches only what they left [spec: requests/season-pack-waits]', async () => {
+    vi.mocked(transferShareRelease).mockImplementation(async (_deps, _secret, input) => ({
+      transferId: `transfer-${input.release.id}`,
+      episodeNumbers: input.release.id === 'e1' ? [1] : input.release.id === 'e2' ? [2] : [],
+    }))
+    vi.mocked(startShareDownload).mockResolvedValue({ id: 'share-download' } as never)
+    const { deps, put } = seasonShareDeps({
+      releases: { 'Severance S03': [release('Severance.S03.1080p.WEB-DL.H.264', { size: 12 * GB, seeders: 900 })] },
+      shares: {
+        'Severance S03': [
+          shareRelease('Severance.S03.1080p.WEB-DL.H.264', { id: 'readable-pack', provider: 'quark' }),
+          shareRelease('Severance.S03E01.1080p.WEB-DL', { id: 'e1' }),
+          shareRelease('Severance.S03E02.1080p.WEB-DL', { id: 'e2' }),
+        ],
+      },
+    })
+    Object.assign(deps.storageGateways ?? {}, { quark: { createShareDownloadRequest: vi.fn() } })
+    vi.mocked(deps.mediaProvider.season).mockResolvedValue(endedSeason(3) as never)
+    await put(requestRecord({ mediaKey: SEVERANCE, seasonNumber: 3 }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({
+      kind: 'started',
+      downloadIds: ['share-download'],
+      transferIds: ['transfer-e1', 'transfer-e2'],
+    })
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+    expect(startShareDownload).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(startShareDownload).mock.lastCall?.[2]).toMatchObject({
+      release: expect.objectContaining({ id: 'readable-pack' }),
+      episodes: episodes(3),
+    })
+  })
+
+  it('passes over a whole-season torrent for the episodes left once part of the season is here [spec: requests/season-pack-waits]', async () => {
+    vi.mocked(transferShareRelease).mockResolvedValue({ transferId: 'transfer-1', episodeNumbers: [1, 2] })
+    const { deps, put, record } = seasonShareDeps({
+      releases: { 'Severance S03': [release('Severance.S03.1080p.WEB-DL.H.264', { size: 12 * GB, seeders: 900 })] },
+      shares: { 'Severance S03': [shareRelease('Severance.S03.1080p.WEB-DL')] },
+    })
+    vi.mocked(deps.mediaProvider.season).mockResolvedValue(endedSeason(3) as never)
+    await put(requestRecord({ mediaKey: SEVERANCE, seasonNumber: 3 }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({
+      kind: 'started',
+      downloadIds: [],
+      transferIds: ['transfer-1'],
+    })
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+    expect(await record('request-1')).toMatchObject({ status: 'approved', nextSearchAt: NOW + DAY })
+
+    vi.mocked(transferShareRelease).mockReset()
+    vi.mocked(deps.mediaFilesRepo.listByTitles).mockResolvedValue([{ episodeNumber: 1 }, { episodeNumber: 2 }] as never)
+    expect(await fulfilRequest(deps, env, 'request-1', NOW + DAY)).toEqual({ kind: 'skipped' })
+    expect(vi.mocked(transferShareRelease).mock.lastCall?.[2]).toMatchObject({ episodes: episodes(3) })
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+  })
+
+  it('takes one whole-season release once for every episode it covers when nothing of the season is here', async () => {
+    const { deps, put, searches } = createDeps({
+      releases: { 'Severance S03': [release('Severance.S03.1080p.WEB-DL.H.264', { size: 12 * GB })] },
+    })
+    await put(requestRecord({ mediaKey: SEVERANCE, seasonNumber: 3 }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
+    expect(startStreamingDownload).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).toMatchObject({ episodes: episodes(1, 2) })
+    expect(searches.map((search) => search.query)).toEqual(['Severance S03E01', 'Severance S03'])
+  })
+})
+
+describe('a season search', () => {
+  function pagedDeps(pages: Record<string, IndexerSearchItem[][]>) {
+    const fixture = seasonShareDeps()
+    const asked: string[] = []
+    fixture.deps.indexerGateways.torznab = {
+      ...torznabIndexerGateway,
+      capabilities: vi.fn(async () => ({
+        enabled: true,
+        kinds: ['movie', 'tv'],
+        protocols: ['torrent', 'cloudshare'],
+      })),
+      searchPage: vi.fn(async (_config: unknown, input: { query: string; protocol?: string }, batch: number) => {
+        const key = `${input.protocol ?? 'torrent'}:${input.query}`
+        asked.push(`${key}#${batch}`)
+        const list = pages[key] ?? []
+        return { items: list[batch] ?? [], more: batch + 1 < list.length }
+      }),
+    } as never
+    return { ...fixture, asked }
+  }
+
+  it('asks no torrent source and reads no further share page once shares fill the season [spec: requests/season-search-once]', async () => {
+    vi.mocked(transferShareRelease).mockImplementation(async (_deps, _secret, input) => ({
+      transferId: input.release.id,
+      episodeNumbers: [Number(input.release.id.slice(1))],
+    }))
+    const { deps, put, asked } = pagedDeps({
+      'cloudshare:Severance S03': [
+        [1, 2, 3].map((n) => shareRelease(`Severance.S03E0${n}.1080p.WEB-DL`, { id: `e${n}` })),
+        [shareRelease('Severance.S03.2160p.WEB-DL', { id: 'later' })],
+      ],
+      'torrent:Severance S03': [[release('Severance.S03.1080p.WEB-DL.H.264', { size: 12 * GB })]],
+    })
+    vi.mocked(deps.mediaProvider.season).mockResolvedValue(endedSeason(3) as never)
+    await put(requestRecord({ mediaKey: SEVERANCE, seasonNumber: 3 }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({
+      kind: 'started',
+      downloadIds: [],
+      transferIds: ['e1', 'e2', 'e3'],
+    })
+    expect(asked).toEqual(['cloudshare:Severance S03#0'])
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+  })
+
+  it('never asks for the same page twice while episodes are searched one by one [spec: requests/season-search-once]', async () => {
+    vi.mocked(transferShareRelease).mockResolvedValue({ transferId: 'transfer-1', episodeNumbers: [1] })
+    const { deps, put, asked } = pagedDeps({
+      'cloudshare:Severance S03': [[shareRelease('Severance.S03E01.1080p.WEB-DL', { id: 'e1' })]],
+      'torrent:Severance S03E02': [[release('Severance.S03E02.1080p.WEB-DL.H.264')]],
+      'torrent:Severance S03': [[release('Severance.S03.1080p.WEB-DL.H.264', { size: 12 * GB })], []],
+    })
+    vi.mocked(deps.mediaProvider.season).mockResolvedValue(endedSeason(4) as never)
+    await put(requestRecord({ mediaKey: SEVERANCE, seasonNumber: 3 }))
+
+    const outcome = await fulfilRequest(deps, env, 'request-1')
+    expect(outcome).toMatchObject({ kind: 'started', downloadIds: ['download-1'], transferIds: ['transfer-1'] })
+    expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).toMatchObject({ episodes: episodes(2) })
+    expect(new Set(asked).size).toBe(asked.length)
+    expect(asked.filter((page) => page.startsWith('torrent:Severance S03#'))).toEqual([
+      'torrent:Severance S03#0',
+      'torrent:Severance S03#1',
+    ])
+  })
+})

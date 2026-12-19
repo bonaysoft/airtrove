@@ -2,7 +2,7 @@ import type { Env } from '@server/env'
 import { ResourceUnavailableError } from '@server/kernel/errors'
 import { resolveStorageConfig, type ShareFile } from '@server/modules/storage'
 import { isShareRelease } from '@shared/fulfilment-rules'
-import type { IndexerSearchItem } from '@shared/types/acquisition'
+import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
 import type { StorageKind } from '@shared/types/storage'
 import type { DownloadRecord } from '../ports'
 import type { DownloadedFile } from './archive'
@@ -21,6 +21,8 @@ export interface StartShareDownloadInput {
   fileAs?: { mediaKey: string; songKey: string }
   category?: string
   attempt: string
+  /** [spec: requests/season-share-episodes] */
+  episodes?: WantedEpisodes
 }
 
 // [spec: requests/share-downloads]
@@ -56,7 +58,11 @@ export async function startShareDownload(
   const work = await archiveSubject(
     deps.mediaKinds.acquisition,
     deps,
-    { id: input.requestId, resourceKey: input.mediaKey, spec: { title: release.title } },
+    {
+      id: input.requestId,
+      resourceKey: input.mediaKey,
+      spec: { title: release.title, ...(input.episodes ? { episodes: input.episodes } : {}) },
+    },
     config.options.directories,
   )
   const downloaded: DownloadedFile[] = files.map((file, fileIdx) => ({
@@ -96,6 +102,7 @@ export async function startShareDownload(
       forUserId: input.requestedByUserId,
       indexerId: input.indexerId,
       ...(input.category ? { category: input.category } : {}),
+      ...(input.episodes ? { episodes: input.episodes } : {}),
     },
   )
 }

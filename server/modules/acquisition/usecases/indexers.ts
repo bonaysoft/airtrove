@@ -259,14 +259,28 @@ export async function listIndexerActivity(deps: Deps, now: number): Promise<Inde
   })
 }
 
+// [spec: requests/season-search-once]
+export type SearchPages = Map<string, Promise<{ items: IndexerSearchItem[]; more: boolean }>>
+
 export async function searchIndexersInPriority<T>(
   deps: Deps,
   mediaKind: IndexerMediaKind,
   inputs: IndexerSearchInput[],
   choose: (releases: IndexerSearchItem[]) => T | null | Promise<T | null>,
   selected?: (choice: T) => IndexerSearchItem,
+  pages?: SearchPages,
 ): Promise<FulfilmentSearchOutcome<T>> {
   return withSearchGroups(deps, mediaKind, inputs[0], async (groups, start) => {
+    const page = (row: IndexerRecord, input: IndexerSearchInput, batch: number | undefined) => {
+      if (!pages) return searchIndexer(deps, row, start, input, batch)
+      const key = JSON.stringify([row.id, batch ?? null, input])
+      const known = pages.get(key)
+      if (known) return known
+      const read = searchIndexer(deps, row, start, input, batch)
+      pages.set(key, read)
+      read.catch(() => pages.delete(key))
+      return read
+    }
     const releases: IndexerSearchItem[] = []
     const origins = new Map<IndexerSearchItem, string>()
     let answered = groups.length === 0
@@ -278,7 +292,7 @@ export async function searchIndexersInPriority<T>(
         let pending = group.filter(({ row, caps }) => !failed.has(row.id) && !(input.broadFallback && caps?.enabled))
         for (let batch = 0; pending.length; batch++) {
           const results = await Promise.allSettled(
-            pending.map(({ row, caps }) => searchIndexer(deps, row, start, input, caps?.enabled ? batch : undefined)),
+            pending.map(({ row, caps }) => page(row, input, caps?.enabled ? batch : undefined)),
           )
           pending = pending.filter(({ row }, i) => {
             const result = results[i]

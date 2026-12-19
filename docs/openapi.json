@@ -42377,7 +42377,8 @@
               "outside-folder",
               "duplicate-position",
               "chapter-gap",
-              "chapter-count-mismatch"
+              "chapter-count-mismatch",
+              "not-wanted-episode"
             ]
           }
         }

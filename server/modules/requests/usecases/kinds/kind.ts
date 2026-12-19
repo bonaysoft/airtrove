@@ -8,6 +8,7 @@ import type {
 } from '@server/modules/acquisition'
 import type { CatalogKey, MediaFilesRepo } from '@server/modules/library'
 import type { FulfilmentRules, FulfilmentTarget, RejectionSummary, ReleasePick } from '@shared/fulfilment-rules'
+import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
 import type { RequestKind as RequestQuotaKind } from '@shared/types/common'
 import type { BookFormat } from '@shared/types/library'
 import type { FulfilmentMessage } from '@shared/types/requests'
@@ -42,6 +43,21 @@ export interface Found {
 
 export type { WantedSong }
 
+/** [spec: requests/season-share-episodes] */
+export interface SeasonShares {
+  transferable: ReleasePick[]
+  crossDisk: ReleasePick[]
+  readable: IndexerSearchItem[]
+  origins: Map<IndexerSearchItem, string>
+}
+
+export interface SearchOptions {
+  shares?: IndexerSearchItem[]
+  origins?: Map<IndexerSearchItem, string>
+  /** [spec: requests/season-pack-waits] */
+  packs?: boolean
+}
+
 export interface RequestView {
   deps: RequestKindDeps
   request: RequestRecord
@@ -55,9 +71,17 @@ export interface RequestView {
 
 export interface FulfilmentRun extends RequestView {
   env: Env
-  search(plan: SearchPlan, rules?: FulfilmentRules): Promise<Found>
+  search(plan: SearchPlan, rules?: FulfilmentRules, options?: SearchOptions): Promise<Found>
   find(plans: readonly SearchPlan[]): Promise<Found>
-  start(found: Found, attempt: string): Promise<DownloadRecord>
+  start(found: Found, attempt: string, episodes?: WantedEpisodes): Promise<DownloadRecord>
+  /** [spec: requests/season-share-episodes] */
+  seasonShares(plan: SearchPlan, wanted: WantedEpisodes): Promise<SeasonShares | null>
+  transferEpisodes(
+    pick: ReleasePick,
+    route: 'same-disk' | 'cross-disk',
+    shares: SeasonShares,
+    episodes: WantedEpisodes,
+  ): Promise<{ transferId: string; episodeNumbers: number[] } | null>
   transfer(found: Found): Promise<{ transferId: string }>
   instantTransfer(found: Found): Promise<{ transferId: string } | null>
   take(found: Found): Promise<FulfilmentOutcome>
