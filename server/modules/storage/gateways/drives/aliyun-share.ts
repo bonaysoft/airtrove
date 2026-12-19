@@ -79,7 +79,7 @@ function api(context: DriveContext) {
   async function post<T>(
     url: string,
     schema: z.ZodType<T>,
-    body: object,
+    body: Record<string, unknown>,
     headers: HeadersMap,
     share = false,
   ): Promise<T> {
@@ -102,7 +102,7 @@ function api(context: DriveContext) {
     return value.data
   }
 
-  async function open<T>(path: string, schema: z.ZodType<T>, body: object): Promise<T> {
+  async function open<T>(path: string, schema: z.ZodType<T>, body: Record<string, unknown>): Promise<T> {
     const session = context.session
     if (!session) throw new DriveError('authorization')
     const headers = async () => {
@@ -191,7 +191,7 @@ function page(
 }
 
 function downloadUrl(value: string) {
-  const url = URL.canParse(value) ? new URL(value) : null
+  const url = URL.parse(value)
   if (
     url?.protocol !== 'https:' ||
     url.port ||
