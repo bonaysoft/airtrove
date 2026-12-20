@@ -9,7 +9,7 @@ const plans = {
   baidu: { algorithms: ['md5', 'prefixMd5', 'partMd5'], partSizeBytes: 4194304 },
   quark: { algorithms: ['md5', 'sha1'] },
   uc: { algorithms: ['md5', 'sha1'] },
-  '123pan': { algorithms: ['md5'] },
+  '123pan': { algorithms: ['md5'], listsContentDigests: true },
   tianyi: { algorithms: ['md5', 'partMd5'], partSizeBytes: 10485760 },
   mobile: { algorithms: ['md5', 'sha256'] },
   guangya: { algorithms: ['md5', 'gcid', 'cid'] },
