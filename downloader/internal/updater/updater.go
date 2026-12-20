@@ -47,6 +47,10 @@ func New(cfg Config) *Updater {
 	return &Updater{cfg: cfg, logger: cfg.Logger}
 }
 
+func (u *Updater) ExePath() string {
+	return u.cfg.ExePath
+}
+
 func (u *Updater) Platform() string {
 	return runtime.GOOS + "/" + runtime.GOARCH
 }
@@ -82,6 +86,9 @@ func (u *Updater) Check(ctx context.Context) (bool, error) {
 	m, ok, err := u.Available(ctx)
 	if err != nil || !ok {
 		return false, err
+	}
+	if pending, ok := u.readMarker(); ok && pending.To == m.Version {
+		return false, fmt.Errorf("%s is already installed at %s but %s is running; restart into it instead of updating again", m.Version, u.cfg.ExePath, u.cfg.Version)
 	}
 	asset, ok := m.Assets[u.Platform()]
 	if !ok {

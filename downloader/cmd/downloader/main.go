@@ -420,11 +420,11 @@ func startUpdater(ctx context.Context, cfg nodeConfig, manager *sessions.Manager
 		switch outcome {
 		case updater.OutcomeRolledBack:
 			logger.Info("restarting into the restored binary")
-			execSelf(logger)
+			execSelf(up.ExePath(), logger)
 			return
 		case updater.OutcomeRetry:
 			logger.Info("restarting to retry the update")
-			execSelf(logger)
+			execSelf(up.ExePath(), logger)
 			return
 		}
 
@@ -443,7 +443,7 @@ func startUpdater(ctx context.Context, cfg nodeConfig, manager *sessions.Manager
 				logger.Info("an update is installed; waiting for transfers to drain before restarting")
 				updater.WaitIdle(manager.Busy, updateDrainCap, updateDrainPollInterval)
 				logger.Info("restarting into the new binary")
-				execSelf(logger)
+				execSelf(up.ExePath(), logger)
 				return
 			}
 			timer.Reset(jitteredInterval(cfg.UpdateCheckInterval))
@@ -451,12 +451,7 @@ func startUpdater(ctx context.Context, cfg nodeConfig, manager *sessions.Manager
 	}()
 }
 
-func execSelf(logger *slog.Logger) {
-	exe, err := os.Executable()
-	if err != nil {
-		logger.Error("cannot restart: no executable path", "error", err)
-		return
-	}
+func execSelf(exe string, logger *slog.Logger) {
 	if err := syscall.Exec(exe, os.Args, os.Environ()); err != nil {
 		logger.Error("cannot restart", "error", err)
 	}

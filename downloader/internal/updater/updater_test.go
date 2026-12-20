@@ -2,6 +2,7 @@ package updater
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -213,4 +214,24 @@ func TestCheckSkipsABlockedVersion(t *testing.T) {
 		t.Fatal("blocked must match only the recorded bad version")
 	}
 	var _ = io.Discard
+}
+
+// [spec: downloads/update/rollback]
+func TestCheckRefusesToReinstallAPendingVersion(t *testing.T) {
+	dir := t.TempDir()
+	m := Manifest{Version: "1.2.0", Channel: ChannelStable, Commit: "abc1234", PublishedAt: "2026-12-20T00:00:00Z"}
+	data, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(data) }))
+	defer srv.Close()
+	u := New(Config{ExePath: filepath.Join(dir, "downloader"), StateDir: dir, Version: "1.1.0", Channel: ChannelStable, BaseURL: srv.URL})
+	if err := u.writeMarker(marker{From: "1.1.0", To: "1.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	applied, err := u.Check(context.Background())
+	if err == nil || applied {
+		t.Fatalf("applied=%v err=%v, want a refusal while 1.2.0 is pending", applied, err)
+	}
 }
