@@ -94,7 +94,7 @@ export async function prepareNodeDownloads(page: Page, stack: Stack, rig: Rig, o
 }
 
 export async function downloadTorrent(api: APIRequestContext, downloaderId: string): Promise<string> {
-  const search = await api.get('/api/torrents?q=sample')
+  const search = await api.get('/api/torrents?q=Airtrove')
   expect(search.status()).toBe(200)
   const [candidate] = (await search.json()).items as Array<{ id: string }>
   const detail = await api.get(`/api/torrents/${encodeURIComponent(candidate?.id ?? '')}`)
