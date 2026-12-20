@@ -6,7 +6,12 @@ import {
   rerouteQueuedDownloads,
   sealStoredCredentials,
 } from '@server/modules/acquisition'
-import { backfillAudioRuntimes, refreshLibraryMetadata, retryUnidentifiedFiles } from '@server/modules/library'
+import {
+  backfillAudioRuntimes,
+  joinSongsLeftByMovedFiles,
+  refreshLibraryMetadata,
+  retryUnidentifiedFiles,
+} from '@server/modules/library'
 import { deliverDueNotifications, purgeInbox } from '@server/modules/notifications'
 import type { BackgroundTaskMode, BackgroundTaskStep } from '@server/modules/platform'
 import { checkInstanceHealth, fulfilDueRequests, retellWithdrawals } from '@server/modules/requests'
@@ -60,6 +65,7 @@ const actions: Record<BackgroundTaskStep, (context: ActionContext) => Promise<un
   'backfill-music-artwork': ({ deps }) => backfillMusicArtwork(deps),
   'refresh-playlist-covers': ({ deps }) => refreshPlaylistCovers(deps),
   'backfill-audio-runtimes': ({ deps }) => backfillAudioRuntimes(deps),
+  'join-moved-songs': ({ deps }) => joinSongsLeftByMovedFiles(deps),
   'recover-storage-scans': ({ deps }) => recoverJobs(deps, 'storage_scan'),
   'retry-unidentified-files': ({ deps, storageSecret }) => retryUnidentifiedFiles(deps, storageSecret()),
   'refresh-zpan-sessions': ({ deps, storageSecret }) => refreshZpanSessions(deps, storageSecret()),

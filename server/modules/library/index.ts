@@ -88,6 +88,7 @@ export { describeSeason, seasonKey, videoLibraryKind } from './usecases/kinds/vi
 export { fileDownloadedFile, fileFiled, fileRemoved } from './usecases/library-files'
 export { enrichMediaExtras, refreshLibraryMetadata } from './usecases/metadata'
 export { claimMetadataRead } from './usecases/metadata-read-lease'
+export { joinSongsLeftByMovedFiles } from './usecases/moved-songs'
 export {
   getLibraryAlbum,
   heldAlbumKeys,

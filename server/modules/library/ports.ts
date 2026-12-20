@@ -591,6 +591,8 @@ export interface SongsRepo {
   findByMediaKey(mediaKey: string): Promise<SongRecord | null>
   listFreshAlbums(provider: string, externalIds: readonly string[], since: number): Promise<SongAlbum[]>
   identify(itemId: string, identity: SongIdentity, now: number): Promise<SongIdentified>
+  listHeldOnMovedFiles(): Promise<Array<{ itemId: string; songId: string }>>
+  listUnheldOf(songIds: readonly string[]): Promise<string[]>
 }
 
 export interface TitleCardRecord {
