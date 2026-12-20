@@ -307,11 +307,13 @@ export function DriveFields({
             {cookieCloudDetected ? (
               <DotLabel tone="ok">{t('storageDriveCookieCloudReady')}</DotLabel>
             ) : (
-              <DotLabel tone={cookieCloudConfigured ? 'warn' : 'off'}>
-                {t(cookieCloudConfigured ? 'storageDriveCookieCloudMissing' : 'storageDriveCookieCloudNotConfigured')}
-              </DotLabel>
+              <>
+                <DotLabel tone={cookieCloudConfigured ? 'warn' : 'off'}>
+                  {t(cookieCloudConfigured ? 'storageDriveCookieCloudMissing' : 'storageDriveCookieCloudNotConfigured')}
+                </DotLabel>
+                <p className="text-[12px] text-ink-3 leading-relaxed">{t('storageDriveCookieCloudHint')}</p>
+              </>
             )}
-            <p className="text-[12px] text-ink-3 leading-relaxed">{t('storageDriveCookieCloudHint')}</p>
           </div>
           {onOpenCookieCloud ? (
             <button

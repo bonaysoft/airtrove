@@ -237,6 +237,7 @@ it('connects Quark directly via CookieCloud without asking for developer app key
     />,
   )
   expect(screen.getByText('CookieCloud session ready for this drive')).toBeVisible()
+  expect(screen.queryByText(/sync CookieCloud, then return here/)).toBeNull()
   expect(screen.queryByLabelText('Client ID')).toBeNull()
   expect(screen.queryByLabelText('Sign Key')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Configure' }))

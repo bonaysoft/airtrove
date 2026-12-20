@@ -615,56 +615,54 @@ function AddListDialog() {
     onError: (error) => toast.error(error instanceof Error ? error.message : t('listAddFailed')),
   })
   return (
-    <>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogTrigger render={<button type="button" className={settingsButtonClassName} />}>
-          <Plus aria-hidden="true" />
-          {t('listAdd')}
-        </DialogTrigger>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t('listAddTitle')}</DialogTitle>
-            <DialogDescription>{t('listLinksDescription')}</DialogDescription>
-          </DialogHeader>
-          <form
-            className="grid gap-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (!imdb) add.mutate()
-            }}
-          >
-            <div className="grid gap-2">
-              <label htmlFor="settings-list-url" className="text-sm">
-                {t('listUrl')}
-              </label>
-              <Input
-                id="settings-list-url"
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
-                placeholder="https://letterboxd.com/…/list/…"
-                inputMode="url"
-                required
-                aria-describedby="settings-list-url-hint"
-              />
-              <p
-                id="settings-list-url-hint"
-                role={imdb ? 'status' : undefined}
-                className={cn('text-[13px]', imdb ? 'text-ink' : 'text-ink-3')}
-              >
-                {imdb ? t('listImdbViaMdblist') : t('listImdbHint')}
-              </p>
-            </div>
-            <ListChoices frequency={frequency} policy={policy} onFrequency={setFrequency} onPolicy={setPolicy} />
-            <DialogFooter>
-              <Button type="submit" disabled={!url.trim() || imdb || add.isPending}>
-                {add.isPending ? <LoaderCircle className="animate-spin" /> : null}
-                {t('listAdd')}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger render={<button type="button" className={settingsButtonClassName} />}>
+        <Plus aria-hidden="true" />
+        {t('listAdd')}
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t('listAddTitle')}</DialogTitle>
+          <DialogDescription>{t('listLinksDescription')}</DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!imdb) add.mutate()
+          }}
+        >
+          <div className="grid gap-2">
+            <label htmlFor="settings-list-url" className="text-sm">
+              {t('listUrl')}
+            </label>
+            <Input
+              id="settings-list-url"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://letterboxd.com/…/list/…"
+              inputMode="url"
+              required
+              aria-describedby="settings-list-url-hint"
+            />
+            <p
+              id="settings-list-url-hint"
+              role={imdb ? 'status' : undefined}
+              className={cn('text-[13px]', imdb ? 'text-ink' : 'text-ink-3')}
+            >
+              {imdb ? t('listImdbViaMdblist') : t('listImdbHint')}
+            </p>
+          </div>
+          <ListChoices frequency={frequency} policy={policy} onFrequency={setFrequency} onPolicy={setPolicy} />
+          <DialogFooter>
+            <Button type="submit" disabled={!url.trim() || imdb || add.isPending}>
+              {add.isPending ? <LoaderCircle className="animate-spin" /> : null}
+              {t('listAdd')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

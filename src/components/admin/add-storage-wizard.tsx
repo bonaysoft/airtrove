@@ -239,13 +239,13 @@ export function AddStorageWizard({
     setTestStatus({ state: 'testing' })
     try {
       const payload = buildWizardStorageInput(form)
-      const result = await testStorage({
+      await testStorage({
         kind: payload.kind,
         ...(payload.endpoint ? { endpoint: payload.endpoint } : {}),
         ...(payload.bucket ? { bucket: payload.bucket } : {}),
         credentials: payload.credentials,
       })
-      setTestStatus({ state: 'ok', message: result.message || t('storageWizardTestSuccess') })
+      setTestStatus({ state: 'ok', message: t('storageWizardTestSuccess') })
     } catch (error) {
       setTestStatus({
         state: 'error',
