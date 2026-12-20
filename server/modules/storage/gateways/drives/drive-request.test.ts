@@ -13,6 +13,7 @@ describe('drive responses', () => {
     expect(upstreamDetail({ message: 'authorization=private-token https://provider.test/path?secret=one' })).toBe(
       'authorization=[redacted] https://provider.test/path',
     )
+    expect(upstreamDetail({ data: { error_code: 32004, error_msg: 'file too large' } })).toContain('file too large')
   })
 
   it('[spec: cloud-drives/providers] rejects malformed JSON without exposing the response or losing large numeric ids', async () => {

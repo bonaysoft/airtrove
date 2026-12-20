@@ -17,7 +17,19 @@ export function checked<T>(schema: z.ZodType<T>, input: unknown, reason: DriveEr
   return result.data
 }
 
-const DETAIL_KEYS = ['message', 'msg', 'detail', 'error', 'code', 'status'] as const
+const DETAIL_KEYS = [
+  'message',
+  'msg',
+  'detail',
+  'error',
+  'error_code',
+  'error_msg',
+  'error_info',
+  'errno',
+  'reason',
+  'code',
+  'status',
+] as const
 
 export function upstreamDetail(input: unknown): string | undefined {
   let value: unknown = input
