@@ -1,5 +1,11 @@
 import { DEFAULT_METADATA_RETRY_AFTER_SECONDS, MetadataPendingError } from '@server/kernel/errors'
-import { type Metadata, MUSIC_CATALOG_SOURCES, type MusicCatalogSource } from '@server/modules/metadata'
+import {
+  askOnce,
+  type Metadata,
+  MUSIC_CATALOG_SOURCES,
+  type MusicCatalogSource,
+  readMusicRecording,
+} from '@server/modules/metadata'
 import { defineEvent, type Events } from '@server/modules/platform'
 import { airMetaKey } from '@shared/media-key'
 import type { SongIdentity, SongRecord, SongsRepo } from '../ports'
@@ -16,6 +22,26 @@ export async function identifySong(
     await deps.events.publish(songMerged({ fromItemId: identified.mergedFrom, toItemId: identified.itemId }))
   }
   return identified.itemId
+}
+
+export async function joinSongAliases(
+  deps: Pick<Metadata, 'musicDetail'> & { songsRepo: SongsRepo; events: Events },
+  itemId: string,
+  identity: SongIdentity,
+): Promise<string> {
+  const answer = await askOnce(() => readMusicRecording(deps, identity.songKey))
+  if (!answer || (answer.mediaKey === identity.songKey && answer.idAliases.length === 0)) return itemId
+  return identifySong(deps, itemId, { ...identity, songKey: answer.mediaKey, songAliases: answer.idAliases })
+}
+
+export async function keepSongOfMovedFile(
+  deps: Pick<Metadata, 'musicDetail'> & { songsRepo: SongsRepo; events: Events },
+  move: { fromItemId: string; toItemId: string },
+): Promise<void> {
+  const [from, to] = await Promise.all([deps.songsRepo.get(move.fromItemId), deps.songsRepo.get(move.toItemId)])
+  const { songKey, albumKey } = to?.identity ?? {}
+  if (!from?.identity.songKey || from.identity.songKey === songKey || !songKey || !albumKey) return
+  await joinSongAliases(deps, move.fromItemId, { songKey, albumKey })
 }
 
 export async function identifySourceSong(

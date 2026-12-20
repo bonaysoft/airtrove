@@ -21,6 +21,7 @@ import { fileRemoved } from './library-files'
 import { scanAudio } from './scan-audio'
 import { prefetchCandidates, type ScannedFile, scanCandidates } from './scan-candidates'
 import { type ListingState, type ScanListing, scanListing } from './scan-listing'
+import { keepSongOfMovedFile } from './source-song-identity'
 
 interface StorageScanPayload {
   storageId: string
@@ -291,6 +292,7 @@ export async function runStorageScanJob(
           if (placement.status === 'rejected') throw placement.reason
           if (placement.value) {
             const entry = await catalog.file(placement.value, object)
+            if (entry.movedFrom) await keepSongOfMovedEntry(deps, entry.movedFrom, entry.itemId)
             if (filed.has(file.key) && !retryAdded.has(file.key)) progress.updatedCount++
             else {
               progress.addedCount++
@@ -473,6 +475,14 @@ async function recordUnidentifiedFile(
     createdAt: now,
     updatedAt: now,
   })
+}
+
+async function keepSongOfMovedEntry(deps: StorageScanDeps, fromItemId: string, toItemId: string): Promise<void> {
+  try {
+    await keepSongOfMovedFile(deps, { fromItemId, toItemId })
+  } catch (error) {
+    console.error(JSON.stringify({ event: 'scan.song_join_failed', fromItemId, toItemId, error: errorMessage(error) }))
+  }
 }
 
 async function hasLikelyMatch(deps: StorageScanDeps, memo: ScanMemo, file: ScannedFile): Promise<boolean> {
