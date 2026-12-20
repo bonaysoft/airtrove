@@ -7,7 +7,7 @@ import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
 import type { Deps } from './deps'
 import type { AcquisitionKind } from './kinds/kind'
 import { filmWork } from './kinds/video-archive'
-import { IngestMethodUnavailableError, ingestShare } from './share-ingest'
+import { getIngestAttempt, IngestMethodUnavailableError, ingestShare } from './share-ingest'
 import { ShareTransferPartialError } from './share-transfer'
 
 vi.mock('@server/modules/storage', async (importOriginal) => {
@@ -187,7 +187,10 @@ function makeDeps(input: {
 }) {
   return {
     shareTransfersRepo: input.repo,
-    storagesRepo: { listEnabled: async () => [TARGET, SOURCE] },
+    storagesRepo: {
+      listEnabled: async () => [TARGET, SOURCE],
+      get: async (id: string) => [TARGET, SOURCE].find((storage) => storage.id === id) ?? null,
+    },
     storageGateways: {
       '123pan': { digests: { algorithms: ['md5'] }, probe: async () => undefined },
       tianyi: {
@@ -608,5 +611,35 @@ describe("ingestShare copying another drive's share by digest [spec: requests/cr
     expect(result?.transferId).toBe('concurrent-done')
     expect(listShareFiles).not.toHaveBeenCalled()
     expect(instantTransferFromDigest).not.toHaveBeenCalled()
+  })
+})
+
+describe('an ingest attempt read back [spec: requests/manual-ingest-attempts]', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(resolveStorageConfig).mockImplementation(async (_deps, _secret, storageId) =>
+      storageId === 'target-1' ? { record: TARGET, config: TARGET_CONFIG } : { record: SOURCE, config: SOURCE_CONFIG },
+    )
+  })
+
+  it("names a copy of another drive's share an instant upload and says why it failed", async () => {
+    const memory = memoryRepo()
+    const deps = makeDeps({ repo: memory.repo, listShareFiles: vi.fn(async () => [FILE]), published: [] })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'miss' })
+    await instantTransferShare(deps, 'secret', input)
+    const id = memory.records()[0]?.id ?? ''
+
+    expect(await getIngestAttempt(deps, id)).toMatchObject({
+      id,
+      kind: 'instant',
+      storageName: '123 Pan',
+      status: 'failed',
+      reason: 'not-on-target',
+    })
+  })
+
+  it('answers nothing for an id it does not hold', async () => {
+    const deps = makeDeps({ repo: memoryRepo().repo, listShareFiles: vi.fn(async () => []), published: [] })
+    expect(await getIngestAttempt(deps, 'missing')).toBeNull()
   })
 })
