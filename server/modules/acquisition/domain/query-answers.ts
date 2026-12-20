@@ -41,7 +41,7 @@ function queryTerms(query: string): string[] {
   const words = normalizeTitle(query)
     .split(' ')
     .filter((word) => word && !FILLER.has(word))
-  const named = words.filter((word) => !/^\d+$/.test(word))
+  const named = words.filter((word, index) => index === 0 || !/^\d+$/.test(word))
   return (named.length ? named : words).flatMap((word) => {
     if (!WRITTEN_IN_CHARACTERS.test(word)) return word.length > 1 || named.length === 0 ? [word] : []
     const characters = [...word]

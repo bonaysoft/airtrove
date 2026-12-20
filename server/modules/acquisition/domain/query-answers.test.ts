@@ -25,6 +25,11 @@ describe('answersToQuery [spec: indexing/search/ignored-query-dropped]', () => {
     expect(kept('1984', [item('1984 George Orwell')])).toEqual(['1984 George Orwell'])
   })
 
+  it('takes a number that opens the query as part of the title', () => {
+    expect(kept('1984 乔治·奥威尔', [item('1984 - George Orwell')])).toEqual(['1984 - George Orwell'])
+    expect(kept('2046 王家卫', [item('Other 1984 1080p')])).toEqual([])
+  })
+
   it('keeps everything when the query has no word to look for', () => {
     expect(kept('', [item('Anything')])).toEqual(['Anything'])
   })
