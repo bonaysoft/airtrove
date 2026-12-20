@@ -107,7 +107,7 @@ const junkDirectories = new Set([
   'bonus',
   '__macosx',
 ])
-const junkNameToken = /(?:^|[\W_])(sample|trailer|rarbg|etrg|proof)(?:[\W_]|$)/i
+const junkNameToken = /(?:^|[\W_])(sample|trailer|proof)(?:[\W_]|$)/i
 
 export function planArchive(
   files: DownloadedFile[],

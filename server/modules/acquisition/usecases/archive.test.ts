@@ -689,3 +689,39 @@ describe('one track claimed by two files [spec: music/get/filing/album-track-cla
     ])
   })
 })
+
+describe('release group names [spec: downloads/tasks/archive/release-group-name-filed]', () => {
+  const newHope = filmWork({
+    title: 'Star Wars',
+    year: 1977,
+    tmdbId: 11,
+    titles: ['Star Wars', 'Star Wars Episode IV A New Hope'],
+  })
+
+  it.each([
+    'RARBG',
+    'ETRG',
+  ])('files a film whose video file ends with -%s, and still leaves samples and trailers out', (group) => {
+    const root = `Star.Wars.Episode.IV.A.New.Hope.1977.REMASTERED.1080p.BluRay.x265-${group}`
+    const plan = planArchive(
+      [
+        file(`${root}/${root}.mp4`, 900, 0),
+        file(`${root}/${root}.sample.mp4`, 10, 1),
+        file(`${root}/Star.Wars.1977.Trailer.mp4`, 10, 2),
+        file(`${root}/${group}.txt`, 1, 3),
+      ],
+      newHope,
+    )
+
+    expect(plan.placements.map((placement) => [placement.sourcePath, placement.path])).toEqual([
+      [`${root}/${root}.mp4`, 'Movies/Star Wars (1977) [tmdbid-11]/Star Wars (1977).mp4'],
+    ])
+    expect(plan.leftOut).toEqual(
+      expect.arrayContaining([
+        { path: `${root}/${root}.sample.mp4`, reason: 'junk' },
+        { path: `${root}/Star.Wars.1977.Trailer.mp4`, reason: 'junk' },
+        { path: `${root}/${group}.txt`, reason: 'not-media' },
+      ]),
+    )
+  })
+})

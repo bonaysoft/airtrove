@@ -35,6 +35,13 @@ Feature: Archiving downloads
     And a release whose film file names another film of another year is refused
 
 
+  @downloads/tasks/archive/release-group-name-filed @unit
+  Scenario: A media file named after its release group is filed
+    Given a film download whose video file ends with its release group's name, such as -RARBG or -ETRG
+    When it is archived
+    Then the video file is filed instead of being left out as junk
+    And sample and trailer files are still left out
+
   @downloads/tasks/archive/episodes-need-numbers @api
   Scenario: A season pack stores only the videos that carry an episode
     Given a node that downloaded a series release holding two numbered episodes and a video with no episode number
