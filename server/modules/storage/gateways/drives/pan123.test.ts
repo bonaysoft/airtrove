@@ -93,6 +93,14 @@ describe('123 Pan open platform', () => {
     }
     expect(gateway.transferShare).toBeTypeOf('function')
   })
+  it('[spec: cloud-drives/providers] keeps 123 refusal details when playback cannot get a download URL', async () => {
+    const { config } = setup(page(file), { code: 5113, message: 'daily download traffic exceeded', data: null })
+    await expect(gateway.createDownloadRequest!(config, { objectKey: movie.name })).rejects.toMatchObject({
+      reason: 'rejected',
+      detail: '5113: daily download traffic exceeded',
+      message: 'The drive refused the operation. (5113: daily download traffic exceeded)',
+    })
+  })
   it('[spec: cloud-drives/providers] creates a directory and verifies instant upload by id, size and md5', async () => {
     const { config, calls } = setup(page(), ok({ dirID: 12 }), page(), ok({ reuse: true, fileID: 42 }), page(file))
     expect(await gateway.createMultipartUpload(config, { ...upload, objectKey: input.objectKey })).toEqual({

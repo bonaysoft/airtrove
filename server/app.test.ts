@@ -2,6 +2,7 @@ import type { openapiDocument } from '@server/openapi/openapi'
 import { describe, expect, it } from 'vitest'
 import { app } from './app'
 import type { Env } from './env'
+import { ResourceUpstreamError } from './kernel/errors'
 
 const env = {
   ASSETS: { fetch: async () => new Response(null, { status: 404 }) },
@@ -22,6 +23,10 @@ function request(path: string, init?: RequestInit) {
   const headers = new Headers(init?.headers)
   return app.fetch(new Request(`https://app.test${path}`, { ...init, headers }), env)
 }
+
+app.get('/__test/upstream-error', () => {
+  throw new ResourceUpstreamError('123 Pan refused the download: 5113: daily download traffic exceeded')
+})
 
 describe('http wiring', () => {
   it.each([
@@ -77,6 +82,16 @@ describe('http wiring', () => {
     const response = await request('/api/health')
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ ok: true, name: 'airtrove' })
+  })
+
+  it('keeps upstream refusal details in the problem response', async () => {
+    const response = await request('/__test/upstream-error')
+    expect(response.status).toBe(502)
+    expect(await response.json()).toMatchObject({
+      type: 'https://app.test/problems/upstream-unavailable',
+      title: 'The upstream service is unavailable',
+      detail: '123 Pan refused the download: 5113: daily download traffic exceeded',
+    })
   })
 
   it('uses authentication rather than a protocol version header for protected routes', async () => {

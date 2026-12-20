@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { DigestRequest, StorageGateway } from '../../ports'
 import { type DriveContext, DriveError, type DriveFiles } from './client'
+import { upstreamDetail } from './drive-request'
 import {
   bearer,
   bytes,
@@ -62,9 +63,10 @@ async function call(request: typeof fetch, path: string, body?: Record<string, u
     },
     body: JSON.stringify(body),
   })
-  const { code, data } = read(envelope, parseJson(text))
+  const payload = parseJson(text)
+  const { code, data } = read(envelope, payload)
   if (code === 401 || code === 403) throw new DriveError('authorization')
-  if (code !== 0) throw new DriveError('rejected')
+  if (code !== 0) throw new DriveError('rejected', upstreamDetail(payload))
   return data
 }
 

@@ -31,7 +31,7 @@ export async function driveCall<T>(operation: () => Promise<T>): Promise<T> {
     return await operation()
   } catch (error) {
     if (error instanceof DriveProofRequired) throw error
-    if (error instanceof DriveError) throw new DriveError(error.reason)
+    if (error instanceof DriveError) throw new DriveError(error.reason, error.detail, { cause: error })
     throw new DriveError('unavailable')
   }
 }
