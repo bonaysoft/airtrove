@@ -2,7 +2,7 @@ import { jfMediaFiles, jfMediaItemExternalIds, jfMediaItems } from '@server/db/s
 import { airMetaIdOf, airMetaKey, buildMediaKey, parseAirMetaKey, parseMediaKey } from '@shared/media-key'
 import { type ItemKey, MediaCatalog } from '@tftt/airfin-core'
 import type { MediaItemRow } from '@tftt/airfin-core/schema'
-import { and, asc, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
+import { and, asc, eq, exists, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { albumKey, PROVIDERS, platformAlbumKey, platformOfProvider, platformSongKey } from '../domain/item-keys'
 import type {
@@ -303,6 +303,55 @@ export function createSongsRepo(db: Db): SongsRepo {
     },
 
     identify,
+
+    async listHeldOnMovedFiles() {
+      const rows = await db
+        .selectDistinct({ itemId: jfMediaItems.id, songId: jfMediaItemExternalIds.externalId })
+        .from(jfMediaItems)
+        .innerJoin(jfMediaFiles, and(eq(jfMediaFiles.itemId, jfMediaItems.id), isNull(jfMediaFiles.deletedAt)))
+        .innerJoin(
+          jfMediaItemExternalIds,
+          and(
+            eq(jfMediaItemExternalIds.itemId, jfMediaItems.id),
+            inArray(jfMediaItemExternalIds.provider, songProviders),
+            isNull(jfMediaItemExternalIds.deletedAt),
+          ),
+        )
+        .where(
+          and(
+            eq(jfMediaItems.type, 'Audio'),
+            liveItem,
+            isNotNull(jfMediaItems.addedAt),
+            lt(jfMediaFiles.createdAt, jfMediaItems.createdAt),
+          ),
+        )
+        .orderBy(asc(jfMediaItems.id), asc(jfMediaItemExternalIds.createdAt))
+      const seen = new Set<string>()
+      return rows.filter((row) => !seen.has(row.itemId) && seen.add(row.itemId))
+    },
+
+    async listUnheldOf(songIds) {
+      const unheld = new Set<string>()
+      for (const chunk of chunks([...new Set(songIds)])) {
+        const rows = await db
+          .select({ itemId: jfMediaItems.id })
+          .from(jfMediaItemExternalIds)
+          .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfMediaItemExternalIds.itemId))
+          .where(
+            and(
+              inArray(jfMediaItemExternalIds.provider, songProviders),
+              inArray(jfMediaItemExternalIds.externalId, chunk),
+              isNull(jfMediaItemExternalIds.deletedAt),
+              eq(jfMediaItems.type, 'Audio'),
+              liveItem,
+              isNull(jfMediaItems.addedAt),
+            ),
+          )
+          .orderBy(asc(jfMediaItems.id))
+        for (const row of rows) unheld.add(row.itemId)
+      }
+      return [...unheld]
+    },
   }
 
   async function identify(itemId: string, identity: SongIdentity, now: number): Promise<SongIdentified> {

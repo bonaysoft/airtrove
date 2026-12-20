@@ -168,10 +168,19 @@ it('runs one repair job for the library, including unfinished scans', async () =
     'backfill-audio-runtimes',
     'recover-storage-scans',
     'retry-unidentified-files',
+    'join-moved-songs',
   ])
   expect((await task('repair-library-index'))?.runs).toEqual([
     expect.objectContaining({ id: accepted.run.id, status: 'succeeded', failure: null }),
   ])
+})
+
+it('joins songs a scan left without their files only when an administrator runs the library repair [spec: library/join-moved-songs]', async () => {
+  const { deps, execute, handlers } = fixture()
+  await runCronTasks(deps, handlers, 'maintenance')
+  await runCronTasks(deps, handlers, 'frequent')
+  expect(execute).toHaveBeenCalledWith('backfill-audio-runtimes', 'maintenance', expect.any(Object))
+  expect(execute).not.toHaveBeenCalledWith('join-moved-songs', expect.any(String), expect.any(Object))
 })
 
 it('runs the recovery pass for the download queue on the maintenance schedule', async () => {

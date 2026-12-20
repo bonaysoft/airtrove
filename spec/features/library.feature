@@ -166,6 +166,13 @@ Feature: Library
     And a successful lookup that finds no reliable match puts the file on the manual matching list
     And repairing one standalone audiobook does not file another book in the same author folder
 
+  @library/join-moved-songs @unit
+  Scenario: Repairing the library joins a song an earlier scan left without its file
+    Given an earlier scan moved a song's file to another id that AirMeta answers as the same song
+    When an administrator runs the library repair
+    Then the song left without its file joins the song that holds it, with its playlist entries, requests, favorites and plays
+    And a song AirMeta answers as a different song is left where it is
+
   @library/match-folder @unit
   Scenario: Matching one track of an album matches its folder
     Given a scan left the tracks of an album, or the parts of an audiobook, unidentified

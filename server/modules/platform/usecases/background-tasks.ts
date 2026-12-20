@@ -82,6 +82,15 @@ const tasks = {
       'recover-storage-scans',
       'retry-unidentified-files',
     ],
+    manual: [
+      'backfill-library-files',
+      'backfill-music-artwork',
+      'refresh-playlist-covers',
+      'backfill-audio-runtimes',
+      'recover-storage-scans',
+      'retry-unidentified-files',
+      'join-moved-songs',
+    ],
   },
   'refresh-library-metadata': {
     area: 'library',
@@ -110,6 +119,7 @@ const METADATA_STEPS: ReadonlySet<BackgroundTaskStep> = new Set<BackgroundTaskSt
   'backfill-music-artwork',
   'refresh-library-metadata',
   'retry-unidentified-files',
+  'join-moved-songs',
 ])
 
 export interface MetadataCooldownGate {
