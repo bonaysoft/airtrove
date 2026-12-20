@@ -158,6 +158,117 @@ describe('fulfilment rules [spec: indexing/rules-pick]', () => {
     ).toBe(true)
   })
 
+  describe('a film release names the work at the start of its name [spec: indexing/film-release-names-the-work]', () => {
+    const base = rules({ tiers: ['2160p-hdr', '2160p', '1080p', '720p'], maxSizeGb: null })
+    const starWars = {
+      kind: 'movie' as const,
+      subject: { titles: ['Star Wars', '星球大战'], year: '1977', imdbId: 'tt0076759', tmdbId: 11 },
+    }
+    const lastJedi = {
+      kind: 'movie' as const,
+      subject: {
+        titles: ['Star Wars: The Last Jedi', '星球大战：最后的绝地武士'],
+        year: '2017',
+        imdbId: null,
+        tmdbId: 181808,
+      },
+    }
+    const reason = (target: typeof starWars | typeof lastJedi, title: string) =>
+      judgeRelease(base, target, release(title)).reason
+
+    it('takes only the film from the Holiday Special, a RiffTrax edition and the film', () => {
+      const holiday = release('Rifftrax - The Star Wars Holiday Special (1978) 2160p HDR Ai Upscale MKV -Mesc')
+      const riff = release('Star Wars The Last Jedi 2017 1080p Rifftrax 6ch 2ch x264')
+      const film = release('Star.Wars.1977.1080p.BluRay')
+      const verdicts = [holiday, riff, film].map((item) => judgeRelease(base, starWars, item))
+      expect(verdicts.filter((verdict) => verdict.accepted).map((verdict) => verdict.release)).toEqual([film])
+      for (const verdict of verdicts.slice(0, 2)) expect(['wrong-title', 'wrong-version']).toContain(verdict.reason)
+      expect(pickRelease(base, starWars, [holiday, riff, film])?.release).toBe(film)
+    })
+
+    it('refuses another work that only mentions the title, and riffing or fan editions of the film itself', () => {
+      expect(reason(starWars, 'The Star Wars Holiday Special (1978) 1080p WEB-DL')).toBe('wrong-title')
+      expect(reason(starWars, 'The.Star.Wars.Holiday.Special.1978.1080p.BluRay')).toBe('wrong-title')
+      expect(reason(starWars, 'Star.Wars.Holiday.Special.1978.720p')).toBe('wrong-title')
+      expect(reason(lastJedi, 'Star Wars The Last Jedi 2017 1080p Rifftrax 6ch 2ch x264')).toBe('wrong-version')
+      expect(reason(lastJedi, 'Star Wars The Last Jedi Cast Live Q&A (2017) 1080p BRRip 5.1 x264 -YTS')).toBe(
+        'wrong-title',
+      )
+      expect(reason(starWars, 'Star Wars IV Semi-Specialised V3 (1977) [1080p] KK650 Regraded')).toBe('wrong-version')
+      expect(reason(starWars, 'Star.Wars.1977.Despecialized.Edition.1080p')).toBe('wrong-version')
+      expect(reason(starWars, 'Star.Wars.1977-1983.BluRay.1080p.DTS-ES.x264-CHD')).toBe('wrong-title')
+      expect(reason(starWars, 'STAR WARS SAGA 1977 2005 BluRay 1080p QEBS5 AAC51 PS3 MP4-FASM')).toBe('wrong-title')
+      expect(reason(starWars, 'Star Wars Episode V The Empire Strikes Back 1980 1080p')).toBe('wrong-title')
+    })
+
+    it('still takes the film named with its edition before the year', () => {
+      const bladeRunner = {
+        kind: 'movie' as const,
+        subject: { titles: ['Blade Runner'], year: '1982', imdbId: null, tmdbId: 78 },
+      }
+      for (const title of [
+        'Blade.Runner.The.Final.Cut.1982.1080p.BluRay.x264',
+        "Blade Runner Director's Cut 1982 1080p BluRay",
+        'Blade.Runner.Directors.Cut.1982.720p',
+      ]) {
+        expect(judgeRelease(base, bladeRunner, release(title)).reason, title).toBeNull()
+      }
+    })
+
+    it('still takes the film behind site tags, by its episode name, in Chinese and by its ids', () => {
+      for (const title of [
+        'Star Wars (1977) 1080p BRRip x264 -YTS',
+        'Star Wars 1977 1080p BluRay DDP 5 1 10bit H 265-iVy',
+        'www.UIndex.org    -    Star Wars 1977 1080p BluRay x264',
+        '[YTS.MX] Star Wars (1977) [1080p]',
+        'Star.Wars.Episode.IV.A.New.Hope.1977.720p.DSNP.WEBRip.x264',
+        'Star Wars Episode IV - A New Hope (1977) 1080p BRRIP',
+        'Star Wars 4 A New Hope 1977 1080p BluRay x264-OFT',
+        'Star Wars: A New Hope 1977 1080p.BluRay.5.1.x264 . NVEE',
+        'Star Wars IV (1977) MULTI HQ 1080p Blu-Ray x264 DTS-HD MSubs',
+        '星球大战.Star.Wars.1977.1080p.BluRay',
+        '[电影天堂www.dytt89.com]星球大战-1977_1080p.国语中字.mkv',
+      ]) {
+        expect(reason(starWars, title), title).toBeNull()
+      }
+      for (const title of [
+        'Star.Wars.The.Last.Jedi.2017.1080p.BRRip.X264.AC3-EVO[N1C]',
+        'Star Wars: The Last Jedi (2017) BluRay 1080p 5.1CH x264 Ganool',
+        'Star Wars-The Last Jedi 2017 720p HDTS x264 AC3-M2Tv',
+        '星球大战8：最后的绝地武士.国语.Star Wars The Last Jedi.2017.1080P.mp4',
+      ]) {
+        expect(reason(lastJedi, title), title).toBeNull()
+      }
+      expect(releaseNamesSubject({ title: 'Some Other Name 1999', tmdbId: 11 }, starWars.subject, 'movie')).toBe(true)
+    })
+
+    it('keeps alternative and Chinese titles, a title followed by another of its titles, and season packs', () => {
+      const dying = {
+        kind: 'movie' as const,
+        subject: { titles: ['Dying to Survive', '我不是药神'], year: '2018', imdbId: null, tmdbId: 489999 },
+      }
+      expect(judgeRelease(base, dying, release('我不是药神.Dying.to.Survive.2018.1080p.BluRay.x264')).accepted).toBe(
+        true,
+      )
+      expect(
+        judgeRelease(base, dying, release('[电影天堂www.dytt89.com]我不是药神-2018_1080p.国语中字.mp4')).accepted,
+      ).toBe(true)
+      expect(judgeRelease(base, dying, release('Dying.to.Survive.2018.1080p.WEB-DL')).accepted).toBe(true)
+      expect(judgeRelease(base, dying, release('我不是药神外传.2019.1080p')).reason).toBe('wrong-title')
+      const show = { titles: ['Severance', '人生切割术'], year: '2022', imdbId: null, tmdbId: 95396 }
+      const season = { kind: 'tv' as const, seasonNumber: 2, episodeCount: 10, subject: show }
+      for (const title of [
+        'Severance.S02.1080p.WEB-DL.H.264',
+        'Severance (2022) Season 2 1080p WEB-DL',
+        'Severance.2022.S02.1080p.WEB-DL',
+        '人生切割术 第二季 Severance S02 1080p',
+      ]) {
+        expect(judgeRelease(base, season, release(title, { size: 20 * GB })).accepted, title).toBe(true)
+      }
+      expect(judgeRelease(base, season, release('Severance.Behind.The.Scenes.S02.1080p')).reason).toBe('wrong-title')
+    })
+  })
+
   it('chooses albums and books by format', () => {
     const music = { kind: 'music' as const }
     const flac = release('Artist - Album (2020) [FLAC]', { seeders: 5 })
