@@ -19,7 +19,7 @@ export async function readAudioEvidence(
     return {}
   const access = await storedFileAccess(gateway, config, file.key)
   if (!access) return {}
-  const request = access.kind === 'proxy' ? access.request : { url: access.location, headers: {} }
+  const request = access.kind === 'redirect' ? { url: access.location, headers: {} } : access.request
   const sample = new AudioSample(request, file.sizeBytes)
   const header = await sample.read(0, 10)
   if (!header) return {}

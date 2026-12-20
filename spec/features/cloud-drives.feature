@@ -114,3 +114,19 @@ Feature: Cloud drives
     Then Airtrove streams the best transcode the account may watch, as Quark's own page does
     And a file Quark has no transcode for is streamed as itself
 
+  @cloud-drives/quark-hls-playback @unit
+  Scenario: A film Quark streams only as HLS plays through Airtrove
+    Given a film stored on a Quark drive, which Quark offers its account only as an HLS transcode
+    When it is played
+    Then Airtrove serves it as an HLS stream whose playlists, keys and segments are each fetched through Airtrove
+    And Airtrove sends the account's sign-in only to Quark, and no address the player sees carries it or Quark's own links
+    And a segment asked for after Quark's link has expired is fetched from a fresh link
+    And a film Quark offers as an MP4 transcode streams as before
+
+  @cloud-drives/hls-parts-need-access @api
+  Scenario: The parts of an HLS stream go only to someone who may play the film
+    Given a film on Quark that Airtrove streams as HLS
+    When a member plays it, or an external player opens its play address
+    Then its playlist and each of its segments are served to them through Airtrove
+    And without a session or a valid play address, nothing is served and nothing is fetched from Quark
+

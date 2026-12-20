@@ -15479,7 +15479,7 @@
       "get": {
         "operationId": "getMediaFileStream",
         "summary": "Play a file of the media index",
-        "description": "Any signed-in member may play what the instance's drive holds. The response redirects to a short-lived link from the file's storage, or, for a storage without links, carries the file's bytes with HTTP Range support.",
+        "description": "Any signed-in member may play what the instance's drive holds. The response redirects to a short-lived link from the file's storage, or, for a storage without links, carries the file's bytes with HTTP Range support. A file its storage streams only as HLS answers with an HLS playlist whose every part is read through `/media-files/{fileId}/stream/hls/{part}`.",
         "tags": [
           "availability"
         ],
@@ -15516,7 +15516,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The whole file",
+            "description": "The whole file, or the HLS playlist of a file its storage streams only as HLS",
             "headers": {
               "Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -15530,6 +15530,11 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              },
+              "application/vnd.apple.mpegurl": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -15571,6 +15576,139 @@
                 "schema": {
                   "type": "string",
                   "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/media-files/{fileId}/stream/hls/{part}": {
+      "get": {
+        "operationId": "getMediaFileStreamPart",
+        "summary": "Read a part of a file streamed as HLS",
+        "description": "A part is a nested playlist, a key or a segment of the file's HLS stream, named by its place in the playlists the stream route serves. Airtrove reads it from the storage with the storage's own sign-in, which it never hands out, and asks the storage for a fresh link once the one it holds has expired.",
+        "tags": [
+          "availability"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          },
+          {
+            "name": "part",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,6}(\\.\\d{1,6}){0,3}$"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^bytes=\\d*-\\d*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A nested playlist, rewritten the same way, or the bytes of a segment or key",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/vnd.apple.mpegurl": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested range of a segment",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -16170,7 +16308,7 @@
       "get": {
         "operationId": "getPlayAddress",
         "summary": "Play a play address",
-        "description": "The signed ticket in the path is the credential: no cookie or token is needed. Redirects to a short-lived link from the storage, or carries the bytes with HTTP Range support.",
+        "description": "The signed ticket in the path is the credential: no cookie or token is needed. Redirects to a short-lived link from the storage, or carries the bytes with HTTP Range support. A file its storage streams only as HLS answers with an HLS playlist whose every part is read through `/play-addresses/{ticket}/hls/{part}`.",
         "tags": [
           "availability"
         ],
@@ -16203,7 +16341,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The whole file",
+            "description": "The whole file, or the HLS playlist of a file its storage streams only as HLS",
             "headers": {
               "Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -16217,6 +16355,11 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              },
+              "application/vnd.apple.mpegurl": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -16278,7 +16421,7 @@
       "get": {
         "operationId": "getNamedPlayAddress",
         "summary": "Play a play address (the file name ends the path for players)",
-        "description": "The signed ticket in the path is the credential: no cookie or token is needed. Redirects to a short-lived link from the storage, or carries the bytes with HTTP Range support.",
+        "description": "The signed ticket in the path is the credential: no cookie or token is needed. Redirects to a short-lived link from the storage, or carries the bytes with HTTP Range support. A file its storage streams only as HLS answers with an HLS playlist whose every part is read through `/play-addresses/{ticket}/hls/{part}`.",
         "tags": [
           "availability"
         ],
@@ -16320,7 +16463,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The whole file",
+            "description": "The whole file, or the HLS playlist of a file its storage streams only as HLS",
             "headers": {
               "Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -16334,6 +16477,11 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              },
+              "application/vnd.apple.mpegurl": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -16375,6 +16523,111 @@
                 "schema": {
                   "type": "string",
                   "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PublicBadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/PublicInternalError"
+          }
+        }
+      }
+    },
+    "/play-addresses/{ticket}/hls/{part}": {
+      "get": {
+        "operationId": "getPlayAddressPart",
+        "summary": "Read a part of a play address streamed as HLS",
+        "description": "The signed ticket in the path is the credential, as for the play address itself. A part is a nested playlist, a key or a segment of the file's HLS stream.",
+        "tags": [
+          "availability"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "ticket",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "part",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,6}(\\.\\d{1,6}){0,3}$"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^bytes=\\d*-\\d*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A nested playlist, rewritten the same way, or the bytes of a segment or key",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/vnd.apple.mpegurl": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested range of a segment",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }

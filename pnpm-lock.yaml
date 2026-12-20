@@ -43,12 +43,15 @@ importers:
       '@tftt/airfin-core':
         specifier: 1.12.0
         version: 1.12.0(drizzle-orm@0.45.2(@cloudflare/workers-types@4.20260623.1)(kysely@0.29.2))(hono@4.12.23)
+      '@videojs/hlsjs-video':
+        specifier: 10.6.0
+        version: 10.6.0
       '@videojs/media':
         specifier: 10.6.0
         version: 10.6.0
       '@videojs/react':
         specifier: 10.6.0
-        version: 10.6.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        version: 10.6.0(@videojs/hlsjs-video@10.6.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@vitejs/plugin-react-swc':
         specifier: ^4.3.1
         version: 4.3.1(vite@7.3.5(@types/node@25.9.1)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.20.6)(yaml@2.9.1))
@@ -2894,6 +2897,9 @@ packages:
   '@videojs/core@10.6.0':
     resolution: {integrity: sha512-tJUghkaapzbKmi2QjcTsvbiuRzqVsHI47TLQsn3FNGWyX7KOQODKh/PgyKpnHaRmOfaK1pG7N+f0yrC5Yg0JhQ==}
 
+  '@videojs/hlsjs-video@10.6.0':
+    resolution: {integrity: sha512-qWTEV6wtZ/RU+oqZx7LVoA0hz9XdCtQSYVCnmCD7tLFRMsDqXAcIGKHJREjJYAibjkwxnt2mGVTRJ6u655QU1w==}
+
   '@videojs/media@10.6.0':
     resolution: {integrity: sha512-L8tqcihVyWShKRAg3+XAubeIDH0RPsxMqB1dkXsqvgewtuh3+hnhSNL/bZTxi76XiFnBsCaQIqHzNyKZTMa86A==}
 
@@ -3871,6 +3877,9 @@ packages:
 
   headers-polyfill@5.0.1:
     resolution: {integrity: sha512-1TJ6Fih/b8h5TIcv+1+Hw0PDQWJTKDKzFZzcKOiW1wJza3XoAQlkCuXLbymPYB8+ZQyw8mHvdw560e8zVFIWyA==}
+
+  hls.js@1.7.4:
+    resolution: {integrity: sha512-3GlxGdPvT2YHvQYOt+yOzT/DEior/qJVNIylHA77kgeoBTdQQqi70GwefNEUmHQeNGyjC8U62+bruqW/Tpm+tg==}
 
   hono@4.12.23:
     resolution: {integrity: sha512-eIaZ9qDgu7XV0pxOCrg7/WhnQ6Ivm22UcxhXx/A3dcbqbbYgBEkc6e/J/s7j2tS96zoB0S9VBdLwQNCWwUo4LA==}
@@ -7654,6 +7663,14 @@ snapshots:
       - '@videojs/element'
       - react
 
+  '@videojs/hlsjs-video@10.6.0':
+    dependencies:
+      '@videojs/media': 10.6.0
+      '@videojs/native-hls-video': 10.6.0
+      '@videojs/spf': 10.6.0
+      '@videojs/utils': 10.6.0
+      hls.js: 1.7.4
+
   '@videojs/media@10.6.0':
     dependencies:
       '@videojs/utils': 10.6.0
@@ -7664,7 +7681,7 @@ snapshots:
       '@videojs/spf': 10.6.0
       '@videojs/utils': 10.6.0
 
-  '@videojs/react@10.6.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+  '@videojs/react@10.6.0(@videojs/hlsjs-video@10.6.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
       '@videojs/core': 10.6.0(react@19.2.7)
       '@videojs/media': 10.6.0
@@ -7675,6 +7692,8 @@ snapshots:
       react: 19.2.7
       react-compiler-runtime: 1.0.0(react@19.2.7)
       react-dom: 19.2.7(react@19.2.7)
+    optionalDependencies:
+      '@videojs/hlsjs-video': 10.6.0
     transitivePeerDependencies:
       - '@videojs/element'
 
@@ -8586,6 +8605,8 @@ snapshots:
     dependencies:
       '@types/set-cookie-parser': 2.4.10
       set-cookie-parser: 3.1.0
+
+  hls.js@1.7.4: {}
 
   hono@4.12.23: {}
 

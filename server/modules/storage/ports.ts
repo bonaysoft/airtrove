@@ -428,9 +428,13 @@ export interface StoredFileRequest {
   url: string
   headers: Record<string, string>
   getOnly?: boolean
+  hls?: { domains: string[] }
 }
 
-export type StoredFileAccess = { kind: 'redirect'; location: string } | { kind: 'proxy'; request: StoredFileRequest }
+export type StoredFileAccess =
+  | { kind: 'redirect'; location: string }
+  | { kind: 'proxy'; request: StoredFileRequest }
+  | { kind: 'hls'; request: StoredFileRequest }
 
 export interface StoredFileAccessCache {
   get(key: string): Promise<StoredFileAccess | null>

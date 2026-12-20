@@ -691,6 +691,23 @@ describe('web player settings and devices', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     await waitFor(() => expect(video.currentTime).toBe(1200))
   })
+
+  it('plays a stream its storage offers only as HLS with hls.js [spec: playback/hls]', async () => {
+    const probes: string[] = []
+    server.use(
+      http.head('/api/media-files/:fileId/stream', ({ request }) => {
+        probes.push(new URL(request.url).pathname)
+        return new HttpResponse(null, { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } })
+      }),
+    )
+    const { video } = await openFilm()
+    expect(probes).toEqual([])
+    Object.defineProperty(video, 'error', { configurable: true, value: { code: 4, message: 'unsupported' } })
+    fireEvent(video, new Event('error'))
+    await waitFor(() => expect(screen.getByLabelText('Dune: Part Two', { selector: 'video' })).not.toBe(video))
+    expect(probes).toEqual([new URL(video.src).pathname])
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })
 
 describe('system media controls', () => {

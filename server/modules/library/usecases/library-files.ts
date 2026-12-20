@@ -4,7 +4,9 @@ import { noteMetadataBusy } from '@server/modules/metadata'
 import { defineEvent } from '@server/modules/platform'
 import {
   type ArchivedFileStream,
+  type HlsLink,
   openArchivedFile,
+  openArchivedFilePart,
   openStoredFile,
   requireStorageGateway,
   resolveStorageConfig,
@@ -65,16 +67,14 @@ export const fileRemoved = defineEvent<{ fileId: string; itemId: string }>('file
 export async function openIndexedFile(
   deps: LibraryDeps,
   credentialsSecret: string,
-  input: { fileId: string; range?: string; method: 'GET' | 'HEAD' },
+  input: { fileId: string; range?: string; method: 'GET' | 'HEAD'; hls?: HlsLink; path?: readonly number[] },
 ): Promise<ArchivedFileStream> {
   const file = await deps.mediaFilesRepo.get(input.fileId)
   if (!file) throw new ResourceNotFoundError('File not found.')
-  return openArchivedFile(deps, credentialsSecret, {
-    storageId: file.storageId,
-    objectKey: file.objectKey,
-    range: input.range,
-    method: input.method,
-  })
+  const opening = { ...input, storageId: file.storageId, objectKey: file.objectKey }
+  return input.path && input.hls
+    ? openArchivedFilePart(deps, credentialsSecret, { ...opening, path: input.path, hls: input.hls })
+    : openArchivedFile(deps, credentialsSecret, opening)
 }
 
 export async function storedFilePlayback(

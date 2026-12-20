@@ -74,6 +74,13 @@ Feature: Playing
     When the member opens the player
     Then a button sends the video to that device
 
+  @playback/hls @web
+  Scenario: The web player plays a film its storage streams only as HLS
+    Given a film whose storage streams it only as HLS
+    When a member plays it in the web player
+    Then it plays, through the browser's own HLS where it has one and through hls.js elsewhere
+    And a film that plays as a file starts as before, with no extra request
+
   @playback/retry @web
   Scenario: A title that stops playing can be retried where it stopped
     Given a film whose stream fails while playing

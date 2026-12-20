@@ -34,7 +34,9 @@ export { openRapidUploadChallenge, type RapidUploadChallenge, redeemRapidUploadT
 export { countedStorages, resolveStorageConfig } from './usecases/storages'
 export {
   type ArchivedFileStream,
+  type HlsLink,
   openArchivedFile,
+  openArchivedFilePart,
   openStoredFile,
   requireStorageGateway,
 } from './usecases/stored-files'

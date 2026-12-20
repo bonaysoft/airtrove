@@ -364,11 +364,13 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/media-files': mediaFileCollectionPath(),
       '/media-files/{fileId}': mediaFilePath(),
       '/media-files/{fileId}/stream': mediaFileStreamPath(),
+      '/media-files/{fileId}/stream/hls/{part}': mediaFileStreamPartPath(),
       '/music-library/tracks/{trackId}/stream': libraryTrackStreamPath(),
       '/book-library/files/{fileId}/content': bookFileContentPath(),
       '/media-files/{fileId}/play-addresses': playAddressPath(),
       '/play-addresses/{ticket}': playPath('getPlayAddress'),
       '/play-addresses/{ticket}/{fileName}': playPath('getNamedPlayAddress'),
+      '/play-addresses/{ticket}/hls/{part}': playPartPath(),
       '/playlist-covers/{playlistId}/{file}': playlistCoverPath(),
       '/library/titles': libraryTitlesPath(),
       '/library/recent-titles': recentLibraryTitlesPath(),
@@ -7454,7 +7456,7 @@ function mediaFileStreamPath() {
       operationId: 'getMediaFileStream',
       summary: 'Play a file of the media index',
       description:
-        "Any signed-in member may play what the instance's drive holds. The response redirects to a short-lived link from the file's storage, or, for a storage without links, carries the file's bytes with HTTP Range support.",
+        "Any signed-in member may play what the instance's drive holds. The response redirects to a short-lived link from the file's storage, or, for a storage without links, carries the file's bytes with HTTP Range support. A file its storage streams only as HLS answers with an HLS playlist whose every part is read through `/media-files/{fileId}/stream/hls/{part}`.",
       tags: ['availability'],
       security: sessionSecurity,
       parameters: [
@@ -7463,7 +7465,11 @@ function mediaFileStreamPath() {
         { name: 'Range', in: 'header', required: false, schema: { type: 'string', pattern: '^bytes=\\d*-\\d*$' } },
       ],
       responses: {
-        '200': { description: 'The whole file', headers: headers(), content: { 'video/*': media } },
+        '200': {
+          description: 'The whole file, or the HLS playlist of a file its storage streams only as HLS',
+          headers: headers(),
+          content: { 'video/*': media, [HLS_PLAYLIST]: hlsPlaylist },
+        },
         '206': {
           description: 'The requested range',
           headers: { ...headers(), 'Content-Range': { schema: { type: 'string' } } },
@@ -7475,6 +7481,66 @@ function mediaFileStreamPath() {
         },
         ...errors,
       },
+    },
+  }
+}
+
+const HLS_PLAYLIST = 'application/vnd.apple.mpegurl'
+const hlsPlaylist = { schema: { type: 'string' } }
+const hlsPart = pathParameter('part', { type: 'string', pattern: '^\\d{1,6}(\\.\\d{1,6}){0,3}$' })
+
+function hlsPartResponses() {
+  const media = { schema: { type: 'string', format: 'binary' } }
+  return {
+    '200': {
+      description: 'A nested playlist, rewritten the same way, or the bytes of a segment or key',
+      headers: headers(),
+      content: { [HLS_PLAYLIST]: hlsPlaylist, 'application/octet-stream': media },
+    },
+    '206': {
+      description: 'The requested range of a segment',
+      headers: { ...headers(), 'Content-Range': { schema: { type: 'string' } } },
+      content: { 'application/octet-stream': media },
+    },
+  }
+}
+
+function mediaFileStreamPartPath() {
+  return {
+    get: {
+      operationId: 'getMediaFileStreamPart',
+      summary: 'Read a part of a file streamed as HLS',
+      description:
+        "A part is a nested playlist, a key or a segment of the file's HLS stream, named by its place in the playlists the stream route serves. Airtrove reads it from the storage with the storage's own sign-in, which it never hands out, and asks the storage for a fresh link once the one it holds has expired.",
+      tags: ['availability'],
+      security: sessionSecurity,
+      parameters: [
+        ...parameters,
+        pathParameter('fileId', libraryFileId),
+        hlsPart,
+        { name: 'Range', in: 'header', required: false, schema: { type: 'string', pattern: '^bytes=\\d*-\\d*$' } },
+      ],
+      responses: { ...hlsPartResponses(), ...errors },
+    },
+  }
+}
+
+function playPartPath() {
+  return {
+    get: {
+      operationId: 'getPlayAddressPart',
+      summary: 'Read a part of a play address streamed as HLS',
+      description:
+        "The signed ticket in the path is the credential, as for the play address itself. A part is a nested playlist, a key or a segment of the file's HLS stream.",
+      tags: ['availability'],
+      security: [],
+      parameters: [
+        ...parameters,
+        pathParameter('ticket', { type: 'string', minLength: 1 }),
+        hlsPart,
+        { name: 'Range', in: 'header', required: false, schema: { type: 'string', pattern: '^bytes=\\d*-\\d*$' } },
+      ],
+      responses: { ...hlsPartResponses(), '404': { $ref: '#/components/responses/NotFound' }, ...publicErrors },
     },
   }
 }
@@ -7628,7 +7694,7 @@ function playPath(operationId: string) {
       operationId,
       summary: named ? 'Play a play address (the file name ends the path for players)' : 'Play a play address',
       description:
-        'The signed ticket in the path is the credential: no cookie or token is needed. Redirects to a short-lived link from the storage, or carries the bytes with HTTP Range support.',
+        'The signed ticket in the path is the credential: no cookie or token is needed. Redirects to a short-lived link from the storage, or carries the bytes with HTTP Range support. A file its storage streams only as HLS answers with an HLS playlist whose every part is read through `/play-addresses/{ticket}/hls/{part}`.',
       tags: ['availability'],
       security: [],
       parameters: [
@@ -7638,7 +7704,11 @@ function playPath(operationId: string) {
         { name: 'Range', in: 'header', required: false, schema: { type: 'string', pattern: '^bytes=\\d*-\\d*$' } },
       ],
       responses: {
-        '200': { description: 'The whole file', headers: headers(), content: { 'video/*': media } },
+        '200': {
+          description: 'The whole file, or the HLS playlist of a file its storage streams only as HLS',
+          headers: headers(),
+          content: { 'video/*': media, [HLS_PLAYLIST]: hlsPlaylist },
+        },
         '206': {
           description: 'The requested range',
           headers: { ...headers(), 'Content-Range': { schema: { type: 'string' } } },

@@ -5,6 +5,7 @@ import { encryptConnectorPayload } from '@server/modules/platform'
 import type { DownloadUploadSession } from '@shared/types/acquisition'
 import { DRIVE_ORIGINS, SESSION_DRIVE_KINDS } from '@shared/types/storage'
 import { afterEach, expect, it, vi } from 'vitest'
+import { fileVideo } from './library-fixtures'
 import { connectNode } from './node-session'
 import { seedProLicense } from './pro-license'
 import { apiFetch, createAuthedUser, nextWsMessage, torrentRef } from './storage-node'
@@ -906,4 +907,67 @@ it('[spec: cloud-drives/accounts] syncs whitelisted CookieCloud sessions encrypt
   expect(removed.status).toBe(204)
   const after = await apiFetch('/api/storages/cookie-cloud', { cookie })
   expect(await after.json()).toEqual({ configured: false, endpoint: null, uuid: null, syncedAt: null, drives: [] })
+})
+
+it('[spec: cloud-drives/hls-parts-need-access] streams a film Quark offers only as HLS through Airtrove, to those who may play it', async () => {
+  const storageId = crypto.randomUUID()
+  const sealed = await encryptConnectorPayload(env.connectorCredentialsSecret, { driveSession: '__pus=quark-secret' })
+  await env.DB.prepare(
+    `INSERT INTO storages
+       (id, name, kind, endpoint, bucket, region, prefix, capacity_bytes, credentials_encrypted, options_json,
+        is_default, is_enabled, health_status, health_message, health_checked_at, failed_check_count,
+        is_failure_alerted, created_at, updated_at, deleted_at)
+     VALUES (?, 'Quark', 'quark', 'https://pan.quark.cn', '', 'auto', NULL, NULL, ?, '{}', 0, 1, 'online',
+             NULL, NULL, 0, 0, ?, ?, NULL)`,
+  )
+    .bind(storageId, sealed, Date.now(), Date.now())
+    .run()
+  const film = await fileVideo({
+    storageId,
+    tmdbId: 872585,
+    mediaType: 'movie',
+    fileName: 'Oppenheimer (2023).mp4',
+    objectKey: 'Oppenheimer (2023).mp4',
+  })
+  const { cookie } = await createAuthedUser('hls-member', 'user')
+  const upstream: Request[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init)
+    upstream.push(request)
+    const url = new URL(request.url)
+    if (url.pathname === '/1/clouddrive/file/sort') {
+      const list = [{ fid: 'film', file_name: 'Oppenheimer (2023).mp4', file: true, size: 4_700_000_000 }]
+      return Response.json({ status: 200, code: 0, data: { list }, metadata: { _total: 1, _page: 1, _size: 100 } })
+    }
+    if (url.pathname === '/1/clouddrive/file/v2/play') {
+      const url = 'https://video-play-p-zb.pds.quark.cn/film/media.m3u8?auth_key=one'
+      return Response.json({ status: 200, code: 0, data: { video_list: [{ resolution: 'low', video_info: { url } }] } })
+    }
+    if (url.pathname === '/film/media.m3u8')
+      return new Response('#EXTM3U\n#EXTINF:6.0,\nseg-0.ts?auth_key=one\n#EXT-X-ENDLIST')
+    if (url.pathname === '/film/seg-0.ts') return new Response('segment', { headers: { 'Content-Type': 'video/mp2t' } })
+    throw new Error(`Unexpected upstream call: ${url.href}`)
+  })
+
+  expect((await apiFetch(`/api/media-files/${film.id}/stream`)).status).toBe(401)
+  expect((await apiFetch(`/api/media-files/${film.id}/stream/hls/0`)).status).toBe(401)
+  expect((await apiFetch('/api/play-addresses/not-a-ticket/hls/0')).status).toBe(404)
+  expect(upstream).toEqual([])
+
+  const playlist = await apiFetch(`/api/media-files/${film.id}/stream`, { cookie })
+  expect(playlist.status).toBe(200)
+  expect(playlist.headers.get('Content-Type')).toBe('application/vnd.apple.mpegurl')
+  expect(await playlist.text()).toBe(`#EXTM3U\n#EXTINF:6.0,\n/api/media-files/${film.id}/stream/hls/0\n#EXT-X-ENDLIST`)
+  const segment = await apiFetch(`/api/media-files/${film.id}/stream/hls/0`, { cookie })
+  expect(segment.status).toBe(200)
+  expect(segment.headers.get('Content-Type')).toBe('video/mp2t')
+  expect(await segment.text()).toBe('segment')
+  expect(upstream.at(-1)?.url).toBe('https://video-play-p-zb.pds.quark.cn/film/seg-0.ts?auth_key=one')
+  expect(upstream.at(-1)?.headers.get('Cookie')).toContain('__pus=quark-secret')
+
+  const created = await apiFetch(`/api/media-files/${film.id}/play-addresses`, { cookie, method: 'POST' })
+  const ticket = new URL(((await created.json()) as { url: string }).url).pathname.split('/')[3]
+  const external = await apiFetch(`/api/play-addresses/${ticket}/Oppenheimer%20(2023).mp4`)
+  expect(await external.text()).toContain(`/api/play-addresses/${ticket}/hls/0`)
+  expect(await (await apiFetch(`/api/play-addresses/${ticket}/hls/0`)).text()).toBe('segment')
 })

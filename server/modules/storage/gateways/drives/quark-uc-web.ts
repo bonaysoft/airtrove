@@ -132,7 +132,7 @@ function drive(kind: QuarkOrUC): DriveFactory {
       const best = data.video_list
         .filter((item) => item.accessable !== false && item.video_info?.url)
         .sort((a, b) => PLAY_RESOLUTIONS.indexOf(a.resolution) - PLAY_RESOLUTIONS.indexOf(b.resolution))[0]
-      return best?.video_info?.url ? downloadUrl(best.video_info.url, [domain]).href : null
+      return best?.video_info?.url ? downloadUrl(best.video_info.url, [domain]) : null
     }
 
     async function list(
@@ -257,7 +257,14 @@ function drive(kind: QuarkOrUC): DriveFactory {
       async download(file) {
         // [spec: cloud-drives/quark-playback]
         const transcode = kind === 'quark' && VIDEO.test(file.name) ? await play(file.id).catch(() => null) : null
-        if (transcode) return { url: transcode, headers: headers(), getOnly: true }
+        // [spec: cloud-drives/quark-hls-playback]
+        if (transcode)
+          return {
+            url: transcode.href,
+            headers: headers(),
+            getOnly: true,
+            ...(transcode.pathname.endsWith('.m3u8') && { hls: { domains: [domain] } }),
+          }
         const payload = await call('file/download', { body: { fids: [file.id] } })
         const link = z.object({ fid: z.literal(file.id).optional(), download_url: nonempty })
         const { data } = checked(z.object({ data: z.tuple([link]) }), payload)

@@ -106,6 +106,27 @@ it('[spec: cloud-drives/quark-playback] plays a Quark video from the best transc
   ])
 })
 
+it('[spec: cloud-drives/quark-hls-playback] marks a film Quark offers only as HLS so that Airtrove serves it as HLS', async () => {
+  const low = 'https://video-play-p-zb.pds.quark.cn/film/media.m3u8?auth_key=one'
+  const { context } = upstream(
+    credential,
+    ok({
+      video_list: [
+        { resolution: 'super', accessable: false },
+        { resolution: 'low', video_info: { url: low } },
+      ],
+    }),
+    ok({
+      video_list: [{ resolution: 'low', video_info: { url: 'https://video-play-p-zb.pds.quark.cn/film/low.mp4' } }],
+    }),
+  )
+  const client = quarkWebDrive(context)
+  const played = await client.download(film)
+  expect(played).toMatchObject({ url: low, getOnly: true, hls: { domains: ['quark.cn'] } })
+  expect(played.headers.Cookie).toContain('__uid=private')
+  expect(await client.download(film)).not.toHaveProperty('hls')
+})
+
 describe.each([
   {
     kind: 'quark',

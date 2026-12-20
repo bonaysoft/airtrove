@@ -28,9 +28,12 @@ import {
   VolumeX,
 } from 'lucide-react'
 import {
+  lazy,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
+  Suspense,
+  type SyntheticEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -125,6 +128,17 @@ const SUBTITLE_SIZE_CLASSES: Record<SubtitleSize, string> = {
 
 const { Player, usePlayer } = createPlayer({ features: videoFeatures })
 
+const HlsJsVideo = lazy(() =>
+  import('@videojs/react/media/hlsjs-video').then((module) => ({ default: module.HlsJsVideo })),
+)
+const HLS_TYPE = 'application/vnd.apple.mpegurl'
+const MEDIA_ERR_SRC_NOT_SUPPORTED = 4
+
+async function servesHls(src: string): Promise<boolean> {
+  const response = await fetch(src, { method: 'HEAD' }).catch(() => null)
+  return /mpegurl/i.test(response?.headers.get('Content-Type') ?? '')
+}
+
 const isSubtitleTrack = (track: MediaTextTrack) => track.kind === 'subtitles' || track.kind === 'captions'
 
 export function WebPlayer(props: WebPlayerProps) {
@@ -164,7 +178,10 @@ function PlayerSurface({
   const paused = usePlayer((state) => state.paused)
   const waiting = usePlayer((state) => state.waiting || (!state.canPlay && !state.error))
   const firstLoad = usePlayer((state) => !state.canPlay)
-  const failed = usePlayer((state) => state.error !== null) || mpvAddress.isError
+  const [hls, setHls] = useState(false)
+  const [probing, setProbing] = useState(false)
+  const hlsSource = useMemo(() => ({ src, type: HLS_TYPE }), [src])
+  const failed = (usePlayer((state) => state.error !== null) && !probing) || mpvAddress.isError
   const time = usePlayer((state) => state.currentTime)
   const mediaDuration = usePlayer((state) => state.duration)
   const bufferedRanges = usePlayer((state) => state.buffered)
@@ -480,6 +497,19 @@ function PlayerSurface({
     if (next && !nextDismissed) goNext()
   }
 
+  // [spec: cloud-drives/quark-hls-playback]
+  const playHlsInstead = (event: SyntheticEvent<HTMLVideoElement>) => {
+    if (event.currentTarget.error?.code !== MEDIA_ERR_SRC_NOT_SUPPORTED) return
+    setProbing(true)
+    void servesHls(src)
+      .then((found) => {
+        if (!found) return
+        store.dismissError()
+        setHls(true)
+      })
+      .finally(() => setProbing(false))
+  }
+
   const retry = () => {
     const element = videoRef.current
     if (!element) return
@@ -525,6 +555,23 @@ function PlayerSurface({
     />
   ))
 
+  const mediaProps = {
+    ref: videoRef,
+    poster: poster ?? undefined,
+    autoPlay: true,
+    playsInline: true,
+    preload: 'auto' as const,
+    'aria-label': subtitle ? `${title} · ${subtitle}` : title,
+    className: cn(
+      'absolute inset-0 size-full object-contain',
+      !browserDrawsCues &&
+        '[&::-webkit-media-text-track-display-backdrop]:bg-transparent [&::-webkit-media-text-track-display]:invisible [&::cue]:bg-transparent [&::cue]:text-transparent',
+    ),
+    onPause: () => report(false),
+    onEnded,
+    children: subtitleTrackElements,
+  }
+
   return (
     <Container
       data-theme="dark"
@@ -550,25 +597,12 @@ function PlayerSurface({
         ) : poster ? (
           <img src={poster} alt="" className="absolute inset-0 size-full object-contain" />
         ) : null
+      ) : hls ? (
+        <Suspense fallback={null}>
+          <HlsJsVideo {...mediaProps} source={hlsSource} />
+        </Suspense>
       ) : (
-        <Video
-          ref={videoRef}
-          src={src}
-          poster={poster ?? undefined}
-          autoPlay
-          playsInline
-          preload="auto"
-          aria-label={subtitle ? `${title} · ${subtitle}` : title}
-          className={cn(
-            'absolute inset-0 size-full object-contain',
-            !browserDrawsCues &&
-              '[&::-webkit-media-text-track-display-backdrop]:bg-transparent [&::-webkit-media-text-track-display]:invisible [&::cue]:bg-transparent [&::cue]:text-transparent',
-          )}
-          onPause={() => report(false)}
-          onEnded={onEnded}
-        >
-          {subtitleTrackElements}
-        </Video>
+        <Video {...mediaProps} src={src} onError={playHlsInstead} />
       )}
 
       <Gesture type="tap" pointer="mouse" action="togglePaused" />
@@ -682,7 +716,7 @@ function PlayerSurface({
             share={share}
             buffered={buffered}
             live={Boolean(live)}
-            framePreview={!live && !mpv}
+            framePreview={!live && !mpv && !hls}
             marks={[intro?.end ?? null, nextAt ?? null]}
             onSeek={seekTo}
           />

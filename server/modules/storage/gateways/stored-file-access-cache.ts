@@ -76,16 +76,20 @@ function toEntry(value: unknown): Entry | null {
   if (access.kind === 'redirect' && typeof access.location === 'string') {
     return { access: { kind: 'redirect', location: access.location }, expiresAt: value.expiresAt }
   }
-  if (access.kind === 'proxy' && isRecord(access.request) && typeof access.request.url === 'string') {
-    const headers = isRecord(access.request.headers) ? access.request.headers : {}
+  if ((access.kind === 'proxy' || access.kind === 'hls') && isRecord(access.request)) {
+    const { url, headers = {}, getOnly, hls } = access.request
+    if (typeof url !== 'string' || !isRecord(headers)) return null
     if (!Object.values(headers).every((header) => typeof header === 'string')) return null
+    const domains = isRecord(hls) && Array.isArray(hls.domains) ? hls.domains : null
+    if (access.kind === 'hls' && !domains?.every((domain) => typeof domain === 'string')) return null
     return {
       access: {
-        kind: 'proxy',
+        kind: access.kind,
         request: {
-          url: access.request.url,
+          url,
           headers: headers as Record<string, string>,
-          ...(access.request.getOnly === true ? { getOnly: true } : {}),
+          ...(getOnly === true ? { getOnly: true } : {}),
+          ...(access.kind === 'hls' ? { hls: { domains: domains as string[] } } : {}),
         },
       },
       expiresAt: value.expiresAt,

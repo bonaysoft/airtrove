@@ -8,6 +8,11 @@ export function respondWithArchivedFile<E extends RequestEnv>(c: Context<E>, str
     c.header('Cache-Control', 'private, no-store')
     return c.redirect(stream.location, 302)
   }
+  if (stream.kind === 'playlist') {
+    return new Response(stream.body, {
+      headers: { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'private, no-store' },
+    })
+  }
   const headers = new Headers(stream.response.headers)
   headers.set('Cache-Control', 'private, no-store')
   return new Response(stream.response.body, { status: stream.response.status, headers })

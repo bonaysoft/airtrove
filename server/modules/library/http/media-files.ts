@@ -4,7 +4,9 @@ import { pageRepresentation, problem, requireAdminMiddleware, setPageLinks } fro
 import {
   archivedFileError,
   credentialsSecret,
+  type HlsLink,
   openArchivedFile,
+  openArchivedFilePart,
   respondWithArchivedFile,
 } from '@server/modules/storage'
 import { MEDIA_FILE_MEDIA_TYPES, type MediaFile } from '@shared/types/library'
@@ -57,19 +59,27 @@ export function registerMediaFileRoutes(routes: Hono<LibraryEnv>) {
     return c.body(null, 204)
   })
 
-  routes.get('/media-files/:fileId/stream', async (c) => {
+  const stream = async (c: Context<LibraryEnv>, path?: readonly number[]) => {
     const params = fileParamsSchema.safeParse(c.req.param())
     if (!params.success) return problem(c, 404, 'not-found', 'File not found')
+    const fileId = params.data.fileId
     try {
-      const stream = await openIndexedFile(c.get('deps'), credentialsSecret(c), {
-        fileId: params.data.fileId,
+      const opened = await openIndexedFile(c.get('deps'), credentialsSecret(c), {
+        fileId,
+        path,
         range: c.req.header('Range'),
         method: c.req.method === 'HEAD' ? 'HEAD' : 'GET',
+        hls: hlsLink(`/api/media-files/${fileId}/stream`),
       })
-      return respondWithArchivedFile(c, stream)
+      return respondWithArchivedFile(c, opened)
     } catch (error) {
       return archivedFileError(c, error)
     }
+  }
+  routes.get('/media-files/:fileId/stream', (c) => stream(c))
+  routes.get('/media-files/:fileId/stream/hls/:part', async (c) => {
+    const path = hlsPath(c.req.param('part'))
+    return path ? stream(c, path) : problem(c, 404, 'not-found', 'File not found')
   })
 
   routes.post('/media-files/:fileId/play-addresses', async (c) => {
@@ -87,29 +97,46 @@ export function registerMediaFileRoutes(routes: Hono<LibraryEnv>) {
 }
 
 export function registerPublicPlayRoutes(routes: Hono<LibraryEnv>) {
-  const play = async (c: Context<LibraryEnv>) => {
+  const play = async (c: Context<LibraryEnv>, path?: readonly number[]) => {
+    const token = c.req.param('ticket') ?? ''
     let ticket: Awaited<ReturnType<typeof verifyStremioTicket>>
     try {
-      ticket = await verifyStremioTicket(playTicketSecret(c), c.req.param('ticket') ?? '')
+      ticket = await verifyStremioTicket(playTicketSecret(c), token)
       if (ticket.kind !== 'play') throw new InvalidStremioTicketError()
     } catch (error) {
       if (error instanceof InvalidStremioTicketError) return problem(c, 404, 'not-found', error.message)
       throw error
     }
     try {
-      const stream = await openArchivedFile(c.get('deps'), credentialsSecret(c), {
+      const opening = {
         storageId: ticket.storageId,
         objectKey: ticket.objectKey,
         range: c.req.header('Range'),
-        method: c.req.method === 'HEAD' ? 'HEAD' : 'GET',
-      })
-      return respondWithArchivedFile(c, stream)
+        method: c.req.method === 'HEAD' ? ('HEAD' as const) : ('GET' as const),
+        hls: hlsLink(`/api/play-addresses/${token}`),
+      }
+      const opened = path
+        ? await openArchivedFilePart(c.get('deps'), credentialsSecret(c), { ...opening, path })
+        : await openArchivedFile(c.get('deps'), credentialsSecret(c), opening)
+      return respondWithArchivedFile(c, opened)
     } catch (error) {
       return archivedFileError(c, error)
     }
   }
-  routes.get('/play-addresses/:ticket', play)
-  routes.get('/play-addresses/:ticket/:fileName', play)
+  routes.get('/play-addresses/:ticket', (c) => play(c))
+  routes.get('/play-addresses/:ticket/:fileName', (c) => play(c))
+  routes.get('/play-addresses/:ticket/hls/:part', async (c) => {
+    const path = hlsPath(c.req.param('part'))
+    return path ? play(c, path) : problem(c, 404, 'not-found', 'Play address not found')
+  })
+}
+
+function hlsLink(base: string): HlsLink {
+  return (path) => `${base}/hls/${path.join('.')}`
+}
+
+function hlsPath(part: string): number[] | null {
+  return /^\d{1,6}(?:\.\d{1,6}){0,3}$/.test(part) ? part.split('.').map(Number) : null
 }
 
 export function playTicketSecret(c: { env: Env }): string {

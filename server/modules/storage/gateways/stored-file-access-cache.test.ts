@@ -89,4 +89,19 @@ describe('stored file access cache', () => {
     await createStoredFileAccessCache({ cache, sealer, memory: new Map() }).put('k', getOnly, 600)
     expect(await createStoredFileAccessCache({ cache, sealer, memory: new Map() }).get('k')).toEqual(getOnly)
   })
+
+  it('[spec: cloud-drives/quark-hls-playback] keeps that a link is an HLS playlist, and where its sign-in may go', async () => {
+    const { cache } = workersCache()
+    const hls: StoredFileAccess = {
+      kind: 'hls',
+      request: {
+        url: 'https://video.pds.quark.cn/film/media.m3u8',
+        headers: { Cookie: '__pus=secret' },
+        getOnly: true,
+        hls: { domains: ['quark.cn'] },
+      },
+    }
+    await createStoredFileAccessCache({ cache, sealer, memory: new Map() }).put('k', hls, 600)
+    expect(await createStoredFileAccessCache({ cache, sealer, memory: new Map() }).get('k')).toEqual(hls)
+  })
 })
