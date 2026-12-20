@@ -264,7 +264,7 @@ Feature: Requests
     When it is searched
     Then a torrent or HTTP release fulfils it as before
     And on an instance whose storage cannot transfer a share, a request that finds only shares waits as it does when nothing acceptable was found
-    And a share's extraction code never appears in a response or a log
+    And a share's extraction code never appears in a log, and in a response only in an administrator's manual search result
 
   @requests/ingest-action-table @unit
   Scenario: A request brings in its releases through one table ordered by cost, and a failed item gives way to the next
@@ -367,6 +367,13 @@ Feature: Requests
     Given an administrator on an instance whose indexer offers shares
     When they search by hand for a film or a season, from the title's page or from its request
     Then shares are listed beside torrents and files, each offered to the drives that can bring it in
+
+  @requests/manual-share-page-link @web
+  Scenario: A share found by a manual search opens on its drive
+    Given a manual search that lists a cloud-drive share
+    When the administrator looks at the result
+    Then it offers a link that opens the share's page on its drive, with its extraction code shown when the share has one
+    And a torrent result still links to its source page
 
   @requests/share-search-scope @unit
   Scenario: Shares are asked for only on the drives the instance can bring them in from

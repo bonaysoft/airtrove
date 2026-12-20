@@ -3,7 +3,7 @@ import { app } from '@server/app'
 import { createDeps } from '@server/composition'
 import { encryptConnectorPayload } from '@server/modules/platform'
 import type { ShareFile, StorageGateway } from '@server/modules/storage'
-import type { IngestAttempt, IngestDestinationSummary, ReleaseFull } from '@shared/types/acquisition'
+import type { IngestAttempt, IngestDestinationSummary, ReleaseFull, ShareReleaseFull } from '@shared/types/acquisition'
 import type { TitleAvailability } from '@shared/types/views'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { insertRequest, requestedItemId } from './request-rows'
@@ -51,12 +51,11 @@ function caps() {
 </caps>`
 }
 
-function share(guid: string, title: string): string {
+function share(guid: string, title: string, passcode = true): string {
   return `    <item>
       <torznab:attr name="protocol" value="cloudshare" />
       <torznab:attr name="provider" value="uc" />
-      <torznab:attr name="passcode" value="pin-${guid}" />
-      <torznab:attr name="tmdbid" value="9003" />
+${passcode ? `      <torznab:attr name="passcode" value="pin-${guid}" />\n` : ''}      <torznab:attr name="tmdbid" value="9003" />
       <torznab:attr name="size" value="4000000000" />
       <title>${title}</title>
       <guid>${guid}</guid>
@@ -76,7 +75,7 @@ ${items.join('\n')}
 const SHARES = [
   share('share-transfer', 'Film 9003 (2026) 1080p WEB-DL H.264'),
   share('share-instant', 'Film 9003 (2026) 1080p BluRay x264'),
-  share('share-read', 'Film 9003 (2026) 720p WEB-DL'),
+  share('share-read', 'Film 9003 (2026) 720p WEB-DL', false),
 ]
 
 function file(url: string): ShareFile {
@@ -274,6 +273,15 @@ describe('a release picked by hand is brought in only the way chosen', () => {
 
   it('lists shares and how each drive takes them without writing, and transfers or misses only the picked share [spec: requests/manual-ingest-chosen-only]', async () => {
     const requestId = await approvedRequest(member)
+    const logged: unknown[][] = []
+    for (const method of ['error', 'warn', 'info', 'log'] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        logged.push(args)
+      })
+    }
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
 
     const found = await searchShares(admin)
     expect(found.items.map((item) => [item.title, item.sourceType])).toEqual(
@@ -282,8 +290,24 @@ describe('a release picked by hand is brought in only the way chosen', () => {
         ['Film 9003 (2026) 1080p BluRay x264', 'share'],
       ]),
     )
-    expect(found.text).not.toContain('pin-')
-    expect(found.text).not.toContain('drive.uc.cn')
+    // [spec: requests/share-falls-back]
+    const shareOf = (title: string) => found.items.find((item) => item.title === title) as ShareReleaseFull
+    expect(shareOf('Film 9003 (2026) 1080p WEB-DL H.264')).toMatchObject({
+      shareUrl: 'https://drive.uc.cn/s/share-transfer',
+      passcode: 'pin-share-transfer',
+    })
+    expect(shareOf('Film 9003 (2026) 720p WEB-DL')).toMatchObject({
+      shareUrl: 'https://drive.uc.cn/s/share-read',
+      passcode: null,
+    })
+    expect(
+      (
+        await api(
+          `/api/torrents?q=Film&mediaKey=${encodeURIComponent(MOVIE_KEY)}&view=full&protocol=cloudshare`,
+          member,
+        )
+      ).status,
+    ).toBe(403)
     expect(searches).toEqual(['cloudshare'])
     // [spec: requests/share-search-scope]
     expect(providers).toEqual(['uc'])
@@ -328,12 +352,18 @@ describe('a release picked by hand is brought in only the way chosen', () => {
       storageId: UC_ID,
     })
     expect(transferred.status).toBe(201)
-    expect(await transferred.json()).toMatchObject({ kind: 'transfer', status: 'completed', storageName: 'UC' })
+    const answer = await transferred.text()
+    expect(answer).not.toContain('pin-')
+    expect(answer).not.toContain('drive.uc.cn')
+    expect(JSON.parse(answer)).toMatchObject({ kind: 'transfer', status: 'completed', storageName: 'UC' })
     expect(transfers).toEqual(['https://drive.uc.cn/s/share-transfer'])
     expect(await count('downloads')).toBe(0)
-    expect(((await (await api(`/api/requests/${requestId}`, member)).json()) as { status: string }).status).toBe(
-      'completed',
-    )
+    const view = await (await api(`/api/requests/${requestId}`, member)).text()
+    expect(view).not.toContain('pin-')
+    expect(view).not.toContain('drive.uc.cn')
+    expect((JSON.parse(view) as { status: string }).status).toBe('completed')
+    expect(logged.length).toBeGreaterThan(0)
+    expect(JSON.stringify(logged)).not.toContain('pin-')
   })
 
   it('shows an administrator each attempt and why it failed, and a member none of it [spec: requests/manual-ingest-attempts]', async () => {

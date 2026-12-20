@@ -11,6 +11,7 @@ import type {
   IngestAttemptFailedProblem,
   IngestDestinationSummary,
   ReleaseFull,
+  ShareReleaseFull,
 } from '@shared/types/acquisition'
 import type { MediaSearchItem } from '@shared/types/metadata'
 import type { StorageChoice } from '@shared/types/storage'
@@ -19,8 +20,10 @@ import dayjs from 'dayjs'
 import type { TFunction } from 'i18next'
 import {
   AlertTriangle,
+  Copy,
   Database,
   Download,
+  ExternalLink,
   HardDrive,
   LoaderCircle,
   RefreshCw,
@@ -1428,6 +1431,7 @@ function ReleaseRow({
                     ? t('magnetReady')
                     : t('torrentUrl')}
             </span>
+            {item.sourceType === 'share' ? <SharePageLink item={item} /> : null}
             {item.infoUrl ? (
               <a
                 className="font-medium text-primary hover:underline"
@@ -1872,4 +1876,43 @@ function formatReleaseDate(value: string | null, language: string, t: (key: stri
   if (!publishedAt.isValid()) return t('unknownDate')
 
   return publishedAt.locale(language === 'zh' ? 'zh-cn' : 'en').fromNow()
+}
+
+/** [spec: requests/manual-share-page-link] */
+function SharePageLink({ item }: { item: ShareReleaseFull }) {
+  const { t } = useTranslation()
+  const { passcode } = item
+  async function copyPasscode(code: string) {
+    await navigator.clipboard.writeText(code)
+    toast.success(t('copied'))
+  }
+  return (
+    <>
+      <a
+        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+        href={item.shareUrl}
+        target="_blank"
+        rel="noreferrer"
+      >
+        <ExternalLink className="size-3" aria-hidden="true" />
+        {t('openShare')}
+      </a>
+      {passcode ? (
+        <span className="inline-flex items-center gap-1 text-muted-foreground">
+          {t('sharePasscode')}
+          <code className="font-medium font-mono text-foreground">{passcode}</code>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t('copySharePasscode')}
+            title={t('copySharePasscode')}
+            onClick={() => void copyPasscode(passcode)}
+          >
+            <Copy />
+          </Button>
+        </span>
+      ) : null}
+    </>
+  )
 }

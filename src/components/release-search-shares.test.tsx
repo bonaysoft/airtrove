@@ -111,6 +111,58 @@ describe('a search by hand from a title page', () => {
   })
 })
 
+describe('a share found by a search by hand', () => {
+  it('opens on its drive with its extraction code, and a torrent still links to its source page [spec: requests/manual-share-page-link]', async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    server.use(
+      http.get('/api/torrents', ({ request }) => {
+        const items =
+          new URL(request.url).searchParams.get('protocol') === 'cloudshare'
+            ? [
+                share('share-coded', 'Dune.2021.1080p.WEB-DL.H.264', 'quark', `tmdb:movie:${FILM_ID}`, 'k7p2'),
+                share('share-open', 'Dune.2021.720p.WEB-DL.H.264', 'quark', `tmdb:movie:${FILM_ID}`),
+              ]
+            : [
+                {
+                  ...torrent('torrent-uhd', 'Dune.2021.2160p.WEB-DL.DV.HDR.H.265', FILM_ID),
+                  infoUrl: 'https://tracker.example/details/42',
+                },
+              ]
+        return HttpResponse.json({ items, pagination: { page: 1, pageSize: 50, totalItems: 2, totalPages: 1 } })
+      }),
+    )
+
+    renderRunDialog(filmContext())
+
+    const dialog = await screen.findByRole('dialog')
+    const coded = card(await within(dialog).findByText('Dune.2021.1080p.WEB-DL.H.264'))
+    const open = card(await within(dialog).findByText('Dune.2021.720p.WEB-DL.H.264'))
+    const torrentRow = card(await within(dialog).findByText('Dune.2021.2160p.WEB-DL.DV.HDR.H.265'))
+
+    const link = within(coded).getByRole('link', { name: 'Open share' })
+    expect(link).toHaveAttribute('href', 'https://pan.quark.cn/s/share-coded')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noreferrer')
+    expect(coded).toHaveTextContent('Extraction codek7p2')
+    fireEvent.click(within(coded).getByRole('button', { name: 'Copy extraction code' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('k7p2'))
+
+    expect(within(open).getByRole('link', { name: 'Open share' })).toHaveAttribute(
+      'href',
+      'https://pan.quark.cn/s/share-open',
+    )
+    expect(open).not.toHaveTextContent('Extraction code')
+    expect(within(open).queryByRole('button', { name: 'Copy extraction code' })).toBeNull()
+
+    expect(within(torrentRow).queryByRole('link', { name: 'Open share' })).toBeNull()
+    expect(within(torrentRow).getByRole('link', { name: 'Source page' })).toHaveAttribute(
+      'href',
+      'https://tracker.example/details/42',
+    )
+  })
+})
+
 describe('a search by hand whose shares could not be searched', () => {
   it.each([
     [
@@ -243,7 +295,13 @@ function torrent(id: string, title: string, tmdbId: number): TorrentFull {
   }
 }
 
-function share(id: string, title: string, provider: string, mediaKey: string): ShareReleaseFull {
+function share(
+  id: string,
+  title: string,
+  provider: string,
+  mediaKey: string,
+  passcode: string | null = null,
+): ShareReleaseFull {
   const tmdbId = Number(mediaKey.split(':').at(-1))
   return {
     ...torrent(id, title, tmdbId),
@@ -252,7 +310,9 @@ function share(id: string, title: string, provider: string, mediaKey: string): S
     leechers: null,
     sourceType: 'share',
     provider,
-  } as ShareReleaseFull
+    shareUrl: `https://pan.quark.cn/s/${id}`,
+    passcode,
+  }
 }
 
 function card(element: HTMLElement): HTMLElement {

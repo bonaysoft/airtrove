@@ -259,7 +259,10 @@ export async function serializeTorrent(
     leechers: item.leechers,
     files: item.files,
     sourceType: issued.sourceType,
-    ...(issued.sourceType === 'share' && item.provider ? { provider: item.provider } : {}),
+    // [spec: requests/manual-share-page-link]
+    ...(issued.sourceType === 'share' && item.provider && item.downloadUrl
+      ? { provider: item.provider, shareUrl: item.downloadUrl, passcode: item.passcode ?? null }
+      : {}),
     infoUrl: item.infoUrl,
     categories: item.categories,
     categoryIds: item.categoryIds,

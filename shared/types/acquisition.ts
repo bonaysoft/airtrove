@@ -123,6 +123,9 @@ export interface TorrentFull extends Torrent {
 export interface ShareReleaseFull extends Omit<TorrentFull, 'sourceType'> {
   sourceType: 'share'
   provider: string
+  /** [spec: requests/manual-share-page-link] */
+  shareUrl: string
+  passcode: string | null
 }
 
 export type ReleaseFull = TorrentFull | ShareReleaseFull

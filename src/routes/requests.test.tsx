@@ -214,7 +214,15 @@ function destination(
 }
 
 function share(id: string, title: string, provider: string): ShareReleaseFull {
-  return { ...torrent(id, title, 4_000_000_000, 0), seeders: null, leechers: null, sourceType: 'share', provider }
+  return {
+    ...torrent(id, title, 4_000_000_000, 0),
+    seeders: null,
+    leechers: null,
+    sourceType: 'share',
+    provider,
+    shareUrl: `https://drive.example/s/${id}`,
+    passcode: null,
+  }
 }
 
 function card(element: HTMLElement): HTMLElement {

@@ -1,6 +1,6 @@
 # 0046 Search cloud shares through the indexer gateway
 
-Status: Accepted
+Status: Accepted; its extraction-code clause is superseded by [ADR 0049](0049-a-manual-search-shows-the-share-page.md)
 
 ## Context
 
@@ -29,5 +29,7 @@ holding the share would use.
 Airtrove searches shares with a separate `protocol=cloudshare` request, so a normal Torznab
 search keeps its existing responsibility and legacy AirIndex mixed results are not
 supported. The extraction code is an internal value: it is stored for a retry but never
-logged or returned in a response. AirIndex (AI1) declares the protocols it serves; a key or
+logged or returned in a response. (Superseded in part by
+[ADR 0049](0049-a-manual-search-shows-the-share-page.md): an administrator's manual search
+result returns a share's link and extraction code; no other response or log carries them.) AirIndex (AI1) declares the protocols it serves; a key or
 an enabled source that does not allow shares simply does not advertise `cloudshare`.

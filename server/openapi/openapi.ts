@@ -1392,7 +1392,7 @@ function torrentQueryParameters(): object[] {
     {
       ...queryParameter('protocol', { type: 'string', enum: ['cloudshare'] }),
       description:
-        'Search the indexers for cloud-drive shares instead of torrents. Only for a film or series named by a tmdb mediaKey; a share result carries its drive in provider and never its link or passcode. Answered with 503 share-indexers-not-configured when no enabled indexer serves shares.',
+        'Search the indexers for cloud-drive shares instead of torrents. Only for a film or series named by a tmdb mediaKey; a full share result carries its drive in provider and its page and extraction code in shareUrl and passcode. Answered with 503 share-indexers-not-configured when no enabled indexer serves shares.',
     },
     {
       ...queryParameter('snapshotId', { type: 'string', format: 'uuid' }),
@@ -2957,6 +2957,15 @@ function schemas() {
         files: { type: ['integer', 'null'], minimum: 0 },
         sourceType: { type: 'string', enum: ['http', 'magnet', 'torrent_url', 'share'] },
         provider: { type: 'string', description: 'The cloud drive a share release lives on; only on a share.' },
+        shareUrl: {
+          type: 'string',
+          format: 'uri',
+          description: "The share's page on its drive; only on a share, in an administrator's full search result.",
+        },
+        passcode: {
+          type: ['string', 'null'],
+          description: "The share's extraction code, or null when it has none; only on a share, beside shareUrl.",
+        },
         infoUrl: { type: ['string', 'null'], format: 'uri' },
         categories: { type: 'array', items: { type: 'string' } },
         categoryIds: { type: 'array', items: { type: 'integer' } },
