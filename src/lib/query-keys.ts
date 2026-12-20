@@ -97,6 +97,7 @@ export const queryKeys = {
     continueWatching: (limit: number, language: string) => ['playback', 'continue-watching', limit, language] as const,
   },
   indexers: ['indexers'] as const,
+  releaseSearch: (fingerprint: string) => ['release-search', fingerprint] as const,
   mediaSources: ['media-sources'] as const,
   metadata: {
     addons: ['metadata', 'addons'] as const,

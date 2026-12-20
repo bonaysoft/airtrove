@@ -1,9 +1,11 @@
 import type { ReleaseFull } from '@shared/types/acquisition'
+import { useQueryClient } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ReleaseSearchError } from '@/components/release-search-dialog'
 import { ApiError } from '@/lib/api'
+import { queryKeys } from '@/lib/query-keys'
 import {
   type ReleaseSearchProgress,
   type ReleaseSearchProgressHandler,
@@ -26,11 +28,19 @@ export interface ReleaseSearchState {
 
 const idle = { items: [], loading: true, progress: null, canSearchMore: false, error: null, shares: null }
 
+interface ReleaseSearchResult {
+  items: ReleaseFull[]
+  canSearchMore: boolean
+  error: ReleaseSearchError | null
+  shares: ShareSearchState | null
+}
+
 export function useReleaseSearch(
   context: ReleaseSearchContext | null,
   options: { shares?: boolean } = {},
 ): ReleaseSearchState {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const [state, setState] = useState<Omit<ReleaseSearchState, 'search' | 'searchMore'>>(idle)
   const controller = useRef<AbortController | null>(null)
   const fingerprint = context?.fingerprint
@@ -56,14 +66,14 @@ export function useReleaseSearch(
       searching.then(
         (outcome) => {
           if (own.signal.aborted) return
-          setState({
+          const result: ReleaseSearchResult = {
             items: outcome.items,
-            loading: false,
-            progress: null,
             canSearchMore: outcome.stoppedEarly,
             error: null,
             shares: outcome.shares ?? null,
-          })
+          }
+          setState({ ...result, loading: false, progress: null })
+          queryClient.setQueryData(queryKeys.releaseSearch(current.fingerprint), result)
         },
         (error: unknown) => {
           if (own.signal.aborted) return
@@ -78,15 +88,21 @@ export function useReleaseSearch(
         },
       )
     },
-    [t, shares],
+    [t, shares, queryClient],
   )
 
   useEffect(() => {
     if (!fingerprint) return
+    // [spec: search/release-search-kept]
+    const cached = queryClient.getQueryData<ReleaseSearchResult>(queryKeys.releaseSearch(fingerprint))
+    if (cached) {
+      setState({ ...cached, loading: false, progress: null })
+      return
+    }
     setState(idle)
     run(false)
     return () => controller.current?.abort()
-  }, [fingerprint, run])
+  }, [fingerprint, run, queryClient])
 
   return { ...state, search: () => run(false), searchMore: () => run(true) }
 }
