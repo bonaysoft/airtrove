@@ -49,18 +49,23 @@ const file = folder.extend({ id: numericId, size: bytes, md5: z.string().optiona
 const directory = success.extend({
   fileListAO: z.object({ count: bytes, fileList: z.array(file).optional(), folderList: z.array(folder).optional() }),
 })
-const expiration = bytes.refine((time) => time === 0 || time > Date.now())
-const summary = success.extend({
-  shareId: numericId,
-  fileId: numericId,
-  shareMode: z.int(),
-  isFolder: z.boolean(),
-  expireTime: expiration,
-  reviewStatus: z.literal(1),
-  needAccessCode: z.union([z.literal(0), z.literal(1)]),
-  accessCode: z.string().optional(),
-})
-const sharePage = directory.extend({ expireTime: expiration })
+// [spec: cloud-drives/providers]
+const unexpired = ({ expireTime, expireType }: { expireTime: number; expireType?: number }) =>
+  expireType === 1 ? expireTime > 0 : expireTime === 0 || expireTime > Date.now()
+const expiry = { expireTime: bytes, expireType: z.int().optional() }
+const summary = success
+  .extend({
+    shareId: numericId,
+    fileId: numericId,
+    shareMode: z.int(),
+    isFolder: z.boolean(),
+    ...expiry,
+    reviewStatus: z.literal(1),
+    needAccessCode: z.union([z.literal(0), z.literal(1)]),
+    accessCode: z.string().optional(),
+  })
+  .refine(unexpired)
+const sharePage = directory.extend(expiry).refine(unexpired)
 const task = success.extend({ taskId: z.union([nonempty, numericId]) })
 const taskStatus = success.extend({
   taskStatus: z.int(),
@@ -391,14 +396,13 @@ export const tianyiUpload: UploadFactory = (context) => {
     if (code !== 'SUCCESS') throw new DriveError('rejected')
     return result
   }
-  async function commit({ uploadFileId, fileMd5, sliceMd5 }: z.infer<typeof session>, opertype: '1' | '3' = '1') {
-    const reply = await upload('commitMultiUploadFile', {
-      uploadFileId,
-      fileMd5,
-      sliceMd5,
-      lazyCheck: '1',
-      opertype,
-    })
+  async function commit({ uploadFileId, fileMd5, sliceMd5 }: z.infer<typeof session>, reuse = false) {
+    const reply = await upload(
+      'commitMultiUploadFile',
+      reuse
+        ? { uploadFileId, fileMd5, sliceMd5, opertype: '3' }
+        : { uploadFileId, fileMd5, sliceMd5, lazyCheck: '1', opertype: '1' },
+    )
     const { data } = read(z.object({ data: z.object({ fileId: numericId.optional() }).nullish() }), reply)
     return { resultEtag: fileMd5, fileId: data?.fileId }
   }
@@ -430,15 +434,12 @@ export const tianyiUpload: UploadFactory = (context) => {
       const first = await initialize({ fileMd5, sliceMd5 })
       let state = { uploadFileId: first.data.uploadFileId, fileMd5, sliceMd5, partMd5 }
       if (first.data.fileDataExists === '1') {
-        const existing = z
-          .union([z.literal('1'), z.literal(1), z.literal('0'), z.literal(0)])
-          .transform(String)
-          .optional()
-        const checked = read(
-          z.object({ data: z.object({ fileDataExists: existing }).optional() }),
-          await upload('checkTransSecond', { fileMd5, sliceMd5, uploadFileId: first.data.uploadFileId }),
-        )
-        if (checked.data?.fileDataExists === '1') return { instant: true, state: null, ...(await commit(state, '3')) }
+        // [spec: cloud-drives/instant]
+        const reused = await commit(state, true).catch((error: unknown) => {
+          if (error instanceof DriveError && error.reason === 'rejected') return null
+          throw error
+        })
+        if (reused) return { instant: true, state: null, ...reused }
         const plain = await initialize({ lazyCheck: '1' })
         state = { ...state, uploadFileId: plain.data.uploadFileId }
       }

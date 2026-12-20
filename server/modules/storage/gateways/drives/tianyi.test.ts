@@ -309,6 +309,19 @@ describe('Tianyi', () => {
     await expect(opened.list(opened.rootId, null)).rejects.toEqual(new DriveError('share'))
   })
 
+  it('[spec: cloud-drives/providers] reads a share that expires in days as Tianyi counts them', async () => {
+    const { context } = upstream(
+      cookie,
+      { ...share, expireType: 1, expireTime: 6 },
+      { ...ok, expireType: 1, expireTime: 6, fileListAO },
+      { ...share, expireType: 1, expireTime: 0 },
+    )
+    const drive = tianyiDrive(context)
+    const opened = await drive.openShare(link)
+    await expect(opened.list(opened.rootId, null)).resolves.toMatchObject({ items: expect.any(Array) })
+    await expect(drive.openShare(link)).rejects.toEqual(new DriveError('share'))
+  })
+
   it('[spec: cloud-drives/providers] waits for a running copy and refuses a failed status or inconsistent subtask count', async () => {
     vi.useFakeTimers()
     const started = { ...ok, taskId: 10 }
@@ -407,19 +420,12 @@ describe('Tianyi', () => {
     await expect(opened.save('50', [movie], 'dst')).rejects.toMatchObject({ reason: 'rejected' })
   })
 
-  it('[spec: cloud-drives/instant] commits a reuse hit using file and slice digests without overwriting or issuing part URLs', async () => {
+  it('[spec: cloud-drives/instant] commits a reuse hit at once, without the lazy check the drive refuses for reused data', async () => {
     vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid)
-    const { context, calls } = upstream(
-      cookie,
-      user,
-      rsa,
-      hit,
-      { code: 'SUCCESS', data: { fileDataExists: 1 } },
-      { ...committed, data: { fileId: id } },
-    )
+    const { context, calls } = upstream(cookie, user, rsa, hit, { ...committed, data: { fileId: id } })
     const result = await tianyiUpload(context).start(single)
     expect(result).toEqual({ state: null, instant: true, resultEtag: single.hashes.md5, fileId: id })
-    expect(calls).toHaveLength(5)
+    expect(calls).toHaveLength(4)
     expect(calls[0].url.pathname).toBe('/v2/getUserBriefInfo.action')
     expect(calls[1].url.pathname).toBe('/api/security/generateRsaKey.action')
     expect(calls.slice(0, 2).every((c) => c.url.origin === root && c.headers.get('Cookie') === cookie)).toBe(true)
@@ -431,39 +437,29 @@ describe('Tianyi', () => {
       fileSize: '75',
       sliceSize: '10485760',
     })
-    expect(Object.fromEntries(new URLSearchParams(inspect(calls[3], 'checkTransSecond')))).toEqual({
+    expect(Object.fromEntries(new URLSearchParams(inspect(calls[3], 'commitMultiUploadFile')))).toEqual({
       fileMd5: single.hashes.md5,
       sliceMd5: single.hashes.md5,
       uploadFileId: 'job',
-    })
-    expect(Object.fromEntries(new URLSearchParams(inspect(calls[4], 'commitMultiUploadFile')))).toEqual({
-      fileMd5: single.hashes.md5,
-      sliceMd5: single.hashes.md5,
-      uploadFileId: 'job',
-      lazyCheck: '1',
       opertype: '3',
     })
   })
 
-  it('[spec: cloud-drives/instant] falls back to a normal upload when rapid confirmation finds no reusable data', async () => {
+  it('[spec: cloud-drives/instant] falls back to a normal upload when the drive refuses to reuse the data', async () => {
     vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid)
     const { context, calls } = upstream(
       cookie,
       user,
       rsa,
       hit,
-      { code: 'SUCCESS', data: { fileDataExists: 0 } },
+      { code: 'IncompleteUpload' },
       { code: 'SUCCESS', data: { uploadFileId: 'plain', fileDataExists: 0 } },
     )
     const result = await tianyiUpload(context).start(single)
     expect(result.instant).toBeUndefined()
     expect(result.state).toMatchObject({ uploadFileId: 'plain' })
     expect(calls).toHaveLength(5)
-    expect(Object.fromEntries(new URLSearchParams(inspect(calls[3], 'checkTransSecond')))).toEqual({
-      fileMd5: single.hashes.md5,
-      sliceMd5: single.hashes.md5,
-      uploadFileId: 'job',
-    })
+    expect(new URL(calls[3].url).pathname).toContain('commitMultiUploadFile')
     expect(Object.fromEntries(new URLSearchParams(inspect(calls[4], 'initMultiUpload')))).toEqual({
       parentFolderId: '12',
       fileName: single.name,
@@ -497,13 +493,14 @@ describe('Tianyi', () => {
       { code: 'SUCCESS', data: { uploadFileId: 'id' } },
       hit,
       { code: 'UploadFileAccessViolation' },
+      { code: 'UploadFileAccessViolation' },
     )
     const writer = tianyiUpload(context)
     await expect(writer.start(single)).rejects.toEqual(new DriveError('authorization'))
     await expect(writer.start(single)).rejects.toEqual(new DriveError('rejected'))
     await expect(writer.start(single)).rejects.toMatchObject({ reason: 'invalid' })
     await expect(writer.start(single)).rejects.toMatchObject({ reason: 'rejected' })
-    expect(calls).toHaveLength(7)
+    expect(calls).toHaveLength(8)
     const invalid = upstream(cookie, user, { ...rsa, pubKey: 'YmFk' })
     await expect(tianyiUpload(invalid.context).start(single)).rejects.toEqual(new DriveError('invalid'))
     expect(invalid.calls).toHaveLength(2)

@@ -16,6 +16,7 @@ Feature: Cloud drives
     When the drive is given a file from a share on that service to save to a library folder
     Then the service receives only those files and the library can list, organize and open the saved copies
     And a refused sign-in or inaccessible share never appears to be an empty directory or a successful save
+    And a share that lapses after a number of days stays readable until it lapses, however the service counts its remaining time
 
   @cloud-drives/uploads @unit
   Scenario: Every connected drive accepts uploads from a download node
@@ -32,6 +33,7 @@ Feature: Cloud drives
     When the drive checks the file's hashes and any additional proof that it requests
     Then the confirmed file is archived without uploading parts
     And a miss continues through ordinary part uploads while a refusal cannot be mistaken for a hit
+    And a drive that reports it already has the content is asked to keep it at once, and its refusal continues as an ordinary upload
 
   @cloud-drives/instant-cross @unit
   Scenario: A drive reuses a file another provider lists by its digest
