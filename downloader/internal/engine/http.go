@@ -126,7 +126,7 @@ func (h *HTTPEngine) Download(ctx context.Context, req DownloadRequest, cb Callb
 
 const maxProblemBytes = 16 << 10
 
-// [spec: indexing/http-release-refused]
+// [spec: indexing/releases/http-release-refused]
 func refusal(resp *http.Response) error {
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	retryAfter := retryAfterSuffix(resp.Header.Get("Retry-After"))

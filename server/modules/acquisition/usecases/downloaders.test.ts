@@ -246,7 +246,7 @@ describe('submitDownload', () => {
     })
   })
 
-  it('fetches a file release with the key of the indexer that serves it [spec: indexing/http-release-keyed]', async () => {
+  it('fetches a file release with the key of the indexer that serves it [spec: indexing/releases/http-release-keyed]', async () => {
     const httpInput = { ...torrentUrlInput, sourceType: 'http' as const, uri: 'https://indexer.test/dl/song' }
     const keyed = createSubmitDeps({ matches: true, fileUrl: (_config, uri) => `${uri}?apikey=k` })
     await submitDownload(keyed.deps, httpInput)

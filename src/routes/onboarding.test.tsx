@@ -248,7 +248,7 @@ describe('OnboardingPage', () => {
     expect(await screen.findByText('Healthy')).toBeVisible()
   })
 
-  it('adds a connection without overriding search defaults [spec: indexing/automatic-form]', async () => {
+  it('adds a connection without overriding search defaults [spec: indexing/indexers/automatic-form]', async () => {
     let submitted: unknown
     server.use(
       http.get('/api/onboarding', () => HttpResponse.json(onboardingStatus({ steps: steps({}) }))),

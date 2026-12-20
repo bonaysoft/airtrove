@@ -105,7 +105,7 @@ describe('torrent serialization', () => {
     expect(candidate.resourceRefExpiresAt).toEqual(expect.any(String))
   })
 
-  it('keeps a release the index serves as a file, marked as a direct download without seeders [spec: indexing/http-release]', async () => {
+  it('keeps a release the index serves as a file, marked as a direct download without seeders [spec: indexing/releases/http-release]', async () => {
     const file: IndexerSearchItem = {
       ...item,
       title: 'Radiohead - Airbag [FLAC]',

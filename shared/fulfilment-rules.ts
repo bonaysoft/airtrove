@@ -355,7 +355,7 @@ export function judgeRelease(
   if (target.subject && !releaseNamesSubject(release, target.subject, target.kind)) {
     return verdict('wrong-title', tier, playable)
   }
-  // [spec: indexing/film-release-names-the-work]
+  // [spec: indexing/rules/film-release-names-the-work]
   if (isOtherVideoEdition(release.title, target.subject?.titles ?? [])) return verdict('wrong-version', tier, playable)
   if (target.kind === 'tv' && target.seasonNumber != null && !fitsSeason(release.title, target)) {
     return verdict('wrong-season', tier, playable)

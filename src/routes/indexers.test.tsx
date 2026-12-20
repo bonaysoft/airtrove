@@ -114,7 +114,7 @@ describe('Indexing', () => {
     ['TorrentsCSV', 'torrentscsv', 'https://torrents-csv.com'],
     ['SubsPlease', 'subsplease', 'https://subsplease.org'],
     ['Torznab', 'torznab', 'http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/'],
-  ] as const)('prefills the %s address and waits for submit [spec: indexing/knaben-form]', async (name, kind, endpoint) => {
+  ] as const)('prefills the %s address and waits for submit [spec: indexing/indexers/knaben-form]', async (name, kind, endpoint) => {
     serveIndexing()
     let items: IndexerSummary[] = []
     let submitted: unknown
@@ -161,7 +161,7 @@ describe('Indexing', () => {
     expect(submitted).not.toHaveProperty('priority')
   })
 
-  it('keeps the address and API key when editing a Jackett indexer as Torznab [spec: indexing/torznab-form]', async () => {
+  it('keeps the address and API key when editing a Jackett indexer as Torznab [spec: indexing/indexers/torznab-form]', async () => {
     serveIndexing()
     const endpoint = 'https://jackett.test/api/v2.0/indexers/tag:movies/results/torznab/'
     const existing: IndexerSummary = { ...knabenFixture, id: 'jackett-1', kind: 'jackett', endpoint }
@@ -190,7 +190,7 @@ describe('Indexing', () => {
     expect(submitted).not.toHaveProperty('priority')
   })
 
-  it('shows each indexer with its health history and weekly stats [spec: indexing/indexer-health]', async () => {
+  it('shows each indexer with its health history and weekly stats [spec: indexing/indexers/indexer-health]', async () => {
     serveIndexing()
     renderApp('/admin/indexers')
 
@@ -211,7 +211,7 @@ describe('Indexing', () => {
     expect(within(failing).queryByText('Films & Series')).toBeNull()
   })
 
-  it('shows what each indexer serves, and says so when that could not be read [spec: indexing/capabilities-shown]', async () => {
+  it('shows what each indexer serves, and says so when that could not be read [spec: indexing/indexers/capabilities-shown]', async () => {
     serveIndexing()
     renderApp('/admin/indexers')
 
@@ -277,7 +277,7 @@ describe('Indexing', () => {
     expect(screen.queryByText(/Pro allows more/u)).not.toBeInTheDocument()
   })
 
-  it('opens a connection-only form from the header primary action [spec: indexing/automatic-form]', async () => {
+  it('opens a connection-only form from the header primary action [spec: indexing/indexers/automatic-form]', async () => {
     serveIndexing()
     renderApp('/admin/indexers')
 
@@ -310,7 +310,7 @@ describe('Indexing', () => {
     expect(screen.queryByRole('heading', { level: 3, name: /Indexers/ })).toBeNull()
   })
 
-  it('keeps retrying and upgrading shared, with a ceiling for each kind [spec: indexing/rules-shared-and-per-kind]', async () => {
+  it('keeps retrying and upgrading shared, with a ceiling for each kind [spec: indexing/rules/rules-shared-and-per-kind]', async () => {
     const { saved } = serveIndexing()
     renderApp('/admin/indexers?tab=rules')
 
@@ -333,7 +333,7 @@ describe('Indexing', () => {
     )
   })
 
-  it('keeps a rule change only when the administrator saves it [spec: indexing/rules-save]', async () => {
+  it('keeps a rule change only when the administrator saves it [spec: indexing/rules/rules-save]', async () => {
     const { saved } = serveIndexing()
     renderApp('/admin/indexers?tab=rules')
 

@@ -7,7 +7,7 @@ const config = (endpoint: string, apiKey?: string) => ({
   options: {},
 })
 
-describe('every indexer reports the kinds it serves [spec: indexing/capabilities-every-indexer]', () => {
+describe('every indexer reports the kinds it serves [spec: indexing/indexers/capabilities-every-indexer]', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('takes a Torznab indexer’s routing extension when it declares one', async () => {

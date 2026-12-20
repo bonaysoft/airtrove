@@ -41,7 +41,7 @@ function fixture(language: MetadataLanguage) {
 }
 
 describe('the search for a film or an episode', () => {
-  it('searches the English title first and the instance language next, and accepts either name [spec: indexing/search-english-first]', async () => {
+  it('searches the English title first and the instance language next, and accepts either name [spec: indexing/search/search-english-first]', async () => {
     const { deps } = fixture('zh-CN')
     const plan = await videoSearchPlan(deps, titleCard, { kind: 'movie', tmdbId: 467244 })
     expect(plan.inputs.map((input) => input.query)).toEqual(['The Zone of Interest 2023', '利益区域 2023'])
@@ -68,7 +68,7 @@ describe('the search for a film or an episode', () => {
     expect(summary).not.toHaveBeenCalled()
   })
 
-  it('searches an episode, then its season pack, judging the pack per episode [spec: indexing/search-english-first]', async () => {
+  it('searches an episode, then its season pack, judging the pack per episode [spec: indexing/search/search-english-first]', async () => {
     const { deps } = fixture('en-US')
     const plan = await videoSearchPlan(
       deps,

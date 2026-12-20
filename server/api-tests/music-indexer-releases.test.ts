@@ -91,7 +91,7 @@ function upstream(searches: URL[]) {
   }
 }
 
-describe('songs from an index of file downloads [spec: indexing/file-index-serves-songs]', () => {
+describe('songs from an index of file downloads [spec: indexing/indexers/file-index-serves-songs]', () => {
   const searches: URL[] = []
 
   beforeEach(() => {

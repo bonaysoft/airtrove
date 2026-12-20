@@ -88,7 +88,7 @@ describe('release search orchestration', () => {
   })
 })
 
-it('asks the server once and does not repeat an empty search [spec: indexing/manual-once]', async () => {
+it('asks the server once and does not repeat an empty search [spec: indexing/search/manual-once]', async () => {
   vi.mocked(searchReleasesOnce).mockResolvedValue({ items: [], search: asked })
   expect(await searchReleases({ mediaKey: 'airmeta:song:x', target: 'music' }, () => undefined)).toEqual({
     items: [],

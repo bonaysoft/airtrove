@@ -460,7 +460,7 @@ describe('automatic fulfilment', () => {
     expect(await fulfilRequest(deps, env, pending.id)).toEqual({ kind: 'skipped' })
   })
 
-  it('takes the best-seeded acceptable release through its torrent file link [spec: indexing/torrent-link-release]', async () => {
+  it('takes the best-seeded acceptable release through its torrent file link [spec: indexing/releases/torrent-link-release]', async () => {
     const best = torrentLinkRelease(
       'The.Zone.of.Interest.2023.1080p.WEB-DL.x264.Best',
       200,
@@ -501,7 +501,7 @@ describe('automatic fulfilment', () => {
     expect((await record('request-1'))?.release).toMatchObject({ title: best.title, indexerId: 'prowlarr' })
   })
 
-  it('rejects an unresolvable torrent link and takes the next release [spec: indexing/torrent-link-refused]', async () => {
+  it('rejects an unresolvable torrent link and takes the next release [spec: indexing/releases/torrent-link-refused]', async () => {
     const broken = torrentLinkRelease(
       'The.Zone.of.Interest.2023.1080p.WEB-DL.x264.Best',
       200,
@@ -1341,7 +1341,7 @@ describe('manual fulfilment and retries', () => {
     )
   })
 
-  it('passes over a file release whose upload was refused, and takes another [spec: indexing/http-release]', async () => {
+  it('passes over a file release whose upload was refused, and takes another [spec: indexing/releases/http-release]', async () => {
     const ALBUM = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
     const file = (id: string) =>
       release('Joni Mitchell - Blue [FLAC]', {
@@ -1366,7 +1366,7 @@ describe('manual fulfilment and retries', () => {
     expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).not.toHaveProperty('magnet')
   })
 
-  it('passes over a file release its source refused, and takes another [spec: indexing/http-release-refused]', async () => {
+  it('passes over a file release its source refused, and takes another [spec: indexing/releases/http-release-refused]', async () => {
     const ALBUM = 'airmeta:album:mb-b1392450-e666-3926-a536-22c65f834433'
     const refused = 'download: http source returned 409 Conflict: 此曲在当前地区不可用。'
     const file = (id: string) =>
@@ -1395,14 +1395,14 @@ describe('manual fulfilment and retries', () => {
     'download: http source returned 502 Bad Gateway: 索引器暂时无法响应',
     'download: http source returned 410 Gone: 链接已失效',
     'download: http source returned 503 Service Unavailable',
-  ])('schedules a later search when a file release failed for a passing reason [spec: indexing/http-release-passing-failure]: %s', async (error) => {
+  ])('schedules a later search when a file release failed for a passing reason [spec: indexing/releases/http-release-passing-failure]: %s', async (error) => {
     const { deps, put, record } = createDeps()
     await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
     await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error })
     expect((await record('request-1'))?.nextSearchAt).toBe(NOW + DAY)
   })
 
-  it('honours the source Retry-After when a rate-limited release schedules a later search [spec: indexing/http-release-passing-failure]', async () => {
+  it('honours the source Retry-After when a rate-limited release schedules a later search [spec: indexing/releases/http-release-passing-failure]', async () => {
     const { deps, put, record } = createDeps()
     await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
     const error = 'download: http source returned 503 Service Unavailable: 请求过于频繁，请稍后再试。 (retry after 60s)'
@@ -1410,7 +1410,7 @@ describe('manual fulfilment and retries', () => {
     expect((await record('request-1'))?.nextSearchAt).toBe(NOW + 60_000)
   })
 
-  it('schedules a later search when an http release stream broke mid-body [spec: indexing/http-release-passing-failure]', async () => {
+  it('schedules a later search when an http release stream broke mid-body [spec: indexing/releases/http-release-passing-failure]', async () => {
     const { deps, put, record, downloads } = createDeps()
     await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
     Object.assign(downloads[0]!, { resourceRef: 'http-release:failed' })
@@ -1419,7 +1419,7 @@ describe('manual fulfilment and retries', () => {
     expect((await record('request-1'))?.nextSearchAt).toBe(NOW + DAY)
   })
 
-  it('schedules a later search when the http GET itself failed [spec: indexing/http-release-passing-failure]', async () => {
+  it('schedules a later search when the http GET itself failed [spec: indexing/releases/http-release-passing-failure]', async () => {
     const { deps, put, record, downloads } = createDeps()
     await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
     Object.assign(downloads[0]!, { resourceRef: 'http-release:failed' })
@@ -1428,7 +1428,7 @@ describe('manual fulfilment and retries', () => {
     expect((await record('request-1'))?.nextSearchAt).toBe(NOW + DAY)
   })
 
-  it('leaves a torrent download that broke to a hand, unchanged [spec: indexing/http-release-passing-failure]', async () => {
+  it('leaves a torrent download that broke to a hand, unchanged [spec: indexing/releases/http-release-passing-failure]', async () => {
     const { deps, put, record, downloads } = createDeps()
     await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
     Object.assign(downloads[0]!, { resourceRef: 'torrent-ref:failed' })
@@ -1438,7 +1438,7 @@ describe('manual fulfilment and retries', () => {
   })
 })
 
-describe('a film or series release whose files were refused [spec: indexing/refused-video-release-passed-over]', () => {
+describe('a film or series release whose files were refused [spec: indexing/releases/refused-video-release-passed-over]', () => {
   const hashOf = (item: IndexerSearchItem) => item.infoHash as string
   const refuse = (downloads: ReturnType<typeof createDeps>['downloads'], refused: IndexerSearchItem) =>
     Object.assign(downloads[0]!, {
@@ -1515,7 +1515,7 @@ describe('a film or series release whose files were refused [spec: indexing/refu
   })
 })
 
-describe('a torrent that stalled [spec: indexing/stalled-release-passed-over]', () => {
+describe('a torrent that stalled [spec: indexing/releases/stalled-release-passed-over]', () => {
   const STALLED = 'download: torrent stalled: no metadata within 1h0m0s'
   const hashOf = (item: IndexerSearchItem) => item.infoHash as string
   const failWith = (
@@ -1596,7 +1596,7 @@ describe('a torrent that stalled [spec: indexing/stalled-release-passed-over]', 
   })
 })
 
-describe('indexer activity [spec: indexing/indexer-activity]', () => {
+describe('indexer activity [spec: indexing/indexers/indexer-activity]', () => {
   it('keeps each probe and search, and marks a failing indexer since it started failing', async () => {
     const { deps, checks } = createDeps({ indexers: [indexer('knaben'), indexer('broken')] })
     await probeEnabledIndexers(deps, NOW)

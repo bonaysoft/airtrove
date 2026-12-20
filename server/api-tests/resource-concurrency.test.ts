@@ -142,7 +142,7 @@ async function insertConnector(id: string, userId: string) {
     .run()
 }
 
-it('shares backoff and rejects stale probes across workers [spec: indexing/probe-lease]', async () => {
+it('shares backoff and rejects stale probes across workers [spec: indexing/indexers/probe-lease]', async () => {
   const db = createDb(env)
   const repo = createIndexersRepo(db, plainSealer)
   const other = createIndexersRepo(db, plainSealer)

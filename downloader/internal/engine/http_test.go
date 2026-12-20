@@ -216,7 +216,7 @@ func TestHTTPRejectsFailedResponsesAndOtherSchemes(t *testing.T) {
 	}
 }
 
-// [spec: indexing/http-release-refused]
+// [spec: indexing/releases/http-release-refused]
 func TestHTTPRefusalCarriesTheReasonTheSourceGives(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
@@ -230,7 +230,7 @@ func TestHTTPRefusalCarriesTheReasonTheSourceGives(t *testing.T) {
 	}
 }
 
-// [spec: indexing/http-release-refused]
+// [spec: indexing/releases/http-release-refused]
 func TestHTTPRefusalCarriesTheRetryAfterTheSourceGives(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")

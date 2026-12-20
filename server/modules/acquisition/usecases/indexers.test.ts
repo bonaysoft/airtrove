@@ -58,7 +58,7 @@ describe('searchIndexers', () => {
     vi.unstubAllGlobals()
   })
 
-  it('stops at the first accepted group without recording a skipped retry as a success [spec: indexing/batches]', async () => {
+  it('stops at the first accepted group without recording a skipped retry as a success [spec: indexing/search/batches]', async () => {
     const deps = createDepsWithIndexers([
       {
         ...indexer,
@@ -131,7 +131,7 @@ describe('searchIndexers', () => {
     expect(url.searchParams.getAll('categories')).toEqual(['2000', '2040'])
   })
 
-  it('asks only the indexers used for the kind searched [spec: indexing/search-by-use]', async () => {
+  it('asks only the indexers used for the kind searched [spec: indexing/search/search-by-use]', async () => {
     const musicOnly: IndexerRecord = {
       ...indexer,
       id: 'music-index',
@@ -347,7 +347,7 @@ describe('automatic source selection', () => {
   const input = { query: 'Airbag', intent: { kind: 'song' as const, title: 'Airbag' } }
   const feed = (title: string) =>
     `<rss><item><title>${title}</title><guid>${title}</guid><link>https://files.test/song</link></item></rss>`
-  it('waits for peers and selects across a batch before contacting other groups [spec: indexing/automatic-order]', async () => {
+  it('waits for peers and selects across a batch before contacting other groups [spec: indexing/search/automatic-order]', async () => {
     const deps = createDepsWithIndexers([
       { ...row('general', 'knaben'), priority: 1 },
       row('legacy', 'prowlarr'),
@@ -403,7 +403,7 @@ describe('automatic source selection', () => {
     expect(deps.indexersRepo.recordResult).not.toHaveBeenCalled()
     expect(deps.indexersRepo.claimRetry).toHaveBeenLastCalledWith(tracker, expired)
   })
-  it('uses current kinds and keeps manual searches exhaustive [spec: indexing/automatic-capabilities]', async () => {
+  it('uses current kinds and keeps manual searches exhaustive [spec: indexing/search/automatic-capabilities]', async () => {
     const deps = createDepsWithIndexers([
       row('files'),
       row('films'),
@@ -438,7 +438,7 @@ describe('automatic source selection', () => {
     )
     expect(await searchIndexers(files, { query: 'Music', intent: { kind: 'music' } })).toHaveLength(1)
   })
-  it('checks suitable specialists before public services and continues on an empty result [spec: indexing/automatic-order]', async () => {
+  it('checks suitable specialists before public services and continues on an empty result [spec: indexing/search/automatic-order]', async () => {
     const deps = createDepsWithIndexers([row('public', 'knaben'), row('yts', 'yts'), row('anime', 'subsplease')])
     const calls: string[] = []
     const search = async (config: { endpoint: string }) => {
@@ -456,7 +456,7 @@ describe('automatic source selection', () => {
   })
 })
 
-describe('routing by capabilities alone [spec: indexing/capabilities-every-indexer]', () => {
+describe('routing by capabilities alone [spec: indexing/indexers/capabilities-every-indexer]', () => {
   afterEach(() => vi.unstubAllGlobals())
   const at = (id: string, kind: IndexerRecord['kind'], endpoint: string): IndexerRecord => ({
     ...indexer,
@@ -506,7 +506,7 @@ describe('routing by capabilities alone [spec: indexing/capabilities-every-index
   })
 })
 
-describe('indexer recovery [spec: indexing/recovery]', () => {
+describe('indexer recovery [spec: indexing/indexers/recovery]', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()

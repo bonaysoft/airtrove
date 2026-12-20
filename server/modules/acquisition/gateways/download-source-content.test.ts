@@ -53,7 +53,7 @@ describe('torrent file proxy', () => {
   })
 })
 
-describe('file release proxy [spec: indexing/http-release-to-device]', () => {
+describe('file release proxy [spec: indexing/releases/http-release-to-device]', () => {
   it('streams the file after its redirects and reads the name the index gives it', async () => {
     const fetch = vi
       .fn()

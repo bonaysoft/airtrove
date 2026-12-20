@@ -31,7 +31,7 @@ const feed = `<?xml version="1.0" encoding="UTF-8"?>
   </channel>
 </rss>`
 
-describe('Torznab indexers [spec: indexing/torznab]', () => {
+describe('Torznab indexers [spec: indexing/indexers/torznab]', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
@@ -252,7 +252,7 @@ describe('Torznab indexers [spec: indexing/torznab]', () => {
   })
 })
 
-describe('Torznab file links [spec: indexing/http-release-keyed]', () => {
+describe('Torznab file links [spec: indexing/releases/http-release-keyed]', () => {
   it('puts the indexer key back on a file link, by the name its path asks for', () => {
     const config = { endpoint: 'https://indexer.test/api', credentials: { apiKey: 'k' }, options: {} }
     expect(
@@ -274,7 +274,7 @@ describe('Torznab file links [spec: indexing/http-release-keyed]', () => {
 
 describe('routing-aware Torznab', () => {
   afterEach(() => vi.unstubAllGlobals())
-  it('preserves intent and suppresses broad retries [spec: indexing/intent]', async () => {
+  it('preserves intent and suppresses broad retries [spec: indexing/search/intent]', async () => {
     const config = { endpoint: 'https://routing.test/api', credentials: {}, options: {} }
     const sent: Record<string, string>[] = []
     vi.stubGlobal('fetch', async (url: URL) => {
@@ -307,7 +307,7 @@ describe('routing-aware Torznab', () => {
       { t: 'search', cat: '2000,5000', q: 'query' },
     ])
   })
-  it('preserves legacy queries when no routing is advertised [spec: indexing/intent]', async () => {
+  it('preserves legacy queries when no routing is advertised [spec: indexing/search/intent]', async () => {
     const config = { endpoint: 'https://legacy.test/api', credentials: {}, options: {} }
     const sent: Record<string, string>[] = []
     vi.stubGlobal('fetch', async (url: URL) => {
@@ -321,7 +321,7 @@ describe('routing-aware Torznab', () => {
     await torznabIndexerGateway.search(config, { query: 'Title', broadFallback: true })
     expect(sent).toEqual([{ t: 'caps' }, { t: 'search', q: 'Title S01' }, { t: 'search', q: 'Title' }])
   })
-  it('checks selection after each group and follows only sequential continuations [spec: indexing/batches]', async () => {
+  it('checks selection after each group and follows only sequential continuations [spec: indexing/search/batches]', async () => {
     const config = { endpoint: 'https://batch.test/api', credentials: {}, options: {} }
     const batches: string[] = []
     vi.stubGlobal('fetch', async (url: URL) => {
@@ -340,7 +340,7 @@ describe('routing-aware Torznab', () => {
   })
 })
 
-it('stops when the capabilities cannot be read, and searches once they can [spec: indexing/intent]', async () => {
+it('stops when the capabilities cannot be read, and searches once they can [spec: indexing/search/intent]', async () => {
   const input = { query: 'Album', intent: { kind: 'album' as const, title: 'Album' } }
   const config = { endpoint: 'https://probe.test/api', credentials: {}, options: {} }
   const fetch = vi

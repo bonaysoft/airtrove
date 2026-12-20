@@ -56,7 +56,7 @@ function fixture(userId = 'user-1', extraDeps: Partial<Deps> = {}) {
 }
 
 describe('local download source HTTP contract', () => {
-  it('hands the browser a file release through its own link, keeping the index link out of it [spec: indexing/http-release-to-device]', async () => {
+  it('hands the browser a file release through its own link, keeping the index link out of it [spec: indexing/releases/http-release-to-device]', async () => {
     const link = 'https://airindex.test/dl/flac-token'
     const issued = await issueTorrentResourceRef(secret, 'user-1', 'airmeta:song:am-1', {
       ...release(link),
@@ -92,7 +92,7 @@ describe('local download source HTTP contract', () => {
     expect((await fixture('other-user').create(issued.resourceRef)).status).toBe(422)
   })
 
-  it('fetches a file release for the device with the key of the indexer that serves it [spec: indexing/http-release-keyed]', async () => {
+  it('fetches a file release for the device with the key of the indexer that serves it [spec: indexing/releases/http-release-keyed]', async () => {
     const link = 'https://airindex.test/dl/flac-token'
     const issued = await issueTorrentResourceRef(secret, 'user-1', 'airmeta:song:am-1', {
       ...release(link),

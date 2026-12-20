@@ -262,17 +262,17 @@ const BROKEN_STREAM = /(?:stream error|INTERNAL_ERROR|GOAWAY|connection reset|un
 const TORRENT_STALLED = /\btorrent stalled\b/
 const BTIH = /xt=urn:btih:([0-9a-f]{40})/i
 
-// [spec: indexing/http-release-refused]
+// [spec: indexing/releases/http-release-refused]
 function refusedRelease(error: string | null): boolean {
   return error !== null && (error.includes('/problems/no-matching-files') || SOURCE_REFUSED.test(error))
 }
 
-// [spec: indexing/stalled-release-passed-over]
+// [spec: indexing/releases/stalled-release-passed-over]
 function stalledTorrent(error: string | null): boolean {
   return error !== null && TORRENT_STALLED.test(error)
 }
 
-// [spec: indexing/stalled-release-passed-over] [spec: indexing/refused-video-release-passed-over]
+// [spec: indexing/releases/stalled-release-passed-over] [spec: indexing/releases/refused-video-release-passed-over]
 function passedOver(download: DownloadRecord): boolean {
   return download.status === 'failed' && (stalledTorrent(download.error) || refusedRelease(download.error))
 }
@@ -285,7 +285,7 @@ function downloadIdentity(download: DownloadRecord): string | null {
   return hash ? hash.toLowerCase() : null
 }
 
-// [spec: indexing/http-release-passing-failure]
+// [spec: indexing/releases/http-release-passing-failure]
 function passingFailure(error: string, download: DownloadRecord | null): boolean {
   if (SOURCE_PASSING.test(error)) return true
   return (
@@ -324,7 +324,7 @@ export async function retryRefusedDownload(
   await rescheduleFailedDownload(deps, request, download.error)
 }
 
-// [spec: indexing/http-release-passing-failure]
+// [spec: indexing/releases/http-release-passing-failure]
 async function rescheduleFailedDownload(deps: Deps, request: RequestRecord, error: string): Promise<void> {
   const now = Date.now()
   const rules = await getFulfilmentRules(deps)

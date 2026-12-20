@@ -539,7 +539,7 @@ function IndexerRow({
   )
 }
 
-// [spec: indexing/capabilities-shown]
+// [spec: indexing/indexers/capabilities-shown]
 function ServedKinds({ serves }: { serves: IndexerSummary['serves'] }) {
   const { t } = useTranslation()
   if (serves === null) return <p className="mt-3 text-[12px] text-danger">{t('indexerServesUnknown')}</p>

@@ -33,7 +33,7 @@ async function setupAdmin(): Promise<string> {
 }
 
 describe('Knaben indexer and TMDB dual-connection configuration', () => {
-  it('starts with no indexers and uses Knaben once an administrator adds it [spec: indexing/none-by-default]', async () => {
+  it('starts with no indexers and uses Knaben once an administrator adds it [spec: indexing/indexers/none-by-default]', async () => {
     const cookie = await setupAdmin()
     const directEndpoint = 'https://knaben.mirror.test/v1'
 
@@ -147,7 +147,7 @@ describe('Knaben indexer and TMDB dual-connection configuration', () => {
     expect(prowlarrOnlyFetch).toHaveBeenCalledTimes(1)
   })
 
-  it('returns downloadable search results and health for the three public sources [spec: indexing/public-sources]', async () => {
+  it('returns downloadable search results and health for the three public sources [spec: indexing/indexers/public-sources]', async () => {
     const cookie = await setupAdmin()
     await seedProLicense()
     const hash = {

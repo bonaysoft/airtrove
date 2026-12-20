@@ -43,7 +43,7 @@ async function addIndexer(api: APIRequestContext, rig: Rig, data: Record<string,
   rig.defer(() => api.delete(`/api/indexers/${id}`))
 }
 
-test('each indexer shows the media kinds it serves, and one whose capabilities could not be read says so [spec: indexing/capabilities-shown]', async ({
+test('each indexer shows the media kinds it serves, and one whose capabilities could not be read says so [spec: indexing/indexers/capabilities-shown]', async ({
   page,
   stack,
   rig,

@@ -711,7 +711,7 @@ describe('starting a stream on a connected downloader', () => {
     expect(assignTask).toHaveBeenCalledWith('online-1', expect.not.objectContaining({ stream: expect.anything() }))
   })
 
-  it('starts a file release from its download link and files it as the song it was fetched for [spec: indexing/http-release]', async () => {
+  it('starts a file release from its download link and files it as the song it was fetched for [spec: indexing/releases/http-release]', async () => {
     const { deps, assignTask } = startFixture()
     const input = {
       http: { url: ' https://airindex.test/dl/token ', releaseId: 'airindex-1' },
@@ -740,7 +740,7 @@ describe('starting a stream on a connected downloader', () => {
     expect(await startStreamingDownload(deps, env, actor, 'k', renewed)).toMatchObject({ id: started.id })
   })
 
-  it('keys a file release without an album by the release itself, and refuses a link that is not http [spec: indexing/http-release]', async () => {
+  it('keys a file release without an album by the release itself, and refuses a link that is not http [spec: indexing/releases/http-release]', async () => {
     const { deps } = startFixture()
     const started = await startStreamingDownload(deps, env, actor, 'k', {
       http: { url: 'http://airindex.test/dl/token', releaseId: 'airindex-2' },
