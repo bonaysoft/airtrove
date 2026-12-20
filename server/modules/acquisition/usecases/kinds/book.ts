@@ -2,6 +2,7 @@ import { NoArchivableFilesError } from '@server/kernel/errors'
 import { type BookLibraryKind, bookCard, bookKey, downloadBookFormat } from '@server/modules/library'
 import { creditNames } from '@server/modules/metadata'
 import type { ReleaseSubject } from '@shared/fulfilment-rules'
+import { withoutNationalityMark } from '@shared/media-names'
 import { otherNameQueries, writtenVariants } from '@shared/release-names'
 import type { BookDetails } from '@shared/types/metadata'
 import { bookWork } from './book-archive'
@@ -36,7 +37,8 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
 
     async searchPlan(deps, work, { bookFormat }) {
       const book = await library.read(deps, work.mediaKey)
-      const query = [book.title, book.authors[0]].filter(Boolean).join(' ')
+      const author = book.authors[0] ? withoutNationalityMark(book.authors[0]) : null
+      const query = [book.title, author].filter(Boolean).join(' ')
       const subject: ReleaseSubject = {
         ...bookNames(book),
         year: book.firstPublishYear ? String(book.firstPublishYear) : null,
@@ -45,7 +47,7 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
       }
       const others = otherNameQueries({
         title: book.title,
-        creator: book.authors[0] ?? null,
+        creator: author,
         titleNames: [
           ...(book.originalTitle ? [{ value: book.originalTitle }] : []),
           ...(book.aliases ?? []).map((value) => ({ value })),
@@ -103,6 +105,6 @@ function bookNames(book: BookDetails): { titles: string[]; creators: string[] } 
       ...(book.aliases ?? []),
       ...(book.names ?? []).map(({ value }) => value),
     ]),
-    creators: writtenVariants([...book.authors, ...creditNames(book.authorRefs ?? [])]),
+    creators: writtenVariants([...book.authors, ...creditNames(book.authorRefs ?? [])].map(withoutNationalityMark)),
   }
 }
