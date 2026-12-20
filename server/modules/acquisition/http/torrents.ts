@@ -125,18 +125,16 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
   if (snapshot && snapshot.querySignature !== querySignature)
     throw new ResourceConflictError('The snapshot belongs to a different query')
   const targets = {
-    music: { mediaKind: 'music' as const, searchType: 'audiosearch' as const, categories: [3000, 3040] },
-    ebook: { mediaKind: 'book' as const, searchType: 'booksearch' as const, categories: [7000, 7020] },
-    audiobook: { mediaKind: 'book' as const, searchType: 'audiosearch' as const, categories: [3030] },
+    music: { searchType: 'audiosearch' as const, categories: [3000, 3040] },
+    ebook: { searchType: 'booksearch' as const, categories: [7000, 7020] },
+    audiobook: { searchType: 'audiosearch' as const, categories: [3030] },
   }
-  const { mediaKind, ...search } = input.target
-    ? targets[input.target]
-    : { mediaKind: 'video' as const, searchType: 'search' as const, categories: undefined }
+  const search = input.target ? targets[input.target] : { searchType: 'search' as const, categories: undefined }
   // [spec: requests/share-search-scope]
   const providers = !snapshot && input.protocol ? await shareSearchScope(c.get('deps')) : []
   let results =
     snapshot?.releases.map((release) => release.item) ??
-    (await searchIndexers(c.get('deps'), mediaKind, {
+    (await searchIndexers(c.get('deps'), {
       query: input.q,
       ...search,
       intent,
@@ -144,7 +142,7 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
       ...(providers.length ? { providers } : {}),
     }))
   if (!snapshot && input.target && results.length === 0) {
-    results = await searchIndexers(c.get('deps'), mediaKind, {
+    results = await searchIndexers(c.get('deps'), {
       query: input.q,
       searchType: search.searchType,
       broadFallback: true,

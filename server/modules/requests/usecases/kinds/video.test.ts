@@ -199,7 +199,6 @@ describe('video kind', () => {
       await video.acquisition.searchPlan(deps, request('tmdb:tv:4607', 2), { episode: { number: 3 } } as never),
     ).toEqual({
       display: { title: 'Lost', year: '2004', imageUrl: null },
-      mediaKind: 'video',
       target: plan.target,
       inputs: plan.inputs,
       unreleased: false,

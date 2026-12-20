@@ -37,7 +37,7 @@ import {
   AVAILABILITY_STATES,
   DOWNLOAD_WORK_KINDS,
   INDEXER_KINDS,
-  INDEXER_MEDIA_KINDS,
+  INDEXER_SERVED_KINDS,
   INGEST_ATTEMPT_KINDS,
   INGEST_ATTEMPT_STATUSES,
   LEFT_OUT_REASONS,
@@ -1799,7 +1799,6 @@ function schemas() {
   }
   const stringMapPatch = { type: ['object', 'null'], additionalProperties: { type: ['string', 'null'] } }
   const stringMap = { type: 'object', additionalProperties: { type: 'string' } }
-  const indexerMediaKinds = { type: 'array', minItems: 1, items: { type: 'string', enum: [...INDEXER_MEDIA_KINDS] } }
   const health = {
     type: 'object',
     additionalProperties: false,
@@ -3228,6 +3227,7 @@ function schemas() {
         'healthStatus',
         'healthMessage',
         'healthCheckedAt',
+        'serves',
         'createdAt',
         'updatedAt',
       ],
@@ -3242,7 +3242,12 @@ function schemas() {
         healthMessage: nullableString,
         healthCheckedAt: nullableDateTime,
         priority: { type: 'integer', minimum: 1 },
-        mediaKinds: indexerMediaKinds,
+        serves: {
+          type: ['array', 'null'],
+          items: { type: 'string', enum: [...INDEXER_SERVED_KINDS] },
+          description:
+            'The media kinds the indexer serves, from its capabilities, which searches are routed by; null when they could not be read.',
+        },
         createdAt: dateTime,
         updatedAt: dateTime,
         credentials: stringMap,
@@ -4154,7 +4159,6 @@ function schemas() {
         options: stringMap,
         enabled: { type: 'boolean' },
         priority: { type: 'integer', minimum: 1, maximum: 99 },
-        mediaKinds: indexerMediaKinds,
       },
     },
     IndexerPatch: {
@@ -4169,7 +4173,6 @@ function schemas() {
         options: stringMapPatch,
         enabled: { type: 'boolean' },
         priority: { type: 'integer', minimum: 1, maximum: 99 },
-        mediaKinds: indexerMediaKinds,
       },
     },
     MediaSource: {

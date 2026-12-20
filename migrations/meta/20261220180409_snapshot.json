@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c8a6f2c5-9ae6-4d22-9d35-0328e72007d4",
-  "prevId": "20747c5f-a084-4334-a790-666bf38041a8",
+  "id": "34089af0-fb5b-4b70-8ac8-c79399cca268",
+  "prevId": "c8a6f2c5-9ae6-4d22-9d35-0328e72007d4",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -2329,14 +2329,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
-        },
-        "media_kinds_json": {
-          "name": "media_kinds_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[\"video\",\"music\",\"book\"]'"
         },
         "health_status": {
           "name": "health_status",
@@ -7088,9 +7080,7 @@
   "enums": {},
   "_meta": {
     "schemas": {},
-    "tables": {
-      "\"request_share_transfers\"": "\"share_transfers\""
-    },
+    "tables": {},
     "columns": {}
   },
   "internal": {

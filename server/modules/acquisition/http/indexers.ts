@@ -1,6 +1,6 @@
 import { zValidator } from '@hono/zod-validator'
 import { boundedCollection, idParamsSchema, requireMergePatch } from '@server/kernel/http'
-import { INDEXER_KINDS, INDEXER_MEDIA_KINDS } from '@shared/types/acquisition'
+import { INDEXER_KINDS } from '@shared/types/acquisition'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import {
@@ -22,7 +22,6 @@ const indexerSchema = z.object({
   options: z.record(z.string(), z.string()),
   enabled: z.boolean(),
   priority: z.number().int().min(1).max(99).optional(),
-  mediaKinds: z.array(z.enum(INDEXER_MEDIA_KINDS)).min(1).optional(),
 })
 const indexerPatchSchema = indexerSchema
   .partial()

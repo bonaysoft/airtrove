@@ -194,8 +194,22 @@ Feature: Indexing
   Scenario: Avoid services that cannot supply the target
     Given an indexer advertising the release kinds it can serve
     When a member searches manually or automatically
-    Then searches use its current capabilities instead of old configuration and omit unsupported sources
+    Then searches use its current capabilities and omit unsupported sources
     And a manual search includes all eligible indexers
+
+  @indexing/capabilities-every-indexer @unit
+  Scenario: Every indexer reports the kinds it serves
+    Given a Torznab indexer with the routing extension, a Torznab indexer with only standard capabilities, a Prowlarr indexer and a built-in public indexer
+    When their capabilities are read
+    Then each reports the kinds it serves, from its routing extension, its standard capabilities, its configured sites or its known catalogue
+    And automatic and manual searches go only to indexers that serve the wanted kind
+
+  @indexing/capabilities-shown @web
+  Scenario: The Indexers page shows what each indexer serves
+    Given enabled indexers
+    When an administrator opens Indexers
+    Then each indexer shows the media kinds it serves
+    And an indexer whose capabilities could not be read says so
 
   @indexing/automatic-form @web
   Scenario: Connect an indexer without deciding search order

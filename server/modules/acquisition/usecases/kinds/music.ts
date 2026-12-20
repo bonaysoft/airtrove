@@ -91,7 +91,6 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
       })
       return {
         display: { title: album.title, year: album.releaseYear, imageUrl: album.coverArt.frontThumbnailUrl ?? null },
-        mediaKind: 'music',
         target: { kind: 'music', musicUnit: 'album', subject },
         inputs: [
           ...[query, ...others].map((text) => ({
@@ -117,7 +116,6 @@ export function songSearchPlan(song: WantedSong): SearchPlan | null {
   const query = [song.artists[0], song.title].filter(Boolean).join(' ')
   return {
     display: { title: song.title, year: null, imageUrl: null },
-    mediaKind: 'music',
     target: {
       kind: 'music',
       musicUnit: 'song',

@@ -3,7 +3,7 @@ import { createFailureStreaks } from '@server/db/failure-streaks'
 import { type Indexer, indexers } from '@server/db/schema'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import type { SecretSealer } from '@server/modules/platform'
-import { INDEXER_MEDIA_KINDS, type IndexerInput, type IndexerMediaKind } from '@shared/types/acquisition'
+import type { IndexerInput } from '@shared/types/acquisition'
 import { and, asc, eq, isNull, lt, or, sql } from 'drizzle-orm'
 import type { ConnectorHealthPatch, IndexerRecord, IndexersRepo } from '../ports'
 import { createCredentialSealing } from './credential-sealing'
@@ -29,7 +29,6 @@ export function createIndexersRepo(db: Db, sealer: SecretSealer): IndexersRepo {
       healthMessage: row.healthMessage,
       healthCheckedAt: row.healthCheckedAt === null ? null : new Date(row.healthCheckedAt).toISOString(),
       priority: row.priority,
-      mediaKinds: parseMediaKinds(row.mediaKindsJson),
       createdAt: new Date(row.createdAt).toISOString(),
       updatedAt: new Date(row.updatedAt).toISOString(),
     }
@@ -101,7 +100,6 @@ export function createIndexersRepo(db: Db, sealer: SecretSealer): IndexersRepo {
         optionsJson: JSON.stringify(input.options),
         isEnabled: input.enabled,
         priority: input.priority ?? 1,
-        mediaKindsJson: JSON.stringify(input.mediaKinds ?? INDEXER_MEDIA_KINDS),
         healthStatus: 'unknown',
         healthMessage: null,
         healthCheckedAt: null,
@@ -130,7 +128,6 @@ export function createIndexersRepo(db: Db, sealer: SecretSealer): IndexersRepo {
           optionsJson: JSON.stringify(input.options),
           isEnabled: input.enabled,
           ...(input.priority !== undefined ? { priority: input.priority } : {}),
-          ...(input.mediaKinds !== undefined ? { mediaKindsJson: JSON.stringify(input.mediaKinds) } : {}),
           updatedAt: nextUpdatedAt(expectedUpdatedAt),
         })
         .where(and(eq(indexers.id, id), eq(indexers.updatedAt, Date.parse(expectedUpdatedAt)), live()))
@@ -171,12 +168,4 @@ function live() {
 
 function nextUpdatedAt(expectedUpdatedAt: string) {
   return Math.max(Date.now(), Date.parse(expectedUpdatedAt) + 1)
-}
-
-function parseMediaKinds(value: string): IndexerMediaKind[] {
-  try {
-    const parsed = JSON.parse(value) as unknown
-    if (Array.isArray(parsed)) return INDEXER_MEDIA_KINDS.filter((kind) => parsed.includes(kind))
-  } catch {}
-  return [...INDEXER_MEDIA_KINDS]
 }

@@ -1,5 +1,6 @@
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { type IndexerGateway, IndexerSearchError, type IndexerSearchInput } from '../ports'
+import { declared, EVERY_KIND } from './public-indexer'
 
 const KNABEN_SEARCH_TIMEOUT_MS = 15_000
 const KNABEN_PROBE_TIMEOUT_MS = 10_000
@@ -28,6 +29,8 @@ interface KnabenSearchResponse {
 }
 
 export const knabenIndexerGateway: IndexerGateway = {
+  capabilities: declared(EVERY_KIND, 'public'),
+
   async search(config, input) {
     return searchKnaben(config.endpoint, input)
   },

@@ -109,6 +109,8 @@ describe('Knaben indexer and TMDB dual-connection configuration', () => {
       'fetch',
       vi.fn(async (input: string | URL) => {
         if (input.toString() === directEndpoint) return new Response(null, { status: 429 })
+        if (new URL(input).pathname === '/api/v1/indexer')
+          return Response.json([{ enable: true, protocol: 'torrent', capabilities: { categories: [{ id: 2000 }] } }])
         return Response.json([
           {
             guid: 'prowlarr-hit-2',

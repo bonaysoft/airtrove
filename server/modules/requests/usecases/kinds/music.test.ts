@@ -348,7 +348,6 @@ describe('song search [spec: music/get/songs/song-from-indexers]', () => {
       }),
     ).toEqual({
       display: { title: '偏執狂安卓', year: null, imageUrl: null },
-      mediaKind: 'music',
       target: {
         kind: 'music',
         musicUnit: 'song',

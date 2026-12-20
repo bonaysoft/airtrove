@@ -37800,6 +37800,7 @@
           "healthStatus",
           "healthMessage",
           "healthCheckedAt",
+          "serves",
           "createdAt",
           "updatedAt"
         ],
@@ -37862,17 +37863,23 @@
             "type": "integer",
             "minimum": 1
           },
-          "mediaKinds": {
-            "type": "array",
-            "minItems": 1,
+          "serves": {
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string",
               "enum": [
-                "video",
-                "music",
-                "book"
+                "movie",
+                "tv",
+                "album",
+                "song",
+                "ebook",
+                "audiobook"
               ]
-            }
+            },
+            "description": "The media kinds the indexer serves, from its capabilities, which searches are routed by; null when they could not be read."
           },
           "createdAt": {
             "type": "string",
@@ -40949,18 +40956,6 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 99
-          },
-          "mediaKinds": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "string",
-              "enum": [
-                "video",
-                "music",
-                "book"
-              ]
-            }
           }
         }
       },
@@ -41022,18 +41017,6 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 99
-          },
-          "mediaKinds": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "string",
-              "enum": [
-                "video",
-                "music",
-                "book"
-              ]
-            }
           }
         }
       },

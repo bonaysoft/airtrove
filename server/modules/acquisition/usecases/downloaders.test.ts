@@ -59,7 +59,6 @@ const indexer: IndexerRecord = {
   healthMessage: null,
   healthCheckedAt: null,
   priority: 1,
-  mediaKinds: ['video', 'music', 'book'],
   createdAt: '2026-06-01T00:00:00.000Z',
   updatedAt: '2026-06-01T00:00:00.000Z',
 }

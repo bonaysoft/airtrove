@@ -1,5 +1,13 @@
 import type { IndexerSearchItem } from '@shared/types/acquisition'
-import { type IndexerGateway, IndexerSearchError, type IndexerSearchInput, type SearchCapabilities } from '../ports'
+import {
+  type IndexerCapabilities,
+  kindsOfCategories,
+  kindsOfSearches,
+  type StandardSearch,
+  servedKinds,
+} from '../domain/indexer-capabilities'
+import { type IndexerGateway, IndexerSearchError, type IndexerSearchInput } from '../ports'
+import { capabilitiesCache } from './capabilities-cache'
 import { resolveProwlarrProxyDownloadUrl } from './download-source'
 
 const probeTimeoutMs = 10_000
@@ -19,9 +27,9 @@ export const torznabIndexerGateway: IndexerGateway = {
   async search(config, input, satisfied) {
     const key = config.credentials.apiKey ?? ''
     const caps = input.intent || input.broadFallback ? await discover(config.endpoint, key) : undefined
-    if (caps?.enabled) {
+    if (caps?.routed) {
       if (input.broadFallback) return []
-      const allTracks = input.intent?.kind === 'song' && caps.kinds
+      const allTracks = input.intent?.kind === 'song'
       return routedSearch(apiUrl(config.endpoint, key), input, satisfied ?? (allTracks ? () => false : undefined))
     }
     return searchTorznab(config.endpoint, key, input)
@@ -36,7 +44,7 @@ export const torznabIndexerGateway: IndexerGateway = {
     const error = /<error\b[^>]*description="([^"]*)"/i.exec(body)
     if (error) throw new Error(decodeXml(error[1] ?? 'Torznab error.'))
     if (!/<caps\b/i.test(body)) throw new Error('The endpoint did not answer like a Torznab indexer.')
-    remember(await cacheKey(config.endpoint, config.credentials.apiKey ?? ''), body)
+    await cache.keep([config.endpoint, config.credentials.apiKey ?? ''], readTorznabCapabilities(body))
   },
 
   matchesDownloadUrl(config, uri) {
@@ -79,46 +87,48 @@ export async function searchTorznab(
   return (await requestFeed(url)).items
 }
 
-const routing = new Map<string, SearchCapabilities & { until: number }>()
-async function cacheKey(endpoint: string, key: string) {
-  const bytes = new TextEncoder().encode(JSON.stringify([endpoint, key]))
-  return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).join('.')
-}
-function remember(id: string, body: string) {
+const cache = capabilitiesCache()
+
+export function readTorznabCapabilities(body: string): IndexerCapabilities {
   const tag = /<routing\b[^>]*>/i.exec(body)?.[0] ?? ''
-  const enabled = /\bversion=["']1["']/i.test(tag)
-  const kinds = /\bkinds=["']([^"']*)["']/i.exec(tag)?.[1]
-  const result = {
-    enabled,
-    kinds: enabled ? kinds?.split(',').filter(Boolean) : undefined,
-    protocols: /\bprotocols=["']([^"']*)["']/i
-      .exec(tag)?.[1]
-      ?.split(',')
-      .map((value) => value.trim())
-      .filter(Boolean),
-    direct: /\bdirect=["']yes["']/i.test(tag),
-    until: Date.now() + 300_000,
+  const routed = /\bversion=["']1["']/i.test(tag)
+  const declared = routed ? /\bkinds=["']([^"']*)["']/i.exec(tag)?.[1] : undefined
+  const searches = [...body.matchAll(/<(movie|tv|music|audio|book)-search\b([^>]*)>/gi)].flatMap(([, mode, attrs]) =>
+    /\bavailable=["']yes["']/i.test(attrs ?? '') ? [(mode === 'audio' ? 'music' : mode) as StandardSearch] : [],
+  )
+  const categories = [...body.matchAll(/<(?:category|subcat)\b[^>]*\bid=["'](\d+)["']/gi)].map(([, id]) => Number(id))
+  const protocols = /\bprotocols=["']([^"']*)["']/i
+    .exec(tag)?.[1]
+    ?.split(',')
+    .map((value) => value.trim())
+    .filter(Boolean)
+  return {
+    kinds:
+      declared === undefined
+        ? servedKinds([...kindsOfSearches(searches), ...kindsOfCategories(categories)])
+        : servedKinds(declared.split(',').map((kind) => kind.trim())),
+    reach: 'aggregator',
+    routed,
+    ...(protocols ? { protocols } : {}),
+    direct: routed && /\bdirect=["']yes["']/i.test(tag),
   }
-  if (routing.size >= 128) routing.delete(routing.keys().next().value!)
-  routing.set(id, result)
-  return result
 }
-async function discover(endpoint: string, key: string, refresh = false) {
-  const id = await cacheKey(endpoint, key)
-  const known = routing.get(id)
-  if (!refresh && known && known.until > Date.now()) return known
-  const url = apiUrl(endpoint, key)
-  url.searchParams.set('t', 'caps')
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(probeTimeoutMs) })
-    if (response.status === 404 || response.status === 405) return remember(id, '')
-    if (!response.ok) throw new IndexerSearchError(`Torznab capabilities failed: ${response.status}`)
-    const body = await response.text()
+
+function discover(endpoint: string, key: string, refresh = false) {
+  return cache.read([endpoint, key], refresh, async () => {
+    const url = apiUrl(endpoint, key)
+    url.searchParams.set('t', 'caps')
+    let body: string
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(probeTimeoutMs) })
+      if (!response.ok) throw new IndexerSearchError(`Torznab capabilities failed: ${response.status}`)
+      body = await response.text()
+    } catch (error) {
+      throw new IndexerSearchError('Torznab capabilities request failed.', { cause: error })
+    }
     if (!/<caps\b/i.test(body) || /<error\b/i.test(body)) throw new IndexerSearchError('Invalid capabilities')
-    return remember(id, body)
-  } catch (error) {
-    throw new IndexerSearchError('Torznab capabilities request failed.', { cause: error })
-  }
+    return readTorznabCapabilities(body)
+  })
 }
 
 function routedUrl(url: URL, input: IndexerSearchInput) {

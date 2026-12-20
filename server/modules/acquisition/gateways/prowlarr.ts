@@ -1,5 +1,13 @@
 import type { IndexerSearchItem } from '@shared/types/acquisition'
+import {
+  type IndexerCapabilities,
+  kindsOfCategories,
+  kindsOfSearches,
+  type StandardSearch,
+  servedKinds,
+} from '../domain/indexer-capabilities'
 import { type IndexerGateway, IndexerSearchError, type IndexerSearchInput } from '../ports'
+import { capabilitiesCache } from './capabilities-cache'
 import {
   applyProwlarrBaseUrl,
   isProwlarrProxyDownloadUrl,
@@ -32,8 +40,32 @@ interface ProwlarrSearchItem {
 
 const prowlarrProbeTimeoutMs = 10_000
 const prowlarrSearchTimeoutMs = 120_000
+const cache = capabilitiesCache()
+
+interface ProwlarrCategory {
+  id?: number
+  subCategories?: ProwlarrCategory[] | null
+}
+
+interface ProwlarrIndexer {
+  enable?: boolean
+  protocol?: string | number
+  capabilities?: {
+    categories?: ProwlarrCategory[] | null
+    tvSearchParams?: unknown[] | null
+    movieSearchParams?: unknown[] | null
+    musicSearchParams?: unknown[] | null
+    bookSearchParams?: unknown[] | null
+  } | null
+}
 
 export const prowlarrIndexerGateway: IndexerGateway = {
+  capabilities(config, refresh) {
+    const apiKey = config.credentials.apiKey
+    if (!apiKey) return Promise.reject(new IndexerSearchError('Prowlarr API key is missing.'))
+    return cache.read([config.endpoint, apiKey], refresh, () => readProwlarrCapabilities(config.endpoint, apiKey))
+  },
+
   async search(config, input) {
     const apiKey = config.credentials.apiKey
     if (!apiKey) throw new IndexerSearchError('Prowlarr API key is missing.')
@@ -71,6 +103,44 @@ export const prowlarrIndexerGateway: IndexerGateway = {
       throw new Error(`Prowlarr download URL request failed: ${message}`, { cause: error })
     }
   },
+}
+
+export async function readProwlarrCapabilities(baseUrl: string, apiKey: string): Promise<IndexerCapabilities> {
+  let payload: unknown
+  try {
+    const response = await fetch(new URL('/api/v1/indexer', normalizeBaseUrl(baseUrl)), {
+      headers: { 'X-Api-Key': apiKey, Accept: 'application/json' },
+      signal: AbortSignal.timeout(prowlarrProbeTimeoutMs),
+    })
+    if (!response.ok) throw new IndexerSearchError(`Prowlarr indexers request failed: ${response.status}`)
+    payload = await response.json()
+  } catch (error) {
+    throw new IndexerSearchError('Prowlarr capabilities request failed.', { cause: error })
+  }
+  if (!Array.isArray(payload)) throw new IndexerSearchError('Prowlarr returned an invalid indexer list.')
+  const searches: StandardSearch[] = []
+  const categories: number[] = []
+  for (const indexer of payload as ProwlarrIndexer[]) {
+    if (!indexer?.enable || (indexer.protocol !== 'torrent' && indexer.protocol !== 2)) continue
+    const caps = indexer.capabilities
+    if (caps?.movieSearchParams?.length) searches.push('movie')
+    if (caps?.tvSearchParams?.length) searches.push('tv')
+    if (caps?.musicSearchParams?.length) searches.push('music')
+    if (caps?.bookSearchParams?.length) searches.push('book')
+    const walk = (list: ProwlarrCategory[] | null | undefined) => {
+      for (const category of list ?? []) {
+        if (typeof category?.id === 'number') categories.push(category.id)
+        walk(category?.subCategories)
+      }
+    }
+    walk(caps?.categories)
+  }
+  return {
+    kinds: servedKinds([...kindsOfSearches(searches), ...kindsOfCategories(categories)]),
+    reach: 'aggregator',
+    routed: false,
+    protocols: ['torrent'],
+  }
 }
 
 export async function searchProwlarr(

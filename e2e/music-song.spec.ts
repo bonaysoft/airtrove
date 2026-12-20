@@ -49,7 +49,10 @@ function airindexAndStorage(rig: Rig, outside: HeldPort, song: Buffer) {
     const json = (payload: unknown) =>
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(payload))
     if (path === '/airindex/api') {
-      if (url.searchParams.get('t') === 'caps') return res.writeHead(200).end('<caps><searching /></caps>')
+      if (url.searchParams.get('t') === 'caps')
+        return res
+          .writeHead(200)
+          .end('<caps><searching><music-search available="yes" supportedParams="q,artist,track" /></searching></caps>')
       state.searched.push(url.searchParams)
       return res.writeHead(200, { 'Content-Type': 'application/rss+xml' }).end(feed(origin))
     }
@@ -180,7 +183,6 @@ test('a member gets one song, the node downloads the file a music indexer serves
       enabled: true,
       credentials: { apiKey: 'index-key' },
       options: {},
-      mediaKinds: ['music'],
     },
   })
   expect(indexer.status(), await indexer.text()).toBe(201)

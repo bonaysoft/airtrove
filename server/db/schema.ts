@@ -475,7 +475,6 @@ export const indexers = sqliteTable(
     priority: integer('priority').notNull().default(1),
     searchFailures: integer('search_failures').notNull().default(0),
     retryAt: integer('retry_at').notNull().default(0),
-    mediaKindsJson: text('media_kinds_json').notNull().default('["video","music","book"]'),
     healthStatus: text('health_status', { enum: HEALTH_STATUSES }).notNull().default('unknown'),
     healthMessage: text('health_message'),
     healthCheckedAt: integer('health_checked_at'),

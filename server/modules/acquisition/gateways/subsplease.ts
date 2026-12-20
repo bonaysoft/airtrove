@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { IndexerSearchInput } from '../ports'
 import {
+  declared,
   publicIndexerGateway,
   publicRelease,
   readIndexerJson,
@@ -32,7 +33,7 @@ const searchResponse = z.union([
   z.tuple([]),
 ])
 
-export const subsPleaseIndexerGateway = publicIndexerGateway(searchSubsPlease, 'Kami')
+export const subsPleaseIndexerGateway = publicIndexerGateway(searchSubsPlease, 'Kami', declared(['tv'], 'specialist'))
 
 async function searchSubsPlease(endpoint: string, input: IndexerSearchInput) {
   if (!supportsVideoSearch(input, 'tv')) return []

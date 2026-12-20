@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 import { PageHeader, SegmentedLinks, ToolbarSpacer } from '@/components/app-shell/page-header'
 import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { dateLocale } from '@/components/requests/request-status'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
@@ -518,6 +519,7 @@ function IndexerRow({
           </Button>
         </div>
       </div>
+      <ServedKinds serves={item.serves} />
       <HealthTicks checks={activity?.checks ?? []} />
       <div className="mt-1.5 flex justify-between text-[12px] text-ink-3">
         <span>{t('indexerHistoryStart')}</span>
@@ -534,6 +536,25 @@ function IndexerRow({
         />
       </div>
     </section>
+  )
+}
+
+// [spec: indexing/capabilities-shown]
+function ServedKinds({ serves }: { serves: IndexerSummary['serves'] }) {
+  const { t } = useTranslation()
+  if (serves === null) return <p className="mt-3 text-[12px] text-danger">{t('indexerServesUnknown')}</p>
+  if (!serves.length) return <p className="mt-3 text-[12px] text-ink-3">{t('indexerServesNothing')}</p>
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-ink-3">
+      <span aria-hidden="true">{t('indexerServes')}</span>
+      <ul aria-label={t('indexerServes')} className="flex flex-wrap gap-1.5">
+        {serves.map((kind) => (
+          <li key={kind}>
+            <Badge variant="secondary">{t(`indexerServes_${kind}`)}</Badge>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

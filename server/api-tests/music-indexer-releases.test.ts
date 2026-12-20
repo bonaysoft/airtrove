@@ -80,7 +80,10 @@ function upstream(searches: URL[]) {
       )
     }
     if (url.origin === INDEX && url.pathname === '/api') {
-      if (url.searchParams.get('t') === 'caps') return new Response('<caps><searching /></caps>')
+      if (url.searchParams.get('t') === 'caps')
+        return new Response(
+          '<caps><searching><music-search available="yes" supportedParams="q,artist,track" /></searching></caps>',
+        )
       searches.push(url)
       return new Response(feed, { headers: { 'content-type': 'application/rss+xml' } })
     }
@@ -112,7 +115,6 @@ describe('songs from an index of file downloads [spec: indexing/file-index-serve
         enabled: true,
         credentials: { apiKey: 'index-key' },
         options: {},
-        mediaKinds: ['music'],
       }),
     })
     expect(indexer.status).toBe(201)

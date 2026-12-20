@@ -34,7 +34,7 @@ const INDEXER = {
   enabled: true,
   builtIn: false,
   priority: 1,
-  mediaKinds: ['video'],
+  serves: ['movie', 'tv', 'album', 'song', 'ebook', 'audiobook'],
   healthStatus: 'unknown',
   healthMessage: null,
   healthCheckedAt: null,

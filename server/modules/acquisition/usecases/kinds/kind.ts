@@ -1,6 +1,6 @@
 import type { ItemCardsRepo, LibraryKindDeps } from '@server/modules/library'
 import type { FulfilmentTarget } from '@shared/fulfilment-rules'
-import type { IndexerMediaKind, WantedEpisodes } from '@shared/types/acquisition'
+import type { WantedEpisodes } from '@shared/types/acquisition'
 import type { BookFormat } from '@shared/types/library'
 import type { MediaSearchItem } from '@shared/types/metadata'
 import type { StorageDirectories } from '@shared/types/storage'
@@ -15,7 +15,6 @@ export type TitleCardRead = (
 ) => Promise<MediaSearchItem>
 
 export interface SearchPlan {
-  mediaKind: IndexerMediaKind
   target: FulfilmentTarget
   inputs: IndexerSearchInput[]
   unreleased: boolean

@@ -268,7 +268,6 @@ async function installIndexer(admin: Session) {
       enabled: true,
       credentials: { apiKey: 'season-key' },
       options: {},
-      mediaKinds: ['video'],
     }),
   })
   expect(indexer.status).toBe(201)

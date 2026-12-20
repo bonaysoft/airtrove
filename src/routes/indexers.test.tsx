@@ -27,7 +27,7 @@ const knabenFixture: IndexerSummary = {
   healthMessage: null,
   healthCheckedAt: null,
   priority: 1,
-  mediaKinds: ['video', 'music', 'book'],
+  serves: ['movie', 'tv', 'album', 'song', 'ebook', 'audiobook'],
   createdAt: '2026-06-01T00:00:00.000Z',
   updatedAt: '2026-06-01T00:00:00.000Z',
 }
@@ -40,7 +40,7 @@ const prowlarr: IndexerSummary = {
   endpoint: 'http://nas.local:9696',
   healthStatus: 'offline',
   priority: 2,
-  mediaKinds: ['video'],
+  serves: null,
 }
 
 function activity(): IndexerActivity[] {
@@ -159,7 +159,6 @@ describe('Indexing', () => {
     expect(within(indexer).queryByText('Built-in')).toBeNull()
     expect(submitted).toMatchObject({ kind, endpoint, enabled: true, credentials })
     expect(submitted).not.toHaveProperty('priority')
-    expect(submitted).not.toHaveProperty('mediaKinds')
   })
 
   it('keeps the address and API key when editing a Jackett indexer as Torznab [spec: indexing/torznab-form]', async () => {
@@ -189,7 +188,6 @@ describe('Indexing', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(submitted).toMatchObject({ kind: 'torznab', endpoint, credentials }))
     expect(submitted).not.toHaveProperty('priority')
-    expect(submitted).not.toHaveProperty('mediaKinds')
   })
 
   it('shows each indexer with its health history and weekly stats [spec: indexing/indexer-health]', async () => {
@@ -211,6 +209,22 @@ describe('Indexing', () => {
     expect(within(failing).getByRole('img', { name: 'Last 24 hours: 1 healthy, 2 failed' })).toBeInTheDocument()
     expect(within(failing).queryByText('Priority 2')).toBeNull()
     expect(within(failing).queryByText('Films & Series')).toBeNull()
+  })
+
+  it('shows what each indexer serves, and says so when that could not be read [spec: indexing/capabilities-shown]', async () => {
+    serveIndexing()
+    renderApp('/admin/indexers')
+
+    const knaben = await screen.findByRole('region', { name: 'Knaben' })
+    const serves = within(knaben).getByRole('list', { name: 'Serves' })
+    expect(
+      within(serves)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Films', 'Series', 'Albums', 'Songs', 'Ebooks', 'Audiobooks'])
+    const failing = screen.getByRole('region', { name: 'Prowlarr' })
+    expect(within(failing).queryByRole('list', { name: 'Serves' })).toBeNull()
+    expect(within(failing).getByText("Couldn't read what it serves")).toBeInTheDocument()
   })
 
   it('toggles an indexer off from its row', async () => {

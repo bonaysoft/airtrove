@@ -6,7 +6,6 @@ import type {
   IndexerDetails,
   IndexerHealth,
   IndexerInput,
-  IndexerMediaKind,
   IndexerSearchItem,
   IndexerSummary,
 } from '@shared/types/acquisition'
@@ -17,12 +16,12 @@ import { admit, record, type StartSearch, withSearchGroups } from './indexer-rou
 
 export async function listIndexers(deps: Deps): Promise<IndexerSummary[]> {
   const records = await deps.indexersRepo.list()
-  return records.map(toSummary)
+  return Promise.all(records.map((record) => toSummary(deps, record)))
 }
 
 export async function getIndexer(deps: Deps, id: string): Promise<IndexerDetails | null> {
   const record = await deps.indexersRepo.get(id)
-  return record ? toDetails(record) : null
+  return record ? toDetails(deps, record) : null
 }
 
 export async function getIndexerHealth(deps: Deps, id: string): Promise<IndexerHealth | null> {
@@ -38,7 +37,7 @@ export async function countedIndexers(deps: Pick<Deps, 'indexersRepo'>): Promise
 
 export async function createIndexer(deps: Deps, input: IndexerInput): Promise<IndexerSummary> {
   await assertWithinLimit(deps, 'indexers', async () => (await countedIndexers(deps)).length)
-  return toSummary(await deps.indexersRepo.create(input))
+  return toSummary(deps, await deps.indexersRepo.create(input))
 }
 
 export async function updateIndexer(
@@ -56,11 +55,10 @@ export async function updateIndexer(
     options: patchStringMap(current.config.options, input.options),
     enabled: input.enabled ?? current.enabled,
     priority: input.priority ?? current.priority,
-    mediaKinds: input.mediaKinds ?? current.mediaKinds,
   }
   const record = await deps.indexersRepo.update(id, merged, current.updatedAt)
   if (!record) throw new StaleWriteError()
-  return record ? toSummary(record) : null
+  return toSummary(deps, record)
 }
 
 export async function deleteIndexer(deps: Deps, id: string): Promise<boolean> {
@@ -71,15 +69,11 @@ export async function deleteIndexer(deps: Deps, id: string): Promise<boolean> {
   return deleted
 }
 
-export async function searchIndexers(
-  deps: Deps,
-  mediaKind: IndexerMediaKind,
-  input: IndexerSearchInput,
-): Promise<IndexerSearchItem[]> {
-  return withSearchGroups(deps, mediaKind, input, async (groups, start) => {
+export async function searchIndexers(deps: Deps, input: IndexerSearchInput): Promise<IndexerSearchItem[]> {
+  return withSearchGroups(deps, input, async (groups, start) => {
     const rows = groups
       .flat()
-      .filter(({ caps }) => !input.broadFallback || !caps?.enabled)
+      .filter(({ caps }) => !input.broadFallback || !caps.routed)
       .map(({ row }) => row)
     if (!rows.length) return []
     return searchEnabledIndexers(deps, rows, start, input)
@@ -182,7 +176,15 @@ export async function checkIndexerHealth(deps: Deps, id: string): Promise<Indexe
   }
 }
 
-function toSummary(record: IndexerRecord): IndexerSummary {
+async function servesOf(deps: Deps, record: IndexerRecord) {
+  try {
+    return (await deps.indexerGateways[record.kind].capabilities(record.config, false)).kinds
+  } catch {
+    return null
+  }
+}
+
+async function toSummary(deps: Deps, record: IndexerRecord): Promise<IndexerSummary> {
   return {
     id: record.id,
     description: record.description,
@@ -194,15 +196,15 @@ function toSummary(record: IndexerRecord): IndexerSummary {
     healthMessage: record.healthMessage,
     healthCheckedAt: record.healthCheckedAt,
     priority: record.priority,
-    mediaKinds: record.mediaKinds,
+    serves: await servesOf(deps, record),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   }
 }
 
-function toDetails(record: IndexerRecord): IndexerDetails {
+async function toDetails(deps: Deps, record: IndexerRecord): Promise<IndexerDetails> {
   return {
-    ...toSummary(record),
+    ...(await toSummary(deps, record)),
     credentials: record.config.credentials,
     options: record.config.options,
   }
@@ -264,13 +266,12 @@ export type SearchPages = Map<string, Promise<{ items: IndexerSearchItem[]; more
 
 export async function searchIndexersInPriority<T>(
   deps: Deps,
-  mediaKind: IndexerMediaKind,
   inputs: IndexerSearchInput[],
   choose: (releases: IndexerSearchItem[]) => T | null | Promise<T | null>,
   selected?: (choice: T) => IndexerSearchItem,
   pages?: SearchPages,
 ): Promise<FulfilmentSearchOutcome<T>> {
-  return withSearchGroups(deps, mediaKind, inputs[0], async (groups, start) => {
+  return withSearchGroups(deps, inputs[0], async (groups, start) => {
     const page = (row: IndexerRecord, input: IndexerSearchInput, batch: number | undefined) => {
       if (!pages) return searchIndexer(deps, row, start, input, batch)
       const key = JSON.stringify([row.id, batch ?? null, input])
@@ -289,10 +290,10 @@ export async function searchIndexersInPriority<T>(
       const found: IndexerSearchItem[] = []
       const failed = new Set<string>()
       for (const input of inputs) {
-        let pending = group.filter(({ row, caps }) => !failed.has(row.id) && !(input.broadFallback && caps?.enabled))
+        let pending = group.filter(({ row, caps }) => !failed.has(row.id) && !(input.broadFallback && caps.routed))
         for (let batch = 0; pending.length; batch++) {
           const results = await Promise.allSettled(
-            pending.map(({ row, caps }) => page(row, input, caps?.enabled ? batch : undefined)),
+            pending.map(({ row, caps }) => page(row, input, caps.routed ? batch : undefined)),
           )
           pending = pending.filter(({ row }, i) => {
             const result = results[i]

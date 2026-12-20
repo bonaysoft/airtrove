@@ -47,9 +47,10 @@ describe('torrent serialization', () => {
   it('accepts the AirMeta key of a song with the music target', async () => {
     const searched: unknown[] = []
     const deps = {
-      indexersRepo: { listEnabled: async () => [{ id: 'index', kind: 'torznab', config: {}, mediaKinds: ['music'] }] },
+      indexersRepo: { listEnabled: async () => [{ id: 'index', kind: 'torznab', config: {} }] },
       indexerGateways: {
         torznab: {
+          capabilities: async () => ({ kinds: ['album', 'song'], reach: 'aggregator', routed: false }),
           search: async (_config: unknown, input: unknown) => {
             searched.push(input)
             return [{ ...item, title: 'Artist - Song [FLAC]', protocol: 'http', categoryIds: [3000] }]

@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import type { IndexerSearchInput } from '../ports'
 import {
+  declared,
+  EVERY_KIND,
   publicIndexerGateway,
   publicRelease,
   readIndexerJson,
@@ -25,7 +27,11 @@ const searchResponse = z.object({
   ),
 })
 
-export const torrentsCsvIndexerGateway = publicIndexerGateway(searchTorrentsCsv, 'ubuntu')
+export const torrentsCsvIndexerGateway = publicIndexerGateway(
+  searchTorrentsCsv,
+  'ubuntu',
+  declared(EVERY_KIND, 'public'),
+)
 
 async function searchTorrentsCsv(endpoint: string, input: IndexerSearchInput) {
   const url = new URL('/service/search', endpoint)

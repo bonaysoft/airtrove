@@ -12,7 +12,7 @@ import {
 } from '@server/modules/acquisition'
 import { downloadSourceContentGateway } from '@server/modules/acquisition/gateways/download-source-content'
 import { torznabIndexerGateway } from '@server/modules/acquisition/gateways/torznab'
-import type { IndexerRecord } from '@server/modules/acquisition/ports'
+import type { IndexerCapabilities, IndexerRecord } from '@server/modules/acquisition/ports'
 import { listIndexerActivity } from '@server/modules/acquisition/usecases/indexers'
 import { copyShareByDigests } from '@server/modules/acquisition/usecases/share-digest-copy'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
@@ -24,7 +24,7 @@ import { testMediaKinds } from '@server/test-support/media-kinds'
 import { plainlyRequested } from '@server/test-support/requested-items'
 import { proSiteSettings } from '@server/test-support/site-settings'
 import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
-import type { IndexerSearchItem } from '@shared/types/acquisition'
+import type { IndexerSearchItem, IndexerServedKind } from '@shared/types/acquisition'
 import { NO_WEEKLY_QUOTAS } from '@shared/types/requests'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { requestedItem } from '..'
@@ -113,6 +113,16 @@ function release(title: string, overrides: Partial<IndexerSearchItem> = {}): Ind
   }
 }
 
+const EVERY_KIND: IndexerServedKind[] = ['movie', 'tv', 'album', 'song', 'ebook', 'audiobook']
+const SERVES: Record<string, IndexerServedKind[]> = { 'music-only': ['album', 'song'], 'video-only': ['movie', 'tv'] }
+
+function capabilities(
+  kinds: IndexerServedKind[],
+  more: Partial<IndexerCapabilities> = { protocols: ['torrent', 'cloudshare'] },
+): IndexerCapabilities {
+  return { kinds, reach: 'aggregator', routed: false, ...more }
+}
+
 function indexer(id: string, overrides: Partial<IndexerRecord> = {}): IndexerRecord {
   return {
     id,
@@ -124,7 +134,6 @@ function indexer(id: string, overrides: Partial<IndexerRecord> = {}): IndexerRec
     healthMessage: null,
     healthCheckedAt: null,
     priority: 1,
-    mediaKinds: ['video', 'music', 'book'],
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
@@ -142,7 +151,7 @@ function torznabRequest(releases: IndexerSearchItem[]) {
   })
   fixture.deps.indexerGateways.torznab = {
     ...torznabIndexerGateway,
-    capabilities: undefined,
+    capabilities: async () => capabilities(EVERY_KIND, {}),
     search: fixture.deps.indexerGateways.knaben.search,
   }
   fixture.deps.downloadSourceContent = downloadSourceContentGateway
@@ -191,7 +200,7 @@ function shareCapableDeps(
   })
   fixture.deps.indexerGateways.torznab = {
     ...torznabIndexerGateway,
-    capabilities: vi.fn(async () => ({ enabled: false, kinds: ['movie'], protocols: ['torrent', 'cloudshare'] })),
+    capabilities: vi.fn(async () => capabilities(['movie'])),
     search: fixture.deps.indexerGateways.knaben.search,
   }
   Object.assign(fixture.deps, {
@@ -328,6 +337,12 @@ function createDeps(
     },
     indexerGateways: {
       knaben: {
+        capabilities: vi.fn(async (config: { endpoint: string }) =>
+          capabilities(SERVES[new URL(config.endpoint).hostname.replace(/\.test$/, '')] ?? EVERY_KIND, {
+            reach: 'public',
+            protocols: ['torrent'],
+          }),
+        ),
         search,
         probe: vi.fn(async (config: { endpoint: string }) => {
           if (config.endpoint.includes('broken')) throw new Error('connect ECONNREFUSED')
@@ -676,14 +691,14 @@ describe('automatic fulfilment', () => {
       indexers: [
         indexer('second', { priority: 2 }),
         indexer('broken', { priority: 1 }),
-        indexer('music-only', { priority: 1, mediaKinds: ['music'] }),
+        indexer('music-only', { priority: 1 }),
         indexer('third', { priority: 3 }),
       ],
       releases: { 'second:The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264')] },
     })
     vi.mocked(deps.indexersRepo.listEnabled).mockResolvedValue([
       indexer('broken'),
-      indexer('music-only', { mediaKinds: ['music'] }),
+      indexer('music-only'),
       indexer('second'),
       indexer('third'),
     ])
@@ -1523,7 +1538,7 @@ describe('indexer activity [spec: indexing/indexer-activity]', () => {
   })
 
   it('reports no indexer for the kind', async () => {
-    const { deps, put } = createDeps({ indexers: [indexer('music-only', { mediaKinds: ['music'] })] })
+    const { deps, put } = createDeps({ indexers: [indexer('music-only')] })
     await put(requestRecord({ id: 'film', mediaKey: 'tmdb:movie:603' }))
     expect(await fulfilRequest(deps, env, 'film')).toEqual({ kind: 'failed', message: 'no-indexer' })
     expect(new IndexerNotConfiguredError()).toBeInstanceOf(Error)
@@ -1553,7 +1568,7 @@ describe('music requests fetched song by song [spec: music/get/albums/album-song
   })
 
   it('tells an album request there is no music indexer instead of fetching it another way', async () => {
-    const { deps, put } = createDeps({ indexers: [indexer('video-only', { mediaKinds: ['video'] })] })
+    const { deps, put } = createDeps({ indexers: [indexer('video-only')] })
     await put(requestRecord({ mediaKey: ALBUM }))
     expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'failed', message: 'no-indexer' })
     expect(fulfilAlbumSongBySong).not.toHaveBeenCalled()
@@ -2045,7 +2060,7 @@ function crossDiskCapableDeps(
   })
   fixture.deps.indexerGateways.torznab = {
     ...torznabIndexerGateway,
-    capabilities: vi.fn(async () => ({ enabled: false, kinds: ['movie'], protocols: ['torrent', 'cloudshare'] })),
+    capabilities: vi.fn(async () => capabilities(['movie'])),
     search: fixture.deps.indexerGateways.knaben.search,
   }
   Object.assign(fixture.deps, {
@@ -2217,7 +2232,7 @@ function seasonShareDeps(
   const fixture = shareCapableDeps(options)
   fixture.deps.indexerGateways.torznab = {
     ...torznabIndexerGateway,
-    capabilities: vi.fn(async () => ({ enabled: false, kinds: ['movie', 'tv'], protocols: ['torrent', 'cloudshare'] })),
+    capabilities: vi.fn(async () => capabilities(['movie', 'tv'])),
     search: fixture.deps.indexerGateways.knaben.search,
   }
   return fixture
@@ -2336,11 +2351,9 @@ describe('a season search', () => {
     const asked: string[] = []
     fixture.deps.indexerGateways.torznab = {
       ...torznabIndexerGateway,
-      capabilities: vi.fn(async () => ({
-        enabled: true,
-        kinds: ['movie', 'tv'],
-        protocols: ['torrent', 'cloudshare'],
-      })),
+      capabilities: vi.fn(async () =>
+        capabilities(['movie', 'tv'], { routed: true, protocols: ['torrent', 'cloudshare'] }),
+      ),
       searchPage: vi.fn(async (_config: unknown, input: { query: string; protocol?: string }, batch: number) => {
         const key = `${input.protocol ?? 'torrent'}:${input.query}`
         asked.push(`${key}#${batch}`)
@@ -2433,7 +2446,7 @@ describe('a film share search', () => {
     ]
     deps.indexerGateways.torznab = {
       ...torznabIndexerGateway,
-      capabilities: vi.fn(async () => ({ enabled: true, kinds: ['movie'], protocols: ['torrent', 'cloudshare'] })),
+      capabilities: vi.fn(async () => capabilities(['movie'], { routed: true, protocols: ['torrent', 'cloudshare'] })),
       searchPage: vi.fn(async (_config: unknown, input: { protocol?: string }, batch: number) => {
         asked.push(`${input.protocol ?? 'torrent'}#${batch}`)
         return input.protocol === 'cloudshare'

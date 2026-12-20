@@ -230,7 +230,7 @@ async function liveStreams(
   )
   let ranked: ReturnType<typeof rankReleases> = []
   try {
-    const outcome = await searchIndexersInPriority(deps, 'video', plan.inputs, (releases) => {
+    const outcome = await searchIndexersInPriority(deps, plan.inputs, (releases) => {
       const picks = rankReleases(rules, plan.target, releases)
       return picks.length > 0 ? picks : null
     })

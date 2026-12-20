@@ -145,9 +145,9 @@ describe('Torznab indexers [spec: indexing/torznab]', () => {
         ),
       )
     vi.stubGlobal('fetch', fetch)
-    const caps = await torznabIndexerGateway.capabilities!(config, true)
+    const caps = await torznabIndexerGateway.capabilities(config, true)
     expect(caps).toMatchObject({
-      enabled: true,
+      routed: true,
       kinds: ['movie', 'tv'],
       protocols: ['torrent', 'cloudshare'],
       direct: true,
@@ -300,7 +300,7 @@ describe('routing-aware Torznab', () => {
       { t: 'tvsearch', q: 'Series', season: '2', ep: '3' },
       { t: 'tvsearch', q: 'Series', season: '2' },
       { t: 'music', artist: 'Artist', album: 'Record' },
-      { t: 'music', artist: 'Artist', track: 'Song' },
+      { t: 'music', artist: 'Artist', track: 'Song', batch: '0' },
       { t: 'book', q: 'query' },
       { t: 'search', cat: '3030', q: 'query' },
       { t: 'search', cat: '3000', q: 'query' },
@@ -340,20 +340,22 @@ describe('routing-aware Torznab', () => {
   })
 })
 
-it('uses legacy search for missing capabilities and stops on transient failure [spec: indexing/intent]', async () => {
+it('stops when the capabilities cannot be read, and searches once they can [spec: indexing/intent]', async () => {
   const input = { query: 'Album', intent: { kind: 'album' as const, title: 'Album' } }
   const config = { endpoint: 'https://probe.test/api', credentials: {}, options: {} }
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(new Response('', { status: 503 }))
     .mockResolvedValueOnce(new Response('', { status: 404 }))
+    .mockResolvedValueOnce(new Response('<caps><searching><music-search available="yes"/></searching></caps>'))
     .mockResolvedValueOnce(new Response(feed))
   vi.stubGlobal('fetch', fetch)
   try {
     await expect(torznabIndexerGateway.search(config, input)).rejects.toThrow('capabilities request failed')
-    expect(fetch).toHaveBeenCalledTimes(1)
+    await expect(torznabIndexerGateway.search(config, input)).rejects.toThrow('capabilities request failed')
+    expect(fetch).toHaveBeenCalledTimes(2)
     expect(await torznabIndexerGateway.search(config, input)).toHaveLength(2)
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetch).toHaveBeenCalledTimes(4)
   } finally {
     vi.unstubAllGlobals()
   }

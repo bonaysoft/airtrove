@@ -58,7 +58,6 @@ export function createVideoAcquisitionKind(library: LibraryKind, titleCard: Titl
       const { summary } = plan
       return {
         display: { title: summary.title, year: summary.releaseYear, imageUrl: summary.posterUrl },
-        mediaKind: 'video',
         target: plan.target,
         inputs: plan.inputs,
         unreleased: Boolean(summary.releaseYear && Number(summary.releaseYear) > new Date().getUTCFullYear()),

@@ -12,7 +12,6 @@ import type {
   DownloadWorkLabel,
   IndexerInput,
   IndexerKind,
-  IndexerMediaKind,
   IndexerSearchItem,
   LeftOutFile,
   NodePublicKey,
@@ -24,6 +23,7 @@ import type { MusicExternalId } from '@shared/types/metadata'
 import type { HostedAttachment } from '@shared/types/platform'
 import type { DownloadRecord } from './domain/download'
 import type { StreamLayout } from './domain/download-stream'
+import type { IndexerCapabilities } from './domain/indexer-capabilities'
 
 export type { FailureStreak, FailureStreaks } from '@server/kernel/health'
 export type { HostedUsageRecord } from '@server/modules/platform'
@@ -159,15 +159,9 @@ export interface IndexerSearchInput {
 
 export type ResolvedDownloadSource = Pick<CreateDownloadInput, 'uri' | 'sourceType'>
 
-export interface SearchCapabilities {
-  enabled: boolean
-  kinds?: string[]
-  /** [spec: requests/share-outranks-torrent] */
-  protocols?: string[]
-  direct?: boolean
-}
+export type { IndexerCapabilities, IndexerReach } from './domain/indexer-capabilities'
 export interface IndexerGateway {
-  capabilities?(config: ConnectorConfig, refresh: boolean): Promise<SearchCapabilities>
+  capabilities(config: ConnectorConfig, refresh: boolean): Promise<IndexerCapabilities>
   searchPage?(
     config: ConnectorConfig,
     input: IndexerSearchInput,
@@ -358,7 +352,6 @@ export interface IndexerRecord {
   healthMessage: string | null
   healthCheckedAt: string | null
   priority: number
-  mediaKinds: IndexerMediaKind[]
   createdAt: string
   updatedAt: string
 }

@@ -1,12 +1,22 @@
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { ZodType } from 'zod'
+import type { IndexerCapabilities } from '../domain/indexer-capabilities'
 import { type IndexerGateway, IndexerSearchError, type IndexerSearchInput } from '../ports'
+
+export const EVERY_KIND: IndexerCapabilities['kinds'] = ['movie', 'tv', 'album', 'song', 'ebook', 'audiobook']
+
+export function declared(kinds: IndexerCapabilities['kinds'], reach: IndexerCapabilities['reach']) {
+  const capabilities: IndexerCapabilities = { kinds, reach, routed: false, protocols: ['torrent'] }
+  return async () => capabilities
+}
 
 export function publicIndexerGateway(
   search: (endpoint: string, input: IndexerSearchInput) => Promise<IndexerSearchItem[]>,
   probeQuery: string,
+  capabilities: IndexerGateway['capabilities'],
 ): IndexerGateway {
   return {
+    capabilities,
     search: (config, input) => search(config.endpoint, input),
     async probe(config) {
       await search(config.endpoint, { query: probeQuery })

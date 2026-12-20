@@ -185,8 +185,8 @@ export interface IngestAttemptFailedProblem {
   reason: ShareTransferFailure | null
 }
 
-export const INDEXER_MEDIA_KINDS = ['video', 'music', 'book'] as const
-export type IndexerMediaKind = (typeof INDEXER_MEDIA_KINDS)[number]
+export const INDEXER_SERVED_KINDS = ['movie', 'tv', 'album', 'song', 'ebook', 'audiobook'] as const
+export type IndexerServedKind = (typeof INDEXER_SERVED_KINDS)[number]
 
 export interface IndexerSummary {
   id: string
@@ -196,7 +196,7 @@ export interface IndexerSummary {
   enabled: boolean
   builtIn: boolean
   priority: number
-  mediaKinds: IndexerMediaKind[]
+  serves: IndexerServedKind[] | null
   healthStatus: 'unknown' | 'online' | 'offline'
   healthMessage: string | null
   healthCheckedAt: string | null
@@ -223,7 +223,6 @@ export interface IndexerInput {
   options: Record<string, string>
   enabled: boolean
   priority?: number
-  mediaKinds?: IndexerMediaKind[]
 }
 
 export interface IndexerCheck {

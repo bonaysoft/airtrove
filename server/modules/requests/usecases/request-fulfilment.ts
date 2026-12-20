@@ -524,7 +524,6 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       packs ? candidates(releases) : candidates(releases).filter((release) => readEpisode(release.title) !== null)
     const torrent = await searchIndexersInPriority(
       deps,
-      plan.mediaKind,
       plan.inputs,
       async (releases) => {
         const torrentLinks = new Map<IndexerSearchItem, string>()
@@ -590,7 +589,6 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     }
     const share = await searchIndexersInPriority(
       deps,
-      plan.mediaKind,
       plan.inputs.map((input) => ({ ...input, protocol: 'cloudshare', providers })),
       (releases) => (enough(sort(releases, new Map())) ? true : null),
       undefined,

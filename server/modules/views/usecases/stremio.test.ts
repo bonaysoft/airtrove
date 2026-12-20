@@ -10,7 +10,7 @@ import { memoryItemCards } from '@server/test-support/item-cards'
 import { testMediaKinds } from '@server/test-support/media-kinds'
 import { registrationWith } from '@server/test-support/site-settings'
 import { DEFAULT_FULFILMENT_RULES, type FulfilmentRules } from '@shared/fulfilment-rules'
-import type { IndexerMediaKind, IndexerSearchItem } from '@shared/types/acquisition'
+import type { IndexerSearchItem, IndexerServedKind } from '@shared/types/acquisition'
 import { describe, expect, it, vi } from 'vitest'
 import type { Deps } from './deps'
 import {
@@ -74,7 +74,7 @@ function fixture(
     indexers?: Array<{
       id: string
       kind: 'knaben'
-      mediaKinds: IndexerMediaKind[]
+      serves: IndexerServedKind[]
       releases: Partial<IndexerSearchItem>[]
     }>
     rules?: Partial<FulfilmentRules['video']>
@@ -92,7 +92,7 @@ function fixture(
     {
       id: 'knaben',
       kind: 'knaben' as const,
-      mediaKinds: ['video'] as IndexerMediaKind[],
+      serves: ['movie', 'tv'] as IndexerServedKind[],
       releases: input.releases ?? [],
     },
   ]
@@ -146,10 +146,18 @@ function fixture(
       season: vi.fn(async () => ({ episodeCount: 10, episodes: [] })),
     },
     indexersRepo: {
-      listEnabled: async () =>
-        indexerRows.map((row) => ({ id: row.id, kind: row.kind, mediaKinds: row.mediaKinds, config: { id: row.id } })),
+      listEnabled: async () => indexerRows.map((row) => ({ id: row.id, kind: row.kind, config: { id: row.id } })),
     },
-    indexerGateways: { knaben: { search } },
+    indexerGateways: {
+      knaben: {
+        capabilities: async (config: { id?: string }) => ({
+          kinds: indexerRows.find((row) => row.id === config.id)?.serves ?? [],
+          reach: 'public',
+          routed: false,
+        }),
+        search,
+      },
+    },
     downloadsRepo: {
       get: async (userId: string, id: string) => downloads.find((d) => d.userId === userId && d.id === id) ?? null,
       findById: async (id: string) => downloads.find((d) => d.id === id) ?? null,
@@ -345,13 +353,13 @@ describe('the streams of a title', () => {
         {
           id: 'music-only',
           kind: 'knaben',
-          mediaKinds: ['music'],
+          serves: ['album', 'song'],
           releases: [{ title: 'Sintel 2010 2160p HDR WEB-DL', infoHash: '9'.repeat(40), seeders: 999 }],
         },
         {
           id: 'primary',
           kind: 'knaben',
-          mediaKinds: ['video'],
+          serves: ['movie', 'tv'],
           releases: [
             { title: 'Sintel 2010 1080p CAM', infoHash: '1'.repeat(40), seeders: 500 },
             { title: 'Sintel 2010 720p WEB-DL', infoHash: '2'.repeat(40), seeders: 400 },
@@ -365,7 +373,7 @@ describe('the streams of a title', () => {
         {
           id: 'secondary',
           kind: 'knaben',
-          mediaKinds: ['video'],
+          serves: ['movie', 'tv'],
           releases: [{ title: 'Sintel 2010 2160p HDR WEB-DL', infoHash: HASH_D, seeders: 999 }],
         },
       ],

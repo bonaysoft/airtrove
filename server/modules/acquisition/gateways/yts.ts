@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { IndexerSearchInput } from '../ports'
 import {
+  declared,
   publicIndexerGateway,
   publicRelease,
   readIndexerJson,
@@ -35,7 +36,7 @@ const searchResponse = z.object({
   data: z.object({ movies: z.array(movieSchema.nullable().catch(null)).nullish() }),
 })
 
-export const ytsIndexerGateway = publicIndexerGateway(searchYts, 'tt1160419')
+export const ytsIndexerGateway = publicIndexerGateway(searchYts, 'tt1160419', declared(['movie'], 'specialist'))
 
 async function searchYts(endpoint: string, input: IndexerSearchInput) {
   if (!supportsVideoSearch(input, 'movie')) return []
