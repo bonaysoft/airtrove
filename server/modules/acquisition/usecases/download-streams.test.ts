@@ -91,16 +91,48 @@ const open = (deps: Deps, input: { fileIdx?: number; range?: string; userId?: st
 
 describe('opening a stream', () => {
   it('rings the agent from the start of the missing piece and gives up after the wait limit', async () => {
-    const f = fixture({ wait: 'timeout' })
-    await expect(open(f.deps, { range: 'bytes=20-45' })).rejects.toMatchObject({ reason: 'piece-timeout' })
-    expect(f.hub.waitForPiece).toHaveBeenCalledWith('downloader-1', {
-      downloadId: 'download-1',
-      readerId: expect.any(String),
-      fileIdx: 1,
-      offset: 6,
-      piece: 1,
-      timeoutMs: 10,
-    })
+    vi.useFakeTimers({ now: 1_000_000, toFake: ['Date'] })
+    try {
+      const f = fixture()
+      f.hub.waitForPiece.mockImplementation(async () => {
+        vi.advanceTimersByTime(1)
+        return 'timeout'
+      })
+      await expect(open(f.deps, { range: 'bytes=20-45' })).rejects.toMatchObject({ reason: 'piece-timeout' })
+      expect(f.hub.waitForPiece).toHaveBeenCalledWith('downloader-1', {
+        downloadId: 'download-1',
+        readerId: expect.any(String),
+        fileIdx: 1,
+        offset: 6,
+        piece: 1,
+        timeoutMs: 10,
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('carries the budget minus the elapsed time when it rings the agent again', async () => {
+    vi.useFakeTimers({ now: 1_000_000, toFake: ['Date'] })
+    try {
+      const f = fixture()
+      const elapsedMs = 4
+      let rings = 0
+      f.hub.waitForPiece.mockImplementation(async () => {
+        vi.advanceTimersByTime(elapsedMs)
+        rings += 1
+        return rings === 1 ? 'timeout' : 'offline'
+      })
+      await expect(open(f.deps, { range: 'bytes=20-45' })).rejects.toMatchObject({ reason: 'agent-offline' })
+      expect(f.hub.waitForPiece).toHaveBeenNthCalledWith(1, 'downloader-1', expect.objectContaining({ timeoutMs: 10 }))
+      expect(f.hub.waitForPiece).toHaveBeenNthCalledWith(
+        2,
+        'downloader-1',
+        expect.objectContaining({ timeoutMs: 10 - elapsedMs }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('reports an offline agent and an ended stream', async () => {
