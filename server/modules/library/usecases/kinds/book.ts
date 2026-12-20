@@ -1,7 +1,7 @@
-import { creditNames } from '@server/modules/metadata'
 import { isBookMediaKey } from '@shared/book-address'
 import { parseDownloadResourceType } from '@shared/download-metadata'
 import { airMetaIdOf, isCanonicalAirMetaId } from '@shared/media-key'
+import { withoutNationalityMark } from '@shared/media-names'
 import type { BookFormat } from '@shared/types/library'
 import type { BookDetails } from '@shared/types/metadata'
 import { normalizeMatchName, readIsbn } from '@tftt/airfin-core'
@@ -9,7 +9,7 @@ import { isBookChapter, isEbookFile, placeBookFile, scannedBookFormat } from '..
 import { bookKey } from '../../domain/item-keys'
 import { fileNameOf, foldersBelow, readNamedTitle, stripLeadingDirectory } from '../../domain/scan-path'
 import type { CatalogCard, CatalogNode, FilePlacement } from '../../ports'
-import { rankScanBooks, unambiguousMatch } from '../named-scan-candidates'
+import { bookAuthorNames, rankScanBooks, unambiguousMatch } from '../named-scan-candidates'
 import { scanCandidates } from '../scan-candidates'
 import { audiobookChapterGroup, readBookPath } from '../storage-layout'
 import type { FileSource, LibraryKind, LibraryKindDeps, LibraryKindReads } from './kind'
@@ -62,7 +62,7 @@ export function createBookLibraryKind(reads: Pick<LibraryKindReads, 'book'>): Bo
       }
       details = await reads.book(deps, mediaKey)
       if (isbn && !details.isbnCandidates.includes(isbn)) return null
-      const authors = [...details.authors, ...creditNames(details.authorRefs ?? [])]
+      const authors = bookAuthorNames(details)
       const aliases = [
         ...details.aliases,
         ...(details.names ?? []).map(({ value }) => value),
@@ -129,7 +129,7 @@ function namesDownloadedBook(path: string, title: string, authors: string[], ali
   if (chapters && !isBookChapter(path)) return false
   const guess = readBookPath(path, '')
   const author = foldersBelow(path, '').at(chapters ? -2 : -1)
-  const credits = authors.map(normalizeMatchName).filter(Boolean)
+  const credits = authors.map((name) => normalizeMatchName(withoutNationalityMark(name))).filter(Boolean)
   if (!author || !credits.includes(normalizeMatchName(author))) return false
   if (guess.creator && !credits.includes(normalizeMatchName(guess.creator))) return false
   const wanted = normalizeMatchName(guess.title)
@@ -149,7 +149,7 @@ async function identifyScannedBook(deps: Deps, source: Extract<FileSource, { fro
     const folders = foldersBelow(source.path, source.root)
     const shelf = stripLeadingDirectory(folders, [source.directories?.ebook, 'Ebooks', 'Books', '电子书', '图书'])
     if (shelf && folders.length > 0) {
-      const authors = [...best.book.authors, ...creditNames(best.book.authorRefs ?? [])]
+      const authors = bookAuthorNames(best.book)
       if (!authors.some((author) => normalizeMatchName(author) === normalizeMatchName(folders[0]!))) return null
       const titles = [best.book.title, ...best.book.aliases, ...(best.book.names ?? []).map(({ value }) => value)]
       const names = titles.map(normalizeMatchName).filter(Boolean)

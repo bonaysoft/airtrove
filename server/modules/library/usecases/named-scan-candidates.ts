@@ -1,6 +1,7 @@
 import { creditNames } from '@server/modules/metadata'
+import { withoutNationalityMark } from '@shared/media-names'
 import type { StorageScanFileCandidate, StorageScanFileGuess } from '@shared/types/library'
-import type { BookSearchItem, CatalogName, MusicAlbumSearchItem } from '@shared/types/metadata'
+import type { BookAuthorRef, BookSearchItem, CatalogName, MusicAlbumSearchItem } from '@shared/types/metadata'
 import {
   type AlbumCandidateSource,
   type CandidateName,
@@ -88,6 +89,13 @@ function rankAlbumsByFolderTitle(guess: StorageScanFileGuess, sources: readonly 
   return loose.every(({ id }) => named.has(id)) ? reranked : ranked
 }
 
+export function bookAuthorNames(book: {
+  authors: readonly string[]
+  authorRefs?: readonly BookAuthorRef[] | null
+}): string[] {
+  return [...new Set([...book.authors, ...creditNames(book.authorRefs ?? [])].map(withoutNationalityMark))]
+}
+
 export function rankScanBooks(guess: ScanGuess, results: readonly BookSearchItem[]): StorageScanFileCandidate[] {
   const books = new Map(results.map((book) => [book.mediaKey, book]))
   const sources = Array.from(books.values(), (book) => ({
@@ -95,7 +103,7 @@ export function rankScanBooks(guess: ScanGuess, results: readonly BookSearchItem
     title: book.title,
     names: candidateNames(book.names, book.aliases),
     firstPublishYear: book.firstPublishYear,
-    authors: [...new Set([...book.authors, ...creditNames(book.authorRefs ?? [])])],
+    authors: bookAuthorNames(book),
   }))
   return rankBookCandidates(guess, sources)
     .slice(0, MAX_SCAN_CANDIDATES)
