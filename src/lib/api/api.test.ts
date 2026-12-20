@@ -11,8 +11,8 @@ import {
   removeLibraryResource,
   saveLibraryResource,
   searchBooks,
-  searchIndexerOnce,
   searchMusicAlbums,
+  searchReleasesOnce,
 } from '.'
 import { findMusicProfiles, linkMusicProfile, syncConnector } from './connectors'
 import { checkDownloaderHealth } from './downloaders'
@@ -223,19 +223,20 @@ describe('resource api client', () => {
     )
   })
 
-  it('sends atomic indexer search parameters', async () => {
+  it('names the work to search for and leaves its queries to the server', async () => {
     const fetch = stubJsonFetch({ items: [], pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 } })
 
-    await searchIndexerOnce({
-      mediaKey: 'airmeta:book:ol-OL45804W',
-      query: 'Dune 2021',
-      searchType: 'search',
-      categories: [2000, 2040],
-      target: 'ebook',
-    })
+    await searchReleasesOnce({ mediaKey: 'airmeta:book:ol-OL45804W', target: 'ebook' })
+    await searchReleasesOnce({ mediaKey: 'tmdb:tv:1399', season: 2, protocol: 'cloudshare' })
 
-    expect(fetch).toHaveBeenCalledWith(
-      '/api/torrents?mediaKey=airmeta%3Abook%3Aol-OL45804W&q=Dune+2021&target=ebook&view=full&page=1&pageSize=50',
+    expect(fetch).toHaveBeenNthCalledWith(
+      1,
+      '/api/torrents?mediaKey=airmeta%3Abook%3Aol-OL45804W&target=ebook&view=full&page=1&pageSize=50',
+      expect.objectContaining({ credentials: 'include' }),
+    )
+    expect(fetch).toHaveBeenNthCalledWith(
+      2,
+      '/api/torrents?mediaKey=tmdb%3Atv%3A1399&season=2&protocol=cloudshare&view=full&page=1&pageSize=50',
       expect.objectContaining({ credentials: 'include' }),
     )
   })

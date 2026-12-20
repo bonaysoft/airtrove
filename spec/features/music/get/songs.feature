@@ -34,6 +34,13 @@ Feature: Getting a song
     Then the search asks for the song's title without the placeholder
     And a release naming the song's title with its real performer is accepted
 
+  @music/get/songs/placeholder-artist @unit
+  Scenario: A song credited to a placeholder artist is searched by its title
+    Given a song whose only artist is a placeholder, such as [unknown] or [anonymous]
+    When the indexers are searched for it
+    Then the search asks for the song's title without the placeholder
+    And a release naming the song's title with its real performer is accepted
+
   @music/get/songs/song-filed-from-an-indexer @e2e
   Scenario: A song a member gets from a music indexer is downloaded and filed on its album
     Given a music indexer that serves songs as files and a download node with storage

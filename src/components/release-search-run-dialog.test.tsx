@@ -8,14 +8,13 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReleaseSearchRunDialog } from '@/components/release-search-run-dialog'
 import { ApiError } from '@/lib/api'
-import { type ReleaseSearchProgressHandler, searchMediaReleasesInSteps } from '@/lib/release-search'
+import { type ReleaseSearchProgressHandler, searchReleases } from '@/lib/release-search'
 import type { ReleaseSearchContext } from '@/lib/release-search-context'
 import { server } from '@/test/msw'
 
 vi.mock('@/lib/release-search', async (original) => ({
   ...(await original<typeof import('@/lib/release-search')>()),
-  searchMediaReleasesInSteps: vi.fn(),
-  searchResourceReleasesInSteps: vi.fn(),
+  searchReleases: vi.fn(),
 }))
 vi.mock('@/hooks/use-downloader-queries', () => ({
   useDownloaderChoices: () => ({ data: [], error: null, isLoading: false }),
@@ -38,19 +37,19 @@ describe('ReleaseSearchRunDialog', () => {
     let report: ReleaseSearchProgressHandler = () => undefined
     let finish: (items: TorrentFull[]) => void = () => undefined
     let signal: AbortSignal | undefined
-    vi.mocked(searchMediaReleasesInSteps).mockImplementation((_input, onProgress, options) => {
+    vi.mocked(searchReleases).mockImplementation((_input, onProgress, options) => {
       report = onProgress
       signal = options?.signal
       return new Promise((resolve) => {
-        finish = (items) => resolve({ items, stoppedEarly: false })
+        finish = (items) => resolve({ items, asked: null })
       })
     })
 
     const view = renderRunDialog()
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
-    expect(searchMediaReleasesInSteps).toHaveBeenCalledOnce()
-    report({ completed: 0, total: 2, active: 2, phase: 'automatic', steps: [] }, [])
+    expect(searchReleases).toHaveBeenCalledOnce()
+    report({ completed: 0, total: 2, active: 2 }, [])
     expect((await screen.findAllByText('0 / 2 complete, 2 requests running')).length).toBeGreaterThan(0)
 
     finish([release('Dune 2021 1080p WEB-DL')])
@@ -64,9 +63,9 @@ describe('ReleaseSearchRunDialog', () => {
   it('keeps its results across unmount and remount, searching only once [spec: search/release-search-kept]', async () => {
     mockDesktop()
     let finish: (items: TorrentFull[]) => void = () => undefined
-    vi.mocked(searchMediaReleasesInSteps).mockImplementation((_input, _onProgress, _options) => {
+    vi.mocked(searchReleases).mockImplementation((_input, _onProgress, _options) => {
       return new Promise((resolve) => {
-        finish = (items) => resolve({ items, stoppedEarly: false })
+        finish = (items) => resolve({ items, asked: null })
       })
     })
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -75,51 +74,84 @@ describe('ReleaseSearchRunDialog', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     finish([release('Dune 2021 1080p WEB-DL')])
     expect((await screen.findAllByText('Dune 2021 1080p WEB-DL')).length).toBeGreaterThan(0)
-    expect(searchMediaReleasesInSteps).toHaveBeenCalledOnce()
+    expect(searchReleases).toHaveBeenCalledOnce()
     first.unmount()
 
     renderRunDialog({ queryClient })
     expect((await screen.findAllByText('Dune 2021 1080p WEB-DL')).length).toBeGreaterThan(0)
-    expect(searchMediaReleasesInSteps).toHaveBeenCalledOnce()
+    expect(searchReleases).toHaveBeenCalledOnce()
   })
 
   it('runs a new search when the user asks for one again [spec: search/release-search-kept]', async () => {
     mockDesktop()
-    vi.mocked(searchMediaReleasesInSteps).mockImplementation(() =>
-      Promise.resolve({ items: [release('Dune 2021 1080p WEB-DL')], stoppedEarly: false }),
+    vi.mocked(searchReleases).mockImplementation(() =>
+      Promise.resolve({ items: [release('Dune 2021 1080p WEB-DL')], asked: null }),
     )
 
     renderRunDialog()
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     const again = await screen.findByRole('button', { name: 'Search again' })
-    expect(searchMediaReleasesInSteps).toHaveBeenCalledOnce()
+    expect(searchReleases).toHaveBeenCalledOnce()
 
     fireEvent.click(again)
-    await waitFor(() => expect(searchMediaReleasesInSteps).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(searchReleases).toHaveBeenCalledTimes(2))
   })
 
   it('searches afresh for a different title [spec: search/release-search-kept]', async () => {
     mockDesktop()
-    vi.mocked(searchMediaReleasesInSteps).mockImplementation(() =>
-      Promise.resolve({ items: [release('Dune 2021 1080p WEB-DL')], stoppedEarly: false }),
+    vi.mocked(searchReleases).mockImplementation(() =>
+      Promise.resolve({ items: [release('Dune 2021 1080p WEB-DL')], asked: null }),
     )
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
     const first = renderRunDialog({ queryClient })
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect((await screen.findAllByText('Dune 2021 1080p WEB-DL')).length).toBeGreaterThan(0)
-    expect(searchMediaReleasesInSteps).toHaveBeenCalledOnce()
+    expect(searchReleases).toHaveBeenCalledOnce()
     first.unmount()
 
     renderRunDialog({ queryClient, context: context({ fingerprint: 'movie:550' }) })
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
-    await waitFor(() => expect(searchMediaReleasesInSteps).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(searchReleases).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows what the server asked and judges the results against its title and creators', async () => {
+    mockDesktop()
+    vi.mocked(searchReleases).mockResolvedValue({
+      items: [release('Animal Farm - 乔治·奥威尔 epub'), release('1984 - 乔治·奥威尔 epub', 'release-2')],
+      asked: {
+        queries: ['1984 乔治·奥威尔'],
+        target: {
+          kind: 'book',
+          bookFormat: 'ebook',
+          subject: { titles: ['1984'], creators: ['乔治·奥威尔'], year: '2010', imdbId: null, tmdbId: null },
+        },
+      },
+    })
+
+    renderRunDialog({
+      context: {
+        ...context({ fingerprint: 'book:1984' }),
+        displayQuery: '1984',
+        search: { mediaKey: 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded59', target: 'ebook' },
+        fulfilmentTarget: { kind: 'book', bookFormat: 'ebook' },
+      },
+    })
+
+    expect((await screen.findAllByText('1984 乔治·奥威尔')).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('1984 - 乔治·奥威尔 epub')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('Animal Farm - 乔治·奥威尔 epub')).not.toBeInTheDocument()
+    expect(searchReleases).toHaveBeenCalledWith(
+      { mediaKey: 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded59', target: 'ebook' },
+      expect.any(Function),
+      expect.objectContaining({ shares: false }),
+    )
   })
 
   it('offers a way to the indexer settings when no indexer is enabled', async () => {
     mockDesktop()
     const onClose = vi.fn()
-    vi.mocked(searchMediaReleasesInSteps).mockRejectedValue(
+    vi.mocked(searchReleases).mockRejectedValue(
       new ApiError('No indexer is configured', 503, {
         type: 'https://app.test/problems/indexer-not-configured',
         title: 'No indexer is configured',
@@ -166,19 +198,17 @@ function renderRunDialog({
 
 function context(overrides: { fingerprint?: string } = {}): ReleaseSearchContext {
   return {
-    mode: 'media',
     media: { id: 438631, kind: 'movie', title: 'Dune', releaseYear: '2021' } as ReleaseSearchContext['media'],
-    displayQuery: 'Dune 2021',
-    search: { query: 'Dune 2021', title: 'Dune', aliases: [], kind: 'movie', year: '2021' },
-    fulfilmentTarget: {
-      kind: 'movie',
-      subject: { titles: ['Dune'], year: '2021', imdbId: null, tmdbId: 438631 },
-    },
+    displayQuery: 'Dune',
+    search: { mediaKey: 'tmdb:movie:438631' },
+    fulfilmentTarget: { kind: 'movie', seasonNumber: null, episodeCount: null },
+    work: { title: 'Dune', creators: [], imageUrl: null },
+    shares: false,
     fingerprint: overrides.fingerprint ?? 'movie:438631',
   }
 }
 
-function release(title: string): TorrentFull {
+function release(title: string, id = 'release-1'): TorrentFull {
   return {
     ...{
       id: 'release-1',
@@ -212,6 +242,7 @@ function release(title: string): TorrentFull {
       tvdbId: null,
     },
     title,
+    id,
   }
 }
 

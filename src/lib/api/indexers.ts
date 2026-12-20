@@ -1,3 +1,4 @@
+import type { ReleaseSearchAsked } from '@shared/fulfilment-rules'
 import type {
   DownloadSearchTarget,
   IndexerDetails,
@@ -12,22 +13,16 @@ import type {
 } from '@shared/types/acquisition'
 import { apiRequest, jsonBody, mergePatch, query } from './client'
 
-export async function searchIndexerOnce(
-  input: {
-    mediaKey?: string
-    query: string
-    searchType?: 'search' | 'audiosearch' | 'booksearch'
-    categories?: number[]
-    target?: DownloadSearchTarget
-    protocol?: 'cloudshare'
-  },
+/** [spec: requests/manual-search-same-plan] */
+export async function searchReleasesOnce(
+  input: { mediaKey: string; target?: DownloadSearchTarget; season?: number; protocol?: 'cloudshare' },
   signal?: AbortSignal,
 ) {
-  const response = await apiRequest<{ items: ReleaseFull[] }>(
+  return apiRequest<{ items: ReleaseFull[]; search?: ReleaseSearchAsked }>(
     `/api/torrents${query({
       mediaKey: input.mediaKey,
-      q: input.query,
       target: input.target,
+      season: input.season,
       protocol: input.protocol,
       view: 'full',
       page: 1,
@@ -36,7 +31,6 @@ export async function searchIndexerOnce(
     'Failed to search indexers.',
     signal ? { signal } : undefined,
   )
-  return { results: response.items }
 }
 
 // [spec: requests/manual-ingest-methods]

@@ -213,6 +213,12 @@ export interface FulfilmentTarget {
   subject?: ReleaseSubject | null
 }
 
+/** [spec: requests/manual-search-same-plan] */
+export interface ReleaseSearchAsked {
+  queries: string[]
+  target: FulfilmentTarget
+}
+
 export interface ReleaseSubject {
   titles: string[]
   year: string | null

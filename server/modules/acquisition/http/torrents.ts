@@ -3,6 +3,7 @@ import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { problem, setPageLinks } from '@server/kernel/http'
 import { isShareRelease, releaseHttpLink } from '@shared/fulfilment-rules'
+import { uniqueStrings } from '@shared/indexer-search'
 import { getMediaKeyLibraryKind, musicRequestTarget, parseTmdbMediaKey } from '@shared/media-key'
 import { analyzeIndexerRelease, getReleaseAvailabilityTier } from '@shared/release-analysis'
 import type { DownloadSearchTarget, IndexerSearchItem, ReleaseFull, Torrent } from '@shared/types/acquisition'
@@ -14,14 +15,17 @@ import {
   type SearchIntent,
   ShareIndexersNotConfiguredError,
 } from '../ports'
+import type { Deps } from '../usecases/deps'
 import { issueTorrentResourceRef, shareReleaseId } from '../usecases/download-resource-ref'
-import { searchIndexers } from '../usecases/indexers'
+import { searchIndexers, searchIndexersInPriority } from '../usecases/indexers'
 import { shareSearchScope } from '../usecases/ingest-capabilities'
+import { releaseSearchPlan } from '../usecases/release-search-plan'
 import type { AcquisitionEnv } from './env'
 
 const torrentQuerySchema = z.object({
   mediaKey: z.string().trim().min(1).max(300).optional(),
-  q: z.string().trim().min(1).max(300),
+  q: z.string().trim().min(1).max(300).optional(),
+  season: z.coerce.number().int().min(0).max(999).optional(),
   target: z.enum(['music', 'ebook', 'audiobook']).optional(),
   view: z.enum(['compact', 'full']).default('compact'),
   protocol: z.literal('cloudshare').optional(),
@@ -47,6 +51,13 @@ export function registerTorrentRoutes(routes: Hono<AcquisitionEnv>) {
     if (!validAssociation(input.mediaKey, input.target)) {
       return problem(c, 422, 'validation-error', 'The media association and requested target must be compatible')
     }
+    // [spec: requests/manual-search-same-plan]
+    if (Boolean(input.mediaKey) === Boolean(input.q)) {
+      return problem(c, 422, 'validation-error', 'Name either a work by mediaKey or free text by q, not both')
+    }
+    if (input.season !== undefined && parseTmdbMediaKey(input.mediaKey ?? '')?.kind !== 'tv') {
+      return problem(c, 422, 'validation-error', 'A season is searched only for a series')
+    }
     // [spec: requests/manual-ingest-methods]
     // [spec: requests/manual-search-shares]
     if (input.protocol && !(input.mediaKey && parseTmdbMediaKey(input.mediaKey))) {
@@ -59,6 +70,7 @@ export function registerTorrentRoutes(routes: Hono<AcquisitionEnv>) {
       const start = (page - 1) * pageSize
       setPageLinks(c, { page, pageSize }, candidates.length, { snapshotId: result.snapshotId })
       return c.json({
+        ...(result.search ? { search: result.search } : {}),
         items: candidates.slice(start, start + pageSize),
         pagination: {
           page,
@@ -109,52 +121,46 @@ export function registerTorrentRoutes(routes: Hono<AcquisitionEnv>) {
 async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torrentQuerySchema>, snapshotId?: string) {
   const userId = c.get('principal').userId
   const now = new Date()
-  const kind = input.mediaKey && (musicRequestTarget(input.mediaKey) ?? getMediaKeyLibraryKind(input.mediaKey))
-  const intent: SearchIntent =
-    kind === 'movie' || kind === 'tv' || kind === 'album' || kind === 'song'
-      ? { kind, title: input.q }
-      : { kind: input.target ?? ('video' as const) }
+  const deps = c.get('deps')
+  const plan = input.mediaKey
+    ? await releaseSearchPlan(deps, {
+        mediaKey: input.mediaKey,
+        target: input.target,
+        seasonNumber: input.season ?? null,
+      })
+    : null
   const querySignature = JSON.stringify({
     q: input.q,
+    mediaKey: input.mediaKey,
+    season: input.season,
     target: input.target,
-    kind: intent.kind,
     ...(input.protocol ? { protocol: input.protocol } : {}),
   })
-  const snapshot = snapshotId ? await c.get('deps').releaseSearchesRepo.get(userId, snapshotId, now.getTime()) : null
+  const snapshot = snapshotId ? await deps.releaseSearchesRepo.get(userId, snapshotId, now.getTime()) : null
   if (snapshotId && !snapshot) throw new ResourceNotFoundError('Torrent query snapshot not found or expired')
   if (snapshot && snapshot.querySignature !== querySignature)
     throw new ResourceConflictError('The snapshot belongs to a different query')
-  const targets = {
-    music: { searchType: 'audiosearch' as const, categories: [3000, 3040] },
-    ebook: { searchType: 'booksearch' as const, categories: [7000, 7020] },
-    audiobook: { searchType: 'audiosearch' as const, categories: [3030] },
-  }
-  const search = input.target ? targets[input.target] : { searchType: 'search' as const, categories: undefined }
   // [spec: requests/share-search-scope]
-  const providers = !snapshot && input.protocol ? await shareSearchScope(c.get('deps')) : []
-  let results =
+  const providers = !snapshot && input.protocol ? await shareSearchScope(deps) : []
+  const protocol = input.protocol ? { protocol: input.protocol } : {}
+  const scope = providers.length ? { providers } : {}
+  const results =
     snapshot?.releases.map((release) => release.item) ??
-    (await searchIndexers(c.get('deps'), {
-      query: input.q,
-      ...search,
-      intent,
-      ...(input.protocol ? { protocol: input.protocol } : {}),
-      ...(providers.length ? { providers } : {}),
-    }))
-  if (!snapshot && input.target && results.length === 0) {
-    results = await searchIndexers(c.get('deps'), {
-      query: input.q,
-      searchType: search.searchType,
-      broadFallback: true,
-      intent,
-    })
-  }
+    (plan
+      ? (
+          await searchIndexersInPriority(
+            deps,
+            plan.inputs.map((search) => ({ ...search, ...protocol, ...scope })),
+            () => null,
+          )
+        ).releases
+      : await searchFreeText(deps, input.q ?? '', input.target))
   const secret = c.env.downloadResourceRefSecret
   const principal = c.get('principal')
   const expiresAt = snapshot?.expiresAt ?? new Date(now.getTime() + torrentSnapshotLifetimeMs).toISOString()
-  const downloadable = results.filter(input.protocol ? isListedShare : isDownloadableRelease)
-  const candidates = await Promise.all(
-    downloadable.map((item) =>
+  const listed = results.filter(input.protocol ? isListedShare : isDownloadableRelease)
+  const serialized = await Promise.all(
+    listed.map((item) =>
       serializeTorrent(secret, principal.userId, input.mediaKey ?? '', item, input.target, input.view, {
         includeResourceRef: false,
         expiresAt,
@@ -162,17 +168,46 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
       }),
     ),
   )
+  const seen = new Set<string>()
+  const kept = serialized.flatMap((candidate, index) => {
+    if (seen.has(candidate.id)) return []
+    seen.add(candidate.id)
+    return [{ candidate, item: listed[index] }]
+  })
+  const candidates = kept.map(({ candidate }) => candidate)
   const id = snapshot?.id ?? generateUuidV7(now.getTime())
   if (!snapshot)
-    await c.get('deps').releaseSearchesRepo.save({
+    await deps.releaseSearchesRepo.save({
       id,
       userId,
       querySignature,
-      releases: candidates.map((candidate, index) => ({ id: candidate.id, item: downloadable[index] })),
+      releases: kept.map(({ candidate, item }) => ({ id: candidate.id, item })),
       expiresAt,
       createdAt: now.toISOString(),
     })
-  return { items: candidates, snapshotId: id, expiresAt }
+  return {
+    items: candidates,
+    snapshotId: id,
+    expiresAt,
+    search: plan ? { queries: uniqueStrings(plan.inputs.map(({ query }) => query)), target: plan.target } : null,
+  }
+}
+
+async function searchFreeText(
+  deps: Deps,
+  query: string,
+  target: DownloadSearchTarget | undefined,
+): Promise<IndexerSearchItem[]> {
+  const intent: SearchIntent = { kind: target ?? 'video' }
+  if (!target) return searchIndexers(deps, { query, searchType: 'search', intent })
+  const search = {
+    music: { searchType: 'audiosearch' as const, categories: [3000, 3040] },
+    ebook: { searchType: 'booksearch' as const, categories: [7000, 7020] },
+    audiobook: { searchType: 'audiosearch' as const, categories: [3030] },
+  }[target]
+  const results = await searchIndexers(deps, { query, ...search, intent })
+  if (results.length > 0) return results
+  return searchIndexers(deps, { query, searchType: search.searchType, broadFallback: true, intent })
 }
 
 function isListedShare(item: IndexerSearchItem): boolean {

@@ -93,8 +93,6 @@ interface ReleaseSearchContentProps {
   error: ReleaseSearchError | null
   progress?: ReleaseSearchProgress | null
   onSearch: () => void
-  canSearchMore?: boolean
-  onSearchMore?: () => void
   onConfigureIndexers?: () => void
   onConfigureRules?: () => void
   rules: FulfilmentRules | null
@@ -117,8 +115,6 @@ export function ReleaseSearchDialog({
   progress,
   onClose,
   onSearch,
-  canSearchMore,
-  onSearchMore,
   onConfigureIndexers,
   onConfigureRules,
   rules,
@@ -138,8 +134,6 @@ export function ReleaseSearchDialog({
   progress?: ReleaseSearchProgress | null
   onClose: () => void
   onSearch: () => void
-  canSearchMore?: boolean
-  onSearchMore?: () => void
   onConfigureIndexers?: () => void
   onConfigureRules?: () => void
   rules: FulfilmentRules | null
@@ -164,8 +158,6 @@ export function ReleaseSearchDialog({
         error={error}
         progress={progress}
         onSearch={onSearch}
-        canSearchMore={canSearchMore}
-        onSearchMore={onSearchMore}
         onConfigureIndexers={onConfigureIndexers}
         onConfigureRules={onConfigureRules}
         rules={rules}
@@ -209,8 +201,6 @@ function ReleaseSearchContent({
   error,
   progress,
   onSearch,
-  canSearchMore,
-  onSearchMore,
   onConfigureIndexers,
   onConfigureRules,
   rules,
@@ -298,11 +288,9 @@ function ReleaseSearchContent({
       error={error}
       shown={rows.length}
       total={tab === 'matches' ? matchCount : items.length}
-      canSearchMore={Boolean(canSearchMore)}
       hasFilters={hasFilters}
       rulesLine={tab === 'matches' && rules ? describeRules(rules, target, t) : undefined}
       onConfigureRules={tab === 'matches' ? onConfigureRules : undefined}
-      onSearchMore={onSearchMore}
       onClearFilters={clearFilters}
     />
   )
@@ -335,7 +323,6 @@ function ReleaseSearchContent({
     error: Boolean(error),
     total: tab === 'matches' ? matchCount : items.length,
     hasFilters,
-    canSearchMore: Boolean(canSearchMore),
   })
 
   return (
@@ -817,16 +804,14 @@ function hasSummaryContent({
   error,
   total,
   hasFilters,
-  canSearchMore,
 }: {
   loading: boolean
   error: boolean
   total: number
   hasFilters: boolean
-  canSearchMore: boolean
 }): boolean {
   if (loading || error) return false
-  return total > 0 || hasFilters || canSearchMore
+  return total > 0 || hasFilters
 }
 
 function ReleaseSearchSummary({
@@ -834,30 +819,25 @@ function ReleaseSearchSummary({
   error,
   shown,
   total,
-  canSearchMore,
   hasFilters,
   rulesLine,
   onConfigureRules,
-  onSearchMore,
   onClearFilters,
 }: {
   loading: boolean
   error: ReleaseSearchError | null
   shown: number
   total: number
-  canSearchMore: boolean
   hasFilters: boolean
   rulesLine?: string[]
   onConfigureRules?: () => void
-  onSearchMore?: () => void
   onClearFilters: () => void
 }) {
   const { t } = useTranslation()
 
   if (loading || error) return null
 
-  const hasActions = hasFilters || Boolean(canSearchMore && onSearchMore)
-  if (total === 0 && !hasActions) return null
+  if (total === 0 && !hasFilters) return null
 
   return (
     <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground md:mt-1.5">
@@ -870,11 +850,6 @@ function ReleaseSearchSummary({
       {hasFilters ? (
         <Button type="button" variant="ghost" size="sm" className="h-5 px-1.5 text-[11.5px]" onClick={onClearFilters}>
           {t('clearFilters')}
-        </Button>
-      ) : null}
-      {canSearchMore && onSearchMore ? (
-        <Button type="button" variant="ghost" size="sm" className="h-5 px-1.5 text-[11.5px]" onClick={onSearchMore}>
-          {t('searchOtherTitles')}
         </Button>
       ) : null}
       {rulesLine?.length ? (
@@ -1251,7 +1226,7 @@ function ReleaseSearchProgressStrip({ progress }: { progress?: ReleaseSearchProg
         <LoaderCircle className="size-3.5 shrink-0 animate-spin text-primary" />
         <span className="truncate font-medium">
           {progress
-            ? t(progress.phase === 'fallback' ? 'fallbackSearchProgress' : 'releaseSearchProgress', {
+            ? t('releaseSearchProgress', {
                 completed: progress.completed,
                 total: progress.total,
                 active: progress.active,

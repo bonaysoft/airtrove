@@ -754,7 +754,7 @@ describe('requests', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Search by hand' }))
     const dialog = await screen.findByRole('dialog', { name: 'Paranoid Android' })
     expect(await within(dialog).findByText('Radiohead - Paranoid Android [FLAC]')).toBeInTheDocument()
-    expect(searched[0]?.get('q')).toBe('Radiohead Paranoid Android')
+    expect(searched[0]?.has('q')).toBe(false)
     expect(searched[0]?.get('target')).toBe('music')
     expect(searched[0]?.get('mediaKey')).toBe(songKey)
   })

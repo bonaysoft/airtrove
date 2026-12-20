@@ -156,7 +156,10 @@ function upstream(searches: string[], providers: Array<string | null> = []) {
         poster_path: null,
       })
     }
-    if (url.origin === 'https://api.themoviedb.org' && /^\/3\/movie\/\d+\/external_ids$/.test(url.pathname)) {
+    if (url.origin === 'https://api.themoviedb.org' && /^\/3\/tv\/\d+$/.test(url.pathname)) {
+      return Response.json({ id: 9004, name: 'Show', original_name: 'Show', first_air_date: '2025-01-01' })
+    }
+    if (url.origin === 'https://api.themoviedb.org' && /^\/3\/(movie|tv)\/\d+\/external_ids$/.test(url.pathname)) {
       return Response.json({ imdb_id: null })
     }
     return new Response(null, { status: 404 })
@@ -221,7 +224,7 @@ async function installIndexer(admin: Session) {
 
 async function searchShares(admin: Session): Promise<{ items: ReleaseFull[]; text: string }> {
   const response = await api(
-    `/api/torrents?mediaKey=${encodeURIComponent(MOVIE_KEY)}&q=${encodeURIComponent('Film 9003 2026')}&view=full&protocol=cloudshare`,
+    `/api/torrents?mediaKey=${encodeURIComponent(MOVIE_KEY)}&view=full&protocol=cloudshare`,
     admin,
   )
   expect(response.status).toBe(200)
@@ -300,12 +303,8 @@ describe('a release picked by hand is brought in only the way chosen', () => {
       passcode: null,
     })
     expect(
-      (
-        await api(
-          `/api/torrents?q=Film&mediaKey=${encodeURIComponent(MOVIE_KEY)}&view=full&protocol=cloudshare`,
-          member,
-        )
-      ).status,
+      (await api(`/api/torrents?mediaKey=${encodeURIComponent(MOVIE_KEY)}&view=full&protocol=cloudshare`, member))
+        .status,
     ).toBe(403)
     expect(searches).toEqual(['cloudshare'])
     // [spec: requests/share-search-scope]
@@ -507,7 +506,7 @@ describe('a share search for a series or with no share indexer', () => {
   })
 
   it('searches shares for a season and says when no indexer serves them', async () => {
-    const series = `/api/torrents?mediaKey=${encodeURIComponent('tmdb:tv:9004')}&q=${encodeURIComponent('Show S01')}&protocol=cloudshare`
+    const series = `/api/torrents?mediaKey=${encodeURIComponent('tmdb:tv:9004')}&season=1&protocol=cloudshare`
     const unconfigured = await api(series, admin)
     expect(unconfigured.status).toBe(503)
     expect(((await unconfigured.json()) as { type: string }).type).toMatch(/\/share-indexers-not-configured$/)

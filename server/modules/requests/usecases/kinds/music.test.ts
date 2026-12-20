@@ -441,6 +441,82 @@ describe('a song from a compilation [spec: music/get/songs/compilation-placehold
   })
 })
 
+describe('a song credited to a placeholder artist [spec: music/get/songs/placeholder-artist]', () => {
+  const TITLE = '龍葵 — 千年等待'
+  const wanted = (artists: string[]) => ({
+    songKey: 'airmeta:song:01a27d59-546a-7c3d-96a7-fd9f43c16cc0',
+    albumKey: ALBUM_KEY,
+    title: TITLE,
+    artists,
+    lengthMs: null,
+    disambiguation: null,
+  })
+  const songRelease = (title: string): IndexerSearchItem => ({
+    id: 'r1',
+    downloadTarget: null,
+    title,
+    fileName: null,
+    indexer: 'Music',
+    size: 30_000_000,
+    seeders: 10,
+    leechers: 0,
+    files: 1,
+    protocol: 'http',
+    publishDate: null,
+    downloadUrl: 'https://index.test/dl/song',
+    magnetUrl: null,
+    infoUrl: null,
+    infoHash: null,
+    categories: [],
+    categoryIds: [],
+    indexerFlags: [],
+    imdbId: null,
+    tmdbId: null,
+    tvdbId: null,
+  })
+
+  it.each([
+    ['[unknown]'],
+    ['[anonymous]'],
+    ['[no artist]'],
+    ['[traditional]'],
+    ['[dialogue]'],
+    ['[data]'],
+    ['[Unknown]'],
+  ])('searches by the title alone when the only artist is %s', (placeholder) => {
+    const plan = songSearchPlan(wanted([placeholder]))
+    expect(plan?.inputs.map((input) => input.query)).toEqual([TITLE, TITLE])
+    expect(plan?.inputs[0]?.intent).toEqual({ kind: 'song', title: TITLE })
+    expect(plan?.target.subject?.creators).toEqual([])
+    const verdict = judgeRelease(DEFAULT_FULFILMENT_RULES, plan!.target, songRelease(`胡歌 - ${TITLE} [FLAC]`))
+    expect(verdict.reason).not.toBe('wrong-title')
+    expect(verdict.accepted).toBe(true)
+  })
+
+  it('keeps an artist whose real name only looks like a word a placeholder uses', () => {
+    const plan = songSearchPlan(wanted(['Unknown']))
+    expect(plan?.inputs[0]?.query).toBe(`Unknown ${TITLE}`)
+  })
+
+  it('searches for a compilation album by its title alone, without asking a release to name Various Artists', async () => {
+    const { deps } = fakeDeps(async () =>
+      album({
+        title: '仙劍奇俠傳三 電視原聲帶',
+        artist: 'Various Artists',
+        artists: [{ id: null, name: 'Various Artists', joinPhrase: '' }],
+      }),
+    )
+    const request = { mediaKey: ALBUM_KEY } as Parameters<typeof music.acquisition.searchPlan>[1]
+    const plan = await music.acquisition.searchPlan(deps, request, {} as never)
+    expect(plan.inputs[0]).toMatchObject({
+      query: '仙劍奇俠傳三 電視原聲帶',
+      intent: { kind: 'album', title: '仙劍奇俠傳三 電視原聲帶' },
+    })
+    expect(plan.inputs[0]?.intent).not.toHaveProperty('artist', 'Various Artists')
+    expect(plan.target.subject?.creators).toEqual([])
+  })
+})
+
 describe('the item a member marks an album or a song on', () => {
   function catalogDeps() {
     const { deps, known, detailsSpy } = fakeDeps()

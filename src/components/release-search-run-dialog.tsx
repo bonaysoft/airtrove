@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { ReleaseSearchDialog, type ReleaseSearchMedia } from '@/components/release-search-dialog'
 import { useFulfilmentRules } from '@/hooks/use-fulfilment-rules'
 import { useReleaseSearch } from '@/hooks/use-release-search'
-import { downloadWorkLabel, type ReleaseSearchContext } from '@/lib/release-search-context'
+import type { ReleaseSearchContext } from '@/lib/release-search-context'
 
 export interface ReleaseSearchPreview {
   media: ReleaseSearchMedia
@@ -26,22 +26,22 @@ export function ReleaseSearchRunDialog({
   const rules = useFulfilmentRules()
   const shown = context ?? preview
   // [spec: requests/manual-ingest-methods] [spec: requests/manual-search-shares]
-  const withShares = context ? searchesShares(context) : false
-  const search = useReleaseSearch(context, { shares: withShares })
+  const withShares = context?.shares ?? false
+  const search = useReleaseSearch(context)
   if (!shown) return null
+  // [spec: requests/manual-search-same-plan]
+  const asked = search.loading ? null : search.asked
   return (
     <ReleaseSearchDialog
       media={shown.media}
-      query={shown.displayQuery}
+      query={asked?.queries[0] ?? shown.displayQuery}
       items={search.items}
       loading={search.loading}
       error={search.error}
       withShares={withShares}
       shareSearch={search.shares}
       progress={search.progress}
-      canSearchMore={search.canSearchMore}
       onSearch={search.search}
-      onSearchMore={search.searchMore}
       onConfigureIndexers={() => {
         onClose()
         navigate('/admin/indexers')
@@ -53,15 +53,10 @@ export function ReleaseSearchRunDialog({
       rules={rules.data ?? null}
       rulesLoading={rules.isPending}
       rulesFailed={rules.isError}
-      target={shown.fulfilmentTarget}
+      target={asked?.target ?? shown.fulfilmentTarget}
       requestId={requestId}
-      work={context ? downloadWorkLabel(context) : undefined}
+      work={context?.work}
       onClose={onClose}
     />
   )
-}
-
-function searchesShares(context: ReleaseSearchContext): boolean {
-  if (context.mode !== 'media' || !context.search.tmdbId) return false
-  return context.search.kind === 'movie' || (context.search.kind === 'tv' && context.search.seasonNumber != null)
 }

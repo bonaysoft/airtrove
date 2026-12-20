@@ -3,7 +3,7 @@ import type { DownloadWorkLabel, TorrentFull } from '@shared/types/acquisition'
 import type { StorageChoice } from '@shared/types/storage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReleaseSearchDialog, type ReleaseSearchMedia } from '@/components/release-search-dialog'
-import { downloadWorkLabel, getSongReleaseSearchContext } from '@/lib/release-search-context'
+import { getSongReleaseSearchContext } from '@/lib/release-search-context'
 import '@/i18n'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
@@ -120,7 +120,7 @@ describe('a release found by a search', () => {
       coverUrl: 'https://images.example/album-cover.jpg',
     })
 
-    renderDialog([release], downloadWorkLabel(song))
+    renderDialog([release], song.work)
     expect(await screen.findByText(RELEASE_TITLE)).toBeInTheDocument()
     await chooseFromDownloadMenu('Archive')
 

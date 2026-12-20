@@ -44,7 +44,7 @@ describe('torrent serialization', () => {
     expect(await response.json()).toMatchObject({ status: 422, type: 'https://app.test/problems/validation-error' })
   })
 
-  it('accepts the AirMeta key of a song with the music target', async () => {
+  it('searches free text for music, and refuses free text beside the key of a song', async () => {
     const searched: unknown[] = []
     const deps = {
       indexersRepo: { listEnabled: async () => [{ id: 'index', kind: 'torznab', config: {} }] },
@@ -69,17 +69,16 @@ describe('torrent serialization', () => {
     const env = { PUBLIC_APP_ORIGIN: 'https://app.test', downloadResourceRefSecret: secret } as Env
     const songKey = encodeURIComponent('airmeta:song:0190a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6b')
 
-    const response = await app.request(
-      `/torrents?mediaKey=${songKey}&q=Artist+Song&target=music&view=full`,
-      undefined,
-      env,
-    )
+    const response = await app.request('/torrents?q=Artist+Song&target=music&view=full', undefined, env)
 
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ items: [{ title: 'Artist - Song [FLAC]' }] })
     expect(searched).toEqual([expect.objectContaining({ query: 'Artist Song', searchType: 'audiosearch' })])
-    const untargeted = await app.request(`/torrents?mediaKey=${songKey}&q=Artist+Song`, undefined, env)
+    const named = await app.request(`/torrents?mediaKey=${songKey}&q=Artist+Song&target=music`, undefined, env)
+    expect(named.status).toBe(422)
+    const untargeted = await app.request(`/torrents?mediaKey=${songKey}`, undefined, env)
     expect(untargeted.status).toBe(422)
+    expect(searched).toHaveLength(1)
   })
 
   it('omits the indexer and resource reference from the default compact view', async () => {

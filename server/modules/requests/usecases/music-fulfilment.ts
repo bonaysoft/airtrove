@@ -1,5 +1,5 @@
 import { MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
-import { type DownloadRecord, IndexerSearchError, songSearchPlan } from '@server/modules/acquisition'
+import { type DownloadRecord, IndexerSearchError, songSearchPlan, wantedRecording } from '@server/modules/acquisition'
 import { identifySourceSong } from '@server/modules/library'
 import { askOnce, creditNames, readMusicAlbum, readMusicRecording } from '@server/modules/metadata'
 import { airMetaIdOf, airMetaKey } from '@shared/media-key'
@@ -66,14 +66,7 @@ async function wantedSong(deps: Deps, songKey: string, sourceTrackId?: string): 
   const recording = await askOnce(() => readMusicRecording(deps, songKey))
   if (!recording) return 'busy'
   if (!recording.album) return null
-  return {
-    songKey,
-    albumKey: recording.album.mediaKey,
-    title: recording.title,
-    artists: creditNames(recording.artists),
-    lengthMs: recording.durationMs,
-    disambiguation: recording.disambiguation ?? null,
-  }
+  return wantedRecording(songKey, recording)
 }
 
 export function isSongDownload(download: DownloadRecord): boolean {

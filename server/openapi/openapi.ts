@@ -1385,8 +1385,19 @@ function pagedSchema(item: string, extra: Record<string, unknown> = {}, required
 function torrentQueryParameters(): object[] {
   return [
     ...parameters,
-    queryParameter('q', { type: 'string', minLength: 1, maxLength: 300 }, true),
-    queryParameter('mediaKey', { type: 'string', minLength: 1, maxLength: 300 }),
+    {
+      ...queryParameter('q', { type: 'string', minLength: 1, maxLength: 300 }),
+      description: 'Free text to search for. Only for a search that names no work by mediaKey, and then required.',
+    },
+    {
+      ...queryParameter('mediaKey', { type: 'string', minLength: 1, maxLength: 300 }),
+      description:
+        "The work to search for. The server asks the indexers what the work's automatic search asks, and returns that plan in search.",
+    },
+    {
+      ...queryParameter('season', { type: 'integer', minimum: 0, maximum: 999 }),
+      description: 'The season to search for, for a series named by mediaKey. The first season when left out.',
+    },
     queryParameter('target', { type: 'string', enum: ['music', 'ebook', 'audiobook'] }),
     queryParameter('view', { type: 'string', enum: ['compact', 'full'], default: 'compact' }),
     {
@@ -2981,6 +2992,17 @@ function schemas() {
       additionalProperties: false,
       required: ['items', 'pagination'],
       properties: {
+        search: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['queries', 'target'],
+          description:
+            'What a search for a work asked the indexers, and the subject its results are judged against. Absent for a free-text search.',
+          properties: {
+            queries: { type: 'array', items: { type: 'string' } },
+            target: { type: 'object', additionalProperties: true },
+          },
+        },
         items: {
           type: 'array',
           items: torrentItemSchema(),

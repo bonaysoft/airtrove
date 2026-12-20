@@ -10,7 +10,7 @@ import { farFromLength } from '@shared/fulfilment-rules'
 import { namesWantedPerformance } from '@shared/indexer-search'
 import type { LeftOutReason } from '@shared/types/acquisition'
 import type { ResolvedStorageDirectories } from '@shared/types/storage'
-import { isCompilationArtist } from '../../domain/compilation-artists'
+import { isPlaceholderArtist } from '../../domain/placeholder-artists'
 import {
   type ArchiveCandidate,
   type ArchiveWork,
@@ -134,7 +134,7 @@ function trackByTags(tags: AlbumTags, album: Album): AlbumTrack | LeftOutReason 
 
 function tagsNameAlbum(tags: AlbumTags, album: Album): boolean {
   if (!hasAlbumTitle(album, tags.album)) return false
-  if (album.creators.every(isCompilationArtist)) return true
+  if (album.creators.every(isPlaceholderArtist)) return true
   const artists = [tags.albumArtist, tags.artist].filter((name): name is string => Boolean(name))
   return artists.some((name) => hasAlbumCreator(album, name))
 }

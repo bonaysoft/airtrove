@@ -13881,12 +13881,13 @@
           {
             "name": "q",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "minLength": 1,
               "maxLength": 300
-            }
+            },
+            "description": "Free text to search for. Only for a search that names no work by mediaKey, and then required."
           },
           {
             "name": "mediaKey",
@@ -13896,7 +13897,19 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 300
-            }
+            },
+            "description": "The work to search for. The server asks the indexers what the work's automatic search asks, and returns that plan in search."
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 999
+            },
+            "description": "The season to search for, for a series named by mediaKey. The first season when left out."
           },
           {
             "name": "target",
@@ -36927,6 +36940,27 @@
           "pagination"
         ],
         "properties": {
+          "search": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "queries",
+              "target"
+            ],
+            "description": "What a search for a work asked the indexers, and the subject its results are judged against. Absent for a free-text search.",
+            "properties": {
+              "queries": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "target": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          },
           "items": {
             "type": "array",
             "items": {

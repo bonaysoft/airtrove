@@ -209,45 +209,31 @@ function renderRunDialog(context: ReleaseSearchContext) {
 
 function filmContext(): ReleaseSearchContext {
   return {
-    mode: 'media',
     media: { id: FILM_ID, kind: 'movie', title: 'Dune', releaseYear: '2021' } as ReleaseSearchContext['media'],
-    displayQuery: 'Dune 2021',
-    search: { query: 'Dune 2021', title: 'Dune', aliases: [], kind: 'movie', year: '2021', tmdbId: FILM_ID },
-    fulfilmentTarget: {
-      kind: 'movie',
-      subject: { titles: ['Dune'], year: '2021', imdbId: null, tmdbId: FILM_ID },
-    },
+    displayQuery: 'Dune',
+    search: { mediaKey: `tmdb:movie:${FILM_ID}` },
+    fulfilmentTarget: { kind: 'movie', seasonNumber: null, episodeCount: null },
+    work: { title: 'Dune', creators: [], imageUrl: null },
+    shares: true,
     fingerprint: `movie:${FILM_ID}`,
   }
 }
 
 function seasonContext(): ReleaseSearchContext {
   return {
-    mode: 'media',
     media: {
       id: SERIES_ID,
       kind: 'tv',
       title: 'Game of Thrones',
       releaseYear: '2011',
     } as ReleaseSearchContext['media'],
-    displayQuery: 'Game of Thrones S01',
-    search: {
-      query: 'Game of Thrones S01',
-      title: 'Game of Thrones',
-      aliases: [],
-      kind: 'tv',
-      year: '2011',
-      tmdbId: SERIES_ID,
-      seasonNumber: 1,
-    },
-    fulfilmentTarget: {
-      kind: 'tv',
-      seasonNumber: 1,
-      episodeCount: 10,
-      subject: { titles: ['Game of Thrones'], year: '2011', imdbId: null, tmdbId: SERIES_ID },
-    },
+    displayQuery: 'Game of Thrones',
+    search: { mediaKey: `tmdb:tv:${SERIES_ID}`, season: 1 },
+    fulfilmentTarget: { kind: 'tv', seasonNumber: 1, episodeCount: 10 },
+    work: { title: 'Game of Thrones', creators: [], imageUrl: null },
+    shares: true,
     fingerprint: `tv:${SERIES_ID}:1`,
-  } as ReleaseSearchContext
+  }
 }
 
 function quarkDrive(): IngestDestinationSummary {

@@ -5,8 +5,8 @@ import type { ReleaseSubject } from '@shared/fulfilment-rules'
 import { airMetaIdOf } from '@shared/media-key'
 import { musicBrainzId } from '@shared/music-external-ids'
 import { otherNameQueries, writtenVariants } from '@shared/release-names'
-import type { MusicAlbumDetails } from '@shared/types/metadata'
-import { performingArtists } from '../../domain/compilation-artists'
+import type { MusicAlbumDetails, MusicRecordingDetails } from '@shared/types/metadata'
+import { isPlaceholderArtist, performingArtists } from '../../domain/placeholder-artists'
 import type { WantedSong } from '../../ports'
 import { albumWork } from './album-archive'
 import type { AcquisitionKind, SearchPlan } from './kind'
@@ -73,7 +73,9 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
 
     async searchPlan(deps, work) {
       const album = await readMusicAlbum(deps, work.mediaKey)
-      const query = [album.artist, album.title].filter(Boolean).join(' ')
+      // [spec: music/get/songs/placeholder-artist]
+      const [artist = null] = performingArtists([album.artist])
+      const query = [artist, album.title].filter(Boolean).join(' ')
       const subject: ReleaseSubject = {
         ...albumNames(album),
         year: album.releaseYear,
@@ -82,12 +84,14 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
       }
       const others = otherNameQueries({
         title: album.title,
-        creator: album.artist ?? null,
+        creator: artist,
         titleNames: [
           ...(album.names ?? []),
           ...(album.aliases ?? []).map(({ name, ...alias }) => ({ value: name, ...alias })),
         ],
-        creatorNames: album.artists.flatMap(({ names }) => names ?? []),
+        creatorNames: album.artists
+          .filter(({ name }) => !isPlaceholderArtist(name))
+          .flatMap(({ names }) => names ?? []),
         order: 'creator-title',
       })
       return {
@@ -98,7 +102,7 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
             query: text,
             intent: {
               kind: 'album' as const,
-              artist: text === query ? (album.artist ?? undefined) : undefined,
+              artist: text === query ? (artist ?? undefined) : undefined,
               title: text === query ? album.title : text,
             },
             searchType: 'audiosearch' as const,
@@ -112,9 +116,20 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
   }
 }
 
+export function wantedRecording(songKey: string, recording: MusicRecordingDetails): WantedSong {
+  return {
+    songKey,
+    albumKey: recording.album?.mediaKey ?? null,
+    title: recording.title,
+    artists: creditNames(recording.artists),
+    lengthMs: recording.durationMs,
+    disambiguation: recording.disambiguation ?? null,
+  }
+}
+
 export function songSearchPlan(song: WantedSong): SearchPlan | null {
   if (!song.albumKey) return null
-  // [spec: music/get/songs/compilation-placeholder-artist]
+  // [spec: music/get/songs/compilation-placeholder-artist] [spec: music/get/songs/placeholder-artist]
   const artists = performingArtists(song.artists)
   const query = [artists[0], song.title].filter(Boolean).join(' ')
   return {
@@ -152,6 +167,6 @@ function albumNames(album: MusicAlbumDetails): { titles: string[]; creators: str
       ...(album.names ?? []).map(({ value }) => value),
       ...(album.aliases ?? []).map(({ name }) => name),
     ]),
-    creators: writtenVariants([album.artist, ...creditNames(album.artists)]),
+    creators: writtenVariants(performingArtists([album.artist, ...creditNames(album.artists)])),
   }
 }

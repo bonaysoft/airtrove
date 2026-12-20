@@ -362,6 +362,13 @@ Feature: Requests
     Then each attempt shows how it was tried, the release, the drive, how it ended and why it failed
     And a member cannot read the attempts, and their view of the request carries no share link, extraction code, indexer or reason
 
+  @requests/manual-search-same-plan @api
+  Scenario: A manual release search asks what the automatic search asks
+    Given a film, series, song, album or book with a search plan
+    When an administrator searches its releases by hand
+    Then the indexers are asked the same queries the automatic search would ask for it
+    And its results are judged against the same title and creators
+
   @requests/manual-search-shares @web
   Scenario: A search by hand asks for shares for a film or a season, from its page or its request
     Given an administrator on an instance whose indexer offers shares

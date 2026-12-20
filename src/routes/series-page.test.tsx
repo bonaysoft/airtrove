@@ -602,7 +602,8 @@ describe('series page', () => {
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 } }),
       ),
       http.get('/api/torrents', ({ request }) => {
-        queries.push(new URL(request.url).searchParams.get('q') ?? '')
+        const params = new URL(request.url).searchParams
+        queries.push(`${params.get('mediaKey')} season ${params.get('season')} q ${params.get('q')}`)
         return HttpResponse.json({
           items: [release('s01', 'Severance.S01.1080p'), release('s02', 'Severance.S02.1080p')],
           pagination: { page: 1, pageSize: 50, totalItems: 2, totalPages: 1 },
@@ -616,7 +617,7 @@ describe('series page', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Search releases' }))
 
     expect(await screen.findByText('Severance.S02.1080p')).toBeInTheDocument()
-    expect(queries.some((query) => query.includes('S02'))).toBe(true)
+    expect(queries).toContain(`tmdb:tv:${SEVERANCE} season 2 q null`)
     expect(screen.queryByText('Severance.S01.1080p')).toBeNull()
   })
 })

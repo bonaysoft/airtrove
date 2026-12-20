@@ -103,7 +103,7 @@ export {
 } from './usecases/ingest-capabilities'
 export { createBookAcquisitionKind } from './usecases/kinds/book'
 export type { AcquisitionKind, AcquisitionKindDeps, SearchPlan, TitleCardRead } from './usecases/kinds/kind'
-export { createMusicAcquisitionKind, songSearchPlan } from './usecases/kinds/music'
+export { createMusicAcquisitionKind, songSearchPlan, wantedRecording } from './usecases/kinds/music'
 export { createVideoAcquisitionKind, type VideoAcquisitionKind } from './usecases/kinds/video'
 export { resetLiveEventThrottle } from './usecases/live-events'
 export { getNodeTask, listNodeTasks } from './usecases/node-tasks'

@@ -1,24 +1,31 @@
 import type { TorrentFull } from '@shared/types/acquisition'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { searchIndexerOnce } from '@/lib/api'
-import {
-  automaticReleaseResultLimit,
-  searchMediaReleasesInSteps,
-  searchResourceReleasesInSteps,
-} from './release-search'
+import { ApiError, searchReleasesOnce } from '@/lib/api'
+import { searchReleases } from './release-search'
 
-vi.mock('@/lib/api', () => ({
-  searchIndexerOnce: vi.fn(),
+vi.mock('@/lib/api', async (original) => ({
+  ApiError: (await original<typeof import('@/lib/api')>()).ApiError,
+  searchReleasesOnce: vi.fn(),
 }))
 
 afterEach(() => {
   vi.clearAllMocks()
 })
 
+const BOOK = { mediaKey: 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded59', target: 'ebook' as const }
+const asked = {
+  queries: ['1984 乔治·奥威尔'],
+  target: {
+    kind: 'book' as const,
+    bookFormat: 'ebook' as const,
+    subject: { titles: ['1984'], creators: ['乔治·奥威尔'], year: '2010', imdbId: null, tmdbId: null },
+  },
+}
+
 describe('release search orchestration', () => {
-  it('stops when its signal aborts: the running request is aborted, no further step starts, and it rejects [spec: search/release-search-dialog]', async () => {
+  it('stops when its signal aborts: the running request is aborted and it rejects [spec: search/release-search-dialog]', async () => {
     const signals: (AbortSignal | undefined)[] = []
-    vi.mocked(searchIndexerOnce).mockImplementation(
+    vi.mocked(searchReleasesOnce).mockImplementation(
       (_input, signal) =>
         new Promise((_resolve, reject) => {
           signals.push(signal)
@@ -26,135 +33,69 @@ describe('release search orchestration', () => {
         }),
     )
     const controller = new AbortController()
-    const searching = searchMediaReleasesInSteps(mediaInput(), () => undefined, { signal: controller.signal })
+    const searching = searchReleases(BOOK, () => undefined, { signal: controller.signal })
     await vi.waitFor(() => expect(signals.length).toBeGreaterThan(0))
-    const started = signals.length
     controller.abort()
 
     await expect(searching).rejects.toBeDefined()
     expect(signals.every((signal) => signal?.aborted)).toBe(true)
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(vi.mocked(searchIndexerOnce)).toHaveBeenCalledTimes(started)
+    expect(vi.mocked(searchReleasesOnce)).toHaveBeenCalledTimes(1)
   })
 
-  it('searches the original and English titles first and stops when they find enough valid releases', async () => {
-    vi.mocked(searchIndexerOnce).mockImplementation(async ({ query }) => ({
-      results:
-        query === 'Original Title 2026'
-          ? releases('Original Title', automaticReleaseResultLimit)
-          : releases('English Title', automaticReleaseResultLimit, 100),
-    }))
-
-    const outcome = await searchMediaReleasesInSteps(mediaInput(), () => undefined)
-
-    expect(vi.mocked(searchIndexerOnce).mock.calls.map(([input]) => input.query)).toEqual([
-      'Original Title 2026',
-      'English Title 2026',
-    ])
-    expect(outcome.items).toHaveLength(automaticReleaseResultLimit * 2)
-    expect(outcome.stoppedEarly).toBe(true)
-  })
-
-  it('uses one preferred query when the original and English titles are the same', async () => {
-    vi.mocked(searchIndexerOnce).mockResolvedValue({
-      results: releases('Original Title', automaticReleaseResultLimit),
+  it('names only the work, and keeps what the server asked for it', async () => {
+    vi.mocked(searchReleasesOnce).mockResolvedValue({
+      items: [release('r1', '1984 - 乔治·奥威尔 epub')],
+      search: asked,
     })
 
-    const outcome = await searchMediaReleasesInSteps(
-      {
-        ...mediaInput(),
-        englishTitle: 'Original Title',
-        localizedTitle: 'Original Title',
-      },
-      () => undefined,
+    const outcome = await searchReleases(BOOK, () => undefined)
+
+    expect(vi.mocked(searchReleasesOnce).mock.calls.map(([input]) => input)).toEqual([BOOK])
+    expect(outcome.asked).toEqual(asked)
+    expect(outcome.items.map((item) => item.id)).toEqual(['r1'])
+  })
+
+  it('asks for shares beside torrents and keeps each release once', async () => {
+    const film = { mediaKey: 'tmdb:movie:438631' }
+    vi.mocked(searchReleasesOnce).mockImplementation(async (input) =>
+      input.protocol
+        ? { items: [release('same', 'Dune 2021 1080p'), release('share', 'Dune 2021 share')] }
+        : { items: [release('same', 'Dune 2021 1080p')], search: asked },
     )
 
-    expect(searchIndexerOnce).toHaveBeenCalledOnce()
-    expect(searchIndexerOnce).toHaveBeenCalledWith({ query: 'Original Title 2026' }, undefined)
-    expect(outcome.items).toHaveLength(automaticReleaseResultLimit)
-    expect(outcome.stoppedEarly).toBe(true)
+    const outcome = await searchReleases(film, () => undefined, { shares: true })
+
+    expect(vi.mocked(searchReleasesOnce).mock.calls.map(([input]) => input)).toEqual([
+      film,
+      { ...film, protocol: 'cloudshare' },
+    ])
+    expect(outcome.items.map((item) => item.id).sort()).toEqual(['same', 'share'])
+    expect(outcome.shares).toBe('searched')
   })
 
-  it('searches supplemental titles two at a time and stops before remaining aliases', async () => {
-    let active = 0
-    let maxActive = 0
-    vi.mocked(searchIndexerOnce).mockImplementation(async ({ query }) => {
-      active += 1
-      maxActive = Math.max(maxActive, active)
-      await Promise.resolve()
-      active -= 1
-      if (query === 'Original Title 2026') return { results: releases('Original Title', 1) }
-      if (query === 'English Title 2026') return { results: releases('English Title', 15, 100) }
-      if (query === '本地标题 2026') return { results: releases('本地标题', 15, 200) }
-      return { results: [] }
+  it('says when no indexer serves shares', async () => {
+    vi.mocked(searchReleasesOnce).mockImplementation(async (input) => {
+      if (input.protocol)
+        throw new ApiError('No indexer serves shares', 503, {
+          type: 'https://app.test/problems/share-indexers-not-configured',
+        })
+      return { items: [], search: asked }
     })
 
-    const outcome = await searchMediaReleasesInSteps(mediaInput(), () => undefined)
+    const outcome = await searchReleases({ mediaKey: 'tmdb:movie:438631' }, () => undefined, { shares: true })
 
-    expect(searchIndexerOnce).toHaveBeenCalledTimes(4)
-    expect(vi.mocked(searchIndexerOnce).mock.calls.map(([input]) => input.query)).toEqual([
-      'Original Title 2026',
-      'English Title 2026',
-      '本地标题 2026',
-      'Alias One 2026',
-    ])
-    expect(maxActive).toBe(2)
-    expect(outcome.items).toHaveLength(31)
-    expect(outcome.stoppedEarly).toBe(true)
-  })
-
-  it('searches every title only when exhaustive search is requested', async () => {
-    vi.mocked(searchIndexerOnce).mockResolvedValue({ results: [] })
-
-    const outcome = await searchMediaReleasesInSteps(mediaInput(), () => undefined, { exhaustive: true })
-
-    expect(vi.mocked(searchIndexerOnce).mock.calls.map(([input]) => input.query)).toEqual([
-      'Original Title 2026',
-      'English Title 2026',
-      '本地标题 2026',
-      'Alias One 2026',
-      'Alias Two 2026',
-    ])
-    expect(outcome.stoppedEarly).toBe(false)
-  })
-
-  it('reports only newly accepted and deduplicated results for each search step', async () => {
-    const duplicate = release('duplicate', 'Original Title 2026 1080p')
-    const sameCandidate = release('duplicate', '本地标题 2026 1080p')
-    vi.mocked(searchIndexerOnce)
-      .mockResolvedValueOnce({ results: [duplicate] })
-      .mockResolvedValueOnce({ results: [sameCandidate] })
-      .mockResolvedValue({ results: [] })
-    const counts: number[] = []
-
-    await searchMediaReleasesInSteps(mediaInput(), (progress) => {
-      const completed = progress.steps.find((step) => step.status === 'completed')
-      if (completed?.resultCount != null) counts.push(completed.resultCount)
-    })
-
-    expect(counts).toContain(1)
-    expect(counts).toContain(0)
+    expect(outcome.shares).toBe('unconfigured')
   })
 })
 
-function mediaInput() {
-  return {
-    query: 'Original Title 2026',
-    title: 'Original Title',
-    originalTitle: 'Original Title',
-    localizedTitle: '本地标题',
-    englishTitle: 'English Title',
-    aliases: ['Alias One', 'Alias Two'],
-    year: '2026',
-    kind: 'movie' as const,
-  }
-}
-
-function releases(title: string, count: number, offset = 0) {
-  return Array.from({ length: count }, (_, index) =>
-    release(`release-${offset + index}`, `${title} 2026 1080p WEB-DL ${offset + index}`),
-  )
-}
+it('asks the server once and does not repeat an empty search [spec: indexing/manual-once]', async () => {
+  vi.mocked(searchReleasesOnce).mockResolvedValue({ items: [], search: asked })
+  expect(await searchReleases({ mediaKey: 'airmeta:song:x', target: 'music' }, () => undefined)).toEqual({
+    items: [],
+    asked,
+  })
+  expect(searchReleasesOnce).toHaveBeenCalledTimes(1)
+})
 
 function release(id: string, title: string): TorrentFull {
   return {
@@ -193,12 +134,3 @@ const testQuality: TorrentFull['quality'] = {
   tier: 'good',
   warnings: [],
 }
-
-it('does not repeat the same empty song query after server fallback [spec: indexing/manual-once]', async () => {
-  vi.mocked(searchIndexerOnce).mockResolvedValue({ results: [] })
-  expect(await searchResourceReleasesInSteps({ target: 'music', query: 'Airbag' }, () => undefined)).toEqual({
-    items: [],
-    stoppedEarly: false,
-  })
-  expect(searchIndexerOnce).toHaveBeenCalledTimes(1)
-})

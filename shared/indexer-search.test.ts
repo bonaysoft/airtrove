@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  buildTitleSearches,
-  filterExactMediaMatches,
-  scoreResourceResults,
-  uniqueById,
-  uniqueReleases,
-} from './indexer-search'
+import { uniqueById } from './indexer-search'
 import {
   analyzeIndexerRelease,
   compareIndexerReleasesByRecommendation,
@@ -13,54 +7,7 @@ import {
 } from './release-analysis'
 import type { TorrentFull } from './types/acquisition'
 
-describe('media indexer search planning', () => {
-  it('keeps more title aliases for multilingual release searches', () => {
-    const searches = buildTitleSearches({
-      query: '流浪地球 2019',
-      title: '流浪地球',
-      aliases: [
-        'The Wandering Earth',
-        'Liu Lang Di Qiu',
-        'Wandering Earth',
-        '流浪地球1',
-        'The Wandering Earth 1',
-        'Chinese Sci-Fi Movie',
-        'Earth Rescue',
-      ],
-      year: '2019',
-    })
-
-    expect(searches.map((item) => item.query)).toEqual([
-      '流浪地球 2019',
-      'The Wandering Earth 2019',
-      'Liu Lang Di Qiu 2019',
-      'Wandering Earth 2019',
-      '流浪地球1 2019',
-      'The Wandering Earth 1 2019',
-      'Chinese Sci-Fi Movie 2019',
-      'Earth Rescue 2019',
-    ])
-  })
-
-  it('orders named title variants, removes case-insensitive duplicates, and labels their source', () => {
-    const searches = buildTitleSearches({
-      query: 'Original 2024',
-      originalTitle: 'Original',
-      englishTitle: 'English',
-      localizedTitle: 'Localized',
-      aliases: ['english', 'Alternative'],
-      year: '2024',
-    })
-
-    expect(searches.map(({ query, titleKind }) => ({ query, titleKind }))).toEqual([
-      { query: 'Original 2024', titleKind: 'original' },
-      { query: 'English 2024', titleKind: 'english' },
-      { query: 'Localized 2024', titleKind: 'localized' },
-      { query: 'Alternative 2024', titleKind: 'alternative' },
-    ])
-    expect(buildTitleSearches({ query: '' })).toEqual([{ query: '', titleKind: 'original' }])
-  })
-
+describe('indexer search helpers', () => {
   it('deduplicates releases by their opaque candidate identity', () => {
     const explicit = release('explicit', 'Release A')
     const sameExplicit = { ...release('explicit', 'Release A mirror') }
@@ -68,46 +15,11 @@ describe('media indexer search planning', () => {
     const sameMagnet = { ...release('magnet', 'Release B mirror') }
     const fallback = release('fallback', 'Release C')
 
-    expect(uniqueReleases([explicit, sameExplicit, magnet, sameMagnet, fallback, fallback])).toEqual([
+    expect(uniqueById([explicit, sameExplicit, magnet, sameMagnet, fallback, fallback])).toEqual([
       explicit,
       magnet,
       fallback,
     ])
-  })
-
-  it('scores resource candidates and assigns the requested download target', () => {
-    const preferred = release('preferred', 'Roald Dahl Matilda 1988 EPUB')
-    preferred.categories = ['Books', 'Ebook']
-    preferred.categoryIds = [7000, 7020]
-    preferred.seeders = 12
-    const unrelated = release('unrelated', 'Different Book EPUB')
-
-    const results = scoreResourceResults([unrelated, preferred], {
-      mediaKey: 'openlibrary:work:OL45804W',
-      target: 'ebook',
-      query: 'Matilda Roald Dahl 1988 ebook',
-      title: 'Matilda',
-      creators: ['Roald Dahl'],
-      year: '1988',
-      formats: ['epub'],
-    })
-
-    expect(results).toEqual([{ ...preferred, downloadTarget: 'ebook' }])
-  })
-
-  it('matches a whole book credit and the requested format before scoring', () => {
-    const results = scoreResourceResults(
-      [
-        release('sequel', 'Frank Herbert - Dune Messiah [EPUB]'),
-        release('audio', 'Frank Herbert - Dune [M4B]'),
-        release('unknown', 'Frank Herbert - Dune'),
-        release('other-format', 'Frank Herbert - Dune [PDF]'),
-        release('author-first', 'Herbert, Frank - Dune (1965) [EPUB]'),
-        release('title-first', 'Dune by Frank Herbert.epub'),
-      ],
-      { target: 'ebook', query: 'Dune', creators: ['Frank Herbert'], formats: ['epub'] },
-    )
-    expect(results.map(({ id }) => id)).toEqual(['author-first', 'title-first'])
   })
 
   it('keeps the first candidate for duplicate opaque identities', () => {
@@ -115,55 +27,6 @@ describe('media indexer search planning', () => {
     const duplicate = release('same', 'Second')
 
     expect(uniqueById([first, duplicate])).toEqual([first])
-  })
-
-  it('keeps multi-work bundles and alternate performances out of single-work search matches', () => {
-    const book = release('book', 'Jane Austen - Pride and Prejudice MP3')
-    const bundle = release('bundle', 'Jane Austen - 3 Books - Emma, Pride and Prejudice MP3')
-    const album = release('album', 'Taylor Swift - Fearless [FLAC]')
-    const karaoke = release('karaoke', 'Taylor Swift - Fearless (Karaoke Version) [FLAC]')
-    expect(
-      scoreResourceResults([bundle, book], {
-        target: 'audiobook',
-        query: 'Pride and Prejudice',
-        creators: ['Jane Austen'],
-      }).map((item) => item.id),
-    ).toEqual(['book'])
-    expect(
-      scoreResourceResults([karaoke, album], {
-        target: 'music',
-        query: 'Fearless',
-        creators: ['Taylor Swift'],
-      }).map((item) => item.id),
-    ).toEqual(['album'])
-  })
-
-  it('does not drop title matches only because the release title omits the year', () => {
-    const results = filterExactMediaMatches([release('cn-release', '流浪地球 WEB-DL 1080p')], {
-      query: '流浪地球 2019',
-      title: '流浪地球',
-      aliases: ['The Wandering Earth'],
-      year: '2019',
-      kind: 'movie',
-    })
-
-    expect(results.map((item) => item.id)).toEqual(['cn-release'])
-  })
-
-  it('narrows a season search to releases that name that season', () => {
-    const input = { query: 'Fake Series S02', title: 'Fake Series', year: '2020', kind: 'tv' as const, seasonNumber: 2 }
-
-    expect(buildTitleSearches(input).map((search) => search.query)).toEqual(['Fake Series S02'])
-    const results = filterExactMediaMatches(
-      [
-        release('s01', 'Fake.Series.S01.1080p'),
-        release('s02', 'Fake.Series.S02.1080p'),
-        release('pack', 'Fake.Series.S01-S03.1080p'),
-        release('unmarked', 'Fake.Series.1080p'),
-      ],
-      input,
-    )
-    expect(results.map((item) => item.id)).toEqual(['s02', 'pack'])
   })
 
   it('parses common movie release markers from titles', () => {

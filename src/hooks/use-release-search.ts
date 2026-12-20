@@ -1,3 +1,4 @@
+import type { ReleaseSearchAsked } from '@shared/fulfilment-rules'
 import type { ReleaseFull } from '@shared/types/acquisition'
 import { useQueryClient } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
@@ -10,8 +11,7 @@ import {
   type ReleaseSearchProgress,
   type ReleaseSearchProgressHandler,
   type ShareSearchState,
-  searchMediaReleasesInSteps,
-  searchResourceReleasesInSteps,
+  searchReleases,
 } from '@/lib/release-search'
 import type { ReleaseSearchContext } from '@/lib/release-search-context'
 
@@ -19,77 +19,65 @@ export interface ReleaseSearchState {
   items: ReleaseFull[]
   loading: boolean
   progress: ReleaseSearchProgress | null
-  canSearchMore: boolean
+  asked: ReleaseSearchAsked | null
   error: ReleaseSearchError | null
   shares: ShareSearchState | null
   search: () => void
-  searchMore: () => void
 }
 
-const idle = { items: [], loading: true, progress: null, canSearchMore: false, error: null, shares: null }
+const idle = { items: [], loading: true, progress: null, asked: null, error: null, shares: null }
 
 interface ReleaseSearchResult {
   items: ReleaseFull[]
-  canSearchMore: boolean
+  asked: ReleaseSearchAsked | null
   error: ReleaseSearchError | null
   shares: ShareSearchState | null
 }
 
-export function useReleaseSearch(
-  context: ReleaseSearchContext | null,
-  options: { shares?: boolean } = {},
-): ReleaseSearchState {
+export function useReleaseSearch(context: ReleaseSearchContext | null): ReleaseSearchState {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [state, setState] = useState<Omit<ReleaseSearchState, 'search' | 'searchMore'>>(idle)
+  const [state, setState] = useState<Omit<ReleaseSearchState, 'search'>>(idle)
   const controller = useRef<AbortController | null>(null)
   const fingerprint = context?.fingerprint
   const contextRef = useRef(context)
   contextRef.current = context
-  const shares = Boolean(options.shares)
 
-  const run = useCallback(
-    (exhaustive: boolean) => {
-      const current = contextRef.current
-      if (!current) return
-      controller.current?.abort()
-      const own = new AbortController()
-      controller.current = own
-      setState((previous) => ({ ...previous, loading: true, error: null, progress: null }))
-      const onProgress: ReleaseSearchProgressHandler = (progress, items) => {
-        if (!own.signal.aborted) setState((previous) => ({ ...previous, progress, items }))
-      }
-      const searching =
-        current.mode === 'media'
-          ? searchMediaReleasesInSteps(current.search, onProgress, { exhaustive, shares, signal: own.signal })
-          : searchResourceReleasesInSteps(current.search, onProgress, { signal: own.signal })
-      searching.then(
-        (outcome) => {
-          if (own.signal.aborted) return
-          const result: ReleaseSearchResult = {
-            items: outcome.items,
-            canSearchMore: outcome.stoppedEarly,
-            error: null,
-            shares: outcome.shares ?? null,
-          }
-          setState({ ...result, loading: false, progress: null })
-          queryClient.setQueryData(queryKeys.releaseSearch(current.fingerprint), result)
-        },
-        (error: unknown) => {
-          if (own.signal.aborted) return
-          setState({
-            items: [],
-            loading: false,
-            progress: null,
-            canSearchMore: false,
-            error: searchError(error, t),
-            shares: null,
-          })
-        },
-      )
-    },
-    [t, shares, queryClient],
-  )
+  const run = useCallback(() => {
+    const current = contextRef.current
+    if (!current) return
+    controller.current?.abort()
+    const own = new AbortController()
+    controller.current = own
+    setState((previous) => ({ ...previous, loading: true, error: null, progress: null }))
+    const onProgress: ReleaseSearchProgressHandler = (progress, items) => {
+      if (!own.signal.aborted) setState((previous) => ({ ...previous, progress, items }))
+    }
+    searchReleases(current.search, onProgress, { shares: current.shares, signal: own.signal }).then(
+      (outcome) => {
+        if (own.signal.aborted) return
+        const result: ReleaseSearchResult = {
+          items: outcome.items,
+          asked: outcome.asked,
+          error: null,
+          shares: outcome.shares ?? null,
+        }
+        setState({ ...result, loading: false, progress: null })
+        queryClient.setQueryData(queryKeys.releaseSearch(current.fingerprint), result)
+      },
+      (error: unknown) => {
+        if (own.signal.aborted) return
+        setState({
+          items: [],
+          loading: false,
+          progress: null,
+          asked: null,
+          error: searchError(error, t),
+          shares: null,
+        })
+      },
+    )
+  }, [t, queryClient])
 
   useEffect(() => {
     if (!fingerprint) return
@@ -100,11 +88,11 @@ export function useReleaseSearch(
       return
     }
     setState(idle)
-    run(false)
+    run()
     return () => controller.current?.abort()
   }, [fingerprint, run, queryClient])
 
-  return { ...state, search: () => run(false), searchMore: () => run(true) }
+  return { ...state, search: run }
 }
 
 function searchError(error: unknown, t: TFunction): ReleaseSearchError {

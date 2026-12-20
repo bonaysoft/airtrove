@@ -185,52 +185,28 @@ describe('ReleaseSearchDialog content', () => {
 
     expect(screen.getByText(rejected.title)).toBeInTheDocument()
   })
-
-  it('offers exhaustive alias search after automatic early stopping', () => {
-    mockDesktopMedia(false)
-    const onSearchMore = vi.fn()
-    renderReleaseSearchDialog({
-      items: [release],
-      loading: false,
-      progress: null,
-      canSearchMore: true,
-      onSearchMore,
-    })
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Search other titles' })[0])
-
-    expect(onSearchMore).toHaveBeenCalledOnce()
-  })
 })
 
 function renderReleaseSearchDialog({
   items = [],
   loading = false,
   progress = null,
-  canSearchMore = false,
-  onSearchMore = () => {},
 }: {
   items?: TorrentFull[]
   loading?: boolean
   progress?: ReleaseSearchProgress | null
-  canSearchMore?: boolean
-  onSearchMore?: () => void
 } = {}) {
-  return render(renderReleaseSearchDialogElement({ items, loading, progress, canSearchMore, onSearchMore }))
+  return render(renderReleaseSearchDialogElement({ items, loading, progress }))
 }
 
 function renderReleaseSearchDialogElement({
   items,
   loading,
   progress,
-  canSearchMore = false,
-  onSearchMore = () => {},
 }: {
   items: TorrentFull[]
   loading: boolean
   progress: ReleaseSearchProgress | null
-  canSearchMore?: boolean
-  onSearchMore?: () => void
 }) {
   return (
     <ReleaseSearchDialog
@@ -240,10 +216,8 @@ function renderReleaseSearchDialogElement({
       loading={loading}
       error={null}
       progress={progress}
-      canSearchMore={canSearchMore}
       onClose={() => {}}
       onSearch={() => {}}
-      onSearchMore={onSearchMore}
       rules={DEFAULT_FULFILMENT_RULES}
       rulesLoading={false}
       target={movieTarget}
@@ -289,30 +263,6 @@ const releaseSearchProgress: ReleaseSearchProgress = {
   completed: 1,
   total: 3,
   active: 2,
-  phase: 'automatic',
-  steps: [
-    {
-      id: 'primary-0-kind-of-blue',
-      query: 'Kind of Blue Miles Davis',
-      kind: 'original',
-      status: 'completed',
-      resultCount: 1,
-    },
-    {
-      id: 'primary-1-kind-of-blue-vinyl',
-      query: 'Kind of Blue Vinyl',
-      kind: 'localized',
-      status: 'running',
-      resultCount: null,
-    },
-    {
-      id: 'primary-2-kind-of-blue-flac',
-      query: 'Kind of Blue FLAC',
-      kind: 'english',
-      status: 'pending',
-      resultCount: null,
-    },
-  ],
 }
 
 const release: TorrentFull = {
