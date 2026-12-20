@@ -36,10 +36,9 @@ type TorrentConfig struct {
 }
 
 type TorrentEngine struct {
-	cfg        TorrentConfig
-	log        *slog.Logger
-	client     *torrent.Client
-	completion storage.PieceCompletion
+	cfg    TorrentConfig
+	log    *slog.Logger
+	client *torrent.Client
 
 	mu      sync.Mutex
 	tasks   map[string]*torrentEntry
@@ -86,15 +85,16 @@ func NewTorrent(cfg TorrentConfig) (*TorrentEngine, error) {
 	if err := os.MkdirAll(stateDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create torrent state dir: %w", err)
 	}
-	completion := storage.NewMapPieceCompletion()
 	clientCfg := torrent.NewDefaultClientConfig()
 	clientCfg.DataDir = stateDir
 	clientCfg.DefaultStorage = storage.NewFileOpts(storage.NewFileClientOpts{
 		ClientBaseDir:   stateDir,
-		PieceCompletion: sharedCompletion{completion},
+		PieceCompletion: storage.NewMapPieceCompletion(),
+		DisableMmap:     true,
 	})
 	clientCfg.ListenPort = cfg.ListenPort
 	clientCfg.Seed = cfg.Seed.Enabled()
+	clientCfg.DisableWebtorrent = true
 	clientCfg.Slogger = logger.With("component", "torrent")
 	if cfg.Configure != nil {
 		cfg.Configure(clientCfg)
@@ -104,12 +104,11 @@ func NewTorrent(cfg TorrentConfig) (*TorrentEngine, error) {
 		return nil, fmt.Errorf("start torrent client: %w", err)
 	}
 	return &TorrentEngine{
-		cfg:        cfg,
-		log:        logger,
-		client:     client,
-		completion: completion,
-		tasks:      map[string]*torrentEntry{},
-		closed:     make(chan struct{}),
+		cfg:    cfg,
+		log:    logger,
+		client: client,
+		tasks:  map[string]*torrentEntry{},
+		closed: make(chan struct{}),
 	}, nil
 }
 
@@ -199,8 +198,9 @@ func (e *TorrentEngine) add(ctx context.Context, req DownloadRequest) (*torrentE
 	}
 	files := storage.NewFileOpts(storage.NewFileClientOpts{
 		ClientBaseDir:   req.Dir,
-		PieceCompletion: sharedCompletion{e.completion},
+		PieceCompletion: storage.NewMapPieceCompletion(),
 		UsePartFiles:    g.Some(false),
+		DisableMmap:     true,
 	})
 	spec.Storage = files
 	t, _, err := e.client.AddTorrentSpec(spec)
@@ -382,10 +382,6 @@ func (e *TorrentEngine) isClosed() bool {
 		return false
 	}
 }
-
-type sharedCompletion struct{ storage.PieceCompletion }
-
-func (sharedCompletion) Close() error { return nil }
 
 type torrentProgress struct {
 	engine      *TorrentEngine
