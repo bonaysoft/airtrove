@@ -284,6 +284,8 @@ export class DriveProofRequired extends Error {
 export interface DigestRequest {
   algorithms: readonly Exclude<keyof DriveHashes, 'proof' | 'partSizeBytes'>[]
   partSizeBytes?: number
+  /** [spec: cloud-drives/instant] */
+  listsContentDigests?: boolean
 }
 
 export interface CreateMultipartUploadInput {

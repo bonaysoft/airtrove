@@ -98,7 +98,22 @@ export function beginUpload(
       const api = files(client, config)
       const { name, parent } = splitKey(input.objectKey)
       const parentId = await folderId(api, parent, true)
-      if (named(await entries(api, parentId), name)) throw new DriveError('conflict')
+      const existing = named(await entries(api, parentId), name)
+      if (existing) {
+        const same =
+          digests.listsContentDigests &&
+          existing.digest !== undefined &&
+          existing.sizeBytes === input.totalBytes &&
+          hashes[existing.digest.algorithm]?.toLowerCase() === existing.digest.value.toLowerCase()
+        if (same) {
+          return {
+            providerUploadId: existing.id,
+            instant: true,
+            resultEtag: confirmReceipt(existing, { fileId: existing.id }, hashes),
+          }
+        }
+        throw new DriveError('conflict')
+      }
       const partSize =
         digests.partSizeBytes ?? Math.max(input.partSizeBytes, Math.ceil(input.totalBytes / 10000), 1024 * 1024)
       const started = await writer(uploader, config).start({

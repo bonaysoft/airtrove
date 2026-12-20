@@ -44,11 +44,15 @@ const result = z.discriminatedUnion('completed', [
   z.object({ completed: z.literal(false) }),
 ])
 
-function numberId(value: string) {
-  return (JSON as JSON & { rawJSON(value: string): unknown }).rawJSON(read(z.string().regex(/^(0|[1-9]\d*)$/u), value))
+type RawJsonNumber = { readonly rawJSON: string }
+
+function numberId(value: string): RawJsonNumber {
+  return (JSON as JSON & { rawJSON(value: string): RawJsonNumber }).rawJSON(
+    read(z.string().regex(/^(0|[1-9]\d*)$/u), value),
+  )
 }
 
-async function call(request: typeof fetch, path: string, body?: object, credential?: string) {
+async function call(request: typeof fetch, path: string, body?: Record<string, unknown>, credential?: string) {
   const text = await requestText(request, origin + path, {
     method: body ? 'POST' : 'GET',
     headers: {
@@ -80,7 +84,7 @@ export async function pan123Token(
 }
 
 function pan(context: DriveContext) {
-  return (path: string, body?: object) => call(context.fetch, path, body, context.credential)
+  return (path: string, body?: Record<string, unknown>) => call(context.fetch, path, body, context.credential)
 }
 
 function drive123(context: DriveContext): DriveFiles {
@@ -208,7 +212,7 @@ const pan123UnifiedUpload: UploadFactory = (context) =>
 const pan123ShareClient = (context: DriveContext) =>
   pan123WebDrive({ ...context, credential: context.shareCredential ?? context.credential })
 
-const pan123Digests: DigestRequest = { algorithms: ['md5'] }
+const pan123Digests: DigestRequest = { algorithms: ['md5'], listsContentDigests: true }
 const pan123Parts = signParts(pan123UnifiedUpload)
 export const pan123StorageGateway: StorageGateway = {
   digests: pan123Digests,

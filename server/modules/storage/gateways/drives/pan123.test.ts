@@ -105,6 +105,23 @@ describe('123 Pan open platform', () => {
     expect(calls[3].url.pathname).toBe('/upload/v1/file/create')
     expect(JSON.parse(calls[3].body)).toEqual({ parentFileID: 12, filename: movie.name, size: file.size, etag })
   })
+  it('[spec: cloud-drives/instant] counts content already at the target path as already there', async () => {
+    const { config, calls } = setup(page(file))
+    expect(await gateway.createMultipartUpload(config, upload)).toEqual({
+      instant: true,
+      providerUploadId: '42',
+      resultEtag: etag,
+    })
+    expect(calls.map((c) => c.url.pathname)).toEqual(['/api/v2/file/list'])
+  })
+  it.each([
+    ['a different md5', { ...file, etag: 'ef'.repeat(16) }],
+    ['a different size', { ...file, size: 76 }],
+  ])('[spec: cloud-drives/instant] refuses a file already at the target path with %s', async (_label, existing) => {
+    const { config, calls } = setup(page(existing))
+    await expect(gateway.createMultipartUpload(config, upload)).rejects.toMatchObject({ reason: 'conflict' })
+    expect(calls.map((c) => c.url.pathname)).toEqual(['/api/v2/file/list'])
+  })
   it('[spec: cloud-drives/providers] rejects conflicting reuse', async () => {
     const { config } = setup(page(), ok({ reuse: true, fileID: 42 }), page({ ...file, etag: 'ef'.repeat(16) }))
     await expect(gateway.createMultipartUpload(config, upload)).rejects.toMatchObject({ reason: 'conflict' })
