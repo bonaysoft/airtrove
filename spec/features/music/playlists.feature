@@ -85,6 +85,19 @@ Feature: Synced playlists
     When AirMeta later attaches a MusicBrainz recording to it, or merges it with another id
     Then its file, its request, its playlist entry and its plays stay where they are, under the same page
 
+  @music/playlists/held-under-alias @unit
+  Scenario: A playlist song whose file is filed under another of its AirMeta ids is held
+    Given a playlist song, and its file filed by a library scan under another id that AirMeta answers as the same song
+    When the scan files it there, or the member requests the playlist
+    Then the playlist entry, its requests and its plays join the song that holds the file
+    And the song is shown held on the web and listed in Jellyfin clients, with no second download
+
+  @music/playlists/request-again @unit
+  Scenario: A playlist song the library no longer holds can be requested again
+    Given a playlist song whose earlier request completed, which the library no longer holds
+    When the member requests the playlist
+    Then the song is requested again
+
   @music/playlists/request-with-original @unit
   Scenario: A playlist request retains the service's original track
     Given a synced public playlist with a NetEase track identified as an AirMeta song

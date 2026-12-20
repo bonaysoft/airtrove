@@ -47,6 +47,7 @@ function fixture(songs: SongRecord[], asked: string[] = [], ownerUserId = member
         asked.filter((key) => keys.includes(key)).map((mediaKey) => ({ mediaKey })),
       ),
     },
+    musicDetail: { recording: vi.fn(async (id: string) => ({ mediaKey: `airmeta:song:${id}`, idAliases: [] })) },
   } as unknown as Deps
   return { deps }
 }
@@ -138,5 +139,61 @@ describe('requesting a playlist [spec: music/playlists/request-by-synced-id]', (
     const { deps } = fixture([song(1)], [], 'someone-else')
     await expect(requestPlaylist(deps, member, 'list-1')).rejects.toBeInstanceOf(ResourceNotFoundError)
     expect(createRequest).not.toHaveBeenCalled()
+  })
+})
+
+describe('requesting a playlist again [spec: music/playlists/request-again]', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('requests again a song whose request completed while the library no longer holds it', async () => {
+    const { deps } = fixture([song(1), song(2), song(3)])
+    vi.mocked(deps.requestsRepo.listForRequester).mockResolvedValueOnce([
+      { mediaKey: 'airmeta:song:mb-1', sourceTrackId: 'track-1', status: 'completed' },
+      { mediaKey: 'airmeta:song:mb-2', sourceTrackId: 'track-2', status: 'rejected' },
+      { mediaKey: 'airmeta:song:mb-3', sourceTrackId: 'track-3', status: 'approved' },
+    ] as never)
+
+    await expect(requestPlaylist(deps, member, 'list-1')).resolves.toEqual({ requested: 1, remaining: 0 })
+    expect(vi.mocked(createRequest).mock.calls.map(([, , input]) => input.sourceTrackId)).toEqual(['track-1'])
+  })
+})
+
+describe('a playlist song filed under another of its AirMeta ids [spec: music/playlists/held-under-alias]', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  const SONG = '01a27ed2-9766-70f3-a061-90a861e8cbb8'
+  const ALIAS = '01a27d59-7a57-7820-89f8-cd22574acb64'
+
+  it('joins a song whose request completed to the held song AirMeta answers it as, instead of requesting it again', async () => {
+    const synced = song(1, {
+      mediaKey: `airmeta:song:${ALIAS}`,
+      identity: { status: 'matched', songKey: `airmeta:song:${ALIAS}`, albumKey: 'airmeta:album:album-1' },
+    })
+    const { deps } = fixture([synced, song(2)])
+    vi.mocked(deps.requestsRepo.listForRequester).mockResolvedValueOnce([
+      { mediaKey: synced.mediaKey, sourceTrackId: synced.id, status: 'completed' },
+    ] as never)
+    const identify = vi.fn(async () => ({ itemId: 'holder', mergedFrom: synced.id }))
+    const publish = vi.fn(async () => {})
+    Object.assign(deps, {
+      songsRepo: {
+        identify,
+        get: async (id: string) => (id === 'holder' ? { ...synced, id, held: true } : null),
+      },
+      musicDetail: { recording: async () => ({ mediaKey: `airmeta:song:${SONG}`, idAliases: [ALIAS] }) },
+      events: { publish },
+    })
+
+    await expect(requestPlaylist(deps, member, 'list-1')).resolves.toEqual({ requested: 1, remaining: 0 })
+    expect(identify).toHaveBeenCalledWith(
+      synced.id,
+      { songKey: `airmeta:song:${SONG}`, albumKey: 'airmeta:album:album-1', songAliases: [ALIAS] },
+      expect.any(Number),
+    )
+    expect(publish).toHaveBeenCalledWith({
+      name: 'song.merged',
+      payload: { fromItemId: synced.id, toItemId: 'holder' },
+    })
+    expect(vi.mocked(createRequest).mock.calls.map(([, , input]) => input.sourceTrackId)).toEqual(['track-2'])
   })
 })

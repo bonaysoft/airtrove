@@ -97,7 +97,7 @@ export {
   type MusicLibraryLinks,
 } from './usecases/music-files'
 export { retryUnidentifiedFiles } from './usecases/retry-unidentified'
-export { identifySong, identifySourceSong, songMerged } from './usecases/source-song-identity'
+export { identifySong, identifySourceSong, joinSongAliases, songMerged } from './usecases/source-song-identity'
 export {
   albumTrackPath,
   audiobookChapterPath,
