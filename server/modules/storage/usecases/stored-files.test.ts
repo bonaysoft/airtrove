@@ -1,4 +1,5 @@
 import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
+import { createSecretSealer } from '@server/modules/platform/usecases/secret-sealer'
 import { describe, expect, it } from 'vitest'
 import { createStoredFileAccessCache } from '../gateways/stored-file-access-cache'
 import { createStoredFileProxy } from '../gateways/stored-file-proxy'
@@ -66,7 +67,7 @@ async function harness(offer: (resolution: number) => StoredFileRequest) {
     },
     storedFileAccessCache: createStoredFileAccessCache({
       cache: undefined,
-      sealer: { seal: async () => '', open: async () => null },
+      sealer: createSecretSealer(() => secret),
       memory: new Map(),
       now: () => now,
     }),
