@@ -124,7 +124,7 @@ export interface LibraryCatalog {
     ): Promise<void>
     invalidate(storageId: string): Promise<void>
   }
-  file(placement: FilePlacement, object: StoredObject): Promise<LibraryFileRecord>
+  file(placement: FilePlacement, object: StoredObject): Promise<LibraryFileRecord & { movedFrom?: string }>
   describe(placement: Omit<FilePlacement, 'mediaInfo'>): Promise<string[]>
   fileSubtitle(object: StoredObject): Promise<void>
   removeFile(fileId: string): Promise<LibraryFileRecord | null>
@@ -576,6 +576,7 @@ export interface SongIdentity {
   songKey: string
   albumKey: string
   album?: { title: string; artists: string[] }
+  songAliases?: readonly string[]
 }
 
 export interface SongIdentified {

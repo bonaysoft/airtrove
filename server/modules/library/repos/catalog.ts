@@ -129,6 +129,23 @@ export function createLibraryCatalog(db: Db, storage?: StorageRegistry): Library
           .limit(1)
         if (bound?.parent) throw new Error('A standalone recording cannot replace an album track.')
       }
+      const [filedOn] =
+        target?.type === 'Audio'
+          ? await db
+              .select({ itemId: jfMediaItems.id })
+              .from(jfMediaFiles)
+              .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfMediaFiles.itemId))
+              .where(
+                and(
+                  eq(jfMediaFiles.storageId, object.storageId),
+                  eq(jfMediaFiles.remoteId, object.key),
+                  isNull(jfMediaFiles.deletedAt),
+                  eq(jfMediaItems.type, 'Audio'),
+                  liveItem,
+                ),
+              )
+              .limit(1)
+          : []
       const holder = (await place(placement)).at(-1) as MediaItemRow
       const row = await catalog.addFile(holder.id, {
         storageId: object.storageId,
@@ -138,7 +155,8 @@ export function createLibraryCatalog(db: Db, storage?: StorageRegistry): Library
         size: object.sizeBytes,
         mediaInfo: placement.mediaInfo as MediaInfo | undefined,
       })
-      return toFileRecord(row, holder.type)
+      const record = toFileRecord(row, holder.type)
+      return filedOn && filedOn.itemId !== holder.id ? { ...record, movedFrom: filedOn.itemId } : record
     },
 
     async fileSubtitle(object) {

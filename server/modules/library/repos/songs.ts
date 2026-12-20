@@ -118,6 +118,27 @@ export function createSongsRepo(db: Db): SongsRepo {
     return null
   }
 
+  const otherHolderOf = async (songIds: readonly string[], itemId: string): Promise<string | null> => {
+    if (songIds.length === 0) return null
+    const [row] = await db
+      .select({ itemId: jfMediaItems.id })
+      .from(jfMediaItemExternalIds)
+      .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfMediaItemExternalIds.itemId))
+      .where(
+        and(
+          inArray(jfMediaItemExternalIds.provider, songProviders),
+          inArray(jfMediaItemExternalIds.externalId, [...songIds]),
+          isNull(jfMediaItemExternalIds.deletedAt),
+          ne(jfMediaItems.id, itemId),
+          eq(jfMediaItems.type, 'Audio'),
+          liveItem,
+        ),
+      )
+      .orderBy(sql`${jfMediaItems.addedAt} is null`, asc(jfMediaItems.id))
+      .limit(1)
+    return row?.itemId ?? null
+  }
+
   const claimsAirMeta = async (itemId: string): Promise<boolean> => {
     const [row] = await db
       .select({ id: jfMediaItemExternalIds.id })
@@ -294,10 +315,12 @@ export function createSongsRepo(db: Db): SongsRepo {
     if (!item) return { itemId: (await holderOf(songId)) ?? itemId, mergedFrom: null }
     const own = (await externalIds(db, [item.id])).get(item.id) ?? []
     const claimed = own.find((id) => songProviders.includes(id.provider))
-    if (claimed && claimed.externalId !== songId) return { itemId, mergedFrom: null }
+    const aliases = identity.songAliases ?? []
+    if (claimed && claimed.externalId !== songId && !aliases.includes(claimed.externalId))
+      return { itemId, mergedFrom: null }
 
-    const holder = claimed ? itemId : await holderOf(songId)
-    if (holder && holder !== itemId) {
+    const holder = await otherHolderOf(claimed?.externalId === songId ? aliases : [songId, ...aliases], itemId)
+    if (holder) {
       const filesAtSamePath = db
         .select({ id: survivingFile.id })
         .from(survivingFile)
@@ -342,7 +365,7 @@ export function createSongsRepo(db: Db): SongsRepo {
       ])
       return { itemId: holder, mergedFrom: itemId }
     }
-    if (!claimed) {
+    if (!own.some((id) => songProviders.includes(id.provider) && id.externalId === songId)) {
       await db
         .insert(jfMediaItemExternalIds)
         .values({

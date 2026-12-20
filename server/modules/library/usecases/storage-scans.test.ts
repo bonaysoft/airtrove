@@ -163,6 +163,57 @@ const filedFile = (id: string, path: string, updatedAt: number): LibraryFileReco
 })
 
 describe('storage scans', () => {
+  describe('a file the scan moves to another song [spec: music/playlists/held-under-alias]', () => {
+    const SONG = '01a27ed2-9766-70f3-a061-90a861e8cbb8'
+    const ALIAS = '01a27d59-7a57-7820-89f8-cd22574acb64'
+    async function movingScan(recording: () => Promise<unknown>) {
+      const { deps, storage } = await depsWith([{ files: [file('Music/A/Song.flac')], cursor: null }])
+      vi.mocked(deps.libraryCatalog.file).mockResolvedValue({
+        id: 'filed',
+        itemId: 'holder',
+        movedFrom: 'synced',
+      } as never)
+      const song = (id: string, songKey: string) => ({ id, identity: { songKey, albumKey: 'airmeta:album:album-1' } })
+      const identify = vi.fn(async () => ({ itemId: 'holder', mergedFrom: 'synced' }))
+      Object.assign(deps, {
+        songsRepo: {
+          get: async (id: string) => song(id, `airmeta:song:${id === 'synced' ? ALIAS : SONG}`),
+          identify,
+        },
+        musicDetail: { recording },
+      })
+      const scan = await createStorageScan(deps, { storageId: storage.id, requestedByUserId: 'admin', mode: 'full' })
+      await processStorageScan(deps, scan.id)
+      return { deps, identify, scan: await getStorageScan(deps, scan.id) }
+    }
+
+    it('joins the song the file leaves to the song it is filed on, when AirMeta answers them as one', async () => {
+      const { deps, identify, scan } = await movingScan(async () => ({
+        mediaKey: `airmeta:song:${SONG}`,
+        idAliases: [ALIAS],
+      }))
+      expect(identify).toHaveBeenCalledWith(
+        'synced',
+        { songKey: `airmeta:song:${SONG}`, albumKey: 'airmeta:album:album-1', songAliases: [ALIAS] },
+        expect.any(Number),
+      )
+      expect(deps.events.publish).toHaveBeenCalledWith({
+        name: 'song.merged',
+        payload: { fromItemId: 'synced', toItemId: 'holder' },
+      })
+      expect(scan).toMatchObject({ status: 'completed', addedCount: 1, failedCount: 0 })
+    })
+
+    it('still files the file when AirMeta cannot answer', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { identify, scan } = await movingScan(async () => {
+        throw new MetadataBusyError(30)
+      })
+      expect(identify).not.toHaveBeenCalled()
+      expect(scan).toMatchObject({ status: 'completed', addedCount: 1, failedCount: 0 })
+    })
+  })
+
   it('forgets the lyrics kept for songs beside a sidecar .lrc the scan finds [spec: music/lyrics/kept]', async () => {
     const { deps, storage } = await depsWith([
       { files: [file('Music/A/Song.LRC'), file('Music/A/Song.flac'), file('Music/A/Other.lrc')], cursor: null },
