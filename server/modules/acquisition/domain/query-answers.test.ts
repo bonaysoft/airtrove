@@ -30,6 +30,23 @@ describe('answersToQuery [spec: indexing/search/ignored-query-dropped]', () => {
     expect(kept('2046 王家卫', [item('Other 1984 1080p')])).toEqual([])
   })
 
+  it('drops a source most of whose releases name no word of the query, even one that happens to', () => {
+    const feed = [
+      item('まおきん～女子校教師の俺の金玉に魔王が宿った件～ 第01-02巻', 'Feed'),
+      item('Dragon Ball Super Beerus S01E11 1080p', 'Feed'),
+      item('[Shridhuu][4K] Renegade Immortal - 仙逆 - EP172', 'Feed'),
+      item('Dead Like You - Peter James', 'Feed'),
+    ]
+    const answer = answersToQuery('乡村教师 刘慈欣', [...feed, item('乡村教师 (刘慈欣)', 'Books')])
+    expect(answer.kept.map(({ title }) => title)).toEqual(['乡村教师 (刘慈欣)'])
+    expect(answer.ignored).toEqual([{ source: 'Feed', count: 4 }])
+  })
+
+  it('keeps a source most of whose releases name the query, weak titles included', () => {
+    const books = [item('活着 余华 epub', 'Books'), item('余华 作品集', 'Books'), item('Collected Works', 'Books')]
+    expect(kept('活着 余华', books)).toEqual(['活着 余华 epub', '余华 作品集', 'Collected Works'])
+  })
+
   it('keeps everything when the query has no word to look for', () => {
     expect(kept('', [item('Anything')])).toEqual(['Anything'])
   })

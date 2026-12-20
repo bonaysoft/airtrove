@@ -25,12 +25,15 @@ const WRITTEN_IN_CHARACTERS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katak
 export function answersToQuery(query: string, items: IndexerSearchItem[]) {
   const terms = queryTerms(query)
   if (!terms.length) return { kept: items, ignored: [] }
-  const named = new Set<string>()
-  for (const item of items) if (namesAny(item.title, terms)) named.add(item.indexer)
-  const ignored = new Map<string, number>()
+  const tally = new Map<string, { naming: number; all: number }>()
   for (const item of items) {
-    if (!named.has(item.indexer)) ignored.set(item.indexer, (ignored.get(item.indexer) ?? 0) + 1)
+    const count = tally.get(item.indexer) ?? { naming: 0, all: 0 }
+    count.all += 1
+    if (namesAny(item.title, terms)) count.naming += 1
+    tally.set(item.indexer, count)
   }
+  const named = new Set([...tally].filter(([, count]) => count.naming * 2 >= count.all).map(([source]) => source))
+  const ignored = new Map([...tally].filter(([source]) => !named.has(source)).map(([source, { all }]) => [source, all]))
   return {
     kept: ignored.size ? items.filter((item) => named.has(item.indexer)) : items,
     ignored: [...ignored].map(([source, count]) => ({ source, count })),

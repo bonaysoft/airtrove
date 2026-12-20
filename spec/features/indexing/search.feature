@@ -21,7 +21,7 @@ Feature: Searching indexers
     Given an indexer that answers a book search with its newest releases, beside one that answers with the book
     When a release search for the book runs, by hand or for a request
     Then only the releases of the source that named the book are offered or counted as found
-    And a source none of whose releases names a word of the query is passed over and logged
+    And a source most of whose releases name no word of the query is passed over and logged
 
   @indexing/search/intent @unit
   Scenario: Send the requested release kind to a capable indexer
