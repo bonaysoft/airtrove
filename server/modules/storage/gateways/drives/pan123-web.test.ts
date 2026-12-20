@@ -160,6 +160,20 @@ describe('123 Pan', () => {
     expect(calls[1].headers.has('Authorization')).toBe(false)
   })
 
+  it('[spec: cloud-drives/providers] follows the CDN ticket chain 123 hands the web client', async () => {
+    const ticket = 'https://user-other-pay-download-cdn.123295.com/file?sig=a'
+    const media = 'https://223-109-125-229-v3.pd1.cjjd19.com/file?sig=b'
+    const outer = `https://web-pro2.cjjd18.com/download-v2/?params=${encodeURIComponent(Buffer.from(ticket).toString('base64'))}`
+    const { context, calls } = upstream(
+      token,
+      ok({ DownloadUrl: outer }),
+      Response.json({ data: { redirect_url: media } }),
+    )
+    expect((await drive123(context).download(movie)).url).toBe(media)
+    expect(calls[1].url.href).toBe(ticket)
+    expect(calls[1].headers.has('Authorization')).toBe(false)
+  })
+
   it('[spec: cloud-drives/providers] restricts each ticket hop and reports provider and network errors safely', async () => {
     const { context, calls } = upstream(
       token,
@@ -535,6 +549,13 @@ describe('123 Pan', () => {
     const received = Array.from({ length: 6 }, (_, i) => ({ partNumber: i + 1, etag: 'etag' }))
     expect(await writer.complete(start.state, received)).toEqual({ resultEtag: input.hashes.md5, fileId: '97' })
     await expect(writer.complete(start.state, received)).rejects.toMatchObject({ reason: 'conflict' })
+  })
+
+  it('[spec: cloud-drives/uploads] takes the larger slices 123 hands a multi-gigabyte file', async () => {
+    const totalBytes = 4729724227
+    const { context } = upstream(token, ok({ ...transfer, SliceSize: '67108864' }), ok({ Parts: null }))
+    const start = await upload123(context).start({ ...input, totalBytes })
+    expect(start.partSizeBytes).toBe(64 * MiB)
   })
 
   it('[spec: cloud-drives/uploads] refuses unknown part sizes, excessive part counts and an unverified prior upload', async () => {

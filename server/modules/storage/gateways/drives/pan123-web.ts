@@ -27,7 +27,7 @@ import type { UploadFactory } from './upload'
 const personal = 'https://yun.123pan.cn'
 const control = 'https://api.123278.com'
 const shares = 'https://www.123865.com'
-const domains = ['123pan.com', '123pan.cn', '123865.com', '123278.com']
+const domains = ['123pan.com', '123pan.cn', '123865.com', '123278.com', 'cjjd18.com', '123295.com', 'cjjd19.com']
 const copy = '/restful/goapi/v1/file/copy/save'
 const fileId = z.object({ FileId: numericId })
 const entry = fileId.extend({ FileName: nonempty, UpdateAt: z.string().optional() })
@@ -291,8 +291,9 @@ export const pan123WebDrive: DriveFactory = (context) => {
 const zeroOrId = z.union([numericId, z.literal(0), z.literal('0')]).transform(String)
 const identity = entry.extend({ ParentFileId: zeroOrId, Type: z.literal(0), Size: bytes, Etag: nonempty })
 const reuse = z.object({ FileId: zeroOrId.optional(), Key: z.string().optional(), Info: identity.nullish() })
-const requestedSize = z.union([z.literal('16777216'), z.literal('33554432')]).transform(Number)
-const chunkSize = z.union([z.literal(16 * MiB), z.literal(32 * MiB)])
+const SLICE_SIZES = [16, 32, 64, 128, 256, 512, 1024].map((size) => size * MiB)
+const chunkSize = z.number().refine((size) => SLICE_SIZES.includes(size))
+const requestedSize = z.string().regex(/^\d+$/).transform(Number).pipe(chunkSize)
 
 const transfer = fileId.extend({
   StorageNode: nonempty,
