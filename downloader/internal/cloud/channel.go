@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -67,6 +68,7 @@ type Channel struct {
 	kick     chan struct{}
 	writeMu  sync.Mutex
 	joins    sync.WaitGroup
+	welcomed atomic.Bool
 }
 
 type taskKey struct{ attachmentID, downloadID string }
@@ -121,6 +123,10 @@ func New(cfg Config) (*Channel, error) {
 		reported:   map[taskKey]runner.Usage{},
 		kick:       make(chan struct{}, 1),
 	}, nil
+}
+
+func (c *Channel) Welcomed() bool {
+	return c.welcomed.Load()
 }
 
 func (c *Channel) Revoked(attachment node.Attachment, status int) {
@@ -267,6 +273,7 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 			var msg protocol.CloudWelcome
 			_ = json.Unmarshal(data, &msg)
 			welcomed = true
+			c.welcomed.Store(true)
 			c.logger.Info("connected to the hosted-download service", "nodeId", msg.NodeID)
 		case protocol.TypeJoinRequest:
 			var msg protocol.JoinRequest

@@ -218,6 +218,21 @@ func (m *Manager) Running() []string {
 	return keys
 }
 
+func (m *Manager) Busy() bool {
+	m.mu.Lock()
+	sessions := make([]*session, 0, len(m.running))
+	for _, s := range m.running {
+		sessions = append(sessions, s)
+	}
+	m.mu.Unlock()
+	for _, s := range sessions {
+		if s.runner.Busy() {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Manager) reconcile(ctx context.Context) (int, error) {
 	targets, err := m.targets()
 	if err != nil {

@@ -74,3 +74,58 @@ jobs:
             org.opencontainers.image.source=https://github.com/bonaysoft/airtrove
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # The native binaries a self-hosted node installs and updates itself from, attached to
+  # the release release-please just cut. Stable updates are fetched from
+  # releases/latest/download/manifest.json.
+  binaries:
+    needs: release-please
+    if: needs.release-please.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: downloader/go.mod
+          cache: false
+
+      - name: Build static binaries and manifest
+        run: |
+          set -euo pipefail
+          cd downloader
+          version="${{ needs.release-please.outputs.version }}"
+          tag="${{ needs.release-please.outputs.tag }}"
+          commit=$(git rev-parse --short=7 HEAD)
+          published_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          for target in linux/amd64 linux/arm64; do
+            goos=${target%/*}
+            goarch=${target#*/}
+            CGO_ENABLED=0 GOOS=${goos} GOARCH=${goarch} go build -trimpath \
+              -ldflags="-s -w -X main.commit=${commit} -X main.builtAt=${published_at}" \
+              -o "dist/downloader-linux-${goarch}" ./cmd/downloader
+          done
+          sha256_amd64=$(sha256sum dist/downloader-linux-amd64 | awk '{print $1}')
+          sha256_arm64=$(sha256sum dist/downloader-linux-arm64 | awk '{print $1}')
+          size_amd64=$(stat -c%s dist/downloader-linux-amd64)
+          size_arm64=$(stat -c%s dist/downloader-linux-arm64)
+          base="https://github.com/bonaysoft/airtrove/releases/download/${tag}"
+          jq -n \
+            --arg version "$version" --arg commit "$commit" --arg published_at "$published_at" \
+            --arg amd64_url "$base/downloader-linux-amd64" --arg amd64_sha "$sha256_amd64" --arg amd64_size "$size_amd64" \
+            --arg arm64_url "$base/downloader-linux-arm64" --arg arm64_sha "$sha256_arm64" --arg arm64_size "$size_arm64" \
+            '{version: $version, channel: "stable", commit: $commit, published_at: $published_at, assets: {"linux/amd64": {url: $amd64_url, sha256: $amd64_sha, size: ($amd64_size|tonumber)}, "linux/arm64": {url: $arm64_url, sha256: $arm64_sha, size: ($arm64_size|tonumber)}}}' \
+            > dist/manifest.json
+
+      - name: Attach binaries and manifest to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ needs.release-please.outputs.tag }}" \
+            downloader/dist/downloader-linux-amd64 \
+            downloader/dist/downloader-linux-arm64 \
+            downloader/dist/manifest.json --clobber

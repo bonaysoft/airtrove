@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"os"
 	"os/signal"
 	"runtime"
@@ -24,6 +25,7 @@ import (
 	"github.com/bonaysoft/airtrove/downloader/internal/engine"
 	"github.com/bonaysoft/airtrove/downloader/internal/node"
 	"github.com/bonaysoft/airtrove/downloader/internal/sessions"
+	"github.com/bonaysoft/airtrove/downloader/internal/updater"
 	"github.com/bonaysoft/airtrove/downloader/internal/uploader"
 )
 
@@ -31,6 +33,11 @@ import (
 var versionFile []byte
 
 var version = embeddedVersion(versionFile)
+
+var (
+	commit  = ""
+	builtAt = ""
+)
 
 func embeddedVersion(raw []byte) string {
 	var file struct {
@@ -43,12 +50,18 @@ func embeddedVersion(raw []byte) string {
 }
 
 const (
-	defaultStateDir          = "/data/state"
-	defaultDownloadDir       = "/data/downloads"
-	defaultUploadConcurrency = 4
-	defaultPartSizeBytes     = int64(8 * 1024 * 1024)
-	defaultProgressInterval  = 10 * time.Second
-	defaultPingInterval      = 25 * time.Second
+	defaultStateDir            = "/data/state"
+	defaultDownloadDir         = "/data/downloads"
+	defaultUploadConcurrency   = 4
+	defaultPartSizeBytes       = int64(8 * 1024 * 1024)
+	defaultProgressInterval    = 10 * time.Second
+	defaultPingInterval        = 25 * time.Second
+	defaultUpdateCheckInterval = time.Hour
+	updateDrainCap             = 6 * time.Hour
+	updateHealthyWait          = 2 * time.Minute
+	updateRecoverMaxAttempts   = 3
+	updateStartupCheckDelay    = 3 * time.Second
+	updateDrainPollInterval    = 2 * time.Second
 )
 
 func main() {
@@ -105,11 +118,15 @@ func newRootCmd() *cobra.Command {
 	f.Duration("torrent-stall-timeout", engine.DefaultProgressStall, "fail a torrent download that receives no new bytes for this long [TORRENT_STALL_TIMEOUT]")
 	f.Int("torrent-listen-port", 0, "fixed BitTorrent listen port (0: random, as before) [TORRENT_LISTEN_PORT]")
 	f.Int("max-concurrent-tasks", 0, "most download tasks that run at once across every session; extra tasks wait (0: unlimited) [MAX_CONCURRENT_TASKS]")
+	f.Bool("auto-update", true, "update the binary automatically from the release channel [AUTO_UPDATE]")
+	f.String("update-channel", "", "release channel: stable, edge, or nightly (default: inferred from the version) [UPDATE_CHANNEL]")
+	f.Duration("update-check-interval", defaultUpdateCheckInterval, "how often to check for an update [UPDATE_CHECK_INTERVAL]")
 
 	_ = v.BindPFlags(pf)
 	_ = v.BindPFlags(f)
 
 	root.AddCommand(newJoinCmd(v))
+	root.AddCommand(newUpdateCmd(v))
 	return root
 }
 
@@ -146,6 +163,49 @@ func newJoinCmd(v *viper.Viper) *cobra.Command {
 	}
 }
 
+func newUpdateCmd(v *viper.Viper) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:           "update",
+		Short:         "Check for and apply a downloader update",
+		Args:          cobra.NoArgs,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(c *cobra.Command, _ []string) error {
+			cfg, err := loadNodeConfig(c, v)
+			if err != nil {
+				return err
+			}
+			logger := newLogger(cfg.LogLevel)
+			up := newUpdater(cfg, logger)
+			checkOnly, _ := c.Flags().GetBool("check")
+			if checkOnly {
+				m, ok, err := up.Available(c.Context())
+				if err != nil {
+					return err
+				}
+				if !ok {
+					logger.Info("the downloader is up to date", "version", version, "channel", cfg.UpdateChannel)
+					return nil
+				}
+				logger.Info("an update is available", "current", version, "available", m.Version, "channel", cfg.UpdateChannel)
+				return nil
+			}
+			applied, err := up.Check(c.Context())
+			if err != nil {
+				return err
+			}
+			if !applied {
+				logger.Info("the downloader is up to date", "version", version, "channel", cfg.UpdateChannel)
+				return nil
+			}
+			logger.Info("update applied; restart the node to run it")
+			return nil
+		},
+	}
+	cmd.Flags().Bool("check", false, "only report whether an update is available [UPDATE_CHECK]")
+	return cmd
+}
+
 func newViper() *viper.Viper {
 	v := viper.New()
 	v.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
@@ -177,6 +237,10 @@ type nodeConfig struct {
 	TorrentStall       engine.StallLimits
 	Join               *joinConfig
 	Cloud              *cloud.Config
+
+	AutoUpdate          bool
+	UpdateChannel       string
+	UpdateCheckInterval time.Duration
 
 	tuneSessions func(*sessions.Config)
 	tuneCloud    func(*cloud.Config)
@@ -228,20 +292,34 @@ func loadNodeConfig(cmd *cobra.Command, v *viper.Viper) (nodeConfig, error) {
 	if err != nil {
 		return nodeConfig{}, err
 	}
+	updateCheckInterval, err := readPositiveDuration(cmd, v, "update-check-interval", "UPDATE_CHECK_INTERVAL", defaultUpdateCheckInterval)
+	if err != nil {
+		return nodeConfig{}, err
+	}
+	updateChannel := strings.TrimSpace(v.GetString("update-channel"))
+	if updateChannel == "" {
+		updateChannel = updater.InferChannel(version)
+	}
+	if updateChannel != updater.ChannelStable && updateChannel != updater.ChannelEdge && updateChannel != updater.ChannelNightly {
+		return nodeConfig{}, fmt.Errorf("UPDATE_CHANNEL %q must be stable, edge, or nightly", updateChannel)
+	}
 
 	cfg := nodeConfig{
-		StateDir:           valueOr(v.GetString("state-dir"), defaultStateDir),
-		DownloadDir:        valueOr(v.GetString("download-dir"), defaultDownloadDir),
-		LogLevel:           level,
-		NodeName:           strings.TrimSpace(v.GetString("node-name")),
-		ListenPort:         listenPort,
-		MaxConcurrentTasks: maxConcurrentTasks,
-		UploadConcurrency:  uploadConcurrency,
-		PartSizeBytes:      partSizeBytes,
-		ProgressInterval:   progressInterval,
-		PingInterval:       pingInterval,
-		Seed:               engine.SeedPolicy{Ratio: seedRatio, Time: seedTime},
-		TorrentStall:       engine.StallLimits{Metadata: metadataStall, Progress: progressStall},
+		StateDir:            valueOr(v.GetString("state-dir"), defaultStateDir),
+		DownloadDir:         valueOr(v.GetString("download-dir"), defaultDownloadDir),
+		LogLevel:            level,
+		NodeName:            strings.TrimSpace(v.GetString("node-name")),
+		ListenPort:          listenPort,
+		MaxConcurrentTasks:  maxConcurrentTasks,
+		UploadConcurrency:   uploadConcurrency,
+		PartSizeBytes:       partSizeBytes,
+		ProgressInterval:    progressInterval,
+		PingInterval:        pingInterval,
+		Seed:                engine.SeedPolicy{Ratio: seedRatio, Time: seedTime},
+		TorrentStall:        engine.StallLimits{Metadata: metadataStall, Progress: progressStall},
+		AutoUpdate:          v.GetBool("auto-update"),
+		UpdateChannel:       updateChannel,
+		UpdateCheckInterval: updateCheckInterval,
 	}
 
 	airtroveURL := strings.TrimSpace(v.GetString("airtrove-url"))
@@ -292,6 +370,96 @@ func parseNodeConfig(args []string) (nodeConfig, error) {
 		return nodeConfig{}, err
 	}
 	return parsed, nil
+}
+
+func newUpdater(cfg nodeConfig, logger *slog.Logger) *updater.Updater {
+	exe, err := updater.ResolveExe()
+	if err != nil {
+		logger.Error("cannot find the executable path", "error", err)
+		exe, _ = os.Executable()
+	}
+	return updater.New(updater.Config{
+		ExePath:       exe,
+		StateDir:      cfg.StateDir,
+		Version:       version,
+		Commit:        commit,
+		BuiltAt:       parseBuiltAt(),
+		Channel:       cfg.UpdateChannel,
+		CheckInterval: cfg.UpdateCheckInterval,
+		Logger:        logger,
+	})
+}
+
+func parseBuiltAt() time.Time {
+	if builtAt == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339, builtAt)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+func startUpdater(ctx context.Context, cfg nodeConfig, manager *sessions.Manager, channel *cloud.Channel, logger *slog.Logger) {
+	if !cfg.AutoUpdate {
+		return
+	}
+	up := newUpdater(cfg, logger)
+	healthy := func() bool {
+		if len(manager.Running()) > 0 {
+			return true
+		}
+		return channel != nil && channel.Welcomed()
+	}
+	go func() {
+		if restored, err := up.Recover(healthy, updateHealthyWait, updateRecoverMaxAttempts); err != nil {
+			logger.Error("failed to resolve the pending update", "error", err)
+		} else if restored {
+			logger.Info("restoring the previous binary and restarting")
+			execSelf(logger)
+			return
+		}
+
+		timer := time.NewTimer(updateStartupCheckDelay)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+			}
+			applied, err := up.Check(ctx)
+			if err != nil {
+				logger.Warn("update check failed", "error", err)
+			} else if applied {
+				logger.Info("an update is installed; waiting for transfers to drain before restarting")
+				updater.WaitIdle(func() bool { return !manager.Busy() }, updateDrainCap, updateDrainPollInterval)
+				logger.Info("restarting into the new binary")
+				execSelf(logger)
+				return
+			}
+			timer.Reset(jitteredInterval(cfg.UpdateCheckInterval))
+		}
+	}()
+}
+
+func execSelf(logger *slog.Logger) {
+	exe, err := os.Executable()
+	if err != nil {
+		logger.Error("cannot restart: no executable path", "error", err)
+		return
+	}
+	if err := syscall.Exec(exe, os.Args, os.Environ()); err != nil {
+		logger.Error("cannot restart", "error", err)
+	}
+}
+
+func jitteredInterval(base time.Duration) time.Duration {
+	if base <= 0 {
+		base = time.Hour
+	}
+	return time.Duration(float64(base) * (0.75 + rand.Float64()*0.5))
 }
 
 func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
@@ -375,6 +543,8 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 		"seedTime", cfg.Seed.Time,
 		"cloud", cfg.Cloud != nil,
 	)
+
+	startUpdater(ctx, cfg, manager, channel, logger)
 
 	if channel == nil {
 		return manager.Run(ctx)

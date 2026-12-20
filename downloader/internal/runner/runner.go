@@ -149,6 +149,7 @@ type Runner struct {
 	pendingAborts map[string]protocol.TaskControl
 	lastProgress  map[string]protocol.TaskProgress
 	detached      bool
+	executing     int
 	flushMu       sync.Mutex
 	wg            sync.WaitGroup
 }
@@ -540,7 +541,21 @@ func (r *Runner) emitQueued(downloadID string) {
 	})
 }
 
+func (r *Runner) Busy() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.executing > 0
+}
+
+func (r *Runner) markBusy(delta int) {
+	r.mu.Lock()
+	r.executing += delta
+	r.mu.Unlock()
+}
+
 func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state *activeTask, resume bool) (paused bool) {
+	r.markBusy(1)
+	defer r.markBusy(-1)
 	taskDir := r.taskDir(assign.DownloadID)
 	engineID := r.engineID(assign.DownloadID)
 	archived := false

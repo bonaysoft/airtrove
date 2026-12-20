@@ -38,6 +38,9 @@ var allDownloaderEnvKeys = []string{
 	"TORRENT_LISTEN_PORT",
 	"MAX_CONCURRENT_TASKS",
 	"NODE_NAME",
+	"AUTO_UPDATE",
+	"UPDATE_CHANNEL",
+	"UPDATE_CHECK_INTERVAL",
 }
 
 func setEnv(t *testing.T, values map[string]string) {
@@ -57,7 +60,8 @@ func TestParseNodeConfigDefaults(t *testing.T) {
 		cfg.LogLevel != slog.LevelInfo || cfg.UploadConcurrency != defaultUploadConcurrency ||
 		cfg.PartSizeBytes != defaultPartSizeBytes || cfg.ProgressInterval != defaultProgressInterval ||
 		cfg.PingInterval != defaultPingInterval || cfg.Seed.Enabled() || cfg.Join != nil || cfg.Cloud != nil ||
-		cfg.ListenPort != 0 || cfg.MaxConcurrentTasks != 0 || cfg.NodeName != "" {
+		cfg.ListenPort != 0 || cfg.MaxConcurrentTasks != 0 || cfg.NodeName != "" ||
+		!cfg.AutoUpdate || cfg.UpdateChannel != "stable" || cfg.UpdateCheckInterval != defaultUpdateCheckInterval {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 	// [spec: downloads/tasks/progress/quiet-progress]
@@ -176,6 +180,29 @@ func TestNodeInfoFallsBackToTheHostName(t *testing.T) {
 	}
 }
 
+func TestParseNodeConfigReadsUpdateFlags(t *testing.T) {
+	setEnv(t, map[string]string{
+		"AUTO_UPDATE":           "false",
+		"UPDATE_CHANNEL":        "edge",
+		"UPDATE_CHECK_INTERVAL": "30m",
+	})
+	cfg, err := parseNodeConfig(nil)
+	if err != nil {
+		t.Fatalf("from env: %v", err)
+	}
+	if cfg.AutoUpdate || cfg.UpdateChannel != "edge" || cfg.UpdateCheckInterval != 30*time.Minute {
+		t.Fatalf("from env = %+v", cfg)
+	}
+
+	cfg, err = parseNodeConfig([]string{"--auto-update", "--update-channel", "nightly", "--update-check-interval", "45m"})
+	if err != nil {
+		t.Fatalf("flags over env: %v", err)
+	}
+	if !cfg.AutoUpdate || cfg.UpdateChannel != "nightly" || cfg.UpdateCheckInterval != 45*time.Minute {
+		t.Fatalf("flags over env = %+v", cfg)
+	}
+}
+
 func TestParseNodeConfigRejectsInvalidValues(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -201,6 +228,8 @@ func TestParseNodeConfigRejectsInvalidValues(t *testing.T) {
 		{"negative torrent listen port", nil, map[string]string{"TORRENT_LISTEN_PORT": "-1"}},
 		{"negative max concurrent tasks", nil, map[string]string{"MAX_CONCURRENT_TASKS": "-2"}},
 		{"invalid max concurrent tasks", nil, map[string]string{"MAX_CONCURRENT_TASKS": "many"}},
+		{"invalid update channel", nil, map[string]string{"UPDATE_CHANNEL": "beta"}},
+		{"invalid update interval", nil, map[string]string{"UPDATE_CHECK_INTERVAL": "soon"}},
 		{"unknown flag", []string{"--unknown"}, nil},
 		{"unexpected positional arg", []string{"extra"}, nil},
 	} {

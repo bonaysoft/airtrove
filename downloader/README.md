@@ -68,12 +68,62 @@ Every environment variable has a matching CLI flag (e.g. `SEED_RATIO` ↔ `--see
 | `NODE_NAME` | `--node-name` | host name | Display name reported to the instance on join; defaults to the host name. |
 | `MAX_CONCURRENT_TASKS` | `--max-concurrent-tasks` | `0` | Most download tasks that run at once across every session; extra tasks wait in a queue and start when a slot frees (`0`: unlimited). |
 | `LOG_LEVEL` | `--log-level` | `info` | `debug`, `info`, `warn`, or `error`. Shared with `downloader join`. |
+| `AUTO_UPDATE` | `--auto-update` | `true` | Check the release channel and self-update the binary (`false` in the Docker image, which updates by pulling). |
+| `UPDATE_CHANNEL` | `--update-channel` | inferred | Release channel to update from: `stable`, `edge`, or `nightly`. Defaults to the running version's channel (`+edge.` → edge, `+nightly.` → nightly, otherwise stable). |
+| `UPDATE_CHECK_INTERVAL` | `--update-check-interval` | `1h` | How often to check for an update, with jitter; the node also checks shortly after startup. |
 
 The node is named after its host name, which `docker run --hostname` sets. When an instance refuses the node's session with `401` or `403`, the node drops that attachment and logs it; its other attachments keep running.
 
 Both torrent timeouts count from when the task starts or resumes on this node, so a restart or a pause starts them again, and only while the torrent downloads: storing its files never times out. A torrent that times out fails with an error that says `torrent stalled:` and which limit it hit, and Airtrove then takes another release for the request.
 
 When neither seeding limit is set, the agent does not seed. When one is set, seeding stops at that limit; when both are set, it stops at whichever is reached first. A flag overrides its environment variable. Files of a seeding torrent stay in `DOWNLOAD_DIR` until seeding stops, and are removed when the agent shuts down.
+
+## Running natively
+
+The downloader runs as a static binary on any Linux host, not just in Docker. The stable
+channel binaries are attached to each GitHub release; edge and nightly binaries are attached
+to the rolling prerelease tags `downloader-edge` and `downloader-nightly`. Each channel also
+carries a `manifest.json` the binary reads to update itself.
+
+```bash
+curl -fsSL https://github.com/bonaysoft/airtrove/releases/latest/download/downloader-linux-amd64 -o downloader
+chmod 0755 downloader
+./downloader --help
+```
+
+A native node updates itself by default: it checks its channel shortly after startup and then
+about once an hour (with jitter), downloads a newer build to `<exe>.new`, verifies its size and
+SHA-256, smoke-tests `--version`, keeps the running binary as `<exe>.old`, and swaps it in. It
+waits for no download or upload to be running before it restarts into the new binary, and
+returns to `<exe>.old` if a new build fails to come up healthy three times. `downloader update
+--check` reports whether an update is available without applying it, and `downloader update`
+applies one now. A node on a fixed release runs `--update-channel stable`; one built from main
+infers `edge` and a nightly build infers `nightly` from its version.
+
+A sample `systemd --user` unit for a shared seedbox:
+
+```ini
+[Unit]
+Description=Airtrove download node
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+Environment=STATE_DIR=%h/airtrove/state
+Environment=DOWNLOAD_DIR=%h/airtrove/downloads
+Environment=GOMAXPROCS=2
+Environment=GOMEMLIMIT=128MiB
+Environment=UPLOAD_CONCURRENCY=2
+Environment=MAX_CONCURRENT_TASKS=1
+Environment=UPDATE_CHANNEL=stable
+ExecStart=%h/airtrove/bin/downloader
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+```
 
 ## Building Locally
 

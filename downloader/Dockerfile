@@ -23,7 +23,8 @@ USER downloader
 WORKDIR /data
 
 ENV DOWNLOAD_DIR=/data/downloads \
-  STATE_DIR=/data/state
+  STATE_DIR=/data/state \
+  AUTO_UPDATE=false
 
 # Pure outbound worker: intentionally exposes no inbound HTTP ports.
 ENTRYPOINT ["/usr/local/bin/downloader"]

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 concurrency:
@@ -64,3 +64,55 @@ jobs:
             org.opencontainers.image.source=https://github.com/bonaysoft/airtrove
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Native binaries for self-hosted nodes on the edge/nightly channel, uploaded to a
+      # rolling prerelease tag so an updater can fetch a stable download URL. A prerelease
+      # is never GitHub's "Latest".
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: downloader/go.mod
+          cache: false
+
+      - name: Build native binaries and manifest
+        id: binaries
+        run: |
+          set -euo pipefail
+          cd downloader
+          channel="${{ steps.build.outputs.channel }}"
+          version="${{ steps.build.outputs.version }}"
+          commit=$(git rev-parse --short=7 HEAD)
+          published_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          for target in linux/amd64 linux/arm64; do
+            goos=${target%/*}
+            goarch=${target#*/}
+            CGO_ENABLED=0 GOOS=${goos} GOARCH=${goarch} go build -trimpath \
+              -ldflags="-s -w -X main.commit=${commit} -X main.builtAt=${published_at}" \
+              -o "dist/downloader-linux-${goarch}" ./cmd/downloader
+          done
+          sha256_amd64=$(sha256sum dist/downloader-linux-amd64 | awk '{print $1}')
+          sha256_arm64=$(sha256sum dist/downloader-linux-arm64 | awk '{print $1}')
+          size_amd64=$(stat -c%s dist/downloader-linux-amd64)
+          size_arm64=$(stat -c%s dist/downloader-linux-arm64)
+          tag="downloader-${channel}"
+          base="https://github.com/bonaysoft/airtrove/releases/download/${tag}"
+          jq -n \
+            --arg version "$version" --arg channel "$channel" --arg commit "$commit" --arg published_at "$published_at" \
+            --arg amd64_url "$base/downloader-linux-amd64" --arg amd64_sha "$sha256_amd64" --arg amd64_size "$size_amd64" \
+            --arg arm64_url "$base/downloader-linux-arm64" --arg arm64_sha "$sha256_arm64" --arg arm64_size "$size_arm64" \
+            '{version: $version, channel: $channel, commit: $commit, published_at: $published_at, assets: {"linux/amd64": {url: $amd64_url, sha256: $amd64_sha, size: ($amd64_size|tonumber)}, "linux/arm64": {url: $arm64_url, sha256: $arm64_sha, size: ($arm64_size|tonumber)}}}' \
+            > dist/manifest.json
+
+      - name: Publish the rolling prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="downloader-${{ steps.build.outputs.channel }}"
+          gh release create "$tag" --target "${{ github.sha }}" --prerelease \
+            --title "downloader $tag" \
+            --notes "Rolling ${{ steps.build.outputs.channel }} build. Never GitHub's Latest." \
+            2>/dev/null || true
+          gh release upload "$tag" \
+            downloader/dist/downloader-linux-amd64 \
+            downloader/dist/downloader-linux-arm64 \
+            downloader/dist/manifest.json --clobber
