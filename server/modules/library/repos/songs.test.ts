@@ -431,3 +431,109 @@ it('joins each song an earlier scan left without its file to the song AirMeta an
   expect(await songs.get(apart as string)).toMatchObject({ held: false, mediaKey: airMetaKey('song', DIFFERENT) })
   expect(await joinSongsLeftByMovedFiles(deps)).toEqual({ joined: 0 })
 })
+
+describe('an unheld standalone recording of a held song [spec: library/join-moved-songs]', () => {
+  const lifecycle = { createdAt: 1, updatedAt: 1 }
+
+  const item = (db: Db, id: string, provider: string, addedAt: number | null) =>
+    Promise.all([
+      db.insert(jfMediaItems).values({
+        id,
+        type: 'Audio',
+        title: id,
+        sortTitle: id,
+        details: {},
+        addedAt,
+        ...lifecycle,
+      }),
+      db.insert(jfMediaItemExternalIds).values({
+        id: `x-${id}`,
+        itemId: id,
+        provider,
+        externalId: SONG,
+        ...lifecycle,
+      }),
+    ])
+
+  it('joins an unheld standalone item into the held album track of the same AirMeta id', async () => {
+    using database = migrated()
+    const { db } = database
+    const songs = createSongsRepo(db)
+    await item(db, 'held-track', PROVIDERS.airmetaSong, 5)
+    await item(db, 'unheld-standalone', PROVIDERS.airmetaStandaloneSong, null)
+
+    expect(await songs.identify('unheld-standalone', identity(SONG), 2)).toEqual({
+      itemId: 'held-track',
+      mergedFrom: 'unheld-standalone',
+    })
+    expect(await live(db, 'unheld-standalone')).toEqual([])
+    expect(await idsOf(db, 'held-track')).toEqual([`airmeta-song:${SONG}`, `airmeta-standalone-song:${SONG}`])
+  })
+
+  it('keeps a held standalone apart from the held album track of the same AirMeta id', async () => {
+    using database = migrated()
+    const { db } = database
+    const songs = createSongsRepo(db)
+    await item(db, 'held-track', PROVIDERS.airmetaSong, 5)
+    await item(db, 'held-standalone', PROVIDERS.airmetaStandaloneSong, 5)
+
+    expect(await songs.identify('held-standalone', identity(SONG), 2)).toEqual({
+      itemId: 'held-standalone',
+      mergedFrom: null,
+    })
+    expect(await live(db, 'held-standalone')).toHaveLength(1)
+    expect(await live(db, 'held-track')).toHaveLength(1)
+  })
+
+  it('joins the unheld standalone item the repair pairs with a held album track', async () => {
+    using database = migrated()
+    const { db, sqlite } = database
+    const songs = createSongsRepo(db)
+    const library = createLibraryCatalog(db)
+    const object = {
+      storageId: 'drive',
+      key: 'file-1',
+      path: 'A/1.flac',
+      name: 'x.flac',
+      sizeBytes: 1,
+    }
+    const scanned = await library.file(
+      {
+        collection: 'music',
+        items: [
+          { key: albumKey(ALBUM), card: { title: 'Album', details: {} } },
+          {
+            key: albumTrackKey(ALBUM, 1, 1),
+            indexNumber: 1,
+            parentIndexNumber: 1,
+            externalIds: [{ provider: PROVIDERS.airmetaSong, externalId: SONG }],
+            card: { title: 'Song', details: {} },
+          },
+        ],
+      },
+      object,
+    )
+    sqlite.prepare('update jf_media_files set created_at = 1 where remote_id = ?').run(object.key)
+    await item(db, 'unheld-standalone', PROVIDERS.airmetaStandaloneSong, null)
+
+    expect(await songs.listHeldOnMovedFiles()).toHaveLength(1)
+    expect(await songs.listUnheldOf([SONG])).toEqual(['unheld-standalone'])
+
+    const published: unknown[] = []
+    const recording = async (id: string) => ({ mediaKey: airMetaKey('song', id), idAliases: [] })
+    const deps = {
+      songsRepo: songs,
+      events: { publish: async (event: unknown) => void published.push(event) },
+      musicDetail: { recording } as never,
+    }
+    expect(await joinSongsLeftByMovedFiles(deps)).toEqual({ joined: 1 })
+
+    expect(published).toEqual([
+      { name: 'song.merged', payload: { fromItemId: 'unheld-standalone', toItemId: scanned.itemId } },
+    ])
+    expect(await songs.get('unheld-standalone')).toBeNull()
+    expect(await idsOf(db, scanned.itemId)).toEqual(
+      expect.arrayContaining([`airmeta-song:${SONG}`, `airmeta-standalone-song:${SONG}`]),
+    )
+  })
+})
