@@ -61,7 +61,7 @@ type AgentInboundMessage =
   | {
       type: 'task.progress'
       downloadId: string
-      stage?: 'downloading' | 'uploading'
+      stage?: 'downloading' | 'uploading' | 'queued'
       downloadedBytes?: number
       storageUploadedBytes?: number
       totalBytes?: number
@@ -451,7 +451,9 @@ export class DownloaderHub {
     if (isDownloadFinished(current.status)) return
     if (
       event.type !== 'task.abort' &&
-      (current.status === 'submitting' || current.status === 'submissionUnknown' || current.status === 'queued')
+      (current.status === 'submitting' ||
+        current.status === 'submissionUnknown' ||
+        (current.status === 'queued' && current.downloaderNodeId !== attachment.nodeId))
     ) {
       return
     }
@@ -466,7 +468,7 @@ export class DownloaderHub {
         )
       }
       await deps.downloadsRepo.update(userId, current.id, current.updatedAt, {
-        status: current.status === 'submitted' ? 'running' : current.status,
+        status: current.status === 'submitted' || current.status === 'queued' ? 'running' : current.status,
         stage: current.stage ?? 'downloading',
         ...(current.downloaderNodeId === null && attachment.nodeId ? { downloaderNodeId: attachment.nodeId } : {}),
         ...(current.error !== null ? { error: null } : {}),
@@ -491,8 +493,12 @@ export class DownloaderHub {
           ? Math.trunc(event.storageUploadedBytes)
           : current.storageUploadedBytes
       const patch = {
-        status: PAUSE_STATUSES.includes(current.status) ? current.status : 'running',
-        stage: event.stage ?? current.stage ?? 'downloading',
+        status: PAUSE_STATUSES.includes(current.status)
+          ? current.status
+          : event.stage === 'queued'
+            ? 'queued'
+            : 'running',
+        stage: event.stage === 'queued' ? null : (event.stage ?? current.stage ?? 'downloading'),
         ...(current.downloaderNodeId === null && attachment.nodeId ? { downloaderNodeId: attachment.nodeId } : {}),
         ...(current.error !== null ? { error: null } : {}),
         downloadedBytes,

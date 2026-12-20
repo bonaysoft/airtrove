@@ -40,6 +40,8 @@ type Config struct {
 	PollInterval time.Duration
 	Logger       *slog.Logger
 
+	MaxConcurrentTasks int
+
 	OnRevoked  func(attachment node.Attachment, status int)
 	OnTaskEnd  func(attachment node.Attachment, end runner.TaskEnd)
 	OnReleased func(attachment node.Attachment, downloadID, reason string)
@@ -50,6 +52,7 @@ type Config struct {
 type Manager struct {
 	cfg    Config
 	logger *slog.Logger
+	gate   *runner.Gate
 
 	mu      sync.Mutex
 	running map[string]*session
@@ -91,6 +94,7 @@ func New(cfg Config) (*Manager, error) {
 	return &Manager{
 		cfg:     cfg,
 		logger:  logger,
+		gate:    runner.NewGate(cfg.MaxConcurrentTasks),
 		running: map[string]*session{},
 		refused: map[string]string{},
 		nudge:   make(chan struct{}, 1),
@@ -274,6 +278,7 @@ func (m *Manager) start(parent context.Context, target Target) {
 		Logger:        log,
 		Stream:        m.cfg.Stream,
 		ClaimsOnly:    target.Source == node.SourceCloud,
+		Gate:          m.gate,
 	}
 	attachment := target.Attachment
 	if m.cfg.OnTaskEnd != nil {

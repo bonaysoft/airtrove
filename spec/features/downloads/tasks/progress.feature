@@ -95,3 +95,16 @@ Feature: Progress and live following
     Given a download that has already ended
     When the node sends an earlier progress update
     Then the download keeps its final status and progress
+
+  @downloads/tasks/progress/queued-tasks-wait @unit
+  Scenario: A node that caps its tasks queues the rest and reports them as queued
+    Given a node set to run at most one download at a time
+    When its instance assigns a second download while one runs
+    Then the second download waits, is reported as queued rather than failed or stalled, and starts when the first frees its slot
+
+  @downloads/tasks/progress/node-queued @api
+  Scenario: A download a node queues shows as queued and returns to running when the node starts it
+    Given a download assigned to a node
+    When the node reports it as queued
+    Then the download shows as queued
+    And when the node then reports the download running, it shows as running again

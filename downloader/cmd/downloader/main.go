@@ -88,6 +88,7 @@ func newRootCmd() *cobra.Command {
 	pf := root.PersistentFlags()
 	pf.String("state-dir", defaultStateDir, "directory holding the node key and saved attachments [STATE_DIR]")
 	pf.String("log-level", "info", "log level: debug, info, warn, or error [LOG_LEVEL]")
+	pf.String("node-name", "", "display name reported to the instance; defaults to the host name [NODE_NAME]")
 
 	f := root.Flags()
 	f.String("airtrove-url", "", "Airtrove instance URL to join on startup (requires --node-token) [AIRTROVE_URL]")
@@ -102,6 +103,8 @@ func newRootCmd() *cobra.Command {
 	f.Duration("ping-interval", defaultPingInterval, "WebSocket ping keepalive interval [PING_INTERVAL]")
 	f.Duration("torrent-metadata-timeout", engine.DefaultMetadataStall, "fail a torrent download that receives no metadata within this long [TORRENT_METADATA_TIMEOUT]")
 	f.Duration("torrent-stall-timeout", engine.DefaultProgressStall, "fail a torrent download that receives no new bytes for this long [TORRENT_STALL_TIMEOUT]")
+	f.Int("torrent-listen-port", 0, "fixed BitTorrent listen port (0: random, as before) [TORRENT_LISTEN_PORT]")
+	f.Int("max-concurrent-tasks", 0, "most download tasks that run at once across every session; extra tasks wait (0: unlimited) [MAX_CONCURRENT_TASKS]")
 
 	_ = v.BindPFlags(pf)
 	_ = v.BindPFlags(f)
@@ -130,7 +133,7 @@ func newJoinCmd(v *viper.Viper) *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 			defer stop()
-			attachment, err := node.Join(ctx, nil, key, args[0], args[1], nodeInfo(), time.Now())
+			attachment, err := node.Join(ctx, nil, key, args[0], args[1], nodeInfo(valueOr(v.GetString("node-name"), "")), time.Now())
 			if err != nil {
 				return fmt.Errorf("join %s: %w", args[0], err)
 			}
@@ -160,17 +163,20 @@ type joinConfig struct {
 }
 
 type nodeConfig struct {
-	StateDir          string
-	DownloadDir       string
-	LogLevel          slog.Level
-	UploadConcurrency int
-	PartSizeBytes     int64
-	ProgressInterval  time.Duration
-	PingInterval      time.Duration
-	Seed              engine.SeedPolicy
-	TorrentStall      engine.StallLimits
-	Join              *joinConfig
-	Cloud             *cloud.Config
+	StateDir           string
+	DownloadDir        string
+	LogLevel           slog.Level
+	NodeName           string
+	ListenPort         int
+	MaxConcurrentTasks int
+	UploadConcurrency  int
+	PartSizeBytes      int64
+	ProgressInterval   time.Duration
+	PingInterval       time.Duration
+	Seed               engine.SeedPolicy
+	TorrentStall       engine.StallLimits
+	Join               *joinConfig
+	Cloud              *cloud.Config
 
 	tuneSessions func(*sessions.Config)
 	tuneCloud    func(*cloud.Config)
@@ -214,17 +220,28 @@ func loadNodeConfig(cmd *cobra.Command, v *viper.Viper) (nodeConfig, error) {
 	if err != nil {
 		return nodeConfig{}, err
 	}
+	listenPort, err := readNonNegativeInt(cmd, v, "torrent-listen-port", "TORRENT_LISTEN_PORT")
+	if err != nil {
+		return nodeConfig{}, err
+	}
+	maxConcurrentTasks, err := readNonNegativeInt(cmd, v, "max-concurrent-tasks", "MAX_CONCURRENT_TASKS")
+	if err != nil {
+		return nodeConfig{}, err
+	}
 
 	cfg := nodeConfig{
-		StateDir:          valueOr(v.GetString("state-dir"), defaultStateDir),
-		DownloadDir:       valueOr(v.GetString("download-dir"), defaultDownloadDir),
-		LogLevel:          level,
-		UploadConcurrency: uploadConcurrency,
-		PartSizeBytes:     partSizeBytes,
-		ProgressInterval:  progressInterval,
-		PingInterval:      pingInterval,
-		Seed:              engine.SeedPolicy{Ratio: seedRatio, Time: seedTime},
-		TorrentStall:      engine.StallLimits{Metadata: metadataStall, Progress: progressStall},
+		StateDir:           valueOr(v.GetString("state-dir"), defaultStateDir),
+		DownloadDir:        valueOr(v.GetString("download-dir"), defaultDownloadDir),
+		LogLevel:           level,
+		NodeName:           strings.TrimSpace(v.GetString("node-name")),
+		ListenPort:         listenPort,
+		MaxConcurrentTasks: maxConcurrentTasks,
+		UploadConcurrency:  uploadConcurrency,
+		PartSizeBytes:      partSizeBytes,
+		ProgressInterval:   progressInterval,
+		PingInterval:       pingInterval,
+		Seed:               engine.SeedPolicy{Ratio: seedRatio, Time: seedTime},
+		TorrentStall:       engine.StallLimits{Metadata: metadataStall, Progress: progressStall},
 	}
 
 	airtroveURL := strings.TrimSpace(v.GetString("airtrove-url"))
@@ -284,9 +301,9 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 	}
 	attachments := node.OpenAttachments(cfg.StateDir)
 
-	joinOnStart(ctx, key, attachments, cfg.Join, logger)
+	joinOnStart(ctx, key, attachments, cfg.Join, cfg.NodeName, logger)
 
-	router, torrentEngine, err := newEngines(cfg.DownloadDir, cfg.Seed, cfg.TorrentStall, cfg.ProgressInterval, cfg.tuneTorrent, logger)
+	router, torrentEngine, err := newEngines(cfg.DownloadDir, cfg.ListenPort, cfg.Seed, cfg.TorrentStall, cfg.ProgressInterval, cfg.tuneTorrent, logger)
 	if err != nil {
 		return fmt.Errorf("start download engines: %w", err)
 	}
@@ -307,7 +324,7 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 		cloudCfg := *cfg.Cloud
 		cloudCfg.Key = key
 		cloudCfg.Attachments = attachments
-		cloudCfg.NodeInfo = nodeInfo()
+		cloudCfg.NodeInfo = nodeInfo(cfg.NodeName)
 		cloudCfg.PingInterval = cfg.PingInterval
 		cloudCfg.Logger = logger
 		if cfg.tuneCloud != nil {
@@ -319,16 +336,17 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 	}
 
 	sessionsCfg := sessions.Config{
-		Key:           key,
-		Attachments:   attachments,
-		DownloadDir:   cfg.DownloadDir,
-		PartSizeBytes: cfg.PartSizeBytes,
-		Engine:        router,
-		Stream:        torrentEngine,
-		Uploader:      up,
-		AgentVersion:  version,
-		PingInterval:  cfg.PingInterval,
-		Logger:        logger,
+		Key:                key,
+		Attachments:        attachments,
+		DownloadDir:        cfg.DownloadDir,
+		PartSizeBytes:      cfg.PartSizeBytes,
+		Engine:             router,
+		Stream:             torrentEngine,
+		Uploader:           up,
+		AgentVersion:       version,
+		PingInterval:       cfg.PingInterval,
+		MaxConcurrentTasks: cfg.MaxConcurrentTasks,
+		Logger:             logger,
 		OnRevoked: func(attachment node.Attachment, status int) {
 			logger.Warn("attachment revoked", "instance", attachment.InstanceURL, "downloaderId", attachment.DownloaderID, "source", attachment.Source, "status", status)
 			if channel != nil {
@@ -372,7 +390,7 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 	return err
 }
 
-func joinOnStart(ctx context.Context, key *node.Key, attachments *node.Attachments, join *joinConfig, logger *slog.Logger) {
+func joinOnStart(ctx context.Context, key *node.Key, attachments *node.Attachments, join *joinConfig, nodeName string, logger *slog.Logger) {
 	if join == nil {
 		return
 	}
@@ -383,7 +401,7 @@ func joinOnStart(ctx context.Context, key *node.Key, attachments *node.Attachmen
 		logger.Info("already joined; skipping AIRTROVE_URL join", "instance", join.InstanceURL)
 		return
 	}
-	attachment, err := node.Join(ctx, nil, key, join.InstanceURL, join.Token, nodeInfo(), time.Now())
+	attachment, err := node.Join(ctx, nil, key, join.InstanceURL, join.Token, nodeInfo(nodeName), time.Now())
 	if err != nil {
 		logger.Error("join failed", "instance", join.InstanceURL, "error", err)
 		return
@@ -395,14 +413,18 @@ func joinOnStart(ctx context.Context, key *node.Key, attachments *node.Attachmen
 	logger.Info("joined", "instance", join.InstanceURL, "downloaderId", attachment.DownloaderID)
 }
 
-func nodeInfo() node.NodeInfo {
-	name, _ := os.Hostname()
+func nodeInfo(name string) node.NodeInfo {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name, _ = os.Hostname()
+	}
 	return node.NodeInfo{NodeName: name, AgentVersion: version, Platform: runtime.GOOS + "/" + runtime.GOARCH}
 }
 
-func newEngines(downloadDir string, seed engine.SeedPolicy, stall engine.StallLimits, progressInterval time.Duration, configure func(*torrent.ClientConfig), logger *slog.Logger) (*engine.Router, *engine.TorrentEngine, error) {
+func newEngines(downloadDir string, listenPort int, seed engine.SeedPolicy, stall engine.StallLimits, progressInterval time.Duration, configure func(*torrent.ClientConfig), logger *slog.Logger) (*engine.Router, *engine.TorrentEngine, error) {
 	torrentEngine, err := engine.NewTorrent(engine.TorrentConfig{
 		DownloadDir:      downloadDir,
+		ListenPort:       listenPort,
 		Seed:             seed,
 		Stall:            stall,
 		ProgressInterval: progressInterval,
@@ -435,6 +457,27 @@ func readPositiveInt(cmd *cobra.Command, v *viper.Viper, key, envName string, fa
 	}
 	if val <= 0 {
 		return 0, fmt.Errorf("%s must be positive", envName)
+	}
+	return val, nil
+}
+
+func readNonNegativeInt(cmd *cobra.Command, v *viper.Viper, key, envName string) (int, error) {
+	var val int
+	if cmd.Flags().Changed(key) {
+		val = v.GetInt(key)
+	} else {
+		raw := strings.TrimSpace(v.GetString(key))
+		if raw == "" {
+			return 0, nil
+		}
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", envName, err)
+		}
+		val = parsed
+	}
+	if val < 0 {
+		return 0, fmt.Errorf("%s must not be negative", envName)
 	}
 	return val, nil
 }

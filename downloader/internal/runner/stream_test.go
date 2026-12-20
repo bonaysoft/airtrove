@@ -62,6 +62,8 @@ func (f *fakeStreamEngine) ReadPiece(_ string, piece int) ([]byte, error) {
 	return []byte(fmt.Sprintf("p%03d", piece)), nil
 }
 
+func (f *fakeStreamEngine) ReleasePiece(_ string, _ []byte) {}
+
 func (f *fakeStreamEngine) finish(piece int) {
 	f.mu.Lock()
 	f.complete[piece] = true

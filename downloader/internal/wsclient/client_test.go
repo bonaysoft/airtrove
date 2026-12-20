@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -361,6 +362,86 @@ func TestClientStopsWhenTheSessionIsRefused(t *testing.T) {
 func TestNewRequiresAuthorize(t *testing.T) {
 	if _, err := New(Config{SessionURL: "ws://x"}, newTestHandler()); err == nil {
 		t.Fatal("New without Authorize succeeded")
+	}
+}
+
+type countingHandler struct {
+	mu    sync.Mutex
+	warns int
+}
+
+func (h *countingHandler) Enabled(_ context.Context, level slog.Level) bool {
+	return level >= slog.LevelDebug
+}
+func (h *countingHandler) Handle(_ context.Context, r slog.Record) error {
+	if r.Level == slog.LevelWarn {
+		h.mu.Lock()
+		h.warns++
+		h.mu.Unlock()
+	}
+	return nil
+}
+func (h *countingHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *countingHandler) WithGroup(string) slog.Handler      { return h }
+
+// [spec: downloads/nodes/reconnect-backoff]
+func TestClientBacksOffAndQuietsPersistentFailures(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	var sleepMu sync.Mutex
+	var sleeps []time.Duration
+	handler := &countingHandler{}
+	logger := slog.New(handler)
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/downloaders/dl-dead/session"
+	client, err := New(Config{
+		SessionURL:     wsURL,
+		Authorize:      bearer("agt_secret"),
+		InitialBackoff: 10 * time.Millisecond,
+		MaxBackoff:     80 * time.Millisecond,
+		JitterFn:       func() float64 { return 1.0 },
+		Logger:         logger,
+		SleepFn: func(_ context.Context, d time.Duration) error {
+			sleepMu.Lock()
+			sleeps = append(sleeps, d)
+			sleepMu.Unlock()
+			return nil
+		},
+	}, newTestHandler())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- client.Run(ctx) }()
+
+	poll.Require(t, 5*time.Second, "at least eight failed attempts", func() bool {
+		sleepMu.Lock()
+		defer sleepMu.Unlock()
+		return len(sleeps) >= 8
+	})
+	cancel()
+	<-done
+
+	sleepMu.Lock()
+	got := append([]time.Duration(nil), sleeps...)
+	sleepMu.Unlock()
+	want := []time.Duration{10, 20, 40, 80, 80, 80, 80, 80}
+	for i := range want {
+		if got[i] != want[i]*time.Millisecond {
+			t.Fatalf("backoff = %v, want %v", got, []time.Duration{10 * time.Millisecond, 20 * time.Millisecond, 40 * time.Millisecond, 80 * time.Millisecond, 80 * time.Millisecond, 80 * time.Millisecond, 80 * time.Millisecond, 80 * time.Millisecond})
+		}
+	}
+
+	handler.mu.Lock()
+	warns := handler.warns
+	handler.mu.Unlock()
+	if warns != defaultWarnFailures {
+		t.Fatalf("WARN logs = %d, want exactly %d before the failure is treated as persistent", warns, defaultWarnFailures)
 	}
 }
 

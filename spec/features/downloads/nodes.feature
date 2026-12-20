@@ -82,3 +82,9 @@ Feature: Download nodes
     When a node downloads it
     Then the file is saved, under a short name with the format its content type gives
     And a name the link gives that is longer than a file name may be is shortened, keeping its format
+
+  @downloads/nodes/reconnect-backoff @unit
+  Scenario: A node whose instance is unreachable slows its reconnects and stops warning each time
+    Given a node whose instance it cannot reach, such as a host that no longer resolves
+    When it retries the connection
+    Then it reconnects less and less often, up to a long wait, and stops warning about every attempt once the failure is clearly persistent

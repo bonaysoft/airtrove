@@ -64,6 +64,9 @@ Every environment variable has a matching CLI flag (e.g. `SEED_RATIO` ↔ `--see
 | `PING_INTERVAL` | `--ping-interval` | `25s` | WebSocket `ping` keepalive interval. |
 | `TORRENT_METADATA_TIMEOUT` | `--torrent-metadata-timeout` | `1h` | Fail a torrent download that receives no metadata within this long. |
 | `TORRENT_STALL_TIMEOUT` | `--torrent-stall-timeout` | `6h` | Fail a torrent download that receives no new bytes for this long. |
+| `TORRENT_LISTEN_PORT` | `--torrent-listen-port` | `0` | Fixed BitTorrent listen port (`0`: random, as before). Set it to a fixed port when the node's network allows only that port in. |
+| `NODE_NAME` | `--node-name` | host name | Display name reported to the instance on join; defaults to the host name. |
+| `MAX_CONCURRENT_TASKS` | `--max-concurrent-tasks` | `0` | Most download tasks that run at once across every session; extra tasks wait in a queue and start when a slot frees (`0`: unlimited). |
 | `LOG_LEVEL` | `--log-level` | `info` | `debug`, `info`, `warn`, or `error`. Shared with `downloader join`. |
 
 The node is named after its host name, which `docker run --hostname` sets. When an instance refuses the node's session with `401` or `403`, the node drops that attachment and logs it; its other attachments keep running.

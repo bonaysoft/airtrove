@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bonaysoft/airtrove/downloader/internal/engine"
 	"github.com/bonaysoft/airtrove/downloader/internal/protocol"
@@ -394,6 +395,93 @@ func TestRunnerHandlesCancelAndAbort(t *testing.T) {
 	for _, id := range []string{"task-cancel", "task-abort"} {
 		if got, ok := released[id]; !ok || got.archived {
 			t.Fatalf("expected %s to be released unarchived, got %+v (released=%v)", id, got, ok)
+		}
+	}
+}
+
+// [spec: downloads/tasks/progress/queued-tasks-wait]
+func TestRunnerQueuesTasksBeyondTheConcurrencyCap(t *testing.T) {
+	baseDir := t.TempDir()
+	sender := &recordingSender{}
+	gate := NewGate(1)
+	started := make(chan string, 2)
+	release := make(chan struct{})
+
+	eng := newFakeEngine(func(ctx context.Context, req engine.DownloadRequest, _ engine.Callbacks) (*engine.DownloadResult, error) {
+		started <- req.DownloadID
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		if err := os.MkdirAll(req.Dir, 0o755); err != nil {
+			return nil, err
+		}
+		path := filepath.Join(req.Dir, "movie.mkv")
+		if err := os.WriteFile(path, []byte("movie"), 0o644); err != nil {
+			return nil, err
+		}
+		return &engine.DownloadResult{TotalBytes: 5, Files: []engine.DownloadedFile{{Path: path, SizeBytes: 5}}}, nil
+	})
+
+	r := New(Config{DownloadDir: baseDir, Gate: gate}, eng, &fakeUploader{res: &uploader.UploadResult{UploadID: "up", TotalBytes: 5}})
+	r.SetSender(sender)
+
+	assign := func(id string) protocol.TaskAssign {
+		return protocol.TaskAssign{
+			Type:          protocol.TypeTaskAssign,
+			DownloadID:    id,
+			UploadToken:   "upl",
+			ManifestURL:   "https://app.test/api/downloads/" + id + "/manifest",
+			UploadBaseURL: "https://app.test/api/downloads/" + id + "/uploads",
+			Resource:      protocol.TaskResource{SourceType: protocol.SourceTypeMagnet, URI: "magnet:?xt=urn:btih:abc"},
+		}
+	}
+
+	r.OnTaskAssign(context.Background(), assign("task-1"))
+	select {
+	case id := <-started:
+		if id != "task-1" {
+			t.Fatalf("first task = %s, want task-1", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("task-1 did not start")
+	}
+
+	r.OnTaskAssign(context.Background(), assign("task-2"))
+	select {
+	case id := <-started:
+		t.Fatalf("task %s started while the single slot was held", id)
+	case <-time.After(200 * time.Millisecond):
+	}
+	queued := func() bool {
+		sender.mu.Lock()
+		defer sender.mu.Unlock()
+		for _, m := range sender.msgs {
+			if p, ok := m.(protocol.TaskProgress); ok && p.DownloadID == "task-2" && p.Stage == protocol.StageQueued {
+				return true
+			}
+		}
+		return false
+	}
+	if !queued() {
+		t.Fatalf("the queued task was not reported as queued, messages=%+v", sender.msgs)
+	}
+
+	close(release)
+	select {
+	case id := <-started:
+		if id != "task-2" {
+			t.Fatalf("second task = %s, want task-2", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("task-2 did not start after the slot freed")
+	}
+	r.Wait()
+
+	for _, m := range sender.msgs {
+		if failed, ok := m.(protocol.TaskFailed); ok {
+			t.Fatalf("a queued task must not be reported as failed, got %+v", failed)
 		}
 	}
 }

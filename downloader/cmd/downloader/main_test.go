@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,9 @@ var allDownloaderEnvKeys = []string{
 	"PING_INTERVAL",
 	"TORRENT_METADATA_TIMEOUT",
 	"TORRENT_STALL_TIMEOUT",
+	"TORRENT_LISTEN_PORT",
+	"MAX_CONCURRENT_TASKS",
+	"NODE_NAME",
 }
 
 func setEnv(t *testing.T, values map[string]string) {
@@ -52,7 +56,8 @@ func TestParseNodeConfigDefaults(t *testing.T) {
 	if cfg.StateDir != defaultStateDir || cfg.DownloadDir != defaultDownloadDir ||
 		cfg.LogLevel != slog.LevelInfo || cfg.UploadConcurrency != defaultUploadConcurrency ||
 		cfg.PartSizeBytes != defaultPartSizeBytes || cfg.ProgressInterval != defaultProgressInterval ||
-		cfg.PingInterval != defaultPingInterval || cfg.Seed.Enabled() || cfg.Join != nil || cfg.Cloud != nil {
+		cfg.PingInterval != defaultPingInterval || cfg.Seed.Enabled() || cfg.Join != nil || cfg.Cloud != nil ||
+		cfg.ListenPort != 0 || cfg.MaxConcurrentTasks != 0 || cfg.NodeName != "" {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 	// [spec: downloads/tasks/progress/quiet-progress]
@@ -138,6 +143,39 @@ func TestParseNodeConfigReadsTorrentStallLimits(t *testing.T) {
 	}
 }
 
+func TestParseNodeConfigReadsNativeDeploymentFlags(t *testing.T) {
+	setEnv(t, map[string]string{
+		"NODE_NAME":            "seedbox-1",
+		"TORRENT_LISTEN_PORT":  "51413",
+		"MAX_CONCURRENT_TASKS": "2",
+	})
+	cfg, err := parseNodeConfig(nil)
+	if err != nil {
+		t.Fatalf("from env: %v", err)
+	}
+	if cfg.NodeName != "seedbox-1" || cfg.ListenPort != 51413 || cfg.MaxConcurrentTasks != 2 {
+		t.Fatalf("from env = %+v", cfg)
+	}
+
+	cfg, err = parseNodeConfig([]string{"--node-name", "box-2", "--torrent-listen-port", "60000", "--max-concurrent-tasks", "1"})
+	if err != nil {
+		t.Fatalf("flags over env: %v", err)
+	}
+	if cfg.NodeName != "box-2" || cfg.ListenPort != 60000 || cfg.MaxConcurrentTasks != 1 {
+		t.Fatalf("flags over env = %+v", cfg)
+	}
+}
+
+func TestNodeInfoFallsBackToTheHostName(t *testing.T) {
+	host, _ := os.Hostname()
+	if got := nodeInfo("").NodeName; got != host {
+		t.Fatalf("nodeInfo(\"\") = %q, want the host name %q", got, host)
+	}
+	if got := nodeInfo("  box-1  ").NodeName; got != "box-1" {
+		t.Fatalf("nodeInfo(\"  box-1  \") = %q, want box-1", got)
+	}
+}
+
 func TestParseNodeConfigRejectsInvalidValues(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -159,6 +197,10 @@ func TestParseNodeConfigRejectsInvalidValues(t *testing.T) {
 		{"cloud invalid url", nil, map[string]string{"CLOUD_URL": "ftp://x", "NODE_TOKEN": "t"}},
 		{"token without url", nil, map[string]string{"NODE_TOKEN": "akj_1"}},
 		{"both airtrove and cloud", nil, map[string]string{"AIRTROVE_URL": "https://a.example", "CLOUD_URL": "https://c.example", "NODE_TOKEN": "t"}},
+		{"invalid torrent listen port", nil, map[string]string{"TORRENT_LISTEN_PORT": "lots"}},
+		{"negative torrent listen port", nil, map[string]string{"TORRENT_LISTEN_PORT": "-1"}},
+		{"negative max concurrent tasks", nil, map[string]string{"MAX_CONCURRENT_TASKS": "-2"}},
+		{"invalid max concurrent tasks", nil, map[string]string{"MAX_CONCURRENT_TASKS": "many"}},
 		{"unknown flag", []string{"--unknown"}, nil},
 		{"unexpected positional arg", []string{"extra"}, nil},
 	} {
@@ -214,8 +256,8 @@ func TestJoinOnStartJoinsInstanceOnce(t *testing.T) {
 	attachments := node.OpenAttachments(stateDir)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	join := &joinConfig{InstanceURL: srv.URL, Token: "akj_one"}
-	joinOnStart(context.Background(), key, attachments, join, logger)
-	joinOnStart(context.Background(), key, attachments, join, logger)
+	joinOnStart(context.Background(), key, attachments, join, "", logger)
+	joinOnStart(context.Background(), key, attachments, join, "", logger)
 	if joins != 1 {
 		t.Fatalf("joins = %d, want 1 (an instance already joined is skipped)", joins)
 	}

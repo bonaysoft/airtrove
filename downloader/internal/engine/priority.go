@@ -182,15 +182,28 @@ func (e *TorrentEngine) ReadPiece(downloadID string, piece int) ([]byte, error) 
 		return nil, fmt.Errorf("piece %d is not complete", piece)
 	}
 	p := t.Piece(piece)
-	data := make([]byte, p.Info().Length())
-	n, err := p.Storage().ReadAt(data, 0)
-	if n != len(data) {
-		return nil, fmt.Errorf("read piece %d: %d of %d bytes: %w", piece, n, len(data), err)
+	pieceLen := int(p.Info().Length())
+	buf := e.pieceBufs.Get().(*[]byte)
+	if cap(*buf) < pieceLen {
+		*buf = make([]byte, pieceLen)
+	} else {
+		*buf = (*buf)[:pieceLen]
+	}
+	n, err := p.Storage().ReadAt(*buf, 0)
+	if n != pieceLen {
+		return nil, fmt.Errorf("read piece %d: %d of %d bytes: %w", piece, n, pieceLen, err)
 	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("read piece %d: %w", piece, err)
 	}
-	return data, nil
+	return *buf, nil
+}
+
+func (e *TorrentEngine) ReleasePiece(_ string, data []byte) {
+	if cap(data) == 0 {
+		return
+	}
+	e.pieceBufs.Put(&data)
 }
 
 func (e *TorrentEngine) heldWithInfo(downloadID string) (*torrentEntry, *torrent.Torrent, error) {

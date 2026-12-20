@@ -19,11 +19,12 @@ type StreamEngine interface {
 	SubscribePieces(downloadID string) (<-chan int, func(), error)
 	PieceComplete(downloadID string, piece int) (bool, error)
 	ReadPiece(downloadID string, piece int) ([]byte, error)
+	ReleasePiece(downloadID string, data []byte)
 }
 
 const (
 	defaultStreamReadahead = 32 << 20
-	defaultStreamUploads   = 6
+	defaultStreamUploads   = 3
 )
 
 var (
@@ -211,6 +212,7 @@ func (s *streamer) startUploads(ctx context.Context, inFlight map[int]bool, resu
 		}
 		inFlight[piece] = true
 		go func() {
+			defer s.engine.ReleasePiece(s.downloadID, data)
 			err := s.put(ctx, piece, data)
 			if err == nil {
 				s.log.Debug("uploaded stream piece", "piece", piece, "bytes", len(data))

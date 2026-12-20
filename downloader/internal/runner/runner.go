@@ -45,6 +45,7 @@ type Config struct {
 	ClaimsOnly   bool
 	OnReleased   func(downloadID, reason string)
 	ClaimTimeout time.Duration
+	Gate         *Gate
 }
 
 const defaultClaimTimeout = 30 * time.Second
@@ -243,7 +244,7 @@ func (r *Runner) start(ctx context.Context, assign protocol.TaskAssign, usage Us
 
 	go func() {
 		defer r.wg.Done()
-		paused := r.execute(taskCtx, assign, state, resume)
+		paused := r.run(taskCtx, assign, state, resume)
 		cancel()
 		end := TaskEnd{DownloadID: assign.DownloadID, Usage: state.usage.snapshot(), Paused: paused}
 		r.mu.Lock()
@@ -515,6 +516,28 @@ func (r *Runner) engineID(downloadID string) string {
 		return downloadID
 	}
 	return r.cfg.Scope + "/" + downloadID
+}
+
+func (r *Runner) run(ctx context.Context, assign protocol.TaskAssign, state *activeTask, resume bool) (paused bool) {
+	if r.cfg.Gate == nil {
+		return r.execute(ctx, assign, state, resume)
+	}
+	if !r.cfg.Gate.TryAcquire() {
+		r.emitQueued(assign.DownloadID)
+		if err := r.cfg.Gate.Acquire(ctx); err != nil {
+			return r.handleTaskError(assign.DownloadID, state, err)
+		}
+	}
+	defer r.cfg.Gate.Release()
+	return r.execute(ctx, assign, state, resume)
+}
+
+func (r *Runner) emitQueued(downloadID string) {
+	r.emit(context.Background(), protocol.TaskProgress{
+		Type:       protocol.TypeTaskProgress,
+		DownloadID: downloadID,
+		Stage:      protocol.StageQueued,
+	})
 }
 
 func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state *activeTask, resume bool) (paused bool) {

@@ -30,6 +30,7 @@ const FailedNotClaimed = "not_claimed"
 const (
 	StageDownloading = "downloading"
 	StageUploading   = "uploading"
+	StageQueued      = "queued"
 )
 
 const (

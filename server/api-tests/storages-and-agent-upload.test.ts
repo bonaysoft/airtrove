@@ -648,6 +648,109 @@ describe('storages and agent upload end-to-end slice', () => {
     ws.close(1000, 'done')
   })
 
+  it('shows a download as queued while its node holds it, and running once it starts [spec: downloads/tasks/progress/node-queued]', async () => {
+    const { userId, cookie } = await createAuthedUser('agent-queue', 'admin')
+    installMockS3()
+
+    const storage = (await (
+      await apiFetch('/api/storages', {
+        method: 'POST',
+        cookie,
+        body: JSON.stringify({
+          name: 'Queue S3',
+          kind: 's3',
+          endpoint: MOCK_S3_ORIGIN,
+          bucket: 'media-bucket',
+          isDefault: true,
+          credentials: { accessKeyId: 'AKIA_QUEUE', secretAccessKey: 'SECRET_QUEUE' },
+        }),
+      })
+    ).json()) as { id: string }
+
+    const downloader = (await (
+      await apiFetch('/api/downloaders', {
+        method: 'POST',
+        cookie,
+        body: JSON.stringify({
+          description: 'Queue Agent',
+          kind: 'agent',
+          credentials: {},
+          options: {},
+          enabled: true,
+        }),
+      })
+    ).json()) as { id: string }
+    const wsRes = await connectNode(apiFetch, cookie, downloader.id)
+    expect(wsRes.status).toBe(101)
+    const ws = wsRes.webSocket!
+    ws.accept()
+    const welcome = nextWsMessage(ws)
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '2.0.0' }))
+    await welcome
+
+    const { resourceRef } = await issueTorrentResourceRef(RESOURCE_REF_SECRET, userId, 'tmdb:movie:551', {
+      id: 'indexer-item-2',
+      downloadTarget: null,
+      title: 'Queued Film',
+      fileName: 'queued.mkv',
+      indexer: 'mock',
+      size: 12,
+      seeders: 10,
+      leechers: 1,
+      files: 1,
+      protocol: 'torrent',
+      publishDate: '2026-11-30T00:00:00.000Z',
+      downloadUrl: null,
+      magnetUrl: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
+      infoUrl: null,
+      infoHash: '0123456789abcdef0123456789abcdef01234567',
+      categories: [],
+      categoryIds: [],
+      indexerFlags: [],
+      imdbId: null,
+      tmdbId: 551,
+      tvdbId: null,
+    })
+
+    const assignPromise = nextWsMessage(ws)
+    const created = await apiFetch('/api/downloads', {
+      method: 'POST',
+      cookie,
+      headers: { 'Idempotency-Key': `dl-${crypto.randomUUID()}` },
+      body: JSON.stringify({ resourceRef, downloaderId: downloader.id, storageId: storage.id }),
+    })
+    expect(created.status).toBe(201)
+    const download = (await created.json()) as { id: string; status: string }
+    expect(download.status).toBe('submitted')
+    const assignMessage = JSON.parse(await assignPromise) as { downloadId: string }
+    expect(assignMessage.downloadId).toBe(download.id)
+
+    ws.send(JSON.stringify({ type: 'task.progress', downloadId: download.id, stage: 'queued' }))
+    const queued = await waitFor(async () => {
+      const res = await apiFetch(`/api/downloads/${download.id}`, { cookie })
+      const body = (await res.json()) as { status: string }
+      return body.status === 'queued' ? body : null
+    })
+    expect(queued.status).toBe('queued')
+
+    ws.send(
+      JSON.stringify({
+        type: 'task.metadata',
+        downloadId: download.id,
+        infoHash: '0123456789abcdef0123456789abcdef01234567',
+        totalBytes: 12,
+      }),
+    )
+    const running = await waitFor(async () => {
+      const res = await apiFetch(`/api/downloads/${download.id}`, { cookie })
+      const body = (await res.json()) as { status: string }
+      return body.status === 'running' ? body : null
+    })
+    expect(running.status).toBe('running')
+
+    ws.close(1000, 'done')
+  })
+
   it('keeps a season pack running until every episode is archived, each with its file index [spec: downloads/tasks/archive/season-pack-stored-per-episode]', async () => {
     const { userId, cookie } = await createAuthedUser('agent-season-pack', 'admin')
     const mockS3 = installMockS3()

@@ -20,8 +20,9 @@ const (
 	defaultPingInterval   = 25 * time.Second
 	defaultPongTimeout    = 10 * time.Second
 	defaultInitialBackoff = 1 * time.Second
-	defaultMaxBackoff     = 60 * time.Second
+	defaultMaxBackoff     = 10 * time.Minute
 	defaultWriteTimeout   = 15 * time.Second
+	defaultWarnFailures   = 4
 )
 
 type Handler interface {
@@ -140,6 +141,7 @@ func New(cfg Config, handler Handler) (*Client, error) {
 
 func (c *Client) Run(ctx context.Context) error {
 	backoff := c.cfg.InitialBackoff
+	failures := 0
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -155,13 +157,13 @@ func (c *Client) Run(ctx context.Context) error {
 
 		if welcomed {
 			backoff = c.cfg.InitialBackoff
+			failures = 0
+		} else {
+			failures++
 		}
 
 		delay := c.applyJitter(backoff)
-		c.logger.Warn("websocket session disconnected, scheduling reconnect",
-			"error", err,
-			"retryIn", delay.String(),
-		)
+		c.logReconnect(err, failures, delay)
 
 		if sleepErr := c.cfg.SleepFn(ctx, delay); sleepErr != nil {
 			return sleepErr
@@ -169,6 +171,21 @@ func (c *Client) Run(ctx context.Context) error {
 
 		backoff = min(backoff*2, c.cfg.MaxBackoff)
 	}
+}
+
+func (c *Client) logReconnect(err error, failures int, delay time.Duration) {
+	if failures <= defaultWarnFailures {
+		c.logger.Warn("websocket session disconnected, scheduling reconnect",
+			"error", err,
+			"retryIn", delay.String(),
+		)
+		return
+	}
+	c.logger.Debug("websocket session still unreachable; reconnecting quietly",
+		"error", err,
+		"failures", failures,
+		"retryIn", delay.String(),
+	)
 }
 
 func (c *Client) SendJSON(ctx context.Context, msg any) error {

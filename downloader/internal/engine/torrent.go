@@ -44,6 +44,8 @@ type TorrentEngine struct {
 	tasks   map[string]*torrentEntry
 	seeding sync.WaitGroup
 	closed  chan struct{}
+
+	pieceBufs sync.Pool
 }
 
 type torrentEntry struct {
@@ -109,6 +111,10 @@ func NewTorrent(cfg TorrentConfig) (*TorrentEngine, error) {
 		client: client,
 		tasks:  map[string]*torrentEntry{},
 		closed: make(chan struct{}),
+		pieceBufs: sync.Pool{New: func() any {
+			buf := make([]byte, 0, 1<<20)
+			return &buf
+		}},
 	}, nil
 }
 
