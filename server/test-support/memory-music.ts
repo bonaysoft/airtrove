@@ -151,6 +151,15 @@ export function memorySongs(seed: SongSeed[] = []) {
       song.match = { songKey: match.songKey, albumKey: match.albumKey }
       return { itemId, mergedFrom: null }
     },
+    async listHeldOnMovedFiles() {
+      return []
+    },
+    async listUnheldOf(songIds) {
+      const keys = new Set(songIds.map((id) => `airmeta:song:${id}`))
+      return [...songs.values()]
+        .filter((song) => !song.held && keys.has(toRecord(song).identity.songKey ?? ''))
+        .map((song) => song.id)
+    },
   }
   const listedRepo: ListedSongsRepo = {
     async listListed(provider, after, limit) {

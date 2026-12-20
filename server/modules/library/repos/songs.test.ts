@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/sqlite-proxy'
 import { describe, expect, it } from 'vitest'
 import { albumKey, albumTrackKey, PROVIDERS, platformSongKey } from '../domain/item-keys'
 import type { SongInput } from '../ports'
+import { joinSongsLeftByMovedFiles } from '../usecases/moved-songs'
 import { keepSongOfMovedFile } from '../usecases/source-song-identity'
 import { createLibraryCatalog } from './catalog'
 import type { Db } from './jf'
@@ -372,4 +373,61 @@ it('joins a song to the item a scan moves its file to, when AirMeta answers the 
 
   expect(published).toEqual([{ name: 'song.merged', payload: { fromItemId: synced, toItemId: scanned.itemId } }])
   expect(await songs.findByMediaKey('netease:track:1')).toMatchObject({ id: scanned.itemId, held: true })
+})
+
+it('joins each song an earlier scan left without its file to the song AirMeta answers it as, and leaves a different song [spec: library/join-moved-songs]', async () => {
+  const ALIAS = 'mb-00000000-0000-4000-8000-000000000004'
+  const DIFFERENT = 'mb-00000000-0000-4000-8000-000000000005'
+  using database = migrated()
+  const { db, sqlite } = database
+  const songs = createSongsRepo(db)
+  const library = createLibraryCatalog(db)
+  const [same, apart] = await songs.record([netease('1'), netease('2')])
+  await songs.identify(same as string, identity(ALIAS), 1)
+  await songs.identify(apart as string, identity(DIFFERENT), 1)
+  const moved = async (trackId: string, song: string, track: number) => {
+    const object = {
+      storageId: 'drive',
+      key: `file-${trackId}`,
+      path: `A/${trackId}.flac`,
+      name: 'x.flac',
+      sizeBytes: 1,
+    }
+    await library.file({ collection: 'music', items: [{ key: platformSongKey('netease', trackId) }] }, object)
+    sqlite.prepare('update jf_media_files set created_at = 1 where remote_id = ?').run(object.key)
+    const scanned = await library.file(
+      {
+        collection: 'music',
+        items: [
+          { key: albumKey(ALBUM), card: { title: 'Album', details: {} } },
+          {
+            key: albumTrackKey(ALBUM, 1, track),
+            indexNumber: track,
+            parentIndexNumber: 1,
+            externalIds: [{ provider: PROVIDERS.airmetaSong, externalId: song }],
+            card: { title: `Song ${track}`, details: {} },
+          },
+        ],
+      },
+      object,
+    )
+    return scanned.itemId
+  }
+  const holder = await moved('1', SONG, 1)
+  await moved('2', OTHER, 2)
+  expect(await songs.listHeldOnMovedFiles()).toHaveLength(2)
+
+  const published: unknown[] = []
+  const recording = async (id: string) => ({ mediaKey: airMetaKey('song', id), idAliases: id === SONG ? [ALIAS] : [] })
+  const deps = {
+    songsRepo: songs,
+    events: { publish: async (event: unknown) => void published.push(event) },
+    musicDetail: { recording } as never,
+  }
+  expect(await joinSongsLeftByMovedFiles(deps)).toEqual({ joined: 1 })
+
+  expect(published).toEqual([{ name: 'song.merged', payload: { fromItemId: same, toItemId: holder } }])
+  expect(await songs.findByMediaKey('netease:track:1')).toMatchObject({ id: holder, held: true })
+  expect(await songs.get(apart as string)).toMatchObject({ held: false, mediaKey: airMetaKey('song', DIFFERENT) })
+  expect(await joinSongsLeftByMovedFiles(deps)).toEqual({ joined: 0 })
 })
