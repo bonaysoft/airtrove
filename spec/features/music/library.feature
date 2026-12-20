@@ -85,6 +85,13 @@ Feature: Music library
     Then the page loads the cover from AirMeta, which keeps it at Cloudflare's edge, instead of following the archive's redirects
     And a cover on any other site, or an archive address that names no image, loads from where it is
 
+  @music/library/card-artwork-size @unit
+  Scenario: A library card asks AirMeta for the size it shows
+    Given a held album or artist whose cover AirMeta serves by identity
+    When a music library list shows the album, artist or a track
+    Then its cover address asks AirMeta for the 400 pixel picture
+    And a cover on any other site is left as it is
+
   @music/library/catalog-artwork @unit
   Scenario: An artist and their releases show artwork from a matched music catalog
     Given AirMeta supplies a portrait and album covers from NetEase, QQ Music, Kugou or Kuwo

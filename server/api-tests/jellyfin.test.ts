@@ -1869,6 +1869,35 @@ describe('built-in Jellyfin server', () => {
     await check()
   })
 
+  it('sends a client to the artwork size its width asks for [spec: jellyfin/artwork-width]', async () => {
+    const album = '01a27d59-7375-71df-b87e-44511c2ac5d0'
+    const cover = `https://airmeta.app.test/api/music/albums/${album}/cover?v=${'c'.repeat(32)}`
+    const instance = await configureInstance()
+    await fileObject(
+      {
+        collection: 'music',
+        items: [
+          { key: albumKey(album), card: { title: 'Album', details: { posterPath: cover } } },
+          { key: albumTrackKey(album, 1, 1), card: { title: 'Song' }, parentIndexNumber: 1, indexNumber: 1 },
+        ],
+      },
+      { storageId: instance.storage.id, objectKey: 'Music/Album/Song.flac' },
+    )
+    const client = jellyfinClient('sized-artwork')
+    const password = await createAppPassword(instance.admin.cookie)
+    const { userId } = await client.signIn(instance.admin.name, password.password)
+    const [item] = await listItems(client, userId as string, 'MusicAlbum')
+    const image = (query: string) => client.request(`/Items/${item!.Id}/Images/Primary${query}`)
+    const small = await image('?maxWidth=300')
+    expect(small.status).toBe(302)
+    expect(small.headers.get('Location')).toBe(`${cover}&size=400`)
+    const large = await image('?maxWidth=1000')
+    expect(large.headers.get('Location')).toBe(`${cover}&size=1200`)
+    const unnamed = await image('')
+    expect(unnamed.status).toBe(302)
+    expect(unnamed.headers.get('Location')).toBe(cover)
+  })
+
   it('serves AirMeta portraits for existing artists after metadata refresh [spec: jellyfin/artist-portraits]', async () => {
     const portrait = 'https://cdn.test/portishead.jpg'
     const artists = [

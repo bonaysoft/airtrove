@@ -257,6 +257,22 @@ describe('music library', () => {
     expect(await getLibraryAlbum(deps, 'airmeta:album:mb-none', links)).toBeNull()
   })
 
+  it('asks AirMeta for the size a card shows [spec: music/library/card-artwork-size]', async () => {
+    const cover =
+      'https://airmeta.app.test/api/music/albums/01a27d59-4722-75df-ac12-fe60690b891e/cover?v=a027e3df17ce9513c135bb858ca31506'
+    const portrait =
+      'https://airmeta.app.test/api/music/artists/01a27d59-4faa-70ff-9a8a-8c226866f909/portrait?v=8f0a167eb1d5015e24e1a49f2163e273'
+    const { deps } = fakeDeps([trackRow(albumRecord({ coverUrl: cover, artistImageUrl: portrait }), { id: 'f1' })])
+    expect(await listLibraryAlbums(deps)).toMatchObject([{ coverUrl: `${cover}&size=400` }])
+    expect(await listLibraryArtists(deps)).toMatchObject([{ coverUrl: `${portrait}&size=400` }])
+    expect(await listLibraryTracks(deps, links)).toMatchObject([{ coverUrl: `${cover}&size=400` }])
+    const other = 'https://cdn-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg'
+    const { deps: elsewhere } = fakeDeps([
+      trackRow(albumRecord({ itemId: 'album-9', albumKey: 'airmeta:album:mb-other', coverUrl: other }), { id: 'f2' }),
+    ])
+    expect(await listLibraryAlbums(elsewhere)).toMatchObject([{ coverUrl: other }])
+  })
+
   it('keeps a standalone copy of a recording out of its album and artist discography', async () => {
     const songKey = 'airmeta:song:mb-a3e1b7a9-0c1b-4f3c-9c0e-2d2b9b0f6a11'
     const file = trackRow(okComputer, { id: 'album-file', songKey })

@@ -1,3 +1,4 @@
+export { artworkAtSize, artworkSizeForWidth } from './domain/artwork-size'
 export {
   buildCalendarEntries,
   calendarRangeDays,

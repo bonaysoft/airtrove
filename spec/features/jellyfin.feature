@@ -77,3 +77,10 @@ Feature: Jellyfin
     Given a member saved a film and put a song in a playlist, and the library holds neither
     When a Jellyfin client lists libraries, favourites, playlists, search results and what to resume
     Then neither appears
+
+  @jellyfin/artwork-width @api
+  Scenario: A Jellyfin client gets the artwork size its width asks for
+    Given an album whose cover AirMeta serves by identity
+    When a client asks for the album's picture with a width of 300
+    Then it is sent to the 400 pixel cover
+    And a client that names no width is sent to the stored address

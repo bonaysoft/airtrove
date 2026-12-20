@@ -41,6 +41,8 @@ import {
   openAiCompatibleTranslator,
 } from './modules/library/wiring'
 import {
+  artworkAtSize,
+  artworkSizeForWidth,
   getBook,
   metadataCooldownGate,
   readMusicAlbum,
@@ -343,6 +345,10 @@ export async function createJellyfinDeps(env: Env): Promise<JellyfinDeps> {
     tmdb: await jellyfinTmdbClient(deps, cache, metadata.fetch),
     server: { id: await jellyfinServerId(env), name: 'Airtrove', language: 'zh-CN' },
     plugins: createPlugins(),
+    artworkUrl: (url, width) => {
+      const size = artworkSizeForWidth(width)
+      return size === null ? url : artworkAtSize(url, size)
+    },
     musicGenres: () => createJellyfinMusicGenres(deps, readResourceConfig(env).appOrigin),
     lyrics: createJellyfinLyrics(deps, storageCredentialsSecret(env)),
   }

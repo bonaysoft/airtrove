@@ -1,5 +1,6 @@
 import { ResourceNotFoundError } from '@server/kernel/errors'
 import { type PageQuery, pageWindow } from '@server/kernel/http'
+import { artworkAtSize } from '@server/modules/metadata'
 import { type ArchivedFileStream, openArchivedFile } from '@server/modules/storage'
 import type {
   LibraryAlbum,
@@ -14,6 +15,12 @@ import type { LibraryDeps } from './deps'
 
 export interface MusicLibraryLinks {
   trackStream(trackId: string): string
+}
+
+const CARD_ARTWORK_SIZE = 400
+
+function cardCoverUrl(url: string | null): string | null {
+  return url ? artworkAtSize(url, CARD_ARTWORK_SIZE) : null
 }
 
 export async function listLibraryAlbums(deps: LibraryDeps): Promise<LibraryAlbum[]> {
@@ -75,7 +82,7 @@ export async function listLibraryArtists(deps: LibraryDeps): Promise<LibraryArti
       name: album.artist ?? '',
       albumCount: 1,
       trackCount: album.trackCount,
-      coverUrl: portraits.get(album.mediaKey) ?? null,
+      coverUrl: cardCoverUrl(portraits.get(album.mediaKey) ?? null),
     })
   }
   return [...artists.values()].sort((a, b) => a.name.localeCompare(b.name))
@@ -146,7 +153,7 @@ function groupAlbums(rows: MusicLibraryTrackRow[], group?: (tags: string[]) => s
     artist: album.artist,
     artistKey: album.artistKey,
     releaseYear: album.releaseYear,
-    coverUrl: album.coverUrl,
+    coverUrl: cardCoverUrl(album.coverUrl),
     genres: group ? group(album.genres) : album.genres,
     trackCount: files.length,
     listedTrackCount: album.tracks.length,
@@ -178,7 +185,7 @@ function toTrack(row: MusicLibraryTrackRow, links: MusicLibraryLinks): LibraryTr
       albumTitle: row.details.originalAlbum ?? null,
       artist: row.details.creators?.join(', ') || null,
       artistKey: null,
-      coverUrl: row.details.posterPath ?? null,
+      coverUrl: cardCoverUrl(row.details.posterPath ?? null),
     }
   }
   return {
@@ -188,6 +195,6 @@ function toTrack(row: MusicLibraryTrackRow, links: MusicLibraryLinks): LibraryTr
     albumTitle: row.album.title,
     artist: row.album.artist,
     artistKey: row.album.artistKey,
-    coverUrl: row.album.coverUrl,
+    coverUrl: cardCoverUrl(row.album.coverUrl),
   }
 }
