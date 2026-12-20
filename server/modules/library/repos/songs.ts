@@ -368,7 +368,11 @@ export function createSongsRepo(db: Db): SongsRepo {
     if (claimed && claimed.externalId !== songId && !aliases.includes(claimed.externalId))
       return { itemId, mergedFrom: null }
 
-    const holder = await otherHolderOf(claimed?.externalId === songId ? aliases : [songId, ...aliases], itemId)
+    // [spec: library/join-moved-songs]
+    const holder = await otherHolderOf(
+      item.addedAt !== null && claimed?.externalId === songId ? aliases : [songId, ...aliases],
+      itemId,
+    )
     if (holder) {
       const filesAtSamePath = db
         .select({ id: survivingFile.id })
