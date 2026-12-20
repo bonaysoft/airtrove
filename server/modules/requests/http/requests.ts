@@ -14,10 +14,9 @@ import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { RequestRecord } from '../ports'
 import { requestPlaylist } from '../usecases/playlist-requests'
-import { retryFulfilment, scheduleFulfilment } from '../usecases/request-fulfilment'
+import { approveAndFulfil, retryFulfilment } from '../usecases/request-fulfilment'
 import { requestItem } from '../usecases/request-items'
 import {
-  approveRequest,
   cancelRequest,
   countRequests,
   getOwnRequestPolicy,
@@ -132,8 +131,7 @@ export function registerRequestRoutes(routes: Hono<RequestsEnv>) {
 
   routes.put('/requests/:requestId/approval', zValidator('param', requestParamsSchema), async (c) => {
     try {
-      const item = await approveRequest(c.get('deps'), actor(c), c.req.valid('param').requestId)
-      if (!item.downloadId) await scheduleFulfilment(c.get('deps'), c.env, item.id, item.sourceTrackId !== undefined)
+      const item = await approveAndFulfil(c.get('deps'), c.env, actor(c), c.req.valid('param').requestId)
       return c.json(requestRepresentation(c, item, false))
     } catch (error) {
       return requestError(c, error)

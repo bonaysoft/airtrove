@@ -981,6 +981,51 @@ describe('requests API', () => {
     })
   })
 
+  it('approving a waiting request again searches it now, though an earlier download finished [spec: requests/reapproval-searches-now]', async () => {
+    const asked = (await (await request(alice, { mediaKey: 'tmdb:movie:9012' })).json()) as RequestBody
+    await api(`/api/requests/${asked.id}/approval`, admin, { method: 'PUT' })
+    const { downloaderId } = await configureDownloads(admin)
+    const finished = Date.now() - 86_400_000
+    await env.DB.prepare(
+      `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_key,
+         downloader_id, spec_json, status, request_id, completed_at, created_at, updated_at)
+       VALUES (?, ?, ?, 'hash', 'ref', 'tmdb:movie:9012', ?, ?, 'completed', ?, ?, ?, ?)`,
+    )
+      .bind(
+        crypto.randomUUID(),
+        admin.userId,
+        `key-${asked.id}`,
+        downloaderId,
+        JSON.stringify({ sourceType: 'magnet', uri: `magnet:?xt=urn:btih:${'c'.repeat(40)}`, title: 'Film.9012' }),
+        asked.id,
+        finished,
+        finished,
+        finished,
+      )
+      .run()
+    const tomorrow = Date.now() + 86_400_000
+    await createDeps(testEnv).requestsRepo.setFulfilment(
+      asked.id,
+      { fulfilment: 'waiting', fulfilmentMessage: 'no-release', lastSearchedAt: Date.now(), nextSearchAt: tomorrow },
+      Date.now(),
+    )
+    const sent: unknown[] = []
+    const queueEnv = {
+      ...testEnv,
+      JOBS: {
+        send: async (message: unknown) => {
+          sent.push(message)
+        },
+      },
+    } as unknown as typeof testEnv
+
+    const approved = await api(`/api/requests/${asked.id}/approval`, admin, { method: 'PUT' }, queueEnv)
+
+    expect(approved.status).toBe(200)
+    expect(sent).toEqual([expect.objectContaining({ type: 'request_fulfilment', requestId: asked.id })])
+    expect(await approved.json()).toMatchObject({ status: 'approved', stage: 'searching', fulfilmentMessage: null })
+  })
+
   it('a release an administrator picks starts the download for the requester, who can cancel it [spec: requests/manual-pick, requests/cancel]', async () => {
     const asked = (await (await request(alice, { mediaKey: 'tmdb:movie:9011' })).json()) as RequestBody
     await api(`/api/requests/${asked.id}/approval`, admin, { method: 'PUT' })

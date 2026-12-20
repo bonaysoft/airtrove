@@ -37,6 +37,7 @@ import {
   completeRequestOfTransferredFile,
   fulfilDueRequests,
   fulfilRequest,
+  REFUSAL_PASSES_OVER_MS,
   reopenRequestOfRemovedFile,
   retryFulfilment,
   retryRefusedDownload,
@@ -79,6 +80,7 @@ vi.mock('./music-fulfilment', async (original) => ({
 const env = {} as Env
 const DAY = 24 * 3_600_000
 const NOW = Date.parse('2026-12-02T08:00:00.000Z')
+const RECENT = new Date(NOW - DAY).toISOString()
 const GB = 1024 ** 3
 const NO_MATCH =
   'upload: submit manifest failed with HTTP 409: {"type":"https://app.test/problems/no-matching-files","status":409}'
@@ -271,6 +273,7 @@ function createDeps(
     status: string
     spec: { title?: string }
     completedAt: string | null
+    updatedAt: string
   }> = []
   const addDownload = (requestId: string, download: NonNullable<RequestSpec['download']>) => {
     downloads.push({
@@ -279,6 +282,7 @@ function createDeps(
       status: download.status,
       spec: { title: download.title },
       completedAt: download.completedAt ?? null,
+      updatedAt: RECENT,
     })
     store.addDownload(requestId, {
       id: download.id,
@@ -1149,7 +1153,7 @@ describe('books got whole [spec: books/get-whole]', () => {
     await put(requestRecord({ id: 'book', mediaKey: DUNE, download: { id: 'failed', status: 'failed' } }))
     vi.mocked(deps.downloadsRepo.listForRequest).mockResolvedValue([
       { status: 'failed', infoHash: retryable, error: 'connection reset' },
-      { status: 'failed', infoHash: rejected.toUpperCase(), error: NO_MATCH },
+      { status: 'failed', infoHash: rejected.toUpperCase(), error: NO_MATCH, updatedAt: RECENT },
     ] as DownloadRecord[])
     await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'book', error: NO_MATCH })
     expect((await record('book'))?.nextSearchAt).toBe(NOW)
@@ -1164,7 +1168,7 @@ describe('books got whole [spec: books/get-whole]', () => {
     const { deps, put, record } = createDeps({ releases: { 'Dune Frank Herbert': [rejected] } })
     await put(requestRecord({ mediaKey: DUNE, bookFormat: 'audiobook', download: { id: 'bad', status: 'failed' } }))
     vi.mocked(deps.downloadsRepo.listForRequest).mockResolvedValue([
-      { status: 'failed', infoHash: rejected.infoHash, error: NO_MATCH },
+      { status: 'failed', infoHash: rejected.infoHash, error: NO_MATCH, updatedAt: RECENT },
     ] as DownloadRecord[])
     await retryFulfilment(deps, env, { userId: 'member', isAdmin: false }, 'request-1')
     expect(await record('request-1')).toMatchObject({ fulfilmentMessage: 'no-release', nextSearchAt: NOW + DAY })
@@ -1440,9 +1444,10 @@ describe('manual fulfilment and retries', () => {
 
 describe('a film or series release whose files were refused [spec: indexing/releases/refused-video-release-passed-over]', () => {
   const hashOf = (item: IndexerSearchItem) => item.infoHash as string
-  const refuse = (downloads: ReturnType<typeof createDeps>['downloads'], refused: IndexerSearchItem) =>
+  const refuse = (downloads: ReturnType<typeof createDeps>['downloads'], refused: IndexerSearchItem, at = NOW - DAY) =>
     Object.assign(downloads[0]!, {
       error: NO_MATCH,
+      updatedAt: new Date(at).toISOString(),
       infoHash: hashOf(refused).toUpperCase(),
       resourceRef: `magnet:?xt=urn:btih:${hashOf(refused)}`,
       spec: { title: refused.title, uri: `magnet:?xt=urn:btih:${hashOf(refused).toUpperCase()}&dn=refused` },
@@ -1469,6 +1474,16 @@ describe('a film or series release whose files were refused [spec: indexing/rele
     expect((await record('request-1'))?.nextSearchAt).toBe(NOW)
     expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
     expect(picked()).toMatchObject({ magnet: expect.stringContaining(hashOf(fresh)) })
+  })
+
+  it('takes a refused release again once its refusal is a week old [spec: indexing/releases/refusal-expires]', async () => {
+    const refused = release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-RARBG', { seeders: 500 })
+    const { deps, put, downloads } = createDeps({ releases: { 'The Zone of Interest 2023': [refused] } })
+    await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
+    refuse(downloads, refused, NOW - REFUSAL_PASSES_OVER_MS)
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
+    expect(picked()).toMatchObject({ magnet: expect.stringContaining(hashOf(refused)) })
   })
 
   it('takes another pack for a series whose files were refused', async () => {

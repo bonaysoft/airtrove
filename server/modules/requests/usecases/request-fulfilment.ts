@@ -60,10 +60,12 @@ import {
 } from './kinds'
 import { notifyRequest, notifyRequestCompleted, notifyRequestEpisode } from './notifications'
 import {
+  approveRequest,
   describeRequest,
   enqueueRequest,
   type RequestActor,
   RequestStateConflictError,
+  requestStage,
   requestWithdrawn,
 } from './requests'
 
@@ -71,6 +73,7 @@ export type { FulfilmentOutcome } from './kinds'
 
 export const DUE_BATCH = 20
 const START_RETRY_MS = 3_600_000
+export const REFUSAL_PASSES_OVER_MS = 7 * 24 * 3_600_000
 const ACTIVE_DOWNLOAD = new Set(['queued', 'submitting', 'submitted', 'submissionUnknown', 'running'])
 
 export interface RequestFulfilmentMessage {
@@ -273,8 +276,13 @@ function stalledTorrent(error: string | null): boolean {
 }
 
 // [spec: indexing/releases/stalled-release-passed-over] [spec: indexing/releases/refused-video-release-passed-over]
-function passedOver(download: DownloadRecord): boolean {
-  return download.status === 'failed' && (stalledTorrent(download.error) || refusedRelease(download.error))
+// [spec: indexing/releases/refusal-expires]
+function passedOver(download: DownloadRecord, now: number): boolean {
+  return (
+    download.status === 'failed' &&
+    (stalledTorrent(download.error) || refusedRelease(download.error)) &&
+    now - Date.parse(download.updatedAt) < REFUSAL_PASSES_OVER_MS
+  )
 }
 
 function downloadIdentity(download: DownloadRecord): string | null {
@@ -418,6 +426,18 @@ export async function retryFulfilment(
   return liveRequest(deps, requestId)
 }
 
+// [spec: requests/approval-fulfils] [spec: requests/reapproval-searches-now]
+export async function approveAndFulfil(
+  deps: Deps,
+  env: Env,
+  actor: RequestActor,
+  requestId: string,
+): Promise<RequestRecord> {
+  const approved = await approveRequest(deps, actor, requestId)
+  if (requestStage(approved) === 'downloading') return approved
+  return retryFulfilment(deps, env, actor, approved.id)
+}
+
 async function createView(deps: Deps, request: RequestRecord, now: number): Promise<RequestView & { forget(): void }> {
   const rules = await getFulfilmentRules(deps)
   const kind = kindOfRequest(deps.mediaKinds.request, request)
@@ -477,7 +497,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   const { rules } = view
   const refused = new Set(
     (await view.downloads()).flatMap((download) => {
-      const identity = passedOver(download) ? downloadIdentity(download) : null
+      const identity = passedOver(download, now) ? downloadIdentity(download) : null
       return identity ? [identity] : []
     }),
   )

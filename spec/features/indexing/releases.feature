@@ -49,6 +49,12 @@ Feature: Fetching releases
     Then it takes another acceptable release instead of the refused one
     And when no other acceptable release exists the request waits for its next search instead of downloading the refused one again
 
+  @indexing/releases/refusal-expires @unit
+  Scenario: A refused or stalled release is passed over for a week, not for good
+    Given a request whose download of a release failed because its files were refused, its source refused it or its torrent stalled
+    When the request is fulfilled again a week or more after that failure
+    Then the release is judged again like any other, so a release refused by a mistake since fixed can be taken
+
   @indexing/releases/http-release-to-device @unit
   Scenario: A release served as a file downloads to the device through Airtrove
     Given a release an indexer serves as a file at a web link

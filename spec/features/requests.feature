@@ -129,6 +129,12 @@ Feature: Requests
     When an administrator approves it
     Then automatic fulfilment is asked to find its release
 
+  @requests/reapproval-searches-now @api
+  Scenario: Approving an approved request that is not downloading searches it now
+    Given an approved request waiting for its next search, whose earlier download finished
+    When an administrator approves it again
+    Then its waiting state is cleared and automatic fulfilment is asked to search it now
+
   @requests/wait-and-retry @unit
   Scenario: A request with no acceptable release waits and is searched again
     Given an approved request for which no release passes the rules
