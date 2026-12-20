@@ -86,6 +86,7 @@ import {
   notifyDownloadFailed,
   type RequestFulfilmentMessage,
   reopenRequestOfRemovedFile,
+  requestRemoved,
   requestWithdrawn,
   retryRefusedDownload,
   settleRequestForDownload,
@@ -142,6 +143,7 @@ export function eventSubscribers(deps: AppDeps, credentialsSecret: () => string)
     on(downloadFailed, 'requests.retry-refused-download', (download) => retryRefusedDownload(deps, download)),
     on(requestWithdrawn, 'acquisition.forget-requester', (withdrawn) => forgetRequester(deps, withdrawn)),
     on(requestWithdrawn, 'requests.announce-request-changed', () => announceRequestChanged(deps)),
+    on(requestRemoved, 'requests.announce-request-changed', () => announceRequestChanged(deps)),
     on(memberRemoved, 'requests.withdraw-removed-member', (removed) => withdrawRequestsOfMember(deps, removed)),
     on(memberPurged, 'shelf.forget-member', (purged) => forgetMember(deps, purged)),
     on(playlistRemoved, 'subscriptions.forget-removed-playlist', (removed) =>

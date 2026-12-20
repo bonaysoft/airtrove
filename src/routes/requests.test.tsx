@@ -108,6 +108,13 @@ function serveRequests(initial: RequestSummary[]) {
       if (!item) return new HttpResponse(null, { status: 404 })
       return new HttpResponse(null, { status: 204 })
     }),
+    http.delete('/api/requests/:id', ({ params }) => {
+      writes.push({ method: 'DELETE', path: `/api/requests/${params.id}`, body: null })
+      const index = store.findIndex((candidate) => candidate.id === params.id)
+      if (index === -1) return new HttpResponse(null, { status: 404 })
+      store.splice(index, 1)
+      return new HttpResponse(null, { status: 204 })
+    }),
   )
   return {
     writes,
@@ -490,6 +497,27 @@ describe('requests', () => {
     expect(within(tabs).queryByRole('button', { name: /Following/ })).toBeNull()
     fireEvent.click(within(tabs).getByRole('button', { name: /Not approved/ }))
     expect(await screen.findByRole('region', { name: 'Not approved' })).toHaveTextContent('Administrator: Too large')
+  })
+
+  it('removes a fulfilled request from My requests, keeping the others [spec: requests/remove-from-card]', async () => {
+    const api = serveRequests([
+      requestFixture({ id: 'request-done', title: 'Arrival', status: 'completed', mediaKey: 'tmdb:movie:329865' }),
+      requestFixture({ id: 'request-kept', title: 'Dune', status: 'completed', mediaKey: 'tmdb:movie:438631' }),
+    ])
+    api.as('user')
+    renderApp('/requests?tab=completed', { role: 'user' })
+
+    const added = await screen.findByRole('region', { name: 'Recently added' })
+    const card = within(added).getByRole('listitem', { name: 'Arrival' })
+    fireEvent.click(within(card).getByRole('button', { name: 'Remove' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Remove request' })
+    expect(dialog).toHaveTextContent(
+      'This removes only the request from your list. The media it brought in, its download and play state stay.',
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Arrival' })).toBeNull())
+    expect(screen.getByRole('listitem', { name: 'Dune' })).toBeInTheDocument()
+    expect(api.writes).toEqual([{ method: 'DELETE', path: '/api/requests/request-done', body: null }])
   })
 
   it('an administrator picks a release by hand in the search dialog, and it downloads for the request', async () => {

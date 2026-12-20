@@ -29,6 +29,7 @@ export {
   createRequest,
   describeRequest,
   moveSongRequests,
+  requestRemoved,
   requestStage,
   requestWithdrawn,
   retellWithdrawals,

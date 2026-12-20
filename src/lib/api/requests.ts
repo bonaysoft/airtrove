@@ -57,6 +57,12 @@ export function withdrawRequest(id: string): Promise<void> {
   })
 }
 
+export function removeRequest(id: string): Promise<void> {
+  return apiRequest(`/api/requests/${encodeURIComponent(id)}`, 'Failed to remove the request.', {
+    method: 'DELETE',
+  })
+}
+
 export function approveRequest(id: string) {
   return apiRequest<RequestSummary>(
     `/api/requests/${encodeURIComponent(id)}/approval`,

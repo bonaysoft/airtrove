@@ -14,7 +14,7 @@ import {
   licenseSynced,
 } from '@server/modules/platform'
 import { createMemoryJobQueue, createMemoryJobsRepo } from '@server/modules/platform/testing'
-import { requestedItem, requestWithdrawn } from '@server/modules/requests'
+import { requestedItem, requestRemoved, requestWithdrawn } from '@server/modules/requests'
 import { createMemoryRequestsRepo } from '@server/modules/requests/testing'
 import { playlistRemoved } from '@server/modules/shelf'
 import { testMediaKinds } from '@server/test-support/media-kinds'
@@ -144,6 +144,7 @@ describe('event subscribers (ADR 0025)', () => {
       `${downloadFailed.name} → requests.retry-refused-download`,
       `${requestWithdrawn.name} → acquisition.forget-requester`,
       `${requestWithdrawn.name} → requests.announce-request-changed`,
+      `${requestRemoved.name} → requests.announce-request-changed`,
       `${memberRemoved.name} → requests.withdraw-removed-member`,
       `${memberPurged.name} → shelf.forget-member`,
       `${playlistRemoved.name} → subscriptions.forget-removed-playlist`,

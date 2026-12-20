@@ -381,6 +381,20 @@ export async function withdrawRequest(deps: Deps, actor: RequestActor, id: strin
   await deps.events.publish(requestWithdrawn({ requestId: id }))
 }
 
+export const requestRemoved = defineEvent<{ requestId: string }>('request.removed')
+
+export async function removeRequest(deps: Deps, actor: RequestActor, id: string): Promise<void> {
+  const request = await getRequest(deps, actor, id)
+  if (request.requestedByUserId !== actor.userId) throw new RequestForbiddenError('Only the requester can remove it.')
+  if (request.status !== 'completed') {
+    throw new RequestStateConflictError('Only a fulfilled request can be removed.')
+  }
+  if (!(await deps.requestsRepo.withdraw(id, actor.userId, Date.now(), ['completed']))) {
+    throw new RequestStateConflictError('Only a fulfilled request can be removed.')
+  }
+  await deps.events.publish(requestRemoved({ requestId: id }))
+}
+
 export async function cancelRequest(
   deps: Deps,
   actor: RequestActor,

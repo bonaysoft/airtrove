@@ -218,6 +218,53 @@ describe('requests API', () => {
     expect((await request(alice, { mediaKey: 'tmdb:movie:9001' })).status).toBe(201)
   })
 
+  it('a member removes a fulfilled request, leaving the library item and its download [spec: requests/remove-fulfilled]', async () => {
+    const { downloaderId } = await configureDownloads(admin)
+    const itemId = await requestedItemId('tmdb:movie:9050', 'Film 9050')
+    const fulfilled = crypto.randomUUID()
+    const downloadId = crypto.randomUUID()
+    const at = Date.now()
+    await insertRequest({ id: fulfilled, userId: alice.userId, itemId, status: 'completed', at }).run()
+    await env.DB.prepare(
+      `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_key,
+         downloader_id, spec_json, status, request_id, for_user_id, completed_at, created_at, updated_at)
+       VALUES (?, ?, ?, 'hash', 'ref', 'tmdb:movie:9050', ?, ?, 'completed', ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        downloadId,
+        admin.userId,
+        `key-${fulfilled}`,
+        downloaderId,
+        JSON.stringify({ sourceType: 'magnet', uri: `magnet:?xt=urn:btih:${'d'.repeat(40)}`, title: 'Film 9050' }),
+        fulfilled,
+        alice.userId,
+        at,
+        at,
+        at,
+      )
+      .run()
+
+    expect((await api(`/api/requests/${fulfilled}`, bob, { method: 'DELETE' })).status).toBe(404)
+    expect((await api(`/api/requests/${fulfilled}`, admin, { method: 'DELETE' })).status).toBe(403)
+    expect((await api(`/api/requests/${fulfilled}`, alice, { method: 'DELETE' })).status).toBe(204)
+
+    expect(
+      (
+        await env.DB.prepare('SELECT deleted_at FROM requests WHERE id = ?')
+          .bind(fulfilled)
+          .first<{ deleted_at: number | null }>()
+      )?.deleted_at,
+    ).not.toBeNull()
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM jf_media_items WHERE id = ?').bind(itemId).first('n')).toBe(
+      1,
+    )
+    const download = await env.DB.prepare('SELECT deleted_at AS d, for_user_id AS f FROM downloads WHERE id = ?')
+      .bind(downloadId)
+      .first<{ d: number | null; f: string | null }>()
+    expect(download?.d).toBeNull()
+    expect(download?.f).toBe(alice.userId)
+  })
+
   it('records a request at once and describes its work afterwards [spec: requests/reads-work-once]', async () => {
     const answer = upstream()
     const filmReads: string[] = []

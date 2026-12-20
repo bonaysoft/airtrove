@@ -7285,13 +7285,13 @@ function requestItemPath() {
     },
     delete: {
       operationId: 'deleteRequest',
-      summary: 'Withdraw your own open request or one rejected by its metadata source',
+      summary: 'Withdraw your own open request, or remove your own fulfilled request',
       description:
-        'An open request can be withdrawn before downloading or after its download stops. A request rejected because the metadata source is off or the id is unknown can also be withdrawn.',
+        'An open request can be withdrawn before downloading or after its download stops. A request rejected because the metadata source is off or the id is unknown can also be withdrawn. A fulfilled request is removed from Requests alone: the media it brought into the library, its downloads and play state stay.',
       tags: ['requests'],
       security: sessionSecurity,
       parameters: [...parameters, requestId],
-      responses: { '204': { description: 'Request withdrawn', headers: headers() }, ...errors },
+      responses: { '204': { description: 'Request withdrawn or removed', headers: headers() }, ...errors },
     },
   }
 }

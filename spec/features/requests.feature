@@ -172,6 +172,19 @@ Feature: Requests
     When the requester cancels it
     Then the download is cancelled and the request is withdrawn
 
+  @requests/remove-fulfilled @api
+  Scenario: A fulfilled request is removed from Requests, leaving the media and its downloads
+    Given a member with a request whose download completed and filed the work into the library
+    When the member removes it
+    Then the request leaves their Requests, while the work, its download and its play state stay
+    And only the requester can remove it, and their other requests are untouched
+
+  @requests/remove-from-card @web
+  Scenario: A member removes a fulfilled request from its card on My requests
+    Given a member on My requests with a fulfilled request
+    When they choose Remove on its card
+    Then a confirmation says only the request leaves the list, and once confirmed the card disappears while their other requests stay
+
   @requests/cancel-every-download @e2e
   Scenario: Cancelling a season request stops every download started for it
     Given a season request with a season pack and single episodes downloading for it

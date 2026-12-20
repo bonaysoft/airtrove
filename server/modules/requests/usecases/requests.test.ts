@@ -30,6 +30,8 @@ import {
   RequestSeasonMismatchError,
   RequestStateConflictError,
   rejectRequest,
+  removeRequest,
+  requestRemoved,
   requestStage,
   retellWithdrawals,
   withdrawRequest,
@@ -406,6 +408,33 @@ describe('requests', () => {
     const raced = await createRequest(deps, alice, { mediaKey: 'tmdb:movie:2' })
     vi.spyOn(requestsRepo, 'withdraw').mockResolvedValueOnce(false)
     await expect(withdrawRequest(deps, alice, raced.id)).rejects.toBeInstanceOf(RequestStateConflictError)
+  })
+
+  it('only the requester removes a fulfilled request, leaving their other requests alone', async () => {
+    const { deps, requestsRepo } = createDeps()
+    const completed = await createRequest(deps, alice, { mediaKey: 'tmdb:movie:1' })
+    await approveRequest(deps, admin, completed.id)
+    await requestsRepo.store.transition(completed.id, 'approved', { status: 'completed' }, Date.now())
+    const other = await createRequest(deps, alice, { mediaKey: 'tmdb:movie:2' })
+    const foreign = await createRequest(deps, bob, { mediaKey: 'tmdb:movie:3' })
+    await approveRequest(deps, admin, foreign.id)
+    await requestsRepo.store.transition(foreign.id, 'approved', { status: 'completed' }, Date.now())
+
+    await expect(removeRequest(deps, bob, completed.id)).rejects.toBeInstanceOf(ResourceNotFoundError)
+    await expect(removeRequest(deps, admin, completed.id)).rejects.toBeInstanceOf(RequestForbiddenError)
+    await expect(removeRequest(deps, alice, other.id)).rejects.toBeInstanceOf(RequestStateConflictError)
+
+    await removeRequest(deps, alice, completed.id)
+    expect(await requestsRepo.get(completed.id)).toBeNull()
+    expect((await requestsRepo.get(other.id))?.status).toBe('pending')
+    expect((await requestsRepo.get(foreign.id))?.status).toBe('completed')
+    expect(deps.events.publish).toHaveBeenCalledWith(requestRemoved({ requestId: completed.id }))
+
+    vi.spyOn(requestsRepo, 'withdraw').mockResolvedValueOnce(false)
+    const raced = await createRequest(deps, alice, { mediaKey: 'tmdb:movie:4' })
+    await approveRequest(deps, admin, raced.id)
+    await requestsRepo.store.transition(raced.id, 'approved', { status: 'completed' }, Date.now())
+    await expect(removeRequest(deps, alice, raced.id)).rejects.toBeInstanceOf(RequestStateConflictError)
   })
 
   it('tells again of a withdrawal whose downloads still fetch for its requester', async () => {

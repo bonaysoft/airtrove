@@ -8,6 +8,7 @@ import {
   getOwnRequestPolicy,
   listRequests,
   rejectRequest,
+  removeRequest,
   searchRequestNow,
 } from '@/lib/api'
 import { isLiveConnected } from '@/lib/live'
@@ -157,4 +158,8 @@ export function useApproveRequest() {
 
 export function useRejectRequest() {
   return useRequestMutation((input: { id: string; reason: string }) => rejectRequest(input.id, input.reason))
+}
+
+export function useRemoveRequest() {
+  return useRequestMutation((id: string) => removeRequest(id))
 }

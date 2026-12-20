@@ -29,6 +29,7 @@ import {
   RequestQuotaExceededError,
   RequestStateConflictError,
   rejectRequest,
+  removeRequest,
   requestStage,
   withdrawRequest,
 } from '../usecases/requests'
@@ -122,7 +123,12 @@ export function registerRequestRoutes(routes: Hono<RequestsEnv>) {
 
   routes.delete('/requests/:requestId', zValidator('param', requestParamsSchema), async (c) => {
     try {
-      await withdrawRequest(c.get('deps'), actor(c), c.req.valid('param').requestId)
+      const deps = c.get('deps')
+      const act = actor(c)
+      const id = c.req.valid('param').requestId
+      const request = await getRequest(deps, act, id)
+      if (request.status === 'completed') await removeRequest(deps, act, id)
+      else await withdrawRequest(deps, act, id)
       return c.body(null, 204)
     } catch (error) {
       return requestError(c, error)
