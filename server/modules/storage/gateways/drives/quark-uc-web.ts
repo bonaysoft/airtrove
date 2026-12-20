@@ -68,6 +68,7 @@ const listing = z.object({
 })
 const source = z.object({ code: nonempty, parentId: fid, token: nonempty })
 
+const SAVE_POLLS = 10
 const PLAY_RESOLUTIONS = ['4k', '2k', 'super', 'high', 'normal', 'low']
 const VIDEO = /\.(?:mkv|mp4|m4v|mov|avi|wmv|flv|ts|m2ts|rmvb|webm|iso)$/i
 
@@ -295,7 +296,7 @@ function drive(kind: QuarkOrUC): DriveFactory {
               },
             })
             const { task_id } = checked(z.object({ data: z.object({ task_id: nonempty }) }), reply).data
-            for (let attempt = 0; attempt < 3; attempt++) {
+            for (let attempt = 0; attempt < SAVE_POLLS; attempt++) {
               const result = await call('task', { share: true, query: { task_id, retry_index: String(attempt) } })
               const task = checked(
                 z.object({
@@ -306,7 +307,7 @@ function drive(kind: QuarkOrUC): DriveFactory {
               )
               if (task.data.status === 2) return
               if (![0, 1].includes(task.data.status)) throw new DriveError('share')
-              if (attempt < 2)
+              if (attempt < SAVE_POLLS - 1)
                 await new Promise((resolve) => setTimeout(resolve, Math.min(task.metadata?.tq_gap ?? 500, 1500)))
             }
             throw new DriveError('pending')

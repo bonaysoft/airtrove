@@ -386,7 +386,7 @@ describe.each([
       accepted,
       { status: 200, code: 0, data: { status: 0 } },
       ok({ status: 1 }, { tq_gap: 5000 }),
-      ok({ status: 1 }, { tq_gap: 250 }),
+      ...Array.from({ length: 8 }, () => ok({ status: 1 }, { tq_gap: 250 })),
     )
     const share = await drive(context).openShare({ code: 'code' })
     const { items } = await share.list('0', null)
@@ -400,8 +400,10 @@ describe.each([
     expect(calls).toHaveLength(5)
     await vi.runAllTimersAsync()
     await result
-    expect(Date.now() - start).toBe(2000)
-    expect(calls.slice(3).map((c) => c.url.searchParams.get('retry_index'))).toEqual(['0', '1', '2'])
+    expect(Date.now() - start).toBe(500 + 1500 + 7 * 250)
+    expect(calls.slice(3).map((c) => c.url.searchParams.get('retry_index'))).toEqual(
+      Array.from({ length: 10 }, (_, i) => String(i)),
+    )
   })
 
   it('[spec: cloud-drives/providers] never treats refused, expired or unfinished transfers as a saved file', async () => {
@@ -418,9 +420,7 @@ describe.each([
       accepted,
       ok({ status: 3 }),
       accepted,
-      pending,
-      pending,
-      pending,
+      ...Array.from({ length: 10 }, () => pending),
     )
     const client = drive(context)
     await expect(client.openShare({ code: 'code' })).rejects.toMatchObject({ reason: 'share' })
@@ -434,7 +434,7 @@ describe.each([
     vi.useFakeTimers()
     const unfinished = share.save('0', items, 'dest').catch((error: unknown) => error)
     await vi.runAllTimersAsync()
-    expect(calls).toHaveLength(13)
+    expect(calls).toHaveLength(20)
     expect(await unfinished).toMatchObject({ reason: 'pending' })
   })
 
