@@ -1423,6 +1423,83 @@ describe('manual fulfilment and retries', () => {
   })
 })
 
+describe('a film or series release whose files were refused [spec: indexing/refused-video-release-passed-over]', () => {
+  const hashOf = (item: IndexerSearchItem) => item.infoHash as string
+  const refuse = (downloads: ReturnType<typeof createDeps>['downloads'], refused: IndexerSearchItem) =>
+    Object.assign(downloads[0]!, {
+      error: NO_MATCH,
+      infoHash: hashOf(refused).toUpperCase(),
+      resourceRef: `magnet:?xt=urn:btih:${hashOf(refused)}`,
+      spec: { title: refused.title, uri: `magnet:?xt=urn:btih:${hashOf(refused).toUpperCase()}&dn=refused` },
+    })
+  const picked = () => vi.mocked(startStreamingDownload).mock.lastCall?.[4]
+  const season3 = (deps: ReturnType<typeof createDeps>['deps']) =>
+    vi.mocked(deps.mediaProvider.season).mockResolvedValue({
+      seasonNumber: 3,
+      episodeCount: 2,
+      episodes: [
+        { episodeNumber: 1, airDate: '2026-11-01' },
+        { episodeNumber: 2, airDate: '2026-11-08' },
+      ],
+    } as never)
+
+  it('takes another copy for a film whose files were refused', async () => {
+    const refused = release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-WRONG', { seeders: 500 })
+    const fresh = release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-RIGHT', { seeders: 20 })
+    const { deps, put, record, downloads } = createDeps({ releases: { 'The Zone of Interest 2023': [refused, fresh] } })
+    await put(requestRecord({ download: { id: 'failed', status: 'failed' } }))
+    refuse(downloads, refused)
+
+    await retryRefusedDownload(deps, { downloadId: 'failed', requestId: 'request-1', error: NO_MATCH })
+    expect((await record('request-1'))?.nextSearchAt).toBe(NOW)
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
+    expect(picked()).toMatchObject({ magnet: expect.stringContaining(hashOf(fresh)) })
+  })
+
+  it('takes another pack for a series whose files were refused', async () => {
+    const refused = release('Severance.S03.1080p.WEB-DL.H.264-WRONG', { size: 12 * GB, seeders: 500 })
+    const fresh = release('Severance.S03.1080p.WEB-DL.H.264-RIGHT', { size: 12 * GB, seeders: 20 })
+    const { deps, put, downloads } = createDeps({ releases: { 'Severance S03': [refused, fresh] } })
+    await put(
+      requestRecord({ mediaKey: 'tmdb:tv:95396', seasonNumber: 3, download: { id: 'failed', status: 'failed' } }),
+    )
+    refuse(downloads, refused)
+    season3(deps)
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started' })
+    expect(picked()).toMatchObject({ title: fresh.title })
+  })
+
+  it.each([
+    [
+      'a film',
+      {},
+      'The Zone of Interest 2023',
+      'The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-WRONG',
+      4 * GB,
+      { kind: 'waiting', message: 'no-release' },
+    ],
+    [
+      'a series',
+      { mediaKey: 'tmdb:tv:95396', seasonNumber: 3 },
+      'Severance S03',
+      'Severance.S03.1080p.WEB-DL.H.264-WRONG',
+      12 * GB,
+      { kind: 'skipped' },
+    ],
+  ] as const)('waits for its next search when %s has no other acceptable release', async (_, spec, query, title, size, outcome) => {
+    const refused = release(title, { size, seeders: 500 })
+    const { deps, put, record, downloads } = createDeps({ releases: { [query]: [refused] } })
+    await put(requestRecord({ ...spec, download: { id: 'failed', status: 'failed' } }))
+    refuse(downloads, refused)
+    season3(deps)
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual(outcome)
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+    expect((await record('request-1'))?.nextSearchAt).toBe(NOW + DAY)
+  })
+})
+
 describe('a torrent that stalled [spec: indexing/stalled-release-passed-over]', () => {
   const STALLED = 'download: torrent stalled: no metadata within 1h0m0s'
   const hashOf = (item: IndexerSearchItem) => item.infoHash as string

@@ -142,6 +142,13 @@ Feature: Indexing
     When the request is fulfilled again
     Then it takes another acceptable copy instead of choosing the stalled torrent again
 
+  @indexing/refused-video-release-passed-over @unit
+  Scenario: A film or series release whose files were refused is passed over
+    Given a film or series request whose download failed because none of its files matched the work
+    When the request is fulfilled again
+    Then it takes another acceptable release instead of the refused one
+    And when no other acceptable release exists the request waits for its next search instead of downloading the refused one again
+
   @indexing/file-index-serves-songs @api
   Scenario: An index added as a Torznab indexer serves songs as file downloads
     Given an index of songs, added on Indexers as a Torznab indexer, that lists each song once per format as a file to download
