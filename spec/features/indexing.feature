@@ -30,6 +30,13 @@ Feature: Indexing
     When the rules choose for the film
     Then only a release whose reported id is the film's, or that names one of its titles and its year (or one either side), is chosen
 
+  @indexing/film-release-names-the-work @unit
+  Scenario: A release of another work that mentions the film's title is not taken
+    Given a film request for Star Wars (1977)
+    When the indexers return The Star Wars Holiday Special (1978), a RiffTrax edition of a Star Wars film and Star.Wars.1977.1080p.BluRay
+    Then only Star.Wars.1977.1080p.BluRay is accepted
+    And the others are rejected as a wrong title or a wrong version
+
   @indexing/search-english-first @unit
   Scenario: A film or episode is searched by its English title first
     Given an instance that reads metadata in Chinese

@@ -1,9 +1,10 @@
 import { z } from 'zod'
-import { bookReleaseTags, namesWantedPerformance, normalizeReleaseText } from './indexer-search'
+import { bookReleaseTags, namesWantedPerformance } from './indexer-search'
 import { analyzeIndexerRelease } from './release-analysis'
 import { releaseCoversSeason } from './release-season'
 import type { IndexerSearchItem } from './types/acquisition'
 import type { RejectionReason } from './types/requests'
+import { isOtherVideoEdition, matchText, namesVideoWork } from './video-release-names'
 
 export const VIDEO_TIERS = ['2160p-hdr', '2160p', '1080p', '720p'] as const
 export type VideoTier = (typeof VIDEO_TIERS)[number]
@@ -348,6 +349,8 @@ export function judgeRelease(
   if (target.subject && !releaseNamesSubject(release, target.subject, target.kind)) {
     return verdict('wrong-title', tier, playable)
   }
+  // [spec: indexing/film-release-names-the-work]
+  if (isOtherVideoEdition(release.title, target.subject?.titles ?? [])) return verdict('wrong-version', tier, playable)
   if (target.kind === 'tv' && target.seasonNumber != null && !fitsSeason(release.title, target)) {
     return verdict('wrong-season', tier, playable)
   }
@@ -378,7 +381,9 @@ export function releaseNamesSubject(
   if (release.imdbId && imdb > 0) return release.imdbId === imdb
   if (release.tmdbId && subject.tmdbId) return release.tmdbId === subject.tmdbId
   const text = matchText(release.title)
-  if (!subject.titles.some((title) => namesTitle(text, title))) return false
+  if (kind === 'movie' || kind === 'tv') {
+    if (!namesVideoWork(release.title, subject.titles, kind, subject.year)) return false
+  } else if (!subject.titles.some((title) => namesTitle(text, title))) return false
   if (
     subject.creators &&
     subject.creators.length > 0 &&
@@ -388,6 +393,7 @@ export function releaseNamesSubject(
   }
   if (kind !== 'movie') return true
   if (/(^| )(collection|合集)( |$)/.test(text)) return false
+  if (/\b(19|20)\d{2}\s*[-–]\s*(19|20)\d{2}\b/.test(release.title)) return false
   const wanted = Number(subject.year)
   const years = text.match(/\b(19|20)\d{2}\b/g)
   if (!wanted || !years) return true
@@ -401,10 +407,6 @@ const LENGTH_TOLERANCE_SHARE = 0.05
 export function farFromLength(actualMs: number | undefined, wantedMs: number | null): boolean {
   if (wantedMs === null) return false
   return Math.abs((actualMs ?? wantedMs) - wantedMs) > Math.max(LENGTH_TOLERANCE_MS, wantedMs * LENGTH_TOLERANCE_SHARE)
-}
-
-function matchText(value: string): string {
-  return normalizeReleaseText(value.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''))
 }
 
 function namesTitle(text: string, title: string): boolean {
