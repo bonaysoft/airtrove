@@ -113,13 +113,7 @@ func TestWaitIdle(t *testing.T) {
 // [spec: downloads/update/rollback]
 func TestRecoverRollsBackAfterMaxAttempts(t *testing.T) {
 	dir := t.TempDir()
-	exe := filepath.Join(dir, "downloader")
-	if err := os.WriteFile(exe, []byte("broken"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(exe+".old", []byte("working"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	exe := writeExes(t, dir)
 	u := New(Config{ExePath: exe, StateDir: dir, Version: "1.2.0"})
 	if err := u.writeMarker(marker{From: "1.1.0", To: "1.2.0"}); err != nil {
 		t.Fatal(err)
@@ -127,20 +121,58 @@ func TestRecoverRollsBackAfterMaxAttempts(t *testing.T) {
 	neverHealthy := func() bool { return false }
 
 	for attempt := 1; attempt <= 2; attempt++ {
-		restored, err := u.Recover(neverHealthy, 0, 3)
-		if err != nil || restored {
-			t.Fatalf("attempt %d: restored=%v err=%v, want no rollback yet", attempt, restored, err)
+		outcome, err := u.Recover(neverHealthy, 0, 3)
+		if err != nil || outcome != OutcomeRetry {
+			t.Fatalf("attempt %d: outcome=%v err=%v, want a retry", attempt, outcome, err)
 		}
 	}
-	restored, err := u.Recover(neverHealthy, 0, 3)
-	if err != nil || !restored {
-		t.Fatalf("third failed attempt: restored=%v err=%v, want a rollback", restored, err)
+	outcome, err := u.Recover(neverHealthy, 0, 3)
+	if err != nil || outcome != OutcomeRolledBack {
+		t.Fatalf("third failed attempt: outcome=%v err=%v, want a rollback", outcome, err)
 	}
 	if got, _ := os.ReadFile(exe); string(got) != "working" {
 		t.Fatalf("after rollback exe = %q, want the old binary", got)
 	}
 	if !u.blocked("1.2.0") {
 		t.Fatal("the failed version was not marked bad")
+	}
+}
+
+// A binary that crashes before it can judge its health still counts its starts.
+func TestRecoverRollsBackABinaryThatCrashesOnStart(t *testing.T) {
+	dir := t.TempDir()
+	exe := writeExes(t, dir)
+	u := New(Config{ExePath: exe, StateDir: dir, Version: "1.2.0"})
+	// Three starts that crashed after counting themselves.
+	if err := u.writeMarker(marker{From: "1.1.0", To: "1.2.0", Attempts: 3}); err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := u.Recover(func() bool { return true }, 0, 3)
+	if err != nil || outcome != OutcomeRolledBack {
+		t.Fatalf("outcome=%v err=%v, want a rollback before waiting", outcome, err)
+	}
+	if got, _ := os.ReadFile(exe); string(got) != "working" {
+		t.Fatalf("after rollback exe = %q, want the old binary", got)
+	}
+}
+
+// The restored binary starting healthy must not forget which version was bad.
+func TestRecoverKeepsTheBadVersionAfterRollback(t *testing.T) {
+	dir := t.TempDir()
+	exe := writeExes(t, dir)
+	broken := New(Config{ExePath: exe, StateDir: dir, Version: "1.2.0"})
+	if err := broken.writeMarker(marker{From: "1.1.0", To: "1.2.0", Attempts: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if outcome, err := broken.Recover(func() bool { return false }, 0, 3); err != nil || outcome != OutcomeRolledBack {
+		t.Fatalf("outcome=%v err=%v, want a rollback", outcome, err)
+	}
+	restored := New(Config{ExePath: exe, StateDir: dir, Version: "1.1.0"})
+	if outcome, err := restored.Recover(func() bool { return true }, 0, 3); err != nil || outcome != OutcomeNone {
+		t.Fatalf("restored start: outcome=%v err=%v, want nothing pending", outcome, err)
+	}
+	if !restored.blocked("1.2.0") {
+		t.Fatal("the bad version was forgotten after the restored binary started")
 	}
 }
 
@@ -154,12 +186,24 @@ func TestRecoverClearsTheMarkerWhenHealthy(t *testing.T) {
 	if err := u.writeMarker(marker{From: "1.1.0", To: "1.2.0"}); err != nil {
 		t.Fatal(err)
 	}
-	if restored, err := u.Recover(func() bool { return true }, 0, 3); err != nil || restored {
-		t.Fatalf("healthy: restored=%v err=%v", restored, err)
+	if outcome, err := u.Recover(func() bool { return true }, 0, 3); err != nil || outcome != OutcomeHealthy {
+		t.Fatalf("healthy: outcome=%v err=%v", outcome, err)
 	}
 	if _, ok := u.Pending(); ok {
 		t.Fatal("the marker was not cleared on a healthy start")
 	}
+}
+
+func writeExes(t *testing.T, dir string) string {
+	t.Helper()
+	exe := filepath.Join(dir, "downloader")
+	if err := os.WriteFile(exe, []byte("broken"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe+".old", []byte("working"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return exe
 }
 
 func TestCheckSkipsABlockedVersion(t *testing.T) {

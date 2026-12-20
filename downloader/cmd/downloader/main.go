@@ -413,10 +413,17 @@ func startUpdater(ctx context.Context, cfg nodeConfig, manager *sessions.Manager
 		return channel != nil && channel.Welcomed()
 	}
 	go func() {
-		if restored, err := up.Recover(healthy, updateHealthyWait, updateRecoverMaxAttempts); err != nil {
+		outcome, err := up.Recover(healthy, updateHealthyWait, updateRecoverMaxAttempts)
+		if err != nil {
 			logger.Error("failed to resolve the pending update", "error", err)
-		} else if restored {
-			logger.Info("restoring the previous binary and restarting")
+		}
+		switch outcome {
+		case updater.OutcomeRolledBack:
+			logger.Info("restarting into the restored binary")
+			execSelf(logger)
+			return
+		case updater.OutcomeRetry:
+			logger.Info("restarting to retry the update")
 			execSelf(logger)
 			return
 		}
@@ -434,7 +441,7 @@ func startUpdater(ctx context.Context, cfg nodeConfig, manager *sessions.Manager
 				logger.Warn("update check failed", "error", err)
 			} else if applied {
 				logger.Info("an update is installed; waiting for transfers to drain before restarting")
-				updater.WaitIdle(func() bool { return !manager.Busy() }, updateDrainCap, updateDrainPollInterval)
+				updater.WaitIdle(manager.Busy, updateDrainCap, updateDrainPollInterval)
 				logger.Info("restarting into the new binary")
 				execSelf(logger)
 				return

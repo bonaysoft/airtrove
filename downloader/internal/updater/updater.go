@@ -99,7 +99,8 @@ func (u *Updater) Check(ctx context.Context) (bool, error) {
 		_ = os.Remove(newPath)
 		return false, err
 	}
-	if err := u.writeMarker(marker{From: u.cfg.Version, To: m.Version}); err != nil {
+	prev, _ := u.readMarker()
+	if err := u.writeMarker(marker{From: u.cfg.Version, To: m.Version, Bad: prev.Bad}); err != nil {
 		return false, fmt.Errorf("record the pending update: %w", err)
 	}
 	u.logger.Info("updated the downloader", "from", u.cfg.Version, "to", m.Version, "channel", u.cfg.Channel)
@@ -166,42 +167,76 @@ func (u *Updater) ClearPending() error {
 	return os.Remove(u.markerPath())
 }
 
-func (u *Updater) Recover(healthy func() bool, wait time.Duration, maxAttempts int) (bool, error) {
+// Outcome is what Recover decided about a pending update.
+type Outcome int
+
+const (
+	// OutcomeNone: no update was pending for the running version.
+	OutcomeNone Outcome = iota
+	// OutcomeHealthy: the update came up healthy and is kept.
+	OutcomeHealthy
+	// OutcomeRetry: the update did not come up healthy yet; restart and try again.
+	OutcomeRetry
+	// OutcomeRolledBack: the previous binary is restored; restart into it.
+	OutcomeRolledBack
+)
+
+// Recover settles a pending update when the node starts. It counts the attempt
+// before waiting, so a binary that crashes on startup is still rolled back after
+// maxAttempts starts, and it keeps the bad-version record across the rollback.
+func (u *Updater) Recover(healthy func() bool, wait time.Duration, maxAttempts int) (Outcome, error) {
 	m, ok := u.readMarker()
-	if !ok {
-		return false, nil
+	if !ok || m.To == "" {
+		return OutcomeNone, nil
+	}
+	if m.To != u.cfg.Version {
+		// Not running the pending version (it was already rolled back or replaced).
+		return OutcomeNone, u.settle(m)
+	}
+	m.Attempts++
+	if m.Attempts > maxAttempts {
+		return u.rollBack(m)
+	}
+	if err := u.writeMarker(m); err != nil {
+		return OutcomeNone, err
 	}
 	deadline := u.cfg.NowFn().Add(wait)
-	for u.cfg.NowFn().Before(deadline) {
+	for {
 		if healthy() {
 			u.logger.Info("the update came up healthy", "version", m.To)
-			if err := u.ClearPending(); err != nil {
-				return false, err
-			}
-			return false, nil
+			return OutcomeHealthy, u.settle(m)
+		}
+		if !u.cfg.NowFn().Before(deadline) {
+			break
 		}
 		time.Sleep(time.Second)
 	}
-	if healthy() {
-		return false, u.ClearPending()
+	if m.Attempts >= maxAttempts {
+		return u.rollBack(m)
 	}
+	u.logger.Warn("the update has not come up healthy; restarting to retry", "version", m.To, "attempt", m.Attempts)
+	return OutcomeRetry, nil
+}
 
-	m.Attempts++
-	if m.Attempts < maxAttempts {
-		if err := u.writeMarker(m); err != nil {
-			return false, err
-		}
-		u.logger.Warn("the update has not come up healthy; retrying", "attempt", m.Attempts)
-		return false, nil
-	}
-
-	u.logger.Error("the update failed to come up healthy; restoring the previous binary", "attempt", m.Attempts, "bad", m.To)
+func (u *Updater) rollBack(m marker) (Outcome, error) {
+	u.logger.Error("the update failed to come up healthy; restoring the previous binary", "attempts", m.Attempts, "bad", m.To)
 	if err := rollback(u.cfg.ExePath); err != nil {
-		return false, err
+		return OutcomeNone, err
 	}
 	m.Bad = m.To
-	if err := u.writeMarker(m); err != nil {
-		return false, err
+	if err := u.settle(m); err != nil {
+		return OutcomeNone, err
 	}
-	return true, nil
+	return OutcomeRolledBack, nil
+}
+
+// settle ends the pending update and keeps only the bad-version record, if any.
+func (u *Updater) settle(m marker) error {
+	if m.Bad == "" {
+		if err := u.ClearPending(); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	return u.writeMarker(marker{Bad: m.Bad})
 }
