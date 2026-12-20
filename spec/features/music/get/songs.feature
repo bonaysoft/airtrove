@@ -27,6 +27,13 @@ Feature: Getting a song
     Then a release whose length is further from the song's than filing allows is turned down as another version
     And a release that gives no length is judged as before
 
+  @music/get/songs/compilation-placeholder-artist @unit
+  Scenario: A song from a compilation is found without its placeholder artist
+    Given a song request whose only artist is a compilation placeholder, such as Various Artists or 群星
+    When the indexers are searched for it
+    Then the search asks for the song's title without the placeholder
+    And a release naming the song's title with its real performer is accepted
+
   @music/get/songs/song-filed-from-an-indexer @e2e
   Scenario: A song a member gets from a music indexer is downloaded and filed on its album
     Given a music indexer that serves songs as files and a download node with storage

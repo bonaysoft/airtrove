@@ -4,7 +4,8 @@ import { type DownloadRecord, songSearchPlan } from '@server/modules/acquisition
 import type { MusicLibraryAlbumRecord } from '@server/modules/library/ports'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
 import { testMediaKinds } from '@server/test-support/media-kinds'
-import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
+import { DEFAULT_FULFILMENT_RULES, judgeRelease } from '@shared/fulfilment-rules'
+import type { IndexerSearchItem } from '@shared/types/acquisition'
 import type { MusicAlbumDetails } from '@shared/types/metadata'
 import type { SongIdentity } from '@shared/types/shelf'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -375,6 +376,69 @@ describe('song search [spec: music/get/songs/song-from-indexers]', () => {
     })
     const unfiled = { songKey: SONG, albumKey: null, title: 'x', artists: [], lengthMs: null, disambiguation: null }
     expect(songSearchPlan(unfiled)).toBeNull()
+  })
+})
+
+describe('a song from a compilation [spec: music/get/songs/compilation-placeholder-artist]', () => {
+  const SONG = 'airmeta:song:01a27e6f-837e-7053-b39a-c231efce7cfc'
+  const wanted = (artists: string[]) => ({
+    songKey: SONG,
+    albumKey: ALBUM_KEY,
+    title: '共伴闖天涯',
+    artists,
+    lengthMs: null,
+    disambiguation: null,
+  })
+  const songRelease = (title: string): IndexerSearchItem => ({
+    id: 'r1',
+    downloadTarget: null,
+    title,
+    fileName: null,
+    indexer: 'Music',
+    size: 30_000_000,
+    seeders: 10,
+    leechers: 0,
+    files: 1,
+    protocol: 'http',
+    publishDate: null,
+    downloadUrl: 'https://index.test/dl/song',
+    magnetUrl: null,
+    infoUrl: null,
+    infoHash: null,
+    categories: [],
+    categoryIds: [],
+    indexerFlags: [],
+    imdbId: null,
+    tmdbId: null,
+    tvdbId: null,
+    track: '共伴闯天涯',
+  })
+
+  it.each([
+    ['Various Artists'],
+    ['群星'],
+    ['VA'],
+  ])('searches by the title alone when the only artist is %s', (placeholder) => {
+    const plan = songSearchPlan(wanted([placeholder]))
+    expect(plan?.inputs.map((input) => input.query)).toEqual(['共伴闖天涯', '共伴闖天涯'])
+    expect(plan?.inputs[0]?.intent).toEqual({ kind: 'song', title: '共伴闖天涯' })
+    expect(plan?.target.subject?.creators).toEqual([])
+    const verdict = judgeRelease(DEFAULT_FULFILMENT_RULES, plan!.target, songRelease('胡歌 - 共伴闯天涯 [FLAC]'))
+    expect(verdict.reason).not.toBe('wrong-title')
+    expect(verdict.accepted).toBe(true)
+  })
+
+  it('searches by the real performer the metadata gives beside the placeholder', () => {
+    const plan = songSearchPlan(wanted(['Various Artists', '胡歌']))
+    expect(plan?.inputs[0]?.query).toBe('胡歌 共伴闖天涯')
+    expect(plan?.target.subject?.creators).toEqual(['胡歌'])
+  })
+
+  it('still asks a release to name a real artist', () => {
+    const plan = songSearchPlan(wanted(['胡歌']))
+    const judge = (title: string) => judgeRelease(DEFAULT_FULFILMENT_RULES, plan!.target, songRelease(title))
+    expect(judge('胡歌 - 共伴闯天涯 [FLAC]').accepted).toBe(true)
+    expect(judge('霍尊 - 共伴闯天涯 [FLAC]').reason).toBe('wrong-title')
   })
 })
 

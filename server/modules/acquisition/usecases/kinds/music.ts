@@ -6,6 +6,7 @@ import { airMetaIdOf } from '@shared/media-key'
 import { musicBrainzId } from '@shared/music-external-ids'
 import { otherNameQueries, writtenVariants } from '@shared/release-names'
 import type { MusicAlbumDetails } from '@shared/types/metadata'
+import { performingArtists } from '../../domain/compilation-artists'
 import type { WantedSong } from '../../ports'
 import { albumWork } from './album-archive'
 import type { AcquisitionKind, SearchPlan } from './kind'
@@ -114,7 +115,9 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
 
 export function songSearchPlan(song: WantedSong): SearchPlan | null {
   if (!song.albumKey) return null
-  const query = [song.artists[0], song.title].filter(Boolean).join(' ')
+  // [spec: music/get/songs/compilation-placeholder-artist]
+  const artists = performingArtists(song.artists)
+  const query = [artists[0], song.title].filter(Boolean).join(' ')
   return {
     display: { title: song.title, year: null, imageUrl: null },
     mediaKind: 'music',
@@ -124,7 +127,7 @@ export function songSearchPlan(song: WantedSong): SearchPlan | null {
       lengthMs: song.lengthMs,
       subject: {
         titles: writtenVariants([song.title]),
-        creators: writtenVariants(song.artists),
+        creators: writtenVariants(artists),
         year: null,
         imdbId: null,
         tmdbId: null,
@@ -135,7 +138,7 @@ export function songSearchPlan(song: WantedSong): SearchPlan | null {
         query,
         searchType: 'audiosearch',
         categories: [3000, 3040],
-        intent: { kind: 'song', artist: song.artists[0], title: song.title },
+        intent: { kind: 'song', ...(artists[0] ? { artist: artists[0] } : {}), title: song.title },
       },
       { query, searchType: 'audiosearch', broadFallback: true },
     ],
