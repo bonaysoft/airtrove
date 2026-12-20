@@ -138,12 +138,10 @@ func TestRecoverRollsBackAfterMaxAttempts(t *testing.T) {
 	}
 }
 
-// A binary that crashes before it can judge its health still counts its starts.
 func TestRecoverRollsBackABinaryThatCrashesOnStart(t *testing.T) {
 	dir := t.TempDir()
 	exe := writeExes(t, dir)
 	u := New(Config{ExePath: exe, StateDir: dir, Version: "1.2.0"})
-	// Three starts that crashed after counting themselves.
 	if err := u.writeMarker(marker{From: "1.1.0", To: "1.2.0", Attempts: 3}); err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +154,6 @@ func TestRecoverRollsBackABinaryThatCrashesOnStart(t *testing.T) {
 	}
 }
 
-// The restored binary starting healthy must not forget which version was bad.
 func TestRecoverKeepsTheBadVersionAfterRollback(t *testing.T) {
 	dir := t.TempDir()
 	exe := writeExes(t, dir)

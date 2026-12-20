@@ -167,30 +167,21 @@ func (u *Updater) ClearPending() error {
 	return os.Remove(u.markerPath())
 }
 
-// Outcome is what Recover decided about a pending update.
 type Outcome int
 
 const (
-	// OutcomeNone: no update was pending for the running version.
 	OutcomeNone Outcome = iota
-	// OutcomeHealthy: the update came up healthy and is kept.
 	OutcomeHealthy
-	// OutcomeRetry: the update did not come up healthy yet; restart and try again.
 	OutcomeRetry
-	// OutcomeRolledBack: the previous binary is restored; restart into it.
 	OutcomeRolledBack
 )
 
-// Recover settles a pending update when the node starts. It counts the attempt
-// before waiting, so a binary that crashes on startup is still rolled back after
-// maxAttempts starts, and it keeps the bad-version record across the rollback.
 func (u *Updater) Recover(healthy func() bool, wait time.Duration, maxAttempts int) (Outcome, error) {
 	m, ok := u.readMarker()
 	if !ok || m.To == "" {
 		return OutcomeNone, nil
 	}
 	if m.To != u.cfg.Version {
-		// Not running the pending version (it was already rolled back or replaced).
 		return OutcomeNone, u.settle(m)
 	}
 	m.Attempts++
@@ -230,7 +221,6 @@ func (u *Updater) rollBack(m marker) (Outcome, error) {
 	return OutcomeRolledBack, nil
 }
 
-// settle ends the pending update and keeps only the bad-version record, if any.
 func (u *Updater) settle(m marker) error {
 	if m.Bad == "" {
 		if err := u.ClearPending(); err != nil && !os.IsNotExist(err) {
