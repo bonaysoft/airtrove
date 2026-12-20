@@ -156,6 +156,9 @@ jobs:
   # and a JUnit report, which the bstack-lint job reads. Each project fits in
   # one job: the api project keeps one workerd runtime per vitest worker and
   # applies the migrations once per file, and web takes about 20s locally.
+  # The api job caps its workers at two: four workerd runtimes oversubscribe
+  # the 4-vCPU runner, and under contention a test awaiting a node's WebSocket
+  # reply or a queue job stalls past the 5s test timeout (bonaysoft/airtrove#809).
   test:
     name: test (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -163,7 +166,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: api, blob: api, args: --project api }
+          - { name: api, blob: api, args: --project api --maxWorkers=2 }
           - { name: web, blob: web, args: --project web }
           - { name: browser, blob: browser, args: --project browser, browser: true }
     steps:
