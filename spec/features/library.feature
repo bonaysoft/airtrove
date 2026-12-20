@@ -97,6 +97,14 @@ Feature: Library
     When an administrator scans that storage
     Then the library keeps every file it held
 
+  @library/scan-keeps-filed-files @unit
+  Scenario: A scan leaves a filed file filed when it can no longer identify it
+    Given a file the library holds, which the storage still returns
+    When a scan can no longer identify the file, because the recognition rules or the catalog's names for its work have changed
+    Then the file stays filed with its work and keeps playing
+    And the scan lists the file among those it could not identify, for an administrator to review
+    And only a file the storage no longer returns leaves the library
+
   @library/scan-duplicate-paths @api
   Scenario: A repeated file path does not prevent the scan from reconciling the library
     Given a storage listing with different remote files at the same path

@@ -250,6 +250,24 @@ describe('book index', () => {
     expect(plan.target.subject?.creators?.join(' ')).not.toMatch(/英/u)
   })
 
+  it('files a download whose folder names the author without the nationality mark [spec: books/author-nationality-mark]', async () => {
+    const { file } = fakeDeps()
+    const orwell = {
+      ...bookDetails(),
+      title: '1984',
+      aliases: ['Nineteen Eighty-Four'],
+      authors: ['[英] 乔治·奥威尔'],
+      authorRefs: [{ id: 'OL2A', name: '[英] 乔治·奥威尔', names: [{ value: 'George Orwell' }] }],
+      firstPublishYear: 1949,
+    }
+    getBook.mockResolvedValue(orwell)
+    const ebook = (objectKey: string) => file(archived({ objectKey, fileName: objectKey.split('/').at(-1) }))
+    expect(await ebook('Ebooks/乔治·奥威尔/1984 - 乔治·奥威尔 (1949).epub')).toBe(true)
+    expect(await ebook('Ebooks/George Orwell/Nineteen Eighty-Four - George Orwell (1949).epub')).toBe(true)
+    expect(await ebook('Ebooks/乔治·奥威尔/Animal Farm - 乔治·奥威尔 (1945).epub')).toBe(false)
+    getBook.mockImplementation(async () => bookDetails())
+  })
+
   it('searches for the asked-for format, and names its folder though the catalog cannot keep the book', async () => {
     const { deps } = fakeDeps()
     const request = { mediaKey: BOOK_KEY } as Parameters<typeof book.acquisition.searchPlan>[1]
