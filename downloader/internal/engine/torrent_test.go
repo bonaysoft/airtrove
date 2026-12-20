@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -399,6 +400,114 @@ func TestTorrentCloseStopsSeedingAndRemovesFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("close leaves seeding files: %v", err)
+	}
+}
+
+func TestTorrentRedownloadDoesNotSeeStalePieceCompletion(t *testing.T) {
+	sw := newSwarm(t)
+	var logBuf bytes.Buffer
+	var logMu sync.Mutex
+	logger := slog.New(slog.NewTextHandler(lockedWriter{mu: &logMu, w: &logBuf}, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	prevLogger := slog.Default()
+	slog.SetDefault(logger)
+	t.Cleanup(func() { slog.SetDefault(prevLogger) })
+	e, err := NewTorrent(TorrentConfig{
+		DownloadDir:      t.TempDir(),
+		PollInterval:     20 * time.Millisecond,
+		ProgressInterval: 20 * time.Millisecond,
+		Logger:           logger,
+		Configure:        offline,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	dir1 := filepath.Join(t.TempDir(), "task-1")
+	connectWhenAdded(ctx, e, sw, "task-1")
+	rec1 := &recorded{}
+	res1, err := e.Download(ctx, DownloadRequest{DownloadID: "task-1", SourceType: "torrent_url", URI: sw.url, Dir: dir1}, rec1.callbacks())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertDownloaded(t, sw, dir1, res1, rec1)
+	e.Release("task-1", dir1, true)
+
+	dir2 := filepath.Join(t.TempDir(), "task-2")
+	held, err := e.add(ctx, DownloadRequest{DownloadID: "task-2", SourceType: "torrent_url", URI: sw.url, Dir: dir2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := held.torrent.BytesCompleted(); got != 0 {
+		t.Fatalf("BytesCompleted after re-adding into fresh dir = %d, want 0", got)
+	}
+	for i := range held.torrent.NumPieces() {
+		if held.torrent.PieceState(i).Complete {
+			t.Fatalf("piece %d marked complete in fresh dir", i)
+		}
+	}
+	logMu.Lock()
+	logged := logBuf.String()
+	logMu.Unlock()
+	if strings.Contains(logged, "piece marked as complete") {
+		t.Fatalf("saw stale piece completion warning when re-adding into fresh dir:\n%s", logged)
+	}
+
+	held.torrent.AddClientPeer(sw.seeder)
+	rec2 := &recorded{}
+	res2, err := e.Download(ctx, DownloadRequest{DownloadID: "task-2", SourceType: "torrent_url", URI: sw.url, Dir: dir2}, rec2.callbacks())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertDownloaded(t, sw, dir2, res2, rec2)
+	e.Release("task-2", dir2, true)
+}
+
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (l lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+func TestTorrentDisableWebtorrentDefaultAndOverride(t *testing.T) {
+	var seenDefault bool
+	e1, err := NewTorrent(TorrentConfig{
+		DownloadDir: t.TempDir(),
+		Configure: func(cfg *torrent.ClientConfig) {
+			seenDefault = cfg.DisableWebtorrent
+			offline(cfg)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e1.Close() })
+	if !seenDefault {
+		t.Fatal("DisableWebtorrent = false before Configure, want true")
+	}
+
+	var overriddenCfg *torrent.ClientConfig
+	e2, err := NewTorrent(TorrentConfig{
+		DownloadDir: t.TempDir(),
+		Configure: func(cfg *torrent.ClientConfig) {
+			offline(cfg)
+			cfg.DisableWebtorrent = false
+			overriddenCfg = cfg
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e2.Close() })
+	if overriddenCfg == nil || overriddenCfg.DisableWebtorrent {
+		t.Fatal("Configure override of DisableWebtorrent = false was not preserved")
 	}
 }
 
