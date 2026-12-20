@@ -66,7 +66,7 @@ function rules(
 
 const film = { kind: 'movie' as const }
 
-describe('fulfilment rules [spec: indexing/rules-pick]', () => {
+describe('fulfilment rules [spec: indexing/rules/rules-pick]', () => {
   it('takes the first wanted tier that has an acceptable release', () => {
     const uhd = release('Film.2023.2160p.WEB-DL.DV.HDR.H.265', { size: 7 * GB })
     const hd = release('Film.2023.1080p.WEB-DL.H.264', { seeders: 900 })
@@ -137,7 +137,7 @@ describe('fulfilment rules [spec: indexing/rules-pick]', () => {
     expect(judgeRelease(base, fromPack, pack).accepted).toBe(true)
   })
 
-  it('takes only releases of the wanted title, by the ids an indexer reports or else by name [spec: indexing/release-of-title]', () => {
+  it('takes only releases of the wanted title, by the ids an indexer reports or else by name [spec: indexing/rules/release-of-title]', () => {
     const subject = {
       titles: ['The Zone of Interest', '利益区域'],
       year: '2023',
@@ -164,7 +164,7 @@ describe('fulfilment rules [spec: indexing/rules-pick]', () => {
     ).toBe(true)
   })
 
-  describe('a film release names the work at the start of its name [spec: indexing/film-release-names-the-work]', () => {
+  describe('a film release names the work at the start of its name [spec: indexing/rules/film-release-names-the-work]', () => {
     const base = rules({ tiers: ['2160p-hdr', '2160p', '1080p', '720p'], maxSizeGb: null })
     const starWars = {
       kind: 'movie' as const,
@@ -248,6 +248,31 @@ describe('fulfilment rules [spec: indexing/rules-pick]', () => {
       expect(releaseNamesSubject({ title: 'Some Other Name 1999', tmdbId: 11 }, starWars.subject, 'movie')).toBe(true)
     })
 
+    it.each([
+      'Star.Wars.Episode.VIII.The.Last.Jedi.2017.1080p.BluRay.x264',
+      'Star Wars Episode VIII - The Last Jedi (2017)',
+      'Star Wars Episode 8 The Last Jedi 2017 1080p WEB-DL',
+      'Star.Wars.Ep.VIII.The.Last.Jedi.2017.720p',
+      'Star Wars: Episode VIII - The Last Jedi (2017) 2160p UHD',
+      'Star Wars VIII The Last Jedi 2017 1080p',
+      'Star Wars 8 The Last Jedi 2017 1080p',
+      'Star.Wars.Part.VIII.The.Last.Jedi.2017.1080p',
+    ])('takes the film named with its episode number between the franchise and its subtitle: %s', (title) => {
+      expect(releaseNamesSubject({ title }, lastJedi.subject, 'movie')).toBe(true)
+      expect(['wrong-title', 'wrong-version']).not.toContain(reason(lastJedi, title))
+    })
+
+    it.each([
+      ['Star.Wars.Episode.VII.The.Force.Awakens.2015.1080p.BluRay', 'wrong-title'],
+      ['Star.Wars.Episode.VIII.The.Force.Awakens.2017.1080p', 'wrong-title'],
+      ['Star.Wars.Episode.VIII.2017.1080p', 'wrong-title'],
+      ['Star Wars Episode VIII The Last Jedi Behind the Scenes 2017 1080p', 'wrong-title'],
+      ['Star.Wars.Holiday.Special.2017.1080p', 'wrong-title'],
+      ['Star Wars Episode VIII The Last Jedi 2017 1080p Rifftrax', 'wrong-version'],
+    ])('still refuses another work of the franchise named with an episode number: %s', (title, want) => {
+      expect(reason(lastJedi, title)).toBe(want)
+    })
+
     it('keeps alternative and Chinese titles, a title followed by another of its titles, and season packs', () => {
       const dying = {
         kind: 'movie' as const,
@@ -297,7 +322,7 @@ describe('fulfilment rules [spec: indexing/rules-pick]', () => {
     expect(ebookFormat('Title')).toBeNull()
   })
 
-  it('grades a release named only by its bit depth and sample rate as lossless [spec: indexing/music-format-by-depth]', () => {
+  it('grades a release named only by its bit depth and sample rate as lossless [spec: indexing/rules/music-format-by-depth]', () => {
     const music = { kind: 'music' as const }
     expect(musicFormat('[1979,01,01] テレサ・テン - 甜蜜蜜 (1979) [24bit/96kHz] (鄧麗君,Teresa Teng)')).toBe('flac')
     expect(musicFormat('[2025.07.28] テレサ・テン - 君・依然在乎你 [24bit/96kHz]')).toBe('flac')
@@ -545,7 +570,7 @@ describe('fulfilment rules [spec: indexing/rules-pick]', () => {
   })
 })
 
-describe('HTTP releases [spec: indexing/http-release]', () => {
+describe('HTTP releases [spec: indexing/releases/http-release]', () => {
   const song = {
     kind: 'music' as const,
     subject: { titles: ['Paranoid Android'], creators: ['Radiohead'], year: null, imdbId: null, tmdbId: null },

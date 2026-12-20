@@ -1,6 +1,6 @@
 import { normalizeReleaseText } from './indexer-search'
 
-/** [spec: indexing/film-release-names-the-work] */
+/** [spec: indexing/rules/film-release-names-the-work] */
 export function namesVideoWork(
   releaseTitle: string,
   titles: readonly string[],
@@ -10,11 +10,13 @@ export function namesVideoWork(
   const names = titles.map((title) => withoutArticle(matchText(title))).filter(Boolean)
   const exactYear = Boolean(year && ` ${matchText(releaseTitle)} `.includes(` ${year} `))
   const context: Context = { names, kind, exactYear }
+  const episodes = kind === 'movie' ? titles.flatMap(episodeName) : []
   return withoutLeadingTags(releaseTitle).some((head) => {
     const tokens = matchText(head).split(' ').filter(Boolean)
     return startPositions(tokens).some((start) => {
       const text = withoutArticle(tokens.slice(start).join(' '))
-      return names.some((name) => opensWith(text, name, head, context))
+      if (names.some((name) => opensWith(text, name, head, context))) return true
+      return episodes.some((episode) => opensWithEpisode(text, episode, head, context))
     })
   })
 }
@@ -24,6 +26,11 @@ export function matchText(value: string): string {
 export function isOtherVideoEdition(releaseTitle: string, titles: readonly string[]): boolean {
   const marker = ` ${matchText(releaseTitle)} `.match(OTHER_EDITION)?.[1]
   return Boolean(marker && !titles.some((title) => ` ${matchText(title)} `.includes(` ${marker} `)))
+}
+
+interface EpisodeName {
+  franchise: string
+  subtitle: string
 }
 
 interface Context {
@@ -61,6 +68,8 @@ const EDITION_WORDS = new Set(
   ).split(' '),
 )
 const COUNTRIES = new Set(['us', 'uk', 'au', 'nz', 'ca'])
+const EPISODE_WORD = /^(episode|episodio|ep|part|chapter|chapitre)$/
+const EPISODE_NUMBER = /^(\d{1,2}|x{0,2}(ix|iv|v?i{0,3}))$/
 const SEQUEL_START = /^(episode|episodio|epizod|ep|part|chapter|chapitre|vol|volume|i{1,3}|iv|vi{0,3}|ix|x|\d{1,2})$/
 const CJK_RELEASE_WORD =
   /^(国语|國語|粤语|粵語|中字|中英|双语|雙語|字幕|高清|蓝光|藍光|未删减|未刪減|导演剪辑|導演剪輯|加长|加長|特效|第|全集|英语|英語|日语|韩语|国英|台配|版)/
@@ -72,6 +81,22 @@ function opensWith(text: string, name: string, head: string, context: Context): 
     if (!CJK.test(name) || (CJK.test(after[0]) && !CJK_RELEASE_WORD.test(after))) return false
   }
   return continuesAsRelease(after.trim().split(' ').filter(Boolean), name, head, context)
+}
+
+function episodeName(title: string): EpisodeName[] {
+  const separator = [...title.matchAll(SUBTITLE_SEPARATOR)][0]
+  if (separator?.index === undefined) return []
+  const franchise = withoutArticle(matchText(title.slice(0, separator.index)))
+  const subtitle = withoutArticle(matchText(title.slice(separator.index + separator[0].length)))
+  return franchise && subtitle && !CJK.test(franchise) ? [{ franchise, subtitle }] : []
+}
+function opensWithEpisode(text: string, episode: EpisodeName, head: string, context: Context): boolean {
+  if (!text.startsWith(`${episode.franchise} `)) return false
+  const tokens = text.slice(episode.franchise.length).trim().split(' ')
+  const skip = EPISODE_WORD.test(tokens[0]) ? 1 : 0
+  if (!tokens[skip] || !EPISODE_NUMBER.test(tokens[skip])) return false
+  const rest = withoutArticle(tokens.slice(skip + 1).join(' '))
+  return opensWith(rest, episode.subtitle, head, context)
 }
 
 function continuesAsRelease(tokens: string[], name: string, head: string, context: Context): boolean {
