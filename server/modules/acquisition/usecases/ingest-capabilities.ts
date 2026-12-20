@@ -1,4 +1,4 @@
-import type { StorageRecord } from '@server/modules/storage'
+import { reusesShareDigest, type StorageRecord } from '@server/modules/storage'
 import { type IngestCapabilities, shareProviders } from '@shared/ingest-plan'
 import type { Deps } from './deps'
 
@@ -21,7 +21,8 @@ export async function ingestCapabilities(
   const readableShares = new Set<string>()
   for (const record of storages) {
     const candidate = deps.storageGateways?.[record.kind]
-    if (record.kind !== storage.kind && candidate?.listShareFiles) shareSources.add(record.kind)
+    if (record.kind !== storage.kind && candidate?.listShareFiles && reusesShareDigest(gateway, candidate.shareDigest))
+      shareSources.add(record.kind)
     if (candidate?.listShareFiles && candidate.createShareDownloadRequest) readableShares.add(record.kind)
   }
   return {

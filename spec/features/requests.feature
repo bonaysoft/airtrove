@@ -286,6 +286,14 @@ Feature: Requests
     When a same-drive share fails to transfer and a 1080p share on another connected drive matches by digest
     Then the 1080p share is reused on the target storage and filed into the library with no download dispatched, before a 4K torrent is downloaded
     And a cross-drive share whose digest the target cannot reuse falls through to the next candidate before any download starts
+    And a drive is offered as a cross-drive source only when its share listings carry a digest the target can reuse alone
+
+  @requests/cross-disk-instant-refused @unit
+  Scenario: A cross-drive copy that cannot complete ends as a failed attempt that says why
+    Given a share on another drive brought in by hand onto a target drive
+    When the target drive refuses the copy, such as for lack of space, or the share lists no digest for its file
+    Then the attempt is recorded as failed rather than left transferring
+    And the answer names the reason, so a missing digest is not reported as content the target lacks
 
   @requests/cross-disk-instant-resumes @unit
   Scenario: A cross-drive share transfer that was interrupted resumes without rewriting the files it already confirmed

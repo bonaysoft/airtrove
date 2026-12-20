@@ -122,6 +122,10 @@ export async function ingestChosenShare(
   const { release } = input
   const storage = await deps.storagesRepo?.getEnabled(input.storageId)
   if (!storage) throw new ResourceNotFoundError('Storage not found.')
+  const failed = async (fallback: ShareTransferFailure | null) => {
+    const record = await deps.shareTransfersRepo?.findForRelease(input.requestId, release.id, input.storageId)
+    return new IngestAttemptFailedError(record?.error ?? fallback)
+  }
   let result: ShareIngestResult | null
   try {
     result = await ingestShare(deps, env, {
@@ -140,13 +144,13 @@ export async function ingestChosenShare(
       error instanceof ShareTransferUnavailableError ||
       error instanceof ShareTransferPartialError
     ) {
-      const record = await deps.shareTransfersRepo?.findForRelease(input.requestId, release.id, input.storageId)
-      throw new IngestAttemptFailedError(record?.error ?? null)
+      throw await failed(null)
     }
     if (error instanceof ShareDownloadUnavailableError) throw new IngestAttemptFailedError(null, error.message)
     throw error
   }
-  if (!result) throw new IngestAttemptFailedError('not-on-target')
+  // [spec: requests/manual-ingest-attempts]
+  if (!result) throw await failed('not-on-target')
   if (result.method === 'download') return downloadAttempt(result.download, storage.name)
   const record = await deps.shareTransfersRepo?.findById(result.transferId)
   if (!record) throw new ResourceNotFoundError('Transfer not found.')

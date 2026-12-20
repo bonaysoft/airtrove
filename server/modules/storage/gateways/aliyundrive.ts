@@ -433,6 +433,7 @@ export function createAliyunDriveStorageGateway(
     },
 
     listShareFiles: listShareFiles(aliyunShareDrive),
+    shareDigest: 'sha1',
     transferShare: transferShare(aliyunShareDrive),
     createShareDownloadRequest: readShareFile(aliyunShareDrive),
 

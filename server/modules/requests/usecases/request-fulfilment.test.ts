@@ -1949,7 +1949,7 @@ describe('a film request with a same-disk share', () => {
     })
     Object.assign(deps.storageGateways ?? {}, {
       s3: { listShareFiles: vi.fn(), transferShare: vi.fn(), digests: { algorithms: ['md5'] } },
-      quark: { listShareFiles: vi.fn() },
+      quark: { listShareFiles: vi.fn(), shareDigest: 'md5' },
     })
     await put(requestRecord({ status: 'approved' }))
 
@@ -2135,7 +2135,7 @@ function crossDiskCapableDeps(
     },
     storageGateways: {
       '123pan': { digests: { algorithms: ['md5'] } },
-      quark: { listShareFiles: vi.fn() },
+      quark: { listShareFiles: vi.fn(), shareDigest: 'md5' },
     },
   })
   return fixture
@@ -2329,7 +2329,7 @@ describe('a season request with shares', () => {
       },
     })
     Object.assign(deps.storageGateways ?? {}, {
-      quark: { listShareFiles: vi.fn(), createShareDownloadRequest: vi.fn() },
+      quark: { listShareFiles: vi.fn(), createShareDownloadRequest: vi.fn(), shareDigest: 'md5' },
     })
     vi.mocked(deps.storagesRepo?.listEnabled ?? vi.fn()).mockResolvedValue([
       SHARE_STORAGE,

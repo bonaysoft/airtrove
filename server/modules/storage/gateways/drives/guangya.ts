@@ -341,6 +341,7 @@ export const guangyaStorageGateway: StorageGateway = {
   uploadMode: 'sequential',
   digests: guangyaDigests,
   listShareFiles: listShareFiles(guangyaDrive),
+  shareDigest: 'gcid',
   transferShare: transferShare(guangyaDrive),
   probe: probe(guangyaDrive),
   readQuota: readQuota(guangyaDrive),

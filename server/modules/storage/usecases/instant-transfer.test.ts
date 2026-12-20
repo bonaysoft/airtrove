@@ -79,6 +79,20 @@ describe('instantTransferFromDigest [spec: cloud-drives/instant-cross]', () => {
     expect(drive.abortMultipartUpload).not.toHaveBeenCalled()
   })
 
+  it('hands the drive a hex digest in lowercase whatever case the share listed it in', async () => {
+    const drive = gateway({ createMultipartUpload: vi.fn(async () => ({ instant: true, resultEtag: 'etag' })) })
+    const deps = { storageGateways: { '123pan': drive } }
+    const digest: ContentDigest = { algorithm: 'md5', value: MD5.value.toUpperCase() }
+
+    await expect(instantTransferFromDigest(deps as never, 'secret', { ...INPUT, digest })).resolves.toMatchObject({
+      kind: 'hit',
+    })
+    expect(drive.createMultipartUpload).toHaveBeenCalledWith(
+      CONFIG,
+      expect.objectContaining({ digests: { md5: MD5.value } }),
+    )
+  })
+
   it('releases the temporary session and leaves nothing on a miss', async () => {
     const drive = gateway({
       createMultipartUpload: vi.fn(async () => ({ providerUploadId: 'upload-1', partSizeBytes: 1, partCount: 1 })),

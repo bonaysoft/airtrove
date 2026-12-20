@@ -54,21 +54,32 @@ export async function instantTransferFromDigest(
 }
 
 // [spec: cloud-drives/instant-cross]
+export function reusesShareDigest(
+  target: StorageGateway | undefined,
+  algorithm: ContentDigest['algorithm'] | undefined,
+): boolean {
+  const request = target?.digests
+  return Boolean(
+    algorithm &&
+      request &&
+      request.partSizeBytes === undefined &&
+      request.algorithms.length === 1 &&
+      request.algorithms[0] === algorithm,
+  )
+}
+
 function digestOnlyHashes(gateway: StorageGateway, digest: ContentDigest): DriveHashes | null {
-  const request = gateway.digests
-  if (!request) return null
-  if (request.partSizeBytes !== undefined) return null
-  if (request.algorithms.length !== 1 || request.algorithms[0] !== digest.algorithm) return null
+  if (!reusesShareDigest(gateway, digest.algorithm)) return null
   const hashes: DriveHashes = {}
   switch (digest.algorithm) {
     case 'md5':
-      hashes.md5 = digest.value
+      hashes.md5 = digest.value.toLowerCase()
       break
     case 'sha1':
-      hashes.sha1 = digest.value
+      hashes.sha1 = digest.value.toLowerCase()
       break
     case 'sha256':
-      hashes.sha256 = digest.value
+      hashes.sha256 = digest.value.toLowerCase()
       break
     case 'gcid':
       hashes.gcid = digest.value

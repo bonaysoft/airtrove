@@ -27,6 +27,7 @@ export {
   type InstantTransferInput,
   type InstantTransferOutcome,
   instantTransferFromDigest,
+  reusesShareDigest,
 } from './usecases/instant-transfer'
 export { openRapidUploadChallenge, type RapidUploadChallenge, redeemRapidUploadTicket } from './usecases/rapid-upload'
 export { countedStorages, resolveStorageConfig } from './usecases/storages'

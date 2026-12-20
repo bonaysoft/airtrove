@@ -159,6 +159,7 @@ function targetGateway(state: { failOnce: Set<string>; copies: string[]; instant
     async locateUpload(_config, objectKey) {
       return objectKey
     },
+    shareDigest: 'md5',
     async listShareFiles(_config, input) {
       return input.url.endsWith('share-own') ? OWN_FILES : []
     },
@@ -189,6 +190,7 @@ function sourceGateway(): StorageGateway {
     async locateUpload(_config, objectKey) {
       return objectKey
     },
+    shareDigest: 'md5',
     async listShareFiles(_config, input) {
       return input.url.endsWith('share-other') ? OTHER_FILES : []
     },

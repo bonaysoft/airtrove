@@ -272,6 +272,7 @@ function targetGateway(behaviour: { transferShare?: (url: string) => Promise<voi
   return {
     digests: { algorithms: ['md5'] },
     async probe() {},
+    shareDigest: 'md5',
     async listShareFiles(_config, input) {
       if (input.url.endsWith('share-same')) {
         return [{ id: 'same-file', path: 'Film 9003 (2026) 1080p.mkv', sizeBytes: 4 * 1024 ** 3 }]
@@ -307,6 +308,7 @@ function sourceGateway(filesFor: (url: string) => ShareFile[]): StorageGateway {
     ...targetGateway(),
     digests: undefined,
     transferShare: undefined,
+    shareDigest: 'md5',
     listShareFiles: async (_config, input) => filesFor(input.url),
   }
 }

@@ -141,6 +141,7 @@ function makeDeps(
     storageGateways: {
       quark: {
         listShareFiles: async () => [],
+        shareDigest: 'md5',
         transferShare: async () => undefined,
         createShareDownloadRequest: async () => ({ url: '', headers: {} }),
       },

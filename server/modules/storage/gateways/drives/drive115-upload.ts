@@ -145,6 +145,7 @@ export const drive115StorageGateway: StorageGateway = {
   rangeProof: true,
   digests: drive115Digests,
   listShareFiles: listShareFiles(drive115),
+  shareDigest: 'sha1',
   transferShare: transferShare(drive115),
   probe: probe(drive115),
   readQuota: readQuota(drive115),

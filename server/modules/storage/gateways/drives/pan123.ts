@@ -214,6 +214,7 @@ export const pan123StorageGateway: StorageGateway = {
   digests: pan123Digests,
   authorizeApplication: (id, secret) => pan123Token(id, secret, fetch),
   listShareFiles: listShareFiles(pan123ShareClient),
+  shareDigest: 'md5',
   transferShare: transferShare(pan123ShareClient),
   probe: probe(pan123UnifiedFiles),
   readQuota: readQuota(pan123UnifiedFiles),

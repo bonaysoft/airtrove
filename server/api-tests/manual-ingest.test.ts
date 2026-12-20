@@ -85,7 +85,9 @@ function file(url: string): ShareFile {
     id: `${url}-file`,
     path: 'Film 9003 (2026).mkv',
     sizeBytes: 4 * 1024 ** 3,
-    digest: { algorithm: 'md5', value: url.endsWith('share-instant') ? MISSING_MD5 : HELD_MD5 },
+    ...(url.endsWith('share-read')
+      ? {}
+      : { digest: { algorithm: 'md5' as const, value: url.endsWith('share-instant') ? MISSING_MD5 : HELD_MD5 } }),
   }
 }
 
@@ -116,6 +118,7 @@ function useGateways(transfers: string[]): void {
   const original = { quark: registry.quark, pan: registry['123pan'] }
   registry.quark = {
     ...baseGateway(),
+    shareDigest: 'md5',
     async listShareFiles(_config, input) {
       return [file(input.url)]
     },
@@ -348,6 +351,15 @@ describe('a release picked by hand is brought in only the way chosen', () => {
       method: 'instant',
     })
     expect(refused.status).toBe(422)
+
+    // [spec: requests/cross-disk-instant-refused]
+    const undigested = await attempt(admin, requestId, {
+      releaseId: id('Film 9003 (2026) 720p WEB-DL'),
+      storageId: PAN_ID,
+      method: 'instant',
+    })
+    expect(undigested.status).toBe(409)
+    expect(await undigested.json()).toMatchObject({ reason: 'no-digest' })
 
     const transferred = await attempt(admin, requestId, {
       releaseId: id('Film 9003 (2026) 1080p WEB-DL H.264'),

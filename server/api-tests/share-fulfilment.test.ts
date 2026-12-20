@@ -155,6 +155,7 @@ function mockGateway(behaviour: GatewayBehaviour): { gateway: StorageGateway; tr
     async locateUpload(_config, objectKey) {
       return objectKey
     },
+    shareDigest: 'md5',
     async listShareFiles(_config, input) {
       return behaviour.files(input.url)
     },

@@ -40,6 +40,7 @@ Feature: Cloud drives
     Given a drive that can reuse content by digest and a file whose digest another connected provider's share listed
     When the storage is asked to transfer that file onto the drive
     Then the drive confirms the hit and the file is archived without reading its bytes
+    And a hex digest is matched whatever case the share listed it in
     And a miss releases the temporary session and leaves nothing in the library
     And an incompatible digest or a proof request never touches the destination
 

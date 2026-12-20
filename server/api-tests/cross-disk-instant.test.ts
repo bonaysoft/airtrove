@@ -144,6 +144,7 @@ function sourceGateway(filesFor: (url: string) => ShareFile[]): StorageGateway {
   return {
     ...targetGateway(),
     digests: undefined,
+    shareDigest: 'md5',
     async listShareFiles(_config, input) {
       return filesFor(input.url)
     },

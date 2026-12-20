@@ -10,6 +10,7 @@ function storage(id: string, kind: string): StorageRecord {
 const reads = { listShareFiles: async () => [], createShareDownloadRequest: async () => ({ url: '', headers: {} }) }
 const gateways = {
   quark: { ...reads, transferShare: async () => undefined },
+  tianyi: { ...reads, shareDigest: 'md5' },
   '123pan': { digests: { algorithms: ['md5'] } },
   s3: {},
 } as unknown as Record<string, StorageGateway>
@@ -45,7 +46,7 @@ describe('ingest capabilities', () => {
           storageKind: '123pan',
           transfersShares: false,
           reusesDigests: true,
-          shareSources: ['quark'],
+          shareSources: [],
           readableShares: ['quark'],
         },
       ],
@@ -55,11 +56,18 @@ describe('ingest capabilities', () => {
           storageKind: 's3',
           transfersShares: false,
           reusesDigests: false,
-          shareSources: ['quark'],
+          shareSources: [],
           readableShares: ['quark'],
         },
       ],
     ])
+  })
+
+  it('[spec: requests/cross-disk-instant] offers a cross-drive source only when its share listing carries a digest the target matches', async () => {
+    const TIANYI = storage('tianyi-1', 'tianyi')
+    const capabilities = await ingestCapabilities(deps([QUARK, TIANYI, PAN, S3]), PAN)
+    expect(capabilities.shareSources).toEqual(['tianyi'])
+    expect((await ingestCapabilities(deps([QUARK, TIANYI, PAN, S3]), S3)).shareSources).toEqual([])
   })
 
   it('reads no share of a drive no enabled storage connects', async () => {

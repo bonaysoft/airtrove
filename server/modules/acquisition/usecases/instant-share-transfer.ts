@@ -126,6 +126,19 @@ export async function instantTransferShare(
   let progress = { ...record.progress }
   let updatedAt = record.updatedAt
 
+  // [spec: requests/cross-disk-instant-refused]
+  const reuse = async (digestInput: Parameters<typeof instantTransferFromDigest>[2]) => {
+    try {
+      return await instantTransferFromDigest(deps, credentialsSecret, digestInput)
+    } catch (error) {
+      if (error instanceof StaleWriteError) throw error
+      await repo.fail(record.id, 'transfer-failed', updatedAt)
+      if (hasConfirmedPart(progress))
+        throw new ShareTransferPartialError(record.id, 'The target drive refused part of the transfer.')
+      throw new ShareTransferError('The target drive refused the transfer.', { cause: error })
+    }
+  }
+
   const file = (placement: ArchivePlacement, targetKey: string) =>
     deps.events.publish(
       downloadArchivedOf(
@@ -142,7 +155,7 @@ export async function instantTransferShare(
       if (progress[targetKey]?.phase !== 'verified') {
         const digest = byPath.get(placement.sourcePath)?.digest
         const outcome = digest
-          ? await instantTransferFromDigest(deps, credentialsSecret, {
+          ? await reuse({
               storageId: input.targetStorageId,
               objectKey: targetKey,
               fileName: placement.fileName,
@@ -199,7 +212,7 @@ export async function instantTransferShare(
   }
 
   for (const { placement, sourceFile, targetKey, digest } of pending) {
-    const outcome = await instantTransferFromDigest(deps, credentialsSecret, {
+    const outcome = await reuse({
       storageId: input.targetStorageId,
       objectKey: targetKey,
       fileName: placement.fileName,

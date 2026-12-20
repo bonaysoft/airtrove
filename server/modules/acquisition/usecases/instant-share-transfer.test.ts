@@ -271,6 +271,18 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
     })
   })
 
+  it('[spec: requests/cross-disk-instant-refused] records a copy the target drive refuses as failed', async () => {
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => [FILE])
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
+    vi.mocked(instantTransferFromDigest).mockRejectedValue(new Error('drive refused'))
+
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow('The target drive refused the transfer.')
+    expect(published).toHaveLength(0)
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'transfer-failed' })
+  })
+
   it('returns nothing when the source share reports no digest', async () => {
     const memory = memoryRepo()
     const listShareFiles = vi.fn(async () => [{ ...FILE, digest: undefined }])
@@ -280,6 +292,7 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
     await expect(instantTransferShare(deps, 'secret', input)).resolves.toBeNull()
     expect(instantTransferFromDigest).not.toHaveBeenCalled()
     expect(published).toHaveLength(0)
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'no-digest' })
   })
 
   it('refuses when the target cannot reuse content by digest', async () => {

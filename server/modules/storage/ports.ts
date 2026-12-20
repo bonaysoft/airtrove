@@ -349,6 +349,7 @@ export interface StorageGateway {
   deviceAuth?: DriveDeviceAuth
   authorizeApplication?(clientId: string, clientSecret: string): Promise<{ accessToken: string; expiresAt: number }>
   listShareFiles?(config: StorageConfig, input: ShareInput): Promise<ShareFile[]>
+  readonly shareDigest?: ContentDigest['algorithm']
   transferShare?(config: StorageConfig, input: TransferShareInput): Promise<void>
   createShareDownloadRequest?(config: StorageConfig, input: ShareDownloadInput): Promise<StoredFileRequest>
   readonly uploadMode?: 'content_range' | 'sequential'
