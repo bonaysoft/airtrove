@@ -171,6 +171,7 @@ Feature: Library
     Given an earlier scan moved a song's file to another id that AirMeta answers as the same song
     When an administrator runs the library repair
     Then the song left without its file joins the song that holds it, with its playlist entries, requests, favorites and plays
+    And an unheld standalone recording of the same song joins the held album track, while a held standalone stays apart
     And a song AirMeta answers as a different song is left where it is
 
   @library/match-folder @unit
