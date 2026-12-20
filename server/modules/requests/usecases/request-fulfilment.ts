@@ -297,8 +297,7 @@ function downloadIdentity(download: DownloadRecord): string | null {
 function passingFailure(error: string, download: DownloadRecord | null): boolean {
   if (SOURCE_PASSING.test(error)) return true
   return (
-    download !== null &&
-    download.resourceRef.startsWith(HTTP_RELEASE_REF_PREFIX) &&
+    download?.resourceRef.startsWith(HTTP_RELEASE_REF_PREFIX) === true &&
     error.startsWith('download: ') &&
     BROKEN_STREAM.test(error)
   )
