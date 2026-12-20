@@ -295,6 +295,20 @@ describe('fulfilment rules [spec: indexing/rules-pick]', () => {
     ).toBe(true)
   })
 
+  it('matches a book whose author carries a nationality mark by the name alone [spec: books/author-nationality-mark]', () => {
+    const judge = (titles: string[], creators: string[], title: string) =>
+      judgeRelease(
+        DEFAULT_FULFILMENT_RULES,
+        { kind: 'book', subject: { titles, creators, year: null, imdbId: null, tmdbId: null } },
+        release(title),
+      )
+    expect(judge(['1984'], ['[英] 乔治·奥威尔'], '乔治·奥威尔 - 1984 (epub)').accepted).toBe(true)
+    expect(judge(['闪灵'], ['(美) 斯蒂芬·金'], '斯蒂芬·金 - 闪灵.epub').accepted).toBe(true)
+    expect(judge(['白夜行'], ['【日】东野圭吾'], '白夜行 - 东野圭吾.epub').accepted).toBe(true)
+    expect(judge(['红楼梦'], ['［清］曹雪芹'], '曹雪芹 - 红楼梦.epub').accepted).toBe(true)
+    expect(judge(['1984'], ['[英] 乔治·奥威尔'], '乔治·奥威尔 - 动物农场 (epub)').reason).toBe('wrong-title')
+  })
+
   it('refuses an instrumental or a karaoke release unless it is the version asked for [spec: requests/release-not-another-version]', () => {
     const subject = { titles: ['Fearless'], creators: ['Taylor Swift'], year: '2008', imdbId: null, tmdbId: null }
     const music = { kind: 'music' as const, subject }

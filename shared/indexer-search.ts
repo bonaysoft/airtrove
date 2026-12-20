@@ -1,4 +1,4 @@
-import { normalizeTitle } from './media-names'
+import { normalizeTitle, withoutNationalityMark } from './media-names'
 import { releaseCoversSeason, seasonSearchToken } from './release-season'
 import type { DownloadSearchTarget, ReleaseFull } from './types/acquisition'
 import type { MediaKind } from './types/common'
@@ -222,7 +222,7 @@ export function bookReleaseTags(
   const names = titles.map(bookText).filter(Boolean)
   const credits = new Set<string>()
   for (const creator of creators ?? []) {
-    const name = bookText(creator)
+    const name = bookText(withoutNationalityMark(creator))
     if (!name || name === 'unknown author') continue
     credits.add(name)
     const last = name.lastIndexOf(' ')
