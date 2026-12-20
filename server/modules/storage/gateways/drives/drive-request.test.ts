@@ -5,7 +5,7 @@ import { driveJson, requestDrive, upstreamDetail } from './drive-request'
 describe('drive responses', () => {
   it('keeps safe provider error details while redacting credentials and URL queries [spec: cloud-drives/providers]', () => {
     expect(upstreamDetail({ code: 41001, message: 'upload rejected', token: 'private-token' })).toBe(
-      'upload rejected: 41001',
+      '41001: upload rejected',
     )
     expect(upstreamDetail('<Error><Code>EntityTooLarge</Code><Message>too big</Message></Error>')).toBe(
       'EntityTooLarge',
@@ -63,7 +63,7 @@ describe('drive responses', () => {
       requestDrive(context.fetch, new URL('https://drive.test/upload'), { method: 'POST' }),
     ).rejects.toMatchObject({
       reason: 'rejected',
-      detail: 'upload rejected: 41001',
+      detail: '41001: upload rejected',
     })
   })
 })

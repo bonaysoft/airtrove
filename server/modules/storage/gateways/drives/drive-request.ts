@@ -32,11 +32,18 @@ export function upstreamDetail(input: unknown): string | undefined {
     }
   }
   if (!value || typeof value !== 'object') return sanitizeDetail(value)
-  const record = value as Record<string, unknown>
-  const details = DETAIL_KEYS.flatMap((key) => {
-    const item = record[key]
-    return typeof item === 'string' || typeof item === 'number' ? [String(item)] : []
-  })
+  const details: string[] = []
+  const collect = (record: Record<string, unknown>, depth: number) => {
+    if (depth > 3) return
+    for (const [key, item] of Object.entries(record)) {
+      if ((DETAIL_KEYS as readonly string[]).includes(key) && (typeof item === 'string' || typeof item === 'number')) {
+        details.push(String(item))
+      } else if (item && typeof item === 'object' && !Array.isArray(item)) {
+        collect(item as Record<string, unknown>, depth + 1)
+      }
+    }
+  }
+  collect(value as Record<string, unknown>, 0)
   return details.length ? sanitizeDetail(details.join(': ')) : undefined
 }
 
