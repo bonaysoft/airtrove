@@ -192,3 +192,10 @@ Feature: Books
   Scenario: Browse an author's works
     When a member opens the works of a book author
     Then AirMeta returns the author's works with the requested sort order
+
+  @books/author-nationality-mark @unit
+  Scenario: A book whose author carries a nationality mark is matched by the name alone
+    Given a book whose author is written with a nationality mark, such as [英] 乔治·奥威尔 or (美) 斯蒂芬·金
+    When releases for it are searched and judged
+    Then the search names the author without the mark
+    And a release naming the title and the author without the mark is accepted

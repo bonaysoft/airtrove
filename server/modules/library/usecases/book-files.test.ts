@@ -233,6 +233,23 @@ describe('book index', () => {
     expect(await audio('The Three-Body Problem (2008)/02 - The Dark Forest.mp3')).toBe(false)
   })
 
+  it('searches for a book by its author without a nationality mark [spec: books/author-nationality-mark]', async () => {
+    const { deps } = fakeDeps()
+    getBook.mockResolvedValueOnce({
+      ...bookDetails(),
+      title: '1984',
+      authors: ['[英] 乔治·奥威尔'],
+      authorRefs: [{ id: 'OL2A', name: '(英) 乔治·奥威尔' }],
+    })
+    const request = { mediaKey: BOOK_KEY } as Parameters<typeof book.acquisition.searchPlan>[1]
+    const plan = await book.acquisition.searchPlan(deps, request, { bookFormat: 'ebook' })
+    expect(plan.inputs[0]).toMatchObject({ query: '1984 乔治·奥威尔' })
+    expect(plan.inputs.map(({ query }) => query).join(' ')).not.toMatch(/英/u)
+    if (plan.target.kind !== 'book') throw new Error('expected a book target')
+    expect(plan.target.subject?.creators).toContain('乔治·奥威尔')
+    expect(plan.target.subject?.creators?.join(' ')).not.toMatch(/英/u)
+  })
+
   it('searches for the asked-for format, and names its folder though the catalog cannot keep the book', async () => {
     const { deps } = fakeDeps()
     const request = { mediaKey: BOOK_KEY } as Parameters<typeof book.acquisition.searchPlan>[1]
