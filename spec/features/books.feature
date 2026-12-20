@@ -199,3 +199,4 @@ Feature: Books
     When releases for it are searched and judged
     Then the search names the author without the mark
     And a release naming the title and the author without the mark is accepted
+    And a downloaded or scanned file naming the author without the mark, or by another name the catalog gives the author, is filed with the book

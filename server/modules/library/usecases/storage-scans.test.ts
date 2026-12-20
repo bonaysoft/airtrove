@@ -590,6 +590,40 @@ describe('storage scans', () => {
     expect(scanFiles.rows.size).toBe(0)
   })
 
+  it('leaves a filed file filed when the scan can no longer identify it, and reports it [spec: library/scan-keeps-filed-files]', async () => {
+    const locate = vi.fn<LibraryKind['locate']>(async () => null)
+    const { deps, scanFiles } = await depsWith(
+      [{ files: [file('Airkino/Movies/Old Film.mkv')], cursor: null }],
+      locate,
+      'Airkino',
+    )
+    const filed = new Map<string, LibraryFileRecord>([
+      ['Airkino/Movies/Old Film.mkv', filedFile('f-old', 'Airkino/Movies/Old Film.mkv', 5)],
+    ])
+    vi.mocked(deps.libraryCatalog.filesOf).mockImplementation(async () => [...filed.values()])
+    vi.mocked(deps.libraryCatalog.markFileSeen).mockImplementation(async (_storageId, key) => {
+      const found = filed.get(key)
+      if (found) filed.set(key, { ...found, updatedAt: 150 })
+    })
+    vi.mocked(deps.libraryCatalog.removeFile).mockImplementation(async (id) => {
+      const found = [...filed.values()].find((entry) => entry.id === id) ?? null
+      if (found) filed.delete(found.key)
+      return found
+    })
+    const scan = await createStorageScan(deps, { storageId: 'storage-1', requestedByUserId: 'admin-1' }, 100)
+    expect(await processStorageScan(deps, scan.id)).toBe(false)
+
+    expect(locate).toHaveBeenCalled()
+    expect([...filed.keys()]).toEqual(['Airkino/Movies/Old Film.mkv'])
+    expect(deps.libraryCatalog.file).not.toHaveBeenCalled()
+    expect(deps.libraryCatalog.removeFile).not.toHaveBeenCalled()
+    expect(deps.events.publish).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'file.removed' }))
+    expect(scanFiles.rows.get('Airkino/Movies/Old Film.mkv')).toMatchObject({
+      status: 'unidentified',
+      reason: 'no_match',
+    })
+  })
+
   it('empties the library when the storage lists nothing, since an unreachable one fails the scan instead [spec: library/scan-removes-gone-files]', async () => {
     const { deps } = await depsWith([{ files: [], cursor: null }])
     vi.mocked(deps.libraryCatalog.filesOf).mockResolvedValue([filedFile('f-gone', 'Movies/Gone.mkv', 5)])

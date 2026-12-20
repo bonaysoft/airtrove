@@ -183,3 +183,22 @@ describe('scan candidate projection [spec: library/scan-music-and-books]', () =>
     )
   })
 })
+
+describe('book scan candidates', () => {
+  it('matches a book author written with a nationality mark by the name alone [spec: books/author-nationality-mark]', () => {
+    const book = {
+      mediaKey: 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded59',
+      title: '1984',
+      aliases: ['Nineteen Eighty-Four'],
+      authors: ['[英] 乔治·奥威尔'],
+      authorRefs: [{ id: 'orwell', name: '[英] 乔治·奥威尔', names: [{ value: 'George Orwell' }] }],
+      firstPublishYear: 1949,
+    } as BookSearchItem
+    expect(rankScanBooks(guess('1984', '乔治·奥威尔'), [book])).toEqual([
+      { kind: 'book', book, reason: 'title_and_creator', best: true },
+    ])
+    expect(rankScanBooks(guess('Nineteen Eighty-Four', 'George Orwell'), [book])).toEqual([
+      { kind: 'book', book, reason: 'title_and_creator', best: true },
+    ])
+  })
+})
