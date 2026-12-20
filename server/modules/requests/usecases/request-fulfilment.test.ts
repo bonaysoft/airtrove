@@ -34,6 +34,7 @@ import type { Deps } from './deps'
 import { MISSING_FORMAT_SEARCH_MS } from './kinds/book'
 import { fulfilAlbumSongBySong, fulfilSongRequest } from './music-fulfilment'
 import {
+  approveAndFulfil,
   completeRequestOfTransferredFile,
   fulfilDueRequests,
   fulfilRequest,
@@ -1343,6 +1344,18 @@ describe('manual fulfilment and retries', () => {
     await expect(retryFulfilment(deps, env, { userId: 'stranger', isAdmin: false }, 'request-1')).rejects.toThrow(
       'not found',
     )
+  })
+
+  it('searches a waiting request now when an admin approves it again [spec: requests/reapproval-searches-now]', async () => {
+    const admin = { userId: 'admin', isAdmin: true }
+    const { deps, put, searches } = createDeps()
+    await put(requestRecord({ fulfilment: 'waiting', fulfilmentMessage: 'no-release', nextSearchAt: NOW + DAY }))
+    await approveAndFulfil(deps, env, admin, 'request-1')
+    expect(searches).toHaveLength(1)
+
+    await put(requestRecord({ id: 'busy', download: { id: 'active', status: 'downloading' } }))
+    expect((await approveAndFulfil(deps, env, admin, 'busy')).id).toBe('busy')
+    expect(searches).toHaveLength(1)
   })
 
   it('passes over a file release whose upload was refused, and takes another [spec: indexing/releases/http-release]', async () => {
