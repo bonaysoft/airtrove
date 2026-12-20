@@ -14,6 +14,12 @@ Feature: Stremio addon
     When Stremio asks for its streams and picks "Cached"
     Then it plays straight from the storage
 
+  @stremio/quark-hls @api
+  Scenario: A Quark film offered only as HLS plays through Airtrove
+    Given the drive holds a film that Quark offers only as an HLS transcode
+    When Stremio asks for its streams and picks "Cached"
+    Then it plays as a playlist whose parts are all read through Airtrove, and no Quark-signed address reaches the player
+
   @stremio/cached-stream-reread @unit
   Scenario: A cached title starts without asking the storage for every read
     Given Stremio has just started playing a cached film

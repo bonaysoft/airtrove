@@ -2,6 +2,7 @@ import { env } from 'cloudflare:test'
 import { app } from '@server/app'
 import { createDeps } from '@server/composition'
 import { issueStremioTicket } from '@server/modules/library/usecases/stremio-ticket'
+import { encryptConnectorPayload } from '@server/modules/platform'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fileVideo } from './library-fixtures'
 import { sessionCookie, sessionInsert } from './sessions'
@@ -199,6 +200,83 @@ describe('the Stremio addon', () => {
     }
     const gone = await request(goneStreams.streams[0]?.url as string)
     expect(gone.status).toBe(404)
+  })
+
+  it('serves a Quark film offered only as HLS as a playlist read through the Worker [spec: stremio/quark-hls]', async () => {
+    const storageId = crypto.randomUUID()
+    const sealed = await encryptConnectorPayload(CREDENTIALS_SECRET, { driveSession: '__pus=quark-secret' })
+    await env.DB.prepare(
+      `INSERT INTO storages
+         (id, name, kind, endpoint, bucket, region, prefix, capacity_bytes, credentials_encrypted, options_json,
+          is_default, is_enabled, health_status, health_message, health_checked_at, failed_check_count,
+          is_failure_alerted, created_at, updated_at, deleted_at)
+       VALUES (?, 'Quark', 'quark', 'https://pan.quark.cn', '', 'auto', NULL, NULL, ?, '{}', 0, 1, 'online',
+               NULL, NULL, 0, 0, ?, ?, NULL)`,
+    )
+      .bind(storageId, sealed, Date.now(), Date.now())
+      .run()
+    const imdbId = uniqueImdbId()
+    await fileVideo({
+      storageId,
+      tmdbId: 872585,
+      mediaType: 'movie',
+      fileName: 'Oppenheimer (2023).mp4',
+      objectKey: 'Oppenheimer (2023).mp4',
+      imdbId,
+    })
+    const user = await signIn('stremio-quark-hls')
+    const base = (await installLink(user.cookie)).manifestUrl.replace(/\/manifest\.json$/, '')
+
+    const upstream: Request[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      upstream.push(request)
+      const url = new URL(request.url)
+      if (url.pathname === '/1/clouddrive/file/sort') {
+        const list = [{ fid: 'film', file_name: 'Oppenheimer (2023).mp4', file: true, size: 4_700_000_000 }]
+        return Response.json({ status: 200, code: 0, data: { list }, metadata: { _total: 1, _page: 1, _size: 100 } })
+      }
+      if (url.pathname === '/1/clouddrive/file/v2/play') {
+        return Response.json({
+          status: 200,
+          code: 0,
+          data: {
+            video_list: [
+              {
+                resolution: 'low',
+                video_info: { url: 'https://video-play-p-zb.pds.quark.cn/film/media.m3u8?auth_key=one' },
+              },
+            ],
+          },
+        })
+      }
+      if (url.pathname === '/film/media.m3u8') {
+        return new Response('#EXTM3U\n#EXTINF:6.0,\nseg-0.ts?auth_key=one\n#EXT-X-ENDLIST')
+      }
+      if (url.pathname === '/film/seg-0.ts') {
+        return new Response('segment', { headers: { 'Content-Type': 'video/mp2t' } })
+      }
+      throw new Error(`Unexpected upstream call: ${url.href}`)
+    })
+
+    const { streams } = (await (await request(`${base}/stream/movie/${imdbId}.json`)).json()) as {
+      streams: Array<{ url: string }>
+    }
+    const playUrl = streams[0]?.url as string
+    const playlist = await request(playUrl)
+    expect(playlist.status).toBe(200)
+    expect(playlist.headers.get('Content-Type')).toBe('application/vnd.apple.mpegurl')
+    const body = await playlist.text()
+    expect(body).toContain(`${new URL(playUrl).origin}/stremio/`)
+    expect(body).toContain('/hls/0')
+    expect(body).not.toMatch(/auth_key|quark|sign=/)
+
+    const segment = await request(`${playUrl}/hls/0`)
+    expect(segment.status).toBe(200)
+    expect(segment.headers.get('Content-Type')).toBe('video/mp2t')
+    expect(await segment.text()).toBe('segment')
+    expect(upstream.at(-1)?.url).toBe('https://video-play-p-zb.pds.quark.cn/film/seg-0.ts?auth_key=one')
+    expect(upstream.at(-1)?.headers.get('Cookie')).toContain('__pus=quark-secret')
   })
 
   it('rejects the old link once the token is reset, and the new link works [spec: stremio/token-reset]', async () => {

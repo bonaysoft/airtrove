@@ -25,7 +25,7 @@ import {
 } from '@server/modules/library'
 import { resolveSourceTarget } from '@server/modules/metadata'
 import { getFulfilmentRules } from '@server/modules/requests'
-import { openArchivedFile } from '@server/modules/storage'
+import { type HlsLink, openArchivedFile, openArchivedFilePart } from '@server/modules/storage'
 import { rankReleases, releaseMagnet } from '@shared/fulfilment-rules'
 import { buildTmdbMediaKey } from '@shared/media-key'
 import { analyzeIndexerRelease } from '@shared/release-analysis'
@@ -357,13 +357,19 @@ export function openCachedFile(
   deps: Deps,
   credentialsSecret: string,
   ticket: PlayTicket,
-  input: { range?: string; method: 'GET' | 'HEAD' },
+  input: { range?: string; method: 'GET' | 'HEAD'; hls?: HlsLink; path?: readonly number[] },
 ): Promise<DownloadStream> {
-  return openArchivedFile(deps, credentialsSecret, {
+  const opening = {
     storageId: ticket.storageId,
     objectKey: ticket.objectKey,
-    ...input,
-  })
+    range: input.range,
+    method: input.method,
+    hls: input.hls,
+  }
+  if (input.path && input.hls) {
+    return openArchivedFilePart(deps, credentialsSecret, { ...opening, path: input.path, hls: input.hls })
+  }
+  return openArchivedFile(deps, credentialsSecret, opening)
 }
 
 export async function openLiveStream(

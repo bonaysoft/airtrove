@@ -1,6 +1,7 @@
 import { problem } from '@server/kernel/http'
 import { credentialsSecret, respondWithStream, streamError } from '@server/modules/acquisition'
 import { InvalidStremioTicketError, playTicketSecret, verifyStremioTicket } from '@server/modules/library'
+import type { HlsLink } from '@server/modules/storage'
 import type { StremioAddonInstall } from '@shared/types/views'
 import type { Context, Hono, MiddlewareHandler } from 'hono'
 import { stremioManifest } from '../domain/stremio'
@@ -60,20 +61,10 @@ export function registerStremioAddonRoutes(routes: Hono<ViewsEnv>) {
     return c.json({ streams })
   })
 
-  routes.get('/:userToken/play/:ticket', async (c) => {
-    const userId = await authenticateStremioToken(c.get('deps'), c.req.param('userToken'))
-    if (!userId) return rejected(c)
-    const ticket = await readTicket(c, userId, 'play')
-    if (ticket instanceof Response) return ticket
-    try {
-      const stream = await openCachedFile(c.get('deps'), credentialsSecret(c), ticket, {
-        range: c.req.header('Range'),
-        method: c.req.method === 'HEAD' ? 'HEAD' : 'GET',
-      })
-      return respondWithStream(c, stream)
-    } catch (error) {
-      return streamError(c, error)
-    }
+  routes.get('/:userToken/play/:ticket', (c) => play(c))
+  routes.get('/:userToken/play/:ticket/hls/:part', async (c) => {
+    const path = hlsPath(c.req.param('part'))
+    return path ? play(c, path) : problem(c, 404, 'not-found', 'Stream not found')
   })
 
   routes.get('/:userToken/live/:ticket', async (c) => {
@@ -135,6 +126,34 @@ export function registerStremioSettingsRoutes(routes: Hono<ViewsEnv>) {
 function install(c: Context<ViewsEnv>, token: string): StremioAddonInstall {
   const url = new URL(`/stremio/${token}/manifest.json`, c.req.url)
   return { manifestUrl: url.toString(), installUrl: `stremio://${url.host}${url.pathname}` }
+}
+
+async function play(c: Context<ViewsEnv>, path?: readonly number[]): Promise<Response> {
+  const token = c.req.param('userToken') ?? ''
+  const userId = await authenticateStremioToken(c.get('deps'), token)
+  if (!userId) return rejected(c)
+  const ticket = await readTicket(c, userId, 'play')
+  if (ticket instanceof Response) return ticket
+  try {
+    const base = `${new URL(c.req.url).origin}/stremio/${token}`
+    const stream = await openCachedFile(c.get('deps'), credentialsSecret(c), ticket, {
+      range: c.req.header('Range'),
+      method: c.req.method === 'HEAD' ? 'HEAD' : 'GET',
+      hls: hlsLink(`${base}/play/${c.req.param('ticket')}`),
+      path,
+    })
+    return respondWithStream(c, stream)
+  } catch (error) {
+    return streamError(c, error)
+  }
+}
+
+function hlsLink(base: string): HlsLink {
+  return (path) => `${base}/hls/${path.join('.')}`
+}
+
+function hlsPath(part: string): number[] | null {
+  return /^\d{1,6}(?:\.\d{1,6}){0,3}$/.test(part) ? part.split('.').map(Number) : null
 }
 
 async function readTicket<K extends 'play' | 'live'>(c: Context<ViewsEnv>, userId: string, kind: K) {

@@ -526,6 +526,60 @@ describe('playing a cached file', () => {
       reason: 'file-not-found',
     })
   })
+
+  it('serves a Quark film offered only as HLS as a rewritten playlist read through the Worker', async () => {
+    const link = (path: readonly number[]): string => `/stremio/t/play/ticket/hls/${path.join('.')}`
+    const offer = {
+      url: 'https://video.pds.quark.cn/film/master.m3u8?sign=SIGN',
+      headers: { Cookie: '__pus=account-secret' },
+      getOnly: true,
+      hls: { domains: ['quark.cn'] },
+    }
+    const fetch = vi.fn(
+      async (request: { url: string }, _init?: { method?: string; range?: string }): Promise<Response> => {
+        if (request.url.endsWith('/film/master.m3u8?sign=SIGN')) {
+          return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow/index.m3u8?sign=SIGN\n')
+        }
+        if (request.url.endsWith('/film/low/index.m3u8?sign=SIGN')) {
+          return new Response(
+            [
+              '#EXTM3U',
+              '#EXT-X-KEY:METHOD=AES-128,URI="https://keys.example.test/key?sign=SIGN"',
+              '#EXTINF:6.0,',
+              'seg-0.ts?sign=SIGN',
+              '#EXT-X-ENDLIST',
+            ].join('\n'),
+          )
+        }
+        return new Response('segment bytes')
+      },
+    )
+    const gateway = {
+      createDownloadRequest: vi.fn(async () => offer),
+      locateUpload: vi.fn(async () => 'film'),
+    }
+    const deps = { ...(await storageDeps({ s3: gateway })), storedFileProxy: { fetch } } as unknown as Deps
+
+    const top = await openCachedFile(deps, secret, ticket, { method: 'GET', hls: link })
+    expect(top).toEqual({
+      kind: 'playlist',
+      body: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n/stremio/t/play/ticket/hls/0\n',
+    })
+
+    const variant = await openCachedFile(deps, secret, ticket, { method: 'GET', hls: link, path: [0] })
+    expect(variant.kind).toBe('playlist')
+    const body = variant.kind === 'playlist' ? variant.body : ''
+    expect(body.split('\n').filter((line) => line.includes('/stremio/'))).toEqual([
+      '#EXT-X-KEY:METHOD=AES-128,URI="/stremio/t/play/ticket/hls/0.0"',
+      '/stremio/t/play/ticket/hls/0.1',
+    ])
+    expect(body).not.toMatch(/quark|sign=/)
+
+    const segment = await openCachedFile(deps, secret, ticket, { method: 'GET', hls: link, path: [0, 1] })
+    expect(segment.kind).toBe('proxied')
+    const response = segment.kind === 'proxied' ? segment.response : new Response()
+    expect(await response.text()).toBe('segment bytes')
+  })
 })
 
 describe('streaming while downloading', () => {
