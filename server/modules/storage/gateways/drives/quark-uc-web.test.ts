@@ -652,3 +652,40 @@ describe.each([
     expect(calls).toHaveLength(5)
   })
 })
+
+describe('UC share digests', () => {
+  it('[spec: requests/share-digest-trust] reads a UC share file md5 through file/download under the listing session', async () => {
+    const md5 = 'C'.repeat(32)
+    const { context, calls } = upstream(
+      credential,
+      token,
+      sources,
+      ok([{ fid: 'movie', md5: Buffer.from(md5, 'hex').toString('base64') }]),
+    )
+    const share = await ucWebDrive(context).openShare({ code: 'code', passcode: 'pin' })
+    const [item] = (await share.list(share.rootId, null)).items
+    expect(item.digest).toBeUndefined()
+    expect(await share.digests?.(item)).toEqual([{ algorithm: 'md5', value: md5.toLowerCase() }])
+    expect(calls.map((call) => `${call.url.origin}${call.url.pathname}`)).toEqual(
+      ['share/sharepage/token', 'share/sharepage/detail', 'file/download'].map(
+        (path) => `https://pc-api.uc.cn/1/clouddrive/${path}`,
+      ),
+    )
+    expect(JSON.parse(calls[2].body)).toEqual({
+      fids: ['movie'],
+      pwd_id: 'code',
+      stoken: 'ticket+/=',
+      fids_token: ['movie-token'],
+    })
+  })
+
+  it('[spec: requests/share-digest-trust] answers no digest for a reply without a readable md5, and Quark offers no read', async () => {
+    const { context } = upstream(credential, token, sources, ok([{ fid: 'movie', md5: 'not-an-md5' }]))
+    const share = await ucWebDrive(context).openShare({ code: 'code' })
+    const [item] = (await share.list(share.rootId, null)).items
+    expect(await share.digests?.(item)).toEqual([])
+
+    const quark = upstream(credential, token)
+    expect((await quarkWebDrive(quark.context).openShare({ code: 'code' })).digests).toBeUndefined()
+  })
+})

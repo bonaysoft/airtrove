@@ -33,9 +33,9 @@ export type FulfilmentOutcome =
 export interface Found {
   plan: SearchPlan
   outcome: FulfilmentSearchOutcome<ReleasePick & { resolvedMagnet?: string; transfer?: boolean }>
-  /** [spec: requests/share-outranks-torrent] */
+  /** [spec: requests/ingest-action-table] */
   transferable: Array<ReleasePick & { transfer: true }>
-  /** [spec: requests/cross-disk-instant] */
+  /** [spec: requests/ingest-action-table] */
   crossDisk: Array<ReleasePick & { transfer: true }>
   /** [spec: requests/share-falls-back] */
   normal?: () => Promise<Found>
@@ -47,13 +47,10 @@ export type { WantedSong }
 export interface SeasonShares {
   transferable: ReleasePick[]
   crossDisk: ReleasePick[]
-  readable: IndexerSearchItem[]
   origins: Map<IndexerSearchItem, string>
 }
 
 export interface SearchOptions {
-  shares?: IndexerSearchItem[]
-  origins?: Map<IndexerSearchItem, string>
   /** [spec: requests/season-pack-waits] */
   packs?: boolean
 }
@@ -78,12 +75,11 @@ export interface FulfilmentRun extends RequestView {
   seasonShares(plan: SearchPlan, wanted: WantedEpisodes): Promise<SeasonShares | null>
   transferEpisodes(
     pick: ReleasePick,
-    route: 'same-disk' | 'cross-disk',
     shares: SeasonShares,
     episodes: WantedEpisodes,
   ): Promise<{ transferId: string; episodeNumbers: number[] } | null>
-  transfer(found: Found): Promise<{ transferId: string }>
-  instantTransfer(found: Found): Promise<{ transferId: string } | null>
+  /** [spec: requests/ingest-action-table] */
+  bring(found: Found): Promise<{ transferId: string } | null>
   take(found: Found): Promise<FulfilmentOutcome>
   settle(
     outcome: { kind: 'waiting' | 'failed'; message: FulfilmentMessage },

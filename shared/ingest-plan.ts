@@ -6,49 +6,39 @@ import {
   type ReleasePick,
   rankReleases,
 } from './fulfilment-rules'
-import type { IndexerSearchItem, IngestCapabilities } from './types/acquisition'
+import type { IndexerSearchItem, IngestCapabilities, IngestDestinationSummary } from './types/acquisition'
 
 export type { IngestCapabilities }
 
-export const INGEST_METHODS = ['transfer', 'instant', 'download'] as const
-export type IngestMethod = (typeof INGEST_METHODS)[number]
-export type FastIngestMethod = Exclude<IngestMethod, 'download'>
+/** [spec: requests/ingest-action-table] */
+export const INGEST_ACTIONS = ['transfer', 'instant', 'download'] as const
+export type IngestAction = (typeof INGEST_ACTIONS)[number]
 
-// [spec: requests/share-outranks-torrent] [spec: requests/cross-disk-instant] [spec: requests/share-downloads] [spec: requests/manual-ingest-methods]
-export function ingestMethods(
+/** [spec: requests/ingest-action-table] [spec: requests/cross-disk-instant] [spec: requests/manual-ingest-methods] */
+export function ingestAction(
   release: Pick<IndexerSearchItem, 'protocol' | 'provider'>,
   capabilities: IngestCapabilities | null,
-): IngestMethod[] {
-  if (!isShareRelease(release)) return ['download']
+): IngestAction | null {
+  if (!isShareRelease(release)) return 'download'
   const provider = release.provider
-  if (!capabilities || !provider) return []
-  const methods: IngestMethod[] = []
-  if (capabilities.transfersShares && provider === capabilities.storageKind) methods.push('transfer')
-  if (
-    capabilities.reusesDigests &&
-    provider !== capabilities.storageKind &&
-    capabilities.shareSources.includes(provider)
-  )
-    methods.push('instant')
-  if (capabilities.readableShares.includes(provider)) methods.push('download')
-  return methods
+  if (!capabilities || !provider) return null
+  if (provider === capabilities.storageKind) return capabilities.transfersShares ? 'transfer' : null
+  return capabilities.instantSources.includes(provider) ? 'instant' : null
 }
 
 // [spec: requests/share-search-scope]
 export function shareProviders(capabilities: IngestCapabilities | null): string[] {
   if (!capabilities) return []
-  const providers = new Set<string>()
+  const providers = new Set<string>(capabilities.instantSources)
   if (capabilities.transfersShares) providers.add(capabilities.storageKind)
-  if (capabilities.reusesDigests) for (const source of capabilities.shareSources) providers.add(source)
-  for (const readable of capabilities.readableShares) providers.add(readable)
   return [...providers]
 }
 
 export interface IngestPick extends ReleasePick {
-  method: IngestMethod
+  action: IngestAction
 }
 
-/** [spec: requests/share-outranks-torrent] [spec: requests/manual-ingest-order] */
+/** [spec: requests/ingest-action-table] [spec: requests/manual-ingest-order] */
 export function rankForIngest(
   rules: FulfilmentRules,
   target: FulfilmentTarget,
@@ -56,11 +46,35 @@ export function rankForIngest(
   capabilities: IngestCapabilities | null,
   options: JudgeOptions = {},
 ): IngestPick[] {
-  const tier: Record<IngestMethod, number> = { transfer: 0, instant: 1, download: 2 }
+  const tier: Record<IngestAction, number> = { transfer: 0, instant: 1, download: 2 }
   return rankReleases(rules, target, releases, options)
     .flatMap((pick) => {
-      const method = ingestMethods(pick.release, capabilities)[0]
-      return method ? [{ ...pick, method }] : []
+      const action = ingestAction(pick.release, capabilities)
+      return action ? [{ ...pick, action }] : []
     })
-    .sort((left, right) => tier[left.method] - tier[right.method])
+    .sort((left, right) => tier[left.action] - tier[right.action])
+}
+
+export interface IngestOffer {
+  destination: IngestDestinationSummary
+  action: IngestAction
+}
+
+/** [spec: requests/manual-ingest-methods] */
+export function ingestOffers(
+  release: Pick<IndexerSearchItem, 'protocol' | 'provider'>,
+  destinations: readonly IngestDestinationSummary[],
+  automaticStorageId: string | null,
+): IngestOffer[] {
+  const tier: Record<IngestAction, number> = { transfer: 0, instant: 1, download: 2 }
+  return destinations
+    .flatMap((destination) => {
+      const action = ingestAction(release, destination.capabilities)
+      return action ? [{ destination, action }] : []
+    })
+    .sort(
+      (left, right) =>
+        Number(right.destination.storageId === automaticStorageId) -
+          Number(left.destination.storageId === automaticStorageId) || tier[left.action] - tier[right.action],
+    )
 }

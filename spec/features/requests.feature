@@ -266,34 +266,37 @@ Feature: Requests
     And on an instance whose storage cannot transfer a share, a request that finds only shares waits as it does when nothing acceptable was found
     And a share's extraction code never appears in a response or a log
 
-  @requests/share-downloads @unit
-  Scenario: A share a drive can read but not transfer is downloaded by the node
-    Given a film request with a share on a drive that can read the file but not transfer it
-    When it is searched
-    Then the node downloads the matching file from the share and files it into the library
-    And a share on a drive that can neither read nor transfer is left out, so a request that finds only such shares waits as it does when nothing acceptable was found
-    And the share's extraction code never reaches the node or appears in a log
-
-  @requests/share-multipart @unit
-  Scenario: A share that splits a film into volumes is downloaded whole
-    Given a film request with a share that splits the film into several volumes on a drive that can read but not transfer them
-    When it is searched
-    Then the node downloads every volume through one task and files the whole film into the library
+  @requests/ingest-action-table @unit
+  Scenario: A request brings in its releases through one table ordered by cost, and a failed item gives way to the next
+    Given a film request whose candidates are a share on the target drive, a share on another drive whose known digests cover what the target asks for, and a torrent
+    When the candidates are ranked
+    Then each candidate gets the one action it can take on the target: a transfer for the same-drive share, an instant copy for the other-drive share and a download for the torrent
+    And the table lists transfers first, then instant copies, then downloads, each tier in the order the rules prefer
+    And when an item fails, whether its transfer fails, its instant copy misses or the target drive refuses it, the request goes on to the next item of the table rather than to another way of bringing in the same share
+    And a share is never downloaded from a cloud drive: a share the target can neither transfer nor copy by digest is left out
 
   @requests/cross-disk-instant @unit
-  Scenario: A share on another drive is reused by its digest before a download
+  Scenario: A share on another drive is copied by its known digests before a download
     Given a film request whose rules accept 4K and 1080p releases, on an instance whose target storage is a different provider than the shares
-    When a same-drive share fails to transfer and a 1080p share on another connected drive matches by digest
-    Then the 1080p share is reused on the target storage and filed into the library with no download dispatched, before a 4K torrent is downloaded
-    And a cross-drive share whose digest the target cannot reuse falls through to the next candidate before any download starts
-    And a drive is offered as a cross-drive source only when its share listings carry a digest the target can reuse alone
+    When a same-drive share fails to transfer and a 1080p share on another connected drive is known by the whole-file digests the target asks for
+    Then the 1080p share is copied onto the target storage by those digests and filed into the library with no download dispatched, before a 4K torrent is downloaded
+    And a cross-drive share whose instant copy misses falls through to the next item before any download starts
+    And an instant copy is tried only when every whole-file digest the target asks for is known for the share's files, and never for a target that also asks for proofs computed from parts of the file
+
+  @requests/share-digest-trust @unit
+  Scenario: Only digests a drive reports as the file's own content can start an instant copy
+    Given connected drives whose shares report digests, one of which reports an md5 that is not the md5 of the file's content
+    When a share of that drive is ranked for a target that asks for an md5
+    Then it is not offered as an instant copy and no copy is tried with its digest
+    And a UC share, whose listing carries no md5, is offered for a target that asks only for an md5, and its files' md5 is read from the share only when the copy is tried, under the same share session as its listing
 
   @requests/cross-disk-instant-refused @unit
   Scenario: A cross-drive copy that cannot complete ends as a failed attempt that says why
     Given a share on another drive brought in by hand onto a target drive
-    When the target drive refuses the copy, such as for lack of space, or the share lists no digest for its file
+    When the target drive refuses the copy, such as for a file larger than it accepts, or the share gives no digest for its file
     Then the attempt is recorded as failed rather than left transferring
-    And the answer names the reason, so a missing digest is not reported as content the target lacks
+    And the answer names the reason, so a refusal or a missing digest is not reported as content the target lacks
+    And a refusal met by a request's automatic search counts as that item failing, so the search goes on to the next item instead of stopping
 
   @requests/cross-disk-instant-resumes @unit
   Scenario: A cross-drive share transfer that was interrupted resumes without rewriting the files it already confirmed
@@ -327,7 +330,7 @@ Feature: Requests
     Given a finished season whose whole-season torrent is found before its episode shares
     When the request is searched
     Then the shares are moved first and the torrent is not downloaded
-    And for the episodes still missing, a share of the season is dispatched for those episodes' files only, while a torrent or file holding the whole season is passed over so nothing held is downloaded again
+    And for the episodes still missing, a torrent or file holding the whole season is passed over so nothing held is downloaded again
 
   @requests/season-search-once @unit
   Scenario: A season search stops once it has enough, asks no torrent source when shares fill the season, and never asks for the same page twice
@@ -337,16 +340,18 @@ Feature: Requests
     And when episodes are searched one by one, a page already read in the same search is not asked for again
 
   @requests/manual-ingest-methods @web
-  Scenario: A search by hand says how each release would come in for the chosen drive, without claiming a hit
-    Given an administrator searching by hand for a film request on an instance with drives that can take shares
-    When results arrive batch by batch and the administrator switches the drive to save to
-    Then each release is marked as one the drive can transfer, one whose instant copy can be tried, or one that needs a download, and the marks follow the drive
+  Scenario: A search by hand offers each release to the drives that can take it, naming how, without claiming a hit
+    Given an administrator searching by hand for a film request on an instance with several drives that can take shares
+    When results arrive batch by batch
+    Then there is no drive to choose above the results, and the matching list puts first what the drive an automatic search would use can take, in the order it would bring them in
+    And each release's button lists the drives that can take it, each named with its action, such as a transfer to one drive or an instant copy to another
+    And the drive an automatic search would use comes first in that list when it can take the release, and otherwise the drive whose action costs least
     And no release is called an instant hit before it is tried, and searching writes nothing to a drive
 
   @requests/manual-ingest-chosen-only @api
   Scenario: A release picked by hand is brought in only the way chosen, and a failure picks no other version
     Given an approved film request and the shares an administrator found for it by hand
-    When the administrator transfers one share, tries an instant copy of another or downloads a third
+    When the administrator transfers one share onto its own drive or tries an instant copy of another onto a drive they pick
     Then only that share is brought in, that way, onto the chosen drive, and a transfer that succeeds completes the request
     And a share that fails is reported with its reason, and no other release is transferred or downloaded in its place
 
@@ -361,11 +366,11 @@ Feature: Requests
   Scenario: A search by hand asks for shares for a film or a season, from its page or its request
     Given an administrator on an instance whose indexer offers shares
     When they search by hand for a film or a season, from the title's page or from its request
-    Then shares are listed beside torrents and files, each marked with how the chosen drive would bring it in
+    Then shares are listed beside torrents and files, each offered to the drives that can bring it in
 
   @requests/share-search-scope @unit
   Scenario: Shares are asked for only on the drives the instance can bring them in from
-    Given an instance whose storage transfers shares of its own provider, reuses others by digest, and reads some shares
+    Given an instance whose storage transfers shares of its own provider and copies others by their known digests
     When shares are searched for, automatically for a request or by hand from a title page
     Then the indexer is asked for exactly the drives a share could be brought in from, on cloudshare searches only
     And a request whose instance can bring in no share does not search for shares

@@ -326,7 +326,7 @@ export interface ShareFile {
   path: string
   sizeBytes: number
   revision?: string
-  digest?: ContentDigest
+  digests?: ContentDigest[]
 }
 
 export type CopyProgress = { phase: 'saving' } | { phase: 'saved' | 'verified'; id: string }
@@ -335,8 +335,8 @@ export interface ShareInput {
   url: string
   passcode?: string
 }
-export interface ShareDownloadInput extends ShareInput {
-  file: ShareFile
+export interface ShareDigestsInput extends ShareInput {
+  files: ShareFile[]
 }
 export interface TransferShareInput extends ShareInput {
   source: ShareFile
@@ -349,9 +349,11 @@ export interface StorageGateway {
   deviceAuth?: DriveDeviceAuth
   authorizeApplication?(clientId: string, clientSecret: string): Promise<{ accessToken: string; expiresAt: number }>
   listShareFiles?(config: StorageConfig, input: ShareInput): Promise<ShareFile[]>
-  readonly shareDigest?: ContentDigest['algorithm']
+  /** [spec: requests/share-digest-trust] */
+  readonly shareDigests?: readonly ContentDigest['algorithm'][]
+  /** [spec: requests/share-digest-trust] */
+  readShareDigests?(config: StorageConfig, input: ShareDigestsInput): Promise<ShareFile[]>
   transferShare?(config: StorageConfig, input: TransferShareInput): Promise<void>
-  createShareDownloadRequest?(config: StorageConfig, input: ShareDownloadInput): Promise<StoredFileRequest>
   readonly uploadMode?: 'content_range' | 'sequential'
   readonly digests?: DigestRequest
   readonly rangeProof?: true

@@ -1,4 +1,5 @@
 export { readAudioEvidence } from './gateways/audio-evidence'
+export { shareLinkProvider } from './gateways/drives/link'
 export { createGoogleDriveOAuth } from './gateways/google-drive-oauth'
 export { archivedFileError, respondWithArchivedFile } from './http/archived-files'
 export { credentialsSecret, storageRoutes } from './http/storages'
@@ -26,8 +27,8 @@ export { AliyunDriveAuthorizationError, refreshAliyunDriveSessions } from './use
 export {
   type InstantTransferInput,
   type InstantTransferOutcome,
+  instantFromDigests,
   instantTransferFromDigest,
-  reusesShareDigest,
 } from './usecases/instant-transfer'
 export { openRapidUploadChallenge, type RapidUploadChallenge, redeemRapidUploadTicket } from './usecases/rapid-upload'
 export { countedStorages, resolveStorageConfig } from './usecases/storages'

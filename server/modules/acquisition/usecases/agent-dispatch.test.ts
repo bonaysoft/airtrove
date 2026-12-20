@@ -11,11 +11,9 @@ import {
   resumeHostedDownload,
   startDownloadTask,
   submitHostedDownload,
-  taskAssignment,
   withdrawHostedDownload,
 } from './agent-dispatch'
 import type { Deps } from './deps'
-import { verifyShareSourceToken } from './share-source-token'
 
 const SECRET = '0123456789abcdef0123456789abcdef'
 const env = {
@@ -504,69 +502,5 @@ describe('without the stream buffer', () => {
       expect.objectContaining({ type: 'task.assign', downloadId: 'd1' }),
     )
     expect(t.assignTask.mock.calls[0]?.[1]).not.toHaveProperty('stream')
-  })
-})
-
-describe('a share download’s assignment [spec: requests/share-downloads]', () => {
-  const shareSource = {
-    storageId: 'storage-1',
-    shareUrl: 'https://pan.quark.cn/s/abc',
-    passcode: 'pin-1',
-    releaseId: 'share-1',
-  }
-  const proxy = 'https://app.test/api/downloads/d1/share-source'
-
-  function shareDownload(files: Array<{ id: string; path: string; sizeBytes: number }>, uri = proxy) {
-    return download({
-      downloaderId: 'own-1',
-      spec: { sourceType: 'http', uri, title: 'Film', shareSource: { ...shareSource, files } },
-    })
-  }
-
-  async function tokenOf(uri: string) {
-    const token = new URL(uri).searchParams.get('token') ?? ''
-    return verifyShareSourceToken(SECRET, token)
-  }
-
-  it('hands the node the proxy with a token bound to the download, node and file, and no passcode', async () => {
-    const t = await setup()
-    const file = { id: 'file-1', path: 'Film (2026).mkv', sizeBytes: 4 }
-    const assignment = await taskAssignment(t.deps, env, shareDownload([file]))
-    expect(assignment.resource).not.toHaveProperty('files')
-    expect(assignment.resource.uri.startsWith(`${proxy}?token=shs_`)).toBe(true)
-    expect(await tokenOf(assignment.resource.uri)).toMatchObject({
-      downloadId: 'd1',
-      downloaderId: 'own-1',
-      fileId: 'file-1',
-      filePath: 'Film (2026).mkv',
-      fileSizeBytes: 4,
-    })
-    expect(JSON.stringify(assignment)).not.toContain('pin-1')
-    expect(JSON.stringify(assignment)).not.toContain('pan.quark.cn')
-  })
-
-  it('lists every volume of a multi-part share, each with a token for its own file [spec: requests/share-multipart]', async () => {
-    const t = await setup()
-    const volumes = [
-      { id: 'file-1', path: 'Film/CD1.mkv', sizeBytes: 4 },
-      { id: 'file-2', path: 'Film/CD2.mkv', sizeBytes: 5 },
-    ]
-    const assignment = await taskAssignment(t.deps, env, shareDownload(volumes, `${proxy}?v=1`))
-    const files = assignment.resource.files ?? []
-    expect(files.map(({ path, sizeBytes }) => ({ path, sizeBytes }))).toEqual([
-      { path: 'Film/CD1.mkv', sizeBytes: 4 },
-      { path: 'Film/CD2.mkv', sizeBytes: 5 },
-    ])
-    expect(assignment.resource.uri).toBe(files[0]?.uri)
-    for (const [i, entry] of files.entries()) {
-      expect(entry.uri.startsWith(`${proxy}?v=1&token=shs_`)).toBe(true)
-      expect(await tokenOf(entry.uri)).toMatchObject({ fileId: volumes[i]?.id, filePath: volumes[i]?.path })
-    }
-  })
-
-  it('keeps an ordinary download’s source as it is', async () => {
-    const t = await setup()
-    const assignment = await taskAssignment(t.deps, env, download())
-    expect(assignment.resource).toEqual({ sourceType: 'magnet', uri: 'magnet:?xt=urn:btih:abc', title: 'Release' })
   })
 })

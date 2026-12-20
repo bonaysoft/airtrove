@@ -72,7 +72,13 @@ import {
   REQUEST_STATUSES,
 } from '@shared/types/requests'
 import { LIBRARY_MARK_ORDERS, PLAYLIST_KINDS, PLAYLIST_MEDIA, PLAYLIST_ORDERS } from '@shared/types/shelf'
-import { COOKIE_CLOUD_DRIVE_KINDS, DEVICE_DRIVES, FOLDER_STORAGE_KINDS, STORAGE_KINDS } from '@shared/types/storage'
+import {
+  COOKIE_CLOUD_DRIVE_KINDS,
+  DEVICE_DRIVES,
+  FOLDER_STORAGE_KINDS,
+  STORAGE_DIRECTORY_KEYS,
+  STORAGE_KINDS,
+} from '@shared/types/storage'
 import {
   AUTHOR_FOLLOW_FORMATS,
   IMPORT_LIST_FREQUENCIES,
@@ -330,27 +336,6 @@ export function openapiDocument(config: { resourceUrl: string }) {
             '404': problemResponse('Source has no file content'),
             '410': problemResponse('Source expired or invalid'),
             '502': problemResponse('Source file unavailable'),
-            ...publicErrors,
-          },
-        },
-      },
-      '/downloads/{downloadId}/share-source': {
-        get: {
-          operationId: 'getDownloadShareSource',
-          summary: 'Stream the selected file of a share download',
-          description:
-            'The download node reads the file of a share release through this instance, which holds the drive authorization. The node holds only the download id, never the share passcode or the drive credentials.',
-          tags: ['downloads'],
-          security: [],
-          parameters: [...parameters, pathParameter('downloadId', { type: 'string', format: 'uuid' })],
-          responses: {
-            '200': {
-              description: 'File stream; drive URLs and headers are not exposed',
-              headers: headers(),
-              content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
-            },
-            '404': problemResponse('Download not found'),
-            '409': problemResponse('The share source is unavailable'),
             ...publicErrors,
           },
         },
@@ -4974,32 +4959,32 @@ function schemas() {
     IngestCapabilities: {
       type: 'object',
       additionalProperties: false,
-      required: ['storageKind', 'transfersShares', 'reusesDigests', 'shareSources', 'readableShares'],
+      required: ['storageKind', 'transfersShares', 'instantSources'],
       properties: {
         storageKind: { type: 'string' },
         transfersShares: { type: 'boolean', description: 'The drive saves a share of its own kind into itself.' },
-        reusesDigests: { type: 'boolean', description: 'The drive can try to copy a file by its digest.' },
-        shareSources: {
+        instantSources: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Drives whose shares it can try to copy.',
-        },
-        readableShares: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Drives whose shares a node can download.',
+          description:
+            'Drives whose shares give every whole-file digest this drive asks for, so an instant copy of their files can be tried.',
         },
       },
     },
     IngestDestination: {
       type: 'object',
       additionalProperties: false,
-      required: ['storageId', 'name', 'kind', 'isDefault', 'capabilities'],
+      required: ['storageId', 'name', 'kind', 'isDefault', 'automaticFor', 'capabilities'],
       properties: {
         storageId: { type: 'string', format: 'uuid' },
         name: { type: 'string' },
         kind: { type: 'string' },
         isDefault: { type: 'boolean' },
+        automaticFor: {
+          type: 'array',
+          items: { type: 'string', enum: [...STORAGE_DIRECTORY_KEYS] },
+          description: 'The kinds of work an automatic search brings onto this drive.',
+        },
         capabilities: { anyOf: [{ $ref: '#/components/schemas/IngestCapabilities' }, { type: 'null' }] },
       },
     },
@@ -5024,21 +5009,29 @@ function schemas() {
     RequestAttemptInput: {
       type: 'object',
       additionalProperties: false,
-      required: ['releaseId', 'storageId', 'method'],
+      required: ['releaseId', 'storageId'],
       properties: {
         releaseId: { type: 'string', pattern: '^torrent:[0-9a-f]{64}$' },
-        storageId: { type: 'string', format: 'uuid' },
-        method: { type: 'string', enum: ['transfer', 'instant', 'download'] },
+        storageId: {
+          type: 'string',
+          format: 'uuid',
+          description:
+            'The drive to bring the share onto; the share is transferred onto its own drive and copied by digest onto another.',
+        },
       },
     },
     IngestAttemptInput: {
       type: 'object',
       additionalProperties: false,
-      required: ['releaseId', 'storageId', 'method', 'mediaKey'],
+      required: ['releaseId', 'storageId', 'mediaKey'],
       properties: {
         releaseId: { type: 'string', pattern: '^torrent:[0-9a-f]{64}$' },
-        storageId: { type: 'string', format: 'uuid' },
-        method: { type: 'string', enum: ['transfer', 'instant', 'download'] },
+        storageId: {
+          type: 'string',
+          format: 'uuid',
+          description:
+            'The drive to bring the share onto; the share is transferred onto its own drive and copied by digest onto another.',
+        },
         mediaKey: { type: 'string', description: 'The film or series the share is filed as, such as tmdb:movie:603.' },
       },
     },
@@ -7319,34 +7312,39 @@ function requestFulfilmentPaths() {
       get: operation('listRequestAttempts', 'List what was tried to bring in an approved request (administrators)', {
         responses: { '200': success('#/components/schemas/IngestAttemptCollection'), ...errors },
       }),
-      post: operation('createRequestAttempt', 'Bring in a hand-picked share release the way chosen (administrators)', {
-        description:
-          'Runs only the chosen release and method; a failure is answered with its reason and never falls back to another release or method.',
-        parameters: [...parameters, requestId, { $ref: '#/components/parameters/IdempotencyKey' }],
-        requestBody: { required: true, content: json({ $ref: '#/components/schemas/RequestAttemptInput' }) },
-        responses: {
-          ...errors,
-          '201': {
-            ...success('#/components/schemas/IngestAttempt'),
-            description: 'Attempt run',
-            headers: { ...headers(), Location: { $ref: '#/components/headers/Location' } },
-          },
-          '409': {
-            description: 'The attempt failed',
-            headers: headers(),
-            content: {
-              'application/problem+json': { schema: { $ref: '#/components/schemas/IngestAttemptFailedProblem' } },
+      post: operation(
+        'createRequestAttempt',
+        'Bring a hand-picked share release onto the chosen drive (administrators)',
+        {
+          description:
+            "Runs only the chosen release onto the chosen drive, by the one action that drive can take it with: a transfer of a share of its own provider or an instant copy of another drive's share by its known digests. A failure is answered with its reason and never falls back to another release or drive.",
+          parameters: [...parameters, requestId, { $ref: '#/components/parameters/IdempotencyKey' }],
+          requestBody: { required: true, content: json({ $ref: '#/components/schemas/RequestAttemptInput' }) },
+          responses: {
+            ...errors,
+            '201': {
+              ...success('#/components/schemas/IngestAttempt'),
+              description: 'Attempt run',
+              headers: { ...headers(), Location: { $ref: '#/components/headers/Location' } },
+            },
+            '409': {
+              description: 'The attempt failed',
+              headers: headers(),
+              content: {
+                'application/problem+json': { schema: { $ref: '#/components/schemas/IngestAttemptFailedProblem' } },
+              },
             },
           },
         },
-      }),
+      ),
     },
     '/ingest-attempts': {
       post: {
         operationId: 'createIngestAttempt',
-        summary: 'Bring in a share found by hand on a title page, the way chosen, without a request (administrators)',
+        summary:
+          'Bring a share found by hand on a title page onto the chosen drive, without a request (administrators)',
         description:
-          'Runs only the chosen release and method and files the work into the library; a failure is answered with its reason and never falls back to another release or method.',
+          'Runs only the chosen release onto the chosen drive, by the one action that drive can take it with, and files the work into the library; a failure is answered with its reason and never falls back to another release or drive.',
         tags: ['downloads'],
         security: sessionSecurity,
         parameters: [...parameters, { $ref: '#/components/parameters/IdempotencyKey' }],

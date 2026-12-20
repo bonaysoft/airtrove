@@ -75,16 +75,9 @@ type HubError struct {
 }
 
 type TaskResource struct {
-	SourceType string     `json:"sourceType"`
-	URI        string     `json:"uri"`
-	Title      string     `json:"title,omitempty"`
-	Files      []TaskFile `json:"files,omitempty"`
-}
-
-type TaskFile struct {
-	Path      string `json:"path"`
-	SizeBytes int64  `json:"sizeBytes"`
-	URI       string `json:"uri"`
+	SourceType string `json:"sourceType"`
+	URI        string `json:"uri"`
+	Title      string `json:"title,omitempty"`
 }
 
 type TaskAssign struct {

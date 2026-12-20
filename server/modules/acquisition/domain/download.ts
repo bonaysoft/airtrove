@@ -3,20 +3,6 @@ import type { DownloadStatus } from '@shared/downloads'
 import type { CreateDownloadInput, DownloadWorkLabel, LeftOutFile, WantedEpisodes } from '@shared/types/acquisition'
 import type { HostedQueueReason } from '@shared/types/platform'
 
-export interface ShareDownloadFile {
-  id: string
-  path: string
-  sizeBytes: number
-}
-
-export interface ShareDownloadSpec {
-  storageId: string
-  shareUrl: string
-  passcode: string | null
-  releaseId: string
-  files: ShareDownloadFile[]
-}
-
 export interface DownloadSpec {
   sourceType: CreateDownloadInput['sourceType']
   uri: string
@@ -28,7 +14,6 @@ export interface DownloadSpec {
   stream?: { fileIdx: number }
   songKey?: string
   work?: DownloadWorkLabel
-  shareSource?: ShareDownloadSpec
   /** [spec: requests/season-share-episodes] */
   episodes?: WantedEpisodes
 }

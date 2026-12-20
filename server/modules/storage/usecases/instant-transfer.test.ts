@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ContentDigest, StorageConfig, StorageRecord } from '../ports'
 import { DriveProofRequired } from '../ports'
-import { instantTransferFromDigest } from './instant-transfer'
+import { instantFromDigests, instantTransferFromDigest } from './instant-transfer'
 
 vi.mock('./storages', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./storages')>()
@@ -40,7 +40,7 @@ const INPUT = {
   objectKey: 'Films/Film.2023/Film.2023.1080p.mkv',
   fileName: 'Film.2023.1080p.mkv',
   sizeBytes: 4 * 1024 ** 3,
-  digest: MD5,
+  digests: [MD5],
 }
 
 function gateway(overrides: Record<string, unknown> = {}) {
@@ -84,7 +84,9 @@ describe('instantTransferFromDigest [spec: cloud-drives/instant-cross]', () => {
     const deps = { storageGateways: { '123pan': drive } }
     const digest: ContentDigest = { algorithm: 'md5', value: MD5.value.toUpperCase() }
 
-    await expect(instantTransferFromDigest(deps as never, 'secret', { ...INPUT, digest })).resolves.toMatchObject({
+    await expect(
+      instantTransferFromDigest(deps as never, 'secret', { ...INPUT, digests: [digest] }),
+    ).resolves.toMatchObject({
       kind: 'hit',
     })
     expect(drive.createMultipartUpload).toHaveBeenCalledWith(
@@ -163,11 +165,68 @@ describe('instantTransferFromDigest [spec: cloud-drives/instant-cross]', () => {
     const digest: ContentDigest = { algorithm, value: 'x'.repeat(40) }
 
     await expect(
-      instantTransferFromDigest({ storageGateways: { '123pan': drive } } as never, 'secret', { ...INPUT, digest }),
+      instantTransferFromDigest({ storageGateways: { '123pan': drive } } as never, 'secret', {
+        ...INPUT,
+        digests: [digest],
+      }),
     ).resolves.toEqual({ kind: 'hit', objectKey: INPUT.objectKey, resultEtag: 'etag' })
     expect(drive.createMultipartUpload).toHaveBeenCalledWith(
       CONFIG,
       expect.objectContaining({ digests: { [field]: digest.value } }),
     )
+  })
+
+  it('sends every whole-file digest the drive asks for when all are known', async () => {
+    const drive = gateway({
+      digests: { algorithms: ['md5', 'sha1'] },
+      createMultipartUpload: vi.fn(async () => ({ instant: true, resultEtag: 'etag' })),
+    })
+    const sha1: ContentDigest = { algorithm: 'sha1', value: 'A'.repeat(40) }
+
+    await expect(
+      instantTransferFromDigest({ storageGateways: { '123pan': drive } } as never, 'secret', {
+        ...INPUT,
+        digests: [MD5, sha1],
+      }),
+    ).resolves.toMatchObject({ kind: 'hit' })
+    expect(drive.createMultipartUpload).toHaveBeenCalledWith(
+      CONFIG,
+      expect.objectContaining({ digests: { md5: MD5.value, sha1: 'a'.repeat(40) } }),
+    )
+  })
+
+  it('answers a refusal when the drive refuses the copy rather than a hit or a miss', async () => {
+    const drive = gateway({
+      createMultipartUpload: vi.fn(async () => {
+        throw new Error('The drive refused the operation.')
+      }),
+    })
+
+    await expect(
+      instantTransferFromDigest({ storageGateways: { '123pan': drive } } as never, 'secret', {
+        ...INPUT,
+        sizeBytes: 34.7 * 1024 ** 3,
+      }),
+    ).resolves.toEqual({ kind: 'refused' })
+    expect(drive.abortMultipartUpload).not.toHaveBeenCalled()
+  })
+})
+
+describe('instantFromDigests [spec: cloud-drives/instant-cross] [spec: requests/cross-disk-instant]', () => {
+  it('tries a copy only when every whole-file digest the target asks for is known', () => {
+    expect(instantFromDigests({ algorithms: ['md5'] }, ['md5'])).toBe(true)
+    expect(instantFromDigests({ algorithms: ['md5'] }, ['md5', 'sha1'])).toBe(true)
+    expect(instantFromDigests({ algorithms: ['gcid'] }, ['gcid'])).toBe(true)
+    expect(instantFromDigests({ algorithms: ['md5', 'sha1'] }, ['md5'])).toBe(false)
+    expect(instantFromDigests({ algorithms: ['md5', 'sha1'] }, ['sha1', 'md5'])).toBe(true)
+    expect(instantFromDigests({ algorithms: ['md5', 'sha256'] }, ['md5'])).toBe(false)
+    expect(instantFromDigests({ algorithms: ['md5'] }, [])).toBe(false)
+    expect(instantFromDigests(undefined, ['md5'])).toBe(false)
+  })
+
+  it('never tries a target that also asks for evidence from parts of the file', () => {
+    expect(instantFromDigests({ algorithms: ['md5', 'partMd5'], partSizeBytes: 10 }, ['md5'])).toBe(false)
+    expect(instantFromDigests({ algorithms: ['sha1', 'prefixSha1'] }, ['sha1'])).toBe(false)
+    expect(instantFromDigests({ algorithms: ['md5', 'gcid', 'cid'] }, ['md5', 'gcid'])).toBe(false)
   })
 })

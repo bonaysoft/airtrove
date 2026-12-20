@@ -51,7 +51,7 @@ describe('a search by hand from a title page', () => {
         return HttpResponse.json(
           {
             id: 'transfer-1',
-            kind: 'share',
+            kind: 'transfer',
             releaseTitle: 'Dune.2021.1080p.WEB-DL.H.264',
             storageName: 'Quark',
             status: 'completed',
@@ -70,7 +70,9 @@ describe('a search by hand from a title page', () => {
     const dialog = await screen.findByRole('dialog')
     const shareRow = card(await within(dialog).findByText('Dune.2021.1080p.WEB-DL.H.264'))
     const torrentRow = card(await within(dialog).findByText('Dune.2021.2160p.WEB-DL.DV.HDR.H.265'))
-    await waitFor(() => expect(shareRow).toHaveTextContent('Can transfer'))
+    await waitFor(() =>
+      expect(within(shareRow).getByRole('button', { name: 'Choose how to bring it in' })).toBeEnabled(),
+    )
     expect(shareRow).toHaveTextContent('1080p')
     expect(torrentRow).toHaveTextContent('4K')
     expect(shareRow.compareDocumentPosition(torrentRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -79,9 +81,7 @@ describe('a search by hand from a title page', () => {
     fireEvent.click(within(shareRow).getByRole('button', { name: 'Choose how to bring it in' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Transfer to Quark' }))
     await waitFor(() =>
-      expect(attempts).toEqual([
-        { releaseId: 'share-quark', storageId: QUARK_ID, method: 'transfer', mediaKey: `tmdb:movie:${FILM_ID}` },
-      ]),
+      expect(attempts).toEqual([{ releaseId: 'share-quark', storageId: QUARK_ID, mediaKey: `tmdb:movie:${FILM_ID}` }]),
     )
   })
 
@@ -103,7 +103,10 @@ describe('a search by hand from a title page', () => {
 
     const dialog = await screen.findByRole('dialog')
     const row = card(await within(dialog).findByText('Game.of.Thrones.S01.1080p.WEB-DL'))
-    await waitFor(() => expect(row).toHaveTextContent('Can transfer'))
+    const ingest = within(row).getByRole('button', { name: 'Choose how to bring it in' })
+    await waitFor(() => expect(ingest).toBeEnabled())
+    fireEvent.click(ingest)
+    expect(await screen.findByRole('menuitem', { name: 'Transfer to Quark' })).toBeInTheDocument()
     expect(searched).toContainEqual({ mediaKey: `tmdb:tv:${SERIES_ID}`, protocol: 'cloudshare' })
   })
 })
@@ -201,13 +204,8 @@ function quarkDrive(): IngestDestinationSummary {
     name: 'Quark',
     kind: 'quark',
     isDefault: true,
-    capabilities: {
-      storageKind: 'quark',
-      transfersShares: true,
-      reusesDigests: false,
-      shareSources: [],
-      readableShares: ['quark'],
-    },
+    automaticFor: ['movie', 'tv'],
+    capabilities: { storageKind: 'quark', transfersShares: true, instantSources: [] },
   }
 }
 

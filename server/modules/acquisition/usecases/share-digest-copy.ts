@@ -4,32 +4,27 @@ import { ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors
 import {
   type ContentDigest,
   type CopyProgress,
+  instantFromDigests,
   instantTransferFromDigest,
   requireStorageGateway,
   resolveStorageConfig,
   type ShareFile,
 } from '@server/modules/storage'
 import { isShareRelease } from '@shared/fulfilment-rules'
-import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
+import type { IndexerSearchItem, ShareTransferFailure, WantedEpisodes } from '@shared/types/acquisition'
 import type { ArchivePlacement, DownloadedFile } from './archive'
 import { normalizePath, planArchive } from './archive'
 import type { Deps } from './deps'
 import { downloadArchivedOf } from './download-events'
 import { archiveSubject } from './kinds'
-import { ShareTransferError, type ShareTransferResult, ShareTransferUnavailableError } from './share-transfer'
+import {
+  ShareTransferError,
+  ShareTransferPartialError,
+  type ShareTransferResult,
+  ShareTransferUnavailableError,
+} from './share-transfer'
 
-/** [spec: requests/cross-disk-instant-partial-miss] */
-export class ShareTransferPartialError extends Error {
-  constructor(
-    readonly transferId: string,
-    message: string,
-  ) {
-    super(message)
-    this.name = 'ShareTransferPartialError'
-  }
-}
-
-export interface InstantShareTransferInput {
+export interface ShareDigestCopyInput {
   requestId: string | null
   indexerId: string | null
   mediaKey: string
@@ -40,26 +35,26 @@ export interface InstantShareTransferInput {
   episodes?: WantedEpisodes
 }
 
-// [spec: requests/cross-disk-instant]
-export async function instantTransferShare(
+/** [spec: requests/cross-disk-instant] [spec: requests/share-digest-trust] */
+export async function copyShareByDigests(
   deps: Deps,
   credentialsSecret: string,
-  input: InstantShareTransferInput,
+  input: ShareDigestCopyInput,
 ): Promise<ShareTransferResult | null> {
   const repo = requireShareTransfersRepo(deps)
   const release = input.release
   const shareUrl = release.downloadUrl
   if (!isShareRelease(release) || !shareUrl) throw new ShareTransferError('The release is not a share.')
   const passcode = release.passcode ?? null
+  const share = { url: shareUrl, ...(passcode ? { passcode } : {}) }
 
   const target = await resolveStorageConfig(deps, credentialsSecret, input.targetStorageId)
-  if (!requireStorageGateway(deps, target.config.kind).digests) {
-    throw new ShareTransferUnavailableError(`A ${target.config.kind} storage cannot reuse content by digest.`)
-  }
+  const targetDigests = requireStorageGateway(deps, target.config.kind).digests
   const source = await resolveStorageConfig(deps, credentialsSecret, input.sourceStorageId)
   const sourceGateway = requireStorageGateway(deps, source.config.kind)
-  if (!sourceGateway.listShareFiles) {
-    throw new ShareTransferUnavailableError(`A ${source.config.kind} storage cannot read shares.`)
+  const trusted = new Set(sourceGateway.shareDigests ?? [])
+  if (!sourceGateway.listShareFiles || !instantFromDigests(targetDigests, trusted)) {
+    throw new ShareTransferUnavailableError(`A ${target.config.kind} storage cannot copy this share by digest.`)
   }
 
   const episodes = input.episodes
@@ -96,11 +91,10 @@ export async function instantTransferShare(
     if (resumed) record = resumed
   }
 
-  let files: Awaited<ReturnType<NonNullable<typeof sourceGateway.listShareFiles>>>
+  let files: ShareFile[]
   try {
-    files = await sourceGateway.listShareFiles(source.config, { url: shareUrl, ...(passcode ? { passcode } : {}) })
+    files = await sourceGateway.listShareFiles(source.config, share)
   } catch (error) {
-    if (error instanceof ShareTransferError || error instanceof ShareTransferUnavailableError) throw error
     await repo.fail(record.id, 'share-unreadable', record.updatedAt)
     throw new ShareTransferError('The share could not be read.', { cause: error })
   }
@@ -122,118 +116,109 @@ export async function instantTransferShare(
   }
 
   const prefix = target.config.prefix?.replace(/^\/+|\/+$/gu, '')
+  const keyOf = (placement: ArchivePlacement) => [prefix, placement.path].filter(Boolean).join('/')
   const byPath = new Map(files.map((file) => [normalizePath(file.path) ?? file.path, file]))
   let progress = { ...record.progress }
   let updatedAt = record.updatedAt
 
-  // [spec: requests/cross-disk-instant-refused]
-  const reuse = async (digestInput: Parameters<typeof instantTransferFromDigest>[2]) => {
+  // [spec: requests/share-digest-trust]
+  const known = (file: ShareFile): ContentDigest[] =>
+    (file.digests ?? []).filter((digest) => trusted.has(digest.algorithm))
+  const covered = (file: ShareFile) =>
+    instantFromDigests(
+      targetDigests,
+      known(file).map((digest) => digest.algorithm),
+    )
+  const wanted = placements.flatMap((placement) => {
+    const file = byPath.get(placement.sourcePath)
+    const confirmed = progress[keyOf(placement)]
+    return file && !covered(file) && (!confirmed || confirmed.phase === 'saving') ? [file] : []
+  })
+  if (wanted.length > 0 && sourceGateway.readShareDigests) {
     try {
-      return await instantTransferFromDigest(deps, credentialsSecret, digestInput)
+      for (const file of await sourceGateway.readShareDigests(source.config, { ...share, files: wanted })) {
+        byPath.set(normalizePath(file.path) ?? file.path, file)
+      }
     } catch (error) {
-      if (error instanceof StaleWriteError) throw error
-      await repo.fail(record.id, 'transfer-failed', updatedAt)
-      if (hasConfirmedPart(progress))
-        throw new ShareTransferPartialError(record.id, 'The target drive refused part of the transfer.')
-      throw new ShareTransferError('The target drive refused the transfer.', { cause: error })
+      await repo.fail(record.id, 'share-unreadable', record.updatedAt)
+      throw new ShareTransferError('The share could not be read.', { cause: error })
     }
   }
 
-  const file = (placement: ArchivePlacement, targetKey: string) =>
+  const copy = (placement: ArchivePlacement, file: ShareFile) =>
+    instantTransferFromDigest(deps, credentialsSecret, {
+      storageId: input.targetStorageId,
+      objectKey: keyOf(placement),
+      fileName: placement.fileName,
+      contentType: placement.contentType,
+      sizeBytes: file.sizeBytes,
+      digests: known(file),
+    })
+  const confirm = async (targetKey: string, id: string) => {
+    progress = { ...progress, [targetKey]: { phase: 'verified', id } }
+    const saved = await repo.saveProgress(record.id, progress, updatedAt)
+    if (!saved) throw new StaleWriteError()
+    updatedAt = saved.updatedAt
+  }
+  const file = (placement: ArchivePlacement) =>
     deps.events.publish(
       downloadArchivedOf(
-        archivedFile(record.id, input.mediaKey, release.title, input.targetStorageId, placement, targetKey),
+        archivedFile(record.id, input.mediaKey, release.title, input.targetStorageId, placement, keyOf(placement)),
       ),
     )
 
   // [spec: requests/season-share-episodes]
   if (episodes) {
     const done: number[] = []
-    let missed = false
+    let failure: ShareTransferFailure | null = null
     for (const placement of placements) {
-      const targetKey = [prefix, placement.path].filter(Boolean).join('/')
+      const targetKey = keyOf(placement)
       if (progress[targetKey]?.phase !== 'verified') {
-        const digest = byPath.get(placement.sourcePath)?.digest
-        const outcome = digest
-          ? await reuse({
-              storageId: input.targetStorageId,
-              objectKey: targetKey,
-              fileName: placement.fileName,
-              contentType: placement.contentType,
-              sizeBytes: placement.sizeBytes,
-              digest,
-            })
-          : null
+        const source = byPath.get(placement.sourcePath)
+        const outcome = source && covered(source) ? await copy(placement, source) : null
         if (outcome?.kind !== 'hit') {
-          missed = true
+          failure = outcome?.kind === 'refused' ? 'refused' : (failure ?? 'not-on-target')
           continue
         }
-        progress = { ...progress, [targetKey]: { phase: 'verified', id: outcome.resultEtag ?? targetKey } }
-        const saved = await repo.saveProgress(record.id, progress, updatedAt)
-        if (!saved) throw new StaleWriteError()
-        updatedAt = saved.updatedAt
+        await confirm(targetKey, outcome.resultEtag ?? targetKey)
       }
-      await file(placement, targetKey)
+      await file(placement)
       if (placement.episodeNumber !== undefined) done.push(placement.episodeNumber)
     }
-    if (missed) {
-      await repo.fail(record.id, 'not-on-target', updatedAt)
+    if (failure) {
+      await repo.fail(record.id, failure, updatedAt)
       if (done.length === 0) return null
     } else if (!(await repo.complete(record.id, Date.now(), updatedAt))) throw new StaleWriteError()
     return { transferId: record.id, episodeNumbers: done }
   }
 
   // [spec: requests/cross-disk-instant-partial-miss]
-  const pending: Array<{
-    placement: ArchivePlacement
-    sourceFile: ShareFile
-    targetKey: string
-    digest: ContentDigest
-  }> = []
+  const stop = async (reason: ShareTransferFailure, message: string): Promise<null> => {
+    await repo.fail(record.id, reason, updatedAt)
+    if (hasConfirmedPart(progress)) throw new ShareTransferPartialError(record.id, message)
+    // [spec: requests/cross-disk-instant-refused]
+    if (reason === 'file-missing' || reason === 'refused') throw new ShareTransferError(message)
+    return null
+  }
+  const pending: Array<{ placement: ArchivePlacement; source: ShareFile }> = []
   for (const placement of placements) {
-    const targetKey = [prefix, placement.path].filter(Boolean).join('/')
-    const confirmed = progress[targetKey]
+    const confirmed = progress[keyOf(placement)]
     if (confirmed && confirmed.phase !== 'saving') continue
-    const sourceFile = byPath.get(placement.sourcePath)
-    if (!sourceFile) {
-      await repo.fail(record.id, 'file-missing', updatedAt)
-      if (hasConfirmedPart(progress))
-        throw new ShareTransferPartialError(record.id, 'The share no longer lists a file it was to transfer.')
-      throw new ShareTransferError('The share no longer lists a file it was to transfer.')
-    }
-    const digest = sourceFile.digest
-    if (!digest) {
-      await repo.fail(record.id, 'no-digest', updatedAt)
-      if (hasConfirmedPart(progress))
-        throw new ShareTransferPartialError(record.id, 'The source share reports no digest for this file.')
-      return null
-    }
-    pending.push({ placement, sourceFile, targetKey, digest })
+    const source = byPath.get(placement.sourcePath)
+    if (!source) return stop('file-missing', 'The share no longer lists a file it was to transfer.')
+    if (!covered(source)) return stop('no-digest', 'The source share gives no digest the target can use.')
+    pending.push({ placement, source })
   }
 
-  for (const { placement, sourceFile, targetKey, digest } of pending) {
-    const outcome = await reuse({
-      storageId: input.targetStorageId,
-      objectKey: targetKey,
-      fileName: placement.fileName,
-      contentType: placement.contentType,
-      sizeBytes: sourceFile.sizeBytes,
-      digest,
-    })
-    if (outcome.kind !== 'hit') {
-      await repo.fail(record.id, 'not-on-target', updatedAt)
-      if (hasConfirmedPart(progress))
-        throw new ShareTransferPartialError(record.id, 'The target drive does not hold this content.')
-      return null
-    }
-    progress = { ...progress, [targetKey]: { phase: 'verified', id: outcome.resultEtag ?? targetKey } }
-    const saved = await repo.saveProgress(record.id, progress, updatedAt)
-    if (!saved) throw new StaleWriteError()
-    updatedAt = saved.updatedAt
+  for (const { placement, source } of pending) {
+    const outcome = await copy(placement, source)
+    if (outcome.kind === 'refused') return stop('refused', 'The target drive refused the copy.')
+    if (outcome.kind === 'miss') return stop('not-on-target', 'The target drive does not hold this content.')
+    await confirm(keyOf(placement), outcome.resultEtag ?? keyOf(placement))
   }
 
   if (!record.filedAt) {
-    for (const placement of placements) await file(placement, [prefix, placement.path].filter(Boolean).join('/'))
+    for (const placement of placements) await file(placement)
     const completed = await repo.complete(record.id, Date.now(), updatedAt)
     if (!completed) throw new StaleWriteError()
   }

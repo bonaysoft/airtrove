@@ -36,13 +36,14 @@ Feature: Cloud drives
     And a drive that reports it already has the content is asked to keep it at once, and its refusal continues as an ordinary upload
 
   @cloud-drives/instant-cross @unit
-  Scenario: A drive reuses a file another provider lists by its digest
-    Given a drive that can reuse content by digest and a file whose digest another connected provider's share listed
-    When the storage is asked to transfer that file onto the drive
-    Then the drive confirms the hit and the file is archived without reading its bytes
+  Scenario: A drive reuses a file another provider lists by its known digests
+    Given a drive that can reuse content by digest and a file whose digests another connected provider's share gives
+    When the storage is asked to copy that file onto the drive
+    Then the drive is sent every whole-file digest it asks for, confirms the hit, and the file is archived without reading its bytes
     And a hex digest is matched whatever case the share listed it in
     And a miss releases the temporary session and leaves nothing in the library
-    And an incompatible digest or a proof request never touches the destination
+    And digests that do not cover what the drive asks for, or a proof request, never touch the destination
+    And a drive that refuses the copy, such as for a file larger than it accepts, answers a refusal rather than a hit or a miss
 
   @cloud-drives/digests @unit
   Scenario: A node computes the proof the drive requests from the actual file

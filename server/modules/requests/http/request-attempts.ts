@@ -1,7 +1,6 @@
 import { zValidator } from '@hono/zod-validator'
 import { problem } from '@server/kernel/http'
 import { ingestAttemptProblem } from '@server/modules/acquisition'
-import { INGEST_METHODS } from '@shared/ingest-plan'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { attemptRequestRelease, listRequestAttempts } from '../usecases/request-attempts'
@@ -13,7 +12,6 @@ const createSchema = z
   .object({
     releaseId: z.string().regex(/^torrent:[0-9a-f]{64}$/),
     storageId: z.string().uuid(),
-    method: z.enum(INGEST_METHODS),
   })
   .strict()
 
@@ -41,7 +39,7 @@ export function registerRequestAttemptRoutes(routes: Hono<RequestsEnv>) {
       if (!key || key.length > 200)
         return problem(c, 400, 'idempotency-key-required', 'Idempotency-Key is required for a fulfilment attempt')
       try {
-        const attempt = await attemptRequestRelease(c.get('deps'), c.env, actor(c), key, {
+        const attempt = await attemptRequestRelease(c.get('deps'), c.env, actor(c), {
           requestId: c.req.valid('param').requestId,
           ...c.req.valid('json'),
         })

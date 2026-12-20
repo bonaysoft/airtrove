@@ -4,13 +4,11 @@ import {
   type DownloadRecord,
   IngestAttemptFailedError,
   IngestMethodUnavailableError,
-  instantTransferShare,
-  ShareDownloadUnavailableError,
   ShareTransferError,
   transferShareRelease,
 } from '@server/modules/acquisition'
 import type { ShareTransferRecord } from '@server/modules/acquisition/ports'
-import { startShareDownload } from '@server/modules/acquisition/usecases/share-download'
+import { copyShareByDigests } from '@server/modules/acquisition/usecases/share-digest-copy'
 import type { StorageGateway, StorageRecord } from '@server/modules/storage'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,13 +22,9 @@ vi.mock('@server/modules/acquisition/usecases/share-transfer', async (original) 
   ...(await original<typeof import('@server/modules/acquisition/usecases/share-transfer')>()),
   transferShareRelease: vi.fn(),
 }))
-vi.mock('@server/modules/acquisition/usecases/instant-share-transfer', async (original) => ({
-  ...(await original<typeof import('@server/modules/acquisition/usecases/instant-share-transfer')>()),
-  instantTransferShare: vi.fn(),
-}))
-vi.mock('@server/modules/acquisition/usecases/share-download', async (original) => ({
-  ...(await original<typeof import('@server/modules/acquisition/usecases/share-download')>()),
-  startShareDownload: vi.fn(),
+vi.mock('@server/modules/acquisition/usecases/share-digest-copy', async (original) => ({
+  ...(await original<typeof import('@server/modules/acquisition/usecases/share-digest-copy')>()),
+  copyShareByDigests: vi.fn(),
 }))
 vi.mock('./requests', async (original) => ({
   ...(await original<typeof import('./requests')>()),
@@ -58,7 +52,7 @@ const SHARE: IndexerSearchItem = {
   files: 1,
   protocol: 'cloudshare',
   publishDate: null,
-  downloadUrl: 'https://pan.quark.cn/s/abc',
+  downloadUrl: 'https://drive.uc.cn/s/abc',
   magnetUrl: null,
   infoUrl: null,
   infoHash: null,
@@ -68,7 +62,7 @@ const SHARE: IndexerSearchItem = {
   imdbId: null,
   tmdbId: 1,
   tvdbId: null,
-  provider: 'quark',
+  provider: 'uc',
   passcode: 'pin',
 }
 
@@ -76,7 +70,7 @@ function storage(id: string, kind: string): StorageRecord {
   return { id, name: `${kind} drive`, kind, isEnabled: true } as StorageRecord
 }
 
-const QUARK = storage('quark-1', 'quark')
+const UC = storage('uc-1', 'uc')
 const PAN = storage('pan-1', '123pan')
 const S3 = storage('s3-1', 's3')
 
@@ -85,12 +79,12 @@ function transfer(overrides: Partial<ShareTransferRecord> = {}): ShareTransferRe
     id: 'transfer-1',
     requestId: REQUEST.id,
     indexerId: null,
-    storageId: QUARK.id,
+    storageId: UC.id,
     mediaKey: REQUEST.mediaKey,
     category: null,
     releaseId: SHARE.id,
     releaseTitle: SHARE.title,
-    shareUrl: 'https://pan.quark.cn/s/abc',
+    shareUrl: 'https://drive.uc.cn/s/abc',
     passcode: 'pin',
     status: 'completed',
     error: null,
@@ -106,7 +100,7 @@ function download(overrides: Partial<DownloadRecord> = {}): DownloadRecord {
   return {
     id: 'download-1',
     storageId: S3.id,
-    spec: { title: 'Film 2026 720p', shareSource: { provider: 'quark' } },
+    spec: { title: 'Film 2026 720p' },
     status: 'downloading',
     resultName: null,
     error: null,
@@ -125,7 +119,7 @@ function makeDeps(
   } = {},
 ) {
   const transfers = input.transfers ?? []
-  const all = [QUARK, PAN, S3]
+  const all = [UC, PAN, S3]
   return {
     releaseSearchesRepo: {
       findRelease: vi.fn(async () =>
@@ -139,11 +133,10 @@ function makeDeps(
       listEnabled: vi.fn(async () => all),
     },
     storageGateways: {
-      quark: {
+      uc: {
         listShareFiles: async () => [],
-        shareDigest: 'md5',
+        shareDigests: ['md5'],
         transferShare: async () => undefined,
-        createShareDownloadRequest: async () => ({ url: '', headers: {} }),
       },
       '123pan': { digests: { algorithms: ['md5'] } },
       s3: {},
@@ -157,12 +150,11 @@ function makeDeps(
   } as unknown as Deps
 }
 
-function attempt(deps: Deps, method: 'transfer' | 'instant' | 'download', storageId = QUARK.id) {
-  return attemptRequestRelease(deps, ENV, ADMIN, 'key-1', {
+function attempt(deps: Deps, storageId = UC.id) {
+  return attemptRequestRelease(deps, ENV, ADMIN, {
     requestId: REQUEST.id,
     releaseId: 'torrent:abc',
     storageId,
-    method,
   })
 }
 
@@ -176,11 +168,11 @@ describe('attemptRequestRelease', () => {
     const deps = makeDeps({ transfers: [transfer()] })
     vi.mocked(transferShareRelease).mockResolvedValue({ transferId: 'transfer-1' } as never)
 
-    await expect(attempt(deps, 'transfer')).resolves.toEqual({
+    await expect(attempt(deps)).resolves.toEqual({
       id: 'transfer-1',
-      kind: 'share',
+      kind: 'transfer',
       releaseTitle: SHARE.title,
-      storageName: 'quark drive',
+      storageName: 'uc drive',
       status: 'completed',
       reason: null,
       detail: null,
@@ -190,91 +182,62 @@ describe('attemptRequestRelease', () => {
     expect(transferShareRelease).toHaveBeenCalledWith(
       expect.anything(),
       'secret',
-      expect.objectContaining({ targetStorageId: QUARK.id }),
+      expect.objectContaining({ targetStorageId: UC.id }),
     )
     expect(completeRequestOfTransferredFile).toHaveBeenCalledWith(deps, { downloadId: 'transfer-1' })
-    expect(instantTransferShare).not.toHaveBeenCalled()
-    expect(startShareDownload).not.toHaveBeenCalled()
+    expect(copyShareByDigests).not.toHaveBeenCalled()
   })
 
-  it('tries an instant copy from the share drive and answers a miss without trying anything else', async () => {
+  it("[spec: requests/manual-ingest-chosen-only] copies another drive's share by digest onto the chosen drive and answers a miss without trying anything else", async () => {
     const deps = makeDeps({ transfers: [transfer({ status: 'failed', error: 'not-on-target', storageId: PAN.id })] })
-    vi.mocked(instantTransferShare).mockResolvedValue(null)
+    vi.mocked(copyShareByDigests).mockResolvedValue(null)
 
-    const failure = await attempt(deps, 'instant', PAN.id).catch((error: unknown) => error)
+    const failure = await attempt(deps, PAN.id).catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(IngestAttemptFailedError)
     expect((failure as IngestAttemptFailedError).reason).toBe('not-on-target')
-    expect(instantTransferShare).toHaveBeenCalledWith(
+    expect(copyShareByDigests).toHaveBeenCalledWith(
       expect.anything(),
       'secret',
-      expect.objectContaining({ targetStorageId: PAN.id, sourceStorageId: QUARK.id }),
+      expect.objectContaining({ targetStorageId: PAN.id, sourceStorageId: UC.id }),
     )
     expect(transferShareRelease).not.toHaveBeenCalled()
-    expect(startShareDownload).not.toHaveBeenCalled()
     expect(completeRequestOfTransferredFile).not.toHaveBeenCalled()
+  })
+
+  it('[spec: requests/cross-disk-instant-refused] answers a copy the target drive refused with its reason and tries nothing else', async () => {
+    const deps = makeDeps({ transfers: [transfer({ status: 'failed', error: 'refused', storageId: PAN.id })] })
+    vi.mocked(copyShareByDigests).mockRejectedValue(new ShareTransferError('The target drive refused the copy.'))
+
+    await expect(attempt(deps, PAN.id)).rejects.toMatchObject({ reason: 'refused' })
+    expect(copyShareByDigests).toHaveBeenCalledTimes(1)
+    expect(transferShareRelease).not.toHaveBeenCalled()
   })
 
   it('answers a failed transfer with the reason its record holds', async () => {
     const deps = makeDeps({ transfers: [transfer({ status: 'failed', error: 'share-unreadable' })] })
     vi.mocked(transferShareRelease).mockRejectedValue(new ShareTransferError('The share could not be read.'))
 
-    await expect(attempt(deps, 'transfer')).rejects.toMatchObject({ reason: 'share-unreadable' })
+    await expect(attempt(deps)).rejects.toMatchObject({ reason: 'share-unreadable' })
   })
 
-  it('downloads a readable share through a node onto the chosen drive', async () => {
-    const deps = makeDeps()
-    vi.mocked(startShareDownload).mockResolvedValue(download())
-
-    await expect(attempt(deps, 'download', S3.id)).resolves.toMatchObject({
-      id: 'download-1',
-      kind: 'share-download',
-      storageName: 's3 drive',
-      status: 'active',
-    })
-    expect(startShareDownload).toHaveBeenCalledWith(
-      expect.anything(),
-      ENV,
-      expect.objectContaining({ storageId: S3.id, attempt: 'key-1', requestedByUserId: 'member-1' }),
-    )
-  })
-
-  it('answers a share no node can read without a reason code', async () => {
-    const deps = makeDeps()
-    vi.mocked(startShareDownload).mockRejectedValue(new ShareDownloadUnavailableError('No node is online.'))
-
-    await expect(attempt(deps, 'download', S3.id)).rejects.toMatchObject({
-      reason: null,
-      message: 'No node is online.',
-    })
-  })
-
-  it('passes on an error that is not a failed attempt', async () => {
-    const deps = makeDeps()
-    vi.mocked(startShareDownload).mockRejectedValue(new Error('database down'))
-
-    await expect(attempt(deps, 'download', S3.id)).rejects.toThrow('database down')
-  })
-
-  it('refuses a way the chosen drive cannot bring the share in', async () => {
-    await expect(attempt(makeDeps(), 'transfer', PAN.id)).rejects.toBeInstanceOf(IngestMethodUnavailableError)
-    await expect(attempt(makeDeps(), 'instant', S3.id)).rejects.toBeInstanceOf(IngestMethodUnavailableError)
+  it('refuses a drive that can take the share neither by transfer nor by digest, and never downloads it', async () => {
+    await expect(attempt(makeDeps(), S3.id)).rejects.toBeInstanceOf(IngestMethodUnavailableError)
     expect(transferShareRelease).not.toHaveBeenCalled()
-    expect(instantTransferShare).not.toHaveBeenCalled()
+    expect(copyShareByDigests).not.toHaveBeenCalled()
   })
 
   it('refuses a torrent, an unknown release, request or drive, and a member', async () => {
-    await expect(attempt(makeDeps({ release: { ...SHARE, protocol: 'torrent' } }), 'download')).rejects.toBeInstanceOf(
+    await expect(attempt(makeDeps({ release: { ...SHARE, protocol: 'torrent' } }))).rejects.toBeInstanceOf(
       IngestMethodUnavailableError,
     )
-    await expect(attempt(makeDeps({ release: null }), 'transfer')).rejects.toBeInstanceOf(ResourceNotFoundError)
-    await expect(attempt(makeDeps({ request: null }), 'transfer')).rejects.toBeInstanceOf(ResourceNotFoundError)
-    await expect(attempt(makeDeps(), 'transfer', 'missing')).rejects.toBeInstanceOf(ResourceNotFoundError)
+    await expect(attempt(makeDeps({ release: null }))).rejects.toBeInstanceOf(ResourceNotFoundError)
+    await expect(attempt(makeDeps({ request: null }))).rejects.toBeInstanceOf(ResourceNotFoundError)
+    await expect(attempt(makeDeps(), 'missing')).rejects.toBeInstanceOf(ResourceNotFoundError)
     await expect(
-      attemptRequestRelease(makeDeps(), ENV, MEMBER, 'key-1', {
+      attemptRequestRelease(makeDeps(), ENV, MEMBER, {
         requestId: REQUEST.id,
         releaseId: 'torrent:abc',
-        storageId: QUARK.id,
-        method: 'transfer',
+        storageId: UC.id,
       }),
     ).rejects.toBeInstanceOf(RequestForbiddenError)
   })
@@ -283,12 +246,12 @@ describe('attemptRequestRelease', () => {
     const deps = makeDeps()
     const repo = deps.storagesRepo as unknown as { listEnabled: ReturnType<typeof vi.fn> }
     repo.listEnabled.mockResolvedValue([PAN])
-    await expect(attempt(deps, 'instant', PAN.id)).rejects.toBeInstanceOf(IngestMethodUnavailableError)
+    await expect(attempt(deps, PAN.id)).rejects.toBeInstanceOf(IngestMethodUnavailableError)
   })
 })
 
 describe('listRequestAttempts', () => {
-  it('lists share transfers and downloads, newest first, with the drive and the failure reason', async () => {
+  it('[spec: requests/manual-ingest-attempts] lists transfers, instant copies and downloads, newest first, with the drive and the failure reason', async () => {
     const deps = makeDeps({
       transfers: [
         transfer({ id: 'transfer-ok' }),
@@ -320,10 +283,10 @@ describe('listRequestAttempts', () => {
     expect(
       attempts.map((item) => [item.id, item.kind, item.storageName, item.status, item.reason, item.detail]),
     ).toEqual([
-      ['download-1', 'share-download', 's3 drive', 'active', null, null],
-      ['transfer-miss', 'share', '123pan drive', 'failed', 'not-on-target', null],
-      ['transfer-ok', 'share', 'quark drive', 'completed', null, null],
-      ['transfer-gone', 'share', null, 'active', null, null],
+      ['download-1', 'download', 's3 drive', 'active', null, null],
+      ['transfer-miss', 'instant', '123pan drive', 'failed', 'not-on-target', null],
+      ['transfer-ok', 'transfer', 'uc drive', 'completed', null, null],
+      ['transfer-gone', 'transfer', null, 'active', null, null],
       ['download-2', 'download', null, 'failed', null, 'tracker down'],
     ])
     expect(attempts.at(-1)?.releaseTitle).toBe('film.mkv')

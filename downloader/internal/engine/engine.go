@@ -22,13 +22,6 @@ type DownloadRequest struct {
 	URI        string
 	Dir        string
 	Resume     bool
-	Files      []HTTPFile
-}
-
-type HTTPFile struct {
-	Path      string
-	SizeBytes int64
-	URI       string
 }
 
 type Metadata struct {

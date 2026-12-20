@@ -4,9 +4,7 @@ import {
   type DownloadRecord,
   DownloadStreamError,
   IndexerNotConfiguredError,
-  instantTransferShare,
   probeEnabledIndexers,
-  ShareDownloadUnavailableError,
   ShareTransferError,
   ShareTransferPartialError,
   startStreamingDownload,
@@ -16,11 +14,10 @@ import { downloadSourceContentGateway } from '@server/modules/acquisition/gatewa
 import { torznabIndexerGateway } from '@server/modules/acquisition/gateways/torznab'
 import type { IndexerRecord } from '@server/modules/acquisition/ports'
 import { listIndexerActivity } from '@server/modules/acquisition/usecases/indexers'
-import { startShareDownload } from '@server/modules/acquisition/usecases/share-download'
+import { copyShareByDigests } from '@server/modules/acquisition/usecases/share-digest-copy'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { albumKey, bookKey, episodeKey, PROVIDERS } from '@server/modules/library'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
-import type { StorageGateway } from '@server/modules/storage'
 import { bookWork } from '@server/test-support/composed-books'
 import { memoryItemCards } from '@server/test-support/item-cards'
 import { testMediaKinds } from '@server/test-support/media-kinds'
@@ -68,14 +65,9 @@ vi.mock('@server/modules/acquisition/usecases/share-transfer', async (original) 
   transferShareRelease: vi.fn(),
 }))
 
-vi.mock('@server/modules/acquisition/usecases/share-download', async (original) => ({
-  ...(await original<typeof import('@server/modules/acquisition/usecases/share-download')>()),
-  startShareDownload: vi.fn(),
-}))
-
-vi.mock('@server/modules/acquisition/usecases/instant-share-transfer', async (original) => ({
-  ...(await original<typeof import('@server/modules/acquisition/usecases/instant-share-transfer')>()),
-  instantTransferShare: vi.fn(),
+vi.mock('@server/modules/acquisition/usecases/share-digest-copy', async (original) => ({
+  ...(await original<typeof import('@server/modules/acquisition/usecases/share-digest-copy')>()),
+  copyShareByDigests: vi.fn(),
 }))
 
 vi.mock('./music-fulfilment', async (original) => ({
@@ -411,8 +403,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   vi.mocked(startStreamingDownload).mockReset()
   vi.mocked(transferShareRelease).mockReset()
-  vi.mocked(startShareDownload).mockReset()
-  vi.mocked(instantTransferShare).mockReset()
+  vi.mocked(copyShareByDigests).mockReset()
   vi.mocked(fulfilSongRequest).mockClear()
   vi.mocked(fulfilAlbumSongBySong).mockClear()
 })
@@ -1934,7 +1925,7 @@ describe('a film request with a same-disk share', () => {
   it('brings in first the release a search by hand lists first [spec: requests/manual-ingest-order]', async () => {
     vi.mocked(transferShareRelease).mockResolvedValue({ transferId: 'transfer-1' })
     const ownDrive = shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264')
-    const otherDrive = shareRelease('The.Zone.of.Interest.2023.1080p.BluRay.x264', { provider: 'quark' })
+    const otherDrive = shareRelease('The.Zone.of.Interest.2023.1080p.BluRay.x264', { provider: 'uc' })
     const { deps, put } = shareCapableDeps({
       releases: {
         'The Zone of Interest 2023': [
@@ -1949,14 +1940,14 @@ describe('a film request with a same-disk share', () => {
     })
     Object.assign(deps.storageGateways ?? {}, {
       s3: { listShareFiles: vi.fn(), transferShare: vi.fn(), digests: { algorithms: ['md5'] } },
-      quark: { listShareFiles: vi.fn(), shareDigest: 'md5' },
+      uc: { listShareFiles: vi.fn(), shareDigests: ['md5'] },
     })
     await put(requestRecord({ status: 'approved' }))
 
     expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ transferIds: ['transfer-1'] })
     expect(transferShareRelease).toHaveBeenCalledTimes(1)
     expect(vi.mocked(transferShareRelease).mock.calls[0]?.[2].release.title).toBe(ownDrive.title)
-    expect(instantTransferShare).not.toHaveBeenCalled()
+    expect(copyShareByDigests).not.toHaveBeenCalled()
     expect(startStreamingDownload).not.toHaveBeenCalled()
   })
 
@@ -2025,52 +2016,8 @@ describe('a film request with a same-disk share', () => {
   })
 })
 
-describe('a film request with a readable share', () => {
-  const readableGatewayDeps = (
-    options: { releases?: Record<string, IndexerSearchItem[]>; shares?: Record<string, IndexerSearchItem[]> } = {},
-  ) => {
-    const fixture = shareCapableDeps(options)
-    const gateway = (fixture.deps.storageGateways?.s3 ?? {}) as StorageGateway
-    Object.assign(gateway, { createShareDownloadRequest: vi.fn() })
-    delete gateway.transferShare
-    return fixture
-  }
-
-  it('downloads the share when the drive can read but not transfer it [spec: requests/share-downloads]', async () => {
-    vi.mocked(startShareDownload).mockResolvedValue({ id: 'download-1' } as never)
-    const { deps, put } = readableGatewayDeps({
-      shares: { 'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL')] },
-    })
-    await put(requestRecord({ status: 'approved' }))
-
-    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
-    expect(startShareDownload).toHaveBeenCalledTimes(1)
-    expect(startShareDownload).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      expect.objectContaining({
-        requestId: 'request-1',
-        release: expect.objectContaining({ protocol: 'cloudshare', title: 'The.Zone.of.Interest.2023.1080p.WEB-DL' }),
-      }),
-    )
-    expect(transferShareRelease).not.toHaveBeenCalled()
-    expect(startStreamingDownload).not.toHaveBeenCalled()
-  })
-
-  it('falls back to the next ordinary candidate when the share cannot be read [spec: requests/share-downloads]', async () => {
-    vi.mocked(startShareDownload).mockRejectedValue(new ShareDownloadUnavailableError('dead share'))
-    const { deps, put } = readableGatewayDeps({
-      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.1080p.WEB-DL')] },
-      shares: { 'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
-    })
-    await put(requestRecord({ status: 'approved' }))
-
-    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
-    expect(startShareDownload).toHaveBeenCalledTimes(1)
-    expect(startStreamingDownload).toHaveBeenCalledTimes(1)
-  })
-
-  it('waits when the drive can neither read nor transfer the share [spec: requests/share-downloads]', async () => {
+describe('a film request with a share no drive can take', () => {
+  it('never downloads a share the target can neither transfer nor copy by digest [spec: requests/ingest-action-table]', async () => {
     const { deps, put, record } = shareCapableDeps({
       shares: { 'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL')] },
     })
@@ -2078,42 +2025,15 @@ describe('a film request with a readable share', () => {
     await put(requestRecord({ status: 'approved' }))
 
     await fulfilRequest(deps, env, 'request-1')
-    expect(startShareDownload).not.toHaveBeenCalled()
+    expect(transferShareRelease).not.toHaveBeenCalled()
+    expect(copyShareByDigests).not.toHaveBeenCalled()
     expect(startStreamingDownload).not.toHaveBeenCalled()
     expect(await record('request-1')).toMatchObject({ fulfilment: 'waiting', fulfilmentMessage: 'no-release' })
-  })
-
-  it('does not re-dispatch a movie share whose source was refused [spec: requests/share-downloads]', async () => {
-    vi.mocked(startShareDownload).mockResolvedValue({ id: 'download-1' } as never)
-    const share = shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL')
-    const { deps, put, downloads } = readableGatewayDeps({
-      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
-      shares: { 'The Zone of Interest 2023': [share] },
-    })
-    await put(requestRecord({ status: 'approved', download: { id: 'failed', status: 'failed' } }))
-    Object.assign(downloads[0]!, {
-      error: 'download: http source returned 409 Conflict: The share could not be read.',
-      infoHash: null,
-      resourceRef: `http-release:${share.id}`,
-      spec: {
-        ...downloads[0]!.spec,
-        sourceType: 'http',
-        shareSource: { file: { id: 'file-1', path: 'p', sizeBytes: 1 } },
-      },
-    })
-
-    const result = await fulfilRequest(deps, env, 'request-1')
-    expect(result).toMatchObject({ kind: 'started' })
-    expect(startShareDownload).not.toHaveBeenCalled()
-    expect(startStreamingDownload).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(startStreamingDownload).mock.lastCall?.[4]).toMatchObject({
-      magnet: expect.stringContaining('magnet:'),
-    })
   })
 })
 
 const CROSS_TARGET_STORAGE = { ...SHARE_STORAGE, id: 'target-123pan', name: '123 Pan', kind: '123pan' }
-const CROSS_SOURCE_STORAGE = { ...SHARE_STORAGE, id: 'source-quark', name: 'Quark', kind: 'quark' }
+const CROSS_SOURCE_STORAGE = { ...SHARE_STORAGE, id: 'source-uc', name: 'UC', kind: 'uc' }
 
 function crossDiskCapableDeps(
   options: { releases?: Record<string, IndexerSearchItem[]>; shares?: Record<string, IndexerSearchItem[]> } = {},
@@ -2135,19 +2055,55 @@ function crossDiskCapableDeps(
     },
     storageGateways: {
       '123pan': { digests: { algorithms: ['md5'] } },
-      quark: { listShareFiles: vi.fn(), shareDigest: 'md5' },
+      uc: { listShareFiles: vi.fn(), shareDigests: ['md5'] },
     },
   })
   return fixture
 }
 
 describe('a film request with a cross-disk share', () => {
-  it('reuses a cross-drive 1080p share before a 4K torrent is downloaded [spec: requests/cross-disk-instant]', async () => {
-    vi.mocked(instantTransferShare).mockResolvedValue({ transferId: 'transfer-1' })
+  it('runs the table top down: a failed transfer, then a refused instant copy, then the next instant copy [spec: requests/ingest-action-table] [spec: requests/cross-disk-instant-refused]', async () => {
+    vi.mocked(transferShareRelease).mockRejectedValue(new ShareTransferError('The share transfer failed.'))
+    vi.mocked(copyShareByDigests)
+      .mockRejectedValueOnce(new ShareTransferError('The target drive refused the copy.'))
+      .mockResolvedValueOnce({ transferId: 'transfer-2' })
     const { deps, put } = crossDiskCapableDeps({
       releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
       shares: {
-        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'quark' })],
+        'The Zone of Interest 2023': [
+          shareRelease('The.Zone.of.Interest.2023.1080p.BluRay.x264', { id: 'instant-1080p', provider: 'uc' }),
+          shareRelease('The.Zone.of.Interest.2023.720p.WEB-DL', { id: 'transfer-720p', provider: '123pan' }),
+          shareRelease('The.Zone.of.Interest.2023.720p.BluRay.x264', { id: 'instant-720p', provider: 'uc' }),
+        ],
+      },
+    })
+    Object.assign(deps.storageGateways ?? {}, {
+      '123pan': { listShareFiles: vi.fn(), transferShare: vi.fn(), digests: { algorithms: ['md5'] } },
+    })
+    await put(requestRecord({ status: 'approved' }))
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({
+      kind: 'started',
+      downloadIds: [],
+      transferIds: ['transfer-2'],
+    })
+    expect(vi.mocked(transferShareRelease).mock.calls.map((call) => call[2].release.id)).toEqual(['transfer-720p'])
+    expect(vi.mocked(copyShareByDigests).mock.calls.map((call) => call[2].release.id)).toEqual([
+      'instant-1080p',
+      'instant-720p',
+    ])
+    expect(vi.mocked(transferShareRelease).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(copyShareByDigests).mock.invocationCallOrder[0] ?? 0,
+    )
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+  })
+
+  it('reuses a cross-drive 1080p share before a 4K torrent is downloaded [spec: requests/cross-disk-instant]', async () => {
+    vi.mocked(copyShareByDigests).mockResolvedValue({ transferId: 'transfer-1' })
+    const { deps, put } = crossDiskCapableDeps({
+      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
+      shares: {
+        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'uc' })],
       },
     })
     await put(requestRecord({ status: 'approved' }))
@@ -2157,18 +2113,18 @@ describe('a film request with a cross-disk share', () => {
       downloadIds: [],
       transferIds: ['transfer-1'],
     })
-    expect(instantTransferShare).toHaveBeenCalledTimes(1)
+    expect(copyShareByDigests).toHaveBeenCalledTimes(1)
     expect(startStreamingDownload).not.toHaveBeenCalled()
   })
 
   it('falls through to the next cross-drive candidate before any download [spec: requests/cross-disk-instant]', async () => {
-    vi.mocked(instantTransferShare).mockResolvedValueOnce(null).mockResolvedValueOnce({ transferId: 'transfer-2' })
+    vi.mocked(copyShareByDigests).mockResolvedValueOnce(null).mockResolvedValueOnce({ transferId: 'transfer-2' })
     const { deps, put } = crossDiskCapableDeps({
       releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
       shares: {
         'The Zone of Interest 2023': [
-          shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'quark' }),
-          shareRelease('The.Zone.of.Interest.2023.720p.WEB-DL', { provider: 'quark' }),
+          shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'uc' }),
+          shareRelease('The.Zone.of.Interest.2023.720p.WEB-DL', { provider: 'uc' }),
         ],
       },
     })
@@ -2179,16 +2135,16 @@ describe('a film request with a cross-disk share', () => {
       downloadIds: [],
       transferIds: ['transfer-2'],
     })
-    expect(instantTransferShare).toHaveBeenCalledTimes(2)
+    expect(copyShareByDigests).toHaveBeenCalledTimes(2)
     expect(startStreamingDownload).not.toHaveBeenCalled()
   })
 
   it('falls back to a download when every cross-drive share misses [spec: requests/cross-disk-instant]', async () => {
-    vi.mocked(instantTransferShare).mockResolvedValue(null)
+    vi.mocked(copyShareByDigests).mockResolvedValue(null)
     const { deps, put } = crossDiskCapableDeps({
       releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
       shares: {
-        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'quark' })],
+        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'uc' })],
       },
     })
     await put(requestRecord({ status: 'approved' }))
@@ -2198,17 +2154,17 @@ describe('a film request with a cross-disk share', () => {
   })
 
   it('downloads the torrent when the cross-drive share cannot be transferred [spec: requests/share-falls-back]', async () => {
-    vi.mocked(instantTransferShare).mockRejectedValue(new ShareTransferError('The source drive refused the share.'))
+    vi.mocked(copyShareByDigests).mockRejectedValue(new ShareTransferError('The source drive refused the share.'))
     const { deps, put } = crossDiskCapableDeps({
       releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
       shares: {
-        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'quark' })],
+        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'uc' })],
       },
     })
     await put(requestRecord({ status: 'approved' }))
 
     expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
-    expect(instantTransferShare).toHaveBeenCalledTimes(1)
+    expect(copyShareByDigests).toHaveBeenCalledTimes(1)
   })
 
   it('still downloads a torrent when the share search fails [spec: requests/share-falls-back]', async () => {
@@ -2229,13 +2185,13 @@ describe('a film request with a cross-disk share', () => {
   })
 
   it('waits instead of downloading when a cross-drive share is partially transferred [spec: requests/cross-disk-instant-partial-miss]', async () => {
-    vi.mocked(instantTransferShare).mockRejectedValue(
+    vi.mocked(copyShareByDigests).mockRejectedValue(
       new ShareTransferPartialError('transfer-1', 'The target drive does not hold this content.'),
     )
     const { deps, put } = crossDiskCapableDeps({
       releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.2160p.WEB-DL.DV.HDR.H.265')] },
       shares: {
-        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'quark' })],
+        'The Zone of Interest 2023': [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { provider: 'uc' })],
       },
     })
     await put(requestRecord({ status: 'approved' }))
@@ -2317,38 +2273,24 @@ describe('a season request with shares', () => {
       transferId: `transfer-${input.release.id}`,
       episodeNumbers: input.release.id === 'e1' ? [1] : input.release.id === 'e2' ? [2] : [],
     }))
-    vi.mocked(startShareDownload).mockResolvedValue({ id: 'share-download' } as never)
     const { deps, put } = seasonShareDeps({
       releases: { 'Severance S03': [release('Severance.S03.1080p.WEB-DL.H.264', { size: 12 * GB, seeders: 900 })] },
       shares: {
         'Severance S03': [
-          shareRelease('Severance.S03.1080p.WEB-DL.H.264', { id: 'readable-pack', provider: 'quark' }),
           shareRelease('Severance.S03E01.1080p.WEB-DL', { id: 'e1' }),
           shareRelease('Severance.S03E02.1080p.WEB-DL', { id: 'e2' }),
         ],
       },
     })
-    Object.assign(deps.storageGateways ?? {}, {
-      quark: { listShareFiles: vi.fn(), createShareDownloadRequest: vi.fn(), shareDigest: 'md5' },
-    })
-    vi.mocked(deps.storagesRepo?.listEnabled ?? vi.fn()).mockResolvedValue([
-      SHARE_STORAGE,
-      { ...SHARE_STORAGE, id: 'quark-storage', kind: 'quark' },
-    ] as never)
     vi.mocked(deps.mediaProvider.season).mockResolvedValue(endedSeason(3) as never)
     await put(requestRecord({ mediaKey: SEVERANCE, seasonNumber: 3 }))
 
     expect(await fulfilRequest(deps, env, 'request-1')).toEqual({
       kind: 'started',
-      downloadIds: ['share-download'],
+      downloadIds: [],
       transferIds: ['transfer-e1', 'transfer-e2'],
     })
     expect(startStreamingDownload).not.toHaveBeenCalled()
-    expect(startShareDownload).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(startShareDownload).mock.lastCall?.[2]).toMatchObject({
-      release: expect.objectContaining({ id: 'readable-pack' }),
-      episodes: episodes(3),
-    })
   })
 
   it('passes over a whole-season torrent for the episodes left once part of the season is here [spec: requests/season-pack-waits]', async () => {

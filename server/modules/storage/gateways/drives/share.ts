@@ -1,20 +1,12 @@
-import type {
-  CopyProgress,
-  ShareDownloadInput,
-  ShareFile,
-  ShareInput,
-  StorageConfig,
-  StorageGateway,
-  StoredFileRequest,
-} from '../../ports'
+import type { CopyProgress, ShareFile, ShareInput, StorageConfig, StorageGateway } from '../../ports'
 import { joinPath } from '../folder-walk'
 import { type DriveClient, type DriveEntry, DriveError, type DriveFactory, type DriveShare } from './client'
 import { parseShareLink } from './link'
-import { checkUrl, driveCall, driveContext, entries, entryPages, folderId, named, splitKey } from './tree'
+import { driveCall, driveContext, entries, entryPages, folderId, named, splitKey } from './tree'
 
 interface OpenShare {
   files: ShareFile[]
-  download(file: ShareFile): Promise<StoredFileRequest>
+  digests(files: ShareFile[]): Promise<ShareFile[]>
   copy(
     source: ShareFile,
     targetKey: string,
@@ -50,7 +42,7 @@ async function contents(share: DriveShare) {
             path: key,
             sizeBytes: item.sizeBytes,
             revision: item.revision,
-            ...(item.digest && { digest: item.digest }),
+            ...(item.digest && { digests: [item.digest] }),
           }
           sources.set(key, { parentId: id, item, file })
         }
@@ -73,16 +65,21 @@ function verifyCopy(source: DriveEntry, copy: DriveEntry, id?: string) {
 function session(api: DriveClient, share: DriveShare, sources: Map<string, Source>): OpenShare {
   return {
     files: Array.from(sources.values(), ({ file }) => ({ ...file })),
-    download: (file) =>
+    // [spec: requests/share-digest-trust]
+    digests: (files) =>
       driveCall(async () => {
-        const found = Array.from(sources.values()).find(
-          (source) =>
-            source.file.id === file.id && source.file.path === file.path && source.file.sizeBytes === file.sizeBytes,
+        const read = share.digests
+        if (!read) throw new DriveError('share')
+        return Promise.all(
+          files.map(async (file) => {
+            const found = sources.get(file.path)
+            if (!found || found.file.id !== file.id || found.file.sizeBytes !== file.sizeBytes)
+              throw new DriveError('share')
+            const known = new Map((found.file.digests ?? []).map((digest) => [digest.algorithm, digest]))
+            for (const digest of await read(found.item)) known.set(digest.algorithm, digest)
+            return { ...found.file, digests: [...known.values()] }
+          }),
         )
-        if (!found || !share.download) throw new DriveError('share')
-        const result = await share.download(found.item)
-        checkUrl(result.url)
-        return result
       }),
     copy: (source, targetKey, previous, checkpoint) =>
       driveCall(async () => {
@@ -152,9 +149,10 @@ export function listShareFiles(client: DriveFactory): NonNullable<StorageGateway
   return async (config, input) => (await open(config, input)).files
 }
 
-export function readShareFile(client: DriveFactory): NonNullable<StorageGateway['createShareDownloadRequest']> {
+/** [spec: requests/share-digest-trust] */
+export function readShareDigests(client: DriveFactory): NonNullable<StorageGateway['readShareDigests']> {
   const open = openDriveShare(client)
-  return async (config, input: ShareDownloadInput) => (await open(config, input)).download(input.file)
+  return async (config, input) => (await open(config, input)).digests(input.files)
 }
 
 export function transferShare(client: DriveFactory): NonNullable<StorageGateway['transferShare']> {

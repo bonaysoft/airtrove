@@ -1,12 +1,14 @@
+import type { Env } from '@server/env'
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import type { ShareFile, StorageConfig, StorageRecord } from '@server/modules/storage'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
 import type { Deps } from './deps'
-import { instantTransferShare, ShareTransferPartialError } from './instant-share-transfer'
 import type { AcquisitionKind } from './kinds/kind'
 import { filmWork } from './kinds/video-archive'
+import { IngestMethodUnavailableError, ingestShare } from './share-ingest'
+import { ShareTransferPartialError } from './share-transfer'
 
 vi.mock('@server/modules/storage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@server/modules/storage')>()
@@ -34,7 +36,7 @@ const RELEASE: IndexerSearchItem = {
   files: 1,
   protocol: 'cloudshare',
   publishDate: null,
-  downloadUrl: 'https://pan.quark.cn/s/abc',
+  downloadUrl: 'https://cloud.189.cn/t/abc',
   magnetUrl: null,
   infoUrl: null,
   infoHash: null,
@@ -44,7 +46,7 @@ const RELEASE: IndexerSearchItem = {
   imdbId: null,
   tmdbId: 123,
   tvdbId: null,
-  provider: 'quark',
+  provider: 'tianyi',
   passcode: 'abcd',
 }
 
@@ -52,21 +54,21 @@ const FILE: ShareFile = {
   id: 'file-1',
   path: 'Film.2023.1080p.WEB-DL.H.264.mkv',
   sizeBytes: 4 * 1024 ** 3,
-  digest: { algorithm: 'md5', value: 'd41d8cd98f00b204e9800998ecf8427e' },
+  digests: [{ algorithm: 'md5', value: 'd41d8cd98f00b204e9800998ecf8427e' }],
 }
 
 const FILE_CD1: ShareFile = {
   id: 'file-cd1',
   path: 'Film.2023.CD1.mkv',
   sizeBytes: 2 * 1024 ** 3,
-  digest: { algorithm: 'md5', value: '11111111111111111111111111111111' },
+  digests: [{ algorithm: 'md5', value: '11111111111111111111111111111111' }],
 }
 
 const FILE_CD2: ShareFile = {
   id: 'file-cd2',
   path: 'Film.2023.CD2.mkv',
   sizeBytes: 2 * 1024 ** 3,
-  digest: { algorithm: 'md5', value: '22222222222222222222222222222222' },
+  digests: [{ algorithm: 'md5', value: '22222222222222222222222222222222' }],
 }
 
 const PART_PATH = 'Movies/Film (2023) [tmdbid-123]/Film (2023) - pt1.mkv'
@@ -92,10 +94,10 @@ const TARGET: StorageRecord = {
   deletedAt: null,
 }
 
-const SOURCE: StorageRecord = { ...TARGET, id: 'source-1', name: 'Quark', kind: 'quark' }
+const SOURCE: StorageRecord = { ...TARGET, id: 'source-1', name: 'Tianyi', kind: 'tianyi', isDefault: false }
 
 const TARGET_CONFIG = { kind: '123pan', prefix: null, options: { forcePathStyle: true } } as unknown as StorageConfig
-const SOURCE_CONFIG = { kind: 'quark', prefix: null, options: { forcePathStyle: true } } as unknown as StorageConfig
+const SOURCE_CONFIG = { kind: 'tianyi', prefix: null, options: { forcePathStyle: true } } as unknown as StorageConfig
 
 function memoryRepo(): { repo: ShareTransfersRepo; records(): ShareTransferRecord[] } {
   const rows = new Map<string, ShareTransferRecord>()
@@ -181,12 +183,19 @@ function makeDeps(input: {
   repo: ShareTransfersRepo
   listShareFiles: ReturnType<typeof vi.fn>
   published: ArchivedFile[]
+  source?: Record<string, unknown>
 }) {
   return {
     shareTransfersRepo: input.repo,
+    storagesRepo: { listEnabled: async () => [TARGET, SOURCE] },
     storageGateways: {
       '123pan': { digests: { algorithms: ['md5'] }, probe: async () => undefined },
-      quark: { listShareFiles: input.listShareFiles, probe: async () => undefined },
+      tianyi: {
+        listShareFiles: input.listShareFiles,
+        shareDigests: ['md5'],
+        probe: async () => undefined,
+        ...input.source,
+      },
     },
     mediaKinds: { acquisition: kinds },
     events: {
@@ -206,7 +215,19 @@ const input = {
   sourceStorageId: 'source-1',
 }
 
-describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
+const ENV = { connectorCredentialsSecret: 'secret' } as Env
+
+function instantTransferShare(deps: Deps, _secret: string, value: typeof input) {
+  return ingestShare(deps, ENV, {
+    release: value.release,
+    storage: TARGET,
+    mediaKey: value.mediaKey,
+    requestId: value.requestId,
+    indexerId: value.indexerId,
+  })
+}
+
+describe("ingestShare copying another drive's share by digest [spec: requests/cross-disk-instant]", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(resolveStorageConfig).mockImplementation(async (_deps, _secret, storageId) =>
@@ -244,7 +265,7 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
     expect(instantTransferFromDigest).toHaveBeenCalledWith(
       deps,
       'secret',
-      expect.objectContaining({ storageId: 'target-1', digest: FILE.digest, sizeBytes: FILE.sizeBytes }),
+      expect.objectContaining({ storageId: 'target-1', digests: FILE.digests, sizeBytes: FILE.sizeBytes }),
     )
     expect(published).toHaveLength(1)
     expect(published[0]).toMatchObject({ storageId: 'target-1', mediaKey: 'tmdb:movie:123' })
@@ -276,16 +297,16 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
     const listShareFiles = vi.fn(async () => [FILE])
     const published: ArchivedFile[] = []
     const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
-    vi.mocked(instantTransferFromDigest).mockRejectedValue(new Error('drive refused'))
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'refused' })
 
-    await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow('The target drive refused the transfer.')
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow('The target drive refused the copy.')
     expect(published).toHaveLength(0)
-    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'transfer-failed' })
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'refused' })
   })
 
   it('returns nothing when the source share reports no digest', async () => {
     const memory = memoryRepo()
-    const listShareFiles = vi.fn(async () => [{ ...FILE, digest: undefined }])
+    const listShareFiles = vi.fn(async () => [{ ...FILE, digests: undefined }])
     const published: ArchivedFile[] = []
     const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
 
@@ -299,30 +320,81 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
     const memory = memoryRepo()
     const deps = {
       shareTransfersRepo: memory.repo,
+      storagesRepo: { listEnabled: async () => [TARGET, SOURCE] },
       storageGateways: {
         '123pan': { probe: async () => undefined },
-        quark: { listShareFiles: vi.fn(), probe: async () => undefined },
+        tianyi: { listShareFiles: vi.fn(), shareDigests: ['md5'], probe: async () => undefined },
       },
       mediaKinds: { acquisition: kinds },
       events: { publish: vi.fn() },
     } as unknown as Deps
 
-    await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow('cannot reuse content by digest')
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toBeInstanceOf(IngestMethodUnavailableError)
+    expect(memory.records()).toHaveLength(0)
   })
 
   it('refuses when the source cannot read shares', async () => {
     const memory = memoryRepo()
-    const deps = {
-      shareTransfersRepo: memory.repo,
-      storageGateways: {
-        '123pan': { digests: { algorithms: ['md5'] }, probe: async () => undefined },
-        quark: { probe: async () => undefined },
-      },
-      mediaKinds: { acquisition: kinds },
-      events: { publish: vi.fn() },
-    } as unknown as Deps
+    const deps = makeDeps({
+      repo: memory.repo,
+      listShareFiles: vi.fn(),
+      published: [],
+      source: { listShareFiles: undefined },
+    })
 
-    await expect(instantTransferShare(deps, 'secret', input)).rejects.toThrow('cannot read shares')
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toBeInstanceOf(IngestMethodUnavailableError)
+  })
+
+  it('[spec: requests/share-digest-trust] never tries a copy with digests the source drive does not vouch for', async () => {
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => [FILE])
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published: [], source: { shareDigests: undefined } })
+
+    await expect(instantTransferShare(deps, 'secret', input)).rejects.toBeInstanceOf(IngestMethodUnavailableError)
+    expect(listShareFiles).not.toHaveBeenCalled()
+    expect(instantTransferFromDigest).not.toHaveBeenCalled()
+  })
+
+  it('[spec: requests/share-digest-trust] reads the md5 a listing leaves out only for the files it copies, once', async () => {
+    const memory = memoryRepo()
+    const bare = { ...FILE, digests: undefined }
+    const extra = { id: 'nfo', path: 'Film.2023.1080p.nfo', sizeBytes: 10 }
+    const listShareFiles = vi.fn(async () => [bare, extra])
+    const readShareDigests = vi.fn(async (_config: unknown, value: { files: ShareFile[] }) =>
+      value.files.map((file) => ({ ...file, digests: FILE.digests })),
+    )
+    const published: ArchivedFile[] = []
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published, source: { readShareDigests } })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+
+    await expect(instantTransferShare(deps, 'secret', input)).resolves.toMatchObject({ action: 'instant' })
+    expect(readShareDigests).toHaveBeenCalledTimes(1)
+    expect(readShareDigests).toHaveBeenCalledWith(SOURCE_CONFIG, {
+      url: RELEASE.downloadUrl,
+      passcode: RELEASE.passcode,
+      files: [bare],
+    })
+    expect(instantTransferFromDigest).toHaveBeenCalledWith(
+      deps,
+      'secret',
+      expect.objectContaining({ digests: FILE.digests }),
+    )
+    expect(published).toHaveLength(1)
+  })
+
+  it('does not read digests again when the listing already covers what the target asks for', async () => {
+    const memory = memoryRepo()
+    const readShareDigests = vi.fn()
+    const deps = makeDeps({
+      repo: memory.repo,
+      listShareFiles: vi.fn(async () => [FILE]),
+      published: [],
+      source: { readShareDigests },
+    })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+
+    await instantTransferShare(deps, 'secret', input)
+    expect(readShareDigests).not.toHaveBeenCalled()
   })
 
   it('records a failed share whose files cannot be listed', async () => {
@@ -414,7 +486,7 @@ describe('instantTransferShare [spec: requests/cross-disk-instant]', () => {
   it('checks every file for a digest before transferring any, leaving no partial copy', async () => {
     // [spec: requests/cross-disk-instant-partial-miss]
     const memory = memoryRepo()
-    const listShareFiles = vi.fn(async () => [FILE_CD1, { ...FILE_CD2, digest: undefined }])
+    const listShareFiles = vi.fn(async () => [FILE_CD1, { ...FILE_CD2, digests: undefined }])
     const published: ArchivedFile[] = []
     const deps = makeDeps({ repo: memory.repo, listShareFiles, published })
 

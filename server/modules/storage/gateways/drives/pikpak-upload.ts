@@ -165,7 +165,7 @@ const pikpakParts = signParts(pikpakUpload)
 export const pikpakStorageGateway: StorageGateway = {
   digests: pikpakDigests,
   listShareFiles: listShareFiles(pikpakDrive),
-  shareDigest: 'gcid',
+  shareDigests: ['gcid'],
   transferShare: transferShare(pikpakDrive),
   probe: probe(pikpakDrive),
   readQuota: readQuota(pikpakDrive),

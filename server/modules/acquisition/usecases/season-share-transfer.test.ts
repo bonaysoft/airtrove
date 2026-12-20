@@ -1,3 +1,4 @@
+import type { Env } from '@server/env'
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import type { CopyProgress, ShareFile, StorageConfig, StorageRecord } from '@server/modules/storage'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
@@ -5,9 +6,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
 import { planArchive } from './archive'
 import type { Deps } from './deps'
-import { instantTransferShare } from './instant-share-transfer'
 import type { AcquisitionKind } from './kinds/kind'
 import { episodesWork } from './kinds/video-archive'
+import { ingestShare } from './share-ingest'
 import { ShareTransferError, transferShareRelease } from './share-transfer'
 
 vi.mock('@server/modules/storage', async (importOriginal) => {
@@ -50,7 +51,7 @@ const episode = (season: number, number: number, extra = ''): ShareFile => ({
   id: `s${season}e${number}${extra}`,
   path: `Show/Show.S0${season}E0${number}.1080p${extra}.mkv`,
   sizeBytes: GB,
-  digest: { algorithm: 'md5', value: `${season}${number}`.padStart(32, '0') },
+  digests: [{ algorithm: 'md5', value: `${season}${number}`.padStart(32, '0') }],
 })
 
 const FILES: ShareFile[] = [
@@ -249,36 +250,49 @@ describe('a whole-season share [spec: requests/season-share-episodes]', () => {
   it('reuses each wanted episode by digest on its own and keeps the hits when one misses', async () => {
     const memory = memoryRepo()
     const published: ArchivedFile[] = []
-    vi.mocked(resolveStorageConfig).mockResolvedValue({ record: STORAGE, config: CONFIG })
+    const target = { ...STORAGE, id: 'target-1', name: '123', kind: '123pan' } as StorageRecord
+    const source = { ...STORAGE, id: 'source-1', name: 'Tianyi', kind: 'tianyi', isDefault: false } as StorageRecord
+    vi.mocked(resolveStorageConfig).mockImplementation(async (_deps, _secret, id) =>
+      id === 'target-1'
+        ? { record: target, config: { ...CONFIG, kind: '123pan' } as StorageConfig }
+        : { record: source, config: { ...CONFIG, kind: 'tianyi' } as StorageConfig },
+    )
     vi.mocked(instantTransferFromDigest).mockImplementation(async (_deps, _secret, call) =>
       call.objectKey.includes('S01E03')
         ? { kind: 'miss' }
         : { kind: 'hit', objectKey: call.objectKey, resultEtag: 'e' },
     )
-    const deps = makeDeps(memory.repo, vi.fn(), published)
+    const deps = {
+      ...makeDeps(memory.repo, vi.fn(), published),
+      storagesRepo: { listEnabled: async () => [target, source] },
+      storageGateways: {
+        '123pan': { digests: { algorithms: ['md5'] } },
+        tianyi: { listShareFiles: vi.fn(async () => FILES), shareDigests: ['md5'] },
+      },
+    } as unknown as Deps
+    const release = { ...SHARE, provider: 'tianyi', downloadUrl: 'https://cloud.189.cn/t/season' }
+    const bring = (episodeNumbers: number[]) =>
+      ingestShare(deps, { connectorCredentialsSecret: 'secret' } as Env, {
+        release,
+        storage: target,
+        mediaKey: input.mediaKey,
+        requestId: input.requestId,
+        indexerId: null,
+        episodes: { ...WANTED, episodeNumbers },
+      })
 
-    const first = await instantTransferShare(deps, 'secret', { ...input, sourceStorageId: 'storage-1' })
+    const first = await bring(WANTED.episodeNumbers)
     expect(first?.episodeNumbers).toEqual([2, 4])
     expect(filedEpisodes(published)).toEqual([2, 4])
-    expect(memory.records()[0]).toMatchObject({ status: 'failed' })
+    expect(memory.records()[0]).toMatchObject({ status: 'failed', error: 'not-on-target' })
 
     vi.mocked(instantTransferFromDigest).mockClear()
     published.length = 0
-    const retry = await instantTransferShare(deps, 'secret', {
-      ...input,
-      episodes: { ...WANTED, episodeNumbers: [2, 3] },
-      sourceStorageId: 'storage-1',
-    })
+    const retry = await bring([2, 3])
     expect(retry?.episodeNumbers).toEqual([2])
     expect(instantTransferFromDigest).toHaveBeenCalledTimes(1)
     expect(filedEpisodes(published)).toEqual([2])
 
-    expect(
-      await instantTransferShare(deps, 'secret', {
-        ...input,
-        episodes: { ...WANTED, episodeNumbers: [3] },
-        sourceStorageId: 'storage-1',
-      }),
-    ).toBeNull()
+    expect(await bring([3])).toBeNull()
   })
 })

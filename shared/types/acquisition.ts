@@ -1,6 +1,6 @@
 import type { DownloadStatus } from '../downloads'
 import type { HostedAttachment, HostedQueueReason } from './platform'
-import type { DownloadUploadPartGrant } from './storage'
+import type { DownloadUploadPartGrant, StorageDirectoryKey } from './storage'
 
 export type ConnectorCapability = 'library.import' | 'music.playlists.read'
 export type ConnectorAuthMode = string
@@ -127,13 +127,11 @@ export interface ShareReleaseFull extends Omit<TorrentFull, 'sourceType'> {
 
 export type ReleaseFull = TorrentFull | ShareReleaseFull
 
-/** [spec: requests/manual-ingest-methods] */
+/** [spec: requests/manual-ingest-methods] [spec: requests/ingest-action-table] */
 export interface IngestCapabilities {
   storageKind: string
   transfersShares: boolean
-  reusesDigests: boolean
-  shareSources: string[]
-  readableShares: string[]
+  instantSources: string[]
 }
 
 export interface IngestDestinationSummary {
@@ -141,6 +139,7 @@ export interface IngestDestinationSummary {
   name: string
   kind: string
   isDefault: boolean
+  automaticFor: StorageDirectoryKey[]
   capabilities: IngestCapabilities
 }
 
@@ -159,12 +158,13 @@ export const SHARE_TRANSFER_FAILURES = [
   'file-missing',
   'no-digest',
   'not-on-target',
+  'refused',
   'transfer-failed',
 ] as const
 export type ShareTransferFailure = (typeof SHARE_TRANSFER_FAILURES)[number]
 
 /** [spec: requests/manual-ingest-attempts] */
-export const INGEST_ATTEMPT_KINDS = ['share', 'share-download', 'download'] as const
+export const INGEST_ATTEMPT_KINDS = ['transfer', 'instant', 'download'] as const
 export type IngestAttemptKind = (typeof INGEST_ATTEMPT_KINDS)[number]
 export const INGEST_ATTEMPT_STATUSES = ['active', 'completed', 'failed', 'canceled'] as const
 export type IngestAttemptStatus = (typeof INGEST_ATTEMPT_STATUSES)[number]

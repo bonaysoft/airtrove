@@ -132,7 +132,7 @@ const OTHER_FILES: ShareFile[] = [1, 7, 8, 9].map((episode) => ({
   id: `other-${episode}`,
   path: episodeName(episode),
   sizeBytes: GB,
-  digest: { algorithm: 'md5' as const, value: md5Of(episode) },
+  digests: [{ algorithm: 'md5' as const, value: md5Of(episode) }],
 }))
 
 function targetGateway(state: { failOnce: Set<string>; copies: string[]; instants: string[] }): StorageGateway {
@@ -159,7 +159,7 @@ function targetGateway(state: { failOnce: Set<string>; copies: string[]; instant
     async locateUpload(_config, objectKey) {
       return objectKey
     },
-    shareDigest: 'md5',
+    shareDigests: ['md5'],
     async listShareFiles(_config, input) {
       return input.url.endsWith('share-own') ? OWN_FILES : []
     },
@@ -190,7 +190,7 @@ function sourceGateway(): StorageGateway {
     async locateUpload(_config, objectKey) {
       return objectKey
     },
-    shareDigest: 'md5',
+    shareDigests: ['md5'],
     async listShareFiles(_config, input) {
       return input.url.endsWith('share-other') ? OTHER_FILES : []
     },
@@ -351,7 +351,7 @@ describe('a season gathered from shares and a download [spec: requests/season-mi
     const state = { failOnce: new Set(['own-6']), copies: [] as string[], instants: [] as string[] }
     swapSharedGatewaysUntilTestEnds({ [TARGET_KIND]: targetGateway(state), [SOURCE_KIND]: sourceGateway() })
     const asked: string[] = []
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input))
       const answer = tmdb(url)
       if (answer) return answer

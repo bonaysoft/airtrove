@@ -19,7 +19,6 @@ import {
   pickTargetStorage,
   requestOfFiledTransfer,
   resolveTorrentLinkMagnet,
-  ShareDownloadUnavailableError,
   ShareIndexersNotConfiguredError,
   ShareTransferError,
   ShareTransferPartialError,
@@ -44,13 +43,7 @@ import {
   releaseMagnet,
   summarizeRejections,
 } from '@shared/fulfilment-rules'
-import {
-  type IngestCapabilities,
-  type IngestMethod,
-  ingestMethods,
-  rankForIngest,
-  shareProviders,
-} from '@shared/ingest-plan'
+import { type IngestAction, type IngestCapabilities, rankForIngest, shareProviders } from '@shared/ingest-plan'
 import { airMetaIdOf, parseTmdbMediaKey } from '@shared/media-key'
 import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
 import type { FulfilmentMessage } from '@shared/types/requests'
@@ -284,8 +277,6 @@ function passedOver(request: RequestRecord, download: DownloadRecord): boolean {
   if (download.status !== 'failed') return false
   if (stalledTorrent(download.error)) return true
   if (!refusedRelease(download.error)) return false
-  // [spec: requests/share-downloads]
-  if (download.spec?.shareSource) return true
   return request.kind === 'book' || request.kind === 'music'
 }
 
@@ -497,7 +488,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     refused.size === 0 ? releases : releases.filter((release) => !refused.has(rejectionIdentity(release)))
   // [spec: requests/season-search-once]
   const pages: SearchPages = new Map()
-  // [spec: requests/share-outranks-torrent] [spec: requests/cross-disk-instant] [spec: requests/share-downloads]
+  // [spec: requests/ingest-action-table] [spec: requests/cross-disk-instant]
   type TransferSupport = {
     storage: Awaited<ReturnType<typeof pickTargetStorage>>
     capabilities: IngestCapabilities | null
@@ -509,37 +500,24 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       const storage = await pickTargetStorage(deps, env, resourceType)
       return { storage, capabilities: storage ? await ingestCapabilities(deps, storage) : null }
     })())
-  const methodsOf = (release: IndexerSearchItem, support: TransferSupport | null) =>
-    isShareRelease(release) ? ingestMethods(release, support?.capabilities ?? null) : []
   const ingest = async (
     release: IndexerSearchItem,
-    method: IngestMethod,
     indexerId: string | null,
-    options: Pick<ShareIngestInput, 'episodes' | 'fileAs' | 'category'> & { attempt?: string } = {},
+    options: Pick<ShareIngestInput, 'episodes'> = {},
   ) => {
     const { storage } = await resolveTransferSupport()
     if (!storage) throw new ResourceConflictError('An enabled storage is required to bring a share in.')
     view.forget()
-    const { attempt, ...rest } = options
     return ingestShare(deps, env, {
       release,
-      method,
       storage,
       mediaKey: request.mediaKey,
       requestId: request.id,
-      userId: request.requestedByUserId,
       indexerId,
-      attempt: attempt ?? `${now}`,
-      ...rest,
+      ...options,
     })
   }
-  const torrentSearch = async (
-    plan: SearchPlan,
-    narrowed: FulfilmentRules,
-    extraShares: IndexerSearchItem[] = [],
-    shareOrigins = new Map<IndexerSearchItem, string>(),
-    packs = true,
-  ): Promise<Found> => {
+  const torrentSearch = async (plan: SearchPlan, narrowed: FulfilmentRules, packs = true): Promise<Found> => {
     const resolved = new Map<string, Awaited<ReturnType<typeof resolveTorrentLinkMagnet>>>()
     // [spec: requests/season-pack-waits]
     const fetchable = (releases: IndexerSearchItem[]) =>
@@ -582,38 +560,12 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       (choice) => choice.release,
       pages,
     )
-    const reSearch = () => torrentSearch(plan, narrowed, extraShares, shareOrigins, packs)
-    if (extraShares.length === 0) {
-      return { plan, transferable: [], crossDisk: [], normal: reSearch, outcome: torrent }
-    }
-    const downloadable = (release: IndexerSearchItem) =>
-      isShareRelease(release) ||
-      releaseMagnet(release) !== null ||
-      releaseHttpLink(release) !== null ||
-      torrentDownloadUrl(release) !== null
-    const winner = rankReleases(
-      narrowed,
-      plan.target,
-      candidates([...(torrent.choice?.release ? [torrent.choice.release] : []), ...extraShares]),
-      {
-        downloadable,
-      },
-    )[0]
-    if (!winner || winner.release === torrent.choice?.release) {
-      return { plan, transferable: [], crossDisk: [], normal: reSearch, outcome: torrent }
-    }
     return {
       plan,
       transferable: [],
       crossDisk: [],
-      normal: reSearch,
-      outcome: {
-        choice: winner,
-        indexerId: shareOrigins.get(winner.release) ?? null,
-        releases: candidates([...torrent.releases, ...extraShares]),
-        answered: torrent.answered || shareOrigins.size > 0,
-        origins: shareOrigins,
-      },
+      normal: () => torrentSearch(plan, narrowed, packs),
+      outcome: torrent,
     }
   }
   const findShares = async (
@@ -621,14 +573,8 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     narrowed: FulfilmentRules,
     enough: (shares: SeasonShares) => boolean = () => false,
   ) => {
-    // [spec: requests/share-outranks-torrent] [spec: requests/cross-disk-instant] [spec: requests/share-downloads]
-    const support = await resolveTransferSupport()
-    const capabilities = support.capabilities
-    if (
-      !capabilities ||
-      !(capabilities.transfersShares || capabilities.reusesDigests || capabilities.readableShares.length > 0)
-    )
-      return null
+    // [spec: requests/ingest-action-table] [spec: requests/cross-disk-instant]
+    const { capabilities } = await resolveTransferSupport()
     // [spec: requests/share-search-scope]
     const providers = shareProviders(capabilities)
     if (providers.length === 0) return null
@@ -636,16 +582,11 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
       const usable = candidates(releases)
       // [spec: requests/manual-ingest-order]
       const ranked = rankForIngest(narrowed, plan.target, usable, capabilities, { downloadable: () => true })
-      const routed = (method: IngestMethod) =>
+      const tier = (action: IngestAction) =>
         ranked
-          .filter((pick) => pick.method === method)
+          .filter((pick) => pick.action === action)
           .map(({ release, grade, browserPlayable }) => ({ release, grade, browserPlayable }))
-      return {
-        transferable: routed('transfer'),
-        crossDisk: routed('instant'),
-        readable: usable.filter((release) => methodsOf(release, support).includes('download')),
-        origins,
-      }
+      return { transferable: tier('transfer'), crossDisk: tier('instant'), origins }
     }
     const share = await searchIndexersInPriority(
       deps,
@@ -675,9 +616,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     narrowed: FulfilmentRules = rules,
     options: SearchOptions = {},
   ): Promise<Found> => {
-    if (plan.target.kind !== 'movie') {
-      return torrentSearch(plan, narrowed, options.shares, options.origins, options.packs)
-    }
+    if (plan.target.kind !== 'movie') return torrentSearch(plan, narrowed, options.packs)
     // [spec: requests/movie-share-search-stops]
     const shares = await findShares(
       plan,
@@ -688,16 +627,14 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     const shareOrigins = shares?.origins ?? new Map<IndexerSearchItem, string>()
     const transferablePicks = (shares?.transferable ?? []).map((pick) => ({ ...pick, transfer: true as const }))
     const crossDiskPicks = (shares?.crossDisk ?? []).map((pick) => ({ ...pick, transfer: true as const }))
-    const readableShares = shares?.readable ?? []
-    if (transferablePicks.length === 0 && crossDiskPicks.length === 0)
-      return torrentSearch(plan, narrowed, readableShares, shareOrigins)
+    if (transferablePicks.length === 0 && crossDiskPicks.length === 0) return torrentSearch(plan, narrowed)
     const firstPick = transferablePicks[0] ?? crossDiskPicks[0]
     // [spec: requests/share-falls-back]
     return {
       plan,
       transferable: transferablePicks,
       crossDisk: crossDiskPicks,
-      normal: () => torrentSearch(plan, narrowed, readableShares, shareOrigins),
+      normal: () => torrentSearch(plan, narrowed),
       outcome: {
         choice: null,
         indexerId: firstPick ? (shareOrigins.get(firstPick.release) ?? null) : null,
@@ -726,24 +663,6 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     async start(found, attempt, episodes) {
       const { choice } = found.outcome
       if (!choice) throw new ResourceConflictError('No release was found.')
-      if (isShareRelease(choice.release)) {
-        const category = kindOfRequest(deps.mediaKinds.request, request).downloadCategory(
-          request,
-          choice.release.title,
-          found.plan.target,
-        )
-        const result = await ingest(choice.release, 'download', found.outcome.indexerId, {
-          attempt,
-          ...(episodes ? { episodes } : {}),
-          ...(found.plan.fileAs ? { fileAs: found.plan.fileAs } : {}),
-          ...(category ? { category } : {}),
-        }).catch((error: unknown) => {
-          if (error instanceof IngestMethodUnavailableError) throw new ShareDownloadUnavailableError(error.message)
-          throw error
-        })
-        if (result?.method !== 'download') throw new ShareDownloadUnavailableError('The share was not downloaded.')
-        return result.download
-      }
       view.forget()
       return startRelease(
         deps,
@@ -785,17 +704,10 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
         crossDisk: shares.crossDisk.filter(wants),
       }
     },
-    async transferEpisodes(pick, route, shares, episodes) {
+    async transferEpisodes(pick, shares, episodes) {
       try {
-        const result = await ingest(
-          pick.release,
-          route === 'same-disk' ? 'transfer' : 'instant',
-          shares.origins.get(pick.release) ?? null,
-          { episodes },
-        )
-        return result && result.method !== 'download'
-          ? { transferId: result.transferId, episodeNumbers: result.episodeNumbers ?? [] }
-          : null
+        const result = await ingest(pick.release, shares.origins.get(pick.release) ?? null, { episodes })
+        return result ? { transferId: result.transferId, episodeNumbers: result.episodeNumbers ?? [] } : null
       } catch (error) {
         if (
           error instanceof ShareTransferError ||
@@ -807,71 +719,39 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
         throw error
       }
     },
-    async transfer(found) {
+    // [spec: requests/ingest-action-table] [spec: requests/cross-disk-instant]
+    async bring(found) {
       const { choice } = found.outcome
       if (!choice || !isShareRelease(choice.release)) throw new ResourceConflictError('No share was found.')
-      const result = await ingest(choice.release, 'transfer', found.outcome.indexerId)
-      if (!result || result.method === 'download') throw new ShareTransferError('The share was not transferred.')
-      return { transferId: result.transferId }
-    },
-    // [spec: requests/cross-disk-instant]
-    async instantTransfer(found) {
-      const { choice } = found.outcome
-      if (!choice || !isShareRelease(choice.release)) throw new ResourceConflictError('No share was found.')
-      const result = await ingest(choice.release, 'instant', found.outcome.indexerId)
-      return result && result.method !== 'download' ? { transferId: result.transferId } : null
+      const result = await ingest(choice.release, found.outcome.indexerId)
+      return result ? { transferId: result.transferId } : null
     },
     async take(found) {
-      // [spec: requests/share-outranks-torrent]
-      if (found.transferable.length > 0) {
-        for (const pick of found.transferable) {
-          const transferred = await run
-            .transfer({
-              ...found,
-              outcome: { ...found.outcome, choice: pick, indexerId: found.outcome.origins.get(pick.release) ?? null },
-            })
-            .catch((error: unknown) => {
-              if (
-                error instanceof ShareTransferError ||
-                error instanceof ShareTransferUnavailableError ||
-                error instanceof IngestMethodUnavailableError
-              )
-                return null
-              throw error
-            })
-          if (!transferred) continue
-          await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
-          await run.completeIfHeld()
-          return { kind: 'started', downloadIds: [], transferIds: [transferred.transferId] }
-        }
-      }
-      // [spec: requests/cross-disk-instant]
-      if (found.crossDisk.length > 0) {
-        for (const pick of found.crossDisk) {
-          let transferred: { transferId: string } | null
-          try {
-            transferred = await run.instantTransfer({
-              ...found,
-              outcome: { ...found.outcome, choice: pick, indexerId: found.outcome.origins.get(pick.release) ?? null },
-            })
-          } catch (error: unknown) {
-            if (error instanceof ShareTransferPartialError) {
-              // [spec: requests/cross-disk-instant-partial-miss]
-              return run.settle({ kind: 'waiting', message: 'share-incomplete' }, now + run.interval)
-            }
-            if (
-              error instanceof ShareTransferError ||
-              error instanceof ShareTransferUnavailableError ||
-              error instanceof IngestMethodUnavailableError
-            )
-              continue
-            throw error
+      // [spec: requests/ingest-action-table]
+      for (const pick of [...found.transferable, ...found.crossDisk]) {
+        let brought: { transferId: string } | null
+        try {
+          brought = await run.bring({
+            ...found,
+            outcome: { ...found.outcome, choice: pick, indexerId: found.outcome.origins.get(pick.release) ?? null },
+          })
+        } catch (error: unknown) {
+          if (error instanceof ShareTransferPartialError) {
+            // [spec: requests/cross-disk-instant-partial-miss]
+            return run.settle({ kind: 'waiting', message: 'share-incomplete' }, now + run.interval)
           }
-          if (!transferred) continue
-          await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
-          await run.completeIfHeld()
-          return { kind: 'started', downloadIds: [], transferIds: [transferred.transferId] }
+          if (
+            error instanceof ShareTransferError ||
+            error instanceof ShareTransferUnavailableError ||
+            error instanceof IngestMethodUnavailableError
+          )
+            continue
+          throw error
         }
+        if (!brought) continue
+        await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
+        await run.completeIfHeld()
+        return { kind: 'started', downloadIds: [], transferIds: [brought.transferId] }
       }
       // [spec: requests/share-falls-back]
       if ((found.transferable.length > 0 || found.crossDisk.length > 0) && found.normal) found = await found.normal()
@@ -891,16 +771,9 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
               : null
           return run.settle({ kind: 'waiting', message }, now + run.interval, detail)
         }
-        try {
-          const download = await run.start(found, `${now}`)
-          await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
-          return { kind: 'started', downloadIds: [download.id] }
-        } catch (error) {
-          if (!(error instanceof ShareDownloadUnavailableError) || !found.normal) throw error
-          // [spec: requests/share-downloads]
-          refused.add(outcome.choice.release.id)
-          found = await found.normal()
-        }
+        const download = await run.start(found, `${now}`)
+        await run.note({ fulfilment: null, fulfilmentMessage: null, lastSearchedAt: now, nextSearchAt: null })
+        return { kind: 'started', downloadIds: [download.id] }
       }
     },
     settle: (outcome, nextSearchAt, detail = null) => settle(deps, request, now, outcome, nextSearchAt, detail),

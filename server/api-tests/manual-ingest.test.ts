@@ -6,13 +6,12 @@ import type { ShareFile, StorageGateway } from '@server/modules/storage'
 import type { IngestAttempt, IngestDestinationSummary, ReleaseFull } from '@shared/types/acquisition'
 import type { TitleAvailability } from '@shared/types/views'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { connectNode } from './node-session'
 import { insertRequest, requestedItemId } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
 import { addTmdbSource } from './tmdb-source'
 
 const INDEX = 'https://airindex-manual.test'
-const QUARK_ID = '7a000000-0000-4000-8000-000000000001'
+const UC_ID = '7a000000-0000-4000-8000-000000000001'
 const PAN_ID = '7a000000-0000-4000-8000-000000000002'
 const MOVIE_KEY = 'tmdb:movie:9003'
 const HELD_MD5 = 'aa'.repeat(16)
@@ -55,13 +54,13 @@ function caps() {
 function share(guid: string, title: string): string {
   return `    <item>
       <torznab:attr name="protocol" value="cloudshare" />
-      <torznab:attr name="provider" value="quark" />
+      <torznab:attr name="provider" value="uc" />
       <torznab:attr name="passcode" value="pin-${guid}" />
       <torznab:attr name="tmdbid" value="9003" />
       <torznab:attr name="size" value="4000000000" />
       <title>${title}</title>
       <guid>${guid}</guid>
-      <link>https://pan.quark.cn/s/${guid}</link>
+      <link>https://drive.uc.cn/s/${guid}</link>
     </item>`
 }
 
@@ -87,7 +86,7 @@ function file(url: string): ShareFile {
     sizeBytes: 4 * 1024 ** 3,
     ...(url.endsWith('share-read')
       ? {}
-      : { digest: { algorithm: 'md5' as const, value: url.endsWith('share-instant') ? MISSING_MD5 : HELD_MD5 } }),
+      : { digests: [{ algorithm: 'md5' as const, value: url.endsWith('share-instant') ? MISSING_MD5 : HELD_MD5 }] }),
   }
 }
 
@@ -115,18 +114,15 @@ function baseGateway(): StorageGateway {
 
 function useGateways(transfers: string[]): void {
   const registry = createDeps(runEnv).storageGateways as Record<string, StorageGateway>
-  const original = { quark: registry.quark, pan: registry['123pan'] }
-  registry.quark = {
+  const original = { uc: registry.uc, pan: registry['123pan'] }
+  registry.uc = {
     ...baseGateway(),
-    shareDigest: 'md5',
+    shareDigests: ['md5'],
     async listShareFiles(_config, input) {
       return [file(input.url)]
     },
     async transferShare(_config, input) {
       transfers.push(input.url)
-    },
-    async createShareDownloadRequest() {
-      return { url: 'https://quark.mock.test/file', headers: {} }
     },
   }
   registry['123pan'] = {
@@ -138,7 +134,7 @@ function useGateways(transfers: string[]): void {
     },
   }
   onTestFinished(() => {
-    registry.quark = original.quark
+    registry.uc = original.uc
     registry['123pan'] = original.pan
   })
 }
@@ -168,7 +164,7 @@ function upstream(searches: string[], providers: Array<string | null> = []) {
   }
 }
 
-async function insertStorage(id: string, name: string, kind: 'quark' | '123pan', isDefault: boolean) {
+async function insertStorage(id: string, name: string, kind: 'uc' | '123pan', isDefault: boolean) {
   const sealed = await encryptConnectorPayload(runEnv.connectorCredentialsSecret, { driveSession: 'test-token' })
   await env.DB.prepare(
     `INSERT INTO storages
@@ -235,7 +231,7 @@ async function searchShares(admin: Session): Promise<{ items: ReleaseFull[]; tex
   return { items: (JSON.parse(text) as { items: ReleaseFull[] }).items, text }
 }
 
-function attempt(admin: Session, requestId: string, body: { releaseId: string; storageId: string; method: string }) {
+function attempt(admin: Session, requestId: string, body: { releaseId: string; storageId: string }) {
   return api(`/api/requests/${requestId}/attempts`, admin, {
     method: 'POST',
     headers: { 'Idempotency-Key': crypto.randomUUID() },
@@ -251,32 +247,6 @@ async function count(table: 'downloads' | 'share_transfers') {
   return (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())?.n ?? 0
 }
 
-async function connectOnlineNode(admin: Session): Promise<WebSocket> {
-  const downloader = await api('/api/downloaders', admin, {
-    method: 'POST',
-    body: JSON.stringify({ description: 'Agent', kind: 'agent', credentials: {}, options: {}, enabled: true }),
-  })
-  expect(downloader.status).toBe(201)
-  const downloaderId = ((await downloader.json()) as { id: string }).id
-  const session = await connectNode((path, init) => api(path, admin, init), admin.cookie, downloaderId)
-  const ws = session.webSocket as WebSocket
-  ws.accept()
-  const welcome = new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Timed out waiting for the node')), 5_000)
-    ws.addEventListener(
-      'message',
-      () => {
-        clearTimeout(timer)
-        resolve()
-      },
-      { once: true },
-    )
-  })
-  ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '1.0.0' }))
-  await welcome
-  return ws
-}
-
 describe('a release picked by hand is brought in only the way chosen', () => {
   let admin: Session
   let member: Session
@@ -290,7 +260,7 @@ describe('a release picked by hand is brought in only the way chosen', () => {
     providers = []
     vi.stubGlobal('fetch', upstream(searches, providers))
     await addTmdbSource()
-    await insertStorage(QUARK_ID, 'Quark', 'quark', true)
+    await insertStorage(UC_ID, 'UC', 'uc', true)
     await insertStorage(PAN_ID, '123 Pan', '123pan', false)
     admin = await signIn('Admin', 'admin')
     member = await signIn('Member', 'user')
@@ -313,18 +283,19 @@ describe('a release picked by hand is brought in only the way chosen', () => {
       ]),
     )
     expect(found.text).not.toContain('pin-')
-    expect(found.text).not.toContain('pan.quark.cn')
+    expect(found.text).not.toContain('drive.uc.cn')
     expect(searches).toEqual(['cloudshare'])
     // [spec: requests/share-search-scope]
-    expect(providers).toEqual(['quark'])
+    expect(providers).toEqual(['uc'])
     expect((await api(`/api/torrents?q=Film&protocol=cloudshare`, admin)).status).toBe(422)
 
     const destinations = (await (await api('/api/ingest-destinations', admin)).json()) as {
       items: IngestDestinationSummary[]
     }
-    expect(destinations.items.find((item) => item.storageId === PAN_ID)?.capabilities).toMatchObject({
-      reusesDigests: true,
-      shareSources: ['quark'],
+    expect(destinations.items.find((item) => item.storageId === PAN_ID)?.capabilities).toEqual({
+      storageKind: '123pan',
+      transfersShares: false,
+      instantSources: ['uc'],
     })
     expect((await api('/api/ingest-destinations', member)).status).toBe(403)
     expect(await count('share_transfers')).toBe(0)
@@ -334,7 +305,6 @@ describe('a release picked by hand is brought in only the way chosen', () => {
     const missed = await attempt(admin, requestId, {
       releaseId: id('Film 9003 (2026) 1080p BluRay x264'),
       storageId: PAN_ID,
-      method: 'instant',
     })
     expect(missed.status).toBe(409)
     expect(await missed.json()).toMatchObject({ reason: 'not-on-target' })
@@ -345,30 +315,21 @@ describe('a release picked by hand is brought in only the way chosen', () => {
       'approved',
     )
 
-    const refused = await attempt(admin, requestId, {
-      releaseId: id('Film 9003 (2026) 1080p WEB-DL H.264'),
-      storageId: QUARK_ID,
-      method: 'instant',
-    })
-    expect(refused.status).toBe(422)
-
     // [spec: requests/cross-disk-instant-refused]
     const undigested = await attempt(admin, requestId, {
       releaseId: id('Film 9003 (2026) 720p WEB-DL'),
       storageId: PAN_ID,
-      method: 'instant',
     })
     expect(undigested.status).toBe(409)
     expect(await undigested.json()).toMatchObject({ reason: 'no-digest' })
 
     const transferred = await attempt(admin, requestId, {
       releaseId: id('Film 9003 (2026) 1080p WEB-DL H.264'),
-      storageId: QUARK_ID,
-      method: 'transfer',
+      storageId: UC_ID,
     })
     expect(transferred.status).toBe(201)
-    expect(await transferred.json()).toMatchObject({ kind: 'share', status: 'completed', storageName: 'Quark' })
-    expect(transfers).toEqual(['https://pan.quark.cn/s/share-transfer'])
+    expect(await transferred.json()).toMatchObject({ kind: 'transfer', status: 'completed', storageName: 'UC' })
+    expect(transfers).toEqual(['https://drive.uc.cn/s/share-transfer'])
     expect(await count('downloads')).toBe(0)
     expect(((await (await api(`/api/requests/${requestId}`, member)).json()) as { status: string }).status).toBe(
       'completed',
@@ -376,8 +337,6 @@ describe('a release picked by hand is brought in only the way chosen', () => {
   })
 
   it('shows an administrator each attempt and why it failed, and a member none of it [spec: requests/manual-ingest-attempts]', async () => {
-    const node = await connectOnlineNode(admin)
-    onTestFinished(() => node.close())
     const requestId = await approvedRequest(member)
     const found = await searchShares(admin)
     const id = (title: string) => found.items.find((item) => item.title === title)?.id ?? ''
@@ -387,34 +346,31 @@ describe('a release picked by hand is brought in only the way chosen', () => {
         await attempt(admin, requestId, {
           releaseId: id('Film 9003 (2026) 1080p BluRay x264'),
           storageId: PAN_ID,
-          method: 'instant',
         })
       ).status,
     ).toBe(409)
-    const read = await attempt(admin, requestId, {
+    const undigested = await attempt(admin, requestId, {
       releaseId: id('Film 9003 (2026) 720p WEB-DL'),
       storageId: PAN_ID,
-      method: 'download',
     })
-    expect(read.status).toBe(201)
-    expect(await read.json()).toMatchObject({ kind: 'share-download', storageName: '123 Pan' })
+    expect(undigested.status).toBe(409)
     expect(transfers).toEqual([])
 
     const listed = await attemptsOf(admin, requestId)
     expect(listed.status).toBe(200)
     const text = await listed.text()
     expect(text).not.toContain('pin-')
-    expect(text).not.toContain('pan.quark.cn')
+    expect(text).not.toContain('drive.uc.cn')
     const items = (JSON.parse(text) as { items: IngestAttempt[] }).items
     expect(items.map((item) => [item.kind, item.releaseTitle, item.storageName, item.status, item.reason])).toEqual([
-      ['share-download', 'Film 9003 (2026) 720p WEB-DL', '123 Pan', 'active', null],
-      ['share', 'Film 9003 (2026) 1080p BluRay x264', '123 Pan', 'failed', 'not-on-target'],
+      ['instant', 'Film 9003 (2026) 720p WEB-DL', '123 Pan', 'failed', 'no-digest'],
+      ['instant', 'Film 9003 (2026) 1080p BluRay x264', '123 Pan', 'failed', 'not-on-target'],
     ])
 
     expect((await attemptsOf(member, requestId)).status).toBe(403)
     const own = await (await api(`/api/requests/${requestId}?include=download`, member)).text()
     expect(own).not.toContain('pin-')
-    expect(own).not.toContain('pan.quark.cn')
+    expect(own).not.toContain('drive.uc.cn')
     expect(own).not.toContain('not-on-target')
     expect(own).not.toContain('AirIndex')
   })
@@ -429,7 +385,7 @@ describe('a share found on a title page is brought in without a request', () => 
     transfers = []
     vi.stubGlobal('fetch', upstream([]))
     await addTmdbSource()
-    await insertStorage(QUARK_ID, 'Quark', 'quark', true)
+    await insertStorage(UC_ID, 'UC', 'uc', true)
     await insertStorage(PAN_ID, '123 Pan', '123pan', false)
     admin = await signIn('Admin', 'admin')
     member = await signIn('Member', 'user')
@@ -456,7 +412,6 @@ describe('a share found on a title page is brought in without a request', () => 
     const missed = await ingest(admin, {
       releaseId: id('Film 9003 (2026) 1080p BluRay x264'),
       storageId: PAN_ID,
-      method: 'instant',
       mediaKey: MOVIE_KEY,
     })
     expect(missed.status).toBe(409)
@@ -467,8 +422,7 @@ describe('a share found on a title page is brought in without a request', () => 
       (
         await ingest(member, {
           releaseId: id('Film 9003 (2026) 1080p WEB-DL H.264'),
-          storageId: QUARK_ID,
-          method: 'transfer',
+          storageId: UC_ID,
           mediaKey: MOVIE_KEY,
         })
       ).status,
@@ -477,15 +431,14 @@ describe('a share found on a title page is brought in without a request', () => 
 
     const transferred = await ingest(admin, {
       releaseId: id('Film 9003 (2026) 1080p WEB-DL H.264'),
-      storageId: QUARK_ID,
-      method: 'transfer',
+      storageId: UC_ID,
       mediaKey: MOVIE_KEY,
     })
     expect(transferred.status).toBe(201)
     const attempt = (await transferred.json()) as IngestAttempt
-    expect(attempt).toMatchObject({ kind: 'share', status: 'completed', storageName: 'Quark' })
+    expect(attempt).toMatchObject({ kind: 'transfer', status: 'completed', storageName: 'UC' })
     expect(transferred.headers.get('Location')).toBe(`https://app.test/api/ingest-attempts/${attempt.id}`)
-    expect(transfers).toEqual(['https://pan.quark.cn/s/share-transfer'])
+    expect(transfers).toEqual(['https://drive.uc.cn/s/share-transfer'])
     expect(await count('downloads')).toBe(0)
     expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM requests').first<{ n: number }>())?.n ?? 0).toBe(0)
 
@@ -504,8 +457,7 @@ describe('a share found on a title page is brought in without a request', () => 
     const found = await searchShares(admin)
     const response = await ingest(admin, {
       releaseId: found.items[0]?.id ?? '',
-      storageId: QUARK_ID,
-      method: 'transfer',
+      storageId: UC_ID,
       mediaKey: 'airmeta:album:x',
     })
     expect(response.status).toBe(422)

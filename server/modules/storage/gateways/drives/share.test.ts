@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CopyProgress, StorageConfig } from '../../ports'
 import type { DriveClient, DriveEntry, DriveShare } from './client'
-import { listShareFiles, openDriveShare, readShareFile, transferShare } from './share'
+import { listShareFiles, openDriveShare, readShareDigests, transferShare } from './share'
 
 const config = { kind: 'quark', bucket: 'drive', credentials: { driveSession: 'cookie' } } as StorageConfig
 const input = { url: 'https://pan.quark.cn/s/test?pwd=1234' }
@@ -32,7 +32,7 @@ function setup() {
       next: null,
     }),
     save,
-    download: vi.fn(),
+    digests: vi.fn(),
   }
   const api: DriveClient = {
     rootId: 'target',
@@ -56,7 +56,7 @@ it('[spec: cloud-drives/copy] verifies the remote id before renaming and never s
     id: video.id,
     revision: 'v1',
     sizeBytes: 99,
-    digest: video.digest,
+    digests: [video.digest],
   })
   const checkpoints: CopyProgress[] = []
   const remember = async (progress: CopyProgress) => {
@@ -428,30 +428,29 @@ it('[spec: cloud-drives/copy] reopens the share with the same storage authorizat
   expect(save).toHaveBeenCalledWith('folder', [video], 'target')
 })
 
-it('[spec: requests/share-downloads] reads one share file through the drive download and refuses unrelated hosts', async () => {
+it('[spec: requests/share-digest-trust] reads the digests a listing leaves out under a fresh share session', async () => {
   const { api, share } = setup()
   const client = () => api
   const source = (await listShareFiles(client)(config, input))[0]
-  expect(source.path).toBe('Collection/Film.mkv')
+  const sha1 = { algorithm: 'sha1' as const, value: 'b'.repeat(40) }
+  vi.mocked(share.digests!).mockResolvedValue([sha1])
 
-  vi.mocked(share.download!).mockResolvedValue({ url: 'https://dl.quark.cn/file', headers: {} })
-  const request = await readShareFile(client)(config, { ...input, file: source })
-  expect(request).toEqual({ url: 'https://dl.quark.cn/file', headers: {} })
-  expect(share.download).toHaveBeenCalledWith(expect.objectContaining({ id: video.id }))
-  expect(api.download).not.toHaveBeenCalled()
+  const [read] = await readShareDigests(client)(config, { ...input, files: [source] })
+  expect(read).toEqual({ ...source, digests: [video.digest, sha1] })
+  expect(api.openShare).toHaveBeenCalledTimes(2)
+  expect(share.digests).toHaveBeenCalledWith(expect.objectContaining({ id: video.id, extra: video.extra }))
 
-  vi.mocked(share.download!).mockResolvedValue({ url: 'http://dl.quark.cn/file', headers: {} })
-  await expect(readShareFile(client)(config, { ...input, file: source })).rejects.toMatchObject({ reason: 'invalid' })
-
-  await expect(readShareFile(client)(config, { ...input, file: { ...source, id: 'missing' } })).rejects.toMatchObject({
-    reason: 'share',
-  })
+  await expect(
+    readShareDigests(client)(config, { ...input, files: [{ ...source, id: 'missing' }] }),
+  ).rejects.toMatchObject({ reason: 'share' })
 })
 
-it('[spec: requests/share-downloads] refuses a share whose drive exposes no share download', async () => {
+it('[spec: requests/share-digest-trust] refuses to read digests from a drive that answers none on request', async () => {
   const { api, share } = setup()
-  delete share.download
+  delete share.digests
   const client = () => api
   const source = (await listShareFiles(client)(config, input))[0]
-  await expect(readShareFile(client)(config, { ...input, file: source })).rejects.toMatchObject({ reason: 'share' })
+  await expect(readShareDigests(client)(config, { ...input, files: [source] })).rejects.toMatchObject({
+    reason: 'share',
+  })
 })

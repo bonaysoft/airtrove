@@ -1,4 +1,3 @@
-import type { IngestMethod } from '@shared/ingest-plan'
 import type { IngestAttempt } from '@shared/types/acquisition'
 import type { BookFormat } from '@shared/types/library'
 import type {
@@ -89,7 +88,7 @@ export function searchRequestNow(id: string): Promise<void> {
 // [spec: requests/manual-ingest-chosen-only]
 export function createRequestAttempt(
   requestId: string,
-  input: { releaseId: string; storageId: string; method: IngestMethod },
+  input: { releaseId: string; storageId: string },
 ): Promise<IngestAttempt> {
   const init = jsonBody(input)
   init.headers = { 'Idempotency-Key': crypto.randomUUID() }

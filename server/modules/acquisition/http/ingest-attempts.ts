@@ -1,7 +1,6 @@
 import { zValidator } from '@hono/zod-validator'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { isAdministrator, problem, type RequestEnv } from '@server/kernel/http'
-import { INGEST_METHODS } from '@shared/ingest-plan'
 import { parseTmdbMediaKey } from '@shared/media-key'
 import type { IngestAttemptFailedProblem } from '@shared/types/acquisition'
 import type { Context, Hono, MiddlewareHandler } from 'hono'
@@ -20,7 +19,6 @@ const createSchema = z
   .object({
     releaseId: z.string().regex(/^torrent:[0-9a-f]{64}$/),
     storageId: z.string().uuid(),
-    method: z.enum(INGEST_METHODS),
     mediaKey: z
       .string()
       .trim()
@@ -41,13 +39,11 @@ export function registerIngestAttemptRoutes(routes: Hono<AcquisitionEnv>) {
     const userId = c.get('principal').userId
     try {
       const release = await findListedRelease(c.get('deps'), userId, input.releaseId)
-      const attempt = await ingestChosenShare(c.get('deps'), c.env, key, {
+      const attempt = await ingestChosenShare(c.get('deps'), c.env, {
         release,
         storageId: input.storageId,
-        method: input.method,
         mediaKey: input.mediaKey,
         requestId: null,
-        forUserId: userId,
       })
       c.header('Location', `${new URL(c.req.url).origin}/api/ingest-attempts/${attempt.id}`)
       return c.json(attempt, 201)

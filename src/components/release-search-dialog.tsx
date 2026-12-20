@@ -1,5 +1,5 @@
 import type { FulfilmentRules, FulfilmentTarget, RejectionReason } from '@shared/fulfilment-rules'
-import type { IngestMethod } from '@shared/ingest-plan'
+import type { IngestOffer } from '@shared/ingest-plan'
 import {
   analyzeIndexerRelease,
   compareIndexerReleasesByRecommendation,
@@ -58,7 +58,12 @@ import { ApiError, createDownload, createIngestAttempt, createRequestAttempt, ge
 import { startLocalDownload } from '@/lib/local-download'
 import { queryKeys } from '@/lib/query-keys'
 import type { ReleaseSearchProgress, ShareSearchState } from '@/lib/release-search'
-import { judgeReleases, type ReleaseVerdict, releaseIngestMethods } from '@/lib/release-search-verdicts'
+import {
+  automaticDestination,
+  judgeReleases,
+  type ReleaseVerdict,
+  releaseIngestOffers,
+} from '@/lib/release-search-verdicts'
 import { cn, formatBytes } from '@/lib/utils'
 
 export interface ReleaseSearchMedia extends MediaSearchItem {
@@ -224,14 +229,15 @@ function ReleaseSearchContent({
   const storages = useStorageChoices()
   const ingestMode = Boolean(requestId) || withShares
   const destinations = useIngestDestinations(ingestMode)
-  const [destinationId, setDestinationId] = useState<string | null>(null)
-  const destination = ingestMode ? pickDestination(destinations.data ?? [], destinationId) : null
+  const ingestDestinations = destinations.data ?? []
+  // [spec: requests/manual-ingest-methods]
+  const automatic = ingestMode ? automaticDestination(ingestDestinations, target) : null
   const indexers = getReleaseIndexers(items)
   // [spec: requests/manual-ingest-order]
   const judged = useMemo(
     () =>
-      rules ? judgeReleases(rules, target, items, ingestMode ? (destination?.capabilities ?? null) : undefined) : null,
-    [rules, target, items, ingestMode, destination],
+      rules ? judgeReleases(rules, target, items, ingestMode ? (automatic?.capabilities ?? null) : undefined) : null,
+    [rules, target, items, ingestMode, automatic],
   )
   const selectedIds = useMemo(
     () => new Set(selectReleases({ items, keyword, indexer, quality, sourceFilter }).map((item) => item.id)),
@@ -341,16 +347,6 @@ function ReleaseSearchContent({
         allCount={items.length}
         showFilters={showFilters}
         onOpenFilters={() => setFiltersOpen(true)}
-        destinationPicker={
-          ingestMode ? (
-            <ReleaseDestinationSelect
-              destinations={destinations.data ?? []}
-              destination={destination}
-              loading={destinations.isPending}
-              onChange={setDestinationId}
-            />
-          ) : null
-        }
       />
 
       {showFilters || summaryShown ? (
@@ -378,7 +374,8 @@ function ReleaseSearchContent({
           filtered={hasFilters}
           storages={enabledStorages}
           storagesLoading={storages.isLoading}
-          destination={destination}
+          ingestDestinations={ingestDestinations}
+          automaticStorageId={automatic?.storageId ?? null}
           destinationsLoading={destinations.isPending && ingestMode}
           onConfigureIndexers={onConfigureIndexers}
           requestId={requestId}
@@ -567,7 +564,6 @@ function ReleaseSearchHeader({
   matchCount,
   allCount,
   onOpenFilters,
-  destinationPicker,
 }: {
   media: ReleaseSearchMedia
   query: string
@@ -578,7 +574,6 @@ function ReleaseSearchHeader({
   matchCount: number
   allCount: number
   onOpenFilters: () => void
-  destinationPicker: ReactNode
 }) {
   const { t } = useTranslation()
 
@@ -590,7 +585,6 @@ function ReleaseSearchHeader({
       <ReleaseStatusPill status={status} />
       <div className="flex w-full items-center gap-2 md:w-auto">
         <ReleaseTabs tab={tab} matchCount={matchCount} allCount={allCount} onTabChange={onTabChange} />
-        {destinationPicker}
         <span className="flex-1 md:hidden" />
         {showFilters ? (
           <Button
@@ -1133,7 +1127,8 @@ function ReleaseStatusPill({ status }: { status: ReleaseStatusPillValue | null }
 function ReleasePanel({
   storages,
   storagesLoading,
-  destination,
+  ingestDestinations,
+  automaticStorageId,
   destinationsLoading,
   items,
   tab,
@@ -1150,7 +1145,8 @@ function ReleasePanel({
 }: {
   storages: StorageChoice[]
   storagesLoading: boolean
-  destination: IngestDestinationSummary | null
+  ingestDestinations: IngestDestinationSummary[]
+  automaticStorageId: string | null
   destinationsLoading: boolean
   items: ReleaseFull[]
   tab: ReleaseTab
@@ -1172,7 +1168,8 @@ function ReleasePanel({
       item={item}
       storages={storages}
       storagesLoading={storagesLoading}
-      destination={destination}
+      ingestDestinations={ingestDestinations}
+      automaticStorageId={automaticStorageId}
       destinationsLoading={destinationsLoading}
       requestId={requestId}
       withShares={withShares}
@@ -1300,7 +1297,8 @@ function ReleaseRowSkeleton({ count }: { count: number }) {
 function ReleaseRow({
   storages,
   storagesLoading,
-  destination,
+  ingestDestinations,
+  automaticStorageId,
   destinationsLoading,
   item,
   requestId,
@@ -1310,7 +1308,8 @@ function ReleaseRow({
 }: {
   storages: StorageChoice[]
   storagesLoading: boolean
-  destination: IngestDestinationSummary | null
+  ingestDestinations: IngestDestinationSummary[]
+  automaticStorageId: string | null
   destinationsLoading: boolean
   item: ReleaseFull
   requestId?: string
@@ -1359,16 +1358,17 @@ function ReleaseRow({
   const downloadLabel = t('downloadTo')
   const analysis = analyzeIndexerRelease(item)
   const destinations = [...storages].sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
-  // [spec: requests/manual-search-shares]
-  const methods =
-    requestId || (withShares && item.sourceType === 'share') ? releaseIngestMethods(item, destination) : null
+  // [spec: requests/manual-search-shares] [spec: requests/manual-ingest-methods]
+  const offers =
+    requestId || (withShares && item.sourceType === 'share')
+      ? releaseIngestOffers(item, ingestDestinations, automaticStorageId)
+      : null
 
   return (
     <Card size="sm" className="grid grid-cols-[minmax(0,1fr)_72px] gap-0 overflow-hidden p-0">
       <CardContent className="min-w-0 px-4 py-3">
         <div className="min-w-0 space-y-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {methods && destination ? <ReleaseMethodTag methods={methods} /> : null}
             <ReleaseQualityTags analysis={analysis} />
             <ReleaseSpecTags analysis={analysis} />
             {tab === 'matches' && verdict?.browserPlayable ? (
@@ -1442,14 +1442,8 @@ function ReleaseRow({
         </div>
       </CardContent>
       <div className="flex items-center justify-center border-l px-4 py-3">
-        {methods ? (
-          <ReleaseIngestMenu
-            item={item}
-            requestId={requestId}
-            methods={methods}
-            destination={destination}
-            disabled={destinationsLoading}
-          />
+        {offers ? (
+          <ReleaseIngestMenu item={item} requestId={requestId} offers={offers} loading={destinationsLoading} />
         ) : (
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -1495,58 +1489,32 @@ function ReleaseRow({
   )
 }
 
-function ReleaseMethodTag({ methods }: { methods: IngestMethod[] }) {
-  const { t } = useTranslation()
-  const method = methods[0]
-  if (!method) {
-    return (
-      <ReleaseTag className="border-ink-2/25 bg-ink-2/8 font-medium text-ink-3">{t('ingestMethodNone')}</ReleaseTag>
-    )
-  }
-  return (
-    <ReleaseTag
-      className={cn(
-        'font-semibold',
-        method === 'download'
-          ? 'border-border bg-muted/50 text-muted-foreground'
-          : 'border-ready/30 bg-ready/10 text-ready',
-      )}
-      tooltip={t(`ingestMethodTooltip_${method}`)}
-    >
-      {t(`ingestMethod_${method}`)}
-    </ReleaseTag>
-  )
-}
-
 function ReleaseIngestMenu({
   item,
   requestId,
-  methods,
-  destination,
-  disabled,
+  offers,
+  loading,
 }: {
   item: ReleaseFull
   requestId?: string
-  methods: IngestMethod[]
-  destination: IngestDestinationSummary | null
-  disabled: boolean
+  offers: IngestOffer[]
+  loading: boolean
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [submitting, setSubmitting] = useState(false)
-  const label = t('ingestChoose')
+  const label = offers.length > 0 || loading ? t('ingestChoose') : t('ingestNoDrive')
 
   // [spec: requests/manual-ingest-methods]
-  async function onIngest(method: IngestMethod) {
-    if (!destination) return
+  async function onIngest({ destination, action }: IngestOffer) {
     setSubmitting(true)
     try {
       if (item.sourceType === 'share') {
-        const input = { releaseId: item.id, storageId: destination.storageId, method }
+        const input = { releaseId: item.id, storageId: destination.storageId }
         if (requestId) await createRequestAttempt(requestId, input)
         else if (item.mediaKey) await createIngestAttempt({ ...input, mediaKey: item.mediaKey })
         else throw new Error(t('ingestFailed'))
-        toast.success(t(`ingestSucceeded_${method}`))
+        toast.success(t(`ingestSucceeded_${action}`))
       } else if (requestId) {
         const candidate = item.resourceRef ? item : await getTorrentResourceRef(item.links.self, item)
         if (!candidate.resourceRef) throw new Error('Torrent has no resource reference.')
@@ -1568,7 +1536,7 @@ function ReleaseIngestMenu({
           <Button
             type="button"
             size="icon-lg"
-            disabled={disabled || submitting || !destination || methods.length === 0}
+            disabled={loading || submitting || offers.length === 0}
             aria-label={label}
             title={label}
           />
@@ -1579,57 +1547,15 @@ function ReleaseIngestMenu({
       <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuGroup>
           <DropdownMenuLabel>{label}</DropdownMenuLabel>
-          {destination
-            ? methods.map((method) => (
-                <DropdownMenuItem key={method} onClick={() => void onIngest(method)}>
-                  <HardDrive />
-                  <span className="truncate">{t(`ingestAction_${method}`, { name: destination.name })}</span>
-                </DropdownMenuItem>
-              ))
-            : null}
+          {offers.map((offer) => (
+            <DropdownMenuItem key={offer.destination.storageId} onClick={() => void onIngest(offer)}>
+              <HardDrive />
+              <span className="truncate">{t(`ingestAction_${offer.action}`, { name: offer.destination.name })}</span>
+            </DropdownMenuItem>
+          ))}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
-  )
-}
-
-function ReleaseDestinationSelect({
-  destinations,
-  destination,
-  loading,
-  onChange,
-}: {
-  destinations: IngestDestinationSummary[]
-  destination: IngestDestinationSummary | null
-  loading: boolean
-  onChange: (storageId: string) => void
-}) {
-  const { t } = useTranslation()
-  const label = t('ingestDestination')
-  const items = destinations.map((item) => ({ label: item.name, value: item.storageId }))
-  return (
-    <Select
-      items={items}
-      value={destination?.storageId ?? null}
-      onValueChange={(value) => {
-        if (value) onChange(value)
-      }}
-      disabled={loading || destinations.length === 0}
-    >
-      <SelectTrigger className="h-8 max-w-48" aria-label={label}>
-        <HardDrive className="size-3.5 text-muted-foreground" aria-hidden="true" />
-        <SelectValue placeholder={loading ? t('loading') : t('noStorages')} />
-      </SelectTrigger>
-      <SelectContent align="start" alignItemWithTrigger={false}>
-        <SelectGroup>
-          {destinations.map((item) => (
-            <SelectItem key={item.storageId} value={item.storageId}>
-              {item.name}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
   )
 }
 
@@ -1660,18 +1586,6 @@ function ShareSearchNotice({
         ) : null}
       </Alert>
     </div>
-  )
-}
-
-function pickDestination(
-  destinations: IngestDestinationSummary[],
-  storageId: string | null,
-): IngestDestinationSummary | null {
-  return (
-    destinations.find((item) => item.storageId === storageId) ??
-    destinations.find((item) => item.isDefault) ??
-    destinations[0] ??
-    null
   )
 }
 

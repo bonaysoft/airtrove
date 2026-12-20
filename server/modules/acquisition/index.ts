@@ -26,7 +26,6 @@ export {
   indexerRoutes,
   publicDownloaderSessionRoutes,
   publicLocalDownloadRoutes,
-  shareSourceRoutes,
   streamPieceRoutes,
   torrentRoutes,
 } from './http/routes'
@@ -102,11 +101,6 @@ export {
   listIngestDestinations,
   shareSearchScope,
 } from './usecases/ingest-capabilities'
-export {
-  type InstantShareTransferInput,
-  instantTransferShare,
-  ShareTransferPartialError,
-} from './usecases/instant-share-transfer'
 export { createBookAcquisitionKind } from './usecases/kinds/book'
 export type { AcquisitionKind, AcquisitionKindDeps, SearchPlan, TitleCardRead } from './usecases/kinds/kind'
 export { createMusicAcquisitionKind, songSearchPlan } from './usecases/kinds/music'
@@ -124,7 +118,11 @@ export {
   type ShareIngestInput,
   type ShareIngestResult,
 } from './usecases/share-ingest'
-export { ShareDownloadUnavailableError } from './usecases/share-source'
-export { ShareTransferError, ShareTransferUnavailableError, transferShareRelease } from './usecases/share-transfer'
+export {
+  ShareTransferError,
+  ShareTransferPartialError,
+  ShareTransferUnavailableError,
+  transferShareRelease,
+} from './usecases/share-transfer'
 export { pickTargetStorage } from './usecases/storage-routing'
 export { refileUnfiledUploads } from './usecases/unfiled-uploads'

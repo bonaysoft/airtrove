@@ -480,7 +480,7 @@ const tianyiParts = signParts(tianyiUpload)
 export const tianyiStorageGateway: StorageGateway = {
   digests: tianyiDigests,
   listShareFiles: listShareFiles(tianyiDrive),
-  shareDigest: 'md5',
+  shareDigests: ['md5'],
   transferShare: transferShare(tianyiDrive),
   probe: probe(tianyiDrive),
   readQuota: readQuota(tianyiDrive),

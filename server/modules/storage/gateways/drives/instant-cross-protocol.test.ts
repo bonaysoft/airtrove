@@ -43,7 +43,9 @@ describe('cross-vendor instant transfer [spec: cloud-drives/instant-cross]', () 
       credentials: { driveSession: '__uid=private; __puus=old' },
     }
     const files = await quarkStorageGateway.listShareFiles!(quarkConfig, { url: 'https://pan.quark.cn/s/abc123' })
-    expect(files[0].digest).toEqual({ algorithm: 'md5', value: MD5 })
+    expect(files[0].digests).toEqual([{ algorithm: 'md5', value: MD5 }])
+    // [spec: requests/share-digest-trust]
+    expect(quarkStorageGateway.shareDigests).toBeUndefined()
     expect(quark.calls.map((call) => call.url.pathname)).toEqual([
       '/1/clouddrive/share/sharepage/token',
       '/1/clouddrive/share/sharepage/detail',
@@ -77,7 +79,7 @@ describe('cross-vendor instant transfer [spec: cloud-drives/instant-cross]', () 
       fileName: 'Film.mkv',
       totalBytes: files[0].sizeBytes,
       partSizeBytes: MiB,
-      digests: { md5: files[0].digest!.value },
+      digests: { md5: files[0].digests![0].value },
     })
     expect(result).toMatchObject({ instant: true, resultEtag: MD5 })
     expect(pan123.calls[3].url.pathname).toBe('/upload/v1/file/create')

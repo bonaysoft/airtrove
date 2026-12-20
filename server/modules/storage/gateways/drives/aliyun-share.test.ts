@@ -433,46 +433,4 @@ describe('Aliyun Drive', () => {
     for (const _ of bad) await refused(drive.download(chosen), 'invalid')
     expect(await drive.download(chosen)).toEqual({ url, headers: {}, getOnly: true })
   })
-
-  it('[spec: requests/share-downloads] downloads a shared file through the share token on a validated host', async () => {
-    const shared = { ...movie, share_id: 'share', drive_id: info.resource_drive_id }
-    const url = 'https://media.oss-cn-shanghai.aliyuncs.com/share?Signature=shared'
-    const { client, calls } = setup(link, { items: [shared], next_marker: '' }, { download_url: url })
-    const tree = await client({ credential: '' }).openShare({ code: 'share' })
-    const [item] = (await tree.list('root', null)).items
-    expect(item.extra).toEqual({ drive_id: info.resource_drive_id })
-    expect(await tree.download!(item)).toEqual({ url, headers: {}, getOnly: true })
-    expect(calls.map((c) => c.url)).toEqual([
-      `${web}/v2/share_link/get_share_token`,
-      `${web}/adrive/v2/file/list_by_share`,
-      `${web}/v2/file/get_share_link_download_url`,
-    ])
-    expect(calls[2].body).toEqual({
-      drive_id: info.resource_drive_id,
-      file_id: movie.file_id,
-      share_id: 'share',
-      expire_sec: 600,
-    })
-    expect(calls[2].headers.get('X-Share-Token')).toBe('share-session')
-    expect(calls[2].headers.get('Referer')).toBe('https://www.alipan.com/')
-    expect(calls[2].headers.get('Authorization')).toBeNull()
-  })
-
-  it('[spec: requests/share-downloads] refuses a shared download on an unrelated or unsigned host and a file without a drive', async () => {
-    const shared = { ...movie, share_id: 'share', drive_id: info.resource_drive_id }
-    const { client } = setup(link, { items: [shared], next_marker: '' }, { download_url: 'https://attacker.test/file' })
-    const tree = await client({ credential: '' }).openShare({ code: 'share' })
-    const [item] = (await tree.list('root', null)).items
-    await refused(tree.download!(item), 'invalid')
-    const { client: client2 } = setup(
-      link,
-      { items: [{ ...movie, share_id: 'share' }], next_marker: '' },
-      {
-        download_url: 'https://dl.alipan.com/file',
-      },
-    )
-    const tree2 = await client2({ credential: '' }).openShare({ code: 'share' })
-    const [bare] = (await tree2.list('root', null)).items
-    await refused(tree2.download!(bare), 'invalid')
-  })
 })

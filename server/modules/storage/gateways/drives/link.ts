@@ -101,3 +101,8 @@ export function parseShareLink(text: string, passcode?: string): ShareLink | nul
     ].find((value) => value && validPasscode.test(value))
   return { kind, code, ...(password ? { passcode: password } : {}) }
 }
+
+/** [spec: requests/manual-ingest-attempts] */
+export function shareLinkProvider(url: string): string | null {
+  return parseShareLink(url)?.kind ?? null
+}

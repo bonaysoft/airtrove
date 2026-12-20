@@ -13,7 +13,7 @@ import { addTmdbSource } from './tmdb-source'
 const INDEX = 'https://airindex-mix.test'
 const TARGET_KIND = '123pan' as const
 const TARGET_ID = 'storage-123pan'
-const SOURCE_KIND = 'quark' as const
+const SOURCE_KIND = 'uc' as const
 const SOURCE_ID = 'storage-quark'
 const MOVIE_KEY = 'tmdb:movie:9003'
 const runEnv = { ...env }
@@ -99,7 +99,7 @@ const CROSS_SHARE = item(
       <link>https://mock.test/s/share-cross</link>`,
 )
 
-const READABLE_SHARE_4K = item(
+const UNDIGESTED_SHARE_4K = item(
   {
     protocol: 'cloudshare',
     provider: SOURCE_KIND,
@@ -174,7 +174,7 @@ async function describeMovieRequest(member: Session): Promise<string> {
   return id
 }
 
-async function insertStorage(input: { id: string; name: string; kind: '123pan' | 'quark'; isDefault: boolean }) {
+async function insertStorage(input: { id: string; name: string; kind: '123pan' | 'uc'; isDefault: boolean }) {
   const sealed = await encryptConnectorPayload(runEnv.connectorCredentialsSecret, { driveSession: 'test-token' })
   await env.DB.prepare(
     `INSERT INTO storages
@@ -272,7 +272,7 @@ function targetGateway(behaviour: { transferShare?: (url: string) => Promise<voi
   return {
     digests: { algorithms: ['md5'] },
     async probe() {},
-    shareDigest: 'md5',
+    shareDigests: ['md5'],
     async listShareFiles(_config, input) {
       if (input.url.endsWith('share-same')) {
         return [{ id: 'same-file', path: 'Film 9003 (2026) 1080p.mkv', sizeBytes: 4 * 1024 ** 3 }]
@@ -308,7 +308,7 @@ function sourceGateway(filesFor: (url: string) => ShareFile[]): StorageGateway {
     ...targetGateway(),
     digests: undefined,
     transferShare: undefined,
-    shareDigest: 'md5',
+    shareDigests: ['md5'],
     listShareFiles: async (_config, input) => filesFor(input.url),
   }
 }
@@ -323,7 +323,7 @@ describe('a film request mixes same-disk, cross-disk and ordinary candidates [sp
     vi.stubGlobal('fetch', movieUpstream())
     await addTmdbSource()
     await insertStorage({ id: TARGET_ID, name: '123 Pan', kind: TARGET_KIND, isDefault: true })
-    await insertStorage({ id: SOURCE_ID, name: 'Quark', kind: SOURCE_KIND, isDefault: false })
+    await insertStorage({ id: SOURCE_ID, name: 'UC', kind: SOURCE_KIND, isDefault: false })
     admin = await signIn('Admin', 'admin')
     member = await signIn('Member', 'user')
   })
@@ -347,7 +347,7 @@ describe('a film request mixes same-disk, cross-disk and ordinary candidates [sp
           id: 'cross-file',
           path: 'Film 9003 (2026) 1080p.mkv',
           sizeBytes: 4 * 1024 ** 3,
-          digest: { algorithm: 'md5', value: MD5_HELD },
+          digests: [{ algorithm: 'md5', value: MD5_HELD }],
         },
       ]),
     }
@@ -375,7 +375,7 @@ describe('a film request mixes same-disk, cross-disk and ordinary candidates [sp
     expect(asked.status).toBe('completed')
   })
 
-  it('picks one ordinary candidate and dispatches once when every fast path misses', async () => {
+  it('downloads one torrent when the transfer fails and the instant upload finds no digest [spec: requests/ingest-action-table]', async () => {
     await installIndexer(admin)
     const ws = await connectOnlineNode(admin)
     const assigned = new Promise<string>((resolve, reject) => {
@@ -391,16 +391,11 @@ describe('a film request mixes same-disk, cross-disk and ordinary candidates [sp
     })
 
     const deps = createDeps(runEnv)
-    const quarkGateway = sourceGateway((url) => {
+    const ucGateway = sourceGateway((url) => {
       if (url.endsWith('share-readable')) {
         return [{ id: 'read-file', path: 'Film 9003 2160p.mkv', sizeBytes: 8 * 1024 ** 3 }]
       }
       return []
-    })
-    Object.assign(quarkGateway, {
-      async createShareDownloadRequest() {
-        return { url: 'https://dl.quark.cn/read-file', headers: {} }
-      },
     })
     deps.storageGateways = {
       ...(deps.storageGateways ?? {}),
@@ -409,7 +404,7 @@ describe('a film request mixes same-disk, cross-disk and ordinary candidates [sp
           throw new Error('same-disk transfer failed')
         },
       }),
-      [SOURCE_KIND]: quarkGateway,
+      [SOURCE_KIND]: ucGateway,
     }
 
     const answer = movieUpstream()
@@ -418,7 +413,7 @@ describe('a film request mixes same-disk, cross-disk and ordinary candidates [sp
       if (url.origin === INDEX && url.pathname === '/api') {
         if (url.searchParams.get('t') === 'caps') return new Response(caps())
         if (url.searchParams.get('protocol') === 'cloudshare') {
-          return new Response(feed([SAME_DISK_SHARE, READABLE_SHARE_4K]))
+          return new Response(feed([SAME_DISK_SHARE, UNDIGESTED_SHARE_4K]))
         }
         return new Response(feed([TORRENT_1080]))
       }
@@ -429,17 +424,14 @@ describe('a film request mixes same-disk, cross-disk and ordinary candidates [sp
     await fulfilDueRequests(deps, runEnv, Date.now())
 
     const task = JSON.parse(await assigned) as { type: string; resource: { uri: string; sourceType: string } }
-    expect(task).toMatchObject({ type: 'task.assign', resource: { sourceType: 'http' } })
-    expect(task.resource.uri).toMatch(/\/downloads\/[0-9a-f-]+\/share-source\?token=shs_/)
-    expect(task.resource.uri).not.toContain('read-pin')
+    expect(task).toMatchObject({ type: 'task.assign', resource: { sourceType: 'magnet' } })
+    expect(task.resource.uri).toContain('fedcba9876543210fedcba9876543210fedcba98')
 
     expect(await downloadCount()).toBe(1)
     const row = await env.DB.prepare('SELECT spec_json FROM downloads WHERE request_id = ?')
       .bind(requestId)
       .first<{ spec_json: string }>()
-    const spec = JSON.parse(row?.spec_json ?? '{}') as { shareSource: { releaseId: string; passcode: string } }
-    expect(spec.shareSource.releaseId).toBe('share-readable')
-    expect(spec.shareSource.passcode).toBe('read-pin')
+    expect(JSON.parse(row?.spec_json ?? '{}')).not.toHaveProperty('shareSource')
 
     expect((await transferRows()).map((row) => [row.releaseId, row.status])).toEqual([
       ['share-same', 'failed'],

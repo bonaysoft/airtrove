@@ -28,7 +28,7 @@ export interface DriveShare extends DriveTree {
     files: DriveEntry[],
     destinationId: string,
   ): Promise<void> | Promise<ReadonlyMap<string, string>>
-  download?(file: DriveEntry): Promise<StoredFileRequest>
+  digests?(file: DriveEntry): Promise<ContentDigest[]>
 }
 
 export interface DriveQuota {

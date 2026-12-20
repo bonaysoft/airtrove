@@ -144,7 +144,7 @@ function sourceGateway(filesFor: (url: string) => ShareFile[]): StorageGateway {
   return {
     ...targetGateway(),
     digests: undefined,
-    shareDigest: 'md5',
+    shareDigests: ['md5'],
     async listShareFiles(_config, input) {
       return filesFor(input.url)
     },
@@ -314,7 +314,7 @@ describe('a film request reuses a cross-drive share by digest [spec: requests/cr
               id: 'bad-file',
               path: 'Film 9002 (2026) 1080p.mkv',
               sizeBytes: 4 * 1024 ** 3,
-              digest: { algorithm: 'sha256', value: 'ff'.repeat(32) },
+              digests: [{ algorithm: 'sha256', value: 'ff'.repeat(32) }],
             },
           ]
         }
@@ -323,7 +323,7 @@ describe('a film request reuses a cross-drive share by digest [spec: requests/cr
             id: 'good-file',
             path: 'Film 9002 (2026) 1080p.mkv',
             sizeBytes: 4 * 1024 ** 3,
-            digest: { algorithm: 'md5', value: MD5_PART1 },
+            digests: [{ algorithm: 'md5', value: MD5_PART1 }],
           },
         ]
       }),
@@ -364,13 +364,13 @@ describe('a film request reuses a cross-drive share by digest [spec: requests/cr
           id: 'cd1',
           path: 'Film 9002 (2026) CD1.mkv',
           sizeBytes: 2 * 1024 ** 3,
-          digest: { algorithm: 'md5', value: MD5_PART1 },
+          digests: [{ algorithm: 'md5', value: MD5_PART1 }],
         },
         {
           id: 'cd2',
           path: 'Film 9002 (2026) CD2.mkv',
           sizeBytes: 2 * 1024 ** 3,
-          digest: { algorithm: 'md5', value: MD5_PART2 },
+          digests: [{ algorithm: 'md5', value: MD5_PART2 }],
         },
       ]),
     }
@@ -436,13 +436,13 @@ describe('a film request reuses a cross-drive share by digest [spec: requests/cr
           id: 'cd1',
           path: 'Film 9002 (2026) CD1.mkv',
           sizeBytes: 2 * 1024 ** 3,
-          digest: { algorithm: 'md5', value: MD5_PART1 },
+          digests: [{ algorithm: 'md5', value: MD5_PART1 }],
         },
         {
           id: 'cd2',
           path: 'Film 9002 (2026) CD2.mkv',
           sizeBytes: 2 * 1024 ** 3,
-          digest: { algorithm: 'md5', value: MD5_PART2 },
+          digests: [{ algorithm: 'md5', value: MD5_PART2 }],
         },
       ]),
     }

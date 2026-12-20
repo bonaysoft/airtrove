@@ -1,4 +1,3 @@
-import { readConfig } from '@server/config'
 import type { Env } from '@server/env'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
@@ -8,7 +7,7 @@ import { parseDownloadResourceType } from '@shared/download-metadata'
 import { parseTmdbMediaKey } from '@shared/media-key'
 import type { WantedEpisodes } from '@shared/types/acquisition'
 import { mayOpenDownload, type Viewer } from '../domain/availability'
-import { newDownloadRecord, type ShareDownloadSpec } from '../domain/download'
+import { newDownloadRecord } from '../domain/download'
 import {
   type ByteRange,
   isVideoFile,
@@ -324,7 +323,6 @@ export interface StartStreamInput {
   requestId?: string
   forUserId?: string
   indexerId?: string | null
-  shareSource?: ShareDownloadSpec
   episodes?: WantedEpisodes
 }
 
@@ -336,7 +334,7 @@ export async function startStreamingDownload(
   input: StartStreamInput,
 ): Promise<DownloadRecord> {
   const recordId = generateUuidV7(Date.now())
-  const source = releaseSource(input, recordId, readConfig(env).resourceUrl)
+  const source = releaseSource(input)
   const requestHash = await hashSecret(
     JSON.stringify({
       stream: source.resourceRef,
@@ -374,7 +372,6 @@ export async function startStreamingDownload(
       tags: [],
       ...(input.category ? { category: input.category } : {}),
       ...(input.songKey ? { songKey: input.songKey } : {}),
-      ...(input.shareSource ? { shareSource: input.shareSource } : {}),
       ...(input.episodes ? { episodes: input.episodes } : {}),
     },
     isAutoRouted: true,
@@ -418,17 +415,7 @@ interface ReleaseSource {
   infoHash: string | null
 }
 
-function releaseSource(input: StartStreamInput, recordId: string, resourceUrl: string): ReleaseSource {
-  if (input.shareSource) {
-    const resourceRef = `${HTTP_RELEASE_REF_PREFIX}${input.shareSource.releaseId}`
-    return {
-      sourceType: 'http',
-      uri: `${resourceUrl}/downloads/${recordId}/share-source`,
-      resourceRef,
-      resourceKey: resourceRef,
-      infoHash: null,
-    }
-  }
+function releaseSource(input: StartStreamInput): ReleaseSource {
   if (input.http) {
     const uri = httpUri(input.http.url)
     const resourceRef = `${HTTP_RELEASE_REF_PREFIX}${input.http.releaseId}`

@@ -1,4 +1,3 @@
-import type { IngestMethod } from '@shared/ingest-plan'
 import type {
   DownloadSearchTarget,
   IndexerDetails,
@@ -51,7 +50,6 @@ export async function listIngestDestinations() {
 export function createIngestAttempt(input: {
   releaseId: string
   storageId: string
-  method: IngestMethod
   mediaKey: string
 }): Promise<IngestAttempt> {
   const init = jsonBody(input)

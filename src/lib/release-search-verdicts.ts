@@ -5,8 +5,9 @@ import {
   type RejectionReason,
   rankReleases,
 } from '@shared/fulfilment-rules'
-import { type IngestCapabilities, type IngestMethod, ingestMethods, rankForIngest } from '@shared/ingest-plan'
+import { type IngestCapabilities, type IngestOffer, ingestOffers, rankForIngest } from '@shared/ingest-plan'
 import type { IndexerSearchItem, IngestDestinationSummary, ReleaseFull } from '@shared/types/acquisition'
+import type { StorageDirectoryKey } from '@shared/types/storage'
 
 export interface ReleaseVerdict {
   accepted: boolean
@@ -59,11 +60,28 @@ export function judgeReleases(
 }
 
 // [spec: requests/manual-ingest-methods]
-export function releaseIngestMethods(
+export function automaticDestination(
+  destinations: readonly IngestDestinationSummary[],
+  target: Pick<FulfilmentTarget, 'kind' | 'bookFormat'>,
+): IngestDestinationSummary | null {
+  const key = workDirectoryKey(target)
+  return (
+    destinations.find((item) => item.automaticFor.includes(key)) ?? destinations.find((item) => item.isDefault) ?? null
+  )
+}
+
+// [spec: requests/manual-ingest-methods]
+export function releaseIngestOffers(
   item: ReleaseFull,
-  destination: Pick<IngestDestinationSummary, 'capabilities'> | null,
-): IngestMethod[] {
-  return ingestMethods(asJudgeable(item), destination?.capabilities ?? null)
+  destinations: readonly IngestDestinationSummary[],
+  automaticStorageId: string | null,
+): IngestOffer[] {
+  return ingestOffers(asJudgeable(item), destinations, automaticStorageId)
+}
+
+function workDirectoryKey(target: Pick<FulfilmentTarget, 'kind' | 'bookFormat'>): StorageDirectoryKey {
+  if (target.kind === 'book') return target.bookFormat === 'audiobook' ? 'audiobook' : 'ebook'
+  return target.kind
 }
 
 function asJudgeable(item: ReleaseFull): IndexerSearchItem {

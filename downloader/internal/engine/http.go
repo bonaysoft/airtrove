@@ -13,7 +13,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,9 +50,6 @@ func NewHTTP(cfg HTTPConfig) *HTTPEngine {
 }
 
 func (h *HTTPEngine) Download(ctx context.Context, req DownloadRequest, cb Callbacks) (*DownloadResult, error) {
-	if len(req.Files) > 0 {
-		return h.downloadFiles(ctx, req, cb)
-	}
 	source, err := httpURL(req.URI)
 	if err != nil {
 		return nil, err
@@ -322,134 +318,4 @@ func openOutputFile(target string, appendExisting bool) (*os.File, error) {
 		return os.OpenFile(target, os.O_WRONLY|os.O_APPEND, 0o644)
 	}
 	return os.Create(target)
-}
-
-// [spec: requests/share-multipart]
-func (h *HTTPEngine) downloadFiles(ctx context.Context, req DownloadRequest, cb Callbacks) (*DownloadResult, error) {
-	if err := os.MkdirAll(req.Dir, 0o755); err != nil {
-		return nil, fmt.Errorf("create task dir: %w", err)
-	}
-	targets := make([]string, len(req.Files))
-	var total int64
-	for i, file := range req.Files {
-		target, err := taskFileTarget(req.Dir, file.Path)
-		if err != nil {
-			return nil, err
-		}
-		targets[i] = target
-		if file.SizeBytes > 0 {
-			total += file.SizeBytes
-		}
-	}
-	name := ""
-	if len(req.Files) > 0 {
-		name = filepath.Base(req.Files[0].Path)
-	}
-	if cb.OnMetadata != nil {
-		cb.OnMetadata(Metadata{TotalBytes: total, Name: name})
-	}
-
-	counter := &httpProgress{
-		cb:       cb,
-		total:    total,
-		lastAt:   h.nowFn(),
-		now:      h.nowFn,
-		throttle: throttle{interval: h.progressInterval, now: h.nowFn},
-	}
-	files := make([]DownloadedFile, 0, len(req.Files))
-	for i, file := range req.Files {
-		target := targets[i]
-		// [spec: requests/share-multipart]
-		if req.Resume {
-			if info, err := os.Stat(target); err == nil && info.Mode().IsRegular() && file.SizeBytes > 0 && info.Size() == file.SizeBytes {
-				counter.downloaded += info.Size()
-				idx := i
-				files = append(files, DownloadedFile{Path: target, SizeBytes: info.Size(), FileIndex: &idx})
-				continue
-			}
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return nil, err
-		}
-		if err := h.downloadFile(ctx, file.URI, target, counter, req.Resume); err != nil {
-			return nil, err
-		}
-		info, err := os.Stat(target)
-		if err != nil {
-			return nil, err
-		}
-		idx := i
-		files = append(files, DownloadedFile{Path: target, SizeBytes: info.Size(), FileIndex: &idx})
-	}
-	if cb.OnProgress != nil {
-		cb.OnProgress(Progress{DownloadedBytes: counter.downloaded, TotalBytes: counter.downloaded})
-	}
-	return &DownloadResult{TotalBytes: counter.downloaded, Files: files}, nil
-}
-
-func (h *HTTPEngine) downloadFile(ctx context.Context, raw string, target string, counter *httpProgress, resume bool) error {
-	source, err := httpURL(raw)
-	if err != nil {
-		return err
-	}
-	existing := int64(0)
-	if resume {
-		if info, statErr := os.Stat(target); statErr == nil && info.Mode().IsRegular() {
-			existing = info.Size()
-		} else {
-			_ = os.Remove(target)
-		}
-	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, source.String(), nil)
-	if err != nil {
-		return err
-	}
-	if existing > 0 {
-		httpReq.Header.Set("Range", "bytes="+strconv.FormatInt(existing, 10)+"-")
-	}
-	resp, err := h.client.Do(httpReq)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && existing > 0 {
-		return nil
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return refusal(resp)
-	}
-
-	appendExisting := existing > 0 && resp.StatusCode == http.StatusPartialContent
-	if !appendExisting {
-		existing = 0
-	}
-	file, err := openOutputFile(target, appendExisting)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	if _, err := io.Copy(file, io.TeeReader(resp.Body, counter)); err != nil {
-		return err
-	}
-	return file.Close()
-}
-
-// [spec: requests/share-multipart]
-func taskFileTarget(dir, rel string) (string, error) {
-	segments := strings.Split(strings.ReplaceAll(rel, "\\", "/"), "/")
-	if slices.Contains(segments, "..") {
-		return "", fmt.Errorf("unsafe file path %q", rel)
-	}
-	kept := make([]string, 0, len(segments))
-	for _, part := range segments {
-		if part != "" && part != "." {
-			kept = append(kept, part)
-		}
-	}
-	if len(kept) == 0 {
-		return "", fmt.Errorf("unsafe file path %q", rel)
-	}
-	return filepath.Join(append([]string{dir}, kept...)...), nil
 }

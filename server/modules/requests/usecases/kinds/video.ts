@@ -153,15 +153,12 @@ async function fulfilSeason(acquisition: AcquisitionKind, run: FulfilmentRun): P
   const shares = await run.seasonShares(seasonPlan, want(wanted))
   const transferIds: string[] = []
   if (shares) {
-    const routes = [
-      ...shares.transferable.map((pick) => ({ pick, route: 'same-disk' as const })),
-      ...shares.crossDisk.map((pick) => ({ pick, route: 'cross-disk' as const })),
-    ]
-    for (const { pick, route } of routes) {
+    // [spec: requests/ingest-action-table]
+    for (const pick of [...shares.transferable, ...shares.crossDisk]) {
       if (wanted.length === 0) break
       const single = readEpisode(pick.release.title)
       if (single && !wanted.includes(single.episodeNumber)) continue
-      const moved = await run.transferEpisodes(pick, route, shares, want(wanted))
+      const moved = await run.transferEpisodes(pick, shares, want(wanted))
       if (!moved || moved.episodeNumbers.length === 0) continue
       transferIds.push(moved.transferId)
       wanted = wanted.filter((number) => !moved.episodeNumbers.includes(number))
@@ -174,11 +171,10 @@ async function fulfilSeason(acquisition: AcquisitionKind, run: FulfilmentRun): P
     return { kind: 'started', downloadIds: [], ...transferred }
   }
 
-  const readable = { shares: shares?.readable ?? [], origins: shares?.origins ?? new Map() }
   // [spec: requests/season-pack-waits]
   const whole = held.size === 0 && coming.size === 0 && transferIds.length === 0
   if (whole && wanted.length === season.episodes.length && !nextAirDate) {
-    const found = await run.search(seasonPlan, undefined, readable)
+    const found = await run.search(seasonPlan)
     if (found.outcome.choice) {
       const download = await run.start(found, `${now}:pack`, want(wanted))
       await run.note({ fulfilment: null, fulfilmentMessage: null, ...searched })
@@ -193,11 +189,11 @@ async function fulfilSeason(acquisition: AcquisitionKind, run: FulfilmentRun): P
       episode: { number, episodeCount: season.episodes.length },
       bookFormat: 'ebook',
     })
-    const found = await run.search(plan, undefined, { ...readable, packs: whole })
+    const found = await run.search(plan, undefined, { packs: whole })
     const choice = found.outcome.choice
     if (!choice || taken.has(choice.release.id)) continue
     taken.add(choice.release.id)
-    // ! A pack, a share's whole season or a torrent's, fetches every episode still wanted in one download.
+    // ! A pack fetches every episode still wanted in one download.
     const covers = readEpisode(choice.release.title) === null ? wanted : [number]
     started.push((await run.start(found, `${now}:e${number}`, want(covers))).id)
     wanted = wanted.filter((other) => !covers.includes(other))

@@ -18,6 +18,17 @@ export class ShareTransferError extends Error {
   }
 }
 
+/** [spec: requests/cross-disk-instant-partial-miss] */
+export class ShareTransferPartialError extends Error {
+  constructor(
+    readonly transferId: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'ShareTransferPartialError'
+  }
+}
+
 export class ShareTransferUnavailableError extends Error {
   constructor(message: string) {
     super(message)

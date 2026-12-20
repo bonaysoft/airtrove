@@ -8,13 +8,14 @@ import type { AcquisitionEnv } from './env'
 export function registerIngestDestinationRoutes(routes: Hono<AcquisitionEnv>) {
   routes.get('/ingest-destinations', async (c) => {
     if (!isAdministrator(c)) return problem(c, 403, 'administrator-required', 'Administrator access required')
-    const destinations = await listIngestDestinations(c.get('deps'))
+    const destinations = await listIngestDestinations(c.get('deps'), c.env)
     const items = destinations.map(
-      ({ storage, capabilities }): IngestDestinationSummary => ({
+      ({ storage, capabilities, automaticFor }): IngestDestinationSummary => ({
         storageId: storage.id,
         name: storage.name,
         kind: storage.kind,
         isDefault: storage.isDefault,
+        automaticFor,
         capabilities,
       }),
     )

@@ -1,35 +1,33 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_FULFILMENT_RULES, type FulfilmentRules, judgeRelease } from './fulfilment-rules'
-import { type IngestCapabilities, ingestMethods, rankForIngest, shareProviders } from './ingest-plan'
+import { type IngestCapabilities, ingestAction, ingestOffers, rankForIngest, shareProviders } from './ingest-plan'
 import { analyzeIndexerRelease } from './release-analysis'
-import type { IndexerSearchItem } from './types/acquisition'
+import type { IndexerSearchItem, IngestDestinationSummary } from './types/acquisition'
 
 const quark: IngestCapabilities = {
   storageKind: 'quark',
   transfersShares: true,
-  reusesDigests: true,
-  shareSources: ['aliyundrive'],
-  readableShares: ['quark', 'aliyundrive'],
+  instantSources: ['aliyundrive'],
 }
 
-describe('ingestMethods', () => {
+describe('ingestAction [spec: requests/ingest-action-table]', () => {
   it('downloads a torrent or file whatever the drive', () => {
-    expect(ingestMethods({ protocol: null }, null)).toEqual(['download'])
-    expect(ingestMethods({ protocol: 'http' }, quark)).toEqual(['download'])
+    expect(ingestAction({ protocol: null }, null)).toBe('download')
+    expect(ingestAction({ protocol: 'http' }, quark)).toBe('download')
   })
 
-  it('transfers a share on the same drive before reading it, and tries an instant copy of one on another', () => {
-    expect(ingestMethods({ protocol: 'cloudshare', provider: 'quark' }, quark)).toEqual(['transfer', 'download'])
-    expect(ingestMethods({ protocol: 'cloudshare', provider: 'aliyundrive' }, quark)).toEqual(['instant', 'download'])
+  it('gives a share one action: a transfer on its own drive, an instant copy onto another whose digests it covers', () => {
+    expect(ingestAction({ protocol: 'cloudshare', provider: 'quark' }, quark)).toBe('transfer')
+    expect(ingestAction({ protocol: 'cloudshare', provider: 'aliyundrive' }, quark)).toBe('instant')
   })
 
-  it('offers nothing a drive cannot do', () => {
-    const plain = { ...quark, transfersShares: false, reusesDigests: false, readableShares: [] }
-    expect(ingestMethods({ protocol: 'cloudshare', provider: 'quark' }, plain)).toEqual([])
-    expect(ingestMethods({ protocol: 'cloudshare', provider: 'aliyundrive' }, plain)).toEqual([])
-    expect(ingestMethods({ protocol: 'cloudshare', provider: 'baidu' }, quark)).toEqual([])
-    expect(ingestMethods({ protocol: 'cloudshare' }, quark)).toEqual([])
-    expect(ingestMethods({ protocol: 'cloudshare', provider: 'quark' }, null)).toEqual([])
+  it('never downloads a share: a share the drive can neither transfer nor copy is left out', () => {
+    const plain = { ...quark, transfersShares: false, instantSources: [] }
+    expect(ingestAction({ protocol: 'cloudshare', provider: 'quark' }, plain)).toBeNull()
+    expect(ingestAction({ protocol: 'cloudshare', provider: 'aliyundrive' }, plain)).toBeNull()
+    expect(ingestAction({ protocol: 'cloudshare', provider: 'baidu' }, quark)).toBeNull()
+    expect(ingestAction({ protocol: 'cloudshare' }, quark)).toBeNull()
+    expect(ingestAction({ protocol: 'cloudshare', provider: 'quark' }, null)).toBeNull()
   })
 })
 
@@ -96,13 +94,12 @@ describe('shareProviders', () => {
     '123pan',
   ]
 
-  it('is exactly the drives ingestMethods could bring a share in from [spec: requests/share-search-scope]', () => {
-    const plain = { ...quark, transfersShares: false, reusesDigests: false, readableShares: [] }
-    const reading = { ...plain, readableShares: ['baidu'] }
-    const copying = { ...plain, reusesDigests: true }
-    for (const capabilities of [quark, plain, reading, copying, null]) {
+  it('is exactly the drives a share could be brought in from [spec: requests/share-search-scope]', () => {
+    const plain = { ...quark, transfersShares: false, instantSources: [] }
+    const copying = { ...plain, instantSources: ['uc', 'tianyi'] }
+    for (const capabilities of [quark, plain, copying, null]) {
       const usable = providers.filter(
-        (provider) => ingestMethods({ protocol: 'cloudshare', provider }, capabilities).length > 0,
+        (provider) => ingestAction({ protocol: 'cloudshare', provider }, capabilities) !== null,
       )
       expect([...shareProviders(capabilities)].sort()).toEqual(usable.sort())
     }
@@ -121,7 +118,7 @@ describe('rankForIngest', () => {
 
     const ranked = rankForIngest(fourKAnd1080p, film, releases, quark, always)
 
-    expect(ranked.map((pick) => [pick.release, pick.method])).toEqual([
+    expect(ranked.map((pick) => [pick.release, pick.action])).toEqual([
       [ownDrive, 'transfer'],
       [otherDrive, 'instant'],
       [uhdTorrent, 'download'],
@@ -143,5 +140,67 @@ describe('rankForIngest', () => {
     const torrent = release('Film.2023.1080p.WEB-DL.H.264', { seeders: 900 })
     const ranked = rankForIngest(DEFAULT_FULFILMENT_RULES, film, [elsewhere, torrent], quark, always)
     expect(ranked.map((pick) => pick.release)).toEqual([torrent])
+  })
+})
+
+describe('the ingest action table [spec: requests/ingest-action-table]', () => {
+  it('lists transfers, then instant copies, then downloads, each tier in the order the rules prefer', () => {
+    const uhdTorrent = release('Film.2023.2160p.WEB-DL.DV.HDR.H.265', { seeders: 500 })
+    const hdTorrent = release('Film.2023.1080p.WEB-DL.H.264', { seeders: 900 })
+    const uhdInstant = share('Film.2023.2160p.WEB-DL.H.265', 'aliyundrive')
+    const hdInstant = share('Film.2023.1080p.BluRay.x264', 'aliyundrive')
+    const hdTransfer = share('Film.2023.1080p.WEB-DL.H.264', 'quark')
+    const unreachable = share('Film.2023.2160p.BluRay.x265', 'baidu')
+
+    const ranked = rankForIngest(
+      fourKAnd1080p,
+      film,
+      [hdTorrent, hdInstant, unreachable, uhdTorrent, hdTransfer, uhdInstant],
+      quark,
+      always,
+    )
+
+    expect(ranked.map((pick) => [pick.release, pick.action])).toEqual([
+      [hdTransfer, 'transfer'],
+      [uhdInstant, 'instant'],
+      [hdInstant, 'instant'],
+      [uhdTorrent, 'download'],
+      [hdTorrent, 'download'],
+    ])
+  })
+})
+
+describe('ingestOffers [spec: requests/manual-ingest-methods]', () => {
+  const destination = (storageId: string, capabilities: IngestCapabilities): IngestDestinationSummary => ({
+    storageId,
+    name: storageId,
+    kind: capabilities.storageKind,
+    isDefault: false,
+    automaticFor: [],
+    capabilities,
+  })
+  const quarkDrive = destination('quark-drive', quark)
+  const pan123 = destination('123-drive', { storageKind: '123pan', transfersShares: true, instantSources: ['uc'] })
+  const pikpak = destination('pikpak-drive', { storageKind: 'pikpak', transfersShares: true, instantSources: [] })
+  const ucDrive = destination('uc-drive', { storageKind: 'uc', transfersShares: true, instantSources: [] })
+  const drives = [quarkDrive, pan123, pikpak, ucDrive]
+
+  it('lists only the drives that can take a share, the automatic one first when it can', () => {
+    const ucShare = { protocol: 'cloudshare', provider: 'uc' }
+    expect(ingestOffers(ucShare, drives, '123-drive').map(({ destination, action }) => [destination, action])).toEqual([
+      [pan123, 'instant'],
+      [ucDrive, 'transfer'],
+    ])
+  })
+
+  it('puts the cheapest drive first when the automatic drive cannot take the share', () => {
+    const ucShare = { protocol: 'cloudshare', provider: 'uc' }
+    expect(
+      ingestOffers(ucShare, drives, 'pikpak-drive').map(({ destination, action }) => [destination, action]),
+    ).toEqual([
+      [ucDrive, 'transfer'],
+      [pan123, 'instant'],
+    ])
+    expect(ingestOffers({ protocol: 'cloudshare', provider: 'baidu' }, drives, 'pikpak-drive')).toEqual([])
   })
 })

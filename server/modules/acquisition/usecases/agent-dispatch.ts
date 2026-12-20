@@ -14,7 +14,6 @@ import {
 import type { Deps } from './deps'
 import { issueDownloadUploadToken } from './download-upload-token'
 import { recoverOfflineHostedDownloader } from './downloaders'
-import { issueShareSourceToken } from './share-source-token'
 
 export async function startDownloadTask(
   deps: Deps,
@@ -70,7 +69,6 @@ export async function taskAssignment(
     downloaderId: record.downloaderId,
     userId: record.userId,
   })
-  const resource = await shareSourceResource(env, record)
   return {
     type: 'task.assign',
     downloadId: record.id,
@@ -81,9 +79,8 @@ export async function taskAssignment(
     uploadBaseUrl: `${config.resourceUrl}/downloads/${record.id}/uploads`,
     resource: {
       sourceType: record.spec.sourceType,
-      uri: resource.uri,
+      uri: record.spec.uri,
       title: record.spec.title,
-      ...(resource.files ? { files: resource.files } : {}),
     },
     ...(stream && deps.streamBuffer ? { stream } : {}),
     acceptsTags: true,
@@ -262,33 +259,4 @@ async function hostedTask(
 
 function hostedTaskClass(sourceType: DownloadRecord['spec']['sourceType']): HostedTaskClass {
   return sourceType === 'http' ? 'direct' : 'torrent'
-}
-
-interface ShareSourceResource {
-  uri: string
-  files?: Array<{ path: string; sizeBytes: number; uri: string }>
-}
-
-async function shareSourceResource(env: Env, record: DownloadRecord): Promise<ShareSourceResource> {
-  const source = record.spec.shareSource
-  if (!source) return { uri: record.spec.uri }
-  const files = await Promise.all(
-    source.files.map(async (file) => {
-      const token = await issueShareSourceToken(env.downloadResourceRefSecret, {
-        downloadId: record.id,
-        downloaderId: record.downloaderId,
-        fileId: file.id,
-        filePath: file.path,
-        fileSizeBytes: file.sizeBytes,
-      })
-      const separator = record.spec.uri.includes('?') ? '&' : '?'
-      return {
-        path: file.path,
-        sizeBytes: file.sizeBytes,
-        uri: `${record.spec.uri}${separator}token=${encodeURIComponent(token)}`,
-      }
-    }),
-  )
-  const [first] = files
-  return { uri: first?.uri ?? record.spec.uri, ...(files.length > 1 ? { files } : {}) }
 }

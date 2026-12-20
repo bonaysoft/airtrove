@@ -16,9 +16,26 @@ const plans = {
   pikpak: { algorithms: ['gcid'] },
 }
 
-it('[spec: requests/share-downloads] declares a share read protocol only for the drive that has one', async () => {
-  const readable = SHARE_DRIVE_KINDS.filter((kind) => Boolean(storageGateways[kind].createShareDownloadRequest))
-  expect(readable).toEqual(['aliyundrive'])
+it("[spec: requests/share-digest-trust] vouches only for share digests that are the content's own", async () => {
+  const vouched = Object.fromEntries(
+    SHARE_DRIVE_KINDS.flatMap((kind) => {
+      const algorithms = storageGateways[kind].shareDigests
+      return algorithms ? [[kind, [...algorithms]]] : []
+    }),
+  )
+  expect(vouched).toEqual({
+    '123pan': ['md5'],
+    '115': ['sha1'],
+    aliyundrive: ['sha1'],
+    guangya: ['gcid'],
+    mobile: ['md5'],
+    pikpak: ['gcid'],
+    tianyi: ['md5'],
+    uc: ['md5'],
+  })
+  expect(storageGateways.quark.shareDigests).toBeUndefined()
+  expect(storageGateways.uc.readShareDigests).toBeTypeOf('function')
+  expect(SHARE_DRIVE_KINDS.filter((kind) => 'createShareDownloadRequest' in storageGateways[kind])).toEqual([])
 })
 
 it('[spec: cloud-drives/uploads] registers an upload, content check and share transfer on all registered cloud drives', async () => {

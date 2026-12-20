@@ -478,7 +478,6 @@ export interface AgentTaskAssignment {
     sourceType: CreateDownloadInput['sourceType']
     uri: string
     title?: string
-    files?: Array<{ path: string; sizeBytes: number; uri: string }>
   }
   stream?: { fileIdx: number }
   acceptsTags: true

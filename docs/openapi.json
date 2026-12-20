@@ -14714,97 +14714,6 @@
         }
       }
     },
-    "/downloads/{downloadId}/share-source": {
-      "get": {
-        "operationId": "getDownloadShareSource",
-        "summary": "Stream the selected file of a share download",
-        "description": "The download node reads the file of a share release through this instance, which holds the drive authorization. The node holds only the download id, never the share passcode or the drive credentials.",
-        "tags": [
-          "downloads"
-        ],
-        "security": [],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/Tracestate"
-          },
-          {
-            "name": "downloadId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "File stream; drive URLs and headers are not exposed",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            },
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/PublicBadRequest"
-          },
-          "404": {
-            "description": "Download not found",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            },
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The share source is unavailable",
-            "headers": {
-              "Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              }
-            },
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/PublicInternalError"
-          }
-        }
-      }
-    },
     "/downloads/{downloadId}/suspension": {
       "get": {
         "operationId": "getDownloadSuspension",
@@ -22556,7 +22465,7 @@
       },
       "post": {
         "operationId": "createRequestAttempt",
-        "summary": "Bring in a hand-picked share release the way chosen (administrators)",
+        "summary": "Bring a hand-picked share release onto the chosen drive (administrators)",
         "tags": [
           "requests"
         ],
@@ -22585,7 +22494,7 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
-        "description": "Runs only the chosen release and method; a failure is answered with its reason and never falls back to another release or method.",
+        "description": "Runs only the chosen release onto the chosen drive, by the one action that drive can take it with: a transfer of a share of its own provider or an instant copy of another drive's share by its known digests. A failure is answered with its reason and never falls back to another release or drive.",
         "requestBody": {
           "required": true,
           "content": {
@@ -22672,8 +22581,8 @@
     "/ingest-attempts": {
       "post": {
         "operationId": "createIngestAttempt",
-        "summary": "Bring in a share found by hand on a title page, the way chosen, without a request (administrators)",
-        "description": "Runs only the chosen release and method and files the work into the library; a failure is answered with its reason and never falls back to another release or method.",
+        "summary": "Bring a share found by hand on a title page onto the chosen drive, without a request (administrators)",
+        "description": "Runs only the chosen release onto the chosen drive, by the one action that drive can take it with, and files the work into the library; a failure is answered with its reason and never falls back to another release or drive.",
         "tags": [
           "downloads"
         ],
@@ -42930,9 +42839,7 @@
         "required": [
           "storageKind",
           "transfersShares",
-          "reusesDigests",
-          "shareSources",
-          "readableShares"
+          "instantSources"
         ],
         "properties": {
           "storageKind": {
@@ -42942,23 +42849,12 @@
             "type": "boolean",
             "description": "The drive saves a share of its own kind into itself."
           },
-          "reusesDigests": {
-            "type": "boolean",
-            "description": "The drive can try to copy a file by its digest."
-          },
-          "shareSources": {
+          "instantSources": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Drives whose shares it can try to copy."
-          },
-          "readableShares": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Drives whose shares a node can download."
+            "description": "Drives whose shares give every whole-file digest this drive asks for, so an instant copy of their files can be tried."
           }
         }
       },
@@ -42970,6 +42866,7 @@
           "name",
           "kind",
           "isDefault",
+          "automaticFor",
           "capabilities"
         ],
         "properties": {
@@ -42985,6 +42882,20 @@
           },
           "isDefault": {
             "type": "boolean"
+          },
+          "automaticFor": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "movie",
+                "tv",
+                "music",
+                "ebook",
+                "audiobook"
+              ]
+            },
+            "description": "The kinds of work an automatic search brings onto this drive."
           },
           "capabilities": {
             "anyOf": [
@@ -43057,8 +42968,8 @@
           "kind": {
             "type": "string",
             "enum": [
-              "share",
-              "share-download",
+              "transfer",
+              "instant",
               "download"
             ]
           },
@@ -43091,6 +43002,7 @@
               "file-missing",
               "no-digest",
               "not-on-target",
+              "refused",
               "transfer-failed",
               null
             ]
@@ -43154,8 +43066,7 @@
         "additionalProperties": false,
         "required": [
           "releaseId",
-          "storageId",
-          "method"
+          "storageId"
         ],
         "properties": {
           "releaseId": {
@@ -43164,15 +43075,8 @@
           },
           "storageId": {
             "type": "string",
-            "format": "uuid"
-          },
-          "method": {
-            "type": "string",
-            "enum": [
-              "transfer",
-              "instant",
-              "download"
-            ]
+            "format": "uuid",
+            "description": "The drive to bring the share onto; the share is transferred onto its own drive and copied by digest onto another."
           }
         }
       },
@@ -43182,7 +43086,6 @@
         "required": [
           "releaseId",
           "storageId",
-          "method",
           "mediaKey"
         ],
         "properties": {
@@ -43192,15 +43095,8 @@
           },
           "storageId": {
             "type": "string",
-            "format": "uuid"
-          },
-          "method": {
-            "type": "string",
-            "enum": [
-              "transfer",
-              "instant",
-              "download"
-            ]
+            "format": "uuid",
+            "description": "The drive to bring the share onto; the share is transferred onto its own drive and copied by digest onto another."
           },
           "mediaKey": {
             "type": "string",
@@ -43230,6 +43126,7 @@
                   "file-missing",
                   "no-digest",
                   "not-on-target",
+                  "refused",
                   "transfer-failed",
                   null
                 ]

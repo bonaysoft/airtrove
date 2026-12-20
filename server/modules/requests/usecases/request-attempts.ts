@@ -1,7 +1,6 @@
 import type { Env } from '@server/env'
 import { ResourceNotFoundError } from '@server/kernel/errors'
 import { findListedRelease, ingestChosenShare, listRequestIngestAttempts } from '@server/modules/acquisition'
-import type { IngestMethod } from '@shared/ingest-plan'
 import type { IngestAttempt } from '@shared/types/acquisition'
 import { RequestForbiddenError } from '../errors'
 import type { Deps } from './deps'
@@ -12,7 +11,6 @@ export interface RequestAttemptInput {
   requestId: string
   releaseId: string
   storageId: string
-  method: IngestMethod
 }
 
 // [spec: requests/manual-ingest-chosen-only]
@@ -20,7 +18,6 @@ export async function attemptRequestRelease(
   deps: Deps,
   env: Env,
   actor: RequestActor,
-  idempotencyKey: string,
   input: RequestAttemptInput,
 ): Promise<IngestAttempt> {
   if (!actor.isAdmin) throw new RequestForbiddenError('Only an administrator can fulfil a request.')
@@ -31,15 +28,13 @@ export async function attemptRequestRelease(
     mediaKey: known.mediaKey,
     title: release.title,
   })
-  const attempt = await ingestChosenShare(deps, env, idempotencyKey, {
+  const attempt = await ingestChosenShare(deps, env, {
     release,
     storageId: input.storageId,
-    method: input.method,
     mediaKey: request.mediaKey,
     requestId: request.id,
-    forUserId: request.requestedByUserId,
   })
-  if (attempt.kind === 'share') await completeRequestOfTransferredFile(deps, { downloadId: attempt.id })
+  await completeRequestOfTransferredFile(deps, { downloadId: attempt.id })
   return attempt
 }
 

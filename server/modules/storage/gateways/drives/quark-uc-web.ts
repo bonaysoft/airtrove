@@ -16,7 +16,7 @@ import {
   sizeBytes,
 } from './drive-request'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
-import { listShareFiles, transferShare } from './share'
+import { listShareFiles, readShareDigests, transferShare } from './share'
 import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { DrivePart, UploadFactory } from './upload'
 
@@ -276,6 +276,26 @@ function drive(kind: QuarkOrUC): DriveFactory {
         return {
           rootId,
           list: (parentId, cursor) => list(parentId, cursor, { code, stoken }),
+          // [spec: requests/share-digest-trust]
+          ...(kind === 'uc' && {
+            async digests(file) {
+              const ref = checked(source, file.extra, 'share')
+              if (file.folder || ref.code !== code) throw new DriveError('share')
+              const payload = await call('file/download', {
+                share: true,
+                body: { fids: [file.id], pwd_id: code, stoken, fids_token: [ref.token] },
+              })
+              const { data } = checked(
+                z.object({
+                  data: z.tuple([z.object({ fid: z.literal(file.id).optional(), md5: z.string().optional() })]),
+                }),
+                payload,
+                'share',
+              )
+              const value = contentMd5(data[0].md5)
+              return value ? [{ algorithm: 'md5' as const, value }] : []
+            },
+          }),
           async save(parentId, files, destinationId) {
             if (!files.length) throw new DriveError('share')
             const tokens = files.map((file) => {
@@ -316,6 +336,13 @@ function drive(kind: QuarkOrUC): DriveFactory {
       },
     }
   }
+}
+
+function contentMd5(value: string | undefined): string | null {
+  if (!value) return null
+  if (/^[a-f\d]{32}$/i.test(value)) return value.toLowerCase()
+  const bytes = /^[A-Za-z\d+/]{22}==$/.test(value) ? Buffer.from(value, 'base64') : null
+  return bytes?.length === 16 ? bytes.toString('hex') : null
 }
 
 export const quarkWebDrive = drive('quark')
@@ -458,6 +485,8 @@ const ucParts = signParts(ucWebUpload)
 export const ucStorageGateway: StorageGateway = {
   digests: ucDigests,
   listShareFiles: listShareFiles(ucWebDrive),
+  shareDigests: ['md5'],
+  readShareDigests: readShareDigests(ucWebDrive),
   transferShare: transferShare(ucWebDrive),
   probe: probe(ucWebDrive),
   readQuota: readQuota(ucWebDrive),

@@ -221,7 +221,7 @@ export const mobileStorageGateway: StorageGateway = {
   uploadMode: 'sequential',
   digests: mobileDigests,
   listShareFiles: listShareFiles(mobileShareClient),
-  shareDigest: 'md5',
+  shareDigests: ['md5'],
   transferShare: transferShare(mobileShareClient),
   probe: probe(mobileUnifiedFiles),
   readQuota: readQuota(mobileUnifiedFiles),
