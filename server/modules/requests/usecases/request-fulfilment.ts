@@ -277,11 +277,9 @@ function stalledTorrent(error: string | null): boolean {
   return error !== null && TORRENT_STALLED.test(error)
 }
 
-// [spec: indexing/stalled-release-passed-over]
-function passedOver(request: RequestRecord, download: DownloadRecord): boolean {
-  if (download.status !== 'failed') return false
-  if (stalledTorrent(download.error)) return true
-  return (request.kind === 'book' || request.kind === 'music') && refusedRelease(download.error)
+// [spec: indexing/stalled-release-passed-over] [spec: indexing/refused-video-release-passed-over]
+function passedOver(download: DownloadRecord): boolean {
+  return download.status === 'failed' && (stalledTorrent(download.error) || refusedRelease(download.error))
 }
 
 function downloadIdentity(download: DownloadRecord): string | null {
@@ -470,7 +468,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   const { rules } = view
   const refused = new Set(
     (await view.downloads()).flatMap((download) => {
-      const identity = passedOver(request, download) ? downloadIdentity(download) : null
+      const identity = passedOver(download) ? downloadIdentity(download) : null
       return identity ? [identity] : []
     }),
   )
