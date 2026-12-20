@@ -207,6 +207,20 @@ describe('fulfilment rules [spec: indexing/rules-pick]', () => {
       expect(reason(starWars, 'Star Wars Episode V The Empire Strikes Back 1980 1080p')).toBe('wrong-title')
     })
 
+    it('still takes the film named with its edition before the year', () => {
+      const bladeRunner = {
+        kind: 'movie' as const,
+        subject: { titles: ['Blade Runner'], year: '1982', imdbId: null, tmdbId: 78 },
+      }
+      for (const title of [
+        'Blade.Runner.The.Final.Cut.1982.1080p.BluRay.x264',
+        "Blade Runner Director's Cut 1982 1080p BluRay",
+        'Blade.Runner.Directors.Cut.1982.720p',
+      ]) {
+        expect(judgeRelease(base, bladeRunner, release(title)).reason, title).toBeNull()
+      }
+    })
+
     it('still takes the film behind site tags, by its episode name, in Chinese and by its ids', () => {
       for (const title of [
         'Star Wars (1977) 1080p BRRip x264 -YTS',

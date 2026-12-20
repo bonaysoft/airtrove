@@ -88,7 +88,10 @@ function continuesAsRelease(tokens: string[], name: string, head: string, contex
     if (extra.length === 0 && inOtherScript(token, name)) break
     if (extra.length === 0 && EDITION_WORDS.has(token)) continue
     if (extra.length === 0 && context.kind === 'tv' && COUNTRIES.has(token)) continue
-    if (/^(the|a|an)$/.test(token) && isMarker(tokens[index + 1] ?? '', context.kind)) continue
+    if (extra.length === 0 && token === 's' && tokens[index - 1] === 'director') continue
+    const next = tokens[index + 1] ?? ''
+    if (/^(the|a|an)$/.test(token) && (isMarker(next, context.kind) || (extra.length === 0 && EDITION_WORDS.has(next))))
+      continue
     extra.push(token)
   }
   if (extra.length === 0) return true
