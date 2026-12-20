@@ -1,6 +1,6 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import { NoArchivableFilesError } from '@server/kernel/errors'
-import { type DownloadRecord, songSearchPlan } from '@server/modules/acquisition'
+import { type DownloadRecord, songSearchPlan, wantedRecording } from '@server/modules/acquisition'
 import type { MusicLibraryAlbumRecord } from '@server/modules/library/ports'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
 import { testMediaKinds } from '@server/test-support/media-kinds'
@@ -705,5 +705,36 @@ describe('music requests', () => {
     expect(note).toHaveBeenCalledWith(expect.objectContaining({ nextSearchAt: null }))
     expect(await music.request.followUp(base as never)).toEqual({ kind: 'skipped' })
     expect(await music.request.followUpAt(base as never)).toBeNull()
+  })
+})
+
+describe('a placeholder credit with other names [spec: music/get/songs/placeholder-artist]', () => {
+  it('drops the names MusicBrainz merged into a placeholder artist', () => {
+    const song = wantedRecording('airmeta:song:01a27d59-546a-7c3d-96a7-fd9f43c16cc0', {
+      mediaKey: 'airmeta:song:01a27d59-546a-7c3d-96a7-fd9f43c16cc0',
+      idAliases: [],
+      externalIds: [],
+      title: '龍葵 — 千年等待',
+      artists: [
+        {
+          id: null,
+          name: '[unknown]',
+          joinPhrase: '',
+          names: [{ value: '"Machine Gun Kelly" Studio Orchestra' }, { value: '[unknown]' }],
+        },
+      ],
+      durationMs: null,
+      isrcs: [],
+      albumEditions: [],
+      album: {
+        mediaKey: ALBUM_KEY,
+        albumId: GROUP,
+        title: '仙劍奇俠傳三 電視原聲帶',
+        primaryType: 'Album',
+        releaseYear: null,
+        coverArt: { front: null, back: null } as never,
+      },
+    })
+    expect(songSearchPlan(song)?.inputs[0].query).toBe('龍葵 — 千年等待')
   })
 })

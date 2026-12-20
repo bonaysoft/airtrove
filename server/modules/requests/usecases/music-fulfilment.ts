@@ -1,5 +1,11 @@
 import { MetadataBusyError, MetadataPendingError } from '@server/kernel/errors'
-import { type DownloadRecord, IndexerSearchError, songSearchPlan, wantedRecording } from '@server/modules/acquisition'
+import {
+  type DownloadRecord,
+  IndexerSearchError,
+  performingCredits,
+  songSearchPlan,
+  wantedRecording,
+} from '@server/modules/acquisition'
 import { identifySourceSong } from '@server/modules/library'
 import { askOnce, creditNames, readMusicAlbum, readMusicRecording } from '@server/modules/metadata'
 import { airMetaIdOf, airMetaKey } from '@shared/media-key'
@@ -85,7 +91,7 @@ export async function fulfilAlbumSongBySong(
   const album = await askOnce(() => readMusicAlbum(deps, request.mediaKey))
   if (!album) return later(run)
   const albumKey = airMetaKey('album', album.albumId)
-  const albumArtists = creditNames(album.artists)
+  const albumArtists = creditNames(performingCredits(album.artists))
   const songs: WantedSong[] = album.media.flatMap((medium) =>
     medium.tracks.flatMap((track) =>
       track.songKey
@@ -94,7 +100,7 @@ export async function fulfilAlbumSongBySong(
               songKey: track.songKey,
               albumKey,
               title: track.title,
-              artists: track.artists?.length ? creditNames(track.artists) : albumArtists,
+              artists: track.artists?.length ? creditNames(performingCredits(track.artists)) : albumArtists,
               lengthMs: track.lengthMs,
               disambiguation: null,
             },

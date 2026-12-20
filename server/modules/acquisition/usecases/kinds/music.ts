@@ -6,7 +6,7 @@ import { airMetaIdOf } from '@shared/media-key'
 import { musicBrainzId } from '@shared/music-external-ids'
 import { otherNameQueries, writtenVariants } from '@shared/release-names'
 import type { MusicAlbumDetails, MusicRecordingDetails } from '@shared/types/metadata'
-import { isPlaceholderArtist, performingArtists } from '../../domain/placeholder-artists'
+import { isPlaceholderArtist, performingArtists, performingCredits } from '../../domain/placeholder-artists'
 import type { WantedSong } from '../../ports'
 import { albumWork } from './album-archive'
 import type { AcquisitionKind, SearchPlan } from './kind'
@@ -121,7 +121,7 @@ export function wantedRecording(songKey: string, recording: MusicRecordingDetail
     songKey,
     albumKey: recording.album?.mediaKey ?? null,
     title: recording.title,
-    artists: creditNames(recording.artists),
+    artists: creditNames(performingCredits(recording.artists)),
     lengthMs: recording.durationMs,
     disambiguation: recording.disambiguation ?? null,
   }
@@ -167,6 +167,6 @@ function albumNames(album: MusicAlbumDetails): { titles: string[]; creators: str
       ...(album.names ?? []).map(({ value }) => value),
       ...(album.aliases ?? []).map(({ name }) => name),
     ]),
-    creators: writtenVariants(performingArtists([album.artist, ...creditNames(album.artists)])),
+    creators: writtenVariants(performingArtists([album.artist, ...creditNames(performingCredits(album.artists))])),
   }
 }

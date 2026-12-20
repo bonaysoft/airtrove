@@ -14,6 +14,7 @@ export {
 } from './domain/availability'
 export type { DownloadRecord } from './domain/download'
 export type { StreamFile, StreamLayout } from './domain/download-stream'
+export { performingCredits } from './domain/placeholder-artists'
 export { credentialsSecret, respondWithStream, streamError, viewer } from './http/download-streams'
 export { createdDownload, downloadProblem, downloadRepresentation, publicDownloadError } from './http/downloads'
 export { ingestAttemptProblem } from './http/ingest-attempts'

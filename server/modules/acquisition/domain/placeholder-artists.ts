@@ -33,3 +33,8 @@ export function performingArtists(names: readonly (string | null | undefined)[])
     (name): name is string => typeof name === 'string' && name.trim() !== '' && !isPlaceholderArtist(name),
   )
 }
+
+// [spec: music/get/songs/placeholder-artist]
+export function performingCredits<Credit extends { name: string }>(credits: readonly Credit[]): Credit[] {
+  return credits.filter(({ name }) => !isPlaceholderArtist(name))
+}
