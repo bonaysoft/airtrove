@@ -54,6 +54,10 @@ function sanitizeDetail(value: unknown): string | undefined {
       /\b(authorization|cookie|token|auth[_-]?info|signature|secret|password)\s*[:=]\s*[^,\s"']+/giu,
       '$1=[redacted]',
     )
+    .replace(
+      /(?:__[\w-]+|sign|vcode|kps)=[^;,\s)]+(?:;\s*(?:__[\w-]+|sign|vcode|kps)=[^;,\s)]+)*/giu,
+      '[redacted-cookie]',
+    )
   return detail.length > 500 ? `${detail.slice(0, 500)}…` : detail
 }
 

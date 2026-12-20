@@ -127,6 +127,14 @@ it('[spec: cloud-drives/quark-hls-playback] marks a film Quark offers only as HL
   expect(await client.download(film)).not.toHaveProperty('hls')
 })
 
+it('keeps Quark refusal details from the API response', async () => {
+  const { context } = upstream(credential, { ...rejected, message: 'file size limit' })
+  await expect(quarkWebDrive(context).list('0', null)).rejects.toMatchObject({
+    reason: 'rejected',
+    detail: 'file size limit: 41001: 400',
+  })
+})
+
 describe.each([
   {
     kind: 'quark',
