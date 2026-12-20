@@ -209,7 +209,7 @@ describe('Knaben indexer and TMDB dual-connection configuration', () => {
     }
     calls.length = 0
 
-    const result = await request('/api/torrents?q=query&view=full', { cookie })
+    const result = await request('/api/torrents?q=Film%20Anime&view=full', { cookie })
     expect(result.status).toBe(200)
     const { items } = (await result.json()) as { items: Array<{ id: string; indexer: string }> }
     expect(items).toEqual(
@@ -222,7 +222,7 @@ describe('Knaben indexer and TMDB dual-connection configuration', () => {
     for (const [, endpoint, path, queryParam] of configured) {
       const url = calls.find((call) => call.origin === endpoint)
       expect(url?.pathname).toBe(path)
-      expect(url?.searchParams.get(queryParam)).toBe('query')
+      expect(url?.searchParams.get(queryParam)).toBe('Film Anime')
     }
     expect(items).toHaveLength(3)
     for (const item of items) {

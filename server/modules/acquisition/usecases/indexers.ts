@@ -10,6 +10,7 @@ import type {
   IndexerSummary,
 } from '@shared/types/acquisition'
 import type { ConnectionPatch } from '@shared/types/common'
+import { answersToQuery } from '../domain/query-answers'
 import { type FulfilmentSearchOutcome, type IndexerRecord, IndexerSearchError, type IndexerSearchInput } from '../ports'
 import type { Deps } from './deps'
 import { admit, record, type StartSearch, withSearchGroups } from './indexer-routing'
@@ -156,8 +157,14 @@ async function searchIndexer(
     latencyMs: Date.now() - started,
     resultCount: page.items.length,
   })
-  const items = page.items.map((item) => (item.indexer ? item : { ...item, indexer: row.description ?? row.kind }))
-  return { items, more: page.more }
+  const named = page.items.map((item) => (item.indexer ? item : { ...item, indexer: row.description ?? row.kind }))
+  const { kept, ignored } = answersToQuery(input.query, named)
+  if (ignored.length) {
+    console.warn(
+      JSON.stringify({ event: 'indexer.search.ignored-query', indexerId: row.id, query: input.query, ignored }),
+    )
+  }
+  return { items: kept, more: page.more }
 }
 
 export async function checkIndexerHealth(deps: Deps, id: string): Promise<IndexerHealth | null> {

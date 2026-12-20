@@ -16,6 +16,13 @@ Feature: Searching indexers
     Then only the indexer used for films and series is searched
     And a search for an album or a song asks only the indexer used for music
 
+  @indexing/search/ignored-query-dropped @unit
+  Scenario: An indexer that answered without searching the query finds nothing
+    Given an indexer that answers a book search with its newest releases, beside one that answers with the book
+    When a release search for the book runs, by hand or for a request
+    Then only the releases of the source that named the book are offered or counted as found
+    And a source none of whose releases names a word of the query is passed over and logged
+
   @indexing/search/intent @unit
   Scenario: Send the requested release kind to a capable indexer
     Given a film, episode, season, album, song, ebook or audiobook request

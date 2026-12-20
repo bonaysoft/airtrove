@@ -82,8 +82,8 @@ describe('searchIndexers', () => {
       )
     })
     const inputs = [
-      { query: 'song', intent: { kind: 'song' as const, title: 'song' } },
-      { query: 'song', broadFallback: true },
+      { query: 'Release', intent: { kind: 'song' as const, title: 'Release' } },
+      { query: 'Release', broadFallback: true },
     ]
     const result = await searchIndexersInPriority(
       deps,
@@ -148,7 +148,7 @@ describe('searchIndexers', () => {
       const listed = prowlarrIndexers(url, url.host === 'music-index.local' ? [3000] : [2000, 5000])
       if (listed) return listed
       searched.push(url.host)
-      return Response.json([{ guid: url.host, title: 'Dune 2021 1080p' }])
+      return Response.json([{ guid: url.host, title: `${url.searchParams.get('query')} 1080p` }])
     })
     const deps = createDepsWithIndexers([musicOnly, videoOnly])
 
@@ -170,6 +170,25 @@ describe('searchIndexers', () => {
     expect(searched).toEqual(['video-index.local', 'music-index.local', 'music-index.local'])
   })
 
+  it('drops what a source answered without naming the query [spec: indexing/search/ignored-query-dropped]', async () => {
+    const feed = [
+      { guid: 'n1', title: '[Erai-raws] Dragon Ball Daima - 20 [1080p]', indexer: 'AnimeFeed' },
+      { guid: 'n2', title: 'Weekly Shonen Jump 2026-52', indexer: 'AnimeFeed' },
+      { guid: 'n3', title: 'This Witch Is Not Wicked v01', indexer: 'AnimeFeed' },
+      { guid: 'b1', title: '余华 - 活著 (epub)', indexer: 'Books' },
+      { guid: 'b2', title: 'Some unrelated novel.epub', indexer: 'Books' },
+    ]
+    vi.stubGlobal('fetch', async (input: string | URL) => prowlarrIndexers(new URL(input)) ?? Response.json(feed))
+    const deps = createDepsWithIndexers([indexer])
+    const book = { query: '活着 余华', searchType: 'booksearch' as const, intent: { kind: 'ebook' as const } }
+
+    const manual = await searchIndexers(deps, book)
+    const automatic = await searchIndexersInPriority(deps, [book, { ...book, broadFallback: true }], () => null)
+
+    expect(manual.map((item) => item.id)).toEqual(['b1', 'b2'])
+    expect(automatic.releases.map((item) => item.id)).toEqual(['b1', 'b2', 'b1', 'b2'])
+  })
+
   it('names a release by its indexer when the indexer does not name where it found it', async () => {
     const named: IndexerRecord = { ...indexer, description: 'My index' }
     vi.stubGlobal(
@@ -178,7 +197,7 @@ describe('searchIndexers', () => {
         async (request: URL) =>
           prowlarrIndexers(new URL(request)) ??
           Response.json([
-            { guid: 'unnamed', title: 'Song [FLAC]' },
+            { guid: 'unnamed', title: 'Dune [FLAC]' },
             { guid: 'named', title: 'Dune 2021 1080p', indexer: 'Tracker' },
           ]),
       ),
@@ -369,17 +388,17 @@ describe('automatic source selection', () => {
       if (url.hostname === 'one.test') await started
       if (url.hostname === 'two.test') release()
       if (url.hostname === 'bad.test') return new Response('', { status: 503 })
-      return new Response(feed(url.hostname), { headers: { 'X-Next-Batch': '1' } })
+      return new Response(feed(`Airbag ${url.hostname}`), { headers: { 'X-Next-Batch': '1' } })
     })
     const result = await searchIndexersInPriority(
       deps,
       [input],
-      (items) => items.find((i) => i.title === 'two.test') ?? null,
+      (items) => items.find((i) => i.title === 'Airbag two.test') ?? null,
       (item) => item,
     )
     expect(result.indexerId).toBe('two')
     expect(seen.sort()).toEqual(['bad.test', 'one.test', 'two.test'])
-    expect(result.releases.map((i) => i.title)).toEqual(['one.test', 'two.test'])
+    expect(result.releases.map((i) => i.title)).toEqual(['Airbag one.test', 'Airbag two.test'])
   })
   it('returns an unused recovery lease when the direct catalogue satisfies a song', async () => {
     const expired = Date.now() - 1
@@ -436,7 +455,7 @@ describe('automatic source selection', () => {
     await expect(searchIndexers(files, { query: 'Film', intent: { kind: 'video' } })).rejects.toThrow(
       'No enabled indexers',
     )
-    expect(await searchIndexers(files, { query: 'Music', intent: { kind: 'music' } })).toHaveLength(1)
+    expect(await searchIndexers(files, { query: 'Airbag', intent: { kind: 'music' } })).toHaveLength(1)
   })
   it('checks suitable specialists before public services and continues on an empty result [spec: indexing/search/automatic-order]', async () => {
     const deps = createDepsWithIndexers([row('public', 'knaben'), row('yts', 'yts'), row('anime', 'subsplease')])
