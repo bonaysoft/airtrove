@@ -14,6 +14,7 @@ import {
   requestDrive,
   sha1,
   sizeBytes,
+  upstreamDetail,
 } from './drive-request'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { listShareFiles, readShareDigests, transferShare } from './share'
@@ -103,7 +104,8 @@ export function quarkApi(context: DriveContext, kind: QuarkOrUC) {
     const result = checked(status, payload)
     if ([401, 403].includes(result.status) || [31001, 31004].includes(result.code))
       throw new DriveError('authorization')
-    if (result.status !== 200 || result.code !== 0 || result.need_captcha) throw new DriveError(reason)
+    if (result.status !== 200 || result.code !== 0 || result.need_captcha)
+      throw new DriveError(reason, upstreamDetail(result))
     const cookies = response.headers.get('set-cookie')
     if (!cookies) return payload
     for (const [, key, value] of cookies.matchAll(/(?:^|,\s*)(__puus|__pus)=([^;,\s]+)/g)) {
@@ -431,6 +433,7 @@ function upload(kind: QuarkOrUC): UploadFactory {
             dir_name: '',
             size: totalBytes,
             format_type: mime,
+            parallel_upload: true,
             l_created_at: time,
             l_updated_at: time,
             ccp_hash_update: true,
@@ -467,7 +470,7 @@ function upload(kind: QuarkOrUC): UploadFactory {
         const { url, headers } = await sign(state, 'POST', `uploadId=${state.upload_id}`, body)
         const response = await requestDrive(context.fetch, url, { method: 'POST', headers, body })
         const result = await driveText(response)
-        if (response.status !== 200 || /<Error\b/.test(result)) throw new DriveError('rejected')
+        if (response.status !== 200 || /<Error\b/.test(result)) throw new DriveError('rejected', upstreamDetail(result))
         const reply = await call('file/upload/finish', { body: { task_id: state.task_id, obj_key: state.obj_key } })
         const { data } = checked(
           z.object({ data: z.object({ finish: z.boolean().optional(), fid: nonempty.optional() }).nullish() }),

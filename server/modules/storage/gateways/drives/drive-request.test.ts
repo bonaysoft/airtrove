@@ -1,8 +1,20 @@
 import { upstream } from '@server/test-support/drive-request-upstream'
 import { describe, expect, it, vi } from 'vitest'
-import { driveJson, requestDrive } from './drive-request'
+import { driveJson, requestDrive, upstreamDetail } from './drive-request'
 
 describe('drive responses', () => {
+  it('keeps safe provider error details while redacting credentials and URL queries [spec: cloud-drives/providers]', () => {
+    expect(upstreamDetail({ code: 41001, message: 'upload rejected', token: 'private-token' })).toBe(
+      'upload rejected: 41001',
+    )
+    expect(upstreamDetail('<Error><Code>EntityTooLarge</Code><Message>too big</Message></Error>')).toBe(
+      'EntityTooLarge',
+    )
+    expect(upstreamDetail({ message: 'authorization=private-token https://provider.test/path?secret=one' })).toBe(
+      'authorization=[redacted] https://provider.test/path',
+    )
+  })
+
   it('[spec: cloud-drives/providers] rejects malformed JSON without exposing the response or losing large numeric ids', async () => {
     await expect(driveJson(new Response('{"id":1934779007199254751,"size":17}'))).resolves.toEqual({
       id: '1934779007199254751',
@@ -40,5 +52,18 @@ describe('drive responses', () => {
     await expect(requestDrive(context.fetch, url, { method: 'HEAD' })).rejects.toMatchObject({ reason: 'rejected' })
     await expect(requestDrive(context.fetch, url, probe)).rejects.toMatchObject({ reason: 'authorization' })
     expect(calls.every((call) => call.redirect === 'manual')).toBe(true)
+  })
+
+  it('includes a safe response detail when a provider refuses a request', async () => {
+    const { context } = upstream(
+      'token',
+      new Response(JSON.stringify({ code: 41001, message: 'upload rejected' }), { status: 400 }),
+    )
+    await expect(
+      requestDrive(context.fetch, new URL('https://drive.test/upload'), { method: 'POST' }),
+    ).rejects.toMatchObject({
+      reason: 'rejected',
+      detail: 'upload rejected: 41001',
+    })
   })
 })

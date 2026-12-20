@@ -275,7 +275,7 @@ app.onError(async (error, c) => {
   if (error instanceof ResourceConflictError) return problem(c, 409, 'resource-conflict', error.message)
   if (error instanceof ResourceUnavailableError) return problem(c, 503, 'resource-unavailable', error.message)
   if (error instanceof ResourceUpstreamError)
-    return problem(c, 502, 'upstream-unavailable', 'The upstream service is unavailable')
+    return problem(c, 502, 'upstream-unavailable', 'The upstream service is unavailable', error.message)
   const status = error instanceof StaleWriteError ? 412 : 500
   logRequestFailure(error, c, status)
   if (error instanceof StaleWriteError) {

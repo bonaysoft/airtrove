@@ -17,6 +17,7 @@ Feature: Cloud drives
     Then the service receives only those files and the library can list, organize and open the saved copies
     And a refused sign-in or inaccessible share never appears to be an empty directory or a successful save
     And a share that lapses after a number of days stays readable until it lapses, however the service counts its remaining time
+    And a provider failure names its safe detail instead of only saying that the upstream is unavailable
 
   @cloud-drives/uploads @unit
   Scenario: Every connected drive accepts uploads from a download node

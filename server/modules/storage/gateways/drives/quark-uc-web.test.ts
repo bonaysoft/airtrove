@@ -472,6 +472,7 @@ describe.each([
       file_name: 'Film.mkv',
       size: input.totalBytes,
       format_type: 'application/octet-stream',
+      parallel_upload: true,
       dir_name: '',
       ccp_hash_update: true,
     })

@@ -17,6 +17,46 @@ export function checked<T>(schema: z.ZodType<T>, input: unknown, reason: DriveEr
   return result.data
 }
 
+const DETAIL_KEYS = ['message', 'msg', 'detail', 'error', 'code', 'status'] as const
+
+export function upstreamDetail(input: unknown): string | undefined {
+  let value: unknown = input
+  if (typeof input === 'string') {
+    const text = input.trim()
+    if (!text) return undefined
+    try {
+      value = JSON.parse(text)
+    } catch {
+      const xml = /<(?:Code|Message)>([^<]+)<\/(?:Code|Message)>/giu.exec(text)
+      return xml ? sanitizeDetail(xml[1]) : undefined
+    }
+  }
+  if (!value || typeof value !== 'object') return sanitizeDetail(value)
+  const record = value as Record<string, unknown>
+  const details = DETAIL_KEYS.flatMap((key) => {
+    const item = record[key]
+    return typeof item === 'string' || typeof item === 'number' ? [String(item)] : []
+  })
+  return details.length ? sanitizeDetail(details.join(': ')) : undefined
+}
+
+function sanitizeDetail(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined
+  const detail = String(value)
+    .replace(/https?:\/\/[^\s"'<>]+/giu, (url) => {
+      const parsed = URL.parse(url)
+      if (!parsed) return '[redacted-url]'
+      parsed.search = ''
+      parsed.hash = ''
+      return parsed.href
+    })
+    .replace(
+      /\b(authorization|cookie|token|auth[_-]?info|signature|secret|password)\s*[:=]\s*[^,\s"']+/giu,
+      '$1=[redacted]',
+    )
+  return detail.length > 500 ? `${detail.slice(0, 500)}…` : detail
+}
+
 export function parseJson(text: string, reason: DriveError['reason']) {
   try {
     return JSON.parse(text, (_key: string, value: unknown, context?: { source?: string }) => {
@@ -54,10 +94,11 @@ export async function requestDrive(
   }
   if (init.method === 'HEAD' && init.redirect === 'manual' && response.status === 302) return response
   if (!response.ok) {
+    const detail = response.status >= 400 ? upstreamDetail(await response.text().catch(() => '')) : undefined
     await response.body?.cancel().catch(() => {})
     if (response.status === 401 || response.status === 403) throw new DriveError('authorization')
     if (response.status === 409) throw new DriveError('conflict')
-    throw new DriveError(response.status >= 500 ? 'unavailable' : refused)
+    throw new DriveError(response.status >= 500 ? 'unavailable' : refused, detail)
   }
   return response
 }

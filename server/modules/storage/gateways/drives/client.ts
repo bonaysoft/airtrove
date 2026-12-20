@@ -75,9 +75,10 @@ const failures = {
 export class DriveError extends ResourceUpstreamError {
   constructor(
     readonly reason: keyof typeof failures,
+    readonly detail?: string,
     options?: ErrorOptions,
   ) {
-    super(failures[reason], options)
+    super(detail ? `${failures[reason]} (${detail})` : failures[reason], options)
     this.name = 'DriveError'
   }
 }
