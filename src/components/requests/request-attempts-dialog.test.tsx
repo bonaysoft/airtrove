@@ -58,7 +58,7 @@ function renderDialog() {
   )
 }
 
-describe('an attempt row [spec: requests/transfer-failure-named]', () => {
+describe('an attempt row', () => {
   it('shows the failure’s reason with the drive’s own answer', async () => {
     serveAttempts('123pan answered code 5999: X')
     renderDialog()
