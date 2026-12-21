@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -120,6 +121,7 @@ type activeTask struct {
 	canceled bool
 	aborted  bool
 	paused   bool
+	kept     bool
 	reason   string
 	stream   *streamer
 	want     *streamWant
@@ -494,6 +496,11 @@ func (r *Runner) DropPaused() {
 	}
 }
 
+func holdsData(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	return err == nil && len(entries) > 0
+}
+
 func (r *Runner) taskDir(downloadID string) string {
 	return filepath.Join(r.cfg.DownloadDir, downloadID)
 }
@@ -514,7 +521,11 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 	engineID := r.engineID(assign.DownloadID)
 	archived := false
 	defer func() {
-		if paused {
+		r.mu.Lock()
+		// [spec: downloads/tasks/restart-keeps-data]
+		kept := state.kept && !archived
+		r.mu.Unlock()
+		if paused || kept {
 			r.engine.Pause(assign.Resource.SourceType, engineID, taskDir)
 			return
 		}
@@ -523,6 +534,10 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 	streamCtx, stopStream := context.WithCancel(ctx)
 	defer stopStream()
 
+	// [spec: downloads/tasks/restart-keeps-data]
+	if !resume && holdsData(taskDir) {
+		resume = true
+	}
 	r.logger.Info("starting task",
 		"downloadId", assign.DownloadID,
 		"sourceType", assign.Resource.SourceType,
@@ -687,6 +702,9 @@ func (r *Runner) handleTaskError(downloadID string, state *activeTask, err error
 		return false
 	}
 	if errors.Is(err, context.Canceled) {
+		r.mu.Lock()
+		state.kept = !detached
+		r.mu.Unlock()
 		return false
 	}
 

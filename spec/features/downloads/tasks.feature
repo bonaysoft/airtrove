@@ -216,3 +216,9 @@ Feature: Download tasks
     Given the instance's pause limit is 30 minutes
     When a download has been paused for longer than that
     Then it is cancelled
+
+  @downloads/tasks/restart-keeps-data @unit
+  Scenario: A node stopped in the middle of a download keeps what it downloaded
+    Given a download a node has partly downloaded
+    When the node stops and starts again
+    Then it keeps the downloaded data and checks it, instead of downloading the whole again
