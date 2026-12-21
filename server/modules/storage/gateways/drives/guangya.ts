@@ -232,18 +232,21 @@ export const guangyaDrive: DriveFactory = (context) => {
 }
 
 // [spec: cloud-drives/uploads]
-const aliyunEndpoint = z
+const ossEndpoint = z
   .string()
   .toLowerCase()
-  .refine((value) => value.endsWith('.aliyuncs.com') || value.endsWith('.aliyuncs.com/'))
+  .refine((value) => {
+    const host = value.replace(/^https?:\/\//u, '').replace(/\/$/u, '')
+    return host.endsWith('.aliyuncs.com') || host === 'guangyapan.com' || host.endsWith('.guangyapan.com')
+  })
 const ossToken = z.object({
   provider: z.literal(1),
-  endPoint: aliyunEndpoint,
+  endPoint: ossEndpoint,
   bucketName: nonempty,
   objectPath: nonempty,
   creds: z.object({ accessKeyID: nonempty, secretAccessKey: nonempty, sessionToken: nonempty }),
 })
-const upload = task.extend({ oss: z.looseObject({ endpoint: aliyunEndpoint }), count: z.int().positive() })
+const upload = task.extend({ oss: z.looseObject({ endpoint: ossEndpoint }), count: z.int().positive() })
 const digest = z
   .string()
   .regex(/^[\da-f]{40}$/u)

@@ -113,3 +113,36 @@ it('refuses redirects, errors inside a successful response, unexpected hosts and
   request.mockResolvedValueOnce(new Response(null, { status: 307 }))
   await expect(abortOss(request, state)).rejects.toMatchObject({ reason: 'rejected' })
 })
+it('[spec: cloud-drives/uploads] signs a Guangya storage endpoint with the bucket in the signed resource', async () => {
+  const request = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(xml))
+  const guangya = { ...input, bucket: 'vip-lixian-04', endpoint: 'guangyapan.com' }
+  const started = await startOss(request, guangya)
+  expect(started).toEqual({ ...guangya, uploadId: 'upload' })
+  expect(request.mock.calls[0][0]).toBe('https://vip-lixian-04.guangyapan.com/v/%E6%96%87%20%E5%AD%97?uploads')
+  const [grant] = await ossGrants(started, [1])
+  expect(grant.url).toBe('https://vip-lixian-04.guangyapan.com/v/%E6%96%87%20%E5%AD%97?partNumber=1&uploadId=upload')
+  const headers = new Headers(grant.headers)
+  const value = [
+    'PUT',
+    '',
+    'application/octet-stream',
+    headers.get('Date'),
+    'x-oss-security-token:token',
+    '/vip-lixian-04/v/文 字?partNumber=1&uploadId=upload',
+  ].join('\n')
+  expect(headers.get('Authorization')).toBe(
+    `OSS id:${createHmac('sha1', input.accessKeySecret).update(value).digest('base64')}`,
+  )
+})
+it('refuses a foreign host that only resembles the Guangya storage domain', async () => {
+  const request = vi.fn(async () => new Response(xml))
+  for (const endpoint of [
+    'guangyapan.com.bad.test',
+    'evilguangyapan.com',
+    'guangyapan.com.cn',
+    'guangyapan.com/path',
+  ]) {
+    await expect(startOss(request, { ...input, endpoint })).rejects.toMatchObject({ reason: 'invalid' })
+  }
+  expect(request).not.toHaveBeenCalled()
+})

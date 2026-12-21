@@ -36,7 +36,7 @@ function target(auth: OssAccess, query: string) {
     .replace(/\/$/u, '')
     .toLowerCase()
   if (host.startsWith(`${auth.bucket}.`)) host = host.slice(auth.bucket.length + 1)
-  if (!/^(?:oss[-.][a-z0-9.-]+\.aliyuncs\.com|mypikpak\.(?:com|net))$/u.test(host)) {
+  if (!/^(?:oss[-.][a-z0-9.-]+\.aliyuncs\.com|(?:[a-z0-9-]+\.)*guangyapan\.com|mypikpak\.(?:com|net))$/u.test(host)) {
     throw new DriveError('invalid')
   }
   const segments = auth.key.replace(/^\//u, '').split('/')

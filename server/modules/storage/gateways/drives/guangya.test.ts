@@ -384,6 +384,32 @@ describe('Guangya', () => {
     expect((await writer.grants?.(start.state, [8889]))?.[0].partNumber).toBe(8889)
   })
 
+  it.each([
+    'guangyapan.com',
+    'https://guangyapan.com/',
+    'https://vip-lixian-04.guangyapan.com',
+  ])('[spec: cloud-drives/uploads] accepts Guangya storage on guangyapan.com for %s', async (endPoint) => {
+    const task = { ...uploadTask, endPoint, bucketName: 'vip-lixian-04' }
+    const { context, calls } = upstream(token, ok(task), miss, ossStart)
+    const writer = guangyaUpload(context)
+    const start = await writer.start(large)
+    const grants = await writer.grants?.(start.state, [1])
+    expect(calls[2].url.href).toBe('https://vip-lixian-04.guangyapan.com/uploads/movie%20name.mkv?uploads')
+    expect(grants?.[0].url).toBe(
+      'https://vip-lixian-04.guangyapan.com/uploads/movie%20name.mkv?partNumber=1&uploadId=oss-up',
+    )
+  })
+
+  it.each([
+    'guangyapan.com.bad.test',
+    'evilguangyapan.com',
+    'guangyapan.com.cn',
+  ])('[spec: cloud-drives/uploads] refuses a foreign upload endpoint %s', async (endPoint) => {
+    const { context, calls } = upstream(token, ok({ ...uploadTask, endPoint }), miss)
+    await expect(guangyaUpload(context).start(large)).rejects.toMatchObject({ reason: 'invalid' })
+    expect(calls).toHaveLength(2)
+  })
+
   it('[spec: cloud-drives/uploads] a miss signs OSS PUTs only for requested parts, completes and verifies the file', async () => {
     const { context, calls } = upstream(token, ok(uploadTask), miss, ossStart, ossComplete, saved)
     const upload = guangyaUpload(context)
