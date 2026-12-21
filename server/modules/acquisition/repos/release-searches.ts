@@ -1,6 +1,7 @@
 import type { createDb } from '@server/db/client'
 import { releaseSearches } from '@server/db/schema'
 import type { SecretSealer } from '@server/modules/platform'
+import { stripShareLinkPasscode } from '@server/modules/storage'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { and, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm'
 import type { ReleaseSearchesRepo, ReleaseSearchRecord } from '../ports'
@@ -128,8 +129,12 @@ export function createSealedReleaseSearchesRepo(db: Db, sealer: SecretSealer): R
 
 async function sealItem(sealer: SecretSealer, item: IndexerSearchItem): Promise<IndexerSearchItem> {
   const { passcode, ...rest } = item
-  if (!passcode) return rest
-  const stored: StoredSearchItem = { ...rest, passcodeEncrypted: await sealer.seal(passcode) }
+  const stripped =
+    rest.protocol === 'cloudshare' && rest.downloadUrl ? stripShareLinkPasscode(rest.downloadUrl) : undefined
+  const cleaned = stripped && stripped.url !== rest.downloadUrl ? { ...rest, downloadUrl: stripped.url } : rest
+  const secret = passcode?.trim() || stripped?.passcode
+  if (!secret) return cleaned
+  const stored: StoredSearchItem = { ...cleaned, passcodeEncrypted: await sealer.seal(secret) }
   return stored as IndexerSearchItem
 }
 

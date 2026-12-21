@@ -1,5 +1,5 @@
 export { readAudioEvidence } from './gateways/audio-evidence'
-export { shareLinkProvider } from './gateways/drives/link'
+export { shareLinkProvider, stripShareLinkPasscode } from './gateways/drives/link'
 export { createGoogleDriveOAuth } from './gateways/google-drive-oauth'
 export { archivedFileError, respondWithArchivedFile } from './http/archived-files'
 export { credentialsSecret, storageRoutes } from './http/storages'

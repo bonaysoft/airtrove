@@ -612,6 +612,25 @@ describe("ingestShare copying another drive's share by digest [spec: requests/cr
     expect(listShareFiles).not.toHaveBeenCalled()
     expect(instantTransferFromDigest).not.toHaveBeenCalled()
   })
+
+  it('strips an extraction code embedded in the share URL before recording and opening a digest copy', async () => {
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => [FILE])
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published: [] })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+    const release = { ...RELEASE, downloadUrl: 'https://cloud.189.cn/t/abc（访问码：z9y8）' }
+    delete release.passcode
+
+    await instantTransferShare(deps, 'secret', { ...input, release })
+    expect(listShareFiles).toHaveBeenCalledWith(SOURCE_CONFIG, {
+      url: 'https://cloud.189.cn/t/abc',
+      passcode: 'z9y8',
+    })
+    expect(memory.records()[0]).toMatchObject({
+      shareUrl: 'https://cloud.189.cn/t/abc',
+      passcode: 'z9y8',
+    })
+  })
 })
 
 describe('an ingest attempt read back [spec: requests/manual-ingest-attempts]', () => {

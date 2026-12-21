@@ -1,7 +1,12 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors'
-import { requireStorageGateway, resolveStorageConfig, type ShareFile } from '@server/modules/storage'
+import {
+  requireStorageGateway,
+  resolveStorageConfig,
+  type ShareFile,
+  stripShareLinkPasscode,
+} from '@server/modules/storage'
 import { isShareRelease } from '@shared/fulfilment-rules'
 import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
 import type { ShareTransferRecord } from '../ports'
@@ -64,9 +69,9 @@ export async function transferShareRelease(
     throw new ShareTransferUnavailableError(`A ${config.kind} storage cannot transfer shares.`)
   }
   const release = input.release
-  const shareUrl = release.downloadUrl
-  if (!isShareRelease(release) || !shareUrl) throw new ShareTransferError('The release is not a share.')
-  const passcode = release.passcode ?? null
+  if (!isShareRelease(release) || !release.downloadUrl) throw new ShareTransferError('The release is not a share.')
+  const { url: shareUrl, passcode: embedded } = stripShareLinkPasscode(release.downloadUrl)
+  const passcode = release.passcode?.trim() || embedded || null
 
   const episodes = input.episodes
   let record = await repo.findForRelease(input.requestId, release.id, input.targetStorageId)

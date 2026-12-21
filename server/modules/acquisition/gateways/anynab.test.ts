@@ -541,6 +541,41 @@ describe('Anynab share drives', () => {
     const { base } = fakeAddon({ manifest: manifestOf({ shares: { providers: 'quark' } }) })
     await expect(readIndexerAddon(depsWith([]), base)).resolves.toMatchObject({ name: 'Example Addon' })
   })
+
+  it('strips an extraction code embedded in a share URL into passcode, preferring an explicit passcode', async () => {
+    const share = (id: string, provider: string, url: string, passcode?: string) => ({
+      id,
+      protocol: 'cloudshare',
+      title: `Dune 2021 ${id}`,
+      kind: 'movie',
+      share: { provider, url, ...(passcode === undefined ? {} : { passcode }) },
+    })
+    const { base } = fakeAddon({
+      pages: [
+        {
+          items: [
+            share('b1', 'baidu', 'https://pan.baidu.com/s/1abc?pwd=abcd'),
+            share('t1', 'tianyi', 'https://cloud.189.cn/t/abc（访问码：x7k2）'),
+            share('e1', '115', 'https://115.com/s/abc#1234', '9999'),
+            share('w1', 'quark', 'https://pan.quark.cn/s/abc?pwd=abcd', '   '),
+            share('p1', 'quark', 'https://pan.quark.cn/s/abc?pwd=abcd', 'pin-custom'),
+          ],
+        },
+      ],
+    })
+    const items = await searchIndexers(depsWith([addonRow(base)]), {
+      query: 'Dune',
+      intent: { kind: 'video' },
+      protocol: 'cloudshare',
+    })
+    expect(items.map((item) => [item.downloadUrl, item.passcode])).toEqual([
+      ['https://pan.baidu.com/s/1abc', 'abcd'],
+      ['https://cloud.189.cn/t/abc', 'x7k2'],
+      ['https://115.com/s/abc', '9999'],
+      ['https://pan.quark.cn/s/abc', 'abcd'],
+      ['https://pan.quark.cn/s/abc', 'pin-custom'],
+    ])
+  })
 })
 
 describe('Anynab releases [spec: indexing/anynab/releases-reach-downloads]', () => {

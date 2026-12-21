@@ -1,3 +1,4 @@
+import { stripShareLinkPasscode } from '@server/modules/storage'
 import { uniqueStrings } from '@shared/indexer-search'
 import {
   ADDON_CONFIG_FIELD_TYPES,
@@ -310,12 +311,14 @@ function toSearchItem(
       const share = release.share
       if (!share) return null
       const providerName = manifest.shares?.providers.find((provider) => provider.id === share.provider)?.name
+      const { url: downloadUrl, passcode: embedded } = stripShareLinkPasscode(share.url)
+      const passcode = share.passcode?.trim() || embedded
       return {
         ...item,
-        downloadUrl: share.url,
+        downloadUrl,
         provider: share.provider,
         ...(providerName ? { providerName } : {}),
-        ...(share.passcode ? { passcode: share.passcode } : {}),
+        ...(passcode ? { passcode } : {}),
         files: share.files ?? null,
       }
     }

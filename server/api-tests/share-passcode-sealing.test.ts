@@ -3,6 +3,7 @@ import { createDeps, storageCredentialsSecret } from '@server/composition'
 import { sealStoredSharePasscodes, transferShareRelease } from '@server/modules/acquisition'
 import { encryptConnectorPayload } from '@server/modules/platform'
 import type { ShareFile, StorageGateway } from '@server/modules/storage'
+import { parseShareLink } from '@server/modules/storage/gateways/drives/link'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { beforeEach, describe, expect, it } from 'vitest'
 
@@ -175,6 +176,28 @@ function legacyRow(input: {
   )
 }
 
+function urlLegacyRow(input: {
+  id: string
+  shareUrl: string
+  passcode: string | null
+  deletedAt?: number | null
+}): D1PreparedStatement {
+  return env.DB.prepare(
+    `INSERT INTO share_transfers
+       (id, request_id, indexer_id, storage_id, media_key, category, release_id, release_title, share_url,
+        passcode_encrypted, status, error, progress_json, filed_at, created_at, updated_at, deleted_at)
+     VALUES (?, NULL, NULL, ?, 'tmdb:movie:9001', NULL, ?, 'Film 9001', ?, ?, 'completed', NULL, '{}',
+       NULL, ?, ?, ?)`,
+  ).bind(input.id, STORAGE_ID, `release-${input.id}`, input.shareUrl, input.passcode, NOW, NOW, input.deletedAt ?? null)
+}
+
+async function allTransferRows(): Promise<Record<string, { shareUrl: string; value: string | null }>> {
+  const { results } = await env.DB.prepare(
+    'SELECT id, share_url AS shareUrl, passcode_encrypted AS value FROM share_transfers ORDER BY id',
+  ).all<{ id: string; shareUrl: string; value: string | null }>()
+  return Object.fromEntries(results.map((row) => [row.id, { shareUrl: row.shareUrl, value: row.value }]))
+}
+
 beforeEach(async () => {
   await insertStorage()
   await env.DB.prepare(
@@ -289,6 +312,149 @@ describe('a share’s extraction code at rest', () => {
     expect(await sealStoredSharePasscodes(createDeps(env))).toBe(0)
     expect(await storedPasscode('legacy-garbage')).toBe('v1.garbage')
   })
+
+  it('strips and seals an extraction code embedded in a transfer’s share URL while still opening the share with it [spec: requests/share-passcode-sealed]', async () => {
+    const baiduGateway = mockGateway()
+    const baiduRelease = shareRelease({
+      id: 'share-baidu',
+      downloadUrl: 'https://pan.baidu.com/s/1abc?pwd=abcd',
+    })
+    delete baiduRelease.passcode
+    const baiduId = await transfer(baiduRelease, baiduGateway.gateway)
+
+    const tianyiGateway = mockGateway()
+    const tianyiRelease = shareRelease({
+      id: 'share-tianyi',
+      downloadUrl: 'https://cloud.189.cn/t/abc（访问码：wxyz）',
+    })
+    delete tianyiRelease.passcode
+    const tianyiId = await transfer(tianyiRelease, tianyiGateway.gateway)
+
+    const deps = createDeps(env)
+    expect(
+      await deps.shareTransfersRepo?.create({
+        id: 'transfer-quark',
+        requestId: null,
+        indexerId: null,
+        storageId: STORAGE_ID,
+        mediaKey: 'tmdb:movie:9001',
+        category: null,
+        releaseId: 'release-quark',
+        releaseTitle: 'Film 9001',
+        shareUrl: 'https://pan.quark.cn/s/q1?pwd=1111',
+        passcode: '2222',
+        status: 'transferring',
+        error: null,
+        progress: {},
+        filedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      }),
+    ).toBe(true)
+
+    const rows = await allTransferRows()
+    expect(rows[baiduId]?.shareUrl).toBe('https://pan.baidu.com/s/1abc')
+    expect(rows[tianyiId]?.shareUrl).toBe('https://cloud.189.cn/t/abc')
+    expect(rows['transfer-quark']?.shareUrl).toBe('https://pan.quark.cn/s/q1')
+    for (const id of [baiduId, tianyiId, 'transfer-quark']) {
+      expect(rows[id]?.value, id).toMatch(/^v1\./u)
+    }
+    const raw = JSON.stringify(rows)
+    for (const secret of ['abcd', 'wxyz', '1111', '2222']) expect(raw).not.toContain(secret)
+
+    expect(baiduGateway.calls).toEqual([
+      { url: 'https://pan.baidu.com/s/1abc', passcode: 'abcd' },
+      { url: 'https://pan.baidu.com/s/1abc', passcode: 'abcd' },
+    ])
+    for (const call of baiduGateway.calls) {
+      expect(parseShareLink(call.url, call.passcode)).toEqual({ kind: 'baidu', code: '1abc', passcode: 'abcd' })
+    }
+    expect(tianyiGateway.calls).toEqual([
+      { url: 'https://cloud.189.cn/t/abc', passcode: 'wxyz' },
+      { url: 'https://cloud.189.cn/t/abc', passcode: 'wxyz' },
+    ])
+    for (const call of tianyiGateway.calls) {
+      expect(parseShareLink(call.url, call.passcode)).toEqual({ kind: 'tianyi', code: 'abc', passcode: 'wxyz' })
+    }
+
+    expect(await deps.shareTransfersRepo?.findById(baiduId)).toMatchObject({
+      shareUrl: 'https://pan.baidu.com/s/1abc',
+      passcode: 'abcd',
+    })
+    expect(await deps.shareTransfersRepo?.findById(tianyiId)).toMatchObject({
+      shareUrl: 'https://cloud.189.cn/t/abc',
+      passcode: 'wxyz',
+    })
+    expect(await deps.shareTransfersRepo?.findById('transfer-quark')).toMatchObject({
+      shareUrl: 'https://pan.quark.cn/s/q1',
+      passcode: '2222',
+    })
+  })
+
+  it('strips and seals extraction codes embedded in legacy share_transfers URLs, tombstones included, once [spec: requests/share-passcode-sealed]', async () => {
+    const kept = await createDeps(env).secretSealer.seal('4444')
+    await env.DB.batch([
+      urlLegacyRow({ id: 'url-only', shareUrl: 'https://pan.baidu.com/s/1abc?pwd=abcd', passcode: null }),
+      urlLegacyRow({ id: 'url-empty', shareUrl: 'https://115.com/s/xyz#efgh', passcode: '' }),
+      urlLegacyRow({ id: 'url-and-plain', shareUrl: 'https://pan.quark.cn/s/q1?pwd=1111', passcode: '2222' }),
+      urlLegacyRow({
+        id: 'url-and-sealed',
+        shareUrl: 'https://cloud.189.cn/t/t1（访问码：3333）',
+        passcode: kept,
+      }),
+      urlLegacyRow({
+        id: 'url-and-garbage',
+        shareUrl: 'https://yun.139.com/shareweb/#/w/i/m1?pwd=5555',
+        passcode: 'v1.garbage',
+      }),
+      urlLegacyRow({
+        id: 'url-gone',
+        shareUrl: 'https://mypikpak.com/s/p1?提取码：6666',
+        passcode: null,
+        deletedAt: NOW,
+      }),
+    ])
+
+    const before = createDeps(env)
+    expect(await before.shareTransfersRepo?.findById('url-only')).toMatchObject({
+      shareUrl: 'https://pan.baidu.com/s/1abc',
+      passcode: 'abcd',
+    })
+    expect(await before.shareTransfersRepo?.findById('url-and-garbage')).toMatchObject({
+      shareUrl: 'https://yun.139.com/shareweb/#/w/i/m1',
+      passcode: null,
+    })
+
+    expect(await sealStoredSharePasscodes(createDeps(env))).toBe(6)
+
+    const rows = await allTransferRows()
+    expect(rows['url-only']?.shareUrl).toBe('https://pan.baidu.com/s/1abc')
+    expect(rows['url-empty']?.shareUrl).toBe('https://115.com/s/xyz')
+    expect(rows['url-and-plain']?.shareUrl).toBe('https://pan.quark.cn/s/q1')
+    expect(rows['url-and-sealed']?.shareUrl).toBe('https://cloud.189.cn/t/t1')
+    expect(rows['url-and-garbage']?.shareUrl).toBe('https://yun.139.com/shareweb/#/w/i/m1')
+    expect(rows['url-gone']?.shareUrl).toBe('https://mypikpak.com/s/p1')
+    const raw = JSON.stringify(rows)
+    for (const secret of ['abcd', 'efgh', '1111', '2222', '3333', '5555', '6666']) {
+      expect(raw).not.toContain(secret)
+    }
+    expect(rows['url-and-sealed']?.value).toBe(kept)
+    expect(rows['url-and-garbage']?.value).toBe('v1.garbage')
+    for (const id of ['url-only', 'url-empty', 'url-and-plain', 'url-gone']) {
+      expect(rows[id]?.value, id).toMatch(/^v1\./u)
+    }
+
+    const after = createDeps(env)
+    expect((await after.shareTransfersRepo?.findById('url-only'))?.passcode).toBe('abcd')
+    expect((await after.shareTransfersRepo?.findById('url-empty'))?.passcode).toBe('efgh')
+    expect((await after.shareTransfersRepo?.findById('url-and-plain'))?.passcode).toBe('2222')
+    expect((await after.shareTransfersRepo?.findById('url-and-sealed'))?.passcode).toBe('4444')
+    expect((await after.shareTransfersRepo?.findById('url-and-garbage'))?.passcode).toBeNull()
+    expect(await after.shareTransfersRepo?.findById('url-gone')).toBeNull()
+
+    expect(await sealStoredSharePasscodes(createDeps(env))).toBe(0)
+    expect(await allTransferRows()).toEqual(rows)
+  })
 })
 
 describe('a listed search’s extraction codes', () => {
@@ -343,6 +509,79 @@ describe('a listed search’s extraction codes', () => {
     const found = await deps.releaseSearchesRepo.findRelease(USER_ID, 'share:broken', NOW)
     expect(found?.item).toBeDefined()
     expect(found && 'passcode' in found.item).toBe(false)
+  })
+
+  it('strips and seals extraction codes embedded in share URLs in a search snapshot [spec: requests/share-passcode-sealed]', async () => {
+    const deps = createDeps(env)
+    const id = crypto.randomUUID()
+    const baidu = shareRelease({
+      id: 'share-baidu',
+      downloadUrl: 'https://pan.baidu.com/s/1abc?pwd=abcd',
+    })
+    delete baidu.passcode
+    const cloud115 = shareRelease({
+      id: 'share-115',
+      downloadUrl: 'https://115.com/s/xyz#5678',
+      passcode: '9999',
+    })
+    const caiyun = shareRelease({
+      id: 'share-caiyun',
+      downloadUrl: 'https://caiyun.139.com/m/i?abc&pwd=7777',
+    })
+    delete caiyun.passcode
+    const http = shareRelease({
+      id: 'http-1',
+      protocol: 'http',
+      downloadUrl: 'https://pan.quark.cn/s/not-a-share?pwd=keep',
+    })
+    delete http.passcode
+    const releases = [
+      { id: 'share:baidu', item: baidu },
+      { id: 'share:115', item: cloud115 },
+      { id: 'share:caiyun', item: caiyun },
+      { id: 'http:1', item: http },
+    ]
+    await deps.releaseSearchesRepo.save({
+      id,
+      userId: USER_ID,
+      querySignature: '{"q":"Film 9001"}',
+      releases,
+      expiresAt: new Date(NOW + 3_600_000).toISOString(),
+      createdAt: new Date(NOW).toISOString(),
+    })
+
+    const raw = await env.DB.prepare('SELECT items_json AS value FROM release_searches WHERE id = ?')
+      .bind(id)
+      .first<{ value: string }>()
+    for (const secret of ['abcd', '5678', '9999', '7777', '"passcode"']) {
+      expect(raw?.value).not.toContain(secret)
+    }
+    expect(raw?.value).toContain('https://pan.baidu.com/s/1abc')
+    expect(raw?.value).toContain('https://115.com/s/xyz')
+    expect(raw?.value).toContain('https://caiyun.139.com/m/i?abc')
+    expect(raw?.value).toContain('https://pan.quark.cn/s/not-a-share?pwd=keep')
+
+    const read = await createDeps(env).releaseSearchesRepo.get(USER_ID, id, NOW)
+    expect(read?.releases.map(({ item }) => [item.id, item.downloadUrl, item.passcode ?? null])).toEqual([
+      ['share-baidu', 'https://pan.baidu.com/s/1abc', 'abcd'],
+      ['share-115', 'https://115.com/s/xyz', '9999'],
+      ['share-caiyun', 'https://caiyun.139.com/m/i?abc', '7777'],
+      ['http-1', 'https://pan.quark.cn/s/not-a-share?pwd=keep', null],
+    ])
+    for (const { item } of read?.releases ?? []) {
+      expect('passcodeEncrypted' in item, item.id).toBe(false)
+    }
+    for (const [releaseId, downloadUrl, passcode] of [
+      ['share:baidu', 'https://pan.baidu.com/s/1abc', 'abcd'],
+      ['share:115', 'https://115.com/s/xyz', '9999'],
+      ['share:caiyun', 'https://caiyun.139.com/m/i?abc', '7777'],
+    ] as const) {
+      const found = await createDeps(env).releaseSearchesRepo.findRelease(USER_ID, releaseId, NOW)
+      expect(found?.item, releaseId).toMatchObject({ downloadUrl, passcode })
+      expect(found && 'passcodeEncrypted' in found.item, releaseId).toBe(false)
+    }
+    const foundHttp = await createDeps(env).releaseSearchesRepo.findRelease(USER_ID, 'http:1', NOW)
+    expect(foundHttp?.item).toEqual(http)
   })
 })
 

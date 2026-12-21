@@ -9,6 +9,7 @@ import {
   requireStorageGateway,
   resolveStorageConfig,
   type ShareFile,
+  stripShareLinkPasscode,
 } from '@server/modules/storage'
 import { isShareRelease } from '@shared/fulfilment-rules'
 import type { IndexerSearchItem, ShareTransferFailure, WantedEpisodes } from '@shared/types/acquisition'
@@ -43,9 +44,9 @@ export async function copyShareByDigests(
 ): Promise<ShareTransferResult | null> {
   const repo = requireShareTransfersRepo(deps)
   const release = input.release
-  const shareUrl = release.downloadUrl
-  if (!isShareRelease(release) || !shareUrl) throw new ShareTransferError('The release is not a share.')
-  const passcode = release.passcode ?? null
+  if (!isShareRelease(release) || !release.downloadUrl) throw new ShareTransferError('The release is not a share.')
+  const { url: shareUrl, passcode: embedded } = stripShareLinkPasscode(release.downloadUrl)
+  const passcode = release.passcode?.trim() || embedded || null
   const share = { url: shareUrl, ...(passcode ? { passcode } : {}) }
 
   const target = await resolveStorageConfig(deps, credentialsSecret, input.targetStorageId)

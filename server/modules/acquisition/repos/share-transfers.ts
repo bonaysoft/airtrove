@@ -1,7 +1,7 @@
 import type { createDb } from '@server/db/client'
 import { type ShareTransferRow, shareTransfers } from '@server/db/schema'
 import type { SecretSealer } from '@server/modules/platform'
-import type { CopyProgress } from '@server/modules/storage'
+import { type CopyProgress, stripShareLinkPasscode } from '@server/modules/storage'
 import { SHARE_TRANSFER_FAILURES, type ShareTransferFailure } from '@shared/types/acquisition'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
@@ -119,16 +119,37 @@ export function createShareTransfersRepo(db: Db, sealer: SecretSealer): ShareTra
 
     async sealUnsealedPasscodes() {
       const rows = await db
-        .select({ id: shareTransfers.id, value: shareTransfers.passcodeEncrypted })
+        .select({
+          id: shareTransfers.id,
+          shareUrl: shareTransfers.shareUrl,
+          value: shareTransfers.passcodeEncrypted,
+        })
         .from(shareTransfers)
       let sealed = 0
       for (const row of rows) {
-        if (row.value === null || sealer.isSealed(row.value)) continue
-        const value = row.value === '' ? null : await sealer.seal(row.value)
+        const stripped = stripShareLinkPasscode(row.shareUrl)
+        const urlChanged = stripped.url !== row.shareUrl
+        const passcodeUnsealed = row.value !== null && !sealer.isSealed(row.value)
+        if (!urlChanged && !passcodeUnsealed) continue
+        let nextPasscode: string | null
+        if (row.value !== null && sealer.isSealed(row.value)) {
+          nextPasscode = row.value
+        } else {
+          const plain = row.value?.trim() || stripped.passcode || null
+          nextPasscode = plain ? await sealer.seal(plain) : null
+        }
         const updated = await db
           .update(shareTransfers)
-          .set({ passcodeEncrypted: value })
-          .where(and(eq(shareTransfers.id, row.id), eq(shareTransfers.passcodeEncrypted, row.value)))
+          .set({ shareUrl: stripped.url, passcodeEncrypted: nextPasscode })
+          .where(
+            and(
+              eq(shareTransfers.id, row.id),
+              eq(shareTransfers.shareUrl, row.shareUrl),
+              row.value === null
+                ? isNull(shareTransfers.passcodeEncrypted)
+                : eq(shareTransfers.passcodeEncrypted, row.value),
+            ),
+          )
           .returning({ id: shareTransfers.id })
         sealed += updated.length
       }
@@ -142,6 +163,8 @@ function nextUpdatedAt(expected: number): number {
 }
 
 async function toRow(sealer: SecretSealer, record: ShareTransferRecord): Promise<typeof shareTransfers.$inferInsert> {
+  const stripped = stripShareLinkPasscode(record.shareUrl)
+  const passcode = record.passcode?.trim() || stripped.passcode || null
   return {
     id: record.id,
     requestId: record.requestId,
@@ -151,8 +174,8 @@ async function toRow(sealer: SecretSealer, record: ShareTransferRecord): Promise
     category: record.category,
     releaseId: record.releaseId,
     releaseTitle: record.releaseTitle,
-    shareUrl: record.shareUrl,
-    passcodeEncrypted: record.passcode ? await sealer.seal(record.passcode) : null,
+    shareUrl: stripped.url,
+    passcodeEncrypted: passcode ? await sealer.seal(passcode) : null,
     status: record.status,
     error: record.error,
     progressJson: JSON.stringify(record.progress),
@@ -165,6 +188,8 @@ async function toRow(sealer: SecretSealer, record: ShareTransferRecord): Promise
 
 async function toRecord(sealer: SecretSealer, row: ShareTransferRow): Promise<ShareTransferRecord> {
   const failure = failureOf(row.error)
+  const stripped = stripShareLinkPasscode(row.shareUrl)
+  const stored = await openPasscode(sealer, row.passcodeEncrypted)
   return {
     id: row.id,
     requestId: row.requestId,
@@ -174,8 +199,8 @@ async function toRecord(sealer: SecretSealer, row: ShareTransferRow): Promise<Sh
     category: row.category,
     releaseId: row.releaseId,
     releaseTitle: row.releaseTitle,
-    shareUrl: row.shareUrl,
-    passcode: await openPasscode(sealer, row.passcodeEncrypted),
+    shareUrl: stripped.url,
+    passcode: stored ?? (row.passcodeEncrypted ? null : (stripped.passcode ?? null)),
     status: row.status,
     error: failure.error,
     errorDetail: failure.errorDetail,
