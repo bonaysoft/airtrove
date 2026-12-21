@@ -25,6 +25,7 @@ type testHandler struct {
 	aborts   chan protocol.TaskControl
 	wants    chan protocol.StreamWant
 	controls chan protocol.TaskControl
+	rpcs     chan protocol.RpcRequest
 }
 
 func newTestHandler() *testHandler {
@@ -35,6 +36,7 @@ func newTestHandler() *testHandler {
 		aborts:   make(chan protocol.TaskControl, 8),
 		wants:    make(chan protocol.StreamWant, 8),
 		controls: make(chan protocol.TaskControl, 8),
+		rpcs:     make(chan protocol.RpcRequest, 8),
 	}
 }
 
@@ -46,6 +48,7 @@ func (h *testHandler) OnTaskCancel(_ context.Context, msg protocol.TaskControl) 
 	h.cancels <- msg
 }
 func (h *testHandler) OnStreamWant(_ context.Context, msg protocol.StreamWant) { h.wants <- msg }
+func (h *testHandler) OnRPCRequest(_ context.Context, req protocol.RpcRequest) { h.rpcs <- req }
 
 func (h *testHandler) OnTaskAbort(_ context.Context, msg protocol.TaskControl) {
 	h.aborts <- msg
@@ -454,5 +457,85 @@ func bearer(token string) func(context.Context) (http.Header, error) {
 func TestRefusedStatusIsZeroForOtherErrors(t *testing.T) {
 	if got := RefusedStatus(errors.New("dial failed")); got != 0 {
 		t.Fatalf("RefusedStatus = %d", got)
+	}
+}
+
+func TestClientDropsFramesThatBreakTheSchemaAndGreetsWithItsProtocolVersion(t *testing.T) {
+	hellos := make(chan map[string]any, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+		ctx := r.Context()
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		var hello map[string]any
+		_ = json.Unmarshal(data, &hello)
+		hellos <- hello
+		for _, frame := range []string{
+			`{"type":"hub.welcome","downloaderId":"dl-agent-1","serverTime":1700000000000}`,
+			`not json`,
+			`{"type":"task.assign","downloadId":"task-broken"}`,
+			`{"type":"task.cancel"}`,
+			`{"type":"task.cancel","downloadId":42}`,
+			`{"type":"stream.want","downloadId":"task-1","fileIdx":"one","offset":0,"length":1}`,
+			`{"jsonrpc":"2.0","method":"aria2.tellStatus"}`,
+			`{"jsonrpc":"1.0","id":"q0","method":"aria2.tellStatus"}`,
+			`{"type":"task.cancel","downloadId":"task-ok","futureField":true}`,
+			`{"jsonrpc":"2.0","id":"q1","method":"aria2.getGlobalStat","params":["token:x"]}`,
+		} {
+			_ = conn.Write(ctx, websocket.MessageText, []byte(frame))
+		}
+		<-ctx.Done()
+	}))
+	defer srv.Close()
+
+	h := newTestHandler()
+	client, err := New(Config{
+		SessionURL: "ws" + strings.TrimPrefix(srv.URL, "http"),
+		Authorize:  bearer("agt"),
+		JitterFn:   func() float64 { return 1 },
+	}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = client.Run(ctx) }()
+
+	hello := <-hellos
+	if hello["protocolVersion"] != float64(protocol.CurrentProtocolVersion) {
+		t.Fatalf("worker.hello = %v, want protocolVersion %d", hello, protocol.CurrentProtocolVersion)
+	}
+	select {
+	case w := <-h.welcomes:
+		if w.ProtocolVersion != 0 {
+			t.Fatalf("a welcome without a version decoded as %d", w.ProtocolVersion)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a pre-RPC instance's welcome was not accepted")
+	}
+	select {
+	case c := <-h.cancels:
+		if c.DownloadID != "task-ok" {
+			t.Fatalf("a frame that breaks the schema reached the node: %+v", c)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the valid task.cancel did not arrive")
+	}
+	select {
+	case req := <-h.rpcs:
+		if string(req.ID) != `"q1"` || req.Method != "aria2.getGlobalStat" {
+			t.Fatalf("unexpected RPC request %+v", req)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the valid RPC request did not arrive")
+	}
+	if len(h.assigns) != 0 || len(h.wants) != 0 || len(h.cancels) != 0 || len(h.rpcs) != 0 {
+		t.Fatalf("frames that break the schema reached the node: %d assigns, %d wants, %d cancels, %d rpcs", len(h.assigns), len(h.wants), len(h.cancels), len(h.rpcs))
 	}
 }

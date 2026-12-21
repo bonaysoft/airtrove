@@ -67,6 +67,7 @@ type Engine interface {
 	Download(ctx context.Context, req DownloadRequest, cb Callbacks) (*DownloadResult, error)
 	Release(downloadID, dir string, archived bool)
 	Pause(downloadID, dir string)
+	Detail(downloadID string) (Detail, bool)
 	Close() error
 }
 

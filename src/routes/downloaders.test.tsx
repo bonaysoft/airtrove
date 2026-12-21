@@ -1,6 +1,7 @@
 import type {
   AdminDownloadTask,
   AdminDownloadTaskDetails,
+  AdminDownloadTaskLive,
   AdminDownloadTaskPage,
   DownloaderJoinCode,
   DownloaderSummary,
@@ -488,7 +489,7 @@ describe('Admin › Downloads › Nodes', () => {
 })
 
 describe('Admin › Downloads › Tasks', () => {
-  function serveTasks() {
+  function serveTasks(liveDetail: AdminDownloadTaskLive | null = null) {
     const queries: URLSearchParams[] = []
     const actions: string[] = []
     server.use(
@@ -522,6 +523,7 @@ describe('Admin › Downloads › Tasks', () => {
                 ]
               : [],
           watch: base === running ? { kind: 'movie', tmdbId: 872585 } : null,
+          live: liveDetail && base === running ? liveDetail : null,
         }
         return HttpResponse.json(details)
       }),
@@ -560,13 +562,52 @@ describe('Admin › Downloads › Tasks', () => {
     await waitFor(() => expect(actions).toContain('cancel task-run'))
   })
 
+  it('shows the connections, seeders, peers and each file’s progress its node reports', async () => {
+    serveTasks({
+      connections: 3,
+      seeders: 2,
+      peers: [
+        { address: '203.0.113.7:51413', client: 'qBittorrent 4.6.5.0', downloadBps: 2 * MB, uploadBps: 0, progress: 1 },
+        { address: '[2001:db8::1]:6881', client: null, downloadBps: 0, uploadBps: 64 * 1024, progress: 0.25 },
+      ],
+      files: [
+        { path: '/data/downloads/x/Oppenheimer.2023.1080p.WEB-DL.mkv', sizeBytes: 6 * GB, completedBytes: 3 * GB },
+        { path: '/data/downloads/x/Oppenheimer.2023.1080p.WEB-DL.chs.srt', sizeBytes: 98_000, completedBytes: 98_000 },
+      ],
+    })
+    renderApp('/admin/downloaders?tab=tasks')
+
+    const detail = await screen.findByRole('complementary', { name: 'Task details' })
+    expect(await within(detail).findByText('3 connections · 2 seeders')).toBeInTheDocument()
+    const files = within(detail).getByRole('region', { name: 'Files' })
+    expect(within(files).getByText('Oppenheimer.2023.1080p.WEB-DL.mkv')).toBeInTheDocument()
+    expect(within(files).getByText('3 GB of 6 GB · 50%')).toBeInTheDocument()
+    expect(
+      within(files).getByRole('progressbar', { name: '/data/downloads/x/Oppenheimer.2023.1080p.WEB-DL.chs.srt' }),
+    ).toHaveAttribute('aria-valuenow', '100')
+    const peers = within(detail).getByRole('region', { name: 'Peers' })
+    expect(within(peers).getByText('Peers · 2')).toBeInTheDocument()
+    expect(within(peers).getByText('203.0.113.7:51413')).toBeInTheDocument()
+    expect(within(peers).getByText('qBittorrent 4.6.5.0')).toBeInTheDocument()
+    expect(within(peers).getByText('Unknown client')).toBeInTheDocument()
+    expect(within(peers).getByText('25%')).toBeInTheDocument()
+  })
+
   it('pauses a download running on its node and resumes it', async () => {
     serveTasks()
     let current: AdminDownloadTask = { ...running, pausable: true }
     const calls: string[] = []
     server.use(
       http.get('/api/node-tasks/:id', () =>
-        HttpResponse.json({ ...current, storage: null, destination: null, pieces: null, files: [], watch: null }),
+        HttpResponse.json({
+          ...current,
+          storage: null,
+          destination: null,
+          pieces: null,
+          files: [],
+          watch: null,
+          live: null,
+        }),
       ),
       http.put('/api/downloads/:id/suspension', ({ params }) => {
         calls.push(`pause ${params.id}`)

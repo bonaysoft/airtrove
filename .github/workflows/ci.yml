@@ -87,6 +87,15 @@ jobs:
             exit 1
           fi
 
+      - name: Channel types are generated from the schema
+        run: |
+          pnpm protocol:generate
+          if [ -n "$(git status --porcelain shared/node-channel*)" ]; then
+            echo "::error::channel.schema.json changed without regenerating. Run 'pnpm protocol:generate' and commit."
+            git status --short shared/node-channel*
+            exit 1
+          fi
+
       - name: Build
         run: pnpm build
 
@@ -294,6 +303,15 @@ jobs:
 
       - name: Format
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+
+      - name: Channel types are generated from the schema
+        run: |
+          go generate ./internal/protocol
+          if [ -n "$(git status --porcelain internal/protocol)" ]; then
+            echo "::error::channel.schema.json changed without regenerating. Run 'go generate ./internal/protocol' and commit."
+            git status --short internal/protocol
+            exit 1
+          fi
 
       - name: Vet
         run: go vet ./...

@@ -14,7 +14,8 @@
       "e2e/**/*.ts",
       "smoke/**/*.ts",
       "*.ts",
-      "!dist"
+      "!dist",
+      "!shared/*.gen.ts"
     ],
     "ignoreUnknown": true
   },

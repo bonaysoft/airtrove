@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -52,104 +51,6 @@ const (
 	UploadModeSequential   = "sequential"
 	UploadModeResumeParts  = "resume_parts"
 )
-
-type Envelope struct {
-	Type string `json:"type"`
-}
-
-type WorkerHello struct {
-	Type         string   `json:"type"`
-	AgentVersion string   `json:"agentVersion,omitempty"`
-	Capabilities []string `json:"capabilities,omitempty"`
-	Platform     string   `json:"platform,omitempty"`
-}
-
-type HubWelcome struct {
-	Type         string `json:"type"`
-	DownloaderID string `json:"downloaderId"`
-	ServerTime   int64  `json:"serverTime"`
-}
-
-type HubError struct {
-	Type   string `json:"type"`
-	Detail string `json:"detail"`
-}
-
-type TaskResource struct {
-	SourceType string `json:"sourceType"`
-	URI        string `json:"uri"`
-	Title      string `json:"title,omitempty"`
-}
-
-type TaskAssign struct {
-	Type          string       `json:"type"`
-	DownloadID    string       `json:"downloadId"`
-	StorageID     string       `json:"storageId"`
-	UploadToken   string       `json:"uploadToken"`
-	ManifestURL   string       `json:"manifestUrl"`
-	ChallengeURL  string       `json:"uploadChallengeUrl,omitempty"`
-	UploadBaseURL string       `json:"uploadBaseUrl"`
-	Resource      TaskResource `json:"resource"`
-	Stream        *TaskStream  `json:"stream,omitempty"`
-	AcceptsTags   bool         `json:"acceptsTags,omitempty"`
-	IssuedAt      int64        `json:"issuedAt"`
-}
-
-type TaskStream struct {
-	FileIdx int `json:"fileIdx"`
-}
-
-type StreamWant struct {
-	Type       string `json:"type"`
-	DownloadID string `json:"downloadId"`
-	ReaderID   string `json:"readerId,omitempty"`
-	FileIdx    int    `json:"fileIdx"`
-	Offset     int64  `json:"offset"`
-	Length     int64  `json:"length"`
-}
-
-type TaskMetadata struct {
-	Type        string        `json:"type"`
-	DownloadID  string        `json:"downloadId"`
-	InfoHash    string        `json:"infoHash,omitempty"`
-	TotalBytes  int64         `json:"totalBytes,omitempty"`
-	Name        string        `json:"name,omitempty"`
-	PieceLength int64         `json:"pieceLength,omitempty"`
-	PieceCount  int           `json:"pieceCount,omitempty"`
-	Files       []TorrentFile `json:"files,omitempty"`
-}
-
-type TorrentFile struct {
-	Index  int    `json:"index"`
-	Path   string `json:"path"`
-	Offset int64  `json:"offset"`
-	Length int64  `json:"length"`
-}
-
-type TaskProgress struct {
-	Type                 string `json:"type"`
-	DownloadID           string `json:"downloadId"`
-	Stage                string `json:"stage,omitempty"`
-	DownloadedBytes      int64  `json:"downloadedBytes,omitempty"`
-	StorageUploadedBytes int64  `json:"storageUploadedBytes,omitempty"`
-	TotalBytes           int64  `json:"totalBytes,omitempty"`
-	// [spec: downloads/tasks/progress/zero-speed-stored]
-	DownloadBps      int64 `json:"downloadBps"`
-	StorageUploadBps int64 `json:"storageUploadBps"`
-}
-
-type TaskFailed struct {
-	Type       string `json:"type"`
-	DownloadID string `json:"downloadId"`
-	Error      string `json:"error"`
-	Reason     string `json:"reason,omitempty"`
-}
-
-type TaskControl struct {
-	Type       string `json:"type"`
-	DownloadID string `json:"downloadId"`
-	Reason     string `json:"reason,omitempty"`
-}
 
 type ManifestFile struct {
 	Path        string       `json:"path"`
@@ -296,17 +197,6 @@ type CompletedPart struct {
 
 type CompletionRequest struct {
 	Parts []CompletedPart `json:"parts"`
-}
-
-func DecodeEnvelope(raw []byte) (string, error) {
-	var env Envelope
-	if err := json.Unmarshal(raw, &env); err != nil {
-		return "", fmt.Errorf("decode envelope: %w", err)
-	}
-	if env.Type == "" {
-		return "", errors.New("missing message type")
-	}
-	return env.Type, nil
 }
 
 func StreamPieceURL(uploadBaseURL string, piece int) (string, error) {

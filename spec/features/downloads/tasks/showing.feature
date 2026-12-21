@@ -22,3 +22,16 @@ Feature: Showing a download
     Given a film or an episode downloading because it was played in Stremio, with no request
     When an administrator opens Admin › Downloads › Tasks
     Then the download shows the title's name, poster and season as a requested one does, and its episode can be watched while it downloads
+
+
+  @downloads/tasks/showing/live-peers-and-files @e2e
+  Scenario: A running download shows its connections, peers and each file's progress
+    Given a torrent downloading on a node of the instance
+    When an administrator opens it under Admin › Downloads › Tasks
+    Then it shows its connections and seeders, each peer's address, client, speeds and progress, and how much of each file is downloaded
+
+  @downloads/tasks/showing/stored-details-when-node-unreachable @api
+  Scenario: A download shows what the instance stored while its node cannot answer
+    Given a running download on a node that is offline, or on an older version that cannot answer
+    When an administrator opens it under Admin › Downloads › Tasks
+    Then it shows its release, transfer and files as the instance stored them, without the live peers

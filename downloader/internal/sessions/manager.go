@@ -289,6 +289,7 @@ func (m *Manager) start(parent context.Context, target Target) {
 	runnerCfg := runner.Config{
 		DownloadDir:   filepath.Join(m.cfg.DownloadDir, target.Key),
 		Scope:         target.Key,
+		Version:       m.cfg.AgentVersion,
 		PartSizeBytes: m.cfg.PartSizeBytes,
 		Logger:        log,
 		Stream:        m.cfg.Stream,

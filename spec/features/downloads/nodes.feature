@@ -88,3 +88,21 @@ Feature: Download nodes
     Given a node whose instance it cannot reach, such as a host that no longer resolves
     When it retries the connection
     Then it reconnects less and less often, up to a long wait, and stops warning about every attempt once the failure is clearly persistent
+
+  @downloads/nodes/rpc-refuses-writes @unit
+  Scenario: A node answers questions about its downloads but refuses to change them that way
+    Given a node connected to an instance
+    When the instance asks it to add, pause or remove a download as an aria2 client would
+    Then the node refuses, and its downloads are started, paused and removed only as the instance assigns them
+
+  @downloads/nodes/rpc-answers-own-instance-only @unit
+  Scenario: A node tells an instance only about that instance's downloads
+    Given one node joined to two instances, downloading for each
+    When one instance asks the node what it is downloading
+    Then the node answers with that instance's downloads and none of the other's
+
+  @downloads/nodes/broken-frame-ignored @api
+  Scenario: A message that breaks the channel's format is ignored
+    Given a node connected to the instance
+    When the node or the instance receives a message that does not match the channel's format
+    Then the message is dropped and logged, and the connection keeps working

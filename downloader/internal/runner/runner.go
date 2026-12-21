@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bonaysoft/airtrove/downloader/internal/aria2"
 	"github.com/bonaysoft/airtrove/downloader/internal/engine"
 	"github.com/bonaysoft/airtrove/downloader/internal/mediatags"
 	"github.com/bonaysoft/airtrove/downloader/internal/protocol"
@@ -25,6 +26,7 @@ type DownloadEngine interface {
 	Download(ctx context.Context, req engine.DownloadRequest, cb engine.Callbacks) (*engine.DownloadResult, error)
 	Release(sourceType, downloadID, dir string, archived bool)
 	Pause(sourceType, downloadID, dir string)
+	Detail(sourceType, downloadID string) (engine.Detail, bool)
 }
 
 type DirectUploader interface {
@@ -36,6 +38,7 @@ type DirectUploader interface {
 type Config struct {
 	DownloadDir   string
 	Scope         string
+	Version       string
 	PartSizeBytes int64
 	Logger        *slog.Logger
 	Stream        StreamEngine
@@ -48,7 +51,10 @@ type Config struct {
 	Gate         *Gate
 }
 
-const defaultClaimTimeout = 30 * time.Second
+const (
+	defaultClaimTimeout = 30 * time.Second
+	keptStoppedTasks    = 100
+)
 
 type TaskEnd struct {
 	DownloadID string
@@ -119,6 +125,12 @@ func (m *meter) snapshot() Usage {
 }
 
 type activeTask struct {
+	seq      int
+	assign   protocol.TaskAssign
+	waiting  bool
+	speed    int64
+	detail   *engine.Detail
+	outcome  *stoppedTask
 	cancel   context.CancelFunc
 	canceled bool
 	aborted  bool
@@ -131,8 +143,19 @@ type activeTask struct {
 }
 
 type pausedTask struct {
+	seq    int
 	assign protocol.TaskAssign
 	usage  Usage
+	detail *engine.Detail
+}
+
+type stoppedTask struct {
+	seq     int
+	assign  protocol.TaskAssign
+	status  protocol.Aria2StatusStatus
+	message string
+	usage   Usage
+	detail  *engine.Detail
 }
 
 type Runner struct {
@@ -148,6 +171,10 @@ type Runner struct {
 	claims        map[string]*time.Timer
 	pendingAborts map[string]protocol.TaskControl
 	lastProgress  map[string]protocol.TaskProgress
+	stopped       []stoppedTask
+	stoppedTotal  int
+	seq           int
+	rpc           *aria2.Server
 	detached      bool
 	executing     int
 	flushMu       sync.Mutex
@@ -165,7 +192,7 @@ func New(cfg Config, eng DownloadEngine, up DirectUploader) *Runner {
 	if cfg.ClaimTimeout <= 0 {
 		cfg.ClaimTimeout = defaultClaimTimeout
 	}
-	return &Runner{
+	r := &Runner{
 		cfg:           cfg,
 		engine:        eng,
 		uploader:      up,
@@ -176,6 +203,8 @@ func New(cfg Config, eng DownloadEngine, up DirectUploader) *Runner {
 		pendingAborts: make(map[string]protocol.TaskControl),
 		lastProgress:  make(map[string]protocol.TaskProgress),
 	}
+	r.rpc = &aria2.Server{Source: r, Version: cfg.Version, SessionID: aria2.GID(cfg.Scope)}
+	return r
 }
 
 func (r *Runner) SetSender(sender Sender) {
@@ -238,7 +267,13 @@ func (r *Runner) start(ctx context.Context, assign protocol.TaskAssign, usage Us
 		return
 	}
 	taskCtx, cancel := context.WithCancel(ctx)
-	state := &activeTask{cancel: cancel, usage: meterFrom(usage)}
+	seq := r.seq
+	if kept := r.forgetStopped(assign.DownloadID); kept >= 0 {
+		seq = kept
+	} else {
+		r.seq++
+	}
+	state := &activeTask{seq: seq, assign: assign, waiting: true, cancel: cancel, usage: meterFrom(usage)}
 	r.active[assign.DownloadID] = state
 	r.wg.Add(1)
 	r.mu.Unlock()
@@ -252,12 +287,21 @@ func (r *Runner) start(ctx context.Context, assign protocol.TaskAssign, usage Us
 		delete(r.active, assign.DownloadID)
 		delete(r.lastProgress, assign.DownloadID)
 		if paused {
-			r.paused[assign.DownloadID] = &pausedTask{assign: assign, usage: end.Usage}
+			r.paused[assign.DownloadID] = &pausedTask{seq: state.seq, assign: assign, usage: end.Usage, detail: idle(state.detail)}
+		}
+		outcome := state.outcome
+		if outcome != nil {
+			outcome.seq, outcome.assign, outcome.usage, outcome.detail = state.seq, assign, end.Usage, idle(state.detail)
+			r.keepStopped(*outcome)
 		}
 		r.mu.Unlock()
 		if paused {
 			r.logger.Info("task paused", "downloadId", assign.DownloadID)
 			r.emit(context.Background(), protocol.TaskControl{Type: protocol.TypeTaskPaused, DownloadID: assign.DownloadID})
+			r.notify(aria2.OnDownloadPause, assign.DownloadID)
+		}
+		if outcome != nil {
+			r.notify(stopNotification(outcome.status), assign.DownloadID)
 		}
 		if r.cfg.OnTaskEnd != nil {
 			r.cfg.OnTaskEnd(end)
@@ -469,10 +513,14 @@ func (r *Runner) dropPaused(downloadID string, abort bool, reason string) bool {
 	r.mu.Lock()
 	kept := r.paused[downloadID]
 	delete(r.paused, downloadID)
+	if kept != nil {
+		r.keepStopped(stoppedTask{seq: kept.seq, assign: kept.assign, status: aria2.StatusRemoved, usage: kept.usage, detail: kept.detail})
+	}
 	r.mu.Unlock()
 	if kept == nil {
 		return false
 	}
+	r.notify(aria2.OnDownloadStop, downloadID)
 	r.logger.Info("ending paused task", "downloadId", downloadID, "abort", abort, "reason", reason)
 	r.release(kept.assign, false)
 	if abort {
@@ -509,7 +557,7 @@ func (r *Runner) taskDir(downloadID string) string {
 }
 
 func (r *Runner) release(assign protocol.TaskAssign, archived bool) {
-	r.engine.Release(assign.Resource.SourceType, r.engineID(assign.DownloadID), r.taskDir(assign.DownloadID), archived)
+	r.engine.Release(string(assign.Resource.SourceType), r.engineID(assign.DownloadID), r.taskDir(assign.DownloadID), archived)
 }
 
 func (r *Runner) engineID(downloadID string) string {
@@ -559,13 +607,24 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 	taskDir := r.taskDir(assign.DownloadID)
 	engineID := r.engineID(assign.DownloadID)
 	archived := false
+	r.mu.Lock()
+	state.waiting = false
+	r.mu.Unlock()
+	r.notify(aria2.OnDownloadStart, assign.DownloadID)
 	defer func() {
+		detail, held := r.engine.Detail(string(assign.Resource.SourceType), engineID)
 		r.mu.Lock()
 		// [spec: downloads/tasks/routing/restart-keeps-data]
 		kept := state.kept && !archived
+		if held {
+			state.detail = &detail
+		}
+		if archived {
+			state.outcome = &stoppedTask{status: aria2.StatusComplete}
+		}
 		r.mu.Unlock()
 		if paused || kept {
-			r.engine.Pause(assign.Resource.SourceType, engineID, taskDir)
+			r.engine.Pause(string(assign.Resource.SourceType), engineID, taskDir)
 			return
 		}
 		r.release(assign, archived)
@@ -579,13 +638,13 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 	}
 	r.logger.Info("starting task",
 		"downloadId", assign.DownloadID,
-		"sourceType", assign.Resource.SourceType,
+		"sourceType", string(assign.Resource.SourceType),
 		"resume", resume,
 	)
 
 	dlResult, err := r.engine.Download(ctx, engine.DownloadRequest{
 		DownloadID: engineID,
-		SourceType: assign.Resource.SourceType,
+		SourceType: string(assign.Resource.SourceType),
 		URI:        assign.Resource.URI,
 		Dir:        taskDir,
 		Resume:     resume,
@@ -612,6 +671,9 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 		},
 		OnProgress: func(p engine.Progress) {
 			state.usage.observeDownload(p.DownloadedBytes, p.TotalBytes)
+			r.mu.Lock()
+			state.speed = p.DownloadBps
+			r.mu.Unlock()
 			r.emitProgress(ctx, protocol.TaskProgress{
 				Type:            protocol.TypeTaskProgress,
 				DownloadID:      assign.DownloadID,
@@ -626,6 +688,12 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 		return r.handleTaskError(assign.DownloadID, state, fmt.Errorf("download: %w", err))
 	}
 	state.usage.observeDownload(dlResult.TotalBytes, dlResult.TotalBytes)
+	r.mu.Lock()
+	state.speed = 0
+	r.mu.Unlock()
+	if assign.Resource.SourceType != protocol.SourceTypeHTTP {
+		r.notify(aria2.OnBtDownloadComplete, assign.DownloadID)
+	}
 
 	uploadBaseURL, err := protocol.ResolveUploadBaseURL(assign)
 	if err != nil {
@@ -641,10 +709,10 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 
 // [spec: storages/aliyundrive-rapid-upload]
 func (r *Runner) proveContent(ctx context.Context, assign protocol.TaskAssign, local map[string]string, files []protocol.ManifestFile) (string, error) {
-	if assign.ChallengeURL == "" {
+	if assign.UploadChallengeURL == "" {
 		return "", nil
 	}
-	challenge, err := r.uploader.OpenUploadChallenge(ctx, assign.ChallengeURL, assign.UploadToken)
+	challenge, err := r.uploader.OpenUploadChallenge(ctx, assign.UploadChallengeURL, assign.UploadToken)
 	if err != nil || challenge == nil {
 		return "", err
 	}
@@ -764,6 +832,11 @@ func (r *Runner) handleTaskError(downloadID string, state *activeTask, err error
 	if paused && !aborted && !canceled && !detached {
 		return true
 	}
+	if aborted || canceled {
+		r.mu.Lock()
+		state.outcome = &stoppedTask{status: aria2.StatusRemoved, message: reason}
+		r.mu.Unlock()
+	}
 	if aborted {
 		r.deliverAbort(downloadID, reason)
 		return false
@@ -784,6 +857,9 @@ func (r *Runner) handleTaskError(downloadID string, state *activeTask, err error
 	}
 
 	r.logger.Error("task failed", "downloadId", downloadID, "error", err)
+	r.mu.Lock()
+	state.outcome = &stoppedTask{status: aria2.StatusError, message: err.Error()}
+	r.mu.Unlock()
 	r.emit(context.Background(), protocol.TaskFailed{
 		Type:       protocol.TypeTaskFailed,
 		DownloadID: downloadID,

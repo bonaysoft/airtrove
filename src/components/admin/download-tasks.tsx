@@ -2,6 +2,7 @@ import { type DownloadTaskGroup, downloadTaskGroup } from '@shared/download-task
 import type {
   AdminDownloadTask,
   AdminDownloadTaskDetails,
+  AdminDownloadTaskLive,
   AdminDownloadTaskWatch,
   DownloaderSummary,
 } from '@shared/types/acquisition'
@@ -373,13 +374,25 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
             <small className="block text-[12px] text-ink-3">{t('nodeTaskSpeedHint')}</small>
           </Row>
         ) : null}
+        {task.live ? (
+          <Row label={t('nodeTaskConnections')}>
+            {[
+              t('nodeTaskConnectionsValue', { count: task.live.connections }),
+              task.live.seeders === null ? null : t('nodeTaskSeedersValue', { count: task.live.seeders }),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </Row>
+        ) : null}
         {task.storage || task.destination ? (
           <Row label={t('nodeTaskDestination')}>
             {[task.storage?.name, task.destination].filter(Boolean).join(' / ')}
           </Row>
         ) : null}
       </dl>
-      {task.files.length > 0 ? (
+      {task.live ? (
+        <LiveFiles live={task.live} />
+      ) : task.files.length > 0 ? (
         <div>
           <h5 className="mb-1.5 font-semibold text-[12px] text-ink-3">{t('nodeTaskFiles')}</h5>
           {task.files.map((file) => (
@@ -390,8 +403,77 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
           ))}
         </div>
       ) : null}
+      {task.live && task.live.seeders !== null ? <LivePeers live={task.live} /> : null}
       <TaskActions task={task} />
     </div>
+  )
+}
+
+function percentOf(part: number, whole: number): number {
+  return whole > 0 ? Math.floor((Math.min(part, whole) / whole) * 100) : 0
+}
+
+function LiveFiles({ live }: { live: AdminDownloadTaskLive }) {
+  const { t } = useTranslation()
+  if (live.files.length === 0) return null
+  return (
+    <section aria-label={t('nodeTaskFiles')}>
+      <h5 className="mb-1.5 font-semibold text-[12px] text-ink-3">{t('nodeTaskFiles')}</h5>
+      {live.files.map((file) => {
+        const percent = percentOf(file.completedBytes, file.sizeBytes)
+        return (
+          <div key={file.path} className="border-line border-t py-1.5 text-[12px]">
+            <div className="flex justify-between gap-2.5">
+              <code className="truncate font-medium font-mono">{file.path.split('/').at(-1)}</code>
+              <span className="flex-none text-ink-3">
+                {t('nodeTaskFileProgress', {
+                  done: formatSize(file.completedBytes),
+                  size: formatSize(file.sizeBytes),
+                  percent,
+                })}
+              </span>
+            </div>
+            <div
+              className="mt-1 h-1 overflow-hidden rounded-full bg-glass"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+              aria-label={file.path}
+            >
+              <div className="h-full bg-in-flight" style={{ width: `${percent}%` }} />
+            </div>
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
+function LivePeers({ live }: { live: AdminDownloadTaskLive }) {
+  const { t } = useTranslation()
+  return (
+    <section aria-label={t('nodeTaskPeers')}>
+      <h5 className="mb-1.5 font-semibold text-[12px] text-ink-3">
+        {t('nodeTaskPeers')} · {live.peers.length}
+      </h5>
+      {live.peers.length === 0 ? (
+        <p className="text-[12px] text-ink-3">{t('nodeTaskPeersEmpty')}</p>
+      ) : (
+        live.peers.map((peer) => (
+          <div key={peer.address} className="flex justify-between gap-2.5 border-line border-t py-1.5 text-[12px]">
+            <span className="min-w-0">
+              <code className="block truncate font-medium font-mono">{peer.address}</code>
+              <small className="block text-ink-3">{peer.client ?? t('nodeTaskPeerUnknownClient')}</small>
+            </span>
+            <span className="flex-none text-right text-ink-3">
+              ↓ {formatSpeed(peer.downloadBps)} · ↑ {formatSpeed(peer.uploadBps)}
+              <small className="block">{Math.floor(peer.progress * 100)}%</small>
+            </span>
+          </div>
+        ))
+      )}
+    </section>
   )
 }
 

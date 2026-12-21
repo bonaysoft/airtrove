@@ -42,7 +42,7 @@ func (s *recordingSender) waitSent(t *testing.T, what string, match func(any) bo
 func control(kind, downloadID string) func(any) bool {
 	return func(msg any) bool {
 		c, ok := msg.(protocol.TaskControl)
-		return ok && c.Type == kind && c.DownloadID == downloadID
+		return ok && string(c.Type) == kind && c.DownloadID == downloadID
 	}
 }
 

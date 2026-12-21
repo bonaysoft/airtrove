@@ -851,13 +851,16 @@ func mustHost(t *testing.T, raw string) string {
 }
 
 // [spec: downloads/hosted/node-reports-active-tasks]
-func TestNodeHelloReportsActiveTasks(t *testing.T) {
+func TestNodeHelloReportsActiveTasksAndItsProtocolVersion(t *testing.T) {
 	service := newFakeService(t)
 	startNode(t, service, nil)
 
 	hello := service.waitHello(t, 1)
 	if hello.ActiveTasks == nil || len(hello.ActiveTasks) != 0 {
 		t.Fatalf("node.hello activeTasks = %#v, want empty non-nil slice []", hello.ActiveTasks)
+	}
+	if hello.ProtocolVersion != protocol.CurrentProtocolVersion {
+		t.Fatalf("node.hello protocolVersion = %d, want %d", hello.ProtocolVersion, protocol.CurrentProtocolVersion)
 	}
 }
 

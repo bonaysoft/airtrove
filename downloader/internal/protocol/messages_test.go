@@ -51,9 +51,9 @@ func TestTaskAssignStrictJSONRoundTrip(t *testing.T) {
 		},
 		"issuedAt":1700000000000
 	}`)
-	msgType, err := DecodeEnvelope(raw)
-	if err != nil || msgType != TypeTaskAssign {
-		t.Fatalf("DecodeEnvelope = (%q, %v)", msgType, err)
+	frame, err := Decode(InstanceToNodeFrames, raw)
+	if err != nil || frame.Type != TypeTaskAssign {
+		t.Fatalf("Decode = (%+v, %v)", frame, err)
 	}
 	var assign TaskAssign
 	if err := json.Unmarshal(raw, &assign); err != nil {

@@ -288,6 +288,8 @@ func TestRouterSendsSourceTypesToTheirEngine(t *testing.T) {
 	}
 }
 
+func (e *recordingEngine) Detail(string) (Detail, bool) { return Detail{}, false }
+
 type recordingEngine struct {
 	downloads int
 	released  []string

@@ -619,6 +619,14 @@ export interface AdminDownloadTaskDetails extends AdminDownloadTask {
   pieces: { count: number; length: number } | null
   files: Array<{ path: string; sizeBytes: number }>
   watch: AdminDownloadTaskWatch | null
+  live: AdminDownloadTaskLive | null
+}
+
+export interface AdminDownloadTaskLive {
+  connections: number
+  seeders: number | null
+  peers: Array<{ address: string; client: string | null; downloadBps: number; uploadBps: number; progress: number }>
+  files: Array<{ path: string; sizeBytes: number; completedBytes: number }>
 }
 
 export type AdminDownloadTaskWatch =

@@ -6415,7 +6415,7 @@ function schemas() {
       type: 'object',
       additionalProperties: false,
       description: 'A download with its torrent’s pieces and files and where it is stored.',
-      required: [...adminDownloadTaskRequired, 'storage', 'destination', 'pieces', 'files', 'watch'],
+      required: [...adminDownloadTaskRequired, 'storage', 'destination', 'pieces', 'files', 'watch', 'live'],
       properties: {
         ...adminDownloadTaskProperties,
         storage: {
@@ -6471,6 +6471,50 @@ function schemas() {
                 tmdbId: { type: 'integer', minimum: 1 },
                 seasonNumber: { type: 'integer', minimum: 0 },
                 episodeNumber: { type: 'integer', minimum: 0 },
+              },
+            },
+            { type: 'null' },
+          ],
+        },
+        live: {
+          description:
+            'What the node reports of the running download when the detail is read: its connections, seeders, peers and the progress of each file. Null when the download is not running on a node, or its node is offline or too old to report it.',
+          oneOf: [
+            {
+              type: 'object',
+              additionalProperties: false,
+              required: ['connections', 'seeders', 'peers', 'files'],
+              properties: {
+                connections: { type: 'integer', minimum: 0 },
+                seeders: { type: ['integer', 'null'], minimum: 0, description: 'Null for a web download.' },
+                peers: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['address', 'client', 'downloadBps', 'uploadBps', 'progress'],
+                    properties: {
+                      address: { type: 'string' },
+                      client: { ...nullableString, description: 'The peer’s client, when its peer id names one.' },
+                      downloadBps: { type: 'integer', minimum: 0 },
+                      uploadBps: { type: 'integer', minimum: 0 },
+                      progress: { type: 'number', minimum: 0, maximum: 1 },
+                    },
+                  },
+                },
+                files: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['path', 'sizeBytes', 'completedBytes'],
+                    properties: {
+                      path: { type: 'string' },
+                      sizeBytes: { type: 'integer', minimum: 0 },
+                      completedBytes: { type: 'integer', minimum: 0 },
+                    },
+                  },
+                },
               },
             },
             { type: 'null' },

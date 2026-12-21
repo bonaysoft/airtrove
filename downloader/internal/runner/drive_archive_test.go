@@ -133,7 +133,7 @@ func archiveFile(t *testing.T, server *httptest.Server, content string) int64 {
 	result := &engine.DownloadResult{TotalBytes: length, Files: []engine.DownloadedFile{{Path: path, SizeBytes: length}}}
 	runner := New(Config{DownloadDir: dir}, nil, uploader.New(uploader.Config{HTTPClient: server.Client()}))
 	runner.SetSender(&recordingSender{})
-	assignment := protocol.TaskAssign{DownloadID: "task", ChallengeURL: server.URL + "/challenge", ManifestURL: server.URL + "/manifest", UploadToken: "upload"}
+	assignment := protocol.TaskAssign{DownloadID: "task", UploadChallengeURL: server.URL + "/challenge", ManifestURL: server.URL + "/manifest", UploadToken: "upload"}
 	usage := &meter{}
 	if err := runner.archive(context.Background(), assignment, server.URL+"/uploads", dir, result, usage); err != nil {
 		t.Fatal(err)

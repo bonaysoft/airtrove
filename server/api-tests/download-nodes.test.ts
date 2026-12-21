@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test'
 import { app } from '@server/app'
+import type { AdminDownloadTaskDetails } from '@shared/types/acquisition'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { type NodeKey, nodeKey, nodeProof as proof } from './node-session'
 import { seedProLicense } from './pro-license'
@@ -114,6 +115,46 @@ async function waitFor<T>(predicate: () => Promise<T | null>): Promise<T> {
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
   throw new Error('Timed out waiting for condition')
+}
+
+function inbox(ws: WebSocket): string[] {
+  const received: string[] = []
+  ws.addEventListener('message', (event) => {
+    received.push(String(event.data))
+  })
+  return received
+}
+
+async function insertRunningDownload(downloaderId: string): Promise<string> {
+  const userId = crypto.randomUUID()
+  const id = crypto.randomUUID()
+  const now = Date.now()
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO users (id, name, role, disabled, created_at, updated_at) VALUES (?, 'Mum', 'user', 0, ?, ?)`,
+    ).bind(userId, now, now),
+    env.DB.prepare(
+      `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_key,
+         downloader_id, info_hash, spec_json, status, downloaded_bytes, total_bytes, download_bps,
+         created_at, updated_at)
+       VALUES (?, ?, ?, 'hash', 'ref', 'tmdb:movie:1', ?, 'b3f1c2', ?, 'running', 400, 1000, 50, ?, ?)`,
+    ).bind(
+      id,
+      userId,
+      `key-${id}`,
+      downloaderId,
+      JSON.stringify({ sourceType: 'magnet', uri: 'magnet:?xt=urn:btih:b3f1c2', title: 'Oppenheimer.2023.1080p' }),
+      now,
+      now,
+    ),
+  ])
+  return id
+}
+
+async function taskDetail(cookie: string, downloadId: string): Promise<AdminDownloadTaskDetails> {
+  const response = await apiFetch(`/api/node-tasks/${downloadId}`, { cookie })
+  expect(response.status).toBe(200)
+  return (await response.json()) as AdminDownloadTaskDetails
 }
 
 describe('download nodes', () => {
@@ -291,6 +332,114 @@ describe('download nodes', () => {
     await waitFor(async () =>
       (await apiFetch(`/api/downloaders/${downloaderId}`, { cookie })).status === 404 ? true : null,
     )
+  })
+
+  it('drops a frame that breaks the channel schema and keeps the session working [spec: downloads/nodes/broken-frame-ignored]', async () => {
+    const cookie = await createAdmin()
+    const downloaderId = await createDownloader(cookie)
+    const key = await nodeKey()
+    expect((await join(key, (await issueJoinCode(cookie, downloaderId)).joinCode)).status).toBe(201)
+    const ws = (await openSession(downloaderId, await proof(key, 'GET', sessionUrl(downloaderId))))
+      .webSocket as WebSocket
+    ws.accept()
+    const received = inbox(ws)
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '0.3.0' }))
+    await waitFor(async () => (received.length > 0 ? true : null))
+    expect(JSON.parse(received[0] as string)).toMatchObject({ type: 'hub.welcome', protocolVersion: 2, downloaderId })
+
+    const downloadId = await insertRunningDownload(downloaderId)
+    const before = received.length
+    ws.send(JSON.stringify({ type: 'task.progress', downloadId, stage: 'downloading', downloadedBytes: 'lots' }))
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: 42 }))
+    ws.send('ping')
+    expect(await waitFor(async () => (received.length > before ? received.slice(before) : null))).toEqual(['pong'])
+    const health = await apiFetch(`/api/downloaders/${downloaderId}/health`, { cookie })
+    expect(await health.json()).toMatchObject({ status: 'online', message: 'Agent connected (0.3.0).' })
+    expect((await taskDetail(cookie, downloadId)).downloadedBytes).toBe(400)
+    ws.close(1000, 'bye')
+  })
+
+  it('shows what the instance stored while the node is older or offline, and what the node reports while it can answer [spec: downloads/tasks/showing/stored-details-when-node-unreachable]', async () => {
+    const cookie = await createAdmin()
+    const downloaderId = await createDownloader(cookie)
+    const key = await nodeKey()
+    expect((await join(key, (await issueJoinCode(cookie, downloaderId)).joinCode)).status).toBe(201)
+    const downloadId = await insertRunningDownload(downloaderId)
+    const ws = (await openSession(downloaderId, await proof(key, 'GET', sessionUrl(downloaderId))))
+      .webSocket as WebSocket
+    ws.accept()
+    const received = inbox(ws)
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '0.2.0' }))
+    await waitFor(async () => (received.some((frame) => frame.includes('hub.welcome')) ? true : null))
+
+    const older = await taskDetail(cookie, downloadId)
+    expect(older).toMatchObject({ id: downloadId, downloadedBytes: 400, totalBytes: 1000, live: null })
+    expect(received.filter((frame) => frame.includes('jsonrpc'))).toEqual([])
+
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '0.4.0', protocolVersion: 2 }))
+    const asked = taskDetail(cookie, downloadId)
+    const call = JSON.parse(await waitFor(async () => received.find((frame) => frame.includes('jsonrpc')) ?? null)) as {
+      id: string
+      method: string
+      params: [{ methodName: string }[]]
+    }
+    expect(call.method).toBe('system.multicall')
+    expect(call.params[0].map((entry) => entry.methodName)).toEqual([
+      'aria2.tellStatus',
+      'aria2.getFiles',
+      'aria2.getPeers',
+    ])
+    ws.send(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: call.id,
+        result: [
+          [{ status: 'active', connections: '3', numSeeders: '2', numPieces: '4', infoHash: 'b3f1c2' }],
+          [
+            [
+              {
+                index: '1',
+                path: '/data/Oppenheimer.mkv',
+                length: '1000',
+                completedLength: '400',
+                selected: 'true',
+                uris: [],
+              },
+            ],
+          ],
+          [
+            [
+              {
+                peerId: '-qB4650-abcdefghijkl',
+                ip: '203.0.113.7',
+                port: '51413',
+                bitfield: 'c0',
+                downloadSpeed: '2048',
+                uploadSpeed: '0',
+                seeder: 'false',
+              },
+            ],
+          ],
+        ],
+      }),
+    )
+    expect((await asked).live).toEqual({
+      connections: 3,
+      seeders: 2,
+      peers: [
+        { address: '203.0.113.7:51413', client: 'qBittorrent 4.6.5.0', downloadBps: 2048, uploadBps: 0, progress: 0.5 },
+      ],
+      files: [{ path: '/data/Oppenheimer.mkv', sizeBytes: 1000, completedBytes: 400 }],
+    })
+
+    ws.close(1000, 'bye')
+    await waitFor(async () => {
+      const health = (await (await apiFetch(`/api/downloaders/${downloaderId}/health`, { cookie })).json()) as {
+        status: string
+      }
+      return health.status === 'online' ? null : true
+    })
+    expect(await taskDetail(cookie, downloadId)).toMatchObject({ downloadedBytes: 400, live: null })
   })
 
   it('offers no way to issue an agent token, only join codes', async () => {

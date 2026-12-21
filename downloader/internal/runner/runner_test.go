@@ -41,6 +41,7 @@ type fakeEngine struct {
 	fn       func(ctx context.Context, req engine.DownloadRequest, cb engine.Callbacks) (*engine.DownloadResult, error)
 	mu       *sync.Mutex
 	releases *[]release
+	details  map[string]engine.Detail
 }
 
 func newFakeEngine(fn func(ctx context.Context, req engine.DownloadRequest, cb engine.Callbacks) (*engine.DownloadResult, error)) fakeEngine {
@@ -58,6 +59,13 @@ func (f fakeEngine) Pause(sourceType, downloadID, _ string) {
 	f.mu.Lock()
 	*f.releases = append(*f.releases, release{sourceType: sourceType, downloadID: downloadID, paused: true})
 	f.mu.Unlock()
+}
+
+func (f fakeEngine) Detail(_, downloadID string) (engine.Detail, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	detail, ok := f.details[downloadID]
+	return detail, ok
 }
 
 func (f fakeEngine) released() map[string]release {
@@ -229,14 +237,14 @@ func TestRunnerProvesTheContentOfItsFilesWhenTheInstanceChallengesIt(t *testing.
 	r := New(Config{DownloadDir: baseDir}, eng, up)
 	r.SetSender(&recordingSender{})
 	r.OnTaskAssign(context.Background(), protocol.TaskAssign{
-		Type:          protocol.TypeTaskAssign,
-		DownloadID:    "task-rapid",
-		StorageID:     "st-1",
-		UploadToken:   "upl_abc",
-		ManifestURL:   "https://app.test/api/downloads/task-rapid/manifest",
-		ChallengeURL:  "https://app.test/api/downloads/task-rapid/upload-challenges",
-		UploadBaseURL: "https://app.test/api/downloads/task-rapid/uploads",
-		Resource:      protocol.TaskResource{SourceType: protocol.SourceTypeMagnet, URI: "magnet:?xt=urn:btih:abc123"},
+		Type:               protocol.TypeTaskAssign,
+		DownloadID:         "task-rapid",
+		StorageID:          "st-1",
+		UploadToken:        "upl_abc",
+		ManifestURL:        "https://app.test/api/downloads/task-rapid/manifest",
+		UploadChallengeURL: "https://app.test/api/downloads/task-rapid/upload-challenges",
+		UploadBaseURL:      "https://app.test/api/downloads/task-rapid/uploads",
+		Resource:           protocol.TaskResource{SourceType: protocol.SourceTypeMagnet, URI: "magnet:?xt=urn:btih:abc123"},
 	})
 	r.Wait()
 

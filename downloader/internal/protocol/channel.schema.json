@@ -1,0 +1,1573 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://airtrove.dev/schemas/node-channel.json",
+  "title": "NodeChannel",
+  "description": "Every frame of the WebSockets a download node dials: the instance channel and the cloud channel (ADR 0007, ADR 0052).",
+  "$defs": {
+    "NodeToInstance": {
+      "title": "NodeToInstanceFrame",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WorkerHello"
+        },
+        {
+          "$ref": "#/$defs/TaskMetadata"
+        },
+        {
+          "$ref": "#/$defs/TaskProgress"
+        },
+        {
+          "$ref": "#/$defs/TaskProgressFromOlderNode"
+        },
+        {
+          "$ref": "#/$defs/TaskFailed"
+        },
+        {
+          "$ref": "#/$defs/TaskControl"
+        },
+        {
+          "$ref": "#/$defs/RpcResult"
+        },
+        {
+          "$ref": "#/$defs/RpcErrorResponse"
+        },
+        {
+          "$ref": "#/$defs/RpcNotification"
+        }
+      ]
+    },
+    "InstanceToNode": {
+      "title": "InstanceToNodeFrame",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HubWelcome"
+        },
+        {
+          "$ref": "#/$defs/HubError"
+        },
+        {
+          "$ref": "#/$defs/TaskAssign"
+        },
+        {
+          "$ref": "#/$defs/TaskControl"
+        },
+        {
+          "$ref": "#/$defs/StreamWant"
+        },
+        {
+          "$ref": "#/$defs/RpcRequest"
+        }
+      ]
+    },
+    "NodeToCloud": {
+      "title": "NodeToCloudFrame",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NodeHello"
+        },
+        {
+          "$ref": "#/$defs/JoinResult"
+        },
+        {
+          "$ref": "#/$defs/AttachmentRevoked"
+        },
+        {
+          "$ref": "#/$defs/UsageReport"
+        },
+        {
+          "$ref": "#/$defs/TaskReleased"
+        },
+        {
+          "$ref": "#/$defs/RpcResult"
+        },
+        {
+          "$ref": "#/$defs/RpcErrorResponse"
+        },
+        {
+          "$ref": "#/$defs/RpcNotification"
+        }
+      ]
+    },
+    "CloudToNode": {
+      "title": "CloudToNodeFrame",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CloudWelcome"
+        },
+        {
+          "$ref": "#/$defs/JoinRequest"
+        },
+        {
+          "$ref": "#/$defs/DetachRequest"
+        },
+        {
+          "$ref": "#/$defs/TaskStart"
+        },
+        {
+          "$ref": "#/$defs/CloudTaskAbort"
+        },
+        {
+          "$ref": "#/$defs/RpcRequest"
+        }
+      ]
+    },
+    "ProtocolVersion": {
+      "description": "The channel protocol a side speaks. A hello without one speaks version 1, the protocol before the aria2 JSON-RPC.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "WorkerHello": {
+      "title": "WorkerHello",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "worker.hello"
+        },
+        "protocolVersion": {
+          "$ref": "#/$defs/ProtocolVersion",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "agentVersion": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "platform": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        }
+      }
+    },
+    "HubWelcome": {
+      "title": "HubWelcome",
+      "type": "object",
+      "required": [
+        "type",
+        "downloaderId",
+        "serverTime"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "hub.welcome"
+        },
+        "protocolVersion": {
+          "$ref": "#/$defs/ProtocolVersion",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "downloaderId": {
+          "type": "string"
+        },
+        "serverTime": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64"
+          }
+        }
+      }
+    },
+    "HubError": {
+      "title": "HubError",
+      "type": "object",
+      "required": [
+        "type",
+        "detail"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "hub.error"
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "TaskResource": {
+      "title": "TaskResource",
+      "type": "object",
+      "required": [
+        "sourceType",
+        "uri"
+      ],
+      "properties": {
+        "sourceType": {
+          "type": "string",
+          "enum": [
+            "magnet",
+            "torrent_url",
+            "http"
+          ]
+        },
+        "uri": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        }
+      }
+    },
+    "TaskStream": {
+      "title": "TaskStream",
+      "type": "object",
+      "required": [
+        "fileIdx"
+      ],
+      "properties": {
+        "fileIdx": {
+          "type": "integer"
+        }
+      }
+    },
+    "TaskAssign": {
+      "title": "TaskAssign",
+      "type": "object",
+      "required": [
+        "type",
+        "downloadId",
+        "storageId",
+        "uploadToken",
+        "manifestUrl",
+        "uploadBaseUrl",
+        "resource",
+        "issuedAt"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "task.assign"
+        },
+        "downloadId": {
+          "type": "string",
+          "pattern": "."
+        },
+        "storageId": {
+          "type": "string"
+        },
+        "uploadToken": {
+          "type": "string"
+        },
+        "manifestUrl": {
+          "type": "string"
+        },
+        "uploadChallengeUrl": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "uploadBaseUrl": {
+          "type": "string"
+        },
+        "resource": {
+          "$ref": "#/$defs/TaskResource"
+        },
+        "stream": {
+          "$ref": "#/$defs/TaskStream"
+        },
+        "acceptsTags": {
+          "type": "boolean",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "issuedAt": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64"
+          }
+        }
+      }
+    },
+    "StreamWant": {
+      "title": "StreamWant",
+      "type": "object",
+      "required": [
+        "type",
+        "downloadId",
+        "fileIdx",
+        "offset",
+        "length"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "stream.want"
+        },
+        "downloadId": {
+          "type": "string",
+          "pattern": "."
+        },
+        "readerId": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "fileIdx": {
+          "type": "integer"
+        },
+        "offset": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64"
+          }
+        },
+        "length": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64"
+          }
+        }
+      }
+    },
+    "TorrentFile": {
+      "title": "TorrentFile",
+      "type": "object",
+      "required": [
+        "index",
+        "path",
+        "offset",
+        "length"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64"
+          }
+        },
+        "length": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64"
+          }
+        }
+      }
+    },
+    "TaskMetadata": {
+      "title": "TaskMetadata",
+      "type": "object",
+      "required": [
+        "type",
+        "downloadId"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "task.metadata"
+        },
+        "downloadId": {
+          "type": "string",
+          "pattern": "."
+        },
+        "infoHash": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "totalBytes": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        },
+        "name": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "pieceLength": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        },
+        "pieceCount": {
+          "type": "integer",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TorrentFile"
+          }
+        }
+      }
+    },
+    "TaskProgress": {
+      "title": "TaskProgress",
+      "type": "object",
+      "required": [
+        "type",
+        "downloadId",
+        "downloadBps",
+        "storageUploadBps"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "task.progress"
+        },
+        "downloadId": {
+          "type": "string",
+          "pattern": "."
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "downloading",
+            "uploading",
+            "queued"
+          ],
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "downloadedBytes": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        },
+        "storageUploadedBytes": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        },
+        "totalBytes": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        },
+        "downloadBps": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64"
+          }
+        },
+        "storageUploadBps": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64"
+          }
+        }
+      }
+    },
+    "TaskProgressFromOlderNode": {
+      "title": "TaskProgressFromOlderNode",
+      "type": "object",
+      "required": [
+        "type",
+        "downloadId"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "task.progress"
+        },
+        "downloadId": {
+          "type": "string",
+          "pattern": "."
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "downloading",
+            "uploading",
+            "queued"
+          ],
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "downloadedBytes": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        },
+        "storageUploadedBytes": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        },
+        "totalBytes": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        },
+        "downloadBps": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        },
+        "storageUploadBps": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        }
+      },
+      "description": "task.progress from a node before aa67dc94, which leaves a zero speed out"
+    },
+    "TaskFailed": {
+      "title": "TaskFailed",
+      "type": "object",
+      "required": [
+        "type",
+        "downloadId",
+        "error"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "task.failed"
+        },
+        "downloadId": {
+          "type": "string",
+          "pattern": "."
+        },
+        "error": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        }
+      }
+    },
+    "TaskControl": {
+      "title": "TaskControl",
+      "type": "object",
+      "required": [
+        "type",
+        "downloadId"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "task.cancel",
+            "task.abort",
+            "task.pause",
+            "task.paused",
+            "task.resume",
+            "task.claim",
+            "task.refused"
+          ]
+        },
+        "downloadId": {
+          "type": "string",
+          "pattern": "."
+        },
+        "reason": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        }
+      }
+    },
+    "CloudAttachment": {
+      "title": "CloudAttachment",
+      "type": "object",
+      "required": [
+        "attachmentId",
+        "instanceUrl",
+        "downloaderId"
+      ],
+      "properties": {
+        "attachmentId": {
+          "type": "string"
+        },
+        "instanceUrl": {
+          "type": "string"
+        },
+        "downloaderId": {
+          "type": "string"
+        }
+      }
+    },
+    "CloudActiveTask": {
+      "title": "CloudActiveTask",
+      "type": "object",
+      "required": [
+        "attachmentId",
+        "downloadId"
+      ],
+      "properties": {
+        "attachmentId": {
+          "type": "string"
+        },
+        "downloadId": {
+          "type": "string"
+        }
+      }
+    },
+    "NodeHello": {
+      "title": "NodeHello",
+      "type": "object",
+      "required": [
+        "type",
+        "nodeKeyThumbprint",
+        "agentVersion",
+        "platform",
+        "attachments",
+        "activeTasks"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "node.hello"
+        },
+        "protocolVersion": {
+          "$ref": "#/$defs/ProtocolVersion",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "nodeKeyThumbprint": {
+          "type": "string"
+        },
+        "agentVersion": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CloudAttachment"
+          }
+        },
+        "activeTasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CloudActiveTask"
+          }
+        }
+      }
+    },
+    "CloudWelcome": {
+      "title": "CloudWelcome",
+      "type": "object",
+      "required": [
+        "type",
+        "nodeId",
+        "serverTime"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "cloud.welcome"
+        },
+        "protocolVersion": {
+          "$ref": "#/$defs/ProtocolVersion",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "nodeId": {
+          "type": "string"
+        },
+        "serverTime": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64"
+          }
+        }
+      }
+    },
+    "JoinRequest": {
+      "title": "JoinRequest",
+      "type": "object",
+      "required": [
+        "type",
+        "requestId",
+        "attachmentId",
+        "instanceUrl",
+        "joinUrl",
+        "joinCode"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "join.request"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "attachmentId": {
+          "type": "string"
+        },
+        "instanceUrl": {
+          "type": "string"
+        },
+        "joinUrl": {
+          "type": "string"
+        },
+        "joinCode": {
+          "type": "string"
+        }
+      }
+    },
+    "JoinResult": {
+      "title": "JoinResult",
+      "type": "object",
+      "required": [
+        "type",
+        "requestId",
+        "attachmentId",
+        "ok"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "join.result"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "attachmentId": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "downloaderId": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "error": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        }
+      }
+    },
+    "DetachRequest": {
+      "title": "DetachRequest",
+      "type": "object",
+      "required": [
+        "type",
+        "attachmentId"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "detach.request"
+        },
+        "attachmentId": {
+          "type": "string"
+        }
+      }
+    },
+    "AttachmentRevoked": {
+      "title": "AttachmentRevoked",
+      "type": "object",
+      "required": [
+        "type",
+        "attachmentId",
+        "status"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "attachment.revoked"
+        },
+        "attachmentId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer"
+        }
+      }
+    },
+    "UsageReport": {
+      "title": "UsageReport",
+      "type": "object",
+      "required": [
+        "type",
+        "attachmentId",
+        "downloadId",
+        "downloadedBytes",
+        "uploadedBytes",
+        "state",
+        "final"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "usage.report"
+        },
+        "attachmentId": {
+          "type": "string"
+        },
+        "downloadId": {
+          "type": "string"
+        },
+        "downloadedBytes": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64"
+          }
+        },
+        "uploadedBytes": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64"
+          }
+        },
+        "totalBytes": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "paused"
+          ]
+        },
+        "final": {
+          "type": "boolean"
+        }
+      }
+    },
+    "TaskStart": {
+      "title": "TaskStart",
+      "type": "object",
+      "required": [
+        "type",
+        "attachmentId",
+        "downloadId",
+        "resume"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "task.start"
+        },
+        "attachmentId": {
+          "type": "string"
+        },
+        "downloadId": {
+          "type": "string"
+        },
+        "resume": {
+          "type": "boolean"
+        }
+      }
+    },
+    "TaskReleased": {
+      "title": "TaskReleased",
+      "type": "object",
+      "required": [
+        "type",
+        "attachmentId",
+        "downloadId",
+        "reason"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "task.released"
+        },
+        "attachmentId": {
+          "type": "string"
+        },
+        "downloadId": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "unknown_attachment",
+            "instance_unreachable",
+            "claim_timeout",
+            "refused"
+          ]
+        }
+      }
+    },
+    "CloudTaskAbort": {
+      "title": "CloudTaskAbort",
+      "type": "object",
+      "required": [
+        "type",
+        "attachmentId",
+        "downloadId",
+        "reason"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "task.abort"
+        },
+        "attachmentId": {
+          "type": "string"
+        },
+        "downloadId": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "RpcRequest": {
+      "title": "RpcRequest",
+      "description": "A JSON-RPC 2.0 request for one of aria2's methods.",
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "method"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "type": "string",
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "goJSONSchema": {
+            "type": "json.RawMessage",
+            "imports": [
+              "encoding/json"
+            ]
+          }
+        },
+        "method": {
+          "type": "string"
+        },
+        "params": {
+          "type": "array",
+          "items": true,
+          "goJSONSchema": {
+            "type": "[]json.RawMessage",
+            "imports": [
+              "encoding/json"
+            ],
+            "pointer": false
+          }
+        }
+      }
+    },
+    "RpcResult": {
+      "title": "RpcResult",
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "type": "string",
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "goJSONSchema": {
+            "type": "json.RawMessage",
+            "imports": [
+              "encoding/json"
+            ]
+          }
+        },
+        "result": {
+          "tsType": "unknown",
+          "goJSONSchema": {
+            "type": "any"
+          }
+        }
+      }
+    },
+    "RpcError": {
+      "title": "RpcError",
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "RpcErrorResponse": {
+      "title": "RpcErrorResponse",
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "error"
+      ],
+      "properties": {
+        "jsonrpc": {
+          "type": "string",
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "integer",
+            "null"
+          ],
+          "goJSONSchema": {
+            "type": "json.RawMessage",
+            "imports": [
+              "encoding/json"
+            ]
+          }
+        },
+        "error": {
+          "$ref": "#/$defs/RpcError"
+        }
+      }
+    },
+    "RpcNotification": {
+      "title": "RpcNotification",
+      "description": "One of aria2's notifications, such as aria2.onDownloadStart.",
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
+      "not": {
+        "required": [
+          "id"
+        ]
+      },
+      "properties": {
+        "jsonrpc": {
+          "type": "string",
+          "const": "2.0"
+        },
+        "method": {
+          "type": "string"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Aria2Event"
+          }
+        }
+      }
+    },
+    "Aria2Number": {
+      "description": "aria2 encodes every number as a decimal string.",
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "Aria2Bool": {
+      "type": "string",
+      "enum": [
+        "true",
+        "false"
+      ],
+      "goJSONSchema": {
+        "type": "string"
+      }
+    },
+    "Aria2Event": {
+      "title": "Aria2Event",
+      "type": "object",
+      "required": [
+        "gid"
+      ],
+      "properties": {
+        "gid": {
+          "type": "string"
+        }
+      }
+    },
+    "Aria2Uri": {
+      "title": "Aria2Uri",
+      "type": "object",
+      "required": [
+        "uri",
+        "status"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "used",
+            "waiting"
+          ],
+          "goJSONSchema": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Aria2File": {
+      "title": "Aria2File",
+      "type": "object",
+      "required": [
+        "index",
+        "path",
+        "length",
+        "completedLength",
+        "selected",
+        "uris"
+      ],
+      "properties": {
+        "index": {
+          "$ref": "#/$defs/Aria2Number"
+        },
+        "path": {
+          "type": "string"
+        },
+        "length": {
+          "$ref": "#/$defs/Aria2Number"
+        },
+        "completedLength": {
+          "$ref": "#/$defs/Aria2Number"
+        },
+        "selected": {
+          "$ref": "#/$defs/Aria2Bool"
+        },
+        "uris": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Aria2Uri"
+          }
+        }
+      }
+    },
+    "Aria2BittorrentInfo": {
+      "title": "Aria2BittorrentInfo",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "Aria2Bittorrent": {
+      "title": "Aria2Bittorrent",
+      "type": "object",
+      "properties": {
+        "announceList": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "comment": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "creationDate": {
+          "type": "integer",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "single",
+            "multi"
+          ],
+          "goJSONSchema": {
+            "type": "string",
+            "pointer": false
+          }
+        },
+        "info": {
+          "$ref": "#/$defs/Aria2BittorrentInfo"
+        }
+      }
+    },
+    "Aria2Status": {
+      "title": "Aria2Status",
+      "description": "aria2.tellStatus's answer, with aria2's keys and encodings.",
+      "type": "object",
+      "required": [
+        "gid",
+        "status"
+      ],
+      "properties": {
+        "gid": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "waiting",
+            "paused",
+            "error",
+            "complete",
+            "removed"
+          ],
+          "goJSONSchema": {
+            "type": "string"
+          }
+        },
+        "totalLength": {
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "completedLength": {
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "uploadLength": {
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "bitfield": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "downloadSpeed": {
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "uploadSpeed": {
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "infoHash": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "numSeeders": {
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "seeder": {
+          "$ref": "#/$defs/Aria2Bool",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "pieceLength": {
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "numPieces": {
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "connections": {
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "errorCode": {
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "errorMessage": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "followedBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "following": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "belongsTo": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "dir": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Aria2File"
+          }
+        },
+        "bittorrent": {
+          "$ref": "#/$defs/Aria2Bittorrent"
+        },
+        "verifiedLength": {
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "verifyIntegrityPending": {
+          "$ref": "#/$defs/Aria2Bool",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        }
+      }
+    },
+    "Aria2Peer": {
+      "title": "Aria2Peer",
+      "description": "One entry of aria2.getPeers's answer. amChoking and peerChoking are left out, because the node's BitTorrent client does not expose them.",
+      "type": "object",
+      "required": [
+        "peerId",
+        "ip",
+        "port",
+        "bitfield",
+        "downloadSpeed",
+        "uploadSpeed",
+        "seeder"
+      ],
+      "properties": {
+        "peerId": {
+          "type": "string"
+        },
+        "ip": {
+          "type": "string"
+        },
+        "port": {
+          "$ref": "#/$defs/Aria2Number"
+        },
+        "bitfield": {
+          "type": "string"
+        },
+        "amChoking": {
+          "$ref": "#/$defs/Aria2Bool",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "peerChoking": {
+          "$ref": "#/$defs/Aria2Bool",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "downloadSpeed": {
+          "$ref": "#/$defs/Aria2Number"
+        },
+        "uploadSpeed": {
+          "$ref": "#/$defs/Aria2Number"
+        },
+        "seeder": {
+          "$ref": "#/$defs/Aria2Bool"
+        }
+      }
+    },
+    "Aria2ServerConnection": {
+      "title": "Aria2ServerConnection",
+      "type": "object",
+      "required": [
+        "uri",
+        "currentUri",
+        "downloadSpeed"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string"
+        },
+        "currentUri": {
+          "type": "string"
+        },
+        "downloadSpeed": {
+          "$ref": "#/$defs/Aria2Number"
+        }
+      }
+    },
+    "Aria2FileServers": {
+      "title": "Aria2FileServers",
+      "type": "object",
+      "required": [
+        "index",
+        "servers"
+      ],
+      "properties": {
+        "index": {
+          "$ref": "#/$defs/Aria2Number"
+        },
+        "servers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Aria2ServerConnection"
+          }
+        }
+      }
+    },
+    "Aria2GlobalStat": {
+      "title": "Aria2GlobalStat",
+      "type": "object",
+      "required": [
+        "downloadSpeed",
+        "uploadSpeed",
+        "numActive",
+        "numWaiting",
+        "numStopped",
+        "numStoppedTotal"
+      ],
+      "properties": {
+        "downloadSpeed": {
+          "$ref": "#/$defs/Aria2Number"
+        },
+        "uploadSpeed": {
+          "$ref": "#/$defs/Aria2Number"
+        },
+        "numActive": {
+          "$ref": "#/$defs/Aria2Number"
+        },
+        "numWaiting": {
+          "$ref": "#/$defs/Aria2Number"
+        },
+        "numStopped": {
+          "$ref": "#/$defs/Aria2Number"
+        },
+        "numStoppedTotal": {
+          "$ref": "#/$defs/Aria2Number"
+        }
+      }
+    },
+    "Aria2Version": {
+      "title": "Aria2Version",
+      "type": "object",
+      "required": [
+        "version",
+        "enabledFeatures"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "enabledFeatures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Aria2SessionInfo": {
+      "title": "Aria2SessionInfo",
+      "type": "object",
+      "required": [
+        "sessionId"
+      ],
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

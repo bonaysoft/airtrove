@@ -5,6 +5,8 @@ import type {
   DownloaderHubStatus,
   DownloaderNodePresence,
   DownloadRecord,
+  NodeRpcAnswer,
+  NodeRpcCall,
   StreamFile,
   StreamLayout,
   StreamPieceWait,
@@ -15,6 +17,7 @@ import {
   downloadFailedOf,
   meterHostedTraffic,
   ON_NODE_STATUSES,
+  PendingNodeCalls,
   recordNodePresence,
   requeueNodeDownloads,
   rerouteQueuedDownloads,
@@ -23,6 +26,14 @@ import {
   withdrawHostedDownload,
 } from '@server/modules/acquisition'
 import { isDownloadFinished } from '@shared/downloads'
+import {
+  NODE_PROTOCOL_VERSION,
+  type NodeToInstanceFrame,
+  parseNodeToInstance,
+  RPC_PROTOCOL_VERSION,
+  type RpcRequest,
+  type TaskMetadata,
+} from '@shared/node-channel'
 import { closeUnlessClosed } from './sockets'
 
 function changesNothing(record: DownloadRecord, patch: Partial<DownloadRecord>): boolean {
@@ -35,58 +46,12 @@ interface AgentSocketAttachment {
   connectedAt: string
   lastSeenAt: string
   agentVersion: string | null
+  protocolVersion?: number | null
 }
 
-type AgentInboundMessage =
-  | {
-      type: 'worker.hello'
-      agentVersion?: string
-      capabilities?: string[]
-      platform?: string
-    }
-  | {
-      type: 'task.claim'
-      downloadId: string
-    }
-  | {
-      type: 'task.metadata'
-      downloadId: string
-      infoHash?: string
-      totalBytes?: number
-      name?: string
-      pieceLength?: number
-      pieceCount?: number
-      files?: Array<{ index: number; path: string; offset: number; length: number }>
-    }
-  | {
-      type: 'task.progress'
-      downloadId: string
-      stage?: 'downloading' | 'uploading' | 'queued'
-      downloadedBytes?: number
-      storageUploadedBytes?: number
-      totalBytes?: number
-      downloadBps?: number
-      storageUploadBps?: number
-    }
-  | {
-      type: 'task.failed'
-      downloadId: string
-      error?: string
-    }
-  | {
-      type: 'task.abort'
-      downloadId: string
-      reason?: string
-    }
-  | {
-      type: 'task.paused'
-      downloadId: string
-    }
-  | {
-      type: 'task.cancel'
-      downloadId: string
-      reason?: string
-    }
+type AgentInboundMessage = Extract<NodeToInstanceFrame, { type: string }>
+
+const NODE_RPC_TIMEOUT_MS = 5_000
 
 const AGENT_TAG = 'agent'
 
@@ -106,6 +71,10 @@ export class DownloaderHub {
   private readonly waiters = new Map<string, Set<PieceWaiter>>()
   private readonly nodes = new Map<string, string | null>()
   private readonly taskEvents = new Map<string, Promise<void>>()
+  private readonly calls = new PendingNodeCalls<WebSocket>({
+    set: (run, ms) => setTimeout(run, ms),
+    clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  })
 
   constructor(
     private readonly ctx: DurableObjectState,
@@ -156,6 +125,7 @@ export class DownloaderHub {
         connectedAt: now,
         lastSeenAt: now,
         agentVersion: null,
+        protocolVersion: null,
       }
       const nodeKey = request.headers.get('X-Node-Key')?.trim()
       this.ctx.acceptWebSocket(server, [
@@ -218,6 +188,11 @@ export class DownloaderHub {
       return Response.json({ delivered: sockets.length > 0 })
     }
 
+    if (request.method === 'POST' && url.pathname === '/rpc') {
+      const { downloadId, calls } = (await request.json()) as { downloadId: string; calls: NodeRpcCall[] }
+      return Response.json(await this.callNode(downloadId, calls))
+    }
+
     if (request.method === 'GET' && url.pathname === '/stream/layout') {
       const layout = this.readLayout(url.searchParams.get('downloadId') ?? '')
       return layout ? Response.json(layout) : new Response('Not found', { status: 404 })
@@ -250,13 +225,16 @@ export class DownloaderHub {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (typeof message !== 'string') return
-    let parsed: AgentInboundMessage
-    try {
-      parsed = JSON.parse(message) as AgentInboundMessage
-    } catch {
-      ws.send(JSON.stringify({ type: 'hub.error', detail: 'Invalid JSON frame.' }))
+    const decoded = parseNodeToInstance(message)
+    if (!decoded.ok) {
+      // [spec: downloads/nodes/broken-frame-ignored]
+      console.warn('Dropped a node frame', decoded.error)
+      if (decoded.error === 'the frame is not JSON') {
+        ws.send(JSON.stringify({ type: 'hub.error', detail: 'Invalid JSON frame.' }))
+      }
       return
     }
+    const frame = decoded.frame
 
     const attachment = (ws.deserializeAttachment() as AgentSocketAttachment | null) ?? null
     if (!attachment) return
@@ -264,20 +242,29 @@ export class DownloaderHub {
     const nowIso = new Date().toISOString()
     attachment.lastSeenAt = nowIso
 
+    if (!('type' in frame)) {
+      ws.serializeAttachment(attachment)
+      if ('result' in frame || 'error' in frame) this.calls.answer(ws, frame)
+      return
+    }
+    const parsed: AgentInboundMessage = frame
+
     if (parsed.type === 'worker.hello') {
-      attachment.agentVersion = typeof parsed.agentVersion === 'string' ? parsed.agentVersion : attachment.agentVersion
+      attachment.agentVersion = parsed.agentVersion ?? attachment.agentVersion
+      attachment.protocolVersion = parsed.protocolVersion ?? null
       ws.serializeAttachment(attachment)
       await this.recordPresence(attachment.downloaderId, {
         nodeId: attachment.nodeId,
         online: true,
         at: nowIso,
         agentVersion: attachment.agentVersion,
-        platform: typeof parsed.platform === 'string' ? parsed.platform : null,
+        platform: parsed.platform ?? null,
       })
       if (ws.readyState !== WebSocket.OPEN) return
       ws.send(
         JSON.stringify({
           type: 'hub.welcome',
+          protocolVersion: NODE_PROTOCOL_VERSION,
           downloaderId: attachment.downloaderId,
           serverTime: Date.now(),
         }),
@@ -288,10 +275,6 @@ export class DownloaderHub {
     }
 
     ws.serializeAttachment(attachment)
-
-    if (!('downloadId' in parsed) || typeof parsed.downloadId !== 'string' || !parsed.downloadId) {
-      return
-    }
 
     if (parsed.type === 'task.claim') {
       const { deps, env } = await this.runtime()
@@ -318,11 +301,13 @@ export class DownloaderHub {
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    this.calls.closed(ws)
     closeUnlessClosed(ws, code, reason)
     await this.recordClosed(ws)
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
+    this.calls.closed(ws)
     closeUnlessClosed(ws, 1011, 'WebSocket error')
     await this.recordClosed(ws)
   }
@@ -379,6 +364,34 @@ export class DownloaderHub {
       this.nodes.set(downloadId, nodeId)
     }
     return this.ctx.getWebSockets(nodeId ? nodeTag(nodeId) : AGENT_TAG).filter((ws) => ws.readyState === WebSocket.OPEN)
+  }
+
+  private async callNode(downloadId: string, calls: NodeRpcCall[]): Promise<NodeRpcAnswer> {
+    const sockets = await this.socketsFor(downloadId)
+    if (sockets.length === 0) return { answered: false, reason: 'offline' }
+    // [spec: downloads/tasks/showing/stored-details-when-node-unreachable]
+    const ws = sockets.find((socket) => {
+      const version = (socket.deserializeAttachment() as AgentSocketAttachment | null)?.protocolVersion
+      return typeof version === 'number' && version >= RPC_PROTOCOL_VERSION
+    })
+    if (!ws) return { answered: false, reason: 'unsupported' }
+    const id = crypto.randomUUID()
+    const answer = this.calls.open(id, ws, NODE_RPC_TIMEOUT_MS)
+    const request: RpcRequest = {
+      jsonrpc: '2.0',
+      id,
+      method: 'system.multicall',
+      params: [calls.map(({ method, params }) => ({ methodName: method, params: params ?? [] }))],
+    }
+    try {
+      ws.send(JSON.stringify(request))
+    } catch {
+      this.calls.closed(ws)
+    }
+    const outcome = await answer
+    if (typeof outcome === 'string') return { answered: false, reason: outcome }
+    if ('error' in outcome || !Array.isArray(outcome.result)) return { answered: false, reason: 'unsupported' }
+    return { answered: true, results: outcome.result }
   }
 
   private readStatus(): DownloaderHubStatus {
@@ -440,7 +453,7 @@ export class DownloaderHub {
     attachment: AgentSocketAttachment,
     event: AgentInboundMessage,
   ): Promise<void> {
-    if (event.type === 'worker.hello' || event.type === 'task.claim') return
+    if (!('downloadId' in event) || event.type === 'task.claim') return
     if (ws.readyState !== WebSocket.OPEN) return
     const { downloaderId } = attachment
     const { deps } = await this.runtime()
@@ -624,7 +637,7 @@ export class DownloaderHub {
   }
 }
 
-function streamLayout(event: Extract<AgentInboundMessage, { type: 'task.metadata' }>): StreamLayout | null {
+function streamLayout(event: TaskMetadata): StreamLayout | null {
   const { pieceLength, pieceCount, totalBytes, files } = event
   if (
     !Number.isInteger(pieceLength) ||

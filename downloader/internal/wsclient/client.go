@@ -34,6 +34,7 @@ type Handler interface {
 	OnTaskResume(ctx context.Context, msg protocol.TaskControl)
 	OnTaskRefused(ctx context.Context, msg protocol.TaskControl)
 	OnStreamWant(ctx context.Context, msg protocol.StreamWant)
+	OnRPCRequest(ctx context.Context, req protocol.RpcRequest)
 }
 
 var ErrSessionRefused = errors.New("session refused")
@@ -241,10 +242,11 @@ func (c *Client) runOnce(ctx context.Context) (bool, error) {
 	}()
 
 	hello := protocol.WorkerHello{
-		Type:         protocol.TypeWorkerHello,
-		AgentVersion: c.cfg.AgentVersion,
-		Capabilities: c.cfg.Capabilities,
-		Platform:     runtime.GOOS + "/" + runtime.GOARCH,
+		Type:            protocol.TypeWorkerHello,
+		ProtocolVersion: protocol.CurrentProtocolVersion,
+		AgentVersion:    c.cfg.AgentVersion,
+		Capabilities:    c.cfg.Capabilities,
+		Platform:        runtime.GOOS + "/" + runtime.GOARCH,
 	}
 	if err := c.SendJSON(ctx, hello); err != nil {
 		return false, fmt.Errorf("send worker.hello: %w", err)
@@ -290,77 +292,80 @@ func (c *Client) runOnce(ctx context.Context) (bool, error) {
 			continue
 		}
 
-		frameType, err := protocol.DecodeEnvelope(data)
+		frame, err := protocol.Decode(protocol.InstanceToNodeFrames, data)
 		if err != nil {
-			c.logger.Warn("ignoring malformed hub frame", "error", err)
+			c.logger.Warn("dropping a hub frame that breaks the channel schema", "error", err)
 			continue
 		}
-
-		switch frameType {
-		case protocol.TypeHubWelcome:
-			var msg protocol.HubWelcome
-			if err := json.Unmarshal(data, &msg); err != nil {
-				c.logger.Warn("failed to decode hub.welcome", "error", err)
-				continue
-			}
+		if frame.Type == protocol.TypeHubWelcome {
 			welcomed = true
+		}
+		c.dispatch(ctx, frame)
+	}
+}
+
+func (c *Client) dispatch(ctx context.Context, frame protocol.Frame) {
+	if frame.RPC {
+		var req protocol.RpcRequest
+		if decode(c.logger, frame, &req) {
+			c.handler.OnRPCRequest(ctx, req)
+		}
+		return
+	}
+	switch frame.Type {
+	case protocol.TypeHubWelcome:
+		var msg protocol.HubWelcome
+		if decode(c.logger, frame, &msg) {
 			c.logger.Info("connected to DownloaderHub",
 				"downloaderId", msg.DownloaderID,
 				"serverTime", msg.ServerTime,
+				"protocolVersion", msg.ProtocolVersion,
 			)
 			c.handler.OnWelcome(ctx, msg)
-
-		case protocol.TypeHubError:
-			var msg protocol.HubError
-			if err := json.Unmarshal(data, &msg); err == nil {
-				c.logger.Warn("received hub.error", "detail", msg.Detail)
-			}
-
-		case protocol.TypeTaskAssign:
-			var msg protocol.TaskAssign
-			if err := json.Unmarshal(data, &msg); err != nil {
-				c.logger.Warn("failed to decode task.assign", "error", err)
-				continue
-			}
-			c.handler.OnTaskAssign(ctx, msg)
-
-		case protocol.TypeTaskCancel, protocol.TypeTaskPause, protocol.TypeTaskResume, protocol.TypeTaskRefused:
-			var msg protocol.TaskControl
-			if err := json.Unmarshal(data, &msg); err != nil {
-				c.logger.Warn("failed to decode "+frameType, "error", err)
-				continue
-			}
-			switch frameType {
-			case protocol.TypeTaskCancel:
-				c.handler.OnTaskCancel(ctx, msg)
-			case protocol.TypeTaskPause:
-				c.handler.OnTaskPause(ctx, msg)
-			case protocol.TypeTaskResume:
-				c.handler.OnTaskResume(ctx, msg)
-			default:
-				c.handler.OnTaskRefused(ctx, msg)
-			}
-
-		case protocol.TypeStreamWant:
-			var msg protocol.StreamWant
-			if err := json.Unmarshal(data, &msg); err != nil {
-				c.logger.Warn("failed to decode stream.want", "error", err)
-				continue
-			}
-			c.handler.OnStreamWant(ctx, msg)
-
-		case protocol.TypeTaskAbort:
-			var msg protocol.TaskControl
-			if err := json.Unmarshal(data, &msg); err != nil {
-				c.logger.Warn("failed to decode task.abort", "error", err)
-				continue
-			}
-			c.handler.OnTaskAbort(ctx, msg)
-
-		default:
-			c.logger.Debug("ignoring unknown hub message type", "type", frameType)
 		}
+	case protocol.TypeHubError:
+		var msg protocol.HubError
+		if decode(c.logger, frame, &msg) {
+			c.logger.Warn("received hub.error", "detail", msg.Detail)
+		}
+	case protocol.TypeTaskAssign:
+		var msg protocol.TaskAssign
+		if decode(c.logger, frame, &msg) {
+			c.handler.OnTaskAssign(ctx, msg)
+		}
+	case protocol.TypeStreamWant:
+		var msg protocol.StreamWant
+		if decode(c.logger, frame, &msg) {
+			c.handler.OnStreamWant(ctx, msg)
+		}
+	case protocol.TypeTaskCancel, protocol.TypeTaskAbort, protocol.TypeTaskPause, protocol.TypeTaskResume, protocol.TypeTaskRefused:
+		var msg protocol.TaskControl
+		if !decode(c.logger, frame, &msg) {
+			return
+		}
+		switch frame.Type {
+		case protocol.TypeTaskCancel:
+			c.handler.OnTaskCancel(ctx, msg)
+		case protocol.TypeTaskAbort:
+			c.handler.OnTaskAbort(ctx, msg)
+		case protocol.TypeTaskPause:
+			c.handler.OnTaskPause(ctx, msg)
+		case protocol.TypeTaskResume:
+			c.handler.OnTaskResume(ctx, msg)
+		default:
+			c.handler.OnTaskRefused(ctx, msg)
+		}
+	default:
+		c.logger.Debug("ignoring a hub message the node does not handle", "type", frame.Type)
 	}
+}
+
+func decode(logger *slog.Logger, frame protocol.Frame, into any) bool {
+	if err := json.Unmarshal(frame.Raw, into); err != nil {
+		logger.Warn("failed to decode a hub frame", "type", frame.Type, "error", err)
+		return false
+	}
+	return true
 }
 
 func (c *Client) pingLoop(ctx context.Context, pongCh <-chan struct{}) error {

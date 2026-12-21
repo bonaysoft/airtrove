@@ -7,10 +7,12 @@ import { parseTmdbMediaKey } from '@shared/media-key'
 import type {
   AdminDownloadTask,
   AdminDownloadTaskDetails,
+  AdminDownloadTaskLive,
   AdminDownloadTaskPage,
   AdminDownloadTaskWatch,
 } from '@shared/types/acquisition'
 import { downloadEpisodes, isStreamableNow, type TorrentFile } from '../domain/availability'
+import { liveDetail, liveDetailCalls } from '../domain/node-rpc'
 import type {
   AdminDownloadFilter,
   DownloadRecord,
@@ -71,15 +73,28 @@ export async function getNodeTask(
   if (!record) return null
   const [described] = await describeTasks(deps, requests, [record])
   if (!described) return null
-  const storage = record.storageId ? await deps.storagesRepo?.get(record.storageId) : null
-  const { torrentFiles, ...torrent } = await torrentContents(deps, record)
+  const [storage, { torrentFiles, ...torrent }, live] = await Promise.all([
+    record.storageId ? deps.storagesRepo?.get(record.storageId) : null,
+    torrentContents(deps, record),
+    liveContents(deps, record),
+  ])
   return {
     ...described.task,
     storage: storage ? { id: storage.id, name: storage.name } : null,
     destination: record.resultTargetFolder ?? record.spec.targetFolder ?? null,
     ...torrent,
     watch: deps.streamBuffer ? watchTarget(record, described.request, described.task.work, torrentFiles) : null,
+    live,
   }
+}
+
+// [spec: downloads/tasks/showing/stored-details-when-node-unreachable]
+async function liveContents(deps: Deps, record: OwnedDownloadRecord): Promise<AdminDownloadTaskLive | null> {
+  if (!LAYOUT_STATUSES.includes(record.status) || !deps.downloaderHub) return null
+  const answer = await deps.downloaderHub
+    .callNode(record.downloaderId, record.id, await liveDetailCalls(record.id))
+    .catch(() => null)
+  return answer?.answered ? liveDetail(answer.results) : null
 }
 
 async function torrentContents(

@@ -50,6 +50,10 @@ const forRequest = {
   spec: { title: 'Poor.Things.2023.2160p.WEB-DL' } as OwnedDownloadRecord['spec'],
 }
 
+async function unanswered() {
+  return { answered: false, reason: 'unsupported' } as const
+}
+
 function deps(overrides: Record<string, unknown> = {}) {
   const built = {
     streamBuffer: {},
@@ -88,6 +92,7 @@ function deps(overrides: Record<string, unknown> = {}) {
         pieceLength: 4,
         files: [{ path: 'Oppenheimer.mkv', length: 100 }],
       })),
+      callNode: vi.fn(unanswered),
     },
     ...overrides,
   } as {
@@ -196,7 +201,7 @@ describe('getNodeTask', () => {
 
   it('reports no layout when the node has none, cannot be asked, or the download is not on a node', async () => {
     const unreachable = deps({
-      downloaderHub: { getStreamLayout: vi.fn(async () => Promise.reject(new Error('gone'))) },
+      downloaderHub: { getStreamLayout: vi.fn(async () => Promise.reject(new Error('gone'))), callNode: unanswered },
     })
     expect(await getNodeTask(unreachable, requestsOf(unreachable), 'dl-run')).toMatchObject({ pieces: null, files: [] })
 
@@ -208,6 +213,65 @@ describe('getNodeTask', () => {
     const queued = deps()
     queued.downloadsRepo.findOwnedById = vi.fn(async () => record({ status: 'queued' }))
     expect(await getNodeTask(queued, requestsOf(queued), 'dl-run')).toMatchObject({ pieces: null, files: [] })
+  })
+
+  it('adds the connections, peers and file progress the node reports while it runs', async () => {
+    const callNode = vi.fn(async () => ({
+      answered: true,
+      results: [
+        [{ status: 'active', connections: '2', numSeeders: '1', numPieces: '8', infoHash: 'b3f1c2' }],
+        [[{ index: '1', path: 'Oppenheimer.mkv', length: '100', completedLength: '40', selected: 'true', uris: [] }]],
+        [
+          [
+            {
+              peerId: 'A2-1-37-0-abcdefghij',
+              ip: '2001:db8::1',
+              port: '6881',
+              bitfield: 'f0',
+              downloadSpeed: '9',
+              uploadSpeed: '1',
+              seeder: 'false',
+            },
+          ],
+        ],
+      ],
+    }))
+    const d = deps({
+      downloaderHub: { getStreamLayout: vi.fn(async () => null), callNode },
+    })
+    const task = await getNodeTask(d, requestsOf(d), 'dl-run')
+    expect(callNode).toHaveBeenCalledWith('nas', 'dl-run', [
+      { method: 'aria2.tellStatus', params: [expect.stringMatching(/^[0-9a-f]{16}$/), expect.any(Array)] },
+      { method: 'aria2.getFiles', params: [expect.any(String)] },
+      { method: 'aria2.getPeers', params: [expect.any(String)] },
+    ])
+    expect(task?.live).toEqual({
+      connections: 2,
+      seeders: 1,
+      peers: [{ address: '[2001:db8::1]:6881', client: 'aria2 1.37.0', downloadBps: 9, uploadBps: 1, progress: 0.5 }],
+      files: [{ path: 'Oppenheimer.mkv', sizeBytes: 100, completedBytes: 40 }],
+    })
+  })
+
+  it('shows no live details when the node cannot answer, the download has stopped, or no node can be asked', async () => {
+    const failing = deps({
+      downloaderHub: {
+        getStreamLayout: vi.fn(async () => null),
+        callNode: vi.fn(async () => Promise.reject(new Error('gone'))),
+      },
+    })
+    expect(await getNodeTask(failing, requestsOf(failing), 'dl-run')).toMatchObject({ downloadedBytes: 40, live: null })
+
+    const offline = deps()
+    expect(await getNodeTask(offline, requestsOf(offline), 'dl-run')).toMatchObject({ live: null })
+
+    const done = deps()
+    done.downloadsRepo.findOwnedById = vi.fn(async () => record({ status: 'completed' }))
+    expect(await getNodeTask(done, requestsOf(done), 'dl-run')).toMatchObject({ live: null })
+    expect((done as unknown as { downloaderHub: { callNode: unknown } }).downloaderHub.callNode).not.toHaveBeenCalled()
+
+    const noHub = deps({ downloaderHub: undefined })
+    expect(await getNodeTask(noHub, requestsOf(noHub), 'dl-run')).toMatchObject({ live: null })
   })
 
   it('is null for a download that does not exist', async () => {
@@ -245,6 +309,7 @@ describe('getNodeTask', () => {
         },
         downloaderHub: {
           getStreamLayout: vi.fn(async () => (files ? { pieceCount: 1, pieceLength: 1, files } : null)),
+          callNode: unanswered,
         },
       })
       d.downloadsRepo.findOwnedById = vi.fn(async () => record({ requestId: 'req-1' }))
@@ -287,6 +352,7 @@ describe('getNodeTask', () => {
           pieceLength: 1,
           files: [{ fileIdx: 0, path: 'Severance.S02E07.2160p.mkv', length: 90 }],
         })),
+        callNode: unanswered,
       },
     })
     d.downloadsRepo.findOwnedById = vi.fn(async () =>

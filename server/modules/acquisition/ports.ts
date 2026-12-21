@@ -25,6 +25,7 @@ import type { HostedAttachment } from '@shared/types/platform'
 import type { DownloadRecord } from './domain/download'
 import type { StreamLayout } from './domain/download-stream'
 import type { IndexerCapabilities } from './domain/indexer-capabilities'
+import type { NodeRpcAnswer, NodeRpcCall } from './domain/node-rpc'
 
 export type { FailureStreak, FailureStreaks } from '@server/kernel/health'
 export type { HostedUsageRecord } from '@server/modules/platform'
@@ -509,6 +510,7 @@ export interface DownloaderHubStatus {
 
 export interface DownloaderHubGateway {
   getStatus(downloaderId: string): Promise<DownloaderHubStatus>
+  callNode(downloaderId: string, downloadId: string, calls: NodeRpcCall[]): Promise<NodeRpcAnswer>
   assignTask(downloaderId: string, assignment: AgentTaskAssignment): Promise<{ delivered: boolean; queued: boolean }>
   cancelTask(downloaderId: string, downloadId: string, reason?: string): Promise<{ delivered: boolean }>
   abortTask(downloaderId: string, downloadId: string, reason?: string): Promise<{ delivered: boolean }>

@@ -31,6 +31,7 @@ type HTTPEngine struct {
 	client           *http.Client
 	progressInterval time.Duration
 	nowFn            func() time.Time
+	transfers        httpTransfers
 }
 
 func NewHTTP(cfg HTTPConfig) *HTTPEngine {
@@ -61,6 +62,7 @@ func (h *HTTPEngine) Download(ctx context.Context, req DownloadRequest, cb Callb
 		return nil, fmt.Errorf("create task dir: %w", err)
 	}
 
+	transfer := h.transfers.begin(req.DownloadID, source.String())
 	existing, existingName := existingDownload(req.Dir)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, source.String(), nil)
 	if err != nil {
@@ -76,7 +78,7 @@ func (h *HTTPEngine) Download(ctx context.Context, req DownloadRequest, cb Callb
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && existing > 0 {
-		return h.finish(filepath.Join(req.Dir, existingName), existing, cb)
+		return h.finish(transfer, filepath.Join(req.Dir, existingName), existing, cb)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, refusal(resp)
@@ -102,11 +104,14 @@ func (h *HTTPEngine) Download(ctx context.Context, req DownloadRequest, cb Callb
 	if resp.ContentLength > 0 {
 		total = resp.ContentLength + existing
 	}
+	h.transfers.update(transfer, func(t *httpTransfer) { t.path, t.total, t.downloaded = target, total, existing })
 	if cb.OnMetadata != nil {
 		cb.OnMetadata(Metadata{TotalBytes: total, Name: name})
 	}
 
 	counter := &httpProgress{
+		transfers:  &h.transfers,
+		transfer:   transfer,
 		cb:         cb,
 		total:      total,
 		downloaded: existing,
@@ -121,7 +126,7 @@ func (h *HTTPEngine) Download(ctx context.Context, req DownloadRequest, cb Callb
 	if err := file.Close(); err != nil {
 		return nil, err
 	}
-	return h.finish(target, counter.downloaded, cb)
+	return h.finish(transfer, target, counter.downloaded, cb)
 }
 
 const maxProblemBytes = 16 << 10
@@ -155,11 +160,14 @@ func retryAfterSuffix(header string) string {
 	return fmt.Sprintf(" (retry after %ds)", seconds)
 }
 
-func (h *HTTPEngine) finish(target string, downloaded int64, cb Callbacks) (*DownloadResult, error) {
+func (h *HTTPEngine) finish(transfer *httpTransfer, target string, downloaded int64, cb Callbacks) (*DownloadResult, error) {
 	info, err := os.Stat(target)
 	if err != nil {
 		return nil, err
 	}
+	h.transfers.update(transfer, func(t *httpTransfer) {
+		t.path, t.total, t.downloaded, t.speed = target, info.Size(), info.Size(), 0
+	})
 	if cb.OnProgress != nil {
 		cb.OnProgress(Progress{DownloadedBytes: max(downloaded, info.Size()), TotalBytes: info.Size()})
 	}
@@ -169,17 +177,26 @@ func (h *HTTPEngine) finish(target string, downloaded int64, cb Callbacks) (*Dow
 	}, nil
 }
 
-func (h *HTTPEngine) Release(_ string, dir string, _ bool) {
+func (h *HTTPEngine) Release(downloadID string, dir string, _ bool) {
+	h.transfers.end(downloadID)
 	if dir != "" {
 		_ = os.RemoveAll(dir)
 	}
 }
 
-func (h *HTTPEngine) Pause(string, string) {}
+func (h *HTTPEngine) Pause(downloadID, _ string) {
+	h.transfers.end(downloadID)
+}
+
+func (h *HTTPEngine) Detail(downloadID string) (Detail, bool) {
+	return h.transfers.detail(downloadID)
+}
 
 func (h *HTTPEngine) Close() error { return nil }
 
 type httpProgress struct {
+	transfers  *httpTransfers
+	transfer   *httpTransfer
 	cb         Callbacks
 	total      int64
 	downloaded int64
@@ -191,7 +208,8 @@ type httpProgress struct {
 
 func (w *httpProgress) Write(data []byte) (int, error) {
 	w.downloaded += int64(len(data))
-	if w.cb.OnProgress == nil || !w.throttle.due() {
+	if !w.throttle.due() {
+		w.transfers.update(w.transfer, func(t *httpTransfer) { t.downloaded = w.downloaded })
 		return len(data), nil
 	}
 	now := w.now()
@@ -200,6 +218,10 @@ func (w *httpProgress) Write(data []byte) (int, error) {
 		bps = int64(float64(w.downloaded-w.lastBytes) / elapsed)
 	}
 	w.lastBytes, w.lastAt = w.downloaded, now
+	w.transfers.update(w.transfer, func(t *httpTransfer) { t.downloaded, t.speed = w.downloaded, bps })
+	if w.cb.OnProgress == nil {
+		return len(data), nil
+	}
 	w.cb.OnProgress(Progress{DownloadedBytes: w.downloaded, TotalBytes: w.total, DownloadBps: bps})
 	return len(data), nil
 }

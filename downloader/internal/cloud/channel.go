@@ -159,7 +159,7 @@ func (c *Channel) Released(attachment node.Attachment, downloadID, reason string
 
 func (c *Channel) release(attachmentID, downloadID, reason string) {
 	c.logger.Info("releasing a started task", "attachmentId", attachmentID, "downloadId", downloadID, "reason", reason)
-	c.deliver(protocol.TaskReleased{Type: protocol.TypeTaskReleased, AttachmentID: attachmentID, DownloadID: downloadID, Reason: reason})
+	c.deliver(protocol.TaskReleased{Type: protocol.TypeTaskReleased, AttachmentID: attachmentID, DownloadID: downloadID, Reason: protocol.TaskReleasedReason(reason)})
 }
 
 func (c *Channel) start(ctx context.Context, msg protocol.TaskStart, nodeSessions Sessions) {
@@ -263,12 +263,16 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 			_ = c.write(sessionCtx, conn, []byte("pong"))
 			continue
 		}
-		frameType, err := protocol.DecodeEnvelope(data)
+		frame, err := protocol.Decode(protocol.CloudToNodeFrames, data)
 		if err != nil {
-			c.logger.Warn("ignoring a malformed frame", "error", err)
+			c.logger.Warn("dropping a frame that breaks the channel schema", "error", err)
 			continue
 		}
-		switch frameType {
+		if frame.RPC {
+			c.logger.Debug("ignoring an RPC request the cloud channel does not answer yet", "method", frame.Method)
+			continue
+		}
+		switch frame.Type {
 		case protocol.TypeCloudWelcome:
 			var msg protocol.CloudWelcome
 			_ = json.Unmarshal(data, &msg)
@@ -318,7 +322,7 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 			running := sessions.Abort(msg.AttachmentID, msg.DownloadID, msg.Reason)
 			c.logger.Info("task aborted by the hosted-download service", "attachmentId", msg.AttachmentID, "downloadId", msg.DownloadID, "reason", msg.Reason, "running", running)
 		default:
-			c.logger.Debug("ignoring an unknown frame", "type", frameType)
+			c.logger.Debug("ignoring an unknown frame", "type", frame.Type)
 		}
 	}
 }
@@ -345,6 +349,7 @@ func (c *Channel) hello(sessions Sessions) ([]byte, error) {
 	}
 	return json.Marshal(protocol.NodeHello{
 		Type:              protocol.TypeNodeHello,
+		ProtocolVersion:   protocol.CurrentProtocolVersion,
 		NodeKeyThumbprint: c.cfg.Key.Thumbprint(),
 		AgentVersion:      c.cfg.NodeInfo.AgentVersion,
 		Platform:          c.cfg.NodeInfo.Platform,
