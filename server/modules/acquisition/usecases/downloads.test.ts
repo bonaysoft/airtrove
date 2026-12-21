@@ -360,6 +360,61 @@ describe('unified download management', () => {
     )
   })
 
+  it('pauses a hosted download still waiting in the cloud queue, and withdraws its queued task', async () => {
+    const t = pauseFixture({ ...download(), status: 'queued', queueReason: 'account-limit' }, 'hosted')
+    const withdrawTask = vi.fn(async () => undefined)
+    const hosted = {
+      id: 'downloader-1',
+      kind: 'hosted' as const,
+      nodes: [],
+      attachment: { attachmentId: 'att_1', status: 'joined' },
+    }
+    Object.assign(t.deps as unknown as Record<string, unknown>, {
+      downloadersRepo: { get: async () => hosted, getEnabled: async () => hosted },
+      siteSettings: {
+        getMany: async () => ({
+          cloud_registration: {
+            services: [
+              {
+                key: 'hosted_download',
+                endpoint: 'https://cloud.test/v1/hosted-download',
+                limits: {},
+              },
+            ],
+          },
+          cloud_registration_key: {
+            privateJwk: { kty: 'OKP', crv: 'Ed25519', x: 'x', d: 'd' },
+            thumbprint: 'instance-key',
+          },
+        }),
+      },
+      licensing: { cloud: { withdrawTask } },
+    })
+    const paused = await suspendDownload(t.deps, 'user-1', 'download-1')
+    expect(paused).toMatchObject({
+      status: 'paused',
+      queueReason: null,
+      suspensionCreatedAt: expect.any(String),
+      downloadBps: 0,
+      storageUploadBps: 0,
+    })
+    expect(withdrawTask).toHaveBeenCalledExactlyOnceWith(
+      { privateJwk: { kty: 'OKP', crv: 'Ed25519', x: 'x', d: 'd' }, thumbprint: 'instance-key' },
+      expect.objectContaining({
+        serviceEndpoint: 'https://cloud.test/v1/hosted-download',
+        attachmentId: 'att_1',
+        downloadId: 'download-1',
+      }),
+    )
+    expect(t.pauseTask).not.toHaveBeenCalled()
+    expect(pausable({ ...download(), status: 'queued' }, 'hosted')).toBe(true)
+    expect(pausable({ ...download(), status: 'queued', downloaderNodeId: 'node-a' }, 'hosted')).toBe(false)
+    expect(pausable({ ...download(), status: 'queued' }, 'agent')).toBe(false)
+    expect(
+      pausable({ ...download(), status: 'running', suspensionCreatedAt: '2026-12-01T00:00:00.000Z' }, 'agent'),
+    ).toBe(false)
+  })
+
   it('settles a pause locally when the node cannot receive it', async () => {
     const t = pauseFixture(download())
     t.pauseTask.mockResolvedValue({ delivered: false })

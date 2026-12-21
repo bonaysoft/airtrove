@@ -209,6 +209,21 @@ describe('resuming a paused hosted download (ADR 0014 decision 8)', () => {
     const raced = await setup({ downloads: [paused] })
     raced.staleNext()
     expect(await resumeHostedDownload(raced.deps, downloader(), paused)).toMatchObject({ status: 'paused' })
+
+    const queued = download({
+      status: 'paused',
+      downloaderNodeId: null,
+      suspensionCreatedAt: '2026-12-03T01:00:00Z',
+    })
+    const requeued = await setup({ downloads: [queued] })
+    expect(await resumeHostedDownload(requeued.deps, downloader(), queued)).toMatchObject({
+      status: 'queued',
+      queueReason: 'account-limit',
+      downloaderNodeId: null,
+      suspensionCreatedAt: null,
+    })
+    expect(requeued.cloud.submitTask).toHaveBeenCalledOnce()
+    expect(requeued.cloud.resumeTask).not.toHaveBeenCalled()
   })
 })
 

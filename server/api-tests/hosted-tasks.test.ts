@@ -1065,6 +1065,81 @@ describe('Stremio streams on the downloaders', () => {
     session.ws.close(1000, 'done')
   })
 
+  it('pauses the user’s earlier stream waiting in the hosted queue when they pick another release, and never claims it [spec: stremio/switch-release]', async () => {
+    const instance = await hostedInstance()
+    const node = await joinHostedNode(instance, 'node-a')
+    const busy = await createDownload(instance)
+    expect(await node.claim(busy.id)).toMatchObject({ type: 'task.assign', downloadId: busy.id })
+    const deps = createDeps(env)
+    const play = (ticket: ReturnType<typeof liveTicket>) =>
+      openLiveStream(
+        deps,
+        env,
+        env.connectorCredentialsSecret,
+        { ticket, limit: 2 },
+        { filesWaitMs: 50, filesPollMs: 10 },
+      )
+    const attempts = (userId: string, hash: string) =>
+      deps.downloadsRepo.listByIdempotencyPrefix(userId, `stremio:${hash}:`)
+    const other = await signIn('user')
+    const othersHash = '7'.repeat(40)
+    await expect(play(liveTicket(other.userId, othersHash))).rejects.toBeInstanceOf(StreamQueuedError)
+    const [othersStream] = await attempts(other.userId, othersHash)
+    expect(othersStream).toMatchObject({ status: 'queued', queueReason: 'account-limit' })
+
+    const firstHash = '8'.repeat(40)
+    await expect(play(liveTicket(instance.admin.userId, firstHash))).rejects.toBeInstanceOf(StreamQueuedError)
+    const [first] = await attempts(instance.admin.userId, firstHash)
+    expect(first).toMatchObject({ status: 'queued', queueReason: 'account-limit' })
+    const plain = await createDownload(instance)
+    expect(plain).toMatchObject({ status: 'queued', queueReason: 'account-limit' })
+
+    const secondHash = '9'.repeat(40)
+    await expect(play(liveTicket(instance.admin.userId, secondHash))).rejects.toBeInstanceOf(StreamQueuedError)
+    const [second] = await attempts(instance.admin.userId, secondHash)
+    expect(second).toMatchObject({ status: 'queued' })
+    expect(await readDownload(instance, first?.id as string)).toMatchObject({ status: 'paused' })
+    expect(await deps.downloadsRepo.get(instance.admin.userId, first?.id as string)).toMatchObject({
+      queueReason: null,
+      suspensionCreatedAt: expect.any(String),
+    })
+    expect(instance.cloud.tasks.has(`${instance.attachmentId}:${first?.id}`)).toBe(false)
+    expect(await deps.downloadsRepo.get(other.userId, othersStream?.id as string)).toMatchObject({
+      status: 'queued',
+      queueReason: 'account-limit',
+    })
+    expect(await readDownload(instance, plain.id)).toMatchObject({ status: 'queued', queueReason: 'account-limit' })
+    expect(instance.cloud.tasks.has(`${instance.attachmentId}:${othersStream?.id}`)).toBe(true)
+    expect(instance.cloud.tasks.has(`${instance.attachmentId}:${plain.id}`)).toBe(true)
+
+    node.channel.receive({
+      type: 'usage.report',
+      attachmentId: instance.attachmentId,
+      downloadId: busy.id,
+      final: true,
+    })
+    expect(node.frames.some((frame) => frame.type === 'task.start' && frame.downloadId === first?.id)).toBe(false)
+    expect(await node.claim(first?.id as string)).toEqual({
+      type: 'task.refused',
+      downloadId: first?.id,
+      reason: 'not-waiting',
+    })
+
+    await expect(play(liveTicket(instance.admin.userId, firstHash))).rejects.toBeInstanceOf(StreamQueuedError)
+    expect(await attempts(instance.admin.userId, firstHash)).toEqual([expect.objectContaining({ id: first?.id })])
+    expect(await readDownload(instance, first?.id as string)).toMatchObject({
+      status: 'queued',
+      queueReason: 'account-limit',
+    })
+    expect(await deps.downloadsRepo.get(instance.admin.userId, first?.id as string)).toMatchObject({
+      suspensionCreatedAt: null,
+    })
+    expect(await readDownload(instance, second?.id as string)).toMatchObject({ status: 'paused' })
+    expect(await deps.downloadsRepo.get(other.userId, othersStream?.id as string)).toMatchObject({ status: 'queued' })
+    expect(await readDownload(instance, plain.id)).toMatchObject({ status: 'queued' })
+    node.ws.close(1000, 'done')
+  })
+
   it('answers a stream waiting in the cloud queue as queued, and the retry reuses its download', async () => {
     const instance = await hostedInstance()
     const node = await joinHostedNode(instance, 'node-a')

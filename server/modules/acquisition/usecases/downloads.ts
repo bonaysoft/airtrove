@@ -283,7 +283,11 @@ export async function recoverDownloadReconciliations(deps: Deps): Promise<void> 
 const PAUSABLE_STATUSES: readonly DownloadStatus[] = ['submitted', 'running', 'resuming']
 
 export function pausable(download: DownloadRecord, downloaderKind: string | undefined): boolean {
-  if (!PAUSABLE_STATUSES.includes(download.status) || download.suspensionCreatedAt) return false
+  if (download.suspensionCreatedAt) return false
+  if (downloaderKind === HOSTED_DOWNLOADER_KIND && download.status === 'queued') {
+    return download.downloaderNodeId === null
+  }
+  if (!PAUSABLE_STATUSES.includes(download.status)) return false
   return downloaderKind !== HOSTED_DOWNLOADER_KIND || download.downloaderNodeId !== null
 }
 
@@ -294,13 +298,19 @@ export async function suspendDownload(deps: Deps, userId: string, id: string): P
   if (!deps.downloaderHub || !downloader || !pausable(current, downloader.kind)) {
     throw new ResourceConflictError('Only a running download can be paused.')
   }
+  const queued = current.status === 'queued'
   const updated = await deps.downloadsRepo.update(userId, current.id, current.updatedAt, {
-    status: 'pausing',
+    status: queued ? 'paused' : 'pausing',
     suspensionCreatedAt: new Date().toISOString(),
+    queueReason: queued ? null : current.queueReason,
     downloadBps: 0,
     storageUploadBps: 0,
   })
   if (!updated) throw new StaleWriteError()
+  if (queued) {
+    await withdrawHostedDownload(deps, updated)
+    return updated
+  }
   const { delivered } = await deps.downloaderHub.pauseTask(updated.downloaderId, updated.id)
   if (delivered) return updated
   const paused = await deps.downloadsRepo.update(userId, updated.id, updated.updatedAt, { status: 'paused' })

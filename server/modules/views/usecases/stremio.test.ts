@@ -768,6 +768,99 @@ describe('streaming while downloading', () => {
     expect(f.downloads.find((d) => d.id === 'd-other')).toMatchObject({ status: 'running' })
   })
 
+  it("pauses the user's earlier stream waiting in the hosted queue, never another user's or a plain download, and resumes it when picked again", async () => {
+    const hosted = {
+      id: 'hosted-1',
+      kind: 'hosted',
+      enabled: true,
+      nodes: [],
+      attachment: { attachmentId: 'att_1', status: 'joined' },
+    }
+    const earlier = download({
+      id: 'd-queued',
+      idempotencyKey: `stremio:${HASH_A}:1`,
+      infoHash: HASH_A,
+      downloaderId: 'hosted-1',
+      status: 'queued',
+      queueReason: 'account-limit',
+    })
+    const othersStream = download({
+      id: 'd-other',
+      userId: 'user-2',
+      idempotencyKey: `stremio:${HASH_B}:1`,
+      downloaderId: 'hosted-1',
+      status: 'queued',
+      queueReason: 'account-limit',
+    })
+    const plain = download({
+      id: 'd-plain',
+      idempotencyKey: 'request-1',
+      downloaderId: 'hosted-1',
+      status: 'queued',
+      queueReason: 'account-limit',
+    })
+    const f = fixture({ downloads: [earlier, othersStream, plain], layout: null })
+    const submitTask = vi.fn(async (_key: unknown, task: { downloadId: string }) => ({
+      downloadId: task.downloadId,
+      status: 'queued' as const,
+      reason: 'account-limit' as const,
+    }))
+    const withdrawTask = vi.fn(async (_key: unknown, _task: unknown) => undefined)
+    Object.assign(f.deps as unknown as Record<string, unknown>, {
+      downloadersRepo: { listEnabled: async () => [hosted], get: async () => hosted, getEnabled: async () => hosted },
+      siteSettings: createMemorySiteSettings({
+        cloud_registration: {
+          ...registrationWith(null),
+          services: [
+            {
+              key: 'hosted_download',
+              endpoint: 'https://cloud.test/v1/hosted-download',
+              limits: { 'hosted_download.concurrent_tasks': 1 },
+            },
+          ],
+        },
+        cloud_registration_key: {
+          privateJwk: { kty: 'OKP', crv: 'Ed25519', x: 'x', d: 'd' },
+          thumbprint: 'instance-key',
+        },
+      }),
+      licensing: { cloud: { submitTask, withdrawTask } },
+    })
+    Object.assign(f.deps.downloadsRepo, {
+      listAutoRoutedInQueue: async () => f.downloads.filter((d) => d.status === 'queued' && d.isAutoRouted),
+    })
+    const hostedEnv = { ...env, connectorCredentialsSecret: secret } as Env
+    const second = { ...ticket, magnet: `magnet:?xt=urn:btih:${HASH_B}`, infoHash: HASH_B }
+    await expect(
+      openLiveStream(f.deps, hostedEnv, secret, { ticket: second, limit: 2 }, timing),
+    ).rejects.toBeInstanceOf(StreamQueuedError)
+    expect(f.downloads.find((d) => d.id === 'd-queued')).toMatchObject({
+      status: 'paused',
+      queueReason: null,
+      suspensionCreatedAt: expect.any(String),
+    })
+    expect(withdrawTask).toHaveBeenCalledOnce()
+    expect(withdrawTask.mock.calls[0]?.[1]).toMatchObject({ downloadId: 'd-queued' })
+    expect(f.downloads.find((d) => d.id === 'd-other')).toMatchObject({ status: 'queued' })
+    expect(f.downloads.find((d) => d.id === 'd-plain')).toMatchObject({ status: 'queued' })
+    expect(f.pauseTask).not.toHaveBeenCalled()
+    const started = f.downloads.find((d) => d.userId === 'user-1' && d.idempotencyKey === `stremio:${HASH_B}:1`)
+    expect(started).toMatchObject({ status: 'queued' })
+
+    await expect(openLiveStream(f.deps, hostedEnv, secret, { ticket, limit: 2 }, timing)).rejects.toBeInstanceOf(
+      StreamQueuedError,
+    )
+    expect(f.downloads.filter((d) => d.idempotencyKey.startsWith(`stremio:${HASH_A}:`))).toHaveLength(1)
+    expect(f.downloads.find((d) => d.id === 'd-queued')).toMatchObject({
+      status: 'queued',
+      suspensionCreatedAt: null,
+    })
+    expect(submitTask).toHaveBeenCalledTimes(2)
+    expect(withdrawTask).toHaveBeenCalledTimes(2)
+    expect(f.downloads.find((d) => d.id === 'd-other')).toMatchObject({ status: 'queued' })
+    expect(f.downloads.find((d) => d.id === 'd-plain')).toMatchObject({ status: 'queued' })
+  })
+
   it('resumes a paused release once its pause is confirmed, and leaves a concurrent resume to the request that won', async () => {
     const pausing = download({
       id: 'd-a',

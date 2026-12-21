@@ -72,8 +72,11 @@ Feature: Stremio addon
   @stremio/switch-release @unit
   Scenario: Picking another release pauses the user's earlier stream
     Given a user is streaming one release of a film while it downloads
+    And the earlier stream may still be waiting for a hosted node
     When they pick another release in Stremio
     Then the earlier download is paused, not canceled, and another user's downloads are untouched
+    And a queued earlier stream is never taken by a node afterwards
+    And the user's other downloads are untouched
     When they pick the first release again
     Then its download resumes instead of starting over
 

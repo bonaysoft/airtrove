@@ -58,7 +58,7 @@ const ACTIVE_STATUSES: readonly DownloadStatus[] = [
 const PAUSED_STATUSES: readonly DownloadStatus[] = ['pausing', 'paused']
 const USABLE_STATUSES: readonly DownloadStatus[] = [...ACTIVE_STATUSES, 'completed']
 const REUSABLE_STATUSES: readonly DownloadStatus[] = [...USABLE_STATUSES, ...PAUSED_STATUSES]
-const RUNNING_STATUSES: readonly DownloadStatus[] = ['submitted', 'running', 'resuming']
+const SWITCHABLE_STATUSES: readonly DownloadStatus[] = ['queued', 'submitted', 'running', 'resuming']
 const AWAITING_NODE_STATUSES: readonly DownloadStatus[] = [
   'queued',
   'submitting',
@@ -446,8 +446,8 @@ function reusable(download: DownloadRecord, userId: string): boolean {
 
 async function pauseOtherStreams(deps: Deps, userId: string, playing: DownloadRecord): Promise<void> {
   const infoHash = downloadInfoHash(playing)
-  const running = await deps.downloadsRepo.listByIdempotencyPrefix(userId, STREAM_KEY_PREFIX, RUNNING_STATUSES)
-  for (const other of running) {
+  const earlier = await deps.downloadsRepo.listByIdempotencyPrefix(userId, STREAM_KEY_PREFIX, SWITCHABLE_STATUSES)
+  for (const other of earlier) {
     if (other.id === playing.id || (infoHash && downloadInfoHash(other) === infoHash)) continue
     try {
       await suspendDownload(deps, userId, other.id)

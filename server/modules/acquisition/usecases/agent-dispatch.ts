@@ -106,6 +106,7 @@ export async function submitHostedDownload(
     stage: null,
     queueReason: state.status === 'queued' ? (state.reason ?? null) : null,
     downloaderNodeId: null,
+    suspensionCreatedAt: null,
     error: null,
   })
   return updated ?? (await deps.downloadsRepo.get(record.userId, record.id)) ?? record
@@ -116,6 +117,7 @@ export async function resumeHostedDownload(
   downloader: DownloaderRecord,
   record: DownloadRecord,
 ): Promise<DownloadRecord> {
+  if (record.downloaderNodeId === null) return submitHostedDownload(deps, downloader, record)
   const { key, task } = await hostedTask(deps, downloader, record)
   const state = await deps.licensing.cloud.resumeTask(key, task)
   const updated = await deps.downloadsRepo.update(record.userId, record.id, record.updatedAt, {
