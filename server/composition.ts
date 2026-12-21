@@ -1,6 +1,6 @@
 import { ResourceUnavailableError } from '@server/kernel/errors'
+import { APP_COMMIT, APP_VERSION, formatBuildVersion } from '@shared/version'
 import { type JellyfinDeps, MemoryCache, TmdbClient } from '@tftt/airfin-core'
-import { version } from '../package.json'
 import { readConfig, readResourceConfig } from './config'
 import { createDb } from './db/client'
 import type { Env, RawEnv } from './env'
@@ -278,7 +278,7 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
     licensing: {
       cloud: createCloud(cloudOrigin),
       instanceUrl: config.appOrigin,
-      version,
+      version: formatBuildVersion(APP_VERSION, APP_COMMIT),
     },
     ...library,
     ...shelf,
