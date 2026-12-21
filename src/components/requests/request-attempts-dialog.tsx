@@ -46,7 +46,8 @@ export function RequestAttemptsDialog({ request, onClose }: { request: RequestSu
 
 function AttemptRow({ attempt }: { attempt: IngestAttempt }) {
   const { t, i18n } = useTranslation()
-  const reason = attempt.reason ? t(`attemptReason_${attempt.reason}`) : attempt.detail
+  const label = attempt.reason ? t(`attemptReason_${attempt.reason}`) : null
+  const reason = label && attempt.detail ? `${label}: ${attempt.detail}` : (label ?? attempt.detail)
   return (
     <li className="rounded-[10px] bg-glass px-3 py-2.5 text-[13px]">
       <div className="flex items-center gap-2">

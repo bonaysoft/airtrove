@@ -101,11 +101,11 @@ export function createShareTransfersRepo(db: Db, sealer: SecretSealer): ShareTra
       return rows[0] ? toRecord(sealer, rows[0]) : null
     },
 
-    async fail(id, error, expectedUpdatedAt) {
+    async fail(id, error, expectedUpdatedAt, detail) {
       const updatedAt = nextUpdatedAt(expectedUpdatedAt)
       const rows = await db
         .update(shareTransfers)
-        .set({ status: 'failed', error, updatedAt })
+        .set({ status: 'failed', error: detail ? `${error}: ${detail}` : error, updatedAt })
         .where(
           and(
             eq(shareTransfers.id, id),
@@ -164,6 +164,7 @@ async function toRow(sealer: SecretSealer, record: ShareTransferRecord): Promise
 }
 
 async function toRecord(sealer: SecretSealer, row: ShareTransferRow): Promise<ShareTransferRecord> {
+  const failure = failureOf(row.error)
   return {
     id: row.id,
     requestId: row.requestId,
@@ -176,7 +177,8 @@ async function toRecord(sealer: SecretSealer, row: ShareTransferRow): Promise<Sh
     shareUrl: row.shareUrl,
     passcode: await openPasscode(sealer, row.passcodeEncrypted),
     status: row.status,
-    error: failureOf(row.error),
+    error: failure.error,
+    errorDetail: failure.errorDetail,
     progress: parseProgress(row.progressJson),
     filedAt: row.filedAt,
     createdAt: row.createdAt,
@@ -195,9 +197,15 @@ async function openPasscode(sealer: SecretSealer, value: string | null): Promise
   }
 }
 
-function failureOf(value: string | null): ShareTransferFailure | null {
-  if (value === null) return null
-  return SHARE_TRANSFER_FAILURES.find((failure) => failure === value) ?? 'transfer-failed'
+function failureOf(value: string | null): { error: ShareTransferFailure | null; errorDetail: string | null } {
+  if (value === null) return { error: null, errorDetail: null }
+  const at = value.indexOf(': ')
+  const name = at === -1 ? value : value.slice(0, at)
+  const detail = at === -1 ? null : value.slice(at + 2)
+  return {
+    error: SHARE_TRANSFER_FAILURES.find((failure) => failure === name) ?? 'transfer-failed',
+    errorDetail: detail ? detail : null,
+  }
 }
 
 function parseProgress(value: string | null): Record<string, CopyProgress> {

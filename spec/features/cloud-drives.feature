@@ -138,3 +138,10 @@ Feature: Cloud drives
     Then its playlist and each of its segments are served to them through Airtrove
     And without a session or a valid play address, nothing is served and nothing is fetched from Quark
 
+
+  @cloud-drives/share-save-refusal-named @unit
+  Scenario: A refused share save names what the drive said
+    Given a drive that refuses to save a share's files
+    When the save is refused or never confirmed
+    Then the refusal names the drive's own answer, with a specific reason when it is out of space, the file is too large or the share has expired
+    And no sign-in token or extraction code appears in it

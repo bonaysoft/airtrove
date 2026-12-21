@@ -442,3 +442,10 @@ Feature: Requests
     Given an instance whose indexers do not offer shares, or whose share search fails
     When an administrator searches a film by hand
     Then torrents are listed as before and a notice says shares were not searched, and why
+
+  @requests/transfer-failure-named @unit
+  Scenario: A failed share transfer keeps the drive's own answer
+    Given a share transfer the drive refused
+    When an administrator looks at the attempt
+    Then it shows the failure's reason with the drive's own answer
+    And the refusal is logged without the share link or extraction code

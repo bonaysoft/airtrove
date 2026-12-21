@@ -102,7 +102,7 @@ export async function ingestChosenShare(deps: Deps, env: Env, input: ChosenShare
   if (!storage) throw new ResourceNotFoundError('Storage not found.')
   const failed = async (fallback: ShareTransferFailure | null) => {
     const record = await deps.shareTransfersRepo?.findForRelease(input.requestId, release.id, input.storageId)
-    return new IngestAttemptFailedError(record?.error ?? fallback)
+    return new IngestAttemptFailedError(record?.error ?? fallback, record?.errorDetail ?? undefined)
   }
   let result: ShareIngestResult | null
   try {
@@ -172,7 +172,7 @@ function transferAttempt(record: ShareTransferRecord, storage: StorageRecord | n
     storageName: storage?.name ?? null,
     status: record.status === 'transferring' ? 'active' : record.status,
     reason: record.status === 'failed' ? record.error : null,
-    detail: null,
+    detail: record.status === 'failed' ? (record.errorDetail ?? null) : null,
     createdAt: new Date(record.createdAt).toISOString(),
     updatedAt: new Date(record.updatedAt).toISOString(),
   }

@@ -98,17 +98,26 @@ function session(api: DriveClient, share: DriveShare, sources: Map<string, Sourc
         let items = await entries(api, destination)
         const original = found.item.name
         let expectedId = progress && progress.phase !== 'saving' ? progress.id : undefined
+        let savedWithoutReceipt = false
         if (!progress) {
           if (named(items, name) || named(items, original)) throw new DriveError('conflict')
           await checkpoint({ phase: 'saving' })
           const receipt = await share.save(found.parentId, [found.item], destination)
           expectedId = receipt?.get(found.item.id)
           if (expectedId) await checkpoint({ phase: 'saved', id: expectedId })
+          else savedWithoutReceipt = true
           items = await entries(api, destination)
         }
         if (!expectedId) {
           const copy = named(items, original)
-          if (!copy) throw new DriveError('pending')
+          if (!copy)
+            throw savedWithoutReceipt
+              ? new DriveError('pending', undefined, {
+                  cause: new Error(
+                    'The drive accepted the save, but the saved copy is not listed in the destination folder.',
+                  ),
+                })
+              : new DriveError('pending')
           const sameContent = verifyCopy(found.item, copy)
           if (progress && !sameContent) throw new DriveError('pending')
           expectedId = copy.id

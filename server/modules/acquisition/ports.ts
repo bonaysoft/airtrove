@@ -252,6 +252,7 @@ export interface ShareTransferRecord {
   passcode: string | null
   status: ShareTransferStatus
   error: ShareTransferFailure | null
+  errorDetail?: string | null
   progress: Record<string, CopyProgress>
   filedAt: number | null
   createdAt: number
@@ -270,7 +271,12 @@ export interface ShareTransfersRepo {
     expectedUpdatedAt: number,
   ): Promise<ShareTransferRecord | null>
   complete(id: string, filedAt: number, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
-  fail(id: string, error: ShareTransferFailure, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
+  fail(
+    id: string,
+    error: ShareTransferFailure,
+    expectedUpdatedAt: number,
+    detail?: string | null,
+  ): Promise<ShareTransferRecord | null>
   /** [spec: requests/share-passcode-sealed] */
   sealUnsealedPasscodes?(): Promise<number>
 }

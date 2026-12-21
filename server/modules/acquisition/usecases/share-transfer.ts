@@ -4,6 +4,7 @@ import { ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors
 import { requireStorageGateway, resolveStorageConfig, type ShareFile } from '@server/modules/storage'
 import { isShareRelease } from '@shared/fulfilment-rules'
 import type { IndexerSearchItem, WantedEpisodes } from '@shared/types/acquisition'
+import type { ShareTransferRecord } from '../ports'
 import type { ArchivePlacement, DownloadedFile } from './archive'
 import { normalizePath, planArchive } from './archive'
 import type { Deps } from './deps'
@@ -154,6 +155,7 @@ export async function transferShareRelease(
   if (episodes) {
     const done: number[] = []
     let missed = false
+    let lastFailure: unknown
     for (const placement of placements) {
       const targetKey = [prefix, placement.path].filter(Boolean).join('/')
       const source = byPath.get(placement.sourcePath)
@@ -167,6 +169,7 @@ export async function transferShareRelease(
         } catch (error) {
           if (error instanceof StaleWriteError || error instanceof ShareTransferUnavailableError) throw error
           missed = true
+          lastFailure = error
           continue
         }
       }
@@ -174,7 +177,9 @@ export async function transferShareRelease(
       if (placement.episodeNumber !== undefined) done.push(placement.episodeNumber)
     }
     if (missed) {
-      await repo.fail(record.id, 'transfer-failed', updatedAt)
+      const detail = failureDetail(lastFailure)
+      await repo.fail(record.id, 'transfer-failed', updatedAt, detail)
+      logFailure(record, detail)
       if (done.length === 0) throw new ShareTransferError('The share transfer failed.')
     } else if (!(await repo.complete(record.id, Date.now(), updatedAt))) throw new StaleWriteError()
     return { transferId: record.id, episodeNumbers: done }
@@ -196,7 +201,9 @@ export async function transferShareRelease(
         error instanceof StaleWriteError
       )
         throw error
-      await repo.fail(record.id, 'transfer-failed', updatedAt)
+      const detail = failureDetail(error)
+      await repo.fail(record.id, 'transfer-failed', updatedAt, detail)
+      logFailure(record, detail)
       throw new ShareTransferError('The share transfer failed.', { cause: error })
     }
   }
@@ -208,6 +215,31 @@ export async function transferShareRelease(
   }
 
   return { transferId: record.id }
+}
+
+function failureDetail(error: unknown): string | null {
+  const parts: string[] = []
+  let current: unknown = error
+  for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
+    const message = current.message.trim()
+    if (message && message !== parts.at(-1)) parts.push(message)
+    current = current.cause
+  }
+  if (parts.length === 0) return null
+  const text = parts.join(' — ')
+  return text.length > 500 ? text.slice(0, 500) : text
+}
+
+function logFailure(record: ShareTransferRecord, detail: string | null) {
+  console.warn(
+    JSON.stringify({
+      event: 'share_transfer.failed',
+      transferId: record.id,
+      storageId: record.storageId,
+      reason: 'transfer-failed',
+      detail,
+    }),
+  )
 }
 
 function archivedFile(

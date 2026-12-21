@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto'
 import { crc32 } from 'node:zlib'
 import { z } from 'zod'
 import { type DriveContext, DriveError, type DriveFactory } from './client'
+import { sanitizeDetail } from './drive-request'
 import {
   bearer,
   bytes,
@@ -60,9 +61,63 @@ const page = z.object({
   Len: bytes.optional(),
 })
 const sharePage = page.extend({ Expired: z.literal(false), IsPaidPreview: z.literal(false).optional() })
-const envelope = z.object({ code: z.int(), data: z.unknown().optional(), success: z.literal(true).optional() })
+const envelope = z.object({
+  code: z.int(),
+  data: z.unknown().optional(),
+  success: z.literal(true).optional(),
+  message: z.unknown().optional(),
+})
 const task = z.object({ taskID: z.union([nonempty, numericId]) })
-const taskState = z.object({ status: z.int(), errorCode: z.int().optional() })
+const taskState = z.object({
+  status: z.int(),
+  errorCode: z.int().optional(),
+  message: z.unknown().optional(),
+  errorMsg: z.unknown().optional(),
+  msg: z.unknown().optional(),
+})
+const DETAIL_LIMIT = 300
+const REFUSALS = [
+  {
+    pattern: /空间不足|容量不足|空间已满|存储空间|space/iu,
+    reason: 'rejected' as const,
+    detail: '123pan: the drive is out of space.',
+  },
+  {
+    pattern: /过大|超过.{0,12}(大小|上限|限制)|单文件|too large|size limit/iu,
+    reason: 'rejected' as const,
+    detail: '123pan: the file is larger than this account may save.',
+  },
+  {
+    pattern: /过期|失效|取消分享|分享.{0,6}不存在|expired/iu,
+    reason: 'share' as const,
+    detail: '123pan: the share has expired or was cancelled.',
+  },
+] as const
+
+function refusalMessage(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value.trim() : ''
+}
+
+function cleanRefusal(context: DriveContext, passcode: string | undefined, text: string) {
+  let value = text
+  for (const secret of [context.credential, passcode]) {
+    if (secret) value = value.split(secret).join('[redacted]')
+  }
+  const clean = sanitizeDetail(value) ?? ''
+  return clean.length > DETAIL_LIMIT ? clean.slice(0, DETAIL_LIMIT) : clean
+}
+
+function classifyRefusal(text: string) {
+  return REFUSALS.find((rule) => rule.pattern.test(text)) ?? null
+}
+
+function taskRefusal(state: { message?: unknown; errorMsg?: unknown; msg?: unknown }) {
+  for (const value of [state.message, state.errorMsg, state.msg]) {
+    const text = refusalMessage(value)
+    if (text) return text
+  }
+  return ''
+}
 
 type RawJsonNumber = { readonly rawJSON: string }
 
@@ -85,7 +140,10 @@ function sign(url: URL) {
 }
 
 function pan(context: DriveContext) {
-  return async (path: string, options: { share?: boolean; query?: Record<string, string>; body?: object } = {}) => {
+  return async (
+    path: string,
+    options: { share?: boolean; passcode?: string; query?: Record<string, string>; body?: object } = {},
+  ) => {
     const origin = options.share ? shares : personal
     const url = new URL((options.share ? '/api' : '/b/api') + path, options.share ? shares : control)
     url.search = new URLSearchParams(options.query).toString()
@@ -112,7 +170,13 @@ function pan(context: DriveContext) {
       ),
     )
     if (result.code === 401 || result.code === 403) throw new DriveError('authorization')
-    if (result.code !== 0) throw new DriveError(options.share ? 'share' : 'rejected')
+    if (result.code !== 0) {
+      const message = cleanRefusal(context, options.passcode, refusalMessage(result.message))
+      const classified = classifyRefusal(message)
+      throw new DriveError(classified?.reason ?? (options.share ? 'share' : 'rejected'), classified?.detail, {
+        cause: new Error(`123pan answered code ${result.code}${message ? `: ${message}` : ''}`),
+      })
+    }
     return result.data
   }
 }
@@ -164,6 +228,7 @@ export const pan123WebDrive: DriveFactory = (context) => {
           sharePage,
           await api('/share/get', {
             share: true,
+            passcode: share.passcode,
             query: { ...common, shareKey: share.code, SharePwd: share.passcode ?? '', ParentFileId: parentId },
           }),
           'share',
@@ -268,6 +333,7 @@ export const pan123WebDrive: DriveFactory = (context) => {
             task,
             await api(copy, {
               share: true,
+              passcode: share.passcode,
               body: {
                 fileList,
                 shareKey: share.code,
@@ -277,11 +343,35 @@ export const pan123WebDrive: DriveFactory = (context) => {
               },
             }),
           )
-          await waitForConfirmation(async () => {
-            const { status, errorCode } = read(taskState, await api(`${copy}/get`, { share: true, query: { taskID } }))
-            if (errorCode || status < 0 || status > 2) throw new DriveError('rejected')
-            return status === 2
-          })
+          let lastStatus = -1
+          let checks = 0
+          try {
+            await waitForConfirmation(async () => {
+              checks += 1
+              const state = read(
+                taskState,
+                await api(`${copy}/get`, { share: true, passcode: share.passcode, query: { taskID } }),
+              )
+              const { status, errorCode } = state
+              lastStatus = status
+              if (errorCode || status < 0 || status > 2) {
+                const text = cleanRefusal(context, share.passcode, taskRefusal(state))
+                throw new DriveError('rejected', classifyRefusal(text)?.detail, {
+                  cause: new Error(
+                    `123pan copy task ${taskID} answered status ${status}, errorCode ${errorCode ?? 0}${text ? `: ${text}` : ''}`,
+                  ),
+                })
+              }
+              return status === 2
+            })
+          } catch (error) {
+            if (error instanceof DriveError && error.reason === 'pending') {
+              throw new DriveError('pending', undefined, {
+                cause: new Error(`123pan copy task ${taskID} was still at status ${lastStatus} after ${checks} checks`),
+              })
+            }
+            throw error
+          }
         },
       }
     },
