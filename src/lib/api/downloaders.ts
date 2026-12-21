@@ -10,8 +10,11 @@ import type {
 import type { ConnectionPatch } from '@shared/types/common'
 import { apiRequest, jsonBody, mergePatch } from './client'
 
-export async function listDownloaders() {
-  return apiRequest<{ items: DownloaderSummary[] }>('/api/downloaders', 'Failed to load downloaders.')
+export async function listDownloaders(options: { totals?: boolean } = {}) {
+  return apiRequest<{ items: DownloaderSummary[] }>(
+    options.totals ? '/api/downloaders?include=totals' : '/api/downloaders',
+    'Failed to load downloaders.',
+  )
 }
 
 export async function getDownloaderOrder() {

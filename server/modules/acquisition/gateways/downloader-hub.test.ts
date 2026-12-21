@@ -115,7 +115,7 @@ describe('createDownloaderHubGateway', () => {
 })
 
 describe('callNode', () => {
-  it('posts the calls for a download to the hub and returns its answer', async () => {
+  it('posts the calls for a download, or for the node, to the hub and returns its answer', async () => {
     const bodies: unknown[] = []
     const { namespace } = mockNamespace(async (request) => {
       if (new URL(request.url).pathname !== '/rpc') return new Response('not found', { status: 404 })
@@ -125,7 +125,11 @@ describe('callNode', () => {
     const hub = createDownloaderHubGateway(namespace)
     const calls = [{ method: 'aria2.getPeers', params: ['bd58049c015e70db'] }]
     expect(await hub.callNode('dl-1', 'd-1', calls)).toEqual({ answered: true, results: [['ok']] })
-    expect(bodies).toEqual([{ downloadId: 'd-1', calls }])
+    expect(await hub.callNode('dl-1', null, calls, 2_000)).toEqual({ answered: true, results: [['ok']] })
+    expect(bodies).toEqual([
+      { downloadId: 'd-1', calls },
+      { downloadId: null, calls, timeoutMs: 2_000 },
+    ])
   })
 })
 

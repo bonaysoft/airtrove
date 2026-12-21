@@ -113,7 +113,6 @@ type fakeInstance struct {
 	offline       bool
 	refusedDials  int
 	sourceHits    map[string]int
-	paused        map[string]bool
 	stored        map[string][]byte
 	completed     map[string]bool
 	canceled      map[string]bool
@@ -130,7 +129,6 @@ func newFakeInstance(t *testing.T, tasks ...*fakeTask) *fakeInstance {
 		canceled:      map[string]bool{},
 		uploadStarted: map[string]bool{},
 		sourceHits:    map[string]int{},
-		paused:        map[string]bool{},
 		released:      make(chan struct{}),
 	}
 	for _, task := range tasks {
@@ -239,17 +237,11 @@ func (inst *fakeInstance) session(w http.ResponseWriter, r *http.Request) {
 
 func (inst *fakeInstance) answerClaim(id string) any {
 	task := inst.tasks[id]
-	inst.mu.Lock()
-	paused := inst.paused[id]
-	delete(inst.paused, id)
-	inst.mu.Unlock()
 	switch {
 	case task == nil:
 		return protocol.TaskControl{Type: protocol.TypeTaskRefused, DownloadID: id, Reason: "not_found"}
 	case task.refuseClaim != "":
 		return protocol.TaskControl{Type: protocol.TypeTaskRefused, DownloadID: id, Reason: task.refuseClaim}
-	case paused:
-		return protocol.TaskControl{Type: protocol.TypeTaskResume, DownloadID: id}
 	}
 	return inst.assignment(id)
 }

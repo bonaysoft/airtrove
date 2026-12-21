@@ -70,6 +70,15 @@ type Aria2FileServers struct {
 }
 
 type Aria2GlobalStat struct {
+	// Bytes free for the node to use on the disk of its download directory.
+	AirtroveDiskFree Aria2Number `json:"airtrove.diskFree,omitempty,omitzero"`
+
+	// Bytes of the disk of the node's download directory.
+	AirtroveDiskTotal Aria2Number `json:"airtrove.diskTotal,omitempty,omitzero"`
+
+	// The most downloads the node runs at once across every instance, 0 for no limit.
+	AirtroveMaxConcurrentTasks Aria2Number `json:"airtrove.maxConcurrentTasks,omitempty,omitzero"`
+
 	// DownloadSpeed corresponds to the JSON schema field "downloadSpeed".
 	DownloadSpeed Aria2Number `json:"downloadSpeed"`
 
@@ -552,7 +561,6 @@ const TaskControlTypeTaskClaim TaskControlType = "task.claim"
 const TaskControlTypeTaskPause TaskControlType = "task.pause"
 const TaskControlTypeTaskPaused TaskControlType = "task.paused"
 const TaskControlTypeTaskRefused TaskControlType = "task.refused"
-const TaskControlTypeTaskResume TaskControlType = "task.resume"
 
 type TaskFailed struct {
 	// DownloadID corresponds to the JSON schema field "downloadId".

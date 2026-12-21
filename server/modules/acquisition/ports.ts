@@ -293,6 +293,7 @@ export interface DownloaderNodeRecord {
   nodeName: string | null
   agentVersion: string | null
   platform: string | null
+  capabilities: string[] | null
   joinedAt: string
   lastSeenAt: string | null
 }
@@ -303,6 +304,7 @@ export interface DownloaderNodePresence {
   at: string
   agentVersion?: string | null
   platform?: string | null
+  capabilities?: string[] | null
 }
 
 export interface DownloadersRepo extends FailureStreaks {
@@ -510,7 +512,12 @@ export interface DownloaderHubStatus {
 
 export interface DownloaderHubGateway {
   getStatus(downloaderId: string): Promise<DownloaderHubStatus>
-  callNode(downloaderId: string, downloadId: string, calls: NodeRpcCall[]): Promise<NodeRpcAnswer>
+  callNode(
+    downloaderId: string,
+    downloadId: string | null,
+    calls: readonly NodeRpcCall[],
+    timeoutMs?: number,
+  ): Promise<NodeRpcAnswer>
   assignTask(downloaderId: string, assignment: AgentTaskAssignment): Promise<{ delivered: boolean; queued: boolean }>
   cancelTask(downloaderId: string, downloadId: string, reason?: string): Promise<{ delivered: boolean }>
   abortTask(downloaderId: string, downloadId: string, reason?: string): Promise<{ delivered: boolean }>

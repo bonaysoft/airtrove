@@ -404,6 +404,7 @@ export const downloaderNodes = sqliteTable(
     name: text('name'),
     agentVersion: text('agent_version'),
     platform: text('platform'),
+    capabilitiesJson: text('capabilities_json'),
     joinedAt: integer('joined_at').notNull(),
     lastSeenAt: integer('last_seen_at'),
     createdAt: integer('created_at').notNull(),

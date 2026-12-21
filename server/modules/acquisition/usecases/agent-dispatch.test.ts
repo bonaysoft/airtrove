@@ -32,6 +32,7 @@ function node(id: string) {
     nodeName: null,
     agentVersion: null,
     platform: null,
+    capabilities: null,
     joinedAt: '2026-12-03T00:00:00.000Z',
     lastSeenAt: null,
   }

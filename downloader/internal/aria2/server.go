@@ -97,6 +97,8 @@ type Source interface {
 	Downloads() []Download
 	StoppedTotal() int
 	DownloadDir() string
+	Disk() (Disk, bool)
+	MaxConcurrentTasks() int
 }
 
 type Server struct {
@@ -277,14 +279,20 @@ func (s *Server) globalStat() protocol.Aria2GlobalStat {
 		}
 	}
 	stopped := counts[StatusComplete] + counts[StatusError] + counts[StatusRemoved]
-	return protocol.Aria2GlobalStat{
-		DownloadSpeed:   number(down),
-		UploadSpeed:     number(up),
-		NumActive:       number(int64(counts[StatusActive])),
-		NumWaiting:      number(int64(counts[StatusWaiting] + counts[StatusPaused])),
-		NumStopped:      number(int64(stopped)),
-		NumStoppedTotal: number(int64(max(stopped, s.Source.StoppedTotal()))),
+	out := protocol.Aria2GlobalStat{
+		DownloadSpeed:              number(down),
+		UploadSpeed:                number(up),
+		NumActive:                  number(int64(counts[StatusActive])),
+		NumWaiting:                 number(int64(counts[StatusWaiting] + counts[StatusPaused])),
+		NumStopped:                 number(int64(stopped)),
+		NumStoppedTotal:            number(int64(max(stopped, s.Source.StoppedTotal()))),
+		AirtroveMaxConcurrentTasks: number(int64(s.Source.MaxConcurrentTasks())),
 	}
+	if disk, ok := s.Source.Disk(); ok {
+		out.AirtroveDiskFree = number(disk.Free)
+		out.AirtroveDiskTotal = number(disk.Total)
+	}
+	return out
 }
 
 func Status(d Download) protocol.Aria2Status {

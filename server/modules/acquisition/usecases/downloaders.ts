@@ -22,12 +22,14 @@ import {
   type DownloaderJoinInput,
   type DownloaderJoinResult,
   type DownloaderNode,
+  type DownloaderNodeTotals,
   type DownloaderSummary,
   ENTITLEMENT_ENDED_ERROR,
   HOSTED_DOWNLOADER_KIND,
 } from '@shared/types/acquisition'
 import type { ConnectionPatch } from '@shared/types/common'
 import { HOSTED_DOWNLOAD_SERVICE } from '@shared/types/platform'
+import { NODE_TOTALS_CALLS, nodeTotals } from '../domain/node-rpc'
 import {
   type DownloaderNodePresence,
   type DownloaderNodeRecord,
@@ -41,16 +43,33 @@ import type { Deps } from './deps'
 
 const ACTIVITY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 
-export async function listDownloaders(deps: Deps, now = Date.now()): Promise<DownloaderSummary[]> {
+export async function listDownloaders(
+  deps: Deps,
+  options: { totals?: boolean } = {},
+  now = Date.now(),
+): Promise<DownloaderSummary[]> {
   const [records, activity] = await Promise.all([
     deps.downloadersRepo.list(),
     deps.downloadsRepo.activityByDownloader(new Date(now - ACTIVITY_WINDOW_MS).toISOString()),
   ])
   const byDownloader = new Map(activity.map(({ downloaderId, ...rest }) => [downloaderId, rest]))
-  return records.map((record) => ({
+  const totals = options.totals ? await Promise.all(records.map((record) => readNodeTotals(deps, record))) : null
+  return records.map((record, index) => ({
     ...toSummary(deps, record),
     activity: byDownloader.get(record.id) ?? { activeCount: 0, unfinishedCount: 0, downloadBps: 0, weekBytes: 0 },
+    ...(totals ? { totals: totals[index] ?? null } : {}),
   }))
+}
+
+const NODE_TOTALS_TIMEOUT_MS = 2_000
+
+// [spec: downloads/nodes/node-totals]
+async function readNodeTotals(deps: Deps, record: DownloaderRecord): Promise<DownloaderNodeTotals | null> {
+  if (record.kind !== 'agent' || !record.node || record.healthStatus !== 'online' || !deps.downloaderHub) return null
+  const answer = await deps.downloaderHub
+    .callNode(record.id, null, NODE_TOTALS_CALLS, NODE_TOTALS_TIMEOUT_MS)
+    .catch(() => null)
+  return answer?.answered ? nodeTotals(answer.results) : null
 }
 
 export async function listDownloaderChoices(deps: Deps): Promise<DownloaderChoice[]> {
@@ -211,7 +230,15 @@ export async function recordNodePresence(
     ...presence,
     agentVersion: presence.agentVersion?.trim() || null,
     platform: presence.platform?.trim().slice(0, 100) || null,
+    capabilities: presence.capabilities ? nodeCapabilities(presence.capabilities) : null,
   })
+}
+
+const MAX_NODE_CAPABILITIES = 32
+
+function nodeCapabilities(reported: readonly string[]): string[] {
+  const names = reported.map((name) => name.trim().slice(0, 64)).filter(Boolean)
+  return [...new Set(names)].slice(0, MAX_NODE_CAPABILITIES)
 }
 
 const JOIN_CODE_PREFIX = 'akj_'
@@ -294,6 +321,7 @@ export async function joinDownloader(
     nodeName: input.nodeName?.trim() || null,
     agentVersion: input.agentVersion?.trim() || null,
     platform: input.platform?.trim() || null,
+    capabilities: null,
     joinedAt: new Date(now).toISOString(),
     lastSeenAt: null,
   }
@@ -385,6 +413,7 @@ function toNode(node: DownloaderNodeRecord): DownloaderNode {
     joinedAt: node.joinedAt,
     agentVersion: node.agentVersion,
     platform: node.platform,
+    capabilities: node.capabilities ?? [],
     lastSeenAt: node.lastSeenAt,
   }
 }

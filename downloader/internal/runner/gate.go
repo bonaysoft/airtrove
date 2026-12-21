@@ -34,3 +34,10 @@ func (g *Gate) Acquire(ctx context.Context) error {
 func (g *Gate) Release() {
 	<-g.slots
 }
+
+func (g *Gate) Cap() int {
+	if g == nil {
+		return 0
+	}
+	return cap(g.slots)
+}

@@ -359,6 +359,7 @@ export interface DownloaderSummary extends DownloaderChoice {
   node: DownloaderNode | null
   attachment?: HostedAttachment
   activity?: DownloaderActivity
+  totals?: DownloaderNodeTotals | null
   createdAt: string
   updatedAt: string
 }
@@ -370,6 +371,17 @@ export interface DownloaderActivity {
   weekBytes: number
 }
 
+export interface DownloaderNodeTotals {
+  activeCount: number
+  waitingCount: number
+  stoppedCount: number
+  downloadBps: number
+  uploadBps: number
+  diskFreeBytes: number | null
+  diskTotalBytes: number | null
+  maxConcurrentTasks: number | null
+}
+
 export const ENTITLEMENT_ENDED_ERROR = 'entitlement_ended'
 
 export interface DownloaderNode {
@@ -378,6 +390,7 @@ export interface DownloaderNode {
   joinedAt: string
   agentVersion: string | null
   platform: string | null
+  capabilities: string[]
   lastSeenAt: string | null
 }
 

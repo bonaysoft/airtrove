@@ -226,6 +226,7 @@ describe('license sync', () => {
       nodeName: null,
       agentVersion: null,
       platform: null,
+      capabilities: null,
       joinedAt: '2026-12-02T10:00:00Z',
       lastSeenAt: null,
     }
@@ -247,6 +248,7 @@ describe('license sync', () => {
       nodeName: null,
       agentVersion: null,
       platform: null,
+      capabilities: null,
       joinedAt: '2026-12-02T10:00:00Z',
       lastSeenAt: null,
     }

@@ -241,25 +241,6 @@ func (r *Runner) OnTaskAssign(ctx context.Context, assign protocol.TaskAssign) {
 	r.start(ctx, assign, usage, kept != nil)
 }
 
-func (r *Runner) OnTaskResume(ctx context.Context, msg protocol.TaskControl) {
-	if msg.DownloadID == "" || !r.takeClaim(ctx, msg.DownloadID) {
-		return
-	}
-	r.mu.Lock()
-	kept := r.paused[msg.DownloadID]
-	delete(r.paused, msg.DownloadID)
-	_, running := r.active[msg.DownloadID]
-	r.mu.Unlock()
-	if running {
-		return
-	}
-	if kept == nil {
-		r.emit(ctx, protocol.TaskFailed{Type: protocol.TypeTaskFailed, DownloadID: msg.DownloadID, Error: "this node holds no paused task to resume"})
-		return
-	}
-	r.start(ctx, kept.assign, kept.usage, true)
-}
-
 func (r *Runner) start(ctx context.Context, assign protocol.TaskAssign, usage Usage, resume bool) {
 	r.mu.Lock()
 	if _, exists := r.active[assign.DownloadID]; exists {

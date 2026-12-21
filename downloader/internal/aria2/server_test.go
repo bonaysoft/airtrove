@@ -13,11 +13,22 @@ import (
 type fixedSource struct {
 	downloads []Download
 	stopped   int
+	disk      *Disk
+	limit     int
 }
 
 func (f fixedSource) Downloads() []Download { return f.downloads }
 func (f fixedSource) StoppedTotal() int     { return f.stopped }
 func (f fixedSource) DownloadDir() string   { return "/downloads" }
+func (f fixedSource) MaxConcurrentTasks() int {
+	return f.limit
+}
+func (f fixedSource) Disk() (Disk, bool) {
+	if f.disk == nil {
+		return Disk{}, false
+	}
+	return *f.disk, true
+}
 
 func httpDownload() Download {
 	return Download{
@@ -156,7 +167,14 @@ func TestGetGlobalStatAnswersInAria2sShape(t *testing.T) {
 	stopped.ID, stopped.Status = "dl-done", StatusComplete
 	s := &Server{Source: fixedSource{downloads: []Download{httpDownload(), torrentDownload(), waiting, stopped}, stopped: 3}}
 	assertJSON(t, call(t, s, "aria2.getGlobalStat"), `{"downloadSpeed":"25760","numActive":"2","numStopped":"1",
-		"numStoppedTotal":"3","numWaiting":"1","uploadSpeed":"6890"}`)
+		"numStoppedTotal":"3","numWaiting":"1","uploadSpeed":"6890","airtrove.maxConcurrentTasks":"0"}`)
+}
+
+func TestGetGlobalStatAddsTheNodesDiskAndConcurrency(t *testing.T) {
+	s := &Server{Source: fixedSource{disk: &Disk{Free: 1 << 30, Total: 4 << 30}, limit: 3}}
+	assertJSON(t, call(t, s, "aria2.getGlobalStat"), `{"downloadSpeed":"0","numActive":"0","numStopped":"0",
+		"numStoppedTotal":"0","numWaiting":"0","uploadSpeed":"0","airtrove.diskFree":"1073741824",
+		"airtrove.diskTotal":"4294967296","airtrove.maxConcurrentTasks":"3"}`)
 }
 
 func TestTellListsPageLikeAria2(t *testing.T) {

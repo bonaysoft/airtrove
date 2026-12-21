@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { downloadGid, liveDetail, PendingNodeCalls, peerClient } from './node-rpc'
+import { downloadGid, liveDetail, nodeTotals, PendingNodeCalls, peerClient } from './node-rpc'
 
 function fakeTimers() {
   const scheduled = new Map<number, () => void>()
@@ -125,5 +125,49 @@ describe('peerClient', () => {
     expect(peerClient('A2-1-37-0-abcdefghij')).toBe('aria2 1.37.0')
     expect(peerClient('-ZZ1000-abcdefghijkl')).toBeNull()
     expect(peerClient('M7-2-0--abcdefghijk')).toBeNull()
+  })
+})
+
+describe('nodeTotals', () => {
+  it("reads aria2's global stat with Airtrove's keys, and nothing from an answer that is not one", () => {
+    expect(
+      nodeTotals([
+        [
+          {
+            downloadSpeed: '2048',
+            uploadSpeed: '512',
+            numActive: '2',
+            numWaiting: '1',
+            numStopped: '3',
+            numStoppedTotal: '7',
+            'airtrove.diskFree': '100',
+            'airtrove.diskTotal': '400',
+            'airtrove.maxConcurrentTasks': '4',
+          },
+        ],
+      ]),
+    ).toEqual({
+      activeCount: 2,
+      waitingCount: 1,
+      stoppedCount: 3,
+      downloadBps: 2048,
+      uploadBps: 512,
+      diskFreeBytes: 100,
+      diskTotalBytes: 400,
+      maxConcurrentTasks: 4,
+    })
+    expect(nodeTotals([[{ numActive: '-1', downloadSpeed: 'fast' }]])).toEqual({
+      activeCount: 0,
+      waitingCount: 0,
+      stoppedCount: 0,
+      downloadBps: 0,
+      uploadBps: 0,
+      diskFreeBytes: null,
+      diskTotalBytes: null,
+      maxConcurrentTasks: null,
+    })
+    expect(nodeTotals([{ code: 1, message: 'no' }])).toBeNull()
+    expect(nodeTotals([[['not', 'a', 'stat']]])).toBeNull()
+    expect(nodeTotals([])).toBeNull()
   })
 })

@@ -55,6 +55,8 @@ const downloaderPatchSchema = z
   })
   .refine((value) => Object.keys(value).length > 0)
 
+const downloaderListQuerySchema = z.object({ include: z.literal('totals').optional() })
+
 const nodePublicKeySchema = z.object({
   kty: z.literal('OKP'),
   crv: z.literal('Ed25519'),
@@ -169,9 +171,10 @@ export function registerDownloaderRoutes(routes: Hono<AcquisitionEnv>) {
     }
   })
 
-  routes.get('/downloaders', async (c) => {
+  routes.get('/downloaders', zValidator('query', downloaderListQuerySchema), async (c) => {
     const deps = c.get('deps')
-    const items = isAdministrator(c) ? await listDownloaders(deps) : await listDownloaderChoices(deps)
+    const totals = c.req.valid('query').include === 'totals'
+    const items = isAdministrator(c) ? await listDownloaders(deps, { totals }) : await listDownloaderChoices(deps)
     return c.json(boundedCollection(items))
   })
 

@@ -47,6 +47,7 @@ const nas = downloader({
     joinedAt: '2026-11-01T00:00:00.000Z',
     agentVersion: '0.9.2',
     platform: 'linux/amd64',
+    capabilities: ['magnet', 'torrent_url', 'http'],
     lastSeenAt: hoursAgo(1),
   },
   activity: { activeCount: 1, unfinishedCount: 1, downloadBps: 18.4 * MB, weekBytes: 41 * GIB },
@@ -62,6 +63,7 @@ const office = downloader({
     joinedAt: '2026-10-01T00:00:00.000Z',
     agentVersion: '0.8.7',
     platform: 'linux/amd64',
+    capabilities: ['magnet', 'torrent_url', 'http'],
     lastSeenAt: hoursAgo(72),
   },
   activity: { activeCount: 0, unfinishedCount: 2, downloadBps: 0, weekBytes: 9 * GIB },
@@ -318,6 +320,48 @@ describe('Admin › Downloads › Nodes', () => {
 
     fireEvent.click(within(card).getByRole('button', { name: 'Show update command' }))
     expect(within(card).getByText(/docker compose pull && docker compose up -d/)).toBeInTheDocument()
+  })
+
+  it('shows the totals an online node reports and what it supports, asked for in the one node list request', async () => {
+    const requested: string[] = []
+    serveNodes([
+      hosted,
+      {
+        ...nas,
+        totals: {
+          activeCount: 2,
+          waitingCount: 1,
+          stoppedCount: 4,
+          downloadBps: 3 * MB,
+          uploadBps: 0.5 * MB,
+          diskFreeBytes: 120 * GIB,
+          diskTotalBytes: 1024 * GIB,
+          maxConcurrentTasks: 3,
+        },
+      },
+      { ...office, totals: null },
+    ])
+    server.use(
+      http.get('/api/downloaders', ({ request }) => {
+        requested.push(new URL(request.url).search)
+        return undefined
+      }),
+    )
+    renderApp('/admin/downloaders')
+
+    const card = await screen.findByRole('article', { name: '家里的 NAS' })
+    expect(within(card).getByText('3 MB/s')).toBeInTheDocument()
+    expect(within(card).getByText('Waiting').nextSibling).toHaveTextContent('1')
+    expect(within(card).getByText('Stopped').nextSibling).toHaveTextContent('4')
+    expect(within(card).getByText('Upload').nextSibling).toHaveTextContent('512 KB/s')
+    expect(within(card).getByText('Free disk').nextSibling).toHaveTextContent('120 GiB of 1 TiB')
+    expect(within(card).getByText('At once').nextSibling).toHaveTextContent('3')
+    expect(within(within(card).getByRole('list', { name: 'Node supports' })).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(card).getByText('Magnet links')).toBeInTheDocument()
+
+    const offline = screen.getByRole('article', { name: '办公室的旧电脑' })
+    expect(within(offline).queryByText('Free disk')).not.toBeInTheDocument()
+    expect(requested.every((search) => search === '?include=totals')).toBe(true)
   })
 
   it('names no handoff when no other node is online', async () => {

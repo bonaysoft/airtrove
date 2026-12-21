@@ -106,3 +106,28 @@ Feature: Download nodes
     Given a node connected to the instance
     When the node or the instance receives a message that does not match the channel's format
     Then the message is dropped and logged, and the connection keeps working
+
+  @downloads/nodes/node-totals @api
+  Scenario: Admin › Downloads shows each online node's own totals
+    Given a node that is online and downloading
+    When an administrator opens Admin › Downloads
+    Then the node's card shows how many downloads it has running, waiting and stopped, its total download and upload speed, the free space on its disk and how many downloads it runs at once, as the node itself reports them
+    And the page asks the instance once, and the instance asks the nodes, not the browser
+
+  @downloads/nodes/offline-node-stored-details @api
+  Scenario: An offline node's card shows what the instance kept about it
+    Given a node that is offline, or too old to report its totals
+    When an administrator opens Admin › Downloads
+    Then its card shows the details the instance kept about it, without the node's own totals
+
+  @downloads/nodes/capabilities-shown @api
+  Scenario: A node's card shows what the node supports
+    Given a node that greeted the instance with what it supports, such as magnet links and web downloads
+    When an administrator opens Admin › Downloads
+    Then the node's card lists what it supports, as it last said
+
+  @downloads/nodes/lapsed-claim-waits @api
+  Scenario: A hosted download whose claim lapsed waits again instead of failing
+    Given a hosted download a hosted node claimed, whose claim lapsed on the node before the instance answered
+    When the node turns the late download down because it no longer holds the claim
+    Then the download waits its turn again, without an error, and a hosted node can claim it once more

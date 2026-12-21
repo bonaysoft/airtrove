@@ -201,6 +201,7 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
             lastSeenAt: at,
             ...(presence.agentVersion ? { agentVersion: presence.agentVersion } : {}),
             ...(presence.platform ? { platform: presence.platform } : {}),
+            ...(presence.capabilities ? { capabilitiesJson: JSON.stringify(presence.capabilities) } : {}),
             updatedAt: at,
           })
           .where(and(eq(downloaderNodes.id, presence.nodeId), eq(downloaderNodes.downloaderId, id))),
@@ -401,6 +402,7 @@ function nodeRow(downloaderId: string, node: DownloaderNodeRecord, now: number):
     name: node.nodeName,
     agentVersion: node.agentVersion,
     platform: node.platform,
+    capabilitiesJson: node.capabilities ? JSON.stringify(node.capabilities) : null,
     joinedAt: Date.parse(node.joinedAt),
     lastSeenAt: node.lastSeenAt ? Date.parse(node.lastSeenAt) : null,
     createdAt: now,
@@ -417,6 +419,7 @@ function toNodeRecord(row: DownloaderNode): DownloaderNodeRecord {
     nodeName: row.name,
     agentVersion: row.agentVersion,
     platform: row.platform,
+    capabilities: row.capabilitiesJson === null ? null : (JSON.parse(row.capabilitiesJson) as string[]),
     joinedAt: new Date(row.joinedAt).toISOString(),
     lastSeenAt: row.lastSeenAt === null ? null : new Date(row.lastSeenAt).toISOString(),
   }

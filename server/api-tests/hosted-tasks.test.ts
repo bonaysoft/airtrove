@@ -199,7 +199,14 @@ async function createDownload(instance: Instance, downloaderId = instance.downlo
 async function readDownload(instance: Instance, id: string) {
   const response = await apiFetch(`/api/downloads/${id}`, { cookie: instance.admin.cookie })
   expect(response.status).toBe(200)
-  return (await response.json()) as { id: string; status: string; queueReason?: string; downloaderId: string }
+  return (await response.json()) as {
+    id: string
+    status: string
+    stage: string | null
+    error?: string | null
+    queueReason?: string
+    downloaderId: string
+  }
 }
 
 async function createDirectDownload(instance: Instance) {
@@ -445,6 +452,26 @@ describe('hosted tasks in the cloud queue', () => {
       error: 'Disk full',
     })
     session.ws.close(1000, 'done')
+  })
+
+  it('lets a hosted download wait again when the node turns it down for a claim that lapsed [spec: downloads/nodes/lapsed-claim-waits]', async () => {
+    const instance = await hostedInstance()
+    const node = await joinHostedNode(instance, 'node-a')
+    const download = await createDownload(instance)
+    expect(await node.claim(download.id)).toMatchObject({ type: 'task.assign', downloadId: download.id })
+    expect(await readDownload(instance, download.id)).toMatchObject({ status: 'submitted', stage: 'downloading' })
+
+    node.ws.send(
+      JSON.stringify({ type: 'task.failed', downloadId: download.id, error: 'not_claimed', reason: 'not_claimed' }),
+    )
+    await expect.poll(async () => (await readDownload(instance, download.id)).stage).toBeNull()
+    expect(await readDownload(instance, download.id)).toMatchObject({ status: 'submitted', error: null })
+
+    instance.cloud.setNodesWanted(instance.instanceId, 2)
+    await instance.sync()
+    const other = await joinHostedNode(instance, 'node-b')
+    expect(await other.claim(download.id)).toMatchObject({ type: 'task.assign', downloadId: download.id })
+    for (const session of [node, other]) session.ws.close(1000, 'done')
   })
 
   it('submits a download to the cloud again when the node running it goes away [spec: downloads/hosted/waits-again-without-node]', async () => {

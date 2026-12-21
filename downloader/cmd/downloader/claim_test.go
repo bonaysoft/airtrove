@@ -128,9 +128,6 @@ func TestPausedTaskKeepsItsDataAndResumesWhereItStopped(t *testing.T) {
 		t.Fatal("the paused task was archived")
 	}
 
-	inst.mu.Lock()
-	inst.paused["dl-torrent"] = true
-	inst.mu.Unlock()
 	seed.limiter.SetLimit(rate.Inf)
 	startTask(t, service, inst, "dl-torrent", true)
 	waitUntil(t, "the resumed download is archived", func() bool {

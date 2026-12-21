@@ -13149,6 +13149,7 @@
       "get": {
         "operationId": "listDownloaders",
         "summary": "List downloaders (administrators) or the enabled downloader choices (other users)",
+        "description": "With include=totals, an administrator also gets each online node’s own totals, which the instance asks the nodes for in parallel and does not store. Bounded collection, returned whole: Configured by an administrator.",
         "tags": [
           "configuration"
         ],
@@ -13163,6 +13164,17 @@
           },
           {
             "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "totals"
+              ]
+            }
           }
         ],
         "responses": {
@@ -13217,8 +13229,7 @@
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
           }
-        },
-        "description": "Bounded collection, returned whole: Configured by an administrator."
+        }
       },
       "post": {
         "operationId": "createDownloader",
@@ -41715,6 +41726,17 @@
               }
             }
           },
+          "totals": {
+            "description": "Listed for administrators with include=totals: what the node itself reports, or null when it is offline, predates the report or did not answer in time.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DownloaderNodeTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "configuredCredentials": {
             "type": "array",
             "items": {
@@ -42399,6 +42421,70 @@
           }
         }
       },
+      "DownloaderNodeTotals": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "activeCount",
+          "waitingCount",
+          "stoppedCount",
+          "downloadBps",
+          "uploadBps",
+          "diskFreeBytes",
+          "diskTotalBytes",
+          "maxConcurrentTasks"
+        ],
+        "properties": {
+          "activeCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Downloads running on the node."
+          },
+          "waitingCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Downloads waiting or paused on the node."
+          },
+          "stoppedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Finished downloads the node still lists."
+          },
+          "downloadBps": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The node’s total download speed."
+          },
+          "uploadBps": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The node’s total upload speed to peers."
+          },
+          "diskFreeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Bytes free on the disk of its download directory, null when the node cannot read it."
+          },
+          "diskTotalBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "maxConcurrentTasks": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The most downloads the node runs at once, 0 for no limit, null when the node does not say."
+          }
+        }
+      },
       "DownloaderNode": {
         "type": "object",
         "additionalProperties": false,
@@ -42408,6 +42494,7 @@
           "joinedAt",
           "agentVersion",
           "platform",
+          "capabilities",
           "lastSeenAt"
         ],
         "properties": {
@@ -42437,6 +42524,13 @@
               "null"
             ],
             "description": "The node's GOOS/GOARCH, such as linux/amd64."
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the node said it supports when it last greeted the instance, such as magnet or http."
           },
           "lastSeenAt": {
             "type": [

@@ -133,7 +133,7 @@ reason?: string
  * via the `definition` "TaskControl".
  */
 export interface TaskControl {
-type: ("task.cancel" | "task.abort" | "task.pause" | "task.paused" | "task.resume" | "task.claim" | "task.refused")
+type: ("task.cancel" | "task.abort" | "task.pause" | "task.paused" | "task.claim" | "task.refused")
 downloadId: string
 reason?: string
 }
@@ -538,6 +538,18 @@ numActive: Aria2Number
 numWaiting: Aria2Number
 numStopped: Aria2Number
 numStoppedTotal: Aria2Number
+/**
+ * aria2 encodes every number as a decimal string.
+ */
+"airtrove.diskFree"?: string
+/**
+ * aria2 encodes every number as a decimal string.
+ */
+"airtrove.diskTotal"?: string
+/**
+ * aria2 encodes every number as a decimal string.
+ */
+"airtrove.maxConcurrentTasks"?: string
 }
 /**
  * This interface was referenced by `NodeChannel`'s JSON-Schema

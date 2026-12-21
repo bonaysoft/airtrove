@@ -471,3 +471,25 @@ func TestAttachmentKeyIsAPlainDirectoryName(t *testing.T) {
 		}
 	}
 }
+
+func TestManagerReportsTheNodesDiskAndConcurrencyLimit(t *testing.T) {
+	n := newNode(t)
+	manager, err := sessions.New(sessions.Config{
+		Key:                n.key,
+		Attachments:        n.attachments,
+		DownloadDir:        n.downloadDir,
+		MaxConcurrentTasks: 2,
+		Engine:             &engine.Router{},
+		Uploader:           uploader.New(uploader.Config{}),
+		Logger:             slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if disk, ok := manager.Disk(); !ok || disk.Total <= 0 || disk.Free > disk.Total {
+		t.Fatalf("Disk() = %+v, %v, want the disk of the download directory", disk, ok)
+	}
+	if got := manager.MaxConcurrentTasks(); got != 2 {
+		t.Fatalf("MaxConcurrentTasks() = %d, want 2", got)
+	}
+}

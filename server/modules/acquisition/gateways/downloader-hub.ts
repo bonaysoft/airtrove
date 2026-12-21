@@ -13,8 +13,8 @@ export function createDownloaderHubGateway(namespace: DurableObjectNamespace): D
       return (await response.json()) as DownloaderHubStatus
     },
 
-    async callNode(downloaderId, downloadId, calls) {
-      const response = await post(hub(namespace, downloaderId), '/rpc', { downloadId, calls })
+    async callNode(downloaderId, downloadId, calls, timeoutMs) {
+      const response = await post(hub(namespace, downloaderId), '/rpc', { downloadId, calls, timeoutMs })
       return (await response.json()) as NodeRpcAnswer
     },
 

@@ -21,7 +21,6 @@ const (
 	TypeTaskRefused  = "task.refused"
 	TypeTaskPause    = "task.pause"
 	TypeTaskPaused   = "task.paused"
-	TypeTaskResume   = "task.resume"
 )
 
 const FailedNotClaimed = "not_claimed"

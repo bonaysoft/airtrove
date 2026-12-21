@@ -18,6 +18,19 @@ func (r *Runner) DownloadDir() string {
 	return r.cfg.DownloadDir
 }
 
+func (r *Runner) MaxConcurrentTasks() int {
+	return r.cfg.Gate.Cap()
+}
+
+func (r *Runner) Disk() (aria2.Disk, bool) {
+	disk, err := aria2.DiskOf(r.cfg.DownloadDir)
+	if err != nil {
+		r.logger.Warn("cannot read the download directory's disk", "dir", r.cfg.DownloadDir, "error", err)
+		return aria2.Disk{}, false
+	}
+	return disk, true
+}
+
 func (r *Runner) StoppedTotal() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()

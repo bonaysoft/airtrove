@@ -155,6 +155,76 @@ it('shows administrators every downloader and other users only enabled choices w
   await expect(getDownloaderChoice(deps, 'dl-2')).resolves.toBeNull()
 })
 
+it('asks each online agent node for its totals in one short call, and lists the rest without them', async () => {
+  const node = {
+    id: 'node-a',
+    publicKey: { kty: 'OKP' as const, crv: 'Ed25519' as const, x: 'a' },
+    keyThumbprint: 'thumb-a',
+    nodeName: 'nas',
+    agentVersion: '0.4.0',
+    platform: 'linux/amd64',
+    capabilities: ['magnet'],
+    joinedAt: '2026-12-01T00:00:00.000Z',
+    lastSeenAt: null,
+  }
+  const online = { ...downloader, node, nodes: [node] }
+  const offline = { ...online, id: 'dl-off', healthStatus: 'offline' as const }
+  const unjoined = { ...downloader, id: 'dl-new' }
+  const hosted = { ...online, id: 'dl-hosted', kind: 'hosted' as const }
+  const silent = { ...online, id: 'dl-silent' }
+  const failing = { ...online, id: 'dl-failing' }
+  const stat = {
+    downloadSpeed: '10',
+    uploadSpeed: '4',
+    numActive: '1',
+    numWaiting: '2',
+    numStopped: '3',
+    numStoppedTotal: '9',
+    'airtrove.maxConcurrentTasks': '0',
+  }
+  const callNode = vi.fn(async (id: string) => {
+    if (id === 'dl-failing') throw new Error('hub down')
+    return id === 'dl-silent'
+      ? { answered: false as const, reason: 'timeout' as const }
+      : { answered: true as const, results: [[stat]] }
+  })
+  const deps = {
+    downloadersRepo: { list: async () => [online, offline, unjoined, hosted, silent, failing] },
+    downloadsRepo: { activityByDownloader: async () => [] },
+    downloaderGateways: { agent: { supportedSourceTypes: [] }, hosted: { supportedSourceTypes: [] } },
+    downloaderHub: { callNode },
+  } as never as Deps
+
+  const listed = await listDownloaders(deps, { totals: true })
+  expect(Object.fromEntries(listed.map((item) => [item.id, item.totals]))).toEqual({
+    'dl-1': {
+      activeCount: 1,
+      waitingCount: 2,
+      stoppedCount: 3,
+      downloadBps: 10,
+      uploadBps: 4,
+      diskFreeBytes: null,
+      diskTotalBytes: null,
+      maxConcurrentTasks: 0,
+    },
+    'dl-off': null,
+    'dl-new': null,
+    'dl-hosted': null,
+    'dl-silent': null,
+    'dl-failing': null,
+  })
+  expect(callNode.mock.calls).toEqual([
+    ['dl-1', null, [{ method: 'aria2.getGlobalStat' }], 2_000],
+    ['dl-silent', null, [{ method: 'aria2.getGlobalStat' }], 2_000],
+    ['dl-failing', null, [{ method: 'aria2.getGlobalStat' }], 2_000],
+  ])
+  expect(listed[0]?.node?.capabilities).toEqual(['magnet'])
+
+  callNode.mockClear()
+  expect((await listDownloaders(deps)).some((item) => 'totals' in item)).toBe(false)
+  expect(callNode).not.toHaveBeenCalled()
+})
+
 function createSubmitDeps(options: {
   matches?: boolean
   resolved?: ResolvedDownloadSource | null
@@ -450,6 +520,7 @@ describe('download node joins', () => {
       nodeName: 'nas',
       agentVersion: '0.3.0',
       platform: null,
+      capabilities: null,
       joinedAt: '2026-12-01T00:00:00.000Z',
       lastSeenAt: null,
     })
@@ -525,6 +596,7 @@ describe('download node joins', () => {
       nodeName: 'nas',
       agentVersion: null,
       platform: null,
+      capabilities: null,
       joinedAt: '2026-12-01T00:00:00.000Z',
       lastSeenAt: null,
     }
@@ -553,6 +625,7 @@ describe('download node joins', () => {
       nodeName: 'nas',
       agentVersion: '0.3.0',
       platform: null,
+      capabilities: null,
       joinedAt: '2026-12-01T00:00:00.000Z',
       lastSeenAt: null,
     }
@@ -610,18 +683,31 @@ it('refuses to change, delete or issue join codes for the hosted downloader', as
 })
 
 it("records a node's session opening and closing, trimming what it reports", async () => {
-  const presence = vi.fn(async () => {})
+  const presence = vi.fn(async (_id: string, _presence: { capabilities: string[] | null }) => {})
   const deps = { downloadersRepo: { recordNodePresence: presence } } as unknown as Deps
   await recordNodePresence(deps, 'dl-1', {
     online: true,
     at: '2026-12-01T00:00:00.000Z',
     agentVersion: ' 0.9.2 ',
     platform: ' linux/amd64 ',
+    capabilities: [' magnet ', 'http', 'http', '', ...Array.from({ length: 40 }, (_, i) => `extra-${i}`)],
   })
   await recordNodePresence(deps, 'dl-1', { online: false, at: '2026-12-02T00:00:00.000Z' })
+  const kept = presence.mock.calls[0]?.[1] as { capabilities: string[] }
+  expect(kept.capabilities.slice(0, 3)).toEqual(['magnet', 'http', 'extra-0'])
+  expect(kept.capabilities).toHaveLength(32)
   expect(presence.mock.calls).toEqual([
-    ['dl-1', { online: true, at: '2026-12-01T00:00:00.000Z', agentVersion: '0.9.2', platform: 'linux/amd64' }],
-    ['dl-1', { online: false, at: '2026-12-02T00:00:00.000Z', agentVersion: null, platform: null }],
+    [
+      'dl-1',
+      {
+        online: true,
+        at: '2026-12-01T00:00:00.000Z',
+        agentVersion: '0.9.2',
+        platform: 'linux/amd64',
+        capabilities: kept.capabilities,
+      },
+    ],
+    ['dl-1', { online: false, at: '2026-12-02T00:00:00.000Z', agentVersion: null, platform: null, capabilities: null }],
   ])
 })
 
@@ -676,6 +762,7 @@ it('reads one node of a downloader by its key thumbprint', async () => {
     nodeName,
     agentVersion: '0.3.0',
     platform: 'linux',
+    capabilities: ['magnet', 'http'],
     joinedAt: '2026-12-01T00:00:00.000Z',
     lastSeenAt: '2026-12-01T01:00:00.000Z',
   })
@@ -689,6 +776,7 @@ it('reads one node of a downloader by its key thumbprint', async () => {
     nodeName: 'pi',
     agentVersion: '0.3.0',
     platform: 'linux',
+    capabilities: ['magnet', 'http'],
     joinedAt: '2026-12-01T00:00:00.000Z',
     lastSeenAt: '2026-12-01T01:00:00.000Z',
   })

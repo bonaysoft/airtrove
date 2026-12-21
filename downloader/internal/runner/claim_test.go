@@ -159,7 +159,7 @@ func TestRunnerPausesATaskKeepingItsDataAndResumesIt(t *testing.T) {
 	r.OnTaskPause(ctx, protocol.TaskControl{Type: protocol.TypeTaskPause, DownloadID: "task-1"})
 	waitCount(t, sender, control(protocol.TypeTaskPaused, "task-1"), 2)
 
-	r.OnTaskResume(ctx, protocol.TaskControl{Type: protocol.TypeTaskResume, DownloadID: "task-1"})
+	r.OnTaskAssign(ctx, assignOf("task-1"))
 	if req := eng.waitStarted(t, "resumed"); !req.Resume || req.Dir != filepath.Join(baseDir, "task-1") {
 		t.Fatalf("resumed download = %+v, want Resume in the kept directory", req)
 	}
@@ -198,8 +198,10 @@ func TestRunnerCancelOfAPausedTaskDeletesItsData(t *testing.T) {
 	if got := ends.all(); len(got) != 2 || got[1].Paused {
 		t.Fatalf("task ends = %+v, want a pause then an end", got)
 	}
-	r.OnTaskResume(ctx, protocol.TaskControl{Type: protocol.TypeTaskResume, DownloadID: "task-1"})
-	sender.waitSent(t, "task.failed for a resume of nothing", failed("task-1"))
+	r.OnTaskAssign(ctx, assignOf("task-1"))
+	if req := eng.waitStarted(t, "assigned again"); req.Resume {
+		t.Fatalf("a task assigned after its paused data was deleted resumed: %+v", req)
+	}
 }
 
 func TestHostedRunnerRunsOnlyTheTasksItClaimed(t *testing.T) {
@@ -225,7 +227,7 @@ func TestHostedRunnerRunsOnlyTheTasksItClaimed(t *testing.T) {
 	r.SetSender(sender)
 
 	r.OnTaskAssign(ctx, assignOf("task-1"))
-	r.OnTaskResume(ctx, protocol.TaskControl{Type: protocol.TypeTaskResume, DownloadID: "task-2"})
+	r.OnTaskAssign(ctx, assignOf("task-2"))
 	for _, id := range []string{"task-1", "task-2"} {
 		refusal := sender.waitSent(t, "task.failed "+id, failed(id)).(protocol.TaskFailed)
 		if refusal.Reason != protocol.FailedNotClaimed || refusal.Error != protocol.FailedNotClaimed {

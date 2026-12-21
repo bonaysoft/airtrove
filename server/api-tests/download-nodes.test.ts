@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test'
 import { app } from '@server/app'
-import type { AdminDownloadTaskDetails } from '@shared/types/acquisition'
+import type { AdminDownloadTaskDetails, DownloaderSummary } from '@shared/types/acquisition'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { type NodeKey, nodeKey, nodeProof as proof } from './node-session'
 import { seedProLicense } from './pro-license'
@@ -76,7 +76,7 @@ async function openSession(downloaderId: string, dpop: string) {
 
 async function getNode(cookie: string, downloaderId: string) {
   const response = await apiFetch(`/api/downloaders/${downloaderId}`, { cookie })
-  return ((await response.json()) as { node: { keyThumbprint: string } | null }).node
+  return ((await response.json()) as { node: { keyThumbprint: string; capabilities: string[] } | null }).node
 }
 
 function nextMessage(ws: WebSocket): Promise<string> {
@@ -440,6 +440,125 @@ describe('download nodes', () => {
       return health.status === 'online' ? null : true
     })
     expect(await taskDetail(cookie, downloadId)).toMatchObject({ downloadedBytes: 400, live: null })
+  })
+
+  it('lists each online node with the totals it reports, asking the node and storing nothing [spec: downloads/nodes/node-totals]', async () => {
+    const cookie = await createAdmin()
+    const downloaderId = await createDownloader(cookie)
+    const key = await nodeKey()
+    expect((await join(key, (await issueJoinCode(cookie, downloaderId)).joinCode)).status).toBe(201)
+    const ws = (await openSession(downloaderId, await proof(key, 'GET', sessionUrl(downloaderId))))
+      .webSocket as WebSocket
+    ws.accept()
+    const received = inbox(ws)
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '0.4.0', protocolVersion: 2 }))
+    await waitFor(async () => (received.some((frame) => frame.includes('hub.welcome')) ? true : null))
+
+    const plain = (await (await apiFetch('/api/downloaders', { cookie })).json()) as { items: DownloaderSummary[] }
+    expect(plain.items.find((item) => item.id === downloaderId)).not.toHaveProperty('totals')
+    expect(received.filter((frame) => frame.includes('jsonrpc'))).toEqual([])
+
+    const listed = apiFetch('/api/downloaders?include=totals', { cookie })
+    const call = JSON.parse(await waitFor(async () => received.find((frame) => frame.includes('jsonrpc')) ?? null)) as {
+      id: string
+      params: [{ methodName: string }[]]
+    }
+    expect(call.params[0].map((entry) => entry.methodName)).toEqual(['aria2.getGlobalStat'])
+    ws.send(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: call.id,
+        result: [
+          [
+            {
+              downloadSpeed: '2048',
+              uploadSpeed: '512',
+              numActive: '2',
+              numWaiting: '1',
+              numStopped: '3',
+              numStoppedTotal: '7',
+              'airtrove.diskFree': '1073741824',
+              'airtrove.diskTotal': '4294967296',
+              'airtrove.maxConcurrentTasks': '3',
+            },
+          ],
+        ],
+      }),
+    )
+    const response = await listed
+    expect(response.status).toBe(200)
+    const { items } = (await response.json()) as { items: DownloaderSummary[] }
+    expect(items.find((item) => item.id === downloaderId)?.totals).toEqual({
+      activeCount: 2,
+      waitingCount: 1,
+      stoppedCount: 3,
+      downloadBps: 2048,
+      uploadBps: 512,
+      diskFreeBytes: 1073741824,
+      diskTotalBytes: 4294967296,
+      maxConcurrentTasks: 3,
+    })
+    ws.close(1000, 'bye')
+  })
+
+  it('lists an offline or older node with the details the instance kept and no totals [spec: downloads/nodes/offline-node-stored-details]', async () => {
+    const cookie = await createAdmin()
+    const downloaderId = await createDownloader(cookie)
+    const key = await nodeKey()
+    expect((await join(key, (await issueJoinCode(cookie, downloaderId)).joinCode)).status).toBe(201)
+    const totalsOf = async () => {
+      const { items } = (await (await apiFetch('/api/downloaders?include=totals', { cookie })).json()) as {
+        items: DownloaderSummary[]
+      }
+      return items.find((item) => item.id === downloaderId)
+    }
+
+    expect(await totalsOf()).toMatchObject({ totals: null, node: { nodeName: 'nas', agentVersion: '0.3.0' } })
+
+    const ws = (await openSession(downloaderId, await proof(key, 'GET', sessionUrl(downloaderId))))
+      .webSocket as WebSocket
+    ws.accept()
+    const received = inbox(ws)
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '0.2.0', platform: 'linux/arm64' }))
+    await waitFor(async () => (received.some((frame) => frame.includes('hub.welcome')) ? true : null))
+    expect(await totalsOf()).toMatchObject({
+      healthStatus: 'online',
+      totals: null,
+      node: { agentVersion: '0.2.0', platform: 'linux/arm64', lastSeenAt: expect.any(String) },
+    })
+    expect(received.filter((frame) => frame.includes('jsonrpc'))).toEqual([])
+
+    ws.close(1000, 'bye')
+    await waitFor(async () => ((await totalsOf())?.healthStatus === 'offline' ? true : null))
+    expect(await totalsOf()).toMatchObject({ totals: null, node: { agentVersion: '0.2.0', platform: 'linux/arm64' } })
+  })
+
+  it('keeps what a node says it supports and shows it on the node [spec: downloads/nodes/capabilities-shown]', async () => {
+    const cookie = await createAdmin()
+    const downloaderId = await createDownloader(cookie)
+    const key = await nodeKey()
+    expect((await join(key, (await issueJoinCode(cookie, downloaderId)).joinCode)).status).toBe(201)
+    expect(await getNode(cookie, downloaderId)).toMatchObject({ capabilities: [] })
+
+    const ws = (await openSession(downloaderId, await proof(key, 'GET', sessionUrl(downloaderId))))
+      .webSocket as WebSocket
+    ws.accept()
+    const received = inbox(ws)
+    ws.send(
+      JSON.stringify({
+        type: 'worker.hello',
+        agentVersion: '0.4.0',
+        protocolVersion: 2,
+        capabilities: ['magnet', 'http', ' http ', 'multipart_upload'],
+      }),
+    )
+    await waitFor(async () => (received.some((frame) => frame.includes('hub.welcome')) ? true : null))
+    expect(await getNode(cookie, downloaderId)).toMatchObject({ capabilities: ['magnet', 'http', 'multipart_upload'] })
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '0.4.0', protocolVersion: 2 }))
+    ws.send('ping')
+    await waitFor(async () => (received.includes('pong') ? true : null))
+    expect(await getNode(cookie, downloaderId)).toMatchObject({ capabilities: ['magnet', 'http', 'multipart_upload'] })
+    ws.close(1000, 'bye')
   })
 
   it('offers no way to issue an agent token, only join codes', async () => {

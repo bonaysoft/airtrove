@@ -1,5 +1,10 @@
 import type { HostedDownloadUsage } from '@shared/editions'
-import type { AdminDownloadTask, DownloaderJoinCode, DownloaderSummary } from '@shared/types/acquisition'
+import type {
+  AdminDownloadTask,
+  DownloaderJoinCode,
+  DownloaderNodeTotals,
+  DownloaderSummary,
+} from '@shared/types/acquisition'
 import { HOSTED_DOWNLOADER_KIND } from '@shared/types/acquisition'
 import type { InstanceLicense } from '@shared/types/platform'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -33,7 +38,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { useEdition, useProGate } from '@/features/license/pro-gate'
-import { useDownloaders } from '@/hooks/use-downloader-queries'
 import { useRunningNodeTasks } from '@/hooks/use-node-task-queries'
 import {
   createDownloader,
@@ -44,6 +48,7 @@ import {
   syncLicense,
   updateDownloader,
 } from '@/lib/api'
+import { pollUnlessLive } from '@/lib/live'
 import { queryKeys } from '@/lib/query-keys'
 import { cn } from '@/lib/utils'
 
@@ -52,11 +57,19 @@ type Translate = (key: string, options?: Record<string, unknown>) => string
 const JOIN_POLL_MS = 3_000
 const ACTIVITY_POLL_MS = 10_000
 
+function useDownloadersWithTotals(refetchInterval: number | false = false) {
+  return useQuery({
+    queryKey: [...queryKeys.downloaders, 'totals'],
+    queryFn: async () => (await listDownloaders({ totals: true })).items,
+    refetchInterval: pollUnlessLive(refetchInterval),
+  })
+}
+
 export function NodesTab({ join, onJoinChange }: { join: string | null; onJoinChange: (join: string | null) => void }) {
   const { t } = useTranslation()
-  const first = useDownloaders()
+  const first = useDownloadersWithTotals()
   const busy = (first.data ?? []).some((item) => (item.activity?.activeCount ?? 0) > 0)
-  const downloaders = useDownloaders(join ? JOIN_POLL_MS : busy ? ACTIVITY_POLL_MS : false)
+  const downloaders = useDownloadersWithTotals(join ? JOIN_POLL_MS : busy ? ACTIVITY_POLL_MS : false)
   const running = useRunningNodeTasks()
   const [editing, setEditing] = useState<DownloaderSummary | null>(null)
   const [joiningId, setJoiningId] = useState<string | null>(null)
@@ -376,6 +389,8 @@ function NodeCard({
   const version = nodeVersion(node)
   const outdated = version !== null && latest !== null && compareVersions(version, latest) < 0
   const activity = node.activity
+  const totals = online ? (node.totals ?? null) : null
+  const capabilities = node.node?.capabilities ?? []
   const [showUpdate, setShowUpdate] = useState(false)
   const name = nodeName(node, t)
   return (
@@ -414,10 +429,23 @@ function NodeCard({
       </div>
       {joined ? (
         <dl className="mt-4 mb-1 flex gap-7">
-          <Figure label={t('nodeFigureSpeed')} value={online ? formatSpeed(activity?.downloadBps ?? 0) : '—'} />
-          <Figure label={t('nodeFigureTasks')} value={String(activity?.activeCount ?? 0)} />
+          <Figure
+            label={t('nodeFigureSpeed')}
+            value={online ? formatSpeed(totals?.downloadBps ?? activity?.downloadBps ?? 0) : '—'}
+          />
+          <Figure label={t('nodeFigureTasks')} value={String(totals?.activeCount ?? activity?.activeCount ?? 0)} />
           <Figure label={t('nodeFigureWeek')} value={formatTraffic(activity?.weekBytes ?? 0)} />
         </dl>
+      ) : null}
+      {totals ? <NodeTotals totals={totals} /> : null}
+      {capabilities.length > 0 ? (
+        <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={t('nodeCapabilities')}>
+          {capabilities.map((capability) => (
+            <li key={capability} className="rounded-md bg-glass px-1.5 py-0.5 text-[12px] text-ink-3">
+              {t(`nodeCapability_${capability}`, { defaultValue: capability })}
+            </li>
+          ))}
+        </ul>
       ) : null}
       {!joined ? (
         <NodeNote>
@@ -478,6 +506,42 @@ function NodeCard({
 
 function outdatedText(version: string | null, latest: string | null, t: Translate) {
   return t('nodeOutdated', { version: `v${version}`, latest: `v${latest}` })
+}
+
+function NodeTotals({ totals }: { totals: DownloaderNodeTotals }) {
+  const { t } = useTranslation()
+  const disk =
+    totals.diskFreeBytes === null
+      ? null
+      : totals.diskTotalBytes === null
+        ? formatTraffic(totals.diskFreeBytes)
+        : t('nodeDiskFreeOf', {
+            free: formatTraffic(totals.diskFreeBytes),
+            total: formatTraffic(totals.diskTotalBytes),
+          })
+  const concurrency =
+    totals.maxConcurrentTasks === null
+      ? null
+      : totals.maxConcurrentTasks === 0
+        ? t('nodeConcurrencyUnlimited')
+        : String(totals.maxConcurrentTasks)
+  const facts: Array<[string, string]> = [
+    [t('nodeTotalsWaiting'), String(totals.waitingCount)],
+    [t('nodeTotalsStopped'), String(totals.stoppedCount)],
+    [t('nodeTotalsUpload'), formatSpeed(totals.uploadBps)],
+    ...(disk === null ? [] : ([[t('nodeTotalsDiskFree'), disk]] as Array<[string, string]>)),
+    ...(concurrency === null ? [] : ([[t('nodeTotalsConcurrency'), concurrency]] as Array<[string, string]>)),
+  ]
+  return (
+    <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+      {facts.map(([label, value]) => (
+        <div key={label} className="flex gap-1.5">
+          <dt className="text-ink-3">{label}</dt>
+          <dd className="text-ink tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
 }
 
 function Figure({ label, value }: { label: string; value: string }) {

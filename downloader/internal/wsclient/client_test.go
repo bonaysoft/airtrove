@@ -55,7 +55,6 @@ func (h *testHandler) OnTaskAbort(_ context.Context, msg protocol.TaskControl) {
 }
 
 func (h *testHandler) OnTaskPause(_ context.Context, msg protocol.TaskControl)   { h.controls <- msg }
-func (h *testHandler) OnTaskResume(_ context.Context, msg protocol.TaskControl)  { h.controls <- msg }
 func (h *testHandler) OnTaskRefused(_ context.Context, msg protocol.TaskControl) { h.controls <- msg }
 
 func TestClientConnectsHelloPingPongAndTaskSignaling(t *testing.T) {
@@ -116,7 +115,6 @@ func TestClientConnectsHelloPingPongAndTaskSignaling(t *testing.T) {
 
 		for _, control := range []protocol.TaskControl{
 			{Type: protocol.TypeTaskPause, DownloadID: "task-3"},
-			{Type: protocol.TypeTaskResume, DownloadID: "task-3"},
 			{Type: protocol.TypeTaskRefused, DownloadID: "task-4", Reason: "rerouted"},
 		} {
 			data, _ := json.Marshal(control)
@@ -213,7 +211,6 @@ func TestClientConnectsHelloPingPongAndTaskSignaling(t *testing.T) {
 
 	for _, want := range []protocol.TaskControl{
 		{Type: protocol.TypeTaskPause, DownloadID: "task-3"},
-		{Type: protocol.TypeTaskResume, DownloadID: "task-3"},
 		{Type: protocol.TypeTaskRefused, DownloadID: "task-4", Reason: "rerouted"},
 	} {
 		select {

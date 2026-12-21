@@ -601,7 +601,6 @@
             "task.abort",
             "task.pause",
             "task.paused",
-            "task.resume",
             "task.claim",
             "task.refused"
           ]
@@ -1538,6 +1537,27 @@
         },
         "numStoppedTotal": {
           "$ref": "#/$defs/Aria2Number"
+        },
+        "airtrove.diskFree": {
+          "description": "Bytes free for the node to use on the disk of its download directory.",
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "airtrove.diskTotal": {
+          "description": "Bytes of the disk of the node's download directory.",
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "airtrove.maxConcurrentTasks": {
+          "description": "The most downloads the node runs at once across every instance, 0 for no limit.",
+          "$ref": "#/$defs/Aria2Number",
+          "goJSONSchema": {
+            "pointer": false
+          }
         }
       }
     },

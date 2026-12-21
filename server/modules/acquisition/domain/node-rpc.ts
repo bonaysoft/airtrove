@@ -1,5 +1,12 @@
-import type { Aria2File, Aria2Peer, Aria2Status, RpcErrorResponse, RpcResult } from '@shared/node-channel'
-import type { AdminDownloadTaskLive } from '@shared/types/acquisition'
+import type {
+  Aria2File,
+  Aria2GlobalStat,
+  Aria2Peer,
+  Aria2Status,
+  RpcErrorResponse,
+  RpcResult,
+} from '@shared/node-channel'
+import type { AdminDownloadTaskLive, DownloaderNodeTotals } from '@shared/types/acquisition'
 
 export interface NodeRpcCall {
   method: string
@@ -56,6 +63,24 @@ export async function downloadGid(downloadId: string): Promise<string> {
   return [...digest.subarray(0, 8)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+export const NODE_TOTALS_CALLS: readonly NodeRpcCall[] = [{ method: 'aria2.getGlobalStat' }]
+
+export function nodeTotals(results: unknown[]): DownloaderNodeTotals | null {
+  const reported = multicallResult(results[0])
+  if (!isObject<Aria2GlobalStat>(reported)) return null
+  const optional = (value: string | undefined) => (value === undefined ? null : count(value))
+  return {
+    activeCount: count(reported.numActive),
+    waitingCount: count(reported.numWaiting),
+    stoppedCount: count(reported.numStopped),
+    downloadBps: count(reported.downloadSpeed),
+    uploadBps: count(reported.uploadSpeed),
+    diskFreeBytes: optional(reported['airtrove.diskFree']),
+    diskTotalBytes: optional(reported['airtrove.diskTotal']),
+    maxConcurrentTasks: optional(reported['airtrove.maxConcurrentTasks']),
+  }
+}
+
 export const LIVE_STATUS_KEYS = ['status', 'connections', 'numSeeders', 'numPieces', 'infoHash'] as const
 
 export async function liveDetailCalls(downloadId: string): Promise<NodeRpcCall[]> {
@@ -69,7 +94,7 @@ export async function liveDetailCalls(downloadId: string): Promise<NodeRpcCall[]
 
 export function liveDetail(results: unknown[]): AdminDownloadTaskLive | null {
   const [status, files, peers] = results.map(multicallResult)
-  if (!isStatus(status) || !Array.isArray(files) || !Array.isArray(peers)) return null
+  if (!isObject<Aria2Status>(status) || !Array.isArray(files) || !Array.isArray(peers)) return null
   const { connections, numSeeders, numPieces, infoHash } = status
   const pieces = count(numPieces)
   return {
@@ -141,6 +166,6 @@ function count(value: string | undefined): number {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
 }
 
-function isStatus(value: unknown): value is Partial<Aria2Status> {
+function isObject<T>(value: unknown): value is Partial<T> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

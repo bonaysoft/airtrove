@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -134,7 +135,7 @@ func TestANodeAnnouncesAria2Notifications(t *testing.T) {
 	eng.waitStarted(t, "first")
 	r.OnTaskPause(ctx, protocol.TaskControl{Type: protocol.TypeTaskPause, DownloadID: "dl-1"})
 	sender.waitSent(t, "onDownloadPause", notified(aria2.OnDownloadPause, "dl-1"))
-	r.OnTaskResume(ctx, protocol.TaskControl{Type: protocol.TypeTaskResume, DownloadID: "dl-1"})
+	r.OnTaskAssign(ctx, assignOf("dl-1"))
 	sender.waitSent(t, "onBtDownloadComplete", notified(aria2.OnBtDownloadComplete, "dl-1"))
 	sender.waitSent(t, "onDownloadComplete", notified(aria2.OnDownloadComplete, "dl-1"))
 
@@ -184,5 +185,38 @@ func TestAFailedDownloadIsAnErrorAndACanceledOneIsRemoved(t *testing.T) {
 	s.OnRPCRequest(ctx, rpc("e2", "aria2.tellStatus", aria2.GID("dl-cancel"), []string{"status"}))
 	if got := answerTo(t, other, "e2"); !strings.Contains(got, `"result":{"status":"removed"}`) {
 		t.Fatalf("a canceled download answered %s", got)
+	}
+}
+
+func TestRunnerReportsItsDiskAndConcurrencyInTheGlobalStat(t *testing.T) {
+	dir := t.TempDir()
+	sender := &recordingSender{}
+	r := New(Config{DownloadDir: dir, Gate: NewGate(3)}, newPausableEngine(), &fakeUploader{})
+	r.SetSender(sender)
+
+	disk, ok := r.Disk()
+	if !ok || disk.Total <= 0 || disk.Free <= 0 || disk.Free > disk.Total {
+		t.Fatalf("Disk() = %+v, %v, want the disk of %s", disk, ok, dir)
+	}
+	if got := r.MaxConcurrentTasks(); got != 3 {
+		t.Fatalf("MaxConcurrentTasks() = %d, want 3", got)
+	}
+	r.OnRPCRequest(context.Background(), rpc("g1", "aria2.getGlobalStat"))
+	var answer struct {
+		Result map[string]string `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(answerTo(t, sender, "g1")), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if answer.Result["airtrove.maxConcurrentTasks"] != "3" || answer.Result["airtrove.diskTotal"] == "" || answer.Result["airtrove.diskFree"] == "" {
+		t.Fatalf("getGlobalStat answered %v", answer.Result)
+	}
+
+	unlimited := New(Config{DownloadDir: filepath.Join(dir, "missing")}, newPausableEngine(), &fakeUploader{})
+	if _, ok := unlimited.Disk(); ok {
+		t.Fatal("Disk() read a directory that does not exist")
+	}
+	if got := unlimited.MaxConcurrentTasks(); got != 0 {
+		t.Fatalf("MaxConcurrentTasks() without a gate = %d, want 0", got)
 	}
 }

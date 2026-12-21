@@ -31,7 +31,6 @@ type Handler interface {
 	OnTaskCancel(ctx context.Context, msg protocol.TaskControl)
 	OnTaskAbort(ctx context.Context, msg protocol.TaskControl)
 	OnTaskPause(ctx context.Context, msg protocol.TaskControl)
-	OnTaskResume(ctx context.Context, msg protocol.TaskControl)
 	OnTaskRefused(ctx context.Context, msg protocol.TaskControl)
 	OnStreamWant(ctx context.Context, msg protocol.StreamWant)
 	OnRPCRequest(ctx context.Context, req protocol.RpcRequest)
@@ -338,7 +337,7 @@ func (c *Client) dispatch(ctx context.Context, frame protocol.Frame) {
 		if decode(c.logger, frame, &msg) {
 			c.handler.OnStreamWant(ctx, msg)
 		}
-	case protocol.TypeTaskCancel, protocol.TypeTaskAbort, protocol.TypeTaskPause, protocol.TypeTaskResume, protocol.TypeTaskRefused:
+	case protocol.TypeTaskCancel, protocol.TypeTaskAbort, protocol.TypeTaskPause, protocol.TypeTaskRefused:
 		var msg protocol.TaskControl
 		if !decode(c.logger, frame, &msg) {
 			return
@@ -350,8 +349,6 @@ func (c *Client) dispatch(ctx context.Context, frame protocol.Frame) {
 			c.handler.OnTaskAbort(ctx, msg)
 		case protocol.TypeTaskPause:
 			c.handler.OnTaskPause(ctx, msg)
-		case protocol.TypeTaskResume:
-			c.handler.OnTaskResume(ctx, msg)
 		default:
 			c.handler.OnTaskRefused(ctx, msg)
 		}

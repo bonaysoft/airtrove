@@ -172,6 +172,19 @@ func (m *Manager) DownloadDir() string {
 	return m.cfg.DownloadDir
 }
 
+func (m *Manager) MaxConcurrentTasks() int {
+	return m.gate.Cap()
+}
+
+func (m *Manager) Disk() (aria2.Disk, bool) {
+	disk, err := aria2.DiskOf(m.cfg.DownloadDir)
+	if err != nil {
+		m.logger.Warn("cannot read the download directory's disk", "dir", m.cfg.DownloadDir, "error", err)
+		return aria2.Disk{}, false
+	}
+	return disk, true
+}
+
 func (m *Manager) sessions() []*session {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -16,8 +16,10 @@ import {
   claimHostedTask,
   downloadFailedOf,
   meterHostedTraffic,
+  nodeFailureOutcome,
   ON_NODE_STATUSES,
   PendingNodeCalls,
+  progressState,
   recordNodePresence,
   requeueNodeDownloads,
   rerouteQueuedDownloads,
@@ -54,8 +56,6 @@ type AgentInboundMessage = Extract<NodeToInstanceFrame, { type: string }>
 const NODE_RPC_TIMEOUT_MS = 5_000
 
 const AGENT_TAG = 'agent'
-
-const PAUSE_STATUSES: readonly string[] = ['pausing', 'paused']
 
 function nodeKeyTag(keyThumbprint: string) {
   return `node-key:${keyThumbprint}`
@@ -150,7 +150,7 @@ export class DownloaderHub {
 
     if (request.method === 'POST' && url.pathname === '/dispatch') {
       const assignment = (await request.json()) as AgentTaskAssignment
-      const sockets = this.ctx.getWebSockets(AGENT_TAG).filter((ws) => ws.readyState === WebSocket.OPEN)
+      const sockets = this.openAgentSockets()
       if (sockets.length > 0) {
         const serialized = JSON.stringify(assignment)
         for (const ws of sockets) {
@@ -189,8 +189,12 @@ export class DownloaderHub {
     }
 
     if (request.method === 'POST' && url.pathname === '/rpc') {
-      const { downloadId, calls } = (await request.json()) as { downloadId: string; calls: NodeRpcCall[] }
-      return Response.json(await this.callNode(downloadId, calls))
+      const { downloadId, calls, timeoutMs } = (await request.json()) as {
+        downloadId: string | null
+        calls: NodeRpcCall[]
+        timeoutMs?: number
+      }
+      return Response.json(await this.callNode(downloadId, calls, timeoutMs ?? NODE_RPC_TIMEOUT_MS))
     }
 
     if (request.method === 'GET' && url.pathname === '/stream/layout') {
@@ -259,6 +263,7 @@ export class DownloaderHub {
         at: nowIso,
         agentVersion: attachment.agentVersion,
         platform: parsed.platform ?? null,
+        capabilities: parsed.capabilities ?? null,
       })
       if (ws.readyState !== WebSocket.OPEN) return
       ws.send(
@@ -366,8 +371,12 @@ export class DownloaderHub {
     return this.ctx.getWebSockets(nodeId ? nodeTag(nodeId) : AGENT_TAG).filter((ws) => ws.readyState === WebSocket.OPEN)
   }
 
-  private async callNode(downloadId: string, calls: NodeRpcCall[]): Promise<NodeRpcAnswer> {
-    const sockets = await this.socketsFor(downloadId)
+  private openAgentSockets(): WebSocket[] {
+    return this.ctx.getWebSockets(AGENT_TAG).filter((ws) => ws.readyState === WebSocket.OPEN)
+  }
+
+  private async callNode(downloadId: string | null, calls: NodeRpcCall[], timeoutMs: number): Promise<NodeRpcAnswer> {
+    const sockets = downloadId === null ? this.openAgentSockets() : await this.socketsFor(downloadId)
     if (sockets.length === 0) return { answered: false, reason: 'offline' }
     // [spec: downloads/tasks/showing/stored-details-when-node-unreachable]
     const ws = sockets.find((socket) => {
@@ -376,7 +385,7 @@ export class DownloaderHub {
     })
     if (!ws) return { answered: false, reason: 'unsupported' }
     const id = crypto.randomUUID()
-    const answer = this.calls.open(id, ws, NODE_RPC_TIMEOUT_MS)
+    const answer = this.calls.open(id, ws, timeoutMs)
     const request: RpcRequest = {
       jsonrpc: '2.0',
       id,
@@ -506,12 +515,7 @@ export class DownloaderHub {
           ? Math.trunc(event.storageUploadedBytes)
           : current.storageUploadedBytes
       const patch = {
-        status: PAUSE_STATUSES.includes(current.status)
-          ? current.status
-          : event.stage === 'queued'
-            ? 'queued'
-            : 'running',
-        stage: event.stage === 'queued' ? null : (event.stage ?? current.stage ?? 'downloading'),
+        ...progressState(event.stage, current),
         ...(current.downloaderNodeId === null && attachment.nodeId ? { downloaderNodeId: attachment.nodeId } : {}),
         ...(current.error !== null ? { error: null } : {}),
         downloadedBytes,
@@ -553,6 +557,18 @@ export class DownloaderHub {
     }
 
     if (event.type === 'task.failed') {
+      if (nodeFailureOutcome(event.reason) === 'waiting') {
+        this.nodes.delete(current.id)
+        await deps.downloadsRepo.update(userId, current.id, current.updatedAt, {
+          status: 'submitted',
+          stage: null,
+          downloaderNodeId: null,
+          error: null,
+          downloadBps: 0,
+          storageUploadBps: 0,
+        })
+        return
+      }
       const failed = await deps.downloadsRepo.update(userId, current.id, current.updatedAt, {
         status: 'failed',
         error: event.error?.trim() || 'Agent task failed.',
