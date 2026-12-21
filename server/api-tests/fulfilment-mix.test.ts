@@ -100,12 +100,15 @@ const TORRENT_1080 = addonRelease(
   { id: 'torrent-1080', title: 'Film 9003 (2026) 1080p WEB-DL H.264' },
 )
 
+const NOTHING_FOUND_WITHOUT_COOLING_DOWN = addonPage([])
+
 const held = new Set<string>([MD5_HELD])
 
 function movieUpstream() {
   return async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
     if (url.href === `${INDEX}/anynab/manifest`) return Response.json(anynabManifest({ kinds: ['movie', 'tv'] }))
+    if (url.href.startsWith(`${INDEX}/anynab/releases?`)) return new Response(NOTHING_FOUND_WITHOUT_COOLING_DOWN)
     if (url.origin === 'https://api.themoviedb.org' && /^\/3\/movie\/\d+$/.test(url.pathname)) {
       const id = Number(url.pathname.match(/(\d+)$/)?.[1])
       return Response.json({
@@ -387,11 +390,11 @@ describe('a film request mixes same-disk, cross-disk and ordinary candidates [sp
     const requestId = await describeMovieRequest(member)
     await fulfilDueRequests(deps, runEnv, Date.now())
 
+    expect(await downloadCount()).toBe(1)
     const task = JSON.parse(await assigned) as { type: string; resource: { uri: string; sourceType: string } }
     expect(task).toMatchObject({ type: 'task.assign', resource: { sourceType: 'magnet' } })
     expect(task.resource.uri).toContain('fedcba9876543210fedcba9876543210fedcba98')
 
-    expect(await downloadCount()).toBe(1)
     const row = await env.DB.prepare('SELECT spec_json FROM downloads WHERE request_id = ?')
       .bind(requestId)
       .first<{ spec_json: string }>()
