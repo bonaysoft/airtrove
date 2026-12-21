@@ -174,6 +174,7 @@ export interface IndexerSearchPage {
   more: boolean
   cursor?: string
   failedSources?: string[]
+  invalidReleases?: number
 }
 
 export interface IndexerGateway {

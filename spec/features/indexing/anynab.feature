@@ -49,6 +49,13 @@ Feature: Anynab addons
     And a release from an indexer that is itself the place, such as a single public site, names only the indexer
     And the places that failed while others answered are named beside the results
 
+  @indexing/anynab/long-release-ids @unit
+  Scenario: A release keeps its place in the results with an id up to the protocol's limit
+    Given an addon whose releases carry ids of up to 512 characters, as the Anynab protocol allows
+    When an administrator searches for releases
+    Then every one of those releases is listed
+    And a release the addon sends with an id beyond that limit, or otherwise malformed, is left out and counted in the search's log, so a lost answer can be traced
+
   @indexing/anynab/origin-shown @e2e
   Scenario: A manual search shows where each release was found and narrows by it
     Given a manual search whose results come through several indexers, some of them from several places

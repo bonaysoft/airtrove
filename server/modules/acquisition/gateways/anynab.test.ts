@@ -458,6 +458,30 @@ describe('manual Anynab search [spec: indexing/anynab/searched-manually]', () =>
     ])
   })
 
+  it('lists releases whose ids reach the protocol limit, and logs the ones it leaves out [spec: indexing/anynab/long-release-ids]', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { base } = fakeAddon({
+      pages: [
+        {
+          items: [
+            torrent('a'.repeat(512)),
+            torrent('b'.repeat(513), 'Dune.2021.2160p'),
+            { id: 'c', protocol: 'torrent' },
+          ],
+          pagination: { nextCursor: '1' },
+        },
+        { items: [torrent('d'.repeat(300), 'Dune.2021.720p')] },
+      ],
+    })
+    const outcome = await searchIndexersInPriority(depsWith([addonRow(base)]), [dune], () => null)
+    expect(outcome.releases.map((item) => item.id.length)).toEqual([512, 300])
+    const logged = warn.mock.calls.map(([line]) => String(line))
+    expect(logged).toContainEqual(
+      JSON.stringify({ event: 'indexer.search.releases-invalid', indexerId: `row-${base}`, count: 2 }),
+    )
+    warn.mockRestore()
+  })
+
   it('reads every page of a free-text search', async () => {
     const { base, requests } = fakeAddon({
       pages: [

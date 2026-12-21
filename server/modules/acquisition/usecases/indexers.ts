@@ -236,6 +236,12 @@ async function searchIndexer(
       JSON.stringify({ event: 'indexer.search.sources-failed', indexerId: row.id, sources: page.failedSources }),
     )
   }
+  // [spec: indexing/anynab/long-release-ids]
+  if (page.invalidReleases) {
+    console.warn(
+      JSON.stringify({ event: 'indexer.search.releases-invalid', indexerId: row.id, count: page.invalidReleases }),
+    )
+  }
   return { ...page, items: kept }
 }
 

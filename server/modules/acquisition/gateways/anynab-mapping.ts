@@ -15,6 +15,7 @@ import { type ConnectorConfig, IndexerSearchError, type IndexerSearchInput, type
 export const ANYNAB_API_VERSION = '2026-12-20'
 export const MAX_PAGES = 10
 const PAGE_MAX_ITEMS = 500
+const RELEASE_ID_MAX = 512
 const SPOKEN_PROTOCOLS = ['torrent', 'http', 'cloudshare', 'usenet'] as const
 const SEARCH_KINDS: Record<IndexerServedKind, IndexerServedKind> = {
   movie: 'movie',
@@ -84,7 +85,8 @@ export type AnynabManifestInput = z.input<typeof manifestSchema>
 const url = z.string().url().max(8192)
 const count = z.number().int().nonnegative().nullish()
 export const releaseSchema = z.object({
-  id: text,
+  // [spec: indexing/anynab/long-release-ids]
+  id: z.string().trim().min(1).max(RELEASE_ID_MAX),
   protocol: z.string(),
   title: z.string().trim().min(1).max(1000),
   kind: z.string().nullish(),
@@ -208,9 +210,13 @@ export function pageOf(
   // [spec: requests/share-search-scope]
   const drives = params.has('provider') ? null : sharedDrives(input)
   const providers = drives ? new Set(drives) : null
+  let invalid = 0
   const items = page.data.items.flatMap((raw) => {
     const release = releaseSchema.safeParse(raw)
-    if (!release.success) return []
+    if (!release.success) {
+      invalid += 1
+      return []
+    }
     const item = toSearchItem(manifest, release.data, reference)
     return item && (!providers || (item.provider && providers.has(item.provider))) ? [item] : []
   })
@@ -220,6 +226,7 @@ export function pageOf(
     more: Boolean(next),
     ...(next ? { cursor: next } : {}),
     failedSources: page.data.failedSources ?? [],
+    ...(invalid ? { invalidReleases: invalid } : {}),
   }
 }
 
@@ -228,15 +235,17 @@ export async function searchAllPages(
 ): Promise<IndexerSearchPage> {
   const items: IndexerSearchItem[] = []
   const failed = new Set<string>()
+  let invalid = 0
   let cursor: string | undefined
   for (let batch = 0; batch < MAX_PAGES; batch++) {
     const page = await searchOnce(cursor)
     items.push(...page.items)
+    invalid += page.invalidReleases ?? 0
     for (const source of page.failedSources ?? []) failed.add(source)
     if (!page.more || !page.cursor) break
     cursor = page.cursor
   }
-  return { items, more: false, failedSources: [...failed] }
+  return { items, more: false, failedSources: [...failed], ...(invalid ? { invalidReleases: invalid } : {}) }
 }
 
 function toSearchItem(
