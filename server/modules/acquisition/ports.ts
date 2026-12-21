@@ -471,7 +471,7 @@ export interface DownloadUploadRecord {
   fileName: string
   contentType: string | null
   fileIdx: number | null
-  fileCount: number | null
+  fileCount: number
   totalBytes: number
   partSizeBytes: number
   partCount: number

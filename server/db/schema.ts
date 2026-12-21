@@ -665,7 +665,7 @@ export const downloadUploads = sqliteTable(
     fileName: text('file_name').notNull(),
     contentType: text('content_type'),
     fileIdx: integer('file_idx'),
-    fileCount: integer('file_count'),
+    fileCount: integer('file_count').notNull(),
     totalBytes: integer('total_bytes').notNull(),
     partSizeBytes: integer('part_size_bytes').notNull(),
     partCount: integer('part_count').notNull(),

@@ -648,6 +648,157 @@ describe('storages and agent upload end-to-end slice', () => {
     ws.close(1000, 'done')
   })
 
+  it('shows a completed download with no transfer stage in its list and detail answers [spec: downloads/tasks/archive/completed-no-stage]', async () => {
+    const { userId, cookie } = await createAuthedUser('agent-completed-stage', 'admin')
+    const mockS3 = installMockS3()
+
+    const storageRes = await apiFetch('/api/storages', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        name: 'Stage S3',
+        kind: 's3',
+        endpoint: MOCK_S3_ORIGIN,
+        bucket: 'stage-bucket',
+        region: 'us-east-1',
+        prefix: 'downloads',
+        isDefault: true,
+        credentials: { accessKeyId: 'AKIA_STAGE', secretAccessKey: 'SECRET_STAGE' },
+      }),
+    })
+    expect(storageRes.status).toBe(201)
+    const storage = (await storageRes.json()) as { id: string }
+
+    const downloaderRes = await apiFetch('/api/downloaders', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        description: 'Stage Agent',
+        kind: 'agent',
+        credentials: {},
+        options: {},
+        enabled: true,
+      }),
+    })
+    const downloader = (await downloaderRes.json()) as { id: string }
+    const wsRes = await connectNode(apiFetch, cookie, downloader.id)
+    expect(wsRes.status).toBe(101)
+    const ws = wsRes.webSocket!
+    ws.accept()
+
+    const welcomePromise = nextWsMessage(ws)
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '2.0.0' }))
+    await welcomePromise
+
+    const { resourceRef } = await issueTorrentResourceRef(RESOURCE_REF_SECRET, userId, 'tmdb:movie:552', {
+      id: 'indexer-item-stage',
+      downloadTarget: null,
+      title: 'Stage Film 1080p',
+      fileName: 'stage-film.mkv',
+      indexer: 'mock',
+      size: 12,
+      seeders: 10,
+      leechers: 1,
+      files: 1,
+      protocol: 'torrent',
+      publishDate: '2026-11-30T00:00:00.000Z',
+      downloadUrl: null,
+      magnetUrl: 'magnet:?xt=urn:btih:1123456789abcdef0123456789abcdef01234567',
+      infoUrl: null,
+      infoHash: '1123456789abcdef0123456789abcdef01234567',
+      categories: ['Movies/HD'],
+      categoryIds: [2040],
+      indexerFlags: [],
+      imdbId: null,
+      tmdbId: 552,
+      tvdbId: null,
+    })
+
+    const assignPromise = nextWsMessage(ws)
+    const createDlRes = await apiFetch('/api/downloads', {
+      method: 'POST',
+      cookie,
+      headers: { 'Idempotency-Key': `dl-${crypto.randomUUID()}` },
+      body: JSON.stringify({ resourceRef, downloaderId: downloader.id, storageId: storage.id }),
+    })
+    expect(createDlRes.status).toBe(201)
+    const download = (await createDlRes.json()) as { id: string }
+    const assignMessage = JSON.parse(await assignPromise) as { downloadId: string; uploadToken: string }
+    const agentHeaders = { Authorization: `Bearer ${assignMessage.uploadToken}` }
+
+    ws.send(
+      JSON.stringify({
+        type: 'task.metadata',
+        downloadId: download.id,
+        infoHash: '1123456789abcdef0123456789abcdef01234567',
+        totalBytes: 12,
+        name: 'stage-film.mkv',
+      }),
+    )
+    ws.send(
+      JSON.stringify({
+        type: 'task.progress',
+        downloadId: download.id,
+        stage: 'downloading',
+        downloadedBytes: 12,
+        totalBytes: 12,
+        downloadBps: 4096,
+      }),
+    )
+    await waitFor(async () => {
+      const res = await apiFetch(`/api/downloads/${download.id}`, { cookie })
+      const body = (await res.json()) as { status: string }
+      return body.status === 'running' ? body : null
+    })
+
+    const manifestRes = await apiFetch(`/api/downloads/${download.id}/manifest`, {
+      method: 'PUT',
+      headers: agentHeaders,
+      body: JSON.stringify({ files: [{ path: 'stage-film.mkv', sizeBytes: 12 }], partSizeBytes: 6 }),
+    })
+    expect(manifestRes.status).toBe(200)
+    const manifest = (await manifestRes.json()) as {
+      files: Array<{ upload: { id: string; parts: Array<{ partNumber: number; url: string }> } }>
+    }
+    const uploadSession = manifest.files[0]!.upload
+    const part1Grant = uploadSession.parts.find((p) => p.partNumber === 1)!
+    const part2Grant = uploadSession.parts.find((p) => p.partNumber === 2)!
+    const part1Put = await fetch(new Request(part1Grant.url, { method: 'PUT', body: 'hello ' }))
+    expect(part1Put.status).toBe(200)
+    const part2Put = await fetch(new Request(part2Grant.url, { method: 'PUT', body: 'world!' }))
+    expect(part2Put.status).toBe(200)
+
+    const completeRes = await apiFetch(`/api/downloads/${download.id}/uploads/${uploadSession.id}/completion`, {
+      method: 'PUT',
+      headers: agentHeaders,
+      body: JSON.stringify({
+        parts: [
+          { partNumber: 1, etag: part1Put.headers.get('ETag')! },
+          { partNumber: 2, etag: part2Put.headers.get('ETag')! },
+        ],
+      }),
+    })
+    expect(completeRes.status).toBe(201)
+    expect([...mockS3.storedObjects.keys()].length).toBeGreaterThan(0)
+
+    const listRes = await apiFetch('/api/downloads?pageSize=50', { cookie })
+    expect(listRes.status).toBe(200)
+    const list = (await listRes.json()) as { items: Array<{ id: string; status: string; stage: string | null }> }
+    const listed = list.items.find((item) => item.id === download.id)
+    expect(listed).toBeDefined()
+    expect(listed!.status).toBe('completed')
+    expect(listed!.stage).toBeNull()
+
+    const detailRes = await apiFetch(`/api/downloads/${download.id}`, { cookie })
+    expect(detailRes.status).toBe(200)
+    const detail = (await detailRes.json()) as { id: string; status: string; stage: string | null }
+    expect(detail.id).toBe(download.id)
+    expect(detail.status).toBe('completed')
+    expect(detail.stage).toBeNull()
+
+    ws.close(1000, 'done')
+  })
+
   it('shows a download as queued while its node holds it, and running once it starts [spec: downloads/tasks/progress/node-queued]', async () => {
     const { userId, cookie } = await createAuthedUser('agent-queue', 'admin')
     installMockS3()

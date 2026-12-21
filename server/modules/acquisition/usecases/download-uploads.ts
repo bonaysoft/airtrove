@@ -419,7 +419,7 @@ async function completeDownloadIfArchived(
   const archived = live
     .filter((upload) => upload.status === 'completed')
     .sort((a, b) => a.objectKey.localeCompare(b.objectKey, 'en', { numeric: true }) || a.id.localeCompare(b.id))
-  const expected = Math.max(1, ...live.map((upload) => upload.fileCount ?? 1))
+  const expected = Math.max(1, ...live.map((upload) => upload.fileCount))
   const [primary] = archived
   if (!primary || archived.length < expected) return
 
@@ -429,7 +429,7 @@ async function completeDownloadIfArchived(
     if (!download || ENDED_STATUSES.includes(download.status)) return
     const completed = await deps.downloadsRepo.update(userId, download.id, download.updatedAt, {
       status: 'completed',
-      stage: 'uploading',
+      stage: null,
       downloadedBytes: Math.max(download.downloadedBytes, archivedBytes),
       storageUploadedBytes: archivedBytes,
       totalBytes: archivedBytes,

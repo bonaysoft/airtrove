@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9343d010-6bc9-4c52-a35c-a3e81b201b74",
-  "prevId": "8ab04f6c-dc05-4734-989e-409816c6f89c",
+  "id": "0297d240-446f-4a10-b240-c4706671cab3",
+  "prevId": "9343d010-6bc9-4c52-a35c-a3e81b201b74",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -845,7 +845,7 @@
           "name": "file_count",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "total_bytes": {

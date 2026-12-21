@@ -596,6 +596,59 @@ describe('download upload usecases', () => {
     expect(getDownload().resultObjectId).toBe(plannedKey)
   })
 
+  it('clears the transfer stage when the last file finishes uploading [spec: downloads/tasks/archive/completed-no-stage]', async () => {
+    const { deps, getDownload } = await createUploadDeps()
+    const created = await submitOne(deps)
+
+    await completeDownloadUpload(deps, SECRET, claims, 'download-1', created.upload.id, [
+      { partNumber: 1, etag: '"e1"' },
+      { partNumber: 2, etag: '"e2"' },
+    ])
+
+    expect(getDownload()).toMatchObject({ status: 'completed', stage: null })
+  })
+
+  it('clears the transfer stage when every file is stored instantly [spec: downloads/tasks/archive/completed-no-stage]', async () => {
+    const { deps, storageGateway, getDownload } = await createUploadDeps()
+    storageGateway.createMultipartUpload.mockResolvedValueOnce({
+      providerUploadId: '{"objectId":"obj_1","sessionId":null,"instant":true}',
+      partCount: 1,
+      instant: true,
+      resultEtag: '"instant-etag"',
+    } as never)
+
+    await submitOne(deps, { sizeBytes: 128, partSizeBytes: undefined })
+
+    expect(getDownload()).toMatchObject({ status: 'completed', stage: null })
+  })
+
+  it('clears the transfer stage when a completed upload is reported again [spec: downloads/tasks/archive/completed-no-stage]', async () => {
+    const { deps, getDownload, setDownload } = await createUploadDeps()
+    const created = await submitOne(deps)
+    const parts = [
+      { partNumber: 1, etag: '"e1"' },
+      { partNumber: 2, etag: '"e2"' },
+    ]
+    await completeDownloadUpload(deps, SECRET, claims, 'download-1', created.upload.id, parts)
+    setDownload({ status: 'running', stage: 'uploading', resultObjectId: null, completedAt: null })
+
+    await completeDownloadUpload(deps, SECRET, claims, 'download-1', created.upload.id, parts)
+
+    expect(getDownload()).toMatchObject({ status: 'completed', stage: null })
+  })
+
+  it('keeps the uploading stage until every file of a download is stored [spec: downloads/tasks/archive/completed-no-stage]', async () => {
+    const { deps, getDownload } = await seasonDownload()
+    const entries = await manifest(deps, 'Severance.S01E01.mkv', 'Severance.S01E02.mkv')
+    const parts = [{ partNumber: 1, etag: '"e1"' }]
+
+    await completeDownloadUpload(deps, SECRET, claims, 'download-1', entries[0]!.upload.id, parts)
+    expect(getDownload()).toMatchObject({ status: 'running', stage: 'uploading' })
+
+    await completeDownloadUpload(deps, SECRET, claims, 'download-1', entries[1]!.upload.id, parts)
+    expect(getDownload()).toMatchObject({ status: 'completed', stage: null })
+  })
+
   it('[spec: storages/parts-in-order-restarted] starts a file over at a storage that takes parts only in order when a restarted node reports it again', async () => {
     const { deps, storageGateway } = await createUploadDeps()
     Object.assign(storageGateway, { uploadMode: 'sequential' })

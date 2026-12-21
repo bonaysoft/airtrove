@@ -63,3 +63,18 @@ Feature: Archiving downloads
     When the instance answers with a transient network or server error
     Then the manifest is submitted again with backoff
     And a definite client refusal fails immediately without retrying
+
+  @downloads/tasks/archive/completed-no-stage @api
+  Scenario: A completed download has no transfer stage
+    Given a download whose files are being stored
+    When its last file is stored, by an upload or because the storage already held it
+    Then the download shows as completed with no transfer stage
+    And a download with files still to store keeps its uploading stage
+
+
+  @downloads/tasks/archive/upgrade-clears-completed-stage @api
+  Scenario: Upgrading clears the stage of downloads that already completed
+    Given downloads completed before the upgrade that still show an uploading stage, and stored files recorded without a file count
+    When the instance is upgraded
+    Then those completed downloads have no transfer stage, and downloads still running keep theirs
+    And each file recorded without a file count counts as a download of one file, as before
