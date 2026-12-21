@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type APIRequestContext, test as base, expect } from '@playwright/test'
+import { type APIRequestContext, test as base, expect, type WorkerInfo } from '@playwright/test'
 import { fakeCloudListeners } from '../../scripts/fake-cloud/server'
 import { E2E_ADMIN } from './auth'
 import type { HeldPort } from './held-port'
@@ -70,8 +70,8 @@ interface WorkerFixtures {
 
 export function stackFixture() {
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads a fixture's dependencies from its first parameter
-  return async ({}, use: (stack: Stack) => Promise<void>) => {
-    const stack = await startStack()
+  return async ({}, use: (stack: Stack) => Promise<void>, workerInfo: WorkerInfo) => {
+    const stack = await startStack(workerInfo.parallelIndex)
     try {
       await use(stack)
     } finally {

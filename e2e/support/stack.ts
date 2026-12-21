@@ -20,10 +20,10 @@ export interface Stack {
   stop: () => Promise<void>
 }
 
-export async function startStack(): Promise<Stack> {
+export async function startStack(parallelIndex: number): Promise<Stack> {
+  const [appPort, inspectorPort] = await allocatePorts(parallelIndex)
   const dir = mkdtempSync(join(tmpdir(), 'e2e-'))
   const persist = join(dir, 'state')
-  const appPort = await availablePort()
   const [outside, cloud] = [await holdPort(), await holdPort()]
   const origin = `http://localhost:${appPort}`
   const outsideOrigin = `http://outside.localtest.me:${outside.port}`
@@ -58,7 +58,7 @@ export async function startStack(): Promise<Stack> {
       '--port',
       String(appPort),
       '--inspector-port',
-      String(await availablePort()),
+      String(inspectorPort),
       '--persist-to',
       persist,
       '--show-interactive-dev-session=false',
@@ -156,14 +156,19 @@ async function terminate(child: ChildProcess) {
 }
 
 const PORTS_BELOW_EPHEMERAL_RANGES = { from: 20_000, to: 32_000 }
+const PORTS_PER_WORKER = 1_000
+const MAX_WORKERS = (PORTS_BELOW_EPHEMERAL_RANGES.to - PORTS_BELOW_EPHEMERAL_RANGES.from) / PORTS_PER_WORKER
 
-async function availablePort(): Promise<number> {
-  const { from, to } = PORTS_BELOW_EPHEMERAL_RANGES
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const port = from + Math.floor(Math.random() * (to - from))
-    if (await canBind(port)) return port
+async function allocatePorts(parallelIndex: number): Promise<[number, number]> {
+  if (!Number.isInteger(parallelIndex) || parallelIndex < 0 || parallelIndex >= MAX_WORKERS)
+    throw new Error(`Playwright worker ${parallelIndex} has no E2E port range: the ranges hold ${MAX_WORKERS} workers.`)
+  const appPort = PORTS_BELOW_EPHEMERAL_RANGES.from + parallelIndex * PORTS_PER_WORKER
+  const inspectorPort = appPort + 1
+  for (const port of [appPort, inspectorPort]) {
+    if (!(await canBind(port)))
+      throw new Error(`E2E port ${port} for Playwright worker ${parallelIndex} is in use by another process.`)
   }
-  throw new Error('Could not allocate an E2E port.')
+  return [appPort, inspectorPort]
 }
 
 function canBind(port: number): Promise<boolean> {
