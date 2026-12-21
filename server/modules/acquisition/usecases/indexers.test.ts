@@ -1,8 +1,5 @@
 import { indexerGateways } from '@server/modules/acquisition/gateways/indexers'
-import { knabenIndexerGateway } from '@server/modules/acquisition/gateways/knaben'
 import { prowlarrIndexerGateway } from '@server/modules/acquisition/gateways/prowlarr'
-import { subsPleaseIndexerGateway } from '@server/modules/acquisition/gateways/subsplease'
-import { ytsIndexerGateway } from '@server/modules/acquisition/gateways/yts'
 import { DEFAULT_KNABEN_ENDPOINT } from '@shared/types/acquisition'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { torznabIndexerGateway } from '../gateways/torznab'
@@ -279,7 +276,7 @@ describe('searchIndexers', () => {
         get: async (id: string) => (id === 'knaben-1' ? knaben : null),
         setHealth,
       },
-      indexerGateways: { prowlarr: prowlarrIndexerGateway, knaben: knabenIndexerGateway },
+      indexerGateways: { prowlarr: prowlarrIndexerGateway, knaben: indexerGateways.knaben },
     } as unknown as Deps
 
     const listed = await listIndexers(deps)
@@ -460,14 +457,14 @@ describe('automatic source selection', () => {
   it('checks suitable specialists before public services and continues on an empty result [spec: indexing/search/automatic-order]', async () => {
     const deps = createDepsWithIndexers([row('public', 'knaben'), row('yts', 'yts'), row('anime', 'subsplease')])
     const calls: string[] = []
-    const search = async (config: { endpoint: string }) => {
+    const searchAll = async (config: { endpoint: string }) => {
       calls.push(config.endpoint)
-      return []
+      return { items: [], more: false }
     }
     Object.assign(deps.indexerGateways, {
-      knaben: { ...knabenIndexerGateway, search },
-      yts: { ...ytsIndexerGateway, search },
-      subsplease: { ...subsPleaseIndexerGateway, search },
+      knaben: { ...indexerGateways.knaben, searchAll },
+      yts: { ...indexerGateways.yts, searchAll },
+      subsplease: { ...indexerGateways.subsplease, searchAll },
     })
     for (const kind of ['movie', 'tv'] as const)
       await searchIndexersInPriority(deps, [{ query: 'Film', intent: { kind, title: 'Film' } }], () => null)

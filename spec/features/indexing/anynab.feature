@@ -57,3 +57,10 @@ Feature: Anynab addons
     When one of its releases is downloaded
     Then the link is refused unless the administrator marked the addon as trusted
     And the share's extraction code and the addon's secret settings never appear in the logs
+
+  @indexing/anynab/built-in-addons @unit
+  Scenario: The public sites Airtrove reaches itself are addons inside it
+    Given an indexer of YTS, Torrents-CSV, SubsPlease or Knaben, including one added before they were addons
+    When it is searched or checked
+    Then the site answers as an Anynab addon that runs inside Airtrove, without a request to Airtrove itself
+    And its releases are read the way an added addon's are, and it serves the kinds it served and keeps its settings
