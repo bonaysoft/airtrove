@@ -3,7 +3,14 @@ import { prowlarrIndexerGateway } from '@server/modules/acquisition/gateways/pro
 import { answerAnynab, fileRelease, shareRelease, torrentRelease } from '@server/test-support/anynab-addon'
 import { DEFAULT_KNABEN_ENDPOINT, type IndexerInput, type IndexerSearchItem } from '@shared/types/acquisition'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { IndexerCapabilities, IndexerRecord, IndexerSearchInput, IndexerSearchPage } from '../ports'
+import {
+  type IndexerCapabilities,
+  type IndexerRecord,
+  IndexerSearchError,
+  type IndexerSearchInput,
+  type IndexerSearchPage,
+  ShareIndexersNotConfiguredError,
+} from '../ports'
 import type { Deps } from './deps'
 import {
   checkIndexerHealth,
@@ -534,6 +541,29 @@ describe('routing by capabilities alone [spec: indexing/indexers/capabilities-ev
   })
 })
 
+describe('a share search with no share indexer', () => {
+  const shareSearch: IndexerSearchInput = { query: 'Dune', intent: film, protocol: 'cloudshare' }
+
+  it('says no indexer serves shares when a torrent indexer is cooling down', async () => {
+    const cooling = {
+      ...indexer,
+      id: 'cooling-torrent',
+      kind: 'knaben' as const,
+      recovery: { failures: 2, retryAt: Date.now() + 60_000 },
+    }
+    await expect(searchIndexers(createDepsWithIndexers([cooling]), shareSearch)).rejects.toBeInstanceOf(
+      ShareIndexersNotConfiguredError,
+    )
+  })
+
+  it('says no indexer serves shares when no indexer is cooling down', async () => {
+    const torrentOnly = { ...indexer, id: 'torrent-only', kind: 'knaben' as const }
+    await expect(searchIndexers(createDepsWithIndexers([torrentOnly]), shareSearch)).rejects.toBeInstanceOf(
+      ShareIndexersNotConfiguredError,
+    )
+  })
+})
+
 describe('indexer recovery [spec: indexing/indexers/recovery]', () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -909,6 +939,67 @@ describe('a search by hand [spec: indexing/search/manual-all-at-once]', () => {
     await vi.waitFor(() => expect(asked).toHaveLength(2))
     for (const key of [...asked]) answer(key, { items: [], more: false })
     await searching
+  })
+
+  it('does not name a recovering indexer as failed when it answers one name and refuses another', async () => {
+    const recovering = {
+      ...at('recovering', 'anynab'),
+      recovery: { failures: 2, retryAt: Date.now() - 1 },
+    }
+    const deps = createDepsWithIndexers([recovering])
+    deps.indexersRepo.claimRetry = vi.fn().mockResolvedValue(true)
+    deps.indexersRepo.recordResult = vi.fn(async () => ({ failures: 0, retryAt: 0 }))
+    Object.assign(deps.indexerGateways, {
+      anynab: {
+        ...indexerGateways.anynab,
+        capabilities: async () => ({ ...EVERY, reach: 'specialist', routed: true }),
+        searchPage: async (_config: unknown, input: IndexerSearchInput) => ({
+          items: input.query === 'Dune' ? [item('Dune 2021 1080p')] : [],
+          more: false,
+        }),
+      },
+    })
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const pages: ManualSearchPage[] = []
+    await searchIndexersAtOnce(deps, names, { start: () => undefined, page: (page) => pages.push(page) })
+    expect(pages.flatMap((page) => page.items).map(({ title }) => title)).toEqual(['Dune 2021 1080p'])
+    expect(pages.flatMap((page) => page.failedSources)).toEqual([])
+    expect(pages.at(-1)).toMatchObject({ completed: 1, total: 1 })
+  })
+
+  it('reports a cooling indexer that answers no name as it does today', async () => {
+    const cooling = {
+      ...at('cooling', 'anynab'),
+      recovery: { failures: 2, retryAt: Date.now() + 60_000 },
+    }
+    const deps = createDepsWithIndexers([cooling])
+    const pages: ManualSearchPage[] = []
+    const searching = searchIndexersAtOnce(deps, names, {
+      start: () => undefined,
+      page: (page) => pages.push(page),
+    })
+    await expect(searching).rejects.toBeInstanceOf(IndexerSearchError)
+    await expect(searching).rejects.toThrow('Indexers unavailable or cooling down')
+    expect(pages).toEqual([])
+  })
+
+  it('still names an indexer that errors under one name while answering another', async () => {
+    const deps = createDepsWithIndexers([at('flaky', 'anynab')])
+    Object.assign(deps.indexerGateways, {
+      anynab: {
+        ...indexerGateways.anynab,
+        capabilities: async () => ({ ...EVERY, reach: 'specialist', routed: true }),
+        searchPage: async (_config: unknown, input: IndexerSearchInput) => {
+          if (input.query === 'Dune') return { items: [item('Dune 2021 1080p')], more: false }
+          throw new Error('indexer broke')
+        },
+      },
+    })
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const pages: ManualSearchPage[] = []
+    await searchIndexersAtOnce(deps, names, { start: () => undefined, page: (page) => pages.push(page) })
+    expect(pages.flatMap((page) => page.items).map(({ title }) => title)).toEqual(['Dune 2021 1080p'])
+    expect(pages.flatMap((page) => page.failedSources)).toEqual(['flaky'])
   })
 
   it('leaves the automatic search its priority order and its stop at an accepted release', async () => {

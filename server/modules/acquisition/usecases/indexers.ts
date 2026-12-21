@@ -15,6 +15,7 @@ import type { ConnectionPatch } from '@shared/types/common'
 import { answersToQuery } from '../domain/query-answers'
 import {
   type FulfilmentSearchOutcome,
+  IndexerCoolingDownError,
   type IndexerRecord,
   IndexerSearchError,
   type IndexerSearchInput,
@@ -172,7 +173,7 @@ async function searchIndexer(
   batch?: number,
   cursor?: string,
 ): Promise<IndexerSearchPage> {
-  if (!(await start(row))) throw new IndexerSearchError('Indexer cooling down')
+  if (!(await start(row))) throw new IndexerCoolingDownError()
   const gateway = deps.indexerGateways[row.kind]
   const started = Date.now()
   let page: IndexerSearchPage
@@ -457,11 +458,14 @@ export async function searchIndexersAtOnce(
     )
     const left = new Map<string, number>()
     for (const { row } of reads) left.set(row.id, (left.get(row.id) ?? 0) + 1)
+    const pending = new Map(left)
     const total = left.size
     let completed = 0
     let answered = groups.length === 0
     let lastError: unknown
     const failed = new Set<string>()
+    const answeredBy = new Set<string>()
+    const cooling = new Map<string, { read: (typeof reads)[number]; batch: number }[]>()
     listener.start(total)
     const hand = (
       read: (typeof reads)[number],
@@ -486,6 +490,15 @@ export async function searchIndexersAtOnce(
         total,
       })
     }
+    const settle = (row: IndexerRecord) => {
+      const remaining = (pending.get(row.id) ?? 1) - 1
+      pending.set(row.id, remaining)
+      if (remaining > 0) return
+      const deferred = cooling.get(row.id) ?? []
+      cooling.delete(row.id)
+      const sources = answeredBy.has(row.id) ? [] : [nameOf(row)]
+      for (const { read, batch } of deferred) hand(read, batch, [], sources, true)
+    }
     await Promise.all(
       reads.map(async (read) => {
         let cursor: string | undefined
@@ -495,13 +508,25 @@ export async function searchIndexersAtOnce(
             page = await searchIndexer(deps, read.row, start, read.input, read.caps.routed ? batch : undefined, cursor)
           } catch (error) {
             lastError = error
+            if (error instanceof IndexerCoolingDownError) {
+              const deferred = cooling.get(read.row.id) ?? []
+              deferred.push({ read, batch })
+              cooling.set(read.row.id, deferred)
+              settle(read.row)
+              return
+            }
             hand(read, batch, [], [nameOf(read.row)], true)
+            settle(read.row)
             return
           }
           answered = true
+          answeredBy.add(read.row.id)
           cursor = page.cursor
           hand(read, batch, page.items, page.failedSources ?? [], !page.more)
-          if (!page.more) return
+          if (!page.more) {
+            settle(read.row)
+            return
+          }
         }
       }),
     )

@@ -99,8 +99,8 @@ async function searchGroups(deps: Deps, input: IndexerSearchInput, leases: Map<I
   }
   if (!groups.size) {
     const unavailable = targets.find((target) => target.unavailable)
+    if (input.protocol && !unavailable?.error) throw new ShareIndexersNotConfiguredError()
     if (unavailable) throw new IndexerSearchError('Indexers unavailable or cooling down', { cause: unavailable.error })
-    if (input.protocol) throw new ShareIndexersNotConfiguredError()
     if (!songOnly) throw new IndexerNotConfiguredError()
   }
   return [...groups].sort(([a], [b]) => a - b).map(([, group]) => group)

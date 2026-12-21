@@ -47,6 +47,12 @@ export interface DownloaderGateway {
 export class DownloadSubmissionRejectedError extends Error {}
 export class DownloadSubmissionUnknownError extends Error {}
 export class IndexerSearchError extends Error {}
+export class IndexerCoolingDownError extends IndexerSearchError {
+  constructor() {
+    super('Indexer cooling down')
+    this.name = 'IndexerCoolingDownError'
+  }
+}
 
 export interface DownloadsRepo {
   findByIdempotency(userId: string, key: string): Promise<DownloadRecord | null>
