@@ -424,15 +424,26 @@ describe('a retry refused because the storage is full', () => {
   }
 
   it.each([
-    { language: 'en-US', problem: alreadyFull, expected: 'Storage "Quark" is full and cannot take this download.' },
     {
       language: 'en-US',
+      case: 'already full',
+      problem: alreadyFull,
+      expected: 'Storage "Quark" is full and cannot take this download.',
+    },
+    {
+      language: 'en-US',
+      case: 'insufficient space',
       problem: noRoom,
       expected: 'Storage "Quark" does not have enough free space for this download.',
     },
-    { language: 'zh-CN', problem: alreadyFull, expected: '存储「Quark」已满，无法开始下载。' },
-    { language: 'zh-CN', problem: noRoom, expected: '存储「Quark」剩余空间不足，无法开始下载。' },
-  ])('[spec: downloads/tasks/routing/storage-full-message] shows why in $language and keeps the failed download', async ({
+    { language: 'zh-CN', case: 'already full', problem: alreadyFull, expected: '存储「Quark」已满，无法开始下载。' },
+    {
+      language: 'zh-CN',
+      case: 'insufficient space',
+      problem: noRoom,
+      expected: '存储「Quark」剩余空间不足，无法开始下载。',
+    },
+  ])('[spec: downloads/tasks/routing/storage-full-message] shows why in $language when $case and keeps the failed download', async ({
     language,
     problem,
     expected,
