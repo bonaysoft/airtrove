@@ -248,7 +248,7 @@ const digest = z
   .string()
   .regex(/^[\da-f]{40}$/u)
   .transform((hash) => hash.toUpperCase())
-const confirmed = z.object({ canFlashUpload: z.boolean(), taskId: z.string().optional() })
+const confirmed = z.object({ canFlashUpload: z.boolean().optional(), taskId: z.string().optional() })
 
 export const guangyaUpload: UploadFactory = (context) => {
   const post = guangya(context)
@@ -288,8 +288,8 @@ export const guangyaUpload: UploadFactory = (context) => {
         return { instant: true, state: null, resultEtag: hashes.md5, fileId: await verify(taskId) }
       }
       if (proof) {
-        const match = read(confirmed, (await post('/v1/check_can_flash_upload', { taskId, ...proof })).data)
-        if (match.canFlashUpload) {
+        const match = read(confirmed.optional(), (await post('/v1/check_can_flash_upload', { taskId, ...proof })).data)
+        if (match?.canFlashUpload) {
           return {
             instant: true,
             state: null,

@@ -338,6 +338,19 @@ describe('Guangya', () => {
     expect(calls).toHaveLength(4)
   })
 
+  it.each([
+    ['data with only taskId', ok({ taskId: 'task' })],
+    ['no data', { msg: 'success' }],
+  ])('[spec: cloud-drives/instant] treats a flash-upload check with %s as a miss and uploads the parts', async (_, check) => {
+    const { context, calls } = upstream(token, ok(uploadTask), check, ossStart)
+    const start = await guangyaUpload(context).start(large)
+    expect(start.instant).toBeUndefined()
+    expect(start.partSizeBytes).toBe(8 * MiB)
+    expect(calls).toHaveLength(3)
+    expect(calls[1].url.href).toBe(`${api}check_can_flash_upload`)
+    expect(calls[2].url.href).toBe('https://drive-bucket.oss-cn-beijing.aliyuncs.com/uploads/movie%20name.mkv?uploads')
+  })
+
   it('[spec: cloud-drives/instant] neither starts OSS nor polls for reuse when the token request is refused', async () => {
     const { context, calls } = upstream(token, { code: 400, data: uploadTask }, ossStart)
     await expect(guangyaUpload(context).start(input)).rejects.toEqual(new DriveError('rejected'))
