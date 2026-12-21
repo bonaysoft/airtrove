@@ -2,7 +2,16 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { DriveDeviceAuth, DriveDeviceClient } from '../../ports'
 import { DriveError } from './client'
-import { checked, downloadUrl, driveJson, nonempty, parseJson, requestDrive, sizeBytes } from './drive-request'
+import {
+  checked,
+  downloadUrl,
+  driveJson,
+  nonempty,
+  parseJson,
+  requestDrive,
+  sizeBytes,
+  upstreamDetail,
+} from './drive-request'
 import { driveCall } from './tree'
 
 const id = z.string().regex(/^[\w.-]+$/)
@@ -26,7 +35,7 @@ export async function quarkRequest(
   request: typeof fetch,
   client: Client,
   path: string,
-  body?: object,
+  body?: Record<string, unknown>,
   query: Record<string, string> = {},
   time = Date.now(),
 ) {
@@ -47,12 +56,12 @@ export async function quarkRequest(
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(path.startsWith('/agent/') || path === '/open/v1/user/info' ? 10000 : 25000),
   })
-  const result = checked(
-    z.object({ status: z.int(), errno: z.int().optional(), data: z.unknown().optional() }),
-    await driveJson(reply),
-  )
-  if (result.errno || result.status)
-    throw new DriveError([10001, 11001, 14001, 31001].includes(result.errno ?? 0) ? 'authorization' : 'rejected')
+  const raw = await driveJson(reply)
+  const result = checked(z.object({ status: z.int(), errno: z.int().optional(), data: z.unknown().optional() }), raw)
+  if (result.errno || result.status) {
+    if ([10001, 11001, 14001, 31001].includes(result.errno ?? 0)) throw new DriveError('authorization')
+    throw new DriveError('rejected', upstreamDetail(raw))
+  }
   return result.data
 }
 function credentials(client: DriveDeviceClient, saved: z.infer<typeof grant> | z.infer<typeof relayGrant>) {
@@ -137,7 +146,7 @@ async function refreshRelay(client: DriveDeviceClient, saved: z.infer<typeof rel
   } catch (error) {
     if (!(error instanceof DriveError) || error.reason !== 'authorization') throw error
   }
-  const url = new URL('https://api.oplist.org/quarkyun/renewapi')
+  const url = downloadUrl('https://api.oplist.org/quarkyun/renewapi', ['oplist.org'])
   url.search = new URLSearchParams({
     driver_txt: 'quarkyun_oa',
     server_use: 'true',

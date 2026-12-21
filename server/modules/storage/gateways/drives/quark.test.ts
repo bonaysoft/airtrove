@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
 import { DriveProofRequired } from '../../ports'
 import { quarkFiles, quarkUpload } from './quark'
-import { quarkAuth } from './quark-auth'
+import { quarkAuth, quarkRequest } from './quark-auth'
 
 const app = { kind: 'quark' as const, clientId: 'application', clientSecret: 'private-key' }
 const device = { deviceId: 'device', userId: '42', accessToken: 'private-access' }
@@ -287,6 +287,20 @@ it('refuses unrelated, redirected and incomplete OpenList refreshes', async () =
     await expect(quarkAuth.refresh(app, imported.refreshToken)).rejects.toMatchObject({ reason })
   expect(calls).toHaveLength(10)
 })
+it('[spec: cloud-drives/providers] keeps OpenAPI refusal details while hiding authorization failures', async () => {
+  const { ctx } = mock(
+    Response.json({ status: 1, errno: 32004, message: 'capacity exceeded' }),
+    Response.json({ status: 1, errno: 11001 }),
+  )
+  const refused = await quarkRequest(ctx.fetch, app, '/open/v1/user/info').catch((error: unknown) => error)
+  expect(refused).toMatchObject({ reason: 'rejected', detail: expect.stringContaining('32004') })
+  expect((refused as { detail?: string }).detail).toContain('capacity exceeded')
+  await expect(quarkRequest(ctx.fetch, app, '/open/v1/user/info')).rejects.toMatchObject({
+    reason: 'authorization',
+    detail: undefined,
+  })
+})
+
 it('uses OpenList proof seeds and omits Agent device fields on rapid uploads', async () => {
   const { ctx, calls } = mock({ finish: true, fid: 'saved' })
   const upload = quarkUpload({

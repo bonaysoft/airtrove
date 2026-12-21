@@ -135,6 +135,125 @@ it('keeps Quark refusal details from the API response', async () => {
   })
 })
 
+it('[spec: cloud-drives/providers] reports a CAPTCHA refusal from a non-2xx Quark response', async () => {
+  const { context } = upstream(
+    credential,
+    new Response(JSON.stringify({ need_captcha: true }), { status: 400 }),
+    new Response(JSON.stringify({ data: { need_captcha: true } }), { status: 400 }),
+  )
+  for (let attempt = 0; attempt < 2; attempt++)
+    await expect(quarkWebDrive(context).list('0', null)).rejects.toMatchObject({
+      reason: 'rejected',
+      detail: 'Quark requires a CAPTCHA.',
+    })
+})
+
+it('[spec: cloud-drives/providers] rejects a non-2xx Quark response carrying an authorization code without leaking the credential', async () => {
+  const { context } = upstream(credential, new Response(JSON.stringify({ code: 31001 }), { status: 400 }))
+  const error = await quarkWebDrive(context)
+    .list('0', null)
+    .catch((failure: unknown) => failure)
+  expect(error).toMatchObject({ reason: 'authorization', detail: undefined })
+  expect(String(error)).not.toContain(credential)
+})
+
+it('[spec: cloud-drives/providers] keeps the status, code and message of a refused Quark upload preflight', async () => {
+  const { context } = upstream(
+    credential,
+    new Response(JSON.stringify({ status: 400, code: 23008, message: 'capacity limit' }), { status: 400 }),
+  )
+  await expect(quarkWebUpload(context).start(input)).rejects.toMatchObject({
+    reason: 'rejected',
+    detail: 'HTTP 400: 400: 23008: capacity limit',
+  })
+})
+
+it('[spec: cloud-drives/providers] summarizes unlisted non-2xx Quark error fields while omitting credentials', async () => {
+  const { context } = upstream(
+    credential,
+    new Response(JSON.stringify({ reason_flag: 'quota_full', cookie: credential }), { status: 400 }),
+  )
+  const error = await quarkWebDrive(context)
+    .list('0', null)
+    .catch((failure: unknown) => failure)
+  expect(error).toMatchObject({ reason: 'rejected', detail: 'HTTP 400: reason_flag=quota_full' })
+  expect(String(error)).not.toContain(credential)
+})
+
+it('[spec: cloud-drives/providers] reads an HTML title from a non-2xx Quark refusal', async () => {
+  const { context } = upstream(credential, new Response('<title>413 Request Entity Too Large</title>', { status: 413 }))
+  await expect(quarkWebDrive(context).list('0', null)).rejects.toMatchObject({
+    reason: 'rejected',
+    detail: 'HTTP 413: 413 Request Entity Too Large',
+  })
+})
+
+it('[spec: cloud-drives/providers] redacts secrets from a plain-text non-2xx Quark refusal', async () => {
+  const { context } = upstream(
+    credential,
+    new Response(`${credential} authorization=secret https://pan.quark.cn/check?token=abc`, { status: 400 }),
+  )
+  const error = await quarkWebDrive(context)
+    .list('0', null)
+    .catch((failure: unknown) => failure)
+  expect(error).toMatchObject({ reason: 'rejected' })
+  const detail = (error as DriveError).detail ?? ''
+  expect(detail.startsWith('HTTP 400:')).toBe(true)
+  expect(detail).toContain('authorization=[redacted]')
+  expect(detail).toContain('[redacted-cookie]')
+  expect(detail).toContain('https://pan.quark.cn/check')
+  expect(String(error)).not.toContain(credential)
+  expect(String(error)).not.toContain('secret')
+  expect(String(error)).not.toContain('token=abc')
+})
+
+it('[spec: cloud-drives/providers] names the HTTP status when a non-2xx Quark refusal has an empty body', async () => {
+  const { context } = upstream(credential, new Response(null, { status: 400 }))
+  await expect(quarkWebDrive(context).list('0', null)).rejects.toMatchObject({
+    reason: 'rejected',
+    detail: 'HTTP 400',
+  })
+})
+
+it('[spec: cloud-drives/providers] reports a redirect refusal by its target origin and path without its query', async () => {
+  const cancel = vi.fn(async () => {})
+  const redirected = upstream(
+    credential,
+    new Response(new ReadableStream({ cancel }), {
+      status: 302,
+      headers: { Location: 'https://pan.quark.cn/captcha?ticket=secret' },
+    }),
+  )
+  const error = await quarkWebDrive(redirected.context)
+    .list('0', null)
+    .catch((failure: unknown) => failure)
+  expect(error).toMatchObject({ reason: 'rejected', detail: 'HTTP 302 -> https://pan.quark.cn/captcha' })
+  expect(String(error)).not.toContain('ticket=secret')
+  expect(cancel).toHaveBeenCalledOnce()
+
+  const bare = upstream(credential, new Response(null, { status: 302 }))
+  await expect(quarkWebDrive(bare.context).list('0', null)).rejects.toMatchObject({
+    reason: 'rejected',
+    detail: 'HTTP 302',
+  })
+})
+
+it('[spec: cloud-drives/providers] maps non-2xx Quark statuses to authorization, conflict and unavailable', async () => {
+  const cases = [
+    { response: new Response('denied', { status: 401 }), reason: 'authorization', detail: undefined },
+    { response: new Response('denied', { status: 403 }), reason: 'authorization', detail: undefined },
+    { response: new Response('conflict', { status: 409 }), reason: 'conflict', detail: undefined },
+    { response: new Response(null, { status: 503 }), reason: 'unavailable', detail: 'HTTP 503' },
+  ]
+  for (const item of cases) {
+    const { context } = upstream(credential, item.response)
+    await expect(quarkWebDrive(context).list('0', null)).rejects.toMatchObject({
+      reason: item.reason,
+      detail: item.detail,
+    })
+  }
+})
+
 describe.each([
   {
     kind: 'quark',

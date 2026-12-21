@@ -25,6 +25,14 @@ const DETAIL_KEYS = [
   'error_code',
   'error_msg',
   'error_info',
+  'errmsg',
+  'err_code',
+  'err_msg',
+  'desc',
+  'description',
+  'sub_msg',
+  'info',
+  'title',
   'errno',
   'reason',
   'code',
@@ -49,6 +57,7 @@ export function upstreamDetail(input: unknown): string | undefined {
     if (depth > 3) return
     for (const [key, item] of Object.entries(record)) {
       if ((DETAIL_KEYS as readonly string[]).includes(key) && (typeof item === 'string' || typeof item === 'number')) {
+        if (typeof item === 'string' && !item.trim()) continue
         details.push(String(item))
       } else if (item && typeof item === 'object' && !Array.isArray(item)) {
         collect(item as Record<string, unknown>, depth + 1)
@@ -59,7 +68,7 @@ export function upstreamDetail(input: unknown): string | undefined {
   return details.length ? sanitizeDetail(details.join(': ')) : undefined
 }
 
-function sanitizeDetail(value: unknown): string | undefined {
+export function sanitizeDetail(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined
   const detail = String(value)
     .replace(/https?:\/\/[^\s"'<>]+/giu, (url) => {

@@ -67,4 +67,12 @@ describe('drive responses', () => {
       detail: '41001: upload rejected',
     })
   })
+
+  it('[spec: cloud-drives/providers] ignores blank detail fields and reads alternate provider error keys', () => {
+    expect(upstreamDetail({ message: '   ', code: 41001 })).toBe('41001')
+    expect(upstreamDetail({ message: '', code: 41001 })).toBe('41001')
+    expect(upstreamDetail({ message: '  ' })).toBeUndefined()
+    expect(upstreamDetail({ errmsg: 'quota exceeded' })).toBe('quota exceeded')
+    expect(upstreamDetail({ desc: 'folder missing' })).toBe('folder missing')
+  })
 })

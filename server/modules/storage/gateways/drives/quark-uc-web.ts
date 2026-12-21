@@ -12,6 +12,7 @@ import {
   md5,
   nonempty,
   requestDrive,
+  sanitizeDetail,
   sha1,
   sizeBytes,
   upstreamDetail,
@@ -75,6 +76,78 @@ const VIDEO = /\.(?:mkv|mp4|m4v|mov|avi|wmv|flv|ts|m2ts|rmvb|webm|iso)$/i
 
 type Options = { query?: Record<string, string>; body?: Record<string, unknown>; share?: boolean }
 
+const SENSITIVE_KEY = /token|cookie|auth|sign|secret|password|session|pus|puus|uid|vcode|kps|url|link|callback/iu
+
+function jsonObject(text: string): Record<string, unknown> | undefined {
+  if (!text.trim()) return undefined
+  try {
+    const value: unknown = JSON.parse(text)
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function needsCaptcha(value: unknown, depth = 0): boolean {
+  if (depth > 3 || !value || typeof value !== 'object' || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  if (record.need_captcha === true) return true
+  return Object.values(record).some((item) => needsCaptcha(item, depth + 1))
+}
+
+function primitiveSummary(parsed: Record<string, unknown>): string | undefined {
+  const entries: string[] = []
+  for (const [key, value] of Object.entries(parsed)) {
+    if (entries.length >= 5) break
+    if (SENSITIVE_KEY.test(key)) continue
+    const primitive = typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    if (!primitive) continue
+    const text = String(value).trim()
+    if (!text) continue
+    entries.push(`${key}=${text}`)
+  }
+  const summary = sanitizeDetail(entries.join(' '))
+  return summary || undefined
+}
+
+function textSnippet(text: string): string | undefined {
+  const title = /<title[^>]*>([\s\S]*?)<\/title>/iu.exec(text)
+  const collapsed = (title ? title[1] : text).replace(/\s+/gu, ' ').trim().slice(0, 160)
+  return collapsed ? sanitizeDetail(collapsed) : undefined
+}
+
+async function refusal(response: Response, reason: DriveError['reason']): Promise<DriveError> {
+  if (response.status === 401 || response.status === 403) return new DriveError('authorization')
+  if (response.status === 409) return new DriveError('conflict')
+  if (response.status >= 300 && response.status < 400) {
+    const location = response.headers.get('location')
+    const target = location ? URL.parse(location) : null
+    const detail =
+      target && (target.protocol === 'https:' || target.protocol === 'http:')
+        ? `HTTP ${response.status} -> ${target.origin}${target.pathname}`
+        : `HTTP ${response.status}`
+    return new DriveError(reason, detail)
+  }
+  const text = await response.text().catch(() => '')
+  const parsed = jsonObject(text)
+  if (parsed) {
+    if ([401, 403].includes(Number(parsed.status)) || [31001, 31004].includes(Number(parsed.code)))
+      return new DriveError('authorization')
+    if (needsCaptcha(parsed)) return new DriveError(reason, 'Quark requires a CAPTCHA.')
+  }
+  const outcome = response.status >= 500 ? 'unavailable' : reason
+  const extracted = upstreamDetail(parsed ?? text)
+  if (extracted) return new DriveError(outcome, `HTTP ${response.status}: ${extracted}`)
+  if (parsed) {
+    const summary = primitiveSummary(parsed)
+    if (summary) return new DriveError(outcome, `HTTP ${response.status}: ${summary}`)
+  } else if (text.trim()) {
+    const snippet = textSnippet(text)
+    if (snippet) return new DriveError(outcome, `HTTP ${response.status}: ${snippet}`)
+  }
+  return new DriveError(outcome, `HTTP ${response.status}`)
+}
+
 export function quarkApi(context: DriveContext, kind: QuarkOrUC) {
   const { api, shareApi, origin, pr, domain } = providers[kind]
   const userAgent =
@@ -90,17 +163,24 @@ export function quarkApi(context: DriveContext, kind: QuarkOrUC) {
     if (!url) throw new DriveError('invalid')
     url.search = new URLSearchParams({ pr, fr: 'pc', ...query }).toString()
     const reason = share ? 'share' : 'rejected'
-    const response = await requestDrive(
-      context.fetch,
-      url,
-      {
+    let response: Response
+    try {
+      response = await context.fetch(url, {
         method: body ? 'POST' : 'GET',
         headers: { ...headers(), Origin: origin, 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(body),
-      },
-      reason,
-    )
+        redirect: 'manual',
+      })
+    } catch {
+      throw new DriveError('unavailable')
+    }
+    if (!response.ok) {
+      const error = await refusal(response, reason)
+      await response.body?.cancel().catch(() => {})
+      throw error
+    }
     const payload = await driveJson(response)
+    await response.body?.cancel().catch(() => {})
     const result = checked(status, payload)
     if ([401, 403].includes(result.status) || [31001, 31004].includes(result.code))
       throw new DriveError('authorization')
@@ -470,7 +550,8 @@ function upload(kind: QuarkOrUC): UploadFactory {
         const { url, headers } = await sign(state, 'POST', `uploadId=${state.upload_id}`, body)
         const response = await requestDrive(context.fetch, url, { method: 'POST', headers, body })
         const result = await driveText(response)
-        if (response.status !== 200 || /<Error\b/.test(result)) throw new DriveError('rejected', upstreamDetail(result))
+        if (response.status !== 200 || /<Error\b/.test(result))
+          throw new DriveError('rejected', upstreamDetail(result) ?? `HTTP ${response.status}`)
         const reply = await call('file/upload/finish', { body: { task_id: state.task_id, obj_key: state.obj_key } })
         const { data } = checked(
           z.object({ data: z.object({ finish: z.boolean().optional(), fid: nonempty.optional() }).nullish() }),
