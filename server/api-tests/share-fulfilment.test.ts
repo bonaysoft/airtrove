@@ -197,7 +197,7 @@ async function insertDefaultStorage() {
 async function transferRows() {
   const rows = (
     await env.DB.prepare(
-      'SELECT request_id, release_id, status, error, filed_at, passcode FROM share_transfers ORDER BY created_at',
+      'SELECT request_id, release_id, status, error, filed_at, passcode_encrypted AS passcode FROM share_transfers ORDER BY created_at',
     ).all()
   ).results as Array<{
     request_id: string
