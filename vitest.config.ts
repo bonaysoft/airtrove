@@ -86,6 +86,8 @@ export default defineConfig({
       {
         plugins: [
           cloudflareTest(async () => ({
+            main: path.join(__dirname, 'server/api-tests/worker-entry.ts'),
+            additionalExports: { DownloaderHub: 'DurableObject', LiveHub: 'DurableObject' },
             wrangler: {
               configPath: path.join(__dirname, 'wrangler.toml'),
             },
@@ -116,7 +118,7 @@ export default defineConfig({
         test: {
           name: 'api',
           include: ['server/api-tests/**/*.test.ts'],
-          setupFiles: ['./server/api-tests/start-each-test-empty.ts'],
+          setupFiles: ['./server/api-tests/file-background-guard.ts', './server/api-tests/start-each-test-empty.ts'],
           isolate: false,
         },
         resolve: { alias },

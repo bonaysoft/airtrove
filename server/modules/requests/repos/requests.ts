@@ -133,11 +133,12 @@ export function createRequestRows(db: Db): RequestRows {
     works: { itemIds: readonly string[]; mediaKeys: readonly string[] },
     where: (work: SQL) => SQL | undefined,
   ): Promise<RequestRow[]> {
-    const described = await chunked(works.itemIds, (chunk) => where(inArray(requests.itemId, chunk)))
     const asked = await chunked(works.mediaKeys, (chunk) =>
       where(and(isNull(requests.itemId), inArray(requests.mediaKey, chunk)) as SQL),
     )
-    return [...described, ...asked]
+    const described = await chunked(works.itemIds, (chunk) => where(inArray(requests.itemId, chunk)))
+    const seen = new Set(asked.map((row) => row.id))
+    return [...asked, ...described.filter((row) => !seen.has(row.id))]
   }
 
   return {
