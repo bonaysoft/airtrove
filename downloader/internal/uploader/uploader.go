@@ -142,7 +142,7 @@ func (u *Uploader) SubmitManifest(ctx context.Context, manifestURL, token, ticke
 		return nil, err
 	}
 	backoff := u.cfg.RetryBackoff
-	for attempt := 0; attempt <= u.cfg.MaxRetries; attempt++ {
+	for attempt := range u.cfg.MaxRetries + 1 {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}

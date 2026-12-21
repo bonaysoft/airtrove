@@ -818,6 +818,9 @@ func TestSubmitManifestRetriesTransientTransportErrorsWithBackoff(t *testing.T) 
 		MaxRetries:   3,
 		RetryBackoff: backoff,
 		SleepFn: func(_ context.Context, d time.Duration) error {
+			if len(sleeps) >= 10 {
+				return errors.New("too many retries")
+			}
 			sleeps = append(sleeps, d)
 			return nil
 		},
@@ -864,6 +867,9 @@ func TestSubmitManifestRetriesServer5xxAndReturnsLastProblemWhenExhausted(t *tes
 		MaxRetries:   2,
 		RetryBackoff: backoff,
 		SleepFn: func(_ context.Context, d time.Duration) error {
+			if len(sleeps) >= 10 {
+				return errors.New("too many retries")
+			}
 			sleeps = append(sleeps, d)
 			return nil
 		},
@@ -902,6 +908,9 @@ func TestSubmitManifestRetriesServer5xxAndReturnsLastProblemWhenExhausted(t *tes
 		MaxRetries:   2,
 		RetryBackoff: backoff,
 		SleepFn: func(_ context.Context, d time.Duration) error {
+			if len(sleeps2) >= 10 {
+				return errors.New("too many retries")
+			}
 			sleeps2 = append(sleeps2, d)
 			return nil
 		},
@@ -950,6 +959,9 @@ func TestSubmitManifestDoesNotRetry4xxRefusals(t *testing.T) {
 				MaxRetries:   3,
 				RetryBackoff: time.Millisecond,
 				SleepFn: func(context.Context, time.Duration) error {
+					if sleeps >= 10 {
+						return errors.New("too many retries")
+					}
 					sleeps++
 					return nil
 				},
@@ -993,7 +1005,7 @@ func TestSubmitManifestStopsImmediatelyOnContextCancellation(t *testing.T) {
 			RetryBackoff: time.Millisecond,
 			SleepFn: func(context.Context, time.Duration) error {
 				t.Error("unexpected sleep")
-				return nil
+				return errors.New("too many retries")
 			},
 		})
 		_, err := u.SubmitManifest(ctx, "https://airtrove.test/manifest", "tok-1", "", []protocol.ManifestFile{{Path: "film.mkv", SizeBytes: 41}})
@@ -1017,7 +1029,7 @@ func TestSubmitManifestStopsImmediatelyOnContextCancellation(t *testing.T) {
 			RetryBackoff: time.Millisecond,
 			SleepFn: func(context.Context, time.Duration) error {
 				t.Error("unexpected sleep")
-				return nil
+				return errors.New("too many retries")
 			},
 		})
 		_, err := u.SubmitManifest(ctx, "https://airtrove.test/manifest", "tok-1", "", []protocol.ManifestFile{{Path: "film.mkv", SizeBytes: 41}})
@@ -1041,6 +1053,9 @@ func TestSubmitManifestStopsImmediatelyOnContextCancellation(t *testing.T) {
 			MaxRetries:   3,
 			RetryBackoff: time.Millisecond,
 			SleepFn: func(context.Context, time.Duration) error {
+				if sleeps >= 10 {
+					return errors.New("too many retries")
+				}
 				sleeps++
 				return context.Canceled
 			},
