@@ -4,6 +4,7 @@ import { createDeps } from '@server/composition'
 import { encryptConnectorPayload } from '@server/modules/platform'
 import { fulfilDueRequests } from '@server/modules/requests'
 import type { ShareFile, StorageGateway } from '@server/modules/storage'
+import { addonPage, addonRelease, anynabManifest } from '@server/test-support/anynab-addon'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { connectNode } from './node-session'
 import { insertRequest, requestedItemId } from './request-rows'
@@ -42,37 +43,7 @@ async function signIn(name: string, role: 'user' | 'admin'): Promise<Session> {
   return { userId, cookie: await sessionCookie(token) }
 }
 
-function caps() {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<caps>
-  <server title="AirIndex" />
-  <routing version="1" kinds="movie,tv" protocols="torrent,cloudshare" />
-  <searching>
-    <search available="yes" supportedParams="q" />
-    <movie-search available="yes" supportedParams="q" />
-  </searching>
-</caps>`
-}
-
-function item(attrs: Record<string, string>, inner = ''): string {
-  const lines = Object.entries(attrs)
-    .map(([name, value]) => `      <torznab:attr name="${name}" value="${value}" />`)
-    .join('\n')
-  return `    <item>
-${lines}${inner ? `\n${inner}` : ''}
-    </item>`
-}
-
-function feed(items: string[]): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed">
-  <channel>
-${items.join('\n')}
-  </channel>
-</rss>`
-}
-
-const SHARE_BAD = item(
+const SHARE_BAD = addonRelease(
   {
     protocol: 'cloudshare',
     provider: SOURCE_KIND,
@@ -81,12 +52,10 @@ const SHARE_BAD = item(
     size: '4000000000',
     seeders: '100',
   },
-  `      <title>Film 9002 (2026) 1080p WEB-DL H.264</title>
-      <guid>share-bad</guid>
-      <link>https://mock.test/s/share-bad</link>`,
+  { id: 'share-bad', title: 'Film 9002 (2026) 1080p WEB-DL H.264', link: 'https://mock.test/s/share-bad' },
 )
 
-const SHARE_GOOD = item(
+const SHARE_GOOD = addonRelease(
   {
     protocol: 'cloudshare',
     provider: SOURCE_KIND,
@@ -95,12 +64,10 @@ const SHARE_GOOD = item(
     size: '4000000000',
     seeders: '50',
   },
-  `      <title>Film 9002 (2026) 1080p WEB-DL H.264</title>
-      <guid>share-good</guid>
-      <link>https://mock.test/s/share-good</link>`,
+  { id: 'share-good', title: 'Film 9002 (2026) 1080p WEB-DL H.264', link: 'https://mock.test/s/share-good' },
 )
 
-const TORRENT_4K = item(
+const TORRENT_4K = addonRelease(
   {
     protocol: 'torrent',
     magneturl: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
@@ -108,8 +75,7 @@ const TORRENT_4K = item(
     size: '8000000000',
     seeders: '100',
   },
-  `      <title>Film 9002 2160p WEB-DL HDR</title>
-      <guid>torrent-4k</guid>`,
+  { id: 'torrent-4k', title: 'Film 9002 2160p WEB-DL HDR' },
 )
 
 const held = new Set<string>([MD5_PART1])
@@ -154,6 +120,7 @@ function sourceGateway(filesFor: (url: string) => ShareFile[]): StorageGateway {
 function movieUpstream() {
   return async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
+    if (url.href === `${INDEX}/anynab/manifest`) return Response.json(anynabManifest({ kinds: ['movie', 'tv'] }))
     if (url.origin === 'https://api.themoviedb.org' && /^\/3\/movie\/\d+$/.test(url.pathname)) {
       const id = Number(url.pathname.match(/(\d+)$/)?.[1])
       return Response.json({
@@ -245,8 +212,8 @@ async function installIndexer(admin: Session) {
     method: 'POST',
     body: JSON.stringify({
       description: 'AirIndex',
-      kind: 'torznab',
-      endpoint: INDEX,
+      kind: 'anynab',
+      endpoint: `${INDEX}/anynab`,
       enabled: true,
       credentials: { apiKey: 'index-key' },
       options: {},
@@ -331,10 +298,10 @@ describe('a film request reuses a cross-drive share by digest [spec: requests/cr
     const answer = movieUpstream()
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input))
-      if (url.origin === INDEX && url.pathname === '/api') {
-        if (url.searchParams.get('t') === 'caps') return new Response(caps())
-        if (url.searchParams.get('protocol') === 'cloudshare') return new Response(feed([SHARE_BAD, SHARE_GOOD]))
-        return new Response(feed([TORRENT_4K]))
+      if (url.origin === INDEX && url.pathname.startsWith('/anynab/')) {
+        if (url.pathname === '/anynab/manifest') return Response.json(anynabManifest({ kinds: ['movie', 'tv'] }))
+        if (url.searchParams.get('protocol') === 'cloudshare') return new Response(addonPage([SHARE_BAD, SHARE_GOOD]))
+        return new Response(addonPage([TORRENT_4K]))
       }
       return answer(input, init)
     })
@@ -374,7 +341,7 @@ describe('a film request reuses a cross-drive share by digest [spec: requests/cr
       ]),
     }
 
-    const twoPartShare = item(
+    const twoPartShare = addonRelease(
       {
         protocol: 'cloudshare',
         provider: SOURCE_KIND,
@@ -383,18 +350,16 @@ describe('a film request reuses a cross-drive share by digest [spec: requests/cr
         size: '4000000000',
         seeders: '10',
       },
-      `      <title>Film 9002 (2026) 1080p WEB-DL H.264</title>
-      <guid>share-parts</guid>
-      <link>https://mock.test/s/share-parts</link>`,
+      { id: 'share-parts', title: 'Film 9002 (2026) 1080p WEB-DL H.264', link: 'https://mock.test/s/share-parts' },
     )
 
     const answer = movieUpstream()
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input))
-      if (url.origin === INDEX && url.pathname === '/api') {
-        if (url.searchParams.get('t') === 'caps') return new Response(caps())
-        if (url.searchParams.get('protocol') === 'cloudshare') return new Response(feed([twoPartShare]))
-        return new Response(feed([]))
+      if (url.origin === INDEX && url.pathname.startsWith('/anynab/')) {
+        if (url.pathname === '/anynab/manifest') return Response.json(anynabManifest({ kinds: ['movie', 'tv'] }))
+        if (url.searchParams.get('protocol') === 'cloudshare') return new Response(addonPage([twoPartShare]))
+        return new Response(addonPage([]))
       }
       return answer(input, init)
     })
@@ -446,7 +411,7 @@ describe('a film request reuses a cross-drive share by digest [spec: requests/cr
       ]),
     }
 
-    const twoPartShare = item(
+    const twoPartShare = addonRelease(
       {
         protocol: 'cloudshare',
         provider: SOURCE_KIND,
@@ -455,18 +420,16 @@ describe('a film request reuses a cross-drive share by digest [spec: requests/cr
         size: '4000000000',
         seeders: '10',
       },
-      `      <title>Film 9002 (2026) 1080p WEB-DL H.264</title>
-      <guid>share-parts2</guid>
-      <link>https://mock.test/s/share-parts2</link>`,
+      { id: 'share-parts2', title: 'Film 9002 (2026) 1080p WEB-DL H.264', link: 'https://mock.test/s/share-parts2' },
     )
 
     const answer = movieUpstream()
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input))
-      if (url.origin === INDEX && url.pathname === '/api') {
-        if (url.searchParams.get('t') === 'caps') return new Response(caps())
-        if (url.searchParams.get('protocol') === 'cloudshare') return new Response(feed([twoPartShare]))
-        return new Response(feed([TORRENT_4K]))
+      if (url.origin === INDEX && url.pathname.startsWith('/anynab/')) {
+        if (url.pathname === '/anynab/manifest') return Response.json(anynabManifest({ kinds: ['movie', 'tv'] }))
+        if (url.searchParams.get('protocol') === 'cloudshare') return new Response(addonPage([twoPartShare]))
+        return new Response(addonPage([TORRENT_4K]))
       }
       return answer(input, init)
     })

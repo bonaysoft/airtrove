@@ -601,10 +601,10 @@ describe('automatic fulfilment', () => {
     const { deps, put, requestsRepo } = createDeps({ releases: {} })
     await put(requestRecord())
     const search = deps.indexerGateways.knaben.search
-    deps.indexerGateways.knaben.search = async (config, input, satisfied) => {
+    deps.indexerGateways.knaben.search = async (config, input) => {
       const row = requestsRepo.store.rows.get('request-1')
       if (row) Object.assign(row, { deletedAt: 1 })
-      return search(config, input, satisfied)
+      return search(config, input)
     }
 
     expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'waiting', message: 'no-release' })

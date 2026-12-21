@@ -4,6 +4,7 @@ import { createDeps } from '@server/composition'
 import { encryptConnectorPayload } from '@server/modules/platform'
 import { fulfilDueRequests } from '@server/modules/requests'
 import type { ShareFile, StorageGateway } from '@server/modules/storage'
+import { addonPage, addonRelease, anynabManifest } from '@server/test-support/anynab-addon'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { connectNode } from './node-session'
 import { insertRequest, requestedItemId } from './request-rows'
@@ -41,37 +42,7 @@ async function signIn(name: string, role: 'user' | 'admin'): Promise<Session> {
   return { userId, cookie: await sessionCookie(token) }
 }
 
-function caps() {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<caps>
-  <server title="AirIndex" />
-  <routing version="1" kinds="movie,tv" protocols="torrent,cloudshare" />
-  <searching>
-    <search available="yes" supportedParams="q" />
-    <movie-search available="yes" supportedParams="q" />
-  </searching>
-</caps>`
-}
-
-function item(attrs: Record<string, string>, inner = ''): string {
-  const lines = Object.entries(attrs)
-    .map(([name, value]) => `      <torznab:attr name="${name}" value="${value}" />`)
-    .join('\n')
-  return `    <item>
-${lines}${inner ? `\n${inner}` : ''}
-    </item>`
-}
-
-function feed(items: string[]): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed">
-  <channel>
-${items.join('\n')}
-  </channel>
-</rss>`
-}
-
-const SAME_DISK_SHARE = item(
+const SAME_DISK_SHARE = addonRelease(
   {
     protocol: 'cloudshare',
     provider: TARGET_KIND,
@@ -80,12 +51,10 @@ const SAME_DISK_SHARE = item(
     size: '4000000000',
     seeders: '80',
   },
-  `      <title>Film 9003 (2026) 1080p WEB-DL H.264</title>
-      <guid>share-same</guid>
-      <link>https://mock.test/s/share-same</link>`,
+  { id: 'share-same', title: 'Film 9003 (2026) 1080p WEB-DL H.264', link: 'https://mock.test/s/share-same' },
 )
 
-const CROSS_SHARE = item(
+const CROSS_SHARE = addonRelease(
   {
     protocol: 'cloudshare',
     provider: SOURCE_KIND,
@@ -94,12 +63,10 @@ const CROSS_SHARE = item(
     size: '4000000000',
     seeders: '50',
   },
-  `      <title>Film 9003 (2026) 1080p WEB-DL H.264</title>
-      <guid>share-cross</guid>
-      <link>https://mock.test/s/share-cross</link>`,
+  { id: 'share-cross', title: 'Film 9003 (2026) 1080p WEB-DL H.264', link: 'https://mock.test/s/share-cross' },
 )
 
-const UNDIGESTED_SHARE_4K = item(
+const UNDIGESTED_SHARE_4K = addonRelease(
   {
     protocol: 'cloudshare',
     provider: SOURCE_KIND,
@@ -108,12 +75,10 @@ const UNDIGESTED_SHARE_4K = item(
     size: '8000000000',
     seeders: '40',
   },
-  `      <title>Film 9003 2160p WEB-DL HDR</title>
-      <guid>share-readable</guid>
-      <link>https://mock.test/s/share-readable</link>`,
+  { id: 'share-readable', title: 'Film 9003 2160p WEB-DL HDR', link: 'https://mock.test/s/share-readable' },
 )
 
-const TORRENT_4K = item(
+const TORRENT_4K = addonRelease(
   {
     protocol: 'torrent',
     magneturl: 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
@@ -121,11 +86,10 @@ const TORRENT_4K = item(
     size: '8000000000',
     seeders: '100',
   },
-  `      <title>Film 9003 2160p WEB-DL HDR</title>
-      <guid>torrent-4k</guid>`,
+  { id: 'torrent-4k', title: 'Film 9003 2160p WEB-DL HDR' },
 )
 
-const TORRENT_1080 = item(
+const TORRENT_1080 = addonRelease(
   {
     protocol: 'torrent',
     magneturl: 'magnet:?xt=urn:btih:fedcba9876543210fedcba9876543210fedcba98',
@@ -133,8 +97,7 @@ const TORRENT_1080 = item(
     size: '4000000000',
     seeders: '90',
   },
-  `      <title>Film 9003 (2026) 1080p WEB-DL H.264</title>
-      <guid>torrent-1080</guid>`,
+  { id: 'torrent-1080', title: 'Film 9003 (2026) 1080p WEB-DL H.264' },
 )
 
 const held = new Set<string>([MD5_HELD])
@@ -142,6 +105,7 @@ const held = new Set<string>([MD5_HELD])
 function movieUpstream() {
   return async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
+    if (url.href === `${INDEX}/anynab/manifest`) return Response.json(anynabManifest({ kinds: ['movie', 'tv'] }))
     if (url.origin === 'https://api.themoviedb.org' && /^\/3\/movie\/\d+$/.test(url.pathname)) {
       const id = Number(url.pathname.match(/(\d+)$/)?.[1])
       return Response.json({
@@ -231,8 +195,8 @@ async function installIndexer(admin: Session) {
     method: 'POST',
     body: JSON.stringify({
       description: 'AirIndex',
-      kind: 'torznab',
-      endpoint: INDEX,
+      kind: 'anynab',
+      endpoint: `${INDEX}/anynab`,
       enabled: true,
       credentials: { apiKey: 'index-key' },
       options: {},
@@ -354,10 +318,11 @@ describe('a film request mixes same-disk, cross-disk and ordinary candidates [sp
     const answer = movieUpstream()
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input))
-      if (url.origin === INDEX && url.pathname === '/api') {
-        if (url.searchParams.get('t') === 'caps') return new Response(caps())
-        if (url.searchParams.get('protocol') === 'cloudshare') return new Response(feed([SAME_DISK_SHARE, CROSS_SHARE]))
-        return new Response(feed([TORRENT_4K]))
+      if (url.origin === INDEX && url.pathname.startsWith('/anynab/')) {
+        if (url.pathname === '/anynab/manifest') return Response.json(anynabManifest({ kinds: ['movie', 'tv'] }))
+        if (url.searchParams.get('protocol') === 'cloudshare')
+          return new Response(addonPage([SAME_DISK_SHARE, CROSS_SHARE]))
+        return new Response(addonPage([TORRENT_4K]))
       }
       return answer(input, init)
     })
@@ -409,12 +374,12 @@ describe('a film request mixes same-disk, cross-disk and ordinary candidates [sp
     const answer = movieUpstream()
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input))
-      if (url.origin === INDEX && url.pathname === '/api') {
-        if (url.searchParams.get('t') === 'caps') return new Response(caps())
+      if (url.origin === INDEX && url.pathname.startsWith('/anynab/')) {
+        if (url.pathname === '/anynab/manifest') return Response.json(anynabManifest({ kinds: ['movie', 'tv'] }))
         if (url.searchParams.get('protocol') === 'cloudshare') {
-          return new Response(feed([SAME_DISK_SHARE, UNDIGESTED_SHARE_4K]))
+          return new Response(addonPage([SAME_DISK_SHARE, UNDIGESTED_SHARE_4K]))
         }
-        return new Response(feed([TORRENT_1080]))
+        return new Response(addonPage([TORRENT_1080]))
       }
       return answer(input, init)
     })

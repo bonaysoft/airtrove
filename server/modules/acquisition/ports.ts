@@ -183,11 +183,7 @@ export interface IndexerGateway {
     cursor?: string,
   ): Promise<IndexerSearchPage>
   searchAll?(config: ConnectorConfig, input: IndexerSearchInput): Promise<IndexerSearchPage>
-  search(
-    config: ConnectorConfig,
-    input: IndexerSearchInput,
-    satisfied?: (items: IndexerSearchItem[]) => boolean,
-  ): Promise<IndexerSearchItem[]>
+  search(config: ConnectorConfig, input: IndexerSearchInput): Promise<IndexerSearchItem[]>
   probe(config: ConnectorConfig): Promise<void>
   matchesDownloadUrl(config: ConnectorConfig, uri: string): boolean
   resolveDownloadSource(

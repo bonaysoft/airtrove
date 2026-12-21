@@ -136,10 +136,12 @@ export function searchParams(manifest: AnynabManifest, input: IndexerSearchInput
   }
   const honoured = manifest.searches[kind]
   if (!honoured) return null
+  const fields = Object.entries(searchFields(input)).filter(
+    ([name, value]) => value !== undefined && value !== '' && honoured.includes(name),
+  )
+  if (!fields.length) return null
   params.set('kind', kind)
-  for (const [name, value] of Object.entries(searchFields(input))) {
-    if (value !== undefined && value !== '' && honoured.includes(name)) params.set(name, String(value))
-  }
+  for (const [name, value] of fields) params.set(name, String(value))
   return params
 }
 

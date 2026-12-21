@@ -10,7 +10,7 @@ const config = (endpoint: string, apiKey?: string) => ({
 describe('every indexer reports the kinds it serves [spec: indexing/indexers/capabilities-every-indexer]', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('takes a Torznab indexer’s routing extension when it declares one', async () => {
+  it('reads a Torznab indexer’s routing element as plain Torznab', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(
@@ -22,11 +22,10 @@ describe('every indexer reports the kinds it serves [spec: indexing/indexers/cap
       ),
     )
     await expect(indexerGateways.torznab.capabilities(config('https://routed.caps.test/api'), false)).resolves.toEqual({
-      kinds: ['album', 'song'],
+      kinds: ['movie'],
       reach: 'aggregator',
-      routed: true,
-      protocols: ['torrent', 'cloudshare'],
-      direct: true,
+      routed: false,
+      protocols: ['torrent'],
     })
   })
 
@@ -53,7 +52,7 @@ describe('every indexer reports the kinds it serves [spec: indexing/indexers/cap
       const expected = { kinds: ['tv', 'album', 'song', 'ebook', 'audiobook'], reach: 'aggregator', routed: false }
       await expect(indexerGateways.jackett.capabilities(jackett, false)).resolves.toEqual({
         ...expected,
-        direct: false,
+        protocols: ['torrent'],
       })
       await indexerGateways.torznab.capabilities(jackett, false)
       expect(fetch).toHaveBeenCalledTimes(1)

@@ -18,6 +18,7 @@ Addon answers are untrusted: they are validated and capped in size and time, and
 
 ## Consequences
 
-- The Torznab extensions for HTTP files, search intent and batches, and share protocols are superseded for new sources. They keep working for the NabMux indexers already added until those move to Anynab, which is a later change.
+- Airtrove speaks no Torznab extension: a Torznab indexer is searched in standard Torznab and yields torrents only. A Torznab indexer whose address also serves an Anynab manifest, as NabMux does, becomes an Anynab indexer at that address, with its key, order, switch and history, the next time Airtrove checks its indexers, since NabMux serves files and shares only over Anynab.
+- Airtrove does not work around an addon's departures from Anynab; the addon is fixed instead.
 - A new kind of source, or a new protocol of release, is added to Anynab and its addons, not to Torznab.
 - Airtrove resolves the host of an addon's link through Cloudflare's DNS-over-HTTPS before it lets a node fetch it.

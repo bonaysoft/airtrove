@@ -11,7 +11,8 @@ const STANDARD_CAPS = `<caps>
   </searching>
   <categories><category id="5000" name="TV" /><category id="7000" name="Books" /></categories>
 </caps>`
-const ROUTED_CAPS = '<caps><routing version="1" kinds="album,song" protocols="torrent" direct="yes" /></caps>'
+const MUSIC_CAPS =
+  '<caps><searching><music-search available="yes" supportedParams="q,artist,album" /></searching></caps>'
 const PROWLARR_INDEXERS = [
   { enable: true, protocol: 'torrent', capabilities: { categories: [{ id: 2000, subCategories: [{ id: 2040 }] }] } },
   { enable: false, protocol: 'torrent', capabilities: { categories: [{ id: 3000 }] } },
@@ -25,8 +26,8 @@ function indexerServices(port: number) {
       const url = new URL(req.url ?? '/', origin)
       if (url.pathname === '/standard/api' && url.searchParams.get('t') === 'caps')
         return res.writeHead(200, { 'Content-Type': 'application/xml' }).end(STANDARD_CAPS)
-      if (url.pathname === '/routed/api' && url.searchParams.get('t') === 'caps')
-        return res.writeHead(200, { 'Content-Type': 'application/xml' }).end(ROUTED_CAPS)
+      if (url.pathname === '/music/api' && url.searchParams.get('t') === 'caps')
+        return res.writeHead(200, { 'Content-Type': 'application/xml' }).end(MUSIC_CAPS)
       if (url.pathname === '/api/v1/indexer' && req.headers['x-api-key'] === 'prowlarr-key')
         return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(PROWLARR_INDEXERS))
       return res.writeHead(404).end()
@@ -125,7 +126,7 @@ test('each indexer shows the media kinds it serves, and one whose capabilities c
   const api = page.request
   const { origin } = services
   await addIndexer(api, rig, { kind: 'torznab', description: 'Standard Torznab', endpoint: `${origin}/standard` })
-  await addIndexer(api, rig, { kind: 'torznab', description: 'Routed Torznab', endpoint: `${origin}/routed` })
+  await addIndexer(api, rig, { kind: 'torznab', description: 'Music Torznab', endpoint: `${origin}/music` })
   await addIndexer(api, rig, {
     kind: 'prowlarr',
     description: 'Prowlarr sites',
@@ -140,7 +141,7 @@ test('each indexer shows the media kinds it serves, and one whose capabilities c
   const serves = (text: string) => card(text).getByRole('list', { name: 'Serves' }).getByRole('listitem')
 
   await expect(serves('Standard Torznab')).toHaveText(['Series', 'Ebooks'])
-  await expect(serves('Routed Torznab')).toHaveText(['Albums', 'Songs'])
+  await expect(serves('Music Torznab')).toHaveText(['Albums', 'Songs'])
   await expect(serves('Prowlarr sites')).toHaveText(['Films'])
   await expect(
     page.getByRole('region', { name: 'YTS' }).getByRole('list', { name: 'Serves' }).getByRole('listitem'),

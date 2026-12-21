@@ -636,6 +636,7 @@ describe('starting a stream on a connected downloader', () => {
     f.hub.getStatus.mockResolvedValue({ online: true })
     const deps = {
       ...f.deps,
+      indexersRepo: { listEnabled: async () => [] },
       downloadersRepo: {
         listEnabled: async () => [
           { id: 'offline-1', kind: 'agent' },
@@ -734,10 +735,29 @@ describe('starting a stream on a connected downloader', () => {
     })
     expect(assignTask).toHaveBeenCalledWith(
       'online-1',
-      expect.objectContaining({ resource: expect.objectContaining({ sourceType: 'http' }) }),
+      expect.objectContaining({
+        resource: expect.objectContaining({ sourceType: 'http', uri: 'https://airindex.test/dl/token' }),
+      }),
     )
     const renewed = { ...input, http: { url: 'https://airindex.test/dl/fresh', releaseId: 'airindex-1' } }
     expect(await startStreamingDownload(deps, env, actor, 'k', renewed)).toMatchObject({ id: started.id })
+  })
+
+  it('hands a node the link the indexer gives for a file release when the node starts it [spec: indexing/anynab/link-refreshed]', async () => {
+    const { deps, assignTask } = startFixture()
+    const reference = 'https://addon.test/anynab/releases/f1#kept'
+    const fileUrl = vi.fn(async () => 'https://cdn.test/fresh.flac')
+    Object.assign(deps, {
+      indexersRepo: { listEnabled: async () => [{ id: 'addon', kind: 'anynab', config: { endpoint: 'x' } }] },
+      indexerGateways: { anynab: { matchesDownloadUrl: () => true, fileUrl } },
+    })
+    const started = await startStreamingDownload(deps, env, actor, 'k', { http: { url: reference, releaseId: 'f1' } })
+    expect(started.spec.uri).toBe(reference)
+    expect(fileUrl).toHaveBeenCalledWith({ endpoint: 'x' }, reference)
+    expect(assignTask).toHaveBeenCalledWith(
+      'online-1',
+      expect.objectContaining({ resource: expect.objectContaining({ uri: 'https://cdn.test/fresh.flac' }) }),
+    )
   })
 
   it('keys a file release without an album by the release itself, and refuses a link that is not http [spec: indexing/releases/http-release]', async () => {

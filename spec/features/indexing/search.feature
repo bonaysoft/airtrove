@@ -26,9 +26,9 @@ Feature: Searching indexers
   @indexing/search/intent @unit
   Scenario: Send the requested release kind to a capable indexer
     Given a film, episode, season, album, song, ebook or audiobook request
-    When the search reaches a Torznab indexer
-    Then a capable service receives the specific kind without an equivalent broad retry
-    And other indexers retain their compatible search format
+    When the search reaches the indexers
+    Then an Anynab addon receives the specific kind without an equivalent broad retry
+    And a Torznab indexer receives its compatible search format, with no extension of Torznab
 
   @indexing/search/batches @unit
   Scenario: Search further only while a suitable release is missing

@@ -28,6 +28,7 @@ Feature: Anynab addons
     Given an addon that serves a kind of media and names the search fields it honours
     When a request searches for a release of that kind
     Then the addon is asked for that kind with every identifier and field of the work that it honours
+    And an addon that honours only descriptive fields, such as the title and year, is asked by those, and not asked when the work has none of them
     And further pages of its answer are asked for only while the rules have not accepted a release
 
   @indexing/anynab/searched-manually @unit
@@ -64,3 +65,11 @@ Feature: Anynab addons
     When it is searched or checked
     Then the site answers as an Anynab addon that runs inside Airtrove, without a request to Airtrove itself
     And its releases are read the way an added addon's are, and it serves the kinds it served and keeps its settings
+
+  @indexing/anynab/nabmux-moved @unit
+  Scenario: A NabMux added as a Torznab indexer moves to Anynab
+    Given a NabMux instance added as a Torznab indexer, which serves files and cloud shares only over Anynab at its own address
+    When Airtrove next checks its indexers
+    Then the indexer becomes an Anynab indexer at the same address, keeping its name, key, order, switch and history
+    And its torrents, files and cloud shares reach requests again
+    And a Torznab indexer whose address serves no Anynab addon is left as it is

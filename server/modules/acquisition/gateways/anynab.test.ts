@@ -255,6 +255,49 @@ describe('Anynab search [spec: indexing/anynab/searched-by-identity]', () => {
     })
   })
 
+  it('asks an addon that lists only descriptive fields by those fields, and not at all when it knows none of them', async () => {
+    const searches = {
+      movie: ['title', 'year'],
+      ebook: ['title', 'author'],
+      song: ['artist', 'track'],
+    }
+    const { base, requests } = fakeAddon({ manifest: manifestOf({ searches }) })
+    const deps = depsWith([addonRow(base)])
+    await searchIndexersInPriority(deps, [dune], () => null)
+    await searchIndexersInPriority(
+      deps,
+      [
+        {
+          query: '1984 Orwell',
+          intent: { kind: 'ebook' },
+          title: '1984',
+          author: 'George Orwell',
+          isbn: '9780451524935',
+        },
+      ],
+      () => null,
+    )
+    await searchIndexersInPriority(deps, [{ query: 'Airbag', intent: { kind: 'song', title: '' } }], () => null)
+    const asked = requests
+      .filter(({ url }) => url.pathname === '/anynab/releases')
+      .map(({ url }) => Object.fromEntries(url.searchParams))
+    expect(asked).toEqual([
+      { protocol: 'torrent,http,usenet', kind: 'movie', title: 'Dune', year: '2021' },
+      { protocol: 'torrent,http,usenet', kind: 'ebook', title: '1984', author: 'George Orwell' },
+    ])
+  })
+
+  it('asks for the kind and makes no broad retry of it [spec: indexing/search/intent]', async () => {
+    const { base, requests } = fakeAddon()
+    await searchIndexersInPriority(
+      depsWith([addonRow(base)]),
+      [dune, { query: 'Dune 2021 1080p', broadFallback: true, intent: { kind: 'movie', title: 'Dune' } }],
+      () => null,
+    )
+    const asked = requests.filter(({ url }) => url.pathname === '/anynab/releases')
+    expect(asked.map(({ url }) => url.searchParams.get('kind'))).toEqual(['movie'])
+  })
+
   it('asks for the next page only while the rules have not accepted a release', async () => {
     const pages = [
       { items: [torrent('r1', 'Dune.2021.CAM')], pagination: { nextCursor: '1' } },

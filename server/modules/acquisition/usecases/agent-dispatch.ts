@@ -13,7 +13,7 @@ import {
 } from '../ports'
 import type { Deps } from './deps'
 import { issueDownloadUploadToken } from './download-upload-token'
-import { recoverOfflineHostedDownloader } from './downloaders'
+import { recoverOfflineHostedDownloader, resolveDownloadSource } from './downloaders'
 
 export async function startDownloadTask(
   deps: Deps,
@@ -79,13 +79,19 @@ export async function taskAssignment(
     uploadBaseUrl: `${config.resourceUrl}/downloads/${record.id}/uploads`,
     resource: {
       sourceType: record.spec.sourceType,
-      uri: record.spec.uri,
+      uri: await dispatchedUri(deps, record.spec),
       title: record.spec.title,
     },
     ...(stream && deps.streamBuffer ? { stream } : {}),
     acceptsTags: true,
     issuedAt: Date.now(),
   }
+}
+
+// [spec: indexing/anynab/link-refreshed]
+async function dispatchedUri(deps: Deps, spec: DownloadRecord['spec']): Promise<string> {
+  if (spec.sourceType !== 'http') return spec.uri
+  return (await resolveDownloadSource(deps, { sourceType: 'http', uri: spec.uri })).uri
 }
 
 export async function submitHostedDownload(

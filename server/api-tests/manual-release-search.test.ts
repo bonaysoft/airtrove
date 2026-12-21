@@ -52,8 +52,7 @@ ${titles
     (title, index) => `    <item>
       <title>${title}</title>
       <guid>manual-${index}</guid>
-      <enclosure url="${INDEX}/dl/${index}" length="15000000" type="application/octet-stream" />
-      <torznab:attr name="protocol" value="http" />
+      <link>magnet:?xt=urn:btih:${String(index).padStart(40, '0')}</link>
       <torznab:attr name="size" value="15000000" />
     </item>`,
   )

@@ -3,6 +3,7 @@ import { app } from '@server/app'
 import { createDeps } from '@server/composition'
 import { encryptConnectorPayload } from '@server/modules/platform'
 import type { ShareFile, StorageGateway } from '@server/modules/storage'
+import { addonPage, addonRelease, anynabManifest } from '@server/test-support/anynab-addon'
 import type { IngestAttempt, IngestDestinationSummary, ReleaseFull, ShareReleaseFull } from '@shared/types/acquisition'
 import type { TitleAvailability } from '@shared/types/views'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -39,37 +40,17 @@ async function signIn(name: string, role: 'user' | 'admin'): Promise<Session> {
   return { userId, cookie: await sessionCookie(token) }
 }
 
-function caps() {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<caps>
-  <server title="AirIndex" />
-  <routing version="1" kinds="movie,tv" protocols="torrent,cloudshare" />
-  <searching>
-    <search available="yes" supportedParams="q" />
-    <movie-search available="yes" supportedParams="q" />
-  </searching>
-</caps>`
-}
-
-function share(guid: string, title: string, passcode = true): string {
-  return `    <item>
-      <torznab:attr name="protocol" value="cloudshare" />
-      <torznab:attr name="provider" value="uc" />
-${passcode ? `      <torznab:attr name="passcode" value="pin-${guid}" />\n` : ''}      <torznab:attr name="tmdbid" value="9003" />
-      <torznab:attr name="size" value="4000000000" />
-      <title>${title}</title>
-      <guid>${guid}</guid>
-      <link>https://drive.uc.cn/s/${guid}</link>
-    </item>`
-}
-
-function feed(items: string[]): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed">
-  <channel>
-${items.join('\n')}
-  </channel>
-</rss>`
+function share(guid: string, title: string, passcode = true) {
+  return addonRelease(
+    {
+      protocol: 'cloudshare',
+      provider: 'uc',
+      tmdbid: '9003',
+      size: '4000000000',
+      ...(passcode ? { passcode: `pin-${guid}` } : {}),
+    },
+    { id: guid, title, link: `https://drive.uc.cn/s/${guid}` },
+  )
 }
 
 const SHARES = [
@@ -138,14 +119,13 @@ function useGateways(transfers: string[]): void {
   })
 }
 
-function upstream(searches: string[], providers: Array<string | null> = []) {
+function upstream(searches: string[]) {
   return async (input: RequestInfo | URL) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
-    if (url.origin === INDEX && url.pathname === '/api') {
-      if (url.searchParams.get('t') === 'caps') return new Response(caps())
-      searches.push(url.searchParams.get('protocol') ?? 'torrent')
-      if (url.searchParams.get('protocol') === 'cloudshare') providers.push(url.searchParams.get('provider'))
-      return new Response(feed(url.searchParams.get('protocol') === 'cloudshare' ? SHARES : []))
+    if (url.href === `${INDEX}/anynab/manifest`) return Response.json(anynabManifest({ kinds: ['movie', 'tv'] }))
+    if (url.href.startsWith(`${INDEX}/anynab/releases`)) {
+      searches.push(url.searchParams.get('protocol') ?? '')
+      return new Response(addonPage(url.searchParams.get('protocol') === 'cloudshare' ? SHARES : []))
     }
     if (url.origin === 'https://api.themoviedb.org' && /^\/3\/movie\/\d+$/.test(url.pathname)) {
       return Response.json({
@@ -212,8 +192,8 @@ async function installIndexer(admin: Session) {
     method: 'POST',
     body: JSON.stringify({
       description: 'AirIndex',
-      kind: 'torznab',
-      endpoint: INDEX,
+      kind: 'anynab',
+      endpoint: `${INDEX}/anynab`,
       enabled: true,
       credentials: { apiKey: 'manual-key' },
       options: {},
@@ -253,13 +233,11 @@ describe('a release picked by hand is brought in only the way chosen', () => {
   let member: Session
   let transfers: string[]
   let searches: string[]
-  let providers: Array<string | null>
 
   beforeEach(async () => {
     transfers = []
     searches = []
-    providers = []
-    vi.stubGlobal('fetch', upstream(searches, providers))
+    vi.stubGlobal('fetch', upstream(searches))
     await addTmdbSource()
     await insertStorage(UC_ID, 'UC', 'uc', true)
     await insertStorage(PAN_ID, '123 Pan', '123pan', false)
@@ -307,8 +285,6 @@ describe('a release picked by hand is brought in only the way chosen', () => {
         .status,
     ).toBe(403)
     expect(searches).toEqual(['cloudshare'])
-    // [spec: requests/share-search-scope]
-    expect(providers).toEqual(['uc'])
     expect((await api(`/api/torrents?q=Film&protocol=cloudshare`, admin)).status).toBe(422)
 
     const destinations = (await (await api('/api/ingest-destinations', admin)).json()) as {

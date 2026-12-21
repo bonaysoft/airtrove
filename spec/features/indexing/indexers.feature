@@ -47,8 +47,8 @@ Feature: Indexers
   Scenario: Jackett and Torznab indexers are searched over Torznab
     Given a Torznab indexer
     When it is searched
-    Then each result becomes a release with its seeders, size and magnet link, and the indexer's key is never in a link
-    And a result the indexer marks as an HTTP download becomes a file release with its download link
+    Then each result becomes a torrent release with its seeders, size and magnet link, and the indexer's key is never in a link
+    And a result the indexer marks as another protocol, such as a file or a cloud share, is left out, since Airtrove takes those only over Anynab
     And a result's reported file name is kept beside its title, so its quality is read from either
 
   @indexing/indexers/newznab @api
@@ -100,17 +100,17 @@ Feature: Indexers
     And no storage is offered to take the Usenet release in
 
   @indexing/indexers/file-index-serves-songs @api
-  Scenario: An index added as a Torznab indexer serves songs as file downloads
-    Given an index of songs, added on Indexers as a Torznab indexer, that lists each song once per format as a file to download
+  Scenario: An index added as an Anynab indexer serves songs as file downloads
+    Given an index of songs, added on Indexers as an Anynab addon, that lists each song once per format as a file to download
     When a member's song request is fulfilled
     Then the indexer is searched for the song, the best format the rules want is picked without seeders
     And a download node is given the file's link to download, with no magnet
 
   @indexing/indexers/capabilities-every-indexer @unit
   Scenario: Every indexer reports the kinds it serves
-    Given a Torznab indexer with the routing extension, a Torznab indexer with only standard capabilities, a Prowlarr indexer and a built-in public indexer
+    Given an Anynab addon, a Torznab indexer, a Prowlarr indexer and a built-in public indexer
     When their capabilities are read
-    Then each reports the kinds it serves, from its routing extension, its standard capabilities, its configured sites or its known catalogue
+    Then each reports the kinds it serves, from its manifest, its standard Torznab capabilities, its configured sites or its known catalogue
     And automatic and manual searches go only to indexers that serve the wanted kind
 
   @indexing/indexers/capabilities-shown @web

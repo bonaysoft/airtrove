@@ -35,7 +35,8 @@ function taggedSong(): Buffer {
 
 function airindexAndStorage(rig: Rig, outside: HeldPort, song: Buffer) {
   const origin = `http://outside.localtest.me:${outside.port}`
-  const state = { origin, searched: [] as URLSearchParams[], fetched: 0, objects: new Map<string, Buffer>() }
+  const addon = `http://localhost:${outside.port}/anynab`
+  const state = { origin, addon, searched: [] as URLSearchParams[], fetched: 0, objects: new Map<string, Buffer>() }
   const parts = new Map<number, Buffer>()
   rig.defer(outside.lend((req, res) => void handle(req, res).catch(() => res.destroy())))
   return state
@@ -48,13 +49,10 @@ function airindexAndStorage(rig: Rig, outside: HeldPort, song: Buffer) {
     const body = Buffer.concat(chunks)
     const json = (payload: unknown) =>
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(payload))
-    if (path === '/airindex/api') {
-      if (url.searchParams.get('t') === 'caps')
-        return res
-          .writeHead(200)
-          .end('<caps><searching><music-search available="yes" supportedParams="q,artist,track" /></searching></caps>')
+    if (path === '/anynab/manifest') return json(MANIFEST)
+    if (path === '/anynab/releases') {
       state.searched.push(url.searchParams)
-      return res.writeHead(200, { 'Content-Type': 'application/rss+xml' }).end(feed(origin))
+      return json({ items: releases(origin) })
     }
     if (path === '/dl/flac-token') {
       state.fetched += 1
@@ -94,20 +92,26 @@ function airindexAndStorage(rig: Rig, outside: HeldPort, song: Buffer) {
   }
 }
 
-function feed(origin: string) {
-  const item = (format: string, token: string, type: string) => `
-    <item>
-      <title>Radiohead - Paranoid Android [${format}]</title>
-      <guid>airindex-${token}</guid>
-      <enclosure url="${origin}/dl/${token}" length="1000000" type="${type}" />
-      <torznab:attr name="protocol" value="http" />
-      <torznab:attr name="category" value="3000" />
-      <torznab:attr name="artist" value="Radiohead" />
-      <torznab:attr name="album" value="OK Computer" />
-    </item>`
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>${item('MP3 320', 'mp3-token', 'audio/mpeg')}${item('FLAC', 'flac-token', 'audio/flac')}
-</channel></rss>`
+const MANIFEST = {
+  id: 'com.example.airindex',
+  name: 'AirIndex',
+  apiVersions: ['2026-12-20'],
+  auth: 'none',
+  protocols: ['http'],
+  searches: { album: ['q', 'artist', 'album'], song: ['q', 'artist', 'track'] },
+}
+
+function releases(origin: string) {
+  const release = (format: string, token: string) => ({
+    id: `airindex-${token}`,
+    protocol: 'http',
+    kind: 'song',
+    title: `Radiohead - Paranoid Android [${format}]`,
+    size: 1000000,
+    source: { name: 'AirIndex' },
+    file: { url: `${origin}/dl/${token}` },
+  })
+  return [release('MP3 320', 'mp3-token'), release('FLAC', 'flac-token')]
 }
 
 function album() {
@@ -178,11 +182,11 @@ test('a member gets one song, the node downloads the file a music indexer serves
   const indexer = await api.post('/api/indexers', {
     data: {
       description: 'AirIndex',
-      kind: 'torznab',
-      endpoint: `${outside.origin}/airindex`,
+      kind: 'anynab',
+      endpoint: outside.addon,
       enabled: true,
-      credentials: { apiKey: 'index-key' },
-      options: {},
+      credentials: {},
+      options: { trusted: 'true' },
     },
   })
   expect(indexer.status(), await indexer.text()).toBe(201)

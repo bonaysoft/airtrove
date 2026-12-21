@@ -4,6 +4,7 @@ import { createDeps } from '@server/composition'
 import { encryptConnectorPayload } from '@server/modules/platform'
 import { fulfilDueRequests, requestedItem } from '@server/modules/requests'
 import type { ShareFile, StorageGateway } from '@server/modules/storage'
+import { addonPage, addonRelease, anynabManifest } from '@server/test-support/anynab-addon'
 import { testMediaKinds } from '@server/test-support/media-kinds'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { connectNode } from './node-session'
@@ -41,36 +42,8 @@ async function signIn(name: string, role: 'user' | 'admin'): Promise<Session> {
   return { userId, cookie: await sessionCookie(token) }
 }
 
-function caps() {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<caps>
-  <server title="AirIndex" />
-  <routing version="1" kinds="movie,tv" protocols="torrent,cloudshare" />
-  <searching>
-    <search available="yes" supportedParams="q" />
-    <tv-search available="yes" supportedParams="q,season,ep" />
-  </searching>
-</caps>`
-}
-
-function item(attrs: Record<string, string>, title: string, guid: string, link?: string): string {
-  const lines = Object.entries(attrs)
-    .map(([name, value]) => `      <torznab:attr name="${name}" value="${value}" />`)
-    .join('\n')
-  return `    <item>
-${lines}
-      <title>${title}</title>
-      <guid>${guid}</guid>${link ? `\n      <link>${link}</link>` : ''}
-    </item>`
-}
-
-function feed(items: string[]): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed">
-  <channel>
-${items.join('\n')}
-  </channel>
-</rss>`
+function item(fields: Record<string, string>, title: string, id: string, link?: string) {
+  return addonRelease(fields, { id, title, ...(link ? { link } : {}) })
 }
 
 const episodeName = (episode: number, season = 1) =>
@@ -263,8 +236,8 @@ async function installIndexer(admin: Session) {
     method: 'POST',
     body: JSON.stringify({
       description: 'AirIndex',
-      kind: 'torznab',
-      endpoint: INDEX,
+      kind: 'anynab',
+      endpoint: `${INDEX}/anynab`,
       enabled: true,
       credentials: { apiKey: 'season-key' },
       options: {},
@@ -354,15 +327,15 @@ describe('a season gathered from shares and a download [spec: requests/season-mi
       const url = new URL(input instanceof Request ? input.url : String(input))
       const answer = tmdb(url)
       if (answer) return answer
-      if (url.origin === INDEX && url.pathname === '/api') {
-        if (url.searchParams.get('t') === 'caps') return new Response(caps())
-        url.searchParams.delete('apikey')
+      if (url.href === `${INDEX}/anynab/manifest`) return Response.json(anynabManifest({ kinds: ['movie', 'tv'] }))
+      if (url.href.startsWith(`${INDEX}/anynab/releases`)) {
         asked.push(url.search)
         if (url.searchParams.get('protocol') === 'cloudshare') {
-          return new Response(feed(url.searchParams.get('batch') === '0' ? [SAME_DISK_SHARE, OTHER_DISK_SHARE] : []))
+          return new Response(addonPage([SAME_DISK_SHARE, OTHER_DISK_SHARE]))
         }
-        if (url.searchParams.get('batch') !== '0') return new Response(feed([]))
-        return new Response(feed(url.searchParams.get('ep') === '10' ? [E10_TORRENT, PACK_TORRENT] : [PACK_TORRENT]))
+        return new Response(
+          addonPage(url.searchParams.get('episode') === '10' ? [E10_TORRENT, PACK_TORRENT] : [PACK_TORRENT]),
+        )
       }
       return new Response(null, { status: 404 })
     })

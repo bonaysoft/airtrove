@@ -2,6 +2,7 @@ import { env } from 'cloudflare:test'
 import { app } from '@server/app'
 import { createDeps } from '@server/composition'
 import { fulfilDueRequests } from '@server/modules/requests'
+import { answerAnynab, fileRelease } from '@server/test-support/anynab-addon'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { songAnswer } from './airmeta-answers'
 import { connectNode } from './node-session'
@@ -39,29 +40,11 @@ async function signIn(name: string, role: 'user' | 'admin'): Promise<Session> {
   return { userId, cookie: await sessionCookie(token) }
 }
 
-const feed = `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed">
-  <channel>
-    <item>
-      <title>Radiohead - Paranoid Android [MP3 320]</title>
-      <guid>airindex-song-1-mp3</guid>
-      <enclosure url="${INDEX}/dl/mp3-token" length="15000000" type="audio/mpeg" />
-      <torznab:attr name="protocol" value="http" />
-      <torznab:attr name="category" value="3000" />
-      <torznab:attr name="artist" value="Radiohead" />
-      <torznab:attr name="album" value="OK Computer" />
-    </item>
-    <item>
-      <title>Radiohead - Paranoid Android [FLAC]</title>
-      <guid>airindex-song-1-flac</guid>
-      <enclosure url="${INDEX}/dl/flac-token" length="45000000" type="audio/flac" />
-      <torznab:attr name="protocol" value="http" />
-      <torznab:attr name="category" value="3000" />
-      <torznab:attr name="artist" value="Radiohead" />
-      <torznab:attr name="album" value="OK Computer" />
-    </item>
-  </channel>
-</rss>`
+const FILES = 'https://files.songs.test'
+const releases = [
+  fileRelease('airindex-song-1-mp3', 'Radiohead - Paranoid Android [MP3 320]', `${FILES}/mp3-token`, { kind: 'song' }),
+  fileRelease('airindex-song-1-flac', 'Radiohead - Paranoid Android [FLAC]', `${FILES}/flac-token`, { kind: 'song' }),
+]
 
 function upstream(searches: URL[]) {
   return async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -79,13 +62,11 @@ function upstream(searches: URL[]) {
         }),
       )
     }
-    if (url.origin === INDEX && url.pathname === '/api') {
-      if (url.searchParams.get('t') === 'caps')
-        return new Response(
-          '<caps><searching><music-search available="yes" supportedParams="q,artist,track" /></searching></caps>',
-        )
-      searches.push(url)
-      return new Response(feed, { headers: { 'content-type': 'application/rss+xml' } })
+    if (url.origin === INDEX) {
+      if (url.pathname === '/anynab/releases') searches.push(url)
+      return (
+        answerAnynab(url, { kinds: ['album', 'song'], releases: () => releases }) ?? new Response(null, { status: 404 })
+      )
     }
     return new Response(null, { status: 404 })
   }
@@ -110,11 +91,11 @@ describe('songs from an index of file downloads [spec: indexing/indexers/file-in
       method: 'POST',
       body: JSON.stringify({
         description: 'AirIndex',
-        kind: 'torznab',
-        endpoint: INDEX,
+        kind: 'anynab',
+        endpoint: `${INDEX}/anynab`,
         enabled: true,
         credentials: { apiKey: 'index-key' },
-        options: {},
+        options: { trusted: 'true' },
       }),
     })
     expect(indexer.status).toBe(201)
@@ -177,10 +158,14 @@ describe('songs from an index of file downloads [spec: indexing/indexers/file-in
 
     expect(JSON.parse(await assigned)).toMatchObject({
       type: 'task.assign',
-      resource: { sourceType: 'http', uri: `${INDEX}/dl/flac-token`, title: 'Radiohead - Paranoid Android [FLAC]' },
+      resource: { sourceType: 'http', uri: `${FILES}/flac-token`, title: 'Radiohead - Paranoid Android [FLAC]' },
     })
-    expect(searches[0]?.searchParams.get('t')).toBe('music')
-    expect(searches[0]?.searchParams.get('q')).toBe('Radiohead Paranoid Android')
+    expect(Object.fromEntries(searches[0]!.searchParams)).toMatchObject({
+      kind: 'song',
+      q: 'Radiohead Paranoid Android',
+      artist: 'Radiohead',
+      track: 'Paranoid Android',
+    })
     const asked = (await (await api(`/api/requests/${requestId}?include=download`, member)).json()) as {
       download: { id: string; status: string }
     }

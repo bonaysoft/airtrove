@@ -278,6 +278,7 @@ const HISTORY_MS = 24 * 3_600_000
 const WEEK_MS = 7 * 24 * 3_600_000
 
 export async function probeEnabledIndexers(deps: Deps, now = Date.now()): Promise<void> {
+  await moveNabMuxIndexers(deps)
   const rows = await deps.indexersRepo.listEnabled()
   await Promise.all(
     rows.map(async (indexer) => {
@@ -433,4 +434,33 @@ async function probeIndexer(
       message: error instanceof Error ? error.message : 'Connection check failed.',
     }
   }
+}
+
+// [spec: indexing/anynab/nabmux-moved]
+export async function moveNabMuxIndexers(deps: Deps): Promise<void> {
+  const rows = (await deps.indexersRepo.list()).filter((row) => row.kind === 'torznab')
+  if (!rows.length) return
+  const describe = deps.indexerGateways.anynab.describe
+  if (!describe) throw new TypeError('Anynab indexers describe their addon.')
+  await Promise.all(
+    rows.map(async (row) => {
+      if (!URL.canParse(row.config.endpoint)) return
+      const endpoint = `${new URL(row.config.endpoint).origin}/anynab`
+      if (!(await describe({ ...row.config, endpoint }, false).catch(() => null))) return
+      const moved = await deps.indexersRepo.update(
+        row.id,
+        {
+          description: row.description ?? undefined,
+          kind: 'anynab',
+          endpoint,
+          credentials: row.config.credentials,
+          options: row.config.options,
+          enabled: row.enabled,
+          priority: row.priority,
+        },
+        row.updatedAt,
+      )
+      if (moved) console.info(JSON.stringify({ event: 'indexer.moved-to-anynab', indexerId: row.id }))
+    }),
+  )
 }

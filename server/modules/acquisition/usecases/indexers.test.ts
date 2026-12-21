@@ -1,8 +1,8 @@
 import { indexerGateways } from '@server/modules/acquisition/gateways/indexers'
 import { prowlarrIndexerGateway } from '@server/modules/acquisition/gateways/prowlarr'
-import { DEFAULT_KNABEN_ENDPOINT } from '@shared/types/acquisition'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { torznabIndexerGateway } from '../gateways/znab'
+import { answerAnynab, fileRelease, shareRelease, torrentRelease } from '@server/test-support/anynab-addon'
+import { DEFAULT_KNABEN_ENDPOINT, type IndexerInput } from '@shared/types/acquisition'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IndexerCapabilities, IndexerRecord, IndexerSearchInput } from '../ports'
 import type { Deps } from './deps'
 import {
@@ -11,6 +11,7 @@ import {
   getIndexer,
   getIndexerHealth,
   listIndexers,
+  moveNabMuxIndexers,
   probeEnabledIndexers,
   searchIndexers,
   searchIndexersInPriority,
@@ -59,25 +60,25 @@ describe('searchIndexers', () => {
     const deps = createDepsWithIndexers([
       {
         ...indexer,
-        kind: 'torznab',
+        kind: 'anynab',
         description: 'Files',
-        config: { ...indexer.config, endpoint: 'https://groups.test/api' },
+        config: { ...indexer.config, endpoint: 'https://groups.test/anynab' },
       },
     ])
     const batches: string[] = []
-    vi.stubGlobal('fetch', async (url: URL) => {
-      if (url.searchParams.get('t') === 'caps') return new Response('<caps><routing version="1" kinds="song"/></caps>')
-      const batch = url.searchParams.get('batch')!
-      batches.push(batch)
-      return new Response(
-        '<rss><item><title>Release ' +
-          batch +
-          '</title><guid>r' +
-          batch +
-          '</guid><link>https://groups.test/file</link></item></rss>',
-        { headers: { 'X-Next-Batch': String(Number(batch) + 1) } },
-      )
-    })
+    vi.stubGlobal('fetch', async (request: URL | string) =>
+      answerAnynab(new URL(request), {
+        kinds: ['song'],
+        releases: () => {
+          const batch = new URL(request).searchParams.get('cursor') ?? '0'
+          batches.push(batch)
+          return {
+            items: [fileRelease(`r${batch}`, `Release ${batch}`, 'https://groups.test/file')],
+            nextCursor: String(Number(batch) + 1),
+          }
+        },
+      }),
+    )
     const inputs = [
       { query: 'Release', intent: { kind: 'song' as const, title: 'Release' } },
       { query: 'Release', broadFallback: true },
@@ -90,7 +91,9 @@ describe('searchIndexers', () => {
     expect(result.choice?.title).toBe('Release 1')
     expect(batches).toEqual(['0', '1'])
     vi.stubGlobal('fetch', async () => new Response('', { status: 502 }))
-    await expect(searchIndexersInPriority(deps, inputs, () => null)).rejects.toThrow('Torznab search failed')
+    await expect(searchIndexersInPriority(deps, inputs, () => null)).rejects.toThrow(
+      'The addon failed with status 502.',
+    )
   })
 
   it('runs one atomic search against enabled indexers', async () => {
@@ -353,16 +356,24 @@ describe('automatic source selection', () => {
     vi.unstubAllGlobals()
     vi.useRealTimers()
   })
-  const row = (id: string, kind: IndexerRecord['kind'] = 'torznab'): IndexerRecord => ({
+  let suite = 0
+  beforeEach(() => {
+    suite++
+  })
+  const row = (id: string, kind: IndexerRecord['kind'] = 'anynab'): IndexerRecord => ({
     ...indexer,
     id,
     kind,
     priority: 99,
-    config: { endpoint: `https://${id}.test`, options: {}, credentials: {} },
+    config: {
+      endpoint: kind === 'anynab' ? `https://${id}.s${suite}.test/anynab` : `https://${id}.test`,
+      options: {},
+      credentials: {},
+    },
   })
+  const hostOf = (url: URL) => url.hostname.split('.')[0]!
   const input = { query: 'Airbag', intent: { kind: 'song' as const, title: 'Airbag' } }
-  const feed = (title: string) =>
-    `<rss><item><title>${title}</title><guid>${title}</guid><link>https://files.test/song</link></item></rss>`
+  const songs = (title: string) => [fileRelease(title, title, 'https://files.test/song')]
   it('waits for peers and selects across a batch before contacting other groups [spec: indexing/search/automatic-order]', async () => {
     const deps = createDepsWithIndexers([
       { ...row('general', 'knaben'), priority: 1 },
@@ -376,46 +387,45 @@ describe('automatic source selection', () => {
     const started = new Promise<void>((resolve) => {
       release = resolve
     })
-    vi.stubGlobal('fetch', async (url: URL) => {
-      if (url.searchParams.get('t') === 'caps')
-        return new Response('<caps><routing version="1" kinds="song" direct="yes"/></caps>')
+    vi.stubGlobal('fetch', async (request: URL | string) => {
+      const url = new URL(request)
       const listed = prowlarrIndexers(url)
       if (listed) return listed
-      seen.push(url.hostname)
-      if (url.hostname === 'one.test') await started
-      if (url.hostname === 'two.test') release()
-      if (url.hostname === 'bad.test') return new Response('', { status: 503 })
-      return new Response(feed(`Airbag ${url.hostname}`), { headers: { 'X-Next-Batch': '1' } })
+      if (url.pathname === '/anynab/manifest') return answerAnynab(url, { kinds: ['song'] })!
+      const host = hostOf(url)
+      seen.push(host)
+      if (host === 'one') await started
+      if (host === 'two') release()
+      if (host === 'bad') return new Response('', { status: 503 })
+      return answerAnynab(url, { releases: () => ({ items: songs(`Airbag ${host}`), nextCursor: '1' }) })!
     })
     const result = await searchIndexersInPriority(
       deps,
       [input],
-      (items) => items.find((i) => i.title === 'Airbag two.test') ?? null,
+      (items) => items.find((i) => i.title === 'Airbag two') ?? null,
       (item) => item,
     )
     expect(result.indexerId).toBe('two')
-    expect(seen.sort()).toEqual(['bad.test', 'one.test', 'two.test'])
-    expect(result.releases.map((i) => i.title)).toEqual(['Airbag one.test', 'Airbag two.test'])
+    expect(seen.sort()).toEqual(['bad', 'one', 'two'])
+    expect(result.releases.map((i) => i.title)).toEqual(['Airbag one', 'Airbag two'])
   })
   it('returns an unused recovery lease when the direct catalogue satisfies a song', async () => {
     const expired = Date.now() - 1
-    const tracker = { ...row('waiting'), recovery: { failures: 2, retryAt: expired } }
+    const tracker = { ...row('waiting', 'torznab'), recovery: { failures: 2, retryAt: expired } }
     const deps = createDepsWithIndexers([tracker, row('catalogue')])
     deps.indexersRepo.claimRetry = vi.fn().mockResolvedValue(true)
     deps.indexersRepo.recordResult = vi.fn()
     const seen: string[] = []
-    vi.stubGlobal('fetch', async (url: URL) => {
+    vi.stubGlobal('fetch', async (request: URL | string) => {
+      const url = new URL(request)
       if (url.searchParams.get('t') === 'caps')
-        return new Response(
-          url.hostname === 'waiting.test'
-            ? '<caps><searching><music-search available="yes"/></searching></caps>'
-            : '<caps><routing version="1" kinds="song" direct="yes"/></caps>',
-        )
-      seen.push(url.hostname)
-      return new Response(feed('Airbag'))
+        return new Response('<caps><searching><music-search available="yes"/></searching></caps>')
+      if (url.pathname === '/anynab/manifest') return answerAnynab(url, { kinds: ['song'] })!
+      seen.push(hostOf(url))
+      return answerAnynab(url, { releases: () => songs('Airbag') }) ?? new Response('<rss/>')
     })
     await searchIndexersInPriority(deps, [input], (items) => items[0])
-    expect(seen).toEqual(['catalogue.test'])
+    expect(seen).toEqual(['catalogue'])
     expect(deps.indexersRepo.recordResult).not.toHaveBeenCalled()
     expect(deps.indexersRepo.claimRetry).toHaveBeenLastCalledWith(tracker, expired)
   })
@@ -430,17 +440,16 @@ describe('automatic source selection', () => {
     const seen: string[] = []
     vi.stubGlobal('fetch', async (request: URL | string) => {
       const url = new URL(request)
-      if (url.searchParams.get('t') === 'caps')
-        return new Response(
-          `<caps><routing version="1" kinds="${url.hostname === 'files.test' ? 'song' : 'movie,tv'}" direct="yes"/></caps>`,
-        )
-      seen.push(url.hostname)
-      if (url.hostname === 'legacy.test') return Response.json({ hits: [] })
-      return new Response(feed('Airbag'))
+      const host = hostOf(url)
+      if (url.pathname === '/anynab/manifest')
+        return answerAnynab(url, { kinds: host === 'files' ? ['song'] : ['movie', 'tv'] })!
+      seen.push(host)
+      if (host === 'legacy') return Response.json({ hits: [] })
+      return answerAnynab(url, { releases: () => songs('Airbag') })!
     })
     const manual = await searchIndexers(deps, input)
     expect(manual.map((i) => i.title)).toEqual(['Airbag'])
-    expect(seen.sort()).toEqual(['files.test', 'legacy.test'])
+    expect(seen.sort()).toEqual(['files', 'legacy'])
     const files = createDepsWithIndexers([row('files')])
     const album = await searchIndexersInPriority(
       files,
@@ -483,7 +492,7 @@ describe('routing by capabilities alone [spec: indexing/indexers/capabilities-ev
 
   it('sends automatic and manual searches only to the indexers that serve the wanted kind', async () => {
     const deps = createDepsWithIndexers([
-      at('routed', 'torznab', 'https://routed.serve.test/api'),
+      at('routed', 'anynab', 'https://routed.serve.test/anynab'),
       at('standard', 'torznab', 'https://standard.serve.test/api'),
       at('prowlarr', 'prowlarr', 'https://prowlarr.serve.test'),
       at('yts', 'yts', 'https://yts.serve.test'),
@@ -493,14 +502,12 @@ describe('routing by capabilities alone [spec: indexing/indexers/capabilities-ev
       const url = new URL(request)
       const host = url.hostname.split('.')[0]!
       if (url.searchParams.get('t') === 'caps')
-        return new Response(
-          host === 'routed'
-            ? '<caps><routing version="1" kinds="song"/></caps>'
-            : '<caps><categories><category id="7000"/></categories></caps>',
-        )
+        return new Response('<caps><categories><category id="7000"/></categories></caps>')
+      if (url.pathname === '/anynab/manifest') return answerAnynab(url, { kinds: ['song'] })!
       const listed = prowlarrIndexers(url, [5000])
       if (listed) return listed
       searched.push(host)
+      if (host === 'routed') return answerAnynab(url)!
       return host === 'yts' ? Response.json({ status: 'ok', data: { movies: [] } }) : Response.json([])
     })
     const search = async (intent: NonNullable<IndexerSearchInput['intent']>) => {
@@ -584,43 +591,42 @@ describe('indexer recovery [spec: indexing/indexers/recovery]', () => {
   it('requires a real recovery probe for a cached routing service and skips a lost lease', async () => {
     const row = {
       ...indexer,
-      kind: 'torznab' as const,
-      config: { ...indexer.config, endpoint: 'https://recovery.test' },
+      kind: 'anynab' as const,
+      config: { ...indexer.config, endpoint: 'https://recovery.test/anynab' },
       recovery: { failures: 2, retryAt: Date.now() - 1 },
     }
     const deps = createDepsWithIndexers([row])
     deps.indexersRepo.claimRetry = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true)
     deps.indexersRepo.recordResult = vi.fn(async () => ({ failures: 0, retryAt: 0 }))
-    const fetch = vi.fn(
-      async (url: URL) =>
-        new Response(
-          url.searchParams.get('t') === 'caps' ? '<caps><routing version="1" kinds="movie"/></caps>' : '<rss/>',
-        ),
-    )
+    const fetch = vi.fn(async (request: URL | string) => answerAnynab(new URL(request), { kinds: ['movie'] })!)
     vi.stubGlobal('fetch', fetch)
-    await torznabIndexerGateway.probe(row.config)
+    await deps.indexerGateways.anynab.probe(row.config)
     const run = () => searchIndexers(deps, { query: 'Film', intent: { kind: 'movie', title: 'Film' } })
     await expect(run()).rejects.toThrow('cooling down')
     expect(fetch).toHaveBeenCalledTimes(1)
     await expect(run()).resolves.toEqual([])
-    expect(fetch.mock.calls.map(([url]) => url.searchParams.get('t'))).toEqual(['caps', 'caps', 'movie'])
+    expect(fetch.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+      '/anynab/manifest',
+      '/anynab/manifest',
+      '/anynab/releases',
+    ])
     expect(row.recovery).toEqual({ failures: 0, retryAt: 0 })
   })
   it('keeps the recovery lease through a failed search and releases unused probes', async () => {
     const expired = Date.now() - 1
     const recovering = {
       ...indexer,
-      kind: 'torznab' as const,
-      config: { ...indexer.config, endpoint: 'https://lease.test' },
+      kind: 'anynab' as const,
+      config: { ...indexer.config, endpoint: 'https://lease.test/anynab' },
       recovery: { failures: 2, retryAt: expired },
     }
     const deps = createDepsWithIndexers([recovering])
     const claim = vi.fn().mockResolvedValue(true)
     deps.indexersRepo.claimRetry = claim
     deps.indexersRepo.recordResult = vi.fn(async () => ({ failures: 3, retryAt: Date.now() + 60000 }))
-    vi.stubGlobal('fetch', async (url: URL) =>
-      url.searchParams.get('t') === 'caps'
-        ? new Response('<caps><routing version="1" kinds="movie"/></caps>')
+    vi.stubGlobal('fetch', async (request: URL | string) =>
+      new URL(request).pathname === '/anynab/manifest'
+        ? answerAnynab(new URL(request), { kinds: ['movie'] })!
         : new Response('', { status: 503 }),
     )
     await expect(searchIndexers(deps, { query: 'TV', intent: { kind: 'tv', title: 'TV' } })).rejects.toThrow()
@@ -645,5 +651,130 @@ describe('indexer recovery [spec: indexing/indexers/recovery]', () => {
     vi.stubGlobal('fetch', fetch)
     const results = await searchIndexers(deps, { query: 'Film', intent: { kind: 'movie', title: 'Film' } })
     expect(results.map((item) => item.id)).toEqual(['healthy'])
+  })
+})
+
+describe('NabMux added as Torznab [spec: indexing/anynab/nabmux-moved]', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  function repoOf(rows: IndexerRecord[]) {
+    return {
+      list: async () => rows,
+      listEnabled: async () => rows.filter((row) => row.enabled),
+      update: vi.fn(async (id: string, input: IndexerInput, expectedUpdatedAt: string) => {
+        const index = rows.findIndex((row) => row.id === id && row.updatedAt === expectedUpdatedAt)
+        if (index < 0) return null
+        const current = rows[index]!
+        rows[index] = {
+          ...current,
+          kind: input.kind,
+          description: input.description ?? null,
+          config: { endpoint: input.endpoint, credentials: input.credentials, options: input.options },
+          enabled: input.enabled,
+          priority: input.priority ?? current.priority,
+          updatedAt: new Date(Date.parse(current.updatedAt) + 1).toISOString(),
+        }
+        return rows[index]
+      }),
+      setHealth: async () => null,
+    }
+  }
+
+  it('moves to Anynab with its key, order and switch, once, and its shares and files reach a search', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const nabmux: IndexerRecord = {
+      ...indexer,
+      id: 'nabmux',
+      kind: 'torznab',
+      description: 'NabMux',
+      config: { endpoint: 'https://nabmux.move.test/api', credentials: { apiKey: 'nab-key' }, options: {} },
+      enabled: false,
+      priority: 3,
+    }
+    const jackett: IndexerRecord = {
+      ...indexer,
+      id: 'jackett',
+      kind: 'torznab',
+      config: {
+        endpoint: 'https://jackett.move.test/api/v2.0/indexers/all/results/torznab',
+        credentials: {},
+        options: {},
+      },
+    }
+    const rows = [nabmux, jackett]
+    const deps = { ...createDepsWithIndexers(rows), indexersRepo: repoOf(rows) } as unknown as Deps
+    const asked: { url: URL; key: string | null }[] = []
+    vi.stubGlobal('fetch', async (request: URL | string, init?: RequestInit) => {
+      const url = new URL(request)
+      if (url.hostname !== 'nabmux.move.test') return new Response('not found', { status: 404 })
+      asked.push({ url, key: new Headers(init?.headers).get('Authorization') })
+      return answerAnynab(url, {
+        releases: () => [
+          torrentRelease('t1', 'Dune 2021 1080p'),
+          fileRelease('f1', 'Dune 2021 1080p WEB-DL.mkv', 'https://cdn.test/dune.mkv'),
+          shareRelease('s1', 'Dune 2021 1080p', { provider: 'quark', url: 'https://pan.quark.cn/s/1' }),
+          shareRelease('s2', 'Dune 2021 2160p', { provider: 'baidu', url: 'https://pan.baidu.com/s/2' }),
+        ],
+      })
+    })
+
+    await moveNabMuxIndexers(deps)
+    await moveNabMuxIndexers(deps)
+
+    expect(deps.indexersRepo.update).toHaveBeenCalledTimes(1)
+    expect(rows[0]).toMatchObject({
+      id: 'nabmux',
+      kind: 'anynab',
+      description: 'NabMux',
+      config: { endpoint: 'https://nabmux.move.test/anynab', credentials: { apiKey: 'nab-key' } },
+      enabled: false,
+      priority: 3,
+    })
+    expect(rows[1]).toBe(jackett)
+
+    rows[0] = { ...rows[0]!, enabled: true }
+    const search = (input: Partial<IndexerSearchInput>) =>
+      searchIndexersInPriority(
+        deps,
+        [{ query: 'Dune 2021', title: 'Dune', year: '2021', intent: { kind: 'movie', title: 'Dune' }, ...input }],
+        () => null,
+      )
+    const found = await search({})
+    expect(found.releases.map((item) => [item.id, item.protocol])).toEqual([
+      ['t1', 'torrent'],
+      ['f1', 'http'],
+    ])
+    const shares = await search({ protocol: 'cloudshare' })
+    expect(shares.releases.map((item) => [item.id, item.provider])).toEqual([
+      ['s1', 'quark'],
+      ['s2', 'baidu'],
+    ])
+    const searches = asked.filter(({ url }) => url.pathname === '/anynab/releases')
+    expect(Object.fromEntries(searches[0]!.url.searchParams)).toEqual({
+      protocol: 'torrent,http',
+      kind: 'movie',
+      q: 'Dune 2021',
+      title: 'Dune',
+      year: '2021',
+    })
+    expect(searches.every(({ key }) => key === 'Bearer nab-key')).toBe(true)
+  })
+
+  it('leaves a Torznab indexer alone when its address serves no Anynab addon', async () => {
+    const other: IndexerRecord = {
+      ...indexer,
+      id: 'other',
+      kind: 'torznab',
+      config: { endpoint: 'https://other.move.test/api', credentials: {}, options: {} },
+    }
+    const broken: IndexerRecord = { ...other, id: 'broken', config: { ...other.config, endpoint: 'not a url' } }
+    const rows = [other, broken]
+    const deps = { ...createDepsWithIndexers(rows), indexersRepo: repoOf(rows) } as unknown as Deps
+    vi.stubGlobal('fetch', async () => new Response('not found', { status: 404 }))
+    await moveNabMuxIndexers(deps)
+    expect(deps.indexersRepo.update).not.toHaveBeenCalled()
   })
 })
