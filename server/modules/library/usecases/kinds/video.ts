@@ -298,7 +298,14 @@ async function absoluteEpisodePlacement(
   const absolute = readAbsoluteEpisode(fileName)
   if (absolute === null) return null
   const baseUrl = (await addonSources(deps, 'anizip'))?.anizip
-  const airing = baseUrl ? await deps.animeEpisodes.airing(baseUrl, placement.tmdbId, absolute) : null
+  if (!baseUrl) return null
+  let airing: { date: string; sameDayBefore: number } | null
+  try {
+    airing = await deps.animeEpisodes.airing(baseUrl, placement.tmdbId, absolute)
+  } catch (error) {
+    if (await noteMetadataBusy(deps, error, Date.now())) return null
+    throw error
+  }
   if (!airing) return null
   const day = { from: airing.date, to: airing.date }
   const schedule = await deps.mediaProvider.schedule(source, 'tv', placement.tmdbId, day)

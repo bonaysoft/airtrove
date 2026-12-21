@@ -1,4 +1,5 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
+import { MetadataBusyError } from '@server/kernel/errors'
 import { videoSearchPlan } from '@server/modules/acquisition/usecases/video-release-search'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { type CatalogKey, episodeKey, movieKey, PROVIDERS, seriesKey } from '@server/modules/library'
@@ -46,8 +47,9 @@ function fakeDeps(listed: string[] = ['tmdb']) {
   const airing = vi.fn(async (_baseUrl: string, _tmdbId: number, absolute: number) =>
     absolute === 1100 ? { date: '2024-04-07', sameDayBefore: 1 } : null,
   )
+  const siteSettings = createMemorySiteSettings()
   const deps = {
-    siteSettings: createMemorySiteSettings(),
+    siteSettings,
     userSettings: createMemoryUserSettings(),
     mediaSourcesRepo: { findEnabled: async () => null },
     metadataCloud: {
@@ -58,7 +60,7 @@ function fakeDeps(listed: string[] = ['tmdb']) {
     mediaProvider: { schedule },
     animeEpisodes: { airing },
   } as unknown as Deps
-  return { deps, schedule, airing }
+  return { deps, schedule, airing, siteSettings }
 }
 
 const season = (tmdbId: number, seasonNumber: number): CatalogKey => ({
@@ -117,6 +119,32 @@ describe('video kind', () => {
     })
     expect(placed?.items.map((item) => item.key)).toEqual([seriesKey(37854)])
     expect(unlisted.airing).not.toHaveBeenCalled()
+  })
+
+  it('notes the AirMeta cooldown when ani.zip is busy, still files the series, and notes nothing on a miss [spec: metadata/busy-pauses-background-work]', async () => {
+    const { deps, schedule, airing, siteSettings } = fakeDeps(['tmdb', 'anizip'])
+    const locate = (fileName: string) =>
+      video.library.locate(deps, {
+        from: 'download',
+        file: archived({ mediaKey: 'tmdb:tv:37854', releaseTitle: null, fileName, objectKey: `k/${fileName}` }),
+      })
+
+    airing.mockRejectedValueOnce(new MetadataBusyError(60))
+    const busy = await locate('[SubsPlease] One Piece - 1100 (1080p).mkv')
+    expect(busy?.items.map((item) => item.key)).toEqual([seriesKey(37854)])
+    expect(await siteSettings.get('metadata_busy_until')).toBeTruthy()
+    expect(schedule).not.toHaveBeenCalled()
+
+    await siteSettings.delete(['metadata_busy_until'], Date.now())
+    airing.mockResolvedValueOnce(null)
+    const miss = await locate('[SubsPlease] One Piece - 1101 (1080p).mkv')
+    expect(miss?.items.map((item) => item.key)).toEqual([seriesKey(37854)])
+    expect(await siteSettings.get('metadata_busy_until')).toBeNull()
+    expect(schedule).not.toHaveBeenCalled()
+
+    airing.mockRejectedValueOnce(new Error('down'))
+    await expect(locate('[SubsPlease] One Piece - 1102 (1080p).mkv')).rejects.toThrow('down')
+    expect(await siteSettings.get('metadata_busy_until')).toBeNull()
   })
 
   it('files a scanned file as the title its path names, with the codecs the scan read', async () => {
