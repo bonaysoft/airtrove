@@ -269,6 +269,128 @@ describe('scan candidate prefetch [spec: library/scan-music-and-books]', () => {
   })
 })
 
+describe('album search answered degraded [spec: library/scan-degraded-album-search]', () => {
+  const albumRow = {
+    releaseGroup: 'b1392450-e666-3926-a536-22c65f834433',
+    airmetaId: 'mb-b1392450-e666-3926-a536-22c65f834433',
+    title: 'OK Computer',
+    names: [{ value: 'OK Computer', primary: true }],
+    aliases: [],
+    disambiguation: null,
+    artist: 'Radiohead',
+    artists: [{ mbid: 'artist', airmetaId: 'mb-artist', name: 'Radiohead' }],
+    releaseStatuses: ['Official'],
+    primaryType: 'album',
+    secondaryTypes: [],
+    firstReleaseDate: '1997-05-21',
+    imageUrl: null,
+    thumbnailUrl: null,
+    fallbackImageUrl: null,
+  }
+  const pagination = (total: number) => ({ page: 1, pageSize: 10, total, totalPages: total ? 1 : 0 })
+
+  function search(fetch: typeof globalThis.fetch) {
+    return {
+      composedMusicSearch: createAirMetaMusicSearch('https://airmeta.test', fetch),
+    } as unknown as LibraryKindDeps
+  }
+
+  it('files a track when the search page is degraded but lists the album', async () => {
+    const fetch = vi.fn(async (input: string | URL | Request) =>
+      new URL(String(input)).pathname === '/api/music/albums'
+        ? Response.json({
+            items: [albumRow],
+            external: [{ source: 'netease', id: '1', title: 'Another', artist: 'Somebody' }],
+            pagination: pagination(1),
+            degraded: true,
+          })
+        : Response.json({ items: [], pagination: pagination(0), degraded: false }),
+    )
+
+    expect(await scanCandidates(search(fetch), musicFile('OK Computer/01 Airbag.flac'))).toMatchObject([
+      { best: true, album: { albumId: albumRow.airmetaId } },
+    ])
+  })
+
+  it('prefetches a degraded batch answer that lists the album without asking again', async () => {
+    const degraded = { ...page([okComputer]), degraded: true }
+    const deps = depsWith({
+      batched: async (inputs) => inputs.map(() => degraded),
+      albums: async () => page([okComputer]),
+    })
+    const memo: ScanMemo = new Map()
+
+    await prefetchCandidates(libraryDeps(deps), [files[0]!], memo)
+
+    expect(deps.composedMusicSearch.albums).not.toHaveBeenCalled()
+    expect(await memo.get(keyOf(files[0]!))).toMatchObject([{ best: true }])
+  })
+
+  it('keeps a degraded answer that names no album incomplete', async () => {
+    const fetch = vi.fn(async (input: string | URL | Request) =>
+      new URL(String(input)).pathname === '/api/music/albums'
+        ? Response.json({
+            items: [],
+            external: [{ source: 'netease', id: '1', title: 'OK Computer', artist: 'Radiohead' }],
+            pagination: pagination(0),
+            degraded: true,
+          })
+        : Response.json({ items: [], pagination: pagination(0), degraded: false }),
+    )
+
+    await expect(scanCandidates(search(fetch), musicFile('OK Computer/01 Airbag.flac'))).rejects.toThrow(
+      'Incomplete album search.',
+    )
+  })
+
+  it('keeps a degraded artist answer that lists no artist incomplete', async () => {
+    const fetch = vi.fn(async (input: string | URL | Request) =>
+      new URL(String(input)).pathname === '/api/music/artists'
+        ? Response.json({ items: [], pagination: pagination(0), degraded: true })
+        : Response.json({ items: [], external: [], pagination: pagination(0), degraded: false }),
+    )
+
+    await expect(scanCandidates(search(fetch), musicFile('Radiohead/OK Computer/01 Airbag.flac'))).rejects.toThrow(
+      'Incomplete artist search.',
+    )
+  })
+
+  it('finds the artist when the degraded artist page still lists them', async () => {
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/api/music/artists')
+        return Response.json({
+          items: [{ mbid: 'artist', airmetaId: 'mb-artist', name: 'Radiohead', names: [] }],
+          pagination: pagination(1),
+          degraded: true,
+        })
+      if (url.searchParams.get('artistMbid'))
+        return Response.json({ items: [albumRow], external: [], pagination: pagination(1), degraded: false })
+      return Response.json({ items: [], external: [], pagination: pagination(0), degraded: false })
+    })
+    const deps = search(fetch)
+
+    expect(await scanCandidates(deps, musicFile('Radiohead/OK Computer/01 Airbag.flac'))).toMatchObject([
+      { best: true, album: { albumId: albumRow.airmetaId } },
+    ])
+
+    const composed = deps.composedMusicSearch as ComposedMusicSearch
+    const batch = {
+      albums: async (inputs: readonly MusicSearchInput[]) => Promise.all(inputs.map((input) => composed.albums(input))),
+      artists: async (names: readonly string[]) => Promise.all(names.map((name) => composed.artists(name))),
+    }
+    const memo: ScanMemo = new Map()
+    await prefetchCandidates(
+      { ...deps, musicSearchBatch: batch } as LibraryKindDeps,
+      [musicFile('Radiohead/OK Computer/01 Airbag.flac')],
+      memo,
+    )
+    expect(await memo.get(keyOf(musicFile('Radiohead/OK Computer/01 Airbag.flac')))).toMatchObject([
+      { best: true, album: { albumId: albumRow.airmetaId } },
+    ])
+  })
+})
+
 describe('album folders named by another name of the artist or album [spec: library/scan-album-by-catalog-names]', () => {
   const jayChou = 'a223958d-5c56-4b2c-a30a-87e357bc121b'
   const beatles = 'b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d'

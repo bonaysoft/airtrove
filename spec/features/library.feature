@@ -105,6 +105,13 @@ Feature: Library
     And the scan lists the file among those it could not identify, for an administrator to review
     And only a file the storage no longer returns leaves the library
 
+  @library/scan-degraded-album-search @unit
+  Scenario: A full scan refreshes a held track from an album search answered degraded while it lists the album
+    Given a track the library holds, which the storage still returns
+    When a full scan searches its album and the catalog answers degraded, listing the album
+    Then the track is filed again and counted as updated
+    And an album search answered degraded that lists no album leaves the track as it was and counts the file as failed
+
   @library/scan-duplicate-paths @api
   Scenario: A repeated file path does not prevent the scan from reconciling the library
     Given a storage listing with different remote files at the same path

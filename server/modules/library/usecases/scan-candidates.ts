@@ -136,7 +136,7 @@ async function albumCandidates(deps: LibraryKindDeps, guess: StorageScanFileGues
       Promise.all(
         inputs.map(async (input) => {
           const page = await search.albums(input)
-          if (page.degraded) throw new Error('Incomplete album search.')
+          if (!answered(page)) throw new Error('Incomplete album search.')
           return page
         }),
       ),
@@ -144,7 +144,7 @@ async function albumCandidates(deps: LibraryKindDeps, guess: StorageScanFileGues
       Promise.all(
         names.map(async (name) => {
           const found = await search.artists(name)
-          if (found.degraded) throw new Error('Incomplete artist search.')
+          if (!artistsAnswered(found)) throw new Error('Incomplete artist search.')
           return found
         }),
       ),
@@ -154,7 +154,11 @@ async function albumCandidates(deps: LibraryKindDeps, guess: StorageScanFileGues
 }
 
 type Page = Awaited<ReturnType<MusicSearchBatch['albums']>>[number]
-const answered = (page: Page | undefined): page is NonNullable<Page> => Boolean(page && !page.degraded)
+type Artists = Awaited<ReturnType<MusicSearchBatch['artists']>>[number]
+const answered = (page: Page | undefined): page is NonNullable<Page> =>
+  Boolean(page && (!page.degraded || page.results.length > 0))
+const artistsAnswered = (found: Artists | undefined): found is NonNullable<Artists> =>
+  Boolean(found && (!found.degraded || found.items.length > 0))
 
 async function albumMatches(
   reads: MusicSearchBatch,
@@ -218,7 +222,7 @@ async function artistIds(
     const pages = await reads.artists(unknown)
     unknown.forEach((name, index) => {
       const page = pages[index]
-      if (page && !page.degraded) known.set(name, artistNamed(name, page.items))
+      if (artistsAnswered(page)) known.set(name, artistNamed(name, page.items))
     })
   }
   return new Map(names.map((name) => [name, known.get(name)]))
