@@ -1,6 +1,6 @@
 import { isFileRelease, isShareRelease, isTorrentRelease } from '@shared/fulfilment-rules'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { IndexerRecord, IndexerSearchInput } from '../ports'
+import { type IndexerRecord, IndexerRefusedError, IndexerSearchError, type IndexerSearchInput } from '../ports'
 import type { Deps } from '../usecases/deps'
 import { resolveDownloadSource } from '../usecases/downloaders'
 import { readIndexerAddon, searchIndexers, searchIndexersInPriority } from '../usecases/indexers'
@@ -47,6 +47,8 @@ function fakeAddon(
     lookup?: (id: string) => unknown
     addresses?: Record<string, string[]>
     status?: number
+    retryAfter?: string
+    manifestResponse?: () => Response
   } = {},
 ) {
   const host = `addon-${++hosts}.example`
@@ -65,9 +67,14 @@ function fakeAddon(
       return Response.json({ Status: 0, Answer: found.map((data) => ({ type, data })) })
     }
     requests.push({ url, headers: new Headers(init?.headers) })
-    if (url.href === `${base}/manifest`) return Response.json(options.manifest ?? manifestOf())
+    if (url.href === `${base}/manifest`)
+      return options.manifestResponse?.() ?? Response.json(options.manifest ?? manifestOf())
     if (url.pathname === '/anynab/releases') {
-      if (options.status) return new Response('{}', { status: options.status })
+      if (options.status)
+        return new Response('{}', {
+          status: options.status,
+          ...(options.retryAfter === undefined ? {} : { headers: { 'Retry-After': options.retryAfter } }),
+        })
       const cursor = url.searchParams.get('cursor')
       return Response.json(options.pages?.[cursor ? Number(cursor) : 0] ?? { items: [] })
     }
@@ -766,5 +773,53 @@ describe('untrusted addons [spec: indexing/anynab/private-address-refused]', () 
     expect(text).not.toContain('x7k2')
     expect(text).not.toContain('c00kie-secret')
     expect(text).not.toContain('key-1')
+  })
+})
+
+describe('rate-limited addons', () => {
+  const search = (base: string) =>
+    anynabIndexerGateway.search(addonRow(base).config, { query: 'Dune', intent: { kind: 'movie', title: 'Dune' } })
+
+  it('keeps Retry-After seconds on a busy answer', async () => {
+    const { base } = fakeAddon({ status: 429, retryAfter: '45' })
+    const error = await search(base).catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(IndexerSearchError)
+    expect((error as IndexerSearchError).retryAfterMs).toBe(45_000)
+  })
+
+  it('keeps an HTTP-date Retry-After on a busy answer', async () => {
+    const at = Math.floor((Date.now() + 120_000) / 1000) * 1000
+    const { base } = fakeAddon({ status: 429, retryAfter: new Date(at).toUTCString() })
+    const error = await search(base).catch((reason: unknown) => reason)
+    expect((error as IndexerSearchError).retryAfterMs).toBeGreaterThanOrEqual(119_000)
+    expect((error as IndexerSearchError).retryAfterMs).toBeLessThanOrEqual(121_000)
+  })
+
+  it('leaves the wait unset when a busy answer has no usable Retry-After', async () => {
+    for (const retryAfter of [undefined, 'later', '-5', 'Sun, 99 Nov 1994 08:49:37 GMT']) {
+      const { base } = fakeAddon({ status: 429, ...(retryAfter === undefined ? {} : { retryAfter }) })
+      const error = await search(base).catch((reason: unknown) => reason)
+      expect((error as IndexerSearchError).retryAfterMs).toBeUndefined()
+    }
+  })
+
+  it('keeps a busy manifest wait on the refusal', async () => {
+    const { base } = fakeAddon({
+      manifestResponse: () => new Response('{}', { status: 429, headers: { 'Retry-After': '90' } }),
+    })
+    const error = await anynabIndexerGateway.describe!({ endpoint: base, credentials: {}, options: {} }, true).catch(
+      (reason: unknown) => reason,
+    )
+    expect(error).toBeInstanceOf(IndexerRefusedError)
+    expect((error as IndexerRefusedError).retryAfterMs).toBe(90_000)
+  })
+
+  it('refuses a manifest that could not be reached', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new Error('down')
+    })
+    await expect(
+      anynabIndexerGateway.describe!({ endpoint: 'https://down.test/anynab', credentials: {}, options: {} }, true),
+    ).rejects.toThrow('The addon URL did not answer with an Anynab manifest.')
   })
 })
