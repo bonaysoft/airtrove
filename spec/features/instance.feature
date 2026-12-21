@@ -108,6 +108,19 @@ Feature: Instance
     Then the indexer step is open and the steps after it cannot be opened
     And a step opens only once every step before it is done, so onboarding only moves forwards or back
 
+  @instance/onboarding-adds-anynab @web
+  Scenario: Onboarding adds an Anynab addon by its URL
+    Given an administrator on the onboarding page with no indexer configured
+    When they choose Anynab and give the addon's URL
+    Then the form asks for exactly the settings the addon declares
+    And adding it creates the same Anynab indexer Admin › Indexers would create
+
+  @instance/onboarding-adds-newznab @web
+  Scenario: Onboarding adds a Newznab indexer by its address and API key
+    Given an administrator on the onboarding page with no indexer configured
+    When they choose Newznab and give its address and API key
+    Then adding it creates the same Newznab indexer Admin › Indexers would create
+
   @instance/onboarding-shows-what-is-configured @web
   Scenario: The onboarding page lists the indexers and storages the administrator has already added
     Given an administrator who has finished the indexer and storage steps

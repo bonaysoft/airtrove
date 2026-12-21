@@ -1,4 +1,4 @@
-import { DEFAULT_KNABEN_ENDPOINT, type IndexerKind, type IndexerSummary } from '@shared/types/acquisition'
+import type { IndexerSummary } from '@shared/types/acquisition'
 import { isSessionDrive, type StorageKind, type StorageSummary } from '@shared/types/storage'
 import type { OnboardingStatus } from '@shared/types/views'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -9,9 +9,16 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { AddStorageWizard } from '@/components/admin/add-storage-wizard'
 import { JoinPanel } from '@/components/admin/download-nodes'
+import {
+  emptyIndexerForm,
+  formatIndexerKind,
+  IndexerForm,
+  type IndexerFormState,
+  indexerNeedsApiKey,
+  toIndexerInput,
+} from '@/components/admin/indexer-form'
 import { BrandMark } from '@/components/app-shell/app-sidebar'
 import { FullPageLoading } from '@/components/app-shell/full-page-loading'
-import { Input } from '@/components/ui/input'
 import { PendingClaim, useCloudClaim } from '@/features/license/cloud-account'
 import { useEdition, useProGate } from '@/features/license/pro-gate'
 import { useIndexers } from '@/hooks/use-admin-queries'
@@ -28,32 +35,18 @@ import { cn } from '@/lib/utils'
 const STEP_ORDER = ['indexer', 'storage', 'downloader'] as const
 type StepId = (typeof STEP_ORDER)[number]
 type DownloaderMode = 'hosted' | 'self-hosted'
-type IndexerFormKind = Exclude<IndexerKind, 'jackett' | 'anynab' | 'newznab'>
 
-const DEFAULT_ENDPOINTS: Record<IndexerFormKind, string> = {
-  knaben: DEFAULT_KNABEN_ENDPOINT,
-  yts: 'https://movies-api.accel.li',
-  torrentscsv: 'https://torrents-csv.com',
-  subsplease: 'https://subsplease.org',
-  prowlarr: 'http://127.0.0.1:9696',
-  torznab: 'http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/',
-}
-
-const INDEXER_KINDS: readonly IndexerFormKind[] = ['knaben', 'yts', 'torrentscsv', 'subsplease', 'prowlarr', 'torznab']
 const STEP_LABEL: Record<StepId, string> = {
   downloader: 'onboardingStepDownloader',
   indexer: 'onboardingStepIndexer',
   storage: 'onboardingStepStorage',
 }
 
-const API_KEY_KINDS: readonly IndexerFormKind[] = ['prowlarr', 'torznab']
-
 const primaryClass =
   'inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-brand px-4 font-semibold text-[13.5px] text-brand-ink transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4'
 const quietClass =
   'inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-glass px-4 font-semibold text-[13.5px] text-ink transition-colors hover:bg-glass-hover disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4'
 const panelClass = 'rounded-[18px] border border-line bg-glass/40'
-const labelClass = 'font-semibold text-[12.5px] text-ink-2'
 
 function isStep(value: string | null): value is StepId {
   return value !== null && (STEP_ORDER as readonly string[]).includes(value)
@@ -576,28 +569,18 @@ function IndexerStep({ status }: { status: OnboardingStatus }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const gate = useProGate()
-  const [kind, setKind] = useState<IndexerFormKind>('knaben')
-  const [endpoint, setEndpoint] = useState(DEFAULT_ENDPOINTS.knaben)
-  const [apiKey, setApiKey] = useState('')
+  const [form, setForm] = useState<IndexerFormState>(emptyIndexerForm)
   const [error, setError] = useState<string | null>(null)
 
   const indexers = useIndexers()
   const configured = (indexers.data ?? []).filter((indexer) => indexer.enabled)
-  const needsKey = API_KEY_KINDS.includes(kind)
   const done = status.steps.indexer.done
 
   const add = useMutation({
-    mutationFn: () =>
-      createIndexer({
-        kind,
-        endpoint: endpoint.trim(),
-        credentials: needsKey ? { apiKey: apiKey.trim() } : {},
-        options: {},
-        enabled: true,
-      }),
+    mutationFn: () => createIndexer(toIndexerInput(form)),
     onSuccess: async () => {
       setError(null)
-      setApiKey('')
+      setForm(emptyIndexerForm)
       toast.success(t('onboardingIndexerAdded'))
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.indexers }),
@@ -611,22 +594,17 @@ function IndexerStep({ status }: { status: OnboardingStatus }) {
     },
   })
 
-  function handleKindChange(next: IndexerFormKind) {
-    setKind(next)
-    setEndpoint(DEFAULT_ENDPOINTS[next])
-    setError(null)
-  }
-
-  function handleSubmit(event: FormEvent) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!endpoint.trim()) {
+    if (!form.endpoint.trim()) {
       setError(t('onboardingIndexerEndpointRequired'))
       return
     }
-    if (needsKey && !apiKey.trim()) {
+    if (indexerNeedsApiKey(form) && !form.apiKey.trim()) {
       setError(t('onboardingIndexerApiKeyRequired'))
       return
     }
+    setError(null)
     add.mutate()
   }
 
@@ -645,7 +623,7 @@ function IndexerStep({ status }: { status: OnboardingStatus }) {
                 <ConfiguredRow
                   key={indexer.id}
                   icon={Search}
-                  title={t(`onboardingIndexerProvider_${indexer.kind}`, { defaultValue: indexer.kind })}
+                  title={formatIndexerKind(indexer.kind)}
                   detail={indexer.endpoint}
                   tone={healthTone(indexer.healthStatus)}
                   status={healthLabel(indexer.healthStatus, t)}
@@ -661,75 +639,20 @@ function IndexerStep({ status }: { status: OnboardingStatus }) {
       ) : null}
 
       {done ? null : (
-        <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
-          <div>
-            <span className={cn(labelClass, 'mb-2 block')}>{t('onboardingIndexerProvider')}</span>
-            <div className="flex flex-wrap gap-1.5">
-              {INDEXER_KINDS.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  aria-pressed={kind === item}
-                  onClick={() => handleKindChange(item)}
-                  className={cn(
-                    'cursor-pointer rounded-[9px] border px-3 py-1.5 font-semibold text-[12.5px] transition-colors',
-                    kind === item
-                      ? 'border-ink/35 bg-glass-hover text-ink'
-                      : 'border-line text-ink-2 hover:bg-glass/60 hover:text-ink',
-                  )}
-                >
-                  {t(`onboardingIndexerProvider_${item}`)}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className={cn('grid gap-4', needsKey && 'sm:grid-cols-2')}>
-            <div className="space-y-1.5">
-              <label htmlFor="onboarding-indexer-endpoint" className={cn(labelClass, 'block')}>
-                {t('onboardingIndexerEndpoint')}
-              </label>
-              <Input
-                id="onboarding-indexer-endpoint"
-                type="url"
-                value={endpoint}
-                onChange={(event) => setEndpoint(event.target.value)}
-                className="font-mono text-base mouse:text-[13px]"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </div>
-
-            {needsKey ? (
-              <div className="space-y-1.5">
-                <label htmlFor="onboarding-indexer-apikey" className={cn(labelClass, 'block')}>
-                  {t('onboardingIndexerApiKey')}
-                </label>
-                <Input
-                  id="onboarding-indexer-apikey"
-                  type="password"
-                  value={apiKey}
-                  onChange={(event) => setApiKey(event.target.value)}
-                  className="font-mono text-base mouse:text-[13px]"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </div>
-            ) : null}
-          </div>
-
-          {error ? (
-            <p role="alert" className="text-[13px] text-danger">
-              {error}
-            </p>
-          ) : null}
-
-          <div>
-            <button type="submit" className={primaryClass} disabled={add.isPending}>
-              {t('onboardingAddIndexer')}
-            </button>
-          </div>
-        </form>
+        <IndexerForm
+          form={form}
+          onChange={(next) => {
+            setForm(next)
+            setError(null)
+          }}
+          onSubmit={handleSubmit}
+          saving={add.isPending}
+          allowKindChange
+          submitLabel={t('onboardingAddIndexer')}
+          className="mt-6 p-0"
+          noValidate
+          error={error}
+        />
       )}
       {gate.dialog}
     </>

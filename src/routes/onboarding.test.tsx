@@ -1,6 +1,6 @@
 import { DEFAULT_KNABEN_ENDPOINT } from '@shared/types/acquisition'
 import type { OnboardingStatus } from '@shared/types/views'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { server } from '@/test/msw'
@@ -16,6 +16,13 @@ function onboardingStatus(overrides: Partial<OnboardingStatus> = {}): Onboarding
     },
     ...overrides,
   }
+}
+
+async function chooseOption(combobox: HTMLElement, name: string) {
+  fireEvent.click(combobox)
+  const option = await screen.findByRole('option', { name })
+  fireEvent.pointerDown(option, { pointerType: 'mouse', button: 0 })
+  fireEvent.click(option, { detail: 1 })
 }
 
 function steps(done: { indexer?: boolean; storage?: boolean; downloader?: boolean }) {
@@ -270,6 +277,97 @@ describe('OnboardingPage', () => {
       options: {},
       enabled: true,
     })
+  })
+
+  it('adds an Anynab addon with the settings it declares [spec: instance/onboarding-adds-anynab]', async () => {
+    const url = 'https://addon.example/anynab'
+    let submitted: unknown
+    server.use(
+      http.get('/api/onboarding', () => HttpResponse.json(onboardingStatus({ steps: steps({}) }))),
+      http.get('/api/edition', editionResponse),
+      http.get('/api/indexers', () => HttpResponse.json({ items: [] })),
+      http.get('/api/indexers/addon-manifest', () =>
+        HttpResponse.json({
+          id: 'com.example.region',
+          name: 'Region Addon',
+          version: '1.0.0',
+          description: null,
+          homepage: null,
+          auth: 'none',
+          config: [
+            {
+              key: 'region',
+              label: 'Region',
+              type: 'select',
+              required: false,
+              secret: false,
+              options: [
+                { value: 'eu', label: 'Europe' },
+                { value: 'us', label: 'United States' },
+              ],
+            },
+          ],
+          serves: ['movie'],
+          protocols: ['torrent'],
+          duplicateOf: null,
+        }),
+      ),
+      http.post('/api/indexers', async ({ request }) => {
+        submitted = await request.json()
+        return HttpResponse.json({ ...INDEXER, kind: 'anynab', endpoint: url }, { status: 201 })
+      }),
+      http.get('/api/downloaders', () => HttpResponse.json({ items: [] })),
+    )
+    renderApp('/onboarding?step=indexer', { role: 'admin' })
+
+    await chooseOption(await screen.findByRole('combobox'), 'Anynab')
+    fireEvent.change(screen.getByLabelText('Addon URL'), { target: { value: url } })
+    expect(await screen.findByRole('region', { name: 'Addon' })).toHaveTextContent('Region Addon')
+    await chooseOption(screen.getByRole('combobox', { name: 'Region' }), 'Europe')
+    fireEvent.click(screen.getByRole('button', { name: 'Add indexer' }))
+
+    await waitFor(() =>
+      expect(submitted).toEqual({
+        description: 'Region Addon',
+        kind: 'anynab',
+        endpoint: url,
+        enabled: true,
+        credentials: {},
+        options: { trusted: 'false', 'config.region': 'eu' },
+      }),
+    )
+  })
+
+  it('adds a Newznab indexer by its address and API key [spec: instance/onboarding-adds-newznab]', async () => {
+    let submitted: unknown
+    server.use(
+      http.get('/api/onboarding', () => HttpResponse.json(onboardingStatus({ steps: steps({}) }))),
+      http.get('/api/edition', editionResponse),
+      http.get('/api/indexers', () => HttpResponse.json({ items: [] })),
+      http.post('/api/indexers', async ({ request }) => {
+        submitted = await request.json()
+        return HttpResponse.json({ ...INDEXER, kind: 'newznab', endpoint: 'https://nzb.example.com' }, { status: 201 })
+      }),
+      http.get('/api/downloaders', () => HttpResponse.json({ items: [] })),
+    )
+    renderApp('/onboarding?step=indexer', { role: 'admin' })
+
+    await chooseOption(await screen.findByRole('combobox'), 'Newznab')
+    const endpoint = screen.getByLabelText('Endpoint')
+    await waitFor(() => expect(endpoint).toHaveValue(''))
+    fireEvent.change(endpoint, { target: { value: 'https://nzb.example.com' } })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'nzb-key' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add indexer' }))
+
+    await waitFor(() =>
+      expect(submitted).toEqual({
+        kind: 'newznab',
+        endpoint: 'https://nzb.example.com',
+        enabled: true,
+        credentials: { apiKey: 'nzb-key' },
+        options: {},
+      }),
+    )
   })
 
   it('explains a Pro limit instead of printing the refusal [spec: instance/onboarding-steps-in-order]', async () => {
