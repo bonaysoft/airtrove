@@ -1422,7 +1422,7 @@ function ReleaseRow({
               {item.sourceType === 'share'
                 ? // [spec: indexing/anynab/share-drives-named]
                   t('shareOnDrive', {
-                    drive: item.providerName || t(`storageDrive_${item.provider}`, { defaultValue: item.provider }),
+                    drive: t(`storageDrive_${item.provider}`, { defaultValue: item.providerName || item.provider }),
                   })
                 : item.sourceType === 'usenet'
                   ? t('usenetRelease')

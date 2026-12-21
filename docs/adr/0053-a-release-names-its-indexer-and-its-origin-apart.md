@@ -17,7 +17,7 @@ A release names two things, kept apart:
 
 Wherever one label is needed, such as the fulfilment summary and the check that an indexer answered the query, it is `releaseSourceLabel`, the indexer then the origin. The check that a source ignored the query counts by that label, so one channel of an addon is still passed over on its own.
 
-A share's drive is the addon's identifier, `provider`, which Airtrove matches against its own storage kinds to decide whether it can bring the share in, and its name is the one the addon declares in its manifest's `shares.providers`. Airtrove keeps no list of the drives an addon may serve: an identifier it does not know is shown by the addon's name with its link only.
+A share's drive is the addon's identifier, `provider`, which Airtrove matches against its own storage kinds to decide whether it can bring the share in, and a drive Airtrove knows is named in the member's language. Airtrove keeps no list of the drives an addon may serve: an identifier it does not know is shown by the name the addon declares in its manifest's `shares.providers`, with its link only. The addon's name is not preferred for a known drive because Airtrove reads the manifest once for every member, in no one language.
 
 The alternative was to keep one field and have every gateway compose a label. It lost because the label then means something different per protocol, and the indexer an administrator configured, the thing they can switch, reorder and filter by, disappears from the result.
 

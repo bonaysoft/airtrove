@@ -60,7 +60,7 @@ Feature: Anynab addons
   Scenario: A share names its drive the way its addon does
     Given an addon that declares the drives its shares can be on, each by its own identifier and name
     When a manual search lists one of its shares
-    Then the share names its drive by the addon's name for it
+    Then a share on a drive Airtrove knows is named in the member's language, and one on a drive Airtrove does not know by the addon's name for it
     And a share on a drive Airtrove does not know is listed with its link
 
   @indexing/anynab/releases-reach-downloads @unit

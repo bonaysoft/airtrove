@@ -113,7 +113,7 @@ describe('a search by hand from a title page', () => {
 })
 
 describe('a share found by a search by hand', () => {
-  it("names each share's drive the way its addon does [spec: indexing/anynab/share-drives-named]", async () => {
+  it("names a known drive in the member's language and an unknown one the way its addon does [spec: indexing/anynab/share-drives-named]", async () => {
     server.use(
       http.get('/api/torrents', ({ request }) => {
         const items =
@@ -121,7 +121,7 @@ describe('a share found by a search by hand', () => {
             ? [
                 {
                   ...share('share-quark', 'Dune.2021.1080p.WEB-DL.H.264', 'quark', `tmdb:movie:${FILM_ID}`),
-                  providerName: '夸克网盘',
+                  providerName: 'Quark',
                 },
                 {
                   ...share('share-lanzou', 'Dune.2021.720p.WEB-DL.H.264', 'lanzou', `tmdb:movie:${FILM_ID}`),
@@ -136,7 +136,7 @@ describe('a share found by a search by hand', () => {
     renderRunDialog(filmContext())
 
     const dialog = await screen.findByRole('dialog')
-    expect(card(await within(dialog).findByText('Dune.2021.1080p.WEB-DL.H.264'))).toHaveTextContent('夸克网盘 share')
+    expect(card(await within(dialog).findByText('Dune.2021.1080p.WEB-DL.H.264'))).toHaveTextContent('Quark Drive share')
     const unknown = card(await within(dialog).findByText('Dune.2021.720p.WEB-DL.H.264'))
     expect(unknown).toHaveTextContent('蓝奏云 share')
     expect(within(unknown).getByRole('link', { name: 'Open share' })).toHaveAttribute(
