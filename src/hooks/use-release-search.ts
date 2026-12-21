@@ -51,9 +51,10 @@ export function useReleaseSearch(context: ReleaseSearchContext | null): ReleaseS
     controller.current?.abort()
     const own = new AbortController()
     controller.current = own
-    setState((previous) => ({ ...previous, loading: true, error: null, progress: null }))
-    const onProgress: ReleaseSearchProgressHandler = (progress, items) => {
-      if (!own.signal.aborted) setState((previous) => ({ ...previous, progress, items }))
+    setState((previous) => ({ ...previous, loading: true, error: null, progress: null, failedSources: [] }))
+    // [spec: indexing/search/manual-streamed]
+    const onProgress: ReleaseSearchProgressHandler = (progress, items, failedSources) => {
+      if (!own.signal.aborted) setState((previous) => ({ ...previous, progress, items, failedSources }))
     }
     searchReleases(current.search, onProgress, { shares: current.shares, signal: own.signal }).then(
       (outcome) => {

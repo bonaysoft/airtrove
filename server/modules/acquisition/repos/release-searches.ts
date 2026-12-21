@@ -13,15 +13,24 @@ export function createReleaseSearchesRepo(db: Db): ReleaseSearchesRepo {
   return {
     async save(record) {
       const createdAt = Date.parse(record.createdAt)
-      await db.insert(releaseSearches).values({
-        id: record.id,
-        userId: record.userId,
-        querySignature: record.querySignature,
-        itemsJson: JSON.stringify(record.releases),
-        expiresAt: Date.parse(record.expiresAt),
-        createdAt,
-        updatedAt: createdAt,
-      })
+      const itemsJson = JSON.stringify(record.releases)
+      // [spec: indexing/search/manual-streamed]
+      await db
+        .insert(releaseSearches)
+        .values({
+          id: record.id,
+          userId: record.userId,
+          querySignature: record.querySignature,
+          itemsJson,
+          expiresAt: Date.parse(record.expiresAt),
+          createdAt,
+          updatedAt: createdAt,
+        })
+        .onConflictDoUpdate({
+          target: releaseSearches.id,
+          set: { itemsJson, updatedAt: Date.now() },
+          setWhere: eq(releaseSearches.userId, record.userId),
+        })
     },
 
     async get(userId, id, now) {

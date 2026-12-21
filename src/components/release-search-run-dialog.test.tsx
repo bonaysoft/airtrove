@@ -49,8 +49,8 @@ describe('ReleaseSearchRunDialog', () => {
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(searchReleases).toHaveBeenCalledOnce()
-    report({ completed: 0, total: 2, active: 2 }, [])
-    expect((await screen.findAllByText('0 / 2 complete, 2 requests running')).length).toBeGreaterThan(0)
+    report({ completed: 0, total: 2, active: 2 }, [], [])
+    expect((await screen.findAllByText('0 / 2 indexers answered, 2 still searching')).length).toBeGreaterThan(0)
 
     finish([release('Dune 2021 1080p WEB-DL')])
     expect((await screen.findAllByText('Dune 2021 1080p WEB-DL')).length).toBeGreaterThan(0)

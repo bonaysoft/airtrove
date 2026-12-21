@@ -1,7 +1,7 @@
 import type { ReleaseSearchAsked } from '@shared/fulfilment-rules'
 import { uniqueById } from '@shared/indexer-search'
 import type { DownloadSearchTarget, ReleaseFull } from '@shared/types/acquisition'
-import { ApiError, searchReleasesOnce } from '@/lib/api'
+import { ApiError, streamReleaseSearch } from '@/lib/api'
 
 export interface ReleaseSearchProgress {
   completed: number
@@ -26,7 +26,12 @@ export interface ReleaseSearchOutcome {
   failedSources?: string[]
 }
 
-export type ReleaseSearchProgressHandler = (progress: ReleaseSearchProgress, results: ReleaseFull[]) => void
+/** [spec: indexing/search/manual-streamed] */
+export type ReleaseSearchProgressHandler = (
+  progress: ReleaseSearchProgress,
+  results: ReleaseFull[],
+  failedSources: string[],
+) => void
 
 export async function searchReleases(
   work: ReleaseSearchWork,
@@ -38,20 +43,30 @@ export async function searchReleases(
   const searches = options.shares ? [work, { ...work, protocol: 'cloudshare' as const }] : [work]
   const collected: ReleaseFull[] = []
   const failedSources = new Set<string>()
-  let completed = 0
-  const report = () =>
-    onProgress({ completed, total: searches.length, active: searches.length - completed }, uniqueById(collected))
+  const indexersBySearch = searches.map(() => ({ completed: 0, total: 0 }))
+  const report = () => {
+    const completed = indexersBySearch.reduce((sum, count) => sum + count.completed, 0)
+    const total = indexersBySearch.reduce((sum, count) => sum + count.total, 0)
+    onProgress({ completed, total, active: total - completed }, uniqueById(collected), [...failedSources])
+  }
   report()
   const settled = await Promise.allSettled(
-    searches.map(async (search) => {
+    searches.map(async (search, index) => {
       try {
-        const page = await searchReleasesOnce(search, options.signal)
-        collected.push(...page.items)
-        for (const source of page.failedSources ?? []) failedSources.add(source)
-        return page
-      } finally {
-        completed += 1
+        return await streamReleaseSearch(
+          search,
+          (event) => {
+            collected.push(...event.items)
+            for (const source of event.failedSources) failedSources.add(source)
+            indexersBySearch[index] = { completed: event.completed, total: event.total }
+            if (!options.signal?.aborted) report()
+          },
+          options.signal,
+        )
+      } catch (error) {
+        indexersBySearch[index] = { ...indexersBySearch[index], completed: indexersBySearch[index].total }
         if (!options.signal?.aborted) report()
+        throw error
       }
     }),
   )

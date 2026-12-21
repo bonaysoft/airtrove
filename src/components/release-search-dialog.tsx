@@ -357,8 +357,8 @@ function ReleaseSearchContent({
         <ShareSearchNotice state={shareSearch} onConfigureIndexers={onConfigureIndexers} />
       ) : null}
 
-      {/* [spec: indexing/anynab/searched-manually] */}
-      {!loading && failedSources.length ? (
+      {/* [spec: indexing/anynab/searched-manually] [spec: indexing/search/manual-streamed] */}
+      {failedSources.length ? (
         <p role="status" className="border-b px-4 py-2 text-[13px] text-ink-3 sm:px-5">
           {t('releaseSearchFailedSources', { sources: failedSources.join(', ') })}
         </p>
@@ -1081,7 +1081,7 @@ function getReleaseStatus({
   if (loading) {
     return {
       icon: <LoaderCircle className="size-3.5 animate-spin" />,
-      label: progress ? `${progress.completed}/${progress.total}` : t('searchingIndexers'),
+      label: progress?.total ? `${progress.completed}/${progress.total}` : t('searchingIndexers'),
       className: 'bg-primary/10 text-primary',
     }
   }
@@ -1237,7 +1237,7 @@ function ReleaseSearchProgressStrip({ progress }: { progress?: ReleaseSearchProg
       <div className="flex min-w-0 items-center gap-2 text-[13px]">
         <LoaderCircle className="size-3.5 shrink-0 animate-spin text-primary" />
         <span className="truncate font-medium">
-          {progress
+          {progress?.total
             ? t('releaseSearchProgress', {
                 completed: progress.completed,
                 total: progress.total,

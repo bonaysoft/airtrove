@@ -1,4 +1,4 @@
-import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
+import { DEFAULT_FULFILMENT_RULES, type ReleaseSearchEvent } from '@shared/fulfilment-rules'
 import type { IngestDestinationSummary, ShareReleaseFull, TorrentFull } from '@shared/types/acquisition'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '@/i18n'
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReleaseSearchRunDialog } from '@/components/release-search-run-dialog'
 import type { ReleaseSearchContext } from '@/lib/release-search-context'
 import { server } from '@/test/msw'
+import { streamedSearch } from '@/test/releases'
 
 const QUARK_ID = '7a000000-0000-4000-8000-0000000000a1'
 const FILM_ID = 438631
@@ -44,7 +45,7 @@ describe('a search by hand from a title page', () => {
           params.get('protocol') === 'cloudshare'
             ? [share('share-quark', 'Dune.2021.1080p.WEB-DL.H.264', 'quark', `tmdb:movie:${FILM_ID}`)]
             : [torrent('torrent-uhd', 'Dune.2021.2160p.WEB-DL.DV.HDR.H.265', FILM_ID)]
-        return HttpResponse.json({ items, pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } })
+        return streamedSearch(items)
       }),
       http.post('/api/ingest-attempts', async ({ request }) => {
         attempts.push(await request.json())
@@ -95,7 +96,7 @@ describe('a search by hand from a title page', () => {
           params.get('protocol') === 'cloudshare'
             ? [share('share-season', 'Game.of.Thrones.S01.1080p.WEB-DL', 'quark', `tmdb:tv:${SERIES_ID}`)]
             : []
-        return HttpResponse.json({ items, pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } })
+        return streamedSearch(items)
       }),
     )
 
@@ -129,7 +130,7 @@ describe('a share found by a search by hand', () => {
                   infoUrl: 'https://tracker.example/details/42',
                 },
               ]
-        return HttpResponse.json({ items, pagination: { page: 1, pageSize: 50, totalItems: 2, totalPages: 1 } })
+        return streamedSearch(items)
       }),
     )
 
@@ -181,7 +182,7 @@ describe('a search by hand whose shares could not be searched', () => {
           )
         }
         const items = [torrent('torrent-hd', 'Dune.2021.1080p.WEB-DL.H.264', FILM_ID)]
-        return HttpResponse.json({ items, pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } })
+        return streamedSearch(items)
       }),
     )
 
@@ -191,6 +192,64 @@ describe('a search by hand whose shares could not be searched', () => {
     expect(await within(dialog).findByText('Dune.2021.1080p.WEB-DL.H.264')).toBeInTheDocument()
     expect(await within(dialog).findByText('Shares were not searched')).toBeInTheDocument()
     expect(within(dialog).getByText(new RegExp(notice.replace(/[.]/g, '\\.')))).toBeInTheDocument()
+  })
+})
+
+describe('a search by hand streamed as it runs [spec: indexing/search/manual-streamed]', () => {
+  it('shows a fast indexer releases and the sources that failed while a slow one is still searching', async () => {
+    let answerSlow!: () => void
+    const slow = new Promise<void>((resolve) => {
+      answerSlow = resolve
+    })
+    const line = (event: ReleaseSearchEvent) => new TextEncoder().encode(`${JSON.stringify(event)}\n`)
+    server.use(
+      http.get('/api/torrents', ({ request }) => {
+        if (new URL(request.url).searchParams.get('protocol') === 'cloudshare') return streamedSearch([])
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            controller.enqueue(line({ type: 'progress', items: [], failedSources: [], completed: 0, total: 2 }))
+            controller.enqueue(
+              line({
+                type: 'progress',
+                items: [torrent('fast', 'Dune.2021.1080p.WEB-DL.H.264', FILM_ID)],
+                failedSources: ['Mirror'],
+                completed: 1,
+                total: 2,
+              }),
+            )
+            await slow
+            controller.enqueue(
+              line({
+                type: 'progress',
+                items: [torrent('slow', 'Dune.2021.2160p.WEB-DL.DV.HDR.H.265', FILM_ID)],
+                failedSources: [],
+                completed: 2,
+                total: 2,
+              }),
+            )
+            controller.enqueue(
+              line({ type: 'done', snapshotId: crypto.randomUUID(), expiresAt: '2026-12-31T00:00:00.000Z' }),
+            )
+            controller.close()
+          },
+        })
+        return new HttpResponse(body, { headers: { 'content-type': 'application/x-ndjson' } })
+      }),
+    )
+
+    renderRunDialog(filmContext())
+
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('Dune.2021.1080p.WEB-DL.H.264')).toBeInTheDocument()
+    expect(within(dialog).getAllByText('2 / 3 indexers answered, 1 still searching').length).toBeGreaterThan(0)
+    expect(within(dialog).getByText('These sources did not answer: Mirror')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Dune.2021.2160p.WEB-DL.DV.HDR.H.265')).not.toBeInTheDocument()
+
+    answerSlow()
+    expect(await within(dialog).findByText('Dune.2021.2160p.WEB-DL.DV.HDR.H.265')).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).queryByText(/still searching/)).not.toBeInTheDocument())
+    expect(within(dialog).getByText('Dune.2021.1080p.WEB-DL.H.264')).toBeInTheDocument()
+    expect(within(dialog).getByText('These sources did not answer: Mirror')).toBeInTheDocument()
   })
 })
 

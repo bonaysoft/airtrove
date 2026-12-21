@@ -2,11 +2,17 @@ import { zValidator } from '@hono/zod-validator'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { problem, setPageLinks } from '@server/kernel/http'
-import { isShareRelease, isUsenetRelease, releaseHttpLink } from '@shared/fulfilment-rules'
+import { isShareRelease, isUsenetRelease, type ReleaseSearchEvent, releaseHttpLink } from '@shared/fulfilment-rules'
 import { uniqueStrings } from '@shared/indexer-search'
 import { getMediaKeyLibraryKind, musicRequestTarget, parseTmdbMediaKey } from '@shared/media-key'
 import { analyzeIndexerRelease, getReleaseAvailabilityTier } from '@shared/release-analysis'
-import type { DownloadSearchTarget, IndexerSearchItem, ReleaseFull, Torrent } from '@shared/types/acquisition'
+import {
+  type DownloadSearchTarget,
+  type IndexerSearchItem,
+  RELEASE_SEARCH_STREAM_TYPE,
+  type ReleaseFull,
+  type Torrent,
+} from '@shared/types/acquisition'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import {
@@ -18,7 +24,7 @@ import {
 } from '../ports'
 import type { Deps } from '../usecases/deps'
 import { issueTorrentResourceRef, shareReleaseId } from '../usecases/download-resource-ref'
-import { searchIndexers, searchIndexersInPriority } from '../usecases/indexers'
+import { type ManualSearchPage, searchIndexers, searchIndexersAtOnce } from '../usecases/indexers'
 import { shareSearchScope } from '../usecases/ingest-capabilities'
 import { releaseSearchPlan } from '../usecases/release-search-plan'
 import type { AcquisitionEnv } from './env'
@@ -63,6 +69,14 @@ export function registerTorrentRoutes(routes: Hono<AcquisitionEnv>) {
     // [spec: requests/manual-search-shares]
     if (input.protocol && !(input.mediaKey && parseTmdbMediaKey(input.mediaKey))) {
       return problem(c, 422, 'validation-error', 'Shares are searched for a film or a series')
+    }
+    // [spec: indexing/search/manual-streamed]
+    if (input.mediaKey && !snapshotId && c.req.header('Accept')?.includes(RELEASE_SEARCH_STREAM_TYPE)) {
+      try {
+        return await streamedSearch(c, input)
+      } catch (error) {
+        return indexerSearchError(c, error)
+      }
     }
     try {
       const result = await torrents(c, input, snapshotId)
@@ -132,50 +146,19 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
         seasonNumber: input.season ?? null,
       })
     : null
-  const querySignature = JSON.stringify({
-    q: input.q,
-    mediaKey: input.mediaKey,
-    season: input.season,
-    target: input.target,
-    ...(input.protocol ? { protocol: input.protocol } : {}),
-  })
+  const querySignature = querySignatureOf(input)
   const snapshot = snapshotId ? await deps.releaseSearchesRepo.get(userId, snapshotId, now.getTime()) : null
   if (snapshotId && !snapshot) throw new ResourceNotFoundError('Torrent query snapshot not found or expired')
   if (snapshot && snapshot.querySignature !== querySignature)
     throw new ResourceConflictError('The snapshot belongs to a different query')
-  // [spec: requests/share-search-scope]
-  const providers = !snapshot && input.protocol ? await shareSearchScope(deps) : []
-  const protocol = input.protocol ? { protocol: input.protocol } : {}
-  const scope = providers.length ? { providers } : {}
   const failedSources = new Set<string>()
   const results =
     snapshot?.releases.map((release) => release.item) ??
     (plan
-      ? await searchPlanned(
-          deps,
-          plan.inputs.map((search) => ({ ...search, ...protocol, ...scope })),
-          failedSources,
-        )
+      ? await searchPlanned(deps, await plannedInputs(deps, input, plan.inputs), failedSources)
       : await searchFreeText(deps, input.q ?? '', input.target, failedSources))
-  const secret = c.env.downloadResourceRefSecret
-  const principal = c.get('principal')
   const expiresAt = snapshot?.expiresAt ?? new Date(now.getTime() + torrentSnapshotLifetimeMs).toISOString()
-  const listed = results.filter(input.protocol ? isListedShare : isListedRelease)
-  const serialized = await Promise.all(
-    listed.map((item) =>
-      serializeTorrent(secret, principal.userId, input.mediaKey ?? '', item, input.target, input.view, {
-        includeResourceRef: false,
-        expiresAt,
-        selfHref: (torrentId) => torrentHref(c, torrentId),
-      }),
-    ),
-  )
-  const seen = new Set<string>()
-  const kept = serialized.flatMap((candidate, index) => {
-    if (seen.has(candidate.id)) return []
-    seen.add(candidate.id)
-    return [{ candidate, item: listed[index] }]
-  })
+  const kept = await listedReleases(c, input, results, expiresAt, new Set())
   const candidates = kept.map(({ candidate }) => candidate)
   const id = snapshot?.id ?? generateUuidV7(now.getTime())
   if (!snapshot)
@@ -196,10 +179,167 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
   }
 }
 
+function querySignatureOf(input: z.infer<typeof torrentQuerySchema>) {
+  return JSON.stringify({
+    q: input.q,
+    mediaKey: input.mediaKey,
+    season: input.season,
+    target: input.target,
+    ...(input.protocol ? { protocol: input.protocol } : {}),
+  })
+}
+
+async function plannedInputs(
+  deps: Deps,
+  input: z.infer<typeof torrentQuerySchema>,
+  inputs: IndexerSearchInput[],
+): Promise<IndexerSearchInput[]> {
+  // [spec: requests/share-search-scope]
+  const providers = input.protocol ? await shareSearchScope(deps) : []
+  const protocol = input.protocol ? { protocol: input.protocol } : {}
+  const scope = providers.length ? { providers } : {}
+  return inputs.map((search) => ({ ...search, ...protocol, ...scope }))
+}
+
+async function listedReleases(
+  c: Context<AcquisitionEnv>,
+  input: z.infer<typeof torrentQuerySchema>,
+  results: IndexerSearchItem[],
+  expiresAt: string,
+  seen: Set<string>,
+) {
+  const listed = results.filter(input.protocol ? isListedShare : isListedRelease)
+  const serialized = await Promise.all(
+    listed.map((item) =>
+      serializeTorrent(
+        c.env.downloadResourceRefSecret,
+        c.get('principal').userId,
+        input.mediaKey ?? '',
+        item,
+        input.target,
+        input.view,
+        { includeResourceRef: false, expiresAt, selfHref: (torrentId) => torrentHref(c, torrentId) },
+      ),
+    ),
+  )
+  return serialized.flatMap((candidate, index) => {
+    if (seen.has(candidate.id)) return []
+    seen.add(candidate.id)
+    return [{ candidate, item: listed[index] }]
+  })
+}
+
+// [spec: indexing/search/manual-all-at-once]
 async function searchPlanned(deps: Deps, inputs: IndexerSearchInput[], failedSources: Set<string>) {
-  const outcome = await searchIndexersInPriority(deps, inputs, () => null)
-  for (const source of outcome.failedSources ?? []) failedSources.add(source)
-  return outcome.releases
+  const pages: ManualSearchPage[] = []
+  await searchIndexersAtOnce(deps, inputs, { start: () => undefined, page: (page) => pages.push(page) })
+  pages.sort((a, b) => compareOrder(a.priorityOrder, b.priorityOrder))
+  for (const page of pages) for (const source of page.failedSources) failedSources.add(source)
+  return pages.flatMap((page) => page.items)
+}
+
+function compareOrder(a: number[], b: number[]) {
+  const at = a.findIndex((value, i) => value !== b[i])
+  return at < 0 ? 0 : a[at] - b[at]
+}
+
+// [spec: indexing/search/manual-streamed]
+async function streamedSearch(c: Context<AcquisitionEnv>, input: z.infer<typeof torrentQuerySchema>) {
+  const deps = c.get('deps')
+  const userId = c.get('principal').userId
+  const now = new Date()
+  const plan = await releaseSearchPlan(deps, {
+    mediaKey: input.mediaKey ?? '',
+    target: input.target,
+    seasonNumber: input.season ?? null,
+  })
+  const inputs = await plannedInputs(deps, input, plan.inputs)
+  const id = generateUuidV7(now.getTime())
+  const expiresAt = new Date(now.getTime() + torrentSnapshotLifetimeMs).toISOString()
+  const querySignature = querySignatureOf(input)
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+  const writer = writable.getWriter()
+  const encoder = new TextEncoder()
+  const send = (event: ReleaseSearchEvent) =>
+    writer.write(encoder.encode(`${JSON.stringify(event)}\n`)).catch(() => undefined)
+  const seen = new Set<string>()
+  const kept: { id: string; item: IndexerSearchItem }[] = []
+  let lines = Promise.resolve()
+  const next = (line: () => Promise<unknown>) => {
+    lines = lines.then(line).then(() => undefined)
+  }
+  let started!: () => void
+  const ready = new Promise<void>((resolve) => {
+    started = resolve
+  })
+  const search = searchIndexersAtOnce(deps, inputs, {
+    start(total) {
+      next(() => send({ type: 'progress', items: [], failedSources: [], completed: 0, total }))
+      started()
+    },
+    page(page) {
+      next(async () => {
+        const fresh = await listedReleases(c, input, page.items, expiresAt, seen)
+        if (fresh.length) {
+          kept.push(...fresh.map(({ candidate, item }) => ({ id: candidate.id, item })))
+          await deps.releaseSearchesRepo.save({
+            id,
+            userId,
+            querySignature,
+            releases: kept,
+            expiresAt,
+            createdAt: now.toISOString(),
+          })
+        }
+        await send({
+          type: 'progress',
+          items: fresh.map(({ candidate }) => candidate as ReleaseFull),
+          failedSources: page.failedSources,
+          completed: page.completed,
+          total: page.total,
+        })
+      })
+    },
+  })
+  await Promise.race([ready, search])
+  const finish = async () => {
+    try {
+      await search
+      await lines
+      await send({
+        type: 'done',
+        search: { queries: uniqueStrings(plan.inputs.map(({ query }) => query)), target: plan.target },
+        snapshotId: id,
+        expiresAt,
+      })
+    } catch (error) {
+      await lines.catch(() => undefined)
+      await send(searchProblem(error) ?? failedSearch(error))
+    } finally {
+      await writer.close().catch(() => undefined)
+    }
+  }
+  void finish()
+  return new Response(readable, {
+    headers: { 'Content-Type': `${RELEASE_SEARCH_STREAM_TYPE}; charset=utf-8`, 'Cache-Control': 'private, no-store' },
+  })
+}
+
+function failedSearch(error: unknown): ReleaseSearchEvent {
+  console.error(
+    JSON.stringify({
+      event: 'indexer.search.stream-failed',
+      errorClass: error instanceof Error ? error.name : 'UnknownError',
+      message: error instanceof Error ? error.message : String(error),
+    }),
+  )
+  return {
+    type: 'problem',
+    status: 500,
+    problemType: 'internal-error',
+    title: 'The search failed',
+    detail: 'The search failed',
+  }
 }
 
 async function searchFreeText(
@@ -240,17 +380,22 @@ function torrentHref(c: Context<AcquisitionEnv>, torrentId: string): string {
 }
 
 function indexerSearchError(c: Context<AcquisitionEnv>, error: unknown): Response {
+  const found = searchProblem(error)
+  if (!found) throw error
+  return problem(c, found.status as 502 | 503, found.problemType, found.title, found.detail)
+}
+
+function searchProblem(error: unknown): Extract<ReleaseSearchEvent, { type: 'problem' }> | null {
+  const of = (status: number, problemType: string, title: string, detail: string) =>
+    ({ type: 'problem', status, problemType, title, detail }) as const
   // [spec: requests/manual-share-search-unavailable]
-  if (error instanceof ShareIndexersNotConfiguredError) {
-    return problem(c, 503, 'share-indexers-not-configured', 'No indexer serves shares', error.message)
-  }
-  if (error instanceof IndexerNotConfiguredError) {
-    return problem(c, 503, 'indexer-not-configured', 'No indexer is configured', error.message)
-  }
-  if (error instanceof IndexerSearchError) {
-    return problem(c, 502, 'indexer-search-failed', 'The indexers could not be searched', error.message)
-  }
-  throw error
+  if (error instanceof ShareIndexersNotConfiguredError)
+    return of(503, 'share-indexers-not-configured', 'No indexer serves shares', error.message)
+  if (error instanceof IndexerNotConfiguredError)
+    return of(503, 'indexer-not-configured', 'No indexer is configured', error.message)
+  if (error instanceof IndexerSearchError)
+    return of(502, 'indexer-search-failed', 'The indexers could not be searched', error.message)
+  return null
 }
 
 export async function serializeTorrent(

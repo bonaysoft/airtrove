@@ -1,37 +1,55 @@
-import type { ReleaseSearchAsked } from '@shared/fulfilment-rules'
-import type {
-  DownloadSearchTarget,
-  IndexerAddonManifest,
-  IndexerDetails,
-  IndexerHealth,
-  IndexerInput,
-  IndexerSummary,
-  IngestAttempt,
-  IngestDestinationSummary,
-  ReleaseFull,
-  Torrent,
-  TorrentFull,
+import type { ReleaseSearchAsked, ReleaseSearchEvent } from '@shared/fulfilment-rules'
+import {
+  type DownloadSearchTarget,
+  type IndexerAddonManifest,
+  type IndexerDetails,
+  type IndexerHealth,
+  type IndexerInput,
+  type IndexerSummary,
+  type IngestAttempt,
+  type IngestDestinationSummary,
+  RELEASE_SEARCH_STREAM_TYPE,
+  type Torrent,
+  type TorrentFull,
 } from '@shared/types/acquisition'
-import { apiRequest, jsonBody, mergePatch, query } from './client'
+import { ApiError, apiRequest, apiResponse, jsonBody, mergePatch, query } from './client'
 
-/** [spec: requests/manual-search-same-plan] */
-export async function searchReleasesOnce(
+/** [spec: requests/manual-search-same-plan] [spec: indexing/search/manual-streamed] */
+export async function streamReleaseSearch(
   input: { mediaKey: string; target?: DownloadSearchTarget; season?: number; protocol?: 'cloudshare' },
+  onProgress: (event: Extract<ReleaseSearchEvent, { type: 'progress' }>) => void,
   signal?: AbortSignal,
-) {
-  return apiRequest<{ items: ReleaseFull[]; search?: ReleaseSearchAsked; failedSources?: string[] }>(
+): Promise<{ search?: ReleaseSearchAsked }> {
+  const fallback = 'Failed to search indexers.'
+  const response = await apiResponse(
     `/api/torrents${query({
       mediaKey: input.mediaKey,
       target: input.target,
       season: input.season,
       protocol: input.protocol,
       view: 'full',
-      page: 1,
-      pageSize: 50,
     })}`,
-    'Failed to search indexers.',
-    signal ? { signal } : undefined,
+    fallback,
+    { headers: { Accept: RELEASE_SEARCH_STREAM_TYPE }, ...(signal ? { signal } : {}) },
   )
+  if (!response.body) throw new ApiError(fallback, 502)
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    buffer += decoder.decode(value, { stream: !done })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    for (const line of lines) {
+      if (!line.trim()) continue
+      const event = JSON.parse(line) as ReleaseSearchEvent
+      if (event.type === 'progress') onProgress(event)
+      else if (event.type === 'done') return event.search ? { search: event.search } : {}
+      else throw new ApiError(event.detail, event.status, { ...event, type: event.problemType })
+    }
+    if (done) throw new ApiError('The search ended before it finished.', 502)
+  }
 }
 
 // [spec: requests/manual-ingest-methods]

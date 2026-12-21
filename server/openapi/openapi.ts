@@ -279,10 +279,24 @@ export function openapiDocument(config: { resourceUrl: string }) {
         get: {
           operationId: 'listTorrents',
           summary: 'Search the indexers for releases (administrators)',
+          description:
+            'A search for a work by mediaKey that accepts application/x-ndjson is answered as it runs, one ReleaseSearchEvent per line: every eligible indexer is asked at once and each page an indexer answers is sent as it arrives. A problem found before the first line is answered as application/problem+json; one found later ends the stream with a problem line.',
           tags: ['torrents'],
           security: sessionSecurity,
           parameters: [...torrentQueryParameters(), ...paginationParameters()],
-          responses: { '200': success('#/components/schemas/TorrentCollection'), ...errors },
+          responses: {
+            '200': {
+              ...success('#/components/schemas/TorrentCollection'),
+              content: {
+                ...success('#/components/schemas/TorrentCollection').content,
+                'application/x-ndjson': {
+                  schema: { $ref: '#/components/schemas/ReleaseSearchEvent' },
+                  description: 'One ReleaseSearchEvent per line.',
+                },
+              },
+            },
+            ...errors,
+          },
         },
       },
       '/torrents/{torrentId}': {
@@ -3075,6 +3089,55 @@ function schemas() {
           properties: { ...pagination.properties, snapshotId: { type: 'string', format: 'uuid' }, expiresAt: dateTime },
         },
       },
+    },
+    ReleaseSearchEvent: {
+      description:
+        'One line of a streamed search by hand. progress carries the releases one indexer page added and the sources that failed since the last line; done ends a search that ran; problem ends one that failed.',
+      oneOf: [
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['type', 'items', 'failedSources', 'completed', 'total'],
+          properties: {
+            type: { const: 'progress' },
+            items: { type: 'array', items: { $ref: '#/components/schemas/TorrentFull' } },
+            failedSources: { type: 'array', items: { type: 'string' } },
+            completed: { type: 'integer', minimum: 0, description: 'Indexers that have answered every page.' },
+            total: { type: 'integer', minimum: 0, description: 'Indexers asked.' },
+          },
+        },
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['type', 'snapshotId', 'expiresAt'],
+          properties: {
+            type: { const: 'done' },
+            search: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['queries', 'target'],
+              properties: {
+                queries: { type: 'array', items: { type: 'string' } },
+                target: { type: 'object', additionalProperties: true },
+              },
+            },
+            snapshotId: { type: 'string', format: 'uuid' },
+            expiresAt: dateTime,
+          },
+        },
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['type', 'status', 'problemType', 'title', 'detail'],
+          properties: {
+            type: { const: 'problem' },
+            status: { type: 'integer' },
+            problemType: { type: 'string', description: 'The problem type name, as in a problem response.' },
+            title: { type: 'string' },
+            detail: { type: 'string' },
+          },
+        },
+      ],
     },
     AppRuntimeConfig: {
       type: 'object',

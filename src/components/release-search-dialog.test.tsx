@@ -54,7 +54,7 @@ describe('ReleaseSearchDialog scroll lock', () => {
     renderReleaseSearchDialog({ loading: true, progress: releaseSearchProgress })
 
     expect(screen.queryByRole('button', { name: 'Filters' })).not.toBeInTheDocument()
-    expect(screen.getByText('1 / 3 complete, 2 requests running')).toBeInTheDocument()
+    expect(screen.getByText('1 / 3 indexers answered, 2 still searching')).toBeInTheDocument()
   })
 })
 
@@ -63,7 +63,7 @@ describe('ReleaseSearchDialog content', () => {
     mockDesktopMedia(false)
     const { rerender } = renderReleaseSearchDialog({ items: [], loading: true, progress: releaseSearchProgress })
 
-    expect(screen.getAllByText('1 / 3 complete, 2 requests running').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('1 / 3 indexers answered, 2 still searching').length).toBeGreaterThan(0)
     expect(screen.queryByPlaceholderText('Filter titles or indexers')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Search again' })).not.toBeInTheDocument()
     expect(screen.queryByText(/Showing \d+ \/ \d+ results/)).not.toBeInTheDocument()
@@ -144,7 +144,7 @@ describe('ReleaseSearchDialog content', () => {
     expect(screen.getByText('0 leechers')).toBeInTheDocument()
     expect(screen.getByText('1 files')).toBeInTheDocument()
     expect(screen.getByText('Torrent URL')).toBeInTheDocument()
-    expect(screen.getAllByText('1 / 3 complete, 2 requests running').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('1 / 3 indexers answered, 2 still searching').length).toBeGreaterThan(0)
   })
 
   it('shows a single song by its source and length, without unknowns [spec: search/single-song-release-details]', () => {

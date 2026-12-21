@@ -1,4 +1,5 @@
 import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
+import type { TorrentFull } from '@shared/types/acquisition'
 import type { MediaDetails, MediaEpisode, MediaSeasonDetails, MediaSeasonSummary } from '@shared/types/metadata'
 import type { RequestSummary } from '@shared/types/requests'
 import type { SeriesPlayback } from '@shared/types/shelf'
@@ -15,6 +16,7 @@ import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { server } from '@/test/msw'
 import { pageOf } from '@/test/pages'
+import { streamedSearch } from '@/test/releases'
 import { noAvailability, renderApp } from '@/test/render-app'
 
 const SEVERANCE = 95396
@@ -604,10 +606,7 @@ describe('series page', () => {
       http.get('/api/torrents', ({ request }) => {
         const params = new URL(request.url).searchParams
         queries.push(`${params.get('mediaKey')} season ${params.get('season')} q ${params.get('q')}`)
-        return HttpResponse.json({
-          items: [release('s01', 'Severance.S01.1080p'), release('s02', 'Severance.S02.1080p')],
-          pagination: { page: 1, pageSize: 50, totalItems: 2, totalPages: 1 },
-        })
+        return streamedSearch([release('s01', 'Severance.S01.1080p'), release('s02', 'Severance.S02.1080p')])
       }),
     )
 
@@ -622,9 +621,10 @@ describe('series page', () => {
   })
 })
 
-function release(id: string, title: string) {
+function release(id: string, title: string): TorrentFull {
   return {
     id,
+    links: { self: `/api/torrents/${id}` },
     downloadTarget: null,
     title,
     fileName: null,

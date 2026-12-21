@@ -175,6 +175,17 @@ async function searchIndexer(
   const gateway = deps.indexerGateways[row.kind]
   const started = Date.now()
   let page: IndexerSearchPage
+  const logPage = (ok: boolean, resultCount: number) =>
+    console.info(
+      JSON.stringify({
+        event: 'indexer.search.page',
+        indexerId: row.id,
+        batch: batch ?? 0,
+        latencyMs: Date.now() - started,
+        resultCount,
+        ok,
+      }),
+    )
   try {
     page =
       batch !== undefined && gateway.searchPage
@@ -183,6 +194,7 @@ async function searchIndexer(
           ? await gateway.searchAll(row.config, input)
           : { items: await gateway.search(row.config, input), more: false }
   } catch (error) {
+    logPage(false, 0)
     await record(deps, row, false)
     await deps.indexerChecksRepo?.add({
       indexerId: row.id,
@@ -194,6 +206,8 @@ async function searchIndexer(
     })
     throw error
   }
+  // [spec: indexing/search/manual-streamed]
+  logPage(true, page.items.length)
   await record(deps, row, true)
   await deps.indexerChecksRepo?.add({
     indexerId: row.id,
@@ -400,6 +414,90 @@ export async function searchIndexersInPriority<T>(
       })
     }
     return { choice: null, indexerId: null, releases, answered, origins, failedSources: [...failedSources] }
+  })
+}
+
+export interface ManualSearchPage {
+  indexerId: string
+  priorityOrder: [number, number, number, number]
+  items: IndexerSearchItem[]
+  failedSources: string[]
+  completed: number
+  total: number
+}
+
+export interface ManualSearchListener {
+  start(total: number): void
+  page(page: ManualSearchPage): void
+}
+
+// [spec: indexing/search/manual-all-at-once]
+export async function searchIndexersAtOnce(
+  deps: Deps,
+  inputs: IndexerSearchInput[],
+  listener: ManualSearchListener,
+): Promise<void> {
+  return withSearchGroups(deps, inputs[0], async (groups, start) => {
+    const reads = groups.flatMap((group, g) =>
+      group.flatMap((entry, r) =>
+        inputs.flatMap((input, i) => (input.broadFallback && entry.caps.routed ? [] : [{ ...entry, input, g, i, r }])),
+      ),
+    )
+    const left = new Map<string, number>()
+    for (const { row } of reads) left.set(row.id, (left.get(row.id) ?? 0) + 1)
+    const total = left.size
+    let completed = 0
+    let answered = groups.length === 0
+    let lastError: unknown
+    const failed = new Set<string>()
+    listener.start(total)
+    const hand = (
+      read: (typeof reads)[number],
+      batch: number,
+      items: IndexerSearchItem[],
+      sources: string[],
+      done: boolean,
+    ) => {
+      const fresh = sources.filter((source) => !failed.has(source))
+      for (const source of fresh) failed.add(source)
+      if (done) {
+        const remaining = (left.get(read.row.id) ?? 1) - 1
+        left.set(read.row.id, remaining)
+        if (remaining === 0) completed += 1
+      }
+      listener.page({
+        indexerId: read.row.id,
+        priorityOrder: [read.g, read.i, batch, read.r],
+        items,
+        failedSources: fresh,
+        completed,
+        total,
+      })
+    }
+    await Promise.all(
+      reads.map(async (read) => {
+        let cursor: string | undefined
+        for (let batch = 0; ; batch++) {
+          let page: IndexerSearchPage
+          try {
+            page = await searchIndexer(deps, read.row, start, read.input, read.caps.routed ? batch : undefined, cursor)
+          } catch (error) {
+            lastError = error
+            hand(read, batch, [], [nameOf(read.row)], true)
+            return
+          }
+          answered = true
+          cursor = page.cursor
+          hand(read, batch, page.items, page.failedSources ?? [], !page.more)
+          if (!page.more) return
+        }
+      }),
+    )
+    if (!answered) {
+      throw new IndexerSearchError(lastError instanceof Error ? lastError.message : 'Indexer search failed.', {
+        cause: lastError,
+      })
+    }
   })
 }
 

@@ -558,14 +558,16 @@ describe('automatic fulfilment', () => {
     try {
       expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
       expect(fetchSource.mock.calls.map(([url]) => url)).toEqual([broken.downloadUrl, next.downloadUrl])
-      expect(logged).toHaveBeenCalledExactlyOnceWith(
-        JSON.stringify({
-          event: 'request.fulfilment.release-rejected',
-          requestId: 'request-1',
-          title: broken.title,
-          reason: 'torrent-link-unresolved',
-        }),
-      )
+      expect(logged.mock.calls.filter(([line]) => String(line).includes('"event":"request.fulfilment.'))).toEqual([
+        [
+          JSON.stringify({
+            event: 'request.fulfilment.release-rejected',
+            requestId: 'request-1',
+            title: broken.title,
+            reason: 'torrent-link-unresolved',
+          }),
+        ],
+      ])
       expect(startStreamingDownload).toHaveBeenCalledExactlyOnceWith(
         deps,
         env,

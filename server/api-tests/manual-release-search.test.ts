@@ -3,12 +3,18 @@ import { app } from '@server/app'
 import { createDeps } from '@server/composition'
 import { fulfilDueRequests } from '@server/modules/requests'
 import { bookWork } from '@server/test-support/composed-books'
-import { DEFAULT_FULFILMENT_RULES, type FulfilmentTarget, judgeRelease } from '@shared/fulfilment-rules'
+import {
+  DEFAULT_FULFILMENT_RULES,
+  type FulfilmentTarget,
+  judgeRelease,
+  type ReleaseSearchEvent,
+} from '@shared/fulfilment-rules'
 import type { IndexerSearchItem, ReleaseFull } from '@shared/types/acquisition'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { songAnswer } from './airmeta-answers'
 import { insertRequest, requestedItemId } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
+import { readStreamedSearch, STREAMED } from './streamed-search'
 
 const AIRMETA = 'https://airmeta-manual-search.app.test'
 const INDEX = 'https://airindex-manual-search.test'
@@ -118,9 +124,11 @@ async function automaticAsks(asked: Asked[], member: Session, mediaKey: string, 
 
 async function manualSearch(asked: Asked[], admin: Session, path: string): Promise<{ asks: Asked[]; body: Searched }> {
   asked.length = 0
-  const response = await api(path, admin)
+  const response = await api(path, admin, { headers: STREAMED })
   expect(response.status).toBe(200)
-  return { asks: [...asked], body: (await response.json()) as Searched }
+  const read = await readStreamedSearch(response)
+  expect(read.last?.type).toBe('done')
+  return { asks: [...asked], body: { items: read.items, search: read.search as Searched['search'] } }
 }
 
 function judgeable(item: ReleaseFull): IndexerSearchItem {
@@ -243,5 +251,94 @@ describe('a manual release search [spec: requests/manual-search-same-plan]', () 
       admin,
     )
     expect(both.status).toBe(422)
+  })
+})
+
+describe('a manual release search streamed as it runs', () => {
+  const SLOW = 'https://slow-manual-search.test'
+  let admin: Session
+  let releaseSlow!: () => void
+
+  beforeEach(async () => {
+    const slowAnswered = new Promise<void>((resolve) => {
+      releaseSlow = resolve
+    })
+    const fast = upstream([], { titles: ['1984 - 乔治·奥威尔 epub'] })
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      const url = new URL(request.url)
+      if (url.origin !== SLOW) return fast(input, init)
+      if (url.searchParams.get('t') === 'caps') return fast(`${INDEX}/api?t=caps`)
+      await slowAnswered
+      return fast(`${INDEX}/api?t=search&q=1984`)
+    })
+    admin = await signIn('Admin', 'admin')
+    for (const [description, endpoint] of [
+      ['AirIndex', INDEX],
+      ['Slow', SLOW],
+    ]) {
+      const created = await api('/api/indexers', admin, {
+        method: 'POST',
+        body: JSON.stringify({
+          description,
+          kind: 'torznab',
+          endpoint,
+          enabled: true,
+          credentials: { apiKey: 'key' },
+          options: {},
+        }),
+      })
+      expect(created.status).toBe(201)
+    }
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('sends the fast indexer releases, ready to take, before the slow one answers', async () => {
+    const response = await api(`/api/torrents?mediaKey=${encodeURIComponent(BOOK_KEY)}&target=ebook&view=full`, admin, {
+      headers: STREAMED,
+    })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('application/x-ndjson')
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
+    let text = ''
+    const lines = () =>
+      text
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as ReleaseSearchEvent)
+    while (!lines().some((line) => line.type === 'progress' && line.items.length)) {
+      const { value, done } = await reader.read()
+      expect(done).toBe(false)
+      text += value
+    }
+    const first = lines().find((line) => line.type === 'progress' && line.items.length)
+    expect(first).toMatchObject({ type: 'progress', total: 2 })
+    expect(first?.type === 'progress' && first.completed).toBeLessThan(2)
+    const shown = first?.type === 'progress' ? first.items[0] : undefined
+    expect(shown?.indexer).toBe('AirIndex')
+    const taken = await api(
+      `/api/torrents/${encodeURIComponent(shown?.id ?? '')}?mediaKey=${encodeURIComponent(BOOK_KEY)}&target=ebook`,
+      admin,
+    )
+    expect(taken.status).toBe(200)
+
+    releaseSlow()
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      text += value
+    }
+    expect(lines().at(-1)).toMatchObject({
+      type: 'done',
+      search: { queries: expect.arrayContaining(['1984 乔治·奥威尔']) },
+    })
+    expect(
+      lines()
+        .filter((line) => line.type === 'progress')
+        .at(-1),
+    ).toMatchObject({ completed: 2, total: 2 })
   })
 })

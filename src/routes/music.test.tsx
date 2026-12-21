@@ -13,7 +13,7 @@ import { globalSearchHandler } from '@/test/global-search'
 import { server } from '@/test/msw'
 import { paged } from '@/test/paged'
 import { pageOf } from '@/test/pages'
-import { fileRelease } from '@/test/releases'
+import { fileRelease, streamedSearch } from '@/test/releases'
 import { renderApp } from '@/test/render-app'
 
 const OK_MBID = 'b1392450-e666-3926-a536-22c65f834433'
@@ -1533,7 +1533,7 @@ describe('Music addresses', () => {
       http.get('/api/storages', () => HttpResponse.json(paged({ items: [] }))),
       http.get('/api/torrents', ({ request }) => {
         searched.push(new URL(request.url).searchParams)
-        return HttpResponse.json(paged({ items: [fileRelease('Radiohead - Paranoid Android [FLAC]')] }))
+        return streamedSearch([fileRelease('Radiohead - Paranoid Android [FLAC]')])
       }),
     )
     renderApp(`/music/songs/${PARANOID}`, { role: 'admin' })

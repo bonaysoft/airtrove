@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { bookReleaseTags, namesWantedPerformance } from './indexer-search'
 import { analyzeIndexerRelease } from './release-analysis'
 import { releaseCoversSeason } from './release-season'
-import type { IndexerSearchItem } from './types/acquisition'
+import type { IndexerSearchItem, ReleaseFull } from './types/acquisition'
 import type { RejectionReason } from './types/requests'
 import { isOtherVideoEdition, matchText, namesVideoWork } from './video-release-names'
 
@@ -218,6 +218,12 @@ export interface ReleaseSearchAsked {
   queries: string[]
   target: FulfilmentTarget
 }
+
+// [spec: indexing/search/manual-streamed]
+export type ReleaseSearchEvent =
+  | { type: 'progress'; items: ReleaseFull[]; failedSources: string[]; completed: number; total: number }
+  | { type: 'done'; search?: ReleaseSearchAsked; snapshotId: string; expiresAt: string }
+  | { type: 'problem'; status: number; problemType: string; title: string; detail: string }
 
 export interface ReleaseSubject {
   titles: string[]

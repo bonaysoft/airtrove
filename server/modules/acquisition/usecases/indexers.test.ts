@@ -1,9 +1,9 @@
 import { indexerGateways } from '@server/modules/acquisition/gateways/indexers'
 import { prowlarrIndexerGateway } from '@server/modules/acquisition/gateways/prowlarr'
 import { answerAnynab, fileRelease, shareRelease, torrentRelease } from '@server/test-support/anynab-addon'
-import { DEFAULT_KNABEN_ENDPOINT, type IndexerInput } from '@shared/types/acquisition'
+import { DEFAULT_KNABEN_ENDPOINT, type IndexerInput, type IndexerSearchItem } from '@shared/types/acquisition'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { IndexerCapabilities, IndexerRecord, IndexerSearchInput } from '../ports'
+import type { IndexerCapabilities, IndexerRecord, IndexerSearchInput, IndexerSearchPage } from '../ports'
 import type { Deps } from './deps'
 import {
   checkIndexerHealth,
@@ -11,9 +11,11 @@ import {
   getIndexer,
   getIndexerHealth,
   listIndexers,
+  type ManualSearchPage,
   moveNabMuxIndexers,
   probeEnabledIndexers,
   searchIndexers,
+  searchIndexersAtOnce,
   searchIndexersInPriority,
   updateIndexer,
 } from './indexers'
@@ -776,5 +778,144 @@ describe('NabMux added as Torznab [spec: indexing/anynab/nabmux-moved]', () => {
     vi.stubGlobal('fetch', async () => new Response('not found', { status: 404 }))
     await moveNabMuxIndexers(deps)
     expect(deps.indexersRepo.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('a search by hand [spec: indexing/search/manual-all-at-once]', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  const item = (title: string): IndexerSearchItem => ({
+    id: title,
+    downloadTarget: null,
+    title,
+    fileName: null,
+    indexer: '',
+    size: null,
+    seeders: 1,
+    leechers: 0,
+    files: null,
+    protocol: 'torrent',
+    publishDate: null,
+    downloadUrl: null,
+    magnetUrl: `magnet:?xt=urn:btih:${title}`,
+    infoUrl: null,
+    infoHash: null,
+    categories: [],
+    categoryIds: [],
+    indexerFlags: [],
+    imdbId: null,
+    tmdbId: null,
+    tvdbId: null,
+  })
+  const at = (id: string, kind: IndexerRecord['kind']): IndexerRecord => ({
+    ...indexer,
+    id,
+    kind,
+    description: id,
+    config: { endpoint: `https://${id}.test`, credentials: {}, options: {} },
+  })
+  const names: IndexerSearchInput[] = [
+    { query: 'Dune', intent: film },
+    { query: '沙丘', intent: film },
+  ]
+
+  function heldIndexers() {
+    const asked: string[] = []
+    const held = new Map<string, (page: IndexerSearchPage) => void>()
+    const hold = (key: string) =>
+      new Promise<IndexerSearchPage>((resolve) => {
+        asked.push(key)
+        held.set(key, resolve)
+      })
+    const deps = createDepsWithIndexers([at('general', 'knaben'), at('specialist', 'anynab')])
+    Object.assign(deps.indexerGateways, {
+      anynab: {
+        ...indexerGateways.anynab,
+        capabilities: async () => ({ ...EVERY, reach: 'specialist', routed: true }),
+        searchPage: (_config: unknown, input: IndexerSearchInput, batch: number, cursor?: string) =>
+          hold(`specialist ${input.query} ${batch} ${cursor ?? '-'}`),
+      },
+      knaben: {
+        ...indexerGateways.knaben,
+        capabilities: async () => EVERY,
+        searchAll: (_config: unknown, input: IndexerSearchInput) => hold(`general ${input.query}`),
+      },
+    })
+    const answer = (key: string, page: IndexerSearchPage) => {
+      const resolve = held.get(key)
+      if (!resolve) throw new Error(`${key} was not asked`)
+      resolve(page)
+    }
+    return { deps, asked, answer }
+  }
+
+  it('asks every group under every name at once, and reads each indexer pages in turn', async () => {
+    const { deps, asked, answer } = heldIndexers()
+    const pages: ManualSearchPage[] = []
+    const totals: number[] = []
+    const logged = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const searching = searchIndexersAtOnce(deps, names, {
+      start: (total) => totals.push(total),
+      page: (page) => pages.push(page),
+    })
+
+    await vi.waitFor(() => expect(asked).toHaveLength(4))
+    expect(asked.sort()).toEqual(['general Dune', 'general 沙丘', 'specialist Dune 0 -', 'specialist 沙丘 0 -'])
+    expect(totals).toEqual([2])
+
+    answer('specialist Dune 0 -', { items: [item('Dune 2021 1080p')], more: true, cursor: 'c1' })
+    await vi.waitFor(() => expect(pages).toHaveLength(1))
+    expect(pages[0]).toMatchObject({ indexerId: 'specialist', completed: 0, total: 2 })
+    expect(pages[0].items.map(({ title }) => title)).toEqual(['Dune 2021 1080p'])
+    await vi.waitFor(() => expect(asked).toContain('specialist Dune 1 c1'))
+    expect(asked.filter((key) => key.startsWith('specialist 沙丘'))).toEqual(['specialist 沙丘 0 -'])
+
+    answer('general 沙丘', { items: [item('沙丘 2021')], more: false, failedSources: ['Mirror'] })
+    answer('general Dune', { items: [], more: false })
+    await vi.waitFor(() => expect(pages).toHaveLength(3))
+    expect(pages.at(-1)).toMatchObject({ indexerId: 'general', completed: 1, total: 2 })
+    expect(pages.flatMap((page) => page.failedSources)).toEqual(['Mirror'])
+
+    answer('specialist Dune 1 c1', { items: [], more: false })
+    answer('specialist 沙丘 0 -', { items: [], more: false })
+    await searching
+    expect(pages.at(-1)).toMatchObject({ completed: 2, total: 2 })
+
+    const lines = logged.mock.calls.map(([line]) => JSON.parse(String(line)))
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        event: 'indexer.search.page',
+        indexerId: 'specialist',
+        batch: 1,
+        resultCount: 0,
+        latencyMs: expect.any(Number),
+      }),
+    )
+    expect(lines.filter((line) => line.event === 'indexer.search.page')).toHaveLength(5)
+  })
+
+  it('names an indexer that fails as it fails, while the others still answer', async () => {
+    const { deps, asked, answer } = heldIndexers()
+    Object.assign(deps.indexerGateways.knaben, { searchAll: async () => Promise.reject(new Error('down')) })
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const pages: ManualSearchPage[] = []
+    const searching = searchIndexersAtOnce(deps, names, { start: () => undefined, page: (page) => pages.push(page) })
+    await vi.waitFor(() => expect(pages.filter((page) => page.indexerId === 'general')).toHaveLength(2))
+    expect(pages.flatMap((page) => page.failedSources)).toEqual(['general'])
+    expect(pages.at(-1)).toMatchObject({ completed: 1, total: 2 })
+    await vi.waitFor(() => expect(asked).toHaveLength(2))
+    for (const key of [...asked]) answer(key, { items: [], more: false })
+    await searching
+  })
+
+  it('leaves the automatic search its priority order and its stop at an accepted release', async () => {
+    const { deps, asked, answer } = heldIndexers()
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const automatic = searchIndexersInPriority(deps, names, (found) => found[0] ?? null)
+
+    await vi.waitFor(() => expect(asked).toEqual(['specialist Dune 0 -']))
+    answer('specialist Dune 0 -', { items: [item('Dune 2021 1080p')], more: true, cursor: 'c1' })
+    expect((await automatic).choice?.title).toBe('Dune 2021 1080p')
+    expect(asked).toEqual(['specialist Dune 0 -'])
   })
 })

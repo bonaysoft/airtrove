@@ -142,6 +142,9 @@ export interface UsenetReleaseFull extends Omit<TorrentFull, 'sourceType'> {
 
 export type ReleaseFull = TorrentFull | ShareReleaseFull | UsenetReleaseFull
 
+// [spec: indexing/search/manual-streamed]
+export const RELEASE_SEARCH_STREAM_TYPE = 'application/x-ndjson'
+
 /** [spec: requests/manual-ingest-methods] [spec: requests/ingest-action-table] */
 export interface IngestCapabilities {
   storageKind: string

@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import i18n from '@/i18n'
 import { globalSearchHandler } from '@/test/global-search'
 import { server } from '@/test/msw'
-import { fileRelease } from '@/test/releases'
+import { fileRelease, streamedSearch } from '@/test/releases'
 import { renderApp } from '@/test/render-app'
 
 type Role = 'admin' | 'user'
@@ -551,11 +551,7 @@ describe('requests', () => {
       http.get('/api/torrents', ({ request }) => {
         const params = new URL(request.url).searchParams
         searched.push(params)
-        const items = params.get('protocol') === 'cloudshare' ? [] : zoneOfInterestReleases
-        return HttpResponse.json({
-          items,
-          pagination: { page: 1, pageSize: 50, totalItems: items.length, totalPages: 1 },
-        })
+        return streamedSearch(params.get('protocol') === 'cloudshare' ? [] : zoneOfInterestReleases)
       }),
       http.post('/api/downloads', async ({ request }) => {
         downloaded.push(await request.json())
@@ -637,10 +633,7 @@ describe('requests', () => {
               share('share-baidu', 'The.Zone.of.Interest.2023.1080p.WEB-DL.H.264-BD', 'baidu'),
             ]
           : [zoneOfInterestReleases[1]]
-        return HttpResponse.json({
-          items,
-          pagination: { page: 1, pageSize: 50, totalItems: items.length, totalPages: 1 },
-        })
+        return streamedSearch(items)
       }),
       http.post('/api/requests/:requestId/attempts', async ({ request }) => {
         attempts.push(await request.json())
@@ -769,10 +762,7 @@ describe('requests', () => {
       ),
       http.get('/api/torrents', ({ request }) => {
         searched.push(new URL(request.url).searchParams)
-        return HttpResponse.json({
-          items: [fileRelease('Radiohead - Paranoid Android [FLAC]')],
-          pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
-        })
+        return streamedSearch([fileRelease('Radiohead - Paranoid Android [FLAC]')])
       }),
     )
     renderApp('/admin/requests?tab=attention', { role: 'admin' })

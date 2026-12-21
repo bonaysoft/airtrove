@@ -1,4 +1,5 @@
-import type { TorrentFull } from '@shared/types/acquisition'
+import type { ReleaseSearchAsked, ReleaseSearchEvent } from '@shared/fulfilment-rules'
+import type { ReleaseFull, TorrentFull } from '@shared/types/acquisition'
 
 export function fileRelease(title: string, overrides: Partial<TorrentFull> = {}): TorrentFull {
   return {
@@ -35,4 +36,24 @@ export function fileRelease(title: string, overrides: Partial<TorrentFull> = {})
     resourceRefExpiresAt: '2099-01-01T00:00:00.000Z',
     ...overrides,
   }
+}
+
+/** [spec: indexing/search/manual-streamed] */
+export function streamedSearch(
+  items: ReleaseFull[],
+  extra: { failedSources?: string[]; search?: ReleaseSearchAsked } = {},
+): Response {
+  const lines: ReleaseSearchEvent[] = [
+    { type: 'progress', items: [], failedSources: [], completed: 0, total: 1 },
+    { type: 'progress', items, failedSources: extra.failedSources ?? [], completed: 1, total: 1 },
+    {
+      type: 'done',
+      ...(extra.search ? { search: extra.search } : {}),
+      snapshotId: '01a27b62-3357-7afc-a8f4-40381b5ded59',
+      expiresAt: '2026-12-31T00:00:00.000Z',
+    },
+  ]
+  return new Response(lines.map((line) => `${JSON.stringify(line)}\n`).join(''), {
+    headers: { 'content-type': 'application/x-ndjson' },
+  })
 }

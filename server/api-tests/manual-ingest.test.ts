@@ -9,6 +9,7 @@ import type { TitleAvailability } from '@shared/types/views'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { insertRequest, requestedItemId } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
+import { readStreamedSearch, STREAMED } from './streamed-search'
 import { addTmdbSource } from './tmdb-source'
 
 const INDEX = 'https://airindex-manual.test'
@@ -206,10 +207,11 @@ async function searchShares(admin: Session): Promise<{ items: ReleaseFull[]; tex
   const response = await api(
     `/api/torrents?mediaKey=${encodeURIComponent(MOVIE_KEY)}&view=full&protocol=cloudshare`,
     admin,
+    { headers: STREAMED },
   )
   expect(response.status).toBe(200)
-  const text = await response.text()
-  return { items: (JSON.parse(text) as { items: ReleaseFull[] }).items, text }
+  const text = await response.clone().text()
+  return { items: (await readStreamedSearch(response)).items, text }
 }
 
 function attempt(admin: Session, requestId: string, body: { releaseId: string; storageId: string }) {
@@ -486,6 +488,9 @@ describe('a share search for a series or with no share indexer', () => {
     const unconfigured = await api(series, admin)
     expect(unconfigured.status).toBe(503)
     expect(((await unconfigured.json()) as { type: string }).type).toMatch(/\/share-indexers-not-configured$/)
+    const streamed = await api(series, admin, { headers: STREAMED })
+    expect(streamed.status).toBe(503)
+    expect(streamed.headers.get('content-type')).toContain('application/problem+json')
 
     await installIndexer(admin)
     expect((await api(series, admin)).status).toBe(200)

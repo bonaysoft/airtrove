@@ -56,3 +56,19 @@ Feature: Searching indexers
     When a member searches manually or automatically
     Then searches use its current capabilities and omit unsupported sources
     And a manual search includes all eligible indexers
+
+  @indexing/search/manual-streamed @web
+  Scenario: A search by hand shows each indexer's releases as they arrive
+    Given an administrator searching releases by hand, with indexers that answer at different speeds
+    When the search runs
+    Then each indexer's releases appear as soon as it answers, without waiting for the slowest
+    And the search shows how many indexers are still searching until all have answered
+    And sources that failed are named as they fail
+
+  @indexing/search/manual-all-at-once @unit
+  Scenario: A search by hand asks every eligible indexer at once
+    Given eligible indexers in several priority groups and a work known by several names
+    When an administrator searches by hand
+    Then every group and every name is searched at the same time rather than one after another
+    And each indexer still reads its further pages one after another, each page shown when it arrives
+    And an automatic search keeps its priority order and stops once the rules accept a release

@@ -1,6 +1,9 @@
+import type { ReleaseSearchAsked } from '@shared/fulfilment-rules'
 import type { CatalogAlbum, CatalogAlbumEdition } from '@shared/types/views'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fileRelease, streamedSearch } from '@/test/releases'
 import {
+  ApiError,
   createDownload,
   discoverBooks,
   getBookDetails,
@@ -12,7 +15,7 @@ import {
   saveLibraryResource,
   searchBooks,
   searchMusicAlbums,
-  searchReleasesOnce,
+  streamReleaseSearch,
 } from '.'
 import { findMusicProfiles, linkMusicProfile, syncConnector } from './connectors'
 import { checkDownloaderHealth } from './downloaders'
@@ -224,21 +227,64 @@ describe('resource api client', () => {
   })
 
   it('names the work to search for and leaves its queries to the server', async () => {
-    const fetch = stubJsonFetch({ items: [], pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 } })
+    const fetch = vi.fn(async () => streamedSearch([]))
+    vi.stubGlobal('fetch', fetch)
 
-    await searchReleasesOnce({ mediaKey: 'airmeta:book:ol-OL45804W', target: 'ebook' })
-    await searchReleasesOnce({ mediaKey: 'tmdb:tv:1399', season: 2, protocol: 'cloudshare' })
+    await streamReleaseSearch({ mediaKey: 'airmeta:book:ol-OL45804W', target: 'ebook' }, () => undefined)
+    await streamReleaseSearch({ mediaKey: 'tmdb:tv:1399', season: 2, protocol: 'cloudshare' }, () => undefined)
 
     expect(fetch).toHaveBeenNthCalledWith(
       1,
-      '/api/torrents?mediaKey=airmeta%3Abook%3Aol-OL45804W&target=ebook&view=full&page=1&pageSize=50',
+      '/api/torrents?mediaKey=airmeta%3Abook%3Aol-OL45804W&target=ebook&view=full',
       expect.objectContaining({ credentials: 'include' }),
     )
     expect(fetch).toHaveBeenNthCalledWith(
       2,
-      '/api/torrents?mediaKey=tmdb%3Atv%3A1399&season=2&protocol=cloudshare&view=full&page=1&pageSize=50',
+      '/api/torrents?mediaKey=tmdb%3Atv%3A1399&season=2&protocol=cloudshare&view=full',
       expect.objectContaining({ credentials: 'include' }),
     )
+  })
+
+  it('reads a streamed search line by line, however the lines are cut [spec: indexing/search/manual-streamed]', async () => {
+    const asked = { queries: ['Dune'], target: { kind: 'video' } } as unknown as ReleaseSearchAsked
+    const body = await streamedSearch([fileRelease('Dune [FLAC]')], { failedSources: ['Slow'], search: asked }).text()
+    const encoder = new TextEncoder()
+    const chunks = [body.slice(0, 7), body.slice(7, 90), body.slice(90)].map((part) => encoder.encode(part))
+    const fetch = vi.fn(
+      async (_path: string, _init: RequestInit) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              for (const chunk of chunks) controller.enqueue(chunk)
+              controller.close()
+            },
+          }),
+        ),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const heard: unknown[] = []
+
+    const answered = await streamReleaseSearch({ mediaKey: 'tmdb:movie:438631' }, (event) => heard.push(event))
+
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('Accept')).toBe('application/x-ndjson')
+    expect(answered).toEqual({ search: asked })
+    expect(heard).toEqual([
+      expect.objectContaining({ items: [], completed: 0, total: 1 }),
+      expect.objectContaining({ items: [expect.objectContaining({ title: 'Dune [FLAC]' })], failedSources: ['Slow'] }),
+    ])
+  })
+
+  it('fails a streamed search that ends on a problem', async () => {
+    const lines = [
+      { type: 'progress', items: [], failedSources: [], completed: 0, total: 1 },
+      { type: 'problem', status: 502, problemType: 'indexer-search-failed', title: 'Failed', detail: 'down' },
+    ]
+    vi.stubGlobal('fetch', async () => new Response(lines.map((line) => `${JSON.stringify(line)}\n`).join('')))
+
+    const failure = await streamReleaseSearch({ mediaKey: 'tmdb:movie:438631' }, () => undefined).catch((e) => e)
+
+    expect(failure).toBeInstanceOf(ApiError)
+    expect(failure).toMatchObject({ status: 502, problemType: 'indexer-search-failed', message: 'down' })
   })
 
   it('identifies browser download creation requests', async () => {

@@ -40,7 +40,7 @@ export function ReleaseSearchRunDialog({
       error={search.error}
       withShares={withShares}
       shareSearch={search.shares}
-      failedSources={search.loading ? [] : search.failedSources}
+      failedSources={search.failedSources}
       progress={search.progress}
       onSearch={search.search}
       onConfigureIndexers={() => {
