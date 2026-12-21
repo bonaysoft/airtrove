@@ -85,6 +85,13 @@ Feature: Indexers
     Then the release shows its grabs and group and is marked as Usenet
     And its download button is disabled, saying Usenet cannot be downloaded yet
 
+  @indexing/indexers/usenet-found-by-hand @e2e
+  Scenario: An administrator adds a Usenet indexer and finds its releases by hand
+    Given an instance with a torrent indexer
+    When an administrator adds a Newznab indexer with its key, checks its connection and searches a book's releases by hand
+    Then the indexer is online, and its Usenet release is listed beside the torrent with its grabs and group
+    And only the torrent can be downloaded
+
   @indexing/indexers/usenet-never-picked @unit
   Scenario: Automatic fulfilment passes over Usenet releases
     Given a search that found a Usenet release ranked above a torrent
