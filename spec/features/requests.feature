@@ -398,8 +398,8 @@ Feature: Requests
   Scenario: A share found by a manual search opens on its drive
     Given a manual search that lists a cloud-drive share
     When the administrator looks at the result
-    Then it offers a link that opens the share's page on its drive, with its extraction code shown when the share has one
-    And a torrent result still links to its source page
+    Then the drive's name opens the share's page on that drive, with its extraction code shown when the share has one
+    And no separate link to the share or to the source page is shown beside it
 
   @requests/share-search-scope @unit
   Scenario: Shares are asked for only on the drives the instance can bring them in from

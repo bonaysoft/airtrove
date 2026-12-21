@@ -139,13 +139,13 @@ describe('a share found by a search by hand', () => {
     expect(card(await within(dialog).findByText('Dune.2021.1080p.WEB-DL.H.264'))).toHaveTextContent('Quark Drive share')
     const unknown = card(await within(dialog).findByText('Dune.2021.720p.WEB-DL.H.264'))
     expect(unknown).toHaveTextContent('蓝奏云 share')
-    expect(within(unknown).getByRole('link', { name: 'Open share' })).toHaveAttribute(
+    expect(within(unknown).getByRole('link', { name: '蓝奏云 share' })).toHaveAttribute(
       'href',
       'https://pan.quark.cn/s/share-lanzou',
     )
   })
 
-  it('opens on its drive with its extraction code, and a torrent still links to its source page [spec: requests/manual-share-page-link]', async () => {
+  it('opens a share from its drive name with its extraction code, and a release from its indexer name, with no separate links [spec: requests/manual-share-page-link]', async () => {
     const writeText = vi.fn(async () => {})
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     server.use(
@@ -173,7 +173,7 @@ describe('a share found by a search by hand', () => {
     const open = card(await within(dialog).findByText('Dune.2021.720p.WEB-DL.H.264'))
     const torrentRow = card(await within(dialog).findByText('Dune.2021.2160p.WEB-DL.DV.HDR.H.265'))
 
-    const link = within(coded).getByRole('link', { name: 'Open share' })
+    const link = within(coded).getByRole('link', { name: 'Quark Drive share' })
     expect(link).toHaveAttribute('href', 'https://pan.quark.cn/s/share-coded')
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noreferrer')
@@ -181,15 +181,24 @@ describe('a share found by a search by hand', () => {
     fireEvent.click(within(coded).getByRole('button', { name: 'Copy extraction code' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('k7p2'))
 
-    expect(within(open).getByRole('link', { name: 'Open share' })).toHaveAttribute(
+    expect(within(open).getByRole('link', { name: 'Quark Drive share' })).toHaveAttribute(
       'href',
       'https://pan.quark.cn/s/share-open',
     )
     expect(open).not.toHaveTextContent('Extraction code')
     expect(within(open).queryByRole('button', { name: 'Copy extraction code' })).toBeNull()
 
-    expect(within(torrentRow).queryByRole('link', { name: 'Open share' })).toBeNull()
-    expect(within(torrentRow).getByRole('link', { name: 'Source page' })).toHaveAttribute(
+    expect(
+      within(coded)
+        .getAllByRole('link')
+        .map((anchor) => anchor.textContent),
+    ).toEqual(['Quark Drive share'])
+    expect(
+      within(torrentRow)
+        .getAllByRole('link')
+        .map((anchor) => anchor.textContent),
+    ).toEqual(['Knaben'])
+    expect(within(torrentRow).getByRole('link', { name: 'Knaben' })).toHaveAttribute(
       'href',
       'https://tracker.example/details/42',
     )

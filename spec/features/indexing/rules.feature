@@ -13,7 +13,8 @@ Feature: Release rules
   Scenario: The rules choose the best acceptable release
     Given releases of different tiers, seeders, sizes and names
     When the rules choose for a film, a season, an album and a book
-    Then the first wanted tier with an acceptable release wins, and within a tier the one a browser can play comes first
+    Then the first wanted tier with an acceptable release wins
+    And within a tier a release of recommended source quality comes before one of lower or unknown source quality, and then the one a browser can play comes first
     And releases with too few seeders, too large, of an unwanted tier or with an excluded word are never chosen
     And a release whose name gives no quality is turned down as of unknown quality, not as an unwanted one
 

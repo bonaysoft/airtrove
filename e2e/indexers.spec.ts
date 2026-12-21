@@ -239,6 +239,7 @@ test('a manual search names each release by its indexer and the place it was fou
               title: 'Frank Herbert - Dune (1965) EPUB',
               kind: 'ebook',
               source: { id: 'gy', name: '光影资源分享', url: 'https://t.me/gyzyfx' },
+              infoUrl: 'https://t.me/gyzyfx/42',
               torrent: magnet('e'),
             },
             {
@@ -268,11 +269,14 @@ test('a manual search names each release by its indexer and the place it was fou
   const results = page.getByRole('dialog')
   await results.getByRole('tab', { name: /^All/ }).click()
   const fromChannel = results.locator('[data-slot="card"]').filter({ hasText: 'Frank Herbert - Dune (1965) EPUB' })
-  await expect(fromChannel.getByText('NabMux · 光影资源分享')).toBeVisible()
-  await expect(fromChannel.getByRole('link', { name: '光影资源分享' })).toHaveAttribute('href', 'https://t.me/gyzyfx')
+  await expect(fromChannel.getByRole('link', { name: 'NabMux · 光影资源分享' })).toHaveAttribute(
+    'href',
+    'https://t.me/gyzyfx/42',
+  )
+  await expect(fromChannel.getByRole('link')).toHaveCount(1)
   const fromTracker = results.locator('[data-slot="card"]').filter({ hasText: 'Frank Herbert - Dune (1965) MOBI' })
   await expect(fromTracker.getByText('NabMux · Book Tracker')).toBeVisible()
-  await expect(fromTracker.getByRole('link', { name: 'Book Tracker' })).toHaveCount(0)
+  await expect(fromTracker.getByRole('link')).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('origin-shown.png'), fullPage: true })
 
   await results.getByRole('combobox', { name: 'All sources' }).click()

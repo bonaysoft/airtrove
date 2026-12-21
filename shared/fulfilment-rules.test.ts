@@ -96,6 +96,13 @@ describe('fulfilment rules [spec: indexing/rules/rules-pick]', () => {
     ).toBe(hevc)
   })
 
+  it('puts a release of recommended source quality before one of unknown quality within a tier, whatever its seeders [spec: indexing/rules/rules-pick]', () => {
+    const recommended = release('Film.2023.1080p.WEB-DL.H.264.AAC', { seeders: 8 })
+    const unnamed = release('Film 2023 1080p H264 AAC EnG Chi', { seeders: 900 })
+    const ranked = rankReleases(rules({ tiers: ['1080p'] }), film, [unnamed, recommended])
+    expect(ranked.map((pick) => pick.release)).toEqual([recommended, unnamed])
+  })
+
   it('never chooses too few seeders, too large, an excluded word, dubbed audio or a missing magnet', () => {
     const base = rules({ tiers: ['1080p'] })
     expect(judgeRelease(base, film, release('Film.1080p.WEB-DL', { seeders: 2 })).reason).toBe('too-few-seeders')

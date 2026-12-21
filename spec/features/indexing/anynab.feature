@@ -53,7 +53,8 @@ Feature: Anynab addons
   Scenario: A manual search shows where each release was found and narrows by it
     Given a manual search whose results come through several indexers, some of them from several places
     When the administrator looks at the results
-    Then each release shows its indexer and, after it, the place it was found, opening that place's page when it has one
+    Then each release shows its indexer and, after it, the place it was found
+    And the name opens the release's own page at its source when it has one, or else the place's page, with no separate source-page link
     And the results can be narrowed to one indexer, or to one place within it
 
   @indexing/anynab/share-drives-named @web

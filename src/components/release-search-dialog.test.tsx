@@ -120,10 +120,9 @@ describe('ReleaseSearchDialog content', () => {
     }
     renderReleaseSearchDialog({ items: [fromChannel, fromTracker, fromYts], loading: false, progress: null })
 
-    const channel = screen.getByRole('link', { name: '光影资源分享' })
-    expect(channel).toHaveAttribute('href', 'https://t.me/gyzyfx')
-    expect(channel.parentElement).toHaveTextContent('NabMux · 光影资源分享')
-    expect(screen.getByText('YTS', { selector: 'span' }).textContent).toBe('YTS')
+    expect(screen.getByRole('link', { name: 'NabMux · 光影资源分享' })).toHaveAttribute('href', 'https://t.me/gyzyfx')
+    expect(screen.getByText('NabMux · Tracker One', { selector: 'span' })).toBeInTheDocument()
+    expect(screen.getByText('YTS', { selector: 'span' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('combobox', { name: 'All sources' }))
 

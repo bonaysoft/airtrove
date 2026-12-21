@@ -1418,31 +1418,19 @@ function ReleaseRow({
             {item.categories.length > 0 ? (
               <span className="text-muted-foreground">{item.categories.slice(0, 2).join(' / ')}</span>
             ) : null}
-            <span className="text-muted-foreground">
-              {item.sourceType === 'share'
-                ? // [spec: indexing/anynab/share-drives-named]
-                  t('shareOnDrive', {
-                    drive: t(`storageDrive_${item.provider}`, { defaultValue: item.providerName || item.provider }),
-                  })
-                : item.sourceType === 'usenet'
+            {item.sourceType === 'share' ? (
+              <SharePageLink item={item} />
+            ) : (
+              <span className="text-muted-foreground">
+                {item.sourceType === 'usenet'
                   ? t('usenetRelease')
                   : item.sourceType === 'http'
                     ? t('fileDownload')
                     : item.sourceType === 'magnet'
                       ? t('magnetReady')
                       : t('torrentUrl')}
-            </span>
-            {item.sourceType === 'share' ? <SharePageLink item={item} /> : null}
-            {item.infoUrl ? (
-              <a
-                className="font-medium text-primary hover:underline"
-                href={item.infoUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t('sourcePage')}
-              </a>
-            ) : null}
+              </span>
+            )}
           </div>
         </div>
       </CardContent>
@@ -1935,14 +1923,17 @@ function SharePageLink({ item }: { item: ShareReleaseFull }) {
   }
   return (
     <>
+      {/* [spec: requests/manual-share-page-link] [spec: indexing/anynab/share-drives-named] */}
       <a
-        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+        className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline"
         href={item.shareUrl}
         target="_blank"
         rel="noreferrer"
       >
+        {t('shareOnDrive', {
+          drive: t(`storageDrive_${item.provider}`, { defaultValue: item.providerName || item.provider }),
+        })}
         <ExternalLink className="size-3" aria-hidden="true" />
-        {t('openShare')}
       </a>
       {passcode ? (
         <span className="inline-flex items-center gap-1 text-muted-foreground">
@@ -1966,28 +1957,18 @@ function SharePageLink({ item }: { item: ShareReleaseFull }) {
 
 // [spec: indexing/anynab/origin-shown]
 function ReleaseSourceName({ item }: { item: ReleaseFull }) {
-  const origin = item.origin
+  const href = item.infoUrl ?? item.origin?.url ?? null
+  const label = releaseSourceLabel(item)
+  if (!href) return <span className="font-medium text-foreground">{label}</span>
   return (
-    <span className="font-medium text-foreground">
-      {item.indexer}
-      {origin ? (
-        <>
-          <span className="text-muted-foreground"> · </span>
-          {origin.url ? (
-            <a
-              href={origin.url}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline"
-            >
-              {origin.name}
-              <ExternalLink className="size-3" aria-hidden="true" />
-            </a>
-          ) : (
-            origin.name
-          )}
-        </>
-      ) : null}
-    </span>
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline"
+    >
+      {label}
+      <ExternalLink className="size-3 text-muted-foreground" aria-hidden="true" />
+    </a>
   )
 }

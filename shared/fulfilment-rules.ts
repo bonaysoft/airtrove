@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { bookReleaseTags, namesWantedPerformance, releaseSourceLabel } from './indexer-search'
-import { analyzeIndexerRelease } from './release-analysis'
+import { analyzeIndexerRelease, type ReleaseSourceTier } from './release-analysis'
 import { releaseCoversSeason } from './release-season'
 import type { IndexerSearchItem, ReleaseFull } from './types/acquisition'
 import type { RejectionReason } from './types/requests'
@@ -262,6 +262,8 @@ export function pickRelease(
   return rankReleases(rules, target, releases, options)[0] ?? null
 }
 
+const SOURCE_TIER_RANK: Record<ReleaseSourceTier, number> = { excellent: 0, good: 0, watchable: 1, unknown: 2, poor: 3 }
+
 export function rankReleases(
   rules: FulfilmentRules,
   target: FulfilmentTarget,
@@ -281,9 +283,12 @@ export function rankReleases(
   const wantChinese =
     target.kind === 'movie' || target.kind === 'tv' ? rules.video.subtitles === 'prefer-chinese' : false
   const preferPlayable = (target.kind === 'movie' || target.kind === 'tv') && rules.video.preferBrowserPlayable
+  // [spec: indexing/rules/rules-pick]
+  const quality = (release: IndexerSearchItem) => SOURCE_TIER_RANK[analyzeIndexerRelease(release).source.tier]
   return accepted.sort(
     (a, b) =>
       order.indexOf(a.grade) - order.indexOf(b.grade) ||
+      quality(a.release) - quality(b.release) ||
       (preferPlayable ? Number(b.browserPlayable) - Number(a.browserPlayable) : 0) ||
       (wantChinese ? Number(hasChinese(b.release)) - Number(hasChinese(a.release)) : 0) ||
       (b.release.seeders ?? 0) - (a.release.seeders ?? 0) ||
