@@ -141,6 +141,10 @@ describe('video kind', () => {
     expect(miss?.items.map((item) => item.key)).toEqual([seriesKey(37854)])
     expect(await siteSettings.get('metadata_busy_until')).toBeNull()
     expect(schedule).not.toHaveBeenCalled()
+
+    airing.mockRejectedValueOnce(new Error('down'))
+    await expect(locate('[SubsPlease] One Piece - 1102 (1080p).mkv')).rejects.toThrow('down')
+    expect(await siteSettings.get('metadata_busy_until')).toBeNull()
   })
 
   it('files a scanned file as the title its path names, with the codecs the scan read', async () => {
