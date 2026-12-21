@@ -340,3 +340,90 @@ describe('transferShareRelease [spec: requests/share-transfer-resumes]', () => {
     expect(published).toHaveLength(0)
   })
 })
+
+describe('transferShareRelease share URL normalization', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(resolveStorageConfig).mockResolvedValue({ record: STORAGE, config: CONFIG })
+  })
+
+  function shareDeps() {
+    const memory = memoryRepo()
+    const transfer = vi.fn(async (_config: StorageConfig, _input: unknown) => undefined)
+    const listShareFiles = vi.fn(async () => [FILE])
+    const deps = makeDeps({ repo: memory.repo, transfer, listShareFiles, published: [] })
+    return { memory, transfer, listShareFiles, deps }
+  }
+
+  it('refuses a non-share release and a share without a download URL', async () => {
+    for (const release of [
+      { ...RELEASE, protocol: 'torrent' },
+      { ...RELEASE, downloadUrl: null },
+    ]) {
+      const { memory, deps } = shareDeps()
+      await expect(transferShareRelease(deps, 'secret', { ...input, release })).rejects.toThrow(
+        'The release is not a share.',
+      )
+      expect(memory.records()).toHaveLength(0)
+    }
+  })
+
+  it('strips an embedded URL passcode before recording and opening the share', async () => {
+    const { memory, transfer, listShareFiles, deps } = shareDeps()
+    const release = { ...RELEASE, downloadUrl: 'https://pan.quark.cn/s/abc?pwd=wxyz' }
+    delete release.passcode
+
+    await transferShareRelease(deps, 'secret', { ...input, release })
+    expect(listShareFiles).toHaveBeenCalledWith(CONFIG, {
+      url: 'https://pan.quark.cn/s/abc',
+      passcode: 'wxyz',
+    })
+    expect(transfer).toHaveBeenCalledWith(
+      CONFIG,
+      expect.objectContaining({ url: 'https://pan.quark.cn/s/abc', passcode: 'wxyz' }),
+    )
+    expect(memory.records()[0]).toMatchObject({
+      shareUrl: 'https://pan.quark.cn/s/abc',
+      passcode: 'wxyz',
+    })
+  })
+
+  it('falls back to the URL passcode when the explicit one is blank and trims a padded one', async () => {
+    const blank = shareDeps()
+    const blankRelease = {
+      ...RELEASE,
+      downloadUrl: 'https://pan.quark.cn/s/abc?pwd=wxyz',
+      passcode: '   ',
+    }
+    await transferShareRelease(blank.deps, 'secret', { ...input, release: blankRelease })
+    expect(blank.listShareFiles).toHaveBeenCalledWith(CONFIG, {
+      url: 'https://pan.quark.cn/s/abc',
+      passcode: 'wxyz',
+    })
+    expect(blank.memory.records()[0]).toMatchObject({ shareUrl: 'https://pan.quark.cn/s/abc', passcode: 'wxyz' })
+
+    const padded = shareDeps()
+    const paddedRelease = {
+      ...RELEASE,
+      downloadUrl: 'https://pan.quark.cn/s/abc?pwd=wxyz',
+      passcode: ' 9999 ',
+    }
+    await transferShareRelease(padded.deps, 'secret', { ...input, release: paddedRelease })
+    expect(padded.listShareFiles).toHaveBeenCalledWith(CONFIG, {
+      url: 'https://pan.quark.cn/s/abc',
+      passcode: '9999',
+    })
+    expect(padded.memory.records()[0]).toMatchObject({ shareUrl: 'https://pan.quark.cn/s/abc', passcode: '9999' })
+  })
+
+  it('leaves a clean URL without a passcode untouched', async () => {
+    const { memory, transfer, listShareFiles, deps } = shareDeps()
+    const release = { ...RELEASE, downloadUrl: 'https://pan.quark.cn/s/abc' }
+    delete release.passcode
+
+    await transferShareRelease(deps, 'secret', { ...input, release })
+    expect(listShareFiles).toHaveBeenCalledWith(CONFIG, { url: 'https://pan.quark.cn/s/abc' })
+    expect(transfer.mock.calls[0]?.[1]).not.toHaveProperty('passcode')
+    expect(memory.records()[0]).toMatchObject({ shareUrl: 'https://pan.quark.cn/s/abc', passcode: null })
+  })
+})

@@ -42,14 +42,13 @@ export interface ShareLink {
 
 const PASSCODE_PARAMS = ['accessCode', 'shareCode', 'pass_code', 'pwd', 'password', 'receive_code'] as const
 const VALID_PASSCODE = /^[a-zA-Z0-9]{3,12}$/u
-const TIANYI_SUFFIX = /[（(]访问码[:：]\w+[）)]$/u
 
 interface ParsedShareUrl {
   kind: ShareDriveKind
   code: string
   host: string
   url: URL
-  embedded?: string
+  embedded: string | undefined
 }
 
 function parseShareUrl(text: string): ParsedShareUrl | null {
@@ -94,14 +93,16 @@ function parseShareUrl(text: string): ParsedShareUrl | null {
   } else {
     code = (kind === 'pikpak' ? /^\/s\/([\w-]+)(?:\/[\w-]+)?\/?$/u : /^\/s\/([\w-]+)\/?$/u).exec(url.pathname)?.[1]
   }
-  if (!code || !/^[\w-]{1,128}$/u.test(code)) return null
-  return { kind, code, host, url, ...(embedded === undefined ? {} : { embedded }) }
+  if (!code || !/^[\w-]{3,128}$/u.test(code)) return null
+  return { kind, code, host, url, embedded }
 }
 
 function embeddedPasscode({ embedded, url }: ParsedShareUrl): string | undefined {
   return [
     embedded,
-    ...PASSCODE_PARAMS.map((name) => url.searchParams.get(name)),
+    ...PASSCODE_PARAMS.map((name) =>
+      url.searchParams.getAll(name).find((value) => value && VALID_PASSCODE.test(value)),
+    ),
     url.hash.slice(1),
     url.searchParams
       .keys()
@@ -112,7 +113,7 @@ function embeddedPasscode({ embedded, url }: ParsedShareUrl): string | undefined
 
 export function parseShareLink(text: string, passcode?: string): ShareLink | null {
   const parsed = parseShareUrl(text)
-  if (!parsed || !/^[\w-]{3,128}$/u.test(parsed.code)) return null
+  if (!parsed) return null
   const entered = passcode?.trim()
   if (entered && !VALID_PASSCODE.test(entered)) return null
   const password = entered || embeddedPasscode(parsed)
@@ -121,14 +122,14 @@ export function parseShareLink(text: string, passcode?: string): ShareLink | nul
 
 function decodeSegment(segment: string): string {
   try {
-    return decodeURIComponent(segment.replaceAll('+', ' '))
+    return decodeURIComponent(segment)
   } catch {
     return segment
   }
 }
 
 function isPasscodeSegment(segment: string): boolean {
-  const key = decodeSegment(segment.split('=', 1)[0] ?? '')
+  const key = decodeSegment(segment).split('=', 1)[0] as string
   return (PASSCODE_PARAMS as readonly string[]).includes(key) || /^提取码[:：]\w+$/u.test(key)
 }
 
@@ -138,7 +139,7 @@ export function stripShareLinkPasscode(text: string): { url: string; passcode?: 
   const passcode = embeddedPasscode(parsed)
   if (!passcode) return { url: text }
   const { url, kind, host } = parsed
-  if (kind === 'mobile' && host === 'yun.139.com') {
+  if (host === 'yun.139.com') {
     const hash = url.hash
     const at = hash.indexOf('?')
     if (at !== -1) {
@@ -150,19 +151,12 @@ export function stripShareLinkPasscode(text: string): { url: string; passcode?: 
       url.hash = kept.length ? `${base}?${kept.join('&')}` : base
     }
   }
-  if (kind === 'tianyi') {
-    if (url.pathname === '/') {
-      const route = decodeURIComponent(url.hash.slice(1))
-      const stripped = route.replace(TIANYI_SUFFIX, '')
-      if (stripped !== route) url.hash = `#${stripped}`
-    } else {
-      const path = decodeURIComponent(url.pathname)
-      const stripped = path.replace(TIANYI_SUFFIX, '')
-      if (stripped !== path) url.pathname = stripped
-    }
+  if (kind === 'tianyi' && parsed.embedded) {
+    if (url.pathname === '/') url.hash = `#/t/${parsed.code}`
+    else url.pathname = `/t/${parsed.code}`
   }
-  if (url.search.length > 1) {
-    const bareCode = kind === 'mobile' && host === 'caiyun.139.com' && url.pathname === '/m/i'
+  if (url.search) {
+    const bareCode = url.pathname === '/m/i'
     const kept = url.search
       .slice(1)
       .split('&')

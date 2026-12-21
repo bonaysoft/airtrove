@@ -250,4 +250,49 @@ describe('share links carrying an extraction code', () => {
       expect('passcode' in result, raw).toBe(false)
     }
   })
+
+  it('strips only whole embedded passcode segments and keeps other query or hash parts', () => {
+    expect(parseShareLink('https://caiyun.139.com/m/i?!abc')).toBeNull()
+    expect(parseShareLink('https://caiyun.139.com/m/i?abc!')).toBeNull()
+    expect(stripShareLinkPasscode('https://pan.quark.cn/s/abc?%zz=1&pwd=1234')).toEqual({
+      url: 'https://pan.quark.cn/s/abc?%zz=1',
+      passcode: '1234',
+    })
+    expect(stripShareLinkPasscode('https://mypikpak.com/s/abc?前提取码:1234&pwd=5678')).toEqual({
+      url: 'https://mypikpak.com/s/abc?%E5%89%8D%E6%8F%90%E5%8F%96%E7%A0%81:1234',
+      passcode: '5678',
+    })
+    expect(stripShareLinkPasscode('https://mypikpak.com/s/abc?提取码:1234!&pwd=5678')).toEqual({
+      url: 'https://mypikpak.com/s/abc?%E6%8F%90%E5%8F%96%E7%A0%81:1234!',
+      passcode: '5678',
+    })
+    expect(stripShareLinkPasscode('https://pan.quark.cn/s/abc?pwd=1234#section?pwd=keep')).toEqual({
+      url: 'https://pan.quark.cn/s/abc#section?pwd=keep',
+      passcode: '1234',
+    })
+    expect(stripShareLinkPasscode('https://yun.139.com/shareweb/?pwd=1234#/w/i/abc')).toEqual({
+      url: 'https://yun.139.com/shareweb/#/w/i/abc',
+      passcode: '1234',
+    })
+    expect(stripShareLinkPasscode('https://yun.139.com/shareweb/#/w/i/abc?a=1&b=2&pwd=1234')).toEqual({
+      url: 'https://yun.139.com/shareweb/#/w/i/abc?a=1&b=2',
+      passcode: '1234',
+    })
+    expect(stripShareLinkPasscode('https://pan.quark.cn/s/abc?a=1&b=2&pwd=1234')).toEqual({
+      url: 'https://pan.quark.cn/s/abc?a=1&b=2',
+      passcode: '1234',
+    })
+    expect(stripShareLinkPasscode('https://caiyun.139.com/m/i?pwd&pwd=1234')).toEqual({
+      url: 'https://caiyun.139.com/m/i?pwd',
+      passcode: '1234',
+    })
+    expect(stripShareLinkPasscode('https://pan.quark.cn/s/abc?pwd=12&pwd=1234')).toEqual({
+      url: 'https://pan.quark.cn/s/abc',
+      passcode: '1234',
+    })
+    expect(stripShareLinkPasscode('https://cloud.189.cn/t/abc（访问码：12）?pwd=1234')).toEqual({
+      url: 'https://cloud.189.cn/t/abc',
+      passcode: '1234',
+    })
+  })
 })

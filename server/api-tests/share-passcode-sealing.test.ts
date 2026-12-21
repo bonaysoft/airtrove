@@ -341,7 +341,7 @@ describe('a share’s extraction code at rest', () => {
         category: null,
         releaseId: 'release-quark',
         releaseTitle: 'Film 9001',
-        shareUrl: 'https://pan.quark.cn/s/q1?pwd=1111',
+        shareUrl: 'https://pan.quark.cn/s/q101?pwd=1111',
         passcode: '2222',
         status: 'transferring',
         error: null,
@@ -355,7 +355,7 @@ describe('a share’s extraction code at rest', () => {
     const rows = await allTransferRows()
     expect(rows[baiduId]?.shareUrl).toBe('https://pan.baidu.com/s/1abc')
     expect(rows[tianyiId]?.shareUrl).toBe('https://cloud.189.cn/t/abc')
-    expect(rows['transfer-quark']?.shareUrl).toBe('https://pan.quark.cn/s/q1')
+    expect(rows['transfer-quark']?.shareUrl).toBe('https://pan.quark.cn/s/q101')
     for (const id of [baiduId, tianyiId, 'transfer-quark']) {
       expect(rows[id]?.value, id).toMatch(/^v1\./u)
     }
@@ -386,7 +386,7 @@ describe('a share’s extraction code at rest', () => {
       passcode: 'wxyz',
     })
     expect(await deps.shareTransfersRepo?.findById('transfer-quark')).toMatchObject({
-      shareUrl: 'https://pan.quark.cn/s/q1',
+      shareUrl: 'https://pan.quark.cn/s/q101',
       passcode: '2222',
     })
   })
@@ -396,20 +396,20 @@ describe('a share’s extraction code at rest', () => {
     await env.DB.batch([
       urlLegacyRow({ id: 'url-only', shareUrl: 'https://pan.baidu.com/s/1abc?pwd=abcd', passcode: null }),
       urlLegacyRow({ id: 'url-empty', shareUrl: 'https://115.com/s/xyz#efgh', passcode: '' }),
-      urlLegacyRow({ id: 'url-and-plain', shareUrl: 'https://pan.quark.cn/s/q1?pwd=1111', passcode: '2222' }),
+      urlLegacyRow({ id: 'url-and-plain', shareUrl: 'https://pan.quark.cn/s/q101?pwd=1111', passcode: '2222' }),
       urlLegacyRow({
         id: 'url-and-sealed',
-        shareUrl: 'https://cloud.189.cn/t/t1（访问码：3333）',
+        shareUrl: 'https://cloud.189.cn/t/t101（访问码：3333）',
         passcode: kept,
       }),
       urlLegacyRow({
         id: 'url-and-garbage',
-        shareUrl: 'https://yun.139.com/shareweb/#/w/i/m1?pwd=5555',
+        shareUrl: 'https://yun.139.com/shareweb/#/w/i/m101?pwd=5555',
         passcode: 'v1.garbage',
       }),
       urlLegacyRow({
         id: 'url-gone',
-        shareUrl: 'https://mypikpak.com/s/p1?提取码：6666',
+        shareUrl: 'https://mypikpak.com/s/p101?提取码：6666',
         passcode: null,
         deletedAt: NOW,
       }),
@@ -421,7 +421,7 @@ describe('a share’s extraction code at rest', () => {
       passcode: 'abcd',
     })
     expect(await before.shareTransfersRepo?.findById('url-and-garbage')).toMatchObject({
-      shareUrl: 'https://yun.139.com/shareweb/#/w/i/m1',
+      shareUrl: 'https://yun.139.com/shareweb/#/w/i/m101',
       passcode: null,
     })
 
@@ -430,10 +430,10 @@ describe('a share’s extraction code at rest', () => {
     const rows = await allTransferRows()
     expect(rows['url-only']?.shareUrl).toBe('https://pan.baidu.com/s/1abc')
     expect(rows['url-empty']?.shareUrl).toBe('https://115.com/s/xyz')
-    expect(rows['url-and-plain']?.shareUrl).toBe('https://pan.quark.cn/s/q1')
-    expect(rows['url-and-sealed']?.shareUrl).toBe('https://cloud.189.cn/t/t1')
-    expect(rows['url-and-garbage']?.shareUrl).toBe('https://yun.139.com/shareweb/#/w/i/m1')
-    expect(rows['url-gone']?.shareUrl).toBe('https://mypikpak.com/s/p1')
+    expect(rows['url-and-plain']?.shareUrl).toBe('https://pan.quark.cn/s/q101')
+    expect(rows['url-and-sealed']?.shareUrl).toBe('https://cloud.189.cn/t/t101')
+    expect(rows['url-and-garbage']?.shareUrl).toBe('https://yun.139.com/shareweb/#/w/i/m101')
+    expect(rows['url-gone']?.shareUrl).toBe('https://mypikpak.com/s/p101')
     const raw = JSON.stringify(rows)
     for (const secret of ['abcd', 'efgh', '1111', '2222', '3333', '5555', '6666']) {
       expect(raw).not.toContain(secret)

@@ -7,6 +7,7 @@ import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
 import type { Deps } from './deps'
 import type { AcquisitionKind } from './kinds/kind'
 import { filmWork } from './kinds/video-archive'
+import { copyShareByDigests } from './share-digest-copy'
 import { getIngestAttempt, IngestMethodUnavailableError, ingestShare } from './share-ingest'
 import { ShareTransferPartialError } from './share-transfer'
 
@@ -660,5 +661,77 @@ describe('an ingest attempt read back [spec: requests/manual-ingest-attempts]', 
   it('answers nothing for an id it does not hold', async () => {
     const deps = makeDeps({ repo: memoryRepo().repo, listShareFiles: vi.fn(async () => []), published: [] })
     expect(await getIngestAttempt(deps, 'missing')).toBeNull()
+  })
+})
+
+describe('copyShareByDigests share URL normalization', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(resolveStorageConfig).mockImplementation(async (_deps, _secret, storageId) =>
+      storageId === 'target-1' ? { record: TARGET, config: TARGET_CONFIG } : { record: SOURCE, config: SOURCE_CONFIG },
+    )
+  })
+
+  function digestDeps() {
+    const memory = memoryRepo()
+    const listShareFiles = vi.fn(async () => [FILE])
+    const deps = makeDeps({ repo: memory.repo, listShareFiles, published: [] })
+    vi.mocked(instantTransferFromDigest).mockResolvedValue({ kind: 'hit', objectKey: 'ok', resultEtag: 'etag' })
+    return { memory, listShareFiles, deps }
+  }
+
+  it('refuses a non-share release and a share without a download URL', async () => {
+    for (const release of [
+      { ...RELEASE, protocol: 'torrent' },
+      { ...RELEASE, downloadUrl: null },
+    ]) {
+      const { memory, deps } = digestDeps()
+      await expect(
+        copyShareByDigests(deps, 'secret', { ...input, sourceStorageId: 'source-1', release }),
+      ).rejects.toThrow('The release is not a share.')
+      expect(memory.records()).toHaveLength(0)
+    }
+  })
+
+  it('falls back to an embedded URL passcode when the explicit one is blank and trims a padded one', async () => {
+    const blank = digestDeps()
+    const blankRelease = {
+      ...RELEASE,
+      downloadUrl: 'https://cloud.189.cn/t/abc（访问码：z9y8）',
+      passcode: '   ',
+    }
+    await copyShareByDigests(blank.deps, 'secret', {
+      ...input,
+      sourceStorageId: 'source-1',
+      release: blankRelease,
+    })
+    expect(blank.listShareFiles).toHaveBeenCalledWith(SOURCE_CONFIG, {
+      url: 'https://cloud.189.cn/t/abc',
+      passcode: 'z9y8',
+    })
+    expect(blank.memory.records()[0]).toMatchObject({
+      shareUrl: 'https://cloud.189.cn/t/abc',
+      passcode: 'z9y8',
+    })
+
+    const padded = digestDeps()
+    const paddedRelease = {
+      ...RELEASE,
+      downloadUrl: 'https://cloud.189.cn/t/abc（访问码：z9y8）',
+      passcode: ' 9999 ',
+    }
+    await copyShareByDigests(padded.deps, 'secret', {
+      ...input,
+      sourceStorageId: 'source-1',
+      release: paddedRelease,
+    })
+    expect(padded.listShareFiles).toHaveBeenCalledWith(SOURCE_CONFIG, {
+      url: 'https://cloud.189.cn/t/abc',
+      passcode: '9999',
+    })
+    expect(padded.memory.records()[0]).toMatchObject({
+      shareUrl: 'https://cloud.189.cn/t/abc',
+      passcode: '9999',
+    })
   })
 })
