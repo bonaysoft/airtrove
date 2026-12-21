@@ -24,6 +24,9 @@ waivers:
   - rule: testing/feature-split-at-30
     paths: ["spec/features/downloads/tasks.feature"]
     reason: It already held 31 scenarios on main; splitting it into a folder of one file per sub-capability is its own refactor (#766).
+  - rule: testing/feature-split-at-30
+    paths: ["spec/features/indexing.feature"]
+    reason: It was already at 30 scenarios at v1.1.0; splitting it into a folder was deferred to main (#840) and is not part of a patch release.
   - rule: testing/proved-at-its-layer
     paths: ["downloader/internal/protocol/messages_test.go"]
     reason: The scenario's acceptance is the hub storing a reported zero speed (api), but the node's omission of zero speeds is a unit-level cause reproduced by this Go test; one scenario spans both layers.
