@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -481,4 +482,287 @@ func TestUploaderReportsProgressEveryTenSecondsByDefault(t *testing.T) {
 	if got := New(Config{}).cfg.ProgressInterval; got != 10*time.Second {
 		t.Fatalf("default upload progress interval = %s, want 10s", got)
 	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// [spec: downloads/tasks/manifest-retry]
+func TestSubmitManifestRetriesTransientTransportErrorsWithBackoff(t *testing.T) {
+	const backoff = 7 * time.Millisecond
+	var (
+		attempts atomic.Int32
+		mu       sync.Mutex
+		bodies   []string
+	)
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		bodies = append(bodies, string(data))
+		mu.Unlock()
+		switch attempts.Add(1) {
+		case 1:
+			return nil, context.DeadlineExceeded
+		case 2:
+			return nil, errors.New("read tcp 10.0.0.1:443: connection reset by peer")
+		default:
+			payload, _ := json.Marshal(protocol.ManifestResponse{Files: []protocol.ManifestEntry{{
+				SourcePath: "film.mkv",
+				Upload:     protocol.UploadSession{ID: "up-1", ObjectKey: "downloads/dl-1/film.mkv"},
+			}}})
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{},
+				Body:       io.NopCloser(bytes.NewReader(payload)),
+				Request:    r,
+			}, nil
+		}
+	})
+	var sleeps []time.Duration
+	u := New(Config{
+		HTTPClient:   &http.Client{Transport: transport},
+		MaxRetries:   3,
+		RetryBackoff: backoff,
+		SleepFn: func(_ context.Context, d time.Duration) error {
+			if len(sleeps) >= 10 {
+				return errors.New("too many retries")
+			}
+			sleeps = append(sleeps, d)
+			return nil
+		},
+	})
+	entries, err := u.SubmitManifest(t.Context(), "https://airtrove.test/api/downloads/dl-1/manifest", "tok-1", []protocol.ManifestFile{{
+		Path: "film.mkv", SizeBytes: 41,
+	}})
+	if err != nil {
+		t.Fatalf("SubmitManifest: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Upload.ID != "up-1" || entries[0].SourcePath != "film.mkv" {
+		t.Fatalf("unexpected entries: %+v", entries)
+	}
+	if attempts.Load() != 3 || len(bodies) != 3 {
+		t.Fatalf("expected 3 attempts, got %d (%d bodies)", attempts.Load(), len(bodies))
+	}
+	for i, raw := range bodies {
+		var req protocol.ManifestRequest
+		if err := json.Unmarshal([]byte(raw), &req); err != nil {
+			t.Fatalf("attempt %d body is not JSON: %v", i+1, err)
+		}
+		if len(req.Files) != 1 || req.Files[0].Path != "film.mkv" || req.Files[0].SizeBytes != 41 {
+			t.Fatalf("attempt %d sent unexpected body %s", i+1, raw)
+		}
+	}
+	if !slices.Equal(sleeps, []time.Duration{backoff, 2 * backoff}) {
+		t.Fatalf("sleeps = %v, want [%v %v]", sleeps, backoff, 2*backoff)
+	}
+}
+
+// [spec: downloads/tasks/manifest-retry]
+func TestSubmitManifestRetriesServer5xxAndReturnsLastProblemWhenExhausted(t *testing.T) {
+	const backoff = 3 * time.Millisecond
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, `{"code":502,"message":"instance database unavailable"}`)
+	}))
+	defer server.Close()
+	var sleeps []time.Duration
+	u := New(Config{
+		MaxRetries:   2,
+		RetryBackoff: backoff,
+		SleepFn: func(_ context.Context, d time.Duration) error {
+			if len(sleeps) >= 10 {
+				return errors.New("too many retries")
+			}
+			sleeps = append(sleeps, d)
+			return nil
+		},
+	})
+	_, err := u.SubmitManifest(t.Context(), server.URL, "tok-1", []protocol.ManifestFile{{Path: "film.mkv", SizeBytes: 41}})
+	if err == nil {
+		t.Fatal("expected an error after exhausted retries")
+	}
+	if attempts.Load() != 3 {
+		t.Fatalf("attempts = %d, want 3", attempts.Load())
+	}
+	if !slices.Equal(sleeps, []time.Duration{backoff, 2 * backoff}) {
+		t.Fatalf("sleeps = %v, want [%v %v]", sleeps, backoff, 2*backoff)
+	}
+	if !strings.Contains(err.Error(), "HTTP 502") || !strings.Contains(err.Error(), "instance database unavailable") {
+		t.Fatalf("error = %q, want HTTP 502 and problem detail", err)
+	}
+
+	var recovered atomic.Int32
+	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := recovered.Add(1)
+		if n < 3 {
+			status := http.StatusServiceUnavailable
+			if n == 2 {
+				status = http.StatusBadGateway
+			}
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, "transient")
+			return
+		}
+		_ = writeManifest(w, protocol.UploadSession{ID: "up-2", ObjectKey: "downloads/dl-1/film.mkv", FileName: "film.mkv"})
+	}))
+	defer server2.Close()
+	var sleeps2 []time.Duration
+	u2 := New(Config{
+		MaxRetries:   2,
+		RetryBackoff: backoff,
+		SleepFn: func(_ context.Context, d time.Duration) error {
+			if len(sleeps2) >= 10 {
+				return errors.New("too many retries")
+			}
+			sleeps2 = append(sleeps2, d)
+			return nil
+		},
+	})
+	entries, err := u2.SubmitManifest(t.Context(), server2.URL, "tok-1", []protocol.ManifestFile{{Path: "film.mkv", SizeBytes: 41}})
+	if err != nil {
+		t.Fatalf("SubmitManifest: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Upload.ID != "up-2" {
+		t.Fatalf("unexpected entries: %+v", entries)
+	}
+	if recovered.Load() != 3 || !slices.Equal(sleeps2, []time.Duration{backoff, 2 * backoff}) {
+		t.Fatalf("attempts=%d sleeps=%v, want 3 and [%v %v]", recovered.Load(), sleeps2, backoff, 2*backoff)
+	}
+}
+
+// [spec: downloads/tasks/manifest-retry]
+func TestSubmitManifestDoesNotRetry4xxRefusals(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"bad request", http.StatusBadRequest, `{"code":400,"message":"invalid manifest"}`},
+		{"unauthorized", http.StatusUnauthorized, `{"code":401,"message":"sign in"}`},
+		{"forbidden", http.StatusForbidden, `{"code":403,"message":"denied"}`},
+		{"not found", http.StatusNotFound, `{"code":404,"message":"no download"}`},
+		{"conflict", http.StatusConflict, `{"type":"https://airtrove.test/problems/other","title":"conflict"}`},
+		{"unprocessable", http.StatusUnprocessableEntity, `{"code":422,"message":"unprocessable"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var attempts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				attempts.Add(1)
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			sleeps := 0
+			u := New(Config{
+				MaxRetries:   3,
+				RetryBackoff: time.Millisecond,
+				SleepFn: func(context.Context, time.Duration) error {
+					if sleeps >= 10 {
+						return errors.New("too many retries")
+					}
+					sleeps++
+					return nil
+				},
+			})
+			_, err := u.SubmitManifest(t.Context(), server.URL, "tok-1", []protocol.ManifestFile{{Path: "film.mkv", SizeBytes: 41}})
+			if err == nil {
+				t.Fatal("expected refusal error")
+			}
+			if attempts.Load() != 1 || sleeps != 0 {
+				t.Fatalf("attempts=%d sleeps=%d, want 1 and 0", attempts.Load(), sleeps)
+			}
+			if !strings.Contains(err.Error(), "HTTP "+strconv.Itoa(tc.status)) {
+				t.Fatalf("error = %q, want HTTP %d", err, tc.status)
+			}
+		})
+	}
+}
+
+// [spec: downloads/tasks/manifest-retry]
+func TestSubmitManifestStopsImmediatelyOnContextCancellation(t *testing.T) {
+	t.Run("canceled before the request", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		var attempts atomic.Int32
+		u := New(Config{
+			HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				attempts.Add(1)
+				return nil, r.Context().Err()
+			})},
+			MaxRetries:   3,
+			RetryBackoff: time.Millisecond,
+			SleepFn: func(context.Context, time.Duration) error {
+				t.Error("unexpected sleep")
+				return errors.New("too many retries")
+			},
+		})
+		_, err := u.SubmitManifest(ctx, "https://airtrove.test/manifest", "tok-1", []protocol.ManifestFile{{Path: "film.mkv", SizeBytes: 41}})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		if attempts.Load() != 0 {
+			t.Fatalf("attempts = %d, want 0", attempts.Load())
+		}
+	})
+	t.Run("canceled during a transport error", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		var attempts atomic.Int32
+		u := New(Config{
+			HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				attempts.Add(1)
+				cancel()
+				return nil, errors.New("connection reset by peer")
+			})},
+			MaxRetries:   3,
+			RetryBackoff: time.Millisecond,
+			SleepFn: func(context.Context, time.Duration) error {
+				t.Error("unexpected sleep")
+				return errors.New("too many retries")
+			},
+		})
+		_, err := u.SubmitManifest(ctx, "https://airtrove.test/manifest", "tok-1", []protocol.ManifestFile{{Path: "film.mkv", SizeBytes: 41}})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		if attempts.Load() != 1 {
+			t.Fatalf("attempts = %d, want 1", attempts.Load())
+		}
+	})
+	t.Run("sleep interrupted by cancellation", func(t *testing.T) {
+		var attempts atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			attempts.Add(1)
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+		defer server.Close()
+		sleeps := 0
+		u := New(Config{
+			MaxRetries:   3,
+			RetryBackoff: time.Millisecond,
+			SleepFn: func(context.Context, time.Duration) error {
+				if sleeps >= 10 {
+					return errors.New("too many retries")
+				}
+				sleeps++
+				return context.Canceled
+			},
+		})
+		_, err := u.SubmitManifest(t.Context(), server.URL, "tok-1", []protocol.ManifestFile{{Path: "film.mkv", SizeBytes: 41}})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		if attempts.Load() != 1 || sleeps != 1 {
+			t.Fatalf("attempts=%d sleeps=%d, want 1 and 1", attempts.Load(), sleeps)
+		}
+	})
 }

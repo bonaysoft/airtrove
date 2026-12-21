@@ -229,3 +229,10 @@ Feature: Download tasks
     When it is archived
     Then the video file is filed instead of being left out as junk
     And sample and trailer files are still left out
+
+  @downloads/tasks/manifest-retry @unit
+  Scenario: Submitting a download manifest retries transient errors with backoff and fails immediately on a client refusal
+    Given a downloader submitting a download manifest
+    When the instance answers with a transient network or server error
+    Then the manifest is submitted again with backoff
+    And a definite client refusal fails immediately without retrying
