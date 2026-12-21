@@ -596,7 +596,7 @@ describe('download upload usecases', () => {
     expect(getDownload().resultObjectId).toBe(plannedKey)
   })
 
-  it('clears the transfer stage when the last file finishes uploading [spec: downloads/tasks/archive/completed-no-stage]', async () => {
+  it('clears the transfer stage when the last file finishes uploading', async () => {
     const { deps, getDownload } = await createUploadDeps()
     const created = await submitOne(deps)
 
@@ -608,7 +608,7 @@ describe('download upload usecases', () => {
     expect(getDownload()).toMatchObject({ status: 'completed', stage: null })
   })
 
-  it('clears the transfer stage when every file is stored instantly [spec: downloads/tasks/archive/completed-no-stage]', async () => {
+  it('clears the transfer stage when every file is stored instantly', async () => {
     const { deps, storageGateway, getDownload } = await createUploadDeps()
     storageGateway.createMultipartUpload.mockResolvedValueOnce({
       providerUploadId: '{"objectId":"obj_1","sessionId":null,"instant":true}',
@@ -622,7 +622,7 @@ describe('download upload usecases', () => {
     expect(getDownload()).toMatchObject({ status: 'completed', stage: null })
   })
 
-  it('clears the transfer stage when a completed upload is reported again [spec: downloads/tasks/archive/completed-no-stage]', async () => {
+  it('clears the transfer stage when a completed upload is reported again', async () => {
     const { deps, getDownload, setDownload } = await createUploadDeps()
     const created = await submitOne(deps)
     const parts = [
@@ -637,7 +637,7 @@ describe('download upload usecases', () => {
     expect(getDownload()).toMatchObject({ status: 'completed', stage: null })
   })
 
-  it('keeps the uploading stage until every file of a download is stored [spec: downloads/tasks/archive/completed-no-stage]', async () => {
+  it('keeps the uploading stage until every file of a download is stored', async () => {
     const { deps, getDownload } = await seasonDownload()
     const entries = await manifest(deps, 'Severance.S01E01.mkv', 'Severance.S01E02.mkv')
     const parts = [{ partNumber: 1, etag: '"e1"' }]
