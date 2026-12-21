@@ -6,7 +6,7 @@ import {
   type StandardSearch,
   servedKinds,
 } from '../domain/indexer-capabilities'
-import { type IndexerGateway, IndexerSearchError, type IndexerSearchInput } from '../ports'
+import { type ConnectorConfig, type IndexerGateway, IndexerSearchError, type IndexerSearchInput } from '../ports'
 import { capabilitiesCache } from './capabilities-cache'
 import { resolveProwlarrProxyDownloadUrl } from './download-source'
 
@@ -14,7 +14,9 @@ const probeTimeoutMs = 10_000
 const searchTimeoutMs = 120_000
 const API_KEY_PARAMS = ['apikey', 'jackett_apikey']
 
-export const torznabIndexerGateway: IndexerGateway = {
+export const torznabIndexerGateway: Omit<IndexerGateway, 'fileUrl'> & {
+  fileUrl(config: ConnectorConfig, uri: string): string
+} = {
   capabilities(config, refresh) {
     return discover(config.endpoint, config.credentials.apiKey ?? '', refresh)
   },

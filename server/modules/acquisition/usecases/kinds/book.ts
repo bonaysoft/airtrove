@@ -56,6 +56,8 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
         creatorNames: book.authorRefs?.[0]?.names ?? [],
         order: 'title-creator',
       })
+      const isbn = book.isbnCandidates?.find((value) => /^97[89]\d{10}$/.test(value))
+      const identity = { title: book.title, ...(author ? { author } : {}), ...(isbn ? { isbn } : {}) }
       const display = {
         title: book.title,
         year: book.firstPublishYear ? String(book.firstPublishYear) : null,
@@ -68,6 +70,7 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
           inputs: [
             ...[query, ...others].map((text) => ({
               query: text,
+              ...identity,
               searchType: 'search' as const,
               categories: [3030],
               intent: { kind: 'audiobook' as const },
@@ -83,6 +86,7 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
         inputs: [
           ...[query, ...others].map((text) => ({
             query: text,
+            ...identity,
             searchType: 'booksearch' as const,
             categories: [7000, 7020],
             intent: { kind: 'ebook' as const },

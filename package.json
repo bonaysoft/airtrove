@@ -61,6 +61,7 @@
     "foliate-js": "github:johnfactotum/foliate-js#78914aef4466eb960965702401634c2cb348e9b1",
     "hono": "^4.12.23",
     "i18next": "^26.3.1",
+    "ipaddr.js": "^2.5.0",
     "jose": "6.2.8",
     "lucide-react": "^0.577.0",
     "pdfjs-dist": "6.5.438",

@@ -80,7 +80,14 @@ export async function createDownload(
     category: release.category,
     tags: downloadTags(release.tags),
   }
-  const resolvedInput = { ...unresolvedSpec, ...(await resolveDownloadSource(deps, unresolvedSpec)) }
+  const resolvedInput = {
+    ...unresolvedSpec,
+    ...(await resolveDownloadSource(deps, unresolvedSpec).catch((error: unknown) => {
+      if (error instanceof DownloadSubmissionRejectedError)
+        throw new ResourceConflictError(error.message, { cause: error })
+      throw error
+    })),
+  }
   const spec = {
     sourceType: resolvedInput.sourceType,
     uri: resolvedInput.uri,

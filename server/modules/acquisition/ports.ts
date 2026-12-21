@@ -10,6 +10,7 @@ import type {
   DownloadUploadStatus,
   DownloadWork,
   DownloadWorkLabel,
+  IndexerAddonManifest,
   IndexerInput,
   IndexerKind,
   IndexerSearchItem,
@@ -151,6 +152,10 @@ export interface IndexerSearchInput {
   imdbId?: string
   tmdbId?: number
   tvdbId?: number
+  author?: string
+  isbn?: string
+  musicbrainzReleaseGroupId?: string
+  musicbrainzRecordingId?: string
   /** [spec: requests/share-outranks-torrent] */
   protocol?: string
   /** [spec: requests/share-search-scope] */
@@ -160,13 +165,24 @@ export interface IndexerSearchInput {
 export type ResolvedDownloadSource = Pick<CreateDownloadInput, 'uri' | 'sourceType'>
 
 export type { IndexerCapabilities, IndexerReach } from './domain/indexer-capabilities'
+
+export interface IndexerSearchPage {
+  items: IndexerSearchItem[]
+  more: boolean
+  cursor?: string
+  failedSources?: string[]
+}
+
 export interface IndexerGateway {
   capabilities(config: ConnectorConfig, refresh: boolean): Promise<IndexerCapabilities>
+  describe?(config: ConnectorConfig, refresh: boolean): Promise<Omit<IndexerAddonManifest, 'duplicateOf'>>
   searchPage?(
     config: ConnectorConfig,
     input: IndexerSearchInput,
     batch: number,
-  ): Promise<{ items: IndexerSearchItem[]; more: boolean }>
+    cursor?: string,
+  ): Promise<IndexerSearchPage>
+  searchAll?(config: ConnectorConfig, input: IndexerSearchInput): Promise<IndexerSearchPage>
   search(
     config: ConnectorConfig,
     input: IndexerSearchInput,
@@ -179,7 +195,7 @@ export interface IndexerGateway {
     uri: string,
     asMagnet?: boolean,
   ): Promise<ResolvedDownloadSource | null>
-  fileUrl?(config: ConnectorConfig, uri: string): string
+  fileUrl?(config: ConnectorConfig, uri: string): string | Promise<string>
 }
 
 export interface FulfilmentSearchOutcome<T> {
@@ -188,6 +204,7 @@ export interface FulfilmentSearchOutcome<T> {
   releases: IndexerSearchItem[]
   answered: boolean
   origins: Map<IndexerSearchItem, string>
+  failedSources?: string[]
 }
 
 export interface ShareTransferRecord {
@@ -222,6 +239,13 @@ export interface ShareTransfersRepo {
   ): Promise<ShareTransferRecord | null>
   complete(id: string, filedAt: number, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
   fail(id: string, error: ShareTransferFailure, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
+}
+
+export class IndexerRefusedError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'IndexerRefusedError'
+  }
 }
 
 export class IndexerNotConfiguredError extends Error {
@@ -559,6 +583,7 @@ export interface WantedSong {
   artists: string[]
   lengthMs: number | null
   disambiguation: string | null
+  recordingMbid?: string | null
 }
 
 export interface DownloadActor {

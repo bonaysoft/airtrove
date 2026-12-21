@@ -1,6 +1,6 @@
 # 0046 Search cloud shares through the indexer gateway
 
-Status: Accepted; its extraction-code clause is superseded by [ADR 0049](0049-a-manual-search-shows-the-share-page.md)
+Status: Accepted; its extraction-code clause is superseded by [ADR 0049](0049-a-manual-search-shows-the-share-page.md); its Torznab extension is superseded by [ADR 0051](0051-airtrove-speaks-torznab-newznab-and-anynab.md)
 
 ## Context
 

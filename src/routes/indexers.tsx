@@ -1,6 +1,10 @@
 import {
+  ADDON_CONFIG_PREFIX,
+  ADDON_TRUSTED_OPTION,
+  type AddonConfigField,
   DEFAULT_KNABEN_ENDPOINT,
   type IndexerActivity,
+  type IndexerAddonManifest,
   type IndexerDetails,
   type IndexerInput,
   type IndexerKind,
@@ -11,7 +15,7 @@ import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import { Database, Ellipsis, LoaderCircle, Plus, RefreshCw, Search, Server } from 'lucide-react'
 import type { FormEvent, ReactNode } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -35,6 +39,7 @@ import {
   deleteIndexer,
   getIndexer,
   listIndexerActivity,
+  readIndexerAddon,
   updateIndexer,
 } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
@@ -46,11 +51,15 @@ dayjs.extend(relativeTime)
 type IndexerFormKind = Exclude<IndexerKind, 'jackett'>
 
 type IndexerFormState = {
+  id?: string
   kind: IndexerFormKind
   description: string
   endpoint: string
   apiKey: string
   enabled: boolean
+  config: Record<string, string>
+  trusted: boolean
+  addon: IndexerAddonManifest | null
 }
 
 const initialForm: IndexerFormState = {
@@ -59,6 +68,9 @@ const initialForm: IndexerFormState = {
   endpoint: DEFAULT_KNABEN_ENDPOINT,
   apiKey: '',
   enabled: true,
+  config: {},
+  trusted: false,
+  addon: null,
 }
 
 const DEFAULT_ENDPOINTS: Record<IndexerFormKind, string> = {
@@ -68,6 +80,7 @@ const DEFAULT_ENDPOINTS: Record<IndexerFormKind, string> = {
   subsplease: 'https://subsplease.org',
   prowlarr: 'http://127.0.0.1:9696',
   torznab: 'http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/',
+  anynab: '',
 }
 
 const API_KEY_KINDS: readonly IndexerFormKind[] = ['prowlarr', 'torznab']
@@ -160,6 +173,7 @@ function IndexersTab({
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (createForm.kind === 'anynab' && !createForm.addon) return
     setSaving(true)
     try {
       await createIndexer(toIndexerInput(createForm))
@@ -180,7 +194,7 @@ function IndexersTab({
 
   async function handleUpdate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!selectedId) return
+    if (!selectedId || (editForm.kind === 'anynab' && !editForm.addon)) return
     setSaving(true)
     try {
       const payload = await updateIndexer(selectedId, toIndexerInput(editForm))
@@ -397,17 +411,19 @@ function IndexerForm({
         )}
       </Field>
 
-      <Field label={t('indexerEndpoint')}>
+      <Field label={form.kind === 'anynab' ? t('addonUrl') : t('indexerEndpoint')}>
         <Input
-          aria-label={t('indexerEndpoint')}
+          aria-label={form.kind === 'anynab' ? t('addonUrl') : t('indexerEndpoint')}
           value={form.endpoint}
           onChange={(event) => onChange({ ...form, endpoint: event.target.value })}
-          placeholder={DEFAULT_ENDPOINTS[form.kind]}
+          placeholder={form.kind === 'anynab' ? 'https://addon.example.com/anynab' : DEFAULT_ENDPOINTS[form.kind]}
           required
         />
       </Field>
 
-      {API_KEY_KINDS.includes(form.kind) ? (
+      {form.kind === 'anynab' ? <AddonFields form={form} onChange={onChange} /> : null}
+
+      {API_KEY_KINDS.includes(form.kind) || (form.kind === 'anynab' && form.addon?.auth === 'bearer') ? (
         <Field label={t('apiKey')}>
           <Input
             aria-label={t('apiKey')}
@@ -436,7 +452,7 @@ function IndexerForm({
         />
       </div>
 
-      <Button type="submit" disabled={saving}>
+      <Button type="submit" disabled={saving || (form.kind === 'anynab' && !form.addon)}>
         {saving ? (
           <LoaderCircle data-icon="inline-start" className="animate-spin" />
         ) : allowKindChange ? (
@@ -445,6 +461,126 @@ function IndexerForm({
         {submitLabel}
       </Button>
     </form>
+  )
+}
+
+// [spec: indexing/anynab/added-by-url] [spec: indexing/anynab/duplicate-warned]
+function AddonFields({ form, onChange }: { form: IndexerFormState; onChange: (form: IndexerFormState) => void }) {
+  const { t } = useTranslation()
+  const url = form.endpoint.trim()
+  const addon = useQuery({
+    queryKey: [...queryKeys.indexers, 'addon', url, form.id ?? null] as const,
+    queryFn: ({ signal }) => readIndexerAddon(url, form.id, signal),
+    enabled: URL.canParse(url),
+    retry: false,
+    staleTime: 60_000,
+  })
+  const manifest = addon.data ?? null
+  const formRef = useRef(form)
+  formRef.current = form
+  useEffect(() => {
+    if (formRef.current.addon !== manifest) onChange({ ...formRef.current, addon: manifest })
+  }, [manifest, onChange])
+
+  if (!URL.canParse(url)) return <p className="text-[13px] text-ink-3">{t('addonUrlHint')}</p>
+  if (addon.isLoading) return <Skeleton className="h-14 w-full" />
+  if (addon.error) {
+    return (
+      <p role="alert" className="text-[13px] text-danger">
+        {addon.error instanceof Error ? addon.error.message : t('addonReadFailed')}
+      </p>
+    )
+  }
+  if (!manifest) return null
+  const setValue = (key: string, value: string) => onChange({ ...form, config: { ...form.config, [key]: value } })
+  return (
+    <>
+      <section aria-label={t('addon')} className="rounded-lg border px-3 py-2.5">
+        <b className="block font-semibold text-sm">
+          {manifest.name}
+          {manifest.version ? <span className="ml-1.5 font-normal text-ink-3">{manifest.version}</span> : null}
+        </b>
+        {manifest.description ? <p className="mt-1 text-[13px] text-ink-3">{manifest.description}</p> : null}
+        {manifest.duplicateOf ? (
+          <p role="status" className="mt-2 text-[13px] text-in-flight">
+            {t('addonAlreadyAdded', { name: manifest.duplicateOf.name })}
+          </p>
+        ) : null}
+      </section>
+      {manifest.config.map((field) => (
+        <AddonConfigInput
+          key={field.key}
+          field={field}
+          value={form.config[field.key] ?? ''}
+          onChange={(value) => setValue(field.key, value)}
+        />
+      ))}
+      <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+        <span>
+          <span className="block font-medium text-sm">{t('addonTrusted')}</span>
+          <span className="block text-[12px] text-ink-3">{t('addonTrustedHint')}</span>
+        </span>
+        <Switch
+          aria-label={t('addonTrusted')}
+          checked={form.trusted}
+          onCheckedChange={(trusted) => onChange({ ...form, trusted })}
+        />
+      </div>
+    </>
+  )
+}
+
+function AddonConfigInput({
+  field,
+  value,
+  onChange,
+}: {
+  field: AddonConfigField
+  value: string
+  onChange: (value: string) => void
+}) {
+  if (field.type === 'boolean') {
+    return (
+      <div className="flex items-center justify-between rounded-lg border px-3 py-2.5">
+        <span className="font-medium text-sm">{field.label}</span>
+        <Switch
+          aria-label={field.label}
+          checked={value === 'true'}
+          onCheckedChange={(checked) => onChange(checked ? 'true' : 'false')}
+        />
+      </div>
+    )
+  }
+  if (field.type === 'select') {
+    return (
+      <Field label={field.label}>
+        <Select items={field.options} value={value || null} onValueChange={(next) => onChange(next ?? '')}>
+          <SelectTrigger aria-label={field.label}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {field.options.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </Field>
+    )
+  }
+  return (
+    <Field label={field.label}>
+      <Input
+        aria-label={field.label}
+        type={field.secret ? 'password' : field.type === 'number' ? 'number' : 'text'}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        required={field.required}
+      />
+    </Field>
   )
 }
 
@@ -476,9 +612,13 @@ function IndexerRow({
           <Icon className="size-[18px]" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <b className="flex items-center gap-1.5 font-semibold text-[15px] text-ink">{formatIndexerKind(item.kind)}</b>
+          <b className="flex items-center gap-1.5 font-semibold text-[15px] text-ink">
+            {item.kind === 'anynab' && item.description ? item.description : formatIndexerKind(item.kind)}
+          </b>
           <small className="block truncate text-[13px] text-ink-3">
-            {[item.description, hostOf(item.endpoint)].filter(Boolean).join(' · ')}
+            {[item.kind === 'anynab' ? formatIndexerKind(item.kind) : item.description, hostOf(item.endpoint)]
+              .filter(Boolean)
+              .join(' · ')}
           </small>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-3">
@@ -664,19 +804,28 @@ function EmptyIndexers() {
 }
 
 function toIndexerInput(form: IndexerFormState): IndexerInput {
-  return {
+  const base = {
     description: form.description.trim() || undefined,
     kind: form.kind,
     endpoint: form.endpoint.trim(),
-    credentials: API_KEY_KINDS.includes(form.kind) ? { apiKey: form.apiKey } : {},
-    options: {},
     enabled: form.enabled,
   }
+  if (form.kind !== 'anynab' || !form.addon) {
+    return { ...base, credentials: API_KEY_KINDS.includes(form.kind) ? { apiKey: form.apiKey } : {}, options: {} }
+  }
+  const credentials: Record<string, string> = form.addon.auth === 'bearer' ? { apiKey: form.apiKey } : {}
+  const options: Record<string, string> = { [ADDON_TRUSTED_OPTION]: String(form.trusted) }
+  for (const field of form.addon.config) {
+    const value = form.config[field.key]
+    if (value) (field.secret ? credentials : options)[`${ADDON_CONFIG_PREFIX}${field.key}`] = value
+  }
+  return { ...base, description: base.description ?? form.addon.name, credentials, options }
 }
 
 function fromSummary(item: IndexerSummary): IndexerFormState {
   return {
     ...initialForm,
+    id: item.id,
     kind: item.kind === 'jackett' ? 'torznab' : item.kind,
     description: item.description || '',
     endpoint: item.endpoint,
@@ -685,9 +834,15 @@ function fromSummary(item: IndexerSummary): IndexerFormState {
 }
 
 function fromDetails(item: IndexerDetails): IndexerFormState {
+  const config: Record<string, string> = {}
+  for (const [name, value] of Object.entries({ ...item.options, ...item.credentials })) {
+    if (name.startsWith(ADDON_CONFIG_PREFIX)) config[name.slice(ADDON_CONFIG_PREFIX.length)] = value
+  }
   return {
     ...fromSummary(item),
     apiKey: item.credentials.apiKey || '',
+    config,
+    trusted: item.options[ADDON_TRUSTED_OPTION] === 'true',
   }
 }
 
@@ -697,6 +852,7 @@ function formatIndexerKind(kind: IndexerKind): string {
     knaben: 'Knaben',
     jackett: 'Torznab',
     torznab: 'Torznab',
+    anynab: 'Anynab',
     yts: 'YTS',
     torrentscsv: 'TorrentsCSV',
     subsplease: 'SubsPlease',

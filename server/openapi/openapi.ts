@@ -34,6 +34,7 @@ import {
 } from '@shared/fulfilment-rules'
 import { SEARCH_STREAM_TYPE, searchLineSchema, searchQuerySchema } from '@shared/global-search'
 import {
+  ADDON_CONFIG_FIELD_TYPES,
   AVAILABILITY_STATES,
   DOWNLOAD_WORK_KINDS,
   INDEXER_KINDS,
@@ -246,6 +247,30 @@ export function openapiDocument(config: { resourceUrl: string }) {
           security: sessionSecurity,
           parameters: [...parameters, pathParameter('id')],
           responses: { '200': success('#/components/schemas/Downloader'), ...errors },
+        },
+      },
+      '/indexers/addon-manifest': {
+        get: {
+          operationId: 'getIndexerAddonManifest',
+          summary: "Read an Anynab addon's manifest before adding it as an indexer (administrators)",
+          description:
+            'Reads the manifest at the addon URL and names the indexer already added for the same addon, if any. A URL that does not answer with a manifest of a supported Anynab version is answered with 422 indexer-refused, as is creating or moving an Anynab indexer to such a URL.',
+          tags: ['configuration'],
+          security: sessionSecurity,
+          'x-local-role': 'admin',
+          parameters: [
+            ...parameters,
+            queryParameter('url', { type: 'string', maxLength: 2000 }, true),
+            {
+              ...queryParameter('indexerId', { type: 'string', format: 'uuid' }),
+              description: 'The indexer being edited, which is not its own duplicate.',
+            },
+          ],
+          responses: {
+            '200': success('#/components/schemas/IndexerAddonManifest'),
+            ...errors,
+            '422': problemResponse('indexer-refused: the URL is not an Anynab addon Airtrove can speak to'),
+          },
         },
       },
       '/torrents': {
@@ -2992,6 +3017,11 @@ function schemas() {
       additionalProperties: false,
       required: ['items', 'pagination'],
       properties: {
+        failedSources: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'The indexers and sources that failed while others answered. Absent when none failed.',
+        },
         search: {
           type: 'object',
           additionalProperties: false,
@@ -4178,6 +4208,69 @@ function schemas() {
       },
     },
     IndexerCollection: items('#/components/schemas/Indexer'),
+    IndexerAddonManifest: {
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'id',
+        'name',
+        'version',
+        'description',
+        'homepage',
+        'auth',
+        'config',
+        'serves',
+        'protocols',
+        'duplicateOf',
+      ],
+      properties: {
+        id: { type: 'string' },
+        name: { type: 'string' },
+        version: { type: ['string', 'null'] },
+        description: { type: ['string', 'null'] },
+        homepage: { type: ['string', 'null'] },
+        auth: { type: 'string', enum: ['bearer', 'none'] },
+        config: {
+          type: 'array',
+          description:
+            'The settings the addon asks for. An indexer stores each value under `config.<key>`: a secret one in credentials, any other in options.',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['key', 'label', 'type', 'required', 'secret', 'options'],
+            properties: {
+              key: { type: 'string' },
+              label: { type: 'string' },
+              type: { type: 'string', enum: [...ADDON_CONFIG_FIELD_TYPES] },
+              required: { type: 'boolean' },
+              secret: { type: 'boolean' },
+              options: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['value', 'label'],
+                  properties: { value: { type: 'string' }, label: { type: 'string' } },
+                },
+              },
+            },
+          },
+        },
+        serves: { type: 'array', items: { type: 'string', enum: [...INDEXER_SERVED_KINDS] } },
+        protocols: { type: 'array', items: { type: 'string' } },
+        duplicateOf: {
+          oneOf: [
+            {
+              type: 'object',
+              additionalProperties: false,
+              required: ['id', 'name'],
+              properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' } },
+            },
+            { type: 'null' },
+          ],
+        },
+      },
+    },
     IndexerInput: {
       type: 'object',
       additionalProperties: false,

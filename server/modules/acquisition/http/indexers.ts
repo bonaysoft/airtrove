@@ -1,8 +1,9 @@
 import { zValidator } from '@hono/zod-validator'
-import { boundedCollection, idParamsSchema, requireMergePatch } from '@server/kernel/http'
+import { boundedCollection, idParamsSchema, problem, requireMergePatch } from '@server/kernel/http'
 import { INDEXER_KINDS } from '@shared/types/acquisition'
-import type { Hono } from 'hono'
+import type { Context, Hono } from 'hono'
 import { z } from 'zod'
+import { IndexerRefusedError } from '../ports'
 import {
   checkIndexerHealth,
   createIndexer,
@@ -10,6 +11,7 @@ import {
   getIndexer,
   listIndexerActivity,
   listIndexers,
+  readIndexerAddon,
   updateIndexer,
 } from '../usecases/indexers'
 import type { AcquisitionEnv } from './env'
@@ -31,7 +33,29 @@ const indexerPatchSchema = indexerSchema
     options: z.record(z.string(), z.string().nullable()).nullable().optional(),
   })
   .refine((value) => Object.keys(value).length > 0)
+const addonQuerySchema = z
+  .object({ url: z.string().trim().min(1).max(2000), indexerId: z.string().uuid().optional() })
+  .strict()
+
+// [spec: indexing/anynab/added-by-url]
+function refused(c: Context<AcquisitionEnv>, error: unknown) {
+  if (error instanceof IndexerRefusedError)
+    return problem(c, 422, 'indexer-refused', 'The indexer was refused', error.message)
+  throw error
+}
+
 export function registerIndexerRoutes(routes: Hono<AcquisitionEnv>) {
+  routes.get('/indexers/addon-manifest', zValidator('query', addonQuerySchema), async (c) => {
+    const { url, indexerId } = c.req.valid('query')
+    try {
+      const manifest = await readIndexerAddon(c.get('deps'), url, indexerId)
+      c.header('Cache-Control', 'private, no-store')
+      return c.json(manifest)
+    } catch (error) {
+      return refused(c, error)
+    }
+  })
+
   routes.get('/indexers', async (c) => {
     const items = await listIndexers(c.get('deps'))
     return c.json(boundedCollection(items))
@@ -50,9 +74,13 @@ export function registerIndexerRoutes(routes: Hono<AcquisitionEnv>) {
   })
 
   routes.post('/indexers', zValidator('json', indexerSchema), async (c) => {
-    const item = await createIndexer(c.get('deps'), c.req.valid('json'))
-    c.header('Location', new URL(`/api/indexers/${item.id}`, c.req.url).toString())
-    return c.json(item, 201)
+    try {
+      const item = await createIndexer(c.get('deps'), c.req.valid('json'))
+      c.header('Location', new URL(`/api/indexers/${item.id}`, c.req.url).toString())
+      return c.json(item, 201)
+    } catch (error) {
+      return refused(c, error)
+    }
   })
 
   routes.patch(
@@ -63,9 +91,13 @@ export function registerIndexerRoutes(routes: Hono<AcquisitionEnv>) {
       const unsupported = requireMergePatch(c)
       if (unsupported) return unsupported
       const { id } = c.req.valid('param')
-      const item = await updateIndexer(c.get('deps'), id, c.req.valid('json'))
-      if (!item) return c.json({ error: 'Indexer not found.' }, 404)
-      return c.json(item)
+      try {
+        const item = await updateIndexer(c.get('deps'), id, c.req.valid('json'))
+        if (!item) return c.json({ error: 'Indexer not found.' }, 404)
+        return c.json(item)
+      } catch (error) {
+        return refused(c, error)
+      }
     },
   )
 

@@ -1,6 +1,6 @@
 # 0040. A music index is an indexer whose releases are files
 
-Status: Accepted
+Status: Accepted; its Torznab extension is superseded by [ADR 0051](0051-airtrove-speaks-torznab-newznab-and-anynab.md)
 
 ## Context
 

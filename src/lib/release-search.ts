@@ -23,6 +23,7 @@ export interface ReleaseSearchOutcome {
   items: ReleaseFull[]
   asked: ReleaseSearchAsked | null
   shares?: ShareSearchState
+  failedSources?: string[]
 }
 
 export type ReleaseSearchProgressHandler = (progress: ReleaseSearchProgress, results: ReleaseFull[]) => void
@@ -36,6 +37,7 @@ export async function searchReleases(
   // [spec: requests/manual-ingest-methods] [spec: requests/manual-search-shares]
   const searches = options.shares ? [work, { ...work, protocol: 'cloudshare' as const }] : [work]
   const collected: ReleaseFull[] = []
+  const failedSources = new Set<string>()
   let completed = 0
   const report = () =>
     onProgress({ completed, total: searches.length, active: searches.length - completed }, uniqueById(collected))
@@ -45,6 +47,7 @@ export async function searchReleases(
       try {
         const page = await searchReleasesOnce(search, options.signal)
         collected.push(...page.items)
+        for (const source of page.failedSources ?? []) failedSources.add(source)
         return page
       } finally {
         completed += 1
@@ -59,6 +62,7 @@ export async function searchReleases(
     items: uniqueById(collected),
     asked: torrents.status === 'fulfilled' ? (torrents.value.search ?? null) : null,
     ...(shares ? { shares: shareState(shares) } : {}),
+    ...(failedSources.size ? { failedSources: [...failedSources] } : {}),
   }
 }
 

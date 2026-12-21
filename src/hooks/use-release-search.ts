@@ -22,16 +22,18 @@ export interface ReleaseSearchState {
   asked: ReleaseSearchAsked | null
   error: ReleaseSearchError | null
   shares: ShareSearchState | null
+  failedSources: string[]
   search: () => void
 }
 
-const idle = { items: [], loading: true, progress: null, asked: null, error: null, shares: null }
+const idle = { items: [], loading: true, progress: null, asked: null, error: null, shares: null, failedSources: [] }
 
 interface ReleaseSearchResult {
   items: ReleaseFull[]
   asked: ReleaseSearchAsked | null
   error: ReleaseSearchError | null
   shares: ShareSearchState | null
+  failedSources: string[]
 }
 
 export function useReleaseSearch(context: ReleaseSearchContext | null): ReleaseSearchState {
@@ -61,6 +63,7 @@ export function useReleaseSearch(context: ReleaseSearchContext | null): ReleaseS
           asked: outcome.asked,
           error: null,
           shares: outcome.shares ?? null,
+          failedSources: outcome.failedSources ?? [],
         }
         setState({ ...result, loading: false, progress: null })
         queryClient.setQueryData(queryKeys.releaseSearch(current.fingerprint), result)
@@ -74,6 +77,7 @@ export function useReleaseSearch(context: ReleaseSearchContext | null): ReleaseS
           asked: null,
           error: searchError(error, t),
           shares: null,
+          failedSources: [],
         })
       },
     )

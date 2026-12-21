@@ -1,6 +1,6 @@
 # 0042 Carry release intent through the indexer gateway
 
-Status: Accepted
+Status: Accepted; its Torznab extension is superseded by [ADR 0051](0051-airtrove-speaks-torznab-newznab-and-anynab.md)
 
 ## Context
 

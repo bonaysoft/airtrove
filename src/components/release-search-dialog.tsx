@@ -102,6 +102,7 @@ interface ReleaseSearchContentProps {
   requestId?: string
   withShares?: boolean
   shareSearch?: ShareSearchState | null
+  failedSources?: string[]
 }
 
 const DownloadWorkContext = createContext<DownloadWorkLabel | undefined>(undefined)
@@ -125,6 +126,7 @@ export function ReleaseSearchDialog({
   work,
   withShares = false,
   shareSearch = null,
+  failedSources = [],
 }: {
   media: ReleaseSearchMedia
   query: string
@@ -144,6 +146,7 @@ export function ReleaseSearchDialog({
   work?: DownloadWorkLabel
   withShares?: boolean
   shareSearch?: ShareSearchState | null
+  failedSources?: string[]
 }) {
   const isDesktop = useIsDesktop()
   useFixedBodyScrollLock(!isDesktop)
@@ -167,6 +170,7 @@ export function ReleaseSearchDialog({
         requestId={requestId}
         withShares={withShares}
         shareSearch={shareSearch}
+        failedSources={failedSources}
       />
     </DownloadWorkContext.Provider>
   )
@@ -210,6 +214,7 @@ function ReleaseSearchContent({
   requestId,
   withShares = false,
   shareSearch = null,
+  failedSources = [],
 }: ReleaseSearchContentProps) {
   const { t } = useTranslation()
   const [tab, setTab] = useState<ReleaseTab>('matches')
@@ -350,6 +355,13 @@ function ReleaseSearchContent({
 
       {shareSearch === 'unconfigured' || shareSearch === 'failed' ? (
         <ShareSearchNotice state={shareSearch} onConfigureIndexers={onConfigureIndexers} />
+      ) : null}
+
+      {/* [spec: indexing/anynab/searched-manually] */}
+      {!loading && failedSources.length ? (
+        <p role="status" className="border-b px-4 py-2 text-[13px] text-ink-3 sm:px-5">
+          {t('releaseSearchFailedSources', { sources: failedSources.join(', ') })}
+        </p>
       ) : null}
 
       <div className="min-h-0 flex-1 overflow-auto overscroll-contain p-4 sm:p-5">

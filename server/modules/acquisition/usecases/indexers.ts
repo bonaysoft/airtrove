@@ -3,6 +3,7 @@ import { patchStringMap } from '@server/modules/metadata'
 import { assertWithinLimit } from '@server/modules/platform'
 import type {
   IndexerActivity,
+  IndexerAddonManifest,
   IndexerDetails,
   IndexerHealth,
   IndexerInput,
@@ -11,7 +12,13 @@ import type {
 } from '@shared/types/acquisition'
 import type { ConnectionPatch } from '@shared/types/common'
 import { answersToQuery } from '../domain/query-answers'
-import { type FulfilmentSearchOutcome, type IndexerRecord, IndexerSearchError, type IndexerSearchInput } from '../ports'
+import {
+  type FulfilmentSearchOutcome,
+  type IndexerRecord,
+  IndexerSearchError,
+  type IndexerSearchInput,
+  type IndexerSearchPage,
+} from '../ports'
 import type { Deps } from './deps'
 import { admit, record, type StartSearch, withSearchGroups } from './indexer-routing'
 
@@ -38,7 +45,32 @@ export async function countedIndexers(deps: Pick<Deps, 'indexersRepo'>): Promise
 
 export async function createIndexer(deps: Deps, input: IndexerInput): Promise<IndexerSummary> {
   await assertWithinLimit(deps, 'indexers', async () => (await countedIndexers(deps)).length)
+  await assertDescribable(deps, input)
   return toSummary(deps, await deps.indexersRepo.create(input))
+}
+
+// [spec: indexing/anynab/added-by-url] [spec: indexing/anynab/duplicate-warned]
+export async function readIndexerAddon(
+  deps: Deps,
+  endpoint: string,
+  indexerId?: string,
+): Promise<IndexerAddonManifest> {
+  const gateway = deps.indexerGateways.anynab
+  if (!gateway.describe) throw new TypeError('Anynab indexers describe their addon.')
+  const addon = await gateway.describe({ endpoint, credentials: {}, options: {} }, true)
+  const others = (await deps.indexersRepo.list()).filter((row) => row.kind === 'anynab' && row.id !== indexerId)
+  const described = await Promise.all(
+    others.map(async (row) => ({ row, id: (await gateway.describe!(row.config, false).catch(() => null))?.id })),
+  )
+  const duplicate = described.find((entry) => entry.id === addon.id)?.row
+  return { ...addon, duplicateOf: duplicate ? { id: duplicate.id, name: duplicate.description || addon.name } : null }
+}
+
+async function assertDescribable(deps: Deps, input: IndexerInput) {
+  await deps.indexerGateways[input.kind].describe?.(
+    { endpoint: input.endpoint, credentials: input.credentials, options: input.options },
+    true,
+  )
 }
 
 export async function updateIndexer(
@@ -57,6 +89,7 @@ export async function updateIndexer(
     enabled: input.enabled ?? current.enabled,
     priority: input.priority ?? current.priority,
   }
+  if (merged.kind !== current.kind || merged.endpoint !== current.config.endpoint) await assertDescribable(deps, merged)
   const record = await deps.indexersRepo.update(id, merged, current.updatedAt)
   if (!record) throw new StaleWriteError()
   return toSummary(deps, record)
@@ -70,14 +103,18 @@ export async function deleteIndexer(deps: Deps, id: string): Promise<boolean> {
   return deleted
 }
 
-export async function searchIndexers(deps: Deps, input: IndexerSearchInput): Promise<IndexerSearchItem[]> {
+export async function searchIndexers(
+  deps: Deps,
+  input: IndexerSearchInput,
+  failedSources?: Set<string>,
+): Promise<IndexerSearchItem[]> {
   return withSearchGroups(deps, input, async (groups, start) => {
     const rows = groups
       .flat()
       .filter(({ caps }) => !input.broadFallback || !caps.routed)
       .map(({ row }) => row)
     if (!rows.length) return []
-    return searchEnabledIndexers(deps, rows, start, input)
+    return searchEnabledIndexers(deps, rows, start, input, failedSources)
   })
 }
 
@@ -86,9 +123,14 @@ async function searchEnabledIndexers(
   rows: IndexerRecord[],
   start: StartSearch,
   input: IndexerSearchInput,
+  failedSources = new Set<string>(),
 ): Promise<IndexerSearchItem[]> {
   const results = await Promise.allSettled(
-    rows.map(async (row) => (await searchIndexer(deps, row, start, input)).items),
+    rows.map(async (row) => {
+      const page = await searchIndexer(deps, row, start, input)
+      for (const source of page.failedSources ?? []) failedSources.add(source)
+      return page.items
+    }),
   )
   const hasSuccessfulSearch = results.some((result) => result.status === 'fulfilled')
 
@@ -96,6 +138,7 @@ async function searchEnabledIndexers(
     if (result.status !== 'rejected') return
     const row = rows[index]
     const reason = result.reason
+    failedSources.add(nameOf(row))
     console.warn(
       JSON.stringify({
         event: 'indexer.search.failed',
@@ -126,16 +169,19 @@ async function searchIndexer(
   start: StartSearch,
   input: IndexerSearchInput,
   batch?: number,
-) {
+  cursor?: string,
+): Promise<IndexerSearchPage> {
   if (!(await start(row))) throw new IndexerSearchError('Indexer cooling down')
   const gateway = deps.indexerGateways[row.kind]
   const started = Date.now()
-  let page: { items: IndexerSearchItem[]; more: boolean }
+  let page: IndexerSearchPage
   try {
     page =
       batch !== undefined && gateway.searchPage
-        ? await gateway.searchPage(row.config, input, batch)
-        : { items: await gateway.search(row.config, input), more: false }
+        ? await gateway.searchPage(row.config, input, batch, cursor)
+        : gateway.searchAll
+          ? await gateway.searchAll(row.config, input)
+          : { items: await gateway.search(row.config, input), more: false }
   } catch (error) {
     await record(deps, row, false)
     await deps.indexerChecksRepo?.add({
@@ -157,14 +203,24 @@ async function searchIndexer(
     latencyMs: Date.now() - started,
     resultCount: page.items.length,
   })
-  const named = page.items.map((item) => (item.indexer ? item : { ...item, indexer: row.description ?? row.kind }))
+  const named = page.items.map((item) => (item.indexer ? item : { ...item, indexer: nameOf(row) }))
   const { kept, ignored } = answersToQuery(input.query, named)
   if (ignored.length) {
     console.warn(
       JSON.stringify({ event: 'indexer.search.ignored-query', indexerId: row.id, query: input.query, ignored }),
     )
   }
-  return { items: kept, more: page.more }
+  // [spec: indexing/anynab/searched-manually]
+  if (page.failedSources?.length) {
+    console.warn(
+      JSON.stringify({ event: 'indexer.search.sources-failed', indexerId: row.id, sources: page.failedSources }),
+    )
+  }
+  return { ...page, items: kept }
+}
+
+function nameOf(row: IndexerRecord): string {
+  return row.description || row.kind
 }
 
 export async function checkIndexerHealth(deps: Deps, id: string): Promise<IndexerHealth | null> {
@@ -269,7 +325,7 @@ export async function listIndexerActivity(deps: Deps, now: number): Promise<Inde
 }
 
 // [spec: requests/season-search-once]
-export type SearchPages = Map<string, Promise<{ items: IndexerSearchItem[]; more: boolean }>>
+export type SearchPages = Map<string, Promise<IndexerSearchPage>>
 
 export async function searchIndexersInPriority<T>(
   deps: Deps,
@@ -279,18 +335,19 @@ export async function searchIndexersInPriority<T>(
   pages?: SearchPages,
 ): Promise<FulfilmentSearchOutcome<T>> {
   return withSearchGroups(deps, inputs[0], async (groups, start) => {
-    const page = (row: IndexerRecord, input: IndexerSearchInput, batch: number | undefined) => {
-      if (!pages) return searchIndexer(deps, row, start, input, batch)
+    const page = (row: IndexerRecord, input: IndexerSearchInput, batch: number | undefined, cursor?: string) => {
+      if (!pages) return searchIndexer(deps, row, start, input, batch, cursor)
       const key = JSON.stringify([row.id, batch ?? null, input])
       const known = pages.get(key)
       if (known) return known
-      const read = searchIndexer(deps, row, start, input, batch)
+      const read = searchIndexer(deps, row, start, input, batch, cursor)
       pages.set(key, read)
       read.catch(() => pages.delete(key))
       return read
     }
     const releases: IndexerSearchItem[] = []
     const origins = new Map<IndexerSearchItem, string>()
+    const failedSources = new Set<string>()
     let answered = groups.length === 0
     let lastError: unknown
     for (const group of groups) {
@@ -298,18 +355,22 @@ export async function searchIndexersInPriority<T>(
       const failed = new Set<string>()
       for (const input of inputs) {
         let pending = group.filter(({ row, caps }) => !failed.has(row.id) && !(input.broadFallback && caps.routed))
+        const cursors = new Map<string, string>()
         for (let batch = 0; pending.length; batch++) {
           const results = await Promise.allSettled(
-            pending.map(({ row, caps }) => page(row, input, caps.routed ? batch : undefined)),
+            pending.map(({ row, caps }) => page(row, input, caps.routed ? batch : undefined, cursors.get(row.id))),
           )
           pending = pending.filter(({ row }, i) => {
             const result = results[i]
             if (result.status === 'rejected') {
               lastError = result.reason
               failed.add(row.id)
+              failedSources.add(nameOf(row))
               return false
             }
             answered = true
+            for (const source of result.value.failedSources ?? []) failedSources.add(source)
+            if (result.value.cursor) cursors.set(row.id, result.value.cursor)
             for (const item of result.value.items) {
               origins.set(item, row.id)
               found.push(item)
@@ -320,7 +381,14 @@ export async function searchIndexersInPriority<T>(
           const choice = found.length ? await choose(found) : null
           if (choice !== null) {
             const winner = selected ? selected(choice) : found[0]
-            return { choice, indexerId: origins.get(winner) ?? null, releases, answered, origins }
+            return {
+              choice,
+              indexerId: origins.get(winner) ?? null,
+              releases,
+              answered,
+              origins,
+              failedSources: [...failedSources],
+            }
           }
         }
       }
@@ -330,7 +398,7 @@ export async function searchIndexersInPriority<T>(
         cause: lastError,
       })
     }
-    return { choice: null, indexerId: null, releases, answered, origins }
+    return { choice: null, indexerId: null, releases, answered, origins, failedSources: [...failedSources] }
   })
 }
 

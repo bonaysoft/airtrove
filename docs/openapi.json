@@ -13859,6 +13859,117 @@
         }
       }
     },
+    "/indexers/addon-manifest": {
+      "get": {
+        "operationId": "getIndexerAddonManifest",
+        "summary": "Read an Anynab addon's manifest before adding it as an indexer (administrators)",
+        "description": "Reads the manifest at the addon URL and names the indexer already added for the same addon, if any. A URL that does not answer with a manifest of a supported Anynab version is answered with 422 indexer-refused, as is creating or moving an Anynab indexer to such a URL.",
+        "tags": [
+          "configuration"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "x-local-role": "admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "url",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          {
+            "name": "indexerId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The indexer being edited, which is not its own duplicate."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndexerAddonManifest"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "description": "indexer-refused: the URL is not an Anynab addon Airtrove can speak to",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/torrents": {
       "get": {
         "operationId": "listTorrents",
@@ -36940,6 +37051,13 @@
           "pagination"
         ],
         "properties": {
+          "failedSources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The indexers and sources that failed while others answered. Absent when none failed."
+          },
           "search": {
             "type": "object",
             "additionalProperties": false,
@@ -37867,6 +37985,7 @@
               "knaben",
               "jackett",
               "torznab",
+              "anynab",
               "yts",
               "torrentscsv",
               "subsplease"
@@ -40953,6 +41072,157 @@
           }
         }
       },
+      "IndexerAddonManifest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "homepage",
+          "auth",
+          "config",
+          "serves",
+          "protocols",
+          "duplicateOf"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "homepage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "auth": {
+            "type": "string",
+            "enum": [
+              "bearer",
+              "none"
+            ]
+          },
+          "config": {
+            "type": "array",
+            "description": "The settings the addon asks for. An indexer stores each value under `config.<key>`: a secret one in credentials, any other in options.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key",
+                "label",
+                "type",
+                "required",
+                "secret",
+                "options"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "select"
+                  ]
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "secret": {
+                  "type": "boolean"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "value",
+                      "label"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "serves": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "movie",
+                "tv",
+                "album",
+                "song",
+                "ebook",
+                "audiobook"
+              ]
+            }
+          },
+          "protocols": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "duplicateOf": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "IndexerInput": {
         "type": "object",
         "additionalProperties": false,
@@ -40974,6 +41244,7 @@
               "knaben",
               "jackett",
               "torznab",
+              "anynab",
               "yts",
               "torrentscsv",
               "subsplease"
@@ -41023,6 +41294,7 @@
               "knaben",
               "jackett",
               "torznab",
+              "anynab",
               "yts",
               "torrentscsv",
               "subsplease"

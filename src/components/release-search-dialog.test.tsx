@@ -76,6 +76,27 @@ describe('ReleaseSearchDialog content', () => {
     expect(screen.getByText('No release passes your rules')).toBeInTheDocument()
   })
 
+  it('names the sources that failed while others answered', () => {
+    mockDesktopMedia(true)
+    render(
+      <ReleaseSearchDialog
+        media={media}
+        query="Test Movie 2026"
+        items={[{ ...release, indexer: 'Tracker One' }]}
+        loading={false}
+        error={null}
+        failedSources={['Slow Tracker', 'Broken addon']}
+        onClose={() => {}}
+        onSearch={() => {}}
+        rules={DEFAULT_FULFILMENT_RULES}
+        rulesLoading={false}
+        target={movieTarget}
+      />,
+    )
+
+    expect(screen.getByText('These sources did not answer: Slow Tracker, Broken addon')).toBeInTheDocument()
+  })
+
   it('filters by the source each result came from', () => {
     mockDesktopMedia(true)
     const fromKnaben: TorrentFull = { ...release, id: 'release-k', indexer: 'Knaben (Anime)' }

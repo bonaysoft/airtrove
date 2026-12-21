@@ -146,7 +146,16 @@ export interface IngestDestinationSummary {
   capabilities: IngestCapabilities
 }
 
-export const INDEXER_KINDS = ['prowlarr', 'knaben', 'jackett', 'torznab', 'yts', 'torrentscsv', 'subsplease'] as const
+export const INDEXER_KINDS = [
+  'prowlarr',
+  'knaben',
+  'jackett',
+  'torznab',
+  'anynab',
+  'yts',
+  'torrentscsv',
+  'subsplease',
+] as const
 export type IndexerKind = (typeof INDEXER_KINDS)[number]
 export const INDEXER_CHECK_KINDS = ['probe', 'search'] as const
 export type IndexerCheckKind = (typeof INDEXER_CHECK_KINDS)[number]
@@ -206,6 +215,36 @@ export interface IndexerSummary {
   createdAt: string
   updatedAt: string
 }
+
+export const ADDON_CONFIG_FIELD_TYPES = ['string', 'number', 'boolean', 'select'] as const
+export type AddonConfigFieldType = (typeof ADDON_CONFIG_FIELD_TYPES)[number]
+
+/** [spec: indexing/anynab/added-by-url] */
+export interface AddonConfigField {
+  key: string
+  label: string
+  type: AddonConfigFieldType
+  required: boolean
+  secret: boolean
+  options: { value: string; label: string }[]
+}
+
+/** [spec: indexing/anynab/added-by-url] [spec: indexing/anynab/duplicate-warned] */
+export interface IndexerAddonManifest {
+  id: string
+  name: string
+  version: string | null
+  description: string | null
+  homepage: string | null
+  auth: 'bearer' | 'none'
+  config: AddonConfigField[]
+  serves: IndexerServedKind[]
+  protocols: string[]
+  duplicateOf: { id: string; name: string } | null
+}
+
+export const ADDON_TRUSTED_OPTION = 'trusted'
+export const ADDON_CONFIG_PREFIX = 'config.'
 
 export interface IndexerDetails extends IndexerSummary {
   credentials: Record<string, string>

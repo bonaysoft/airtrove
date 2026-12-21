@@ -143,6 +143,7 @@ describe('Indexing', () => {
         'SubsPlease',
         'Prowlarr',
         'Torznab',
+        'Anynab',
       ])
     }
     fireEvent.pointerDown(option, { pointerType: 'mouse', button: 0 })
@@ -159,6 +160,85 @@ describe('Indexing', () => {
     expect(within(indexer).queryByText('Built-in')).toBeNull()
     expect(submitted).toMatchObject({ kind, endpoint, enabled: true, credentials })
     expect(submitted).not.toHaveProperty('priority')
+  })
+
+  it('shows the addon and asks for exactly its settings, a secret one masked [spec: indexing/anynab/addon-form]', async () => {
+    serveIndexing()
+    const url = 'https://addon.example/anynab'
+    let submitted: unknown
+    server.use(
+      http.get('/api/edition', () => HttpResponse.json({ edition: 'community', usage: [] })),
+      http.get('/api/indexers', () => HttpResponse.json({ items: [] })),
+      http.get('/api/indexers/addon-manifest', ({ request }) => {
+        const asked = new URL(request.url).searchParams.get('url')
+        if (asked !== url) {
+          return HttpResponse.json(
+            { type: 'x/problems/indexer-refused', detail: 'The addon URL did not answer with an Anynab manifest.' },
+            { status: 422 },
+          )
+        }
+        return HttpResponse.json({
+          id: 'com.example.addon',
+          name: 'Example Addon',
+          version: '1.2.0',
+          description: 'Films and music',
+          homepage: null,
+          auth: 'bearer',
+          config: [
+            { key: 'cookie', label: 'Site cookie', type: 'string', required: true, secret: true, options: [] },
+            { key: 'mirror', label: 'Mirror', type: 'string', required: false, secret: false, options: [] },
+          ],
+          serves: ['movie'],
+          protocols: ['torrent'],
+          duplicateOf: { id: 'other', name: 'Films' },
+        })
+      }),
+      http.post('/api/indexers', async ({ request }) => {
+        submitted = await request.json()
+        return HttpResponse.json({ ...knabenFixture, kind: 'anynab' }, { status: 201 })
+      }),
+    )
+    renderApp('/admin/indexers')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add indexer' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add indexer' })
+    await chooseOption(within(dialog).getByRole('combobox'), 'Anynab')
+    const address = await within(dialog).findByLabelText('Addon URL')
+    const submit = within(dialog).getByRole('button', { name: 'Add indexer' })
+
+    fireEvent.change(address, { target: { value: 'https://not-an-addon.example' } })
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'The addon URL did not answer with an Anynab manifest.',
+    )
+    expect(submit).toBeDisabled()
+
+    fireEvent.change(address, { target: { value: url } })
+    const addon = await within(dialog).findByRole('region', { name: 'Addon' })
+    expect(addon).toHaveTextContent('Example Addon')
+    expect(within(addon).getByRole('status')).toHaveTextContent('This addon is already added as Films.')
+    const cookie = within(dialog).getByLabelText('Site cookie')
+    expect(cookie).toHaveAttribute('type', 'password')
+    expect(
+      within(dialog)
+        .getAllByLabelText(/Site cookie|Mirror|API Key/)
+        .map((field) => field.getAttribute('aria-label')),
+    ).toEqual(['Site cookie', 'Mirror', 'API Key'])
+    fireEvent.change(cookie, { target: { value: 'c00kie' } })
+    fireEvent.change(within(dialog).getByLabelText('Mirror'), { target: { value: 'eu' } })
+    fireEvent.change(within(dialog).getByLabelText('API Key'), { target: { value: 'key-1' } })
+    await waitFor(() => expect(submit).toBeEnabled())
+    fireEvent.click(submit)
+
+    await waitFor(() =>
+      expect(submitted).toEqual({
+        description: 'Example Addon',
+        kind: 'anynab',
+        endpoint: url,
+        enabled: true,
+        credentials: { apiKey: 'key-1', 'config.cookie': 'c00kie' },
+        options: { trusted: 'false', 'config.mirror': 'eu' },
+      }),
+    )
   })
 
   it('keeps the address and API key when editing a Jackett indexer as Torznab [spec: indexing/indexers/torznab-form]', async () => {

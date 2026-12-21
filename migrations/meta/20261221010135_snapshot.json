@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "34089af0-fb5b-4b70-8ac8-c79399cca268",
-  "prevId": "c8a6f2c5-9ae6-4d22-9d35-0328e72007d4",
+  "id": "3778a568-04ae-497c-b678-a95778a4077b",
+  "prevId": "34089af0-fb5b-4b70-8ac8-c79399cca268",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -2397,7 +2397,7 @@
       "checkConstraints": {
         "indexers_kind_check": {
           "name": "indexers_kind_check",
-          "value": "\"indexers\".\"kind\" IN ('prowlarr', 'knaben', 'jackett', 'torznab', 'yts', 'torrentscsv', 'subsplease')"
+          "value": "\"indexers\".\"kind\" IN ('prowlarr', 'knaben', 'jackett', 'torznab', 'anynab', 'yts', 'torrentscsv', 'subsplease')"
         },
         "indexers_health_status_check": {
           "name": "indexers_health_status_check",

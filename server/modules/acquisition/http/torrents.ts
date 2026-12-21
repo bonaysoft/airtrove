@@ -12,6 +12,7 @@ import { z } from 'zod'
 import {
   IndexerNotConfiguredError,
   IndexerSearchError,
+  type IndexerSearchInput,
   type SearchIntent,
   ShareIndexersNotConfiguredError,
 } from '../ports'
@@ -71,6 +72,8 @@ export function registerTorrentRoutes(routes: Hono<AcquisitionEnv>) {
       setPageLinks(c, { page, pageSize }, candidates.length, { snapshotId: result.snapshotId })
       return c.json({
         ...(result.search ? { search: result.search } : {}),
+        // [spec: indexing/anynab/searched-manually]
+        ...(result.failedSources.length ? { failedSources: result.failedSources } : {}),
         items: candidates.slice(start, start + pageSize),
         pagination: {
           page,
@@ -144,17 +147,16 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
   const providers = !snapshot && input.protocol ? await shareSearchScope(deps) : []
   const protocol = input.protocol ? { protocol: input.protocol } : {}
   const scope = providers.length ? { providers } : {}
+  const failedSources = new Set<string>()
   const results =
     snapshot?.releases.map((release) => release.item) ??
     (plan
-      ? (
-          await searchIndexersInPriority(
-            deps,
-            plan.inputs.map((search) => ({ ...search, ...protocol, ...scope })),
-            () => null,
-          )
-        ).releases
-      : await searchFreeText(deps, input.q ?? '', input.target))
+      ? await searchPlanned(
+          deps,
+          plan.inputs.map((search) => ({ ...search, ...protocol, ...scope })),
+          failedSources,
+        )
+      : await searchFreeText(deps, input.q ?? '', input.target, failedSources))
   const secret = c.env.downloadResourceRefSecret
   const principal = c.get('principal')
   const expiresAt = snapshot?.expiresAt ?? new Date(now.getTime() + torrentSnapshotLifetimeMs).toISOString()
@@ -190,24 +192,32 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
     snapshotId: id,
     expiresAt,
     search: plan ? { queries: uniqueStrings(plan.inputs.map(({ query }) => query)), target: plan.target } : null,
+    failedSources: [...failedSources],
   }
+}
+
+async function searchPlanned(deps: Deps, inputs: IndexerSearchInput[], failedSources: Set<string>) {
+  const outcome = await searchIndexersInPriority(deps, inputs, () => null)
+  for (const source of outcome.failedSources ?? []) failedSources.add(source)
+  return outcome.releases
 }
 
 async function searchFreeText(
   deps: Deps,
   query: string,
   target: DownloadSearchTarget | undefined,
+  failedSources: Set<string>,
 ): Promise<IndexerSearchItem[]> {
   const intent: SearchIntent = { kind: target ?? 'video' }
-  if (!target) return searchIndexers(deps, { query, searchType: 'search', intent })
+  if (!target) return searchIndexers(deps, { query, searchType: 'search', intent }, failedSources)
   const search = {
     music: { searchType: 'audiosearch' as const, categories: [3000, 3040] },
     ebook: { searchType: 'booksearch' as const, categories: [7000, 7020] },
     audiobook: { searchType: 'audiosearch' as const, categories: [3030] },
   }[target]
-  const results = await searchIndexers(deps, { query, ...search, intent })
+  const results = await searchIndexers(deps, { query, ...search, intent }, failedSources)
   if (results.length > 0) return results
-  return searchIndexers(deps, { query, searchType: search.searchType, broadFallback: true, intent })
+  return searchIndexers(deps, { query, searchType: search.searchType, broadFallback: true, intent }, failedSources)
 }
 
 function isListedShare(item: IndexerSearchItem): boolean {

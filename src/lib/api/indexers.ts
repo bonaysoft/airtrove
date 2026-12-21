@@ -1,6 +1,7 @@
 import type { ReleaseSearchAsked } from '@shared/fulfilment-rules'
 import type {
   DownloadSearchTarget,
+  IndexerAddonManifest,
   IndexerDetails,
   IndexerHealth,
   IndexerInput,
@@ -18,7 +19,7 @@ export async function searchReleasesOnce(
   input: { mediaKey: string; target?: DownloadSearchTarget; season?: number; protocol?: 'cloudshare' },
   signal?: AbortSignal,
 ) {
-  return apiRequest<{ items: ReleaseFull[]; search?: ReleaseSearchAsked }>(
+  return apiRequest<{ items: ReleaseFull[]; search?: ReleaseSearchAsked; failedSources?: string[] }>(
     `/api/torrents${query({
       mediaKey: input.mediaKey,
       target: input.target,
@@ -60,6 +61,15 @@ export async function getTorrentResourceRef(self: string, context?: Pick<Torrent
 
 export async function listIndexers() {
   return apiRequest<{ items: IndexerSummary[] }>('/api/indexers', 'Failed to load indexers.')
+}
+
+/** [spec: indexing/anynab/added-by-url] */
+export async function readIndexerAddon(url: string, indexerId?: string, signal?: AbortSignal) {
+  return apiRequest<IndexerAddonManifest>(
+    `/api/indexers/addon-manifest${query({ url, indexerId })}`,
+    'Failed to read the addon.',
+    signal ? { signal } : undefined,
+  )
 }
 
 export async function createIndexer(input: IndexerInput) {

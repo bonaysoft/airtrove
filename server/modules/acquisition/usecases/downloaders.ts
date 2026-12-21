@@ -152,7 +152,7 @@ export async function resolveDownloadSource(
   if (input.sourceType === 'http') {
     const [indexer] = matchingIndexers
     const fileUrl = indexer && deps.indexerGateways[indexer.kind].fileUrl
-    return fileUrl ? { sourceType: 'http', uri: fileUrl(indexer.config, input.uri) } : input
+    return fileUrl ? { sourceType: 'http', uri: await fileUrl(indexer.config, input.uri) } : input
   }
   if (matchingIndexers.length === 0) return asMagnet ? deps.downloadSourceContent.resolveTorrentLink(input.uri) : input
 

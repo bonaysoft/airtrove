@@ -94,12 +94,15 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
           .flatMap(({ names }) => names ?? []),
         order: 'creator-title',
       })
+      const releaseGroup = musicBrainzId(album.externalIds, 'release-group')
       return {
         display: { title: album.title, year: album.releaseYear, imageUrl: album.coverArt.frontThumbnailUrl ?? null },
         target: { kind: 'music', musicUnit: 'album', subject },
         inputs: [
           ...[query, ...others].map((text) => ({
             query: text,
+            ...(releaseGroup ? { musicbrainzReleaseGroupId: releaseGroup } : {}),
+            ...(album.releaseYear ? { year: album.releaseYear } : {}),
             intent: {
               kind: 'album' as const,
               artist: text === query ? (artist ?? undefined) : undefined,
@@ -124,6 +127,7 @@ export function wantedRecording(songKey: string, recording: MusicRecordingDetail
     artists: creditNames(performingCredits(recording.artists)),
     lengthMs: recording.durationMs,
     disambiguation: recording.disambiguation ?? null,
+    recordingMbid: musicBrainzId(recording.externalIds, 'recording'),
   }
 }
 
@@ -151,6 +155,7 @@ export function songSearchPlan(song: WantedSong): SearchPlan | null {
         query,
         searchType: 'audiosearch',
         categories: [3000, 3040],
+        ...(song.recordingMbid ? { musicbrainzRecordingId: song.recordingMbid } : {}),
         intent: { kind: 'song', ...(artists[0] ? { artist: artists[0] } : {}), title: song.title },
       },
       { query, searchType: 'audiosearch', broadFallback: true },
