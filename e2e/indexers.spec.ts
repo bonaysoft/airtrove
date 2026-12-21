@@ -214,47 +214,7 @@ test('a manual search names each release by its indexer and the place it was fou
   rig,
 }, testInfo) => {
   await ensurePro(page, stack.cloud)
-  const books = usenetServices(stack.outside.port)
-  const magnet = (char: string) => ({ magnetUri: `magnet:?xt=urn:btih:${char.repeat(40)}`, seeders: 9 })
-  rig.defer(
-    stack.outside.lend((req, res) => {
-      const url = new URL(req.url ?? '/', books.origin)
-      const json = (body: unknown) =>
-        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
-      if (url.pathname === '/anynab/manifest')
-        return json({
-          id: 'com.example.nabmux',
-          name: 'NabMux',
-          apiVersions: ['2026-12-20'],
-          auth: 'none',
-          protocols: ['torrent'],
-          searches: { ebook: ['q', 'title', 'author'] },
-        })
-      if (url.pathname === '/anynab/releases')
-        return json({
-          items: [
-            {
-              id: 'channel-1',
-              protocol: 'torrent',
-              title: 'Frank Herbert - Dune (1965) EPUB',
-              kind: 'ebook',
-              source: { id: 'gy', name: '光影资源分享', url: 'https://t.me/gyzyfx' },
-              infoUrl: 'https://t.me/gyzyfx/42',
-              torrent: magnet('e'),
-            },
-            {
-              id: 'tracker-1',
-              protocol: 'torrent',
-              title: 'Frank Herbert - Dune (1965) MOBI',
-              kind: 'ebook',
-              source: { id: 'pt', name: 'Book Tracker' },
-              torrent: magnet('f'),
-            },
-          ],
-        })
-      return books.handle(req, res)
-    }),
-  )
+  rig.defer(stack.outside.lend(placesAddon(stack.outside.port)))
   const api = page.request
   await addIndexer(api, rig, {
     kind: 'anynab',
@@ -291,3 +251,43 @@ test('a manual search names each release by its indexer and the place it was fou
   await expect(fromChannel).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('origin-filtered.png'), fullPage: true })
 })
+
+const magnet = (char: string) => ({ magnetUri: `magnet:?xt=urn:btih:${char.repeat(40)}`, seeders: 9 })
+const PLACES_MANIFEST = {
+  id: 'com.example.nabmux',
+  name: 'NabMux',
+  apiVersions: ['2026-12-20'],
+  auth: 'none',
+  protocols: ['torrent'],
+  searches: { ebook: ['q', 'title', 'author'] },
+}
+const PLACES_RELEASES = [
+  {
+    id: 'channel-1',
+    protocol: 'torrent',
+    title: 'Frank Herbert - Dune (1965) EPUB',
+    kind: 'ebook',
+    source: { id: 'gy', name: '光影资源分享', url: 'https://t.me/gyzyfx' },
+    infoUrl: 'https://t.me/gyzyfx/42',
+    torrent: magnet('e'),
+  },
+  {
+    id: 'tracker-1',
+    protocol: 'torrent',
+    title: 'Frank Herbert - Dune (1965) MOBI',
+    kind: 'ebook',
+    source: { id: 'pt', name: 'Book Tracker' },
+    torrent: magnet('f'),
+  },
+]
+
+function placesAddon(port: number) {
+  const books = usenetServices(port)
+  return (req: IncomingMessage, res: ServerResponse) => {
+    const url = new URL(req.url ?? '/', books.origin)
+    const json = (body: unknown) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
+    if (url.pathname === '/anynab/manifest') return json(PLACES_MANIFEST)
+    if (url.pathname === '/anynab/releases') return json({ items: PLACES_RELEASES })
+    return books.handle(req, res)
+  }
+}
