@@ -1,7 +1,7 @@
 import { Menu } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AppBrand, AppNavigationMenu, BrandMark } from '@/components/app-shell/app-sidebar'
+import { AppBrand, AppNavigationMenu, BrandMark, SidebarMenuScroller } from '@/components/app-shell/app-sidebar'
 import { UserPanel } from '@/components/app-shell/user-panel'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -36,9 +36,13 @@ export function MobileHeader() {
             <SheetDescription className="sr-only">{t('mainNavigation')}</SheetDescription>
           </SheetHeader>
 
-          <nav className="y-scroller flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 pl-3 pr-1">
+          <SidebarMenuScroller
+            as="nav"
+            scrollerClassName="pb-3 pl-3 pr-1"
+            fadeClassName="from-ground-raise to-ground-raise/0"
+          >
             <AppNavigationMenu onNavigate={close} />
-          </nav>
+          </SidebarMenuScroller>
 
           <div className="mt-auto p-3">
             <UserPanel placement="mobile-menu" />

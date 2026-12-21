@@ -1,4 +1,4 @@
-import { Fragment } from 'react'
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import { isNavigationItemActive, visibleNavigationGroups } from '@/components/app-shell/navigation'
@@ -13,13 +13,68 @@ export function AppSidebar() {
       <div className="px-2.5 pt-1 pb-[22px]">
         <AppBrand />
       </div>
-      <div className="y-scroller -mr-3 min-h-0 flex-1 overflow-y-auto pr-1">
+      <SidebarMenuScroller className="-mr-3" scrollerClassName="pr-1" fadeClassName="from-rail to-rail/0">
         <AppNavigationMenu />
-      </div>
+      </SidebarMenuScroller>
       <div className="pt-2">
         <UserPanel />
       </div>
     </nav>
+  )
+}
+
+export function SidebarMenuScroller({
+  as: Wrapper = 'div',
+  className,
+  scrollerClassName,
+  fadeClassName,
+  children,
+}: {
+  as?: 'div' | 'nav'
+  className?: string
+  scrollerClassName?: string
+  fadeClassName: string
+  children: ReactNode
+}) {
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const [moreBelow, setMoreBelow] = useState(false)
+
+  useEffect(() => {
+    const node = scrollerRef.current
+    if (!node) return
+    const update = () => {
+      setMoreBelow(node.scrollHeight - node.scrollTop - node.clientHeight > 1)
+    }
+    update()
+    node.addEventListener('scroll', update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(node)
+    if (node.firstElementChild) observer.observe(node.firstElementChild)
+    return () => {
+      node.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [])
+
+  return (
+    <Wrapper className={cn('relative flex min-h-0 flex-1 flex-col', className)}>
+      <div
+        ref={scrollerRef}
+        data-sidebar-scroller=""
+        className={cn('y-scroller min-h-0 flex-1 overflow-y-auto', scrollerClassName)}
+      >
+        {children}
+      </div>
+      <div
+        aria-hidden="true"
+        data-sidebar-overflow={moreBelow ? 'true' : 'false'}
+        className={cn(
+          'pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t transition-opacity duration-200',
+          fadeClassName,
+          moreBelow ? 'opacity-100' : 'opacity-0',
+        )}
+      />
+    </Wrapper>
   )
 }
 
