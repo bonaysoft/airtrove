@@ -141,42 +141,75 @@ func (u *Uploader) SubmitManifest(ctx context.Context, manifestURL, token, ticke
 	if err != nil {
 		return nil, err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, manifestURL, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+token)
-	httpReq.Header.Set("Content-Type", "application/json")
+	backoff := u.cfg.RetryBackoff
+	for attempt := 0; attempt <= u.cfg.MaxRetries; attempt++ {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, manifestURL, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		httpReq.Header.Set("Authorization", "Bearer "+token)
+		httpReq.Header.Set("Content-Type", "application/json")
 
-	resp, err := u.http.Do(httpReq)
-	if err != nil {
-		return nil, fmt.Errorf("submit manifest: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusConflict {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		var problem struct {
-			Type  string        `json:"type"`
-			Proof *ProofRequest `json:"proof"`
-		}
-		if json.Unmarshal(body, &problem) == nil && problem.Proof != nil {
-			if kind, parseErr := url.Parse(problem.Type); parseErr == nil && kind.Path == "/problems/upload-proof-required" {
-				return nil, problem.Proof
+		resp, err := u.http.Do(httpReq)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
 			}
+			if attempt == u.cfg.MaxRetries {
+				return nil, fmt.Errorf("submit manifest: %w", err)
+			}
+			if sleepErr := u.sleep(ctx, backoff); sleepErr != nil {
+				return nil, sleepErr
+			}
+			backoff *= 2
+			continue
 		}
-		return nil, fmt.Errorf("submit manifest failed with HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		if resp.StatusCode == http.StatusConflict {
+			problemBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+			resp.Body.Close()
+			var problem struct {
+				Type  string        `json:"type"`
+				Proof *ProofRequest `json:"proof"`
+			}
+			if json.Unmarshal(problemBody, &problem) == nil && problem.Proof != nil {
+				if kind, parseErr := url.Parse(problem.Type); parseErr == nil && kind.Path == "/problems/upload-proof-required" {
+					return nil, problem.Proof
+				}
+			}
+			return nil, fmt.Errorf("submit manifest failed with HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(problemBody)))
+		}
+		if resp.StatusCode != http.StatusOK {
+			if resp.StatusCode >= 500 && attempt < u.cfg.MaxRetries {
+				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+				resp.Body.Close()
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				if sleepErr := u.sleep(ctx, backoff); sleepErr != nil {
+					return nil, sleepErr
+				}
+				backoff *= 2
+				continue
+			}
+			apiErr := readAPIError("submit manifest", resp)
+			resp.Body.Close()
+			return nil, apiErr
+		}
+		var manifest protocol.ManifestResponse
+		decodeErr := json.NewDecoder(resp.Body).Decode(&manifest)
+		resp.Body.Close()
+		if decodeErr != nil {
+			return nil, fmt.Errorf("decode manifest: %w", decodeErr)
+		}
+		if len(manifest.Files) == 0 {
+			return nil, errors.New("the instance archives none of the downloaded files")
+		}
+		return manifest.Files, nil
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, readAPIError("submit manifest", resp)
-	}
-	var manifest protocol.ManifestResponse
-	if err := json.NewDecoder(resp.Body).Decode(&manifest); err != nil {
-		return nil, fmt.Errorf("decode manifest: %w", err)
-	}
-	if len(manifest.Files) == 0 {
-		return nil, errors.New("the instance archives none of the downloaded files")
-	}
-	return manifest.Files, nil
+	return nil, errors.New("exhausted manifest submission retries")
 }
 
 func (u *Uploader) Transfer(ctx context.Context, req UploadRequest, session *protocol.UploadSession) (*UploadResult, error) {
