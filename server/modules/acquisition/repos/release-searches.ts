@@ -1,5 +1,6 @@
 import type { createDb } from '@server/db/client'
 import { releaseSearches } from '@server/db/schema'
+import type { SecretSealer } from '@server/modules/platform'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { and, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm'
 import type { ReleaseSearchesRepo, ReleaseSearchRecord } from '../ports'
@@ -83,8 +84,70 @@ function toRecord(row: typeof releaseSearches.$inferSelect): ReleaseSearchRecord
     id: row.id,
     userId: row.userId,
     querySignature: row.querySignature,
-    releases: JSON.parse(row.itemsJson) as { id: string; item: IndexerSearchItem }[],
+    releases: parseItems(row.itemsJson),
     expiresAt: new Date(row.expiresAt).toISOString(),
     createdAt: new Date(row.createdAt).toISOString(),
+  }
+}
+
+type StoredSearchItem = IndexerSearchItem & { passcodeEncrypted?: unknown }
+
+/** [spec: requests/share-passcode-sealed] */
+export function createSealedReleaseSearchesRepo(db: Db, sealer: SecretSealer): ReleaseSearchesRepo {
+  const repo = createReleaseSearchesRepo(db)
+
+  return {
+    async save(record) {
+      await repo.save({
+        ...record,
+        releases: await Promise.all(
+          record.releases.map(async ({ id, item }) => ({ id, item: await sealItem(sealer, item) })),
+        ),
+      })
+    },
+
+    async get(userId, id, now) {
+      const record = await repo.get(userId, id, now)
+      if (!record) return null
+      return {
+        ...record,
+        releases: await Promise.all(
+          record.releases.map(async ({ id, item }) => ({ id, item: await openItem(sealer, item) })),
+        ),
+      }
+    },
+
+    async findRelease(userId, releaseId, now) {
+      const found = await repo.findRelease(userId, releaseId, now)
+      return found ? { ...found, item: await openItem(sealer, found.item) } : null
+    },
+
+    purgeExpired: (now, limit) => repo.purgeExpired(now, limit),
+  }
+}
+
+async function sealItem(sealer: SecretSealer, item: IndexerSearchItem): Promise<IndexerSearchItem> {
+  const { passcode, ...rest } = item
+  if (!passcode) return rest
+  const stored: StoredSearchItem = { ...rest, passcodeEncrypted: await sealer.seal(passcode) }
+  return stored as IndexerSearchItem
+}
+
+async function openItem(sealer: SecretSealer, item: IndexerSearchItem): Promise<IndexerSearchItem> {
+  const { passcodeEncrypted, ...rest } = item as StoredSearchItem
+  if (typeof passcodeEncrypted !== 'string' || !sealer.isSealed(passcodeEncrypted)) return rest
+  try {
+    const opened = await sealer.open(passcodeEncrypted)
+    return typeof opened === 'string' && opened !== '' ? { ...rest, passcode: opened } : rest
+  } catch {
+    return rest
+  }
+}
+
+function parseItems(value: string): { id: string; item: IndexerSearchItem }[] {
+  try {
+    return JSON.parse(value) as { id: string; item: IndexerSearchItem }[]
+  } catch {
+    return []
   }
 }

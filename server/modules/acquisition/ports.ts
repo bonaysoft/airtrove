@@ -271,6 +271,8 @@ export interface ShareTransfersRepo {
   ): Promise<ShareTransferRecord | null>
   complete(id: string, filedAt: number, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
   fail(id: string, error: ShareTransferFailure, expectedUpdatedAt: number): Promise<ShareTransferRecord | null>
+  /** [spec: requests/share-passcode-sealed] */
+  sealUnsealedPasscodes?(): Promise<number>
 }
 
 export class IndexerRefusedError extends Error {

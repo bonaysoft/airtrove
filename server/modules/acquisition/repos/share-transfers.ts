@@ -1,5 +1,6 @@
 import type { createDb } from '@server/db/client'
 import { type ShareTransferRow, shareTransfers } from '@server/db/schema'
+import type { SecretSealer } from '@server/modules/platform'
 import type { CopyProgress } from '@server/modules/storage'
 import { SHARE_TRANSFER_FAILURES, type ShareTransferFailure } from '@shared/types/acquisition'
 import { and, desc, eq, isNull } from 'drizzle-orm'
@@ -7,12 +8,12 @@ import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
 
 type Db = ReturnType<typeof createDb>
 
-export function createShareTransfersRepo(db: Db): ShareTransfersRepo {
+export function createShareTransfersRepo(db: Db, sealer: SecretSealer): ShareTransfersRepo {
   return {
     async create(record) {
       const rows = await db
         .insert(shareTransfers)
-        .values(toRow(record))
+        .values(await toRow(sealer, record))
         .onConflictDoNothing()
         .returning({ id: shareTransfers.id })
       return rows.length === 1
@@ -24,7 +25,7 @@ export function createShareTransfersRepo(db: Db): ShareTransfersRepo {
         .from(shareTransfers)
         .where(and(eq(shareTransfers.requestId, requestId), isNull(shareTransfers.deletedAt)))
         .orderBy(desc(shareTransfers.createdAt), desc(shareTransfers.id))
-      return rows.map(toRecord)
+      return Promise.all(rows.map((row) => toRecord(sealer, row)))
     },
 
     async findById(id) {
@@ -33,7 +34,7 @@ export function createShareTransfersRepo(db: Db): ShareTransfersRepo {
         .from(shareTransfers)
         .where(and(eq(shareTransfers.id, id), isNull(shareTransfers.deletedAt)))
         .limit(1)
-      return rows[0] ? toRecord(rows[0]) : null
+      return rows[0] ? toRecord(sealer, rows[0]) : null
     },
 
     async findForRelease(requestId, releaseId, storageId) {
@@ -49,7 +50,7 @@ export function createShareTransfersRepo(db: Db): ShareTransfersRepo {
           ),
         )
         .limit(1)
-      return rows[0] ? toRecord(rows[0]) : null
+      return rows[0] ? toRecord(sealer, rows[0]) : null
     },
 
     async resume(id, expectedUpdatedAt) {
@@ -65,7 +66,7 @@ export function createShareTransfersRepo(db: Db): ShareTransfersRepo {
           ),
         )
         .returning()
-      return rows[0] ? toRecord(rows[0]) : null
+      return rows[0] ? toRecord(sealer, rows[0]) : null
     },
 
     async saveProgress(id, progress, expectedUpdatedAt) {
@@ -81,7 +82,7 @@ export function createShareTransfersRepo(db: Db): ShareTransfersRepo {
           ),
         )
         .returning()
-      return rows[0] ? toRecord(rows[0]) : null
+      return rows[0] ? toRecord(sealer, rows[0]) : null
     },
 
     async complete(id, filedAt, expectedUpdatedAt) {
@@ -97,7 +98,7 @@ export function createShareTransfersRepo(db: Db): ShareTransfersRepo {
           ),
         )
         .returning()
-      return rows[0] ? toRecord(rows[0]) : null
+      return rows[0] ? toRecord(sealer, rows[0]) : null
     },
 
     async fail(id, error, expectedUpdatedAt) {
@@ -113,7 +114,25 @@ export function createShareTransfersRepo(db: Db): ShareTransfersRepo {
           ),
         )
         .returning()
-      return rows[0] ? toRecord(rows[0]) : null
+      return rows[0] ? toRecord(sealer, rows[0]) : null
+    },
+
+    async sealUnsealedPasscodes() {
+      const rows = await db
+        .select({ id: shareTransfers.id, value: shareTransfers.passcodeEncrypted })
+        .from(shareTransfers)
+      let sealed = 0
+      for (const row of rows) {
+        if (row.value === null || sealer.isSealed(row.value)) continue
+        const value = row.value === '' ? null : await sealer.seal(row.value)
+        const updated = await db
+          .update(shareTransfers)
+          .set({ passcodeEncrypted: value })
+          .where(and(eq(shareTransfers.id, row.id), eq(shareTransfers.passcodeEncrypted, row.value)))
+          .returning({ id: shareTransfers.id })
+        sealed += updated.length
+      }
+      return sealed
     },
   }
 }
@@ -122,7 +141,7 @@ function nextUpdatedAt(expected: number): number {
   return Math.max(Date.now(), expected + 1)
 }
 
-function toRow(record: ShareTransferRecord): typeof shareTransfers.$inferInsert {
+async function toRow(sealer: SecretSealer, record: ShareTransferRecord): Promise<typeof shareTransfers.$inferInsert> {
   return {
     id: record.id,
     requestId: record.requestId,
@@ -133,7 +152,7 @@ function toRow(record: ShareTransferRecord): typeof shareTransfers.$inferInsert 
     releaseId: record.releaseId,
     releaseTitle: record.releaseTitle,
     shareUrl: record.shareUrl,
-    passcode: record.passcode,
+    passcodeEncrypted: record.passcode ? await sealer.seal(record.passcode) : null,
     status: record.status,
     error: record.error,
     progressJson: JSON.stringify(record.progress),
@@ -144,7 +163,7 @@ function toRow(record: ShareTransferRecord): typeof shareTransfers.$inferInsert 
   }
 }
 
-function toRecord(row: ShareTransferRow): ShareTransferRecord {
+async function toRecord(sealer: SecretSealer, row: ShareTransferRow): Promise<ShareTransferRecord> {
   return {
     id: row.id,
     requestId: row.requestId,
@@ -155,13 +174,24 @@ function toRecord(row: ShareTransferRow): ShareTransferRecord {
     releaseId: row.releaseId,
     releaseTitle: row.releaseTitle,
     shareUrl: row.shareUrl,
-    passcode: row.passcode,
+    passcode: await openPasscode(sealer, row.passcodeEncrypted),
     status: row.status,
     error: failureOf(row.error),
     progress: parseProgress(row.progressJson),
     filedAt: row.filedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+  }
+}
+
+async function openPasscode(sealer: SecretSealer, value: string | null): Promise<string | null> {
+  if (value === null || value === '') return null
+  if (!sealer.isSealed(value)) return value
+  try {
+    const opened = await sealer.open(value)
+    return typeof opened === 'string' && opened !== '' ? opened : null
+  } catch {
+    return null
   }
 }
 

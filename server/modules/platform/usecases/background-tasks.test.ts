@@ -193,6 +193,12 @@ it('runs the recovery pass for the download queue on the maintenance schedule', 
   ).toMatchObject({ status: 'succeeded', payload: { taskId: 'maintain-download-queue', mode: 'maintenance' } })
 })
 
+it('seals the extraction codes of stored share transfers on the maintenance schedule', async () => {
+  const { deps, execute, handlers } = fixture()
+  await runCronTasks(deps, handlers, 'maintenance')
+  expect(execute).toHaveBeenCalledWith('seal-share-passcodes', 'maintenance', expect.any(Object))
+})
+
 it('removes expired leases and old finished jobs with the other expired data', async () => {
   const { deps, handlers, steps } = fixture()
   await runCronTasks(deps, handlers, 'maintenance')

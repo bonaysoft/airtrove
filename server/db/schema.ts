@@ -1234,7 +1234,7 @@ export const shareTransfers = sqliteTable(
     releaseId: text('release_id').notNull(),
     releaseTitle: text('release_title').notNull(),
     shareUrl: text('share_url').notNull(),
-    passcode: text('passcode'),
+    passcodeEncrypted: text('passcode_encrypted'),
     status: text('status', { enum: SHARE_TRANSFER_STATUSES }).notNull(),
     error: text('error'),
     progressJson: text('progress_json').notNull().default('{}'),

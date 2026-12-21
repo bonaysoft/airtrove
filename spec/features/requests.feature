@@ -285,6 +285,13 @@ Feature: Requests
     And on an instance whose storage cannot transfer a share, a request that finds only shares waits as it does when nothing acceptable was found
     And a share's extraction code never appears in a log, and in a response only in an administrator's manual search result
 
+  @requests/share-passcode-sealed @api
+  Scenario: A share's extraction code is stored only encrypted
+    Given a share with an extraction code that a search lists or a request transfers
+    When Airtrove keeps the search and the transfer
+    Then the database holds the extraction code only encrypted, and the transfer and a share picked from the search still open the share with it
+    And an extraction code an earlier version stored in plain text is encrypted once by the download-queue maintenance
+
   @requests/ingest-action-table @unit
   Scenario: A request brings in its releases through one table ordered by cost, and a failed item gives way to the next
     Given a film request whose candidates are a share on the target drive, a share on another drive whose known digests cover what the target asks for, and a torrent

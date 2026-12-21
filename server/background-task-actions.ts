@@ -5,6 +5,7 @@ import {
   refileUnfiledUploads,
   rerouteQueuedDownloads,
   sealStoredCredentials,
+  sealStoredSharePasscodes,
 } from '@server/modules/acquisition'
 import {
   backfillAudioRuntimes,
@@ -53,6 +54,7 @@ const actions: Record<BackgroundTaskStep, (context: ActionContext) => Promise<un
   'sync-connectors': ({ deps, env }) => syncEnabledConnectors(deps, env),
   'recover-download-reconciliations': ({ deps }) => recoverDownloadReconciliations(deps),
   'seal-acquisition-credentials': ({ deps }) => sealStoredCredentials(deps),
+  'seal-share-passcodes': ({ deps }) => sealStoredSharePasscodes(deps),
   'purge-expired-release-searches': ({ deps }) => deps.releaseSearchesRepo.purgeExpired(Date.now(), 1_000),
   'purge-finished-jobs': ({ deps }) =>
     deps.jobsRepo.purgeFinished(

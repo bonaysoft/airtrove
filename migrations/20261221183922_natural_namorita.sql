@@ -1,0 +1,1 @@
+ALTER TABLE `share_transfers` RENAME COLUMN "passcode" TO "passcode_encrypted";
