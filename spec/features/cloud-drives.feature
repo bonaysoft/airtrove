@@ -115,6 +115,13 @@ Feature: Cloud drives
     Then Airtrove streams the best transcode the account may watch, as Quark's own page does
     And a file Quark has no transcode for is streamed as itself
 
+  @cloud-drives/quark-free-playback @web
+  Scenario: A free Quark storage warns the administrator that playback is low resolution
+    Given a connected Quark storage whose account is on the free tier
+    When an administrator opens Admin › Storages
+    Then the storage card explains that a free Quark account plays only low-resolution transcodes
+    And a paid Quark storage, a Quark storage whose tier is unknown, and other free drives do not show that notice
+
   @cloud-drives/quark-hls-playback @unit
   Scenario: A film Quark streams only as HLS plays through Airtrove
     Given a film stored on a Quark drive, which Quark offers its account only as an HLS transcode

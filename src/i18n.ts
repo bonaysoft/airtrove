@@ -173,6 +173,7 @@ const resources = {
       storageTierSvip: '超级会员',
       storageTierVip: '会员',
       storageTierFree: '免费版',
+      storageQuarkFreePlaybackNotice: '夸克网盘免费版仅支持播放低画质（480p）转码，更高清晰度需要夸克超级会员。',
       storageMore: '{{name}} 的更多操作',
       storageNearlyFull: '空间快满了',
       'rejection_format-not-wanted': '格式不在偏好里',
@@ -3173,6 +3174,8 @@ const resources = {
       storageTierSvip: 'SVIP',
       storageTierVip: 'VIP',
       storageTierFree: 'Free',
+      storageQuarkFreePlaybackNotice:
+        'Quark limits free accounts to low-resolution (480p) playback. Higher resolutions require Quark SVIP.',
       storageMore: 'More for {{name}}',
       storageNearlyFull: 'Nearly full',
       'rejection_format-not-wanted': 'a format you did not choose',

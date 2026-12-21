@@ -5,6 +5,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import dayjs from 'dayjs'
 import { type HttpHandler, HttpResponse, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
 import { createLiveEventHandler } from '@/lib/live'
 import { editionSummary, editionUpgrade } from '@/test/edition'
 import { server } from '@/test/msw'
@@ -143,6 +144,36 @@ function scanFile(id: string, name: string, overrides: Partial<StorageScanFile> 
     match: null,
     scannedAt: new Date(now - 86_400_000).toISOString(),
     ...overrides,
+  }
+}
+
+function driveStorage(id: string, name: string, kind: StorageSummary['kind']): StorageSummary {
+  return {
+    ...sampleStorages[1]!,
+    id,
+    name,
+    kind,
+    endpoint: 'https://pan.quark.cn',
+    bucket: 'default',
+    region: 'auto',
+    prefix: 'Airtrove',
+    healthStatus: 'unknown',
+    healthMessage: null,
+    healthCheckedAt: null,
+  }
+}
+
+function usageReport(storages: StorageUsageReport['storages']): StorageUsageReport {
+  return { storages, library: { movies: 0, series: 0, episodes: 0 } }
+}
+
+function usageEntry(storageId: string, account?: { name?: string | null; tier?: string | null }) {
+  return {
+    storageId,
+    totalBytes: 10 * GB,
+    usedBytes: 2 * GB,
+    ...(account ? { account } : {}),
+    byKind: { movie: 2 * GB, series: 0, music: 0, book: 0, unidentified: 0 },
   }
 }
 
@@ -1828,5 +1859,124 @@ describe('StoragesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(patchedBody?.credentials).toEqual({ authorization: 'sealed-grant-2' }))
     open.mockRestore()
+  })
+
+  it('warns on a free Quark storage card that playback is limited to low resolution [spec: cloud-drives/quark-free-playback]', async () => {
+    const quark = driveStorage('quark-free', 'Quark Drive', 'quark')
+    server.use(
+      http.get('/api/edition', () => HttpResponse.json(editionSummary())),
+      ...storageExtras({
+        usage: usageReport([
+          {
+            storageId: quark.id,
+            totalBytes: 10 * GB,
+            usedBytes: 2 * GB,
+            account: { name: 'Tester', tier: 'free' },
+            byKind: { movie: 2 * GB, series: 0, music: 0, book: 0, unidentified: 0 },
+          },
+        ]),
+      }),
+      http.get('/api/storages', () =>
+        HttpResponse.json({ items: [quark], pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } }),
+      ),
+    )
+    renderApp('/admin/storages')
+    const card = await screen.findByRole('article', { name: 'Quark Drive' })
+    expect(within(card).getByText('Free')).toBeInTheDocument()
+    expect(within(card).getByRole('status')).toHaveTextContent(
+      'Quark limits free accounts to low-resolution (480p) playback. Higher resolutions require Quark SVIP.',
+    )
+  })
+
+  it('hides the Quark playback notice for paid, unknown, or non-Quark storages and normalizes free tier casing [spec: cloud-drives/quark-free-playback]', async () => {
+    const upper = driveStorage('quark-upper', 'Quark Upper', 'quark')
+    const svip = driveStorage('quark-svip', 'Quark SVIP', 'quark')
+    const vip = driveStorage('quark-vip', 'Quark VIP', 'quark')
+    const noUsage = driveStorage('quark-no-usage', 'Quark No Usage', 'quark')
+    const noAccount = driveStorage('quark-no-account', 'Quark No Account', 'quark')
+    const emptyTier = driveStorage('quark-empty-tier', 'Quark Empty Tier', 'quark')
+    const unknownTier = driveStorage('quark-unknown-tier', 'Quark Unknown Tier', 'quark')
+    const uc = driveStorage('uc-free', 'UC Drive', 'uc')
+    const pan = driveStorage('123pan-free', '123 Pan', '123pan')
+    server.use(
+      http.get('/api/edition', () => HttpResponse.json(editionSummary())),
+      ...storageExtras({
+        usage: usageReport([
+          usageEntry(upper.id, { tier: ' FREE ' }),
+          usageEntry(svip.id, { tier: 'svip' }),
+          usageEntry(vip.id, { tier: 'vip' }),
+          usageEntry(noAccount.id),
+          usageEntry(emptyTier.id, { name: 'Tester', tier: '' }),
+          usageEntry(unknownTier.id, { tier: 'trial' }),
+          usageEntry(uc.id, { name: 'Tester', tier: 'free' }),
+          usageEntry(pan.id, { name: 'Tester', tier: 'free' }),
+        ]),
+      }),
+      http.get('/api/storages', () =>
+        HttpResponse.json({
+          items: [upper, svip, vip, noUsage, noAccount, emptyTier, unknownTier, uc, pan],
+          pagination: { page: 1, pageSize: 50, totalItems: 9, totalPages: 1 },
+        }),
+      ),
+    )
+    renderApp('/admin/storages')
+    const upperCard = await screen.findByRole('article', { name: 'Quark Upper' })
+    expect(within(upperCard).getByRole('status')).toHaveTextContent(
+      'Quark limits free accounts to low-resolution (480p) playback. Higher resolutions require Quark SVIP.',
+    )
+    for (const name of [
+      'Quark SVIP',
+      'Quark VIP',
+      'Quark No Usage',
+      'Quark No Account',
+      'Quark Empty Tier',
+      'Quark Unknown Tier',
+      'UC Drive',
+      '123 Pan',
+    ]) {
+      const card = screen.getByRole('article', { name })
+      expect(within(card).queryByText(/Quark limits free accounts/u)).toBeNull()
+    }
+    expect(within(screen.getByRole('article', { name: 'Quark SVIP' })).getByText('SVIP')).toBeInTheDocument()
+    expect(within(screen.getByRole('article', { name: 'Quark VIP' })).getByText('VIP')).toBeInTheDocument()
+    expect(within(screen.getByRole('article', { name: 'UC Drive' })).getByText('Free')).toBeInTheDocument()
+    expect(within(screen.getByRole('article', { name: '123 Pan' })).getByText('Free')).toBeInTheDocument()
+  })
+
+  it('shows the free Quark playback notice in Chinese when the locale is zh-CN [spec: cloud-drives/quark-free-playback]', async () => {
+    const quark = driveStorage('quark-zh', '夸克网盘', 'quark')
+    server.use(
+      http.get('/api/edition', () => HttpResponse.json(editionSummary())),
+      http.put('/api/account/interface-language', () => HttpResponse.json({ language: 'zh-CN' })),
+      ...storageExtras({
+        usage: usageReport([
+          {
+            storageId: quark.id,
+            totalBytes: 10 * GB,
+            usedBytes: 2 * GB,
+            account: { name: 'Tester', tier: 'free' },
+            byKind: { movie: 2 * GB, series: 0, music: 0, book: 0, unidentified: 0 },
+          },
+        ]),
+      }),
+      http.get('/api/storages', () =>
+        HttpResponse.json({ items: [quark], pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } }),
+      ),
+    )
+    const previousLanguage = localStorage.getItem('language')
+    localStorage.setItem('language', 'zh-CN')
+    await i18n.changeLanguage('zh-CN')
+    try {
+      renderApp('/admin/storages')
+      const card = await screen.findByRole('article', { name: '夸克网盘' })
+      expect(within(card).getByText('免费版')).toBeInTheDocument()
+      expect(within(card).getByRole('status')).toHaveTextContent(
+        '夸克网盘免费版仅支持播放低画质（480p）转码，更高清晰度需要夸克超级会员。',
+      )
+    } finally {
+      if (previousLanguage === null) localStorage.removeItem('language')
+      else localStorage.setItem('language', previousLanguage)
+      await i18n.changeLanguage('en-US')
+    }
   })
 })

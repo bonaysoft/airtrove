@@ -283,6 +283,7 @@ function StorageCard({
   const { t, i18n } = useTranslation()
   const capacity = storageCapacity(usage)
   const scanning = starting || (scan && isScanning(scan))
+  const quarkFreePlaybackLimited = item.kind === 'quark' && usage?.account?.tier?.trim().toLowerCase() === 'free'
   return (
     <article aria-label={item.name} className={cn(adminCardClass, 'min-w-0', !item.isEnabled && 'opacity-70')}>
       <div className="flex flex-wrap items-center gap-3.5">
@@ -329,6 +330,15 @@ function StorageCard({
           </DropdownMenu>
         </div>
       </div>
+      {quarkFreePlaybackLimited ? (
+        <p
+          role="status"
+          className="mt-3 flex gap-2 rounded-[10px] bg-glass p-3 text-[13px] text-in-flight leading-normal"
+        >
+          <AdminGlyph name="alert" className="mt-0.5 shrink-0" />
+          <span>{t('storageQuarkFreePlaybackNotice')}</span>
+        </p>
+      ) : null}
       <CapacityBar usage={usage} className="mt-[18px]" />
       <div className="mt-2 flex flex-wrap justify-between gap-x-4 text-[13px] text-ink-2 tabular-nums">
         <span className={cn(capacity.nearlyFull && 'text-in-flight')}>
