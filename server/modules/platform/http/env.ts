@@ -5,4 +5,4 @@ import type { LicenseDeps } from '../usecases/license'
 
 export type PlatformRouteDeps = Platform & LicenseDeps & EditionDeps
 
-export type PlatformEnv = RouteEnv<PlatformRouteDeps>
+export type PlatformEnv = RouteEnv<PlatformRouteDeps, { sessionId: string }>

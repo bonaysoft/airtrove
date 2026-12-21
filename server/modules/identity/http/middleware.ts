@@ -10,6 +10,7 @@ export const requireAuthMiddleware: MiddlewareHandler<IdentityEnv> = async (c, n
     return problem(c, 403, 'password-change-required', 'Choose your own password before using Airtrove')
   }
   c.set('principal', { userId: session.user.id, role: session.user.role })
+  c.set('sessionId', session.id)
   c.set('user', session.user)
   if (session.user.role === 'admin') await adoptRequestOrigin(c)
   await next()

@@ -252,7 +252,7 @@ export function createDeps(env: Env, trace?: TraceContext, defer?: AppDeps['defe
   const subscriptions = createSubscriptions(db)
   const deps: AppDeps = {
     ...platform,
-    ...createIdentity(db, config, mailer),
+    ...createIdentity(db, config, mailer, live),
     ...createMetadata(db, platform, metadataTransport, { cacheListing: config.metadataListingCache !== false }),
     ...acquisition,
     downloadSourceContent: downloadSourceContentGateway,

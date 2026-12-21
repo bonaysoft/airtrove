@@ -21,4 +21,4 @@ export interface IdentityRouteDeps {
   events: Events
 }
 
-export type IdentityEnv = RouteEnv<IdentityRouteDeps, { user: AuthenticatedUser }>
+export type IdentityEnv = RouteEnv<IdentityRouteDeps, { user: AuthenticatedUser; sessionId: string }>

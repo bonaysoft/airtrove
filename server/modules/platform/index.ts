@@ -18,6 +18,7 @@ export {
   type Leases,
   type Licensing,
   type LiveAudience,
+  type LiveCloseTarget,
   type LiveEventsGateway,
   type Platform,
   type ReleaseCatalog,
@@ -66,5 +67,5 @@ export {
   readInstanceIdentity,
   syncLicense,
 } from './usecases/license'
-export { announcing, membersListening, publishLive, resetLiveListeners } from './usecases/live-events'
+export { announcing, closeLive, membersListening, publishLive, resetLiveListeners } from './usecases/live-events'
 export { adoptSiteOrigin, resolveRuntime } from './usecases/runtime'

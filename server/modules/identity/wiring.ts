@@ -1,5 +1,6 @@
 import type { AppConfig } from '@server/config'
 import type { createDb } from '@server/db/client'
+import type { LiveEventsGateway } from '@server/modules/platform'
 import type { Identity } from './index'
 import type { Mailer } from './ports'
 import { createAccounts } from './repos/accounts'
@@ -15,10 +16,11 @@ export function createIdentity(
   db: ReturnType<typeof createDb>,
   config: AppConfig,
   mailer: Mailer | undefined,
+  live?: LiveEventsGateway,
 ): Identity {
   const userSettings = createUserSettings(createUserSettingsRepo(db))
   return {
-    accounts: createAccounts(db, config, mailer, userSettings),
+    accounts: createAccounts(db, config, mailer, userSettings, live),
     membersRepo: createMembersRepo(db),
     invitationsRepo: createUserInvitationsRepo(db),
     appPasswordsRepo: createAppPasswordsRepo(db),

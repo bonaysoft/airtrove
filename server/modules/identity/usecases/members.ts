@@ -1,10 +1,10 @@
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
-import { defineEvent, type Events } from '@server/modules/platform'
+import { closeLive, defineEvent, type Events, type LiveEventsGateway } from '@server/modules/platform'
 import type { MembersRepo } from '../ports'
 
 export const REMOVED_MEMBER_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
-type MemberDeps = { membersRepo: MembersRepo }
+type MemberDeps = { membersRepo: MembersRepo; liveEvents?: LiveEventsGateway }
 
 export async function countedMembers(deps: MemberDeps): Promise<string[]> {
   return (await deps.membersRepo.list()).map((member) => member.name || member.email)
@@ -39,7 +39,10 @@ export async function removeMember(
   if (!member) throw new ResourceNotFoundError('Member not found.')
   if (userId === actorId) throw new MemberSelfChangeError('You cannot remove yourself.')
   if (member.role === 'admin') throw new MemberSelfChangeError('Make the administrator a member before removing them.')
-  if (await deps.membersRepo.remove(userId, now)) await deps.events.publish(memberRemoved({ userId }))
+  if (await deps.membersRepo.remove(userId, now)) {
+    await closeLive(deps.liveEvents, { userId })
+    await deps.events.publish(memberRemoved({ userId }))
+  }
 }
 
 export async function purgeRemovedMembers(deps: MemberDeps & { events: Events }, now: number): Promise<number> {

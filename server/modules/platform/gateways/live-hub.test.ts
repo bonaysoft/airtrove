@@ -30,4 +30,23 @@ describe('createLiveHubGateway', () => {
 
     await expect(createLiveHubGateway(ns).publish({ type: 'request.changed' }, 'members')).rejects.toThrow('HTTP 500')
   })
+
+  it('posts a session or user close target to the one LiveHub and returns how many sockets it closed', async () => {
+    const session = namespace(Response.json({ closed: 1 }))
+
+    await expect(createLiveHubGateway(session.ns).close({ sessionId: 'session-1' })).resolves.toEqual({ closed: 1 })
+    expect(session.fetch.mock.calls[0]?.[0]).toBe('https://live-hub.internal/close')
+    expect(JSON.parse(String(session.fetch.mock.calls[0]?.[1]?.body))).toEqual({ sessionId: 'session-1' })
+
+    const user = namespace(Response.json({ closed: 2 }))
+    await expect(createLiveHubGateway(user.ns).close({ userId: 'user-1' })).resolves.toEqual({ closed: 2 })
+    expect(user.fetch.mock.calls[0]?.[0]).toBe('https://live-hub.internal/close')
+    expect(JSON.parse(String(user.fetch.mock.calls[0]?.[1]?.body))).toEqual({ userId: 'user-1' })
+  })
+
+  it('fails when the LiveHub does not accept a close', async () => {
+    const { ns } = namespace(new Response('no', { status: 500 }))
+
+    await expect(createLiveHubGateway(ns).close({ userId: 'user-1' })).rejects.toThrow('HTTP 500')
+  })
 })

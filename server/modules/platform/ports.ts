@@ -210,8 +210,11 @@ export const LIVE_HUB_NAME = 'live'
 
 export type LiveAudience = 'members' | 'admins' | { members: readonly string[] }
 
+export type LiveCloseTarget = { sessionId: string } | { userId: string }
+
 export interface LiveEventsGateway {
   publish(event: LiveEvent, audience: LiveAudience): Promise<{ listeners: number }>
+  close?(target: LiveCloseTarget): Promise<{ closed: number }>
 }
 
 export interface ReleaseCatalog {

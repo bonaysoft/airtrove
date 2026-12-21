@@ -15,6 +15,7 @@ export function registerLiveRoutes(routes: Hono<PlatformEnv>) {
     headers.delete('Authorization')
     headers.set('X-Live-Audience', isAdministrator(c) ? 'admins' : 'members')
     headers.set('X-Live-Member', c.get('principal').userId)
+    headers.set('X-Live-Session', c.get('sessionId'))
     const stub = c.env.LIVE_HUB.get(c.env.LIVE_HUB.idFromName(LIVE_HUB_NAME))
     return stub.fetch(new Request('https://live-hub.internal/connect', { method: 'GET', headers }))
   })

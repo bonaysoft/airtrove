@@ -1,5 +1,6 @@
 import type { LiveDownloadProgress, LiveEvent } from '@shared/types/platform'
 import type { Query, QueryClient, QueryKey } from '@tanstack/react-query'
+import { getSession, sessionQueryKey } from '@/lib/identity'
 import { queryKeys } from '@/lib/query-keys'
 
 let connected = false
@@ -188,8 +189,40 @@ export function connectLive(queryClient: QueryClient, url = liveUrl()): () => vo
   let retry: ReturnType<typeof setTimeout> | null = null
   let delay = RETRY_MIN_MS
   let stopped = false
+  let checkingSession = false
 
-  const down = () => {
+  const halt = () => {
+    stopped = true
+    if (retry) clearTimeout(retry)
+    retry = null
+    handler.dispose()
+  }
+
+  const scheduleRetry = () => {
+    if (stopped || retry) return
+    retry = setTimeout(open, delay)
+    delay = Math.min(delay * 2, RETRY_MAX_MS)
+  }
+
+  const afterRefusedReconnect = async () => {
+    if (stopped || checkingSession) return
+    checkingSession = true
+    try {
+      const session = await getSession()
+      if (stopped) return
+      if (!session.user) {
+        queryClient.setQueryData(sessionQueryKey, session)
+        halt()
+        return
+      }
+    } catch {
+    } finally {
+      checkingSession = false
+    }
+    scheduleRetry()
+  }
+
+  const down = (refusedReconnect: boolean) => {
     if (ping) clearInterval(ping)
     ping = null
     socket = null
@@ -198,15 +231,20 @@ export function connectLive(queryClient: QueryClient, url = liveUrl()): () => vo
       void handler.resync()
     }
     if (stopped) return
-    retry = setTimeout(open, delay)
-    delay = Math.min(delay * 2, RETRY_MAX_MS)
+    if (refusedReconnect) {
+      void afterRefusedReconnect()
+      return
+    }
+    scheduleRetry()
   }
 
   function open() {
     retry = null
     const ws = new WebSocket(url)
     socket = ws
+    let opened = false
     ws.addEventListener('open', () => {
+      opened = true
       delay = RETRY_MIN_MS
       setConnected(true)
       void handler.resync()
@@ -218,15 +256,13 @@ export function connectLive(queryClient: QueryClient, url = liveUrl()): () => vo
       if (event) handler.handle(event)
     })
     ws.addEventListener('close', () => {
-      if (socket === ws) down()
+      if (socket === ws) down(!opened)
     })
   }
 
   open()
   return () => {
-    stopped = true
-    if (retry) clearTimeout(retry)
-    handler.dispose()
+    halt()
     const ws = socket
     socket = null
     if (ping) clearInterval(ping)

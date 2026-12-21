@@ -3,6 +3,7 @@ import type { AppConfig } from '@server/config'
 import type { createDb } from '@server/db/client'
 import { account, passkey, session, signInLockouts, user, verification } from '@server/db/schema'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
+import { closeLive, type LiveEventsGateway } from '@server/modules/platform'
 import { NO_WEEKLY_QUOTAS } from '@shared/types/requests'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
@@ -23,10 +24,11 @@ export function createAccounts(
   config: AppConfig,
   mailer: Mailer | undefined,
   userSettings: UserSettings,
+  live?: LiveEventsGateway,
 ): Accounts {
   let auth: ReturnType<typeof createAuth> | undefined
   const instance = () => {
-    auth ??= createAuth(db, config, mailer, userSettings)
+    auth ??= createAuth(db, config, mailer, userSettings, live)
     return auth
   }
 
@@ -126,7 +128,13 @@ export function createAccounts(
   }
 }
 
-function createAuth(db: Db, config: AppConfig, mailer: Mailer | undefined, userSettings: UserSettings) {
+function createAuth(
+  db: Db,
+  config: AppConfig,
+  mailer: Mailer | undefined,
+  userSettings: UserSettings,
+  live?: LiveEventsGateway,
+) {
   const lockouts = createLockouts(db)
   return betterAuth({
     appName: 'Airtrove',
@@ -136,6 +144,14 @@ function createAuth(db: Db, config: AppConfig, mailer: Mailer | undefined, userS
     trustedOrigins: [config.appOrigin],
     database: drizzleAdapter(db, { provider: 'sqlite', schema: { user, session, account, verification, passkey } }),
     databaseHooks: {
+      session: {
+        delete: {
+          async after(deleted) {
+            if (typeof deleted.id !== 'string') return
+            await closeLive(live, { sessionId: deleted.id })
+          },
+        },
+      },
       user: {
         create: {
           async before(data, ctx) {

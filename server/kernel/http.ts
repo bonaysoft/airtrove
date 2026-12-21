@@ -29,7 +29,7 @@ export function problem<E extends RequestEnv>(
   type: string,
   title: string,
   detail?: string,
-  extensions?: object,
+  extensions?: object | undefined,
 ) {
   const requestId = c.get('requestId') ?? crypto.randomUUID()
   return c.json(
@@ -135,7 +135,8 @@ export function setPageLinks<E extends RequestEnv>(
   const totalPages = Math.ceil(totalItems / page.pageSize)
   const links: string[] = []
   const add = (targetPage: number, relation: string) => {
-    const url = new URL(c.req.url)
+    const url = URL.parse(c.req.url)
+    if (!url) return
     for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value)
     url.searchParams.set('page', String(targetPage))
     url.searchParams.set('pageSize', String(page.pageSize))

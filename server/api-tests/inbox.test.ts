@@ -120,6 +120,31 @@ describe('The inbox', () => {
     his.socket.close(1000, 'done')
   })
 
+  it('keeps an unrevoked live connection receiving pong and events, and refuses an anonymous one', async () => {
+    const admin = await signIn('Admin', 'admin')
+    const alice = await signIn('Alice', 'user')
+    const anonymous = await app.fetch(
+      new Request('https://app.test/api/live', { headers: { Upgrade: 'websocket' } }),
+      testEnv,
+    )
+    expect(anonymous.status).toBe(401)
+    const opened = await api('/api/live', alice, { headers: { Upgrade: 'websocket' } })
+    expect(opened.status).toBe(101)
+    const socket = opened.webSocket as WebSocket
+    socket.accept()
+    const frames: string[] = []
+    socket.addEventListener('message', (event) => frames.push(String(event.data)))
+    socket.send('ping')
+    await expect.poll(() => frames.includes('pong')).toBe(true)
+
+    const requestId = crypto.randomUUID()
+    const itemId = await requestedItemId('tmdb:movie:45748', 'Sintel')
+    await insertRequest({ id: requestId, userId: alice.userId, itemId, status: 'pending', at: 1 }).run()
+    expect((await api(`/api/requests/${requestId}/approval`, admin, { method: 'PUT' })).status).toBe(200)
+    await expect.poll(() => frames.includes(JSON.stringify({ type: 'inbox.changed' }))).toBe(true)
+    socket.close(1000, 'done')
+  })
+
   it('lets a member read and mark only their own messages', async () => {
     const alice = await signIn('Alice', 'user')
     const bob = await signIn('Bob', 'user')

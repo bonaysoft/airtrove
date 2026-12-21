@@ -38,6 +38,21 @@ Feature: Progress and live following
     And only an administrator's browser hears that a node or a storage scan changed
 
 
+  @downloads/tasks/progress/live-closed-when-revoked @api
+  Scenario: A revoked session or a removed member stops following changes live
+    Given a signed-in member's browser follows changes live
+    When the member's session is revoked from another device, or an administrator removes the member
+    Then that browser's connection closes with an authentication signal, while other sessions and members stay connected
+    And revoking or closing a connection that had already expired or gone still succeeds
+
+
+  @downloads/tasks/progress/live-auth-loss-signed-out @web
+  Scenario: A browser whose revoked session is refused reconnecting returns to sign-in
+    Given a signed-in browser follows changes live
+    When its session is revoked and reconnecting is refused
+    Then it stops trying to reconnect and shows the sign-in screen
+
+
   @downloads/tasks/progress/progress-pushed @unit
   Scenario: A node's progress and a download's state change reach the browsers following it
     Given a signed-in member's browser follows changes live and a node runs a download

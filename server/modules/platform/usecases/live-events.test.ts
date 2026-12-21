@@ -3,7 +3,14 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LiveEventsGateway } from '../ports'
 import { createMemoryJobsRepo } from '../testing'
 import { enqueueJob } from './jobs'
-import { membersListening, NO_LISTENER_PAUSE_MS, publishLive, resetLiveListeners, withLiveJobs } from './live-events'
+import {
+  closeLive,
+  membersListening,
+  NO_LISTENER_PAUSE_MS,
+  publishLive,
+  resetLiveListeners,
+  withLiveJobs,
+} from './live-events'
 
 function gateway(listeners = 1) {
   const published: LiveEvent[] = []
@@ -33,6 +40,23 @@ describe('live events', () => {
     ])
     const inner = createMemoryJobsRepo()
     expect(withLiveJobs(inner, undefined)).toBe(inner)
+  })
+
+  it('closes a session or member without failing the caller when the hub is down', async () => {
+    const close = vi.fn(async () => ({ closed: 1 }))
+    await closeLive({ publish: vi.fn(), close }, { sessionId: 'session-1' })
+    expect(close).toHaveBeenCalledWith({ sessionId: 'session-1' })
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const down: LiveEventsGateway = {
+      publish: vi.fn(),
+      close: vi.fn(async () => {
+        throw new Error('hub down')
+      }),
+    }
+    await expect(closeLive(down, { userId: 'user-1' })).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
   })
 
   it('remember for a while that no member listens, and never fail on a hub that is down', async () => {

@@ -1,5 +1,5 @@
 import type { LiveEvent } from '@shared/types/platform'
-import type { Job, JobsRepo, LiveAudience, LiveEventsGateway } from '../ports'
+import type { Job, JobsRepo, LiveAudience, LiveCloseTarget, LiveEventsGateway } from '../ports'
 
 export const NO_LISTENER_PAUSE_MS = 30_000
 
@@ -19,6 +19,21 @@ export async function publishLive(live: LiveEventsGateway, event: LiveEvent, aud
     if (audience === 'members') quietUntil = listeners === 0 ? now + NO_LISTENER_PAUSE_MS : 0
   } catch (error) {
     console.warn(JSON.stringify({ event: 'live.publish.failed', type: event.type, error: String(error) }))
+  }
+}
+
+export async function closeLive(live: LiveEventsGateway | undefined, target: LiveCloseTarget): Promise<void> {
+  if (!live?.close) return
+  try {
+    await live.close(target)
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: 'live.close.failed',
+        target: 'sessionId' in target ? 'session' : 'member',
+        error: String(error),
+      }),
+    )
   }
 }
 
