@@ -73,6 +73,13 @@ Feature: Global search
     And closing the dialog ends the search, and nothing tells them of it later
     And the top bar has no search tasks button
 
+  @search/release-search-kept @web
+  Scenario: A release search keeps its results for the page it ran on
+    Given an administrator on a title, book, album or song page who searched for releases and saw results
+    When they leave the page and come back to search again
+    Then the dialog shows the results it already had without searching again
+    And it searches again only when they ask it to
+
   @search/matches-tab @web
   Scenario: A search puts what the rules pick before everything found
     Given an administrator searching for releases
