@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.1.1](https://github.com/bonaysoft/airtrove/compare/v1.1.0...v1.1.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **acquisition:** file media named after RARBG or ETRG instead of junk ([#830](https://github.com/bonaysoft/airtrove/issues/830)) ([1b83b32](https://github.com/bonaysoft/airtrove/commit/1b83b32d7c57777a097b7e822c28ca5e50b5e1fc))
+* **acquisition:** match a book author without a nationality mark ([#831](https://github.com/bonaysoft/airtrove/issues/831)) ([d134a24](https://github.com/bonaysoft/airtrove/commit/d134a240e2da24582a85e7112d1e67ed1ff1c1e8))
+* **acquisition:** search a compilation song without its placeholder artist ([#829](https://github.com/bonaysoft/airtrove/issues/829)) ([141e697](https://github.com/bonaysoft/airtrove/commit/141e697b9b3beda211ed89c79f9bbb74f4e80a9d))
+* **deploy:** make the instance secret on a fork's first deploy ([#765](https://github.com/bonaysoft/airtrove/issues/765)) ([7c2c385](https://github.com/bonaysoft/airtrove/commit/7c2c3856d288d387deec4f08eb74c7d822ee0625))
+* **downloader:** disable mmap, isolate piece completion, and disable webtorrent ([#838](https://github.com/bonaysoft/airtrove/issues/838)) ([f5a38c5](https://github.com/bonaysoft/airtrove/commit/f5a38c5ea72abd2d5a8ff2b8a76bb6e1947fd90f))
+* **downloader:** keep a download's data when the node stops, and resume from it ([#787](https://github.com/bonaysoft/airtrove/issues/787)) ([548cd67](https://github.com/bonaysoft/airtrove/commit/548cd674611466432d100deee6622a8faa0c121b))
+* **downloader:** retry manifest submission on transient errors ([#882](https://github.com/bonaysoft/airtrove/issues/882)) ([013e479](https://github.com/bonaysoft/airtrove/commit/013e479c08aa4bef1db986e0c98ff525b5a6fcca))
+* **downloads:** fail a stalled torrent and pass its release over ([#763](https://github.com/bonaysoft/airtrove/issues/763)) ([c055ebc](https://github.com/bonaysoft/airtrove/commit/c055ebc233a4c5e456b276858c441e4c95eed562))
+* **downloads:** name a season pack's result by its first episode ([#777](https://github.com/bonaysoft/airtrove/issues/777)) ([0a02d79](https://github.com/bonaysoft/airtrove/commit/0a02d79f7ede0140e0e6fac2ecff80309e8e7258))
+* **downloads:** send a zero transfer speed so a stall clears the stored speed ([#768](https://github.com/bonaysoft/airtrove/issues/768)) ([588e2ea](https://github.com/bonaysoft/airtrove/commit/588e2ea1a78851c06a65d518fbe1c35e2d21fec5))
+* **downloads:** send and store a download's progress only when it changes ([#762](https://github.com/bonaysoft/airtrove/issues/762)) ([33b6927](https://github.com/bonaysoft/airtrove/commit/33b69276337434b9b77725af3c648378ff435d5b))
+* **indexing:** take a film release only when it names the work ([#835](https://github.com/bonaysoft/airtrove/issues/835)) ([48de6f0](https://github.com/bonaysoft/airtrove/commit/48de6f001b43472cd2649519c79aacc3e646b8a7))
+* **library:** join an unheld standalone song into its held album track ([#822](https://github.com/bonaysoft/airtrove/issues/822)) ([ddf1abb](https://github.com/bonaysoft/airtrove/commit/ddf1abb1d2ce8c55d05f3b91be3338a96a7f94f9))
+* **library:** join songs an earlier scan left without their files ([#819](https://github.com/bonaysoft/airtrove/issues/819)) ([6c09ba1](https://github.com/bonaysoft/airtrove/commit/6c09ba196539487680dd7c48a6724515f19216b0))
+* **library:** match book authors without a nationality mark; pin filed files through failed re-identification ([#846](https://github.com/bonaysoft/airtrove/issues/846)) ([894b243](https://github.com/bonaysoft/airtrove/commit/894b2433a4578d543fafeee1fba1ba8e163836da))
+* **library:** use a degraded album search answer that still lists the album ([#854](https://github.com/bonaysoft/airtrove/issues/854)) ([e71c726](https://github.com/bonaysoft/airtrove/commit/e71c7264dc37b7e5cce6b7e5fa82aa46ce071347))
+* **metadata:** note the AirMeta cooldown when ani.zip answers busy ([#852](https://github.com/bonaysoft/airtrove/issues/852)) ([0f7819d](https://github.com/bonaysoft/airtrove/commit/0f7819df781e6ee2bfbbe595676b635d13249a84))
+* **mobile:** size dialogs and the inbox with dvh instead of vh ([#750](https://github.com/bonaysoft/airtrove/issues/750)) ([a3acca7](https://github.com/bonaysoft/airtrove/commit/a3acca7abc7409665c440918df9ced089bac1457))
+* **music:** find a playlist song by its AirMeta aliases when its file moves ([#813](https://github.com/bonaysoft/airtrove/issues/813)) ([eda3b0f](https://github.com/bonaysoft/airtrove/commit/eda3b0f188e19563071d3b9539a3dcfa67fc1d4c))
+* **requests:** judge torrent-link releases by their rules in why a request waits ([#755](https://github.com/bonaysoft/airtrove/issues/755)) ([1b750d9](https://github.com/bonaysoft/airtrove/commit/1b750d9c208cf854fdbdedfd8c4dea321a941f4e))
+* **requests:** pass over a film or series release whose files were refused ([#828](https://github.com/bonaysoft/airtrove/issues/828)) ([396e73f](https://github.com/bonaysoft/airtrove/commit/396e73f0e1e7fe0c0e500af0040a7bf97f8faeb8))
+* **requests:** tell administrators of a failed fulfilment only while the request is still approved ([#782](https://github.com/bonaysoft/airtrove/issues/782)) ([ad88985](https://github.com/bonaysoft/airtrove/commit/ad889859e4806905e45ae9c187798c0437b9c31c))
+* **search:** keep manual release search results across page visits ([#811](https://github.com/bonaysoft/airtrove/issues/811)) ([c5ed537](https://github.com/bonaysoft/airtrove/commit/c5ed537d516ef5db66d0da7a7e00cb1e989d044a))
+
 ## [1.1.0](https://github.com/bonaysoft/airtrove/compare/v1.0.0...v1.1.0) (2026-12-17)
 
 
