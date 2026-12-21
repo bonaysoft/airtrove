@@ -29,6 +29,7 @@ Feature: Download tasks
     When the download finishes
     Then each episode is stored under the series' title and year, in its season's folder, named by its episode
     And the download completes only once both are stored
+    And its result names the season's first episode
 
   @downloads/tasks/archive-one-pipeline @unit
   Scenario: Every kind of download is archived by identifying each file against the work
