@@ -198,7 +198,6 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
   const primaryProgress = getPrimaryProgress(task, progress)
   const stageMetric = getStageMetric(task, primaryProgress, t)
   const ended = task.status === 'failed' || task.status === 'canceled'
-  const peers = peersLabel(task, t)
   const retry = useRetryDownload()
   const remove = useRemoveDownload()
   const pause = usePauseDownload()
@@ -371,8 +370,6 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
             <span className="line-clamp-1">{task.downloaderName}</span>
             <span className="text-ink/36">/</span>
             <span className="shrink-0">{formatTaskSize(task.totalBytes, t)}</span>
-            {peers ? <span className="text-ink/36">/</span> : null}
-            {peers ? <span className="shrink-0">{peers}</span> : null}
           </div>
         </div>
         <div className="absolute inset-x-0 bottom-0 h-1.5 bg-ink/18">
@@ -440,14 +437,18 @@ function getPrimaryProgress(
   return task.status === 'completed' || task.stage === 'uploading' ? progress.upload : progress.download
 }
 
-function getStageMetric(task: DownloadSummary, progress: { value: number; label: string }, t: (key: string) => string) {
+function getStageMetric(
+  task: DownloadSummary,
+  progress: { value: number; label: string },
+  t: (key: string, options?: { count: number }) => string,
+) {
   if (!task.monitoringSupported && task.status === 'submitted')
     return { icon: DownloadCloud, className: 'text-ink/72', label: t('downloadHandedOff') }
   if (task.status === 'running' && task.stage !== 'uploading') {
     return {
       icon: DownloadCloud,
       className: 'text-ink-2',
-      label: `${formatRate(task.downloadBps)}/s · ${progress.label}`,
+      label: [`${formatRate(task.downloadBps)}/s`, progress.label, peersLabel(task, t)].filter(Boolean).join(' · '),
     }
   }
   if (task.status === 'running' && task.stage === 'uploading') {

@@ -207,8 +207,8 @@ describe('a download’s peers', () => {
     )
     renderApp('/downloads')
 
-    expect(await screen.findByText('7 connections · 1 seeder')).toBeInTheDocument()
-    expect(screen.getByText('2 connections')).toBeInTheDocument()
+    expect(await screen.findByText(/\/s · 10% · 7 connections · 1 seeder$/u)).toBeInTheDocument()
+    expect(screen.getByText(/\/s · 10% · 2 connections$/u)).toBeInTheDocument()
     expect(screen.queryByText(/4 connections/u)).toBeNull()
   })
 })
