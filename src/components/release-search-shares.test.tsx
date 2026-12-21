@@ -129,7 +129,7 @@ describe('a share found by a search by hand', () => {
                 },
               ]
             : []
-        return HttpResponse.json({ items, pagination: { page: 1, pageSize: 50, totalItems: 2, totalPages: 1 } })
+        return streamedSearch(items)
       }),
     )
 
