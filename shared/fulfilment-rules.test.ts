@@ -8,6 +8,7 @@ import {
   isShareRelease,
   isTorrentRelease,
   isUpgrade,
+  isUsenetRelease,
   judgeRelease,
   musicFormat,
   pickRelease,
@@ -750,5 +751,20 @@ describe('shares [spec: requests/share-same-rules]', () => {
       accepted: false,
       reason: 'too-large',
     })
+  })
+})
+
+describe('Usenet releases [spec: indexing/indexers/usenet-never-picked]', () => {
+  it('never accepts a Usenet release, even one the caller calls downloadable, and never counts it a torrent', () => {
+    const usenet = release('Film.2023.1080p.WEB-DL.x264', { protocol: 'usenet', seeders: null })
+    expect(isUsenetRelease(usenet)).toBe(true)
+    expect(isTorrentRelease(usenet)).toBe(false)
+    expect(isUsenetRelease(release('Film.2023.1080p.WEB-DL.x264'))).toBe(false)
+    expect(judgeRelease(rules(), film, usenet, { downloadable: true })).toMatchObject({
+      accepted: false,
+      reason: 'usenet',
+    })
+    const torrent = release('Film.2023.720p.WEB-DL.x264')
+    expect(pickRelease(rules(), film, [usenet, torrent], { downloadable: true })?.release).toBe(torrent)
   })
 })

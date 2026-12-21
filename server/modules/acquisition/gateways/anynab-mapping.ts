@@ -13,7 +13,7 @@ import { type ConnectorConfig, IndexerSearchError, type IndexerSearchInput, type
 export const ANYNAB_API_VERSION = '2026-12-20'
 export const MAX_PAGES = 10
 const PAGE_MAX_ITEMS = 500
-const SPOKEN_PROTOCOLS = ['torrent', 'http', 'cloudshare'] as const
+const SPOKEN_PROTOCOLS = ['torrent', 'http', 'cloudshare', 'usenet'] as const
 const SEARCH_KINDS: Record<IndexerServedKind, IndexerServedKind> = {
   movie: 'movie',
   tv: 'tv',
@@ -93,6 +93,15 @@ export const releaseSchema = z.object({
   file: z.object({ url, fileName: z.string().max(1000).nullish(), durationMs: count }).nullish(),
   share: z
     .object({ provider: z.string().max(50), url, passcode: z.string().max(100).nullish(), files: count })
+    .nullish(),
+  nzb: z
+    .object({
+      url: url.nullish(),
+      grabs: count,
+      group: z.string().max(200).nullish(),
+      poster: z.string().max(200).nullish(),
+      files: count,
+    })
     .nullish(),
 })
 export type AnynabRelease = z.infer<typeof releaseSchema>
@@ -253,6 +262,17 @@ function toSearchItem(release: AnynabRelease, reference: LinkReference): Indexer
         provider: share.provider,
         ...(share.passcode ? { passcode: share.passcode } : {}),
         files: share.files ?? null,
+      }
+    }
+    // [spec: indexing/indexers/usenet-releases-read]
+    case 'usenet': {
+      const nzb = release.nzb
+      return {
+        ...item,
+        files: nzb?.files ?? null,
+        ...(typeof nzb?.grabs === 'number' ? { grabs: nzb.grabs } : {}),
+        ...(nzb?.group ? { group: nzb.group } : {}),
+        ...(nzb?.poster ? { poster: nzb.poster } : {}),
       }
     }
     default:

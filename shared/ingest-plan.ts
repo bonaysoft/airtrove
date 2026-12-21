@@ -2,6 +2,7 @@ import {
   type FulfilmentRules,
   type FulfilmentTarget,
   isShareRelease,
+  isUsenetRelease,
   type JudgeOptions,
   type ReleasePick,
   rankReleases,
@@ -19,6 +20,8 @@ export function ingestAction(
   release: Pick<IndexerSearchItem, 'protocol' | 'provider'>,
   capabilities: IngestCapabilities | null,
 ): IngestAction | null {
+  // [spec: indexing/indexers/usenet-never-picked]
+  if (isUsenetRelease(release)) return null
   if (!isShareRelease(release)) return 'download'
   const provider = release.provider
   if (!capabilities || !provider) return null

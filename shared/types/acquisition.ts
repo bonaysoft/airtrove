@@ -72,6 +72,10 @@ export interface IndexerSearchItem {
   /** [spec: music/get/albums/album-not-taken-from-one-song] */
   track?: string
   durationMs?: number
+  /** [spec: indexing/indexers/usenet-releases-read] */
+  grabs?: number
+  group?: string
+  poster?: string
 }
 
 export interface Torrent {
@@ -128,7 +132,15 @@ export interface ShareReleaseFull extends Omit<TorrentFull, 'sourceType'> {
   passcode: string | null
 }
 
-export type ReleaseFull = TorrentFull | ShareReleaseFull
+/** [spec: indexing/indexers/usenet-releases-shown] */
+export interface UsenetReleaseFull extends Omit<TorrentFull, 'sourceType'> {
+  sourceType: 'usenet'
+  grabs: number | null
+  group: string | null
+  poster: string | null
+}
+
+export type ReleaseFull = TorrentFull | ShareReleaseFull | UsenetReleaseFull
 
 /** [spec: requests/manual-ingest-methods] [spec: requests/ingest-action-table] */
 export interface IngestCapabilities {
@@ -151,6 +163,7 @@ export const INDEXER_KINDS = [
   'knaben',
   'jackett',
   'torznab',
+  'newznab',
   'anynab',
   'yts',
   'torrentscsv',

@@ -80,10 +80,17 @@ const DEFAULT_ENDPOINTS: Record<IndexerFormKind, string> = {
   subsplease: 'https://subsplease.org',
   prowlarr: 'http://127.0.0.1:9696',
   torznab: 'http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/',
+  // [spec: indexing/indexers/newznab-form]
+  newznab: '',
   anynab: '',
 }
 
-const API_KEY_KINDS: readonly IndexerFormKind[] = ['prowlarr', 'torznab']
+const ENDPOINT_PLACEHOLDERS: Partial<Record<IndexerFormKind, string>> = {
+  newznab: 'https://indexer.example.com/api',
+  anynab: 'https://addon.example.com/anynab',
+}
+
+const API_KEY_KINDS: readonly IndexerFormKind[] = ['prowlarr', 'torznab', 'newznab']
 
 const HISTORY_TICKS = 48
 const TICK_MS = 30 * 60_000
@@ -416,7 +423,7 @@ function IndexerForm({
           aria-label={form.kind === 'anynab' ? t('addonUrl') : t('indexerEndpoint')}
           value={form.endpoint}
           onChange={(event) => onChange({ ...form, endpoint: event.target.value })}
-          placeholder={form.kind === 'anynab' ? 'https://addon.example.com/anynab' : DEFAULT_ENDPOINTS[form.kind]}
+          placeholder={ENDPOINT_PLACEHOLDERS[form.kind] ?? DEFAULT_ENDPOINTS[form.kind]}
           required
         />
       </Field>
@@ -852,6 +859,7 @@ function formatIndexerKind(kind: IndexerKind): string {
     knaben: 'Knaben',
     jackett: 'Torznab',
     torznab: 'Torznab',
+    newznab: 'Newznab',
     anynab: 'Anynab',
     yts: 'YTS',
     torrentscsv: 'TorrentsCSV',

@@ -143,6 +143,7 @@ describe('Indexing', () => {
         'SubsPlease',
         'Prowlarr',
         'Torznab',
+        'Newznab',
         'Anynab',
       ])
     }
@@ -160,6 +161,41 @@ describe('Indexing', () => {
     expect(within(indexer).queryByText('Built-in')).toBeNull()
     expect(submitted).toMatchObject({ kind, endpoint, enabled: true, credentials })
     expect(submitted).not.toHaveProperty('priority')
+  })
+
+  it("asks for a Newznab indexer's address and API key, filling in no address [spec: indexing/indexers/newznab-form]", async () => {
+    serveIndexing()
+    let submitted: unknown
+    server.use(
+      http.get('/api/edition', () => HttpResponse.json({ edition: 'community', usage: [] })),
+      http.get('/api/indexers', () => HttpResponse.json({ items: [] })),
+      http.post('/api/indexers', async ({ request }) => {
+        submitted = await request.json()
+        return HttpResponse.json({ ...knabenFixture, kind: 'newznab' }, { status: 201 })
+      }),
+    )
+    renderApp('/admin/indexers')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add indexer' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add indexer' })
+    fireEvent.click(within(dialog).getByRole('combobox'))
+    const option = await screen.findByRole('option', { name: 'Newznab' })
+    fireEvent.pointerDown(option, { pointerType: 'mouse', button: 0 })
+    fireEvent.click(option, { detail: 1 })
+    const endpoint = within(dialog).getByLabelText('Endpoint')
+    await waitFor(() => expect(endpoint).toHaveValue(''))
+    expect(endpoint).toHaveAttribute('placeholder', 'https://indexer.example.com/api')
+    fireEvent.change(endpoint, { target: { value: 'https://nzb.example.com' } })
+    fireEvent.change(within(dialog).getByLabelText('API Key'), { target: { value: 'nzb-key' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add indexer' }))
+
+    await waitFor(() =>
+      expect(submitted).toMatchObject({
+        kind: 'newznab',
+        endpoint: 'https://nzb.example.com',
+        credentials: { apiKey: 'nzb-key' },
+      }),
+    )
   })
 
   it('shows the addon and asks for exactly its settings, a secret one masked [spec: indexing/anynab/addon-form]', async () => {

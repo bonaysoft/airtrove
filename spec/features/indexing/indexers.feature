@@ -51,6 +51,47 @@ Feature: Indexers
     And a result the indexer marks as an HTTP download becomes a file release with its download link
     And a result's reported file name is kept beside its title, so its quality is read from either
 
+  @indexing/indexers/newznab @api
+  Scenario: A Usenet indexer is added by its address and API key
+    Given an administrator adding a Newznab indexer with its address and API key
+    When its connection is tested
+    Then the test reads the indexer's capabilities and passes
+    And a wrong key fails the test with the indexer's own message
+
+  @indexing/indexers/newznab-form @web
+  Scenario: The indexer form offers Newznab with an address and an API key
+    Given an administrator adding an indexer
+    When they choose Newznab
+    Then the form asks for the indexer's address and API key, and fills in no address of its own
+
+  @indexing/indexers/usenet-releases-read @unit
+  Scenario: Usenet results are read as Usenet releases
+    Given a Newznab indexer, or an Anynab addon, answering with Usenet results
+    When it is searched
+    Then each result becomes a Usenet release with its size, date, grabs, group and poster
+    And the indexer's key is never in a link
+
+  @indexing/indexers/usenet-releases-shown @api
+  Scenario: A manual search lists Usenet releases without a download
+    Given a Newznab indexer beside a torrent indexer
+    When an administrator searches for releases by hand
+    Then the Usenet releases are listed beside the torrents with their size, date, grabs and group, marked as Usenet
+    And none of them carries a reference to download it
+
+  @indexing/indexers/usenet-release-row @web
+  Scenario: A Usenet release says it cannot be downloaded
+    Given a manual search that found a Usenet release
+    When an administrator looks at all the releases found
+    Then the release shows its grabs and group and is marked as Usenet
+    And its download button is disabled, saying Usenet cannot be downloaded yet
+
+  @indexing/indexers/usenet-never-picked @unit
+  Scenario: Automatic fulfilment passes over Usenet releases
+    Given a search that found a Usenet release ranked above a torrent
+    When the rules judge the releases and one is picked
+    Then the Usenet release is turned down as one Airtrove cannot download, and the torrent is picked
+    And no storage is offered to take the Usenet release in
+
   @indexing/indexers/file-index-serves-songs @api
   Scenario: An index added as a Torznab indexer serves songs as file downloads
     Given an index of songs, added on Indexers as a Torznab indexer, that lists each song once per format as a file to download

@@ -318,6 +318,8 @@ export function judgeRelease(
     grade,
     browserPlayable,
   })
+  // [spec: indexing/indexers/usenet-never-picked]
+  if (isUsenetRelease(release)) return verdict('usenet', null)
   const downloadable = typeof options.downloadable === 'function' ? options.downloadable(release) : options.downloadable
   if (
     !downloadable &&
@@ -488,8 +490,13 @@ export function isShareRelease(release: Pick<IndexerSearchItem, 'protocol'>): bo
   return release.protocol === 'cloudshare'
 }
 
+/** [spec: indexing/indexers/usenet-never-picked] */
+export function isUsenetRelease(release: Pick<IndexerSearchItem, 'protocol'>): boolean {
+  return release.protocol?.toLowerCase() === 'usenet'
+}
+
 export function isTorrentRelease(release: Pick<IndexerSearchItem, 'protocol'>): boolean {
-  return !isFileRelease(release) && !isShareRelease(release)
+  return !isFileRelease(release) && !isShareRelease(release) && !isUsenetRelease(release)
 }
 
 export function releaseHttpLink(release: Pick<IndexerSearchItem, 'protocol' | 'downloadUrl'>): string | null {

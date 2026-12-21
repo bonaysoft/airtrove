@@ -165,7 +165,7 @@ describe('Anynab addons [spec: indexing/anynab/added-by-url]', () => {
       kinds: ['movie', 'album'],
       reach: 'aggregator',
       routed: true,
-      protocols: ['torrent', 'http', 'cloudshare'],
+      protocols: ['torrent', 'http', 'cloudshare', 'usenet'],
       direct: false,
     })
   })
@@ -215,7 +215,7 @@ describe('Anynab search [spec: indexing/anynab/searched-by-identity]', () => {
     expect(outcome.choice?.id).toBe('r1')
     const search = requests.find(({ url }) => url.pathname === '/anynab/releases')!
     expect(Object.fromEntries(search.url.searchParams)).toEqual({
-      protocol: 'torrent,http',
+      protocol: 'torrent,http,usenet',
       kind: 'movie',
       q: 'Dune 2021',
       imdbId: 'tt1160419',
@@ -311,7 +311,7 @@ describe('manual Anynab search [spec: indexing/anynab/searched-manually]', () =>
     expect(items.map((item) => item.id)).toEqual(['r1', 'r2'])
     expect([...failed]).toEqual(['Slow Tracker'])
     const search = requests.find(({ url }) => url.pathname === '/anynab/releases')!
-    expect(Object.fromEntries(search.url.searchParams)).toEqual({ protocol: 'torrent,http', q: 'Dune' })
+    expect(Object.fromEntries(search.url.searchParams)).toEqual({ protocol: 'torrent,http,usenet', q: 'Dune' })
   })
 })
 
@@ -335,18 +335,37 @@ describe('Anynab releases [spec: indexing/anynab/releases-reach-downloads]', () 
       source: { id: 'tg', name: 'Share Channel' },
       share: { provider: 'quark', url: 'https://pan.quark.cn/s/abc', passcode: 'x7k2' },
     },
-    { id: 'u1', protocol: 'usenet', title: 'Dune.2021.nzb', nzb: { url: 'https://nzb.example/1' } },
+    {
+      id: 'u1',
+      protocol: 'usenet',
+      title: 'Dune.2021.1080p.WEB-DL.DDP5.1.H.264-GRP',
+      size: 9_000_000_000,
+      publishedAt: '2024-03-02T08:00:00Z',
+      source: { id: 'nzb', name: 'NZB Site' },
+      nzb: { url: 'https://nzb.example/1', grabs: 412, group: 'alt.binaries.movies', poster: 'p@example.com' },
+    },
     { id: 'z1', protocol: 'ipfs', title: 'Dune.2021' },
     { id: 'bad', protocol: 'torrent', title: 'No links', torrent: {} },
   ]
 
-  it('takes torrents, files and shares the paths of any indexer and leaves out other protocols', async () => {
+  it('takes torrents, files and shares the paths of any indexer, reads Usenet releases and leaves out other protocols [spec: indexing/indexers/usenet-releases-read]', async () => {
     const { base } = fakeAddon({ pages: [{ items: releases() }] })
     const row = addonRow(base)
     const deps = depsWith([row])
     const items = await searchIndexers(deps, { query: 'Dune', intent: { kind: 'video' } })
-    expect(items.map((item) => item.id)).toEqual(['t1', 'f1', 's1'])
-    const [film, file, share] = items
+    expect(items.map((item) => item.id)).toEqual(['t1', 'f1', 's1', 'u1'])
+    const [film, file, share, usenet] = items
+    expect(usenet).toMatchObject({
+      protocol: 'usenet',
+      indexer: 'NZB Site',
+      size: 9_000_000_000,
+      publishDate: '2024-03-02T08:00:00.000Z',
+      grabs: 412,
+      group: 'alt.binaries.movies',
+      poster: 'p@example.com',
+      downloadUrl: null,
+      magnetUrl: null,
+    })
     expect(isTorrentRelease(film!)).toBe(true)
     expect(film).toMatchObject({ magnetUrl: expect.stringMatching(/^magnet:/), seeders: 40, imdbId: 1160419 })
     expect(isFileRelease(file!)).toBe(true)

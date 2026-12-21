@@ -28,7 +28,7 @@ import { cn } from '@/lib/utils'
 const STEP_ORDER = ['indexer', 'storage', 'downloader'] as const
 type StepId = (typeof STEP_ORDER)[number]
 type DownloaderMode = 'hosted' | 'self-hosted'
-type IndexerFormKind = Exclude<IndexerKind, 'jackett' | 'anynab'>
+type IndexerFormKind = Exclude<IndexerKind, 'jackett' | 'anynab' | 'newznab'>
 
 const DEFAULT_ENDPOINTS: Record<IndexerFormKind, string> = {
   knaben: DEFAULT_KNABEN_ENDPOINT,

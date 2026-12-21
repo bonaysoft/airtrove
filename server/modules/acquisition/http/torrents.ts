@@ -2,7 +2,7 @@ import { zValidator } from '@hono/zod-validator'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { problem, setPageLinks } from '@server/kernel/http'
-import { isShareRelease, releaseHttpLink } from '@shared/fulfilment-rules'
+import { isShareRelease, isUsenetRelease, releaseHttpLink } from '@shared/fulfilment-rules'
 import { uniqueStrings } from '@shared/indexer-search'
 import { getMediaKeyLibraryKind, musicRequestTarget, parseTmdbMediaKey } from '@shared/media-key'
 import { analyzeIndexerRelease, getReleaseAvailabilityTier } from '@shared/release-analysis'
@@ -160,7 +160,7 @@ async function torrents(c: Context<AcquisitionEnv>, input: z.infer<typeof torren
   const secret = c.env.downloadResourceRefSecret
   const principal = c.get('principal')
   const expiresAt = snapshot?.expiresAt ?? new Date(now.getTime() + torrentSnapshotLifetimeMs).toISOString()
-  const listed = results.filter(input.protocol ? isListedShare : isDownloadableRelease)
+  const listed = results.filter(input.protocol ? isListedShare : isListedRelease)
   const serialized = await Promise.all(
     listed.map((item) =>
       serializeTorrent(secret, principal.userId, input.mediaKey ?? '', item, input.target, input.view, {
@@ -220,6 +220,11 @@ async function searchFreeText(
   return searchIndexers(deps, { query, searchType: search.searchType, broadFallback: true, intent }, failedSources)
 }
 
+// [spec: indexing/indexers/usenet-releases-shown]
+function isListedRelease(item: IndexerSearchItem): boolean {
+  return isDownloadableRelease(item) || isUsenetRelease(item)
+}
+
 function isListedShare(item: IndexerSearchItem): boolean {
   return isShareRelease(item) && Boolean(item.provider && item.downloadUrl)
 }
@@ -260,7 +265,9 @@ export async function serializeTorrent(
   const normalized = target ? { ...item, downloadTarget: target } : item
   const issued = isShareRelease(item)
     ? { torrentId: await shareReleaseId(secret, userId, item), sourceType: 'share' as const }
-    : await issueTorrentResourceRef(secret, userId, mediaKey, normalized)
+    : isUsenetRelease(item)
+      ? { torrentId: await shareReleaseId(secret, userId, item), sourceType: 'usenet' as const }
+      : await issueTorrentResourceRef(secret, userId, mediaKey, normalized)
   const analysis = analyzeIndexerRelease(item)
   const resourceRef =
     options.includeResourceRef && 'resourceRef' in issued
@@ -286,7 +293,9 @@ export async function serializeTorrent(
       tier:
         issued.sourceType === 'http' || issued.sourceType === 'share'
           ? 'direct'
-          : getReleaseAvailabilityTier(item.seeders),
+          : issued.sourceType === 'usenet'
+            ? 'unknown'
+            : getReleaseAvailabilityTier(item.seeders),
     },
     links: { self: options.selfHref?.(issued.torrentId) ?? `/api/torrents/${issued.torrentId}` },
     ...resourceRef,
@@ -305,6 +314,10 @@ export async function serializeTorrent(
     // [spec: requests/manual-share-page-link]
     ...(issued.sourceType === 'share' && item.provider && item.downloadUrl
       ? { provider: item.provider, shareUrl: item.downloadUrl, passcode: item.passcode ?? null }
+      : {}),
+    // [spec: indexing/indexers/usenet-releases-shown]
+    ...(issued.sourceType === 'usenet'
+      ? { grabs: item.grabs ?? null, group: item.group ?? null, poster: item.poster ?? null }
       : {}),
     infoUrl: item.infoUrl,
     categories: item.categories,

@@ -2990,8 +2990,19 @@ function schemas() {
         seeders: { type: ['integer', 'null'], minimum: 0 },
         leechers: { type: ['integer', 'null'], minimum: 0 },
         files: { type: ['integer', 'null'], minimum: 0 },
-        sourceType: { type: 'string', enum: ['http', 'magnet', 'torrent_url', 'share'] },
+        sourceType: {
+          type: 'string',
+          enum: ['http', 'magnet', 'torrent_url', 'share', 'usenet'],
+          description: 'usenet marks a Usenet release, which is listed but cannot be downloaded.',
+        },
         provider: { type: 'string', description: 'The cloud drive a share release lives on; only on a share.' },
+        grabs: {
+          type: ['integer', 'null'],
+          minimum: 0,
+          description: 'How many times the release was taken from its indexer; only on a Usenet release.',
+        },
+        group: { type: ['string', 'null'], description: 'The newsgroup it was posted to; only on a Usenet release.' },
+        poster: { type: ['string', 'null'], description: 'Who posted it; only on a Usenet release.' },
         shareUrl: {
           type: 'string',
           format: 'uri',

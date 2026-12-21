@@ -2,7 +2,7 @@ import { indexerGateways } from '@server/modules/acquisition/gateways/indexers'
 import { prowlarrIndexerGateway } from '@server/modules/acquisition/gateways/prowlarr'
 import { DEFAULT_KNABEN_ENDPOINT } from '@shared/types/acquisition'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { torznabIndexerGateway } from '../gateways/torznab'
+import { torznabIndexerGateway } from '../gateways/znab'
 import type { IndexerCapabilities, IndexerRecord, IndexerSearchInput } from '../ports'
 import type { Deps } from './deps'
 import {

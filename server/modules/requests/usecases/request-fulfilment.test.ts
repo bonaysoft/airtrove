@@ -11,7 +11,7 @@ import {
   transferShareRelease,
 } from '@server/modules/acquisition'
 import { downloadSourceContentGateway } from '@server/modules/acquisition/gateways/download-source-content'
-import { torznabIndexerGateway } from '@server/modules/acquisition/gateways/torznab'
+import { torznabIndexerGateway } from '@server/modules/acquisition/gateways/znab'
 import type { IndexerCapabilities, IndexerRecord } from '@server/modules/acquisition/ports'
 import { listIndexerActivity } from '@server/modules/acquisition/usecases/indexers'
 import { copyShareByDigests } from '@server/modules/acquisition/usecases/share-digest-copy'
@@ -463,6 +463,25 @@ describe('automatic fulfilment', () => {
     const pending = await createRequest(deps, { userId: 'member', isAdmin: false }, { mediaKey: 'tmdb:movie:1' })
     expect(pending.status).toBe('pending')
     expect(await fulfilRequest(deps, env, pending.id)).toEqual({ kind: 'skipped' })
+  })
+
+  it('passes over a Usenet release and picks from the others [spec: indexing/indexers/usenet-never-picked]', async () => {
+    const usenet = release('The.Zone.of.Interest.2023.2160p.WEB-DL.DDP5.1.H.265', {
+      protocol: 'usenet',
+      seeders: null,
+      downloadUrl: 'https://nzb.test/getnzb/1.nzb',
+      grabs: 900,
+    })
+    const { deps, record } = createDeps({
+      releases: {
+        'The Zone of Interest 2023': [usenet, release('The.Zone.of.Interest.2023.1080p.WEB-DL.AAC.H.264')],
+      },
+    })
+    const created = await createRequest(deps, { userId: 'trusted', isAdmin: false }, { mediaKey: 'tmdb:movie:467244' })
+    await scheduleFulfilment(deps, env, created.id)
+    expect((await record(created.id))?.release).toMatchObject({
+      title: 'The.Zone.of.Interest.2023.1080p.WEB-DL.AAC.H.264',
+    })
   })
 
   it('takes the best-seeded acceptable release through its torrent file link [spec: indexing/releases/torrent-link-release]', async () => {

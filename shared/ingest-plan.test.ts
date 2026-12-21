@@ -16,6 +16,11 @@ describe('ingestAction [spec: requests/ingest-action-table]', () => {
     expect(ingestAction({ protocol: 'http' }, quark)).toBe('download')
   })
 
+  it('offers nothing for a Usenet release [spec: indexing/indexers/usenet-never-picked]', () => {
+    expect(ingestAction({ protocol: 'usenet' }, quark)).toBeNull()
+    expect(ingestAction({ protocol: 'usenet' }, null)).toBeNull()
+  })
+
   it('gives a share one action: a transfer on its own drive, an instant copy onto another whose digests it covers', () => {
     expect(ingestAction({ protocol: 'cloudshare', provider: 'quark' }, quark)).toBe('transfer')
     expect(ingestAction({ protocol: 'cloudshare', provider: 'aliyundrive' }, quark)).toBe('instant')

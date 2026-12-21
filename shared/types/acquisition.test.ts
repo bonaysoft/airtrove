@@ -13,12 +13,14 @@ it('[spec: indexing/anynab/added-by-url] offers Anynab beside the Torznab kinds 
     'knaben',
     'jackett',
     'torznab',
+    'newznab',
     'anynab',
     'yts',
     'torrentscsv',
     'subsplease',
   ])
   expect(INDEXER_KINDS.includes('anynab' satisfies IndexerKind)).toBe(true)
+  expect(INDEXER_KINDS.includes('newznab' satisfies IndexerKind)).toBe(true)
 })
 
 it('[spec: indexing/anynab/added-by-url] names the addon config field types and the stored settings the form and gateway share', () => {

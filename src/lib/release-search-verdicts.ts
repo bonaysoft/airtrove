@@ -97,7 +97,14 @@ function asJudgeable(item: ReleaseFull): IndexerSearchItem {
     seeders: item.seeders,
     leechers: item.leechers,
     files: item.files,
-    protocol: item.sourceType === 'http' ? 'http' : item.sourceType === 'share' ? 'cloudshare' : null,
+    protocol:
+      item.sourceType === 'http'
+        ? 'http'
+        : item.sourceType === 'share'
+          ? 'cloudshare'
+          : item.sourceType === 'usenet'
+            ? 'usenet'
+            : null,
     ...(item.sourceType === 'share' ? { provider: item.provider } : {}),
     publishDate: item.publishDate,
     downloadUrl: null,

@@ -1,5 +1,5 @@
 import { DEFAULT_FULFILMENT_RULES, type FulfilmentTarget } from '@shared/fulfilment-rules'
-import type { TorrentFull } from '@shared/types/acquisition'
+import type { ReleaseFull, TorrentFull, UsenetReleaseFull } from '@shared/types/acquisition'
 import { ReleaseSearchDialog, type ReleaseSearchMedia } from '@/components/release-search-dialog'
 import '@/i18n'
 import { fireEvent, render, screen, within } from '@testing-library/react'
@@ -174,6 +174,35 @@ describe('ReleaseSearchDialog content', () => {
     expect(screen.queryByText('Unknown date')).toBeNull()
   })
 
+  it('shows a Usenet release with its grabs and group, marked as Usenet, offering no download [spec: indexing/indexers/usenet-release-row]', () => {
+    mockDesktopMedia(false)
+    const { sourceType: _, ...rest } = release
+    const usenet: UsenetReleaseFull = {
+      ...rest,
+      id: 'usenet-1',
+      title: 'Test Movie 2026 2160p WEB-DL',
+      indexer: 'NZB Index',
+      seeders: null,
+      leechers: null,
+      sourceType: 'usenet',
+      grabs: 412,
+      group: 'alt.binaries.movies',
+      poster: 'poster@example.com',
+    }
+    renderReleaseSearchDialog({ items: [usenet, release], loading: false, progress: null })
+
+    expect(screen.queryByText(usenet.title)).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: /^All/ }))
+
+    const row = screen.getByText(usenet.title).closest('[data-slot="card"]') as HTMLElement
+    expect(within(row).getByText('412 grabs')).toBeInTheDocument()
+    expect(within(row).getByText('alt.binaries.movies')).toBeInTheDocument()
+    expect(within(row).getByText('Usenet')).toBeInTheDocument()
+    expect(within(row).getByText('Usenet cannot be downloaded yet')).toBeInTheDocument()
+    expect(within(row).queryByText(/seeders/)).toBeNull()
+    expect(within(row).getByRole('button', { name: 'Usenet releases cannot be downloaded yet' })).toBeDisabled()
+  })
+
   it('puts what the rules pick before everything found [spec: search/matches-tab]', () => {
     mockDesktopMedia(false)
     const rejected: TorrentFull = {
@@ -213,7 +242,7 @@ function renderReleaseSearchDialog({
   loading = false,
   progress = null,
 }: {
-  items?: TorrentFull[]
+  items?: ReleaseFull[]
   loading?: boolean
   progress?: ReleaseSearchProgress | null
 } = {}) {
@@ -225,7 +254,7 @@ function renderReleaseSearchDialogElement({
   loading,
   progress,
 }: {
-  items: TorrentFull[]
+  items: ReleaseFull[]
   loading: boolean
   progress: ReleaseSearchProgress | null
 }) {

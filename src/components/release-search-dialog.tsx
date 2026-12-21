@@ -1377,7 +1377,15 @@ function ReleaseRow({
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             <span className="font-medium text-foreground">{item.indexer}</span>
-            {item.sourceType === 'http' || item.sourceType === 'share' ? null : (
+            {item.sourceType === 'usenet' ? (
+              // [spec: indexing/indexers/usenet-release-row]
+              <>
+                {item.grabs !== null ? (
+                  <span className="font-medium text-foreground">{t('grabsCount', { count: item.grabs })}</span>
+                ) : null}
+                {item.group ? <span className="text-muted-foreground">{item.group}</span> : null}
+              </>
+            ) : item.sourceType === 'http' || item.sourceType === 'share' ? null : (
               <>
                 <span className="font-medium text-foreground">
                   {item.seeders ?? 0} {t('seeders')}
@@ -1412,11 +1420,13 @@ function ReleaseRow({
             <span className="text-muted-foreground">
               {item.sourceType === 'share'
                 ? t('shareOnDrive', { drive: t(`storageDrive_${item.provider}`, { defaultValue: item.provider }) })
-                : item.sourceType === 'http'
-                  ? t('fileDownload')
-                  : item.sourceType === 'magnet'
-                    ? t('magnetReady')
-                    : t('torrentUrl')}
+                : item.sourceType === 'usenet'
+                  ? t('usenetRelease')
+                  : item.sourceType === 'http'
+                    ? t('fileDownload')
+                    : item.sourceType === 'magnet'
+                      ? t('magnetReady')
+                      : t('torrentUrl')}
             </span>
             {item.sourceType === 'share' ? <SharePageLink item={item} /> : null}
             {item.infoUrl ? (
@@ -1433,7 +1443,18 @@ function ReleaseRow({
         </div>
       </CardContent>
       <div className="flex items-center justify-center border-l px-4 py-3">
-        {offers ? (
+        {item.sourceType === 'usenet' ? (
+          // [spec: indexing/indexers/usenet-release-row]
+          <Button
+            type="button"
+            size="icon-lg"
+            disabled
+            aria-label={t('usenetNotDownloadable')}
+            title={t('usenetNotDownloadable')}
+          >
+            <Download />
+          </Button>
+        ) : offers ? (
           <ReleaseIngestMenu item={item} requestId={requestId} offers={offers} loading={destinationsLoading} />
         ) : (
           <DropdownMenu>

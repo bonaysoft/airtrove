@@ -316,6 +316,13 @@
       "when": 1797814895126,
       "tag": "20261221010135_anynab_indexer_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1797816612203,
+      "tag": "20261221013012_newznab_indexer_kind",
+      "breakpoints": true
     }
   ]
 }

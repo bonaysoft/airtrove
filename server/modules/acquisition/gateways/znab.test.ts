@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { parseTorznabFeed, searchTorznab, torznabIndexerGateway } from './torznab'
+import { NEWZNAB, newznabIndexerGateway, parseZnabFeed, searchZnab, torznabIndexerGateway } from './znab'
 
 const hash = 'abcdef0123456789abcdef0123456789abcdef01'
 const feed = `<?xml version="1.0" encoding="UTF-8"?>
@@ -38,7 +38,7 @@ describe('Torznab indexers [spec: indexing/indexers/torznab]', () => {
   })
 
   it('reads an item the indexer marks as an HTTP download as a file at its link', () => {
-    const [song, torrent] = parseTorznabFeed(`<rss><channel>
+    const [song, torrent] = parseZnabFeed(`<rss><channel>
       <item>
         <title>Radiohead - Paranoid Android [FLAC]</title>
         <guid>airindex-1</guid>
@@ -71,7 +71,7 @@ describe('Torznab indexers [spec: indexing/indexers/torznab]', () => {
   })
 
   it('reads a cloudshare item with its provider and extraction code', () => {
-    const [share] = parseTorznabFeed(`<rss><channel>
+    const [share] = parseZnabFeed(`<rss><channel>
       <item>
         <title>Film.2023.1080p.WEB-DL</title>
         <guid>airindex-share-1</guid>
@@ -92,7 +92,7 @@ describe('Torznab indexers [spec: indexing/indexers/torznab]', () => {
   })
 
   it('keeps the file name an indexer reports beside the title', () => {
-    const [share] = parseTorznabFeed(`<rss><channel>
+    const [share] = parseZnabFeed(`<rss><channel>
       <item>
         <title>挽救计划 Project Hail Mary (2026)</title>
         <guid>quark:abc</guid>
@@ -107,7 +107,7 @@ describe('Torznab indexers [spec: indexing/indexers/torznab]', () => {
   it('sends the protocol parameter when a search asks for one', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response('<rss><channel></channel></rss>', { status: 200 }))
     vi.stubGlobal('fetch', fetch)
-    await searchTorznab('http://127.0.0.1:9117/api/', 'secret', { query: 'Film 2023', protocol: 'cloudshare' })
+    await searchZnab('http://127.0.0.1:9117/api/', 'secret', { query: 'Film 2023', protocol: 'cloudshare' })
     const url = new URL(String(fetch.mock.calls[0]?.[0]))
     expect(url.searchParams.get('protocol')).toBe('cloudshare')
   })
@@ -119,9 +119,9 @@ describe('Torznab indexers [spec: indexing/indexers/torznab]', () => {
       return new Response('<rss><channel></channel></rss>')
     })
     const providers = ['quark', '123pan']
-    await searchTorznab('http://127.0.0.1:9117/api/', 'k', { query: 'Film', protocol: 'cloudshare', providers })
-    await searchTorznab('http://127.0.0.1:9117/api/', 'k', { query: 'Film', providers })
-    await searchTorznab('http://127.0.0.1:9117/api/', 'k', { query: 'Film', protocol: 'cloudshare', providers: [] })
+    await searchZnab('http://127.0.0.1:9117/api/', 'k', { query: 'Film', protocol: 'cloudshare', providers })
+    await searchZnab('http://127.0.0.1:9117/api/', 'k', { query: 'Film', providers })
+    await searchZnab('http://127.0.0.1:9117/api/', 'k', { query: 'Film', protocol: 'cloudshare', providers: [] })
     const config = { endpoint: 'https://routed.test/api', credentials: {}, options: {} }
     vi.stubGlobal('fetch', async (url: URL) => {
       if (url.searchParams.get('t') === 'caps')
@@ -155,7 +155,7 @@ describe('Torznab indexers [spec: indexing/indexers/torznab]', () => {
   })
 
   it('reads each item as a release, keeping the API key out of links', () => {
-    const [first, second] = parseTorznabFeed(feed)
+    const [first, second] = parseZnabFeed(feed)
     expect(first).toMatchObject({
       id: 'https://tracker.test/details/1',
       title: 'The.Zone.of.Interest.2023.1080p.WEB-DL & Extras',
@@ -182,7 +182,7 @@ describe('Torznab indexers [spec: indexing/indexers/torznab]', () => {
   it('searches the Torznab API of a Jackett endpoint with the query, type and categories', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(feed, { status: 200 }))
     vi.stubGlobal('fetch', fetch)
-    const items = await searchTorznab('http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/', 'secret', {
+    const items = await searchZnab('http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/', 'secret', {
       query: 'The Zone of Interest 2023',
       searchType: 'audiosearch',
       categories: [3000, 3040],
@@ -205,14 +205,14 @@ describe('Torznab indexers [spec: indexing/indexers/torznab]', () => {
       .mockResolvedValueOnce(new Response('', { status: 503 }))
       .mockRejectedValueOnce(new Error('offline'))
     vi.stubGlobal('fetch', fetch)
-    await expect(searchTorznab('https://indexer.test/api', 'k', { query: 'x' })).rejects.toThrow(
+    await expect(searchZnab('https://indexer.test/api', 'k', { query: 'x' })).rejects.toThrow(
       'Torznab search failed: Incorrect user credentials',
     )
     expect(new URL(String(fetch.mock.calls[0]?.[0])).pathname).toBe('/api')
-    await expect(searchTorznab('https://indexer.test/api', '', { query: 'x' })).rejects.toThrow('503')
-    await expect(
-      searchTorznab('https://indexer.test/api', '', { query: 'x', searchType: 'booksearch' }),
-    ).rejects.toThrow('request failed')
+    await expect(searchZnab('https://indexer.test/api', '', { query: 'x' })).rejects.toThrow('503')
+    await expect(searchZnab('https://indexer.test/api', '', { query: 'x', searchType: 'booksearch' })).rejects.toThrow(
+      'request failed',
+    )
   })
 
   it('probes the capabilities and resolves download links with the key restored', async () => {
@@ -359,4 +359,106 @@ it('stops when the capabilities cannot be read, and searches once they can [spec
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+const nzbFeed = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/">
+  <channel>
+    <item>
+      <title>The.Zone.of.Interest.2023.1080p.WEB-DL.DDP5.1.H.264-GRP</title>
+      <guid isPermaLink="true">https://nzb.test/details/abc</guid>
+      <link>https://nzb.test/getnzb/abc.nzb&amp;i=1&amp;r=secret</link>
+      <comments>https://nzb.test/details/abc#comments</comments>
+      <pubDate>Sun, 03 Mar 2024 10:00:00 +0000</pubDate>
+      <enclosure url="https://nzb.test/getnzb/abc.nzb?i=1&amp;r=secret" length="3435973837" type="application/x-nzb" />
+      <newznab:attr name="category" value="2000" />
+      <newznab:attr name="category" value="2040" />
+      <newznab:attr name="size" value="3435973837" />
+      <newznab:attr name="grabs" value="412" />
+      <newznab:attr name="group" value="alt.binaries.movies" />
+      <newznab:attr name="poster" value="poster@example.com" />
+      <newznab:attr name="usenetdate" value="Sat, 02 Mar 2024 08:00:00 +0000" />
+      <newznab:attr name="imdb" value="7160372" />
+    </item>
+  </channel>
+</rss>`
+
+describe('Newznab indexers', () => {
+  const config = { endpoint: 'https://nzb.test', credentials: { apiKey: 'secret' }, options: {} }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it("passes the connection test on a Newznab capabilities answer, and fails with the indexer's message", async () => {
+    const caps = `<caps><server title="NZB"/><searching><search available="yes"/><movie-search available="yes"/></searching>
+      <categories><category id="2000" name="Movies"/></categories></caps>`
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(caps))
+      .mockResolvedValueOnce(new Response('<error code="100" description="Incorrect user credentials"/>'))
+      .mockResolvedValueOnce(new Response('<html/>'))
+    vi.stubGlobal('fetch', fetch)
+    await expect(newznabIndexerGateway.probe(config)).resolves.toBeUndefined()
+    const url = new URL(String(fetch.mock.calls[0]?.[0]))
+    expect(url.pathname).toBe('/api')
+    expect(url.searchParams.get('t')).toBe('caps')
+    expect(url.searchParams.get('apikey')).toBe('secret')
+    await expect(newznabIndexerGateway.capabilities(config, false)).resolves.toMatchObject({ kinds: ['movie'] })
+    await expect(newznabIndexerGateway.probe(config)).rejects.toThrow('Incorrect user credentials')
+    await expect(newznabIndexerGateway.probe(config)).rejects.toThrow('did not answer like a Newznab indexer')
+  })
+
+  it('searches with the extended attributes and claims no download link [spec: indexing/indexers/usenet-releases-read]', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(nzbFeed))
+    vi.stubGlobal('fetch', fetch)
+    const items = await newznabIndexerGateway.search(config, { query: 'The Zone of Interest', categories: [2000] })
+    const url = new URL(String(fetch.mock.calls[0]?.[0]))
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      t: 'search',
+      q: 'The Zone of Interest',
+      extended: '1',
+      cat: '2000',
+    })
+    expect(items).toHaveLength(1)
+    expect(newznabIndexerGateway.matchesDownloadUrl(config, 'https://nzb.test/getnzb/abc.nzb')).toBe(false)
+  })
+})
+
+describe('Usenet releases [spec: indexing/indexers/usenet-releases-read]', () => {
+  it('reads an NZB item as a Usenet release with its grabs, group, poster and posting date, and no key in its link', () => {
+    const [item] = parseZnabFeed(nzbFeed, NEWZNAB)
+    expect(item).toMatchObject({
+      title: 'The.Zone.of.Interest.2023.1080p.WEB-DL.DDP5.1.H.264-GRP',
+      protocol: 'usenet',
+      size: 3435973837,
+      grabs: 412,
+      group: 'alt.binaries.movies',
+      poster: 'poster@example.com',
+      publishDate: '2024-03-02T08:00:00.000Z',
+      seeders: null,
+      magnetUrl: null,
+      categoryIds: [2000, 2040],
+      imdbId: 7160372,
+      downloadUrl: 'https://nzb.test/getnzb/abc.nzb?i=1',
+    })
+  })
+
+  it('reads an NZB enclosure as Usenet even from a Torznab indexer, and a torrent item without Usenet fields', () => {
+    const [nzb] = parseZnabFeed(nzbFeed)
+    expect(nzb?.protocol).toBe('usenet')
+    const [torrent] = parseZnabFeed(feed)
+    expect(torrent?.protocol).toBe('torrent')
+    expect(torrent).not.toHaveProperty('grabs')
+    expect(torrent?.publishDate).toBe('2024-03-02T10:00:00.000Z')
+  })
+
+  it('defaults an item without an enclosure type to Usenet on a Newznab indexer', () => {
+    const [item] = parseZnabFeed(
+      '<rss><channel><item><title>Bare</title><link>https://nzb.test/x?apikey=k&amp;r=k</link></item></channel></rss>',
+      NEWZNAB,
+    )
+    expect(item).toMatchObject({ protocol: 'usenet', downloadUrl: 'https://nzb.test/x' })
+  })
 })
