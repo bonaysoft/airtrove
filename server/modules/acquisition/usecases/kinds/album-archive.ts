@@ -10,6 +10,7 @@ import { farFromLength } from '@shared/fulfilment-rules'
 import { namesWantedPerformance } from '@shared/indexer-search'
 import type { LeftOutReason } from '@shared/types/acquisition'
 import type { ResolvedStorageDirectories } from '@shared/types/storage'
+import { isCompilationArtist } from '../../domain/compilation-artists'
 import {
   type ArchiveCandidate,
   type ArchiveWork,
@@ -137,12 +138,6 @@ function tagsNameAlbum(tags: AlbumTags, album: Album): boolean {
   const artists = [tags.albumArtist, tags.artist].filter((name): name is string => Boolean(name))
   return artists.some((name) => hasAlbumCreator(album, name))
 }
-
-function isCompilationArtist(name: string): boolean {
-  return COMPILATION_ARTISTS.has(nameKey(name))
-}
-
-const COMPILATION_ARTISTS = new Set(['various artists', 'various', 'va', 'v a', '群星', '合辑'].map(nameKey))
 
 function trackByNames(file: ArchiveCandidate, album: Album): AlbumTrack | LeftOutReason {
   if (album.songKey && file.path !== album.releaseTitle) return 'no-track-match'

@@ -155,3 +155,10 @@ Feature: Getting music
   Scenario: Browse an individual album edition
     When a member opens a music edition or its track list
     Then the catalog reads the edition from AirMeta by its release identifier
+
+  @music/get/compilation-placeholder-artist @unit
+  Scenario: A song from a compilation is found without its placeholder artist
+    Given a song request whose only artist is a compilation placeholder, such as Various Artists or 群星
+    When the indexers are searched for it
+    Then the search asks for the song's title without the placeholder
+    And a release naming the song's title with its real performer is accepted
