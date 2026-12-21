@@ -25,7 +25,7 @@ import { resolveTorrentResourceRef } from './download-resource-ref'
 import { NoDownloaderOnlineError, pickAutomaticDownloader, rerouteQueuedDownloads } from './download-routing'
 import { releaseDownloadStream } from './download-streams'
 import { resolveDownloadSource } from './downloaders'
-import { pickTargetStorage } from './storage-routing'
+import { assertStorageHasRoom, pickTargetStorage } from './storage-routing'
 
 export interface CreateDownloadRequest {
   resourceRef: string
@@ -72,6 +72,7 @@ export async function createDownload(
   const resourceType = parseDownloadResourceType(release.category)
   const storage = await pickTargetStorage(deps, env, resourceType, input.storageId)
   if (!storage) throw new ResourceConflictError(AGENT_STORAGE_REQUIRED)
+  await assertStorageHasRoom(deps, env, storage, release.size)
   const targetStorageId = storage.id
   const unresolvedSpec = {
     sourceType: release.sourceType,
@@ -96,6 +97,7 @@ export async function createDownload(
     tags: resolvedInput.tags,
     targetFolder: getDownloadResourceDirectory(resolvedInput.category, storage.options?.directories) ?? '',
     ...(input.work && { work: input.work }),
+    ...(release.size !== null ? { sizeBytes: release.size } : {}),
   }
   if (!deps.downloaderGateways[downloader.kind].supportedSourceTypes.includes(spec.sourceType)) {
     throw new ResourceConflictError('The selected downloader does not support this resource.')
@@ -161,8 +163,10 @@ export async function retryDownload(
       input.downloaderId ? 'The downloader is not available.' : 'The download’s downloader is no longer available.',
     )
   }
-  if (current.storageId && !(await deps.storagesRepo?.getEnabled(current.storageId))) {
-    throw new ResourceConflictError(AGENT_STORAGE_REQUIRED)
+  const storage = current.storageId ? await deps.storagesRepo?.getEnabled(current.storageId) : null
+  if (current.storageId && !storage) throw new ResourceConflictError(AGENT_STORAGE_REQUIRED)
+  if (storage) {
+    await assertStorageHasRoom(deps, env, storage, current.totalBytes ?? current.spec.sizeBytes ?? null)
   }
   const retryId = generateUuidV7()
   const record = newDownloadRecord({

@@ -841,3 +841,37 @@ function movieDetails() {
     ids: { tmdb: '693134', imdb: null, tvdb: null },
   }
 }
+
+describe('a request whose target storage is full', () => {
+  it.each([
+    { language: 'en-US', text: 'Target storage is full' },
+    { language: 'zh-CN', text: '目标存储空间不足' },
+  ])('[spec: downloads/tasks/routing/storage-full-message] says the storage is full in $language', async ({
+    language,
+    text,
+  }) => {
+    const previous = window.localStorage.getItem('language')
+    window.localStorage.setItem('language', language)
+    await i18n.changeLanguage(language)
+    try {
+      server.use(http.put('/api/account/interface-language', () => new HttpResponse(null, { status: 204 })))
+      const api = serveRequests([
+        requestFixture({
+          id: 'request-full',
+          title: 'Oppenheimer',
+          mediaKey: 'tmdb:movie:872585',
+          status: 'approved',
+          fulfilmentMessage: 'storage-full',
+        }),
+      ])
+      api.as('user')
+      renderApp('/requests', { role: 'user' })
+      const grid = await screen.findByRole('region', { name: language === 'zh-CN' ? '在路上' : 'On the way' })
+      expect(within(grid).getByRole('listitem', { name: 'Oppenheimer' })).toHaveTextContent(text)
+    } finally {
+      if (previous === null) window.localStorage.removeItem('language')
+      else window.localStorage.setItem('language', previous)
+      await i18n.changeLanguage('en-US')
+    }
+  })
+})

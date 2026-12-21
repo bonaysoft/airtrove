@@ -59,6 +59,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIngestDestinations, useStorageChoices } from '@/hooks/use-storage-queries'
 import { ApiError, createDownload, createIngestAttempt, createRequestAttempt, getTorrentResourceRef } from '@/lib/api'
+import { downloadActionError } from '@/lib/download-labels'
 import { startLocalDownload } from '@/lib/local-download'
 import { queryKeys } from '@/lib/query-keys'
 import type { ReleaseSearchProgress, ShareSearchState } from '@/lib/release-search'
@@ -1338,7 +1339,7 @@ function ReleaseRow({
       })
       toast.success(t(requestId ? 'requestDownloadSubmitted' : 'downloadSubmitted'))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('downloadSubmitFailed'))
+      toast.error(downloadActionError(error, t('downloadSubmitFailed'), t))
     } finally {
       setSubmitting(null)
     }
@@ -1598,7 +1599,7 @@ function ingestFailureMessage(error: unknown, t: TFunction): string {
     const reason = (error.problem as Partial<IngestAttemptFailedProblem> | undefined)?.reason
     return reason ? t('ingestFailedReason', { reason: t(`attemptReason_${reason}`) }) : t('ingestFailed')
   }
-  return error instanceof Error ? error.message : t('ingestFailed')
+  return downloadActionError(error, t('ingestFailed'), t)
 }
 
 function ReleaseQualityTags({ analysis }: { analysis: IndexerReleaseAnalysis }) {

@@ -4,7 +4,7 @@ import { encryptConnectorPayload } from '@server/modules/platform/domain/connect
 import { describe, expect, it, vi } from 'vitest'
 import type { DownloadRecord } from '../domain/download'
 import type { StreamLayout } from '../domain/download-stream'
-import type { DownloadUploadRecord, StreamPieceWaitResult } from '../ports'
+import { type DownloadUploadRecord, StorageFullError, type StreamPieceWaitResult } from '../ports'
 import type { Deps } from './deps'
 import {
   DownloadStreamError,
@@ -782,5 +782,129 @@ describe('starting a stream on a connected downloader', () => {
     await expect(
       startStreamingDownload(deps, env, actor, 'k', { infoHash: 'a'.repeat(40), fileIdx: 0 }),
     ).rejects.toBeInstanceOf(ResourceConflictError)
+  })
+
+  const GB = 1024 ** 3
+  const RELEASE_SIZE = 3_573_558_811
+
+  function capacityStorage(patch: Record<string, unknown> = {}) {
+    return {
+      id: 'storage-1',
+      name: 'Quark',
+      kind: 's3',
+      endpoint: 'https://example.test',
+      bucket: 'media',
+      region: 'auto',
+      prefix: null,
+      capacityBytes: 10 * GB,
+      credentialsEncrypted: 'sealed',
+      options: {},
+      isDefault: true,
+      isEnabled: true,
+      healthStatus: 'online',
+      healthMessage: null,
+      healthCheckedAt: null,
+      createdAt: 0,
+      updatedAt: 0,
+      deletedAt: null,
+      ...patch,
+    }
+  }
+
+  function capacityFixture(
+    options: { storage?: Record<string, unknown>; usedBytes?: number; omitLibraryUsage?: boolean } = {},
+  ) {
+    const started = startFixture()
+    const storage = capacityStorage(options.storage)
+    Object.assign(started.deps, {
+      storagesRepo: { getEnabled: async () => storage, getDefault: async () => storage },
+    })
+    if (!options.omitLibraryUsage) {
+      Object.assign(started.deps, {
+        libraryVideoItems: {
+          usage: async () => ({
+            storages: [
+              {
+                storageId: storage.id,
+                movie: options.usedBytes ?? 0,
+                series: 0,
+                music: 0,
+                book: 0,
+                unidentified: 0,
+              },
+            ],
+            library: { movies: 0, series: 0, episodes: 0 },
+          }),
+        },
+      })
+    }
+    return started
+  }
+
+  const magnet = 'magnet:?xt=urn:btih:08ADA5A7A6183AAE1E09D831DF6748D566095A10&dn=Sintel'
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] refuses a streaming download that does not fit its storage', async () => {
+    const { deps, assignTask } = capacityFixture({ usedBytes: 8 * GB })
+    const create = vi.spyOn(deps.downloadsRepo, 'create')
+    const error = await startStreamingDownload(deps, env, actor, 'k', { magnet, sizeBytes: RELEASE_SIZE }).catch(
+      (caught) => caught,
+    )
+    expect(error).toBeInstanceOf(StorageFullError)
+    expect(error).toMatchObject({
+      storageName: 'Quark',
+      usedBytes: 8 * GB,
+      totalBytes: 10 * GB,
+      releaseBytes: RELEASE_SIZE,
+    })
+    expect(create).not.toHaveBeenCalled()
+    expect(assignTask).not.toHaveBeenCalled()
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] refuses an unknown-size streaming download only while the storage is already full', async () => {
+    const full = capacityFixture({ usedBytes: 10 * GB })
+    const create = vi.spyOn(full.deps.downloadsRepo, 'create')
+    const error = await startStreamingDownload(full.deps, env, actor, 'k', { magnet }).catch((caught) => caught)
+    expect(error).toBeInstanceOf(StorageFullError)
+    expect(error).toMatchObject({ message: 'Storage "Quark" is full.', releaseBytes: null })
+    expect(create).not.toHaveBeenCalled()
+    expect(full.assignTask).not.toHaveBeenCalled()
+
+    const zero = capacityFixture({ usedBytes: 10 * GB })
+    await expect(startStreamingDownload(zero.deps, env, actor, 'k', { magnet, sizeBytes: 0 })).rejects.toMatchObject({
+      name: 'StorageFullError',
+      releaseBytes: null,
+    })
+    expect(zero.assignTask).not.toHaveBeenCalled()
+
+    const roomy = capacityFixture({ usedBytes: 9 * GB })
+    const started = await startStreamingDownload(roomy.deps, env, actor, 'k', { magnet })
+    expect(started.spec).not.toHaveProperty('sizeBytes')
+    expect(roomy.assignTask).toHaveBeenCalledOnce()
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] starts a streaming download that fits and keeps its release size', async () => {
+    const { deps, assignTask } = (() => {
+      const started = capacityFixture({ usedBytes: 2 * GB })
+      return { deps: started.deps, assignTask: started.assignTask }
+    })()
+    const started = await startStreamingDownload(deps, env, actor, 'k', { magnet, sizeBytes: RELEASE_SIZE })
+    expect(started.spec.sizeBytes).toBe(RELEASE_SIZE)
+    expect(assignTask).toHaveBeenCalledOnce()
+    const zero = capacityFixture({ usedBytes: 2 * GB })
+    const unknown = await startStreamingDownload(zero.deps, env, actor, 'k2', { magnet, sizeBytes: 0 })
+    expect(unknown.spec).not.toHaveProperty('sizeBytes')
+    expect(zero.assignTask).toHaveBeenCalledOnce()
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] starts a streaming download when its storage capacity is unknown', async () => {
+    for (const options of [
+      { storage: { capacityBytes: null }, usedBytes: 20 * GB },
+      { usedBytes: 20 * GB, omitLibraryUsage: true },
+    ]) {
+      const { deps, assignTask } = capacityFixture(options)
+      const started = await startStreamingDownload(deps, env, actor, 'k', { magnet, sizeBytes: RELEASE_SIZE })
+      expect(started.status).toBe('submitted')
+      expect(assignTask).toHaveBeenCalledOnce()
+    }
   })
 })

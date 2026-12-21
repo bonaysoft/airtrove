@@ -19,12 +19,13 @@ import {
   type StreamLayout,
   streamContentType,
 } from '../domain/download-stream'
+import { normalizeReleaseBytes } from '../domain/storage-capacity'
 import type { DownloadActor, DownloaderRecord, DownloadRecord, StreamBuffer } from '../ports'
 import { startDownloadTask } from './agent-dispatch'
 import type { Deps } from './deps'
 import { NoDownloaderOnlineError, pickAutomaticDownloader, rerouteQueuedDownloads } from './download-routing'
 import { type DownloadUploadTokenClaims, UploadTokenScopeMismatchError } from './download-upload-token'
-import { pickTargetStorage } from './storage-routing'
+import { assertStorageHasRoom, pickTargetStorage } from './storage-routing'
 
 const MiB = 1024 * 1024
 
@@ -324,6 +325,7 @@ export interface StartStreamInput {
   forUserId?: string
   indexerId?: string | null
   episodes?: WantedEpisodes
+  sizeBytes?: number | null
 }
 
 export async function startStreamingDownload(
@@ -355,6 +357,8 @@ export async function startStreamingDownload(
     (input.mediaKey ? (parseTmdbMediaKey(input.mediaKey)?.kind ?? null) : null)
   const storage = await pickTargetStorage(deps, env, resourceType, input.storageId)
   if (!storage) throw new ResourceConflictError('An enabled storage is required for agent downloads.')
+  await assertStorageHasRoom(deps, env, storage, input.sizeBytes ?? null)
+  const sizeBytes = normalizeReleaseBytes(input.sizeBytes)
   const record = newDownloadRecord({
     id: recordId,
     userId: actor.userId,
@@ -373,6 +377,7 @@ export async function startStreamingDownload(
       ...(input.category ? { category: input.category } : {}),
       ...(input.songKey ? { songKey: input.songKey } : {}),
       ...(input.episodes ? { episodes: input.episodes } : {}),
+      ...(sizeBytes !== null ? { sizeBytes } : {}),
     },
     isAutoRouted: true,
     requestId: input.requestId ?? null,

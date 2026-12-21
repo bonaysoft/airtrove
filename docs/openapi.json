@@ -48720,6 +48720,7 @@
               "indexers-unreachable",
               "no-downloader",
               "no-storage",
+              "storage-full",
               "start-failed",
               "filing-failed",
               null

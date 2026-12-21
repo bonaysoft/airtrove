@@ -7,6 +7,7 @@ import {
   probeEnabledIndexers,
   ShareTransferError,
   ShareTransferPartialError,
+  StorageFullError,
   startStreamingDownload,
   transferShareRelease,
 } from '@server/modules/acquisition'
@@ -2584,5 +2585,142 @@ describe('a film share search', () => {
 
     expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ transferIds: ['transfer-1'] })
     expect(asked.filter((entry) => entry.startsWith('cloudshare'))).toEqual(['cloudshare#0'])
+  })
+})
+
+describe('automatic fulfilment when the target storage is full', () => {
+  const STORAGE_GB = 1024 ** 3
+
+  function storageOf(capacityBytes: number | null) {
+    return {
+      ...SHARE_STORAGE,
+      id: 'storage-full',
+      name: 'Quark',
+      kind: 's3' as const,
+      capacityBytes,
+      isDefault: true,
+    }
+  }
+
+  function withStorage(
+    deps: Deps,
+    options: { capacityBytes: number | null; usedBytes?: number; usageThrows?: boolean },
+  ) {
+    const storage = storageOf(options.capacityBytes)
+    Object.assign(deps, {
+      storagesRepo: {
+        getDefault: vi.fn(async () => storage),
+        getEnabled: vi.fn(async () => storage),
+        listEnabled: vi.fn(async () => [storage]),
+      },
+      libraryVideoItems: {
+        usage: vi.fn(async () => {
+          if (options.usageThrows) throw new Error('usage unavailable')
+          return {
+            storages: [
+              {
+                storageId: storage.id,
+                movie: options.usedBytes ?? 0,
+                series: 0,
+                music: 0,
+                book: 0,
+                unidentified: 0,
+              },
+            ],
+            library: { movies: 0, series: 0, episodes: 0 },
+          }
+        }),
+      },
+    })
+  }
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] refuses to start a request download and settles it when the storage has no room', async () => {
+    const notifications = await import('./notifications')
+    const told = vi.spyOn(notifications, 'notifyRequest').mockResolvedValue()
+    const { deps, put, record } = createDeps({
+      releases: {
+        'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.1080p.WEB-DL.AAC.H.264')],
+      },
+    })
+    withStorage(deps, { capacityBytes: 10 * STORAGE_GB, usedBytes: 8 * STORAGE_GB })
+    await put(requestRecord())
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'failed', message: 'storage-full' })
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+    const settled = await record('request-1')
+    expect(settled).toMatchObject({ fulfilment: 'failed', fulfilmentMessage: 'storage-full' })
+    expect(settled?.nextSearchAt).toBeGreaterThan(NOW)
+    expect(told).toHaveBeenCalledTimes(1)
+
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'failed', message: 'storage-full' })
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+    expect(told).toHaveBeenCalledTimes(1)
+    told.mockRestore()
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] refuses an unknown-size release only while the storage is already full', async () => {
+    const full = createDeps({
+      releases: {
+        'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.1080p.WEB-DL.AAC.H.264', { size: null })],
+      },
+    })
+    withStorage(full.deps, { capacityBytes: 10 * STORAGE_GB, usedBytes: 10 * STORAGE_GB })
+    await full.put(requestRecord())
+    expect(await fulfilRequest(full.deps, env, 'request-1')).toEqual({ kind: 'failed', message: 'storage-full' })
+    expect(startStreamingDownload).not.toHaveBeenCalled()
+
+    const roomy = createDeps({
+      releases: {
+        'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.1080p.WEB-DL.AAC.H.264', { size: null })],
+      },
+    })
+    withStorage(roomy.deps, { capacityBytes: 10 * STORAGE_GB, usedBytes: 9 * STORAGE_GB })
+    await roomy.put(requestRecord())
+    expect(await fulfilRequest(roomy.deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
+    expect(startStreamingDownload).toHaveBeenCalledOnce()
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] settles a storage-full refusal raised while starting the download', async () => {
+    const { deps, put, record } = createDeps({
+      releases: {
+        'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.1080p.WEB-DL.AAC.H.264')],
+      },
+    })
+    await put(requestRecord())
+    vi.mocked(startStreamingDownload).mockRejectedValueOnce(
+      new StorageFullError({ storageName: 'Quark', usedBytes: 10, totalBytes: 10, releaseBytes: null }),
+    )
+    expect(await fulfilRequest(deps, env, 'request-1')).toEqual({ kind: 'failed', message: 'storage-full' })
+    expect(await record('request-1')).toMatchObject({ fulfilment: 'failed', fulfilmentMessage: 'storage-full' })
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] starts a request download when the storage has room or its usage is unreadable', async () => {
+    const roomy = createDeps({
+      releases: {
+        'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.1080p.WEB-DL.AAC.H.264')],
+      },
+    })
+    withStorage(roomy.deps, { capacityBytes: 10 * STORAGE_GB, usedBytes: 2 * STORAGE_GB })
+    await roomy.put(requestRecord())
+    expect(await fulfilRequest(roomy.deps, env, 'request-1')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
+
+    for (const options of [
+      { capacityBytes: null, usedBytes: 20 * STORAGE_GB },
+      { capacityBytes: 10 * STORAGE_GB, usedBytes: 20 * STORAGE_GB, usageThrows: true },
+    ]) {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const unreadable = createDeps({
+        releases: {
+          'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.1080p.WEB-DL.AAC.H.264')],
+        },
+      })
+      withStorage(unreadable.deps, options)
+      await unreadable.put(requestRecord())
+      expect(await fulfilRequest(unreadable.deps, env, 'request-1')).toEqual({
+        kind: 'started',
+        downloadIds: ['download-1'],
+      })
+      warn.mockRestore()
+    }
   })
 })

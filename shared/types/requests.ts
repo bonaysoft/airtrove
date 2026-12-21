@@ -31,6 +31,7 @@ export const FULFILMENT_MESSAGES = [
   'indexers-unreachable',
   'no-downloader',
   'no-storage',
+  'storage-full',
   'start-failed',
   'filing-failed',
 ] as const

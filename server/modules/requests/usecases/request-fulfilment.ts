@@ -8,6 +8,7 @@ import {
 } from '@server/kernel/errors'
 import type { SearchPages, SearchPlan, ShareIngestInput } from '@server/modules/acquisition'
 import {
+  assertStorageHasRoom,
   type DownloadRecord,
   DownloadStreamError,
   HTTP_RELEASE_REF_PREFIX,
@@ -23,6 +24,7 @@ import {
   ShareTransferError,
   ShareTransferPartialError,
   ShareTransferUnavailableError,
+  StorageFullError,
   searchIndexersInPriority,
   startStreamingDownload,
   torrentDownloadUrl,
@@ -30,6 +32,7 @@ import {
 import { bookCard, PROVIDERS, songItemKey } from '@server/modules/library'
 import { assertProFeature } from '@server/modules/platform'
 import { isBookMediaKey } from '@shared/book-address'
+import { parseDownloadResourceType } from '@shared/download-metadata'
 import {
   DEFAULT_FULFILMENT_RULES,
   type FulfilmentRules,
@@ -817,6 +820,11 @@ async function startRelease(
     pick.release.title,
     pick.target,
   )
+  const mediaKey = pick.fileAs?.mediaKey ?? request.mediaKey
+  const resourceType =
+    parseDownloadResourceType(category) ?? (mediaKey ? (parseTmdbMediaKey(mediaKey)?.kind ?? null) : null)
+  const targetStorage = await pickTargetStorage(deps, env, resourceType)
+  if (targetStorage) await assertStorageHasRoom(deps, env, targetStorage, pick.release.size)
   return startStreamingDownload(
     deps,
     env,
@@ -827,7 +835,7 @@ async function startRelease(
       ...(pick.resolvedMagnet ? { hideMagnetParameters: true } : {}),
       ...(link ? { http: { url: link, releaseId: pick.release.id } } : {}),
       title: pick.release.title,
-      mediaKey: pick.fileAs?.mediaKey ?? request.mediaKey,
+      mediaKey,
       ...(pick.fileAs ? { songKey: pick.fileAs.songKey } : {}),
       requestId: request.id,
       forUserId: request.requestedByUserId,
@@ -874,6 +882,7 @@ function needsHand(outcome: { kind: 'waiting' | 'failed'; message: FulfilmentMes
 }
 
 function failureOf(error: unknown): { kind: 'failed'; message: FulfilmentMessage } | null {
+  if (error instanceof StorageFullError) return { kind: 'failed', message: 'storage-full' }
   if (error instanceof IndexerNotConfiguredError) return { kind: 'failed', message: 'no-indexer' }
   if (error instanceof DownloadStreamError) {
     return { kind: 'failed', message: error.reason === 'agent-offline' ? 'no-downloader' : 'start-failed' }

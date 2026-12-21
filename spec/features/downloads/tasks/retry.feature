@@ -13,3 +13,10 @@ Feature: Retrying a failed download
     Given a download that failed
     When the member retries it
     Then it runs again as a new download with the same release, node and storage, which takes over the request it fulfils, and the failed one is removed
+
+
+  @downloads/tasks/retry/refused-when-storage-full @unit
+  Scenario: Retrying a failed download is refused while its storage has no room
+    Given a failed download whose target storage does not have enough free space for it
+    When the member retries it
+    Then no new download starts, the failed download stays in place, and the member is told the storage is full

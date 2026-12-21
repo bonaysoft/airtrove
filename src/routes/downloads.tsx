@@ -36,7 +36,7 @@ import {
 } from '@/hooks/use-download-task-queries'
 import { useCancelNodeTask } from '@/hooks/use-node-task-queries'
 import { getTmdbLanguage } from '@/i18n'
-import { failureText, peersLabel } from '@/lib/download-labels'
+import { downloadActionError, failureText, peersLabel } from '@/lib/download-labels'
 import { cn, formatBytes } from '@/lib/utils'
 
 const skeletonKeys = ['download-skeleton-1', 'download-skeleton-2', 'download-skeleton-3', 'download-skeleton-4']
@@ -220,7 +220,7 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
   function handleRetry() {
     retry.mutate(task.id, {
       onSuccess: () => toast.success(t('downloadRetried')),
-      onError: (error) => toast.error(error instanceof Error ? error.message : t('downloadRetryFailed')),
+      onError: (error) => toast.error(downloadActionError(error, t('downloadRetryFailed'), t)),
     })
   }
 

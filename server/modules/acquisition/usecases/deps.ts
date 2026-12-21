@@ -1,4 +1,4 @@
-import type { LibraryKind, MediaFilesRepo, SongsRepo } from '@server/modules/library'
+import type { LibraryKind, LibraryVideoItems, MediaFilesRepo, SongsRepo } from '@server/modules/library'
 import type { Events, Licensing, Platform } from '@server/modules/platform'
 import type { Shelf } from '@server/modules/shelf'
 import type { StorageDeps, StoredFileProxy } from '@server/modules/storage'
@@ -13,6 +13,7 @@ export type Deps = Acquisition &
     storedFileProxy: StoredFileProxy
     mediaFilesRepo: MediaFilesRepo
     songsRepo: SongsRepo
+    libraryVideoItems?: LibraryVideoItems
     mediaKinds: { library: readonly LibraryKind[]; acquisition: readonly AcquisitionKind[] }
     licensing: Licensing
     downloadReconciliationQueue?: DownloadReconciliationQueue

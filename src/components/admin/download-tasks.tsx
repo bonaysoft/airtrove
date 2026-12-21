@@ -40,7 +40,7 @@ import {
   useRetryNodeTask,
 } from '@/hooks/use-node-task-queries'
 import { listMembers } from '@/lib/api'
-import { failureText, peersLabel } from '@/lib/download-labels'
+import { downloadActionError, failureText, peersLabel } from '@/lib/download-labels'
 import { episodeWatchPath } from '@/lib/episode-play'
 import { queryKeys } from '@/lib/query-keys'
 import { cn } from '@/lib/utils'
@@ -503,7 +503,7 @@ function TaskActions({ task }: { task: AdminDownloadTaskDetails }) {
   const run = (mutation: { mutateAsync: (id: string) => Promise<unknown> }, done: string) => () => {
     mutation.mutateAsync(task.id).then(
       () => toast.success(t(done)),
-      (error: unknown) => toast.error(error instanceof Error ? error.message : t('nodeTaskActionFailed')),
+      (error: unknown) => toast.error(downloadActionError(error, t('nodeTaskActionFailed'), t)),
     )
   }
   const pending = cancel.isPending || retry.isPending || remove.isPending || pause.isPending || resume.isPending

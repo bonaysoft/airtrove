@@ -16,6 +16,7 @@ export interface DownloadSpec {
   work?: DownloadWorkLabel
   /** [spec: requests/season-share-episodes] */
   episodes?: WantedEpisodes
+  sizeBytes?: number
 }
 
 export interface DownloadRecord {

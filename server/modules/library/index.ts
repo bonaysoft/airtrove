@@ -55,6 +55,7 @@ export type {
   LibraryCatalog,
   LibraryCollection,
   LibraryFileRecord,
+  LibraryVideoItems,
   MediaFileRecord,
   MediaFilesRepo,
   MediaSegment,
@@ -113,7 +114,7 @@ export {
   seriesFilePath,
 } from './usecases/storage-layout'
 export { runStorageScanJob } from './usecases/storage-scans'
-export { storageUsage } from './usecases/storage-usage'
+export { readStorageSpace, type StorageSpace, storageUsage } from './usecases/storage-usage'
 export {
   deriveStremioToken,
   InvalidStremioTicketError,

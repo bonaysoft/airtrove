@@ -1,10 +1,11 @@
 import type { Env } from '@server/env'
 import { DownloadNotTerminalError, ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
+import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
 import type { DomainEvent } from '@server/modules/platform/ports'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { describe, expect, it, vi } from 'vitest'
 import type { DownloadRecord } from '../domain/download'
-import { DownloadSubmissionRejectedError, DownloadSubmissionUnknownError } from '../ports'
+import { DownloadSubmissionRejectedError, DownloadSubmissionUnknownError, StorageFullError } from '../ports'
 import type { Deps } from './deps'
 import { issueTorrentResourceRef } from './download-resource-ref'
 import {
@@ -716,5 +717,279 @@ describe('forgetMember', () => {
     await forgetMember(deps, { userId: 'member-1' })
     await forgetMember(deps, { userId: 'member-1' })
     expect(forget.mock.calls).toEqual([['member-1'], ['member-1']])
+  })
+})
+
+describe('storage capacity on downloads', () => {
+  const SECRET = '0123456789abcdef0123456789abcdef'
+  const GB = 1024 ** 3
+  const RELEASE_SIZE = 3_573_558_811
+
+  async function storageRecord(patch: Record<string, unknown> = {}) {
+    return {
+      id: 'storage-1',
+      name: 'Quark',
+      kind: 's3',
+      endpoint: 'https://example.test',
+      bucket: 'media',
+      region: 'auto',
+      prefix: null,
+      capacityBytes: 10 * GB,
+      credentialsEncrypted: await encryptConnectorPayload(SECRET, {
+        clientId: 'id',
+        clientSecret: 'secret',
+        refreshToken: 'refresh',
+      }),
+      options: {},
+      isDefault: true,
+      isEnabled: true,
+      healthStatus: 'online',
+      healthMessage: null,
+      healthCheckedAt: null,
+      createdAt: 0,
+      updatedAt: 0,
+      deletedAt: null,
+      ...patch,
+    }
+  }
+
+  async function capacityDeps(options: {
+    storage?: Record<string, unknown>
+    usedBytes?: number
+    quota?: { totalBytes: number; usedBytes: number } | null | 'throw'
+    usageThrows?: boolean
+    omitLibraryUsage?: boolean
+    secret?: string
+  }) {
+    const f = submissionFixture()
+    const storage = await storageRecord(options.storage)
+    f.hub.outcome = 'delivered'
+    Object.assign(f.deps, {
+      storagesRepo: { getEnabled: async () => storage, getDefault: async () => storage },
+      storageGateways: {
+        google_drive: {
+          readQuota: vi.fn(async () => {
+            if (options.quota === 'throw') throw new Error('quota unavailable')
+            return options.quota ?? null
+          }),
+        },
+      },
+    })
+    if (!options.omitLibraryUsage) {
+      Object.assign(f.deps, {
+        libraryVideoItems: {
+          usage: async () => {
+            if (options.usageThrows) throw new Error('usage unavailable')
+            return {
+              storages: [
+                {
+                  storageId: storage.id,
+                  movie: options.usedBytes ?? 0,
+                  series: 0,
+                  music: 0,
+                  book: 0,
+                  unidentified: 0,
+                },
+              ],
+              library: { movies: 0, series: 0, episodes: 0 },
+            }
+          },
+        },
+      })
+    }
+    const env = { ...testEnv(SECRET), connectorCredentialsSecret: options.secret ?? SECRET } as Env
+    return { ...f, env, storage }
+  }
+
+  async function ref(size: number | null): Promise<string> {
+    return (await issueTorrentResourceRef(SECRET, 'user-1', 'tmdb:movie:550', { ...torrent(), size })).resourceRef
+  }
+
+  const actor = { userId: 'user-1', isAdmin: false }
+  const input = (resourceRef: string) => ({ downloaderId: 'downloader-1', resourceRef })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] refuses to start a download on a drive already over capacity', async () => {
+    const f = await capacityDeps({
+      storage: { kind: 'google_drive', capacityBytes: null },
+      quota: { totalBytes: 10_737_418_240, usedBytes: 21_120_799_807 },
+    })
+    const error = await createDownload(f.deps, f.env, actor, 'full-drive', input(await ref(RELEASE_SIZE))).catch(
+      (caught) => caught,
+    )
+    expect(error).toBeInstanceOf(StorageFullError)
+    expect(error).toMatchObject({
+      message: 'Storage "Quark" is full.',
+      storageName: 'Quark',
+      usedBytes: 21_120_799_807,
+      totalBytes: 10_737_418_240,
+      releaseBytes: RELEASE_SIZE,
+    })
+    expect(f.creations()).toBe(0)
+    expect(f.dispatched).toEqual([])
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] refuses to start a download that does not fit the remaining room', async () => {
+    const f = await capacityDeps({ usedBytes: 8 * GB })
+    const error = await createDownload(f.deps, f.env, actor, 'no-room', input(await ref(RELEASE_SIZE))).catch(
+      (caught) => caught,
+    )
+    expect(error).toBeInstanceOf(StorageFullError)
+    expect(error).toMatchObject({
+      message: 'Storage "Quark" does not have enough free space for this download.',
+      usedBytes: 8 * GB,
+      totalBytes: 10 * GB,
+      releaseBytes: RELEASE_SIZE,
+    })
+    expect(f.creations()).toBe(0)
+    expect(f.dispatched).toEqual([])
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] starts a download with room and remembers its release size', async () => {
+    const f = await capacityDeps({ usedBytes: 2 * GB })
+    const created = await createDownload(f.deps, f.env, actor, 'room', input(await ref(RELEASE_SIZE)))
+    expect(created.spec.sizeBytes).toBe(RELEASE_SIZE)
+    expect(f.creations()).toBe(1)
+    expect(f.dispatched).toEqual([created.id])
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] starts a download when the target capacity is unknown or unreadable', async () => {
+    for (const options of [
+      { storage: { capacityBytes: null }, usedBytes: 0 },
+      { storage: { kind: 'google_drive', capacityBytes: null }, quota: null },
+      { storage: { kind: 'google_drive', capacityBytes: null }, quota: 'throw' as const },
+      {
+        storage: { kind: 'google_drive', capacityBytes: null },
+        quota: { totalBytes: 10 * GB, usedBytes: 20 * GB },
+        secret: '',
+      },
+      { usedBytes: 20 * GB, usageThrows: true },
+      { usedBytes: 20 * GB, omitLibraryUsage: true },
+    ]) {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const f = await capacityDeps(options)
+      const created = await createDownload(f.deps, f.env, actor, 'unknown', input(await ref(RELEASE_SIZE)))
+      expect(created.status).toBe('submitted')
+      expect(f.creations()).toBe(1)
+      expect(f.dispatched).toEqual([created.id])
+      warn.mockRestore()
+    }
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] refuses an unknown-size release only while the storage is already full', async () => {
+    for (const usedBytes of [10 * GB, 21 * GB]) {
+      const f = await capacityDeps({ usedBytes })
+      await expect(createDownload(f.deps, f.env, actor, 'unknown-full', input(await ref(null)))).rejects.toMatchObject({
+        name: 'StorageFullError',
+        releaseBytes: null,
+      })
+      expect(f.creations()).toBe(0)
+      expect(f.dispatched).toEqual([])
+    }
+    const roomy = await capacityDeps({ usedBytes: 9 * GB })
+    const created = await createDownload(roomy.deps, roomy.env, actor, 'unknown-room', input(await ref(null)))
+    expect(created.spec).not.toHaveProperty('sizeBytes')
+    expect(roomy.creations()).toBe(1)
+    expect(roomy.dispatched).toEqual([created.id])
+  })
+
+  async function retryDeps(current: DownloadRecord, options: { usedBytes: number }) {
+    const storage = await storageRecord()
+    const records = new Map([[current.id, current]])
+    const created: DownloadRecord[] = []
+    const dispatched: string[] = []
+    const deps = {
+      ...agentDeps(),
+      storagesRepo: { getEnabled: async () => storage, getDefault: async () => storage },
+      libraryVideoItems: {
+        usage: async () => ({
+          storages: [
+            {
+              storageId: storage.id,
+              movie: options.usedBytes,
+              series: 0,
+              music: 0,
+              book: 0,
+              unidentified: 0,
+            },
+          ],
+          library: { movies: 0, series: 0, episodes: 0 },
+        }),
+      },
+      downloadsRepo: {
+        get: async (_userId: string, id: string) => records.get(id) ?? null,
+        create: async (record: DownloadRecord) => {
+          created.push(record)
+          records.set(record.id, record)
+          return true
+        },
+        update: async (_userId: string, id: string, _revision: string, patch: Partial<DownloadRecord>) => {
+          const next = { ...(records.get(id) as DownloadRecord), ...patch }
+          records.set(id, next)
+          return next
+        },
+        delete: async (_userId: string, id: string) => records.delete(id),
+      },
+      downloaderHub: {
+        assignTask: async (_downloaderId: string, task: { downloadId: string }) => {
+          dispatched.push(task.downloadId)
+          return { delivered: true, queued: false }
+        },
+      },
+    } as never as Deps
+    return { deps, records, created, dispatched }
+  }
+
+  it('[spec: downloads/tasks/retry/refused-when-storage-full] refuses to retry a failed download whose storage is full', async () => {
+    const failed: DownloadRecord = {
+      ...download(),
+      storageId: 'storage-1',
+      status: 'failed',
+      totalBytes: RELEASE_SIZE,
+    }
+    const t = await retryDeps(failed, { usedBytes: 8 * GB })
+    const error = await retryDownload(t.deps, testEnv(SECRET), failed.userId, failed.id).catch((caught) => caught)
+    expect(error).toBeInstanceOf(StorageFullError)
+    expect(error).toMatchObject({
+      storageName: 'Quark',
+      usedBytes: 8 * GB,
+      totalBytes: 10 * GB,
+      releaseBytes: RELEASE_SIZE,
+    })
+    expect(t.records.get(failed.id)).toBe(failed)
+    expect(t.created).toEqual([])
+    expect(t.dispatched).toEqual([])
+  })
+
+  it('[spec: downloads/tasks/retry/refused-when-storage-full] uses the release size kept in the spec when totalBytes is unknown', async () => {
+    const failed: DownloadRecord = {
+      ...download(),
+      storageId: 'storage-1',
+      status: 'failed',
+      totalBytes: null,
+      spec: { sourceType: 'magnet', uri: 'magnet:?xt=urn:btih:test', sizeBytes: RELEASE_SIZE },
+    }
+    const t = await retryDeps(failed, { usedBytes: 8 * GB })
+    const error = await retryDownload(t.deps, testEnv(SECRET), failed.userId, failed.id).catch((caught) => caught)
+    expect(error).toBeInstanceOf(StorageFullError)
+    expect(error).toMatchObject({ releaseBytes: RELEASE_SIZE })
+    expect(t.records.get(failed.id)).toBe(failed)
+    expect(t.created).toEqual([])
+    expect(t.dispatched).toEqual([])
+  })
+
+  it('[spec: downloads/tasks/retry/refused-when-storage-full] retries a failed download once the storage has room', async () => {
+    const failed: DownloadRecord = {
+      ...download(),
+      storageId: 'storage-1',
+      status: 'failed',
+      totalBytes: RELEASE_SIZE,
+    }
+    const t = await retryDeps(failed, { usedBytes: 2 * GB })
+    const retried = await retryDownload(t.deps, testEnv(SECRET), failed.userId, failed.id)
+    expect(retried.id).not.toBe(failed.id)
+    expect(retried.status).toBe('submitted')
+    expect(t.records.has(failed.id)).toBe(false)
+    expect(t.records.has(retried.id)).toBe(true)
+    expect(t.dispatched).toEqual([retried.id])
   })
 })

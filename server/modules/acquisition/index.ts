@@ -49,6 +49,7 @@ export {
   IndexerSearchError,
   RequestRefusedDownloadError,
   ShareIndexersNotConfiguredError,
+  StorageFullError,
   type StreamPieceWait,
   type StreamPieceWaitResult,
   type TaskViews,
@@ -133,5 +134,5 @@ export {
   ShareTransferUnavailableError,
   transferShareRelease,
 } from './usecases/share-transfer'
-export { pickTargetStorage } from './usecases/storage-routing'
+export { assertStorageHasRoom, pickTargetStorage } from './usecases/storage-routing'
 export { refileUnfiledUploads } from './usecases/unfiled-uploads'

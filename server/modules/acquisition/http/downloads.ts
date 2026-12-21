@@ -10,7 +10,7 @@ import {
 import { isAdministrator, problem } from '@server/kernel/http'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { type DownloadRecord, RequestRefusedDownloadError } from '../ports'
+import { type DownloadRecord, RequestRefusedDownloadError, StorageFullError } from '../ports'
 import { InvalidDownloadResourceRefError } from '../usecases/download-resource-ref'
 import {
   cancelDownload,
@@ -329,6 +329,14 @@ function resourceError(c: Context<AcquisitionEnv>, error: unknown): Response {
   if (error instanceof DownloadManagementUnsupportedError)
     return problem(c, 409, 'download-management-unsupported', error.message)
   if (error instanceof DownloadNotTerminalError) return problem(c, 409, 'download-not-terminal', error.message)
+  if (error instanceof StorageFullError) {
+    return problem(c, 409, 'storage-full', 'Storage is full', error.message, {
+      storageName: error.storageName,
+      usedBytes: error.usedBytes,
+      totalBytes: error.totalBytes,
+      releaseBytes: error.releaseBytes,
+    })
+  }
   if (error instanceof ResourceConflictError) {
     return problem(c, 409, 'download-conflict', error.message)
   }

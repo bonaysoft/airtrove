@@ -1,7 +1,9 @@
 import type { Env } from '@server/env'
+import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
 import type { StorageRecord } from '@server/modules/storage'
-import { describe, expect, it } from 'vitest'
-import { pickTargetStorage } from './storage-routing'
+import { describe, expect, it, vi } from 'vitest'
+import { StorageFullError } from '../ports'
+import { assertStorageHasRoom, pickTargetStorage } from './storage-routing'
 
 function makeStorage(id: string, isDefault = false, isEnabled = true): StorageRecord {
   return {
@@ -65,5 +67,134 @@ describe('pickTargetStorage', () => {
     expect((await pickTargetStorage(deps, makeEnv({ audiobook: 'missing-id' }), 'audiobook'))?.id).toBe(
       defaultStorage.id,
     )
+  })
+})
+
+describe('assertStorageHasRoom', () => {
+  const SECRET = '0123456789abcdef0123456789abcdef'
+  type RoomDeps = Parameters<typeof assertStorageHasRoom>[0]
+
+  function roomEnv(secret = SECRET): Env {
+    return { connectorCredentialsSecret: secret, settings: { storageRouting: {} } } as unknown as Env
+  }
+
+  async function driveStorage(patch: Partial<StorageRecord> = {}): Promise<StorageRecord> {
+    return {
+      ...makeStorage('storage-full'),
+      name: 'Quark',
+      kind: 'google_drive',
+      capacityBytes: null,
+      credentialsEncrypted: await encryptConnectorPayload(SECRET, {
+        clientId: 'id',
+        clientSecret: 'secret',
+        refreshToken: 'refresh',
+      }),
+      ...patch,
+    }
+  }
+
+  function driveDeps(
+    storage: StorageRecord,
+    readQuota: () => Promise<{ totalBytes: number; usedBytes: number } | null>,
+  ) {
+    return {
+      storagesRepo: { getEnabled: async (id: string) => (id === storage.id ? storage : null) },
+      storageGateways: { google_drive: { readQuota: vi.fn(readQuota) } },
+    } as unknown as RoomDeps
+  }
+
+  function s3Deps(storage: StorageRecord, usedBytes: number) {
+    return {
+      libraryVideoItems: {
+        usage: async () => ({
+          storages: [{ storageId: storage.id, movie: usedBytes, series: 0, music: 0, book: 0, unidentified: 0 }],
+          library: { movies: 0, series: 0, episodes: 0 },
+        }),
+      },
+    } as unknown as RoomDeps
+  }
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] refuses a drive already over capacity and names it', async () => {
+    const storage = await driveStorage()
+    const deps = driveDeps(storage, async () => ({ totalBytes: 10_737_418_240, usedBytes: 21_120_799_807 }))
+    const error = await assertStorageHasRoom(deps, roomEnv(), storage, 3_573_558_811).catch((caught) => caught)
+    expect(error).toBeInstanceOf(StorageFullError)
+    expect(error).toMatchObject({
+      name: 'StorageFullError',
+      message: 'Storage "Quark" is full.',
+      storageName: 'Quark',
+      usedBytes: 21_120_799_807,
+      totalBytes: 10_737_418_240,
+      releaseBytes: 3_573_558_811,
+    })
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] refuses a release that exceeds the remaining room', async () => {
+    const storage = await driveStorage()
+    const deps = driveDeps(storage, async () => ({ totalBytes: 10_000, usedBytes: 8_000 }))
+    const error = await assertStorageHasRoom(deps, roomEnv(), storage, 2_001).catch((caught) => caught)
+    expect(error).toBeInstanceOf(StorageFullError)
+    expect(error).toMatchObject({
+      message: 'Storage "Quark" does not have enough free space for this download.',
+      storageName: 'Quark',
+      usedBytes: 8_000,
+      totalBytes: 10_000,
+      releaseBytes: 2_001,
+    })
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] falls back to the storage id when it has no name', async () => {
+    const storage = await driveStorage({ name: '' })
+    const deps = driveDeps(storage, async () => ({ totalBytes: 10_000, usedBytes: 10_000 }))
+    await expect(assertStorageHasRoom(deps, roomEnv(), storage, null)).rejects.toMatchObject({
+      storageName: 'storage-full',
+      message: 'Storage "storage-full" is full.',
+      releaseBytes: null,
+    })
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] treats a non-positive or missing release size as unknown', async () => {
+    const storage = await driveStorage()
+    const full = driveDeps(storage, async () => ({ totalBytes: 10_000, usedBytes: 10_000 }))
+    for (const releaseBytes of [null, undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(assertStorageHasRoom(full, roomEnv(), storage, releaseBytes)).rejects.toMatchObject({
+        releaseBytes: null,
+      })
+    }
+    const roomy = driveDeps(storage, async () => ({ totalBytes: 10_000, usedBytes: 9_999 }))
+    await expect(assertStorageHasRoom(roomy, roomEnv(), storage, null)).resolves.toBeUndefined()
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] allows a download with room, an exact fit, or unknown capacity', async () => {
+    const storage = await driveStorage()
+    const roomy = driveDeps(storage, async () => ({ totalBytes: 10_000, usedBytes: 2_000 }))
+    await expect(assertStorageHasRoom(roomy, roomEnv(), storage, 3_000)).resolves.toBeUndefined()
+    const exact = driveDeps(storage, async () => ({ totalBytes: 10_000, usedBytes: 8_000 }))
+    await expect(assertStorageHasRoom(exact, roomEnv(), storage, 2_000)).resolves.toBeUndefined()
+
+    const missing = driveDeps(storage, async () => null)
+    await expect(assertStorageHasRoom(missing, roomEnv(), storage, 3_000)).resolves.toBeUndefined()
+
+    const blankSecret = driveDeps(storage, async () => ({ totalBytes: 10_000, usedBytes: 10_000 }))
+    await expect(assertStorageHasRoom(blankSecret, roomEnv(''), storage, 3_000)).resolves.toBeUndefined()
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failing = driveDeps(storage, async () => {
+      throw new Error('quota unavailable')
+    })
+    await expect(assertStorageHasRoom(failing, roomEnv(), storage, 3_000)).resolves.toBeUndefined()
+    warn.mockRestore()
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] checks an S3 storage against its filed bytes and allows unknown capacity', async () => {
+    const capped = { ...makeStorage('bucket'), kind: 's3' as const, capacityBytes: 10_000 }
+    await expect(assertStorageHasRoom(s3Deps(capped, 8_000), roomEnv(), capped, 2_001)).rejects.toBeInstanceOf(
+      StorageFullError,
+    )
+    await expect(assertStorageHasRoom(s3Deps(capped, 8_000), roomEnv(), capped, 2_000)).resolves.toBeUndefined()
+    await expect(assertStorageHasRoom(s3Deps(capped, 2_000), roomEnv(), capped, 3_000)).resolves.toBeUndefined()
+
+    const uncapped = { ...makeStorage('bucket'), kind: 's3' as const, capacityBytes: null }
+    await expect(assertStorageHasRoom(s3Deps(uncapped, 9_000), roomEnv(), uncapped, 3_000)).resolves.toBeUndefined()
   })
 })

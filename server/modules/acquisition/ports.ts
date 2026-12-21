@@ -1,4 +1,5 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
+import { ResourceConflictError } from '@server/kernel/errors'
 import type { FailureStreaks } from '@server/kernel/health'
 import type { HostedUsageRecord } from '@server/modules/platform'
 import type { CopyProgress } from '@server/modules/storage'
@@ -42,6 +43,25 @@ export interface DownloaderGateway {
   readonly supportedSourceTypes: ReadonlyArray<CreateDownloadInput['sourceType']>
   readonly supportsIdempotentSubmission?: boolean
   submit(config: ConnectorConfig, input: CreateDownloadInput, idempotencyKey?: string): Promise<void>
+}
+
+export class StorageFullError extends ResourceConflictError {
+  readonly storageName: string
+  readonly usedBytes: number
+  readonly totalBytes: number
+  readonly releaseBytes: number | null
+  constructor(input: { storageName: string; usedBytes: number; totalBytes: number; releaseBytes: number | null }) {
+    super(
+      input.releaseBytes !== null && input.usedBytes < input.totalBytes
+        ? `Storage "${input.storageName}" does not have enough free space for this download.`
+        : `Storage "${input.storageName}" is full.`,
+    )
+    this.name = 'StorageFullError'
+    this.storageName = input.storageName
+    this.usedBytes = input.usedBytes
+    this.totalBytes = input.totalBytes
+    this.releaseBytes = input.releaseBytes
+  }
 }
 
 export class DownloadSubmissionRejectedError extends Error {}

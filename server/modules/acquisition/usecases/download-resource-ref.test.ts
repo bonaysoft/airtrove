@@ -1,4 +1,5 @@
 import type { IndexerSearchItem } from '@shared/types/acquisition'
+import { EncryptJWT } from 'jose'
 import { describe, expect, it } from 'vitest'
 import type { Deps } from './deps'
 import {
@@ -186,5 +187,69 @@ describe('torrent links for fulfilment', () => {
       indexersRepo: { listEnabled: async () => [] },
       downloadSourceContent: { resolveTorrentLink: async () => ({ sourceType, uri }) },
     } as unknown as Deps
+  }
+})
+
+describe('release size on download resource references', () => {
+  const size = 3_573_558_811
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] round-trips a positive release size', async () => {
+    const issued = await issueTorrentResourceRef(secret, 'user-1', 'tmdb:movie:872585', { ...item, size })
+    await expect(resolveTorrentResourceRef(secret, 'user-1', issued.resourceRef)).resolves.toMatchObject({ size })
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] carries no size for a missing or non-positive release size', async () => {
+    for (const value of [null, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const issued = await issueTorrentResourceRef(secret, 'user-1', 'tmdb:movie:872585', { ...item, size: value })
+      await expect(resolveTorrentResourceRef(secret, 'user-1', issued.resourceRef)).resolves.toMatchObject({
+        size: null,
+      })
+    }
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] still resolves a legacy token that carries no size claim', async () => {
+    const issued = await issueTorrentResourceRef(secret, 'user-1', 'tmdb:tv:44652', { ...item, size: null })
+    await expect(resolveTorrentResourceRef(secret, 'user-1', issued.resourceRef)).resolves.toMatchObject({ size: null })
+    const legacy = await token({
+      kind: 'torrent',
+      userId: 'user-1',
+      sourceType: 'magnet',
+      uri: item.magnetUrl,
+      title: item.title,
+      mediaKey: 'tmdb:tv:44652',
+      category: 'media:series',
+    })
+    await expect(resolveTorrentResourceRef(secret, 'user-1', legacy)).resolves.toMatchObject({
+      uri: item.magnetUrl,
+      mediaKey: 'tmdb:tv:44652',
+      size: null,
+    })
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] ignores a size claim that is not a positive finite number', async () => {
+    for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, '3573558811', null]) {
+      const resourceRef = await token({
+        kind: 'torrent',
+        userId: 'user-1',
+        sourceType: 'magnet',
+        uri: item.magnetUrl,
+        title: item.title,
+        mediaKey: 'tmdb:tv:44652',
+        category: 'media:series',
+        size: value,
+      })
+      await expect(resolveTorrentResourceRef(secret, 'user-1', resourceRef)).resolves.toMatchObject({ size: null })
+    }
+  })
+
+  async function token(claims: Record<string, unknown>): Promise<string> {
+    const key = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)))
+    const now = Math.floor(Date.now() / 1000)
+    const encrypted = await new EncryptJWT(claims)
+      .setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'torrent-ref+jwt' })
+      .setIssuedAt(now)
+      .setExpirationTime(now + 3_600)
+      .encrypt(key)
+    return `torrent-ref:v1:${encrypted}`
   }
 })

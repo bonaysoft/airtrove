@@ -49,3 +49,19 @@ Feature: Routing a download
     Then it goes to hosted download
     And while it still waits for a hosted node and the node of their own is online, it moves there
     And a download that has already started stays where it is
+
+
+  @downloads/tasks/routing/refused-when-storage-full @unit
+  Scenario: A download is not started when its target storage has no room for it
+    Given a target storage whose known usage plus the release size exceeds its capacity
+    When a download or an automatic request tries to start on that storage
+    Then the download is not started and the member is told the storage is full
+    And when the release size is unknown, it is refused only while the storage is already full
+    And when the storage's capacity is unknown or unreadable, the download starts as usual
+
+
+  @downloads/tasks/routing/storage-full-message @web
+  Scenario: A member sees why a download or request was refused for a full storage in their language
+    Given a request that could not start because its target storage is full, or a download refused on a full storage
+    When the member reads the status or retries the download
+    Then the refusal says the storage is full in the member's language

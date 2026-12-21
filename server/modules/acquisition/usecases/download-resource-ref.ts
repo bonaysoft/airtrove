@@ -16,6 +16,7 @@ export interface ResolvedTorrentRef {
   mediaKey: string
   category: string
   tags: string[]
+  size: number | null
 }
 
 interface TorrentRefClaims {
@@ -27,6 +28,7 @@ interface TorrentRefClaims {
   mediaKey: string
   category: string
   tags?: string[]
+  size?: number
 }
 
 export class InvalidDownloadResourceRefError extends Error {
@@ -59,6 +61,7 @@ export async function issueTorrentResourceRef(
     mediaKey,
     category: releaseCategory(mediaKey, item),
     tags: releaseTags(mediaKey, item),
+    ...(item.size !== null && Number.isFinite(item.size) && item.size > 0 ? { size: item.size } : {}),
   }
   const token = await new EncryptJWT({ ...claims })
     .setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'torrent-ref+jwt' })
@@ -106,6 +109,7 @@ export async function resolveTorrentResourceRef(
       mediaKey: payload.mediaKey,
       category: payload.category,
       tags: normalizeReleaseTags(payload.mediaKey, payload.tags),
+      size: typeof payload.size === 'number' && Number.isFinite(payload.size) && payload.size > 0 ? payload.size : null,
     }
   } catch (error) {
     if (error instanceof InvalidDownloadResourceRefError) throw error

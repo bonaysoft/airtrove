@@ -1,7 +1,9 @@
 import type { DownloadFailureCode } from '@shared/downloads'
 import type { DownloadTaskStatus } from '@shared/types/acquisition'
+import { ApiError } from '@/lib/api'
 
 type Translate = (key: string, options?: { count: number }) => string
+type MessageTranslate = (key: string, options?: { name: string }) => string
 
 // [spec: downloads/tasks/progress/failure-reason-shown]
 export function failureText(failureCode: DownloadFailureCode | null, message: string | null, t: Translate) {
@@ -25,4 +27,26 @@ export function peersLabel(
   ]
     .filter(Boolean)
     .join(' · ')
+}
+
+export function downloadActionError(error: unknown, fallback: string, t: MessageTranslate): string {
+  if (error instanceof ApiError && error.problemType === 'storage-full') {
+    const problem = error.problem as
+      | { storageName?: unknown; usedBytes?: unknown; totalBytes?: unknown; releaseBytes?: unknown }
+      | undefined
+    const storageName = typeof problem?.storageName === 'string' ? problem.storageName.trim() : ''
+    if (storageName) {
+      const { usedBytes, totalBytes, releaseBytes } = problem ?? {}
+      if (
+        typeof releaseBytes === 'number' &&
+        typeof usedBytes === 'number' &&
+        typeof totalBytes === 'number' &&
+        usedBytes < totalBytes
+      ) {
+        return t('downloadStorageInsufficientSpace', { name: storageName })
+      }
+      return t('downloadStorageFull', { name: storageName })
+    }
+  }
+  return error instanceof Error ? error.message : fallback
 }

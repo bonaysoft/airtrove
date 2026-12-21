@@ -399,3 +399,78 @@ it('has a label for each download status in both languages [spec: downloads/task
     expect(keys.filter((key) => !i18n.getResource(lng, 'translation', key))).toEqual([])
   }
 })
+
+describe('a retry refused because the storage is full', () => {
+  const GB = 1024 ** 3
+  const alreadyFull = {
+    type: 'https://app.test/problems/storage-full',
+    title: 'Storage is full',
+    status: 409,
+    detail: 'Storage "Quark" is full.',
+    storageName: 'Quark',
+    usedBytes: 21_120_799_807,
+    totalBytes: 10_737_418_240,
+    releaseBytes: 3_573_558_811,
+  }
+  const noRoom = {
+    type: 'https://app.test/problems/storage-full',
+    title: 'Storage is full',
+    status: 409,
+    detail: 'Storage "Quark" does not have enough free space for this download.',
+    storageName: 'Quark',
+    usedBytes: 8 * GB,
+    totalBytes: 10 * GB,
+    releaseBytes: 3_573_558_811,
+  }
+
+  it.each([
+    { language: 'en-US', problem: alreadyFull, expected: 'Storage "Quark" is full and cannot take this download.' },
+    {
+      language: 'en-US',
+      problem: noRoom,
+      expected: 'Storage "Quark" does not have enough free space for this download.',
+    },
+    { language: 'zh-CN', problem: alreadyFull, expected: '存储「Quark」已满，无法开始下载。' },
+    { language: 'zh-CN', problem: noRoom, expected: '存储「Quark」剩余空间不足，无法开始下载。' },
+  ])('[spec: downloads/tasks/routing/storage-full-message] shows why in $language and keeps the failed download', async ({
+    language,
+    problem,
+    expected,
+  }) => {
+    const previous = window.localStorage.getItem('language')
+    window.localStorage.setItem('language', language)
+    await i18n.changeLanguage(language)
+    try {
+      server.use(
+        http.put('/api/account/interface-language', () => new HttpResponse(null, { status: 204 })),
+        http.get('/api/downloads', () =>
+          HttpResponse.json({
+            items: [
+              download('Lost', {
+                status: 'failed',
+                stage: null,
+                error: 'upload: storage returned HTTP 503 for part 3',
+              }),
+            ],
+            pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+          }),
+        ),
+        http.post('/api/downloads/:id/retries', () =>
+          HttpResponse.json(problem, { status: 409, headers: { 'content-type': 'application/problem+json' } }),
+        ),
+      )
+      renderApp('/downloads')
+
+      expect(await screen.findByText('upload: storage returned HTTP 503 for part 3')).toBeInTheDocument()
+      const retryName = language === 'zh-CN' ? '重试下载 Lost' : 'Retry downloading Lost'
+      fireEvent.click(screen.getByRole('button', { name: retryName }))
+      expect(await screen.findByText(expected)).toBeInTheDocument()
+      expect(screen.getByText('upload: storage returned HTTP 503 for part 3')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: retryName })).toBeInTheDocument()
+    } finally {
+      if (previous === null) window.localStorage.removeItem('language')
+      else window.localStorage.setItem('language', previous)
+      await i18n.changeLanguage('en-US')
+    }
+  })
+})
