@@ -13,11 +13,11 @@ const titles: Record<string, { title: string; originalTitle: string; releaseYear
   'zh-CN': { title: '利益区域', originalTitle: 'The Zone of Interest', releaseYear: '2023' },
 }
 
-function fixture(language: MetadataLanguage) {
+function fixture(language: MetadataLanguage, known = titles) {
   const summary = vi.fn(async (source: { language: string }, kind: 'movie' | 'tv', id: number) => ({
     id,
     kind,
-    ...(titles[source.language] as (typeof titles)['en-US']),
+    ...(known[source.language] as (typeof titles)['en-US']),
     posterUrl: null,
   }))
   const deps = {
@@ -25,7 +25,7 @@ function fixture(language: MetadataLanguage) {
       [
         { kind: 'movie' as const, id: 467244 },
         { kind: 'tv' as const, id: 1 },
-      ].map((title) => ({ ...title, ...titles[language] })),
+      ].map((title) => ({ ...title, ...known[language] })),
     ),
     mediaSourcesRepo: { findEnabled: async () => null },
     siteSettings: createMemorySiteSettings({ metadata_preferences: metadataPreferences({ language }) }),
@@ -82,5 +82,31 @@ describe('the search for a film or an episode', () => {
       { kind: 'tv', title: 'The Zone of Interest', season: 2 },
     ])
     expect(plan.target).toMatchObject({ kind: 'tv', seasonNumber: 2, episodeNumber: 3, episodeCount: 8 })
+  })
+
+  it('gives every search every name of the work, its own name first, and marks the searches under other names [spec: indexing/anynab/searched-by-every-name]', async () => {
+    const wandering = {
+      'en-US': { title: 'The Wandering Earth', originalTitle: '流浪地球', releaseYear: '2019' },
+      'zh-CN': { title: '流浪地球', originalTitle: '流浪地球', releaseYear: '2019' },
+    }
+    const english = await videoSearchPlan(fixture('en-US', wandering).deps, titleCard, {
+      kind: 'movie',
+      tmdbId: 467244,
+    })
+    expect(english.inputs.map(({ names, alternateName }) => ({ names, alternateName }))).toEqual([
+      { names: ['The Wandering Earth', '流浪地球'], alternateName: undefined },
+    ])
+    const chinese = await videoSearchPlan(fixture('zh-CN', wandering).deps, titleCard, {
+      kind: 'movie',
+      tmdbId: 467244,
+    })
+    expect(chinese.inputs.map(({ intent, names, alternateName }) => ({ intent, names, alternateName }))).toEqual([
+      {
+        intent: { kind: 'movie', title: 'The Wandering Earth' },
+        names: ['The Wandering Earth', '流浪地球'],
+        alternateName: undefined,
+      },
+      { intent: { kind: 'movie', title: '流浪地球' }, names: ['The Wandering Earth', '流浪地球'], alternateName: true },
+    ])
   })
 })

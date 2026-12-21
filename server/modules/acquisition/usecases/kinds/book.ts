@@ -71,6 +71,8 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
             ...[query, ...others].map((text) => ({
               query: text,
               ...identity,
+              names: subject.titles,
+              ...(text === query ? {} : { alternateName: true }),
               searchType: 'search' as const,
               categories: [3030],
               intent: { kind: 'audiobook' as const },
@@ -87,6 +89,8 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
           ...[query, ...others].map((text) => ({
             query: text,
             ...identity,
+            names: subject.titles,
+            ...(text === query ? {} : { alternateName: true }),
             searchType: 'booksearch' as const,
             categories: [7000, 7020],
             intent: { kind: 'ebook' as const },

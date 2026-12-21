@@ -51,3 +51,11 @@ describe('answersToQuery [spec: indexing/search/ignored-query-dropped]', () => {
     expect(kept('', [item('Anything')])).toEqual(['Anything'])
   })
 })
+
+describe('answersToQuery by every name [spec: indexing/anynab/searched-by-every-name]', () => {
+  it('keeps a source whose releases are named by another name of the work', () => {
+    const shares = [item('流浪地球 4K', 'NabMux'), item('流浪地球 1080p', 'NabMux')]
+    expect(answersToQuery('The Wandering Earth 2019', shares).kept).toEqual([])
+    expect(answersToQuery('The Wandering Earth 2019', shares, ['The Wandering Earth', '流浪地球']).kept).toEqual(shares)
+  })
+})

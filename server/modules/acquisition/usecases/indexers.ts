@@ -204,7 +204,7 @@ async function searchIndexer(
     resultCount: page.items.length,
   })
   const named = page.items.map((item) => (item.indexer ? item : { ...item, indexer: nameOf(row) }))
-  const { kept, ignored } = answersToQuery(input.query, named)
+  const { kept, ignored } = answersToQuery(input.query, named, input.names)
   if (ignored.length) {
     console.warn(
       JSON.stringify({ event: 'indexer.search.ignored-query', indexerId: row.id, query: input.query, ignored }),

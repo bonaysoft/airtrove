@@ -22,8 +22,9 @@ const FILLER = new Set([
 const WRITTEN_IN_CHARACTERS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
 
 // [spec: indexing/search/ignored-query-dropped]
-export function answersToQuery(query: string, items: IndexerSearchItem[]) {
-  const terms = queryTerms(query)
+// [spec: indexing/anynab/searched-by-every-name]
+export function answersToQuery(query: string, items: IndexerSearchItem[], names: readonly string[] = []) {
+  const terms = [...new Set([query, ...names].flatMap(queryTerms))]
   if (!terms.length) return { kept: items, ignored: [] }
   const tally = new Map<string, { naming: number; all: number }>()
   for (const item of items) {

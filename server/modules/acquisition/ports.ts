@@ -147,7 +147,9 @@ export interface IndexerSearchInput {
   categories?: number[]
   title?: string
   year?: string
-  aliases?: string[]
+  /** [spec: indexing/anynab/searched-by-every-name] */
+  names?: string[]
+  alternateName?: boolean
   kind?: 'movie' | 'tv'
   imdbId?: string
   tmdbId?: number

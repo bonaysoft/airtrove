@@ -325,6 +325,98 @@ describe('Anynab search [spec: indexing/anynab/searched-by-identity]', () => {
   })
 })
 
+describe('Anynab search by every name [spec: indexing/anynab/searched-by-every-name]', () => {
+  const names = ['The Wandering Earth', '流浪地球', 'the wandering earth', '流浪地球']
+  const wandering = (title: string, extra: Partial<IndexerSearchInput> = {}): IndexerSearchInput => ({
+    query: `${title} 2019`,
+    intent: { kind: 'movie', title },
+    title: 'The Wandering Earth',
+    year: '2019',
+    names,
+    ...extra,
+  })
+
+  it('sends every name once, the preferred first, and repeats them on the next page', async () => {
+    const pages = [
+      { items: [torrent('r1', 'The.Wandering.Earth.2019.CAM')], pagination: { nextCursor: '1' } },
+      { items: [torrent('r2', '流浪地球.2019.1080p.BluRay')] },
+    ]
+    const { base, requests } = fakeAddon({ pages })
+    const outcome = await searchIndexersInPriority(
+      depsWith([addonRow(base)]),
+      [wandering('The Wandering Earth'), wandering('流浪地球', { alternateName: true })],
+      (items) => items.find((item) => !item.title.includes('CAM')) ?? null,
+    )
+    expect(outcome.choice?.id).toBe('r2')
+    const searches = requests
+      .filter(({ url }) => url.pathname === '/anynab/releases')
+      .map(({ url }) => url.searchParams)
+    expect(searches.map((params) => params.getAll('title'))).toEqual([
+      ['The Wandering Earth', '流浪地球'],
+      ['The Wandering Earth', '流浪地球'],
+    ])
+    expect(searches.map((params) => params.get('cursor'))).toEqual([null, '1'])
+  })
+
+  it('does not search again under another name it has already sent', async () => {
+    const { base, requests } = fakeAddon()
+    await searchIndexersInPriority(
+      depsWith([addonRow(base)]),
+      [wandering('The Wandering Earth'), wandering('流浪地球', { alternateName: true })],
+      () => null,
+    )
+    const searches = requests.filter(({ url }) => url.pathname === '/anynab/releases')
+    expect(searches).toHaveLength(1)
+  })
+
+  it('searches under another name an addon that does not honour names', async () => {
+    const { base, requests } = fakeAddon({
+      manifest: manifestOf({ searches: { movie: ['q', 'tmdbId'] } }),
+    })
+    await searchIndexersInPriority(
+      depsWith([addonRow(base)]),
+      [
+        wandering('The Wandering Earth', { tmdbId: 535167 }),
+        wandering('流浪地球', { tmdbId: 535167, alternateName: true }),
+      ],
+      () => null,
+    )
+    const queries = requests
+      .filter(({ url }) => url.pathname === '/anynab/releases')
+      .map(({ url }) => url.searchParams.get('q'))
+    expect(queries).toEqual(['The Wandering Earth 2019', '流浪地球 2019'])
+  })
+
+  it('repeats album and track names, and gives the artist once', async () => {
+    const { base, requests } = fakeAddon({
+      manifest: manifestOf({ searches: { album: ['q', 'artist', 'album'], song: ['q', 'artist', 'track'] } }),
+    })
+    const deps = depsWith([addonRow(base)])
+    await searchIndexersInPriority(
+      deps,
+      [
+        {
+          query: '周杰伦 范特西',
+          intent: { kind: 'album', artist: '周杰伦', title: '范特西' },
+          names: ['范特西', 'Fantasy'],
+        },
+      ],
+      () => null,
+    )
+    await searchIndexersInPriority(
+      deps,
+      [{ query: '周杰伦 晴天', intent: { kind: 'song', artist: '周杰伦', title: '晴天' }, names: ['晴天', '晴天'] }],
+      () => null,
+    )
+    const searches = requests
+      .filter(({ url }) => url.pathname === '/anynab/releases')
+      .map(({ url }) => url.searchParams)
+    expect(searches[0]?.getAll('album')).toEqual(['范特西', 'Fantasy'])
+    expect(searches[0]?.getAll('artist')).toEqual(['周杰伦'])
+    expect(searches[1]?.getAll('track')).toEqual(['晴天'])
+  })
+})
+
 describe('manual Anynab search [spec: indexing/anynab/searched-manually]', () => {
   it('lists each release under its source and names the sources that failed while others answered', async () => {
     const { base } = fakeAddon({

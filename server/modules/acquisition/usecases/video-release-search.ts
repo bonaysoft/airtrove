@@ -4,7 +4,7 @@ import type { FulfilmentTarget, ReleaseSubject } from '@shared/fulfilment-rules'
 import { uniqueStrings } from '@shared/indexer-search'
 import { seasonSearchToken } from '@shared/release-season'
 import type { MediaSearchItem } from '@shared/types/metadata'
-import type { IndexerSearchInput } from '../ports'
+import type { IndexerSearchInput, SearchIntent } from '../ports'
 import type { AcquisitionKindDeps, TitleCardRead } from './kinds/kind'
 
 type Deps = AcquisitionKindDeps
@@ -44,10 +44,12 @@ export async function videoSearchPlan(
     imdbId: imdbId ?? null,
     tmdbId: title.tmdbId,
   }
-  const input = (query: string, intent: IndexerSearchInput['intent']): IndexerSearchInput => ({
+  const input = (query: string, intent: Extract<SearchIntent, { kind: 'movie' | 'tv' }>): IndexerSearchInput => ({
     intent,
     query,
     title: searchTitles[0],
+    names: subject.titles,
+    ...(intent.title === searchTitles[0] ? {} : { alternateName: true }),
     year: year ?? undefined,
     kind: title.kind,
     tmdbId: title.tmdbId,

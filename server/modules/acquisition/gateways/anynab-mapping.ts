@@ -1,3 +1,4 @@
+import { uniqueStrings } from '@shared/indexer-search'
 import {
   ADDON_CONFIG_FIELD_TYPES,
   ADDON_CONFIG_PREFIX,
@@ -21,6 +22,14 @@ const SEARCH_KINDS: Record<IndexerServedKind, IndexerServedKind> = {
   song: 'song',
   ebook: 'ebook',
   audiobook: 'audiobook',
+}
+const NAME_FIELDS: Record<IndexerServedKind, string> = {
+  movie: 'title',
+  tv: 'title',
+  album: 'album',
+  song: 'track',
+  ebook: 'title',
+  audiobook: 'title',
 }
 const CATEGORIES: Record<IndexerServedKind, number> = {
   movie: 2000,
@@ -136,12 +145,16 @@ export function searchParams(manifest: AnynabManifest, input: IndexerSearchInput
   }
   const honoured = manifest.searches[kind]
   if (!honoured) return null
+  // [spec: indexing/anynab/searched-by-every-name]
+  if (input.alternateName && honoured.includes(NAME_FIELDS[kind])) return null
   const fields = Object.entries(searchFields(input)).filter(
     ([name, value]) => value !== undefined && value !== '' && honoured.includes(name),
   )
   if (!fields.length) return null
   params.set('kind', kind)
-  for (const [name, value] of fields) params.set(name, String(value))
+  for (const [name, value] of fields) {
+    for (const each of Array.isArray(value) ? value : [value]) params.append(name, String(each))
+  }
   // [spec: requests/share-search-scope]
   const drives = sharedDrives(input)
   if (drives && honoured.includes('provider')) params.set('provider', drives.join(','))
@@ -152,9 +165,10 @@ function sharedDrives(input: IndexerSearchInput): string[] | null {
   return input.protocol === 'cloudshare' && input.providers?.length ? input.providers : null
 }
 
-function searchFields(input: IndexerSearchInput): Record<string, string | number | undefined> {
+function searchFields(input: IndexerSearchInput): Record<string, string | number | string[] | undefined> {
   const intent = input.intent
   const named = intent && 'title' in intent ? intent : undefined
+  const names = (own: string | undefined) => (own ? uniqueStrings([own, ...(input.names ?? [])]) : undefined)
   const imdbId = input.imdbId ? (input.imdbId.startsWith('tt') ? input.imdbId : `tt${input.imdbId}`) : undefined
   return {
     q: input.query,
@@ -164,13 +178,13 @@ function searchFields(input: IndexerSearchInput): Record<string, string | number
     musicbrainzReleaseGroupId: input.musicbrainzReleaseGroupId,
     musicbrainzRecordingId: input.musicbrainzRecordingId,
     isbn: input.isbn,
-    title: named?.kind === 'movie' || named?.kind === 'tv' ? named.title : input.title,
+    title: names(named?.kind === 'movie' || named?.kind === 'tv' ? named.title : input.title),
     year: input.year,
     season: named?.kind === 'tv' ? named.season : undefined,
     episode: named?.kind === 'tv' ? named.episode : undefined,
     artist: named?.kind === 'album' || named?.kind === 'song' ? named.artist : undefined,
-    album: named?.kind === 'album' ? named.title : undefined,
-    track: named?.kind === 'song' ? named.title : undefined,
+    album: names(named?.kind === 'album' ? named.title : undefined),
+    track: names(named?.kind === 'song' ? named.title : undefined),
     author: input.author,
   }
 }

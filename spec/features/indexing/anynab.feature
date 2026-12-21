@@ -31,6 +31,16 @@ Feature: Anynab addons
     And an addon that honours only descriptive fields, such as the title and year, is asked by those, and not asked when the work has none of them
     And further pages of its answer are asked for only while the rules have not accepted a release
 
+  @indexing/anynab/searched-by-every-name @unit
+  Scenario: An automatic search names the work by every name Airtrove knows for it
+    Given a work known by several names, such as a film's English and original titles
+    And an addon that honours the work's name field for its kind
+    When a request searches for a release of that work
+    Then the addon is asked once with every name of the work in that field, the preferred name first and each name once
+    And each further page of its answer is asked for with the same names
+    And a release named by any of those names counts as an answer to the search
+    And an addon that does not honour the name field is asked again under each other name
+
   @indexing/anynab/searched-manually @unit
   Scenario: A manual search lists an addon's releases with their sources and failures
     Given an addon whose answer comes from several sources, one of which failed

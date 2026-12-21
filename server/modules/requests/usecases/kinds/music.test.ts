@@ -366,6 +366,7 @@ describe('song search [spec: music/get/songs/song-from-indexers]', () => {
           query: 'Radiohead 偏執狂安卓',
           searchType: 'audiosearch',
           intent: { kind: 'song', artist: 'Radiohead', title: '偏執狂安卓' },
+          names: ['偏執狂安卓', '偏执狂安卓'],
           categories: [3000, 3040],
         },
         { query: 'Radiohead 偏執狂安卓', searchType: 'audiosearch', broadFallback: true },

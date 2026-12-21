@@ -103,6 +103,8 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
             query: text,
             ...(releaseGroup ? { musicbrainzReleaseGroupId: releaseGroup } : {}),
             ...(album.releaseYear ? { year: album.releaseYear } : {}),
+            names: subject.titles,
+            ...(text === query ? {} : { alternateName: true }),
             intent: {
               kind: 'album' as const,
               artist: text === query ? (artist ?? undefined) : undefined,
@@ -156,6 +158,7 @@ export function songSearchPlan(song: WantedSong): SearchPlan | null {
         searchType: 'audiosearch',
         categories: [3000, 3040],
         ...(song.recordingMbid ? { musicbrainzRecordingId: song.recordingMbid } : {}),
+        names: writtenVariants([song.title]),
         intent: { kind: 'song', ...(artists[0] ? { artist: artists[0] } : {}), title: song.title },
       },
       { query, searchType: 'audiosearch', broadFallback: true },
