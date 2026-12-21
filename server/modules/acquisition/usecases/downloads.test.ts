@@ -61,6 +61,45 @@ describe('unified download management', () => {
     ])
   })
 
+  it('[spec: indexing/anynab/private-address-refused] refuses a link the addon may not reach as a conflict, and passes other failures on', async () => {
+    const secret = 'download-test-resource-reference-secret'
+    const issued = await issueTorrentResourceRef(secret, 'user-1', 'tmdb:movie:550', {
+      ...torrent(),
+      magnetUrl: null,
+      downloadUrl: 'https://addon.test/releases/r1',
+    })
+    const failure = { error: new Error('unused') as Error }
+    const f = submissionFixture()
+    f.deps.downloaderGateways = {
+      agent: { supportedSourceTypes: ['torrent_url'] },
+    } as never as Deps['downloaderGateways']
+    f.deps.indexersRepo = {
+      listEnabled: async () => [{ id: 'indexer-1', kind: 'anynab', config: {} }],
+    } as never as Deps['indexersRepo']
+    f.deps.indexerGateways = {
+      anynab: {
+        matchesDownloadUrl: () => true,
+        resolveDownloadSource: async () => {
+          throw failure.error
+        },
+      },
+    } as never as Deps['indexerGateways']
+    const submit = (key: string) =>
+      createDownload(f.deps, testEnv(secret), { userId: 'user-1', isAdmin: false }, key, {
+        downloaderId: 'downloader-1',
+        resourceRef: issued.resourceRef,
+      })
+
+    failure.error = new DownloadSubmissionRejectedError('The link points into a private network.')
+    const refused = await submit('private').catch((error: unknown) => error)
+    expect(refused).toBeInstanceOf(ResourceConflictError)
+    expect(refused).toMatchObject({ message: 'The link points into a private network.' })
+
+    failure.error = new Error('addon timed out')
+    await expect(submit('timeout')).rejects.toThrow('addon timed out')
+    expect(f.creations()).toBe(0)
+  })
+
   it('recovers interrupted submissions by dispatching them to the hub again, one lease at a time', async () => {
     const secret = 'download-test-resource-reference-secret'
     const issued = await issueTorrentResourceRef(secret, 'user-1', 'tmdb:movie:550', torrent())
