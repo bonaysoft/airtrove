@@ -1,9 +1,10 @@
 # Project Notes
 
-## Local Verification
+## Verification
 
 - `pnpm test:e2e` builds the app and gives each Playwright worker an instance of its own (`e2e/support/stack.ts`): the built Worker on an empty D1 and its own ports. The worker creates the administrator through the API, and every spec starts signed in as it, except `e2e/auth.spec.ts`, which takes a fresh instance to walk first-run setup.
 - For interactive local checks, a fresh `pnpm dev` store opens on the create-administrator screen; add members from Admin › Users.
+- On production, the shared agent tester account (`~/.config/realmroot/agent-tester.env`) is an administrator. Sign in with its email and password, on the sign-in page or at `POST /auth/sign-in/email`, to check a merged change live.
 
 ## Handbook
 

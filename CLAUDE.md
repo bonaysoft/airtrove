@@ -144,4 +144,4 @@ lists for the change, because the full `pnpm test` takes minutes and CI repeats 
   through `deps.userSettings`. A new setting adds a key and regenerates the migration (the
   key is in a `CHECK`), never a table. A key listed in `SECRET_SITE_SETTING_KEYS` is stored
   encrypted.
-- Local verification account: see AGENTS.md.
+- Verification accounts, local and production: see AGENTS.md.
