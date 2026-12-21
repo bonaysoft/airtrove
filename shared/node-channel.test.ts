@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseNodeToInstance } from './node-channel'
+import { isDownloadProgress, type NodeToInstanceFrame, parseNodeToInstance } from './node-channel'
 
 describe('parseNodeToInstance', () => {
   it('accepts progress with its speeds, and from an older node that leaves a zero speed out', () => {
@@ -28,5 +28,44 @@ describe('parseNodeToInstance', () => {
     })
     expect(parseNodeToInstance('{"type":"task.unknown"}')).toMatchObject({ ok: false })
     expect(parseNodeToInstance('{"type":"worker.hello"')).toEqual({ ok: false, error: 'the frame is not JSON' })
+  })
+})
+
+describe('isDownloadProgress', () => {
+  const progress = {
+    gid: 'bd58049c015e70db',
+    status: 'active',
+    totalLength: '16',
+    completedLength: '4',
+    uploadLength: '0',
+    downloadSpeed: '9',
+    uploadSpeed: '0',
+    connections: '7',
+    numSeeders: '3',
+    airtrove: { downloadId: 'dl', stage: 'downloading', storageUploadedLength: '0', storageUploadSpeed: '0' },
+  }
+
+  it('tells a progress notification from aria2’s own notifications', () => {
+    const frame = (text: string) => {
+      const parsed = parseNodeToInstance(text)
+      if (!parsed.ok) throw new Error(parsed.error)
+      return parsed.frame as NodeToInstanceFrame
+    }
+    expect(
+      isDownloadProgress(
+        frame(JSON.stringify({ jsonrpc: '2.0', method: 'airtrove.onDownloadProgress', params: [progress] })),
+      ),
+    ).toBe(true)
+    expect(
+      isDownloadProgress(
+        frame('{"jsonrpc":"2.0","method":"aria2.onDownloadStart","params":[{"gid":"bd58049c015e70db"}]}'),
+      ),
+    ).toBe(false)
+    expect(isDownloadProgress(frame('{"type":"task.claim","downloadId":"dl"}'))).toBe(false)
+  })
+
+  it('drops a progress notification that breaks its shape rather than taking it as an aria2 notification', () => {
+    const broken = { jsonrpc: '2.0', method: 'airtrove.onDownloadProgress', params: [{ gid: 'bd58049c015e70db' }] }
+    expect(parseNodeToInstance(JSON.stringify(broken)).ok).toBe(false)
   })
 })
