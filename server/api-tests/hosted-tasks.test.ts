@@ -642,6 +642,37 @@ describe('hosted tasks in the cloud queue', () => {
     ).toHaveLength(1)
     node.ws.close(1000, 'done')
   })
+
+  it('shows the build of a hosted node that reconnects with a new version and commit [spec: downloads/nodes/hosted-reconnect-refreshes-build]', async () => {
+    const instance = await hostedInstance()
+    const first = await joinHostedNode(instance, 'node-a')
+    instance.cloud.setNodesWanted(instance.instanceId, 2)
+    await instance.sync()
+    const second = await joinHostedNode(instance, 'node-b')
+    const listedNode = async () => {
+      const response = await apiFetch('/api/downloaders?include=totals', { cookie: instance.admin.cookie })
+      expect(response.status).toBe(200)
+      const { items } = (await response.json()) as {
+        items: Array<{ id: string; node: Record<string, unknown> | null }>
+      }
+      return items.find((item) => item.id === instance.downloaderId)?.node ?? null
+    }
+    expect(await listedNode()).toMatchObject({ keyThumbprint: second.key.thumbprint })
+
+    const reconnected = await openSession(instance.downloaderId, first.key)
+    reconnected.ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '1.2.0', agentCommit: 'abc1234' }))
+    await expect.poll(async () => (await listedNode())?.agentCommit).toBe('abc1234')
+    expect(await listedNode()).toMatchObject({
+      keyThumbprint: first.key.thumbprint,
+      agentVersion: '1.2.0',
+      agentCommit: 'abc1234',
+    })
+    const stored = await apiFetch(`/api/downloaders/${instance.downloaderId}/nodes/${first.key.thumbprint}`, {
+      cookie: instance.admin.cookie,
+    })
+    expect(await stored.json()).toMatchObject({ agentVersion: '1.2.0', agentCommit: 'abc1234' })
+    for (const session of [first, second, reconnected]) session.ws.close(1000, 'done')
+  })
 })
 
 async function ownNode(instance: Instance, description = `Own node ${crypto.randomUUID().slice(0, 6)}`) {

@@ -10,7 +10,7 @@ import {
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import type { SecretSealer } from '@server/modules/platform'
 import { type DownloaderInput, HOSTED_DOWNLOADER_KIND, type NodePublicKey } from '@shared/types/acquisition'
-import { and, asc, eq, exists, gt, inArray, isNull, lt, or } from 'drizzle-orm'
+import { and, desc, eq, exists, gt, inArray, isNull, lt, or } from 'drizzle-orm'
 import type { ConnectorHealthPatch, DownloaderNodeRecord, DownloaderRecord, DownloadersRepo } from '../ports'
 import { createCredentialSealing } from './credential-sealing'
 
@@ -34,7 +34,7 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
       healthStatus: row.healthStatus,
       healthMessage: row.healthMessage,
       healthCheckedAt: isoOrNull(row.healthCheckedAt),
-      node: nodes.at(-1) ?? null,
+      node: nodes[0] ?? null,
       nodes,
       attachment:
         row.attachmentId && row.attachmentStatus
@@ -63,7 +63,7 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
           isNull(downloaderNodes.deletedAt),
         ),
       )
-      .orderBy(asc(downloaderNodes.joinedAt), asc(downloaderNodes.id))
+      .orderBy(desc(downloaderNodes.lastSeenAt), desc(downloaderNodes.joinedAt), desc(downloaderNodes.id))
     return Promise.all(
       rows.map((row) => toRecord(row, nodes.filter((node) => node.downloaderId === row.id).map(toNodeRecord))),
     )
