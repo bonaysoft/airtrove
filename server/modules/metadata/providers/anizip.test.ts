@@ -1,5 +1,6 @@
+import { MetadataBusyError } from '@server/kernel/errors'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { aniZipEpisodes } from './anizip'
+import { aniZipEpisodes, createAniZipEpisodes } from './anizip'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -37,5 +38,21 @@ describe('ani.zip episodes', () => {
       }),
     )
     await expect(aniZipEpisodes.airing(BASE, 1, 1)).resolves.toBeNull()
+  })
+
+  it('turns a 429 from AirMeta into a busy error, and still knows nothing on a 404', async () => {
+    const busy = createAniZipEpisodes({
+      origin: 'https://airmeta.app.test',
+      fetch: async () => new Response(null, { status: 429, headers: { 'Retry-After': '45' } }),
+    })
+    const airing = busy.airing(BASE, 1, 1)
+    await expect(airing).rejects.toBeInstanceOf(MetadataBusyError)
+    await expect(airing).rejects.toMatchObject({ retryAfterSeconds: 45 })
+
+    const notFound = createAniZipEpisodes({
+      origin: 'https://airmeta.app.test',
+      fetch: async () => Response.json({ code: 404 }, { status: 404 }),
+    })
+    await expect(notFound.airing(BASE, 1, 1)).resolves.toBeNull()
   })
 })
