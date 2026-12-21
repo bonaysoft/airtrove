@@ -547,6 +547,7 @@ function AddonConfigInput({
   value: string
   onChange: (value: string) => void
 }) {
+  const { t } = useTranslation()
   if (field.type === 'boolean') {
     return (
       <div className="flex items-center justify-between rounded-lg border px-3 py-2.5">
@@ -564,7 +565,7 @@ function AddonConfigInput({
       <Field label={field.label}>
         <Select items={field.options} value={value || null} onValueChange={(next) => onChange(next ?? '')}>
           <SelectTrigger aria-label={field.label}>
-            <SelectValue />
+            <SelectValue placeholder={t('addonChoose')} />
           </SelectTrigger>
           <SelectContent>
             <SelectGroup>

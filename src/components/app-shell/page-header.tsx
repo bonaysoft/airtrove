@@ -169,7 +169,7 @@ export function ToolbarSelect<T extends string>({
       <SelectTrigger
         aria-label={label}
         className={cn(
-          'h-[34px] shrink-0 gap-1.5 rounded-[10px] border-0 bg-card pr-2.5 pl-3 ring-1 ring-input ring-inset hover:ring-primary/40 data-[size=default]:h-[34px]',
+          'h-[34px] w-fit shrink-0 gap-1.5 rounded-[10px] border-0 bg-card pr-2.5 pl-3 ring-1 ring-input ring-inset hover:ring-primary/40 data-[size=default]:h-[34px]',
           changed && 'bg-accent/60 ring-primary/40',
         )}
       >

@@ -17,6 +17,12 @@ Feature: Anynab addons
     Then the form shows the addon's name and asks for exactly the settings it declares, a secret one masked
     And an addon that cannot be added shows why, and cannot be submitted
 
+  @indexing/anynab/setting-select-width @web
+  Scenario: An addon's select setting keeps its field's width whether or not a value is chosen
+    Given an administrator adding an Anynab indexer whose addon declares a select setting
+    When the form shows that setting with no value chosen, and again with one chosen
+    Then its select fills the field's width on a desktop and a phone screen
+
   @indexing/anynab/duplicate-warned @unit
   Scenario: Adding an addon twice is warned
     Given an addon already added as an indexer
