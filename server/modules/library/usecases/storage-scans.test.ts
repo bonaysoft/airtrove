@@ -1232,6 +1232,62 @@ describe('storage scans', () => {
     expect(await scanOf(false)).toMatchObject({ addedCount: 0, unidentifiedCount: 0, failedCount: 2 })
   })
 
+  it('refreshes a held track when the album search answers degraded with the album listed [spec: library/scan-degraded-album-search]', async () => {
+    const path = 'Airtrove/Music/Radiohead/OK Computer (1997)/01 - Airbag.flac'
+    const withAlbum = async () => ({ ...emptyPage, results: [okComputer] })
+    const scanOf = async (degraded: boolean) => {
+      const albums = async () => ({ ...(await withAlbum()), degraded })
+      const { deps } = await depsWith([{ files: [file(path)], cursor: null }], undefined, 'Airtrove')
+      Object.assign(deps, {
+        scannedFiles: realScannedFiles,
+        mediaKinds: testMediaKinds,
+        composedMusicSearch: { albums, artists: vi.fn(), songs: vi.fn() },
+        musicSearchBatch: batched(albums),
+        musicLibraryRepo: { findAlbum: async () => null },
+        musicDetail: { album: musicDetails() },
+      })
+      deps.libraryCatalog.filedPaths = async () => new Set([path])
+      const scan = await createStorageScan(deps, {
+        storageId: 'storage-1',
+        requestedByUserId: 'admin-1',
+        mode: 'full',
+      })
+      await processStorageScan(deps, scan.id)
+      return { deps, scan: await getStorageScan(deps, scan.id) }
+    }
+
+    const refreshed = await scanOf(false)
+    expect(refreshed.scan).toMatchObject({ updatedCount: 1, failedCount: 0 })
+    expect(refreshed.deps.libraryCatalog.file).toHaveBeenCalledOnce()
+    expect(refreshed.deps.libraryCatalog.markFileSeen).not.toHaveBeenCalled()
+
+    const degraded = await scanOf(true)
+    expect(degraded.scan).toMatchObject({ updatedCount: 1, failedCount: 0 })
+    expect(degraded.deps.libraryCatalog.file).toHaveBeenCalledOnce()
+    expect(degraded.deps.libraryCatalog.markFileSeen).not.toHaveBeenCalled()
+
+    const empty = await depsWith([{ files: [file(path)], cursor: null }], undefined, 'Airtrove')
+    const none = async () => ({ ...emptyPage, degraded: true })
+    Object.assign(empty.deps, {
+      scannedFiles: realScannedFiles,
+      mediaKinds: testMediaKinds,
+      composedMusicSearch: { albums: none, artists: vi.fn(), songs: vi.fn() },
+      musicSearchBatch: batched(none),
+      musicLibraryRepo: { findAlbum: async () => null },
+      musicDetail: { album: musicDetails() },
+    })
+    empty.deps.libraryCatalog.filedPaths = async () => new Set([path])
+    const kept = await createStorageScan(empty.deps, {
+      storageId: 'storage-1',
+      requestedByUserId: 'admin-1',
+      mode: 'full',
+    })
+    await processStorageScan(empty.deps, kept.id)
+    expect(await getStorageScan(empty.deps, kept.id)).toMatchObject({ updatedCount: 0, failedCount: 1 })
+    expect(empty.deps.libraryCatalog.file).not.toHaveBeenCalled()
+    expect(empty.deps.libraryCatalog.markFileSeen).toHaveBeenCalledWith('storage-1', path, expect.any(Number))
+  })
+
   it('stops offering a file once a later scan files it [spec: library/scan-keeps-unidentified]', async () => {
     let known = false
     const locate = vi.fn<LibraryKind['locate']>(async () => (known ? PLACEMENT : null))
