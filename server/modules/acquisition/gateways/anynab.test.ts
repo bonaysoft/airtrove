@@ -435,7 +435,43 @@ describe('Anynab releases [spec: indexing/anynab/releases-reach-downloads]', () 
     })
   })
 
-  it('searches only shares, on the drives asked for, when shares are wanted', async () => {
+  // [spec: requests/share-search-scope]
+  it('asks an addon that takes `provider` for shares on the drives asked for, and keeps what it answers', async () => {
+    const { base, requests } = fakeAddon({
+      manifest: manifestOf({
+        searches: { movie: ['q', 'imdbId', 'tmdbId', 'title', 'year', 'provider'] },
+      }),
+      pages: [
+        {
+          items: [
+            releases()[2],
+            { ...(releases()[2] as object), id: 's2', share: { provider: 'baidu', url: 'https://pan.baidu.com/s/1' } },
+          ],
+        },
+      ],
+    })
+    const outcome = await searchIndexersInPriority(
+      depsWith([addonRow(base)]),
+      [{ ...dune, protocol: 'cloudshare', providers: ['quark', '115'] }],
+      () => null,
+    )
+    const search = requests.find(({ url }) => url.pathname === '/anynab/releases')!
+    expect(search.url.searchParams.get('protocol')).toBe('cloudshare')
+    expect(search.url.searchParams.get('provider')).toBe('quark,115')
+    expect(outcome.releases.map((item) => item.id).sort()).toEqual(['s1', 's2'])
+  })
+
+  it('does not send `provider` on a search that is not for shares', async () => {
+    const { base, requests } = fakeAddon({
+      manifest: manifestOf({ searches: { movie: ['q', 'imdbId', 'tmdbId', 'title', 'year', 'provider'] } }),
+      pages: [{ items: [] }],
+    })
+    await searchIndexersInPriority(depsWith([addonRow(base)]), [{ ...dune, providers: ['quark'] }], () => null)
+    const search = requests.find(({ url }) => url.pathname === '/anynab/releases')!
+    expect(search.url.searchParams.has('provider')).toBe(false)
+  })
+
+  it('filters shares to the drives asked for itself when the addon does not take `provider` for the kind', async () => {
     const { base, requests } = fakeAddon({
       pages: [
         {
@@ -454,6 +490,7 @@ describe('Anynab releases [spec: indexing/anynab/releases-reach-downloads]', () 
     expect(outcome.releases.map((item) => item.id)).toEqual(['s1'])
     const search = requests.find(({ url }) => url.pathname === '/anynab/releases')!
     expect(search.url.searchParams.get('protocol')).toBe('cloudshare')
+    expect(search.url.searchParams.has('provider')).toBe(false)
   })
 })
 

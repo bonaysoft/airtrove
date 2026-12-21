@@ -142,7 +142,14 @@ export function searchParams(manifest: AnynabManifest, input: IndexerSearchInput
   if (!fields.length) return null
   params.set('kind', kind)
   for (const [name, value] of fields) params.set(name, String(value))
+  // [spec: requests/share-search-scope]
+  const drives = sharedDrives(input)
+  if (drives && honoured.includes('provider')) params.set('provider', drives.join(','))
   return params
+}
+
+function sharedDrives(input: IndexerSearchInput): string[] | null {
+  return input.protocol === 'cloudshare' && input.providers?.length ? input.providers : null
 }
 
 function searchFields(input: IndexerSearchInput): Record<string, string | number | undefined> {
@@ -168,10 +175,17 @@ function searchFields(input: IndexerSearchInput): Record<string, string | number
   }
 }
 
-export function pageOf(body: unknown, input: IndexerSearchInput, reference: LinkReference): IndexerSearchPage {
+export function pageOf(
+  body: unknown,
+  input: IndexerSearchInput,
+  params: URLSearchParams,
+  reference: LinkReference,
+): IndexerSearchPage {
   const page = pageSchema.safeParse(body)
   if (!page.success) throw new IndexerSearchError('The addon answered a search with an invalid page.')
-  const providers = input.protocol === 'cloudshare' && input.providers?.length ? new Set(input.providers) : null
+  // [spec: requests/share-search-scope]
+  const drives = params.has('provider') ? null : sharedDrives(input)
+  const providers = drives ? new Set(drives) : null
   const items = page.data.items.flatMap((raw) => {
     const release = releaseSchema.safeParse(raw)
     if (!release.success) return []

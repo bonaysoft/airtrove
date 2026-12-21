@@ -406,6 +406,8 @@ Feature: Requests
     Given an instance whose storage transfers shares of its own provider and copies others by their known digests
     When shares are searched for, automatically for a request or by hand from a title page
     Then the indexer is asked for exactly the drives a share could be brought in from, on cloudshare searches only
+    And an indexer that can narrow that kind of search to drives is asked for those drives, and its answer is kept as it is
+    And shares from an indexer that cannot are kept only when they are on those drives
     And a request whose instance can bring in no share does not search for shares
 
   @requests/movie-share-search-stops @unit

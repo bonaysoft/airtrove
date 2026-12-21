@@ -34,7 +34,7 @@ export function builtInAddonGateway(addon: BuiltInAddon): IndexerGateway {
     const params = searchParams(manifest, input)
     if (!params) return { items: [], more: false }
     if (cursor) params.set('cursor', cursor)
-    return pageOf(await addon.search(config.endpoint, params), input, (_release, link) => link)
+    return pageOf(await addon.search(config.endpoint, params), input, params, (_release, link) => link)
   }
 
   const searchAll = (config: ConnectorConfig, input: IndexerSearchInput) =>
@@ -47,7 +47,8 @@ export function builtInAddonGateway(addon: BuiltInAddon): IndexerGateway {
       return (await searchAll(config, input)).items
     },
     async probe(config) {
-      pageOf(await addon.search(config.endpoint, new URLSearchParams(addon.probe)), { query: '' }, (_r, link) => link)
+      const params = new URLSearchParams(addon.probe)
+      pageOf(await addon.search(config.endpoint, params), { query: '' }, params, (_r, link) => link)
     },
     matchesDownloadUrl: () => false,
     resolveDownloadSource: async () => null,
