@@ -118,7 +118,7 @@ async function searchOnce(
   const base = baseOf(config.endpoint)
   const request = new URL(`${base}/releases?${params}`)
   const body = await requestJson(config, manifest, request, { timeoutMs: SEARCH_TIMEOUT_MS, maxBytes: PAGE_MAX_BYTES })
-  return pageOf(body, input, params, (release, link) => referenceOf(base, release, link))
+  return pageOf(manifest, body, input, params, (release, link) => referenceOf(base, release, link))
 }
 
 function referenceOf(base: string, release: Release, link: string): string {

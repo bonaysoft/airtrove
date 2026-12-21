@@ -170,7 +170,8 @@ export function parseZnabFeed(xml: string, dialect: ZnabDialect = TORZNAB): Inde
       downloadTarget: null,
       title,
       fileName: attr('filename') ?? null,
-      indexer: text(body, 'jackettindexer') ?? attr('source') ?? '',
+      indexer: '',
+      ...originOf(text(body, 'jackettindexer') ?? attr('source')),
       size: number(attr('size')) ?? number(text(body, 'size')),
       seeders,
       leechers: peers !== null && seeders !== null ? Math.max(0, peers - seeders) : null,
@@ -249,4 +250,10 @@ function decodeXml(value: string): string {
     .replace(/&apos;/g, "'")
     .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
     .replace(/&amp;/g, '&')
+}
+
+// [spec: indexing/anynab/searched-manually]
+function originOf(name: string | null | undefined): { origin: { name: string; url: null } } | Record<string, never> {
+  const trimmed = name?.trim()
+  return trimmed ? { origin: { name: trimmed, url: null } } : {}
 }

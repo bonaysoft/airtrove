@@ -97,31 +97,51 @@ describe('ReleaseSearchDialog content', () => {
     expect(screen.getByText('These sources did not answer: Slow Tracker, Broken addon')).toBeInTheDocument()
   })
 
-  it('filters by the source each result came from', () => {
+  it('shows the place each release was found and filters by indexer or by that place', () => {
     mockDesktopMedia(true)
-    const fromKnaben: TorrentFull = { ...release, id: 'release-k', indexer: 'Knaben (Anime)' }
+    const fromChannel: TorrentFull = {
+      ...release,
+      id: 'release-c',
+      indexer: 'NabMux',
+      origin: { name: '光影资源分享', url: 'https://t.me/gyzyfx' },
+    }
+    const fromTracker: TorrentFull = {
+      ...release,
+      id: 'release-t',
+      indexer: 'NabMux',
+      origin: { name: 'Tracker One', url: null },
+      title: 'Test Movie 2026 1080p BluRay x265',
+    }
     const fromYts: TorrentFull = {
       ...release,
       id: 'release-y',
       indexer: 'YTS',
       title: 'Test Movie 2026 1080p BluRay',
     }
-    renderReleaseSearchDialog({ items: [fromKnaben, fromYts], loading: false, progress: null })
+    renderReleaseSearchDialog({ items: [fromChannel, fromTracker, fromYts], loading: false, progress: null })
+
+    const channel = screen.getByRole('link', { name: '光影资源分享' })
+    expect(channel).toHaveAttribute('href', 'https://t.me/gyzyfx')
+    expect(channel.parentElement).toHaveTextContent('NabMux · 光影资源分享')
+    expect(screen.getByText('YTS', { selector: 'span' }).textContent).toBe('YTS')
 
     fireEvent.click(screen.getByRole('combobox', { name: 'All sources' }))
 
     expect(screen.getAllByRole('option').map((option) => option.textContent?.trim())).toEqual([
       'All sources',
-      'Knaben (Anime)',
-      'YTS',
+      'NabMux (2)',
+      'Tracker One (1)',
+      '光影资源分享 (1)',
+      'YTS (1)',
     ])
 
-    const yts = screen.getByRole('option', { name: 'YTS' })
-    fireEvent.pointerDown(yts, { pointerType: 'mouse', button: 0 })
-    fireEvent.click(yts, { detail: 1 })
+    const tracker = screen.getByRole('option', { name: 'Tracker One (1)' })
+    fireEvent.pointerDown(tracker, { pointerType: 'mouse', button: 0 })
+    fireEvent.click(tracker, { detail: 1 })
 
-    expect(screen.getByText('Test Movie 2026 1080p BluRay')).toBeInTheDocument()
+    expect(screen.getByText('Test Movie 2026 1080p BluRay x265')).toBeInTheDocument()
     expect(screen.queryByText(release.title)).toBeNull()
+    expect(screen.queryByText('Test Movie 2026 1080p BluRay')).toBeNull()
   })
 
   it('opens the filters in a sheet from Filters on a phone', () => {
@@ -180,7 +200,7 @@ describe('ReleaseSearchDialog content', () => {
     const usenet: UsenetReleaseFull = {
       ...rest,
       id: 'usenet-1',
-      title: 'Test Movie 2026 2160p WEB-DL',
+      title: 'Test Movie 2026 1080p BluRay x265',
       indexer: 'NZB Index',
       seeders: null,
       leechers: null,

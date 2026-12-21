@@ -427,11 +427,35 @@ describe('manual Anynab search [spec: indexing/anynab/searched-manually]', () =>
     })
     const broken = addonRow(fakeAddon({ status: 503 }).base, { id: 'broken', description: 'Broken addon' })
     const outcome = await searchIndexersInPriority(depsWith([addonRow(base), broken]), [dune], () => null)
-    expect(outcome.releases.map((item) => [item.id, item.indexer])).toEqual([
-      ['r1', 'Tracker One'],
-      ['r2', 'Tracker Two'],
+    expect(outcome.releases.map((item) => [item.id, item.indexer, item.origin?.name])).toEqual([
+      ['r1', 'My addon', 'Tracker One'],
+      ['r2', 'My addon', 'Tracker Two'],
     ])
     expect(outcome.failedSources?.sort()).toEqual(['Broken addon', 'Slow Tracker'])
+  })
+
+  it('names the indexer first and links the place it found a release when the addon gives its address', async () => {
+    const { base } = fakeAddon({
+      pages: [
+        {
+          items: [
+            torrent('r1', 'Dune.2021.2160p', {
+              source: { id: 'gy', name: '光影资源分享', url: 'https://t.me/gyzyfx' },
+            }),
+            torrent('r2', 'Dune.2021.1080p', { source: { id: 'x', name: 'Bad Link', url: 'javascript:alert(1)' } }),
+            torrent('r3', 'Dune.2021.720p', { source: undefined }),
+            torrent('r4', 'Dune.2021.480p', { source: { id: 'self', name: 'My addon' } }),
+          ],
+        },
+      ],
+    })
+    const outcome = await searchIndexersInPriority(depsWith([addonRow(base)]), [dune], () => null)
+    expect(outcome.releases.map((item) => [item.id, item.indexer, item.origin ?? null])).toEqual([
+      ['r1', 'My addon', { name: '光影资源分享', url: 'https://t.me/gyzyfx' }],
+      ['r2', 'My addon', { name: 'Bad Link', url: null }],
+      ['r3', 'My addon', null],
+      ['r4', 'My addon', null],
+    ])
   })
 
   it('reads every page of a free-text search', async () => {
@@ -447,6 +471,44 @@ describe('manual Anynab search [spec: indexing/anynab/searched-manually]', () =>
     expect([...failed]).toEqual(['Slow Tracker'])
     const search = requests.find(({ url }) => url.pathname === '/anynab/releases')!
     expect(Object.fromEntries(search.url.searchParams)).toEqual({ protocol: 'torrent,http,usenet', q: 'Dune' })
+  })
+})
+
+describe('Anynab share drives', () => {
+  it("names a share's drive by the addon's declared name, and leaves an undeclared drive unnamed", async () => {
+    const share = (id: string, provider: string) => ({
+      id,
+      protocol: 'cloudshare',
+      title: `Dune 2021 ${id}`,
+      kind: 'movie',
+      share: { provider, url: `https://drive.example/s/${id}` },
+    })
+    const { base } = fakeAddon({
+      manifest: manifestOf({
+        shares: {
+          providers: [
+            { id: 'quark', name: '夸克网盘' },
+            { id: 'lanzou', name: '蓝奏云' },
+          ],
+        },
+      }),
+      pages: [{ items: [share('s1', 'quark'), share('s2', 'lanzou'), share('s3', 'unknown')] }],
+    })
+    const items = await searchIndexers(depsWith([addonRow(base)]), {
+      query: 'Dune',
+      intent: { kind: 'video' },
+      protocol: 'cloudshare',
+    })
+    expect(items.map((item) => [item.provider, item.providerName ?? null])).toEqual([
+      ['quark', '夸克网盘'],
+      ['lanzou', '蓝奏云'],
+      ['unknown', null],
+    ])
+  })
+
+  it('still reads a manifest whose share drives are malformed', async () => {
+    const { base } = fakeAddon({ manifest: manifestOf({ shares: { providers: 'quark' } }) })
+    await expect(readIndexerAddon(depsWith([]), base)).resolves.toMatchObject({ name: 'Example Addon' })
   })
 })
 
@@ -492,7 +554,8 @@ describe('Anynab releases [spec: indexing/anynab/releases-reach-downloads]', () 
     const [film, file, share, usenet] = items
     expect(usenet).toMatchObject({
       protocol: 'usenet',
-      indexer: 'NZB Site',
+      indexer: 'My addon',
+      origin: { name: 'NZB Site', url: null },
       size: 9_000_000_000,
       publishDate: '2024-03-02T08:00:00.000Z',
       grabs: 412,

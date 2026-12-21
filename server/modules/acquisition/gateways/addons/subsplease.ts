@@ -68,7 +68,6 @@ export const subsPleaseAddon: BuiltInAddon = {
             kind: 'tv',
             size: Number.isSafeInteger(bytes) && bytes > 0 ? bytes : null,
             publishedAt: releaseDate(release.release_date),
-            source: { name: 'SubsPlease' },
             infoUrl: release.page ? new URL(`/shows/${release.page}/`, endpoint).toString() : undefined,
             torrent: { magnetUri, infoHash },
           },

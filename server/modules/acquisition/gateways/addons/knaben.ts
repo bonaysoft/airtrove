@@ -86,7 +86,7 @@ function toRelease(hit: Hit, kind: IndexerServedKind | undefined): AnynabRelease
     kind: kind ?? kindOf(hit.categoryId),
     size: typeof hit.bytes === 'number' && Number.isFinite(hit.bytes) && hit.bytes >= 0 ? hit.bytes : null,
     publishedAt: hit.date || null,
-    source: { name: tracker ? `Knaben (${tracker})` : 'Knaben' },
+    ...(tracker ? { source: { name: tracker } } : {}),
     infoUrl: webLink(hit.details),
     torrent: { magnetUri, torrentUrl, infoHash, seeders: count(hit.seeders), leechers: count(hit.peers) },
   }

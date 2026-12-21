@@ -3,6 +3,7 @@ import {
   ADDON_TRUSTED_OPTION,
   type AddonConfigField,
   DEFAULT_KNABEN_ENDPOINT,
+  INDEXER_KIND_LABELS,
   type IndexerActivity,
   type IndexerAddonManifest,
   type IndexerDetails,
@@ -854,15 +855,5 @@ function fromDetails(item: IndexerDetails): IndexerFormState {
 }
 
 function formatIndexerKind(kind: IndexerKind): string {
-  return {
-    prowlarr: 'Prowlarr',
-    knaben: 'Knaben',
-    jackett: 'Torznab',
-    torznab: 'Torznab',
-    newznab: 'Newznab',
-    anynab: 'Anynab',
-    yts: 'YTS',
-    torrentscsv: 'TorrentsCSV',
-    subsplease: 'SubsPlease',
-  }[kind]
+  return INDEXER_KIND_LABELS[kind]
 }

@@ -69,7 +69,6 @@ export const ytsAddon: BuiltInAddon = {
             publishedAt: releaseDate(
               release.date_uploaded_unix === undefined ? undefined : release.date_uploaded_unix * 1000,
             ),
-            source: { name: 'YTS' },
             infoUrl: movie.url,
             ...(imdbId ? { subject: { imdbId } } : {}),
             torrent: {

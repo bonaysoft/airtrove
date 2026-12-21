@@ -42,11 +42,26 @@ Feature: Anynab addons
     And an addon that does not honour the name field is asked again under each other name
 
   @indexing/anynab/searched-manually @unit
-  Scenario: A manual search lists an addon's releases with their sources and failures
-    Given an addon whose answer comes from several sources, one of which failed
+  Scenario: A manual search names each release's indexer and the place it was found
+    Given an addon whose answer comes from several places, such as a tracker and a channel, one of which failed
     When an administrator searches for releases by hand
-    Then each release is listed under the source it came from
-    And the sources that failed while others answered are named beside the results
+    Then each release names the indexer it came through and the place the indexer found it, with that place's page when the indexer gives one
+    And a release from an indexer that is itself the place, such as a single public site, names only the indexer
+    And the places that failed while others answered are named beside the results
+
+  @indexing/anynab/origin-shown @e2e
+  Scenario: A manual search shows where each release was found and narrows by it
+    Given a manual search whose results come through several indexers, some of them from several places
+    When the administrator looks at the results
+    Then each release shows its indexer and, after it, the place it was found, opening that place's page when it has one
+    And the results can be narrowed to one indexer, or to one place within it
+
+  @indexing/anynab/share-drives-named @web
+  Scenario: A share names its drive the way its addon does
+    Given an addon that declares the drives its shares can be on, each by its own identifier and name
+    When a manual search lists one of its shares
+    Then the share names its drive by the addon's name for it
+    And a share on a drive Airtrove does not know is listed with its link
 
   @indexing/anynab/releases-reach-downloads @unit
   Scenario: Each protocol of an addon's releases takes the path it takes from any indexer

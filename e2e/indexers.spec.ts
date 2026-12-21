@@ -207,3 +207,83 @@ test('a Newznab indexer is added with its key, and its Usenet releases are liste
   expect(services.searched.at(-1)?.get('extended')).toBe('1')
   await page.screenshot({ path: testInfo.outputPath('usenet-release.png'), fullPage: true })
 })
+
+test('a manual search names each release by its indexer and the place it was found, and narrows by either [spec: indexing/anynab/origin-shown]', async ({
+  page,
+  stack,
+  rig,
+}, testInfo) => {
+  await ensurePro(page, stack.cloud)
+  const books = usenetServices(stack.outside.port)
+  const magnet = (char: string) => ({ magnetUri: `magnet:?xt=urn:btih:${char.repeat(40)}`, seeders: 9 })
+  rig.defer(
+    stack.outside.lend((req, res) => {
+      const url = new URL(req.url ?? '/', books.origin)
+      const json = (body: unknown) =>
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
+      if (url.pathname === '/anynab/manifest')
+        return json({
+          id: 'com.example.nabmux',
+          name: 'NabMux',
+          apiVersions: ['2026-12-20'],
+          auth: 'none',
+          protocols: ['torrent'],
+          searches: { ebook: ['q', 'title', 'author'] },
+        })
+      if (url.pathname === '/anynab/releases')
+        return json({
+          items: [
+            {
+              id: 'channel-1',
+              protocol: 'torrent',
+              title: 'Frank Herbert - Dune (1965) EPUB',
+              kind: 'ebook',
+              source: { id: 'gy', name: '光影资源分享', url: 'https://t.me/gyzyfx' },
+              torrent: magnet('e'),
+            },
+            {
+              id: 'tracker-1',
+              protocol: 'torrent',
+              title: 'Frank Herbert - Dune (1965) MOBI',
+              kind: 'ebook',
+              source: { id: 'pt', name: 'Book Tracker' },
+              torrent: magnet('f'),
+            },
+          ],
+        })
+      return books.handle(req, res)
+    }),
+  )
+  const api = page.request
+  await addIndexer(api, rig, {
+    kind: 'anynab',
+    description: 'NabMux',
+    endpoint: `http://localhost:${stack.outside.port}/anynab`,
+    options: { trusted: 'true' },
+  })
+
+  await page.goto(`/books/${BOOK_ID}`)
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Search releases · Ebook' }).click()
+  const results = page.getByRole('dialog')
+  await results.getByRole('tab', { name: /^All/ }).click()
+  const fromChannel = results.locator('[data-slot="card"]').filter({ hasText: 'Frank Herbert - Dune (1965) EPUB' })
+  await expect(fromChannel.getByText('NabMux · 光影资源分享')).toBeVisible()
+  await expect(fromChannel.getByRole('link', { name: '光影资源分享' })).toHaveAttribute('href', 'https://t.me/gyzyfx')
+  const fromTracker = results.locator('[data-slot="card"]').filter({ hasText: 'Frank Herbert - Dune (1965) MOBI' })
+  await expect(fromTracker.getByText('NabMux · Book Tracker')).toBeVisible()
+  await expect(fromTracker.getByRole('link', { name: 'Book Tracker' })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('origin-shown.png'), fullPage: true })
+
+  await results.getByRole('combobox', { name: 'All sources' }).click()
+  await expect(page.getByRole('option')).toHaveText([
+    'All sources',
+    'NabMux (2)',
+    'Book Tracker (1)',
+    '光影资源分享 (1)',
+  ])
+  await page.getByRole('option', { name: 'Book Tracker (1)' }).click()
+  await expect(fromTracker).toBeVisible()
+  await expect(fromChannel).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('origin-filtered.png'), fullPage: true })
+})

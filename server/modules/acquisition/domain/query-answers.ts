@@ -1,3 +1,4 @@
+import { releaseSourceLabel } from '@shared/indexer-search'
 import { normalizeTitle } from '@shared/media-names'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 
@@ -28,15 +29,15 @@ export function answersToQuery(query: string, items: IndexerSearchItem[], names:
   if (!terms.length) return { kept: items, ignored: [] }
   const tally = new Map<string, { naming: number; all: number }>()
   for (const item of items) {
-    const count = tally.get(item.indexer) ?? { naming: 0, all: 0 }
+    const count = tally.get(releaseSourceLabel(item)) ?? { naming: 0, all: 0 }
     count.all += 1
     if (namesAny(item.title, terms)) count.naming += 1
-    tally.set(item.indexer, count)
+    tally.set(releaseSourceLabel(item), count)
   }
   const named = new Set([...tally].filter(([, count]) => count.naming * 2 >= count.all).map(([source]) => source))
   const ignored = new Map([...tally].filter(([source]) => !named.has(source)).map(([source, { all }]) => [source, all]))
   return {
-    kept: ignored.size ? items.filter((item) => named.has(item.indexer)) : items,
+    kept: ignored.size ? items.filter((item) => named.has(releaseSourceLabel(item))) : items,
     ignored: [...ignored].map(([source, count]) => ({ source, count })),
   }
 }

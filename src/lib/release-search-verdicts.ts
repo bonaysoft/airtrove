@@ -93,6 +93,7 @@ function asJudgeable(item: ReleaseFull): IndexerSearchItem {
     title: item.title,
     fileName: item.fileName,
     indexer: item.indexer,
+    ...(item.origin ? { origin: item.origin } : {}),
     size: item.size,
     seeders: item.seeders,
     leechers: item.leechers,
@@ -105,7 +106,9 @@ function asJudgeable(item: ReleaseFull): IndexerSearchItem {
           : item.sourceType === 'usenet'
             ? 'usenet'
             : null,
-    ...(item.sourceType === 'share' ? { provider: item.provider } : {}),
+    ...(item.sourceType === 'share'
+      ? { provider: item.provider, ...(item.providerName ? { providerName: item.providerName } : {}) }
+      : {}),
     publishDate: item.publishDate,
     downloadUrl: null,
     magnetUrl: null,

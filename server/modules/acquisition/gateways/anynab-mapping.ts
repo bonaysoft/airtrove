@@ -6,6 +6,7 @@ import {
   type AddonConfigField,
   type IndexerSearchItem,
   type IndexerServedKind,
+  type ReleaseOrigin,
 } from '@shared/types/acquisition'
 import { z } from 'zod'
 import { type IndexerCapabilities, type IndexerReach, servedKinds } from '../domain/indexer-capabilities'
@@ -72,6 +73,10 @@ export const manifestSchema = z.object({
   searches: z.record(z.string(), z.array(z.string()).max(50)),
   reach: z.enum(['specialist', 'aggregator', 'public']).default('aggregator'),
   releaseLookup: z.boolean().default(false),
+  shares: z
+    .object({ providers: z.array(z.object({ id: z.string().max(50), name: text })).max(100) })
+    .nullish()
+    .catch(null),
 })
 export type AnynabManifest = z.infer<typeof manifestSchema>
 export type AnynabManifestInput = z.input<typeof manifestSchema>
@@ -85,7 +90,9 @@ export const releaseSchema = z.object({
   kind: z.string().nullish(),
   size: z.number().nonnegative().nullish(),
   publishedAt: z.string().nullish(),
-  source: z.object({ id: z.string().nullish(), name: z.string().max(200) }).nullish(),
+  source: z
+    .object({ id: z.string().nullish(), name: z.string().max(200), url: z.string().max(2000).nullish() })
+    .nullish(),
   infoUrl: url.nullish(),
   subject: z.record(z.string(), z.unknown()).nullish(),
   expiresAt: z.string().nullish(),
@@ -190,6 +197,7 @@ function searchFields(input: IndexerSearchInput): Record<string, string | number
 }
 
 export function pageOf(
+  manifest: AnynabManifest,
   body: unknown,
   input: IndexerSearchInput,
   params: URLSearchParams,
@@ -203,7 +211,7 @@ export function pageOf(
   const items = page.data.items.flatMap((raw) => {
     const release = releaseSchema.safeParse(raw)
     if (!release.success) return []
-    const item = toSearchItem(release.data, reference)
+    const item = toSearchItem(manifest, release.data, reference)
     return item && (!providers || (item.provider && providers.has(item.provider))) ? [item] : []
   })
   const next = page.data.pagination?.nextCursor ?? undefined
@@ -231,15 +239,21 @@ export async function searchAllPages(
   return { items, more: false, failedSources: [...failed] }
 }
 
-function toSearchItem(release: AnynabRelease, reference: LinkReference): IndexerSearchItem | null {
+function toSearchItem(
+  manifest: AnynabManifest,
+  release: AnynabRelease,
+  reference: LinkReference,
+): IndexerSearchItem | null {
   const kind = release.kind && release.kind in SEARCH_KINDS ? (release.kind as IndexerServedKind) : null
   const subject = release.subject ?? {}
+  const origin = originOf(release)
   const item: IndexerSearchItem = {
     id: release.id,
     downloadTarget: null,
     title: release.title,
     fileName: null,
-    indexer: release.source?.name ?? '',
+    indexer: '',
+    ...(origin ? { origin } : {}),
     size: release.size ?? null,
     seeders: null,
     leechers: null,
@@ -286,10 +300,12 @@ function toSearchItem(release: AnynabRelease, reference: LinkReference): Indexer
     case 'cloudshare': {
       const share = release.share
       if (!share) return null
+      const providerName = manifest.shares?.providers.find((provider) => provider.id === share.provider)?.name
       return {
         ...item,
         downloadUrl: share.url,
         provider: share.provider,
+        ...(providerName ? { providerName } : {}),
         ...(share.passcode ? { passcode: share.passcode } : {}),
         files: share.files ?? null,
       }
@@ -352,6 +368,23 @@ export function configValues(
     values[key] = field?.type === 'number' ? Number(value) : field?.type === 'boolean' ? value === 'true' : value
   }
   return values
+}
+
+// [spec: indexing/anynab/searched-manually]
+function originOf(release: AnynabRelease): ReleaseOrigin | null {
+  const name = release.source?.name.trim()
+  if (!name) return null
+  return { name, url: webPage(release.source?.url) }
+}
+
+function webPage(value: string | null | undefined): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null
+  } catch {
+    return null
+  }
 }
 
 function uniqueReleases(items: IndexerSearchItem[]): IndexerSearchItem[] {

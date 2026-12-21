@@ -89,12 +89,19 @@ describe('indexers of the public sites that became built-in addons [spec: indexi
 
     const search = await request('/api/torrents?q=Dune+2021&view=full', cookie)
     expect(search.status).toBe(200)
-    const { items } = (await search.json()) as { items: { indexer: string; title: string; sourceType: string }[] }
+    const { items } = (await search.json()) as {
+      items: { indexer: string; origin: unknown; title: string; sourceType: string }[]
+    }
     expect(items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ indexer: 'YTS', title: 'Dune 2021 1080p YTS', sourceType: 'magnet' }),
         expect.objectContaining({ indexer: 'TorrentsCSV', title: 'Dune 2021 CSV', sourceType: 'magnet' }),
-        expect.objectContaining({ indexer: 'Knaben (Site)', title: 'Dune 2021 Knaben', sourceType: 'magnet' }),
+        expect.objectContaining({
+          indexer: 'Knaben',
+          origin: { name: 'Site', url: null },
+          title: 'Dune 2021 Knaben',
+          sourceType: 'magnet',
+        }),
       ]),
     )
     expect(items).toHaveLength(3)

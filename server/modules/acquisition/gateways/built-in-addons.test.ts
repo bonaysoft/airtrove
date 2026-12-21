@@ -109,7 +109,7 @@ describe('the public sites are built-in Anynab addons [spec: indexing/anynab/bui
       expect.objectContaining({
         id: hash,
         title: 'A Film 2025 2160p BluRay x265 YTS',
-        indexer: 'YTS',
+        indexer: '',
         protocol: 'torrent',
         imdbId: 1234567,
         infoHash: hash,
@@ -164,7 +164,7 @@ describe('the public sites are built-in Anynab addons [spec: indexing/anynab/bui
     expect(releases).toEqual([
       expect.objectContaining({
         title: 'Public album FLAC',
-        indexer: 'TorrentsCSV',
+        indexer: '',
         infoHash: hash,
         seeders: 10,
         leechers: 2,
@@ -204,7 +204,7 @@ describe('the public sites are built-in Anynab addons [spec: indexing/anynab/bui
     expect(releases).toEqual([
       expect.objectContaining({
         title: 'Example Anime - 03 (1080p)',
-        indexer: 'SubsPlease',
+        indexer: '',
         infoHash: hash,
         magnetUrl: magnet,
         size: 800_000,
@@ -284,7 +284,8 @@ describe('the public sites are built-in Anynab addons [spec: indexing/anynab/bui
     expect(items[0]).toMatchObject({
       id: 'hit-1',
       title: 'Dune.Part.Two.2024.2160p.WEB-DL',
-      indexer: 'Knaben (1337x)',
+      indexer: '',
+      origin: { name: '1337x', url: null },
       size: 12_345_678,
       seeders: 120,
       leechers: 15,
@@ -298,7 +299,8 @@ describe('the public sites are built-in Anynab addons [spec: indexing/anynab/bui
     })
     expect(items[1]).toMatchObject({
       id: '0123456789abcdef0123456789abcdef01234567',
-      indexer: 'Knaben (Mirror)',
+      indexer: '',
+      origin: { name: 'Mirror', url: null },
       size: null,
       downloadUrl: null,
       infoUrl: null,

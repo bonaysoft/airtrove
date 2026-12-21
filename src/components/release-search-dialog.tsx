@@ -1,4 +1,5 @@
 import type { FulfilmentRules, FulfilmentTarget, RejectionReason } from '@shared/fulfilment-rules'
+import { releaseSourceLabel } from '@shared/indexer-search'
 import type { IngestOffer } from '@shared/ingest-plan'
 import {
   analyzeIndexerRelease,
@@ -630,7 +631,7 @@ function ReleaseFilterControls({
   sourceFilter: ReleaseSourceFilter
   sort: ReleaseSort
   sortMode: 'rules' | 'manual'
-  indexers: string[]
+  indexers: ReleaseIndexerOption[]
   loading: boolean
   error: ReleaseSearchError | null
   stacked?: boolean
@@ -645,7 +646,7 @@ function ReleaseFilterControls({
   const keywordId = useId()
   const indexerItems = [
     { label: t('allIndexers'), value: 'all' },
-    ...indexers.map((item) => ({ label: item, value: item })),
+    ...indexers.map((item) => ({ label: item.label, value: item.value })),
   ]
   const qualityItems = [
     { label: t('allQualities'), value: 'all' },
@@ -705,8 +706,8 @@ function ReleaseFilterControls({
             <SelectGroup>
               <SelectItem value="all">{t('allIndexers')}</SelectItem>
               {indexers.map((item) => (
-                <SelectItem key={item} value={item}>
-                  {item}
+                <SelectItem key={item.value} value={item.value} className={cn(item.nested && 'pl-6')}>
+                  {item.label}
                 </SelectItem>
               ))}
             </SelectGroup>
@@ -916,7 +917,7 @@ function ReleaseMobileFilterSheet({
   sourceFilter: ReleaseSourceFilter
   sort: ReleaseSort
   sortMode: 'rules' | 'manual'
-  indexers: string[]
+  indexers: ReleaseIndexerOption[]
   hasFilters: boolean
   loading: boolean
   error: ReleaseSearchError | null
@@ -1376,7 +1377,7 @@ function ReleaseRow({
           <h3 className="line-clamp-2 font-semibold text-sm leading-5">{title}</h3>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-            <span className="font-medium text-foreground">{item.indexer}</span>
+            <ReleaseSourceName item={item} />
             {item.sourceType === 'usenet' ? (
               // [spec: indexing/indexers/usenet-release-row]
               <>
@@ -1419,7 +1420,10 @@ function ReleaseRow({
             ) : null}
             <span className="text-muted-foreground">
               {item.sourceType === 'share'
-                ? t('shareOnDrive', { drive: t(`storageDrive_${item.provider}`, { defaultValue: item.provider }) })
+                ? // [spec: indexing/anynab/share-drives-named]
+                  t('shareOnDrive', {
+                    drive: item.providerName || t(`storageDrive_${item.provider}`, { defaultValue: item.provider }),
+                  })
                 : item.sourceType === 'usenet'
                   ? t('usenetRelease')
                   : item.sourceType === 'http'
@@ -1809,8 +1813,40 @@ function getEditionTooltip(label: string, t: TFunction) {
   return t('releaseEditionTooltip')
 }
 
-function getReleaseIndexers(items: ReleaseFull[]) {
-  return Array.from(new Set(items.map((item) => item.indexer))).sort((left, right) => left.localeCompare(right))
+interface ReleaseIndexerOption {
+  value: string
+  label: string
+  nested: boolean
+}
+
+const ORIGIN_SEPARATOR = '\u001f'
+
+function originKey(indexer: string, origin: string) {
+  return `${indexer}${ORIGIN_SEPARATOR}${origin}`
+}
+
+// [spec: indexing/anynab/origin-shown]
+function getReleaseIndexers(items: ReleaseFull[]): ReleaseIndexerOption[] {
+  const indexers = new Map<string, { count: number; origins: Map<string, number> }>()
+  for (const item of items) {
+    const entry = indexers.get(item.indexer) ?? { count: 0, origins: new Map<string, number>() }
+    entry.count += 1
+    if (item.origin) entry.origins.set(item.origin.name, (entry.origins.get(item.origin.name) ?? 0) + 1)
+    indexers.set(item.indexer, entry)
+  }
+  const byName = (left: string, right: string) => left.localeCompare(right)
+  return [...indexers.keys()].sort(byName).flatMap((indexer) => {
+    const entry = indexers.get(indexer)
+    if (!entry) return []
+    return [
+      { value: indexer, label: `${indexer} (${entry.count})`, nested: false },
+      ...[...entry.origins.keys()].sort(byName).map((origin) => ({
+        value: originKey(indexer, origin),
+        label: `${origin} (${entry.origins.get(origin)})`,
+        nested: true,
+      })),
+    ]
+  })
 }
 
 function sortReleases(items: ReleaseFull[], sort: ReleaseSort) {
@@ -1854,8 +1890,11 @@ function selectReleases({
     const matchesKeyword =
       normalizedKeyword.length === 0 ||
       item.title.toLowerCase().includes(normalizedKeyword) ||
-      item.indexer.toLowerCase().includes(normalizedKeyword)
-    const matchesIndexer = indexer === 'all' || item.indexer === indexer
+      releaseSourceLabel(item).toLowerCase().includes(normalizedKeyword)
+    const matchesIndexer =
+      indexer === 'all' ||
+      item.indexer === indexer ||
+      (item.origin !== null && item.origin !== undefined && originKey(item.indexer, item.origin.name) === indexer)
     const matchesQuality = quality === 'all' || getReleaseQualityFromAnalysis(analysis) === quality
     const matchesSource = matchesReleaseSourceFilter(analysis.source.tier, sourceFilter)
 
@@ -1922,5 +1961,33 @@ function SharePageLink({ item }: { item: ShareReleaseFull }) {
         </span>
       ) : null}
     </>
+  )
+}
+
+// [spec: indexing/anynab/origin-shown]
+function ReleaseSourceName({ item }: { item: ReleaseFull }) {
+  const origin = item.origin
+  return (
+    <span className="font-medium text-foreground">
+      {item.indexer}
+      {origin ? (
+        <>
+          <span className="text-muted-foreground"> · </span>
+          {origin.url ? (
+            <a
+              href={origin.url}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline"
+            >
+              {origin.name}
+              <ExternalLink className="size-3" aria-hidden="true" />
+            </a>
+          ) : (
+            origin.name
+          )}
+        </>
+      ) : null}
+    </span>
   )
 }

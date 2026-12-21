@@ -105,3 +105,8 @@ export function bookReleaseTags(
   }
   return null
 }
+
+/** [spec: indexing/anynab/searched-manually] */
+export function releaseSourceLabel(release: { indexer: string; origin?: { name: string } | null }): string {
+  return release.origin ? `${release.indexer} · ${release.origin.name}` : release.indexer
+}

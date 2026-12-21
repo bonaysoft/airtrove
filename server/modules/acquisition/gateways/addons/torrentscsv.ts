@@ -49,7 +49,6 @@ export const torrentsCsvAddon: BuiltInAddon = {
           kind,
           size: release.size_bytes ?? null,
           publishedAt: releaseDate(release.created_unix === undefined ? undefined : release.created_unix * 1000),
-          source: { name: 'TorrentsCSV' },
           torrent: {
             magnetUri: torrentMagnet(infoHash, release.name),
             infoHash,

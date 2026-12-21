@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { bookReleaseTags, namesWantedPerformance } from './indexer-search'
+import { bookReleaseTags, namesWantedPerformance, releaseSourceLabel } from './indexer-search'
 import { analyzeIndexerRelease } from './release-analysis'
 import { releaseCoversSeason } from './release-season'
 import type { IndexerSearchItem, ReleaseFull } from './types/acquisition'
@@ -527,7 +527,7 @@ export function releaseFacts(release: IndexerSearchItem): {
     codec: analysis.codec,
     sizeBytes: release.size,
     seeders: release.seeders,
-    indexer: release.indexer,
+    indexer: releaseSourceLabel(release),
   }
 }
 

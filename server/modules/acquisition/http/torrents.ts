@@ -450,6 +450,7 @@ export async function serializeTorrent(
   return {
     ...compact,
     indexer: item.indexer,
+    origin: item.origin ?? null,
     downloadTarget: normalized.downloadTarget,
     fileName: item.fileName,
     seeders: item.seeders,
@@ -458,7 +459,12 @@ export async function serializeTorrent(
     sourceType: issued.sourceType,
     // [spec: requests/manual-share-page-link]
     ...(issued.sourceType === 'share' && item.provider && item.downloadUrl
-      ? { provider: item.provider, shareUrl: item.downloadUrl, passcode: item.passcode ?? null }
+      ? {
+          provider: item.provider,
+          providerName: item.providerName ?? null,
+          shareUrl: item.downloadUrl,
+          passcode: item.passcode ?? null,
+        }
       : {}),
     // [spec: indexing/indexers/usenet-releases-shown]
     ...(issued.sourceType === 'usenet'

@@ -191,7 +191,7 @@ describe('searchIndexers', () => {
     expect(automatic.releases.map((item) => item.id)).toEqual(['b1', 'b2', 'b1', 'b2'])
   })
 
-  it('names a release by its indexer when the indexer does not name where it found it', async () => {
+  it('names every release by its indexer, and where the indexer found it when it says [spec: indexing/anynab/searched-manually]', async () => {
     const named: IndexerRecord = { ...indexer, description: 'My index' }
     vi.stubGlobal(
       'fetch',
@@ -207,7 +207,10 @@ describe('searchIndexers', () => {
 
     const results = await searchIndexers(createDepsWithIndexers([named]), { query: 'Dune 2021', intent: film })
 
-    expect(results.map((item) => item.indexer)).toEqual(['My index', 'Tracker'])
+    expect(results.map((item) => [item.indexer, item.origin?.name ?? null])).toEqual([
+      ['My index', null],
+      ['My index', 'Tracker'],
+    ])
   })
 
   it('degrades Knaben rate limit errors with a boundary log without blocking Prowlarr', async () => {

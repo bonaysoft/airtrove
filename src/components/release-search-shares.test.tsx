@@ -113,6 +113,38 @@ describe('a search by hand from a title page', () => {
 })
 
 describe('a share found by a search by hand', () => {
+  it("names each share's drive the way its addon does [spec: indexing/anynab/share-drives-named]", async () => {
+    server.use(
+      http.get('/api/torrents', ({ request }) => {
+        const items =
+          new URL(request.url).searchParams.get('protocol') === 'cloudshare'
+            ? [
+                {
+                  ...share('share-quark', 'Dune.2021.1080p.WEB-DL.H.264', 'quark', `tmdb:movie:${FILM_ID}`),
+                  providerName: '夸克网盘',
+                },
+                {
+                  ...share('share-lanzou', 'Dune.2021.720p.WEB-DL.H.264', 'lanzou', `tmdb:movie:${FILM_ID}`),
+                  providerName: '蓝奏云',
+                },
+              ]
+            : []
+        return HttpResponse.json({ items, pagination: { page: 1, pageSize: 50, totalItems: 2, totalPages: 1 } })
+      }),
+    )
+
+    renderRunDialog(filmContext())
+
+    const dialog = await screen.findByRole('dialog')
+    expect(card(await within(dialog).findByText('Dune.2021.1080p.WEB-DL.H.264'))).toHaveTextContent('夸克网盘 share')
+    const unknown = card(await within(dialog).findByText('Dune.2021.720p.WEB-DL.H.264'))
+    expect(unknown).toHaveTextContent('蓝奏云 share')
+    expect(within(unknown).getByRole('link', { name: 'Open share' })).toHaveAttribute(
+      'href',
+      'https://pan.quark.cn/s/share-lanzou',
+    )
+  })
+
   it('opens on its drive with its extraction code, and a torrent still links to its source page [spec: requests/manual-share-page-link]', async () => {
     const writeText = vi.fn(async () => {})
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

@@ -41,6 +41,12 @@ export type ConnectorAuthChallenge =
 
 export type DownloadSearchTarget = 'music' | 'ebook' | 'audiobook'
 
+/** [spec: indexing/anynab/searched-manually] */
+export interface ReleaseOrigin {
+  name: string
+  url: string | null
+}
+
 export interface IndexerSearchItem {
   id: string
   resourceRef?: string
@@ -49,6 +55,8 @@ export interface IndexerSearchItem {
   title: string
   fileName: string | null
   indexer: string
+  /** [spec: indexing/anynab/searched-manually] */
+  origin?: ReleaseOrigin
   size: number | null
   seeders: number | null
   leechers: number | null
@@ -61,6 +69,8 @@ export interface IndexerSearchItem {
   infoHash: string | null
   /** [spec: requests/share-same-rules] */
   provider?: string
+  /** [spec: indexing/anynab/share-drives-named] */
+  providerName?: string
   /** [spec: requests/share-falls-back] */
   passcode?: string
   categories: string[]
@@ -106,6 +116,7 @@ export interface Torrent {
 
 export interface TorrentFull extends Torrent {
   indexer: string
+  origin?: ReleaseOrigin | null
   downloadTarget: DownloadSearchTarget | null
   fileName: string | null
   seeders: number | null
@@ -127,6 +138,7 @@ export interface TorrentFull extends Torrent {
 export interface ShareReleaseFull extends Omit<TorrentFull, 'sourceType'> {
   sourceType: 'share'
   provider: string
+  providerName?: string | null
   /** [spec: requests/manual-share-page-link] */
   shareUrl: string
   passcode: string | null
@@ -173,6 +185,18 @@ export const INDEXER_KINDS = [
   'subsplease',
 ] as const
 export type IndexerKind = (typeof INDEXER_KINDS)[number]
+
+export const INDEXER_KIND_LABELS: Record<IndexerKind, string> = {
+  prowlarr: 'Prowlarr',
+  knaben: 'Knaben',
+  jackett: 'Torznab',
+  torznab: 'Torznab',
+  newznab: 'Newznab',
+  anynab: 'Anynab',
+  yts: 'YTS',
+  torrentscsv: 'TorrentsCSV',
+  subsplease: 'SubsPlease',
+}
 export const INDEXER_CHECK_KINDS = ['probe', 'search'] as const
 export type IndexerCheckKind = (typeof INDEXER_CHECK_KINDS)[number]
 export const DEFAULT_KNABEN_ENDPOINT = 'https://api.knaben.org/v1'

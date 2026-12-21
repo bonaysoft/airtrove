@@ -1823,7 +1823,10 @@ function schemas() {
             year: nullableString,
             imageUrl: nullableString,
             seasonNumber: { type: ['integer', 'null'] },
-            indexer: { ...nullableString, description: 'The indexer the release was found on.' },
+            indexer: {
+              ...nullableString,
+              description: 'The indexer the release was found through, then where it found it.',
+            },
             grade: { ...nullableString, description: 'The release grade, such as 1080p WEB-DL.' },
           },
         },
@@ -3019,7 +3022,17 @@ function schemas() {
       ],
       properties: {
         ...torrentProperties(nullableDateTime),
-        indexer: { type: 'string' },
+        indexer: { type: 'string', description: 'The indexer the release was found through, by its name here.' },
+        origin: {
+          type: ['object', 'null'],
+          required: ['name', 'url'],
+          properties: {
+            name: { type: 'string' },
+            url: { type: ['string', 'null'], format: 'uri' },
+          },
+          description:
+            'Where the indexer found the release, such as a tracker or a channel, with its page when known; null when the indexer is itself the place.',
+        },
         downloadTarget: { type: ['string', 'null'], enum: ['music', 'ebook', 'audiobook', null] },
         fileName: nullableString,
         seeders: { type: ['integer', 'null'], minimum: 0 },
@@ -3030,7 +3043,14 @@ function schemas() {
           enum: ['http', 'magnet', 'torrent_url', 'share', 'usenet'],
           description: 'usenet marks a Usenet release, which is listed but cannot be downloaded.',
         },
-        provider: { type: 'string', description: 'The cloud drive a share release lives on; only on a share.' },
+        provider: {
+          type: 'string',
+          description: "The cloud drive a share release lives on, by its indexer's identifier for it; only on a share.",
+        },
+        providerName: {
+          type: ['string', 'null'],
+          description: "The drive's name as its indexer gives it, or null when it gives none; only on a share.",
+        },
         grabs: {
           type: ['integer', 'null'],
           minimum: 0,

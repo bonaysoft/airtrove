@@ -106,7 +106,8 @@ describe('Torznab indexers [spec: indexing/indexers/torznab]', () => {
     expect(first).toMatchObject({
       id: 'https://tracker.test/details/1',
       title: 'The.Zone.of.Interest.2023.1080p.WEB-DL & Extras',
-      indexer: 'Tracker',
+      indexer: '',
+      origin: { name: 'Tracker', url: null },
       size: 3435973837,
       seeders: 1204,
       leechers: 96,

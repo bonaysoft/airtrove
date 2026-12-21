@@ -1,14 +1,15 @@
 import { StaleWriteError } from '@server/kernel/errors'
 import { patchStringMap } from '@server/modules/metadata'
 import { assertWithinLimit } from '@server/modules/platform'
-import type {
-  IndexerActivity,
-  IndexerAddonManifest,
-  IndexerDetails,
-  IndexerHealth,
-  IndexerInput,
-  IndexerSearchItem,
-  IndexerSummary,
+import {
+  INDEXER_KIND_LABELS,
+  type IndexerActivity,
+  type IndexerAddonManifest,
+  type IndexerDetails,
+  type IndexerHealth,
+  type IndexerInput,
+  type IndexerSearchItem,
+  type IndexerSummary,
 } from '@shared/types/acquisition'
 import type { ConnectionPatch } from '@shared/types/common'
 import { answersToQuery } from '../domain/query-answers'
@@ -217,7 +218,12 @@ async function searchIndexer(
     latencyMs: Date.now() - started,
     resultCount: page.items.length,
   })
-  const named = page.items.map((item) => (item.indexer ? item : { ...item, indexer: nameOf(row) }))
+  // [spec: indexing/anynab/searched-manually]
+  const indexer = nameOf(row)
+  const named = page.items.map((item) => {
+    const { origin, ...rest } = item
+    return origin && origin.name !== indexer ? { ...rest, indexer, origin } : { ...rest, indexer }
+  })
   const { kept, ignored } = answersToQuery(input.query, named, input.names)
   if (ignored.length) {
     console.warn(
@@ -234,7 +240,7 @@ async function searchIndexer(
 }
 
 function nameOf(row: IndexerRecord): string {
-  return row.description || row.kind
+  return row.description || INDEXER_KIND_LABELS[row.kind]
 }
 
 export async function checkIndexerHealth(deps: Deps, id: string): Promise<IndexerHealth | null> {

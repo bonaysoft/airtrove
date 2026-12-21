@@ -85,7 +85,13 @@ describe('Knaben indexer and TMDB dual-connection configuration', () => {
     const knabenSearch = await request('/api/torrents?q=Dune+Part+Two&view=full', { cookie })
     expect(knabenSearch.status).toBe(200)
     expect(await knabenSearch.json()).toMatchObject({
-      items: [expect.objectContaining({ title: 'Dune.Part.Two.2024.1080p.WEB-DL', indexer: 'Knaben (1337x)' })],
+      items: [
+        expect.objectContaining({
+          title: 'Dune.Part.Two.2024.1080p.WEB-DL',
+          indexer: 'Knaben',
+          origin: { name: '1337x', url: null },
+        }),
+      ],
     })
     expect(knabenFetch).toHaveBeenCalledTimes(1)
 
@@ -125,7 +131,13 @@ describe('Knaben indexer and TMDB dual-connection configuration', () => {
     const degradedSearch = await request('/api/torrents?q=Dune+BluRay&view=full', { cookie })
     expect(degradedSearch.status).toBe(200)
     expect(await degradedSearch.json()).toMatchObject({
-      items: [expect.objectContaining({ title: 'Dune.2021.1080p.BluRay', indexer: 'PrivateTracker' })],
+      items: [
+        expect.objectContaining({
+          title: 'Dune.2021.1080p.BluRay',
+          indexer: 'My Prowlarr',
+          origin: { name: 'PrivateTracker', url: null },
+        }),
+      ],
     })
     expect(warn).toHaveBeenCalledTimes(1)
     expect(JSON.parse(String(warn.mock.calls[0][0]))).toMatchObject({
