@@ -111,3 +111,62 @@ func TestHeldBytesCountsEachValidPartOnce(t *testing.T) {
 		t.Fatalf("did not count an instant hit: %d", got)
 	}
 }
+
+// [spec: downloads/nodes/version-and-commit-shown]
+func TestHelloFramesAcceptAnAgentCommitOrOmitItForOlderNodes(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		raw        string
+		wantCommit string
+	}{
+		{"worker hello with commit", `{"type":"worker.hello","agentVersion":"1.2.0","agentCommit":"abc1234"}`, "abc1234"},
+		{"worker hello without commit", `{"type":"worker.hello","agentVersion":"0.8.7"}`, ""},
+	} {
+		if err := Validate(NodeToInstanceFrames, []byte(tc.raw)); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		var hello WorkerHello
+		if err := json.Unmarshal([]byte(tc.raw), &hello); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if hello.AgentCommit != tc.wantCommit {
+			t.Fatalf("%s: agentCommit = %q, want %q", tc.name, hello.AgentCommit, tc.wantCommit)
+		}
+	}
+	if err := Validate(NodeToInstanceFrames, []byte(`{"type":"worker.hello","agentVersion":"1.2.0","agentCommit":123}`)); err == nil {
+		t.Fatal("a non-string agentCommit was accepted")
+	}
+
+	for _, tc := range []struct {
+		name       string
+		commit     string
+		wantCommit string
+	}{
+		{"node hello with commit", "abc1234", "abc1234"},
+		{"node hello without commit", "", ""},
+	} {
+		hello := NodeHello{
+			Type:              TypeNodeHello,
+			NodeKeyThumbprint: "thumb-1",
+			AgentVersion:      "1.2.0",
+			Platform:          "linux/amd64",
+			Attachments:       []CloudAttachment{},
+			ActiveTasks:       []CloudActiveTask{},
+		}
+		hello.AgentCommit = tc.commit
+		raw, err := json.Marshal(hello)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if err := Validate(NodeToCloudFrames, raw); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		var decoded NodeHello
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if decoded.AgentCommit != tc.wantCommit {
+			t.Fatalf("%s: agentCommit = %q, want %q", tc.name, decoded.AgentCommit, tc.wantCommit)
+		}
+	}
+}

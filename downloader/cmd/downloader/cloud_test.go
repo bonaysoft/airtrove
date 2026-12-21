@@ -898,3 +898,21 @@ func TestCloudAbortWhileInstanceOfflineIsDeliveredOnReconnect(t *testing.T) {
 		t.Fatalf("task.abort at the instance = %v, want reason quota_exceeded", told)
 	}
 }
+
+// [spec: downloads/nodes/version-and-commit-shown]
+func TestNodeHelloReportsTheCommitBesideTheVersion(t *testing.T) {
+	service := newFakeService(t)
+	startNode(t, service, func(c *nodeConfig) {
+		tune := c.tuneCloud
+		c.tuneCloud = func(cc *cloud.Config) {
+			tune(cc)
+			cc.NodeInfo.AgentVersion = "1.2.0"
+			cc.NodeInfo.AgentCommit = "abc1234"
+		}
+	})
+
+	hello := service.waitHello(t, 1)
+	if hello.AgentVersion != "1.2.0" || hello.AgentCommit != "abc1234" {
+		t.Fatalf("node.hello = %+v, want agentVersion 1.2.0 and agentCommit abc1234", hello)
+	}
+}

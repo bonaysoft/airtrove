@@ -229,6 +229,7 @@ export async function recordNodePresence(
   await deps.downloadersRepo.recordNodePresence(downloaderId, {
     ...presence,
     agentVersion: presence.agentVersion?.trim() || null,
+    ...(presence.agentCommit !== undefined ? { agentCommit: presence.agentCommit?.trim().slice(0, 100) || null } : {}),
     platform: presence.platform?.trim().slice(0, 100) || null,
     capabilities: presence.capabilities ? nodeCapabilities(presence.capabilities) : null,
   })
@@ -314,12 +315,14 @@ export async function joinDownloader(
   if (proof.publicKey.x !== input.nodePublicKey.x) {
     throw new InvalidNodeProofError('The node public key is not the key that signed the proof.')
   }
+  const agentCommit = input.agentCommit?.trim() || null
   const node: DownloaderNodeRecord = {
     id: generateUuidV7(),
     publicKey: proof.publicKey,
     keyThumbprint: proof.keyThumbprint,
     nodeName: input.nodeName?.trim() || null,
     agentVersion: input.agentVersion?.trim() || null,
+    ...(agentCommit !== null ? { agentCommit } : {}),
     platform: input.platform?.trim() || null,
     capabilities: null,
     joinedAt: new Date(now).toISOString(),
@@ -412,6 +415,7 @@ function toNode(node: DownloaderNodeRecord): DownloaderNode {
     nodeName: node.nodeName,
     joinedAt: node.joinedAt,
     agentVersion: node.agentVersion,
+    ...(node.agentCommit !== undefined ? { agentCommit: node.agentCommit } : {}),
     platform: node.platform,
     capabilities: node.capabilities ?? [],
     lastSeenAt: node.lastSeenAt,

@@ -661,6 +661,18 @@ describe('download node joins', () => {
     expect(withNode?.node).not.toHaveProperty('publicKey')
     expect(withoutNode).toMatchObject({ node: null })
   })
+
+  it('keeps the commit a node reports beside its version [spec: downloads/nodes/version-and-commit-shown]', async () => {
+    const fake = fakeDeps()
+    const code = await issueDownloaderJoinCode(fake.deps, 'dl-1', 'https://app.test', NOW)
+    await joinDownloader(
+      fake.deps,
+      { ...input(code.joinCode), agentVersion: '1.2.0', agentCommit: ' abc1234 ' },
+      request,
+      NOW,
+    )
+    expect(fake.record().node).toMatchObject({ agentVersion: '1.2.0', agentCommit: 'abc1234' })
+  })
 })
 
 it('refuses to change, delete or issue join codes for the hosted downloader', async () => {
@@ -782,4 +794,16 @@ it('reads one node of a downloader by its key thumbprint', async () => {
   })
   await expect(getDownloaderNode(deps, 'dl-1', 'thumb-c')).resolves.toBeNull()
   await expect(getDownloaderNode(deps, 'missing', 'thumb-a')).resolves.toBeNull()
+})
+
+it('records the commit a node reports when it greets the instance [spec: downloads/nodes/version-and-commit-shown]', async () => {
+  const presence = vi.fn(async (_id: string, _presence: { agentCommit?: string | null }) => {})
+  const deps = { downloadersRepo: { recordNodePresence: presence } } as unknown as Deps
+  await recordNodePresence(deps, 'dl-1', {
+    online: true,
+    at: '2026-12-01T00:00:00.000Z',
+    agentVersion: '1.2.0',
+    agentCommit: ' abc1234 ',
+  })
+  expect(presence.mock.calls[0]?.[1]).toMatchObject({ agentVersion: '1.2.0', agentCommit: 'abc1234' })
 })

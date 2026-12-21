@@ -45,6 +45,9 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag }}
 
+      - id: build
+        run: echo "commit=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
 
@@ -68,6 +71,8 @@ jobs:
           context: downloader
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: |
+            COMMIT=${{ steps.build.outputs.commit }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: |
             ${{ steps.meta.outputs.labels }}

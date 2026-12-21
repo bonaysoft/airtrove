@@ -536,3 +536,57 @@ func TestClientDropsFramesThatBreakTheSchemaAndGreetsWithItsProtocolVersion(t *t
 		t.Fatalf("frames that break the schema reached the node: %d assigns, %d wants, %d cancels, %d rpcs", len(h.assigns), len(h.wants), len(h.cancels), len(h.rpcs))
 	}
 }
+
+// [spec: downloads/nodes/version-and-commit-shown]
+func TestClientHelloReportsTheCommitBesideTheVersion(t *testing.T) {
+	hellos := make(chan protocol.WorkerHello, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+		ctx := r.Context()
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		var hello protocol.WorkerHello
+		_ = json.Unmarshal(data, &hello)
+		hellos <- hello
+		welcome, _ := json.Marshal(protocol.HubWelcome{
+			Type:         protocol.TypeHubWelcome,
+			DownloaderID: "dl-agent-1",
+			ServerTime:   1700000000000,
+		})
+		_ = conn.Write(ctx, websocket.MessageText, welcome)
+		<-ctx.Done()
+	}))
+	defer srv.Close()
+
+	client, err := New(Config{
+		SessionURL:   "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/downloaders/dl-agent-1/session",
+		Authorize:    bearer("agt_secret"),
+		AgentVersion: "1.2.0",
+		AgentCommit:  "abc1234",
+		JitterFn:     func() float64 { return 1.0 },
+	}, newTestHandler())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- client.Run(ctx) }()
+
+	select {
+	case hello := <-hellos:
+		if hello.AgentVersion != "1.2.0" || hello.AgentCommit != "abc1234" {
+			t.Fatalf("worker.hello = %+v, want agentVersion 1.2.0 and agentCommit abc1234", hello)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for worker.hello")
+	}
+	cancel()
+	<-done
+}

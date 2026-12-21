@@ -416,6 +416,7 @@ export interface DownloaderNode {
   nodeName: string | null
   joinedAt: string
   agentVersion: string | null
+  agentCommit?: string | null
   platform: string | null
   capabilities: string[]
   lastSeenAt: string | null
@@ -446,6 +447,7 @@ interface DownloaderJoinNode {
   nodePublicKey: NodePublicKey
   nodeName?: string
   agentVersion?: string
+  agentCommit?: string
   platform?: string
 }
 

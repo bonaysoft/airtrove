@@ -39,6 +39,7 @@ type Config struct {
 	Uploader      runner.DirectUploader
 
 	AgentVersion string
+	AgentCommit  string
 	PingInterval time.Duration
 	PollInterval time.Duration
 	Logger       *slog.Logger
@@ -379,6 +380,7 @@ func (m *Manager) serve(ctx context.Context, s *session, log *slog.Logger) {
 		SessionURL:   target.SessionURL,
 		Authorize:    target.Authorize,
 		AgentVersion: m.cfg.AgentVersion,
+		AgentCommit:  m.cfg.AgentCommit,
 		PingInterval: m.cfg.PingInterval,
 		Logger:       log,
 	}

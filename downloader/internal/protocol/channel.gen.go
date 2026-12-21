@@ -480,6 +480,10 @@ type NodeHello struct {
 	// ActiveTasks corresponds to the JSON schema field "activeTasks".
 	ActiveTasks []CloudActiveTask `json:"activeTasks"`
 
+	// The short commit the node was built from; absent for a node from before it
+	// reported one.
+	AgentCommit string `json:"agentCommit,omitempty,omitzero"`
+
 	// AgentVersion corresponds to the JSON schema field "agentVersion".
 	AgentVersion string `json:"agentVersion"`
 
@@ -858,6 +862,10 @@ const UsageReportStatePaused UsageReportState = "paused"
 const UsageReportStateRunning UsageReportState = "running"
 
 type WorkerHello struct {
+	// The short commit the node was built from; absent for a node from before it
+	// reported one.
+	AgentCommit string `json:"agentCommit,omitempty,omitzero"`
+
 	// AgentVersion corresponds to the JSON schema field "agentVersion".
 	AgentVersion string `json:"agentVersion,omitempty,omitzero"`
 

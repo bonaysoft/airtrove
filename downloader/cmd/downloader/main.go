@@ -34,10 +34,19 @@ var versionFile []byte
 
 var version = embeddedVersion(versionFile)
 
+const unknownCommit = "unknown"
+
 var (
-	commit  = ""
+	commit  = unknownCommit
 	builtAt = ""
 )
+
+func buildCommit() string {
+	if trimmed := strings.TrimSpace(commit); trimmed != "" {
+		return trimmed
+	}
+	return unknownCommit
+}
 
 func embeddedVersion(raw []byte) string {
 	var file struct {
@@ -382,7 +391,7 @@ func newUpdater(cfg nodeConfig, logger *slog.Logger) *updater.Updater {
 		ExePath:       exe,
 		StateDir:      cfg.StateDir,
 		Version:       version,
-		Commit:        commit,
+		Commit:        buildCommit(),
 		BuiltAt:       parseBuiltAt(),
 		Channel:       cfg.UpdateChannel,
 		CheckInterval: cfg.UpdateCheckInterval,
@@ -514,6 +523,7 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 		Stream:             torrentEngine,
 		Uploader:           up,
 		AgentVersion:       version,
+		AgentCommit:        buildCommit(),
 		PingInterval:       cfg.PingInterval,
 		MaxConcurrentTasks: cfg.MaxConcurrentTasks,
 		Logger:             logger,
@@ -537,15 +547,7 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 		return fmt.Errorf("start sessions: %w", err)
 	}
 
-	logger.Info("starting downloader (pure outbound mode, no inbound HTTP ports)",
-		"version", version,
-		"node", key.Thumbprint(),
-		"stateDir", cfg.StateDir,
-		"downloadDir", cfg.DownloadDir,
-		"seedRatio", cfg.Seed.Ratio,
-		"seedTime", cfg.Seed.Time,
-		"cloud", cfg.Cloud != nil,
-	)
+	logStartup(logger, cfg, key.Thumbprint())
 
 	startUpdater(ctx, cfg, manager, channel, logger)
 
@@ -561,6 +563,19 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 	err = manager.Run(ctx)
 	wg.Wait()
 	return err
+}
+
+func logStartup(logger *slog.Logger, cfg nodeConfig, nodeThumbprint string) {
+	logger.Info("starting downloader (pure outbound mode, no inbound HTTP ports)",
+		"version", version,
+		"commit", buildCommit(),
+		"node", nodeThumbprint,
+		"stateDir", cfg.StateDir,
+		"downloadDir", cfg.DownloadDir,
+		"seedRatio", cfg.Seed.Ratio,
+		"seedTime", cfg.Seed.Time,
+		"cloud", cfg.Cloud != nil,
+	)
 }
 
 func joinOnStart(ctx context.Context, key *node.Key, attachments *node.Attachments, join *joinConfig, nodeName string, logger *slog.Logger) {
@@ -591,7 +606,7 @@ func nodeInfo(name string) node.NodeInfo {
 	if name == "" {
 		name, _ = os.Hostname()
 	}
-	return node.NodeInfo{NodeName: name, AgentVersion: version, Platform: runtime.GOOS + "/" + runtime.GOARCH}
+	return node.NodeInfo{NodeName: name, AgentVersion: version, AgentCommit: buildCommit(), Platform: runtime.GOOS + "/" + runtime.GOARCH}
 }
 
 func newEngines(downloadDir string, listenPort int, seed engine.SeedPolicy, stall engine.StallLimits, progressInterval time.Duration, configure func(*torrent.ClientConfig), logger *slog.Logger) (*engine.Router, *engine.TorrentEngine, error) {

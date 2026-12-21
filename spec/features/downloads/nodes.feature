@@ -131,3 +131,11 @@ Feature: Download nodes
     Given a hosted download a hosted node claimed, whose claim lapsed on the node before the instance answered
     When the node turns the late download down because it no longer holds the claim
     Then the download waits its turn again, without an error, and a hosted node can claim it once more
+
+  @downloads/nodes/version-and-commit-shown @api
+  Scenario: A node reports the commit it was built from beside its version
+    Given a node built from version 1.2.0 and commit abc1234, and an older node built from version 0.8.7 with no commit
+    When each node joins the instance and greets it, and an administrator opens Admin › Downloads
+    Then the newer node's card shows v1.2.0 · abc1234, and the older node's card shows only v0.8.7
+    And the instance keeps each node's commit, with none for the older node
+    And a node built locally without a commit reports unknown in its join, hello and startup log

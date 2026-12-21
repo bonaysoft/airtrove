@@ -61,6 +61,7 @@ type Config struct {
 	SessionURL     string
 	Authorize      func(ctx context.Context) (http.Header, error)
 	AgentVersion   string
+	AgentCommit    string
 	Capabilities   []string
 	HTTPClient     *http.Client
 	PingInterval   time.Duration
@@ -120,6 +121,9 @@ func New(cfg Config, handler Handler) (*Client, error) {
 	}
 	if cfg.AgentVersion == "" {
 		cfg.AgentVersion = "dev"
+	}
+	if cfg.AgentCommit == "" {
+		cfg.AgentCommit = "unknown"
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
@@ -244,6 +248,7 @@ func (c *Client) runOnce(ctx context.Context) (bool, error) {
 		Type:            protocol.TypeWorkerHello,
 		ProtocolVersion: protocol.CurrentProtocolVersion,
 		AgentVersion:    c.cfg.AgentVersion,
+		AgentCommit:     c.cfg.AgentCommit,
 		Capabilities:    c.cfg.Capabilities,
 		Platform:        runtime.GOOS + "/" + runtime.GOARCH,
 	}

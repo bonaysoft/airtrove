@@ -52,6 +52,7 @@ interface AgentSocketAttachment {
   connectedAt: string
   lastSeenAt: string
   agentVersion: string | null
+  agentCommit: string | null
   protocolVersion?: number | null
 }
 
@@ -132,6 +133,7 @@ export class DownloaderHub {
         connectedAt: now,
         lastSeenAt: now,
         agentVersion: null,
+        agentCommit: null,
         protocolVersion: null,
       }
       const nodeKey = request.headers.get('X-Node-Key')?.trim()
@@ -267,6 +269,7 @@ export class DownloaderHub {
 
     if (parsed.type === 'worker.hello') {
       attachment.agentVersion = parsed.agentVersion ?? attachment.agentVersion
+      attachment.agentCommit = parsed.agentCommit ?? attachment.agentCommit
       attachment.protocolVersion = parsed.protocolVersion ?? null
       ws.serializeAttachment(attachment)
       await this.recordPresence(attachment.downloaderId, {
@@ -274,6 +277,7 @@ export class DownloaderHub {
         online: true,
         at: nowIso,
         agentVersion: attachment.agentVersion,
+        agentCommit: attachment.agentCommit,
         platform: parsed.platform ?? null,
         capabilities: parsed.capabilities ?? null,
       })

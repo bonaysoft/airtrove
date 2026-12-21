@@ -67,6 +67,7 @@ const joiningNodeSchema = z.object({
   nodePublicKey: nodePublicKeySchema,
   nodeName: z.string().trim().max(200).optional(),
   agentVersion: z.string().trim().max(100).optional(),
+  agentCommit: z.string().trim().max(100).optional(),
   platform: z.string().trim().max(100).optional(),
 })
 

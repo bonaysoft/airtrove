@@ -752,6 +752,43 @@ describe('Admin › Downloads › Tasks', () => {
     fireEvent.click(within(detail).getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(actions).toContain('retry task-fail'))
   })
+
+  it('shows the commit a node was built from beside its version, and only the version for an older node [spec: downloads/nodes/version-and-commit-shown]', async () => {
+    const stamped = downloader({
+      id: '66666666-6666-7666-8666-666666666666',
+      description: 'Stamped node',
+      node: {
+        ...nas.node!,
+        agentVersion: '1.2.0',
+        agentCommit: 'abc1234',
+      },
+    })
+    const nullCommit = downloader({
+      id: '77777777-7777-7777-8777-777777777777',
+      description: 'Null commit node',
+      healthStatus: 'offline',
+      node: {
+        ...office.node!,
+        agentVersion: '0.8.7',
+        agentCommit: null,
+      },
+    })
+    serveNodes([stamped, office, nullCommit], [])
+    renderApp('/admin/downloaders')
+
+    const stampedCard = await screen.findByRole('article', { name: 'Stamped node' })
+    expect(within(stampedCard).getByText('Linux · amd64 · v1.2.0 · abc1234')).toBeInTheDocument()
+
+    const oldCard = screen.getByRole('article', { name: '办公室的旧电脑' })
+    expect(within(oldCard).getByText('Linux · amd64 · v0.8.7')).toBeInTheDocument()
+    expect(within(oldCard).queryByText(/v0\.8\.7 ·/u)).not.toBeInTheDocument()
+    expect(within(oldCard).queryByText(/undefined|null/u)).not.toBeInTheDocument()
+
+    const nullCard = screen.getByRole('article', { name: 'Null commit node' })
+    expect(within(nullCard).getByText('Linux · amd64 · v0.8.7')).toBeInTheDocument()
+    expect(within(nullCard).queryByText(/v0\.8\.7 ·/u)).not.toBeInTheDocument()
+    expect(within(nullCard).queryByText(/undefined|null/u)).not.toBeInTheDocument()
+  })
 })
 
 describe('compareVersions', () => {

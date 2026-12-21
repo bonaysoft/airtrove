@@ -1774,6 +1774,7 @@ function schemas() {
     nodePublicKey: { $ref: '#/components/schemas/NodePublicKey' },
     nodeName: { type: 'string', maxLength: 200 },
     agentVersion: { type: 'string', maxLength: 100 },
+    agentCommit: { type: 'string', maxLength: 100 },
     platform: { type: 'string', maxLength: 100 },
   }
   const nullableInteger = { type: ['integer', 'null'], minimum: 0 }
@@ -4880,12 +4881,25 @@ function schemas() {
     DownloaderNode: {
       type: 'object',
       additionalProperties: false,
-      required: ['keyThumbprint', 'nodeName', 'joinedAt', 'agentVersion', 'platform', 'capabilities', 'lastSeenAt'],
+      required: [
+        'keyThumbprint',
+        'nodeName',
+        'joinedAt',
+        'agentVersion',
+        'agentCommit',
+        'platform',
+        'capabilities',
+        'lastSeenAt',
+      ],
       properties: {
         keyThumbprint: { type: 'string', description: 'The RFC 7638 thumbprint of the node key.' },
         nodeName: nullableString,
         joinedAt: dateTime,
         agentVersion: nullableString,
+        agentCommit: {
+          ...nullableString,
+          description: 'The short commit the node was built from; null when the node did not report one.',
+        },
         platform: { ...nullableString, description: "The node's GOOS/GOARCH, such as linux/amd64." },
         capabilities: {
           type: 'array',

@@ -200,6 +200,7 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
           .set({
             lastSeenAt: at,
             ...(presence.agentVersion ? { agentVersion: presence.agentVersion } : {}),
+            ...(presence.agentCommit ? { agentCommit: presence.agentCommit } : {}),
             ...(presence.platform ? { platform: presence.platform } : {}),
             ...(presence.capabilities ? { capabilitiesJson: JSON.stringify(presence.capabilities) } : {}),
             updatedAt: at,
@@ -401,6 +402,7 @@ function nodeRow(downloaderId: string, node: DownloaderNodeRecord, now: number):
     keyThumbprint: node.keyThumbprint,
     name: node.nodeName,
     agentVersion: node.agentVersion,
+    agentCommit: node.agentCommit ?? null,
     platform: node.platform,
     capabilitiesJson: node.capabilities ? JSON.stringify(node.capabilities) : null,
     joinedAt: Date.parse(node.joinedAt),
@@ -418,6 +420,7 @@ function toNodeRecord(row: DownloaderNode): DownloaderNodeRecord {
     keyThumbprint: row.keyThumbprint,
     nodeName: row.name,
     agentVersion: row.agentVersion,
+    agentCommit: row.agentCommit,
     platform: row.platform,
     capabilities: row.capabilitiesJson === null ? null : (JSON.parse(row.capabilitiesJson) as string[]),
     joinedAt: new Date(row.joinedAt).toISOString(),

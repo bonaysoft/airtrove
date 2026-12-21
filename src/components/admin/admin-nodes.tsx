@@ -14,12 +14,20 @@ export function nodeSubtitle(node: DownloaderSummary, t: Translate): string | nu
   if (os) parts.push(OS_NAMES[os] ?? os)
   if (arch) parts.push(arch)
   const version = nodeVersion(node)
-  if (version) parts.push(`v${version}`)
+  if (version) {
+    const commit = nodeCommit(node)
+    parts.push(commit ? `v${version} · ${commit}` : `v${version}`)
+  }
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
 export function nodeVersion(node: DownloaderSummary): string | null {
   return node.node?.agentVersion ? node.node.agentVersion.replace(/^v/u, '') : null
+}
+
+function nodeCommit(node: DownloaderSummary): string | null {
+  const commit = node.node?.agentCommit?.trim()
+  return commit ? commit : null
 }
 
 export function nodeName(node: DownloaderSummary, t: Translate): string {

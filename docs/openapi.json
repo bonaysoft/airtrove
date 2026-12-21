@@ -42645,6 +42645,7 @@
           "nodeName",
           "joinedAt",
           "agentVersion",
+          "agentCommit",
           "platform",
           "capabilities",
           "lastSeenAt"
@@ -42669,6 +42670,13 @@
               "string",
               "null"
             ]
+          },
+          "agentCommit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The short commit the node was built from; null when the node did not report one."
           },
           "platform": {
             "type": [
@@ -42808,6 +42816,10 @@
             "maxLength": 200
           },
           "agentVersion": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "agentCommit": {
             "type": "string",
             "maxLength": 100
           },

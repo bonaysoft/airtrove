@@ -576,4 +576,81 @@ describe('download nodes', () => {
     const code = await issueJoinCode(cookie, downloaderId)
     expect(code.joinCode).toMatch(/^akj_/u)
   })
+
+  it('stores the commit a node reports beside its version and returns it on the node [spec: downloads/nodes/version-and-commit-shown]', async () => {
+    const cookie = await createAdmin()
+    const downloaderId = await createDownloader(cookie)
+    const key = await nodeKey()
+    const code = await issueJoinCode(cookie, downloaderId)
+    const joined = await apiFetch('/api/downloaders/joins', {
+      method: 'POST',
+      headers: { DPoP: await proof(key, 'POST', `${ORIGIN}/api/downloaders/joins`) },
+      body: JSON.stringify({
+        joinCode: code.joinCode,
+        nodePublicKey: key.publicJwk,
+        nodeName: 'nas',
+        agentVersion: '1.2.0',
+        agentCommit: 'abc1234',
+        platform: 'linux/amd64',
+      }),
+    })
+    expect(joined.status).toBe(201)
+
+    expect(await getNode(cookie, downloaderId)).toMatchObject({ agentVersion: '1.2.0', agentCommit: 'abc1234' })
+    const node = (await (
+      await apiFetch(`/api/downloaders/${downloaderId}/nodes/${key.thumbprint}`, { cookie })
+    ).json()) as Record<string, unknown>
+    expect(node).toMatchObject({ agentVersion: '1.2.0', agentCommit: 'abc1234' })
+    const row = await env.DB.prepare('SELECT agent_commit FROM downloader_nodes WHERE key_thumbprint = ?')
+      .bind(key.thumbprint)
+      .first<{ agent_commit: string | null }>()
+    expect(row?.agent_commit).toBe('abc1234')
+
+    const ws = (await openSession(downloaderId, await proof(key, 'GET', sessionUrl(downloaderId))))
+      .webSocket as WebSocket
+    ws.accept()
+    const received = inbox(ws)
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '1.2.0', agentCommit: 'abc1234', protocolVersion: 2 }))
+    await waitFor(async () => (received.some((frame) => frame.includes('hub.welcome')) ? true : null))
+    expect(await getNode(cookie, downloaderId)).toMatchObject({ agentVersion: '1.2.0', agentCommit: 'abc1234' })
+    ws.close(1000, 'bye')
+  })
+
+  it('accepts an older node without a commit and keeps its commit null [spec: downloads/nodes/version-and-commit-shown]', async () => {
+    const cookie = await createAdmin()
+    const downloaderId = await createDownloader(cookie)
+    const key = await nodeKey()
+    const code = await issueJoinCode(cookie, downloaderId)
+    const joined = await apiFetch('/api/downloaders/joins', {
+      method: 'POST',
+      headers: { DPoP: await proof(key, 'POST', `${ORIGIN}/api/downloaders/joins`) },
+      body: JSON.stringify({
+        joinCode: code.joinCode,
+        nodePublicKey: key.publicJwk,
+        nodeName: 'old-nas',
+        agentVersion: '0.8.7',
+        platform: 'linux/amd64',
+      }),
+    })
+    expect(joined.status).toBe(201)
+
+    const node = (await (
+      await apiFetch(`/api/downloaders/${downloaderId}/nodes/${key.thumbprint}`, { cookie })
+    ).json()) as Record<string, unknown>
+    expect(node).toMatchObject({ agentVersion: '0.8.7', agentCommit: null })
+    expect(Object.hasOwn(node, 'agentCommit')).toBe(true)
+    const row = await env.DB.prepare('SELECT agent_commit FROM downloader_nodes WHERE key_thumbprint = ?')
+      .bind(key.thumbprint)
+      .first<{ agent_commit: string | null }>()
+    expect(row?.agent_commit).toBeNull()
+
+    const ws = (await openSession(downloaderId, await proof(key, 'GET', sessionUrl(downloaderId))))
+      .webSocket as WebSocket
+    ws.accept()
+    const received = inbox(ws)
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '0.8.7', platform: 'linux/amd64' }))
+    await waitFor(async () => (received.some((frame) => frame.includes('hub.welcome')) ? true : null))
+    expect(await getNode(cookie, downloaderId)).toMatchObject({ agentVersion: '0.8.7', agentCommit: null })
+    ws.close(1000, 'bye')
+  })
 })

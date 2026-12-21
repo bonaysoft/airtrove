@@ -327,6 +327,7 @@ export interface DownloaderNodeRecord {
   keyThumbprint: string
   nodeName: string | null
   agentVersion: string | null
+  agentCommit?: string | null
   platform: string | null
   capabilities: string[] | null
   joinedAt: string
@@ -338,6 +339,7 @@ export interface DownloaderNodePresence {
   online: boolean
   at: string
   agentVersion?: string | null
+  agentCommit?: string | null
   platform?: string | null
   capabilities?: string[] | null
 }

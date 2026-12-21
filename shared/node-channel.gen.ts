@@ -72,6 +72,10 @@ type: "worker.hello"
  */
 protocolVersion?: number
 agentVersion?: string
+/**
+ * The short commit the node was built from; absent for a node from before it reported one.
+ */
+agentCommit?: string
 capabilities?: string[]
 platform?: string
 }
@@ -329,6 +333,10 @@ type: "node.hello"
 protocolVersion?: number
 nodeKeyThumbprint: string
 agentVersion: string
+/**
+ * The short commit the node was built from; absent for a node from before it reported one.
+ */
+agentCommit?: string
 platform: string
 attachments: CloudAttachment[]
 activeTasks: CloudActiveTask[]

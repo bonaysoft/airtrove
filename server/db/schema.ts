@@ -410,6 +410,7 @@ export const downloaderNodes = sqliteTable(
     keyThumbprint: text('key_thumbprint').notNull(),
     name: text('name'),
     agentVersion: text('agent_version'),
+    agentCommit: text('agent_commit'),
     platform: text('platform'),
     capabilitiesJson: text('capabilities_json'),
     joinedAt: integer('joined_at').notNull(),

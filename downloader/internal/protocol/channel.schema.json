@@ -144,6 +144,13 @@
             "pointer": false
           }
         },
+        "agentCommit": {
+          "type": "string",
+          "description": "The short commit the node was built from; absent for a node from before it reported one.",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
         "capabilities": {
           "type": "array",
           "items": {
@@ -704,6 +711,13 @@
         },
         "agentVersion": {
           "type": "string"
+        },
+        "agentCommit": {
+          "type": "string",
+          "description": "The short commit the node was built from; absent for a node from before it reported one.",
+          "goJSONSchema": {
+            "pointer": false
+          }
         },
         "platform": {
           "type": "string"

@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8ab04f6c-dc05-4734-989e-409816c6f89c",
-  "prevId": "bd4b9a1d-3587-4673-82a1-828ee00bbff4",
+  "id": "9343d010-6bc9-4c52-a35c-a3e81b201b74",
+  "prevId": "8ab04f6c-dc05-4734-989e-409816c6f89c",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -1149,6 +1149,13 @@
         },
         "agent_version": {
           "name": "agent_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "agent_commit": {
+          "name": "agent_commit",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

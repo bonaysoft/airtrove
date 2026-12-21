@@ -16,6 +16,7 @@ import (
 type NodeInfo struct {
 	NodeName     string
 	AgentVersion string
+	AgentCommit  string
 	Platform     string
 }
 
@@ -69,6 +70,9 @@ func join(ctx context.Context, client *http.Client, key *Key, instanceURL, endpo
 		"nodeName":      info.NodeName,
 		"agentVersion":  info.AgentVersion,
 		"platform":      info.Platform,
+	}
+	if commit := strings.TrimSpace(info.AgentCommit); commit != "" {
+		fields["agentCommit"] = commit
 	}
 	for name, value := range credentials {
 		fields[name] = value

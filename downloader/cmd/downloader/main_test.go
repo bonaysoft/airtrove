@@ -309,3 +309,41 @@ func thumbprint(jwk node.PublicJWK) string {
 	sum := sha256.Sum256([]byte(`{"crv":"` + jwk.Crv + `","kty":"` + jwk.Kty + `","x":"` + jwk.X + `"}`))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
+
+// [spec: downloads/nodes/version-and-commit-shown]
+func TestStartupLogNamesVersionAndCommit(t *testing.T) {
+	previousVersion, previousCommit := version, commit
+	t.Cleanup(func() { version, commit = previousVersion, previousCommit })
+	version, commit = "1.2.0", "abc1234"
+
+	var out bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&out, nil))
+	logStartup(logger, nodeConfig{StateDir: "/data/state", DownloadDir: "/data/downloads"}, "thumb-1")
+	got := out.String()
+	if !strings.Contains(got, "version=1.2.0") || !strings.Contains(got, "commit=abc1234") {
+		t.Fatalf("startup log = %q, want version=1.2.0 and commit=abc1234", got)
+	}
+}
+
+// [spec: downloads/nodes/version-and-commit-shown]
+func TestUnstampedBuildReportsUnknownCommit(t *testing.T) {
+	if unknownCommit != "unknown" {
+		t.Fatalf("unknownCommit = %q, want unknown", unknownCommit)
+	}
+	previousCommit := commit
+	t.Cleanup(func() { commit = previousCommit })
+	commit = ""
+
+	if got := buildCommit(); got != "unknown" {
+		t.Fatalf("buildCommit() = %q, want unknown", got)
+	}
+	if got := nodeInfo("box-1").AgentCommit; got != "unknown" {
+		t.Fatalf("nodeInfo(\"box-1\").AgentCommit = %q, want unknown", got)
+	}
+	var out bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&out, nil))
+	logStartup(logger, nodeConfig{}, "thumb-1")
+	if got := out.String(); !strings.Contains(got, "commit=unknown") {
+		t.Fatalf("startup log = %q, want commit=unknown", got)
+	}
+}

@@ -387,6 +387,7 @@ func (c *Channel) hello(sessions Sessions) ([]byte, error) {
 		ProtocolVersion:   protocol.CurrentProtocolVersion,
 		NodeKeyThumbprint: c.cfg.Key.Thumbprint(),
 		AgentVersion:      c.cfg.NodeInfo.AgentVersion,
+		AgentCommit:       c.cfg.NodeInfo.AgentCommit,
 		Platform:          c.cfg.NodeInfo.Platform,
 		Attachments:       listed,
 		ActiveTasks:       active,

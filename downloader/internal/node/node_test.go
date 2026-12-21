@@ -259,3 +259,37 @@ func verifyProof(t *testing.T, key *Key, proof string) (map[string]any, map[stri
 	}
 	return decode(parts[0]), decode(parts[1])
 }
+
+// [spec: downloads/nodes/version-and-commit-shown]
+func TestJoinSendsTheCommitBesideTheVersion(t *testing.T) {
+	key := testKey(t)
+	now := time.Now()
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/downloaders/joins" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"downloaderId":      "dl-1",
+			"sessionUrl":        "ws://" + r.Host + "/api/downloaders/dl-1/session",
+			"nodeKeyThumbprint": key.Thumbprint(),
+		})
+	}))
+	defer srv.Close()
+
+	_, err := Join(context.Background(), srv.Client(), key, srv.URL, "akj_code", NodeInfo{
+		NodeName:     "nas",
+		AgentVersion: "1.2.0",
+		AgentCommit:  "abc1234",
+		Platform:     "linux/amd64",
+	}, now)
+	if err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	if body["agentVersion"] != "1.2.0" || body["agentCommit"] != "abc1234" {
+		t.Fatalf("join body = %v, want agentVersion 1.2.0 and agentCommit abc1234", body)
+	}
+}

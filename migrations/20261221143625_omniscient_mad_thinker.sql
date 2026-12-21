@@ -1,0 +1,1 @@
+ALTER TABLE `downloader_nodes` ADD `agent_commit` text;
