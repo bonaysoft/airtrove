@@ -222,3 +222,10 @@ Feature: Download tasks
     Given a download a node has partly downloaded
     When the node stops and starts again
     Then it keeps the downloaded data and checks it, instead of downloading the whole again
+
+  @downloads/tasks/release-group-name-filed @unit
+  Scenario: A media file named after its release group is filed
+    Given a film download whose video file ends with its release group's name, such as -RARBG or -ETRG
+    When it is archived
+    Then the video file is filed instead of being left out as junk
+    And sample and trailer files are still left out
