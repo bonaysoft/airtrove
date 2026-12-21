@@ -85,7 +85,7 @@ waivers:
     paths: ["shared/node-channel.gen.ts", "shared/node-channel-validators.gen.js", "shared/node-channel-validators.gen.d.ts", "downloader/internal/protocol/channel.gen.go"]
     reason: go-jsonschema and json-schema-to-typescript write these from downloader/internal/protocol/channel.schema.json with their own doc comments; CI regenerates them and fails when they differ, so nobody edits them by hand
   - rule: app/one-downloader-binary
-    paths: ["downloader/internal/aria2/**", "downloader/internal/runner/rpc.go", "downloader/internal/runner/runner.go", "server/modules/acquisition/domain/node-rpc.ts", "shared/node-channel.gen.ts", "downloader/internal/protocol/channel.gen.go"]
+    paths: ["downloader/internal/aria2/**", "downloader/internal/runner/rpc.go", "downloader/internal/runner/runner.go", "downloader/internal/cloud/channel.go", "downloader/internal/sessions/manager.go", "server/modules/acquisition/domain/node-rpc.ts", "shared/node-channel.gen.ts", "downloader/internal/protocol/channel.gen.go"]
     reason: ADR 0052 has the node speak aria2's JSON-RPC and name peers' clients; the rule keeps out an external downloader kind, which these files do not add
 openapi: docs/openapi.json
 openapi_prefix: [api]

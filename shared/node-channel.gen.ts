@@ -11,11 +11,15 @@ export type NodeToInstanceFrame = (WorkerHello | TaskMetadata | TaskProgress | T
  */
 export type InstanceToNodeFrame = (HubWelcome | HubError | TaskAssign | TaskControl | StreamWant | RpcRequest)
 /**
+ * What a hosted node sends the cloud. It answers each RpcRequest with an RpcResult or RpcErrorResponse carrying the request's id, in any order, and refuses aria2's write methods with an error. It sends aria2's onDownload* notifications for every download it runs while the channel is open. Its node.hello carries protocolVersion, so the cloud relays RPC only to a node at version 2 or later.
+ * 
  * This interface was referenced by `NodeChannel`'s JSON-Schema
  * via the `definition` "NodeToCloud".
  */
 export type NodeToCloudFrame = (NodeHello | JoinResult | AttachmentRevoked | UsageReport | TaskReleased | RpcResult | RpcErrorResponse | RpcNotification)
 /**
+ * What the cloud sends a hosted node. The cloud relays AriaNg's aria2 JSON-RPC to the node as RpcRequest frames for every download the node runs, across all its attachments. Each request's id is opaque to the node, which echoes it unchanged, because the cloud rewrites ids to carry several AriaNg pages over one socket. The cloud strips aria2's "token:" secret, so params never hold one. system.multicall is supported, and a request for an unknown gid is answered with aria2's error shape.
+ * 
  * This interface was referenced by `NodeChannel`'s JSON-Schema
  * via the `definition` "CloudToNode".
  */
@@ -262,7 +266,7 @@ params?: unknown[]
 export interface NodeHello {
 type: "node.hello"
 /**
- * The channel protocol a side speaks. A hello without one speaks version 1, the protocol before the aria2 JSON-RPC.
+ * The channel protocol the node speaks. The cloud relays aria2 JSON-RPC only to a node that sends one at version 2 or later.
  */
 protocolVersion?: number
 nodeKeyThumbprint: string

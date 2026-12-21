@@ -134,3 +134,21 @@ Feature: Hosted download
     When a new download starts through automatic routing or directly on hosted download
     Then the instance asks the cloud to attach a hosted node again, throttled by a short cooldown
     And requeuing an in-progress download after a disconnect does not trigger that recovery
+
+  @downloads/hosted/cloud-reads-every-download @unit
+  Scenario: The cloud can read every download a hosted node runs as an aria2 client would
+    Given a hosted node running downloads for the instances it has joined
+    When the cloud asks it about them with aria2's read methods, several at once through system.multicall
+    Then the node answers for every download it runs, with names, files and peers, under the cloud's own request ids
+
+  @downloads/hosted/cloud-write-refused @unit
+  Scenario: A hosted node refuses a change the cloud relays as an aria2 client
+    Given a hosted node running a download
+    When the cloud asks it to pause, remove or add a download with aria2's write methods
+    Then the node refuses with an error, and the download keeps running as its instance assigned it
+
+  @downloads/hosted/cloud-told-of-finished-download @unit
+  Scenario: A hosted node tells the cloud when a download finishes
+    Given a hosted node connected to the cloud and running a download
+    When the download finishes
+    Then the node sends the cloud aria2's notification that the download is complete

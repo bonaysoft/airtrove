@@ -527,6 +527,7 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 	if channel != nil {
 		sessionsCfg.OnTaskEnd = channel.TaskEnded
 		sessionsCfg.OnReleased = channel.Released
+		sessionsCfg.OnNotify = channel.Notify
 	}
 	if cfg.tuneSessions != nil {
 		cfg.tuneSessions(&sessionsCfg)

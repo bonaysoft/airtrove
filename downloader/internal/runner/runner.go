@@ -44,6 +44,7 @@ type Config struct {
 	Stream        StreamEngine
 	HTTPClient    *http.Client
 	OnTaskEnd     func(end TaskEnd)
+	OnNotify      func(notification protocol.RpcNotification)
 
 	ClaimsOnly   bool
 	OnReleased   func(downloadID, reason string)

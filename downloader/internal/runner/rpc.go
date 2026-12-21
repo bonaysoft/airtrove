@@ -108,7 +108,11 @@ func (r *Runner) forgetStopped(downloadID string) int {
 }
 
 func (r *Runner) notify(method, downloadID string) {
-	r.emit(context.Background(), aria2.Notification(method, downloadID))
+	notification := aria2.Notification(method, downloadID)
+	r.emit(context.Background(), notification)
+	if r.cfg.OnNotify != nil {
+		r.cfg.OnNotify(notification)
+	}
 }
 
 func stopNotification(status protocol.Aria2StatusStatus) string {

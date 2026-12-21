@@ -289,6 +289,13 @@ type CloudTaskAbort struct {
 	Type string `json:"type"`
 }
 
+// What the cloud sends a hosted node. The cloud relays AriaNg's aria2 JSON-RPC to
+// the node as RpcRequest frames for every download the node runs, across all its
+// attachments. Each request's id is opaque to the node, which echoes it unchanged,
+// because the cloud rewrites ids to carry several AriaNg pages over one socket.
+// The cloud strips aria2's "token:" secret, so params never hold one.
+// system.multicall is supported, and a request for an unknown gid is answered with
+// aria2's error shape.
 type CloudToNode interface{}
 
 type CloudWelcome struct {
@@ -393,13 +400,19 @@ type NodeHello struct {
 	// Platform corresponds to the JSON schema field "platform".
 	Platform string `json:"platform"`
 
-	// ProtocolVersion corresponds to the JSON schema field "protocolVersion".
+	// The channel protocol the node speaks. The cloud relays aria2 JSON-RPC only to a
+	// node that sends one at version 2 or later.
 	ProtocolVersion ProtocolVersion `json:"protocolVersion,omitempty,omitzero"`
 
 	// Type corresponds to the JSON schema field "type".
 	Type string `json:"type"`
 }
 
+// What a hosted node sends the cloud. It answers each RpcRequest with an RpcResult
+// or RpcErrorResponse carrying the request's id, in any order, and refuses aria2's
+// write methods with an error. It sends aria2's onDownload* notifications for
+// every download it runs while the channel is open. Its node.hello carries
+// protocolVersion, so the cloud relays RPC only to a node at version 2 or later.
 type NodeToCloud interface{}
 
 type NodeToInstance interface{}

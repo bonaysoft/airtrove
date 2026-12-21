@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/bonaysoft/airtrove/downloader/internal/aria2"
 	"github.com/bonaysoft/airtrove/downloader/internal/node"
 	"github.com/bonaysoft/airtrove/downloader/internal/protocol"
 	"github.com/bonaysoft/airtrove/downloader/internal/runner"
@@ -34,6 +35,7 @@ const (
 )
 
 type Sessions interface {
+	aria2.Source
 	Claim(ctx context.Context, attachmentID, downloadID string) error
 	Usage() []sessions.TaskUsage
 	Abort(attachmentID, downloadID, reason string) bool
@@ -69,6 +71,7 @@ type Channel struct {
 	writeMu  sync.Mutex
 	joins    sync.WaitGroup
 	welcomed atomic.Bool
+	live     atomic.Bool
 }
 
 type taskKey struct{ attachmentID, downloadID string }
@@ -233,6 +236,8 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 	}
 	sessionCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	c.live.Store(true)
+	defer c.live.Store(false)
 	pong := make(chan struct{}, 1)
 	errs := make(chan error, 2)
 	go func() { errs <- c.keepalive(sessionCtx, conn, pong) }()
@@ -269,7 +274,7 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 			continue
 		}
 		if frame.RPC {
-			c.logger.Debug("ignoring an RPC request the cloud channel does not answer yet", "method", frame.Method)
+			c.answer(sessionCtx, conn, data, sessions)
 			continue
 		}
 		switch frame.Type {
@@ -325,6 +330,36 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 			c.logger.Debug("ignoring an unknown frame", "type", frame.Type)
 		}
 	}
+}
+
+// [spec: downloads/hosted/cloud-told-of-finished-download]
+func (c *Channel) Notify(notification protocol.RpcNotification) {
+	if c.live.Load() {
+		c.deliver(notification)
+	}
+}
+
+// [spec: downloads/hosted/cloud-reads-every-download]
+// [spec: downloads/hosted/cloud-write-refused]
+func (c *Channel) answer(ctx context.Context, conn *websocket.Conn, data []byte, sessions Sessions) {
+	var req protocol.RpcRequest
+	if err := json.Unmarshal(data, &req); err != nil {
+		c.logger.Warn("failed to decode an RPC request", "error", err)
+		return
+	}
+	server := &aria2.Server{Source: sessions, Version: c.cfg.NodeInfo.AgentVersion, SessionID: aria2.GID(c.cfg.Key.Thumbprint())}
+	c.joins.Add(1)
+	go func() {
+		defer c.joins.Done()
+		out, err := json.Marshal(server.Respond(req))
+		if err != nil {
+			c.logger.Error("failed to encode an RPC response", "method", req.Method, "error", err)
+			return
+		}
+		if err := c.write(ctx, conn, out); err != nil {
+			c.logger.Debug("failed to send an RPC response", "method", req.Method, "error", err)
+		}
+	}()
 }
 
 func (c *Channel) hello(sessions Sessions) ([]byte, error) {

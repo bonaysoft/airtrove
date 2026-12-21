@@ -6,11 +6,14 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/bonaysoft/airtrove/downloader/internal/aria2"
 	"github.com/bonaysoft/airtrove/downloader/internal/node"
+	"github.com/bonaysoft/airtrove/downloader/internal/protocol"
 	"github.com/bonaysoft/airtrove/downloader/internal/runner"
 	"github.com/bonaysoft/airtrove/downloader/internal/wsclient"
 )
@@ -45,6 +48,7 @@ type Config struct {
 	OnRevoked  func(attachment node.Attachment, status int)
 	OnTaskEnd  func(attachment node.Attachment, end runner.TaskEnd)
 	OnReleased func(attachment node.Attachment, downloadID, reason string)
+	OnNotify   func(notification protocol.RpcNotification)
 
 	Client func(*wsclient.Config)
 }
@@ -145,6 +149,37 @@ func (m *Manager) Usage() []TaskUsage {
 			out = append(out, TaskUsage{Attachment: s.target.Attachment, TaskUsage: task})
 		}
 	}
+	return out
+}
+
+func (m *Manager) Downloads() []aria2.Download {
+	var out []aria2.Download
+	for _, s := range m.sessions() {
+		out = append(out, s.runner.Downloads()...)
+	}
+	return out
+}
+
+func (m *Manager) StoppedTotal() int {
+	total := 0
+	for _, s := range m.sessions() {
+		total += s.runner.StoppedTotal()
+	}
+	return total
+}
+
+func (m *Manager) DownloadDir() string {
+	return m.cfg.DownloadDir
+}
+
+func (m *Manager) sessions() []*session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]*session, 0, len(m.running))
+	for _, s := range m.running {
+		out = append(out, s)
+	}
+	slices.SortFunc(out, func(a, b *session) int { return strings.Compare(a.target.Key, b.target.Key) })
 	return out
 }
 
@@ -300,6 +335,7 @@ func (m *Manager) start(parent context.Context, target Target) {
 	if m.cfg.OnTaskEnd != nil {
 		runnerCfg.OnTaskEnd = func(end runner.TaskEnd) { m.cfg.OnTaskEnd(attachment, end) }
 	}
+	runnerCfg.OnNotify = m.cfg.OnNotify
 	if m.cfg.OnReleased != nil {
 		runnerCfg.OnReleased = func(downloadID, reason string) { m.cfg.OnReleased(attachment, downloadID, reason) }
 	}
