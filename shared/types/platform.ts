@@ -98,6 +98,8 @@ export interface LiveDownloadProgress {
   totalBytes: number | null
   downloadBps: number
   storageUploadBps: number
+  connections: number | null
+  seeders: number | null
 }
 
 export type LiveEvent =

@@ -1,4 +1,4 @@
-import { DOWNLOAD_STAGES, DOWNLOAD_STATUSES } from '@shared/downloads'
+import { DOWNLOAD_FAILURE_CODES, DOWNLOAD_STAGES, DOWNLOAD_STATUSES } from '@shared/downloads'
 import { JOB_KINDS, JOB_STATUSES } from '@shared/jobs'
 import {
   METADATA_SOURCE_HEALTH_STATUSES,
@@ -310,10 +310,13 @@ export const downloads = sqliteTable(
     totalBytes: integer('total_bytes'),
     downloadBps: integer('download_bps').notNull().default(0),
     storageUploadBps: integer('storage_upload_bps').notNull().default(0),
+    connections: integer('connections'),
+    seeders: integer('seeders'),
     resultObjectId: text('result_object_id'),
     resultName: text('result_name'),
     resultTargetFolder: text('result_target_folder'),
     error: text('error'),
+    failureCode: text('failure_code', { enum: DOWNLOAD_FAILURE_CODES }),
     leftOutFilesJson: text('left_out_files_json').notNull().default('[]'),
     suspensionCreatedAt: integer('suspension_created_at'),
     cancellationCreatedAt: integer('cancellation_created_at'),
@@ -331,6 +334,10 @@ export const downloads = sqliteTable(
   (table) => [
     check('downloads_status_check', oneOf(table.status, DOWNLOAD_STATUSES)),
     check('downloads_stage_check', sql`${table.stage} IS NULL OR ${oneOf(table.stage, DOWNLOAD_STAGES)}`),
+    check(
+      'downloads_failure_code_check',
+      sql`${table.failureCode} IS NULL OR ${oneOf(table.failureCode, DOWNLOAD_FAILURE_CODES)}`,
+    ),
     check(
       'downloads_queue_reason_check',
       sql`${table.queueReason} IS NULL OR ${oneOf(table.queueReason, HOSTED_QUEUE_REASONS)}`,

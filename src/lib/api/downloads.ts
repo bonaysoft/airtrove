@@ -21,11 +21,24 @@ export async function listDownloadTasks(input: {
     items: Array<
       Omit<
         DownloadPage['items'][number],
-        'downloadedBytes' | 'storageUploadedBytes' | 'totalBytes' | 'downloadBps' | 'storageUploadBps' | 'errorMessage'
+        | 'downloadedBytes'
+        | 'storageUploadedBytes'
+        | 'totalBytes'
+        | 'downloadBps'
+        | 'storageUploadBps'
+        | 'connections'
+        | 'seeders'
+        | 'errorMessage'
       > & {
         progress: Pick<
           DownloadPage['items'][number],
-          'downloadedBytes' | 'storageUploadedBytes' | 'totalBytes' | 'downloadBps' | 'storageUploadBps'
+          | 'downloadedBytes'
+          | 'storageUploadedBytes'
+          | 'totalBytes'
+          | 'downloadBps'
+          | 'storageUploadBps'
+          | 'connections'
+          | 'seeders'
         >
         result: { objectId: string | null } | null
         error: string | null

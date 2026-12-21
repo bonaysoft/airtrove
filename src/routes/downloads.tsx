@@ -36,6 +36,7 @@ import {
 } from '@/hooks/use-download-task-queries'
 import { useCancelNodeTask } from '@/hooks/use-node-task-queries'
 import { getTmdbLanguage } from '@/i18n'
+import { failureText, peersLabel } from '@/lib/download-labels'
 import { cn, formatBytes } from '@/lib/utils'
 
 const skeletonKeys = ['download-skeleton-1', 'download-skeleton-2', 'download-skeleton-3', 'download-skeleton-4']
@@ -197,6 +198,7 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
   const primaryProgress = getPrimaryProgress(task, progress)
   const stageMetric = getStageMetric(task, primaryProgress, t)
   const ended = task.status === 'failed' || task.status === 'canceled'
+  const peers = peersLabel(task, t)
   const retry = useRetryDownload()
   const remove = useRemoveDownload()
   const pause = usePauseDownload()
@@ -354,7 +356,7 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
           <h2 className="line-clamp-2 text-balance font-semibold text-xl leading-tight drop-shadow">{displayTitle}</h2>
           {ended && task.errorMessage ? (
             <p className="mt-2 line-clamp-2 max-w-md text-danger text-sm leading-5" title={task.errorMessage}>
-              {task.errorMessage}
+              {failureText(task.failureCode, task.errorMessage, t)}
             </p>
           ) : task.status === 'queued' && task.queueReason ? (
             <p className="mt-2 line-clamp-2 max-w-md text-in-flight text-sm leading-5">
@@ -369,6 +371,8 @@ function DownloadTaskCard({ task, onPlay }: { task: DownloadSummary; onPlay: () 
             <span className="line-clamp-1">{task.downloaderName}</span>
             <span className="text-ink/36">/</span>
             <span className="shrink-0">{formatTaskSize(task.totalBytes, t)}</span>
+            {peers ? <span className="text-ink/36">/</span> : null}
+            {peers ? <span className="shrink-0">{peers}</span> : null}
           </div>
         </div>
         <div className="absolute inset-x-0 bottom-0 h-1.5 bg-ink/18">

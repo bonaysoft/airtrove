@@ -14,6 +14,12 @@ export {
 } from './domain/availability'
 export type { DownloadRecord } from './domain/download'
 export type { StreamFile, StreamLayout } from './domain/download-stream'
+export {
+  type NodeProgress,
+  progressOfNotification,
+  progressOfTaskProgress,
+  progressPatch,
+} from './domain/node-progress'
 export { type NodeRpcAnswer, type NodeRpcCall, PendingNodeCalls } from './domain/node-rpc'
 export { nodeFailureOutcome, progressState } from './domain/node-task-events'
 export { performingCredits } from './domain/placeholder-artists'

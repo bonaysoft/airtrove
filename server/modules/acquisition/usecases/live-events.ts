@@ -17,6 +17,8 @@ const PROGRESS_FIELDS = [
   'totalBytes',
   'downloadBps',
   'storageUploadBps',
+  'connections',
+  'seeders',
 ] as const satisfies ReadonlyArray<keyof LiveDownloadProgress>
 const PROGRESS_PATCH_FIELDS: ReadonlySet<string> = new Set<string>([...PROGRESS_FIELDS, 'status'])
 
@@ -84,6 +86,8 @@ export function withLiveDownloads(repo: DownloadsRepo, live: LiveEventsGateway |
           totalBytes: updated.totalBytes,
           downloadBps: updated.downloadBps,
           storageUploadBps: updated.storageUploadBps,
+          connections: updated.connections,
+          seeders: updated.seeders,
         },
         'members',
         now,

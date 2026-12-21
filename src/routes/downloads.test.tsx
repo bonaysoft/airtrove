@@ -27,9 +27,18 @@ function download(id: string, patch: Record<string, unknown>) {
     tags: [],
     status: 'running',
     stage: 'downloading',
-    progress: { downloadedBytes: 10, storageUploadedBytes: 0, totalBytes: 100, downloadBps: 1, storageUploadBps: 0 },
+    progress: {
+      downloadedBytes: 10,
+      storageUploadedBytes: 0,
+      totalBytes: 100,
+      downloadBps: 1,
+      storageUploadBps: 0,
+      connections: null,
+      seeders: null,
+    },
     result: null,
     error: null,
+    failureCode: null,
     leftOutFiles: [],
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
@@ -172,6 +181,64 @@ describe('a download that failed', () => {
     await waitFor(() => expect(retried).toBe('Lost'))
     fireEvent.click(screen.getByRole('button', { name: 'Remove the download of Lost' }))
     await waitFor(() => expect(removed).toBe('Lost'))
+  })
+})
+
+describe('a download’s peers', () => {
+  it('shows a running torrent’s connections and seeders, and a web download’s connections alone [spec: downloads/tasks/progress/connections-and-seeders-shown]', async () => {
+    const progress = {
+      downloadedBytes: 10,
+      storageUploadedBytes: 0,
+      totalBytes: 100,
+      downloadBps: 1,
+      storageUploadBps: 0,
+    }
+    server.use(
+      http.get('/api/downloads', () =>
+        HttpResponse.json({
+          items: [
+            download('Sintel', { progress: { ...progress, connections: 7, seeders: 1 } }),
+            download('Sermon', { sourceType: 'http', progress: { ...progress, connections: 2, seeders: null } }),
+            download('Lost', { status: 'failed', stage: null, progress: { ...progress, connections: 4, seeders: 3 } }),
+          ],
+          pagination: { page: 1, pageSize: 20, totalItems: 3, totalPages: 1 },
+        }),
+      ),
+    )
+    renderApp('/downloads')
+
+    expect(await screen.findByText('7 connections · 1 seeder')).toBeInTheDocument()
+    expect(screen.getByText('2 connections')).toBeInTheDocument()
+    expect(screen.queryByText(/4 connections/u)).toBeNull()
+  })
+})
+
+describe('a download whose node named why it failed', () => {
+  it('says why in the reader’s language and keeps the node’s message for a closer look [spec: downloads/tasks/progress/failure-reason-shown]', async () => {
+    server.use(
+      http.get('/api/downloads', () =>
+        HttpResponse.json({
+          items: [
+            download('Lost', {
+              status: 'failed',
+              stage: null,
+              error: 'download: torrent stalled: no new bytes for 6h0m0s',
+              failureCode: 'stalled',
+            }),
+          ],
+          pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+        }),
+      ),
+    )
+    renderApp('/downloads')
+
+    const reason = await screen.findByText('The download stalled: no new data arrived for a long time.')
+    expect(reason).toHaveAttribute('title', 'download: torrent stalled: no new bytes for 6h0m0s')
+    expect(screen.queryByText('download: torrent stalled: no new bytes for 6h0m0s')).toBeNull()
+
+    await i18n.changeLanguage('zh-CN')
+    expect(await screen.findByText('下载停滞：很长时间没有收到任何新数据。')).toBeInTheDocument()
+    await i18n.changeLanguage('en-US')
   })
 })
 

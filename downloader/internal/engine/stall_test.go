@@ -208,3 +208,17 @@ func TestStallWatchSparesSlowAndCompleteTorrents(t *testing.T) {
 		t.Fatalf("a torrent with every byte in, its files being stored, failed: %v", err)
 	}
 }
+
+// [spec: downloads/tasks/progress/failure-coded]
+func TestStallWatchTellsMissingMetadataFromStalledBytes(t *testing.T) {
+	clock := &testClock{now: testModTime}
+	w := &stallWatch{limits: StallLimits{Metadata: time.Hour, Progress: time.Hour}, now: clock.Now}
+	w.reset(0)
+	clock.Advance(time.Hour)
+	if err := w.metadata(); !errors.Is(err, ErrNoMetadata) || err.Error() != "torrent stalled: no metadata within 1h0m0s" {
+		t.Fatalf("no metadata for an hour: err = %v", err)
+	}
+	if err := w.progress(0, false); !errors.Is(err, ErrTorrentStalled) || errors.Is(err, ErrNoMetadata) {
+		t.Fatalf("no new bytes for an hour: err = %v, want a stall that is not missing metadata", err)
+	}
+}

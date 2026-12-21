@@ -73,7 +73,7 @@ func (h *HTTPEngine) Download(ctx context.Context, req DownloadRequest, cb Callb
 	}
 	resp, err := h.client.Do(httpReq)
 	if err != nil {
-		return nil, err
+		return nil, &SourceError{err}
 	}
 	defer resp.Body.Close()
 
@@ -81,7 +81,7 @@ func (h *HTTPEngine) Download(ctx context.Context, req DownloadRequest, cb Callb
 		return h.finish(transfer, filepath.Join(req.Dir, existingName), existing, cb)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, refusal(resp)
+		return nil, &SourceError{refusal(resp)}
 	}
 
 	appendExisting := existing > 0 && resp.StatusCode == http.StatusPartialContent

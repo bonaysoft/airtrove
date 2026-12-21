@@ -40,6 +40,7 @@ import {
   useRetryNodeTask,
 } from '@/hooks/use-node-task-queries'
 import { listMembers } from '@/lib/api'
+import { failureText, peersLabel } from '@/lib/download-labels'
 import { episodeWatchPath } from '@/lib/episode-play'
 import { queryKeys } from '@/lib/query-keys'
 import { cn } from '@/lib/utils'
@@ -295,6 +296,7 @@ function progressLine(task: AdminDownloadTask, t: Translate, language: string): 
   return [
     percent === null ? null : `${Math.floor(percent)}%`,
     task.stage === 'uploading' ? t('nodeTaskStage_uploading') : minutes ? t('overviewEta', { count: minutes }) : null,
+    peersLabel(task, t),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -351,7 +353,11 @@ function TaskDetail({ id, nodes }: { id: string; nodes: DownloaderSummary[] }) {
           </small>
         </div>
       </div>
-      {task.error ? <p className="text-[13px] text-danger">{task.error}</p> : null}
+      {task.error ? (
+        <p className="text-[13px] text-danger" title={task.error}>
+          {failureText(task.failureCode, task.error, t)}
+        </p>
+      ) : null}
       <dl className="grid grid-cols-[84px_minmax(0,1fr)] gap-x-3 gap-y-2 text-[13px]">
         <Row label={t('nodeTaskRelease')}>
           <code className="font-medium font-mono text-[12px]">{task.name}</code>

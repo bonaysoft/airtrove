@@ -137,6 +137,9 @@ function task(status: DownloadSummary['status']): DownloadSummary {
     totalBytes: 100,
     downloadBps: 0,
     storageUploadBps: 0,
+    connections: null,
+    seeders: null,
+    failureCode: null,
     errorMessage: null,
     leftOutFiles: [],
   }

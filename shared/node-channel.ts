@@ -1,10 +1,16 @@
-import type { NodeToInstanceFrame } from './node-channel.gen'
+import type { DownloadProgressNotification, NodeToInstanceFrame } from './node-channel.gen'
 import { type FrameValidator, validateNodeToInstance } from './node-channel-validators.gen.js'
 
 export type * from './node-channel.gen'
 
 export const NODE_PROTOCOL_VERSION = 2
 export const RPC_PROTOCOL_VERSION = 2
+
+export const DOWNLOAD_PROGRESS_METHOD: DownloadProgressNotification['method'] = 'airtrove.onDownloadProgress'
+
+export function isDownloadProgress(frame: NodeToInstanceFrame): frame is DownloadProgressNotification {
+  return 'method' in frame && frame.method === DOWNLOAD_PROGRESS_METHOD
+}
 
 export type ParsedFrame<T> = { ok: true; frame: T } | { ok: false; error: string }
 

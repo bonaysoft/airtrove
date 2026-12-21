@@ -2,12 +2,14 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 
+	"github.com/bonaysoft/airtrove/downloader/internal/aria2"
 	"github.com/bonaysoft/airtrove/downloader/internal/engine"
 	"github.com/bonaysoft/airtrove/downloader/internal/protocol"
 	"github.com/bonaysoft/airtrove/downloader/internal/uploader"
@@ -158,5 +160,167 @@ func TestRunnerResendsProgressTheServerMayNotHold(t *testing.T) {
 	}
 	if downloading != 2 {
 		t.Fatalf("expected the frame after a failed send and the frame after a reconnect, got %d frames", downloading)
+	}
+}
+
+func runTorrentAfterWelcome(t *testing.T, welcome protocol.HubWelcome, detail engine.Detail) []any {
+	t.Helper()
+	sender := &recordingSender{}
+	eng := newFakeEngine(func(_ context.Context, req engine.DownloadRequest, cb engine.Callbacks) (*engine.DownloadResult, error) {
+		if err := os.MkdirAll(req.Dir, 0o755); err != nil {
+			return nil, err
+		}
+		cb.OnProgress(engine.Progress{DownloadedBytes: 40, TotalBytes: 100, DownloadBps: 30})
+		cb.OnProgress(engine.Progress{DownloadedBytes: 40, TotalBytes: 100, DownloadBps: 30})
+		moviePath := filepath.Join(req.Dir, "movie.mkv")
+		_ = os.WriteFile(moviePath, []byte("movie"), 0o644)
+		return &engine.DownloadResult{TotalBytes: 100, Files: []engine.DownloadedFile{{Path: moviePath, SizeBytes: 100}}}, nil
+	})
+	eng.details = map[string]engine.Detail{"task-1": detail}
+	r := New(Config{DownloadDir: t.TempDir()}, eng, &fakeUploader{res: &uploader.UploadResult{}})
+	r.SetSender(sender)
+	r.OnWelcome(context.Background(), welcome)
+	r.OnTaskAssign(context.Background(), protocol.TaskAssign{
+		Type:          protocol.TypeTaskAssign,
+		DownloadID:    "task-1",
+		ManifestURL:   "https://app.test/api/downloads/task-1/manifest",
+		UploadBaseURL: "https://app.test/api/downloads/task-1/uploads",
+		Resource:      protocol.TaskResource{SourceType: protocol.SourceTypeMagnet, URI: "magnet:?xt=urn:btih:abc"},
+	})
+	r.Wait()
+	return sender.msgs
+}
+
+func (f fakeEngine) setDetail(downloadID string, detail engine.Detail) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.details[downloadID] = detail
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func progressNotifications(msgs []any) []protocol.DownloadProgress {
+	var out []protocol.DownloadProgress
+	for _, m := range msgs {
+		if n, ok := m.(protocol.DownloadProgressNotification); ok {
+			out = append(out, n.Params...)
+		}
+	}
+	return out
+}
+
+var swarmDetail = engine.Detail{
+	InfoHash:    "abc",
+	Connections: 7,
+	Seeders:     3,
+	UploadBytes: 2048,
+	Peers:       []engine.PeerDetail{{UploadSpeed: 10}, {UploadSpeed: 5}},
+}
+
+// [spec: downloads/tasks/progress/connections-and-seeders-reported]
+// [spec: downloads/tasks/progress/previous-instance-served]
+func TestNodeReportsProgressInTellStatusShapeToACurrentInstance(t *testing.T) {
+	msgs := runTorrentAfterWelcome(t, protocol.HubWelcome{ProtocolVersion: protocol.ProgressNotificationProtocolVersion}, swarmDetail)
+
+	if legacy := progressFrames(msgs); len(legacy) != 0 {
+		t.Fatalf("a current instance got task.progress too: %+v", legacy)
+	}
+	progress := progressNotifications(msgs)
+	if len(progress) != 2 {
+		t.Fatalf("expected one downloading and one uploading notification, got %+v", progress)
+	}
+	downloading := progress[0]
+	want := protocol.DownloadProgress{
+		Gid:             aria2.GID("task-1"),
+		Status:          protocol.DownloadProgressStatusActive,
+		TotalLength:     "100",
+		CompletedLength: "40",
+		UploadLength:    "2048",
+		DownloadSpeed:   "30",
+		UploadSpeed:     "15",
+		Connections:     "7",
+		NumSeeders:      "3",
+		Airtrove: protocol.DownloadProgressAirtrove{
+			DownloadID:            "task-1",
+			Stage:                 protocol.DownloadProgressAirtroveStageDownloading,
+			StorageUploadedLength: "0",
+			StorageUploadSpeed:    "0",
+		},
+	}
+	if downloading != want {
+		t.Fatalf("downloading = %+v, want %+v", downloading, want)
+	}
+	uploading := progress[1]
+	if uploading.Airtrove.Stage != protocol.DownloadProgressAirtroveStageUploading ||
+		uploading.Airtrove.StorageUploadedLength != "100" || uploading.Airtrove.StorageUploadSpeed != "50" {
+		t.Fatalf("uploading = %+v", uploading)
+	}
+	for _, m := range msgs {
+		if err := protocol.Validate(protocol.NodeToInstanceFrames, mustJSON(t, m)); err != nil {
+			t.Fatalf("%T breaks the schema: %v", m, err)
+		}
+	}
+}
+
+// [spec: downloads/tasks/progress/previous-instance-served]
+func TestNodeSendsTaskProgressToAnInstanceOfThePreviousRelease(t *testing.T) {
+	msgs := runTorrentAfterWelcome(t, protocol.HubWelcome{}, swarmDetail)
+
+	if notified := progressNotifications(msgs); len(notified) != 0 {
+		t.Fatalf("an instance of the previous release got the new notification: %+v", notified)
+	}
+	legacy := progressFrames(msgs)
+	if len(legacy) != 2 {
+		t.Fatalf("expected one downloading and one uploading task.progress, got %+v", legacy)
+	}
+	if legacy[0] != (protocol.TaskProgress{Type: protocol.TypeTaskProgress, DownloadID: "task-1", Stage: protocol.StageDownloading, DownloadedBytes: 40, TotalBytes: 100, DownloadBps: 30}) {
+		t.Fatalf("downloading = %+v", legacy[0])
+	}
+}
+
+// [spec: downloads/tasks/progress/connections-and-seeders-reported]
+func TestNodeReportsAChangeInConnectionsAlone(t *testing.T) {
+	sender := &recordingSender{}
+	var r *Runner
+	eng := newFakeEngine(func(_ context.Context, req engine.DownloadRequest, cb engine.Callbacks) (*engine.DownloadResult, error) {
+		if err := os.MkdirAll(req.Dir, 0o755); err != nil {
+			return nil, err
+		}
+		cb.OnProgress(engine.Progress{DownloadedBytes: 40, TotalBytes: 100})
+		r.engine.(fakeEngine).setDetail("task-1", engine.Detail{InfoHash: "abc", Connections: 2, Seeders: 1})
+		cb.OnProgress(engine.Progress{DownloadedBytes: 40, TotalBytes: 100})
+		cb.OnProgress(engine.Progress{DownloadedBytes: 40, TotalBytes: 100})
+		moviePath := filepath.Join(req.Dir, "movie.mkv")
+		_ = os.WriteFile(moviePath, []byte("movie"), 0o644)
+		return &engine.DownloadResult{TotalBytes: 100, Files: []engine.DownloadedFile{{Path: moviePath, SizeBytes: 100}}}, nil
+	})
+	eng.details = map[string]engine.Detail{}
+	r = New(Config{DownloadDir: t.TempDir()}, eng, &fakeUploader{res: &uploader.UploadResult{}})
+	r.SetSender(sender)
+	r.OnWelcome(context.Background(), protocol.HubWelcome{ProtocolVersion: protocol.ProgressNotificationProtocolVersion})
+	r.OnTaskAssign(context.Background(), protocol.TaskAssign{
+		Type:          protocol.TypeTaskAssign,
+		DownloadID:    "task-1",
+		ManifestURL:   "https://app.test/api/downloads/task-1/manifest",
+		UploadBaseURL: "https://app.test/api/downloads/task-1/uploads",
+		Resource:      protocol.TaskResource{SourceType: protocol.SourceTypeMagnet, URI: "magnet:?xt=urn:btih:abc"},
+	})
+	r.Wait()
+
+	var downloading []protocol.DownloadProgress
+	for _, p := range progressNotifications(sender.msgs) {
+		if p.Airtrove.Stage == protocol.DownloadProgressAirtroveStageDownloading {
+			downloading = append(downloading, p)
+		}
+	}
+	if len(downloading) != 2 || downloading[0].Connections != "0" || downloading[1].Connections != "2" || downloading[1].NumSeeders != "1" {
+		t.Fatalf("expected a frame before and after the peers changed, got %+v", downloading)
 	}
 }

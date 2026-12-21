@@ -171,7 +171,8 @@ type Runner struct {
 	paused        map[string]*pausedTask
 	claims        map[string]*time.Timer
 	pendingAborts map[string]protocol.TaskControl
-	lastProgress  map[string]protocol.TaskProgress
+	lastProgress  map[string]aria2.Progress
+	instance      protocol.ProtocolVersion
 	stopped       []stoppedTask
 	stoppedTotal  int
 	seq           int
@@ -202,7 +203,7 @@ func New(cfg Config, eng DownloadEngine, up DirectUploader) *Runner {
 		paused:        make(map[string]*pausedTask),
 		claims:        make(map[string]*time.Timer),
 		pendingAborts: make(map[string]protocol.TaskControl),
-		lastProgress:  make(map[string]protocol.TaskProgress),
+		lastProgress:  make(map[string]aria2.Progress),
 	}
 	r.rpc = &aria2.Server{Source: r, Version: cfg.Version, SessionID: aria2.GID(cfg.Scope)}
 	return r
@@ -222,6 +223,7 @@ func (r *Runner) OnWelcome(ctx context.Context, msg protocol.HubWelcome) {
 	r.logger.Info("session active", "downloaderId", msg.DownloaderID)
 	r.mu.Lock()
 	clear(r.lastProgress)
+	r.instance = msg.ProtocolVersion
 	r.mu.Unlock()
 	r.flushPendingAborts(ctx)
 }
@@ -355,6 +357,7 @@ func (r *Runner) takeClaim(ctx context.Context, downloadID string) bool {
 		DownloadID: downloadID,
 		Error:      protocol.FailedNotClaimed,
 		Reason:     protocol.FailedNotClaimed,
+		Code:       protocol.FailureCodeNotClaimed,
 	})
 	return false
 }
@@ -564,11 +567,10 @@ func (r *Runner) run(ctx context.Context, assign protocol.TaskAssign, state *act
 }
 
 func (r *Runner) emitQueued(downloadID string) {
-	r.emit(context.Background(), protocol.TaskProgress{
-		Type:       protocol.TypeTaskProgress,
+	r.emit(context.Background(), r.progressFrame(aria2.Progress{
 		DownloadID: downloadID,
-		Stage:      protocol.StageQueued,
-	})
+		Stage:      protocol.DownloadProgressAirtroveStageQueued,
+	}))
 }
 
 func (r *Runner) Busy() bool {
@@ -656,14 +658,15 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 			r.mu.Lock()
 			state.speed = p.DownloadBps
 			r.mu.Unlock()
-			r.emitProgress(ctx, protocol.TaskProgress{
-				Type:            protocol.TypeTaskProgress,
+			progress := aria2.Progress{
 				DownloadID:      assign.DownloadID,
-				Stage:           protocol.StageDownloading,
-				DownloadedBytes: p.DownloadedBytes,
-				TotalBytes:      p.TotalBytes,
-				DownloadBps:     p.DownloadBps,
-			})
+				Stage:           protocol.DownloadProgressAirtroveStageDownloading,
+				CompletedLength: p.DownloadedBytes,
+				TotalLength:     p.TotalBytes,
+				DownloadSpeed:   p.DownloadBps,
+			}
+			r.observePeers(assign, &progress)
+			r.emitProgress(ctx, progress)
 		},
 	})
 	if err != nil {
@@ -682,7 +685,7 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 		return r.handleTaskError(assign.DownloadID, state, err)
 	}
 	if err := r.archive(ctx, assign, uploadBaseURL, taskDir, dlResult, state.usage); err != nil {
-		return r.handleTaskError(assign.DownloadID, state, fmt.Errorf("upload: %w", err))
+		return r.handleTaskError(assign.DownloadID, state, fmt.Errorf("upload: %w", &storageError{err}))
 	}
 	archived = true
 	r.logger.Info("task completed", "downloadId", assign.DownloadID)
@@ -776,14 +779,13 @@ func (r *Runner) archive(ctx context.Context, assign protocol.TaskAssign, upload
 			FilePath:      path,
 			OnProgress: func(uploadedBytes, _, uploadBps int64) {
 				usage.observeStorageFile(uploadedBytes - held)
-				r.emitProgress(ctx, protocol.TaskProgress{
-					Type:                 protocol.TypeTaskProgress,
-					DownloadID:           assign.DownloadID,
-					Stage:                protocol.StageUploading,
-					DownloadedBytes:      result.TotalBytes,
-					StorageUploadedBytes: base + uploadedBytes,
-					TotalBytes:           totalBytes,
-					StorageUploadBps:     uploadBps,
+				r.emitProgress(ctx, aria2.Progress{
+					DownloadID:       assign.DownloadID,
+					Stage:            protocol.DownloadProgressAirtroveStageUploading,
+					CompletedLength:  result.TotalBytes,
+					StorageUploaded:  base + uploadedBytes,
+					TotalLength:      totalBytes,
+					StorageUploadBps: uploadBps,
 				})
 			},
 		}, &entry.Upload)
@@ -846,6 +848,7 @@ func (r *Runner) handleTaskError(downloadID string, state *activeTask, err error
 		Type:       protocol.TypeTaskFailed,
 		DownloadID: downloadID,
 		Error:      err.Error(),
+		Code:       failureCode(err),
 	})
 	return false
 }
@@ -892,14 +895,14 @@ func (r *Runner) nextPendingAbort() (Sender, protocol.TaskControl, bool) {
 }
 
 // [spec: downloads/tasks/progress/quiet-progress]
-func (r *Runner) emitProgress(ctx context.Context, msg protocol.TaskProgress) {
+func (r *Runner) emitProgress(ctx context.Context, msg aria2.Progress) {
 	r.mu.Lock()
 	last, sent := r.lastProgress[msg.DownloadID]
 	r.mu.Unlock()
 	if sent && last == msg {
 		return
 	}
-	if !r.emit(ctx, msg) {
+	if !r.emit(ctx, r.progressFrame(msg)) {
 		return
 	}
 	r.mu.Lock()

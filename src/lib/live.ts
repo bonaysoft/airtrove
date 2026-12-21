@@ -31,6 +31,8 @@ const PROGRESS_FIELDS = [
   'totalBytes',
   'downloadBps',
   'storageUploadBps',
+  'connections',
+  'seeders',
 ] as const satisfies ReadonlyArray<keyof LiveDownloadProgress>
 
 type Progress = { id: string } & LiveDownloadProgress

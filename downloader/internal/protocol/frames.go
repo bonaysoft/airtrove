@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	CurrentProtocolVersion ProtocolVersion = 2
-	RPCProtocolVersion     ProtocolVersion = 2
+	CurrentProtocolVersion              ProtocolVersion = 2
+	RPCProtocolVersion                  ProtocolVersion = 2
+	ProgressNotificationProtocolVersion ProtocolVersion = 2
 )
 
 //go:embed channel.schema.json

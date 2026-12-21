@@ -134,6 +134,8 @@ describe('AdminOverviewPage', () => {
         stage: 'uploading',
         downloadBps: 0,
         storageUploadBps: 0,
+        connections: null,
+        seeders: null,
         downloadedBytes: 100,
         storageUploadedBytes: 100,
         totalBytes: 100,

@@ -16,10 +16,13 @@ import {
   claimHostedTask,
   downloadFailedOf,
   meterHostedTraffic,
+  type NodeProgress,
   nodeFailureOutcome,
   ON_NODE_STATUSES,
   PendingNodeCalls,
-  progressState,
+  progressOfNotification,
+  progressOfTaskProgress,
+  progressPatch,
   recordNodePresence,
   requeueNodeDownloads,
   rerouteQueuedDownloads,
@@ -29,6 +32,7 @@ import {
 } from '@server/modules/acquisition'
 import { isDownloadFinished } from '@shared/downloads'
 import {
+  isDownloadProgress,
   NODE_PROTOCOL_VERSION,
   type NodeToInstanceFrame,
   parseNodeToInstance,
@@ -52,6 +56,9 @@ interface AgentSocketAttachment {
 }
 
 type AgentInboundMessage = Extract<NodeToInstanceFrame, { type: string }>
+type TaskEvent =
+  | Exclude<AgentInboundMessage, { type: 'task.progress' | 'worker.hello' }>
+  | { type: 'progress'; downloadId: string; progress: NodeProgress }
 
 const NODE_RPC_TIMEOUT_MS = 5_000
 
@@ -249,6 +256,11 @@ export class DownloaderHub {
     if (!('type' in frame)) {
       ws.serializeAttachment(attachment)
       if ('result' in frame || 'error' in frame) this.calls.answer(ws, frame)
+      if (isDownloadProgress(frame)) {
+        // [spec: downloads/tasks/progress/progress-stored]
+        const progress = progressOfNotification(frame.params[0])
+        await this.queueTaskEvent(ws, attachment, { type: 'progress', downloadId: progress.downloadId, progress })
+      }
       return
     }
     const parsed: AgentInboundMessage = frame
@@ -293,9 +305,20 @@ export class DownloaderHub {
       return
     }
 
-    const { downloadId } = parsed
+    await this.queueTaskEvent(
+      ws,
+      attachment,
+      // [spec: downloads/tasks/progress/previous-node-accepted]
+      parsed.type === 'task.progress'
+        ? { type: 'progress', downloadId: parsed.downloadId, progress: progressOfTaskProgress(parsed) }
+        : parsed,
+    )
+  }
+
+  private async queueTaskEvent(ws: WebSocket, attachment: AgentSocketAttachment, event: TaskEvent): Promise<void> {
+    const { downloadId } = event
     const previous = this.taskEvents.get(downloadId)
-    const apply = () => this.applyTaskEvent(ws, attachment, parsed)
+    const apply = () => this.applyTaskEvent(ws, attachment, event)
     const pending = previous ? previous.then(apply, apply) : apply()
     this.taskEvents.set(downloadId, pending)
     try {
@@ -457,11 +480,7 @@ export class DownloaderHub {
     }
   }
 
-  private async applyTaskEvent(
-    ws: WebSocket,
-    attachment: AgentSocketAttachment,
-    event: AgentInboundMessage,
-  ): Promise<void> {
+  private async applyTaskEvent(ws: WebSocket, attachment: AgentSocketAttachment, event: TaskEvent): Promise<void> {
     if (!('downloadId' in event) || event.type === 'task.claim') return
     if (ws.readyState !== WebSocket.OPEN) return
     const { downloaderId } = attachment
@@ -505,34 +524,8 @@ export class DownloaderHub {
       return
     }
 
-    if (event.type === 'task.progress') {
-      const downloadedBytes =
-        typeof event.downloadedBytes === 'number' && event.downloadedBytes >= 0
-          ? Math.trunc(event.downloadedBytes)
-          : current.downloadedBytes
-      const storageUploadedBytes =
-        typeof event.storageUploadedBytes === 'number' && event.storageUploadedBytes >= 0
-          ? Math.trunc(event.storageUploadedBytes)
-          : current.storageUploadedBytes
-      const patch = {
-        ...progressState(event.stage, current),
-        ...(current.downloaderNodeId === null && attachment.nodeId ? { downloaderNodeId: attachment.nodeId } : {}),
-        ...(current.error !== null ? { error: null } : {}),
-        downloadedBytes,
-        storageUploadedBytes,
-        totalBytes:
-          typeof event.totalBytes === 'number' && event.totalBytes >= 0
-            ? Math.trunc(event.totalBytes)
-            : current.totalBytes,
-        downloadBps:
-          typeof event.downloadBps === 'number' && event.downloadBps >= 0
-            ? Math.trunc(event.downloadBps)
-            : current.downloadBps,
-        storageUploadBps:
-          typeof event.storageUploadBps === 'number' && event.storageUploadBps >= 0
-            ? Math.trunc(event.storageUploadBps)
-            : current.storageUploadBps,
-      } satisfies Partial<DownloadRecord>
+    if (event.type === 'progress') {
+      const patch = progressPatch(current, event.progress, attachment.nodeId)
       // [spec: downloads/tasks/progress/unchanged-progress-ignored]
       if (changesNothing(current, patch)) return
       const updated = await deps.downloadsRepo.update(userId, current.id, current.updatedAt, patch)
@@ -540,7 +533,7 @@ export class DownloaderHub {
         await meterHostedTraffic(deps, {
           downloaderId,
           previous: current,
-          next: { downloadedBytes, storageUploadedBytes },
+          next: { downloadedBytes: updated.downloadedBytes, storageUploadedBytes: updated.storageUploadedBytes },
         })
       }
       return
@@ -572,6 +565,7 @@ export class DownloaderHub {
       const failed = await deps.downloadsRepo.update(userId, current.id, current.updatedAt, {
         status: 'failed',
         error: event.error?.trim() || 'Agent task failed.',
+        failureCode: event.code ?? null,
         downloadBps: 0,
         storageUploadBps: 0,
       })

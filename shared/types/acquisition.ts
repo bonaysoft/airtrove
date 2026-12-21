@@ -1,4 +1,4 @@
-import type { DownloadStatus } from '../downloads'
+import type { DownloadFailureCode, DownloadStatus } from '../downloads'
 import type { HostedAttachment, HostedQueueReason } from './platform'
 import type { DownloadUploadPartGrant, StorageDirectoryKey } from './storage'
 
@@ -507,7 +507,10 @@ export interface DownloadTaskSummary {
   totalBytes: number | null
   downloadBps: number
   storageUploadBps: number
+  connections: number | null
+  seeders: number | null
   errorMessage: string | null
+  failureCode: DownloadFailureCode | null
   outputObjectId?: string | null
 }
 
@@ -611,8 +614,11 @@ export interface AdminDownloadTask {
   storageUploadedBytes: number
   downloadBps: number
   storageUploadBps: number
+  connections: number | null
+  seeders: number | null
   pausable: boolean
   error: string | null
+  failureCode: DownloadFailureCode | null
   createdAt: string
   updatedAt: string
   completedAt: string | null

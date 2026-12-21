@@ -16,6 +16,12 @@ const (
 	maxTorrentFetchBytes    = 16 * 1024 * 1024
 )
 
+type SourceError struct{ Err error }
+
+func (e *SourceError) Error() string { return e.Err.Error() }
+
+func (e *SourceError) Unwrap() error { return e.Err }
+
 type DownloadRequest struct {
 	DownloadID string
 	SourceType string

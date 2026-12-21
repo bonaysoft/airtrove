@@ -1162,4 +1162,94 @@ describe('progress reports', () => {
 
     node.ws.close(1000, 'done')
   })
+
+  it('keeps the connections and seeders a node reports and the reason it names for a failure [spec: downloads/tasks/progress/progress-stored]', async () => {
+    const instance = await hostedInstance()
+    const node = await joinHostedNode(instance, 'node-tell-status')
+    const download = await createDownload(instance)
+    expect(await node.claim(download.id)).toMatchObject({ type: 'task.assign', downloadId: download.id })
+
+    node.ws.send(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'airtrove.onDownloadProgress',
+        params: [
+          {
+            gid: 'bd58049c015e70db',
+            status: 'active',
+            totalLength: '16',
+            completedLength: '4',
+            uploadLength: '0',
+            downloadSpeed: '9000',
+            uploadSpeed: '0',
+            connections: '7',
+            numSeeders: '3',
+            airtrove: {
+              downloadId: download.id,
+              stage: 'downloading',
+              storageUploadedLength: '0',
+              storageUploadSpeed: '0',
+            },
+          },
+        ],
+      }),
+    )
+    await expect
+      .poll(async () => readDownload(instance, download.id))
+      .toMatchObject({
+        status: 'running',
+        stage: 'downloading',
+        progress: { downloadedBytes: 4, totalBytes: 16, downloadBps: 9000, connections: 7, seeders: 3 },
+      })
+
+    node.ws.send(
+      JSON.stringify({
+        type: 'task.failed',
+        downloadId: download.id,
+        error: 'download: torrent stalled: no new bytes for 6h0m0s',
+        code: 'stalled',
+      }),
+    )
+    await expect.poll(async () => readDownload(instance, download.id)).toMatchObject({ status: 'failed' })
+    expect(await readDownload(instance, download.id)).toMatchObject({
+      error: 'download: torrent stalled: no new bytes for 6h0m0s',
+      failureCode: 'stalled',
+    })
+    const task = await apiFetch(`/api/node-tasks/${download.id}`, { cookie: instance.admin.cookie })
+    expect(await task.json()).toMatchObject({ failureCode: 'stalled', connections: 7, seeders: 3 })
+
+    node.ws.close(1000, 'done')
+  })
+
+  it('takes the progress and failure of a node of the previous release as before [spec: downloads/tasks/progress/previous-node-accepted]', async () => {
+    const instance = await hostedInstance()
+    const node = await joinHostedNode(instance, 'node-previous-release')
+    const download = await createDownload(instance)
+    expect(await node.claim(download.id)).toMatchObject({ type: 'task.assign', downloadId: download.id })
+
+    node.ws.send(
+      JSON.stringify({
+        type: 'task.progress',
+        downloadId: download.id,
+        stage: 'downloading',
+        downloadedBytes: 8,
+        totalBytes: 16,
+        downloadBps: 500,
+        storageUploadBps: 0,
+      }),
+    )
+    await expect
+      .poll(async () => readDownload(instance, download.id))
+      .toMatchObject({
+        status: 'running',
+        progress: { downloadedBytes: 8, totalBytes: 16, downloadBps: 500, connections: null, seeders: null },
+      })
+
+    node.ws.send(JSON.stringify({ type: 'task.failed', downloadId: download.id, error: 'download: disk on fire' }))
+    await expect
+      .poll(async () => readDownload(instance, download.id))
+      .toMatchObject({ status: 'failed', error: 'download: disk on fire', failureCode: null })
+
+    node.ws.close(1000, 'done')
+  })
 })

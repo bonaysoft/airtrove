@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "36caf8cb-0666-4807-984d-ca05ae6a48da",
-  "prevId": "70cdccd0-d523-45d7-8882-1798800d4fc8",
+  "id": "8ab04f6c-dc05-4734-989e-409816c6f89c",
+  "prevId": "bd4b9a1d-3587-4673-82a1-828ee00bbff4",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -1523,6 +1523,20 @@
           "autoincrement": false,
           "default": 0
         },
+        "connections": {
+          "name": "connections",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "seeders": {
+          "name": "seeders",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "result_object_id": {
           "name": "result_object_id",
           "type": "text",
@@ -1546,6 +1560,13 @@
         },
         "error": {
           "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "failure_code": {
+          "name": "failure_code",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -1800,6 +1821,10 @@
         "downloads_stage_check": {
           "name": "downloads_stage_check",
           "value": "\"downloads\".\"stage\" IS NULL OR \"downloads\".\"stage\" IN ('downloading', 'uploading')"
+        },
+        "downloads_failure_code_check": {
+          "name": "downloads_failure_code_check",
+          "value": "\"downloads\".\"failure_code\" IS NULL OR \"downloads\".\"failure_code\" IN ('metadata-timeout', 'stalled', 'source-unreachable', 'storage-rejected', 'disk-full', 'not-claimed', 'internal')"
         },
         "downloads_queue_reason_check": {
           "name": "downloads_queue_reason_check",

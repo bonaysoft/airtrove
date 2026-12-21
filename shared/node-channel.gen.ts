@@ -4,7 +4,18 @@
  * This interface was referenced by `NodeChannel`'s JSON-Schema
  * via the `definition` "NodeToInstance".
  */
-export type NodeToInstanceFrame = (WorkerHello | TaskMetadata | TaskProgress | TaskProgressFromOlderNode | TaskFailed | TaskControl | RpcResult | RpcErrorResponse | RpcNotification)
+export type NodeToInstanceFrame = (WorkerHello | TaskMetadata | TaskProgress | TaskProgressFromOlderNode | TaskFailed | TaskControl | RpcResult | RpcErrorResponse | RpcNotification | DownloadProgressNotification)
+/**
+ * Why a node failed a download. A node of the previous release sends none.
+ */
+export type FailureCode = ("metadata-timeout" | "stalled" | "source-unreachable" | "storage-rejected" | "disk-full" | "not-claimed" | "internal")
+/**
+ * aria2 encodes every number as a decimal string.
+ * 
+ * This interface was referenced by `NodeChannel`'s JSON-Schema
+ * via the `definition` "Aria2Number".
+ */
+export type Aria2Number = string
 /**
  * This interface was referenced by `NodeChannel`'s JSON-Schema
  * via the `definition` "InstanceToNode".
@@ -32,12 +43,12 @@ export type CloudToNodeFrame = (CloudWelcome | JoinRequest | DetachRequest | Tas
  */
 export type ProtocolVersion = number
 /**
- * aria2 encodes every number as a decimal string.
+ * Why a node failed a download. A node of the previous release sends none.
  * 
  * This interface was referenced by `NodeChannel`'s JSON-Schema
- * via the `definition` "Aria2Number".
+ * via the `definition` "FailureCode".
  */
-export type Aria2Number = string
+export type FailureCode1 = ("metadata-timeout" | "stalled" | "source-unreachable" | "storage-rejected" | "disk-full" | "not-claimed" | "internal")
 /**
  * This interface was referenced by `NodeChannel`'s JSON-Schema
  * via the `definition` "Aria2Bool".
@@ -127,6 +138,7 @@ type: "task.failed"
 downloadId: string
 error: string
 reason?: string
+code?: FailureCode
 }
 /**
  * This interface was referenced by `NodeChannel`'s JSON-Schema
@@ -180,6 +192,52 @@ params: Aria2Event[]
  */
 export interface Aria2Event {
 gid: string
+}
+/**
+ * A download's progress, pushed by a node to an instance of protocol version 2 or later (ADR 0052 decision 4).
+ * 
+ * This interface was referenced by `NodeChannel`'s JSON-Schema
+ * via the `definition` "DownloadProgressNotification".
+ */
+export interface DownloadProgressNotification {
+jsonrpc: "2.0"
+method: "airtrove.onDownloadProgress"
+/**
+ * @minItems 1
+ * @maxItems 1
+ */
+params: [DownloadProgress]
+}
+/**
+ * A subset of aria2.tellStatus's answer, with aria2's keys and encodings, and under airtrove what tellStatus has no key for.
+ * 
+ * This interface was referenced by `NodeChannel`'s JSON-Schema
+ * via the `definition` "DownloadProgress".
+ */
+export interface DownloadProgress {
+gid: string
+status: ("active" | "waiting")
+totalLength: Aria2Number
+completedLength: Aria2Number
+uploadLength: Aria2Number
+downloadSpeed: Aria2Number
+uploadSpeed: Aria2Number
+connections: Aria2Number
+/**
+ * aria2 encodes every number as a decimal string.
+ */
+numSeeders?: string
+airtrove: DownloadProgressAirtrove
+}
+/**
+ * This interface was referenced by `NodeChannel`'s JSON-Schema
+ * via the `definition` "DownloadProgressAirtrove".
+ */
+export interface DownloadProgressAirtrove {
+downloadId: string
+stage: ("downloading" | "uploading" | "queued")
+storageUploadedLength: Aria2Number
+storageUploadSpeed: Aria2Number
 }
 /**
  * This interface was referenced by `NodeChannel`'s JSON-Schema

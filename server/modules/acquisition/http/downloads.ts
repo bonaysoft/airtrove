@@ -238,6 +238,8 @@ async function representation(c: Context<AcquisitionEnv>, item: DownloadRecord) 
       totalBytes: item.totalBytes,
       downloadBps: item.downloadBps,
       storageUploadBps: item.storageUploadBps,
+      connections: item.connections,
+      seeders: item.seeders,
     },
     result:
       item.status === 'completed'
@@ -255,6 +257,7 @@ async function representation(c: Context<AcquisitionEnv>, item: DownloadRecord) 
         ? 'The submission result is not confirmed. Check the remote client before creating another task.'
         : publicDownloadError(item.error)
       : null,
+    failureCode: item.failureCode,
     leftOutFiles: item.leftOutFiles,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,

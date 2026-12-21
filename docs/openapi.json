@@ -43184,6 +43184,7 @@
           "progress",
           "result",
           "error",
+          "failureCode",
           "leftOutFiles",
           "createdAt",
           "updatedAt",
@@ -43313,7 +43314,9 @@
               "storageUploadedBytes",
               "totalBytes",
               "downloadBps",
-              "storageUploadBps"
+              "storageUploadBps",
+              "connections",
+              "seeders"
             ],
             "properties": {
               "downloadedBytes": {
@@ -43338,6 +43341,22 @@
               "storageUploadBps": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "connections": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "How many peers or servers its node last reported it connected to; null before a node reports it."
+              },
+              "seeders": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "How many seeders of a torrent its node last reported; null for a web download or before a report."
               }
             }
           },
@@ -43378,6 +43397,23 @@
               "string",
               "null"
             ]
+          },
+          "failureCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "metadata-timeout",
+              "stalled",
+              "source-unreachable",
+              "storage-rejected",
+              "disk-full",
+              "not-claimed",
+              "internal",
+              null
+            ],
+            "description": "Why its node failed it, beside the node’s own message in error; null when it did not fail on a node that names a reason."
           },
           "leftOutFiles": {
             "type": "array",
@@ -47478,8 +47514,11 @@
           "storageUploadedBytes",
           "downloadBps",
           "storageUploadBps",
+          "connections",
+          "seeders",
           "pausable",
           "error",
+          "failureCode",
           "createdAt",
           "updatedAt",
           "completedAt"
@@ -47645,6 +47684,22 @@
             "type": "integer",
             "minimum": 0
           },
+          "connections": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "How many peers or servers its node last reported it connected to; null before a node reports it."
+          },
+          "seeders": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "How many seeders of a torrent its node last reported; null for a web download or before a report."
+          },
           "pausable": {
             "type": "boolean",
             "description": "Whether a pause can stop it now: it runs on its node. A paused one is resumed instead."
@@ -47654,6 +47709,23 @@
               "string",
               "null"
             ]
+          },
+          "failureCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "metadata-timeout",
+              "stalled",
+              "source-unreachable",
+              "storage-rejected",
+              "disk-full",
+              "not-claimed",
+              "internal",
+              null
+            ],
+            "description": "Why its node failed it, beside the node’s own message in error; null when it did not fail on a node that names a reason."
           },
           "createdAt": {
             "type": "string",
@@ -47767,8 +47839,11 @@
           "storageUploadedBytes",
           "downloadBps",
           "storageUploadBps",
+          "connections",
+          "seeders",
           "pausable",
           "error",
+          "failureCode",
           "createdAt",
           "updatedAt",
           "completedAt",
@@ -47940,6 +48015,22 @@
             "type": "integer",
             "minimum": 0
           },
+          "connections": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "How many peers or servers its node last reported it connected to; null before a node reports it."
+          },
+          "seeders": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "How many seeders of a torrent its node last reported; null for a web download or before a report."
+          },
           "pausable": {
             "type": "boolean",
             "description": "Whether a pause can stop it now: it runs on its node. A paused one is resumed instead."
@@ -47949,6 +48040,23 @@
               "string",
               "null"
             ]
+          },
+          "failureCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "metadata-timeout",
+              "stalled",
+              "source-unreachable",
+              "storage-rejected",
+              "disk-full",
+              "not-claimed",
+              "internal",
+              null
+            ],
+            "description": "Why its node failed it, beside the node’s own message in error; null when it did not fail on a node that names a reason."
           },
           "createdAt": {
             "type": "string",

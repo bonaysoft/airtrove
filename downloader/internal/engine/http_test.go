@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -307,4 +308,19 @@ func (e *recordingEngine) Pause(string, string)         {}
 func (e *recordingEngine) Close() error {
 	e.closed = true
 	return nil
+}
+
+// [spec: downloads/tasks/progress/failure-coded]
+func TestHTTPSourceThatCannotBeReachedIsASourceError(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	eng := NewHTTP(HTTPConfig{})
+	var source *SourceError
+	if _, err := eng.Download(context.Background(), DownloadRequest{SourceType: "http", URI: server.URL + "/x", Dir: t.TempDir()}, Callbacks{}); !errors.As(err, &source) {
+		t.Fatalf("a refused source: err = %v, want a SourceError", err)
+	}
+	server.Close()
+	if _, err := eng.Download(context.Background(), DownloadRequest{SourceType: "http", URI: server.URL + "/x", Dir: t.TempDir()}, Callbacks{}); !errors.As(err, &source) {
+		t.Fatalf("a source that does not answer: err = %v, want a SourceError", err)
+	}
 }

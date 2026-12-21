@@ -108,3 +108,49 @@ Feature: Progress and live following
     When the node reports it as queued
     Then the download shows as queued
     And when the node then reports the download running, it shows as running again
+
+  @downloads/tasks/progress/connections-and-seeders-reported @unit
+  Scenario: A node reports a running download's connections and seeders with its progress
+    Given a torrent downloading on a node
+    When the node reports its progress
+    Then the report carries how many peers the download is connected to and how many seeders it has, beside its bytes and speeds
+    And a change in its connections or seeders alone is reported too
+
+  @downloads/tasks/progress/progress-stored @api
+  Scenario: An instance keeps the connections and seeders a node reports, and the reason it names for a failure
+    Given a download running on a node of the current release
+    When the node reports its progress, and later that the download failed
+    Then the download keeps its connections and seeders beside its bytes and speeds
+    And its failure keeps the reason the node named beside the node's message
+
+  @downloads/tasks/progress/connections-and-seeders-shown @web
+  Scenario: A member sees a running download's connections and seeders
+    Given a torrent downloading on a node
+    When a member looks at it on the Downloads page, or an administrator under Admin › Downloads › Tasks
+    Then it shows how many peers it is connected to and how many seeders it has
+
+  @downloads/tasks/progress/failure-coded @unit
+  Scenario: A node names the reason a download failed
+    Given a download running on a node
+    When it fails because its torrent found no metadata, it stalled, its source could not be reached, its storage refused its files or the node's disk filled
+    Then the node reports that reason with the failure, beside its own message
+    And any other failure is reported as the node's own error
+
+  @downloads/tasks/progress/failure-reason-shown @web
+  Scenario: A failed download says why in the member's language
+    Given a download whose node failed it for a reason it named
+    When a member looks at it on the Downloads page, or an administrator opens it under Admin › Downloads › Tasks
+    Then it shows that reason in their language, with the node's own message kept for a closer look
+    And a failure without a named reason shows the message as it was
+
+  @downloads/tasks/progress/previous-node-accepted @api
+  Scenario: An instance accepts progress from a node of the previous release
+    Given a download running on a node of the previous release, which reports its progress the old way and names no failure reason
+    When the node reports its progress, and later that the download failed
+    Then the download shows that progress and that failure as before
+
+  @downloads/tasks/progress/previous-instance-served @unit
+  Scenario: A node sends an instance of the previous release the progress it understands
+    Given a node connected to an instance of the previous release and to one of the current release
+    When the node reports a download's progress
+    Then the instance of the previous release receives it the old way, and the current one only the new way

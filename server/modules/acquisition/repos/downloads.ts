@@ -162,9 +162,10 @@ export function createDownloadsRepo(db: Db): DownloadsRepo {
     async update(userId, id, expectedUpdatedAt, patch) {
       const { spec, leftOutFiles: _leftOutFiles, ...values } = patch
       const updatedAt = nextRevision(expectedUpdatedAt)
+      const failureCode = 'error' in values && !('failureCode' in values) ? { failureCode: null } : {}
       const rows = await db
         .update(downloads)
-        .set({ ...instantsOf(values), specJson: spec ? JSON.stringify(spec) : undefined, updatedAt })
+        .set({ ...instantsOf(values), ...failureCode, specJson: spec ? JSON.stringify(spec) : undefined, updatedAt })
         .where(
           and(
             eq(downloads.userId, userId),
@@ -302,7 +303,14 @@ export function createDownloadsRepo(db: Db): DownloadsRepo {
     async failUnfinished(downloaderId, error, now) {
       const rows = await db
         .update(downloads)
-        .set({ status: 'failed', error, downloadBps: 0, storageUploadBps: 0, updatedAt: Date.parse(now) })
+        .set({
+          status: 'failed',
+          error,
+          failureCode: null,
+          downloadBps: 0,
+          storageUploadBps: 0,
+          updatedAt: Date.parse(now),
+        })
         .where(and(eq(downloads.downloaderId, downloaderId), notInArray(downloads.status, FINISHED_STATUSES), live()))
         .returning()
       return rows.map(mapDownload)

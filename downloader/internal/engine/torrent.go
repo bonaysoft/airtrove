@@ -234,7 +234,7 @@ func (e *TorrentEngine) spec(ctx context.Context, req DownloadRequest) (*torrent
 	}
 	data, magnet, err := e.fetchTorrentURL(ctx, uri)
 	if err != nil {
-		return nil, fmt.Errorf("fetch torrent_url: %w", err)
+		return nil, &SourceError{fmt.Errorf("fetch torrent_url: %w", err)}
 	}
 	if magnet != "" {
 		return torrent.TorrentSpecFromMagnetUri(magnet)

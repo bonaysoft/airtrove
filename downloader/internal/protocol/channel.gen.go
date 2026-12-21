@@ -329,6 +329,89 @@ type DetachRequest struct {
 	Type string `json:"type"`
 }
 
+// A subset of aria2.tellStatus's answer, with aria2's keys and encodings, and
+// under airtrove what tellStatus has no key for.
+type DownloadProgress struct {
+	// Airtrove corresponds to the JSON schema field "airtrove".
+	Airtrove DownloadProgressAirtrove `json:"airtrove"`
+
+	// CompletedLength corresponds to the JSON schema field "completedLength".
+	CompletedLength Aria2Number `json:"completedLength"`
+
+	// Connections corresponds to the JSON schema field "connections".
+	Connections Aria2Number `json:"connections"`
+
+	// DownloadSpeed corresponds to the JSON schema field "downloadSpeed".
+	DownloadSpeed Aria2Number `json:"downloadSpeed"`
+
+	// Gid corresponds to the JSON schema field "gid".
+	Gid string `json:"gid"`
+
+	// NumSeeders corresponds to the JSON schema field "numSeeders".
+	NumSeeders Aria2Number `json:"numSeeders,omitempty,omitzero"`
+
+	// Status corresponds to the JSON schema field "status".
+	Status DownloadProgressStatus `json:"status"`
+
+	// TotalLength corresponds to the JSON schema field "totalLength".
+	TotalLength Aria2Number `json:"totalLength"`
+
+	// UploadLength corresponds to the JSON schema field "uploadLength".
+	UploadLength Aria2Number `json:"uploadLength"`
+
+	// UploadSpeed corresponds to the JSON schema field "uploadSpeed".
+	UploadSpeed Aria2Number `json:"uploadSpeed"`
+}
+
+type DownloadProgressAirtrove struct {
+	// DownloadID corresponds to the JSON schema field "downloadId".
+	DownloadID string `json:"downloadId"`
+
+	// Stage corresponds to the JSON schema field "stage".
+	Stage DownloadProgressAirtroveStage `json:"stage"`
+
+	// StorageUploadSpeed corresponds to the JSON schema field "storageUploadSpeed".
+	StorageUploadSpeed Aria2Number `json:"storageUploadSpeed"`
+
+	// StorageUploadedLength corresponds to the JSON schema field
+	// "storageUploadedLength".
+	StorageUploadedLength Aria2Number `json:"storageUploadedLength"`
+}
+
+type DownloadProgressAirtroveStage string
+
+const DownloadProgressAirtroveStageDownloading DownloadProgressAirtroveStage = "downloading"
+const DownloadProgressAirtroveStageQueued DownloadProgressAirtroveStage = "queued"
+const DownloadProgressAirtroveStageUploading DownloadProgressAirtroveStage = "uploading"
+
+// A download's progress, pushed by a node to an instance of protocol version 2 or
+// later (ADR 0052 decision 4).
+type DownloadProgressNotification struct {
+	// Jsonrpc corresponds to the JSON schema field "jsonrpc".
+	Jsonrpc string `json:"jsonrpc"`
+
+	// Method corresponds to the JSON schema field "method".
+	Method string `json:"method"`
+
+	// Params corresponds to the JSON schema field "params".
+	Params []DownloadProgress `json:"params"`
+}
+
+type DownloadProgressStatus string
+
+const DownloadProgressStatusActive DownloadProgressStatus = "active"
+const DownloadProgressStatusWaiting DownloadProgressStatus = "waiting"
+
+type FailureCode string
+
+const FailureCodeDiskFull FailureCode = "disk-full"
+const FailureCodeInternal FailureCode = "internal"
+const FailureCodeMetadataTimeout FailureCode = "metadata-timeout"
+const FailureCodeNotClaimed FailureCode = "not-claimed"
+const FailureCodeSourceUnreachable FailureCode = "source-unreachable"
+const FailureCodeStalled FailureCode = "stalled"
+const FailureCodeStorageRejected FailureCode = "storage-rejected"
+
 type HubError struct {
 	// Detail corresponds to the JSON schema field "detail".
 	Detail string `json:"detail"`
@@ -563,6 +646,9 @@ const TaskControlTypeTaskPaused TaskControlType = "task.paused"
 const TaskControlTypeTaskRefused TaskControlType = "task.refused"
 
 type TaskFailed struct {
+	// Code corresponds to the JSON schema field "code".
+	Code FailureCode `json:"code,omitempty,omitzero"`
+
 	// DownloadID corresponds to the JSON schema field "downloadId".
 	DownloadID string `json:"downloadId"`
 

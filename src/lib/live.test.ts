@@ -13,6 +13,8 @@ const progress: Extract<LiveEvent, { type: 'download.progress' }> = {
   totalBytes: 1_000,
   downloadBps: 2_048,
   storageUploadBps: 0,
+  connections: null,
+  seeders: null,
 }
 
 afterEach(() => vi.useRealTimers())

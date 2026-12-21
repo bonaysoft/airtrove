@@ -11,7 +11,10 @@ const (
 	DefaultProgressStall = 6 * time.Hour
 )
 
-var ErrTorrentStalled = errors.New("torrent stalled")
+var (
+	ErrTorrentStalled = errors.New("torrent stalled")
+	ErrNoMetadata     = fmt.Errorf("%w: no metadata", ErrTorrentStalled)
+)
 
 type StallLimits struct {
 	Metadata time.Duration
@@ -34,7 +37,7 @@ func (w *stallWatch) metadata() error {
 	if w.now().Sub(w.since) < w.limits.Metadata {
 		return nil
 	}
-	return fmt.Errorf("%w: no metadata within %s", ErrTorrentStalled, w.limits.Metadata)
+	return fmt.Errorf("%w within %s", ErrNoMetadata, w.limits.Metadata)
 }
 
 // [spec: downloads/tasks/progress/stalled-torrent-fails]

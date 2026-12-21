@@ -133,6 +133,9 @@ function taskFields(overrides: Partial<AdminDownloadTask>): AdminDownloadTask {
     storageUploadedBytes: 0,
     downloadBps: 12.1 * MB,
     storageUploadBps: 1.2 * MB,
+    connections: null,
+    seeders: null,
+    failureCode: null,
     pausable: false,
     error: null,
     createdAt: hoursAgo(2),
@@ -635,6 +638,53 @@ describe('Admin › Downloads › Tasks', () => {
     expect(within(peers).getByText('qBittorrent 4.6.5.0')).toBeInTheDocument()
     expect(within(peers).getByText('Unknown client')).toBeInTheDocument()
     expect(within(peers).getByText('25%')).toBeInTheDocument()
+  })
+
+  it('lists a running download with the connections and seeders its node last reported [spec: downloads/tasks/progress/connections-and-seeders-shown]', async () => {
+    serveTasks()
+    server.use(
+      http.get('/api/node-tasks', () =>
+        HttpResponse.json(
+          page([
+            { ...running, connections: 7, seeders: 3 },
+            { ...failed, connections: 4, seeders: 1 },
+          ]),
+        ),
+      ),
+    )
+    renderApp('/admin/downloaders?tab=tasks')
+
+    const list = await screen.findByRole('button', { name: /Oppenheimer\.2023/u, pressed: true })
+    expect(within(list).getAllByText(/62% · .* · 7 connections · 3 seeders/u).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/4 connections/u)).toBeNull()
+  })
+
+  it('says why its node failed a download, keeping the node’s message for a closer look [spec: downloads/tasks/progress/failure-reason-shown]', async () => {
+    serveTasks()
+    const coded = {
+      ...failed,
+      error: 'upload: movie.mkv: storage rejected part 1 with HTTP 403',
+      failureCode: 'storage-rejected' as const,
+    }
+    server.use(
+      http.get('/api/node-tasks', () => HttpResponse.json(page([coded]))),
+      http.get('/api/node-tasks/:id', () =>
+        HttpResponse.json({
+          ...coded,
+          storage: null,
+          destination: null,
+          pieces: null,
+          files: [],
+          watch: null,
+          live: null,
+        }),
+      ),
+    )
+    renderApp('/admin/downloaders?tab=tasks')
+
+    const detail = await screen.findByRole('complementary', { name: 'Task details' })
+    const reason = await within(detail).findByText('The storage refused the uploaded files.')
+    expect(reason).toHaveAttribute('title', 'upload: movie.mkv: storage rejected part 1 with HTTP 403')
   })
 
   it('pauses a download running on its node and resumes it', async () => {

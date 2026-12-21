@@ -21,7 +21,7 @@ import {
   BOOK_LIBRARY_ORDERS,
   BOOK_READING_STATES,
 } from '@shared/book-library'
-import { DOWNLOAD_STATUSES } from '@shared/downloads'
+import { DOWNLOAD_FAILURE_CODES, DOWNLOAD_STATUSES } from '@shared/downloads'
 import { PRO_FEATURES } from '@shared/editions'
 import {
   AUDIO_PREFERENCES,
@@ -1763,6 +1763,22 @@ function schemas() {
     platform: { type: 'string', maxLength: 100 },
   }
   const nullableInteger = { type: ['integer', 'null'], minimum: 0 }
+  const connectionsProperty = {
+    type: ['integer', 'null'],
+    minimum: 0,
+    description: 'How many peers or servers its node last reported it connected to; null before a node reports it.',
+  }
+  const seedersProperty = {
+    type: ['integer', 'null'],
+    minimum: 0,
+    description: 'How many seeders of a torrent its node last reported; null for a web download or before a report.',
+  }
+  const failureCodeProperty = {
+    type: ['string', 'null'],
+    enum: [...DOWNLOAD_FAILURE_CODES, null],
+    description:
+      'Why its node failed it, beside the node’s own message in error; null when it did not fail on a node that names a reason.',
+  }
   const adminDownloadTaskProperties = {
     id: { type: 'string' },
     status: {
@@ -1811,11 +1827,14 @@ function schemas() {
     storageUploadedBytes: { type: 'integer', minimum: 0 },
     downloadBps: { type: 'integer', minimum: 0 },
     storageUploadBps: { type: 'integer', minimum: 0 },
+    connections: connectionsProperty,
+    seeders: seedersProperty,
     pausable: {
       type: 'boolean',
       description: 'Whether a pause can stop it now: it runs on its node. A paused one is resumed instead.',
     },
     error: nullableString,
+    failureCode: failureCodeProperty,
     createdAt: dateTime,
     updatedAt: dateTime,
     completedAt: nullableDateTime,
@@ -5041,6 +5060,7 @@ function schemas() {
         'progress',
         'result',
         'error',
+        'failureCode',
         'leftOutFiles',
         'createdAt',
         'updatedAt',
@@ -5093,13 +5113,23 @@ function schemas() {
         progress: {
           type: 'object',
           additionalProperties: false,
-          required: ['downloadedBytes', 'storageUploadedBytes', 'totalBytes', 'downloadBps', 'storageUploadBps'],
+          required: [
+            'downloadedBytes',
+            'storageUploadedBytes',
+            'totalBytes',
+            'downloadBps',
+            'storageUploadBps',
+            'connections',
+            'seeders',
+          ],
           properties: {
             downloadedBytes: { type: 'integer', minimum: 0 },
             storageUploadedBytes: { type: 'integer', minimum: 0 },
             totalBytes: { type: ['integer', 'null'], minimum: 0 },
             downloadBps: { type: 'integer', minimum: 0 },
             storageUploadBps: { type: 'integer', minimum: 0 },
+            connections: connectionsProperty,
+            seeders: seedersProperty,
           },
         },
         result: {
@@ -5109,6 +5139,7 @@ function schemas() {
           properties: { objectId: nullableString, name: nullableString, targetFolder: nullableString },
         },
         error: nullableString,
+        failureCode: failureCodeProperty,
         leftOutFiles: {
           type: 'array',
           description: 'The files of the download Airtrove did not archive, each with why, as of its last manifest.',
