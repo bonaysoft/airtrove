@@ -191,17 +191,27 @@ async function manifestOf(config: ConnectorConfig, refresh: boolean): Promise<Ma
 // [spec: indexing/anynab/added-by-url]
 async function readManifest(base: string): Promise<Manifest> {
   assertAddonUrl(base)
+  let response: Response
+  try {
+    response = await fetch(`${base}/manifest`, {
+      headers: { accept: 'application/json', 'API-Version': ANYNAB_API_VERSION },
+      signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS),
+    })
+  } catch (error) {
+    throw new IndexerRefusedError('The addon URL did not answer with an Anynab manifest.', { cause: error })
+  }
+  if (!response.ok) {
+    await response.body?.cancel()
+    const retryAfterMs = retryAfterOf(response)
+    throw new IndexerRefusedError(
+      'The addon URL did not answer with an Anynab manifest.',
+      retryAfterMs === undefined ? undefined : { retryAfterMs },
+    )
+  }
   let body: unknown
   try {
-    body = await readJson(
-      await fetch(`${base}/manifest`, {
-        headers: { accept: 'application/json', 'API-Version': ANYNAB_API_VERSION },
-        signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS),
-      }),
-      MANIFEST_MAX_BYTES,
-    )
+    body = await readJson(response, MANIFEST_MAX_BYTES)
   } catch (error) {
-    if (error instanceof IndexerRefusedError) throw error
     throw new IndexerRefusedError('The addon URL did not answer with an Anynab manifest.', { cause: error })
   }
   const manifest = manifestSchema.safeParse(body)
@@ -249,13 +259,31 @@ async function requestJson(
   }
   if (!response.ok) {
     await response.body?.cancel()
-    throw new IndexerSearchError(failureOf(response))
+    const retryAfterMs = retryAfterOf(response)
+    throw new IndexerSearchError(failureOf(response), retryAfterMs === undefined ? undefined : { retryAfterMs })
   }
   try {
     return await readJson(response, limits.maxBytes)
   } catch (error) {
     throw new IndexerSearchError('The addon answered with an unreadable body.', { cause: error })
   }
+}
+
+function retryAfterOf(response: Response): number | undefined {
+  if (response.status !== 429) return undefined
+  const header = response.headers.get('Retry-After')?.trim()
+  if (!header) return undefined
+  if (/^\d+$/.test(header)) return Number(header) * 1000
+  const at = httpDate(header)
+  return at === null ? undefined : Math.max(0, at - Date.now())
+}
+
+function httpDate(value: string): number | null {
+  const shape =
+    /^(?:[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT|[A-Z][a-z]+, \d{2}-[A-Z][a-z]{2}-\d{2} \d{2}:\d{2}:\d{2} GMT|[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4})$/
+  if (!shape.test(value)) return null
+  const at = Date.parse(value)
+  return Number.isNaN(at) ? null : at
 }
 
 function failureOf(response: Response): string {

@@ -10,6 +10,8 @@ import { createCredentialSealing } from './credential-sealing'
 
 type Db = ReturnType<typeof createDb>
 
+const MAX_COOLDOWN_MS = 1_800_000
+
 export function createIndexersRepo(db: Db, sealer: SecretSealer): IndexersRepo {
   const sealing = createCredentialSealing(db, sealer, indexers)
 
@@ -61,7 +63,7 @@ export function createIndexersRepo(db: Db, sealer: SecretSealer): IndexersRepo {
         .returning({ id: indexers.id })
       return claimed.length === 1
     },
-    async recordResult(row, ok, now) {
+    async recordResult(row, ok, now, retryAfterMs) {
       const failures = indexers.searchFailures
       const [result] = await db
         .update(indexers)
@@ -70,7 +72,10 @@ export function createIndexersRepo(db: Db, sealer: SecretSealer): IndexersRepo {
             ? { searchFailures: 0, retryAt: 0 }
             : {
                 searchFailures: sql`min(${failures}+1,8)`,
-                retryAt: sql`case when ${failures}=0 then 0 else ${now}+min(1800000,30000 << (${failures}-1)) end`,
+                retryAt:
+                  retryAfterMs === undefined
+                    ? sql`case when ${failures}=0 then 0 else ${now}+min(1800000,30000 << (${failures}-1)) end`
+                    : now + Math.min(Math.max(0, retryAfterMs), MAX_COOLDOWN_MS),
               },
         )
         .where(current(row))

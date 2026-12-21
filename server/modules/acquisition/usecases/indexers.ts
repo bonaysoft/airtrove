@@ -17,6 +17,7 @@ import {
   type FulfilmentSearchOutcome,
   IndexerCoolingDownError,
   type IndexerRecord,
+  IndexerRefusedError,
   IndexerSearchError,
   type IndexerSearchInput,
   type IndexerSearchPage,
@@ -197,7 +198,9 @@ async function searchIndexer(
           : { items: await gateway.search(row.config, input), more: false }
   } catch (error) {
     logPage(false, 0)
-    await record(deps, row, false)
+    const retryAfterMs =
+      error instanceof IndexerSearchError || error instanceof IndexerRefusedError ? error.retryAfterMs : undefined
+    await record(deps, row, false, retryAfterMs)
     await deps.indexerChecksRepo?.add({
       indexerId: row.id,
       kind: 'search',
@@ -544,7 +547,7 @@ async function probeAndRecord(
 ): Promise<{ status: 'online' | 'offline'; message: string }> {
   const started = Date.now()
   const result = await probeIndexer(deps, indexer)
-  await record(deps, indexer, result.status === 'online')
+  await record(deps, indexer, result.status === 'online', result.retryAfterMs)
   await deps.indexerChecksRepo?.add({
     indexerId: indexer.id,
     kind: 'probe',
@@ -553,20 +556,23 @@ async function probeAndRecord(
     latencyMs: Date.now() - started,
     message: result.status === 'online' ? null : result.message,
   })
-  return result
+  return { status: result.status, message: result.message }
 }
 
 async function probeIndexer(
   deps: Deps,
   indexer: IndexerRecord,
-): Promise<{ status: 'online' | 'offline'; message: string }> {
+): Promise<{ status: 'online' | 'offline'; message: string; retryAfterMs?: number }> {
   try {
     await deps.indexerGateways[indexer.kind].probe(indexer.config)
     return { status: 'online', message: 'Connection check succeeded.' }
   } catch (error) {
+    const retryAfterMs =
+      error instanceof IndexerSearchError || error instanceof IndexerRefusedError ? error.retryAfterMs : undefined
     return {
       status: 'offline',
       message: error instanceof Error ? error.message : 'Connection check failed.',
+      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
     }
   }
 }

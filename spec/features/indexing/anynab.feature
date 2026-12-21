@@ -92,6 +92,13 @@ Feature: Anynab addons
     Then the link is refused unless the administrator marked the addon as trusted
     And the share's extraction code and the addon's secret settings never appear in the logs
 
+  @indexing/anynab/retry-after-honoured @api
+  Scenario: A busy addon's wait sets when its indexer is asked again
+    Given an Anynab addon that is busy and asks to be retried after a time
+    When the indexer records the failed attempt
+    Then it is asked again when the addon asked, up to the longest cooldown
+    And a busy answer that names no usable wait, or another failure, keeps the usual growing wait
+
   @indexing/anynab/built-in-addons @unit
   Scenario: The public sites Airtrove reaches itself are addons inside it
     Given an indexer of YTS, Torrents-CSV, SubsPlease or Knaben, including one added before they were addons

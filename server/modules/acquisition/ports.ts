@@ -46,7 +46,13 @@ export interface DownloaderGateway {
 
 export class DownloadSubmissionRejectedError extends Error {}
 export class DownloadSubmissionUnknownError extends Error {}
-export class IndexerSearchError extends Error {}
+export class IndexerSearchError extends Error {
+  readonly retryAfterMs?: number
+  constructor(message: string, options?: ErrorOptions & { retryAfterMs?: number }) {
+    super(message, options)
+    this.retryAfterMs = options?.retryAfterMs
+  }
+}
 export class IndexerCoolingDownError extends IndexerSearchError {
   constructor() {
     super('Indexer cooling down')
@@ -248,9 +254,11 @@ export interface ShareTransfersRepo {
 }
 
 export class IndexerRefusedError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
+  readonly retryAfterMs?: number
+  constructor(message: string, options?: ErrorOptions & { retryAfterMs?: number }) {
     super(message, options)
     this.name = 'IndexerRefusedError'
+    this.retryAfterMs = options?.retryAfterMs
   }
 }
 
@@ -406,7 +414,12 @@ export interface IndexerChecksRepo {
 
 export interface IndexersRepo extends FailureStreaks {
   claimRetry(row: IndexerRecord, until: number): Promise<boolean>
-  recordResult(row: IndexerRecord, ok: boolean, now: number): Promise<{ failures: number; retryAt: number } | null>
+  recordResult(
+    row: IndexerRecord,
+    ok: boolean,
+    now: number,
+    retryAfterMs?: number,
+  ): Promise<{ failures: number; retryAt: number } | null>
   sealUnsealedCredentials(): Promise<number>
   list(): Promise<IndexerRecord[]>
   get(id: string): Promise<IndexerRecord | null>

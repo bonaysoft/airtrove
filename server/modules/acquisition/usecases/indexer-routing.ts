@@ -3,6 +3,7 @@ import {
   type IndexerCapabilities,
   IndexerNotConfiguredError,
   type IndexerRecord,
+  IndexerRefusedError,
   IndexerSearchError,
   type IndexerSearchInput,
   type SearchIntent,
@@ -19,9 +20,13 @@ export async function admit(deps: Deps, row: IndexerRecord, now: number) {
   return true
 }
 
-export async function record(deps: Deps, row: IndexerRecord, ok: boolean) {
+export async function record(deps: Deps, row: IndexerRecord, ok: boolean, retryAfterMs?: number) {
   if (!row.recovery || (ok && !row.recovery.failures)) return
-  const next = await deps.indexersRepo.recordResult(row, ok, Date.now())
+  const now = Date.now()
+  const next =
+    retryAfterMs === undefined
+      ? await deps.indexersRepo.recordResult(row, ok, now)
+      : await deps.indexersRepo.recordResult(row, ok, now, retryAfterMs)
   if (next) row.recovery = next
 }
 
@@ -75,7 +80,9 @@ async function searchGroups(deps: Deps, input: IndexerSearchInput, leases: Map<I
       try {
         caps = await deps.indexerGateways[row.kind].capabilities(row.config, Boolean(row.recovery?.retryAt))
       } catch (error) {
-        await record(deps, row, false)
+        const retryAfterMs =
+          error instanceof IndexerSearchError || error instanceof IndexerRefusedError ? error.retryAfterMs : undefined
+        await record(deps, row, false, retryAfterMs)
         return { unavailable: true, error }
       }
       if (previous) leases.set(row, previous)
