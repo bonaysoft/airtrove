@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Deps } from './deps'
 import {
   discoverMedia,
+  extrasContextFacts,
   getMediaDetails,
   getMediaExtras,
   getPopularMedia,
@@ -198,6 +199,87 @@ describe('extras context from core facts', () => {
     expect(context).not.toBeNull()
     expect(context?.imdb).toBeNull()
     expect(context?.title.length).toBeLessThan(3000)
+  })
+})
+
+describe('release year in the extras context', () => {
+  function contextDeps(releaseYear: string | null) {
+    const mediaProvider = {
+      details: vi.fn(async () => ({
+        id: 1,
+        kind: 'movie',
+        title: 'HUNTER×HUNTER',
+        originalTitle: 'HUNTER×HUNTER',
+        overview: '',
+        posterUrl: null,
+        backdropUrl: null,
+        releaseYear: null,
+        rating: null,
+        genres: ['Animation'],
+        language: 'JA',
+        logoUrl: null,
+        ids: { tmdb: '1', imdb: null, tvdb: null },
+        coreFacts: {
+          kind: 'movie' as const,
+          id: 1,
+          title: 'HUNTER×HUNTER',
+          originalTitle: 'HUNTER×HUNTER',
+          language: 'JA',
+          originalLanguageCode: 'ja',
+          genres: ['Animation'],
+          ids: { tmdb: '1', imdb: null, tvdb: null },
+          collectionId: null,
+          directorId: null,
+          logoUrl: null,
+          hasPreferredLogo: false,
+          releaseYear,
+        },
+      })),
+    }
+    const deps = {
+      mediaSourcesRepo: { findEnabled: async () => null },
+      metadataCloud: { baseUrl: () => cloudTarget.baseUrl, providers: async () => ['tmdb'] },
+      metadataSettingsRepo: { listAddons: async () => [] },
+      siteSettings: createMemorySiteSettings({
+        metadata_preferences: metadataPreferences({ language: 'en-US' }),
+      }),
+      userSettings: createMemoryUserSettings(),
+      mediaProvider,
+    } as never as Deps
+    return deps
+  }
+
+  it('carries a four-digit release year through the context, and null for a corrupt one', async () => {
+    const details = await getMediaDetails(contextDeps('2011'), 'movie', 1, 'US', 'en-US')
+    const context = parseExtrasContext(details.extrasContext ?? '')
+    expect(context?.releaseYear).toBe('2011')
+    expect(extrasContextFacts('movie', 1, context!).releaseYear).toBe('2011')
+
+    const corrupt = await getMediaDetails(contextDeps('20x1'), 'movie', 1, 'US', 'en-US')
+    const corruptContext = parseExtrasContext(corrupt.extrasContext ?? '')
+    expect(corruptContext).not.toBeNull()
+    expect(corruptContext?.releaseYear).toBeNull()
+    expect(extrasContextFacts('movie', 1, corruptContext!).releaseYear).toBeNull()
+  })
+
+  it('still parses a context made before the release year, giving facts without a year', () => {
+    const context = parseExtrasContext(
+      JSON.stringify({
+        title: 'HUNTER×HUNTER',
+        originalTitle: 'HUNTER×HUNTER',
+        language: 'JA',
+        originalLanguageCode: 'ja',
+        genres: ['Animation'],
+        imdb: null,
+        tvdb: null,
+        collectionId: null,
+        directorId: null,
+        logoUrl: null,
+        hasPreferredLogo: false,
+      }),
+    )
+    expect(context).not.toBeNull()
+    expect(extrasContextFacts('movie', 1, context!).releaseYear).toBeNull()
   })
 })
 

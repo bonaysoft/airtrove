@@ -35,7 +35,7 @@ export interface CardDetails {
   backdropPath?: string
   stillPath?: string
   logoPath?: string
-  chineseTitle?: string
+  chineseTitle?: string | null
   airTime?: string
   releases?: Array<{ date: string; release: CalendarMovieRelease }>
   seasonFinale?: boolean

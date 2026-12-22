@@ -622,6 +622,90 @@ describe('title extras context and kept Chinese names', () => {
     })
   })
 
+  it('clears a kept Chinese name from another title when the library is refreshed [spec: title/wrong-name-cleared]', async () => {
+    const deps = createDeps({ ...env, AIRMETA_ORIGIN: AIRMETA })
+    await deps.metadataSettingsRepo.saveAddon('bangumi', { enabled: true, apiKey: null })
+    const [itemId] = await testLibrary().libraryCatalog.describe({
+      collection: 'tvshows',
+      items: [
+        {
+          key: seriesKey(209867),
+          card: {
+            title: 'Old title',
+            year: 2020,
+            details: { chineseTitle: '哆啦A梦：大雄的恐龙2006', posterPath: '/old.jpg' },
+          },
+        },
+      ],
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = new URL(input.toString())
+        if (url.origin === AIRMETA && url.pathname === '/api/mirrors/providers') {
+          return Response.json({ items: [{ id: 'tmdb' }] })
+        }
+        if (url.origin === AIRMETA && url.pathname === '/api/mirrors/tmdb/tv/209867') {
+          return Response.json({
+            id: 209867,
+            name: 'Sousou no Frieren',
+            original_name: '葬送のフリーレン',
+            overview: 'Refreshed overview',
+            first_air_date: '2023-09-29',
+            original_language: 'ja',
+            status: 'Ended',
+            vote_average: 8.5,
+            genres: [{ id: 16, name: 'Animation' }],
+            poster_path: '/new-poster.jpg',
+            backdrop_path: '/new-backdrop.jpg',
+            images: { logos: [] },
+          })
+        }
+        if (url.hostname === 'api.bgm.tv') {
+          return Response.json({
+            data: [
+              {
+                id: 473,
+                name: 'ドラえもん のび太の恐竜2006',
+                name_cn: '哆啦A梦：大雄的恐龙2006',
+                date: '2006-03-04',
+                rating: { score: 7.4 },
+                images: {},
+              },
+            ],
+          })
+        }
+        return new Response('unexpected', { status: 404 })
+      }),
+    )
+
+    await deps.mediaKinds.video.library.refresh(deps, {
+      itemId: itemId as string,
+      key: seriesKey(209867),
+      mediaKey: 'tmdb:tv:209867',
+      refreshedAt: null,
+    })
+    const card = (await deps.itemCards.titleCards([{ kind: 'tv', tmdbId: 209867 }])).get('tmdb:tv:209867')
+    expect(card?.details.chineseTitle).toBeNull()
+    expect(card).toMatchObject({
+      title: 'Sousou no Frieren',
+      year: 2023,
+      communityRating: 8.5,
+      details: {
+        originalTitle: '葬送のフリーレン',
+        overview: 'Refreshed overview',
+        genres: ['Animation'],
+        posterPath: 'https://image.tmdb.org/t/p/w342/new-poster.jpg',
+        backdropPath: 'https://image.tmdb.org/t/p/w780/new-backdrop.jpg',
+      },
+    })
+
+    const cookie = await signIn('admin')
+    const response = await request('/api/catalog/series/209867?language=zh-CN', cookie)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ title: 'Sousou no Frieren' })
+  })
+
   it('answers the TMDB title for the same anime in another language or with Bangumi off', async () => {
     const cookie = await signIn('admin')
     await testLibrary().libraryCatalog.describe({

@@ -219,6 +219,85 @@ describe('Bangumi', () => {
     )
   })
 
+  it('reads the aliases and release year of a search result, skipping unusable entries', async () => {
+    stubFetch(() =>
+      Response.json({
+        data: [
+          {
+            id: 1,
+            name: '葬送のフリーレン',
+            name_cn: '葬送的芙莉莲',
+            date: '2023-09-29',
+            infobox: [
+              {
+                key: '别名',
+                value: [{ v: 'Sousou no Frieren' }, { k: 'en', v: 'Frieren' }, { v: '  ' }, { v: 3 }, null],
+              },
+            ],
+          },
+        ],
+      }),
+    )
+    await expect(metadataAddonsProvider.bangumiSearch(BANGUMI_DIRECT, '葬送のフリーレン')).resolves.toEqual({
+      id: 1,
+      name: '葬送のフリーレン',
+      nameCn: '葬送的芙莉莲',
+      score: null,
+      imageUrl: null,
+      aliases: ['Sousou no Frieren', 'Frieren'],
+      releaseYear: 2023,
+    })
+
+    stubFetch(() =>
+      Response.json({
+        data: [
+          {
+            id: 2,
+            name: '葬送のフリーレン',
+            date: '2023-09-29',
+            infobox: [{ key: '别名', value: 'Frieren' }],
+          },
+        ],
+      }),
+    )
+    await expect(metadataAddonsProvider.bangumiSearch(BANGUMI_DIRECT, '葬送のフリーレン')).resolves.toEqual({
+      id: 2,
+      name: '葬送のフリーレン',
+      nameCn: null,
+      score: null,
+      imageUrl: null,
+      aliases: ['Frieren'],
+      releaseYear: 2023,
+    })
+  })
+
+  it('leaves out aliases and release year when the search result has no usable ones', async () => {
+    const answers = [
+      { infobox: null, date: null },
+      { infobox: { key: '别名', value: ['Frieren'] }, date: '' },
+      { infobox: [], date: 'unknown' },
+    ]
+    for (const answer of answers) {
+      stubFetch(() => Response.json({ data: [{ id: 1, name: '葬送のフリーレン', ...answer }] }))
+      await expect(metadataAddonsProvider.bangumiSearch(BANGUMI_DIRECT, '葬送のフリーレン')).resolves.toEqual({
+        id: 1,
+        name: '葬送のフリーレン',
+        nameCn: null,
+        score: null,
+        imageUrl: null,
+      })
+    }
+  })
+
+  it('fails on a search answer without a usable result list or subject', async () => {
+    for (const body of [{}, { data: null }, { data: [{ id: 1 }] }]) {
+      stubFetch(() => Response.json(body))
+      await expect(metadataAddonsProvider.bangumiSearch(BANGUMI_DIRECT, 'nothing')).rejects.toBeInstanceOf(
+        ResourceUpstreamError,
+      )
+    }
+  })
+
   it('searches through AirMeta with a GET and reads the subject there', async () => {
     const fetch = stubFetch((url) =>
       url.includes('/search/')

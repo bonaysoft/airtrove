@@ -24,6 +24,8 @@ interface BangumiSubjectResponse {
   id?: number
   name?: string
   name_cn?: string
+  date?: unknown
+  infobox?: unknown
   rating?: { score?: number }
   images?: { common?: string; medium?: string; large?: string }
 }
@@ -165,14 +167,43 @@ export function pickFanartLogo(images: FanartImage[], language: string | null): 
   return best?.image.url ?? null
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function bangumiAliases(infobox: unknown): string[] {
+  if (!Array.isArray(infobox)) return []
+  const entry = infobox.find((item) => isRecord(item) && item.key === '别名')
+  if (!isRecord(entry)) return []
+  const value = entry.value
+  const raw = typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(aliasValue) : []
+  return raw.map((alias) => alias.trim()).filter(Boolean)
+}
+
+function aliasValue(item: unknown): string[] {
+  if (typeof item === 'string') return [item]
+  if (!isRecord(item) || typeof item.v !== 'string') return []
+  return [item.v]
+}
+
+function bangumiReleaseYear(date: unknown): number | undefined {
+  if (typeof date !== 'string') return undefined
+  const match = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(date.trim())
+  return match ? Number(match[1]) : undefined
+}
+
 function toBangumiSubject(payload: BangumiSubjectResponse): BangumiSubject | null {
   if (!payload.id || !payload.name) return null
+  const aliases = bangumiAliases(payload.infobox)
+  const releaseYear = bangumiReleaseYear(payload.date)
   return {
     id: payload.id,
     name: payload.name,
     nameCn: payload.name_cn?.trim() || null,
     score: payload.rating?.score ? payload.rating.score : null,
     imageUrl: payload.images?.common ?? payload.images?.medium ?? payload.images?.large ?? null,
+    ...(aliases.length > 0 ? { aliases } : {}),
+    ...(releaseYear !== undefined ? { releaseYear } : {}),
   }
 }
 
@@ -193,9 +224,14 @@ export async function searchBangumi(
     url.searchParams.set('type', '2')
     init = {}
   }
-  const payload = await readJson<{ data?: BangumiSubjectResponse[] }>('Bangumi', url, init, metadataOrigin)
-  const first = payload.data?.[0]
-  return first ? toBangumiSubject(first) : null
+  const payload = await readJson<{ data?: unknown } | null>('Bangumi', url, init, metadataOrigin)
+  const data = isRecord(payload) ? payload.data : undefined
+  if (!Array.isArray(data)) throw new ResourceUpstreamError('Bangumi returned an unexpected search answer.')
+  const first = data[0]
+  if (first === undefined) return null
+  const subject = isRecord(first) ? toBangumiSubject(first as BangumiSubjectResponse) : null
+  if (!subject) throw new ResourceUpstreamError('Bangumi returned no subject.')
+  return subject
 }
 
 export async function readBangumiSubject(

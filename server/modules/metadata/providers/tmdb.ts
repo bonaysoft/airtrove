@@ -1546,6 +1546,7 @@ function coreFactsOf(
     directorId: details.directorId,
     logoUrl: details.logoUrl,
     hasPreferredLogo,
+    releaseYear: details.releaseYear,
     ...(kind === 'movie' && payload.release_dates ? { releases: toMovieReleases(payload) } : {}),
   }
 }

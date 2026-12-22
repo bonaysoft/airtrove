@@ -54,7 +54,7 @@ export {
   type KeyedAddonId,
   servedByAirMeta,
 } from './usecases/addon-state'
-export { fanartTarget } from './usecases/addons'
+export { fanartTarget, findBangumiSubject } from './usecases/addons'
 export { getBookAuthor, listBookAuthorWorks } from './usecases/book-authors'
 export { readOtherBookTitles } from './usecases/book-titles'
 export { getBook, isbnKey, readBookPage } from './usecases/books'

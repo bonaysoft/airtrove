@@ -28,6 +28,12 @@ export const extrasContextSchema = z
     directorId: z.number().int().positive().nullable(),
     logoUrl: z.string().max(LOGO_MAX).nullable(),
     hasPreferredLogo: z.boolean(),
+    releaseYear: z
+      .string()
+      .regex(/^\d{4}$/)
+      .nullable()
+      .optional()
+      .catch(null),
   })
   .strict()
 
@@ -57,6 +63,7 @@ export interface ExtrasContextInput {
   directorId: number | null
   logoUrl: string | null
   hasPreferredLogo: boolean
+  releaseYear?: string | null
 }
 
 export function extrasContextJson(input: ExtrasContextInput): string {
@@ -78,6 +85,7 @@ export function extrasContextJson(input: ExtrasContextInput): string {
     directorId: positiveInteger(input.directorId),
     logoUrl: boundedNullable(input.logoUrl, LOGO_MAX),
     hasPreferredLogo: input.hasPreferredLogo === true,
+    releaseYear: validYear(input.releaseYear),
   }
   return JSON.stringify(context)
 }
@@ -92,6 +100,10 @@ function boundedNullable(value: string | null, max: number): string | null {
 
 function validId(value: string | null, pattern: RegExp): value is string {
   return typeof value === 'string' && value.length <= ID_MAX && pattern.test(value)
+}
+
+function validYear(value: string | null | undefined): string | null {
+  return typeof value === 'string' && /^\d{4}$/.test(value) ? value : null
 }
 
 function positiveInteger(value: number | null): number | null {

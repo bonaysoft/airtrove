@@ -8,6 +8,7 @@ import {
   bangumiSource,
   enabledAddons,
   fanartTarget,
+  findBangumiSubject,
   getAppRuntimeConfig,
   type KeyedAddonId,
   MusicProviderError,
@@ -255,7 +256,7 @@ export interface MediaExtrasEnrichment {
 
 type EnrichmentFacts = Pick<
   MediaDetailsCoreFacts,
-  'kind' | 'id' | 'title' | 'originalTitle' | 'language' | 'genres' | 'ids' | 'logoUrl'
+  'kind' | 'id' | 'title' | 'originalTitle' | 'language' | 'genres' | 'ids' | 'logoUrl' | 'releaseYear'
 >
 
 export async function enrichMediaExtras(
@@ -276,7 +277,10 @@ export async function enrichMediaExtras(
       : null,
     targets.fanart && !existingLogoUrl ? fanartLogo(deps, targets.fanart, facts, source) : null,
     bangumiTarget && isAnime(facts)
-      ? deps.metadataAddons.bangumiSearch(bangumiTarget, facts.originalTitle).catch(() => null)
+      ? findBangumiSubject(deps, bangumiTarget, {
+          originalTitle: facts.originalTitle,
+          releaseYear: facts.releaseYear,
+        }).catch(() => null)
       : null,
   ])
   const externalRatings: MediaExternalRating[] = []

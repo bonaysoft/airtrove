@@ -5,7 +5,8 @@ import {
   type MetadataAddonId,
   type MetadataAddonPatch,
 } from '@shared/types/metadata'
-import type { AddonTarget, Metadata } from '../ports'
+import { type BangumiMatchQuery, matchesBangumiSubject } from '../domain/bangumi-match'
+import type { AddonTarget, BangumiSubject, BangumiTarget, Metadata } from '../ports'
 import {
   ADDON_NAMES,
   type AddonDeps,
@@ -54,4 +55,13 @@ export async function updateMetadataAddon(
 
 export async function fanartTarget(deps: AddonDeps): Promise<AddonTarget | null> {
   return (await enabledAddons(deps)).targets.fanart ?? null
+}
+
+export async function findBangumiSubject(
+  deps: Pick<Metadata, 'metadataAddons'>,
+  target: BangumiTarget,
+  query: BangumiMatchQuery,
+): Promise<BangumiSubject | null> {
+  const subject = await deps.metadataAddons.bangumiSearch(target, query.originalTitle)
+  return subject && matchesBangumiSubject(subject, query) ? subject : null
 }

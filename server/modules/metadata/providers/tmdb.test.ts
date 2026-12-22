@@ -511,6 +511,25 @@ describe('TMDB request boundaries', () => {
     })
   })
 
+  it('carries a film’s release year in its core facts', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          id: 693134,
+          title: 'Dune: Part Two',
+          original_title: 'Dune: Part Two',
+          release_date: '2024-02-27',
+          original_language: 'en',
+        }),
+      ),
+    )
+    const source = { baseUrl: 'https://api.themoviedb.org/3', auth: { apiKey: 'tmdb-key' }, language: 'en-US' }
+    await expect(createTmdbMediaProvider().titleFacts(source, 'movie', 693134)).resolves.toMatchObject({
+      releaseYear: '2024',
+    })
+  })
+
   it('builds a film’s collection from the facts handed to the factory provider without reading details', async () => {
     const fetch = vi.fn(async (input: string | URL) => {
       const url = new URL(input.toString())

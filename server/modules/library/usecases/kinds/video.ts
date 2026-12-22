@@ -8,6 +8,7 @@ import type { AnimeAiring, AnimeSeries, MediaSchedule } from '@server/modules/me
 import {
   addonSources,
   enabledAddons,
+  findBangumiSubject,
   noteMetadataBusy,
   resolveSourceTarget,
   type SourceTarget,
@@ -208,22 +209,27 @@ async function readTitle(
   const facts = kind === 'movie' ? await deps.mediaProvider.titleFacts(source, kind, tmdbId) : null
   const chineseTitle = await readKeptChineseTitle(deps, details)
   const base = { ...titleCard(details), ...(facts?.collectionId ? { tmdbCollectionId: facts.collectionId } : {}) }
-  const card = chineseTitle ? { ...base, details: { ...base.details, chineseTitle } } : base
+  const card = chineseTitle === undefined ? base : { ...base, details: { ...base.details, chineseTitle } }
   return {
     card: withReleases(card, facts?.releases),
     externalIds: details.ids.imdb ? [{ provider: PROVIDERS.imdb, externalId: details.ids.imdb }] : [],
   }
 }
 
-async function readKeptChineseTitle(deps: Deps, details: MediaDetails): Promise<string | null> {
-  if (!isAnime(details)) return null
+async function readKeptChineseTitle(deps: Deps, details: MediaDetails): Promise<string | null | undefined> {
+  if (!isAnime(details)) return undefined
   try {
     const { bangumi } = await enabledAddons(deps)
-    if (!bangumi) return null
-    const name = (await deps.metadataAddons.bangumiSearch(bangumi, details.originalTitle))?.nameCn?.trim()
-    return name ? name : null
+    if (!bangumi) return undefined
+    const subject = await findBangumiSubject(deps, bangumi, {
+      originalTitle: details.originalTitle,
+      releaseYear: details.releaseYear,
+    })
+    if (!subject) return null
+    const name = subject.nameCn?.trim()
+    return name ? name : undefined
   } catch {
-    return null
+    return undefined
   }
 }
 

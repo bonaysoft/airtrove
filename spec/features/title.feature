@@ -93,6 +93,19 @@ Feature: Titles
     Then its main details carry the Chinese name, and Bangumi is not read
     And with Bangumi off, or for a member who reads another language, they carry TMDB's title
 
+  @title/bangumi-same-title @unit
+  Scenario: An anime takes its Chinese name and score from Bangumi only for the same title
+    Given Bangumi is on, and it answers a search for an anime's original title
+    When one of the answer's names is that title, and the two years, where both have one, are at most a year apart
+    Then the anime shows the answer's Chinese name and score
+    And an answer that is another title, or another year's work of the same title, gives neither
+
+  @title/wrong-name-cleared @api
+  Scenario: A Chinese name that belongs to another title goes away when the library is refreshed
+    Given the library keeps a Chinese name for an anime, and Bangumi's answer for that anime is another title
+    When the anime's metadata is refreshed
+    Then the kept name is gone, and its page shows TMDB's title
+
   @title/heading-settles @web
   Scenario: A title's name does not change once it is shown
     Given an anime the library does not know, whose Chinese name arrives with its extras

@@ -880,6 +880,38 @@ describe('keeping the Bangumi Chinese name on a title card', () => {
     )
   })
 
+  it('clears an earlier Chinese name when Bangumi answers another title, nothing, or another year', async () => {
+    const other = refreshDeps({
+      bangumiSearch: vi.fn(async () => ({
+        id: 473,
+        name: 'ドラえもん のび太の恐竜2006',
+        nameCn: '哆啦A梦：大雄的恐龙2006',
+        score: 7.4,
+        imageUrl: null,
+        releaseYear: 2006,
+      })),
+    })
+    await video.library.refresh(other.deps, item)
+    expect(other.refreshCard.mock.calls[0]?.[1]?.details).toHaveProperty('chineseTitle', null)
+
+    const none = refreshDeps({ bangumiSearch: vi.fn(async () => null) })
+    await video.library.refresh(none.deps, item)
+    expect(none.refreshCard.mock.calls[0]?.[1]?.details).toHaveProperty('chineseTitle', null)
+
+    const offYear = refreshDeps({
+      bangumiSearch: vi.fn(async () => ({
+        id: 400602,
+        name: '葬送のフリーレン',
+        nameCn: '葬送的芙莉莲',
+        score: 9,
+        imageUrl: null,
+        releaseYear: 2020,
+      })),
+    })
+    await video.library.refresh(offYear.deps, item)
+    expect(offYear.refreshCard.mock.calls[0]?.[1]?.details).toHaveProperty('chineseTitle', null)
+  })
+
   it('reads no Bangumi and stores no name when Bangumi is off or the title is not an anime', async () => {
     const off = refreshDeps({ bangumiOn: false })
     await video.library.refresh(off.deps, item)

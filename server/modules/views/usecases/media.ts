@@ -82,6 +82,7 @@ export async function getMediaDetails(
       directorId: coreFacts.directorId,
       logoUrl: coreFacts.logoUrl,
       hasPreferredLogo: coreFacts.hasPreferredLogo,
+      releaseYear: coreFacts.releaseYear ?? null,
     }),
   }
 }
@@ -104,6 +105,7 @@ export function extrasContextFacts(kind: MediaKind, id: number, context: ExtrasC
     directorId: context.directorId,
     logoUrl: context.logoUrl,
     hasPreferredLogo: context.hasPreferredLogo,
+    releaseYear: context.releaseYear ?? null,
   }
 }
 

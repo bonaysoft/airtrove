@@ -88,6 +88,8 @@ export interface BangumiSubject {
   nameCn: string | null
   score: number | null
   imageUrl: string | null
+  aliases?: string[]
+  releaseYear?: number
 }
 
 export interface AddonTarget {
@@ -330,6 +332,7 @@ export interface MediaDetailsCoreFacts {
   directorId: number | null
   logoUrl: string | null
   hasPreferredLogo: boolean
+  releaseYear?: string | null
   releases?: MediaSchedule['releases']
 }
 

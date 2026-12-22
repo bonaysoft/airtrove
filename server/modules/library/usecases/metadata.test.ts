@@ -836,6 +836,70 @@ describe('enrichMediaExtras', () => {
     })
   })
 
+  it('gives no Bangumi name or score when the answer is another title [spec: title/bangumi-same-title]', async () => {
+    const { deps, metadataAddons } = createDeps([{ id: 'bangumi', enabled: true, apiKey: null, updatedAt: null }])
+    const doraemon = {
+      id: 473,
+      name: 'ドラえもん のび太の恐竜2006',
+      nameCn: '哆啦A梦：大雄的恐龙2006',
+      score: 7.4,
+      imageUrl: null,
+      releaseYear: 2006,
+    }
+    metadataAddons.bangumiSearch.mockResolvedValueOnce(doraemon)
+    const anime = details({
+      kind: 'movie',
+      title: 'Takopi',
+      originalTitle: '映画『タコピーの原罪 -ありがとう、また明日-』',
+      releaseYear: '2026',
+      language: 'JA',
+      genres: ['Animation'],
+    })
+    await expect(enrichMediaExtras(deps, anime, null, cloudTarget)).resolves.toEqual({
+      externalRatings: [],
+      logoUrl: null,
+      title: null,
+    })
+  })
+
+  it('matches an anime Bangumi answer by title and release year [spec: title/bangumi-same-title]', async () => {
+    const { deps, metadataAddons } = createDeps([{ id: 'bangumi', enabled: true, apiKey: null, updatedAt: null }])
+    const anime = details({
+      kind: 'tv',
+      title: 'HUNTER×HUNTER',
+      originalTitle: 'HUNTER×HUNTER',
+      releaseYear: '2011',
+      language: 'JA',
+      genres: ['Animation'],
+    })
+    const older = {
+      id: 1,
+      name: 'HUNTER×HUNTER',
+      nameCn: '全职猎人',
+      score: 9,
+      imageUrl: null,
+      releaseYear: 1999,
+    }
+    metadataAddons.bangumiSearch.mockResolvedValueOnce(older)
+    await expect(enrichMediaExtras(deps, anime, null, cloudTarget)).resolves.toEqual({
+      externalRatings: [],
+      logoUrl: null,
+      title: null,
+    })
+    const matching = {
+      id: 2,
+      name: 'HUNTER×HUNTER',
+      nameCn: '猎人',
+      score: 8.8,
+      imageUrl: null,
+      releaseYear: 2011,
+    }
+    metadataAddons.bangumiSearch.mockResolvedValueOnce(matching)
+    const enriched = await enrichMediaExtras(deps, anime, null, cloudTarget)
+    expect(enriched.title).toBe('猎人')
+    expect(enriched.externalRatings).toEqual([{ source: 'bangumi', value: '8.8', url: 'https://bgm.tv/subject/2' }])
+  })
+
   it('gives anime its Bangumi score and Chinese name when TMDB has none', async () => {
     const { deps, metadataAddons } = createDeps([{ id: 'bangumi', enabled: true, apiKey: null, updatedAt: null }])
     const anime = details({
