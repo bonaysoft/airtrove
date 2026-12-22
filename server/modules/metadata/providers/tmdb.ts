@@ -1304,12 +1304,25 @@ export function seasonsOverlapping(seasons: TmdbSeason[], range: CalendarRange):
       Boolean(season.season_number && season.season_number > 0 && season.air_date),
     )
     .sort((a, b) => a.season_number - b.season_number)
-  return dated
+  const datedNumbers = dated
     .filter((season, index) => {
       const next = dated[index + 1]
       return season.air_date <= range.to && (!next || next.air_date >= range.from)
     })
     .map((season) => season.season_number)
+  const undatedNumbers = seasons
+    .filter((season): season is TmdbSeason & { season_number: number } =>
+      Boolean(season.season_number && season.season_number > 0 && !season.air_date && (season.episode_count ?? 0) > 0),
+    )
+    .sort((a, b) => a.season_number - b.season_number)
+    .filter((season) => {
+      const earlier = dated.filter((candidate) => candidate.season_number < season.season_number).at(-1)
+      const later = dated.find((candidate) => candidate.season_number > season.season_number)
+      return (!earlier || earlier.air_date <= range.to) && (!later || later.air_date >= range.from)
+    })
+    .map((season) => season.season_number)
+  if (undatedNumbers.length > 0 && datedNumbers.length + undatedNumbers.length > 19) return datedNumbers
+  return [...datedNumbers, ...undatedNumbers].sort((a, b) => a - b)
 }
 
 async function readScheduledEpisodes(

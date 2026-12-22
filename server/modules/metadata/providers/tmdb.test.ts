@@ -1055,6 +1055,141 @@ describe('TMDB release schedule', () => {
     expect(results?.[1]?.status).toBe('rejected')
     expect((results?.[1] as PromiseRejectedResult).reason).toBeInstanceOf(MetadataBusyError)
   })
+  it('reads an undated season with episodes when its dated neighbours can overlap the range', async () => {
+    const fetch = vi.fn(async (input: string | URL) => {
+      const url = new URL(input.toString())
+      if (!url.searchParams.has('append_to_response')) {
+        return Response.json({
+          id: 37854,
+          name: 'One Piece',
+          seasons: [
+            { season_number: 21, air_date: '2019-07-08', episode_count: 197 },
+            { season_number: 22, air_date: null, episode_count: 67 },
+            { season_number: 23, air_date: null, episode_count: 25 },
+            { season_number: 24, air_date: null, episode_count: 0 },
+          ],
+        })
+      }
+      return Response.json({
+        external_ids: { imdb_id: null, tvdb_id: null },
+        'season/21': { episodes: [] },
+        'season/22': { episodes: [{ episode_number: 1100, air_date: '2024-04-07', name: 'Episode 1100' }] },
+        'season/23': { episodes: [] },
+      })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const range = { from: '2024-04-07', to: '2024-04-07' }
+    const result = await tmdbMediaProvider.schedule(source, 'tv', 37854, range)
+
+    expect(result.episodes).toContainEqual({
+      date: '2024-04-07',
+      seasonNumber: 22,
+      episodeNumber: 1100,
+      episodeTitle: 'Episode 1100',
+      seasonFinale: false,
+    })
+    const url = new URL(String((fetch.mock.calls[1] as unknown as [string | URL])[0]))
+    expect(url.searchParams.get('append_to_response')).toBe('season/21,season/22,season/23,external_ids')
+  })
+
+  it('reads an undated season only between dated seasons that bracket the range', async () => {
+    const seasons = [
+      { season_number: 1, air_date: '1999-10-20', episode_count: 1 },
+      { season_number: 2, air_date: null, episode_count: 16 },
+      { season_number: 3, air_date: '2001-01-01', episode_count: 1 },
+    ]
+    const fetch = vi.fn(async (input: string | URL) => {
+      const url = new URL(input.toString())
+      if (!url.searchParams.has('append_to_response')) return Response.json({ id: 301, name: 'Bracketed', seasons })
+      return Response.json({
+        external_ids: null,
+        'season/1': { episodes: [] },
+        'season/2': { episodes: [] },
+        'season/3': { episodes: [] },
+      })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const appends = () =>
+      fetch.mock.calls
+        .map(([input]) => new URL(String(input)))
+        .filter((url) => url.searchParams.has('append_to_response'))
+        .map((url) => url.searchParams.get('append_to_response'))
+
+    await tmdbMediaProvider.schedule(source, 'tv', 301, { from: '2000-06-07', to: '2000-06-07' })
+    expect(appends()).toEqual(['season/1,season/2,external_ids'])
+    await tmdbMediaProvider.schedule(source, 'tv', 301, december)
+    expect(appends()).toEqual(['season/1,season/2,external_ids', 'season/3,external_ids'])
+    const before = fetch.mock.calls.length
+    const empty = await tmdbMediaProvider.schedule(source, 'tv', 301, { from: '1998-01-01', to: '1998-01-02' })
+    expect(empty.episodes).toEqual([])
+    expect(fetch.mock.calls.length).toBe(before + 1)
+  })
+
+  it('leaves every undated season out when they would exceed the appended read limit', async () => {
+    const seasons = [
+      { season_number: 1, air_date: '2020-01-01', episode_count: 1 },
+      ...Array.from({ length: 19 }, (_, index) => ({ season_number: index + 2, air_date: null, episode_count: 1 })),
+    ]
+    const fetch = vi.fn(async (input: string | URL) => {
+      const url = new URL(input.toString())
+      if (!url.searchParams.has('append_to_response')) return Response.json({ id: 302, name: 'Many Undated', seasons })
+      return Response.json({ external_ids: null, 'season/1': { episodes: [] } })
+    })
+    vi.stubGlobal('fetch', fetch)
+    await tmdbMediaProvider.schedule(source, 'tv', 302, { from: '2024-04-07', to: '2024-04-07' })
+    const url = new URL(String((fetch.mock.calls[1] as unknown as [string | URL])[0]))
+    expect(url.searchParams.get('append_to_response')).toBe('season/1,external_ids')
+  })
+
+  it('batches an undated season whose dated neighbours overlap the range', async () => {
+    const batch = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          status: 200,
+          body: {
+            id: 37854,
+            name: 'One Piece',
+            seasons: [
+              { season_number: 21, air_date: '2019-07-08', episode_count: 197 },
+              { season_number: 22, air_date: null, episode_count: 67 },
+              { season_number: 23, air_date: null, episode_count: 25 },
+              { season_number: 24, air_date: null, episode_count: 0 },
+            ],
+          },
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          status: 200,
+          body: {
+            external_ids: { tvdb_id: 81797, imdb_id: null },
+            'season/21': { episodes: [] },
+            'season/22': { episodes: [{ episode_number: 1100, air_date: '2024-04-07', name: 'Episode 1100' }] },
+            'season/23': { episodes: [] },
+          },
+        },
+      ])
+    const provider = createTmdbMediaProvider({
+      baseUrl: (id) => `https://airmeta.test/api/mirrors/${id}`,
+      providers: async () => ['tmdb'],
+      batch,
+    })
+    const managed = { baseUrl: 'https://airmeta.test/api/mirrors/tmdb', language: 'en-US' }
+    const results = await provider.schedules?.(managed, [
+      { kind: 'tv', id: 37854, range: { from: '2024-04-07', to: '2024-04-07' } },
+    ])
+
+    expect(batch).toHaveBeenCalledTimes(2)
+    const reads = batch.mock.calls[1]?.[0] as Array<{ path: string }>
+    expect(decodeURIComponent(reads[0]?.path ?? '')).toContain(
+      'append_to_response=season/21,season/22,season/23,external_ids',
+    )
+    expect(results?.[0]).toMatchObject({
+      status: 'fulfilled',
+      value: { episodes: [{ date: '2024-04-07', seasonNumber: 22, episodeNumber: 1100 }] },
+    })
+  })
 })
 
 describe('title card summaries', () => {
