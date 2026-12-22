@@ -28,8 +28,25 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+const quotaAnswers: Record<'baidu' | '115' | 'guangya' | 'mobile', Partial<Record<string, () => Response>>> = {
+  baidu: {
+    'GET https://pan.baidu.com/api/quota': () => Response.json({ errno: 0, total: 1e12, used: 0 }),
+    'GET https://pan.baidu.com/rest/2.0/xpan/nas': () => Response.json({ errno: 0 }),
+  },
+  '115': {
+    'GET https://proapi.115.com/open/user/info': () =>
+      Response.json({ state: true, data: { rt_space_info: { all_total: { size: 1e12 }, all_use: { size: 0 } } } }),
+  },
+  guangya: {
+    'POST https://api.guangyapan.com/nd.bizassets.s/v1/get_assets': () =>
+      Response.json({ code: 0, msg: 'success', data: { totalSpaceSize: 1e12, usedSpaceSize: 0 } }),
+  },
+  mobile: {},
+}
+
 async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile' | 'guangya', openList = false) {
   const { cookie, userId } = await createAuthedUser('node-drive', 'admin')
+  const quotaRequests: string[] = []
   const source = await post(cookie, 'media-sources', {
     description: 'TMDB',
     kind: 'tmdb',
@@ -116,6 +133,16 @@ async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile' | 
     expect(created.status, await created.clone().text()).toBe(201)
     storage.id = (await created.json<{ id: string }>()).id
   } else {
+    const answers = quotaAnswers[kind]
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      const url = new URL(request.url)
+      const line = `${request.method} ${url.origin}${url.pathname}`
+      quotaRequests.push(line)
+      const answer = answers[line]
+      if (!answer) throw new Error(`Unexpected request: ${line}`)
+      return answer()
+    })
     const credentials =
       kind === 'mobile'
         ? {
@@ -178,6 +205,7 @@ async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile' | 
       headers: auth,
       body: JSON.stringify({ files: [{ path: 'fight-club.mkv', fileIdx: 0, sizeBytes, digests }], uploadModes: modes }),
     })
+  if (kind !== 'quark' && kind !== '123pan') expect(quotaRequests).toEqual(Object.keys(quotaAnswers[kind]))
   return { cookie, root, auth, id, storageId: storage.id, challenge: challenge.challenge, manifest }
 }
 
