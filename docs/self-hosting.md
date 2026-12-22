@@ -47,7 +47,7 @@ The [OpenList Quark relay](https://github.com/OpenListTeam/OpenList-APIPages/blo
 
 Keep application secrets, CookieCloud passwords and personal tokens private. Airtrove stores credentials encrypted. Reconnect the drive or re-sync CookieCloud if a session expires.
 
-The node checks whether the drive already has the file and uploads missing data. Baidu parts pass through your instance in chunks of at most 4 MiB. Guangya uploads currently require an Aliyun OSS destination. The 123 Pan V1 open-platform upload API limits each file to 10 GB; CookieCloud web mode uses the web multipart protocol. Check a small upload and playback with your account before moving a library.
+The node checks whether the drive already has the file and uploads missing data. Baidu parts pass through your instance in chunks of at most 4 MiB. The 123 Pan V1 open-platform upload API limits each file to 10 GB; CookieCloud web mode uses the web multipart protocol. Check a small upload and playback with your account before moving a library.
 
 ## Update
 
