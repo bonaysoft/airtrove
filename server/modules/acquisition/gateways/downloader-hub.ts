@@ -71,6 +71,11 @@ export function createDownloaderHubGateway(namespace: DurableObjectNamespace): D
       return (await response.json()) as StreamLayout
     },
 
+    async lookUpTorrentFile(downloaderId, downloadId, file) {
+      const response = await post(hub(namespace, downloaderId), '/torrent/look-up', { downloadId, file })
+      return ((await response.json()) as { goesOn: boolean }).goesOn
+    },
+
     async waitForPiece(downloaderId, input) {
       const response = await post(hub(namespace, downloaderId), '/stream/wait', input)
       return ((await response.json()) as { result: StreamPieceWaitResult }).result

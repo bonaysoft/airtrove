@@ -1,6 +1,6 @@
 import type { HashSet } from '@server/kernel/domain/hash-set'
 import { driveHashes, pickHashes } from '../domain/looked-up-hashes'
-import type { ContentDigest, StorageDeps, StorageGateway } from '../ports'
+import type { ContentDigest, FileToRemove, StorageDeps, StorageGateway } from '../ports'
 import { offerDigests } from './instant-transfer'
 import { checkLanding, type LandingCheck, type LandingDeps, landedRanges } from './landing-check'
 import { resolveStorageConfig } from './storages'
@@ -42,6 +42,7 @@ export interface LookedUpTransferInput {
   sizeBytes: number
   hashes: HashSet
   check: LandingCheck
+  beforeSaving?: () => Promise<boolean>
 }
 
 export async function transferLookedUp(
@@ -62,6 +63,7 @@ export async function transferLookedUp(
   } catch {
     return { kind: 'refused' }
   }
+  if (input.beforeSaving && (existing !== null || !(await input.beforeSaving()))) return { kind: 'refused' }
   const offer = await offerDigests(gateway, config, input, digests)
   if (offer.kind === 'refused') return offer
   if (offer.kind === 'miss') return { kind: 'miss', sent }
@@ -75,9 +77,13 @@ export async function transferLookedUp(
 }
 
 // [spec: downloads/hash-cache/landing-undone]
-export async function removeSavedFile(deps: StorageDeps, credentialsSecret: string, file: SavedFile): Promise<void> {
-  const { config } = await resolveStorageConfig(deps, credentialsSecret, file.storageId)
+export async function removeSavedFile(
+  deps: StorageDeps,
+  credentialsSecret: string,
+  { storageId, ...file }: { storageId: string } & FileToRemove,
+): Promise<void> {
+  const { config } = await resolveStorageConfig(deps, credentialsSecret, storageId)
   const gateway = requireStorageGateway(deps, config.kind)
   if (!gateway.removeFile) throw new Error(`A ${config.kind} storage cannot remove a file.`)
-  await gateway.removeFile(config, { objectKey: file.objectKey, fileId: file.fileId })
+  await gateway.removeFile(config, file)
 }

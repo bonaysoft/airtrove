@@ -11,16 +11,18 @@ import type {
   StreamLayout,
   StreamPieceWait,
   StreamPieceWaitResult,
+  TorrentLookUp,
 } from '@server/modules/acquisition'
 import {
   claimHostedTask,
   downloadFailedOf,
-  lookUpTorrentFiles,
+  lookUpTorrentFile,
   meterHostedTraffic,
   type NodeProgress,
   nodeFailureOutcome,
   ON_NODE_STATUSES,
   PendingNodeCalls,
+  planTorrentLookUps,
   progressOfNotification,
   progressOfTaskProgress,
   progressPatch,
@@ -208,6 +210,12 @@ export class DownloaderHub {
         timeoutMs?: number
       }
       return Response.json(await this.callNode(downloadId, calls, timeoutMs ?? NODE_RPC_TIMEOUT_MS))
+    }
+
+    if (request.method === 'POST' && url.pathname === '/torrent/look-up') {
+      const { downloadId, file } = (await request.json()) as { downloadId: string; file: TorrentLookUp }
+      const { deps, env } = await this.runtime()
+      return Response.json({ goesOn: await lookUpTorrentFile(deps, storageCredentialsSecret(env), downloadId, file) })
     }
 
     if (request.method === 'GET' && url.pathname === '/stream/layout') {
@@ -618,7 +626,10 @@ export class DownloaderHub {
   // [spec: downloads/hash-cache/torrent-looked-up]
   private async lookUpFiles(deps: AppDeps, env: Env, download: DownloadRecord, layout: StreamLayout): Promise<void> {
     try {
-      await lookUpTorrentFiles(deps, storageCredentialsSecret(env), download, layout)
+      for (const file of await planTorrentLookUps(deps, storageCredentialsSecret(env), download, layout)) {
+        const goesOn = await deps.downloaderHub?.lookUpTorrentFile(download.downloaderId, download.id, file)
+        if (!goesOn) return
+      }
     } catch (error) {
       const errorClass = error instanceof Error ? error.name : 'UnknownError'
       console.warn(JSON.stringify({ event: 'hash_cache.torrent.failed', downloadId: download.id, errorClass }))

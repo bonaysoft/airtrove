@@ -75,8 +75,9 @@ function setup(input: {
       },
     },
   } as unknown as Parameters<typeof transferLookedUp>[0]
-  const run = () =>
+  const run = (beforeSaving?: () => Promise<boolean>) =>
     transferLookedUp(deps, 'secret', {
+      beforeSaving,
       storageId: 'target',
       objectKey: OBJECT_KEY,
       fileName: 'Film.mkv',
@@ -115,6 +116,23 @@ describe('copying a file from looked-up hashes', () => {
     const ranges = (url: string) => t.reads.filter((read) => read.startsWith(url)).map((read) => read.slice(url.length))
     expect(ranges(LANDED)).toHaveLength(3)
     expect(ranges(LANDED).sort()).toEqual(ranges(SHARED).sort())
+  })
+
+  it('asks before it saves, and only where nothing is on the drive [spec: downloads/hash-cache/torrent-saved-unnoticed]', async () => {
+    const t = setup({})
+    const allowed = vi.fn(async () => {
+      expect(t.target.createMultipartUpload).not.toHaveBeenCalled()
+      return true
+    })
+    expect(await t.run(allowed)).toMatchObject({ kind: 'hit' })
+    expect(allowed).toHaveBeenCalledTimes(1)
+
+    const refused = setup({})
+    expect(await refused.run(async () => false)).toEqual({ kind: 'refused' })
+    const taken = setup({ target: { locateUpload: async () => OBJECT_KEY } })
+    expect(await taken.run(allowed)).toEqual({ kind: 'refused' })
+    expect(allowed).toHaveBeenCalledTimes(1)
+    for (const { target } of [refused, taken]) expect(target.createMultipartUpload).not.toHaveBeenCalled()
   })
 
   it('names the file to remove when it differs from the share [spec: downloads/hash-cache/landing-undone]', async () => {

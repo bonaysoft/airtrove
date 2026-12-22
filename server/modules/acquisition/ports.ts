@@ -23,6 +23,7 @@ import type {
 import type { RequestKind } from '@shared/types/common'
 import type { MusicExternalId } from '@shared/types/metadata'
 import type { HostedAttachment } from '@shared/types/platform'
+import type { TorrentLookUp } from './domain/checked-pieces'
 import type { DownloadRecord } from './domain/download'
 import type { StreamLayout } from './domain/download-stream'
 import type { IndexerCapabilities } from './domain/indexer-capabilities'
@@ -519,6 +520,11 @@ export interface DownloadUploadsRepo {
     expectedUpdatedAt: number,
     input: Pick<
       DownloadUploadRecord,
+      | 'requestHash'
+      | 'objectKey'
+      | 'fileName'
+      | 'contentType'
+      | 'fileCount'
       | 'partSizeBytes'
       | 'partCount'
       | 'completedParts'
@@ -574,6 +580,7 @@ export interface DownloaderHubGateway {
   abortTask(downloaderId: string, downloadId: string, reason?: string): Promise<{ delivered: boolean }>
   pauseTask(downloaderId: string, downloadId: string): Promise<{ delivered: boolean }>
   getStreamLayout(downloaderId: string, downloadId: string): Promise<StreamLayout | null>
+  lookUpTorrentFile(downloaderId: string, downloadId: string, file: TorrentLookUp): Promise<boolean>
   waitForPiece(downloaderId: string, input: StreamPieceWait): Promise<StreamPieceWaitResult>
   pieceStored(downloaderId: string, downloadId: string, piece: number): Promise<void>
   releaseStream(downloaderId: string, downloadId: string): Promise<void>

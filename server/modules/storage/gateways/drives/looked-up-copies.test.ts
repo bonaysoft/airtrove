@@ -147,6 +147,17 @@ describe('a drive that copies from looked-up hashes', () => {
     expect(others).toHaveLength(1)
   })
 
+  it('removes a file it was not told the id of only when the size is the same [spec: downloads/hash-cache/torrent-saved-unnoticed]', async () => {
+    const [removal] = Object.values(removals)
+    const { objectKey } = film
+    const same = serve(removal.listing, ...removal.answers)
+    await removal.gateway.removeFile?.(removal.config, { objectKey, sizeBytes: 75 })
+    expect(same).toHaveLength(1 + removal.answers.length)
+    const other = serve(removal.listing)
+    await removal.gateway.removeFile?.(removal.config, { objectKey, sizeBytes: 76 })
+    expect(other).toHaveLength(1)
+  })
+
   it('names the hashes it is sent, unlike one that checks the uploader has the file', () => {
     const web = config('mobile', { driveSession: basic, authMode: 'web' })
     const application = config('mobile', { driveSession: '{"accesstoken":"a"}', authMode: 'open' })

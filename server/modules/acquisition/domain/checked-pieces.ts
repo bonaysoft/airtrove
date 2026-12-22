@@ -3,11 +3,26 @@ import { type ByteRange, pieceSize, type StreamFile, type StreamLayout } from '.
 const MiB = 1024 * 1024
 const PIECES = 3
 const READ_BUDGET_BYTES = 12 * MiB
-const MAX_PIECE_BYTES = 32 * MiB
+const MAX_PIECE_BYTES = 16 * MiB
 
 export interface CheckedPiece {
   index: number
   range: ByteRange
+}
+
+export interface FilePlacement {
+  sourcePath: string
+  path: string
+  fileName: string
+  contentType: string
+  sizeBytes: number
+  fileIdx: number | null
+}
+
+export interface TorrentLookUp {
+  placement: FilePlacement
+  fileCount: number
+  pieces: (CheckedPiece & { sha1: string })[]
 }
 
 // [spec: downloads/hash-cache/torrent-needs-check]

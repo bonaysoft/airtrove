@@ -125,6 +125,11 @@ export function createDownloadUploadsRepo(db: Db): DownloadUploadsRepo {
       const rows = await db
         .update(downloadUploads)
         .set({
+          requestHash: input.requestHash,
+          objectKey: input.objectKey,
+          fileName: input.fileName,
+          contentType: input.contentType,
+          fileCount: input.fileCount,
           partSizeBytes: input.partSizeBytes,
           partCount: input.partCount,
           providerUploadId: input.providerUploadId,

@@ -12,6 +12,7 @@ export {
   type TorrentFile,
   type Viewer,
 } from './domain/availability'
+export type { TorrentLookUp } from './domain/checked-pieces'
 export type { DownloadRecord } from './domain/download'
 export type { StreamFile, StreamLayout } from './domain/download-stream'
 export {
@@ -138,5 +139,5 @@ export {
   transferShareRelease,
 } from './usecases/share-transfer'
 export { assertStorageHasRoom, pickTargetStorage } from './usecases/storage-routing'
-export { lookUpTorrentFiles } from './usecases/torrent-lookup'
+export { lookUpTorrentFile, planTorrentLookUps } from './usecases/torrent-lookup'
 export { refileUnfiledUploads } from './usecases/unfiled-uploads'

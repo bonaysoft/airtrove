@@ -163,6 +163,19 @@ Feature: Hash cache
     When the node has downloaded the season
     Then it uploads the other episodes only, and the download is complete with all of them
 
+  @downloads/hash-cache/torrent-saved-unnoticed @unit
+  Scenario: A copy the instance lost sight of does not stand in the node's way
+    Given a drive that may have saved a torrent's file from looked-up hashes without the instance learning of it
+    When the node uploads that file
+    Then the copy of the same size is removed first, and the node's upload takes its place
+    And a file that was on the drive before is never replaced, because nothing is looked up for its place
+
+  @downloads/hash-cache/torrent-canceled @unit
+  Scenario: A download that ends while its file is being saved files nothing
+    Given a drive that is saving a file of a torrent from looked-up hashes
+    When the download is canceled or fails
+    Then the saved file is removed again and not filed, and no other file is looked up
+
   @downloads/hash-cache/torrent-not-held-up @unit
   Scenario: A node that is done first uploads its files
     Given a node that finishes a torrent while the instance still looks its files up

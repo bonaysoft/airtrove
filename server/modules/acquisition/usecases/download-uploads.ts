@@ -14,6 +14,7 @@ import {
   openRapidUploadChallenge,
   type RapidUploadChallenge,
   redeemRapidUploadTicket,
+  removeSavedFile,
   resolveStorageConfig,
   type StorageGateway,
 } from '@server/modules/storage'
@@ -43,7 +44,8 @@ const MAX_INITIAL_GRANTS = 10
 const DEFAULT_GRANT_TTL_SECONDS = 900
 const UPLOAD_SESSION_TTL_MS = 24 * 60 * 60 * 1000
 const RESUME_PARTS_MODE = 'resume_parts'
-const MANIFEST_CLAIM = { leaseMs: 5 * 60_000, waitMs: 45_000 }
+const MANIFEST_CLAIM = { leaseMs: 5_000, waitMs: 45_000 }
+const STAGE_ATTEMPTS = 5
 
 export class NoMatchingFilesError extends NoArchivableFilesError {
   override message = 'No files in this download match the requested work.'
@@ -113,17 +115,20 @@ export async function submitDownloadManifest(
 ): Promise<DownloadManifestEntry[]> {
   const target = await resolveStorageConfig(deps, credentialsSecret, claims.storageId)
   const gateway = requireStorageGateway(deps, target.config.kind)
-  if (!gateway.lookedUpHashes?.(target.config)) {
-    return archiveManifest(deps, credentialsSecret, claims, input, target, gateway)
+  if (gateway.lookedUpHashes?.(target.config)) await endLookUps(deps, claims, input.downloadId)
+  return archiveManifest(deps, credentialsSecret, claims, input, target, gateway)
+}
+
+// [spec: downloads/hash-cache/torrent-not-held-up]
+async function endLookUps(deps: Deps, claims: GrantScope, downloadId: string): Promise<void> {
+  for (let attempt = 0; attempt < STAGE_ATTEMPTS; attempt++) {
+    const { stage, updatedAt } = await uploadingDownload(deps, claims, downloadId)
+    if (stage === 'uploading') break
+    if (await deps.downloadsRepo.update(claims.userId, downloadId, updatedAt, { stage: 'uploading' })) break
   }
-  // [spec: downloads/hash-cache/torrent-not-held-up]
-  const release = await claimArchive(deps, input.downloadId, MANIFEST_CLAIM)
+  const release = await claimArchive(deps, downloadId, MANIFEST_CLAIM)
   if (!release) throw new ResourceUnavailableError('A file of this download is still being saved. Try again.')
-  try {
-    return await archiveManifest(deps, credentialsSecret, claims, input, target, gateway)
-  } finally {
-    await release()
-  }
+  await release()
 }
 
 async function archiveManifest(
@@ -180,11 +185,16 @@ async function archiveManifest(
     const objectKey = archivedObjectKey(config, placement)
     const existing = await uploadsRepo.findByIdempotency(download.id, idempotencyKey)
     // [spec: downloads/hash-cache/torrent-partly-saved]
-    if (existing?.requestHash === LOOKED_UP_REQUEST && existing.totalBytes === placement.sizeBytes) {
-      entries.push({ sourcePath: placement.sourcePath, upload: toSession(existing, []) })
+    const lookedUp = existing?.requestHash === LOOKED_UP_REQUEST ? existing : null
+    if (lookedUp?.status === 'completed') {
+      entries.push({ sourcePath: placement.sourcePath, upload: toSession(lookedUp, []) })
       continue
     }
-    if (existing) {
+    // [spec: downloads/hash-cache/torrent-saved-unnoticed]
+    if (lookedUp) {
+      const { storageId, objectKey, totalBytes: sizeBytes } = lookedUp
+      await removeSavedFile(deps, credentialsSecret, { storageId, objectKey, sizeBytes })
+    } else if (existing) {
       if (existing.requestHash !== requestHash || existing.objectKey !== objectKey) throw new IdempotencyConflictError()
       if (existing.status !== 'open' || gateway.uploadMode !== 'sequential') {
         entries.push({
@@ -275,6 +285,11 @@ async function archiveManifest(
     }
     if (existing) {
       const reopened = await uploadsRepo.reopen(download.id, existing.id, existing.updatedAt, {
+        requestHash,
+        objectKey,
+        fileName: record.fileName,
+        contentType: record.contentType,
+        fileCount: record.fileCount,
         partSizeBytes: record.partSizeBytes,
         partCount: record.partCount,
         completedParts: record.completedParts,
@@ -288,6 +303,9 @@ async function archiveManifest(
       Object.assign(record, { id: reopened.id, createdAt: reopened.createdAt, updatedAt: reopened.updatedAt })
     } else if (!(await uploadsRepo.create(record))) {
       const raced = await uploadsRepo.findByIdempotency(download.id, idempotencyKey)
+      if (raced?.requestHash === LOOKED_UP_REQUEST) {
+        throw new ResourceUnavailableError('A file of this download is still being saved. Try again.')
+      }
       if (!raced || raced.requestHash !== requestHash || raced.objectKey !== objectKey)
         throw new IdempotencyConflictError()
       entries.push({ sourcePath: placement.sourcePath, upload: await resumeSession(gateway, config, raced, claims) })

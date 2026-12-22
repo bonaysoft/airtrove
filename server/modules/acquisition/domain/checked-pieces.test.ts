@@ -41,6 +41,6 @@ describe('the pieces a saved file is checked by [spec: downloads/hash-cache/torr
       const film = layout(pieceMiB * MiB, [pieceMiB * MiB * 10])
       return piecesToCheck(film, film.files[0], Math.random).length
     }
-    expect([1, 4, 8, 16, 32, 64].map(count)).toEqual([3, 3, 1, 1, 1, 0])
+    expect([1, 4, 8, 16, 32, 64].map(count)).toEqual([3, 3, 1, 1, 0, 0])
   })
 })

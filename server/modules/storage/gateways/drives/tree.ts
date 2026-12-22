@@ -200,12 +200,13 @@ export function download(client: Files): NonNullable<StorageGateway['createDownl
 
 // [spec: downloads/hash-cache/landing-undone]
 export function removeFile(client: Files): NonNullable<StorageGateway['removeFile']> {
-  return (config, { objectKey, fileId }) =>
+  return (config, file) =>
     driveCall(async () => {
       const api = files(client, config)
-      const entry = await findFile(api, objectKey)
+      const entry = await findFile(api, file.objectKey)
       if (!api.remove) throw new DriveError('invalid')
-      if (entry?.id === fileId) await api.remove(entry)
+      const isTheFile = 'fileId' in file ? entry?.id === file.fileId : entry?.sizeBytes === file.sizeBytes
+      if (entry && isTheFile) await api.remove(entry)
     })
 }
 

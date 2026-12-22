@@ -31,6 +31,7 @@ export async function copyLookedUp(
     found: LookedUpFile
     drive: string
     check: LandingCheck
+    beforeSaving?: () => Promise<boolean>
   },
 ): Promise<LookedUpCopy> {
   const { found, drive, ...copied } = input

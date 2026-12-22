@@ -14,14 +14,14 @@ import type { Deps } from './deps'
 import { submitDownloadManifest } from './download-uploads'
 import type { albumWork } from './kinds/album-archive'
 import { episodesWork } from './kinds/video-archive'
-import { lookUpTorrentFiles } from './torrent-lookup'
+import { lookUpTorrentFile, planTorrentLookUps } from './torrent-lookup'
 
 vi.mock('@server/modules/storage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@server/modules/storage')>()
-  return { ...actual, resolveStorageConfig: vi.fn(), transferLookedUp: vi.fn() }
+  return { ...actual, resolveStorageConfig: vi.fn(), transferLookedUp: vi.fn(), removeSavedFile: vi.fn() }
 })
 
-import { resolveStorageConfig, transferLookedUp } from '@server/modules/storage'
+import { removeSavedFile, resolveStorageConfig, transferLookedUp } from '@server/modules/storage'
 
 const INFO_HASH = 'AB'.repeat(20)
 const MD5 = 'cd'.repeat(16)
@@ -76,6 +76,12 @@ function setup({ layout = PACK, settings = hashCacheSettings() as Partial<SiteSe
     updatedAt: '1',
   } as unknown as DownloadRecord
   const uploads: DownloadUploadRecord[] = []
+  const changeUpload = (id: string, updatedAt: number, patch: object) => {
+    const at = uploads.findIndex((upload) => upload.id === id && upload.updatedAt === updatedAt)
+    if (at < 0 || uploads[at].status !== 'open') return null
+    uploads[at] = { ...uploads[at], ...patch, updatedAt: updatedAt + 1 }
+    return uploads[at]
+  }
   const published: { name: string; payload: Record<string, unknown> }[] = []
   const lookUp = vi.fn(
     async (..._args: unknown[]): Promise<{ size: number; hashes: object } | null> => ({
@@ -104,6 +110,7 @@ function setup({ layout = PACK, settings = hashCacheSettings() as Partial<SiteSe
     downloaderHub: { callNode, cancelTask: vi.fn(async () => ({ delivered: true })), releaseStream: vi.fn() },
     downloadsRepo: {
       get: async () => download,
+      findById: async () => download,
       update: async (_user: string, _id: string, updatedAt: string, patch: Partial<DownloadRecord>) => {
         if (updatedAt !== download.updatedAt) return null
         download = { ...download, ...patch, updatedAt: String(Number(updatedAt) + 1) }
@@ -116,9 +123,14 @@ function setup({ layout = PACK, settings = hashCacheSettings() as Partial<SiteSe
         uploads.find(({ idempotencyKey }) => idempotencyKey === key) ?? null,
       listByDownload: async () => uploads,
       create: async (record: DownloadUploadRecord) => {
+        if (uploads.some(({ idempotencyKey }) => idempotencyKey === record.idempotencyKey)) return false
         uploads.push(record)
         return true
       },
+      complete: async (_download: string, id: string, updatedAt: number, patch: object) =>
+        changeUpload(id, updatedAt, { ...patch, status: 'completed' }),
+      reopen: async (_download: string, id: string, updatedAt: number, patch: object) =>
+        changeUpload(id, updatedAt, patch),
     },
     storageGateways: {
       '123pan': {
@@ -170,7 +182,11 @@ function setup({ layout = PACK, settings = hashCacheSettings() as Partial<SiteSe
     archived,
     named,
     submit,
-    run: () => lookUpTorrentFiles(deps, 'secret', download, layout),
+    run: async () => {
+      for (const file of await planTorrentLookUps(deps, 'secret', download, layout)) {
+        if (!(await lookUpTorrentFile(deps, 'secret', download.id, file))) return
+      }
+    },
     download: () => download,
     change: (patch: Partial<DownloadRecord>) => {
       download = { ...download, ...patch }
@@ -185,6 +201,7 @@ let landings: string[]
 function saves(result: 'hit' | 'miss' = 'hit') {
   return async (_deps: unknown, _secret: unknown, input: Parameters<typeof transferLookedUp>[2]) => {
     const sent = { md5: MD5 }
+    if (!(await input.beforeSaving?.())) return { kind: 'refused' as const }
     if (result === 'miss') return { kind: 'miss' as const, sent }
     const bytes = landed(input.objectKey)
     const landing = await input.check(
@@ -231,7 +248,7 @@ describe('looking a torrent up while a node downloads it', () => {
 
   it('asks under the same ids when the node starts over [spec: downloads/hash-cache/looked-up-once]', async () => {
     const t = setup()
-    vi.mocked(transferLookedUp).mockImplementation(saves('miss'))
+    t.lookUp.mockResolvedValue(null)
     await t.run()
     await t.run()
     const ids = t.lookUp.mock.calls.map((call) => call[2])
@@ -258,6 +275,9 @@ describe('looking a torrent up while a node downloads it', () => {
     expect(t.named('saved-file.rejected')).toEqual([expect.objectContaining({ fileId: 'f1' })])
     expect(t.archived().map(({ fileName }) => fileName)).toEqual([expect.stringContaining('E02')])
     expect(t.download().status).toBe('running')
+
+    const entries = await t.submit()
+    expect(entries.map(({ upload }) => upload.status)).toEqual(['open', 'completed'])
   })
 
   it('has the node upload only the files it could not save [spec: downloads/hash-cache/torrent-partly-saved]', async () => {
@@ -282,6 +302,77 @@ describe('looking a torrent up while a node downloads it', () => {
     t.lookUp.mockResolvedValue({ size: SIZE + 1, hashes: { md5: MD5 } })
     await t.run()
     expect(transferLookedUp).not.toHaveBeenCalled()
+  })
+})
+
+describe('a copy that was not recorded as saved', () => {
+  it('makes way for the node’s own upload [spec: downloads/hash-cache/torrent-saved-unnoticed]', async () => {
+    const t = setup()
+    vi.mocked(transferLookedUp).mockImplementationOnce(async (_deps, _secret, input) => {
+      expect(await input.beforeSaving?.()).toBe(true)
+      expect(t.uploads).toHaveLength(1)
+      return { kind: 'refused' }
+    })
+    await t.run()
+    expect(t.uploads.map(({ status }) => status)).toEqual(['open', 'completed'])
+
+    t.createMultipartUpload.mockImplementation(async () => {
+      expect(removeSavedFile).toHaveBeenCalledTimes(1)
+      return { providerUploadId: 'node-upload' }
+    })
+    const entries = await t.submit()
+    expect(removeSavedFile).toHaveBeenCalledWith(t.deps, 'secret', {
+      storageId: 'target',
+      objectKey: t.uploads[0].objectKey,
+      sizeBytes: SIZE,
+    })
+    expect(entries.map(({ upload }) => upload.status)).toEqual(['open', 'completed'])
+    expect(t.uploads[0]).toMatchObject({ providerUploadId: 'node-upload', status: 'open' })
+
+    await t.submit()
+    expect(removeSavedFile).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    'canceled',
+    'failed',
+  ] as const)('is removed when the download was %s meanwhile [spec: downloads/hash-cache/torrent-canceled]', async (status) => {
+    const t = setup()
+    vi.mocked(transferLookedUp).mockImplementationOnce(async (...args) => {
+      const saved = await saves()(...args)
+      t.change({ status })
+      return saved
+    })
+    await t.run()
+    expect(t.named('saved-file.rejected')).toEqual([expect.objectContaining({ fileId: 'f1' })])
+    expect(t.archived()).toEqual([])
+    expect(t.lookUp).toHaveBeenCalledTimes(1)
+    expect(t.download().status).toBe(status)
+  })
+
+  it('sends the node back when a late look-up records the same file first', async () => {
+    const t = setup()
+    const [first] = await planTorrentLookUps(t.deps, 'secret', t.download(), PACK)
+    vi.mocked(transferLookedUp).mockImplementation(saves('miss'))
+    t.createMultipartUpload.mockImplementationOnce(async () => {
+      t.change({ stage: 'downloading' })
+      await lookUpTorrentFile(t.deps, 'secret', 'download-1', first)
+      return { providerUploadId: 'node-upload' }
+    })
+    await expect(t.submit()).rejects.toBeInstanceOf(ResourceUnavailableError)
+    expect((await t.submit()).map(({ upload }) => upload.status)).toEqual(['open', 'open'])
+  })
+
+  it('is removed when the node’s upload took its record over', async () => {
+    const t = setup()
+    vi.mocked(transferLookedUp).mockImplementationOnce(async (...args) => {
+      const saved = await saves()(...args)
+      t.uploads[0] = { ...t.uploads[0], updatedAt: t.uploads[0].updatedAt + 1 }
+      return saved
+    })
+    await t.run()
+    expect(t.named('saved-file.rejected')).toHaveLength(1)
+    expect(t.archived()).toEqual([])
   })
 })
 
@@ -311,6 +402,8 @@ describe('a node that is done first [spec: downloads/hash-cache/torrent-not-held
     const refused = expect(t.submit()).rejects.toBeInstanceOf(ResourceUnavailableError)
     await vi.advanceTimersByTimeAsync(46_000)
     await refused
+
+    expect(t.download().stage).toBe('uploading')
 
     const accepted = t.submit()
     await vi.advanceTimersByTimeAsync(1_000)

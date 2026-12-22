@@ -352,6 +352,8 @@ export interface TransferShareInput extends ShareInput {
   checkpoint: (next: CopyProgress) => Promise<void>
 }
 
+export type FileToRemove = { objectKey: string } & ({ fileId: string } | { sizeBytes: number })
+
 export interface StorageGateway {
   deviceAuth?: DriveDeviceAuth
   authorizeApplication?(clientId: string, clientSecret: string): Promise<{ accessToken: string; expiresAt: number }>
@@ -374,7 +376,7 @@ export interface StorageGateway {
   /** [spec: downloads/hash-cache/share-looked-up] */
   lookedUpHashes?(config: StorageConfig): readonly HashType[] | null
   /** [spec: downloads/hash-cache/landing-undone] */
-  removeFile?(config: StorageConfig, input: { objectKey: string; fileId: string }): Promise<void>
+  removeFile?(config: StorageConfig, file: FileToRemove): Promise<void>
   readonly relayPart?: (
     config: StorageConfig,
     input: {

@@ -133,6 +133,30 @@ describe('callNode', () => {
   })
 })
 
+describe('lookUpTorrentFile', () => {
+  it('has the hub look one file up in a request of its own, and says whether to go on', async () => {
+    const bodies: unknown[] = []
+    const { namespace } = mockNamespace(async (request) => {
+      if (new URL(request.url).pathname !== '/torrent/look-up') return new Response('not found', { status: 404 })
+      bodies.push(await request.json())
+      return Response.json({ goesOn: bodies.length === 1 })
+    })
+    const hub = createDownloaderHubGateway(namespace)
+    const placement = {
+      sourcePath: 'a.mkv',
+      path: 'Films/a.mkv',
+      fileName: 'a.mkv',
+      contentType: 'video/x-matroska',
+      sizeBytes: 9,
+      fileIdx: 0,
+    }
+    const file = { placement, fileCount: 1, pieces: [] }
+    expect(await hub.lookUpTorrentFile('dl-1', 'd-1', file)).toBe(true)
+    expect(await hub.lookUpTorrentFile('dl-1', 'd-1', file)).toBe(false)
+    expect(bodies[0]).toEqual({ downloadId: 'd-1', file })
+  })
+})
+
 describe('closeSessions', () => {
   it('asks the hub to close every session, or only those of one node key', async () => {
     const bodies: unknown[] = []

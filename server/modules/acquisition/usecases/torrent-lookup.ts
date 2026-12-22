@@ -8,7 +8,7 @@ import {
   type StorageGateway,
   takesLookedUpHashes,
 } from '@server/modules/storage'
-import { type CheckedPiece, piecesToCheck } from '../domain/checked-pieces'
+import { type FilePlacement, piecesToCheck, type TorrentLookUp } from '../domain/checked-pieces'
 import type { StreamFile, StreamLayout } from '../domain/download-stream'
 import { pieceHashes, pieceHashesCall } from '../domain/node-rpc'
 import type { DownloadRecord, DownloadUploadRecord } from '../ports'
@@ -18,88 +18,115 @@ import {
   archivedObjectKey,
   claimArchive,
   completeDownloadIfArchived,
+  ENDED_STATUSES,
   LOOKED_UP_REQUEST,
   publishArchivedFile,
   requireDownloadUploadsRepo,
 } from './archived-files'
 import type { Deps } from './deps'
 import { archiveSubject } from './kinds'
-import { copyLookedUp, type LookedUpFile } from './looked-up-copy'
+import { copyLookedUp, type LookedUpFile, savedFileRejected } from './looked-up-copy'
 
 const FILE_CLAIM = { leaseMs: 90_000 }
 const NODE_ANSWER_MS = 5_000
 
-type HashedPiece = CheckedPiece & { sha1: string }
-
-interface WantedFile {
-  placement: ArchivePlacement
-  pieces: HashedPiece[]
-}
-
-// [spec: downloads/hash-cache/torrent-looked-up]
-export async function lookUpTorrentFiles(
+export async function planTorrentLookUps(
   deps: Deps,
   credentialsSecret: string,
   download: DownloadRecord,
   layout: StreamLayout,
-): Promise<void> {
+): Promise<TorrentLookUp[]> {
   const { infoHash, storageId } = download
-  if (!infoHash || !storageId || !(await canLookUpHashes(deps))) return
-  const { record: storage, config } = await resolveStorageConfig(deps, credentialsSecret, storageId)
-  const gateway = requireStorageGateway(deps, config.kind)
-  if (!gateway.lookedUpHashes?.(config)) return
+  if (!infoHash || !storageId || !(await canLookUpHashes(deps))) return []
+  const { config } = await resolveStorageConfig(deps, credentialsSecret, storageId)
+  if (!requireStorageGateway(deps, config.kind).lookedUpHashes?.(config)) return []
 
   const { directories } = config.options
   const work = await archiveSubject(deps.mediaKinds.acquisition, deps, download, directories)
-  if (work.kind === 'album') return
+  if (work.kind === 'album') return []
   const files = layout.files.filter(isOnDisk)
   const { placements } = planArchive(
     files.map(({ path, length, fileIdx }) => ({ path, sizeBytes: length, fileIdx })),
     work,
     directories,
   )
-  const wanted = await withPieceHashes(deps, download, layout, placements)
-  for (const { placement, pieces } of wanted) {
-    const release = await claimArchive(deps, download.id, FILE_CLAIM)
-    if (!release) return
-    try {
-      if (!(await isStillDownloading(deps, download))) return
-      const uploadsRepo = requireDownloadUploadsRepo(deps)
-      const idempotencyKey = await archivedFileKey(placement)
-      if (await uploadsRepo.findByIdempotency(download.id, idempotencyKey)) continue
-      const found = await lookUpTorrentFile(deps, { download, infoHash, placement, target: gateway })
-      if (!found) continue
-      const objectKey = archivedObjectKey(config, placement)
-      const copy = await copyLookedUp(deps, credentialsSecret, {
-        storageId,
-        objectKey,
-        fileName: placement.fileName,
-        contentType: placement.contentType,
-        sizeBytes: placement.sizeBytes,
-        found,
-        drive: config.kind,
-        check: samePieces(pieces),
-      })
-      if (copy.kind !== 'hit') continue
-      const record = savedRecord(placement, {
-        downloadId: download.id,
-        storageId,
-        idempotencyKey,
-        objectKey,
-        fileCount: placements.length,
-        providerUploadId: found.lookupId,
-        resultEtag: copy.resultEtag,
-      })
-      if (!(await uploadsRepo.create(record))) continue
-      await publishArchivedFile(deps, download, record)
-      if (await completeDownloadIfArchived(deps, download.userId, download.id, storage.bucket, Date.now())) {
-        await deps.downloaderHub?.cancelTask(download.downloaderId, download.id, 'Every file was already on the drive.')
-        return
-      }
-    } finally {
-      await release()
-    }
+  return withPieceHashes(deps, download, layout, placements)
+}
+
+// [spec: downloads/hash-cache/torrent-looked-up]
+export async function lookUpTorrentFile(
+  deps: Deps,
+  credentialsSecret: string,
+  downloadId: string,
+  file: TorrentLookUp,
+): Promise<boolean> {
+  const release = await claimArchive(deps, downloadId, FILE_CLAIM)
+  if (!release) return false
+  try {
+    const download = await deps.downloadsRepo.findById(downloadId)
+    if (!download || !isStillDownloading(download)) return false
+    return await saveFile(deps, credentialsSecret, download, file)
+  } finally {
+    await release()
   }
+}
+
+async function saveFile(
+  deps: Deps,
+  credentialsSecret: string,
+  download: DownloadRecord,
+  { placement, fileCount, pieces }: TorrentLookUp,
+): Promise<boolean> {
+  const { infoHash, storageId } = download
+  if (!infoHash || !storageId) return false
+  const { record: storage, config } = await resolveStorageConfig(deps, credentialsSecret, storageId)
+  const uploadsRepo = requireDownloadUploadsRepo(deps)
+  const idempotencyKey = await archivedFileKey(placement)
+  if (await uploadsRepo.findByIdempotency(download.id, idempotencyKey)) return true
+  const target = requireStorageGateway(deps, config.kind)
+  const found = await lookUpPath(deps, { downloadId: download.id, infoHash, placement, target })
+  if (!found) return true
+
+  const objectKey = archivedObjectKey(config, placement)
+  const record = uploadToSave(placement, {
+    downloadId: download.id,
+    storageId,
+    idempotencyKey,
+    objectKey,
+    fileCount,
+    providerUploadId: found.lookupId,
+  })
+  const copy = await copyLookedUp(deps, credentialsSecret, {
+    storageId,
+    objectKey,
+    fileName: placement.fileName,
+    contentType: placement.contentType,
+    sizeBytes: placement.sizeBytes,
+    found,
+    drive: config.kind,
+    check: samePieces(pieces),
+    beforeSaving: () => uploadsRepo.create(record),
+  })
+  if (copy.kind !== 'hit') return true
+  const now = Date.now()
+  // [spec: downloads/hash-cache/torrent-canceled]
+  const current = await deps.downloadsRepo.findById(download.id)
+  const saved =
+    current && !ENDED_STATUSES.includes(current.status)
+      ? await uploadsRepo.complete(download.id, record.id, record.updatedAt, {
+          parts: [],
+          resultEtag: copy.resultEtag,
+          completedAt: now,
+        })
+      : null
+  if (!saved) {
+    if (copy.saved) await deps.events.publish(savedFileRejected(copy.saved))
+    return false
+  }
+  await publishArchivedFile(deps, download, saved)
+  if (!(await completeDownloadIfArchived(deps, download.userId, download.id, storage.bucket, now))) return true
+  await deps.downloaderHub?.cancelTask(download.downloaderId, download.id, 'Every file was already on the drive.')
+  return false
 }
 
 function isOnDisk({ path, length }: StreamFile): boolean {
@@ -107,10 +134,9 @@ function isOnDisk({ path, length }: StreamFile): boolean {
 }
 
 // [spec: downloads/hash-cache/torrent-not-held-up]
-async function isStillDownloading(deps: Deps, { userId, id }: DownloadRecord): Promise<boolean> {
-  const current = await deps.downloadsRepo.get(userId, id)
-  if (current?.status !== 'running' || current.stage === 'uploading') return false
-  return current.totalBytes === null || current.downloadedBytes < current.totalBytes
+function isStillDownloading({ status, stage, downloadedBytes, totalBytes }: DownloadRecord): boolean {
+  if (status !== 'running' || stage === 'uploading') return false
+  return totalBytes === null || downloadedBytes < totalBytes
 }
 
 // [spec: downloads/hash-cache/torrent-needs-check]
@@ -119,7 +145,7 @@ async function withPieceHashes(
   download: DownloadRecord,
   layout: StreamLayout,
   placements: ArchivePlacement[],
-): Promise<WantedFile[]> {
+): Promise<TorrentLookUp[]> {
   const chosen = placements.flatMap((placement) => {
     const file = layout.files.find(({ fileIdx }) => fileIdx === placement.fileIdx)
     const pieces = file ? piecesToCheck(layout, file, Math.random) : []
@@ -137,27 +163,25 @@ async function withPieceHashes(
   if (!hashes) return []
   return chosen.map(({ placement, pieces }) => ({
     placement,
+    fileCount: placements.length,
     pieces: pieces.map((piece) => ({ ...piece, sha1: hashes.get(piece.index) as string })),
   }))
 }
 
-async function lookUpTorrentFile(
+async function lookUpPath(
   deps: Deps,
-  input: { download: DownloadRecord; infoHash: string; placement: ArchivePlacement; target: StorageGateway },
+  input: { downloadId: string; infoHash: string; placement: FilePlacement; target: StorageGateway },
 ): Promise<LookedUpFile | null> {
   const { sourcePath: path, sizeBytes } = input.placement
   const torrentFile = { infoHash: input.infoHash.toLowerCase(), path }
-  const lookupId = await nameBasedId(
-    `hash-cache-look-up\n${input.download.id}`,
-    [torrentFile.infoHash, path].join('\n'),
-  )
+  const lookupId = await nameBasedId(`hash-cache-look-up\n${input.downloadId}`, [torrentFile.infoHash, path].join('\n'))
   const answer = await lookUpHashes(deps, lookupId, { torrentFile })
   if (answer?.size !== sizeBytes || !takesLookedUpHashes(input.target, answer.hashes)) return null
   return { lookupId, hashes: answer.hashes }
 }
 
 // [spec: downloads/hash-cache/torrent-checked]
-function samePieces(pieces: HashedPiece[]): LandingCheck {
+function samePieces(pieces: TorrentLookUp['pieces']): LandingCheck {
   return async (read, _sizeBytes, signal) => {
     let isUnread = false
     for (const { range, sha1 } of pieces) {
@@ -174,16 +198,16 @@ async function hexSha1(bytes: Uint8Array): Promise<string> {
   return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-function savedRecord(
-  placement: ArchivePlacement,
-  saved: Pick<
+function uploadToSave(
+  placement: FilePlacement,
+  upload: Pick<
     DownloadUploadRecord,
-    'downloadId' | 'storageId' | 'idempotencyKey' | 'objectKey' | 'fileCount' | 'providerUploadId' | 'resultEtag'
+    'downloadId' | 'storageId' | 'idempotencyKey' | 'objectKey' | 'fileCount' | 'providerUploadId'
   >,
 ): DownloadUploadRecord {
   const now = Date.now()
   return {
-    ...saved,
+    ...upload,
     id: generateUuidV7(now),
     requestHash: LOOKED_UP_REQUEST,
     fileName: placement.fileName,
@@ -192,10 +216,11 @@ function savedRecord(
     totalBytes: placement.sizeBytes,
     partSizeBytes: placement.sizeBytes,
     partCount: 1,
-    status: 'completed',
+    status: 'open',
     completedParts: [],
+    resultEtag: null,
     expiresAt: now,
-    completedAt: now,
+    completedAt: null,
     canceledAt: null,
     createdAt: now,
     updatedAt: now,
