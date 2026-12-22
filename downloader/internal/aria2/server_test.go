@@ -1,6 +1,7 @@
 package aria2
 
 import (
+	"bytes"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -222,10 +223,30 @@ func TestMulticallAnswersEachCall(t *testing.T) {
 		{"code":1,"message":"aria2.pause is refused: a download on this node is started, paused and removed only by its instance"}]`)
 }
 
+// [spec: downloads/hash-cache/torrent-needs-check]
+func TestPieceHashesAreToldForTheAskedPieces(t *testing.T) {
+	d := torrentDownload()
+	d.Detail.PieceHashes = append(bytes.Repeat([]byte{0xab}, 20), bytes.Repeat([]byte{0x01}, 20)...)
+	web := httpDownload()
+	s := &Server{Source: fixedSource{downloads: []Download{d, web}}}
+	first, second := strings.Repeat("ab", 20), strings.Repeat("01", 20)
+	assertJSON(t, call(t, s, "airtrove.getPieceHashes", GID(d.ID), []int{1, 0}), `["`+second+`","`+first+`"]`)
+	for _, params := range [][]any{{GID(d.ID), []int{2}}, {GID(d.ID), []int{-1}}, {GID(web.ID), []int{0}}, {"0000000000000000", []int{0}}, {GID(d.ID), "all"}} {
+		raw := make([]json.RawMessage, 0, len(params))
+		for _, param := range params {
+			encoded, _ := json.Marshal(param)
+			raw = append(raw, encoded)
+		}
+		if got, err := s.Call("airtrove.getPieceHashes", raw); err == nil {
+			t.Fatalf("%v answered %v", params, got)
+		}
+	}
+}
+
 func TestListsItsMethodsAndNotifications(t *testing.T) {
 	s := &Server{Source: fixedSource{}}
 	methods := call(t, s, "system.listMethods")
-	for _, m := range []string{"aria2.tellStatus", "aria2.getPeers", "system.multicall", "aria2.addUri"} {
+	for _, m := range []string{"aria2.tellStatus", "aria2.getPeers", "airtrove.getPieceHashes", "system.multicall", "aria2.addUri"} {
 		if !strings.Contains(methods, `"`+m+`"`) {
 			t.Fatalf("listMethods lacks %s: %s", m, methods)
 		}

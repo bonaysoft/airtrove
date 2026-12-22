@@ -144,6 +144,6 @@ func idle(detail *engine.Detail) *engine.Detail {
 		return nil
 	}
 	out := *detail
-	out.Peers, out.Connections, out.Seeders, out.Servers = nil, 0, 0, nil
+	out.Peers, out.Connections, out.Seeders, out.Servers, out.PieceHashes = nil, 0, 0, nil, nil
 	return &out
 }

@@ -14,6 +14,7 @@ type Detail struct {
 	Name        string
 	PieceLength int64
 	Pieces      []bool
+	PieceHashes []byte
 	Files       []FileDetail
 	Peers       []PeerDetail
 	Seeders     int
@@ -75,6 +76,7 @@ func torrentDetail(t *torrent.Torrent, dir string) Detail {
 	if info != nil {
 		numPieces = t.NumPieces()
 		out.PieceLength = info.PieceLength
+		out.PieceHashes = info.Pieces
 		out.Pieces = make([]bool, 0, numPieces)
 		for _, run := range t.PieceStateRuns() {
 			for range run.Length {

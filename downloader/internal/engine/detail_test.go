@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha1"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -39,6 +41,10 @@ func TestTorrentDetailShowsFilesPiecesAndPeers(t *testing.T) {
 	}
 	if len(detail.Pieces) == 0 || slices.Contains(detail.Pieces, false) {
 		t.Fatalf("a complete torrent reports pieces %v", detail.Pieces)
+	}
+	firstPiece := sha1.Sum(sw.files["E01.mkv"][:testPieceLength])
+	if len(detail.PieceHashes) != len(detail.Pieces)*sha1.Size || !bytes.HasPrefix(detail.PieceHashes, firstPiece[:]) {
+		t.Fatalf("piece hashes = %x, want the first to be %x", detail.PieceHashes, firstPiece)
 	}
 	if len(detail.Files) != 2 {
 		t.Fatalf("files = %+v", detail.Files)

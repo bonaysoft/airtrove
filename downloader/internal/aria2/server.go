@@ -1,6 +1,7 @@
 package aria2
 
 import (
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -45,6 +46,7 @@ var readMethods = []string{
 	"aria2.getGlobalStat",
 	"aria2.getVersion",
 	"aria2.getSessionInfo",
+	"airtrove.getPieceHashes",
 	"system.multicall",
 	"system.listMethods",
 	"system.listNotifications",
@@ -173,6 +175,8 @@ func (s *Server) Call(method string, params []json.RawMessage) (any, *Error) {
 			}
 			return out
 		})
+	case "airtrove.getPieceHashes":
+		return s.pieceHashes(params)
 	case "aria2.getOption":
 		return s.withDownload(params, func(d Download) any { return map[string]string{"dir": d.Dir} })
 	case "aria2.getGlobalOption":
@@ -216,6 +220,30 @@ func (s *Server) multicall(params []json.RawMessage) (any, *Error) {
 			continue
 		}
 		out = append(out, []any{result})
+	}
+	return out, nil
+}
+
+func (s *Server) pieceHashes(params []json.RawMessage) (any, *Error) {
+	var gid string
+	var indexes []int
+	if err := bind(params, &gid, &indexes); err != nil {
+		return nil, err
+	}
+	d, err := s.find(gid)
+	if err != nil {
+		return nil, err
+	}
+	var hashes []byte
+	if d.Detail != nil {
+		hashes = d.Detail.PieceHashes
+	}
+	out := make([]string, 0, len(indexes))
+	for _, index := range indexes {
+		if index < 0 || index >= len(hashes)/sha1.Size {
+			return nil, &Error{Code: 1, Message: fmt.Sprintf("No SHA-1 is known for piece %d of GID %s", index, gid)}
+		}
+		out = append(out, hex.EncodeToString(hashes[index*sha1.Size:(index+1)*sha1.Size]))
 	}
 	return out, nil
 }

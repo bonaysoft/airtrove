@@ -115,6 +115,17 @@ export function liveDetail(results: unknown[]): AdminDownloadTaskLive | null {
   }
 }
 
+export async function pieceHashesCall(downloadId: string, indexes: readonly number[]): Promise<NodeRpcCall> {
+  return { method: 'airtrove.getPieceHashes', params: [await downloadGid(downloadId), indexes] }
+}
+
+export function pieceHashes(results: unknown[], indexes: readonly number[]): Map<number, string> | null {
+  const hashes = multicallResult(results[0])
+  if (!Array.isArray(hashes) || hashes.length !== indexes.length) return null
+  if (!hashes.every((hash) => typeof hash === 'string' && /^[0-9a-f]{40}$/u.test(hash))) return null
+  return new Map(indexes.map((index, at) => [index, hashes[at] as string]))
+}
+
 const AZUREUS_CLIENTS: Record<string, string> = {
   AZ: 'Vuze',
   BC: 'BitComet',

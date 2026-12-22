@@ -12,6 +12,7 @@ import {
   resolveStorageConfig,
   type SavedFile,
   type ShareFile,
+  sameAsShare,
   shareLookupKeys,
   stripShareLinkPasscode,
 } from '@server/modules/storage'
@@ -22,7 +23,8 @@ import { normalizePath, planArchive } from './archive'
 import type { Deps } from './deps'
 import { downloadArchivedOf } from './download-events'
 import { archiveSubject } from './kinds'
-import { copyLookedUp, type LookedUpCopy, type LookedUpFile, lookUpShareFile, savedFileRejected } from './share-lookup'
+import { copyLookedUp, type LookedUpCopy, type LookedUpFile, savedFileRejected } from './looked-up-copy'
+import { lookUpShareFile } from './share-lookup'
 import {
   ShareTransferError,
   ShareTransferPartialError,
@@ -171,8 +173,8 @@ export async function copyShareByDigests(
       sizeBytes: file.sizeBytes,
     }
     if (!found) return instantTransferFromDigest(deps, credentialsSecret, { ...copied, digests: known(file) })
-    const from = { storageId: input.sourceStorageId, share, file }
-    return copyLookedUp(deps, credentialsSecret, { ...copied, found, from, drive: target.config.kind })
+    const check = sameAsShare(deps, credentialsSecret, { storageId: input.sourceStorageId, share, file })
+    return copyLookedUp(deps, credentialsSecret, { ...copied, found, check, drive: target.config.kind })
   }
   const confirm = async (targetKey: string, id: string) => {
     progress = { ...progress, [targetKey]: { phase: 'verified', id } }

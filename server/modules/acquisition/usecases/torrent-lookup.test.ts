@@ -1,0 +1,364 @@
+import { createHash } from 'node:crypto'
+import type { ArchivedFile } from '@server/kernel/domain/media-file'
+import { NoArchivableFilesError, ResourceUnavailableError } from '@server/kernel/errors'
+import { createMemorySiteSettings } from '@server/modules/platform'
+import type { StorageConfig, StorageRecord } from '@server/modules/storage'
+import { hashCacheSettings } from '@server/test-support/site-settings'
+import type { SiteSettingValues } from '@shared/settings'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StreamLayout } from '../domain/download-stream'
+import type { NodeRpcAnswer, NodeRpcCall } from '../domain/node-rpc'
+import type { DownloadRecord, DownloadUploadRecord } from '../ports'
+import { claimArchive } from './archived-files'
+import type { Deps } from './deps'
+import { submitDownloadManifest } from './download-uploads'
+import type { albumWork } from './kinds/album-archive'
+import { episodesWork } from './kinds/video-archive'
+import { lookUpTorrentFiles } from './torrent-lookup'
+
+vi.mock('@server/modules/storage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@server/modules/storage')>()
+  return { ...actual, resolveStorageConfig: vi.fn(), transferLookedUp: vi.fn() }
+})
+
+import { resolveStorageConfig, transferLookedUp } from '@server/modules/storage'
+
+const INFO_HASH = 'AB'.repeat(20)
+const MD5 = 'cd'.repeat(16)
+const PIECE = 1000
+const SIZE = 5 * PIECE
+
+const contentOf = (path: string) => {
+  const seed = path.length + path.charCodeAt(path.length - 5)
+  return Uint8Array.from({ length: SIZE }, (_, at) => (at * 31 + seed) % 251)
+}
+
+function packOf(...names: string[]): StreamLayout {
+  const files = names.map((name, fileIdx) => ({
+    fileIdx,
+    path: `Show.S01/${name}`,
+    offset: fileIdx * SIZE,
+    length: SIZE,
+  }))
+  return { pieceLength: PIECE, pieceCount: files.length * 5, totalLength: files.length * SIZE, files }
+}
+
+const PACK = packOf('Show.S01E01.mkv', 'Show.S01E02.mkv')
+
+function memoryLeases() {
+  const held = new Map<string, { owner: string; expiresAt: number }>()
+  return {
+    acquire: async (key: string, owner: string, now: number, expiresAt: number) => {
+      if ((held.get(key)?.expiresAt ?? 0) > now) return false
+      held.set(key, { owner, expiresAt })
+      return true
+    },
+    release: async (key: string, owner: string) => {
+      if (held.get(key)?.owner === owner) held.delete(key)
+    },
+    purgeExpired: async () => 0,
+  }
+}
+
+function setup({ layout = PACK, settings = hashCacheSettings() as Partial<SiteSettingValues> } = {}) {
+  let download = {
+    id: 'download-1',
+    userId: 'user-1',
+    downloaderId: 'downloader-1',
+    storageId: 'target',
+    resourceKey: 'tmdb:tv:7',
+    infoHash: INFO_HASH,
+    spec: { sourceType: 'magnet', uri: 'magnet:', title: 'Show.S01' },
+    status: 'running',
+    stage: 'downloading',
+    downloadedBytes: 0,
+    totalBytes: layout.totalLength,
+    updatedAt: '1',
+  } as unknown as DownloadRecord
+  const uploads: DownloadUploadRecord[] = []
+  const published: { name: string; payload: Record<string, unknown> }[] = []
+  const lookUp = vi.fn(
+    async (..._args: unknown[]): Promise<{ size: number; hashes: object } | null> => ({
+      size: SIZE,
+      hashes: { md5: MD5 },
+    }),
+  )
+  const callNode = vi.fn(
+    async (_downloader: string, _download: string | null, calls: NodeRpcCall[]): Promise<NodeRpcAnswer> => {
+      const [, indexes] = calls[0].params as [string, number[]]
+      const hashes = indexes.map((index) => {
+        const file = layout.files[Math.floor(index / 5)]
+        const start = (index % 5) * PIECE
+        return createHash('sha1')
+          .update(contentOf(file.path).subarray(start, start + PIECE))
+          .digest('hex')
+      })
+      return { answered: true, results: [[hashes]] }
+    },
+  )
+  const createMultipartUpload = vi.fn(async () => ({ providerUploadId: 'node-upload' }))
+  const deps = {
+    siteSettings: createMemorySiteSettings(settings),
+    licensing: { cloud: { hashCache: { lookUp } } },
+    leases: memoryLeases(),
+    downloaderHub: { callNode, cancelTask: vi.fn(async () => ({ delivered: true })), releaseStream: vi.fn() },
+    downloadsRepo: {
+      get: async () => download,
+      update: async (_user: string, _id: string, updatedAt: string, patch: Partial<DownloadRecord>) => {
+        if (updatedAt !== download.updatedAt) return null
+        download = { ...download, ...patch, updatedAt: String(Number(updatedAt) + 1) }
+        return download
+      },
+      recordLeftOutFiles: async () => undefined,
+    },
+    downloadUploadsRepo: {
+      findByIdempotency: async (_id: string, key: string) =>
+        uploads.find(({ idempotencyKey }) => idempotencyKey === key) ?? null,
+      listByDownload: async () => uploads,
+      create: async (record: DownloadUploadRecord) => {
+        uploads.push(record)
+        return true
+      },
+    },
+    storageGateways: {
+      '123pan': {
+        digests: { algorithms: ['md5'] },
+        lookedUpHashes: () => ['md5'],
+        createMultipartUpload,
+        presignUploadPart: async () => ({ partNumber: 1, url: 'https://drive.test/part', method: 'PUT', expiresAt: 1 }),
+      },
+      s3: { createMultipartUpload },
+    },
+    mediaKinds: {
+      acquisition: [
+        {
+          id: 'video',
+          archiveSubject: vi.fn(async () =>
+            episodesWork({ tmdbId: 7, releaseTitle: 'Show.S01', title: 'Show', year: 2023 }),
+          ),
+        },
+      ],
+    },
+    events: { publish: vi.fn(async (event) => void published.push(event)) },
+  } as unknown as Deps
+  const archived = () =>
+    published
+      .filter(({ name }) => name === 'download.archived')
+      .map(({ payload }) => payload as unknown as ArchivedFile)
+  const named = (name: string) => published.filter((event) => event.name === name).map(({ payload }) => payload)
+  const submit = () =>
+    submitDownloadManifest(
+      deps,
+      'secret',
+      { downloadId: 'download-1', storageId: 'target', downloaderId: 'downloader-1', userId: 'user-1', exp: 0 },
+      {
+        downloadId: 'download-1',
+        files: layout.files.map(({ path, length, fileIdx }) => ({
+          path,
+          sizeBytes: length,
+          fileIdx,
+          digests: { md5: MD5 },
+        })),
+      },
+    )
+  return {
+    deps,
+    lookUp,
+    callNode,
+    createMultipartUpload,
+    uploads,
+    archived,
+    named,
+    submit,
+    run: () => lookUpTorrentFiles(deps, 'secret', download, layout),
+    download: () => download,
+    change: (patch: Partial<DownloadRecord>) => {
+      download = { ...download, ...patch }
+    },
+  }
+}
+
+let driveKind = '123pan'
+let landed: (path: string) => Uint8Array | null
+let landings: string[]
+
+function saves(result: 'hit' | 'miss' = 'hit') {
+  return async (_deps: unknown, _secret: unknown, input: Parameters<typeof transferLookedUp>[2]) => {
+    const sent = { md5: MD5 }
+    if (result === 'miss') return { kind: 'miss' as const, sent }
+    const bytes = landed(input.objectKey)
+    const landing = await input.check(
+      async ({ offset, length }) => bytes?.subarray(offset, offset + length) ?? null,
+      input.sizeBytes,
+      new AbortController().signal,
+    )
+    landings.push(landing)
+    const saved = { storageId: 'target', objectKey: input.objectKey, fileId: 'f1' }
+    if (landing === 'failed') return { kind: 'landing-failed' as const, saved, sent }
+    return { kind: 'hit' as const, landing, resultEtag: 'etag', saved, sent }
+  }
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  driveKind = '123pan'
+  landings = []
+  landed = (key) => contentOf(`Show.S01/Show.${/S01E0\d/u.exec(key)?.[0]}.mkv`)
+  vi.mocked(resolveStorageConfig).mockImplementation(async (_deps, _secret, id) => ({
+    record: { id, name: 'Drive', bucket: 'media' } as StorageRecord,
+    config: { kind: driveKind, prefix: '/Media/', options: { forcePathStyle: true } } as unknown as StorageConfig,
+  }))
+  vi.mocked(transferLookedUp).mockImplementation(saves())
+})
+
+afterEach(() => vi.useRealTimers())
+
+describe('looking a torrent up while a node downloads it', () => {
+  it('saves every file by the torrent and its path, and ends the node’s task [spec: downloads/hash-cache/torrent-looked-up]', async () => {
+    const t = setup()
+    await t.run()
+    expect(t.lookUp.mock.calls.map((call) => call[3])).toEqual(
+      PACK.files.map(({ path }) => ({ torrentFile: { infoHash: INFO_HASH.toLowerCase(), path } })),
+    )
+    expect(t.archived().map(({ objectKey, sizeBytes, infoHash }) => [objectKey, sizeBytes, infoHash])).toEqual([
+      [expect.stringMatching(/^Media\/.*S01E01\.mkv$/u), SIZE, INFO_HASH],
+      [expect.stringMatching(/^Media\/.*S01E02\.mkv$/u), SIZE, INFO_HASH],
+    ])
+    expect(t.download()).toMatchObject({ status: 'completed', storageUploadedBytes: 2 * SIZE })
+    expect(t.named('download.completed')).toHaveLength(1)
+    expect(t.deps.downloaderHub?.cancelTask).toHaveBeenCalledWith('downloader-1', 'download-1', expect.any(String))
+  })
+
+  it('asks under the same ids when the node starts over [spec: downloads/hash-cache/looked-up-once]', async () => {
+    const t = setup()
+    vi.mocked(transferLookedUp).mockImplementation(saves('miss'))
+    await t.run()
+    await t.run()
+    const ids = t.lookUp.mock.calls.map((call) => call[2])
+    expect(ids.slice(2)).toEqual(ids.slice(0, 2))
+    expect(new Set(ids).size).toBe(2)
+  })
+
+  it('passes a saved file whose pieces are the torrent’s [spec: downloads/hash-cache/torrent-checked]', async () => {
+    const t = setup()
+    await t.run()
+    expect(landings).toEqual(['passed', 'passed'])
+    expect(t.named('looked-up-hashes.tried')).toEqual([
+      expect.objectContaining({ drive: '123pan', result: 'landing-passed', md5: MD5 }),
+      expect.objectContaining({ drive: '123pan', result: 'landing-passed', md5: MD5 }),
+    ])
+  })
+
+  it('leaves a file that is not the torrent’s to the node, and keeps one it could not read', async () => {
+    const t = setup()
+    landed = (key) => (key.includes('E01') ? new Uint8Array(SIZE) : null)
+    await t.run()
+    expect(landings).toEqual(['failed', 'unread'])
+    expect(t.named('looked-up-hashes.tried').map(({ result }) => result)).toEqual(['landing-failed', 'hit'])
+    expect(t.named('saved-file.rejected')).toEqual([expect.objectContaining({ fileId: 'f1' })])
+    expect(t.archived().map(({ fileName }) => fileName)).toEqual([expect.stringContaining('E02')])
+    expect(t.download().status).toBe('running')
+  })
+
+  it('has the node upload only the files it could not save [spec: downloads/hash-cache/torrent-partly-saved]', async () => {
+    const t = setup()
+    t.lookUp.mockResolvedValueOnce(null)
+    await t.run()
+    expect(t.download().status).toBe('running')
+    expect(t.deps.downloaderHub?.cancelTask).not.toHaveBeenCalled()
+
+    const entries = await t.submit()
+    expect(entries.map(({ sourcePath, upload }) => [sourcePath, upload.status])).toEqual([
+      ['Show.S01/Show.S01E01.mkv', 'open'],
+      ['Show.S01/Show.S01E02.mkv', 'completed'],
+    ])
+    expect(t.createMultipartUpload).toHaveBeenCalledTimes(1)
+    await t.run()
+    expect(t.lookUp).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores an answer about a file of another size', async () => {
+    const t = setup()
+    t.lookUp.mockResolvedValue({ size: SIZE + 1, hashes: { md5: MD5 } })
+    await t.run()
+    expect(transferLookedUp).not.toHaveBeenCalled()
+  })
+})
+
+describe('a node that is done first [spec: downloads/hash-cache/torrent-not-held-up]', () => {
+  it.each([
+    { downloadedBytes: 2 * SIZE },
+    { stage: 'uploading' as const },
+    { status: 'paused' as const },
+    { status: 'canceled' as const },
+  ])('ends the look-ups when the download is %o', async (patch) => {
+    const t = setup()
+    t.lookUp.mockImplementationOnce(async () => {
+      t.change(patch)
+      return { size: SIZE, hashes: { md5: MD5 } }
+    })
+    await t.run()
+    expect(t.lookUp).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for the file being saved, and is told to come back when that takes long', async () => {
+    vi.useFakeTimers()
+    const t = setup()
+    const release = await claimArchive(t.deps, 'download-1', { leaseMs: 90_000 })
+    await t.run()
+    expect(t.lookUp).not.toHaveBeenCalled()
+
+    const refused = expect(t.submit()).rejects.toBeInstanceOf(ResourceUnavailableError)
+    await vi.advanceTimersByTimeAsync(46_000)
+    await refused
+
+    const accepted = t.submit()
+    await vi.advanceTimersByTimeAsync(1_000)
+    await release?.()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await accepted).toHaveLength(2)
+  })
+})
+
+describe('a torrent that is not looked up', () => {
+  it('asks nothing when its files could not be checked [spec: downloads/hash-cache/torrent-needs-check]', async () => {
+    const old = setup()
+    old.callNode.mockResolvedValue({ answered: true, results: [{ code: 1, message: 'No such method' }] })
+    await old.run()
+    const offline = setup()
+    offline.callNode.mockResolvedValue({ answered: false, reason: 'offline' })
+    await offline.run()
+    const small = setup({ layout: { ...PACK, pieceLength: 4 * SIZE, pieceCount: 1 } })
+    await small.run()
+    expect(small.callNode).not.toHaveBeenCalled()
+    for (const t of [old, offline, small]) expect(t.lookUp).not.toHaveBeenCalled()
+  })
+
+  it('asks nothing for an instance that does not report [spec: downloads/hash-cache/no-look-ups-while-off]', async () => {
+    const t = setup({ settings: {} })
+    await t.run()
+    expect(t.callNode).not.toHaveBeenCalled()
+  })
+
+  it('asks nothing for a drive that takes no looked-up hashes, a download without a torrent, or an album', async () => {
+    const web = setup()
+    web.change({ infoHash: null })
+    await web.run()
+    const album = setup()
+    vi.mocked(album.deps.mediaKinds.acquisition[0].archiveSubject).mockResolvedValue({
+      kind: 'album',
+    } as ReturnType<typeof albumWork>)
+    await album.run()
+    driveKind = 's3'
+    const bucket = setup()
+    await bucket.run()
+    for (const t of [web, album, bucket]) expect(t.callNode).not.toHaveBeenCalled()
+  })
+
+  it('leaves a download whose work is unknown to the node’s own manifest', async () => {
+    const t = setup()
+    vi.mocked(t.deps.mediaKinds.acquisition[0].archiveSubject).mockRejectedValue(new NoArchivableFilesError())
+    await expect(t.run()).rejects.toBeInstanceOf(NoArchivableFilesError)
+    expect(t.lookUp).not.toHaveBeenCalled()
+  })
+})

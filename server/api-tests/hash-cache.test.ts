@@ -46,12 +46,71 @@ async function created(response: Response | Promise<Response>) {
   return (await answer.json()) as { id: string }
 }
 
-async function startInstance({ account }: { account: typeof ACCOUNT | null }) {
+function createStorage(cookie: string, storage: Record<string, unknown>) {
+  return created(
+    apiFetch('/api/storages', { method: 'POST', cookie, body: JSON.stringify({ ...storage, isDefault: true }) }),
+  )
+}
+
+const BUCKET = {
+  name: 'Media S3',
+  kind: 's3',
+  endpoint: 'https://s3.hashes.test',
+  bucket: 'media',
+  credentials: { accessKeyId: 'AKIA_HASHES', secretAccessKey: 'SECRET_HASHES' },
+}
+const PAN123 = { name: '123 Pan', kind: '123pan', credentials: { clientId: 'app', clientSecret: 'app-secret' } }
+
+function fakePan123(held: Uint8Array) {
+  const cdn = 'https://cdn.123pan.cn/film'
+  const entries: { fileId: number; parent: string; filename: string; type: 0 | 1; size?: number; etag?: string }[] = []
+  const answer = (data: unknown) => Response.json({ code: 0, data })
+  const upstream: Upstream = async (request) => {
+    const url = new URL(request.url)
+    if (request.url === cdn) {
+      const [, from, to] = /^bytes=(\d+)-(\d+)$/u.exec(request.headers.get('range') ?? '') ?? []
+      return new Response(held.slice(Number(from), Number(to) + 1), {
+        status: 206,
+        headers: { 'Content-Range': `bytes ${from}-${to}/${held.length}` },
+      })
+    }
+    if (url.origin !== 'https://open-api.123pan.com') return new Response(null, { status: 404 })
+    const body = request.method === 'POST' ? ((await request.json()) as Record<string, unknown>) : {}
+    const add = (parent: unknown, filename: unknown, file: object) => {
+      const fileId = entries.length + 1
+      entries.push({ fileId, parent: String(parent), filename: String(filename), type: 1, ...file })
+      return fileId
+    }
+    if (url.pathname === '/api/v1/access_token')
+      return answer({ accessToken: 'token', expiredAt: new Date(Date.now() + 3_600_000).toISOString() })
+    if (url.pathname === '/api/v2/file/list') {
+      const parent = url.searchParams.get('parentFileId')
+      const fileList = entries.filter((entry) => entry.parent === parent).map((entry) => ({ ...entry, trashed: 0 }))
+      return answer({ lastFileId: -1, fileList })
+    }
+    if (url.pathname === '/upload/v1/file/mkdir') return answer({ dirID: add(body.parentID, body.name, {}) })
+    if (url.pathname === '/upload/v1/file/create') {
+      if (body.etag !== createHash('md5').update(held).digest('hex') || body.size !== held.length)
+        return answer({ reuse: false, preuploadID: 'p1', sliceSize: 16 * 1024 * 1024 })
+      const file = { type: 0, size: body.size, etag: body.etag }
+      return answer({ reuse: true, fileID: add(body.parentFileID, body.filename, file) })
+    }
+    if (url.pathname === '/api/v1/user/info') return answer({ spacePermanent: 1e12, spaceUsed: 0 })
+    if (url.pathname === '/api/v1/file/download_info') return answer({ downloadUrl: cdn })
+    return new Response(null, { status: 404 })
+  }
+  return { upstream, saved: () => entries.filter(({ type }) => type === 0) }
+}
+
+type Upstream = (request: Request) => Promise<Response>
+
+async function startInstance({ account, drive }: { account: typeof ACCOUNT | null; drive?: Upstream }) {
   const cloud = createFakeCloud({ origin: CLOUD, hasHashCache: true })
   const originalFetch = globalThis.fetch
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init)
-    return new URL(request.url).origin === CLOUD ? cloud.handle(request) : originalFetch(input, init)
+    if (new URL(request.url).origin === CLOUD) return cloud.handle(request)
+    return drive ? drive(request) : originalFetch(input, init)
   })
   const admin = await signIn()
   const sync = async () => {
@@ -64,20 +123,7 @@ async function startInstance({ account }: { account: typeof ACCOUNT | null }) {
     cloud.connect(instanceId, account)
     await sync()
   }
-  const storage = await created(
-    apiFetch('/api/storages', {
-      method: 'POST',
-      cookie: admin.cookie,
-      body: JSON.stringify({
-        name: 'Media S3',
-        kind: 's3',
-        endpoint: 'https://s3.hashes.test',
-        bucket: 'media',
-        isDefault: true,
-        credentials: { accessKeyId: 'AKIA_HASHES', secretAccessKey: 'SECRET_HASHES' },
-      }),
-    }),
-  )
+  const storage = await createStorage(admin.cookie, drive ? PAN123 : BUCKET)
   const downloader = await created(
     apiFetch('/api/downloaders', {
       method: 'POST',
@@ -97,13 +143,18 @@ async function startInstance({ account }: { account: typeof ACCOUNT | null }) {
     if (message.type === 'permit.result') permits.push(message)
   })
   ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '2.0.0' }))
+  const canceled: string[] = []
+  ws.addEventListener('message', (event) => {
+    const message = JSON.parse(String(event.data))
+    if (message.type === 'task.cancel') canceled.push(message.downloadId)
+  })
   const askPermit = async () => {
     const answered = permits.length
     ws.send(JSON.stringify({ type: 'permit.request' }))
     await expect.poll(() => permits.length).toBe(answered + 1)
     return permits[answered]
   }
-  return { cloud, admin, instanceId, storage, downloader, assignments, key, askPermit }
+  return { cloud, admin, instanceId, storage, downloader, assignments, key, askPermit, ws, canceled }
 }
 
 interface PermitAnswer {
@@ -253,6 +304,58 @@ describe('hash cache', () => {
     expect((await setReporting(instance, true)).status).toBe(200)
     expect((await assignDownload(instance)).hashReportsUrl).toBe(REPORTS_URL)
     expect(await instance.askPermit()).toMatchObject({ permit: expect.any(String) })
+  })
+
+  it('files a torrent’s film from the copy the drive has, and stops the node [spec: downloads/hash-cache/torrent-saved-by-drive]', async () => {
+    const PIECE = 16 * 1024
+    const film = Uint8Array.from({ length: 5 * PIECE }, (_, at) => (at * 31) % 251)
+    const path = 'Film.2026.1080p/Film.2026.1080p.mkv'
+    const drive = fakePan123(film)
+    const instance = await startInstance({ account: ACCOUNT, drive: drive.upstream })
+    const { downloadId } = await assignDownload(instance)
+    const infoHash = 'c'.repeat(40)
+    const known = { ...reportOf('unused'), size: film.length, torrentFile: { infoHash, path } }
+    known.hashes[0] = { type: 'md5', value: createHash('md5').update(film).digest('hex') }
+    instance.cloud.hashCache.reports.set('r1', {
+      reportId: 'r1',
+      accountId: 'acc_other',
+      nodeThumbprint: 'node',
+      ...known,
+    })
+
+    const { ws } = instance
+    ws.addEventListener('message', (event) => {
+      const { id, method, params } = JSON.parse(String(event.data))
+      if (method !== 'system.multicall') return
+      const [{ methodName, params: asked }] = params[0]
+      expect(methodName).toBe('airtrove.getPieceHashes')
+      const hashes = (asked[1] as number[]).map((index) =>
+        createHash('sha1')
+          .update(film.subarray(index * PIECE, (index + 1) * PIECE))
+          .digest('hex'),
+      )
+      ws.send(JSON.stringify({ jsonrpc: '2.0', id, result: [[hashes]] }))
+    })
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '2.0.0', protocolVersion: 2 }))
+    ws.send(
+      JSON.stringify({
+        type: 'task.metadata',
+        downloadId,
+        infoHash,
+        totalBytes: film.length,
+        name: 'Film.2026.1080p',
+        pieceLength: PIECE,
+        pieceCount: 5,
+        files: [{ index: 0, path, offset: 0, length: film.length }],
+      }),
+    )
+
+    await expect.poll(() => instance.canceled, { timeout: 10_000 }).toEqual([downloadId])
+    const download = await apiFetch(`/api/downloads/${downloadId}`, { cookie: instance.admin.cookie })
+    expect(await download.json()).toMatchObject({ status: 'completed' })
+    expect(drive.saved()).toHaveLength(1)
+    const [lookUp] = instance.cloud.hashCache.lookUps.values()
+    expect([...lookUp.outcomes]).toEqual([['123pan', { result: 'landing-passed', hashes: [known.hashes[0]] }]])
   })
 
   it('leaves the setting alone when the cloud cannot take it, and lets only administrators near it', async () => {

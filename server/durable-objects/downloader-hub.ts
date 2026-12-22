@@ -1,5 +1,5 @@
-import { createDeps, resolveRuntimeEnv } from '@server/composition'
-import type { RawEnv } from '@server/env'
+import { type AppDeps, createDeps, resolveRuntimeEnv, storageCredentialsSecret } from '@server/composition'
+import type { Env, RawEnv } from '@server/env'
 import type {
   AgentTaskAssignment,
   DownloaderHubStatus,
@@ -15,6 +15,7 @@ import type {
 import {
   claimHostedTask,
   downloadFailedOf,
+  lookUpTorrentFiles,
   meterHostedTraffic,
   type NodeProgress,
   nodeFailureOutcome,
@@ -504,7 +505,7 @@ export class DownloaderHub {
     if (!('downloadId' in event) || event.type === 'task.claim') return
     if (ws.readyState !== WebSocket.OPEN) return
     const { downloaderId } = attachment
-    const { deps } = await this.runtime()
+    const { deps, env } = await this.runtime()
     const current = await deps.downloadsRepo.getAssigned(downloaderId, event.downloadId)
     if (!current || ws.readyState !== WebSocket.OPEN) return
     if (current.downloaderNodeId && current.downloaderNodeId !== attachment.nodeId) return
@@ -528,7 +529,7 @@ export class DownloaderHub {
           JSON.stringify(layout),
         )
       }
-      await deps.downloadsRepo.update(userId, current.id, current.updatedAt, {
+      const started = await deps.downloadsRepo.update(userId, current.id, current.updatedAt, {
         status: current.status === 'submitted' || current.status === 'queued' ? 'running' : current.status,
         stage: current.stage ?? 'downloading',
         ...(current.downloaderNodeId === null && attachment.nodeId ? { downloaderNodeId: attachment.nodeId } : {}),
@@ -541,6 +542,7 @@ export class DownloaderHub {
             : current.totalBytes,
         resultName: typeof event.name === 'string' && event.name.trim() ? event.name.trim() : current.resultName,
       })
+      if (started && layout) this.ctx.waitUntil(this.lookUpFiles(deps, env, started, layout))
       return
     }
 
@@ -610,6 +612,16 @@ export class DownloaderHub {
       })
       this.releaseStream(current.id)
       await deps.streamBuffer?.deleteDownload(current.id)
+    }
+  }
+
+  // [spec: downloads/hash-cache/torrent-looked-up]
+  private async lookUpFiles(deps: AppDeps, env: Env, download: DownloadRecord, layout: StreamLayout): Promise<void> {
+    try {
+      await lookUpTorrentFiles(deps, storageCredentialsSecret(env), download, layout)
+    } catch (error) {
+      const errorClass = error instanceof Error ? error.name : 'UnknownError'
+      console.warn(JSON.stringify({ event: 'hash_cache.torrent.failed', downloadId: download.id, errorClass }))
     }
   }
 
