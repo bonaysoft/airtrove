@@ -3,7 +3,9 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -530,5 +532,23 @@ func TestSeedPolicyReached(t *testing.T) {
 		if got := tc.policy.Reached(tc.seeded, tc.uploaded, 100); got != tc.want {
 			t.Errorf("%s: Reached = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// [spec: downloads/hash-cache/torrent-path]
+func TestAV2TorrentIsNamedByItsWholeInfoHash(t *testing.T) {
+	info := "d9:file treed5:a.bind0:d6:lengthi4e11:pieces root32:" + strings.Repeat("r", 32) + "eee12:meta versioni2e4:name5:a.bin12:piece lengthi16384ee"
+	e := newTestEngine(t, SeedPolicy{})
+	spec, err := torrent.TorrentSpecFromMetaInfoErr(&metainfo.MetaInfo{InfoBytes: []byte(info)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, _, err := e.client.AddTorrentSpec(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-added.GotInfo()
+	if want := fmt.Sprintf("%x", sha256.Sum256([]byte(info))); fullInfoHash(added) != want {
+		t.Fatalf("got %s, want %s", fullInfoHash(added), want)
 	}
 }

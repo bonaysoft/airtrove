@@ -182,8 +182,6 @@ test('a node reports the hashes of what it archived to the cloud, for the accoun
   }
   const instanceId = await sync()
   rig.defer(async () => {
-    cloud.release(instanceId)
-    await sync()
     close()
     await release()
   })

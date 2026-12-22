@@ -135,12 +135,18 @@ func (r *Reporter) flush(ctx context.Context, ask AskPermit) time.Duration {
 		if len(kept) == 0 {
 			return defaultMaxRetry
 		}
+		report, err := r.outbox.read(kept[0])
+		if err != nil {
+			r.cfg.Logger.Warn("cannot read a kept hash report", "error", err)
+			r.drop(kept[0])
+			continue
+		}
 		permit := r.currentPermit()
 		if permit == "" {
 			r.askPermit(ctx, ask)
 			return permitAnswerWait
 		}
-		r.settle(kept[0], permit, r.send(ctx, permit, kept[0]))
+		r.settle(kept[0], permit, r.send(ctx, permit, kept[0].id(), report))
 	}
 	return 0
 }
@@ -211,11 +217,7 @@ func (r *Reporter) askPermit(ctx context.Context, ask AskPermit) {
 	}
 }
 
-func (r *Reporter) send(ctx context.Context, permit string, file keptFile) error {
-	report, err := r.outbox.read(file)
-	if err != nil {
-		return err
-	}
+func (r *Reporter) send(ctx context.Context, permit, id string, report keptReport) error {
 	proof, err := r.cfg.Key.BoundProof(http.MethodPut, report.URL, permit, time.Now())
 	if err != nil {
 		return err
@@ -237,7 +239,7 @@ func (r *Reporter) send(ctx context.Context, permit string, file keptFile) error
 			IsVerified bool `json:"isVerified"`
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&receipt)
-		r.cfg.Logger.Info("reported a file's hashes", "report", file.id(), "isNew", resp.StatusCode == http.StatusCreated, "isVerified", receipt.IsVerified)
+		r.cfg.Logger.Info("reported a file's hashes", "report", id, "isNew", resp.StatusCode == http.StatusCreated, "isVerified", receipt.IsVerified)
 		return nil
 	}
 	var problem struct {

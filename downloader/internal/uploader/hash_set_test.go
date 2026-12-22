@@ -230,3 +230,11 @@ func TestDriveDigestsComeFromTheSamePass(t *testing.T) {
 		t.Fatal("accepted an unknown digest")
 	}
 }
+
+func TestASharedPassKeepsTheLimitOfPartHashes(t *testing.T) {
+	const size = 50000*(4<<20) + 1
+	challenge := protocol.UploadChallenge{Algorithms: []string{"partMd5"}, PartSizeBytes: 4 << 20}
+	if _, err := DriveDigests(t.Context(), writeSample(t, sampleBytes(4)), size, &challenge, NewHashSet(size)); err == nil || !strings.Contains(err.Error(), "count") {
+		t.Fatalf("got %v", err)
+	}
+}

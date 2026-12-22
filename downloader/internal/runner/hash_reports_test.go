@@ -124,3 +124,13 @@ func TestHashReportsNeverDecideAnUpload(t *testing.T) {
 		t.Fatalf("%d reports to an instance that wants none, %v", len(unwanted.reports), err)
 	}
 }
+
+// [spec: downloads/hash-cache/hashed-while-read]
+func TestOnlyAFileNotReadYetIsHashedInARead(t *testing.T) {
+	sets := hashSets{"new": uploader.NewHashSet(4), "partial": uploader.NewHashSet(4), "whole": uploader.NewHashSet(4)}
+	_, _ = sets["partial"].Write([]byte("ab"))
+	_, _ = sets["whole"].Write([]byte("abcd"))
+	if sets.unread("new") == nil || sets.unread("partial") != nil || sets.unread("whole") != nil || sets.unread("unknown") != nil {
+		t.Fatal("a set that was read into would be read into again")
+	}
+}

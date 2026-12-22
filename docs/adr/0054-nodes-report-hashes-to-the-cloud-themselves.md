@@ -23,3 +23,4 @@ A cloud drive files a copy it already holds when it is given the right hashes, a
 - A report names the torrent and the path of the file inside it. The cloud keeps only a digest of the two, but the request carries them.
 - A node that does not know `hashReportsUrl` ignores it, and an instance that does not know permits never sends the address, so either side can be updated first.
 - Hashing every file costs a node CPU time on each download, whether or not a drive asked for the hashes.
+- Parts that upload side by side are read in order, so that one pass can hash them, and are held in memory while they are sent: at most 128 MiB for each upload.

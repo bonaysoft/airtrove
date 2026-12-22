@@ -63,7 +63,7 @@ export async function taskAssignment(
 ): Promise<AgentTaskAssignment> {
   if (!record.storageId) throw new ResourceConflictError('An enabled storage is required for agent downloads.')
   const config = readConfig(env)
-  const reportsUrl = await hashReportsUrl(deps)
+  const reportsUrl = await readHashReportsUrl(deps)
   const uploadToken = await issueDownloadUploadToken(env.downloadResourceRefSecret, {
     downloadId: record.id,
     storageId: record.storageId,
@@ -88,6 +88,16 @@ export async function taskAssignment(
     // [spec: downloads/hash-cache/reported]
     ...(reportsUrl ? { hashReportsUrl: reportsUrl } : {}),
     issuedAt: Date.now(),
+  }
+}
+
+// [spec: downloads/hash-cache/report-never-fails-download]
+async function readHashReportsUrl(deps: Deps): Promise<string | null> {
+  try {
+    return await hashReportsUrl(deps)
+  } catch (error) {
+    console.warn('Could not read where a download reports its hashes', error)
+    return null
   }
 }
 

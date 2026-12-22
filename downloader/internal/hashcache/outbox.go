@@ -48,7 +48,7 @@ func (o outbox) keep(id string, report keptReport) error {
 		return err
 	}
 	for len(kept) >= maxKeptReports {
-		if err := os.Remove(kept[0].path); err != nil {
+		if err := os.Remove(kept[0].path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("make room for a report: %w", err)
 		}
 		kept = kept[1:]

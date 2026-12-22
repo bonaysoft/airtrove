@@ -345,3 +345,20 @@ func TestReportIDsAreStableUUIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestAReportThatCannotBeReadMakesWayForTheNext(t *testing.T) {
+	cache := newFakeCache(t)
+	dir := t.TempDir()
+	broken := filepath.Join(dir, "broken.json")
+	at := time.Now().Add(-time.Hour)
+	if err := errors.Join(os.WriteFile(broken, []byte("{"), 0o600), os.Chtimes(broken, at, at)); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReporter(Config{Dir: dir, Key: testKey(t)})
+	r.OnPermit(permit("p1"))
+	keep(t, r, cache, "r1")
+	r.flush(t.Context(), nil)
+	if ids := cache.ids(); keptIn(t, dir) != 0 || !reflect.DeepEqual(ids, []string{"r1"}) {
+		t.Fatalf("%d kept, sent %v", keptIn(t, dir), ids)
+	}
+}

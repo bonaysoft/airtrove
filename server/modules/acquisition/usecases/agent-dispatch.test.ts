@@ -11,6 +11,7 @@ import {
   resumeHostedDownload,
   startDownloadTask,
   submitHostedDownload,
+  taskAssignment,
   withdrawHostedDownload,
 } from './agent-dispatch'
 import type { Deps } from './deps'
@@ -521,5 +522,17 @@ describe('without the stream buffer', () => {
       expect.objectContaining({ type: 'task.assign', downloadId: 'd1' }),
     )
     expect(t.assignTask.mock.calls[0]?.[1]).not.toHaveProperty('stream')
+  })
+})
+
+describe('assigning a task to a node', () => {
+  it('goes ahead when the hash cache settings cannot be read [spec: downloads/hash-cache/report-never-fails-download]', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const siteSettings = { ...createMemorySiteSettings(), getMany: () => Promise.reject(new Error('unreadable')) }
+    const assignment = await taskAssignment({ siteSettings } as unknown as Deps, env, download())
+    expect(assignment).toMatchObject({ type: 'task.assign', downloadId: 'd1' })
+    expect(assignment).not.toHaveProperty('hashReportsUrl')
+    expect(warned).toHaveBeenCalledOnce()
+    warned.mockRestore()
   })
 })

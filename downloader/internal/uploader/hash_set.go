@@ -82,6 +82,10 @@ func (s *HashSet) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func (s *HashSet) IsUnread() bool {
+	return s != nil && s.read == 0
+}
+
 func (s *HashSet) Hashes() []hashcache.Hash {
 	if s == nil || s.read != s.size {
 		return nil

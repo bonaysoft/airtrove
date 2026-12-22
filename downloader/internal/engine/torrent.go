@@ -3,6 +3,8 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -179,7 +181,7 @@ func (e *TorrentEngine) Download(ctx context.Context, req DownloadRequest, cb Ca
 	if err != nil {
 		return nil, err
 	}
-	return &DownloadResult{InfoHash: t.InfoHash().HexString(), TotalBytes: t.Length(), Files: files}, nil
+	return &DownloadResult{InfoHash: fullInfoHash(t), TotalBytes: t.Length(), Files: files}, nil
 }
 
 func (e *TorrentEngine) add(ctx context.Context, req DownloadRequest) (*torrentEntry, error) {
@@ -301,6 +303,14 @@ func torrentMetadata(t *torrent.Torrent) Metadata {
 		PieceCount:  t.NumPieces(),
 		Files:       files,
 	}
+}
+
+func fullInfoHash(t *torrent.Torrent) string {
+	if t.Info().HasV1() {
+		return t.InfoHash().HexString()
+	}
+	sum := sha256.Sum256(t.Metainfo().InfoBytes)
+	return hex.EncodeToString(sum[:])
 }
 
 func completedFiles(t *torrent.Torrent, dir string) ([]DownloadedFile, error) {

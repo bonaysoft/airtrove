@@ -30,10 +30,10 @@ func (r *Runner) newHashSets(assign protocol.TaskAssign, files []protocol.Manife
 }
 
 func (s hashSets) unread(path string) *uploader.HashSet {
-	if s[path].Hashes() != nil {
-		return nil
+	if set := s[path]; set.IsUnread() {
+		return set
 	}
-	return s[path]
+	return nil
 }
 
 // [spec: downloads/hash-cache/reported]

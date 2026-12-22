@@ -91,6 +91,11 @@ func DriveDigests(ctx context.Context, path string, size int64, challenge *proto
 			return nil, errors.New("duplicate digest challenge")
 		}
 		seen[alg] = true
+		if alg == "partMd5" {
+			if partSize := challenge.PartSizeBytes; partSize < 1<<20 || partSize > 100<<20 || size > 50000*partSize {
+				return nil, errors.New("invalid upload digest part size or count")
+			}
+		}
 		if set.covers(alg, challenge.PartSizeBytes) {
 			finish = append(finish, func() { set.fill(result, alg, challenge.PartSizeBytes) })
 			continue
@@ -120,9 +125,6 @@ func DriveDigests(ctx context.Context, path string, size int64, challenge *proto
 			finish = append(finish, func() { result.GCID = hex.EncodeToString(digest.Sum(nil)) })
 		case "partMd5":
 			partSize := challenge.PartSizeBytes
-			if partSize < 1<<20 || partSize > 100<<20 || size > 50000*partSize {
-				return nil, errors.New("invalid upload digest part size or count")
-			}
 			result.PartSizeBytes = partSize
 			blocks = append(blocks, &blockDigest{hash: md5.New(), length: partSize, record: func(sum []byte) { result.PartMD5 = append(result.PartMD5, hex.EncodeToString(sum)) }})
 		default:
