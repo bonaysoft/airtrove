@@ -106,6 +106,8 @@ Feature: Books
     Given a book the library is filing a download of
     When the download holds files named after another book, such as the discs of three novels in one release
     Then only the files that name that book are filed with it, and the others are left out
+    And the formats a release or folder names, such as [MOBI] or [EPUB-MOBI-PDF], are not taken for part of the book's name
+    And a tag that says anything more than formats still leaves the file out
     And a numbered part needs evidence that the containing release or folder identifies that book
     And a chapter number cannot override a conflicting book or author in the file name
     And a gap, a duplicate chapter or a missing part of a declared total stops the whole chapter upload

@@ -624,6 +624,45 @@ describe('book library', { timeout: 30_000 }, () => {
     instance.ws.close(1000, 'done')
   })
 
+  it('archives, files and shows a book whose release folder names several formats', async () => {
+    stubUpstreams()
+    const instance = await configureInstance()
+    const reader = await signIn('book-multi-format', 'user')
+    const folder = 'Liu Cixin - The Three-Body Problem [2008] [EPUB-MOBI-PDF]'
+    const ebook = await archiveBook(
+      instance,
+      reader,
+      'ebook',
+      {
+        title: folder,
+        hash: '1212121212121212121212121212121212121212',
+        files: [
+          `${folder}/The Three-Body Problem.epub`,
+          `${folder}/The Three-Body Problem.mobi`,
+          `${folder}/The Three-Body Problem.pdf`,
+          `${folder}/Ball Lightning.epub`,
+        ],
+      },
+      BOOK_KEY,
+    )
+    expect(ebook.objectKeys).toEqual([
+      'library/Ebooks/Liu Cixin/The Three-Body Problem - Liu Cixin (2008).epub',
+      'library/Ebooks/Liu Cixin/The Three-Body Problem - Liu Cixin (2008).mobi',
+      'library/Ebooks/Liu Cixin/The Three-Body Problem - Liu Cixin (2008).pdf',
+    ])
+    expect((await read<{ status: string }>(reader.cookie, `/api/requests/${ebook.requestId}`)).status).toBe('completed')
+    const details = await read<LibraryBookDetails>(
+      reader.cookie,
+      `/api/book-library/books/${encodeURIComponent(BOOK_KEY)}`,
+    )
+    expect(details.files.map((file) => [file.fileFormat, file.title])).toEqual([
+      ['epub', 'The Three-Body Problem'],
+      ['mobi', 'The Three-Body Problem'],
+      ['pdf', 'The Three-Body Problem'],
+    ])
+    instance.ws.close(1000, 'done')
+  })
+
   it('gets, files and reads a book Open Library does not hold under its AirMeta id', async () => {
     const { openLibraryRequests } = stubUpstreams()
     const instance = await configureInstance()

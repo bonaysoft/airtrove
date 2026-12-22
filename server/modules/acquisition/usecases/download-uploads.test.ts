@@ -1221,6 +1221,33 @@ describe('download upload usecases', () => {
     expect(storageGateway.createMultipartUpload).toHaveBeenCalledOnce()
   })
 
+  it('files the production release of Animal Farm whose folder names several formats', async () => {
+    getBook.mockResolvedValueOnce({
+      title: 'Animal Farm',
+      authors: ['George Orwell'],
+      firstPublishYear: 1945,
+      aliases: [],
+    })
+    const { deps, setDownload, getDownload, storageGateway } = await bookDownload('media:ebook')
+    const folder = 'George Orwell - Animal Farm [1945] [EPUB-MOBI-PDF]'
+    setDownload({
+      resourceKey: 'airmeta:book:01a27d5f-3a64-7684-8ed5-3e3d9f8ebb3b',
+      spec: { ...getDownload().spec, title: folder },
+    })
+    const entries = await manifest(
+      deps,
+      `${folder}/Animal Farm.epub`,
+      `${folder}/Animal Farm.mobi`,
+      `${folder}/Animal Farm.pdf`,
+    )
+    expect(entries.map((entry) => entry.upload.objectKey)).toEqual([
+      'media/Ebooks/George Orwell/Animal Farm - George Orwell (1945).epub',
+      'media/Ebooks/George Orwell/Animal Farm - George Orwell (1945).mobi',
+      'media/Ebooks/George Orwell/Animal Farm - George Orwell (1945).pdf',
+    ])
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledTimes(3)
+  })
+
   it('returns the session another request opened for the same file at the same moment', async () => {
     const { deps, storageGateway } = await createUploadDeps()
     const repo = deps.downloadUploadsRepo as NonNullable<Deps['downloadUploadsRepo']>

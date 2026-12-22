@@ -202,9 +202,9 @@ function bareYears(text: string): string[] {
 
 function identifiesWork(book: Book, parts: string[], drop: (text: string) => string) {
   const title = parts.at(-1) ?? book.releaseTitle
-  const key = workName(title, drop)
+  const keys = workKeys(title, drop)
   const outer = parts.at(-2)
-  const release = workName(book.releaseTitle, drop)
+  const release = workKeys(book.releaseTitle, drop)
   return book.titles.some((name) => {
     const wanted = nameKey(name)
     if (!wanted) return false
@@ -212,23 +212,33 @@ function identifiesWork(book: Book, parts: string[], drop: (text: string) => str
       const credit = nameKey(creator)
       if (!credit) return false
       const attributed = [`${credit} ${wanted}`, `${wanted} ${credit}`, `${wanted} by ${credit}`]
-      if (attributed.includes(key)) return true
-      if (key !== wanted) return false
+      if (keys.some((key) => attributed.includes(key))) return true
+      if (!keys.includes(wanted)) return false
       if (outer) {
-        const parent = workName(outer, drop)
-        if (attributed.includes(parent) || parent === credit) return true
-        if (parent !== wanted) return false
+        const parents = workKeys(outer, drop)
+        if (parents.some((parent) => attributed.includes(parent) || parent === credit)) return true
+        if (!parents.includes(wanted)) return false
         if (parts.length > 2) return nameKey(parts.at(-3)!) === credit
       }
-      return attributed.includes(release)
+      return release.some((key) => attributed.includes(key))
     })
   })
 }
 
+const formatTag = '(?:epub|mobi|pdf|azw3|m4b|mp3|flac|audiobook)(?:[\\s\\d.-]*(?:bit|khz|kbps))*'
+const formatBrackets = new RegExp(`[[(]\\s*${formatTag}(?:[\\s,+-]+${formatTag})*\\s*[\\])]`, 'giu')
+const formatWord = /^(?:epub|mobi|pdf|azw3|m4b|mp3|flac|audiobook)$/u
+
 function workName(value: string, drop: (text: string) => string) {
-  const clean = value
-    .normalize('NFKC')
-    .replace(/[[(](?:flac|mp3|epub|m4b|pdf|audiobook)(?:[\s\d.-]*(?:bit|khz|kbps))*[\])]/giu, ' ')
-    .replace(/\s+(?:flac|mp3|epub|m4b|pdf|audiobook)$/iu, '')
-  return nameKey(drop(clean))
+  return nameKey(drop(value.normalize('NFKC').replace(formatBrackets, ' ')))
+}
+
+function workKeys(value: string, drop: (text: string) => string): string[] {
+  const words = workName(value, drop).split(' ')
+  const keys = [words.join(' ')]
+  while (words.length > 1 && formatWord.test(words.at(-1)!)) {
+    words.pop()
+    keys.push(words.join(' '))
+  }
+  return keys
 }

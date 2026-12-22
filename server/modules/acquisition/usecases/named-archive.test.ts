@@ -50,6 +50,16 @@ function bookPlan(subject: Extract<ArchiveSubject, { kind: 'book' }>, ...sources
 }
 
 const austen = { ...book, format: 'ebook' } satisfies ArchiveSubject
+const farm = {
+  ...book,
+  format: 'ebook',
+  title: 'Animal Farm',
+  titles: ['Animal Farm'],
+  author: 'George Orwell',
+  creators: ['George Orwell'],
+  year: 1945,
+  releaseTitle: 'Unknown',
+} satisfies ArchiveSubject
 const orwell = {
   ...book,
   format: 'ebook',
@@ -618,6 +628,97 @@ describe('music and book archive paths', () => {
       expect(plan.placements, `16 ${brackets}`).toEqual([])
       expect(plan.leftOut, `16 ${brackets}`).toEqual([{ path: file, reason: 'not-this-book' }])
     }
+  })
+
+  it('files a book whose release folder names several formats [spec: books/file-names-the-book]', () => {
+    const folder = 'George Orwell - Animal Farm [1945] [EPUB-MOBI-PDF]'
+    const plan = bookPlan(farm, `${folder}/Animal Farm.epub`, `${folder}/Animal Farm.mobi`, `${folder}/Animal Farm.pdf`)
+    expect(plan.placements.map(({ path }) => path)).toEqual([
+      'Library/Books/George Orwell/Animal Farm - George Orwell (1945).epub',
+      'Library/Books/George Orwell/Animal Farm - George Orwell (1945).mobi',
+      'Library/Books/George Orwell/Animal Farm - George Orwell (1945).pdf',
+    ])
+    expect(plan.leftOut).toEqual([])
+  })
+
+  it('files a book whose folder or release names only formats in its tags [spec: books/file-names-the-book]', () => {
+    const filed = 'Library/Books/George Orwell/Animal Farm - George Orwell (1945).epub'
+    for (const tag of [
+      '[EPUB-MOBI-PDF]',
+      '[MOBI]',
+      '[AZW3]',
+      '[EPUB+MOBI]',
+      '[EPUB, MOBI, PDF]',
+      '[EPUB MOBI AZW3]',
+      '(epub, mobi)',
+      '[EPUB] [MOBI]',
+      '[1944] [EPUB-MOBI]',
+      'EPUB MOBI PDF',
+      'EPUB-MOBI',
+      'MOBI',
+    ]) {
+      expect(paths(farm, `George Orwell - Animal Farm ${tag}/Animal Farm.epub`), tag).toEqual([filed])
+    }
+    expect(
+      paths({ ...farm, releaseTitle: 'George Orwell - Animal Farm [EPUB-MOBI-PDF]' }, 'Animal Farm.epub'),
+      'release',
+    ).toEqual([filed])
+    expect(paths(farm, 'George Orwell - Animal Farm [EPUB-MOBI].epub'), 'file').toEqual([filed])
+  })
+
+  it('files an audiobook whose folder names several audio formats [spec: books/file-names-the-book]', () => {
+    const chapters = bookPlan(
+      { ...book, releaseTitle: 'Unknown' },
+      'Jane Austen - Pride and Prejudice [MP3-M4B]/Chapter 1.mp3',
+      'Jane Austen - Pride and Prejudice [MP3-M4B]/Chapter 2.mp3',
+    )
+    expect(chapters.placements.map(({ path }) => path)).toEqual([
+      'Library/Spoken/Jane Austen/Pride and Prejudice (1813)/Chapter 01.mp3',
+      'Library/Spoken/Jane Austen/Pride and Prejudice (1813)/Chapter 02.mp3',
+    ])
+    expect(chapters.leftOut).toEqual([])
+    const single = bookPlan(
+      { ...book, releaseTitle: 'Unknown' },
+      'Jane Austen - Pride and Prejudice [MP3 64kbps, M4B]/Pride and Prejudice.m4b',
+    )
+    expect(single.placements.map(({ path }) => path)).toEqual([
+      'Library/Spoken/Jane Austen/Pride and Prejudice (1813).m4b',
+    ])
+    expect(single.leftOut).toEqual([])
+  })
+
+  it('refuses another work or author beside a folder naming several formats [spec: books/file-names-the-book]', () => {
+    for (const file of [
+      'George Orwell - 1984 [EPUB-MOBI-PDF]/Animal Farm.epub',
+      'Aldous Huxley - Animal Farm [EPUB-MOBI-PDF]/Animal Farm.epub',
+      'George Orwell - Animal Farm [EPUB-MOBI-PDF]/1984.epub',
+      'Animal Farm [EPUB-MOBI-PDF]/Animal Farm.epub',
+    ]) {
+      const plan = bookPlan(farm, file)
+      expect(plan.placements, file).toEqual([])
+      expect(plan.leftOut, file).toEqual([{ path: file, reason: 'not-this-book' }])
+    }
+  })
+
+  it('refuses a folder whose tag holds more than formats [spec: books/file-names-the-book]', () => {
+    for (const tag of ['[EPUB-MOBI Annotated]', '[Annotated EPUB]', '[EPUB-1984]', '[EPUB-MOBI Book 2]']) {
+      const file = `George Orwell - Animal Farm ${tag}/Animal Farm.epub`
+      const plan = bookPlan(farm, file)
+      expect(plan.placements, tag).toEqual([])
+      expect(plan.leftOut, tag).toEqual([{ path: file, reason: 'not-this-book' }])
+    }
+  })
+
+  it('files a book whose title ends in a format word [spec: books/file-names-the-book]', () => {
+    const formatting = { ...farm, title: 'Formatting for MOBI', titles: ['Formatting for MOBI'] }
+    const filed = 'Library/Books/George Orwell/Formatting for MOBI - George Orwell (1945).epub'
+    expect(paths(formatting, 'George Orwell - Formatting for MOBI.epub')).toEqual([filed])
+    expect(
+      paths({ ...formatting, releaseTitle: 'George Orwell - Formatting for MOBI EPUB' }, 'Formatting for MOBI.epub'),
+    ).toEqual([filed])
+    expect(paths(formatting, 'George Orwell - Formatting for MOBI [EPUB-MOBI]/Formatting for MOBI.epub')).toEqual([
+      filed,
+    ])
   })
 
   it('keeps a numeric book title intact and rejects any path core would reinterpret', () => {
