@@ -310,7 +310,7 @@ async function placeNumberedEpisode(
   if (series.length === 0) return null
   const baseUrl = (await addonSources(deps, 'anizip'))?.anizip
   if (!baseUrl) return null
-  const seasons = seasonFoldersOf(videoScanPath(path, source.root, source.directories))
+  const seasonFolders = seasonFoldersOf(videoScanPath(path, source.root, source.directories))
   let tmdb: SourceTarget | null = null
   for (const candidate of series) {
     const tmdbId = candidate.media.id
@@ -320,10 +320,14 @@ async function placeNumberedEpisode(
     tmdb ??= await resolveSourceTarget(deps, 'tmdb')
     const episode = await episodeAiredOn(deps, tmdb, tmdbId, airing)
     if (!episode) continue
-    if (seasons.length > 0 && !seasons.includes(episode.seasonNumber)) continue
+    if (!seasonAllowed(seasonFolders, episode.seasonNumber)) continue
     return { kind: 'tv', tmdbId, seasonNumber: episode.seasonNumber, episodeNumber: episode.episodeNumber }
   }
   return null
+}
+
+function seasonAllowed(seasonFolders: ReadonlyArray<readonly number[] | null>, seasonNumber: number): boolean {
+  return seasonFolders.every((allowed) => allowed === null || (allowed.length > 0 && allowed.includes(seasonNumber)))
 }
 
 function matchedNumberedSeries(candidate: StorageScanFileCandidate, guess: ScanGuess): candidate is VideoCandidate {

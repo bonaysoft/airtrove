@@ -1,3 +1,4 @@
+import { releaseSeasons } from '@shared/release-season'
 import type { StorageDirectories } from '@shared/types/storage'
 
 export function pathBelow(path: string, root: string): string {
@@ -92,6 +93,7 @@ export function readNamedTitle(name: string): { title: string; year: number | nu
 }
 
 const SEASON_FOLDER = /^(?:season|s|第)\s*0*(\d+)\s*(?:季)?$/i
+const SEASON_WORD = /\bseasons?\b|季/iu
 
 export function seasonFolderNumber(name: string): number | null {
   const trimmed = name.trim()
@@ -100,20 +102,26 @@ export function seasonFolderNumber(name: string): number | null {
   return match?.[1] ? Number(match[1]) : null
 }
 
-export function seasonFoldersOf(path: string): number[] {
+function seasonFolderSeasons(name: string): number[] | null {
+  const trimmed = name.trim()
+  const bare = seasonFolderNumber(trimmed)
+  if (bare !== null) return [bare]
+  const seasons = releaseSeasons(trimmed)
+  if (seasons.length > 0) return seasons
+  return SEASON_WORD.test(trimmed) ? [] : null
+}
+
+export function seasonFoldersOf(path: string): Array<number[] | null> {
   return segments(path)
     .slice(0, -1)
-    .flatMap((name) => {
-      const season = seasonFolderNumber(name)
-      return season === null ? [] : [season]
-    })
+    .map((name) => seasonFolderSeasons(name))
 }
 
 export function nearestNonSeasonFolder(path: string): string | null {
   const folders = segments(path).slice(0, -1)
   for (let index = folders.length - 1; index >= 0; index -= 1) {
     const folder = folders[index]!
-    if (seasonFolderNumber(folder) === null) return folder
+    if (seasonFolderSeasons(folder) === null) return folder
   }
   return null
 }

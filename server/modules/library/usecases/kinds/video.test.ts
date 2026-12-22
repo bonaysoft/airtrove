@@ -197,4 +197,34 @@ describe('scanned anime episodes numbered from the start of the series', () => {
     const { deps } = fakeDeps({ scheduleEpisodes: [SCHEDULE_EPISODES[0]!] })
     expect(await scan(deps, '[SubsPlease] One Piece - 1100 (1080p).mkv')).toBeNull()
   })
+  it('places a numbered episode when its series folder names a season that includes the placed season', async () => {
+    const { deps } = fakeDeps()
+    for (const path of ['One Piece S22/[G] One Piece - 1100.mkv', 'One Piece Season 1-22/[G] One Piece - 1100.mkv']) {
+      const placed = await scan(deps, path)
+      expect(placed?.items.at(-1)?.key).toEqual(episodeKey(37854, 22, 2))
+    }
+  })
+
+  it('does not place a numbered episode when a folder names another season or an unreadable season', async () => {
+    const { deps } = fakeDeps()
+    for (const path of [
+      'One Piece S2/[G] One Piece - 1100.mkv',
+      'One Piece Season 2/[G] One Piece - 1100.mkv',
+      'One Piece 2nd Season/[G] One Piece - 1100.mkv',
+      'One Piece 第二季/[G] One Piece - 1100.mkv',
+      'One Piece Final Season/[G] One Piece - 1100.mkv',
+    ]) {
+      expect(await scan(deps, path)).toBeNull()
+    }
+  })
+
+  it('places a numbered episode under a year-dated series folder that names no season', async () => {
+    const { deps } = fakeDeps()
+    const placed = await scan(deps, 'One Piece (1999)/[G] One Piece - 1100.mkv')
+    expect(placed?.items.map((item) => item.key)).toEqual([
+      seriesKey(37854),
+      seasonKey(37854, 22),
+      episodeKey(37854, 22, 2),
+    ])
+  })
 })

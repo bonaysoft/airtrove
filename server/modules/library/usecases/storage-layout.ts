@@ -129,9 +129,9 @@ function withoutResolution(path: string): string {
 }
 
 function absoluteEpisodeGuess(path: string, absolute: AbsoluteEpisodeName): PathGuess {
-  const named = readNamedTitle(absolute.before)
+  const named = readAbsoluteTitle(absolute.before)
   const folderName = nearestNonSeasonFolder(path)
-  const folder = folderName ? readNamedTitle(folderName) : null
+  const folder = folderName ? readAbsoluteTitle(folderName) : null
   let title = named.title
   let year = named.year
   if (!title && folder) {
@@ -142,6 +142,16 @@ function absoluteEpisodeGuess(path: string, absolute: AbsoluteEpisodeName): Path
     year = folder.year
   }
   return { title, creator: null, year, seasonNumber: null, episodeNumber: absolute.number }
+}
+
+function readAbsoluteTitle(name: string): { title: string; year: number | null } {
+  const named = readNamedTitle(name.replace(/\./gu, ' '))
+  if (named.year === null) return named
+  const title = named.title
+    .replace(new RegExp(`(?:^|\\s)${named.year}(?=$|\\s)`, 'u'), ' ')
+    .replace(/\s+/gu, ' ')
+    .replace(/^[\s.-]+|[\s.-]+$/gu, '')
+  return { title, year: named.year }
 }
 
 export function albumTrackPath(

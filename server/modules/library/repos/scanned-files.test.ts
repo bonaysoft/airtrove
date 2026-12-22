@@ -133,4 +133,9 @@ describe('scannedFiles with anime numbered from the start of the series', () => 
       episodeNumber: null,
     })
   })
+  it('reads dots as spaces in the title of an absolute-numbered file name', () => {
+    const { kind, guess } = read('One.Piece.EP1100.1080p.WEB.mkv')
+    expect(kind).toBe('tvshows')
+    expect(guess).toMatchObject({ title: 'One Piece', year: null, seasonNumber: null, episodeNumber: 1100 })
+  })
 })
