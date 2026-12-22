@@ -305,6 +305,7 @@ export interface MediaProvider {
     source: SourceTarget,
     reads: ReadonlyArray<{ kind: MediaKind; id: number; range: CalendarRange }>,
   ): Promise<Array<PromiseSettledResult<MediaSchedule>>>
+  romajiTitles?(source: SourceTarget, tmdbId: number): Promise<string[]>
   imdbId(source: SourceTarget, kind: MediaKind, id: number): Promise<string | null>
   findByImdbId(source: SourceTarget, imdbId: string): Promise<ImdbTitle | null>
   list(source: SourceTarget, id: string): Promise<{ name: string; items: TmdbTitleRef[] } | null>

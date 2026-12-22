@@ -523,3 +523,287 @@ describe('downloaded anime episodes named by season and number', () => {
     ])
   })
 })
+
+describe('scanned anime episodes named by the romaji title TMDB lists', () => {
+  const SERIES = [
+    {
+      id: 85937,
+      item: {
+        id: 85937,
+        kind: 'tv' as const,
+        title: 'Demon Slayer: Kimetsu no Yaiba',
+        originalTitle: '鬼滅の刃',
+        overview: '',
+        posterUrl: null,
+        backdropUrl: null,
+        releaseYear: '2019',
+        rating: null,
+        genres: ['Animation'],
+      },
+      anizip: ['KnY s1', 'Demon Slayer: Kimetsu no Yaiba', '鬼滅の刃'],
+      romaji: ['Kimetsu no Yaiba'],
+      date: '2019-05-04',
+    },
+    {
+      id: 1429,
+      item: {
+        id: 1429,
+        kind: 'tv' as const,
+        title: 'Attack on Titan',
+        originalTitle: '進撃の巨人',
+        overview: '',
+        posterUrl: null,
+        backdropUrl: null,
+        releaseYear: '2013',
+        rating: null,
+        genres: ['Animation'],
+      },
+      anizip: ['SnK', 'Attack on Titan', '進撃の巨人'],
+      romaji: ['Shingeki no Kyojin'],
+      date: '2013-05-05',
+    },
+    {
+      id: 65930,
+      item: {
+        id: 65930,
+        kind: 'tv' as const,
+        title: 'My Hero Academia',
+        originalTitle: '僕のヒーローアカデミア',
+        overview: '',
+        posterUrl: null,
+        backdropUrl: null,
+        releaseYear: '2016',
+        rating: null,
+        genres: ['Animation'],
+      },
+      anizip: ['bnha', 'My Hero Academia', '僕のヒーローアカデミア'],
+      romaji: ['Boku no Hero Academia'],
+      date: '2016-05-01',
+    },
+  ]
+
+  function romajiDeps({
+    listed = ['tmdb', 'anizip'],
+    results = SERIES.map((each) => each.item),
+    search,
+    series,
+    romajiTitles,
+    airings = vi.fn(async () => null),
+    airing = vi.fn(),
+    scheduleEpisodes = SERIES.map((each) => ({
+      date: each.date,
+      seasonNumber: 1,
+      episodeNumber: 5,
+      episodeTitle: null,
+      seasonFinale: false,
+    })),
+  }: {
+    listed?: string[]
+    results?: MediaSearchItem[]
+    search?: ReturnType<typeof vi.fn>
+    series?: ReturnType<typeof vi.fn>
+    romajiTitles?: ReturnType<typeof vi.fn>
+    airings?: ReturnType<typeof vi.fn>
+    airing?: ReturnType<typeof vi.fn>
+    scheduleEpisodes?: typeof SCHEDULE_EPISODES
+  } = {}) {
+    const searchFn =
+      search ??
+      vi.fn(async (_source: unknown, title: string) =>
+        results.filter((item) => {
+          const found = SERIES.find((each) => each.item.id === item.id)
+          return !found || title.includes(found.romaji[0]!)
+        }),
+      )
+    const seriesFn =
+      series ??
+      vi.fn(async (_baseUrl: string, tmdbId: number) => {
+        const found = SERIES.find((each) => each.id === tmdbId)
+        return found
+          ? {
+              titles: found.anizip,
+              airings: new Map<number, Airing>([[5, { date: found.date, sameDayBefore: 0 }]]),
+            }
+          : null
+      })
+    const romajiFn =
+      romajiTitles ??
+      vi.fn(async (_source: unknown, tmdbId: number) => SERIES.find((each) => each.id === tmdbId)?.romaji ?? [])
+    const { deps } = fakeDeps({ listed, search: searchFn, scheduleEpisodes, airings })
+    deps.mediaProvider = {
+      ...deps.mediaProvider,
+      romajiTitles: romajiFn as LibraryKindDeps['mediaProvider']['romajiTitles'],
+    }
+    deps.animeEpisodes = {
+      series: seriesFn,
+      airings,
+      airing,
+    } as unknown as LibraryKindDeps['animeEpisodes']
+    return { deps, search: searchFn, series: seriesFn, romajiTitles: romajiFn, airings }
+  }
+
+  it.each([
+    ['[SubsPlease] Kimetsu no Yaiba - 05 (1080p).mkv', 85937],
+    ['[SubsPlease] Shingeki no Kyojin - 05 (1080p).mkv', 1429],
+    ['[SubsPlease] Boku no Hero Academia - 05 (1080p).mkv', 65930],
+  ])('places %s on series %i season 1 episode 5', async (path, tmdbId) => {
+    const { deps } = romajiDeps()
+    const placed = await scan(deps, path)
+
+    expect(placed).toEqual({
+      collection: 'tvshows',
+      items: [
+        { key: seriesKey(tmdbId) },
+        { key: seasonKey(tmdbId, 1), indexNumber: 1 },
+        { key: episodeKey(tmdbId, 1, 5), indexNumber: 5, parentIndexNumber: 1 },
+      ],
+    })
+  })
+
+  it('places a season-named file by its romaji title when ani.zip is unlisted, unknown or untitled', async () => {
+    const scenarios = [
+      romajiDeps({ listed: ['tmdb'] }),
+      romajiDeps({ series: vi.fn(async () => null) }),
+      romajiDeps({ series: vi.fn(async () => ({ titles: [], airings: new Map() })) }),
+    ]
+    for (const { deps } of scenarios) {
+      const placed = await scan(deps, 'Kimetsu no Yaiba S01E05.mkv')
+      expect(placed?.items.map((item) => item.key)).toEqual([
+        seriesKey(85937),
+        seasonKey(85937, 1),
+        episodeKey(85937, 1, 5),
+      ])
+    }
+  })
+
+  it('leaves a romaji name with extra or missing words unidentified after reading the romaji titles', async () => {
+    for (const path of [
+      '[SubsPlease] Shingeki no Kyojin Zzz - 05 (1080p).mkv',
+      '[SubsPlease] Kyojin - 05 (1080p).mkv',
+    ]) {
+      const { deps, romajiTitles } = romajiDeps({ search: vi.fn(async () => [SERIES[1]!.item]) })
+      expect(await scan(deps, path)).toBeNull()
+      expect(romajiTitles).toHaveBeenCalledWith(expect.anything(), 1429)
+    }
+  })
+
+  it('leaves a file named by the title of a later season unidentified [spec: series/anime-season-title-unplaced]', async () => {
+    const { deps, romajiTitles } = romajiDeps({
+      search: vi.fn(async () => [SERIES[1]!.item]),
+      romajiTitles: vi.fn(async () => ['Shingeki no Kyojin', 'Shingeki no Kyojin The Final Season']),
+    })
+    expect(await scan(deps, '[SubsPlease] Shingeki no Kyojin The Final Season - 05 (1080p).mkv')).toBeNull()
+    expect(romajiTitles).toHaveBeenCalledWith(expect.anything(), 1429)
+  })
+
+  it('keeps placing files ani.zip or TMDB already matches without reading romaji titles, nor for other kinds', async () => {
+    const frieren: MediaSearchItem = {
+      id: 209867,
+      kind: 'tv',
+      title: '葬送的芙莉莲',
+      originalTitle: '葬送のフリーレン',
+      overview: '',
+      posterUrl: null,
+      backdropUrl: null,
+      releaseYear: '2023',
+      rating: null,
+      genres: ['Animation'],
+    }
+    const frierenTitles = ['Sousou no Frieren', '葬送のフリーレン', 'Frieren']
+    const frierenAirings = new Map<number, Airing>([[7, { date: '2023-10-20', sameDayBefore: 0 }]])
+    const fromAnizip = romajiDeps({
+      search: vi.fn(async () => [frieren]),
+      series: vi.fn(async () => ({ titles: frierenTitles, airings: frierenAirings })),
+      scheduleEpisodes: [
+        { date: '2023-10-20', seasonNumber: 1, episodeNumber: 7, episodeTitle: null, seasonFinale: false },
+      ],
+    })
+    const frierenPlaced = await scan(fromAnizip.deps, '[SubsPlease] Sousou no Frieren - 07 (1080p).mkv')
+    expect(frierenPlaced?.items.at(-1)?.key).toEqual(episodeKey(209867, 1, 7))
+    expect(fromAnizip.romajiTitles).not.toHaveBeenCalled()
+
+    const onePiece: MediaSearchItem = {
+      id: 37854,
+      kind: 'tv',
+      title: 'One Piece',
+      originalTitle: 'One Piece',
+      overview: '',
+      posterUrl: null,
+      backdropUrl: null,
+      releaseYear: '1999',
+      rating: null,
+      genres: ['Animation'],
+    }
+    const fromTmdb = romajiDepsWithOnePiece(onePiece)
+    const onePiecePlaced = await scan(fromTmdb.deps, '[SubsPlease] One Piece - 1100 (1080p).mkv')
+    expect(onePiecePlaced?.items.at(-1)?.key).toEqual(episodeKey(37854, 22, 2))
+    expect(fromTmdb.romajiTitles).not.toHaveBeenCalled()
+
+    const drama = romajiDeps({ search: vi.fn(async () => [{ ...frieren, genres: ['Drama'] }]) })
+    expect(await scan(drama.deps, 'Sousou no Frieren S01E07.mkv')).toBeNull()
+    expect(drama.romajiTitles).not.toHaveBeenCalled()
+
+    const film = romajiDeps({ search: vi.fn(async () => [{ ...frieren, kind: 'movie' }]) })
+    expect(await scan(film.deps, 'Sousou no Frieren S01E07.mkv')).toBeNull()
+    expect(film.romajiTitles).not.toHaveBeenCalled()
+  })
+
+  function romajiDepsWithOnePiece(onePiece: MediaSearchItem) {
+    return romajiDeps({
+      search: vi.fn(async () => [onePiece]),
+      airings: vi.fn(async (_baseUrl: string, tmdbId: number) =>
+        tmdbId === 37854 ? new Map<number, Airing>([[1100, { date: '2024-04-07', sameDayBefore: 0 }]]) : null,
+      ),
+      scheduleEpisodes: [
+        { date: '2024-04-07', seasonNumber: 22, episodeNumber: 2, episodeTitle: null, seasonFinale: false },
+      ],
+    })
+  }
+
+  it('reads romaji titles once for a series across a page of files', async () => {
+    const { deps, romajiTitles } = romajiDeps({
+      series: vi.fn(async (_baseUrl: string, tmdbId: number) =>
+        tmdbId === 85937
+          ? {
+              titles: SERIES[0]!.anizip,
+              airings: new Map<number, Airing>([
+                [5, { date: '2019-05-04', sameDayBefore: 0 }],
+                [6, { date: '2019-05-11', sameDayBefore: 0 }],
+              ]),
+            }
+          : null,
+      ),
+      scheduleEpisodes: [
+        { date: '2019-05-04', seasonNumber: 1, episodeNumber: 5, episodeTitle: null, seasonFinale: false },
+        { date: '2019-05-11', seasonNumber: 1, episodeNumber: 6, episodeTitle: null, seasonFinale: false },
+      ],
+    })
+    const memo: ScanMemo = new Map()
+    const first = await scan(deps, '[SubsPlease] Kimetsu no Yaiba - 05 (1080p).mkv', { memo })
+    const second = await scan(deps, '[SubsPlease] Kimetsu no Yaiba - 06 (1080p).mkv', { memo })
+
+    expect(first?.items.at(-1)?.key).toEqual(episodeKey(85937, 1, 5))
+    expect(second?.items.at(-1)?.key).toEqual(episodeKey(85937, 1, 6))
+    expect(romajiTitles.mock.calls.filter(([, id]) => id === 85937)).toHaveLength(1)
+  })
+
+  it('lets a busy or failing romaji title lookup fail the scan', async () => {
+    const busy = romajiDeps({
+      romajiTitles: vi.fn(async () => {
+        throw new MetadataBusyError(60)
+      }),
+    })
+    await expect(scan(busy.deps, '[SubsPlease] Kimetsu no Yaiba - 05 (1080p).mkv')).rejects.toBeInstanceOf(
+      MetadataBusyError,
+    )
+
+    const down = romajiDeps({
+      romajiTitles: vi.fn(async () => {
+        throw new ResourceUpstreamError('TMDB is down.')
+      }),
+    })
+    await expect(scan(down.deps, '[SubsPlease] Kimetsu no Yaiba - 05 (1080p).mkv')).rejects.toBeInstanceOf(
+      ResourceUpstreamError,
+    )
+  })
+})

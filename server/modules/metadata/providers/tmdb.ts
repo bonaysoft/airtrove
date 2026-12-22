@@ -274,6 +274,14 @@ function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, '')
 }
 
+function parseTmdbUrl(value: string): URL {
+  try {
+    return new URL(value)
+  } catch (cause) {
+    throw new ResourceUpstreamError('TMDB request failed.', { cause })
+  }
+}
+
 async function readCatalogPage(
   target: TmdbClientTarget,
   url: URL,
@@ -317,7 +325,7 @@ export function searchCatalogPage(
   input: { query: string; page: number; kind?: MediaKind },
 ) {
   const target = toTarget(source)
-  const url = new URL(
+  const url = parseTmdbUrl(
     `${target.baseUrl}/search/${input.kind === 'movie' ? 'movie' : input.kind === 'tv' ? 'tv' : 'multi'}`,
   )
   url.searchParams.set('query', input.query)
@@ -337,7 +345,7 @@ export function readChartPage(
     input.chart === 'trending'
       ? `trending/all/${input.period ?? 'day'}`
       : `${input.kind === 'movie' ? 'movie' : 'tv'}/popular`
-  const url = new URL(`${target.baseUrl}/${endpoint}`)
+  const url = parseTmdbUrl(`${target.baseUrl}/${endpoint}`)
   url.searchParams.set('language', language)
   url.searchParams.set('page', String(input.page))
   return readCatalogPage(target, url, language, input.kind)
@@ -349,7 +357,7 @@ export async function searchMedia(
   language: string,
 ): Promise<MediaSearchItem[]> {
   const target = toTarget(source)
-  const url = new URL(`${target.baseUrl}/search/multi`)
+  const url = parseTmdbUrl(`${target.baseUrl}/search/multi`)
   url.searchParams.set('query', query)
   url.searchParams.set('language', language)
   url.searchParams.set('include_adult', 'false')
@@ -368,7 +376,7 @@ export async function searchMedia(
 
 export async function getTrendingMedia(source: TmdbClientTarget, language: string): Promise<MediaSearchItem[]> {
   const target = toTarget(source)
-  const url = new URL(`${target.baseUrl}/trending/all/day`)
+  const url = parseTmdbUrl(`${target.baseUrl}/trending/all/day`)
   url.searchParams.set('language', language)
 
   const [response, movieGenres, tvGenres] = await Promise.all([
@@ -390,7 +398,7 @@ export async function getPopularMedia(
 ): Promise<MediaSearchItem[]> {
   const target = toTarget(source)
   const endpoint = kind === 'movie' ? 'movie' : 'tv'
-  const url = new URL(`${target.baseUrl}/${endpoint}/popular`)
+  const url = parseTmdbUrl(`${target.baseUrl}/${endpoint}/popular`)
   url.searchParams.set('language', language)
 
   const [response, genres] = await Promise.all([fetchTmdb(target, url), listGenreMap(target, kind, language)])
@@ -432,7 +440,7 @@ export async function getMediaSummary(
   language: string,
 ): Promise<MediaSearchItem> {
   const target = toTarget(source)
-  const url = new URL(`${target.baseUrl}/${kind}/${id}`)
+  const url = parseTmdbUrl(`${target.baseUrl}/${kind}/${id}`)
   url.searchParams.set('language', language)
   const [response, genres] = await Promise.all([fetchTmdb(target, url), listGenreMap(target, kind, language)])
   const payload = (await response.json()) as TmdbDetailsResponse
@@ -463,7 +471,7 @@ async function readCardSummaries(
 export async function discoverMedia(source: TmdbClientTarget, input: MediaDiscoverInput): Promise<MediaDiscoverPage> {
   const target = toTarget(source)
   const endpoint = input.kind === 'movie' ? 'movie' : 'tv'
-  const url = new URL(`${target.baseUrl}/discover/${endpoint}`)
+  const url = parseTmdbUrl(`${target.baseUrl}/discover/${endpoint}`)
   url.searchParams.set('language', input.language)
   url.searchParams.set('include_adult', 'false')
   url.searchParams.set('page', String(input.page))
@@ -520,7 +528,7 @@ export async function listMediaGenres(
 
 async function readMediaGenres(target: TmdbClientTarget, kind: MediaKind, language: string): Promise<MediaGenre[]> {
   const endpoint = kind === 'movie' ? 'movie' : 'tv'
-  const url = new URL(`${target.baseUrl}/genre/${endpoint}/list`)
+  const url = parseTmdbUrl(`${target.baseUrl}/genre/${endpoint}/list`)
   url.searchParams.set('language', language)
 
   const response = await fetchTmdb(target, url)
@@ -571,7 +579,7 @@ export async function getMediaDetails(
 ): Promise<MediaDetails> {
   const target = toTarget(source)
   const endpoint = kind === 'movie' ? 'movie' : 'tv'
-  const url = new URL(`${target.baseUrl}/${endpoint}/${id}`)
+  const url = parseTmdbUrl(`${target.baseUrl}/${endpoint}/${id}`)
   url.searchParams.set('language', language)
   url.searchParams.set(
     'append_to_response',
@@ -670,7 +678,7 @@ async function readTitleCoreFacts(
   now: () => number,
 ): Promise<MediaDetailsCoreFacts> {
   const endpoint = kind === 'movie' ? 'movie' : 'tv'
-  const url = new URL(`${target.baseUrl}/${endpoint}/${id}`)
+  const url = parseTmdbUrl(`${target.baseUrl}/${endpoint}/${id}`)
   url.searchParams.set('language', language)
   url.searchParams.set(
     'append_to_response',
@@ -712,7 +720,7 @@ export async function getCollection(
   genres?: Map<number, string>,
 ): Promise<TmdbCollection | null> {
   const target = toTarget(source)
-  const url = new URL(`${target.baseUrl}/collection/${id}`)
+  const url = parseTmdbUrl(`${target.baseUrl}/collection/${id}`)
   url.searchParams.set('language', language)
   let response: Response
   try {
@@ -756,7 +764,7 @@ async function getDirectedFilms(
   excludeId: number,
   language: string,
 ): Promise<MediaSearchItem[]> {
-  const url = new URL(`${target.baseUrl}/person/${personId}/movie_credits`)
+  const url = parseTmdbUrl(`${target.baseUrl}/person/${personId}/movie_credits`)
   url.searchParams.set('language', language)
   const payload = (await (await fetchTmdb(target, url)).json()) as TmdbMovieCreditsResponse
   const directed = (payload.crew ?? []).filter((credit) => credit.job === 'Director')
@@ -776,7 +784,7 @@ async function getDirectedFilms(
 
 export async function getImdbId(source: TmdbClientTarget, kind: MediaKind, id: number): Promise<string | null> {
   const target = toTarget(source)
-  const url = new URL(`${target.baseUrl}/${kind === 'movie' ? 'movie' : 'tv'}/${id}/external_ids`)
+  const url = parseTmdbUrl(`${target.baseUrl}/${kind === 'movie' ? 'movie' : 'tv'}/${id}/external_ids`)
   const response = await fetchTmdb(target, url)
   const payload = (await response.json()) as { imdb_id?: string | null }
   return payload.imdb_id?.trim() || null
@@ -792,7 +800,7 @@ export async function getList(
   const items: TmdbTitleRef[] = []
   let name = ''
   for (let page = 1; page <= LIST_MAX_PAGES; page += 1) {
-    const url = new URL(`${target.baseUrl}/list/${encodeURIComponent(id)}`)
+    const url = parseTmdbUrl(`${target.baseUrl}/list/${encodeURIComponent(id)}`)
     url.searchParams.set('page', String(page))
     let response: Response
     try {
@@ -830,7 +838,7 @@ interface TmdbFindResult {
 
 export async function findByImdbId(source: TmdbClientTarget, imdbId: string): Promise<ImdbTitle | null> {
   const target = toTarget(source)
-  const url = new URL(`${target.baseUrl}/find/${encodeURIComponent(imdbId)}`)
+  const url = parseTmdbUrl(`${target.baseUrl}/find/${encodeURIComponent(imdbId)}`)
   url.searchParams.set('external_source', 'imdb_id')
   url.searchParams.set('language', 'en-US')
   const response = await fetchTmdb(target, url)
@@ -858,13 +866,39 @@ export async function findByImdbId(source: TmdbClientTarget, imdbId: string): Pr
   return null
 }
 
+const ROMAJI_TITLE_TYPES = new Set(['romaji', 'romanized', 'romanization'])
+
+export async function getRomajiTitles(source: TmdbClientTarget, tmdbId: number): Promise<string[]> {
+  const target = toTarget(source)
+  const url = parseTmdbUrl(`${target.baseUrl}/tv/${tmdbId}`)
+  url.searchParams.set('append_to_response', 'alternative_titles')
+  let response: Response
+  try {
+    response = await fetchTmdb(target, url)
+  } catch (error) {
+    if (error instanceof UpstreamNotFoundError) return []
+    throw error
+  }
+  const payload = (await response.json()) as { alternative_titles?: { results?: unknown } } | null
+  const results = payload?.alternative_titles?.results
+  if (!Array.isArray(results)) return []
+  return results.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object') return []
+    const { type, title } = entry as { type?: unknown; title?: unknown }
+    if (typeof type !== 'string' || typeof title !== 'string') return []
+    if (!ROMAJI_TITLE_TYPES.has(type.trim().toLowerCase())) return []
+    const trimmed = title.trim()
+    return trimmed ? [trimmed] : []
+  })
+}
+
 export async function getSeriesSeasons(
   source: TmdbClientTarget,
   id: number,
   language: string,
 ): Promise<MediaSeasonSummary[]> {
   const target = toTarget(source)
-  const url = new URL(`${target.baseUrl}/tv/${id}`)
+  const url = parseTmdbUrl(`${target.baseUrl}/tv/${id}`)
   url.searchParams.set('language', language)
 
   const response = await fetchTmdb(target, url)
@@ -882,7 +916,7 @@ export async function getSeasonDetails(
   language: string,
 ): Promise<MediaSeasonDetails> {
   const target = toTarget(source)
-  const url = new URL(`${target.baseUrl}/tv/${seriesId}/season/${seasonNumber}`)
+  const url = parseTmdbUrl(`${target.baseUrl}/tv/${seriesId}/season/${seasonNumber}`)
   url.searchParams.set('language', language)
 
   const response = await fetchTmdb(target, url)
@@ -896,7 +930,7 @@ export async function getPersonCredits(
   language: string,
 ): Promise<MediaPersonCredits> {
   const target = toTarget(source)
-  const url = new URL(`${target.baseUrl}/person/${id}`)
+  const url = parseTmdbUrl(`${target.baseUrl}/person/${id}`)
   url.searchParams.set('language', language)
   url.searchParams.set('append_to_response', 'combined_credits')
 
@@ -968,7 +1002,7 @@ export async function searchPeople(
   language: string,
 ): Promise<PersonSearchItem[]> {
   const target = toTarget(source)
-  const url = new URL(`${target.baseUrl}/search/person`)
+  const url = parseTmdbUrl(`${target.baseUrl}/search/person`)
   url.searchParams.set('query', query)
   url.searchParams.set('language', language)
   url.searchParams.set('include_adult', 'false')
@@ -991,7 +1025,7 @@ export async function searchPeople(
 
 export async function getWatchClickouts(kind: MediaKind, id: number, region: string): Promise<Record<string, string>> {
   const path = kind === 'movie' ? 'movie' : 'tv'
-  const url = new URL(`${TMDB_WEB_BASE}/${path}/${id}/remote/watch`)
+  const url = parseTmdbUrl(`${TMDB_WEB_BASE}/${path}/${id}/remote/watch`)
   url.searchParams.set('translate', 'false')
   url.searchParams.set('locale', region)
 
@@ -1066,7 +1100,7 @@ export async function getMediaSchedule(
   language: string,
 ): Promise<MediaSchedule> {
   const target = toTarget(source)
-  const url = new URL(`${target.baseUrl}/${kind}/${id}`)
+  const url = parseTmdbUrl(`${target.baseUrl}/${kind}/${id}`)
   url.searchParams.set('language', language)
   if (kind === 'movie') url.searchParams.set('append_to_response', 'release_dates')
 
@@ -1140,7 +1174,7 @@ function tmdbReads(target: TmdbClientTarget, cloud?: MetadataCloud): TmdbReads {
   return (paths) =>
     Promise.allSettled(
       paths.map(async (path) => {
-        const response = await fetchTmdb(target, new URL(`${target.baseUrl}/${path}`))
+        const response = await fetchTmdb(target, parseTmdbUrl(`${target.baseUrl}/${path}`))
         return (await response.json()) as TmdbDetailsResponse
       }),
     )
@@ -1332,7 +1366,7 @@ async function readScheduledEpisodes(
   language: string,
 ): Promise<Pick<MediaSchedule, 'episodes' | 'externalIds'>> {
   if (seasonNumbers.length === 0) return { episodes: [], externalIds: null }
-  const url = new URL(`${target.baseUrl}/tv/${seriesId}`)
+  const url = parseTmdbUrl(`${target.baseUrl}/tv/${seriesId}`)
   url.searchParams.set('language', language)
   url.searchParams.set(
     'append_to_response',
@@ -1798,7 +1832,7 @@ async function fetchOriginalLanguageLogo(
   const original = facts.originalLanguageCode
   const fetched = new Set([language.slice(0, 2), 'en'])
   if (!original || fetched.has(original) || facts.hasPreferredLogo) return null
-  const url = new URL(`${target.baseUrl}/${endpoint}/${id}/images`)
+  const url = parseTmdbUrl(`${target.baseUrl}/${endpoint}/${id}/images`)
   url.searchParams.set('include_image_language', original)
   const extra = await fetchTmdb(target, url)
     .then(async (response) => ((await response.json()) as { logos?: TmdbImage[] }).logos ?? [])
@@ -1868,6 +1902,7 @@ export function createTmdbMediaProvider(
     personCredits: (source, id) => tmdbMediaProvider.personCredits(withReads(source), id),
     schedules: (source, reads) =>
       readSchedules(tmdbReads(toTarget(withReads(source)), metadataCloud), source.language, reads),
+    romajiTitles: (source, tmdbId) => getRomajiTitles(withReads(source), tmdbId),
   }
 }
 
@@ -1890,6 +1925,7 @@ export const tmdbMediaProvider: MediaProvider = {
   collection: (source, id) => getCollection(source, id, source.language),
   watchClickouts: (kind, id, watchRegion) => getWatchClickouts(kind, id, watchRegion),
   schedule: (source, kind, id, range) => getMediaSchedule(source, kind, id, range, source.language),
+  romajiTitles: (source, tmdbId) => getRomajiTitles(source, tmdbId),
   imdbId: (source, kind, id) => getImdbId(source, kind, id),
   findByImdbId: (source, imdbId) => findByImdbId(source, imdbId),
   list: (source, id) => getList(source, id),

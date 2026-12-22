@@ -14,6 +14,7 @@ import type { MediaDetails, MediaSeasonDetails } from '@shared/types/metadata'
 import type { StorageScanFileMedia } from '@shared/types/storage'
 import { type CatalogKey, type ExternalId, episodeKey, movieKey, PROVIDERS, seriesKey } from '../../domain/item-keys'
 import { isAnimation } from '../../domain/library-title'
+import { wholeSeriesTitles } from '../../domain/scan-match'
 import { seasonFoldersOf, videoScanPath } from '../../domain/scan-path'
 import type { CardDetails, CatalogCard, CatalogNode, FileMediaInfo, FilePlacement, ScanGuess } from '../../ports'
 import { type ScannedFile, scanCandidates } from '../scan-candidates'
@@ -317,18 +318,71 @@ async function scanSeriesCandidates(
       candidate.kind === 'video' && candidate.media.kind === 'tv' && isAnimation(candidate.media.genres),
   )
   if (anime.length === 0) return found
+  const media = found.flatMap((candidate) => (candidate.kind === 'video' ? [candidate.media] : []))
+  const anizip = await anizipTitles(deps, anime, memo)
+  const ranked = anizip.size > 0 ? rankScanCandidates(file.guess, file.collectionType, media, anizip) : found
+  if (ranked.some((candidate) => candidate.best)) return ranked
+  const romaji = await romajiTitlesOf(deps, anime, memo)
+  if (romaji.size === 0) return ranked
+  return rankScanCandidates(file.guess, file.collectionType, media, mergeTitles(anizip, romaji))
+}
+
+async function anizipTitles(
+  deps: Deps,
+  anime: readonly VideoCandidate[],
+  memo: ScanMemo | undefined,
+): Promise<Map<number, string[]>> {
   const baseUrl = (await addonSources(deps, 'anizip'))?.anizip
-  if (!baseUrl) return found
+  if (!baseUrl) return new Map()
   const reads = await Promise.all(
     anime.map(async (candidate) => {
       const series = await animeSeries(deps, baseUrl, candidate.media.id, memo)
       return [candidate.media.id, series?.titles ?? []] as const
     }),
   )
-  const titles = new Map(reads.filter(([, names]) => names.length > 0))
-  if (titles.size === 0) return found
-  const media = found.flatMap((candidate) => (candidate.kind === 'video' ? [candidate.media] : []))
-  return rankScanCandidates(file.guess, file.collectionType, media, titles)
+  return new Map(reads.filter(([, names]) => names.length > 0))
+}
+
+async function romajiTitlesOf(
+  deps: Deps,
+  anime: readonly VideoCandidate[],
+  memo: ScanMemo | undefined,
+): Promise<Map<number, string[]>> {
+  if (!deps.mediaProvider.romajiTitles) return new Map()
+  const source = await resolveSourceTarget(deps, 'tmdb')
+  const reads = await Promise.all(
+    anime.map(async (candidate) => {
+      const titles = await romajiSeriesTitles(deps, source, candidate.media.id, memo)
+      return [candidate.media.id, wholeSeriesTitles(titles)] as const
+    }),
+  )
+  return new Map(reads.filter(([, names]) => names.length > 0))
+}
+
+function romajiSeriesTitles(
+  deps: Deps,
+  source: SourceTarget,
+  tmdbId: number,
+  memo: ScanMemo | undefined,
+): Promise<string[]> {
+  const read = () => deps.mediaProvider.romajiTitles?.(source, tmdbId) ?? Promise.resolve([])
+  if (!memo) return read()
+  memo.romajiTitles ??= new Map()
+  const known = memo.romajiTitles.get(tmdbId)
+  if (known) return known
+  const titles = read()
+  memo.romajiTitles.set(tmdbId, titles)
+  return titles
+}
+
+function mergeTitles(...maps: ReadonlyArray<ReadonlyMap<number, readonly string[]>>): Map<number, string[]> {
+  const merged = new Map<number, string[]>()
+  for (const map of maps) {
+    for (const [id, names] of map) {
+      merged.set(id, [...new Set([...(merged.get(id) ?? []), ...names])])
+    }
+  }
+  return merged
 }
 
 async function placeNumberedEpisode(

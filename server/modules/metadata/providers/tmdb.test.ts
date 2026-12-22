@@ -1324,3 +1324,104 @@ it('recognizes a rate limit from the configured AirMeta origin on each TMDB read
     ]),
   ])
 })
+
+describe('TMDB romaji titles', () => {
+  const source = { baseUrl: 'https://airmeta.tftt.cc/api/mirrors/tmdb', language: 'en-US' }
+  const answers: Record<number, unknown> = {
+    85937: {
+      alternative_titles: {
+        results: [
+          { iso_3166_1: 'JP', type: 'Romaji', title: 'Kimetsu no Yaiba' },
+          { iso_3166_1: 'JP', type: 'Season 3 Romaji', title: 'Kimetsu no Yaiba: Yuukaku-hen' },
+          { iso_3166_1: 'JP', type: 'Season 4', title: 'Kimetsu no Yaiba Katanakaji no Sato Hen' },
+          {
+            iso_3166_1: 'US',
+            type: 'Season 5',
+            title: 'Demon Slayer: Kimetsu no Yaiba Hashira Training Arc',
+          },
+        ],
+      },
+    },
+    1429: {
+      alternative_titles: {
+        results: [
+          { iso_3166_1: 'JP', type: 'romaji', title: 'Shingeki no Kyojin' },
+          { iso_3166_1: 'JP', type: 'initialism', title: 'SNK' },
+          { iso_3166_1: 'JP', type: 'romaji', title: 'Shingeki no Kyojin The Final Season' },
+          { iso_3166_1: 'JP', type: 'OAD title romaji', title: 'Shingeki no Kyojin Lost Girls' },
+          { iso_3166_1: 'JP', type: ' ROMANIZED ', title: 'Shingeki no Kyojin: Romanized' },
+          { iso_3166_1: 'JP', type: 'Romanization', title: 'Shingeki no Kyojin: Romanization' },
+          { iso_3166_1: 'JP', type: '', title: 'Empty type' },
+        ],
+      },
+    },
+  }
+
+  function stub() {
+    const fetch = vi.fn(async (input: string | URL) => {
+      const id = Number(new URL(input.toString()).pathname.split('/').pop())
+      return Response.json(answers[id])
+    })
+    vi.stubGlobal('fetch', fetch)
+    return fetch
+  }
+
+  it('reads the alternative titles of the series, keeping only romaji labels', async () => {
+    const fetch = stub()
+    const provider = createTmdbMediaProvider()
+
+    await expect(provider.romajiTitles?.(source, 85937)).resolves.toEqual(['Kimetsu no Yaiba'])
+    await expect(provider.romajiTitles?.(source, 1429)).resolves.toEqual([
+      'Shingeki no Kyojin',
+      'Shingeki no Kyojin The Final Season',
+      'Shingeki no Kyojin: Romanized',
+      'Shingeki no Kyojin: Romanization',
+    ])
+    expect(fetch.mock.calls.map(([input]) => input.toString())).toEqual([
+      'https://airmeta.tftt.cc/api/mirrors/tmdb/tv/85937?append_to_response=alternative_titles',
+      'https://airmeta.tftt.cc/api/mirrors/tmdb/tv/1429?append_to_response=alternative_titles',
+    ])
+  })
+
+  it('skips malformed alternative title answers and reports missing, busy and failed series', async () => {
+    const malformed: Record<number, unknown> = {
+      1: {},
+      2: { alternative_titles: null },
+      3: { alternative_titles: {} },
+      4: { alternative_titles: { results: 'not an array' } },
+      5: {
+        alternative_titles: {
+          results: [
+            null,
+            'bad',
+            {},
+            { type: 'romaji' },
+            { type: 'romaji', title: '' },
+            { type: 'romaji', title: '   ' },
+            { type: 'romaji', title: 42 },
+            { type: null, title: 'No type' },
+            { title: 'Missing type' },
+            { type: 'romaji', title: '  Kept  ' },
+          ],
+        },
+      },
+    }
+    const fetch = vi.fn(async (input: string | URL) => {
+      const id = Number(new URL(input.toString()).pathname.split('/').pop())
+      if (id === 404) return new Response(null, { status: 404 })
+      if (id === 429) return new Response(null, { status: 429, headers: { 'Retry-After': '45' } })
+      if (id === 500) return new Response(null, { status: 500 })
+      return Response.json(malformed[id])
+    })
+    vi.stubGlobal('fetch', fetch)
+    const provider = createTmdbMediaProvider()
+
+    for (const id of [1, 2, 3, 4]) {
+      await expect(provider.romajiTitles?.(source, id)).resolves.toEqual([])
+    }
+    await expect(provider.romajiTitles?.(source, 5)).resolves.toEqual(['Kept'])
+    await expect(provider.romajiTitles?.(source, 404)).resolves.toEqual([])
+    await expect(provider.romajiTitles?.(source, 429)).rejects.toBeInstanceOf(MetadataBusyError)
+    await expect(provider.romajiTitles?.(source, 500)).rejects.toBeInstanceOf(ResourceUpstreamError)
+  })
+})

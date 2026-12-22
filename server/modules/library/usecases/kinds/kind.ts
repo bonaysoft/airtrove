@@ -43,6 +43,7 @@ export type ScanMemo = Map<string, Promise<StorageScanFileCandidate[]>> & {
   artists?: Map<string, string | null>
   anime?: Map<number, Promise<Map<number, AnimeAiring> | null>>
   animeSeries?: Map<number, Promise<AnimeSeries | null>>
+  romajiTitles?: Map<number, Promise<string[]>>
 }
 
 export type FileSource =
