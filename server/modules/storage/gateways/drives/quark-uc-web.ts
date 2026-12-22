@@ -483,17 +483,15 @@ function manifest(parts: DrivePart[], count: number) {
 }
 
 function hashContext(partNumber: number, partSizeBytes: number, state: string): string {
-  const chunks = state.match(/.{8}/gu) ?? []
-  if (chunks.length !== 5) throw new DriveError('invalid')
   const bits = BigInt(partNumber - 1) * BigInt(partSizeBytes) * 8n
   return Buffer.from(
     JSON.stringify({
       hash_type: 'sha1',
-      h0: String(Number.parseInt(chunks[0], 16)),
-      h1: String(Number.parseInt(chunks[1], 16)),
-      h2: String(Number.parseInt(chunks[2], 16)),
-      h3: String(Number.parseInt(chunks[3], 16)),
-      h4: String(Number.parseInt(chunks[4], 16)),
+      h0: String(Number.parseInt(state.slice(0, 8), 16)),
+      h1: String(Number.parseInt(state.slice(8, 16), 16)),
+      h2: String(Number.parseInt(state.slice(16, 24), 16)),
+      h3: String(Number.parseInt(state.slice(24, 32), 16)),
+      h4: String(Number.parseInt(state.slice(32, 40), 16)),
       Nl: String(bits & 0xffffffffn),
       Nh: String(bits >> 32n),
       data: '',
@@ -574,7 +572,6 @@ function upload(kind: QuarkOrUC): UploadFactory {
       async grants(raw, partNumbers, hashStates) {
         const state = checked(session, raw)
         const numbers = checked(z.array(z.int().min(1).max(state.count)), partNumbers)
-        if (hashStates && hashStates.sha1States.length !== numbers.length) throw new DriveError('invalid')
         return Promise.all(
           numbers.map(async (partNumber, index) => {
             const hashCtx =

@@ -225,13 +225,7 @@ export function registerDownloadUploadRoutes(routes: Hono<AcquisitionEnv>) {
     if (auth instanceof Response) return auth
 
     try {
-      const session = await getDownloadUpload(
-        c.get('deps'),
-        auth,
-        params.data.downloadId,
-        params.data.uploadId,
-        credentialsSecret(c),
-      )
+      const session = await getDownloadUpload(c.get('deps'), auth, params.data.downloadId, params.data.uploadId)
       c.header('ETag', downloadUploadEtag(session))
       c.header('Cache-Control', 'no-transform')
       return c.json(session)
@@ -312,13 +306,7 @@ export function registerDownloadUploadRoutes(routes: Hono<AcquisitionEnv>) {
       if (auth instanceof Response) return auth
 
       try {
-        const session = await getDownloadUpload(
-          c.get('deps'),
-          auth,
-          params.data.downloadId,
-          params.data.uploadId,
-          credentialsSecret(c),
-        )
+        const session = await getDownloadUpload(c.get('deps'), auth, params.data.downloadId, params.data.uploadId)
         if (session.status !== status) return problem(c, 404, 'not-found', `The upload has no ${outcome}`)
         c.header('ETag', downloadUploadEtag(session))
         c.header('Cache-Control', 'no-transform')

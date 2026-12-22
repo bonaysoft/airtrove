@@ -7381,7 +7381,7 @@ function schemas() {
           type: 'string',
           enum: ['sha1'],
           description:
-            'Present on an open upload session whose storage needs the SHA-1 state of the bytes before each part after the first; the node sends one state per requested part in `sha1States`.',
+            "In the manifest's answer, on an open upload session whose storage needs the SHA-1 state of the bytes before each part after the first; the node sends one state per requested part in `sha1States`.",
         },
       },
     },

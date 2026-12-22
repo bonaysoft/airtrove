@@ -200,7 +200,6 @@ export function signParts(uploader: UploadFactory): NonNullable<StorageGateway['
         input.totalBytes !== ref.totalBytes ||
         input.partSizeBytes !== ref.partSizeBytes ||
         requested.size !== input.partNumbers.length ||
-        (input.sha1States && input.sha1States.length !== input.partNumbers.length) ||
         input.partNumbers.some(
           (n) => !Number.isSafeInteger(n) || n < 1 || n > Math.ceil(ref.totalBytes / ref.partSizeBytes),
         )

@@ -320,9 +320,8 @@ async function archiveManifest(
       entries.push({ sourcePath: placement.sourcePath, upload: toSession(record, []) })
       continue
     }
-    const initialParts = created.initialParts?.filter((part) => !needsPartHashState || part.partNumber === 1)
-    const session = initialParts
-      ? toSession(record, initialParts.slice(0, MAX_INITIAL_GRANTS), gateway, needsPartHashState)
+    const session = created.initialParts
+      ? toSession(record, created.initialParts.slice(0, MAX_INITIAL_GRANTS), gateway, needsPartHashState)
       : await resumeSession(gateway, config, record, claims, undefined, needsPartHashState)
     entries.push({ sourcePath: placement.sourcePath, upload: session })
   }
@@ -370,15 +369,9 @@ export async function getDownloadUpload(
   claims: DownloadUploadTokenClaims,
   downloadId: string,
   uploadId: string,
-  credentialsSecret?: string,
 ): Promise<DownloadUploadSession> {
   const { upload } = await loadScopedUpload(deps, claims, downloadId, uploadId)
-  let needsPartHashState = false
-  if (credentialsSecret && upload.status === 'open') {
-    const { config } = await resolveStorageConfig(deps, credentialsSecret, upload.storageId)
-    needsPartHashState = requireStorageGateway(deps, config.kind).needsPartHashState?.(config) === true
-  }
-  return toSession(upload, undefined, undefined, needsPartHashState)
+  return toSession(upload)
 }
 
 export async function createDownloadUploadPartGrants(
@@ -398,7 +391,6 @@ export async function createDownloadUploadPartGrants(
   }
   const stateByPart = new Map<number, string>()
   if (sha1States) {
-    if (sha1States.length !== partNumbers.length) throw new ResourceConflictError('Each part needs its hash state.')
     for (const [index, partNumber] of partNumbers.entries()) stateByPart.set(partNumber, sha1States[index])
   }
   const uniqueParts = [...new Set(partNumbers)].sort((a, b) => a - b)

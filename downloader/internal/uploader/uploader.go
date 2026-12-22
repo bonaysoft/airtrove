@@ -3,7 +3,7 @@ package uploader
 import (
 	"bytes"
 	"context"
-	sha1state "crypto/sha1"
+	"crypto/sha1"
 	"encoding"
 	"encoding/hex"
 	"encoding/json"
@@ -457,7 +457,7 @@ func (u *Uploader) uploadMultipartConcurrent(
 	tracker *progressTracker,
 ) ([]protocol.CompletedPart, error) {
 	cache := newGrantCache(session.Parts, partCount, u.nowFn, func(ctx context.Context, parts []int) ([]protocol.UploadPartGrant, error) {
-		return u.fetchPartGrants(ctx, req, session.ID, parts, req.hashStates)
+		return u.fetchPartGrants(ctx, req, session.ID, parts)
 	})
 
 	workCtx, cancel := context.WithCancel(ctx)
@@ -752,17 +752,16 @@ func (u *Uploader) fetchPartGrants(
 	req UploadRequest,
 	uploadID string,
 	partNumbers []int,
-	hashStates *partHashStates,
 ) ([]protocol.UploadPartGrant, error) {
 	numbers := make([]string, len(partNumbers))
 	for i, partNumber := range partNumbers {
 		numbers[i] = strconv.Itoa(partNumber)
 	}
 	query := url.Values{"partNumbers": {strings.Join(numbers, ",")}}
-	if hashStates != nil {
+	if req.hashStates != nil {
 		states := make([]string, len(partNumbers))
 		for i, partNumber := range partNumbers {
-			state, err := hashStates.state(partNumber)
+			state, err := req.hashStates.state(partNumber)
 			if err != nil {
 				return nil, fmt.Errorf("hash state for part %d: %w", partNumber, err)
 			}
@@ -986,7 +985,7 @@ type partHashStates struct {
 }
 
 func newPartHashStates(file *os.File, partSize int64) *partHashStates {
-	return &partHashStates{file: file, partSize: partSize, hash: sha1state.New(), states: map[int]string{}}
+	return &partHashStates{file: file, partSize: partSize, hash: sha1.New(), states: map[int]string{}}
 }
 
 func (s *partHashStates) state(partNumber int) (string, error) {
@@ -1031,9 +1030,6 @@ func (s *partHashStates) record(partNumber int) error {
 	raw, err := marshaler.MarshalBinary()
 	if err != nil {
 		return err
-	}
-	if len(raw) < 24 {
-		return errors.New("sha1 state is too short")
 	}
 	s.states[partNumber] = hex.EncodeToString(raw[4:24])
 	return nil
