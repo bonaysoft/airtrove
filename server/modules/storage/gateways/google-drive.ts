@@ -195,9 +195,9 @@ export function createGoogleDriveStorageGateway(
         root = { id: '', path: '' }
       } else {
         const trimmed = trimPath(input.path)
-        const { folderId, path } = splitLibraryKey(trimmed)
-        const resolved = await drive.resolveFolder(folderId ?? targetFolderId(config), path, true)
-        root = { id: resolved.id, path: folderId ? [`folder-id:${folderId}`, path].filter(Boolean).join('/') : path }
+        const target = drivePath(config, trimmed)
+        const resolved = await drive.resolveFolder(target.folderId, target.path, true)
+        root = { id: resolved.id, path: trimmed }
       }
       if (root.id === 'root') root.id = (await drive.folderInfo(root.id)).id
       const locations = new Map<string, string>()

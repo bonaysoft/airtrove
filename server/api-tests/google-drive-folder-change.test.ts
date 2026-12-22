@@ -3,11 +3,10 @@ import { app } from '@server/app'
 import { createDeps } from '@server/composition'
 import { jobHandlers } from '@server/job-handlers'
 import { runJob } from '@server/modules/platform'
-import { resetStoredFileAccessCache } from '@server/modules/storage/gateways/stored-file-access-cache'
 import worker from '@server/worker'
 import type { StorageScan } from '@shared/types/library'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { fileVideo } from './library-fixtures'
+import { fileVideo, testLibrary } from './library-fixtures'
 import { connectNode } from './node-session'
 import { seedProLicense } from './pro-license'
 import { sessionCookie, sessionInsert } from './sessions'
@@ -18,7 +17,10 @@ const FOLDER_MIME = 'application/vnd.google-apps.folder'
 const testEnv = { ...env }
 
 beforeEach(seedProLicense)
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 function appFetch(url: string, init?: RequestInit & { cookie?: string }) {
   const headers = new Headers(init?.headers)
@@ -120,6 +122,7 @@ function createDrive(origin: string) {
   const files = new Map<string, StubFile>()
   const createdFolders: Array<{ id: string; name: string; parentId: string }> = []
   const trashed: string[] = []
+  const queries: string[] = []
   let sessions = 0
   folders.set('A', { id: 'A', name: 'A', parentId: null, trashed: false })
   folders.set('B', { id: 'B', name: 'B', parentId: null, trashed: false })
@@ -195,7 +198,9 @@ function createDrive(origin: string) {
       })
     }
     if (url.pathname === '/drive/v3/files' && request.method === 'GET') {
-      return Response.json({ files: listing(url.searchParams.get('q') ?? '') })
+      const query = url.searchParams.get('q') ?? ''
+      queries.push(query)
+      return Response.json({ files: listing(query) })
     }
     if (url.pathname === '/drive/v3/files' && request.method === 'POST') {
       const body = (await request.json()) as { name: string; mimeType: string; parents?: string[] }
@@ -248,7 +253,7 @@ function createDrive(origin: string) {
     return new Response(`Unhandled Drive request ${request.method} ${url.pathname}${url.search}`, { status: 500 })
   }
 
-  return { handle, addFolder, addFile, folders, files, createdFolders, trashed }
+  return { handle, addFolder, addFile, folders, files, createdFolders, trashed, queries }
 }
 
 function stubDriveFetch(drive: ReturnType<typeof createDrive>) {
@@ -295,10 +300,31 @@ async function configureDrive() {
     }),
   })
   expect(created.status, await created.clone().text()).toBe(201)
-  const storage = (await created.json()) as { id: string; bucket: string }
+  const storage = (await created.json()) as { id: string; name: string; bucket: string }
   const etag = created.headers.get('ETag')
   expect(etag).toBeTruthy()
   return { admin, storage, etag: etag as string }
+}
+
+async function createDriveStorage(cookie: string, name: string, bucket: string) {
+  const res = await apiFetch('/api/storages', {
+    method: 'POST',
+    cookie,
+    body: JSON.stringify({
+      name,
+      kind: 'google_drive',
+      endpoint: DRIVE_ORIGIN,
+      bucket,
+      credentials: {
+        clientId: 'client',
+        clientSecret: 'secret',
+        refreshToken: 'refresh',
+        tokenEndpoint: `${DRIVE_ORIGIN}/token`,
+      },
+    }),
+  })
+  expect(res.status, await res.clone().text()).toBe(201)
+  return (await res.json()) as { id: string; name: string; bucket: string }
 }
 
 async function patchFolder(instance: Awaited<ReturnType<typeof configureDrive>>, bucket: string) {
@@ -420,19 +446,6 @@ async function stremioStream(cookie: string) {
   return played.text()
 }
 
-async function clearStoredFileAccess(storageId: string, objectKeys: readonly string[]) {
-  resetStoredFileAccessCache()
-  const cache = (caches as unknown as { default: Cache }).default
-  for (const objectKey of objectKeys) {
-    for (const located of ['upload', 'key']) {
-      const key = [located, storageId, objectKey].join('\u0000')
-      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))
-      const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-      await cache.delete(`https://stored-file-access.app.internal/${hex}`)
-    }
-  }
-}
-
 it('case 9 keeps playing folder A files after the folder changes to B and back [spec: storages/folder-change-keeps-playing]', async () => {
   const drive = createDrive(DRIVE_ORIGIN)
   drive.addFolder('movies-a', 'Movies', 'A')
@@ -448,24 +461,33 @@ it('case 9 keeps playing folder A files after the folder changes to B and back [
   const files = await mediaFiles(instance.admin.cookie)
   expect(files.items).toHaveLength(1)
   const fileId = files.items[0]!.id
-  const keys = [
-    'Movies/Inception (2010).mkv',
-    'folder-id:A/Movies/Inception (2010).mkv',
-    'folder-id:B/Movies/Inception (2010).mkv',
-  ]
-  const expectFolderA = async () => {
-    await clearStoredFileAccess(instance.storage.id, keys)
-    expect(await webStream(fileId, instance.admin.cookie)).toBe('AAAA')
-    await clearStoredFileAccess(instance.storage.id, keys)
-    expect(await jellyfinStream(instance.admin.name, instance.admin.cookie)).toBe('AAAA')
-    await clearStoredFileAccess(instance.storage.id, keys)
-    expect(await stremioStream(instance.admin.cookie)).toBe('AAAA')
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const expectFolderA = async (proveFresh: boolean) => {
+    const plays = [
+      () => webStream(fileId, instance.admin.cookie),
+      () => jellyfinStream(instance.admin.name, instance.admin.cookie),
+      () => stremioStream(instance.admin.cookie),
+    ]
+    for (const play of plays) {
+      vi.advanceTimersByTime(11 * 60 * 1000)
+      const before = drive.queries.length
+      expect(await play()).toBe('AAAA')
+      if (proveFresh) {
+        const added = drive.queries.slice(before)
+        expect(added.some((query) => query.includes("'A' in parents") || query.includes("'movies-a' in parents"))).toBe(
+          true,
+        )
+        expect(
+          added.every((query) => !query.includes("'B' in parents") && !query.includes("'movies-b' in parents")),
+        ).toBe(true)
+      }
+    }
   }
-  await expectFolderA()
+  await expectFolderA(false)
   await patchFolder(instance, 'B')
-  await expectFolderA()
+  await expectFolderA(true)
   await patchFolder(instance, 'A')
-  await expectFolderA()
+  await expectFolderA(false)
 })
 
 it('case 10 opens a new download upload beneath B and shows no marker to the node [spec: storages/folder-change-keeps-playing]', async () => {
@@ -555,11 +577,6 @@ it('case 12 scans take folder A out and file folder B, and changing back brings 
   stubDriveFetch(drive)
   const instance = await configureDrive()
   expect(await scanStorage(instance.admin.cookie, instance.storage.id)).toMatchObject({ status: 'completed' })
-  const keys = [
-    'Movies/Inception (2010).mkv',
-    'folder-id:A/Movies/Inception (2010).mkv',
-    'folder-id:B/Movies/Inception (2010).mkv',
-  ]
   const liveKey = async () => {
     const row = await env.DB.prepare('SELECT remote_id FROM jf_media_files WHERE storage_id = ? AND deleted_at IS NULL')
       .bind(instance.storage.id)
@@ -573,14 +590,15 @@ it('case 12 scans take folder A out and file folder B, and changing back brings 
   expect(await liveKey()).toBe('folder-id:B/Movies/Inception (2010).mkv')
   const afterB = await mediaFiles(instance.admin.cookie)
   expect(afterB.items).toHaveLength(1)
-  await clearStoredFileAccess(instance.storage.id, keys)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.advanceTimersByTime(11 * 60 * 1000)
   expect(await webStream(afterB.items[0]!.id, instance.admin.cookie)).toBe('BBBB')
   await patchFolder(instance, 'A')
   expect(await scanStorage(instance.admin.cookie, instance.storage.id)).toMatchObject({ status: 'completed' })
   expect(await liveKey()).toBe('folder-id:A/Movies/Inception (2010).mkv')
   const afterA = await mediaFiles(instance.admin.cookie)
   expect(afterA.items).toHaveLength(1)
-  await clearStoredFileAccess(instance.storage.id, keys)
+  vi.advanceTimersByTime(11 * 60 * 1000)
   expect(await webStream(afterA.items[0]!.id, instance.admin.cookie)).toBe('AAAA')
 })
 
@@ -628,10 +646,8 @@ it('case 13 lists and matches an unidentified Drive file without showing the mar
     cookie: instance.admin.cookie,
   })
   expect(await filesResponse.text()).not.toContain('folder-id:')
-  await clearStoredFileAccess(instance.storage.id, [
-    'Movies/Unmatched Clip.mkv',
-    'folder-id:A/Movies/Unmatched Clip.mkv',
-  ])
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.advanceTimersByTime(11 * 60 * 1000)
   expect(await webStream(files.items[0]!.id, instance.admin.cookie)).toBe('ZZZZ')
 })
 
@@ -664,15 +680,82 @@ it('case 16 plays a film whose bare key the migration marked after the folder ch
     remote_path: 'folder-id:A/Movies/Inception (2010).mkv',
   })
   await patchFolder(instance, 'B')
-  const keys = [
-    'Movies/Inception (2010).mkv',
-    'folder-id:A/Movies/Inception (2010).mkv',
-    'folder-id:B/Movies/Inception (2010).mkv',
-  ]
-  await clearStoredFileAccess(instance.storage.id, keys)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.advanceTimersByTime(11 * 60 * 1000)
   expect(await webStream(file.id, instance.admin.cookie)).toBe('AAAA')
-  await clearStoredFileAccess(instance.storage.id, keys)
+  vi.advanceTimersByTime(11 * 60 * 1000)
   expect(await jellyfinStream(instance.admin.name, instance.admin.cookie)).toBe('AAAA')
-  await clearStoredFileAccess(instance.storage.id, keys)
+  vi.advanceTimersByTime(11 * 60 * 1000)
   expect(await stremioStream(instance.admin.cookie)).toBe('AAAA')
+})
+
+it('case 18 guards removal over marked Drive keys across storages and stops at path boundaries [spec: storages/folder-change-keeps-playing]', async () => {
+  const drive = createDrive(DRIVE_ORIGIN)
+  stubDriveFetch(drive)
+  const instance = await configureDrive()
+  const second = await createDriveStorage(instance.admin.cookie, 'Drive B', 'B')
+  const third = await createDriveStorage(instance.admin.cookie, 'Drive C', 'C')
+  const firstFile = await fileVideo({
+    storageId: instance.storage.id,
+    tmdbId: 741_101,
+    mediaType: 'movie',
+    fileName: 'Film.mkv',
+    objectKey: 'folder-id:A/Movies/Film (2012)/Film.mkv',
+    sizeBytes: 6,
+    card: { title: 'Film A' },
+  })
+  const secondFile = await fileVideo({
+    storageId: second.id,
+    tmdbId: 741_102,
+    mediaType: 'movie',
+    fileName: 'Film.mkv',
+    objectKey: 'folder-id:B/Film (2012)/Film.mkv',
+    sizeBytes: 6,
+    card: { title: 'Film B' },
+  })
+  await fileVideo({
+    storageId: instance.storage.id,
+    tmdbId: 741_103,
+    mediaType: 'movie',
+    fileName: 'Other.mkv',
+    objectKey: 'folder-id:A/Movies/Other/Other.mkv',
+    sizeBytes: 6,
+    card: { title: 'Other A' },
+  })
+  await fileVideo({
+    storageId: third.id,
+    tmdbId: 741_104,
+    mediaType: 'movie',
+    fileName: 'Other.mkv',
+    objectKey: 'folder-id:C/xMovies/Other/Other.mkv',
+    sizeBytes: 6,
+    card: { title: 'Other C' },
+  })
+
+  const removeFirst = await apiFetch(`/api/media-files/${firstFile.id}?storedObject=delete`, {
+    method: 'DELETE',
+    cookie: instance.admin.cookie,
+  })
+  expect(removeFirst.status, await removeFirst.clone().text()).toBe(409)
+  const firstProblem = (await removeFirst.json()) as { detail: string }
+  expect(firstProblem.detail).toContain(second.name)
+  expect(firstProblem.detail).toMatch(/may hold this same file/iu)
+
+  const removeSecond = await apiFetch(`/api/media-files/${secondFile.id}?storedObject=delete`, {
+    method: 'DELETE',
+    cookie: instance.admin.cookie,
+  })
+  expect(removeSecond.status, await removeSecond.clone().text()).toBe(409)
+  const secondProblem = (await removeSecond.json()) as { detail: string }
+  expect(secondProblem.detail).toContain(instance.storage.name)
+  expect(secondProblem.detail).toMatch(/may hold this same file/iu)
+  expect(drive.trashed).toEqual([])
+  expect(await testLibrary().libraryCatalog.getFile(firstFile.id)).not.toBeNull()
+  expect(await testLibrary().libraryCatalog.getFile(secondFile.id)).not.toBeNull()
+  expect(
+    await testLibrary().libraryCatalog.filesSharingObject([third.id], 'folder-id:A/Movies/Other/Other.mkv'),
+  ).toEqual([])
+  expect(
+    await testLibrary().libraryCatalog.filesSharingObject([instance.storage.id], 'folder-id:C/xMovies/Other/Other.mkv'),
+  ).toEqual([])
 })
