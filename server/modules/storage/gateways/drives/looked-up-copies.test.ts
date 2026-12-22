@@ -147,11 +147,19 @@ describe('a drive that copies from looked-up hashes', () => {
     expect(others).toHaveLength(1)
   })
 
-  it('is told apart from one that checks the uploader has the file', () => {
+  it('names the hashes it is sent, unlike one that checks the uploader has the file', () => {
     const web = config('mobile', { driveSession: basic, authMode: 'web' })
     const application = config('mobile', { driveSession: '{"accesstoken":"a"}', authMode: 'open' })
     expect(mobileStorageGateway.lookedUpHashes?.(web)).toEqual(['sha256'])
     expect(mobileStorageGateway.lookedUpHashes?.(application)).toBeNull()
+    const sent: [StorageGateway, string[]][] = [
+      [pan123StorageGateway, ['md5']],
+      [guangyaStorageGateway, ['md5']],
+      [pikpakStorageGateway, ['gcid']],
+      [tianyiStorageGateway, ['md5', 'part10mMd5']],
+      [baiduStorageGateway, ['md5', 'prefixMd5', 'part4mMd5']],
+    ]
+    for (const [gateway, hashes] of sent) expect(gateway.lookedUpHashes?.(web)).toEqual(hashes)
     expect(quarkStorageGateway.lookedUpHashes).toBeUndefined()
     expect(ucStorageGateway.lookedUpHashes).toBeUndefined()
   })
