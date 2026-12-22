@@ -77,7 +77,7 @@ export async function offerContent(
         providerUploadId: created.providerUploadId,
       })
       .catch(() => undefined)
-    return { kind: 'miss' }
+    return { kind: created.isUnproven ? 'refused' : 'miss' }
   }
   return {
     kind: 'hit',

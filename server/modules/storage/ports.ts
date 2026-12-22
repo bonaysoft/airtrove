@@ -308,6 +308,7 @@ export interface CreateMultipartUploadResult {
   initialParts?: DownloadUploadPartGrant[]
   uploadedParts?: Array<{ partNumber: number; etag: string }>
   instant?: boolean
+  isUnproven?: true
   resultEtag?: string | null
   expiresAt?: number
 }

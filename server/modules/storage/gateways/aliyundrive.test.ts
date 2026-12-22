@@ -222,6 +222,7 @@ describe('Aliyun Drive storage gateway', () => {
     })
     expect(created.instant).toBeUndefined()
     expect(created.initialParts).toHaveLength(1)
+    expect(created.isUnproven).toBe(true)
   })
 
   it('stores a held file even when Aliyun Drive opens no upload for it', async () => {

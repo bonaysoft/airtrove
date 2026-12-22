@@ -42,20 +42,6 @@ interface Removal {
   body: unknown
 }
 
-const quarkOrUc = (kind: 'quark' | 'uc', gateway: StorageGateway): Removal => ({
-  gateway,
-  config: config(kind, { driveSession: '__uid=private', authMode: 'web' }),
-  listing: {
-    status: 200,
-    code: 0,
-    data: { list: [{ fid: '42', file_name: 'Film.mkv', file: true, size: 75 }] },
-    metadata: { _total: 1 },
-  },
-  answers: [{ status: 200, code: 0, data: {} }],
-  read: json,
-  path: '/1/clouddrive/file/delete',
-  body: { action_type: 1, exclude_fids: [], filelist: ['42'] },
-})
 const tianyiOk = { res_code: 0 }
 const removals: Record<string, Removal> = {
   '123 Pan with an application': {
@@ -131,8 +117,20 @@ const removals: Record<string, Removal> = {
     path: '/rest/2.0/xpan/file',
     body: { async: '0', filelist: JSON.stringify(['/Film.mkv']), ondup: 'fail' },
   },
-  UC: quarkOrUc('uc', ucStorageGateway),
-  'Quark signed in on the web': quarkOrUc('quark', quarkStorageGateway),
+  UC: {
+    gateway: ucStorageGateway,
+    config: config('uc', { driveSession: '__uid=private' }),
+    listing: {
+      status: 200,
+      code: 0,
+      data: { list: [{ fid: '42', file_name: 'Film.mkv', file: true, size: 75 }] },
+      metadata: { _total: 1 },
+    },
+    answers: [{ status: 200, code: 0, data: {} }],
+    read: json,
+    path: '/1/clouddrive/file/delete',
+    body: { action_type: 1, exclude_fids: [], filelist: ['42'] },
+  },
   'China Mobile signed in on the web': {
     gateway: mobileStorageGateway,
     config: config('mobile', { driveSession: basic, authMode: 'web' }),
@@ -187,15 +185,9 @@ describe('a drive that copies from looked-up hashes', () => {
       [baiduStorageGateway, ['md5', 'prefixMd5', 'part4mMd5']],
     ]
     for (const [gateway, hashes] of sent) expect(gateway.lookedUpHashes?.(web)).toEqual(hashes)
+    expect(quarkStorageGateway.lookedUpHashes).toBeUndefined()
     expect(ucStorageGateway.lookedUpHashes?.(web)).toEqual(['md5', 'sha1'])
     expect(aliyunDriveStorageGateway.lookedUpHashes?.(web)).toEqual(['sha1'])
-  })
-
-  it('takes them on Quark only through its web sign-in, which asks for no bytes of the file [spec: downloads/hash-cache/spot-check-answered]', () => {
-    const web = config('quark', { driveSession: '__uid=private', authMode: 'web' })
-    const application = config('quark', { driveSession: '{"accessToken":"a"}', authMode: 'open' })
-    expect(quarkStorageGateway.lookedUpHashes?.(web)).toEqual(['md5', 'sha1'])
-    expect(quarkStorageGateway.lookedUpHashes?.(application)).toBeNull()
   })
 })
 

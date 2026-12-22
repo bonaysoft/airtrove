@@ -196,6 +196,17 @@ describe('copying a file from looked-up hashes', () => {
       expect(warn).toHaveBeenCalledTimes(3)
     })
 
+    it('counts no miss when the drive could not check the bytes', async () => {
+      const upload = { providerUploadId: 'session' }
+      const unproven = setup({
+        target: asks({ createMultipartUpload: vi.fn(async () => ({ ...upload, isUnproven: true as const })) }),
+      })
+      expect(await unproven.run()).toEqual({ kind: 'refused' })
+      expect(unproven.target.abortMultipartUpload).toHaveBeenCalledOnce()
+      const missed = setup({ target: asks({ createMultipartUpload: vi.fn(async () => upload) }) })
+      expect(await missed.run()).toMatchObject({ kind: 'miss' })
+    })
+
     it('leaves a file that is already there alone, because the drive would replace it', async () => {
       const t = setup({ target: asks({ locateUpload: async () => OBJECT_KEY }) })
       expect(await t.run()).toEqual({ kind: 'refused' })

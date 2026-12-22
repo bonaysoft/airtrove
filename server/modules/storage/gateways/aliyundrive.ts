@@ -309,7 +309,9 @@ export function createAliyunDriveStorageGateway(
       }
       if (!created.upload_id) throw new AliyunDriveStorageError('Aliyun Drive did not open an upload for the file.')
       const ref: UploadRef = { driveId, fileId: created.file_id, uploadId: created.upload_id, parentId }
+      const isUnproven = input.contentHash !== undefined && input.contentHash.seed !== (await drive.tokenSeed())
       return {
+        ...(isUnproven ? { isUnproven } : {}),
         providerUploadId: JSON.stringify(ref),
         partSizeBytes,
         partCount,

@@ -12,9 +12,8 @@ Measured on 2026-12-22 on production:
 | --- | --- | --- | --- |
 | Aliyun Drive | 8 bytes, placed by the MD5 of the access token | the token's life, about two hours | 0.4 to 1.9 s for 14 random places of a torrent, from its first second on |
 | UC, web sign-in | nothing: md5 and sha1 alone saved both files sent to it | | |
-| Quark, web sign-in | nothing: the same calls as UC | | |
 
-Quark's Open Platform and 115 also ask, for 16 bytes and for a range. No account was there to measure either.
+Quark's Open Platform asks for 16 bytes and 115 for a range; no account was there to measure either. Quark's web sign-in uploads by the same calls as UC, but the only account was full.
 
 ## Decision
 
@@ -26,7 +25,7 @@ Quark's Open Platform and 115 also ask, for 16 bytes and for a range. No account
 
 **Aliyun Drive is asked only where nothing is stored.** Saving a file there replaces one of the same name, and a file that then fails its check would have cost the older one.
 
-**Drives nobody could measure are left out.** Quark's Open Platform and 115 take no looked-up hashes. Quark takes them through its web sign-in only.
+**Drives nobody could measure are left out.** Quark and 115 take no looked-up hashes. Quark needs more than a measurement: Airtrove plays its videos as transcodes, so the landing check must first be able to read the original.
 
 ## Consequences
 
