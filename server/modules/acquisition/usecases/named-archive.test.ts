@@ -44,6 +44,23 @@ function paths(subject: ArchiveSubject, ...sources: string[]) {
   return planDownloadArchive(files, subject, dirs).map((file) => file.path)
 }
 
+function bookPlan(subject: Extract<ArchiveSubject, { kind: 'book' }>, ...sources: string[]) {
+  const files = sources.map((path, fileIdx) => ({ path, fileIdx, sizeBytes: 123 }))
+  return planArchive(files, bookWork(subject), dirs)
+}
+
+const austen = { ...book, format: 'ebook' } satisfies ArchiveSubject
+const orwell = {
+  ...book,
+  format: 'ebook',
+  title: '1984',
+  titles: ['1984', 'Nineteen Eighty-Four'],
+  author: '乔治·奥威尔',
+  creators: ['乔治·奥威尔', 'George Orwell'],
+  year: 2010,
+  releaseTitle: 'Nineteen Eighty-Four (1984) by George Orwell EPUB',
+} satisfies ArchiveSubject
+
 describe('music and book archive paths', () => {
   it('round trips a track through both album and track parsers, keeping only a unique disc and title match', () => {
     const twoDiscs = { ...album, tracks: [track, { ...track, discNumber: 2 }] }
@@ -398,6 +415,209 @@ describe('music and book archive paths', () => {
       expect(readBookGuess(path, '', dirs)).toMatchObject({ title: book.title, creator: book.author, year: book.year })
     }
     expect(paths(book, 'Chapter 1.mp3')).toEqual([`${group}/Chapter 01.mp3`])
+  })
+
+  it('files a book whose file names another year than the catalog [spec: books/file-names-another-year]', () => {
+    const pp = 'Library/Books/Jane Austen/Pride and Prejudice - Jane Austen (1813).epub'
+    const orwellFile = bookPlan(orwell, 'Nineteen Eighty-Four (1984) by George Orwell.epub')
+    expect(
+      orwellFile.placements.map(({ path }) => path),
+      '1',
+    ).toEqual(['Library/Books/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub'])
+    expect(orwellFile.leftOut, '1').toEqual([])
+    expect(paths(orwell, '1984 (1949) (2010) by George Orwell.epub'), '19').toEqual([
+      'Library/Books/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub',
+    ])
+    expect(paths(orwell, '1984 (1949) [1949] by George Orwell.epub'), '20').toEqual([
+      'Library/Books/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub',
+    ])
+
+    for (const file of [
+      'Pride and Prejudice (1853) by Jane Austen.epub',
+      'Pride and Prejudice [1853] by Jane Austen.epub',
+    ]) {
+      expect(paths(austen, file), `2 ${file}`).toEqual([pp])
+    }
+
+    const formats = bookPlan(
+      austen,
+      'Jane Austen - Pride and Prejudice (1853).epub',
+      'Jane Austen - Pride and Prejudice (1853).pdf',
+    )
+    expect(
+      formats.placements.map(({ path }) => path),
+      '3',
+    ).toEqual([
+      'Library/Books/Jane Austen/Pride and Prejudice - Jane Austen (1813).epub',
+      'Library/Books/Jane Austen/Pride and Prejudice - Jane Austen (1813).pdf',
+    ])
+    expect(formats.leftOut, '3').toEqual([])
+
+    expect(
+      bookPlan(austen, 'Jane Austen/Pride and Prejudice (1853)/Pride and Prejudice.epub').placements.map(
+        ({ path }) => path,
+      ),
+      '4',
+    ).toEqual([pp])
+
+    const release = { ...austen, releaseTitle: 'Jane Austen - Pride and Prejudice (1853) EPUB' }
+    expect(
+      bookPlan(release, 'Pride and Prejudice.epub').placements.map(({ path }) => path),
+      '5',
+    ).toEqual([pp])
+
+    const noYear = { ...austen, year: null }
+    expect(
+      bookPlan(noYear, 'Jane Austen - Pride and Prejudice (1853).epub').placements.map(({ path }) => path),
+      '6',
+    ).toEqual(['Library/Books/Jane Austen/Pride and Prejudice - Jane Austen.epub'])
+
+    const unknown = { ...book, releaseTitle: 'Unknown' }
+    expect(
+      bookPlan(
+        unknown,
+        'Jane Austen/Pride and Prejudice (1853)/Chapter 1.mp3',
+        'Jane Austen/Pride and Prejudice (1853)/Chapter 2.mp3',
+      ).placements.map(({ path }) => path),
+      '7 folder',
+    ).toEqual([
+      'Library/Spoken/Jane Austen/Pride and Prejudice (1813)/Chapter 01.mp3',
+      'Library/Spoken/Jane Austen/Pride and Prejudice (1813)/Chapter 02.mp3',
+    ])
+    expect(
+      bookPlan(
+        unknown,
+        'Austen, Jane -- Pride and Prejudice (1853) -- Disc 01 of 2.mp3',
+        'Austen, Jane -- Pride and Prejudice (1853) -- Disc 02 of 2.mp3',
+      ).placements.map(({ path }) => path),
+      '7 name',
+    ).toEqual([
+      'Library/Spoken/Jane Austen/Pride and Prejudice (1813)/Chapter 01.mp3',
+      'Library/Spoken/Jane Austen/Pride and Prejudice (1813)/Chapter 02.mp3',
+    ])
+  })
+
+  it('reads a bracketed number that is the title as the title, not as a year [spec: books/file-names-another-year]', () => {
+    expect(paths(orwell, 'George Orwell (1984).epub'), '8').toEqual([
+      'Library/Books/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub',
+    ])
+    expect(paths(orwell, '1984 (1949) by George Orwell.epub'), '9').toEqual([
+      'Library/Books/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub',
+    ])
+    expect(paths(orwell, 'Nineteen Eighty-Four (1984) (1949) by George Orwell.epub'), '18').toEqual([
+      'Library/Books/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub',
+    ])
+    const bond = { ...orwell, title: '007', titles: ['007'] }
+    expect(paths(bond, '007 (007) by George Orwell.epub'), 'title number as text').toEqual([
+      'Library/Books/乔治·奥威尔/007 - 乔治·奥威尔 (2010).epub',
+    ])
+
+    const pair = bookPlan(
+      orwell,
+      'Nineteen Eighty-Four (1984) by George Orwell.epub',
+      '1984 (1949) by George Orwell.pdf',
+    )
+    expect(
+      pair.placements.map(({ path }) => path),
+      '10',
+    ).toEqual(['Library/Books/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub'])
+    expect(pair.leftOut, '10').toEqual([{ path: '1984 (1949) by George Orwell.pdf', reason: 'not-this-book' }])
+
+    const none = bookPlan(
+      orwell,
+      'Animal Farm (1984) by George Orwell.epub',
+      'Nineteen Eighty-Four (1984) by Aldous Huxley.epub',
+    )
+    expect(none.placements, '11').toEqual([])
+    expect(none.leftOut, '11').toEqual([
+      { path: 'Animal Farm (1984) by George Orwell.epub', reason: 'not-this-book' },
+      { path: 'Nineteen Eighty-Four (1984) by Aldous Huxley.epub', reason: 'not-this-book' },
+    ])
+  })
+
+  it('lets the year tell apart files of one download [spec: books/year-tells-files-apart]', () => {
+    const withCatalog = bookPlan(
+      austen,
+      'Jane Austen - Pride and Prejudice (1813).epub',
+      'Jane Austen - Pride and Prejudice (1853).epub',
+    )
+    expect(
+      withCatalog.placements.map(({ sourcePath }) => sourcePath),
+      '12 catalog',
+    ).toEqual(['Jane Austen - Pride and Prejudice (1813).epub'])
+    expect(withCatalog.leftOut, '12 catalog').toEqual([
+      { path: 'Jane Austen - Pride and Prejudice (1853).epub', reason: 'not-this-book' },
+    ])
+
+    const withoutYear = bookPlan(
+      austen,
+      'Jane Austen - Pride and Prejudice.epub',
+      'Jane Austen - Pride and Prejudice (1853).epub',
+    )
+    expect(
+      withoutYear.placements.map(({ sourcePath }) => sourcePath),
+      '12 no year',
+    ).toEqual(['Jane Austen - Pride and Prejudice.epub'])
+    expect(withoutYear.leftOut, '12 no year').toEqual([
+      { path: 'Jane Austen - Pride and Prejudice (1853).epub', reason: 'not-this-book' },
+    ])
+
+    const twoYears = bookPlan(
+      austen,
+      'Jane Austen - Pride and Prejudice (1853).epub',
+      'Jane Austen - Pride and Prejudice (1894).pdf',
+    )
+    expect(twoYears.placements, '13').toEqual([])
+    expect(twoYears.leftOut, '13').toEqual([
+      { path: 'Jane Austen - Pride and Prejudice (1853).epub', reason: 'not-this-book' },
+      { path: 'Jane Austen - Pride and Prejudice (1894).pdf', reason: 'not-this-book' },
+    ])
+
+    const twoInOne = bookPlan(austen, 'Jane Austen - Pride and Prejudice (1853) [1894].epub')
+    expect(twoInOne.placements, '14').toEqual([])
+    expect(twoInOne.leftOut, '14').toEqual([
+      { path: 'Jane Austen - Pride and Prejudice (1853) [1894].epub', reason: 'not-this-book' },
+    ])
+
+    const folderYear = bookPlan(
+      orwell,
+      'George Orwell/1984 (1949)/1984 (2010).epub',
+      'George Orwell/1984 (1949)/1984 (1949).pdf',
+    )
+    expect(
+      folderYear.placements.map(({ path }) => path),
+      '21',
+    ).toEqual([
+      'Library/Books/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub',
+      'Library/Books/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).pdf',
+    ])
+    expect(folderYear.leftOut, '21').toEqual([])
+
+    const chapters = bookPlan(
+      { ...book, releaseTitle: 'Unknown' },
+      'Jane Austen/Pride and Prejudice (1813)/Disc 1 of 2.mp3',
+      'Jane Austen/Pride and Prejudice (1813)/Disc 2 of 2.mp3',
+      'Jane Austen/Pride and Prejudice (1853)/Disc 1 of 11.mp3',
+    )
+    expect(
+      chapters.placements.map(({ path }) => path),
+      '15',
+    ).toEqual([
+      'Library/Spoken/Jane Austen/Pride and Prejudice (1813)/Chapter 01.mp3',
+      'Library/Spoken/Jane Austen/Pride and Prejudice (1813)/Chapter 02.mp3',
+    ])
+    expect(chapters.leftOut, '15').toEqual([
+      { path: 'Jane Austen/Pride and Prejudice (1853)/Disc 1 of 11.mp3', reason: 'not-this-book' },
+    ])
+  })
+
+  it('refuses a book file whose brackets hold more than a year [spec: books/file-names-another-year]', () => {
+    for (const brackets of ['(Annotated)', '(2nd Edition)', '(Book 2)', '(1853-1854)', '(18530)', '(0853)']) {
+      const file = `Jane Austen - Pride and Prejudice ${brackets}.epub`
+      const plan = bookPlan(austen, file)
+      expect(plan.placements, `16 ${brackets}`).toEqual([])
+      expect(plan.leftOut, `16 ${brackets}`).toEqual([{ path: file, reason: 'not-this-book' }])
+    }
   })
 
   it('keeps a numeric book title intact and rejects any path core would reinterpret', () => {

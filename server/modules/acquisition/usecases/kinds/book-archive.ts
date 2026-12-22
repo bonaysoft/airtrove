@@ -21,6 +21,19 @@ export interface Book {
   author: string
 }
 
+type BookMatch = string[]
+
+interface MatchedBookFile {
+  file: ArchiveCandidate
+  ext: string
+  chapter: number | null
+  position: string
+  count: { total: number; extra: boolean } | null
+  match: BookMatch
+}
+
+type ParsedBookFile = MatchedBookFile | { file: ArchiveCandidate; reason: LeftOutReason }
+
 export function bookWork(book: Book): ArchiveWork & Book {
   const totals = new Set<number>()
   return {
@@ -30,7 +43,19 @@ export function bookWork(book: Book): ArchiveWork & Book {
     duplicates: 'refuse',
     identify(files, directories) {
       totals.clear()
-      return files.map((file) => identifyBookFile(file, book, directories, totals))
+      const parsed = files.map((file) => parseBookFile(file, book))
+      const matched = parsed.filter((entry): entry is MatchedBookFile => 'match' in entry)
+      const exact = matched.some(({ match }) => match.length === 0)
+      const otherYears = matched.filter(({ match }) => match.length > 0)
+      const sameOtherYear =
+        otherYears.length > 0 &&
+        otherYears.every(({ match }) => match.length === 1) &&
+        new Set(otherYears.map(({ match }) => match[0])).size === 1
+      return parsed.map((entry) => {
+        if (!('match' in entry)) return { file: entry.file, reason: entry.reason }
+        if (entry.match.length > 0 && (exact || !sameOtherYear)) return { file: entry.file, reason: 'not-this-book' }
+        return placeBookFile(entry, book, directories, totals)
+      })
     },
     check(placed) {
       if (totals.size > 1) return 'chapter-count-mismatch'
@@ -46,42 +71,68 @@ export function bookWork(book: Book): ArchiveWork & Book {
   }
 }
 
-function identifyBookFile(
-  file: ArchiveCandidate,
+function parseBookFile(file: ArchiveCandidate, book: Book): ParsedBookFile {
+  const source = file.path
+  const ext = extensionOf(source)
+  if (scannedBookFormat(source) !== book.format) return { file, reason: 'wrong-format' }
+  const name = baseName(source)
+  const stem = name.slice(0, -(ext.length + 1))
+  const folders = source.split('/').slice(0, -1)
+  const texts = [stem, ...folders.slice().reverse(), book.releaseTitle]
+  const match = (parts: string[]) => matchBook(book, parts, texts)
+  const whole = match([...folders, stem])
+  if (whole) {
+    return {
+      file,
+      ext,
+      chapter: null,
+      position: book.format === 'ebook' ? ext : 'whole',
+      count: null,
+      match: whole,
+    }
+  }
+  if (book.format !== 'audiobook') return { file, reason: 'not-this-book' }
+  const normalized = stem.normalize('NFKC').trim()
+  const count = normalized.match(/(?<=[\d章節节回集])\s+of\s+(\d{1,4})(\D.*)?$/iu)
+  const chapter = chapterNumber(normalized.slice(0, count?.index), folders, match)
+  if (!chapter) return { file, reason: 'not-this-book' }
+  return {
+    file,
+    ext,
+    chapter: chapter.number,
+    position: `${chapter.number}`,
+    count: count ? { total: Number(count[1]), extra: Boolean(count[2]) } : null,
+    match: chapter.match,
+  }
+}
+
+function placeBookFile(
+  entry: MatchedBookFile,
   book: Book,
   dirs: ResolvedStorageDirectories,
   totals: Set<number>,
 ): Identified {
-  const left = (reason: LeftOutReason) => ({ file, reason })
-  const source = file.path
-  const ext = extensionOf(source)
-  if (scannedBookFormat(source) !== book.format) return left('wrong-format')
-  const name = baseName(source)
-  const stem = name.slice(0, -(ext.length + 1))
-  const folders = source.split('/').slice(0, -1)
-  let path: string
-  let position: string = book.format === 'ebook' ? ext : 'whole'
-  if (identifiesWork(book, [...folders, stem])) {
-    path = book.format === 'ebook' ? ebookPath(book, ext, dirs) : audiobookPath(book, ext, dirs)
-  } else {
-    if (book.format !== 'audiobook') return left('not-this-book')
-    const normalized = stem.normalize('NFKC').trim()
-    const count = normalized.match(/(?<=[\d章節节回集])\s+of\s+(\d{1,4})(\D.*)?$/iu)
-    const chapter = chapterNumber(normalized.slice(0, count?.index), folders, book)
-    if (!chapter) return left('not-this-book')
-    if (count) {
-      totals.add(Number(count[1]))
-      if (count[2]) return left('not-this-book')
-    }
-    position = `${chapter}`
-    path = audiobookChapterPath(book, chapter, ext, dirs)
+  const { file, ext, chapter, position, count } = entry
+  if (count) {
+    totals.add(count.total)
+    if (count.extra) return { file, reason: 'not-this-book' }
   }
+  const path =
+    book.format === 'ebook'
+      ? ebookPath(book, ext, dirs)
+      : chapter === null
+        ? audiobookPath(book, ext, dirs)
+        : audiobookChapterPath(book, chapter, ext, dirs)
   if (!readsBackAsBook(path, book, position !== 'whole' && book.format === 'audiobook', dirs))
     throw new NoArchivableFilesError()
   return { file, path, position }
 }
 
-function chapterNumber(stem: string, folders: string[], book: Book) {
+function chapterNumber(
+  stem: string,
+  folders: string[],
+  match: (parts: string[]) => BookMatch | null,
+): { number: number; match: BookMatch } | null {
   const parts = stem.split(/\s+(?:--?|–|—)\s+/u)
   const bare = parts.pop()!.trim()
   if (/^[1-9]\d{3}$/u.test(bare)) return null
@@ -96,15 +147,64 @@ function chapterNumber(stem: string, folders: string[], book: Book) {
   }
   if (parts.length === 2) parts[0] = parts[0]!.replace(/^([^,]+),\s+([^,]+)$/u, '$2 $1')
   const context = parts.length ? [...folders, parts.join(' - ')] : folders
-  if (!identifiesWork(book, context) || number < 1) return null
-  return number
+  if (number < 1) return null
+  const found = match(context)
+  if (!found) return null
+  return { number, match: found }
 }
 
-function identifiesWork(book: Book, parts: string[]) {
+function matchBook(book: Book, parts: string[], texts: string[]): BookMatch | null {
+  const catalog = book.year === null ? [] : [String(book.year)]
+  const titles = titleNumbers(book)
+  if (
+    identifiesWork(book, parts, dropBracketed(catalog)) ||
+    (titles.length > 0 && identifiesWork(book, parts, dropBracketed([...catalog, ...titles])))
+  )
+    return []
+  if (!identifiesWork(book, parts, dropBareYears)) return null
+  return closestOtherYears(texts, new Set([...catalog, ...titles]))
+}
+
+function titleNumbers(book: Book) {
+  const numbers: string[] = []
+  for (const title of book.titles.map(nameKey)) {
+    if (/^\d+$/u.test(title)) numbers.push(title)
+  }
+  return numbers
+}
+
+function dropBracketed(years: string[]): (text: string) => string {
+  return (text) => years.reduce((out, year) => out.replace(`(${year})`, ' ').replace(`[${year}]`, ' '), text)
+}
+
+const bareYear = /\(((?:1\d|20)\d{2})\)|\[((?:1\d|20)\d{2})\]/gu
+
+function dropBareYears(text: string): string {
+  return text.normalize('NFKC').replace(bareYear, ' ')
+}
+
+function closestOtherYears(texts: string[], excluded: Set<string>): string[] {
+  for (const text of texts) {
+    const years = [...new Set(bareYears(text))].filter((year) => !excluded.has(year))
+    if (years.length > 0) return years
+  }
+  return []
+}
+
+function bareYears(text: string): string[] {
+  const years: string[] = []
+  for (const match of text.normalize('NFKC').matchAll(bareYear)) {
+    const year = match[1] ?? match[2]
+    if (year) years.push(year)
+  }
+  return years
+}
+
+function identifiesWork(book: Book, parts: string[], drop: (text: string) => string) {
   const title = parts.at(-1) ?? book.releaseTitle
-  const key = workName(title, book.year)
+  const key = workName(title, drop)
   const outer = parts.at(-2)
-  const release = workName(book.releaseTitle, book.year)
+  const release = workName(book.releaseTitle, drop)
   return book.titles.some((name) => {
     const wanted = nameKey(name)
     if (!wanted) return false
@@ -115,7 +215,7 @@ function identifiesWork(book: Book, parts: string[]) {
       if (attributed.includes(key)) return true
       if (key !== wanted) return false
       if (outer) {
-        const parent = workName(outer, book.year)
+        const parent = workName(outer, drop)
         if (attributed.includes(parent) || parent === credit) return true
         if (parent !== wanted) return false
         if (parts.length > 2) return nameKey(parts.at(-3)!) === credit
@@ -125,10 +225,10 @@ function identifiesWork(book: Book, parts: string[]) {
   })
 }
 
-function workName(value: string, year: number | null) {
+function workName(value: string, drop: (text: string) => string) {
   const clean = value
     .normalize('NFKC')
     .replace(/[[(](?:flac|mp3|epub|m4b|pdf|audiobook)(?:[\s\d.-]*(?:bit|khz|kbps))*[\])]/giu, ' ')
     .replace(/\s+(?:flac|mp3|epub|m4b|pdf|audiobook)$/iu, '')
-  return nameKey(year ? clean.replace(`(${year})`, ' ').replace(`[${year}]`, ' ') : clean)
+  return nameKey(drop(clean))
 }

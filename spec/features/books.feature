@@ -111,6 +111,21 @@ Feature: Books
     And a gap, a duplicate chapter or a missing part of a declared total stops the whole chapter upload
     And without reliable book metadata the upload stops before creating a file on the drive
 
+  @books/file-names-another-year @unit
+  Scenario: A file that names another year than the catalog is filed when its title and author match
+    Given a book whose catalog year is that of one edition, such as 1984 with the year 2010 of its Chinese edition
+    When a finished download holds a file with the book's title and author and another year in brackets
+    Then the file is filed with the book, under the catalog's year
+    And a number in brackets that is the book's own title is not taken for a year
+    And a file whose brackets hold anything else the book is not called is left out
+
+  @books/year-tells-files-apart @unit
+  Scenario: Files of one download that name a book in different years are not filed as one book
+    Given a finished download whose files name the book's title and author with different years
+    When one of them names the catalog's year or no year
+    Then only that one is filed, and the files naming other years are left out
+    And when none does and their years differ, all of them are left out
+
   @books/douban-only-filed @api
   Scenario: A book only Douban Book knows is archived and filed like any other
     Given a book Douban Book knows and Open Library does not, whose author carries a nationality mark

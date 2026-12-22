@@ -7,7 +7,7 @@ import { refreshItemCards } from '@server/modules/library/usecases/item-refresh'
 import { subscriptionRecord } from '@server/modules/subscriptions/testing'
 import { followSubject } from '@server/modules/subscriptions/usecases/subscriptions'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fileVideo, markTitle, testLibrary } from './library-fixtures'
+import { fileVideo, markTitle, saveFilms, testLibrary } from './library-fixtures'
 import { onePage } from './pagination'
 import { sessionCookie, sessionInsert } from './sessions'
 import { addTmdbSource } from './tmdb-source'
@@ -261,11 +261,18 @@ describe('library calendar', () => {
   it('shows a large library and what it holds, and keeps showing it and Saved while AirMeta is away [spec: calendar/large-library, calendar/shown-from-kept-dates, metadata/held-works-shown-without-the-service]', async () => {
     const userId = 'calendar-large-library'
     const cookie = await signIn(userId, 'user')
-    for (let tmdbId = 1000; tmdbId < 1101; tmdbId += 1) {
-      const date = { 1000: '2026-12-11', 1001: '2026-11-01' }[tmdbId] ?? '2026-10-01'
-      await saveFilm(userId, tmdbId, date)
+    const dates: Record<number, string> = {
+      1000: '2026-12-11',
+      1001: '2026-11-01',
+      1100: '2026-12-12',
     }
-    await saveFilm(userId, 1100, '2026-12-12')
+    await saveFilms(
+      userId,
+      Array.from({ length: 101 }, (_, index) => {
+        const tmdbId = 1000 + index
+        return { tmdbId, premiereDate: dates[tmdbId] ?? '2026-10-01' }
+      }),
+    )
     await env.DB.prepare(
       `INSERT INTO storages (id, name, kind, endpoint, bucket, credentials_encrypted, created_at, updated_at)
        VALUES ('calendar-storage', 'Calendar', 's3', 'https://s3.test', 'media', 'encrypted', 1, 1)`,
