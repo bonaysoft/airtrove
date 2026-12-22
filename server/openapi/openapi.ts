@@ -7237,7 +7237,12 @@ function schemas() {
       additionalProperties: false,
       required: ['kind'],
       properties: {
-        storageId: { type: 'string', format: 'uuid' },
+        storageId: {
+          type: 'string',
+          format: 'uuid',
+          description:
+            'A saved storage whose sealed credentials list its folders; omit when credentials travel in the body.',
+        },
         kind: { type: 'string', enum: FOLDER_STORAGE_KINDS },
         endpoint: { type: 'string', format: 'uri' },
         bucket: { type: 'string', maxLength: 255 },
@@ -9318,9 +9323,9 @@ function storageFolderListingPath() {
   return {
     post: {
       operationId: 'createStorageFolderListing',
-      summary: 'List the folders of a drive the storage form has credentials for but has not saved',
+      summary: 'List the folders of a drive, before or after its storage is saved',
       description:
-        'The storage form browses the drive before the storage exists, so this read is a POST: the credentials travel in the body, never in a URL. Nothing is stored and no resource is created, which is why it answers 200 instead of 201.',
+        'The storage form browses the drive before the storage exists, and again after it is saved, so this read is a POST: new credentials travel in the body, never in a URL, while `storageId` names a saved storage whose sealed credentials are read on the server and never returned. Nothing is stored and no resource is created, which is why it answers 200 instead of 201. A saved storage is listed only at its own endpoint.',
       tags: ['configuration'],
       security: sessionSecurity,
       'x-local-role': 'admin',

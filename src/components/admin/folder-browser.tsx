@@ -18,6 +18,7 @@ interface FolderBrowserProps {
   bucket: string
   credentials?: StorageCredentialsInput
   value: string
+  valuePath?: string
   onSelect: (choice: FolderChoice) => void
   onAuthorization?: (authorization: string) => void
 }
@@ -25,6 +26,7 @@ interface FolderBrowserProps {
 interface TrailStep {
   name: string
   locator: string
+  unnamed?: boolean
 }
 
 export function FolderBrowser({
@@ -34,11 +36,18 @@ export function FolderBrowser({
   bucket,
   credentials,
   value,
+  valuePath,
   onSelect,
   onAuthorization,
 }: FolderBrowserProps) {
   const { t } = useTranslation()
-  const [trail, setTrail] = useState<TrailStep[]>(() => initialTrail(kind, value))
+  const selectedName = t('storageEditFolderSelected')
+  const expectedLocator = trailLocator(kind, value)
+  const [nav, setNav] = useState(() => ({
+    locator: expectedLocator,
+    trail: initialTrail(kind, value, selectedName, valuePath),
+  }))
+  const trail = nav.locator === expectedLocator ? nav.trail : initialTrail(kind, value, selectedName, valuePath)
   const parent = trail.at(-1)?.locator ?? ''
   const signature = credentials && JSON.stringify(credentials)
   const credentialsKey = useMemo(
@@ -70,8 +79,9 @@ export function FolderBrowser({
   }, [listing.data, onAuthorization])
 
   function selectFolder(next: TrailStep[]) {
-    setTrail(next)
-    onSelect({ locator: next.at(-1)?.locator ?? '', path: next.map((step) => step.name) })
+    const locator = next.at(-1)?.locator ?? ''
+    setNav({ locator, trail: next })
+    onSelect({ locator, path: next.map((step) => (step.unnamed ? '…' : step.name)) })
   }
 
   return (
@@ -83,6 +93,7 @@ export function FolderBrowser({
         <button
           type="button"
           onClick={() => selectFolder([])}
+          aria-current={trail.length === 0 ? 'true' : undefined}
           className={cn(
             'rounded-md px-1.5 py-0.5 font-medium hover:bg-glass-hover',
             trail.length === 0 ? 'text-ink' : 'text-ink-2',
@@ -96,6 +107,7 @@ export function FolderBrowser({
             <button
               type="button"
               onClick={() => selectFolder(trail.slice(0, index + 1))}
+              aria-current={index === trail.length - 1 ? 'true' : undefined}
               className={cn(
                 'truncate rounded-md px-1.5 py-0.5 font-medium hover:bg-glass-hover',
                 index === trail.length - 1 ? 'text-ink' : 'text-ink-2',
@@ -152,10 +164,25 @@ export function FolderBrowser({
   )
 }
 
-function initialTrail(kind: FolderBrowserProps['kind'], value: string): TrailStep[] {
+function trailLocator(kind: FolderBrowserProps['kind'], value: string): string {
+  const locator = value.trim()
+  if (!locator || (kind === 'google_drive' && locator === 'root')) return ''
+  if (kind === 'google_drive') return locator
+  return locator.split('/').filter(Boolean).join('/')
+}
+
+function initialTrail(
+  kind: FolderBrowserProps['kind'],
+  value: string,
+  selectedName: string,
+  valuePath?: string,
+): TrailStep[] {
   const locator = value.trim()
   if (!locator || (kind === 'google_drive' && locator === 'root')) return []
-  if (kind === 'google_drive') return [{ name: locator, locator }]
+  if (kind === 'google_drive') {
+    const name = valuePath?.trim()
+    return [name ? { name, locator } : { name: selectedName, locator, unnamed: true }]
+  }
   const names = locator.split('/').filter(Boolean)
   return names.map((name, index) => ({ name, locator: names.slice(0, index + 1).join('/') }))
 }

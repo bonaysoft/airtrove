@@ -70,6 +70,10 @@ export function StoragesPage() {
   const cookieCloud = useCookieCloud()
   const scans = useStorageScans()
   const unidentified = useUnidentifiedCounts()
+  const editingUsage = editStorage
+    ? usage.data?.storages.find((report) => report.storageId === editStorage.id)
+    : undefined
+  const editingHoldsFiles = !editingUsage || Object.values(editingUsage.byKind).some((bytes) => bytes > 0)
 
   const startScan = useMutation({
     mutationFn: createStorageScan,
@@ -193,6 +197,7 @@ export function StoragesPage() {
           onOpenCookieCloud={() => setCookieCloudOpen(true)}
           open={editOpen}
           onOpenChange={setEditOpen}
+          holdsFiles={editingHoldsFiles}
           onUpdated={handleUpdated}
           onDeleted={handleDeleted}
           onHealthChecked={applyHealth}

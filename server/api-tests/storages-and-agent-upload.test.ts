@@ -111,6 +111,38 @@ async function waitFor<T>(predicate: () => Promise<T | null>, timeoutMs = 5_000)
   throw new Error('Timed out waiting for condition')
 }
 
+async function connectOneDrive(cookie: string, onedrive: ReturnType<typeof createMockOneDrive>) {
+  const start = await apiFetch('/api/storages/onedrive/authorizations', {
+    method: 'POST',
+    cookie,
+    body: JSON.stringify(ONEDRIVE_CLIENT),
+  })
+  const { authorizationUrl } = (await start.json()) as { authorizationUrl: string }
+  const transactionCookie = (start.headers.get('set-cookie') ?? '').split(';', 1)[0]
+  const callback = await apiFetch(onedrive.approve(authorizationUrl), {
+    cookie: `${cookie}; ${transactionCookie}`,
+  })
+  const granted = JSON.parse((await callback.text()).match(/var m=(\{.*?\});/u)?.[1] ?? 'null') as {
+    refreshToken: string
+  }
+  return {
+    clientId: ONEDRIVE_CLIENT.clientId,
+    clientSecret: ONEDRIVE_CLIENT.clientSecret,
+    refreshToken: granted.refreshToken,
+  }
+}
+
+function installMockOneDrive(onedrive: ReturnType<typeof createMockOneDrive>, seen?: string[]) {
+  const originalFetch = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(input, init)
+    seen?.push(request.url)
+    const handled = await onedrive.handle(request)
+    if (handled) return handled
+    return originalFetch(input, init)
+  })
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })
@@ -2700,6 +2732,154 @@ describe('storages and agent upload end-to-end slice', () => {
       body: JSON.stringify({ kind: 'onedrive', parent: '', credentials }),
     })
     expect(anonymous.status).toBe(401)
+  })
+
+  it('[spec: storages/folder-chosen] lists a saved OneDrive storage folders through its sealed sign-in without returning it', async () => {
+    const { cookie } = await createAuthedUser('saved-onedrive-list', 'admin')
+    const onedrive = createMockOneDrive()
+    installMockOneDrive(onedrive)
+    const credentials = await connectOneDrive(cookie, onedrive)
+    const created = await apiFetch('/api/storages', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        name: 'Saved OneDrive',
+        kind: 'onedrive',
+        prefix: 'Media',
+        credentials,
+      }),
+    })
+    expect(created.status, await created.clone().text()).toBe(201)
+    const { id } = (await created.json()) as { id: string }
+
+    const root = await apiFetch('/api/storages/folder-listings', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({ storageId: id, kind: 'onedrive', parent: '' }),
+    })
+    expect(root.status, await root.clone().text()).toBe(200)
+    const rootBody = (await root.json()) as { items: unknown; authorization?: unknown }
+    expect(rootBody.items).toEqual([{ name: 'Media', locator: 'Media' }])
+    expect(rootBody).not.toHaveProperty('authorization')
+    const rootText = JSON.stringify(rootBody)
+    expect(rootText).not.toContain(credentials.refreshToken)
+    expect(rootText).not.toContain(ONEDRIVE_CLIENT.clientSecret)
+
+    const inside = await apiFetch('/api/storages/folder-listings', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({ storageId: id, kind: 'onedrive', parent: 'Media' }),
+    })
+    expect(inside.status, await inside.clone().text()).toBe(200)
+    expect(((await inside.json()) as { items: unknown }).items).toEqual([{ name: 'Library', locator: 'Media/Library' }])
+  })
+
+  it('[spec: storages/folder-chosen] refuses a saved storage folder listing to a member without touching the drive', async () => {
+    const { cookie: adminCookie } = await createAuthedUser('saved-onedrive-admin', 'admin')
+    const { cookie: memberCookie } = await createAuthedUser('saved-onedrive-member', 'user')
+    const onedrive = createMockOneDrive()
+    const seen: string[] = []
+    installMockOneDrive(onedrive, seen)
+    const credentials = await connectOneDrive(adminCookie, onedrive)
+    const created = await apiFetch('/api/storages', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: JSON.stringify({
+        name: 'Saved OneDrive',
+        kind: 'onedrive',
+        prefix: 'Media',
+        credentials,
+      }),
+    })
+    expect(created.status, await created.clone().text()).toBe(201)
+    const { id } = (await created.json()) as { id: string }
+    seen.length = 0
+
+    const refused = await apiFetch('/api/storages/folder-listings', {
+      method: 'POST',
+      cookie: memberCookie,
+      body: JSON.stringify({ storageId: id, kind: 'onedrive', parent: '' }),
+    })
+    expect(refused.status).toBe(403)
+    expect(seen).toEqual([])
+  })
+
+  it('[spec: storages/folder-chosen] reports a revoked sign-in for a saved storage and keeps its folder', async () => {
+    const { cookie } = await createAuthedUser('saved-onedrive-revoked', 'admin')
+    const onedrive = createMockOneDrive()
+    installMockOneDrive(onedrive)
+    const credentials = await connectOneDrive(cookie, onedrive)
+    const created = await apiFetch('/api/storages', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        name: 'Saved OneDrive',
+        kind: 'onedrive',
+        prefix: 'Media',
+        credentials,
+      }),
+    })
+    expect(created.status, await created.clone().text()).toBe(201)
+    const { id } = (await created.json()) as { id: string }
+
+    onedrive.revokeAll()
+    const listing = await apiFetch('/api/storages/folder-listings', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({ storageId: id, kind: 'onedrive', parent: '' }),
+    })
+    expect(listing.status).toBe(502)
+    expect(await listing.json()).toMatchObject({
+      detail: 'Microsoft Graph OAuth token exchange failed with HTTP 400.',
+    })
+    const read = await apiFetch(`/api/storages/${id}`, { cookie })
+    expect(await read.json()).toMatchObject({ prefix: 'Media' })
+  })
+
+  it('[spec: storages/folder-chosen] refuses to send a saved storage sign-in to another address', async () => {
+    const { cookie } = await createAuthedUser('saved-onedrive-moved', 'admin')
+    const onedrive = createMockOneDrive()
+    const elsewhere: string[] = []
+    const originalFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      if (new URL(request.url).origin === 'https://elsewhere.example.test') {
+        elsewhere.push(request.url)
+        return new Response(null, { status: 500 })
+      }
+      const handled = await onedrive.handle(request)
+      if (handled) return handled
+      return originalFetch(input, init)
+    })
+    const credentials = await connectOneDrive(cookie, onedrive)
+    const created = await apiFetch('/api/storages', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        name: 'Saved OneDrive',
+        kind: 'onedrive',
+        prefix: 'Media',
+        credentials,
+      }),
+    })
+    expect(created.status, await created.clone().text()).toBe(201)
+    const { id } = (await created.json()) as { id: string }
+
+    const moved = await apiFetch('/api/storages/folder-listings', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        storageId: id,
+        kind: 'onedrive',
+        endpoint: 'https://elsewhere.example.test',
+        parent: '',
+      }),
+    })
+    expect(moved.status).toBe(502)
+    expect(await moved.json()).toMatchObject({
+      detail: 'This storage moved to another address. Authorize it again to browse its folders.',
+    })
+    expect(elsewhere).toEqual([])
   })
 
   it('[spec: storages/custom-directories] persists custom directories per storage, allows shared video/book folders, and rejects music/audiobook collision', async () => {

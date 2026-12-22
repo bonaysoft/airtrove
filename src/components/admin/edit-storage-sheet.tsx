@@ -164,6 +164,22 @@ function isOfficialZpan(endpoint: string): boolean {
   return !normalized || normalized === OFFICIAL_ZPAN_ENDPOINT
 }
 
+function normalizeGoogleDriveBucket(bucket: string): string {
+  const trimmed = bucket.trim()
+  return trimmed === '' || trimmed === 'root' ? 'root' : trimmed
+}
+
+function normalizeFolderPrefix(prefix: string): string {
+  return prefix.replace(/^[\s/]+|[\s/]+$/gu, '')
+}
+
+function sameFolder(kind: StorageKind, form: EditStorageFormState, current: StorageSummary): boolean {
+  if (kind === 'google_drive') {
+    return normalizeGoogleDriveBucket(form.bucket) === normalizeGoogleDriveBucket(current.bucket)
+  }
+  return normalizeFolderPrefix(form.prefix) === normalizeFolderPrefix(current.prefix ?? '')
+}
+
 function resolveCloudFolderDisplay(
   form: EditStorageFormState,
   t: (key: string) => string,
@@ -186,6 +202,7 @@ export function EditStorageSheet({
   onOpenCookieCloud,
   open,
   onOpenChange,
+  holdsFiles,
   onUpdated,
   onDeleted,
   onHealthChecked,
@@ -196,6 +213,7 @@ export function EditStorageSheet({
   onOpenCookieCloud?: () => void
   open: boolean
   onOpenChange: (open: boolean) => void
+  holdsFiles: boolean
   onUpdated: (item: StorageSummary) => void
   onDeleted: (storageId: string) => void
   onHealthChecked: (storageId: string, health: StorageHealth) => void
@@ -417,6 +435,19 @@ export function EditStorageSheet({
 
   const credentialsPatch = form ? buildCredentialsPatch(form, connectionOpen) : undefined
   const cloudFolder = form && form.kind !== 's3' ? resolveCloudFolderDisplay(form, t) : null
+  const folderChangeNotice =
+    form && current && holdsFiles && !sameFolder(form.kind, form, current) ? (
+      <p
+        role="status"
+        className="mt-3 flex gap-2 rounded-[10px] bg-glass p-3 text-[13px] text-in-flight leading-normal"
+      >
+        <AdminGlyph name="alert" className="mt-0.5 shrink-0" />
+        <span>
+          {t('storageEditFolderChangeNotice')}
+          {form.kind === 'google_drive' ? ` ${t('storageEditFolderChangePlaybackNotice')}` : null}
+        </span>
+      </p>
+    ) : null
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -530,6 +561,7 @@ export function EditStorageSheet({
                         placeholder="media/"
                         className="font-mono mouse:text-[13px]"
                       />
+                      {folderChangeNotice}
                     </EditField>
 
                     <EditField
@@ -600,6 +632,7 @@ export function EditStorageSheet({
                         </button>
                       </div>
                     </div>
+                    {folderChangeNotice}
                   </EditField>
                 ) : null}
 
@@ -611,6 +644,7 @@ export function EditStorageSheet({
                     bucket={form.bucket}
                     credentials={credentialsPatch}
                     value={form.kind === 'google_drive' ? form.bucket : form.prefix}
+                    valuePath={form.folderPath}
                     onSelect={({ locator, path }) =>
                       updateForm(
                         form.kind === 'google_drive'

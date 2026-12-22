@@ -177,6 +177,57 @@ function usageEntry(storageId: string, account?: { name?: string | null; tier?: 
   }
 }
 
+const folderChangeNotice =
+  'Files already here stay where they are, and only new downloads go to the new folder. The next scan takes files outside the new folder out of the library until you choose the old folder and scan again.'
+const folderChangePlaybackNotice = 'Files already in the library cannot be played while another folder is chosen.'
+
+function storagesApi(
+  storages: StorageSummary[],
+  options: {
+    usage?: StorageUsageReport
+    listing?: (body: Record<string, unknown>) => { items: { name: string; locator: string }[] } | Response
+    patch?: (storage: StorageSummary, body: Record<string, unknown>) => StorageSummary
+    listingBodies?: unknown[]
+    patchBodies?: Array<{ id: string; body: Record<string, unknown> }>
+  } = {},
+): HttpHandler[] {
+  const current = new Map(storages.map((item) => [item.id, item]))
+  return [
+    http.get('/api/edition', () => HttpResponse.json(editionSummary())),
+    ...storageExtras({ usage: options.usage }),
+    http.get('/api/storages', () =>
+      HttpResponse.json({
+        items: [...current.values()],
+        pagination: { page: 1, pageSize: 50, totalItems: current.size, totalPages: 1 },
+      }),
+    ),
+    ...storages.flatMap((storage) => [
+      http.get(`/api/storages/${storage.id}`, () => {
+        const item = current.get(storage.id) as StorageSummary
+        return HttpResponse.json(item, { headers: { ETag: `"storage-${item.id}-${item.updatedAt}"` } })
+      }),
+      http.patch(`/api/storages/${storage.id}`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>
+        options.patchBodies?.push({ id: storage.id, body })
+        const item = current.get(storage.id) as StorageSummary
+        const next = options.patch
+          ? options.patch(item, body)
+          : ({ ...item, ...body, updatedAt: item.updatedAt + 1 } as StorageSummary)
+        current.set(storage.id, next)
+        return HttpResponse.json(next, {
+          headers: { ETag: `"storage-${next.id}-${next.updatedAt}"` },
+        })
+      }),
+    ]),
+    http.post('/api/storages/folder-listings', async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>
+      options.listingBodies?.push(body)
+      const result = options.listing?.(body) ?? { items: [] }
+      return result instanceof Response ? result : HttpResponse.json(result)
+    }),
+  ]
+}
+
 function media(id: number, title: string, kind: MediaSearchItem['kind'] = 'movie'): MediaSearchItem {
   return {
     id,
@@ -1972,6 +2023,240 @@ describe('StoragesPage', () => {
       expect(within(card).getByText('免费版')).toBeInTheDocument()
       expect(within(card).getByRole('status')).toHaveTextContent(
         '夸克网盘免费版仅支持播放低画质（480p）转码，更高清晰度需要夸克超级会员。',
+      )
+    } finally {
+      if (previousLanguage === null) localStorage.removeItem('language')
+      else localStorage.setItem('language', previousLanguage)
+      await i18n.changeLanguage('en-US')
+    }
+  })
+
+  it('picks a Google Drive subfolder from the saved folder name and says what the change does [spec: storages/edit-decluttered]', async () => {
+    const gdrive: StorageSummary = { ...sampleStorages[2]!, folderPath: 'Media / Archive' }
+    const listingBodies: unknown[] = []
+    const patchBodies: Array<{ id: string; body: Record<string, unknown> }> = []
+    server.use(
+      ...storagesApi([gdrive], {
+        usage: usageReport([usageEntry(gdrive.id)]),
+        listingBodies,
+        patchBodies,
+        listing: (body) =>
+          body.parent === 'folder_root' ? { items: [{ name: 'Films', locator: 'f-films' }] } : { items: [] },
+      }),
+    )
+    renderApp('/admin/storages')
+    fireEvent.click(await screen.findByRole('button', { name: `More for ${gdrive.name}` }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit storage' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a folder' }))
+    const films = await screen.findByRole('button', { name: 'Films' })
+    expect(listingBodies[0]).toEqual({
+      storageId: gdrive.id,
+      kind: 'google_drive',
+      endpoint: 'https://www.googleapis.com',
+      bucket: 'folder_root',
+      parent: 'folder_root',
+    })
+    expect(screen.getByRole('button', { name: 'Media / Archive' })).toHaveAttribute('aria-current', 'true')
+    expect(document.body.textContent).not.toContain('folder_root')
+
+    fireEvent.click(films)
+    expect(await screen.findByText('/Media / Archive / Films')).toBeInTheDocument()
+    const notice = screen.getByRole('status')
+    expect(notice).toHaveTextContent(folderChangeNotice)
+    expect(notice).toHaveTextContent(folderChangePlaybackNotice)
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(patchBodies).toHaveLength(1))
+    expect(patchBodies[0]?.body).toMatchObject({ bucket: 'f-films', folderPath: 'Media / Archive / Films' })
+  })
+
+  it('names an unknown Google Drive folder as selected and saves its subfolder with an ellipsis [spec: storages/edit-decluttered]', async () => {
+    const gdrive = sampleStorages[2]!
+    const patchBodies: Array<{ id: string; body: Record<string, unknown> }> = []
+    server.use(
+      ...storagesApi([gdrive], {
+        usage: usageReport([usageEntry(gdrive.id)]),
+        patchBodies,
+        listing: (body) =>
+          body.parent === 'folder_root' ? { items: [{ name: 'Films', locator: 'f-films' }] } : { items: [] },
+      }),
+    )
+    renderApp('/admin/storages')
+    fireEvent.click(await screen.findByRole('button', { name: `More for ${gdrive.name}` }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit storage' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a folder' }))
+    const films = await screen.findByRole('button', { name: 'Films' })
+    expect(screen.getByRole('button', { name: 'Selected folder' })).toHaveAttribute('aria-current', 'true')
+    expect(document.body.textContent).not.toContain('folder_root')
+
+    fireEvent.click(films)
+    expect(await screen.findByText('/… / Films')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(patchBodies).toHaveLength(1))
+    expect(patchBodies[0]?.body).toMatchObject({ bucket: 'f-films', folderPath: '… / Films' })
+  })
+
+  it('shows the folder change notice for OneDrive without the Google Drive sentence and hides it when going back [spec: storages/edit-decluttered]', async () => {
+    const onedrive = sampleStorages[3]!
+    server.use(
+      ...storagesApi([onedrive], {
+        usage: usageReport([usageEntry(onedrive.id)]),
+        listing: (body) =>
+          body.parent === 'media' ? { items: [{ name: 'Films', locator: 'media/Films' }] } : { items: [] },
+      }),
+    )
+    renderApp('/admin/storages')
+    fireEvent.click(await screen.findByRole('button', { name: `More for ${onedrive.name}` }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit storage' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a folder' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Films' }))
+    const notice = screen.getByRole('status')
+    expect(notice).toHaveTextContent(folderChangeNotice)
+    expect(notice).not.toHaveTextContent(folderChangePlaybackNotice)
+
+    const nav = screen.getByRole('navigation', { name: 'Root' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'media' }))
+    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+  })
+
+  it('moves the open folder browser to the root when Use root is pressed [spec: storages/edit-decluttered]', async () => {
+    const onedrive = sampleStorages[3]!
+    const listingBodies: unknown[] = []
+    server.use(
+      ...storagesApi([onedrive], {
+        usage: usageReport([usageEntry(onedrive.id)]),
+        listingBodies,
+        listing: () => ({ items: [] }),
+      }),
+    )
+    renderApp('/admin/storages')
+    fireEvent.click(await screen.findByRole('button', { name: `More for ${onedrive.name}` }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit storage' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a folder' }))
+    await waitFor(() => expect(listingBodies).toHaveLength(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Use root' }))
+    await waitFor(() => expect(listingBodies).toHaveLength(2))
+    expect(listingBodies[1]).toMatchObject({ parent: '' })
+    expect(screen.getByRole('button', { name: 'Root' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent(folderChangeNotice)
+  })
+
+  it('shows a folder listing error in the edit sheet and keeps the saved folder [spec: storages/edit-decluttered]', async () => {
+    const onedrive = sampleStorages[3]!
+    const patchBodies: Array<{ id: string; body: Record<string, unknown> }> = []
+    server.use(
+      ...storagesApi([onedrive], {
+        usage: usageReport([usageEntry(onedrive.id)]),
+        patchBodies,
+        listing: () =>
+          HttpResponse.json(
+            {
+              type: 'https://app.example/api/problems/storage-unavailable',
+              title: 'The storage is unavailable',
+              status: 502,
+              detail: 'The drive refused the sign-in.',
+              instance: 'urn:request:test',
+            },
+            { status: 502 },
+          ),
+      }),
+    )
+    renderApp('/admin/storages')
+    fireEvent.click(await screen.findByRole('button', { name: `More for ${onedrive.name}` }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit storage' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a folder' }))
+    expect(await screen.findByText('The drive refused the sign-in.')).toBeInTheDocument()
+    expect(screen.getAllByText('/media').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(patchBodies).toHaveLength(1))
+    expect(patchBodies[0]?.body).toMatchObject({ prefix: 'media' })
+  })
+
+  it('shows the folder change notice only when the storage may hold files [spec: storages/edit-decluttered]', async () => {
+    const empty: StorageSummary = {
+      ...sampleStorages[3]!,
+      id: '01950000-0000-7000-8000-0000000000e1',
+      name: 'Empty OneDrive',
+    }
+    const missing: StorageSummary = {
+      ...sampleStorages[3]!,
+      id: '01950000-0000-7000-8000-0000000000e2',
+      name: 'Disabled OneDrive',
+      isEnabled: false,
+    }
+    server.use(
+      ...storagesApi([empty, missing], {
+        usage: usageReport([
+          {
+            storageId: empty.id,
+            totalBytes: 0,
+            usedBytes: 0,
+            byKind: { movie: 0, series: 0, music: 0, book: 0, unidentified: 0 },
+          },
+        ]),
+        listing: (body) =>
+          body.parent === 'media' ? { items: [{ name: 'Films', locator: 'media/Films' }] } : { items: [] },
+      }),
+    )
+    renderApp('/admin/storages')
+    fireEvent.click(await screen.findByRole('button', { name: 'More for Empty OneDrive' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit storage' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a folder' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Films' }))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'More for Disabled OneDrive' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit storage' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a folder' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Films' }))
+    expect(await screen.findByRole('status')).toHaveTextContent(folderChangeNotice)
+  })
+
+  it('shows the folder change notice for an S3 prefix and hides it when the prefix is set back [spec: storages/edit-decluttered]', async () => {
+    const s3: StorageSummary = { ...sampleStorages[0]!, prefix: 'media' }
+    server.use(
+      ...storagesApi([s3], {
+        usage: usageReport([usageEntry(s3.id)]),
+      }),
+    )
+    renderApp('/admin/storages')
+    fireEvent.click(await screen.findByRole('button', { name: `More for ${s3.name}` }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit storage' }))
+    const input = await screen.findByLabelText('Path prefix')
+    fireEvent.change(input, { target: { value: 'media2' } })
+    const notice = screen.getByRole('status')
+    expect(notice).toHaveTextContent(folderChangeNotice)
+    expect(notice).not.toHaveTextContent(folderChangePlaybackNotice)
+    fireEvent.change(input, { target: { value: 'media/' } })
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    fireEvent.change(input, { target: { value: 'media2' } })
+    expect(screen.getByRole('status')).toHaveTextContent(folderChangeNotice)
+    fireEvent.change(input, { target: { value: 'media' } })
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('shows the folder change notice in Chinese when the locale is zh-CN [spec: storages/edit-decluttered]', async () => {
+    const onedrive = sampleStorages[3]!
+    server.use(
+      http.put('/api/account/interface-language', () => HttpResponse.json({ language: 'zh-CN' })),
+      ...storagesApi([onedrive], {
+        usage: usageReport([usageEntry(onedrive.id)]),
+        listing: (body) =>
+          body.parent === 'media' ? { items: [{ name: 'Films', locator: 'media/Films' }] } : { items: [] },
+      }),
+    )
+    const previousLanguage = localStorage.getItem('language')
+    localStorage.setItem('language', 'zh-CN')
+    await i18n.changeLanguage('zh-CN')
+    try {
+      renderApp('/admin/storages')
+      fireEvent.click(await screen.findByRole('button', { name: `${onedrive.name} 的更多操作` }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: '编辑存储' }))
+      fireEvent.click(await screen.findByRole('button', { name: '选择文件夹' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Films' }))
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        '已有的文件留在原处，只有新的下载会存到新文件夹。下次扫描会把新文件夹以外的文件移出媒体库，换回原文件夹并重新扫描即可恢复。',
       )
     } finally {
       if (previousLanguage === null) localStorage.removeItem('language')

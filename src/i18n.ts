@@ -2328,6 +2328,9 @@ const resources = {
       storageEditOfficialZpan: '官方 ZPan 网盘',
       storageEditFolderLabel: '存放文件夹',
       storageEditFolderHint: '下载完成的文件会归档到该文件夹下。',
+      storageEditFolderChangeNotice:
+        '已有的文件留在原处，只有新的下载会存到新文件夹。下次扫描会把新文件夹以外的文件移出媒体库，换回原文件夹并重新扫描即可恢复。',
+      storageEditFolderChangePlaybackNotice: '选用其他文件夹期间，媒体库中已有的文件无法播放。',
       storageEditFolderRoot: '网盘根目录',
       storageEditFolderSelected: '已选文件夹',
       storageEditUseRoot: '重置为根目录',
@@ -5454,6 +5457,10 @@ const resources = {
       storageEditOfficialZpan: 'Official ZPan',
       storageEditFolderLabel: 'Destination folder',
       storageEditFolderHint: 'Finished downloads are archived inside this folder.',
+      storageEditFolderChangeNotice:
+        'Files already here stay where they are, and only new downloads go to the new folder. The next scan takes files outside the new folder out of the library until you choose the old folder and scan again.',
+      storageEditFolderChangePlaybackNotice:
+        'Files already in the library cannot be played while another folder is chosen.',
       storageEditFolderRoot: 'Drive root',
       storageEditFolderSelected: 'Selected folder',
       storageEditUseRoot: 'Use root',

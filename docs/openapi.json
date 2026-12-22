@@ -25213,8 +25213,8 @@
     "/storages/folder-listings": {
       "post": {
         "operationId": "createStorageFolderListing",
-        "summary": "List the folders of a drive the storage form has credentials for but has not saved",
-        "description": "The storage form browses the drive before the storage exists, so this read is a POST: the credentials travel in the body, never in a URL. Nothing is stored and no resource is created, which is why it answers 200 instead of 201.",
+        "summary": "List the folders of a drive, before or after its storage is saved",
+        "description": "The storage form browses the drive before the storage exists, and again after it is saved, so this read is a POST: new credentials travel in the body, never in a URL, while `storageId` names a saved storage whose sealed credentials are read on the server and never returned. Nothing is stored and no resource is created, which is why it answers 200 instead of 201. A saved storage is listed only at its own endpoint.",
         "tags": [
           "configuration"
         ],
@@ -50129,7 +50129,8 @@
         "properties": {
           "storageId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "A saved storage whose sealed credentials list its folders; omit when credentials travel in the body."
           },
           "kind": {
             "type": "string",

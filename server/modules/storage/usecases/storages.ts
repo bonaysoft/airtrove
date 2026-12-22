@@ -149,8 +149,11 @@ export async function listStorageFolders(
   if (input.storageId && !hasNewCredentials) {
     const record = await requireStoragesRepo(deps).get(input.storageId)
     if (!record || record.kind !== input.kind) throw new ResourceNotFoundError('Storage not found.')
+    const endpoint = storageEndpoint(input.kind, record.endpoint)
+    if (input.endpoint && storageEndpoint(input.kind, input.endpoint) !== endpoint) {
+      throw new Error('This storage moved to another address. Authorize it again to browse its folders.')
+    }
     const config = await toStorageConfig(deps, credentialsSecret, record)
-    const endpoint = (input.endpoint?.trim() || config.endpoint).replace(/\/+$/u, '')
     const bucket = (input.bucket?.trim() || config.bucket).replace(/^\/+|\/+$/gu, '')
     const items = await gateway.listFolders({ ...config, endpoint, bucket }, { parent: input.parent })
     return { items, authorization: null }

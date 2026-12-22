@@ -710,6 +710,50 @@ describe('listing the folders of a drive the storage form has not saved', () => 
     ).rejects.toThrow('Storage not found.')
   })
 
+  it('lists a saved storage only at its own address and refuses another endpoint', async () => {
+    const { deps } = createInMemoryDeps()
+    const configs: Array<{ config: unknown; input: unknown }> = []
+    const listFolders = vi.fn(async (config: unknown, input: unknown) => {
+      configs.push({ config, input })
+      return [{ name: 'Cinema', locator: 'Cinema' }]
+    })
+    const depsWithGateway = {
+      ...deps,
+      storageGateways: { ...deps.storageGateways, onedrive: { listFolders } },
+    } as unknown as Deps
+
+    const saved = await createStorage(depsWithGateway, SECRET, {
+      name: 'OneDrive Saved',
+      kind: 'onedrive',
+      bucket: 'me/drive',
+      credentials: { clientId: 'cid', refreshToken: 'rt' },
+    })
+
+    const listing = await listStorageFolders(depsWithGateway, SECRET, {
+      storageId: saved.id,
+      kind: 'onedrive',
+      endpoint: 'https://graph.microsoft.com/',
+      parent: '',
+    })
+    expect(listing).toEqual({ items: [{ name: 'Cinema', locator: 'Cinema' }], authorization: null })
+    expect(configs).toEqual([
+      {
+        config: expect.objectContaining({ endpoint: 'https://graph.microsoft.com' }),
+        input: { parent: '' },
+      },
+    ])
+
+    await expect(
+      listStorageFolders(depsWithGateway, SECRET, {
+        storageId: saved.id,
+        kind: 'onedrive',
+        endpoint: 'https://elsewhere.example.test',
+        parent: '',
+      }),
+    ).rejects.toThrow('This storage moved to another address. Authorize it again to browse its folders.')
+    expect(listFolders).toHaveBeenCalledOnce()
+  })
+
   it('normalizes, merges, clears, and validates per-storage directories', async () => {
     const { deps } = createInMemoryDeps()
     const created = await createStorage(deps, SECRET, {

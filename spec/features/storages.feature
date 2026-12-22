@@ -91,6 +91,8 @@ Feature: Storages
     Given an administrator adding a cloud drive storage, with credentials the storage form has not saved yet
     When they browse the drive's folders and pick one
     Then the folders come from the drive itself, and the storage keeps the library in the one they picked
+    And the folder of a connected storage is picked again through the sign-in kept with the storage, which is never shown nor sent to another address
+    And only an administrator can browse a drive, and a drive that no longer accepts the sign-in answers with its own error
 
   @storages/node-uploads-directly @api
   Scenario: A node uploads a download straight to the storage
@@ -180,6 +182,8 @@ Feature: Storages
     When they open the edit sheet for a storage
     Then cloud drives display the chosen folder name with a folder picker rather than raw IDs or paths
     And saved connection and OAuth credential details stay tucked behind an explicit edit control without raw refresh token, drive path, or tenant ID inputs
+    And the folder picker opens at the current folder, and a drive that cannot be read shows its error and leaves the folder as it was
+    And choosing another folder for a storage that holds files says, before saving, that existing files stay where they are and only new downloads go to the new folder
 
   @storages/new-credentials-after-new-secret @unit
   Scenario: A storage takes new credentials after the instance secret changed
