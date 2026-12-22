@@ -31,7 +31,9 @@ export function createAirMetaFilmIds(cloud: Pick<MetadataCloud, 'batch'>): FilmI
       if (results.every((result) => result.unanswered)) {
         throw new ResourceUpstreamError(`AirMeta could not be reached to match films (${results[0]?.status}).`)
       }
-      const failed = results.find((result) => !result.unanswered && result.status !== 200 && result.status !== 503)
+      const failed = results.find(
+        (result) => !result.unanswered && result.status !== 200 && result.status !== 503 && result.status !== 202,
+      )
       if (failed) throw new ResourceUpstreamError(`AirMeta could not match a film (${failed.status}).`)
       return results.map((result) => (result.status === 200 ? toTitle(result.body as IdsAnswer | null) : undefined))
     },

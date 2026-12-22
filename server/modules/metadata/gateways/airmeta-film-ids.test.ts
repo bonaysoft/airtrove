@@ -30,6 +30,28 @@ describe('createAirMetaFilmIds', () => {
     expect(answers).toEqual([{ kind: 'movie', tmdbId: 278 }, null, undefined])
   })
 
+  it('counts a film AirMeta answers as pending as still being matched [spec: imports/pending-matches]', async () => {
+    const batch = vi.fn(
+      async (): Promise<MetadataReadResult[]> => [{ status: 202, body: { state: 'pending' }, retryAfterSeconds: 30 }],
+    )
+    const answers = await createAirMetaFilmIds({ batch }).match([{ source: 'douban', id: '3011091' }])
+    expect(answers).toEqual([undefined])
+  })
+
+  it('counts a pending item in a batch as still being matched and keeps the films it matched [spec: imports/pending-matches]', async () => {
+    const batch = vi.fn(
+      async (): Promise<MetadataReadResult[]> => [
+        { status: 200, body: { tmdb: { kind: 'movie', id: 278 } } },
+        { status: 202, body: { state: 'pending' }, retryAfterSeconds: 30 },
+      ],
+    )
+    const answers = await createAirMetaFilmIds({ batch }).match([
+      { source: 'douban', id: '1292052' },
+      { source: 'douban', id: '3011091' },
+    ])
+    expect(answers).toEqual([{ kind: 'movie', tmdbId: 278 }, undefined])
+  })
+
   it('stops as busy when AirMeta has spent its budget', async () => {
     const batch = vi.fn(
       async (reads: MetadataRead[]): Promise<MetadataReadResult[]> =>

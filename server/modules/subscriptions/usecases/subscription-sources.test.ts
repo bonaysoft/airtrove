@@ -9,6 +9,7 @@ import {
 import { type LibraryKind, type MemoryLibraryCatalog, movieKey, seriesKey } from '@server/modules/library'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
 import type { TmdbTitleRef } from '@server/modules/metadata'
+import { createAirMetaFilmIds } from '@server/modules/metadata/gateways/airmeta-film-ids'
 import { memoryInbox } from '@server/modules/notifications/testing'
 import type { Job } from '@server/modules/platform'
 import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
@@ -312,6 +313,22 @@ describe('a list subscription', () => {
     expect(due).toBeLessThanOrEqual(NOW + HOUR)
     await expect(syncDueImportLists(f.deps, NOW + HOUR)).resolves.toBe(1)
     expect(f.queued).toEqual([{ userId: 'user-1', subscriptionId: account.id }])
+  })
+
+  it('saves the Douban entries AirMeta matched while a film it is still matching stays pending [spec: imports/pending-matches]', async () => {
+    const f = setup({ douban: [wish('101'), wish('102')] })
+    f.deps.filmIds = createAirMetaFilmIds({
+      batch: vi.fn(async () => [
+        { status: 200, body: { tmdb: { kind: 'movie', id: 550 } } },
+        { status: 202, body: { state: 'pending' }, retryAfterSeconds: 30 },
+      ]),
+    })
+    const account = f.doubanAccount('mark')
+    await expect(checkSubscription(f.deps, env, account, NOW)).resolves.toMatchObject({ saved: 1, pending: 1 })
+    const checked = await f.deps.subscriptionsRepo.get(account.id)
+    expect(checked?.lastResult).toMatchObject({ saved: 1, pending: 1 })
+    expect(checked?.nextCheckAt).toBeLessThanOrEqual(NOW + HOUR)
+    await expect(handledKeys(f, account.id)).resolves.toEqual(['tmdb:movie:550'])
   })
 
   it('saves the list, requests new titles under its request policy and skips what is held [spec: imports/list-link-sync]', async () => {
