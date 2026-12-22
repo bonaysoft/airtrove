@@ -5,6 +5,7 @@ import {
   type InstantTransferOutcome,
   type LandingCheck,
   type LookedUpTransfer,
+  type ReadRange,
   type SavedFile,
   transferLookedUp,
 } from '@server/modules/storage'
@@ -30,6 +31,7 @@ export async function copyLookedUp(
   input: Omit<InstantTransferInput, 'digests'> & {
     found: LookedUpFile
     drive: string
+    readSource: ReadRange
     check: LandingCheck
     beforeSaving?: () => Promise<boolean>
   },

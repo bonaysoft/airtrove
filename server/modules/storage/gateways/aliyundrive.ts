@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import type { DownloadUploadPartGrant } from '@shared/types/storage'
 import { z } from 'zod'
@@ -11,6 +12,7 @@ const MAX_PARTS = 10_000
 const MIN_PART_BYTES = 100 * 1024
 const INITIAL_PARTS = 10
 const UPLOAD_URL_TTL_MS = 50 * 60 * 1000
+const PROOF_BYTES = 8
 const DOWNLOAD_URL_TTL_SECONDS = 900
 const LIST_LIMIT = 100
 
@@ -203,16 +205,17 @@ class AliyunDriveApi {
       const result = await this.list(ref.parentId, marker)
       for (const sibling of result.items) {
         if (sibling.type === 'file' && sibling.name === name && sibling.file_id !== ref.fileId) {
-          await this.call('/adrive/v1.0/openFile/recyclebin/trash', {
-            drive_id: ref.driveId,
-            file_id: sibling.file_id,
-          })
+          await this.trash(ref.driveId, sibling.file_id)
         }
       }
       if (result.next && result.next === marker)
         throw new AliyunDriveStorageError('Aliyun Drive returned a repeated page marker.')
       marker = result.next
     } while (marker)
+  }
+
+  async trash(driveId: string, fileId: string): Promise<void> {
+    await this.call('/adrive/v1.0/openFile/recyclebin/trash', { drive_id: driveId, file_id: fileId })
   }
 
   async tokenSeed(): Promise<string | null> {
@@ -357,6 +360,27 @@ export function createAliyunDriveStorageGateway(
         marker = next
       } while (marker)
       return [...uploaded].sort(([a], [b]) => a - b).map(([partNumber, etag]) => ({ partNumber, etag }))
+    },
+
+    lookedUpHashes: () => ['sha1'],
+
+    // [spec: downloads/hash-cache/spot-check-answered]
+    async proveContent(config, { sizeBytes, sha1, read, signal }) {
+      const seed = await api(config).tokenSeed()
+      if (!seed || sizeBytes === 0) return null
+      const offset = Number(BigInt(`0x${seed}`) % BigInt(sizeBytes))
+      const bytes = await read({ offset, length: Math.min(PROOF_BYTES, sizeBytes - offset) }, signal)
+      return bytes && { sha1: sha1.toUpperCase(), proof: Buffer.from(bytes).toString('base64'), seed }
+    },
+
+    // [spec: downloads/hash-cache/landing-undone]
+    async removeFile(config, file) {
+      const drive = api(config)
+      const found = await drive.byPath(file.objectKey)
+      if (found?.type !== 'file') return
+      const isTheFile =
+        'fileId' in file ? found.file_id === parseRef(file.fileId).fileId : (found.size ?? 0) === file.sizeBytes
+      if (isTheFile) await drive.trash(await drive.drive(), found.file_id)
     },
 
     async abortMultipartUpload(config, input) {

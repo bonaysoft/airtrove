@@ -1,4 +1,5 @@
 import type { Env } from '@server/env'
+import { readBoundedBody } from '@server/kernel/bounded-body'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { hashSecret } from '@server/modules/identity'
@@ -212,6 +213,32 @@ export async function openDownloadStream(
   }
 }
 
+// [spec: downloads/hash-cache/spot-check-answered]
+export async function readDownloadingFile(
+  deps: Deps,
+  download: DownloadRecord,
+  fileIdx: number,
+  wanted: { offset: number; length: number },
+  signal: AbortSignal,
+): Promise<Uint8Array | null> {
+  const buffer = deps.streamBuffer
+  const layout = await requireHub(deps).getStreamLayout(download.downloaderId, download.id)
+  const file = layout?.files.find((candidate) => candidate.fileIdx === fileIdx)
+  if (!buffer || !layout || !file) return null
+  const range = { start: wanted.offset, end: wanted.offset + wanted.length - 1 }
+  const readerId = crypto.randomUUID()
+  const waitForPiece = (piece: number) =>
+    ensurePiece(deps, buffer, download, file, layout, piece, {}, readerId, () => signal.aborted, 1)
+  const bytes = new Uint8Array(wanted.length)
+  let filled = 0
+  for (const slice of pieceSlices(layout, file, range)) {
+    const body = await readSlice(buffer, download.id, slice, waitForPiece)
+    bytes.set(await readBoundedBody(new Response(body), slice.length), filled)
+    filled += slice.length
+  }
+  return bytes
+}
+
 class PlayerLeftError extends Error {
   constructor() {
     super('The player stopped reading.')
@@ -257,6 +284,7 @@ async function ensurePiece(
   timing: StreamTiming,
   readerId: string,
   left: () => boolean,
+  length?: number,
 ): Promise<void> {
   if (await buffer.hasPiece(download.id, piece)) return
   const offset = Math.max(0, piece * layout.pieceLength - file.offset)
@@ -268,6 +296,7 @@ async function ensurePiece(
       readerId,
       fileIdx: file.fileIdx,
       offset,
+      ...(length === undefined ? {} : { length }),
       piece,
       timeoutMs: Math.max(0, Math.min(remaining, timing.wantRefreshMs ?? STREAM_WANT_REFRESH_MS)),
     })

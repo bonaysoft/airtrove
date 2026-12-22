@@ -1,12 +1,11 @@
-import { type ByteRange, rangeBytes, rangeHeader } from '@server/kernel/byte-range'
+import { rangeBytes, rangeHeader } from '@server/kernel/byte-range'
 import { ResourceUpstreamError } from '@server/kernel/errors'
-import type { ShareFile, ShareInput, StorageDeps, StoredFileAccess, StoredFileProxy } from '../ports'
+import type { ReadRange, ShareFile, ShareInput, StorageDeps, StoredFileAccess, StoredFileProxy } from '../ports'
 import { resolveStorageConfig } from './storages'
 import { requireStorageGateway } from './stored-files'
+import { withinLimit } from './time-limit'
 
 export type Landing = 'passed' | 'failed' | 'unread'
-
-export type ReadRange = (range: ByteRange, signal: AbortSignal) => Promise<Uint8Array | null>
 
 export type LandingCheck = (read: ReadRange, sizeBytes: number, signal: AbortSignal) => Promise<Landing>
 
@@ -49,27 +48,32 @@ function errorClass(error: unknown): string {
 
 // [spec: downloads/hash-cache/landing-checked]
 export async function checkLanding(check: LandingCheck, read: ReadRange, sizeBytes: number): Promise<Landing> {
-  const stopped = new AbortController()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const limit = new Promise<Landing>((resolve) => {
-    timer = setTimeout(() => resolve('unread'), TIME_LIMIT_MS)
-  })
   try {
-    return await Promise.race([check(read, sizeBytes, stopped.signal), limit])
+    return await withinLimit<Landing>(TIME_LIMIT_MS, 'unread', (signal) => check(read, sizeBytes, signal))
   } catch (error) {
     warnUnread(errorClass(error))
     return 'unread'
-  } finally {
-    clearTimeout(timer)
-    stopped.abort()
   }
 }
 
-export function sameAsShare(
-  deps: LandingDeps,
-  credentialsSecret: string,
-  source: { storageId: string; share: ShareInput; file: ShareFile },
-): LandingCheck {
+export type SharedFile = { storageId: string; share: ShareInput; file: ShareFile }
+
+// [spec: downloads/hash-cache/spot-check-answered]
+export function readShared(deps: StorageDeps, credentialsSecret: string, source: SharedFile): ReadRange {
+  return async (range, signal) => {
+    const { config } = await resolveStorageConfig(deps, credentialsSecret, source.storageId)
+    const gateway = requireStorageGateway(deps, config.kind)
+    const read = await gateway.readShareRanges?.(config, {
+      ...source.share,
+      file: source.file,
+      ranges: [range],
+      signal,
+    })
+    return read?.[0] ?? null
+  }
+}
+
+export function sameAsShare(deps: LandingDeps, credentialsSecret: string, source: SharedFile): LandingCheck {
   return async (readLanded, sizeBytes, signal) => {
     const { config } = await resolveStorageConfig(deps, credentialsSecret, source.storageId)
     const gateway = requireStorageGateway(deps, config.kind)

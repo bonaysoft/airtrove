@@ -24,6 +24,7 @@ import {
   requireDownloadUploadsRepo,
 } from './archived-files'
 import type { Deps } from './deps'
+import { readDownloadingFile } from './download-streams'
 import { archiveSubject } from './kinds'
 import { copyLookedUp, type LookedUpFile, savedFileRejected } from './looked-up-copy'
 
@@ -39,7 +40,8 @@ export async function planTorrentLookUps(
   const { infoHash, storageId } = download
   if (!infoHash || !storageId || !(await canLookUpHashes(deps))) return []
   const { config } = await resolveStorageConfig(deps, credentialsSecret, storageId)
-  if (!requireStorageGateway(deps, config.kind).lookedUpHashes?.(config)) return []
+  const target = requireStorageGateway(deps, config.kind)
+  if (!target.lookedUpHashes?.(config) || (target.proveContent && !deps.streamBuffer)) return []
 
   const { directories } = config.options
   const work = await archiveSubject(deps.mediaKinds.acquisition, deps, download, directories)
@@ -104,6 +106,8 @@ async function saveFile(
     sizeBytes: placement.sizeBytes,
     found,
     drive: config.kind,
+    readSource: async (range, signal) =>
+      placement.fileIdx === null ? null : readDownloadingFile(deps, download, placement.fileIdx, range, signal),
     check: samePieces(pieces),
     beforeSaving: () => uploadsRepo.create(record),
   })

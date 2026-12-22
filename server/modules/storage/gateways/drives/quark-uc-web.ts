@@ -26,7 +26,7 @@ import {
 } from './drive-request'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { listShareFiles, readShareDigests, readShareRanges, transferShare } from './share'
-import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
+import { download, listFiles, listFolders, locateUpload, probe, readQuota, removeFile } from './tree'
 import type { DrivePart, UploadFactory } from './upload'
 
 const providers = {
@@ -343,6 +343,9 @@ function drive(kind: QuarkOrUC): DriveFactory {
       async rename(file, name) {
         await call('file/rename', { body: { fid: file.id, file_name: name } })
       },
+      async remove(file) {
+        await call('file/delete', { body: { action_type: 1, exclude_fids: [], filelist: [file.id] } })
+      },
       async download(file) {
         // [spec: cloud-drives/quark-playback]
         const transcode = kind === 'quark' && VIDEO.test(file.name) ? await play(file.id).catch(() => null) : null
@@ -589,6 +592,8 @@ const ucDigests: DigestRequest = { algorithms: ['md5', 'sha1'] }
 const ucParts = signParts(ucWebUpload)
 export const ucStorageGateway: StorageGateway = {
   digests: ucDigests,
+  lookedUpHashes: () => ['md5', 'sha1'],
+  removeFile: removeFile(ucWebDrive),
   listShareFiles: listShareFiles(ucWebDrive),
   shareDigests: ['md5'],
   readShareDigests: readShareDigests(ucWebDrive),

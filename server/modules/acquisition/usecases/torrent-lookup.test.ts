@@ -305,6 +305,56 @@ describe('looking a torrent up while a node downloads it', () => {
   })
 })
 
+describe('a drive that asks for bytes of the file [spec: downloads/hash-cache/spot-check-answered]', () => {
+  function asked(waitForPiece = vi.fn(async () => 'stored')) {
+    const t = setup()
+    const whole = Uint8Array.from(PACK.files.flatMap(({ path }) => [...contentOf(path)]))
+    const { downloaderHub, storageGateways } = t.deps
+    Object.assign(downloaderHub as object, { getStreamLayout: async () => PACK, waitForPiece })
+    Object.assign(storageGateways?.['123pan'] as object, {
+      lookedUpHashes: () => ['sha1'],
+      proveContent: vi.fn(),
+    })
+    t.lookUp.mockResolvedValue({ size: SIZE, hashes: { sha1: 'ef'.repeat(20) } })
+    const stored = new Set<number>()
+    const streamBuffer = {
+      hasPiece: async () => false,
+      readPiece: async (_id: string, piece: number, { offset, length }: { offset: number; length: number }) => {
+        if (!stored.delete(piece)) {
+          stored.add(piece)
+          return null
+        }
+        const start = piece * PIECE + offset
+        return new Response(whole.slice(start, start + length)).body
+      },
+    }
+    return { t, streamBuffer, waitForPiece }
+  }
+
+  it('gets them from the pieces the node fetches first', async () => {
+    const { t, streamBuffer, waitForPiece } = asked()
+    Object.assign(t.deps, { streamBuffer })
+    const read: (Uint8Array | null)[] = []
+    vi.mocked(transferLookedUp).mockImplementation(async (_deps, _secret, input) => {
+      read.push(await input.readSource({ offset: 2 * PIECE - 3, length: 8 }, new AbortController().signal))
+      return { kind: 'refused' }
+    })
+    await t.run()
+    expect(read).toEqual(PACK.files.map(({ path }) => contentOf(path).slice(2 * PIECE - 3, 2 * PIECE + 5)))
+    expect(waitForPiece).toHaveBeenCalledWith(
+      'downloader-1',
+      expect.objectContaining({ fileIdx: 1, piece: 7, offset: 2 * PIECE, length: 1 }),
+    )
+  })
+
+  it('looks nothing up on an instance that cannot take a piece', async () => {
+    const { t } = asked()
+    await t.run()
+    expect(t.callNode).not.toHaveBeenCalled()
+    expect(t.lookUp).not.toHaveBeenCalled()
+  })
+})
+
 describe('a copy that was not recorded as saved', () => {
   it('makes way for the node’s own upload [spec: downloads/hash-cache/torrent-saved-unnoticed]', async () => {
     const t = setup()

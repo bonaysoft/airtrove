@@ -1,5 +1,13 @@
 import { reuseDigests } from '../domain/digests'
-import type { ContentDigest, DigestRequest, DriveHashes, StorageConfig, StorageDeps, StorageGateway } from '../ports'
+import type {
+  ContentDigest,
+  CreateMultipartUploadInput,
+  DigestRequest,
+  DriveHashes,
+  StorageConfig,
+  StorageDeps,
+  StorageGateway,
+} from '../ports'
 import { DriveProofRequired } from '../ports'
 import { resolveStorageConfig } from './storages'
 import { requireStorageGateway } from './stored-files'
@@ -32,7 +40,7 @@ export async function instantTransferFromDigest(
   const digests = digestOnlyHashes(gateway, input.digests)
   if (!digests) return { kind: 'miss' }
 
-  const offer = await offerDigests(gateway, config, input, digests)
+  const offer = await offerContent(gateway, config, input, { digests })
   return offer.kind === 'hit' ? { kind: 'hit', objectKey: input.objectKey, resultEtag: offer.resultEtag } : offer
 }
 
@@ -41,11 +49,11 @@ export type DigestOffer =
   | { kind: 'miss' }
   | { kind: 'refused' }
 
-export async function offerDigests(
+export async function offerContent(
   gateway: StorageGateway,
   config: StorageConfig,
   input: Pick<InstantTransferInput, 'objectKey' | 'fileName' | 'contentType' | 'sizeBytes'>,
-  digests: DriveHashes,
+  evidence: Pick<CreateMultipartUploadInput, 'digests' | 'contentHash'>,
 ): Promise<DigestOffer> {
   let created: Awaited<ReturnType<StorageGateway['createMultipartUpload']>>
   try {
@@ -55,7 +63,7 @@ export async function offerDigests(
       totalBytes: input.sizeBytes,
       partSizeBytes: Math.min(DEFAULT_PART_SIZE_BYTES, Math.max(1, input.sizeBytes)),
       ...(input.contentType ? { contentType: input.contentType } : {}),
-      digests,
+      ...evidence,
     })
   } catch (error) {
     if (error instanceof DriveProofRequired) return { kind: 'miss' }

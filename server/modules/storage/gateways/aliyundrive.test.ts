@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { ALIYUNDRIVE_CLIENT, createFakeAliyunDrive } from '@server/test-support/fake-aliyundrive'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { StorageConfig } from '../ports'
 import { createAliyunDriveStorageGateway } from './aliyundrive'
 import { createAliyunDriveOAuth } from './aliyundrive-oauth'
@@ -168,6 +168,44 @@ describe('Aliyun Drive storage gateway', () => {
     })
     expect(plain.instant).toBeUndefined()
     expect(plain.initialParts).toHaveLength(1)
+  })
+
+  it('proves a file it never held by the bytes the drive asks for [spec: downloads/hash-cache/spot-check-answered]', async () => {
+    const { drive, config, gateway } = await setup()
+    const content = new TextEncoder().encode('held-film-bytes')
+    drive.hold(content)
+    const sha1 = createHash('sha1').update(content).digest('hex')
+    const read = vi.fn(async ({ offset, length }: { offset: number; length: number }) =>
+      content.slice(offset, offset + length),
+    )
+    const proving = { sizeBytes: content.length, sha1, signal: new AbortController().signal }
+    const contentHash = await gateway.proveContent!(config, { ...proving, read })
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(read.mock.calls[0][0].length).toBeLessThanOrEqual(8)
+    const upload = { objectKey: 'Airtrove/Film.mkv', fileName: 'Film.mkv', totalBytes: content.length }
+    const saved = await gateway.createMultipartUpload(config, {
+      ...upload,
+      partSizeBytes: 1024,
+      contentHash: contentHash!,
+    })
+    expect(saved.instant).toBe(true)
+
+    expect(await gateway.proveContent!(config, { ...proving, read: async () => null })).toBeNull()
+    expect(await gateway.proveContent!({ ...config, session: undefined }, { ...proving, read })).toBeNull()
+  })
+
+  it('removes the one file it saved, and nothing that took its name [spec: downloads/hash-cache/landing-undone]', async () => {
+    const { drive, config, gateway } = await setup()
+    const folder = drive.add('resource', 'root', 'Airtrove', 'folder')
+    const film = drive.add('resource', folder.id, 'Film.mkv', 'file', 3)
+    const objectKey = 'Airtrove/Film.mkv'
+    const ref = (fileId: string) => JSON.stringify({ driveId: 'resource', fileId, uploadId: '', parentId: folder.id })
+    await gateway.removeFile!(config, { objectKey, fileId: ref('another') })
+    await gateway.removeFile!(config, { objectKey, sizeBytes: 4 })
+    await gateway.removeFile!(config, { objectKey: 'Airtrove/Gone.mkv', sizeBytes: 3 })
+    expect(film.trashed).toBeFalsy()
+    await gateway.removeFile!(config, { objectKey, fileId: ref(film.id) })
+    expect(film.trashed).toBe(true)
   })
 
   it('uploads a held file part by part when its proof was made for another access token', async () => {

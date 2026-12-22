@@ -23,7 +23,7 @@ export type {
   StoredFileProxy,
   StoredFileRequest,
 } from './ports'
-export { CookieCloudError, DriveProofRequired } from './ports'
+export { CookieCloudError, DriveProofRequired, type ReadRange } from './ports'
 export { AliyunDriveAuthorizationError, refreshAliyunDriveSessions } from './usecases/aliyundrive-authorization'
 export {
   type InstantTransferInput,
@@ -31,7 +31,7 @@ export {
   instantFromDigests,
   instantTransferFromDigest,
 } from './usecases/instant-transfer'
-export { type LandingCheck, sameAsShare } from './usecases/landing-check'
+export { type LandingCheck, readShared, sameAsShare } from './usecases/landing-check'
 export {
   copiesLookedUpShares,
   type LookedUpTransfer,

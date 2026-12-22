@@ -658,7 +658,7 @@ export class DownloaderHub {
       readerId: wait.readerId,
       fileIdx: wait.fileIdx,
       offset: wait.offset,
-      length: STREAM_READAHEAD_BYTES,
+      length: wait.length ?? STREAM_READAHEAD_BYTES,
     })
     for (const ws of sockets) ws.send(message)
 

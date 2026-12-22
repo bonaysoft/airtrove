@@ -8,6 +8,7 @@ import {
   copiesLookedUpShares,
   instantFromDigests,
   instantTransferFromDigest,
+  readShared,
   requireStorageGateway,
   resolveStorageConfig,
   type SavedFile,
@@ -173,8 +174,14 @@ export async function copyShareByDigests(
       sizeBytes: file.sizeBytes,
     }
     if (!found) return instantTransferFromDigest(deps, credentialsSecret, { ...copied, digests: known(file) })
-    const check = sameAsShare(deps, credentialsSecret, { storageId: input.sourceStorageId, share, file })
-    return copyLookedUp(deps, credentialsSecret, { ...copied, found, check, drive: target.config.kind })
+    const shared = { storageId: input.sourceStorageId, share, file }
+    return copyLookedUp(deps, credentialsSecret, {
+      ...copied,
+      found,
+      drive: target.config.kind,
+      readSource: readShared(deps, credentialsSecret, shared),
+      check: sameAsShare(deps, credentialsSecret, shared),
+    })
   }
   const confirm = async (targetKey: string, id: string) => {
     progress = { ...progress, [targetKey]: { phase: 'verified', id } }

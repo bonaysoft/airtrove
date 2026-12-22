@@ -1,9 +1,10 @@
+import { Buffer } from 'node:buffer'
 import { ResourceUpstreamError } from '@server/kernel/errors'
 import type { StorageKind } from '@shared/types/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StorageConfig, StorageGateway, StorageRecord } from '../ports'
-import { sameAsShare } from './landing-check'
-import { removeSavedFile, transferLookedUp } from './looked-up-transfer'
+import { readShared, sameAsShare } from './landing-check'
+import { copiesLookedUpShares, removeSavedFile, takesLookedUpHashes, transferLookedUp } from './looked-up-transfer'
 
 vi.mock('./storages', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./storages')>()
@@ -76,6 +77,7 @@ function setup(input: {
       },
     },
   } as unknown as Parameters<typeof transferLookedUp>[0]
+  const shared = { storageId: 'source', share: { url: 'https://drive.uc.cn/s/a' }, file: FILE }
   const run = (beforeSaving?: () => Promise<boolean>) =>
     transferLookedUp(deps, 'secret', {
       beforeSaving,
@@ -84,11 +86,8 @@ function setup(input: {
       fileName: 'Film.mkv',
       sizeBytes: SIZE,
       hashes: { md5: MD5, sha1: 'cd'.repeat(20), gcid: 'ef'.repeat(20) },
-      check: sameAsShare(deps, 'secret', {
-        storageId: 'source',
-        share: { url: 'https://drive.uc.cn/s/a' },
-        file: FILE,
-      }),
+      readSource: readShared(deps, 'secret', shared),
+      check: sameAsShare(deps, 'secret', shared),
     })
   return { deps, target, source, reads, run }
 }
@@ -154,6 +153,63 @@ describe('copying a file from looked-up hashes', () => {
   it('fails a removal the drive refuses, so that it is tried again [spec: downloads/hash-cache/landing-undone]', async () => {
     const t = setup({ target: { removeFile: vi.fn(async () => Promise.reject(new Error('refused'))) } })
     await expect(removeSavedFile(t.deps, 'secret', SAVED)).rejects.toThrow('refused')
+  })
+
+  describe('to a drive that asks for bytes of the file [spec: downloads/hash-cache/spot-check-answered]', () => {
+    const asks = (overrides: Partial<StorageGateway> = {}): Partial<StorageGateway> => ({
+      digests: undefined,
+      lookedUpHashes: () => ['sha1'],
+      proveContent: vi.fn(async (_config, { sha1, read, signal }) => {
+        const bytes = await read({ offset: 5, length: 8 }, signal)
+        return bytes && { sha1, proof: Buffer.from(bytes).toString('hex'), seed: 'seed' }
+      }),
+      ...overrides,
+    })
+
+    it('reads them from the share and sends them with the hash', async () => {
+      const t = setup({ target: asks() })
+      const sha1 = 'cd'.repeat(20)
+      expect(await t.run()).toMatchObject({ kind: 'hit', landing: 'passed', sent: { sha1 } })
+      expect(t.reads[0]).toBe(`${SHARED} bytes=5-12`)
+      const proof = Buffer.from(content(1).slice(5, 13)).toString('hex')
+      expect(t.target.createMultipartUpload).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ contentHash: { sha1, proof, seed: 'seed' } }),
+      )
+    })
+
+    it('does not ask the drive when they cannot be read, fail to be read or come too late', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const unreadable = setup({ target: asks(), source: { readShareRanges: undefined } })
+      const failing = setup({ target: asks({ proveContent: async () => Promise.reject(new TypeError('offline')) }) })
+      const recorded = vi.fn(async () => true)
+      for (const t of [unreadable, failing]) {
+        expect(await t.run(recorded)).toEqual({ kind: 'refused' })
+        expect(t.target.createMultipartUpload).not.toHaveBeenCalled()
+      }
+      vi.useFakeTimers()
+      const late = setup({ target: asks({ proveContent: () => new Promise(() => undefined) }) })
+      const running = late.run(recorded)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await running).toEqual({ kind: 'refused' })
+      expect(recorded).not.toHaveBeenCalled()
+      expect(warn).toHaveBeenCalledTimes(3)
+    })
+
+    it('leaves a file that is already there alone, because the drive would replace it', async () => {
+      const t = setup({ target: asks({ locateUpload: async () => OBJECT_KEY }) })
+      expect(await t.run()).toEqual({ kind: 'refused' })
+      expect(t.target.createMultipartUpload).not.toHaveBeenCalled()
+    })
+
+    it('looks up only shares that can be read in part', () => {
+      const source = { listShareFiles: async () => [], shareDigests: ['md5'] } as unknown as StorageGateway
+      const target = asks() as StorageGateway
+      expect(copiesLookedUpShares(source, target)).toBe(false)
+      expect(copiesLookedUpShares({ ...source, readShareRanges: async () => [] }, target)).toBe(true)
+      expect(takesLookedUpHashes(target, { md5: MD5 })).toBe(false)
+      expect(takesLookedUpHashes(target, { sha1: 'cd'.repeat(20) })).toBe(true)
+    })
   })
 
   const unread: Record<string, Parameters<typeof setup>[0]> = {

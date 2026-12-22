@@ -592,6 +592,7 @@ export interface StreamPieceWait {
   readerId?: string
   fileIdx: number
   offset: number
+  length?: number
   piece: number
   timeoutMs: number
 }

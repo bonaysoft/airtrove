@@ -1,10 +1,21 @@
 import type { HashSet } from '@server/kernel/domain/hash-set'
 import { driveHashes, pickHashes } from '../domain/looked-up-hashes'
-import type { ContentDigest, FileToRemove, StorageDeps, StorageGateway } from '../ports'
-import { offerDigests } from './instant-transfer'
+import type {
+  ContentDigest,
+  CreateMultipartUploadInput,
+  FileToRemove,
+  ReadRange,
+  StorageConfig,
+  StorageDeps,
+  StorageGateway,
+} from '../ports'
+import { offerContent } from './instant-transfer'
 import { checkLanding, type LandingCheck, type LandingDeps, landedRanges } from './landing-check'
 import { resolveStorageConfig } from './storages'
 import { requireStorageGateway, storedFileAccess } from './stored-files'
+import { withinLimit } from './time-limit'
+
+const PROOF_LIMIT_MS = 10_000
 
 // [spec: downloads/hash-cache/share-keys]
 export function shareLookupKeys(source: StorageGateway): ReadonlySet<ContentDigest['algorithm']> {
@@ -13,10 +24,12 @@ export function shareLookupKeys(source: StorageGateway): ReadonlySet<ContentDige
 
 // [spec: downloads/hash-cache/share-looked-up]
 export function copiesLookedUpShares(source: StorageGateway | undefined, target: StorageGateway | undefined): boolean {
-  return Boolean(source?.listShareFiles && shareLookupKeys(source).size > 0 && target?.lookedUpHashes)
+  if (!source?.listShareFiles || shareLookupKeys(source).size === 0 || !target?.lookedUpHashes) return false
+  return !target.proveContent || source.readShareRanges !== undefined
 }
 
 export function takesLookedUpHashes(gateway: StorageGateway, hashes: HashSet): boolean {
+  if (gateway.proveContent) return hashes.sha1 !== undefined
   return gateway.digests !== undefined && driveHashes(gateway.digests, hashes) !== null
 }
 
@@ -41,6 +54,7 @@ export interface LookedUpTransferInput {
   contentType?: string | null
   sizeBytes: number
   hashes: HashSet
+  readSource: ReadRange
   check: LandingCheck
   beforeSaving?: () => Promise<boolean>
 }
@@ -53,8 +67,7 @@ export async function transferLookedUp(
   const { config } = await resolveStorageConfig(deps, credentialsSecret, input.storageId)
   const gateway = requireStorageGateway(deps, config.kind)
   const types = gateway.lookedUpHashes?.(config)
-  const digests = gateway.digests && driveHashes(gateway.digests, input.hashes)
-  if (!types || !digests) return { kind: 'refused' }
+  if (!types || !takesLookedUpHashes(gateway, input.hashes)) return { kind: 'refused' }
   const sent = pickHashes(input.hashes, types)
 
   let existing: string | null
@@ -63,8 +76,11 @@ export async function transferLookedUp(
   } catch {
     return { kind: 'refused' }
   }
-  if (input.beforeSaving && (existing !== null || !(await input.beforeSaving()))) return { kind: 'refused' }
-  const offer = await offerDigests(gateway, config, input, digests)
+  const mustBeNew = input.beforeSaving !== undefined || gateway.proveContent !== undefined
+  if (mustBeNew && existing !== null) return { kind: 'refused' }
+  const evidence = await evidenceOf(gateway, config, input)
+  if (!evidence || (input.beforeSaving && !(await input.beforeSaving()))) return { kind: 'refused' }
+  const offer = await offerContent(gateway, config, input, evidence)
   if (offer.kind === 'refused') return offer
   if (offer.kind === 'miss') return { kind: 'miss', sent }
 
@@ -74,6 +90,36 @@ export async function transferLookedUp(
   const saved = existing === null ? { storageId, objectKey, fileId: offer.fileId } : null
   if (landing === 'failed') return { kind: 'landing-failed', saved, sent }
   return { kind: 'hit', landing, resultEtag: offer.resultEtag, saved, sent }
+}
+
+// [spec: downloads/hash-cache/spot-check-answered]
+async function evidenceOf(
+  gateway: StorageGateway,
+  config: StorageConfig,
+  { hashes, sizeBytes, readSource }: LookedUpTransferInput,
+): Promise<Pick<CreateMultipartUploadInput, 'digests' | 'contentHash'> | null> {
+  const { sha1 } = hashes
+  if (!gateway.proveContent) {
+    const digests = gateway.digests && driveHashes(gateway.digests, hashes)
+    return digests ? { digests } : null
+  }
+  if (!sha1) return null
+  try {
+    const contentHash = await withinLimit(
+      PROOF_LIMIT_MS,
+      null,
+      async (signal) => (await gateway.proveContent?.(config, { sizeBytes, sha1, read: readSource, signal })) ?? null,
+    )
+    if (!contentHash) warnUnproved('The source could not be read in time.')
+    return contentHash && { contentHash }
+  } catch (error) {
+    warnUnproved(error instanceof Error ? error.name : 'UnknownError')
+    return null
+  }
+}
+
+function warnUnproved(reason: string): void {
+  console.warn(JSON.stringify({ event: 'hash_cache.proof.unread', reason }))
 }
 
 // [spec: downloads/hash-cache/landing-undone]

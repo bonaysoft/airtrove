@@ -102,6 +102,14 @@ Feature: Hash cache
     When the drive does not have the second part, or saved another file for it
     Then the first part is removed from the drive again, and the request goes on to its next release
 
+  @downloads/hash-cache/spot-check-answered @unit
+  Scenario: A drive that asks for bytes of the file gets them from its source
+    Given hashes the cache gave for a file, and a drive such as Aliyun Drive that also asks for a few bytes of it
+    When the file is in a share, or in a torrent a node is downloading
+    Then the instance reads only those bytes of the share, or has the node fetch the piece that holds them first, and sends them with the hash
+    And bytes that cannot be read within ten seconds leave the drive unasked, and the ingest goes on as it would have
+    And nothing is looked up for such a drive when the source cannot be read in part
+
   @downloads/hash-cache/landing-checked @unit
   Scenario: What a drive saved from looked-up hashes is compared with its source
     Given a drive that saved a file from hashes the cache gave
