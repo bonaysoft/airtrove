@@ -1371,7 +1371,7 @@ describe('manual fulfilment and retries', () => {
     )
   })
 
-  it('searches a waiting request now when an admin approves it again [spec: requests/reapproval-searches-now]', async () => {
+  it('searches a waiting request now when an admin approves it again', async () => {
     const admin = { userId: 'admin', isAdmin: true }
     const { deps, put, searches } = createDeps()
     await put(requestRecord({ fulfilment: 'waiting', fulfilmentMessage: 'no-release', nextSearchAt: NOW + DAY }))
