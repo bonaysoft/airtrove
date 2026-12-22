@@ -154,6 +154,16 @@ describe('looking hashes up', () => {
     expect(await lookUpHashes(t.deps, LOOKUP_ID, HASH_KEY, NOW + minutes * MINUTE)).toEqual(ANSWER)
   })
 
+  it('stays off when it is turned off while a look-up is being refused', async () => {
+    const t = fixture({ ...BOUND, hash_cache: { isReporting: true } })
+    t.hashCache.lookUp.mockImplementationOnce(async () => {
+      await updateHashCacheSettings(t.deps, { isReporting: false }, NOW)
+      throw new HashCacheRefusedError('reporting-off', 'off')
+    })
+    expect(await lookUpHashes(t.deps, LOOKUP_ID, HASH_KEY, NOW)).toBeNull()
+    expect(await hashReportsUrl(t.deps)).toBeNull()
+  })
+
   it.each([
     'lookup-id-reused',
     'validation-error',

@@ -17,6 +17,7 @@ import {
   IngestMethodUnavailableError,
   ingestCapabilities,
   ingestShare,
+  lookedUpShareSources,
   pickTargetStorage,
   requestOfFiledTransfer,
   resolveTorrentLinkMagnet,
@@ -76,6 +77,7 @@ export type { FulfilmentOutcome } from './kinds'
 
 export const DUE_BATCH = 20
 const START_RETRY_MS = 3_600_000
+const LOOKED_UP_SHARES_PER_SEARCH = 3
 export const REFUSAL_PASSES_OVER_MS = 7 * 24 * 3_600_000
 const ACTIVE_DOWNLOAD = new Set(['queued', 'submitting', 'submitted', 'submissionUnknown', 'running'])
 
@@ -511,13 +513,18 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
   type TransferSupport = {
     storage: Awaited<ReturnType<typeof pickTargetStorage>>
     capabilities: IngestCapabilities | null
+    lookedUpSources: ReadonlySet<string>
   }
   let transferSupport: Promise<TransferSupport> | null = null
   const resolveTransferSupport = (): Promise<TransferSupport> =>
     (transferSupport ??= (async () => {
       const resourceType = parseTmdbMediaKey(request.mediaKey)?.kind ?? null
       const storage = await pickTargetStorage(deps, env, resourceType)
-      return { storage, capabilities: storage ? await ingestCapabilities(deps, storage) : null }
+      return {
+        storage,
+        capabilities: storage ? await ingestCapabilities(deps, storage) : null,
+        lookedUpSources: new Set(storage ? await lookedUpShareSources(deps, storage) : []),
+      }
     })())
   const ingest = async (
     release: IndexerSearchItem,
@@ -592,10 +599,11 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
     enough: (shares: SeasonShares) => boolean = () => false,
   ) => {
     // [spec: requests/ingest-action-table] [spec: requests/cross-disk-instant]
-    const { capabilities } = await resolveTransferSupport()
+    const { capabilities, lookedUpSources } = await resolveTransferSupport()
     // [spec: requests/share-search-scope]
     const providers = shareProviders(capabilities)
     if (providers.length === 0) return null
+    const needsLookUp = ({ release }: ReleasePick) => lookedUpSources.has(release.provider ?? '')
     const sort = (releases: IndexerSearchItem[], origins: Map<IndexerSearchItem, string>): SeasonShares => {
       const usable = candidates(releases)
       // [spec: requests/manual-ingest-order]
@@ -604,12 +612,19 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
         ranked
           .filter((pick) => pick.action === action)
           .map(({ release, grade, browserPlayable }) => ({ release, grade, browserPlayable }))
-      return { transferable: tier('transfer'), crossDisk: tier('instant'), origins }
+      // [spec: downloads/hash-cache/look-up-is-a-chance]
+      let chances = 0
+      const crossDisk = tier('instant').filter((pick) => !needsLookUp(pick) || ++chances <= LOOKED_UP_SHARES_PER_SEARCH)
+      return { transferable: tier('transfer'), crossDisk, origins }
     }
+    const certain = (shares: SeasonShares): SeasonShares => ({
+      ...shares,
+      crossDisk: shares.crossDisk.filter((pick) => !needsLookUp(pick)),
+    })
     const share = await searchIndexersInPriority(
       deps,
       plan.inputs.map((input) => ({ ...input, protocol: 'cloudshare', providers })),
-      (releases) => (enough(sort(releases, new Map())) ? true : null),
+      (releases) => (enough(certain(sort(releases, new Map()))) ? true : null),
       undefined,
       pages,
     ).catch((error: unknown) => {

@@ -204,8 +204,8 @@ export function removeFile(client: Files): NonNullable<StorageGateway['removeFil
     driveCall(async () => {
       const api = files(client, config)
       const entry = await findFile(api, objectKey)
-      if (!api.remove || entry?.id !== fileId) throw new DriveError('conflict')
-      await api.remove(entry)
+      if (!api.remove) throw new DriveError('invalid')
+      if (entry?.id === fileId) await api.remove(entry)
     })
 }
 

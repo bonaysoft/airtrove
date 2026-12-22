@@ -8,9 +8,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShareTransferRecord, ShareTransfersRepo } from '../ports'
 import type { Deps } from './deps'
 import type { AcquisitionKind } from './kinds/kind'
-import { filmWork } from './kinds/video-archive'
+import { episodesWork, filmWork } from './kinds/video-archive'
 import { copyShareByDigests } from './share-digest-copy'
-import { ShareTransferUnavailableError } from './share-transfer'
+import { ShareTransferPartialError, ShareTransferUnavailableError } from './share-transfer'
 
 vi.mock('@server/modules/storage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@server/modules/storage')>()
@@ -49,6 +49,13 @@ const kinds: AcquisitionKind[] = [
     id: 'video',
     async archiveSubject(_deps, subject) {
       const releaseTitle = subject.spec.title ?? null
+      if (subject.spec.episodes)
+        return episodesWork(
+          { tmdbId: 7, releaseTitle, title: 'Show', year: 2023, titles: ['Show'] } as Parameters<
+            typeof episodesWork
+          >[0],
+          subject.spec.episodes,
+        )
       return filmWork({ tmdbId: 123, releaseTitle, title: 'Film', year: 2023, titles: ['Film'] })
     },
     async searchPlan() {
@@ -103,15 +110,17 @@ function setup(settings: Partial<SiteSettingValues> = hashCacheSettings()) {
       .filter(({ name }) => name === 'download.archived')
       .map(({ payload }) => payload as unknown as ArchivedFile)
   const tried = () => published.filter(({ name }) => name === 'looked-up-hashes.tried').map(({ payload }) => payload)
-  return { deps, copy, lookUp, transfers, filed, tried }
+  const rejected = () => published.filter(({ name }) => name === 'saved-file.rejected').map(({ payload }) => payload)
+  return { deps, copy, lookUp, transfers, filed, tried, rejected }
 }
 
+const saved = (fileId: string) => ({ storageId: 'target', objectKey: `Films/${fileId}`, fileId })
 const hit = (landing: 'passed' | 'unread' = 'passed') =>
-  ({ kind: 'hit', landing, resultEtag: 'etag', sent: { md5: MD5 } }) as const
+  ({ kind: 'hit', landing, resultEtag: 'etag', saved: saved('cd1'), sent: { md5: MD5 } }) as const
 
 describe('copying a share with looked-up hashes', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
     vi.mocked(resolveStorageConfig).mockImplementation(async (_deps, _secret, id) => ({
       record: { id } as StorageRecord,
       config: {
@@ -157,7 +166,7 @@ describe('copying a share with looked-up hashes', () => {
     [hit('passed'), 'landing-passed'],
     [hit('unread'), 'hit'],
     [{ kind: 'miss', sent: { md5: MD5 } } as const, 'miss'],
-    [{ kind: 'landing-failed', sent: { md5: MD5 } } as const, 'landing-failed'],
+    [{ kind: 'landing-failed', saved: saved('cd1'), sent: { md5: MD5 } } as const, 'landing-failed'],
   ])('tells what became of the hashes it sent: $1 [spec: downloads/hash-cache/outcome-reported]', async (transfer, result) => {
     const t = setup()
     vi.mocked(transferLookedUp).mockResolvedValue(transfer)
@@ -169,6 +178,52 @@ describe('copying a share with looked-up hashes', () => {
       expect(t.filed()).toEqual([])
       expect(transferLookedUp).toHaveBeenCalledTimes(1)
     }
+  })
+
+  it.each([
+    ['does not have', { kind: 'miss', sent: { md5: MD5 } } as const, [saved('cd1')]],
+    [
+      'saved another file for',
+      { kind: 'landing-failed', saved: saved('cd2'), sent: { md5: MD5 } } as const,
+      [saved('cd2'), saved('cd1')],
+    ],
+  ])('takes the first part back when the drive %s the second [spec: downloads/hash-cache/looked-up-part-missing]', async (_case, second, removed) => {
+    const t = setup()
+    vi.mocked(transferLookedUp).mockResolvedValueOnce(hit()).mockResolvedValueOnce(second)
+    expect(await t.copy()).toBeNull()
+    expect(t.rejected()).toEqual(removed)
+    expect(t.filed()).toEqual([])
+    expect(t.transfers.record()).toMatchObject({ status: 'failed', error: 'not-on-target', progress: {} })
+  })
+
+  it('keeps a part that was on the drive before', async () => {
+    const t = setup()
+    vi.mocked(transferLookedUp)
+      .mockResolvedValueOnce({ ...hit(), saved: null })
+      .mockResolvedValueOnce({ kind: 'miss', sent: { md5: MD5 } })
+    await expect(t.copy()).rejects.toBeInstanceOf(ShareTransferPartialError)
+    expect(t.rejected()).toEqual([])
+  })
+
+  it('files the episodes that landed and goes on past the others [spec: downloads/hash-cache/share-looked-up]', async () => {
+    const t = setup()
+    const episode = (number: number): ShareFile => ({ ...FILES[0], id: `e${number}`, path: `Show.S01E0${number}.mkv` })
+    Object.assign(t.deps.storageGateways?.aliyundrive ?? {}, { listShareFiles: async () => [1, 2, 3].map(episode) })
+    t.lookUp.mockResolvedValueOnce(null)
+    vi.mocked(transferLookedUp).mockResolvedValueOnce({
+      kind: 'landing-failed',
+      saved: saved('e2'),
+      sent: { md5: MD5 },
+    })
+    const copied = await copyShareByDigests(t.deps, 'secret', {
+      ...INPUT,
+      mediaKey: 'tmdb:tv:7',
+      release: { ...INPUT.release, title: 'Show.S01.1080p.WEB-DL' },
+      episodes: { seasonNumber: 1, episodeNumbers: [1, 2, 3] },
+    })
+    expect(copied?.episodeNumbers).toEqual([3])
+    expect(t.rejected()).toEqual([saved('e2')])
+    expect(t.filed()).toHaveLength(1)
   })
 
   it('tells nothing of a drive that refused before it judged the hashes', async () => {

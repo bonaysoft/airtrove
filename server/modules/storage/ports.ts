@@ -365,7 +365,7 @@ export interface StorageGateway {
   /** [spec: downloads/hash-cache/landing-checked] */
   readShareRanges?(
     config: StorageConfig,
-    input: ShareInput & { file: ShareFile; ranges: readonly ByteRange[] },
+    input: ShareInput & { file: ShareFile; ranges: readonly ByteRange[]; signal?: AbortSignal },
   ): Promise<(Uint8Array | null)[]>
   transferShare?(config: StorageConfig, input: TransferShareInput): Promise<void>
   readonly uploadMode?: 'content_range' | 'sequential'
@@ -460,7 +460,10 @@ export interface StoredFileAccessCache {
 }
 
 export interface StoredFileProxy {
-  fetch(request: StoredFileRequest, input: { method: 'GET' | 'HEAD'; range?: string }): Promise<Response>
+  fetch(
+    request: StoredFileRequest,
+    input: { method: 'GET' | 'HEAD'; range?: string; signal?: AbortSignal },
+  ): Promise<Response>
 }
 
 export interface StoredFilePage {

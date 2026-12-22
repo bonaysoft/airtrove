@@ -219,13 +219,13 @@ const CHECKED_BYTES_MAX = 1024 * 1024
 // [spec: downloads/hash-cache/landing-checked]
 export function readShareRanges(client: DriveFactory): NonNullable<StorageGateway['readShareRanges']> {
   const open = openDriveShare(client)
-  return async (config, { file, ranges, ...input }) => {
+  return async (config, { file, ranges, signal, ...input }) => {
     if (ranges.reduce((total, { length }) => total + length, 0) > CHECKED_BYTES_MAX) throw new DriveError('invalid')
     const request = await (await open(config, input)).source(file)
     return Promise.all(
       ranges.map((range) =>
         storedFileProxy
-          .fetch(request, { method: 'GET', range: rangeHeader(range) })
+          .fetch(request, { method: 'GET', range: rangeHeader(range), ...(signal ? { signal } : {}) })
           .then((response) => rangeBytes(response, range, file.sizeBytes))
           .catch(() => null),
       ),

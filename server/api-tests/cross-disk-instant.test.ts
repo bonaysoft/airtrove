@@ -478,6 +478,7 @@ describe('a film request copies a share whose hashes the cache knows', () => {
   let member: Session
   let cloud: ReturnType<typeof createFakeCloud>
   let isOutcomeLost = false
+  let isRemovalRefused = false
   let landedSeed = 0
   let ws: WebSocket
   const stored = new Set<string>()
@@ -499,7 +500,10 @@ describe('a film request copies a share whose hashes the cache knows', () => {
         },
         locateUpload: async (_config, objectKey) => (stored.has(objectKey) ? objectKey : null),
         createDownloadRequest: async () => ({ url: LANDED, headers: {} }),
-        removeFile: async (_config, { objectKey }) => void stored.delete(objectKey),
+        removeFile: async (_config, { objectKey }) => {
+          if (isRemovalRefused) throw new Error('refused')
+          stored.delete(objectKey)
+        },
       },
       [SOURCE_KIND]: {
         ...sourceGateway(() => [
@@ -523,6 +527,7 @@ describe('a film request copies a share whose hashes the cache knows', () => {
     sent.length = 0
     stored.clear()
     isOutcomeLost = false
+    isRemovalRefused = false
     landedSeed = 0
     cloud = createFakeCloud({ origin: CLOUD, hasHashCache: true })
     const answer = movieUpstream()
@@ -584,6 +589,10 @@ describe('a film request copies a share whose hashes the cache knows', () => {
     await fulfilDueRequests(deps(), queueEnv, Date.now())
     return (await (await api(`/api/requests/${requestId}`, member)).json()) as { status: string }
   }
+  const deliver = (message: unknown) => {
+    const batch = { messages: [{ id: 'm1', body: message, ack: vi.fn(), retry: vi.fn() }] }
+    return worker.queue(batch as unknown as Parameters<typeof worker.queue>[0], queueEnv)
+  }
   const outcomes = () => [...cloud.hashCache.lookUps.values()].flatMap((lookUp) => [...lookUp.outcomes])
 
   it('files it without a download and tells the cache, again later when the cache did not answer [spec: downloads/hash-cache/outcome-reported]', async () => {
@@ -598,8 +607,7 @@ describe('a film request copies a share whose hashes the cache knows', () => {
     const kept = await env.DB.prepare("SELECT id FROM jobs WHERE kind = 'event_delivery'").all<{ id: string }>()
     expect(kept.results).toHaveLength(1)
     const message = sent.find(({ jobId }) => jobId === kept.results[0].id)
-    const batch = { messages: [{ id: 'm1', body: message, ack: vi.fn(), retry: vi.fn() }] }
-    await worker.queue(batch as unknown as Parameters<typeof worker.queue>[0], queueEnv)
+    await deliver(message)
     expect(outcomes()).toEqual([
       [TARGET_KIND, { result: 'landing-passed', hashes: [{ type: 'md5', value: MD5_PART1 }] }],
     ])
@@ -615,10 +623,36 @@ describe('a film request copies a share whose hashes the cache knows', () => {
     expect(await downloadCount()).toBe(1)
   })
 
+  it('keeps the removal of a wrong file for later when the drive refuses it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    landedSeed = 1
+    isRemovalRefused = true
+    expect(await fulfil()).toMatchObject({ status: 'approved' })
+    expect(stored.size).toBe(1)
+    expect(await downloadCount()).toBe(1)
+    const kept = await env.DB.prepare("SELECT payload FROM jobs WHERE kind = 'event_delivery'").all<{
+      payload: string
+    }>()
+    expect(kept.results.map(({ payload }) => JSON.parse(payload))).toEqual([
+      expect.objectContaining({
+        subscriber: 'storage.remove-rejected-file',
+        event: expect.objectContaining({
+          payload: expect.objectContaining({ storageId: TARGET_ID, objectKey: [...stored][0] }),
+        }),
+      }),
+    ])
+  })
+
   it('downloads the torrent when the cache does not answer', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     cloud.hashCache.setUnavailable(true)
     expect(await fulfil()).toMatchObject({ status: 'approved' })
     expect(await downloadCount()).toBe(1)
+
+    const { siteSettings } = deps()
+    const lookupsPausedUntil = expect.any(Number)
+    expect(await siteSettings.get('hash_cache')).toEqual({ lookupsPausedUntil })
+    await siteSettings.patch('hash_cache', { isReporting: false }, Date.now())
+    expect(await siteSettings.get('hash_cache')).toEqual({ lookupsPausedUntil, isReporting: false })
   })
 })

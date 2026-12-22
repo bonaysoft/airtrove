@@ -143,9 +143,7 @@ describe('a drive that copies from looked-up hashes', () => {
     expect(calls).toHaveLength(1 + removal.answers.length)
 
     const others = serve(removal.listing)
-    await expect(removal.gateway.removeFile?.(removal.config, { ...film, fileId: '43' })).rejects.toMatchObject({
-      reason: 'conflict',
-    })
+    await removal.gateway.removeFile?.(removal.config, { ...film, fileId: '43' })
     expect(others).toHaveLength(1)
   })
 

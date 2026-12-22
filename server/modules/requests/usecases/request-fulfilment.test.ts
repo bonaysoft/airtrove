@@ -19,11 +19,12 @@ import { copyShareByDigests } from '@server/modules/acquisition/usecases/share-d
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { albumKey, bookKey, episodeKey, PROVIDERS } from '@server/modules/library'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
+import { createMemorySiteSettings } from '@server/modules/platform'
 import { bookWork } from '@server/test-support/composed-books'
 import { memoryItemCards } from '@server/test-support/item-cards'
 import { testMediaKinds } from '@server/test-support/media-kinds'
 import { plainlyRequested } from '@server/test-support/requested-items'
-import { proSiteSettings } from '@server/test-support/site-settings'
+import { hashCacheSettings, proSiteSettings } from '@server/test-support/site-settings'
 import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
 import type { IndexerSearchItem, IndexerServedKind } from '@shared/types/acquisition'
 import { NO_WEEKLY_QUOTAS } from '@shared/types/requests'
@@ -2585,6 +2586,59 @@ describe('a film share search', () => {
 
     expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ transferIds: ['transfer-1'] })
     expect(asked.filter((entry) => entry.startsWith('cloudshare'))).toEqual(['cloudshare#0'])
+  })
+})
+
+describe('a film request with shares that need a look-up', () => {
+  function lookingUpDeps(batches: IndexerSearchItem[][]) {
+    const fixture = shareCapableDeps()
+    const { deps } = fixture
+    const uc = { ...SHARE_STORAGE, id: 'storage-uc', name: 'UC', kind: 'uc' as const, isDefault: false }
+    Object.assign(deps, {
+      siteSettings: createMemorySiteSettings(hashCacheSettings()),
+      storagesRepo: { ...deps.storagesRepo, listEnabled: vi.fn(async () => [SHARE_STORAGE, uc]) },
+      storageGateways: {
+        s3: {
+          ...deps.storageGateways?.s3,
+          digests: { algorithms: ['sha256'] },
+          lookedUpHashes: () => ['sha256'],
+        },
+        uc: { listShareFiles: vi.fn(), shareDigests: ['md5'] },
+      },
+    })
+    const asked: string[] = []
+    deps.indexerGateways.torznab = {
+      ...torznabIndexerGateway,
+      capabilities: vi.fn(async () => capabilities(['movie'], { routed: true, protocols: ['torrent', 'cloudshare'] })),
+      searchPage: vi.fn(async (_config: unknown, input: { protocol?: string }, batch: number) => {
+        if (input.protocol !== 'cloudshare')
+          return { items: [release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264')], more: false }
+        asked.push(`#${batch}`)
+        return { items: batches[batch] ?? [], more: batch + 1 < batches.length }
+      }),
+    } as never
+    return { ...fixture, asked }
+  }
+  const onUc = (id: string) => shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { id, provider: 'uc' })
+
+  it('still finds the share on its own drive on a later page [spec: downloads/hash-cache/look-up-is-a-chance]', async () => {
+    vi.mocked(transferShareRelease).mockResolvedValue({ transferId: 'transfer-1' })
+    const { deps, put, asked } = lookingUpDeps([
+      [onUc('looked-up')],
+      [shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { id: 'own-drive' })],
+    ])
+    await put(requestRecord({ status: 'approved' }))
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ transferIds: ['transfer-1'] })
+    expect(asked).toEqual(['#0', '#1'])
+    expect(copyShareByDigests).not.toHaveBeenCalled()
+  })
+
+  it('tries three of them, then downloads [spec: downloads/hash-cache/look-up-is-a-chance] [spec: downloads/hash-cache/look-up-never-stops-ingest]', async () => {
+    vi.mocked(copyShareByDigests).mockResolvedValue(null)
+    const { deps, put } = lookingUpDeps([['a', 'b', 'c', 'd', 'e'].map(onUc)])
+    await put(requestRecord({ status: 'approved' }))
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started', downloadIds: ['download-1'] })
+    expect(copyShareByDigests).toHaveBeenCalledTimes(3)
   })
 })
 

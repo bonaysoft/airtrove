@@ -6,6 +6,7 @@ import {
   type InstantTransferInput,
   type InstantTransferOutcome,
   type LookedUpTransfer,
+  type SavedFile,
   type ShareFile,
   type ShareInput,
   type StorageGateway,
@@ -18,6 +19,10 @@ import type { Deps } from './deps'
 export type LookedUpHashesTried = { lookupId: string; drive: string; result: HashOutcomeResult } & HashSet
 
 export const lookedUpHashesTried = defineEvent<LookedUpHashesTried>('looked-up-hashes.tried')
+
+export const savedFileRejected = defineEvent<SavedFile>('saved-file.rejected')
+
+export type LookedUpCopy = InstantTransferOutcome & { saved?: SavedFile | null }
 
 export interface LookedUpFile {
   lookupId: string
@@ -58,7 +63,7 @@ export async function copyLookedUp(
     drive: string
     from: { storageId: string; share: ShareInput; file: ShareFile }
   },
-): Promise<InstantTransferOutcome> {
+): Promise<LookedUpCopy> {
   const { found, drive, from, ...copied } = input
   const transfer = await transferLookedUp(deps, credentialsSecret, {
     ...copied,
@@ -69,9 +74,13 @@ export async function copyLookedUp(
   await deps.events.publish(
     lookedUpHashesTried({ lookupId: found.lookupId, drive, result: resultOf(transfer), ...transfer.sent }),
   )
-  return transfer.kind === 'hit'
-    ? { kind: 'hit', objectKey: input.objectKey, resultEtag: transfer.resultEtag }
-    : { kind: 'miss' }
+  if (transfer.kind === 'hit') {
+    const { resultEtag, saved } = transfer
+    return { kind: 'hit', objectKey: input.objectKey, resultEtag, saved }
+  }
+  // [spec: downloads/hash-cache/landing-undone]
+  if (transfer.kind === 'landing-failed' && transfer.saved) await deps.events.publish(savedFileRejected(transfer.saved))
+  return { kind: 'miss' }
 }
 
 function resultOf(transfer: Exclude<LookedUpTransfer, { kind: 'refused' }>): HashOutcomeResult {

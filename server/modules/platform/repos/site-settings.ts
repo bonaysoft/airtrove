@@ -53,6 +53,21 @@ export function createSiteSettingsRepo(db: Db): SiteSettingsRepo {
         })
     },
 
+    async patch(key, fields, now) {
+      const json = JSON.stringify(fields)
+      await db
+        .insert(siteSettings)
+        .values({ key, value: json, valueEncrypted: null, createdAt: now, updatedAt: now })
+        .onConflictDoUpdate({
+          target: siteSettings.key,
+          set: {
+            value: sql`case when ${siteSettings.deletedAt} is null then json_patch(${siteSettings.value}, ${json}) else ${json} end`,
+            updatedAt: now,
+            deletedAt: null,
+          },
+        })
+    },
+
     async delete(keys, now) {
       if (keys.length === 0) return
       await db

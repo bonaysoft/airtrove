@@ -30,6 +30,7 @@ export interface SiteSettingsRepo {
   put(row: SiteSettingRow, now: number): Promise<void>
   putIfAbsent(row: SiteSettingRow, now: number): Promise<SiteSettingRow>
   raise(key: SiteSettingKey, value: number, now: number): Promise<void>
+  patch(key: SiteSettingKey, fields: object, now: number): Promise<void>
   delete(keys: readonly SiteSettingKey[], now: number): Promise<void>
 }
 
@@ -49,6 +50,7 @@ export interface SiteSettings {
   set<K extends SiteSettingKey>(key: K, value: SiteSettingValues[K], now: number): Promise<void>
   getOrInsert<K extends SiteSettingKey>(key: K, value: SiteSettingValues[K], now: number): Promise<SiteSettingValues[K]>
   raise(key: NumericSiteSettingKey, value: number, now: number): Promise<void>
+  patch(key: 'hash_cache', fields: Partial<SiteSettingValues['hash_cache']>, now: number): Promise<void>
   delete(keys: readonly SiteSettingKey[], now: number): Promise<void>
 }
 

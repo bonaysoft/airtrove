@@ -34,6 +34,8 @@ export function createSiteSettings(repo: SiteSettingsRepo, sealer: SecretSealer)
 
     raise: (key, value, now) => repo.raise(key, siteSettingSchemas[key].parse(value), now),
 
+    patch: (key, fields, now) => repo.patch(key, siteSettingSchemas[key].parse(fields), now),
+
     delete: (keys, now) => repo.delete(keys, now),
   }
   return settings

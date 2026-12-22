@@ -5,9 +5,9 @@ import { requireStorageGateway } from './stored-files'
 
 export type Landing = 'passed' | 'failed' | 'unread'
 
-export type ReadRange = (range: ByteRange) => Promise<Uint8Array | null>
+export type ReadRange = (range: ByteRange, signal: AbortSignal) => Promise<Uint8Array | null>
 
-export type LandingCheck = (read: ReadRange, sizeBytes: number) => Promise<Landing>
+export type LandingCheck = (read: ReadRange, sizeBytes: number, signal: AbortSignal) => Promise<Landing>
 
 export type LandingDeps = StorageDeps & { storedFileProxy: StoredFileProxy }
 
@@ -21,30 +21,32 @@ export function landedRanges(
   sizeBytes: number,
 ): ReadRange {
   let access: Promise<StoredFileAccess | null> | undefined
-  return async (range) => {
+  return async (range, signal) => {
     access ??= open()
     const opened = await access
     if (!opened || opened.kind === 'hls') return null
     const request = opened.kind === 'redirect' ? { url: opened.location, headers: {}, getOnly: true } : opened.request
-    const response = await deps.storedFileProxy.fetch(request, { method: 'GET', range: rangeHeader(range) })
+    const response = await deps.storedFileProxy.fetch(request, { method: 'GET', range: rangeHeader(range), signal })
     return rangeBytes(response, range, sizeBytes)
   }
 }
 
 // [spec: downloads/hash-cache/landing-checked]
 export async function checkLanding(check: LandingCheck, read: ReadRange, sizeBytes: number): Promise<Landing> {
+  const stopped = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   const limit = new Promise<Landing>((resolve) => {
     timer = setTimeout(() => resolve('unread'), TIME_LIMIT_MS)
   })
   try {
-    return await Promise.race([check(read, sizeBytes), limit])
+    return await Promise.race([check(read, sizeBytes, stopped.signal), limit])
   } catch (error) {
     const errorClass = error instanceof Error ? error.name : 'UnknownError'
     console.warn(JSON.stringify({ event: 'hash_cache.landing.unread', errorClass }))
     return 'unread'
   } finally {
     clearTimeout(timer)
+    stopped.abort()
   }
 }
 
@@ -53,7 +55,7 @@ export function sameAsShare(
   credentialsSecret: string,
   source: { storageId: string; share: ShareInput; file: ShareFile },
 ): LandingCheck {
-  return async (readLanded, sizeBytes) => {
+  return async (readLanded, sizeBytes, signal) => {
     const { config } = await resolveStorageConfig(deps, credentialsSecret, source.storageId)
     const gateway = requireStorageGateway(deps, config.kind)
     if (!gateway.readShareRanges) return 'unread'
@@ -63,8 +65,8 @@ export function sameAsShare(
       length,
     }))
     const [landed, shared] = await Promise.all([
-      Promise.all(ranges.map((range) => readLanded(range).catch(() => null))),
-      gateway.readShareRanges(config, { ...source.share, file: source.file, ranges }),
+      Promise.all(ranges.map((range) => readLanded(range, signal).catch(() => null))),
+      gateway.readShareRanges(config, { ...source.share, file: source.file, ranges, signal }),
     ])
     const results = landed.map((bytes, index) => compare(bytes, shared[index]))
     if (results.includes('failed')) return 'failed'

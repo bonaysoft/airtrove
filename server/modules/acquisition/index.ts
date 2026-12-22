@@ -109,6 +109,7 @@ export {
   type IngestDestination,
   ingestCapabilities,
   listIngestDestinations,
+  lookedUpShareSources,
   shareSearchScope,
 } from './usecases/ingest-capabilities'
 export { createBookAcquisitionKind } from './usecases/kinds/book'
@@ -128,7 +129,7 @@ export {
   type ShareIngestInput,
   type ShareIngestResult,
 } from './usecases/share-ingest'
-export { lookedUpHashesTried } from './usecases/share-lookup'
+export { lookedUpHashesTried, savedFileRejected } from './usecases/share-lookup'
 export { sealStoredSharePasscodes } from './usecases/share-passcode-sealing'
 export {
   ShareTransferError,

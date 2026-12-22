@@ -11,7 +11,12 @@ export function createStoredFileProxy(
       const redirect = Object.keys(request.headers).length === 0 ? 'follow' : 'manual'
       if (input.range) headers.set('Range', input.range)
       const method = request.getOnly ? 'GET' : input.method
-      const upstream = await fetchImpl(request.url, { method, headers, redirect })
+      const upstream = await fetchImpl(request.url, {
+        method,
+        headers,
+        redirect,
+        ...(input.signal ? { signal: input.signal } : {}),
+      })
       if (upstream.status >= 300 && upstream.status < 400 && upstream.status !== 304) {
         await upstream.body?.cancel()
         return new Response(null, { status: 502 })

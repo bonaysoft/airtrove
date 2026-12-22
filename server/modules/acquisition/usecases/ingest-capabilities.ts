@@ -22,21 +22,31 @@ export async function ingestCapabilities(
 ): Promise<IngestCapabilities> {
   const storages = enabled ?? (await deps.storagesRepo?.listEnabled()) ?? []
   const gateway = deps.storageGateways?.[storage.kind]
-  const instantSources = new Set<string>()
-  const lookedUpSources = new Set<string>()
-  for (const { kind } of storages) {
-    const candidate = deps.storageGateways?.[kind]
-    if (kind === storage.kind || !candidate?.listShareFiles) continue
-    if (instantFromDigests(gateway?.digests, candidate.shareDigests ?? [])) instantSources.add(kind)
-    else if (copiesLookedUpShares(candidate, gateway)) lookedUpSources.add(kind)
-  }
-  if (lookedUpSources.size > 0 && (await canLookUpHashes(deps)))
-    for (const kind of lookedUpSources) instantSources.add(kind)
+  const { covered, lookedUp } = crossDiskSources(deps, storage, storages)
+  const canLookUp = lookedUp.length > 0 && (await canLookUpHashes(deps))
   return {
     storageKind: storage.kind,
     transfersShares: Boolean(gateway?.listShareFiles && gateway.transferShare),
-    instantSources: [...instantSources],
+    instantSources: canLookUp ? [...covered, ...lookedUp] : covered,
   }
+}
+
+// [spec: downloads/hash-cache/look-up-is-a-chance]
+export async function lookedUpShareSources(deps: CapabilityDeps, storage: StorageRecord): Promise<string[]> {
+  return crossDiskSources(deps, storage, (await deps.storagesRepo?.listEnabled()) ?? []).lookedUp
+}
+
+function crossDiskSources(deps: CapabilityDeps, storage: StorageRecord, enabled: StorageRecord[]) {
+  const target = deps.storageGateways?.[storage.kind]
+  const covered = new Set<string>()
+  const lookedUp = new Set<string>()
+  for (const { kind } of enabled) {
+    const source = deps.storageGateways?.[kind]
+    if (kind === storage.kind || !source?.listShareFiles) continue
+    if (instantFromDigests(target?.digests, source.shareDigests ?? [])) covered.add(kind)
+    else if (copiesLookedUpShares(source, target)) lookedUp.add(kind)
+  }
+  return { covered: [...covered], lookedUp: [...lookedUp] }
 }
 
 // [spec: requests/share-search-scope]

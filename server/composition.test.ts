@@ -1,5 +1,11 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
-import { downloadArchived, downloadCompleted, downloadFailed } from '@server/modules/acquisition'
+import {
+  downloadArchived,
+  downloadCompleted,
+  downloadFailed,
+  lookedUpHashesTried,
+  savedFileRejected,
+} from '@server/modules/acquisition'
 import { memberPurged, memberRemoved } from '@server/modules/identity'
 import { fileFiled, fileRemoved, songMerged } from '@server/modules/library'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
@@ -148,6 +154,8 @@ describe('event subscribers (ADR 0025)', () => {
       `${memberRemoved.name} → requests.withdraw-removed-member`,
       `${memberPurged.name} → shelf.forget-member`,
       `${playlistRemoved.name} → subscriptions.forget-removed-playlist`,
+      `${lookedUpHashesTried.name} → platform.report-hash-outcome`,
+      `${savedFileRejected.name} → storage.remove-rejected-file`,
       `${memberPurged.name} → acquisition.forget-member`,
       `${songMerged.name} → shelf.move-song-rows`,
       `${songMerged.name} → requests.move-song-requests`,

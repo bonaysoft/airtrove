@@ -35,6 +35,8 @@ export { type LandingCheck, sameAsShare } from './usecases/landing-check'
 export {
   copiesLookedUpShares,
   type LookedUpTransfer,
+  removeSavedFile,
+  type SavedFile,
   shareLookupKeys,
   takesLookedUpHashes,
   transferLookedUp,

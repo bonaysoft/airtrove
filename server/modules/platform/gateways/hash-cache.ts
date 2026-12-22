@@ -11,7 +11,7 @@ import {
 import { type CloudRequestOptions, problemCode, problemDetail, publicJwk, requestCloud } from './cloud-request'
 
 const TIMEOUT_MS = 10_000
-const LOOK_UP_TIMEOUT_MS = 5000
+const INGEST_TIMEOUT_MS = 5000
 const PERMIT_SECONDS = 3600
 
 const settingsSchema = z.object({
@@ -68,7 +68,7 @@ export function createHashCache(fetchImpl: typeof fetch): HashCache {
     async lookUp(key, endpoint, lookupId, hashKey): Promise<HashAnswer | null> {
       const answer = await send(key, 'PUT', `${endpoint}/lookups/${lookupId}`, answerSchema, {
         body: hashKey,
-        timeoutMs: LOOK_UP_TIMEOUT_MS,
+        timeoutMs: INGEST_TIMEOUT_MS,
       })
       return answer.result === 'hit' ? { size: answer.size, hashes: answer.hashes } : null
     },

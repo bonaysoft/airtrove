@@ -89,6 +89,19 @@ Feature: Hash cache
     Then the request goes on to its next release, as it would have without the cache
     And after a refusal or no answer the cache is left alone for a while, so that no ingest waits for it again
 
+  @downloads/hash-cache/look-up-is-a-chance @unit
+  Scenario: A share that needs a look-up does not end the search for a surer one
+    Given a request whose search finds a share the instance would have to look up
+    When a later page or indexer has a share on the drive it is meant for
+    Then the search goes on as it would have without the cache, and finds that share too
+    And one search tries at most three shares that need a look-up
+
+  @downloads/hash-cache/looked-up-part-missing @unit
+  Scenario: A film the cache helped to copy only in part is downloaded instead
+    Given a film in two parts whose first part was copied with looked-up hashes
+    When the drive does not have the second part, or saved another file for it
+    Then the first part is removed from the drive again, and the request goes on to its next release
+
   @downloads/hash-cache/landing-checked @unit
   Scenario: What a drive saved from looked-up hashes is compared with its source
     Given a drive that saved a file from hashes the cache gave
@@ -102,6 +115,7 @@ Feature: Hash cache
     When a range of it differs from the share's
     Then the file is removed from the drive and not filed, and the ingest goes on as after a miss
     And a file that was on the drive before is left there
+    And a drive that does not remove the file at once is asked again later
 
   @downloads/hash-cache/outcome-reported @api
   Scenario: The cache learns what a drive did with its hashes

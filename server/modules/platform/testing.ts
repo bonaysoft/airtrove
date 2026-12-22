@@ -33,6 +33,10 @@ export function createMemorySiteSettingsRepo(): SiteSettingsRepo & { rows: Map<S
       if (stored && Number(stored.value) >= value) return
       rows.set(key, { key, value: JSON.stringify(value), valueEncrypted: null })
     },
+    async patch(key, fields) {
+      const stored = JSON.parse(rows.get(key)?.value ?? '{}') as object
+      rows.set(key, { key, value: JSON.stringify({ ...stored, ...fields }), valueEncrypted: null })
+    },
     async delete(keys) {
       for (const key of keys) rows.delete(key)
     },

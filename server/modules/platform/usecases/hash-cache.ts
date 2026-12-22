@@ -94,10 +94,7 @@ export async function lookUpHashes(
     if (!(error instanceof HashCacheRefusedError || error instanceof CloudUnavailableError)) throw error
     console.warn(JSON.stringify({ event: 'hash_cache.look_up.failed', errorClass: error.name, message: error.message }))
     const pause = pauseAfter(error)
-    if (pause > 0) {
-      const { isReporting = true } = (await deps.siteSettings.get('hash_cache')) ?? {}
-      await deps.siteSettings.set('hash_cache', { isReporting, lookupsPausedUntil: now + pause }, now)
-    }
+    if (pause > 0) await deps.siteSettings.patch('hash_cache', { lookupsPausedUntil: now + pause }, now)
     return null
   }
 }
@@ -140,6 +137,6 @@ async function requireMembership(deps: HashCacheDeps): Promise<Membership> {
 async function remember(deps: HashCacheDeps, settings: HashCacheSettings, now: number): Promise<HashCacheSettings> {
   const { isReporting } = settings
   const kept = await deps.siteSettings.get('hash_cache')
-  if (kept?.isReporting !== isReporting) await deps.siteSettings.set('hash_cache', { ...kept, isReporting }, now)
+  if (kept?.isReporting !== isReporting) await deps.siteSettings.patch('hash_cache', { isReporting }, now)
   return settings
 }

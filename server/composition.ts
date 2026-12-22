@@ -16,6 +16,7 @@ import {
   forgetMember as forgetDownloadsMember,
   forgetRequester,
   lookedUpHashesTried,
+  savedFileRejected,
   type TitleCardRead,
 } from './modules/acquisition'
 import { createAcquisition, createStreamBuffer, downloadSourceContentGateway } from './modules/acquisition/wiring'
@@ -97,6 +98,7 @@ import {
 import { createRequests } from './modules/requests/wiring'
 import { forgetMember, moveSongRows, playlistRemoved } from './modules/shelf'
 import { createShelf } from './modules/shelf/wiring'
+import { removeSavedFile } from './modules/storage'
 import {
   createAliyunDriveOAuth,
   createAliyunDriveRelay,
@@ -154,6 +156,7 @@ export function eventSubscribers(deps: AppDeps, credentialsSecret: () => string)
     on(lookedUpHashesTried, 'platform.report-hash-outcome', ({ lookupId, drive, result, ...hashes }) =>
       reportHashOutcome(deps, { lookupId, drive, result, hashes }),
     ),
+    on(savedFileRejected, 'storage.remove-rejected-file', (file) => removeSavedFile(deps, credentialsSecret(), file)),
     on(memberPurged, 'acquisition.forget-member', (purged) => forgetDownloadsMember(deps, purged)),
     on(songMerged, 'shelf.move-song-rows', (merged) => moveSongRows(deps, merged)),
     on(songMerged, 'requests.move-song-requests', (merged) => moveSongRequests(deps, merged)),

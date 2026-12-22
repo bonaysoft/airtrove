@@ -1,6 +1,6 @@
 import type { HashSet } from '@server/kernel/domain/hash-set'
 import { driveHashes, pickHashes } from '../domain/looked-up-hashes'
-import type { ContentDigest, StorageConfig, StorageGateway } from '../ports'
+import type { ContentDigest, StorageDeps, StorageGateway } from '../ports'
 import { offerDigests } from './instant-transfer'
 import { checkLanding, type LandingCheck, type LandingDeps, landedRanges } from './landing-check'
 import { resolveStorageConfig } from './storages'
@@ -20,9 +20,17 @@ export function takesLookedUpHashes(gateway: StorageGateway, hashes: HashSet): b
   return gateway.digests !== undefined && driveHashes(gateway.digests, hashes) !== null
 }
 
+export type SavedFile = { storageId: string; objectKey: string; fileId: string }
+
 export type LookedUpTransfer =
-  | { kind: 'hit'; landing: 'passed' | 'unread'; resultEtag: string | null; sent: HashSet }
-  | { kind: 'landing-failed'; sent: HashSet }
+  | {
+      kind: 'hit'
+      landing: 'passed' | 'unread'
+      resultEtag: string | null
+      saved: SavedFile | null
+      sent: HashSet
+    }
+  | { kind: 'landing-failed'; saved: SavedFile | null; sent: HashSet }
   | { kind: 'miss'; sent: HashSet }
   | { kind: 'refused' }
 
@@ -36,7 +44,6 @@ export interface LookedUpTransferInput {
   check: LandingCheck
 }
 
-// [spec: downloads/hash-cache/landing-undone]
 export async function transferLookedUp(
   deps: LandingDeps,
   credentialsSecret: string,
@@ -61,22 +68,16 @@ export async function transferLookedUp(
 
   const read = landedRanges(deps, () => storedFileAccess(gateway, config, input.objectKey), input.sizeBytes)
   const landing = await checkLanding(input.check, read, input.sizeBytes)
-  if (landing !== 'failed') return { kind: 'hit', landing, resultEtag: offer.resultEtag, sent }
-  if (existing === null) await removeLanded(gateway, config, { objectKey: input.objectKey, fileId: offer.fileId })
-  return { kind: 'landing-failed', sent }
+  const { storageId, objectKey } = input
+  const saved = existing === null ? { storageId, objectKey, fileId: offer.fileId } : null
+  if (landing === 'failed') return { kind: 'landing-failed', saved, sent }
+  return { kind: 'hit', landing, resultEtag: offer.resultEtag, saved, sent }
 }
 
-async function removeLanded(
-  gateway: StorageGateway,
-  config: StorageConfig,
-  file: { objectKey: string; fileId: string },
-): Promise<void> {
-  try {
-    if (!gateway.removeFile) throw new Error(`A ${config.kind} storage cannot remove a file.`)
-    await gateway.removeFile(config, file)
-  } catch (error) {
-    console.error(
-      JSON.stringify({ event: 'hash_cache.landing.not_removed', storageKind: config.kind, message: String(error) }),
-    )
-  }
+// [spec: downloads/hash-cache/landing-undone]
+export async function removeSavedFile(deps: StorageDeps, credentialsSecret: string, file: SavedFile): Promise<void> {
+  const { config } = await resolveStorageConfig(deps, credentialsSecret, file.storageId)
+  const gateway = requireStorageGateway(deps, config.kind)
+  if (!gateway.removeFile) throw new Error(`A ${config.kind} storage cannot remove a file.`)
+  await gateway.removeFile(config, { objectKey: file.objectKey, fileId: file.fileId })
 }

@@ -2,7 +2,7 @@ import type { StorageKind } from '@shared/types/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StorageConfig, StorageGateway, StorageRecord } from '../ports'
 import { sameAsShare } from './landing-check'
-import { transferLookedUp } from './looked-up-transfer'
+import { removeSavedFile, transferLookedUp } from './looked-up-transfer'
 
 vi.mock('./storages', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./storages')>()
@@ -16,6 +16,7 @@ const MD5 = 'ab'.repeat(16)
 const SHARED = 'https://share.test/film'
 const LANDED = 'https://drive.test/film'
 const OBJECT_KEY = 'Films/Film.mkv'
+const SAVED = { storageId: 'target', objectKey: OBJECT_KEY, fileId: 'file-1' }
 const FILE = { id: 'movie', path: 'Film.mkv', sizeBytes: SIZE }
 
 const content = (seed: number) => Uint8Array.from({ length: SIZE }, (_, index) => (index * 31 + seed) % 251)
@@ -87,7 +88,7 @@ function setup(input: {
         file: FILE,
       }),
     })
-  return { target, source, reads, run }
+  return { deps, target, source, reads, run }
 }
 
 beforeEach(() => {
@@ -106,7 +107,7 @@ afterEach(() => {
 describe('copying a file from looked-up hashes', () => {
   it('keeps what the drive saved when random ranges equal the share [spec: downloads/hash-cache/landing-checked]', async () => {
     const t = setup({})
-    expect(await t.run()).toEqual({ kind: 'hit', landing: 'passed', resultEtag: MD5, sent: { md5: MD5 } })
+    expect(await t.run()).toEqual({ kind: 'hit', landing: 'passed', resultEtag: MD5, saved: SAVED, sent: { md5: MD5 } })
     expect(t.target.createMultipartUpload).toHaveBeenCalledWith(
       { kind: 'guangya' },
       expect.objectContaining({ objectKey: OBJECT_KEY, totalBytes: SIZE, digests: { md5: MD5 } }),
@@ -114,12 +115,12 @@ describe('copying a file from looked-up hashes', () => {
     const ranges = (url: string) => t.reads.filter((read) => read.startsWith(url)).map((read) => read.slice(url.length))
     expect(ranges(LANDED)).toHaveLength(3)
     expect(ranges(LANDED).sort()).toEqual(ranges(SHARED).sort())
-    expect(t.target.removeFile).not.toHaveBeenCalled()
   })
 
-  it('removes a file that differs from the share [spec: downloads/hash-cache/landing-undone]', async () => {
+  it('names the file to remove when it differs from the share [spec: downloads/hash-cache/landing-undone]', async () => {
     const t = setup({ landed: (range) => rangeOf(content(2), range) })
-    expect(await t.run()).toEqual({ kind: 'landing-failed', sent: { md5: MD5 } })
+    expect(await t.run()).toEqual({ kind: 'landing-failed', saved: SAVED, sent: { md5: MD5 } })
+    await removeSavedFile(t.deps, 'secret', SAVED)
     expect(t.target.removeFile).toHaveBeenCalledWith({ kind: 'guangya' }, { objectKey: OBJECT_KEY, fileId: 'file-1' })
   })
 
@@ -128,17 +129,12 @@ describe('copying a file from looked-up hashes', () => {
       landed: (range) => rangeOf(content(2), range),
       target: { locateUpload: vi.fn(async () => OBJECT_KEY) },
     })
-    expect(await t.run()).toMatchObject({ kind: 'landing-failed' })
-    expect(t.target.removeFile).not.toHaveBeenCalled()
+    expect(await t.run()).toMatchObject({ kind: 'landing-failed', saved: null })
   })
 
-  it('still counts the file as failed when the drive will not remove it', async () => {
-    const t = setup({
-      landed: (range) => rangeOf(content(2), range),
-      target: { removeFile: vi.fn(async () => Promise.reject(new Error('refused'))) },
-    })
-    expect(await t.run()).toMatchObject({ kind: 'landing-failed' })
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('hash_cache.landing.not_removed'))
+  it('fails a removal the drive refuses, so that it is tried again [spec: downloads/hash-cache/landing-undone]', async () => {
+    const t = setup({ target: { removeFile: vi.fn(async () => Promise.reject(new Error('refused'))) } })
+    await expect(removeSavedFile(t.deps, 'secret', SAVED)).rejects.toThrow('refused')
   })
 
   const unread: Record<string, Parameters<typeof setup>[0]> = {
@@ -165,15 +161,20 @@ describe('copying a file from looked-up hashes', () => {
   )('keeps the file when %s [spec: downloads/hash-cache/landing-checked]', async (_case, input) => {
     const t = setup(input)
     expect(await t.run()).toMatchObject({ kind: 'hit', landing: 'unread' })
-    expect(t.target.removeFile).not.toHaveBeenCalled()
   })
 
   it('waits no longer than the limit for a range', async () => {
     vi.useFakeTimers()
-    const t = setup({ shared: () => new Promise(() => undefined) })
+    const signals: (AbortSignal | undefined)[] = []
+    const readShareRanges = vi.fn((_config: unknown, { signal }: { signal?: AbortSignal }) => {
+      signals.push(signal)
+      return new Promise<never>(() => undefined)
+    })
+    const t = setup({ source: { readShareRanges } })
     const running = t.run()
     await vi.advanceTimersByTimeAsync(20_000)
     expect(await running).toMatchObject({ kind: 'hit', landing: 'unread' })
+    expect(signals).toEqual([expect.objectContaining({ aborted: true })])
   })
 
   it('tells a miss from a refusal', async () => {

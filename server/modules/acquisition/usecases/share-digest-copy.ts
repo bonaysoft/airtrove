@@ -10,6 +10,7 @@ import {
   instantTransferFromDigest,
   requireStorageGateway,
   resolveStorageConfig,
+  type SavedFile,
   type ShareFile,
   shareLookupKeys,
   stripShareLinkPasscode,
@@ -21,7 +22,7 @@ import { normalizePath, planArchive } from './archive'
 import type { Deps } from './deps'
 import { downloadArchivedOf } from './download-events'
 import { archiveSubject } from './kinds'
-import { copyLookedUp, type LookedUpFile, lookUpShareFile } from './share-lookup'
+import { copyLookedUp, type LookedUpCopy, type LookedUpFile, lookUpShareFile, savedFileRejected } from './share-lookup'
 import {
   ShareTransferError,
   ShareTransferPartialError,
@@ -161,7 +162,7 @@ export async function copyShareByDigests(
   const keys = shareLookupKeys(sourceGateway)
   const lookUp = async (file: ShareFile): Promise<LookedUpFile | null> =>
     looksUp ? lookUpShareFile(deps, { transferId, file, keys, target: targetGateway }) : null
-  const copy = (placement: ArchivePlacement, file: ShareFile, found: LookedUpFile | null) => {
+  const copy = (placement: ArchivePlacement, file: ShareFile, found: LookedUpFile | null): Promise<LookedUpCopy> => {
     const copied = {
       storageId: input.targetStorageId,
       objectKey: keyOf(placement),
@@ -213,8 +214,20 @@ export async function copyShareByDigests(
     return { transferId: record.id, episodeNumbers: done }
   }
 
+  const savedHere = new Map<string, SavedFile>()
+  // [spec: downloads/hash-cache/looked-up-part-missing]
+  const undoLookedUp = async () => {
+    const confirmed = Object.keys(progress).filter((key) => progress[key].phase !== 'saving')
+    if (confirmed.length === 0 || !confirmed.every((key) => savedHere.has(key))) return
+    for (const saved of savedHere.values()) await deps.events.publish(savedFileRejected(saved))
+    const cleared = await repo.saveProgress(record.id, {}, updatedAt)
+    if (!cleared) throw new StaleWriteError()
+    progress = {}
+    updatedAt = cleared.updatedAt
+  }
   // [spec: requests/cross-disk-instant-partial-miss]
   const stop = async (reason: ShareTransferFailure, message: string): Promise<null> => {
+    await undoLookedUp()
     await repo.fail(record.id, reason, updatedAt)
     if (hasConfirmedPart(progress)) throw new ShareTransferPartialError(record.id, message)
     // [spec: requests/cross-disk-instant-refused]
@@ -236,6 +249,7 @@ export async function copyShareByDigests(
     const outcome = await copy(placement, source, found)
     if (outcome.kind === 'refused') return stop('refused', 'The target drive refused the copy.')
     if (outcome.kind === 'miss') return stop('not-on-target', 'The target drive does not hold this content.')
+    if (outcome.saved) savedHere.set(keyOf(placement), outcome.saved)
     await confirm(keyOf(placement), outcome.resultEtag ?? keyOf(placement))
   }
 
