@@ -223,27 +223,33 @@ export function FilmMatchDialog({
             ) : null}
           </div>
         </div>
-        <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-between">
+        <DialogFooter className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-between">
+          <Button
+            type="button"
+            variant="secondary"
+            className="order-2 w-full sm:order-none sm:w-auto"
+            disabled={busy || !selected}
+            onClick={chooseNone}
+          >
+            {t('filmMatchNone')}
+          </Button>
           {failure ? (
-            <p role="alert" className="w-full text-danger text-[13px] sm:mr-auto sm:w-auto">
+            <p
+              role="alert"
+              className="order-1 col-span-2 w-full text-danger text-[13px] sm:order-none sm:col-auto sm:ml-auto sm:w-auto sm:text-right"
+            >
               {failure}
             </p>
           ) : null}
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full sm:w-auto"
-              disabled={busy || !selected}
-              onClick={chooseNone}
-            >
-              {t('filmMatchNone')}
-            </Button>
-            <Button type="button" className="w-full sm:w-auto" disabled={busy || !chosen} onClick={chooseTitle}>
-              {busy ? <LoaderCircle className="animate-spin" /> : null}
-              {t('filmMatchUse')}
-            </Button>
-          </div>
+          <Button
+            type="button"
+            className="order-3 w-full sm:order-none sm:w-auto"
+            disabled={busy || !chosen}
+            onClick={chooseTitle}
+          >
+            {busy ? <LoaderCircle className="animate-spin" /> : null}
+            {t('filmMatchUse')}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
