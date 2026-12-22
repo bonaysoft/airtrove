@@ -1171,6 +1171,36 @@ describe('download upload usecases', () => {
     expect(storageGateway.createMultipartUpload).toHaveBeenCalledOnce()
   })
 
+  it('files the production release of 1984 that names another year than the catalog', async () => {
+    getBook.mockResolvedValueOnce({
+      title: '1984',
+      originalTitle: 'Nineteen Eighty-Four',
+      authors: ['[英] 乔治·奥威尔'],
+      authorRefs: [
+        {
+          airmetaId: '01a27d5f-3a1d-7d8d-8dc8-c31638179336',
+          id: null,
+          name: '[英] 乔治·奥威尔',
+          names: [{ value: 'George Orwell', locale: null, primary: true }],
+        },
+      ],
+      firstPublishYear: 2010,
+      aliases: [],
+      degraded: true,
+      source: { provider: 'doubanbook', url: 'https://book.douban.com/subject/4820710/' },
+    })
+    const { deps, setDownload, getDownload, storageGateway } = await bookDownload('media:ebook')
+    setDownload({
+      resourceKey: 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded59',
+      spec: { ...getDownload().spec, title: 'Nineteen Eighty-Four (1984) by George Orwell EPUB' },
+    })
+    const entries = await manifest(deps, 'Nineteen Eighty-Four (1984) by George Orwell.epub')
+    expect(entries.map((entry) => entry.upload.objectKey)).toEqual([
+      'media/Ebooks/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub',
+    ])
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledOnce()
+  })
+
   it('returns the session another request opened for the same file at the same moment', async () => {
     const { deps, storageGateway } = await createUploadDeps()
     const repo = deps.downloadUploadsRepo as NonNullable<Deps['downloadUploadsRepo']>
