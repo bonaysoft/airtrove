@@ -58,6 +58,7 @@ func TestHostedNodeRunsOnlyTheTasksTheServiceStarts(t *testing.T) {
 	}) {
 		t.Fatal("the claimed download did not reach the storage from one fetch of its source")
 	}
+	service.frames.wait(t, "the final usage.report of dl-claimed", usageOf("dl-claimed", true))
 
 	startTask(t, service, inst, "dl-rerouted", false)
 	released := service.frames.wait(t, "task.released for the refused claim", func(f frame) bool {
