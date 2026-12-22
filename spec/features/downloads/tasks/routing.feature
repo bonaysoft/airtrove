@@ -60,6 +60,14 @@ Feature: Routing a download
     And when the storage's capacity is unknown or unreadable, the download starts as usual
 
 
+  @downloads/tasks/routing/slow-storage-does-not-hold-up @api
+  Scenario: A drive that is slow to report its free space does not hold a download up
+    Given a target cloud drive that has not reported its free space within eight seconds
+    When a member adds a download to that drive
+    Then the download starts as it does when the drive's capacity is unknown
+    And a drive that reports in time that it is full still refuses the download
+
+
   @downloads/tasks/routing/storage-full-message @web
   Scenario: A member sees why a download or request was refused for a full storage in their language
     Given a request that could not start because its target storage is full, or a download refused on a full storage

@@ -3,7 +3,7 @@ import { encryptConnectorPayload } from '@server/modules/platform/domain/connect
 import type { StorageRecord } from '@server/modules/storage'
 import { describe, expect, it, vi } from 'vitest'
 import { StorageFullError } from '../ports'
-import { assertStorageHasRoom, pickTargetStorage } from './storage-routing'
+import { assertStorageHasRoom, pickTargetStorage, STORAGE_SPACE_WAIT_MS } from './storage-routing'
 
 function makeStorage(id: string, isDefault = false, isEnabled = true): StorageRecord {
   return {
@@ -69,6 +69,16 @@ describe('pickTargetStorage', () => {
     )
   })
 })
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
 
 describe('assertStorageHasRoom', () => {
   const SECRET = '0123456789abcdef0123456789abcdef'
@@ -184,6 +194,151 @@ describe('assertStorageHasRoom', () => {
     })
     await expect(assertStorageHasRoom(failing, roomEnv(), storage, 3_000)).resolves.toBeUndefined()
     warn.mockRestore()
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] a drive that never answers holds the check for eight seconds', async () => {
+    vi.useFakeTimers()
+    try {
+      const storage = await driveStorage()
+      const deps = driveDeps(storage, () => new Promise(() => {}))
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      let resolved = false
+      const check = assertStorageHasRoom(deps, roomEnv(), storage, 3_000)
+      check.then(
+        () => {
+          resolved = true
+        },
+        () => {
+          resolved = true
+        },
+      )
+      await vi.advanceTimersByTimeAsync(7_999)
+      expect(resolved).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(resolved).toBe(true)
+      await expect(check).resolves.toBeUndefined()
+      expect(STORAGE_SPACE_WAIT_MS).toBe(8_000)
+      expect(warn.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
+        { event: 'storage.quota.slow', storageId: storage.id, waitedMs: 8_000 },
+      ])
+      warn.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] a full drive that answers just in time is refused', async () => {
+    vi.useFakeTimers()
+    try {
+      const storage = await driveStorage()
+      const quota = deferred<{ totalBytes: number; usedBytes: number }>()
+      const defer = vi.fn()
+      const deps = { ...driveDeps(storage, () => quota.promise), defer }
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const check = assertStorageHasRoom(deps, roomEnv(), storage, 3_000).catch((caught) => caught)
+      await vi.advanceTimersByTimeAsync(7_999)
+      quota.resolve({ totalBytes: 10_000, usedBytes: 10_000 })
+      const error = await check
+      expect(error).toBeInstanceOf(StorageFullError)
+      expect(error).toMatchObject({ storageName: 'Quark' })
+      expect(defer).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] a drive with room that answers just in time passes', async () => {
+    vi.useFakeTimers()
+    try {
+      const storage = await driveStorage()
+      const quota = deferred<{ totalBytes: number; usedBytes: number }>()
+      const defer = vi.fn()
+      const deps = { ...driveDeps(storage, () => quota.promise), defer }
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const check = assertStorageHasRoom(deps, roomEnv(), storage, 3_000)
+      await vi.advanceTimersByTimeAsync(7_999)
+      quota.resolve({ totalBytes: 10_000, usedBytes: 2_000 })
+      await expect(check).resolves.toBeUndefined()
+      expect(defer).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] a slow read is finished in the background', async () => {
+    vi.useFakeTimers()
+    try {
+      const storage = await driveStorage()
+      const quota = deferred<{ totalBytes: number; usedBytes: number } | null>()
+      const seen = deferred<void>()
+      const readQuota = vi.fn(() => {
+        seen.resolve()
+        return quota.promise
+      })
+      const deferredWork: Array<() => Promise<void>> = []
+      const deps = { ...driveDeps(storage, readQuota), defer: (work: () => Promise<void>) => deferredWork.push(work) }
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const check = assertStorageHasRoom(deps, roomEnv(), storage, 3_000)
+      await seen.promise
+      await vi.advanceTimersByTimeAsync(8_000)
+      await expect(check).resolves.toBeUndefined()
+      expect(deferredWork).toHaveLength(1)
+      let finished = false
+      const work = deferredWork[0]!().then(() => {
+        finished = true
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(finished).toBe(false)
+      quota.resolve({ totalBytes: 10_000, usedBytes: 10_000 })
+      await work
+      expect(finished).toBe(true)
+      expect(readQuota).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledTimes(1)
+      warn.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('[spec: downloads/tasks/routing/refused-when-storage-full] a slow read that later fails is harmless', async () => {
+    vi.useFakeTimers()
+    try {
+      const storage = await driveStorage()
+      const quota = deferred<{ totalBytes: number; usedBytes: number } | null>()
+      const seen = deferred<void>()
+      const deferredWork: Array<() => Promise<void>> = []
+      const deps = {
+        ...driveDeps(storage, () => {
+          seen.resolve()
+          return quota.promise
+        }),
+        defer: (work: () => Promise<void>) => deferredWork.push(work),
+      }
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const check = assertStorageHasRoom(deps, roomEnv(), storage, 3_000)
+      await seen.promise
+      await vi.advanceTimersByTimeAsync(8_000)
+      await expect(check).resolves.toBeUndefined()
+      expect(deferredWork).toHaveLength(1)
+      const work = deferredWork[0]!()
+      quota.reject(new Error('quota unavailable'))
+      await expect(work).resolves.toBeUndefined()
+      await Promise.resolve()
+
+      const noDefer = driveDeps(storage, () => new Promise(() => {}))
+      const pending = assertStorageHasRoom(noDefer, roomEnv(), storage, 3_000)
+      await vi.advanceTimersByTimeAsync(8_000)
+      await expect(pending).resolves.toBeUndefined()
+      warn.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('[spec: downloads/tasks/routing/refused-when-storage-full] checks an S3 storage against its filed bytes and allows unknown capacity', async () => {

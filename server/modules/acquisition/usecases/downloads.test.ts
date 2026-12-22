@@ -24,6 +24,7 @@ import {
   retryDownload,
   suspendDownload,
 } from './downloads'
+import { STORAGE_SPACE_WAIT_MS } from './storage-routing'
 
 describe('unified download management', () => {
   it('reads the caller’s download overview from the repo', async () => {
@@ -1030,6 +1031,37 @@ describe('storage capacity on downloads', () => {
     expect(t.records.get(failed.id)).toBe(failed)
     expect(t.created).toEqual([])
     expect(t.dispatched).toEqual([])
+  })
+
+  it('[spec: downloads/tasks/retry/refused-when-storage-full] retries a failed download without waiting for a slow drive', async () => {
+    const failed: DownloadRecord = {
+      ...download(),
+      storageId: 'storage-1',
+      status: 'failed',
+      totalBytes: RELEASE_SIZE,
+    }
+    const t = await retryDeps(failed, { usedBytes: 0 })
+    const drive = await storageRecord({ kind: 'google_drive', capacityBytes: null })
+    const deps = {
+      ...t.deps,
+      storagesRepo: { getEnabled: async () => drive, getDefault: async () => drive },
+      storageGateways: { google_drive: { readQuota: vi.fn(() => new Promise(() => {})) } },
+    } as never as Deps
+    const env = { ...testEnv(SECRET), connectorCredentialsSecret: SECRET } as Env
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers()
+    try {
+      const retry = retryDownload(deps, env, failed.userId, failed.id)
+      await vi.advanceTimersByTimeAsync(STORAGE_SPACE_WAIT_MS)
+      const retried = await retry
+      expect(retried.status).toBe('submitted')
+      expect(t.records.has(failed.id)).toBe(false)
+      expect(t.records.has(retried.id)).toBe(true)
+      expect(t.dispatched).toEqual([retried.id])
+    } finally {
+      vi.useRealTimers()
+      warn.mockRestore()
+    }
   })
 
   it('[spec: downloads/tasks/retry/refused-when-storage-full] retries a failed download once the storage has room', async () => {

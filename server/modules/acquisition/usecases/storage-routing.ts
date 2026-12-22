@@ -23,6 +23,8 @@ export async function pickTargetStorage(
   return repo.getDefault()
 }
 
+export const STORAGE_SPACE_WAIT_MS = 8_000
+
 export async function assertStorageHasRoom(
   deps: Pick<
     Deps,
@@ -37,12 +39,14 @@ export async function assertStorageHasRoom(
     | 'aliyunDriveOAuth'
     | 'aliyunDriveRelay'
     | 'cookieCloud'
+    | 'defer'
   >,
   env: Env,
   storage: Pick<StorageRecord, 'id' | 'name' | 'kind' | 'capacityBytes'>,
   releaseBytes: number | null | undefined,
 ): Promise<void> {
-  const space = await readStorageSpace(deps, env.connectorCredentialsSecret?.trim() ?? '', storage)
+  const read = readStorageSpace(deps, env.connectorCredentialsSecret?.trim() ?? '', storage)
+  const space = await spaceWithinBound(deps, storage.id, read)
   const needed = normalizeReleaseBytes(releaseBytes)
   if (space && storageExceedsCapacity(space, needed)) {
     throw new StorageFullError({
@@ -52,4 +56,26 @@ export async function assertStorageHasRoom(
       releaseBytes: needed,
     })
   }
+}
+
+async function spaceWithinBound(
+  deps: Pick<Deps, 'defer'>,
+  storageId: string,
+  read: ReturnType<typeof readStorageSpace>,
+): Promise<Awaited<ReturnType<typeof readStorageSpace>>> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const slow = new Promise<'slow'>((resolve) => {
+      timer = setTimeout(() => resolve('slow'), STORAGE_SPACE_WAIT_MS)
+    })
+    const result = await Promise.race([read, slow])
+    if (result !== 'slow') return result
+  } finally {
+    clearTimeout(timer)
+  }
+  console.warn(JSON.stringify({ event: 'storage.quota.slow', storageId, waitedMs: STORAGE_SPACE_WAIT_MS }))
+  deps.defer?.(async () => {
+    await read
+  })
+  return null
 }
