@@ -4,6 +4,7 @@ import type { MediaSearchItem } from '@shared/types/metadata'
 import { rankCandidates } from '@tftt/airfin-core'
 import { describe, expect, it, vi } from 'vitest'
 import { rankScanCandidates } from '../usecases/video-scan-candidates'
+import { wholeSeriesTitles } from './scan-match'
 
 vi.mock(import('@tftt/airfin-core'), { spy: true })
 
@@ -124,4 +125,43 @@ const guess = (title: string, creator: string | null, year: number | null = null
   year,
   seasonNumber: null,
   episodeNumber: null,
+})
+
+describe('wholeSeriesTitles', () => {
+  it('keeps a title that adds words to another title in the list from identifying a file', () => {
+    for (const [titles, kept] of [
+      [['Shingeki no Kyojin', 'Shingeki no Kyojin The Final Season'], ['Shingeki no Kyojin']],
+      [['Shingeki no Kyojin The Final Season', 'Shingeki no Kyojin'], ['Shingeki no Kyojin']],
+      [['Shingeki no Kyojin', 'Shingeki no Kyojin:The Final Season'], ['Shingeki no Kyojin']],
+      [['Sousou no Frieren～2nd Season', 'Sousou no Frieren'], ['Sousou no Frieren']],
+      [
+        ['Mushoku Tensei: Isekai Ittara Honki Dasu', 'Mushoku Tensei III: Isekai Ittara Honki Dasu'],
+        ['Mushoku Tensei: Isekai Ittara Honki Dasu'],
+      ],
+      [
+        ['Mushoku Tensei III: Isekai Ittara Honki Dasu', 'Mushoku Tensei: Isekai Ittara Honki Dasu'],
+        ['Mushoku Tensei: Isekai Ittara Honki Dasu'],
+      ],
+    ] as const) {
+      expect(wholeSeriesTitles(titles)).toEqual(kept)
+    }
+  })
+
+  it('keeps spellings with the same words, a lone title, and other titles beside an empty one', () => {
+    expect(wholeSeriesTitles(['Shokugeki no Soma', 'Shokugeki No Souma'])).toEqual([
+      'Shokugeki no Soma',
+      'Shokugeki No Souma',
+    ])
+    expect(wholeSeriesTitles(['Shokugeki No Souma', 'Shokugeki no Soma'])).toEqual([
+      'Shokugeki No Souma',
+      'Shokugeki no Soma',
+    ])
+    expect(wholeSeriesTitles(['Shokugeki no Soma'])).toEqual(['Shokugeki no Soma'])
+    expect(wholeSeriesTitles(['『』', 'Shingeki no Kyojin', 'Shingeki no Kyojin The Final Season'])).toEqual([
+      'Shingeki no Kyojin',
+    ])
+    expect(wholeSeriesTitles(['Shingeki no Kyojin The Final Season', 'Shingeki no Kyojin', '『』'])).toEqual([
+      'Shingeki no Kyojin',
+    ])
+  })
 })

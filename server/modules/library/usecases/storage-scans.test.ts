@@ -1743,3 +1743,71 @@ describe('storage scans', () => {
     expect(airings).not.toHaveBeenCalled()
   })
 })
+
+describe('storage scans named by TMDB romaji titles', () => {
+  it('files a scanned anime named by the romaji title and keeps an unmatched name unidentified', async () => {
+    const paths = [
+      'Airtrove/Anime/[SubsPlease] Kimetsu no Yaiba - 05 (1080p).mkv',
+      'Airtrove/Anime/[SubsPlease] Kimetsu no Yaiba Zzz - 05 (1080p).mkv',
+    ]
+    const { deps, scanFiles } = await depsWith([{ files: paths.map(file), cursor: null }], undefined, 'Airtrove')
+    const kimetsu = {
+      id: 85937,
+      kind: 'tv' as const,
+      title: 'Demon Slayer: Kimetsu no Yaiba',
+      originalTitle: '鬼滅の刃',
+      overview: '',
+      posterUrl: null,
+      backdropUrl: null,
+      releaseYear: '2019',
+      rating: null,
+      genres: ['Animation'],
+    }
+    const search = vi.fn(async () => [kimetsu])
+    const schedule = vi.fn(async () => ({
+      title: 'Demon Slayer',
+      posterUrl: null,
+      animation: true,
+      releases: [],
+      externalIds: null,
+      episodes: [{ date: '2019-05-04', seasonNumber: 1, episodeNumber: 5, episodeTitle: null, seasonFinale: false }],
+    }))
+    const series = vi.fn(async (_baseUrl: string, _tmdbId: number) => ({
+      titles: ['KnY s1', 'Demon Slayer: Kimetsu no Yaiba', '鬼滅の刃'],
+      airings: new Map([[5, { date: '2019-05-04', sameDayBefore: 0 }]]),
+    }))
+    const romajiTitles = vi.fn(async (_source: unknown, tmdbId: number) =>
+      tmdbId === 85937 ? ['Kimetsu no Yaiba'] : [],
+    )
+    Object.assign(deps, {
+      scannedFiles: realScannedFiles,
+      mediaKinds: testMediaKinds,
+      mediaProvider: { search, schedule, romajiTitles },
+      animeEpisodes: { series, airings: vi.fn(), airing: vi.fn() },
+      metadataCloud: { ...deps.metadataCloud, providers: async () => ['tmdb', 'anizip'] },
+      libraryCatalog: { ...deps.libraryCatalog, knows: vi.fn(async () => true) },
+    })
+    const scan = await createStorageScan(deps, { storageId: 'storage-1', requestedByUserId: 'admin-1' })
+    await processStorageScan(deps, scan.id)
+
+    expect(await getStorageScan(deps, scan.id)).toMatchObject({ addedCount: 1, unidentifiedCount: 1, failedCount: 0 })
+    const filed = vi.mocked(deps.libraryCatalog.file).mock.calls.map(([placement]) => placement)
+    expect(filed).toHaveLength(1)
+    expect(filed[0]?.collection).toBe('tvshows')
+    expect(filed[0]?.items.map((item) => item.key)).toEqual([
+      seriesKey(85937),
+      expect.objectContaining({ type: 'Season', seasonNumber: 1 }),
+      episodeKey(85937, 1, 5),
+    ])
+    expect([...scanFiles.rows.values()]).toEqual([
+      expect.objectContaining({
+        objectKey: paths[1],
+        collectionType: 'tvshows',
+        status: 'unidentified',
+        reason: 'no_match',
+        guess: expect.objectContaining({ title: 'Kimetsu no Yaiba Zzz', seasonNumber: null, episodeNumber: 5 }),
+      }),
+    ])
+    expect(romajiTitles).toHaveBeenCalled()
+  })
+})

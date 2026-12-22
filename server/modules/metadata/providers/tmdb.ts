@@ -861,6 +861,32 @@ export async function findByImdbId(source: TmdbClientTarget, imdbId: string): Pr
   return null
 }
 
+const ROMAJI_TITLE_TYPES = new Set(['romaji', 'romanized', 'romanization'])
+
+export async function getRomajiTitles(source: TmdbClientTarget, tmdbId: number): Promise<string[]> {
+  const target = toTarget(source)
+  const url = new URL(`${target.baseUrl}/tv/${tmdbId}`)
+  url.searchParams.set('append_to_response', 'alternative_titles')
+  let response: Response
+  try {
+    response = await fetchTmdb(target, url)
+  } catch (error) {
+    if (error instanceof UpstreamNotFoundError) return []
+    throw error
+  }
+  const payload = (await response.json()) as { alternative_titles?: { results?: unknown } } | null
+  const results = payload?.alternative_titles?.results
+  if (!Array.isArray(results)) return []
+  return results.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object') return []
+    const { type, title } = entry as { type?: unknown; title?: unknown }
+    if (typeof type !== 'string' || typeof title !== 'string') return []
+    if (!ROMAJI_TITLE_TYPES.has(type.trim().toLowerCase())) return []
+    const trimmed = title.trim()
+    return trimmed ? [trimmed] : []
+  })
+}
+
 export async function getSeriesSeasons(
   source: TmdbClientTarget,
   id: number,
@@ -1871,6 +1897,7 @@ export function createTmdbMediaProvider(
     personCredits: (source, id) => tmdbMediaProvider.personCredits(withReads(source), id),
     schedules: (source, reads) =>
       readSchedules(tmdbReads(toTarget(withReads(source)), metadataCloud), source.language, reads),
+    romajiTitles: (source, tmdbId) => getRomajiTitles(withReads(source), tmdbId),
   }
 }
 
@@ -1893,6 +1920,7 @@ export const tmdbMediaProvider: MediaProvider = {
   collection: (source, id) => getCollection(source, id, source.language),
   watchClickouts: (kind, id, watchRegion) => getWatchClickouts(kind, id, watchRegion),
   schedule: (source, kind, id, range) => getMediaSchedule(source, kind, id, range, source.language),
+  romajiTitles: (source, tmdbId) => getRomajiTitles(source, tmdbId),
   imdbId: (source, kind, id) => getImdbId(source, kind, id),
   findByImdbId: (source, imdbId) => findByImdbId(source, imdbId),
   list: (source, id) => getList(source, id),

@@ -44,6 +44,12 @@ Feature: Series
     Then it is filed as that anime's episode
     And a name that equals none of the titles stays unidentified
 
+  @series/anime-season-title-unplaced @unit
+  Scenario: A scanned anime file named by the title of one later season is not filed under the first
+    Given a storage holds an anime episode named by the title of one later season, and numbered from the start of that season
+    When an administrator scans
+    Then it stays unidentified instead of being filed as the first season's episode of that number
+
   @series/up-next @unit
   Scenario: A series goes on where the member left off
     Given a member who has played episodes of a series
