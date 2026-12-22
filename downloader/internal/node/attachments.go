@@ -101,14 +101,18 @@ func (a *Attachments) Drop(attachment Attachment) error {
 	}
 	kept := items[:0]
 	for _, item := range items {
-		if sameInstance(item.InstanceURL, attachment.InstanceURL) &&
-			item.DownloaderID == attachment.DownloaderID &&
-			item.SessionURL == attachment.SessionURL {
+		if item.SameAs(attachment) {
 			continue
 		}
 		kept = append(kept, item)
 	}
 	return a.write(kept)
+}
+
+func (a Attachment) SameAs(other Attachment) bool {
+	return sameInstance(a.InstanceURL, other.InstanceURL) &&
+		a.DownloaderID == other.DownloaderID &&
+		a.SessionURL == other.SessionURL
 }
 
 func (a *Attachments) read() ([]Attachment, error) {

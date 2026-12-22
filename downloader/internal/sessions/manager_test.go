@@ -1406,3 +1406,339 @@ func TestASessionThatCannotStartIsRetriedOnlyAtThePollInterval(t *testing.T) {
 		t.Fatalf("three attempts took %v, want at least 150ms", elapsed)
 	}
 }
+
+func TestRefusalRemovesTheAttachmentsDirectory(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(fmt.Sprintf("status %d", status), func(t *testing.T) {
+			n := newNode(t)
+			refusing := newFakeHub(t, "refusing", "dl-r", n.key)
+			refusing.refuse = status
+			accepted := newFakeHub(t, "accepted", "dl-a", n.key)
+			for _, h := range []*fakeHub{refusing, accepted} {
+				if err := n.attachments.Save(h.attachment()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			refusedDir := filepath.Join(n.downloadDir, sessions.AttachmentKey(refusing.srv.URL, refusing.downloaderID))
+			writeTestFile(t, filepath.Join(refusedDir, "dl-left", "movie.mkv"), "left")
+			acceptedFile := filepath.Join(n.downloadDir, sessions.AttachmentKey(accepted.srv.URL, accepted.downloaderID), "dl-keep", "movie.mkv")
+			writeTestFile(t, acceptedFile, "keep")
+
+			n.run(t)
+			select {
+			case got := <-n.revoked:
+				if got.status != status || got.attachment.DownloaderID != "dl-r" {
+					t.Fatalf("revoked = %+v, want dl-r with status %d", got, status)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the refused attachment was not reported")
+			}
+			waitFor(t, "the refused attachment's directory is removed", func() bool {
+				_, err := os.Lstat(refusedDir)
+				return os.IsNotExist(err)
+			})
+			waitFor(t, "the refused attachment is dropped", func() bool {
+				_, ok, _ := n.attachments.ForInstance(refusing.srv.URL)
+				return !ok
+			})
+			waitFor(t, "the detached record is cleared", func() bool {
+				keys, err := n.attachments.Detached()
+				return err == nil && len(keys) == 0
+			})
+			if data, err := os.ReadFile(acceptedFile); err != nil || string(data) != "keep" {
+				t.Fatalf("the other hub's file = %q, %v, want it kept", data, err)
+			}
+		})
+	}
+}
+
+func TestARefusalIsRecordedBeforeTheAttachmentIsDropped(t *testing.T) {
+	n := newNode(t)
+	hub := newFakeHub(t, "before-drop", "dl-before-drop", n.key)
+	hub.refuse = http.StatusForbidden
+	attachment := hub.attachment()
+	if err := n.attachments.Save(attachment); err != nil {
+		t.Fatal(err)
+	}
+	key := sessions.AttachmentKey(attachment.InstanceURL, attachment.DownloaderID)
+	dir := filepath.Join(n.downloadDir, key)
+	writeTestFile(t, filepath.Join(dir, "dl-left", "movie.mkv"), "left")
+
+	type observed struct {
+		listed    bool
+		detached  []string
+		dirExists bool
+		status    int
+	}
+	seen := make(chan observed, 1)
+	manager, err := sessions.New(sessions.Config{
+		Key:           n.key,
+		Attachments:   n.attachments,
+		DownloadDir:   n.downloadDir,
+		ReportsDir:    filepath.Join(n.stateDir, "hash-reports"),
+		PartSizeBytes: 8 << 20,
+		Engine:        &engine.Router{HTTP: engine.NewHTTP(engine.HTTPConfig{ProgressInterval: 10 * time.Millisecond})},
+		Uploader:      uploader.New(uploader.Config{Concurrency: 2, ProgressInterval: 10 * time.Millisecond}),
+		AgentVersion:  "test",
+		PollInterval:  20 * time.Millisecond,
+		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		OnRevoked: func(attachment node.Attachment, status int) {
+			items, _ := n.attachments.List()
+			listed := false
+			for _, item := range items {
+				if item.DownloaderID == attachment.DownloaderID && item.InstanceURL == attachment.InstanceURL {
+					listed = true
+				}
+			}
+			keys, _ := n.attachments.Detached()
+			_, err := os.Stat(dir)
+			select {
+			case seen <- observed{listed: listed, detached: keys, dirExists: err == nil, status: status}:
+			default:
+			}
+		},
+		Client: func(cfg *wsclient.Config) {
+			cfg.InitialBackoff = 10 * time.Millisecond
+			cfg.MaxBackoff = 50 * time.Millisecond
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.startManager(t, manager)
+	var got observed
+	select {
+	case got = <-seen:
+	case <-time.After(10 * time.Second):
+		t.Fatal("OnRevoked was not called")
+	}
+	if got.listed {
+		t.Error("the attachment was still listed when OnRevoked was called")
+	}
+	if !slices.Contains(got.detached, key) {
+		t.Errorf("detached record = %v, want %q recorded before the drop", got.detached, key)
+	}
+	if !got.dirExists {
+		t.Error("the attachment's directory was already removed when OnRevoked was called")
+	}
+	if got.status != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", got.status)
+	}
+	waitFor(t, "the refused attachment's directory is removed", func() bool {
+		_, err := os.Lstat(dir)
+		return os.IsNotExist(err)
+	})
+	waitFor(t, "the detached record is cleared", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+}
+
+func TestRefusalKeepsADirectoryAnotherAttachmentUses(t *testing.T) {
+	n := newNode(t)
+	accepting := newFakeHub(t, "accepting", "dl-shared-key", n.key)
+	refusing := newFakeHub(t, "refusing", "dl-refuse", n.key)
+	refusing.refuse = http.StatusForbidden
+	manual := accepting.attachment()
+	cloud := manual
+	cloud.InstanceURL = "https://" + strings.TrimPrefix(accepting.srv.URL, "http://")
+	cloud.SessionURL = refusing.sessionURL()
+	cloud.Source = node.SourceCloud
+	cloud.AttachmentID = "att-cloud"
+	for _, item := range []node.Attachment{manual, cloud} {
+		if err := n.attachments.Save(item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := sessions.AttachmentKey(manual.InstanceURL, manual.DownloaderID)
+	if other := sessions.AttachmentKey(cloud.InstanceURL, cloud.DownloaderID); other != key {
+		t.Fatalf("AttachmentKey(cloud) = %q, want %q", other, key)
+	}
+	keptFile := filepath.Join(n.downloadDir, key, "dl-keep", "movie.mkv")
+	writeTestFile(t, keptFile, "keep")
+
+	manager := n.newManager(t)
+	n.startManager(t, manager)
+	waitFor(t, "only the manual attachment remains", func() bool {
+		items, err := n.attachments.List()
+		return err == nil && len(items) == 1 && items[0].Source == node.SourceManual
+	})
+	waitFor(t, "the manual attachment's session is open", func() bool {
+		_, open := accepting.counts()
+		return open == 1
+	})
+	if data, err := os.ReadFile(keptFile); err != nil || string(data) != "keep" {
+		t.Fatalf("the shared directory's file = %q, %v, want it kept", data, err)
+	}
+	if keys, err := n.attachments.Detached(); err != nil || len(keys) != 0 {
+		t.Fatalf("detached record = %v, %v, want empty", keys, err)
+	}
+}
+
+// [spec: downloads/nodes/unreachable-keeps-data]
+func TestAnUnreachableInstanceDeletesNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(h *fakeHub)
+	}{
+		{"server error 500", func(h *fakeHub) { h.refuse = http.StatusInternalServerError }},
+		{"server error 503", func(h *fakeHub) { h.refuse = http.StatusServiceUnavailable }},
+		{"connection refused", func(h *fakeHub) { h.srv.Close() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := newNode(t)
+			hub := newFakeHub(t, "unreachable", "dl-unreachable", n.key)
+			tc.setup(hub)
+			attachment := hub.attachment()
+			if err := n.attachments.Save(attachment); err != nil {
+				t.Fatal(err)
+			}
+			key := sessions.AttachmentKey(attachment.InstanceURL, attachment.DownloaderID)
+			file := filepath.Join(n.downloadDir, key, "dl-left", "movie.mkv")
+			writeTestFile(t, file, "left")
+
+			var mu sync.Mutex
+			attempts := 0
+			manager := n.newManagerWithClient(t, func(cfg *wsclient.Config) {
+				cfg.SleepFn = func(ctx context.Context, d time.Duration) error {
+					mu.Lock()
+					attempts++
+					mu.Unlock()
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-time.After(5 * time.Millisecond):
+						return nil
+					}
+				}
+			})
+			n.startManager(t, manager)
+			waitFor(t, "the node has tried the instance at least three times", func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+				return attempts >= 3
+			})
+			if data, err := os.ReadFile(file); err != nil || string(data) != "left" {
+				t.Fatalf("the attachment's file = %q, %v, want it kept", data, err)
+			}
+			if _, ok, err := n.attachments.ForInstance(attachment.InstanceURL); err != nil || !ok {
+				t.Fatalf("the attachment = %v, %v, want it still listed", ok, err)
+			}
+			if keys, err := n.attachments.Detached(); err != nil || len(keys) != 0 {
+				t.Fatalf("detached record = %v, %v, want empty", keys, err)
+			}
+			select {
+			case got := <-n.revoked:
+				t.Fatalf("OnRevoked was called: %+v", got)
+			default:
+			}
+		})
+	}
+}
+
+func TestRefusalDoesNotFollowASymlink(t *testing.T) {
+	n := newNode(t)
+	hub := newFakeHub(t, "refuse-symlink", "dl-refuse-link", n.key)
+	hub.refuse = http.StatusForbidden
+	attachment := hub.attachment()
+	if err := n.attachments.Save(attachment); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	targetFile := filepath.Join(outside, "movie.mkv")
+	writeTestFile(t, targetFile, "outside")
+	link := filepath.Join(n.downloadDir, sessions.AttachmentKey(attachment.InstanceURL, attachment.DownloaderID))
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	n.run(t)
+	waitFor(t, "the symlink is removed", func() bool {
+		_, err := os.Lstat(link)
+		return os.IsNotExist(err)
+	})
+	waitFor(t, "the detached record is cleared", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+	if data, err := os.ReadFile(targetFile); err != nil || string(data) != "outside" {
+		t.Fatalf("the symlink's target file = %q, %v, want it kept", data, err)
+	}
+}
+
+func TestARefusalWithAnUnreadableAttachmentListDeletesNothing(t *testing.T) {
+	n := newNode(t)
+	var mu sync.Mutex
+	dials := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		dials++
+		mu.Unlock()
+		if err := os.WriteFile(filepath.Join(n.stateDir, "attachments.json"), []byte("not json"), 0o644); err != nil {
+			t.Errorf("overwrite attachments.json: %v", err)
+		}
+		http.Error(w, "refused", http.StatusForbidden)
+	}))
+	defer srv.Close()
+	attachment := node.Attachment{
+		InstanceURL:  srv.URL,
+		DownloaderID: "dl-unreadable",
+		SessionURL:   "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/downloaders/dl-unreadable/session",
+		JoinedAt:     time.Now().UTC(),
+		Source:       node.SourceManual,
+	}
+	if err := n.attachments.Save(attachment); err != nil {
+		t.Fatal(err)
+	}
+	key := sessions.AttachmentKey(attachment.InstanceURL, attachment.DownloaderID)
+	file := filepath.Join(n.downloadDir, key, "dl-left", "movie.mkv")
+	writeTestFile(t, file, "left")
+
+	logger := &messageCounter{}
+	manager, err := sessions.New(sessions.Config{
+		Key:           n.key,
+		Attachments:   n.attachments,
+		DownloadDir:   n.downloadDir,
+		ReportsDir:    filepath.Join(n.stateDir, "hash-reports"),
+		PartSizeBytes: 8 << 20,
+		Engine:        &engine.Router{HTTP: engine.NewHTTP(engine.HTTPConfig{ProgressInterval: 10 * time.Millisecond})},
+		Uploader:      uploader.New(uploader.Config{Concurrency: 2, ProgressInterval: 10 * time.Millisecond}),
+		AgentVersion:  "test",
+		PollInterval:  20 * time.Millisecond,
+		Logger:        slog.New(logger),
+		OnRevoked: func(attachment node.Attachment, status int) {
+			n.revoked <- revocation{attachment, status}
+		},
+		Client: func(cfg *wsclient.Config) {
+			cfg.InitialBackoff = 10 * time.Millisecond
+			cfg.MaxBackoff = 50 * time.Millisecond
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.startManager(t, manager)
+	waitFor(t, "the failed drop is logged", func() bool {
+		return logger.count("failed to drop the attachment") >= 1
+	})
+	baseline := logger.count("failed to read attachments")
+	waitFor(t, "the node keeps polling with the unreadable list", func() bool {
+		return logger.count("failed to read attachments") >= baseline+3
+	})
+	if data, err := os.ReadFile(file); err != nil || string(data) != "left" {
+		t.Fatalf("the attachment's file = %q, %v, want it kept", data, err)
+	}
+	if keys, err := n.attachments.Detached(); err != nil || len(keys) != 0 {
+		t.Fatalf("detached record = %v, %v, want empty", keys, err)
+	}
+	select {
+	case got := <-n.revoked:
+		t.Fatalf("OnRevoked was called: %+v", got)
+	default:
+	}
+	mu.Lock()
+	got := dials
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("session was dialled %d times, want 1", got)
+	}
+}

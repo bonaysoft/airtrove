@@ -89,6 +89,19 @@ Feature: Download nodes
     When it retries the connection
     Then it reconnects less and less often, up to a long wait, and stops warning about every attempt once the failure is clearly persistent
 
+  @downloads/nodes/refused-after-kill @unit
+  Scenario: A node that was killed deletes an instance's downloads once the instance refuses it
+    Given a node killed while it held paused downloads of two instances
+    When it starts again and one of the instances refuses it, because its downloader was deleted there or its key was revoked
+    Then the node forgets that instance and nothing of its downloads is left on the node, also after another restart
+    And the other instance's downloads keep their files
+
+  @downloads/nodes/unreachable-keeps-data @unit
+  Scenario: A node keeps its downloads while an instance is unreachable or failing
+    Given a node killed while it held a paused download
+    When it starts again and the instance cannot be reached or answers with a server error
+    Then the node keeps the download's files and its place at that instance, and keeps trying to connect
+
   @downloads/nodes/rpc-refuses-writes @unit
   Scenario: A node answers questions about its downloads but refuses to change them that way
     Given a node connected to an instance

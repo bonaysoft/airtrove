@@ -294,27 +294,49 @@ func (m *Manager) Detach(attachmentID string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var detached []node.Attachment
+	var detached, kept []node.Attachment
 	for _, item := range items {
 		if attachmentID != "" && item.AttachmentID == attachmentID && item.Source == node.SourceCloud {
 			detached = append(detached, item)
-		}
-	}
-	keys := map[string]bool{}
-	if s != nil {
-		keys[s.target.Key] = true
-	}
-	for _, item := range detached {
-		keys[AttachmentKey(item.InstanceURL, item.DownloaderID)] = true
-	}
-	for _, item := range items {
-		if attachmentID != "" && item.AttachmentID == attachmentID && item.Source == node.SourceCloud {
 			continue
 		}
-		delete(keys, AttachmentKey(item.InstanceURL, item.DownloaderID))
+		kept = append(kept, item)
 	}
-	added := make([]string, 0, len(keys))
-	for key := range keys {
+	var keys []string
+	if s != nil {
+		keys = append(keys, s.target.Key)
+	}
+	for _, item := range detached {
+		keys = append(keys, AttachmentKey(item.InstanceURL, item.DownloaderID))
+	}
+	m.recordDetached(keys, kept)
+	for _, item := range detached {
+		if err := m.cfg.Attachments.Drop(item); err != nil {
+			return true, err
+		}
+	}
+	if s != nil {
+		s.stopping = true
+		s.cancel()
+	}
+	m.Nudge()
+	return len(detached) > 0 || s != nil, nil
+}
+
+func (m *Manager) recordDetached(keys []string, kept []node.Attachment) {
+	inUse := make(map[string]bool, len(kept))
+	for _, item := range kept {
+		inUse[AttachmentKey(item.InstanceURL, item.DownloaderID)] = true
+	}
+	set := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		if inUse[key] {
+			continue
+		}
+		set[key] = true
+	}
+	added := make([]string, 0, len(set))
+	for key := range set {
 		added = append(added, key)
 	}
 	slices.Sort(added)
@@ -330,17 +352,6 @@ func (m *Manager) Detach(attachmentID string) (bool, error) {
 			m.logger.Error("failed to record the detached attachment's directory", "error", err)
 		}
 	}
-	for _, item := range detached {
-		if err := m.cfg.Attachments.Drop(item); err != nil {
-			return true, err
-		}
-	}
-	if s != nil {
-		s.stopping = true
-		s.cancel()
-	}
-	m.Nudge()
-	return len(detached) > 0 || s != nil, nil
 }
 
 func (m *Manager) byAttachmentID(attachmentID string) *session {
@@ -575,10 +586,27 @@ func (m *Manager) refuse(s *session, status int, log *slog.Logger) {
 	m.markRefused(s)
 	attachment := s.target.Attachment
 	log.Error("the instance refused this node; dropping the attachment", "downloaderId", attachment.DownloaderID, "status", status)
-	if err := m.cfg.Attachments.Drop(attachment); err != nil {
+	m.mu.Lock()
+	items, err := m.cfg.Attachments.List()
+	if err != nil {
+		m.mu.Unlock()
 		log.Error("failed to drop the attachment", "error", err)
 		return
 	}
+	var kept []node.Attachment
+	for _, item := range items {
+		if !item.SameAs(attachment) {
+			kept = append(kept, item)
+		}
+	}
+	m.recordDetached([]string{AttachmentKey(attachment.InstanceURL, attachment.DownloaderID)}, kept)
+	err = m.cfg.Attachments.Drop(attachment)
+	m.mu.Unlock()
+	if err != nil {
+		log.Error("failed to drop the attachment", "error", err)
+		return
+	}
+	m.Nudge()
 	if m.cfg.OnRevoked != nil {
 		m.cfg.OnRevoked(attachment, status)
 	}

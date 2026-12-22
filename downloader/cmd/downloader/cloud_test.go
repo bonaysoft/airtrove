@@ -300,6 +300,16 @@ func (inst *fakeInstance) goOnline() {
 	inst.mu.Unlock()
 }
 
+func (inst *fakeInstance) revoke() {
+	inst.mu.Lock()
+	inst.joinedKey = ""
+	conn := inst.conn
+	inst.mu.Unlock()
+	if conn != nil {
+		_ = conn.Close(websocket.StatusPolicyViolation, "revoked")
+	}
+}
+
 func (inst *fakeInstance) source(w http.ResponseWriter, r *http.Request) {
 	task := inst.tasks[r.PathValue("id")]
 	if task == nil {
@@ -1256,6 +1266,220 @@ func TestDetachKeepsATorrentSeedingUntilItsLimit(t *testing.T) {
 	}
 
 	service.send(t, protocol.DetachRequest{Type: protocol.TypeDetachRequest, AttachmentID: "att-1"})
+	waitUntil(t, "the leftover directory is removed", func() bool {
+		_, err := os.Stat(leftDir)
+		return os.IsNotExist(err)
+	})
+	if _, err := os.Stat(torrentFile); err != nil {
+		t.Fatalf("the seeding torrent's file was removed before its limit: %v", err)
+	}
+	waitUntil(t, "the seeding torrent's directory is removed at its limit", func() bool {
+		_, err := os.Stat(keyDir)
+		return os.IsNotExist(err)
+	})
+	waitUntil(t, "the detached record lists nothing", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+}
+
+// [spec: downloads/nodes/refused-after-kill]
+func TestRefusalAfterAKillRemovesEverythingOfThatAttachment(t *testing.T) {
+	instA := newFakeInstance(t)
+	instB := newFakeInstance(t)
+	service := newFakeService(t)
+	stateDir := t.TempDir()
+	downloadDir := t.TempDir()
+	attA := node.Attachment{
+		InstanceURL:  instA.srv.URL,
+		DownloaderID: testDownloaderID,
+		SessionURL:   "ws" + strings.TrimPrefix(instA.srv.URL, "http") + "/api/downloaders/" + testDownloaderID + "/session",
+		JoinedAt:     time.Now().UTC(),
+		Source:       node.SourceCloud,
+		AttachmentID: "att-1",
+	}
+	attB := node.Attachment{
+		InstanceURL:  instB.srv.URL,
+		DownloaderID: testDownloaderID,
+		SessionURL:   "ws" + strings.TrimPrefix(instB.srv.URL, "http") + "/api/downloaders/" + testDownloaderID + "/session",
+		JoinedAt:     time.Now().UTC(),
+		Source:       node.SourceCloud,
+		AttachmentID: "att-2",
+	}
+	store := node.OpenAttachments(stateDir)
+	for _, item := range []node.Attachment{attA, attB} {
+		if err := store.Save(item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keyA := sessions.AttachmentKey(attA.InstanceURL, attA.DownloaderID)
+	keyB := sessions.AttachmentKey(attB.InstanceURL, attB.DownloaderID)
+	writeBytes(t, filepath.Join(downloadDir, keyA, "dl-shared", "movie.mkv"), []byte("att-1 shared"))
+	writeBytes(t, filepath.Join(downloadDir, keyA, "dl-other", "movie.mkv"), []byte("att-1 other"))
+	fileB := filepath.Join(downloadDir, keyB, "dl-shared", "movie.mkv")
+	contentB := []byte("att-2's exact bytes")
+	writeBytes(t, fileB, contentB)
+
+	extra := func(cfg *nodeConfig) {
+		cfg.StateDir = stateDir
+		cfg.DownloadDir = downloadDir
+		key, err := node.LoadOrCreateKey(cfg.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		instB.mu.Lock()
+		instB.joinedKey = key.Thumbprint()
+		instB.mu.Unlock()
+	}
+	n, stop := startStoppableNode(t, service, extra)
+	service.waitHello(t, 1)
+	revoked := service.frames.wait(t, "attachment.revoked", func(f frame) bool {
+		return f.str("type") == protocol.TypeAttachmentRevoked
+	})
+	if revoked.str("attachmentId") != "att-1" || revoked.num("status") != http.StatusUnauthorized {
+		t.Fatalf("attachment.revoked = %v, want att-1 with 401", revoked)
+	}
+	waitUntil(t, "att-1's directory is removed", func() bool {
+		_, err := os.Lstat(filepath.Join(downloadDir, keyA))
+		return os.IsNotExist(err)
+	})
+	waitUntil(t, "att-1 is gone from the attachments file", func() bool {
+		items, err := n.attachments.List()
+		return err == nil && len(items) == 1 && items[0].AttachmentID == "att-2"
+	})
+	waitUntil(t, "the detached record lists nothing", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+	if got := service.frames.all(func(f frame) bool {
+		return f.str("type") == protocol.TypeAttachmentRevoked
+	}); len(got) != 1 {
+		t.Fatalf("attachment.revoked frames = %v, want one", got)
+	}
+	if data, err := os.ReadFile(fileB); err != nil || !bytes.Equal(data, contentB) {
+		t.Fatalf("att-2's file = %q, %v, want its exact bytes", data, err)
+	}
+
+	stop()
+	_, _ = startStoppableNode(t, service, extra)
+	hello := service.waitHello(t, 2)
+	want := protocol.CloudAttachment{AttachmentID: "att-2", InstanceURL: instB.srv.URL, DownloaderID: testDownloaderID}
+	if len(hello.Attachments) != 1 || hello.Attachments[0] != want {
+		t.Fatalf("node.hello after restart lists %+v, want only %+v", hello.Attachments, want)
+	}
+	if _, err := os.Lstat(filepath.Join(downloadDir, keyA)); !os.IsNotExist(err) {
+		t.Fatalf("att-1's directory exists after restart: %v", err)
+	}
+	if data, err := os.ReadFile(fileB); err != nil || !bytes.Equal(data, contentB) {
+		t.Fatalf("att-2's file after restart = %q, %v, want its exact bytes", data, err)
+	}
+}
+
+func TestRefusalOfARunningNodeRemovesItsDownloads(t *testing.T) {
+	pausedContent := bytes.Repeat([]byte("p"), 64*4096)
+	activeContent := bytes.Repeat([]byte("a"), 256*4096)
+	inst := newFakeInstance(t,
+		&fakeTask{id: "dl-paused", content: pausedContent, chunkDelay: 10 * time.Millisecond},
+		&fakeTask{id: "dl-active", content: activeContent, chunkDelay: 100 * time.Millisecond},
+	)
+	service := newFakeService(t)
+	n := startNode(t, service, nil)
+	service.waitHello(t, 1)
+	if result := joinThroughService(t, service, inst, "req-1", testJoinCode); !result.flag("ok") {
+		t.Fatalf("join.result = %v", result)
+	}
+	startTask(t, service, inst, "dl-paused", false)
+	inst.frames.wait(t, "some of dl-paused downloaded", func(f frame) bool {
+		return f.str("type") == protocol.TypeTaskProgress && f.str("downloadId") == "dl-paused" && f.num("downloadedBytes") > 0
+	})
+	inst.send(t, protocol.TaskControl{Type: protocol.TypeTaskPause, DownloadID: "dl-paused"})
+	inst.frames.wait(t, "task.paused", func(f frame) bool {
+		return f.str("type") == protocol.TypeTaskPaused && f.str("downloadId") == "dl-paused"
+	})
+	service.frames.wait(t, "the paused usage.report of dl-paused", func(f frame) bool {
+		return f.str("type") == protocol.TypeUsageReport && f.str("downloadId") == "dl-paused" && f.str("state") == protocol.TaskStatePaused
+	})
+	dir := filepath.Join(n.cfg.DownloadDir, sessions.AttachmentKey(inst.srv.URL, testDownloaderID))
+	hasData := func(taskDir string) bool {
+		entries, err := os.ReadDir(taskDir)
+		if err != nil || len(entries) == 0 {
+			return false
+		}
+		info, err := entries[0].Info()
+		return err == nil && info.Size() > 0
+	}
+	waitUntil(t, "dl-paused has data on disk", func() bool {
+		return hasData(filepath.Join(dir, "dl-paused"))
+	})
+	startTask(t, service, inst, "dl-active", false)
+	waitUntil(t, "dl-active has data on disk", func() bool {
+		return hasData(filepath.Join(dir, "dl-active"))
+	})
+
+	inst.revoke()
+	service.frames.wait(t, "the final usage.report of dl-paused", usageOf("dl-paused", true))
+	service.frames.wait(t, "the final usage.report of dl-active", usageOf("dl-active", true))
+	revoked := service.frames.wait(t, "attachment.revoked", func(f frame) bool {
+		return f.str("type") == protocol.TypeAttachmentRevoked
+	})
+	if revoked.str("attachmentId") != "att-1" || revoked.num("status") != http.StatusUnauthorized {
+		t.Fatalf("attachment.revoked = %v, want att-1 with 401", revoked)
+	}
+	waitUntil(t, "the attachment list is empty", func() bool {
+		items, err := n.attachments.List()
+		return err == nil && len(items) == 0
+	})
+	waitUntil(t, "the attachment's directory is removed", func() bool {
+		_, err := os.Stat(dir)
+		return os.IsNotExist(err)
+	})
+	if got := inst.frames.all(func(f frame) bool {
+		typ := f.str("type")
+		return typ == protocol.TypeTaskAbort || typ == protocol.TypeTaskCancel || typ == protocol.TypeTaskFailed
+	}); len(got) != 0 {
+		t.Fatalf("the instance was told %v, want nothing", got)
+	}
+	if got := service.frames.all(func(f frame) bool {
+		return f.str("type") == protocol.TypeAttachmentRevoked
+	}); len(got) != 1 {
+		t.Fatalf("attachment.revoked frames = %v, want one", got)
+	}
+}
+
+func TestRefusalKeepsATorrentSeedingUntilItsLimit(t *testing.T) {
+	const size = 4 << 20
+	const pieceLength = 64 << 10
+	seed := newLoopbackSeeder(t, size, pieceLength, 1<<20)
+	inst := newFakeInstance(t, &fakeTask{id: "dl-torrent", magnet: seed.magnet})
+	service := newFakeService(t)
+	var keyDir string
+	var leftDir string
+	var torrentFile string
+	n := startNode(t, service, func(cfg *nodeConfig) {
+		cfg.Seed = engine.SeedPolicy{Time: 2 * time.Second}
+		key := sessions.AttachmentKey(inst.srv.URL, testDownloaderID)
+		keyDir = filepath.Join(cfg.DownloadDir, key)
+		leftDir = filepath.Join(keyDir, "dl-left")
+		torrentFile = filepath.Join(keyDir, "dl-torrent", seed.name)
+		writeBytes(t, filepath.Join(leftDir, "movie.mkv"), []byte("left"))
+	})
+	service.waitHello(t, 1)
+	if result := joinThroughService(t, service, inst, "req-1", testJoinCode); !result.flag("ok") {
+		t.Fatalf("join.result = %v", result)
+	}
+	startTask(t, service, inst, "dl-torrent", false)
+	waitUntil(t, "the torrent is archived", func() bool {
+		return inst.state(func(i *fakeInstance) bool { return i.completed["dl-torrent"] })
+	})
+	service.frames.wait(t, "the final usage.report of dl-torrent", usageOf("dl-torrent", true))
+	if _, err := os.Stat(torrentFile); err != nil {
+		t.Fatalf("the archived torrent's file is not kept while seeding: %v", err)
+	}
+
+	inst.revoke()
+	service.frames.wait(t, "attachment.revoked", func(f frame) bool {
+		return f.str("type") == protocol.TypeAttachmentRevoked && f.str("attachmentId") == "att-1" && f.num("status") == http.StatusUnauthorized
+	})
 	waitUntil(t, "the leftover directory is removed", func() bool {
 		_, err := os.Stat(leftDir)
 		return os.IsNotExist(err)
