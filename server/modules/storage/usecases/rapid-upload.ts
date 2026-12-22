@@ -14,7 +14,7 @@ interface UploadTicket {
 
 export type RapidUploadChallenge =
   | { seed: string; ticket: string; algorithms?: never }
-  | (DigestRequest & { seed?: never; ticket?: never })
+  | (Omit<DigestRequest, 'confirmOnly'> & { seed?: never; ticket?: never })
 
 // [spec: storages/aliyundrive-rapid-upload]
 export async function openRapidUploadChallenge(
@@ -23,7 +23,10 @@ export async function openRapidUploadChallenge(
   config: StorageConfig,
   gateway: StorageGateway,
 ): Promise<RapidUploadChallenge | null> {
-  if (gateway.digests) return gateway.digests
+  if (gateway.digests) {
+    const { confirmOnly: _, ...challenge } = gateway.digests
+    return challenge
+  }
   if (!gateway.rapidUploadSeed || !config.session?.lease) return null
   const { accessToken, expiresAt } = await config.session.lease(TICKET_VALIDITY_MS)
   const ticket: UploadTicket = { purpose: 'storage-upload-ticket', storageId, accessToken, expiresAt }

@@ -262,7 +262,6 @@ export interface DriveHashes {
   sha1?: string
   sha256?: string
   gcid?: string
-  cid?: string
   prefixSha1?: string
   prefixMd5?: string
   partMd5?: string[]
@@ -283,6 +282,8 @@ export class DriveProofRequired extends Error {
 
 export interface DigestRequest {
   algorithms: readonly Exclude<keyof DriveHashes, 'proof' | 'partSizeBytes'>[]
+  /** [spec: cloud-drives/guangya-md5-reuse] */
+  confirmOnly?: readonly ContentDigest['algorithm'][]
   partSizeBytes?: number
   /** [spec: cloud-drives/instant] */
   listsContentDigests?: boolean

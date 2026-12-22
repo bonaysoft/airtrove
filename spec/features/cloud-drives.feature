@@ -46,6 +46,14 @@ Feature: Cloud drives
     And digests that do not cover what the drive asks for, or a proof request, never touch the destination
     And a drive that refuses the copy, such as for a file larger than it accepts, answers a refusal rather than a hit or a miss
 
+  @cloud-drives/guangya-md5-reuse @unit
+  Scenario: Guangya reuses a file of any size by its md5 alone
+    Given a connected Guangya storage and a file of any size whose md5 is known
+    When the file is to be saved to that storage
+    Then Guangya is asked for it by md5 and size, and a file it already holds is archived without its bytes being read
+    And a file it does not hold continues as an ordinary upload
+    And a file a node uploads stays out of the library when Guangya lists it with other content than the node read
+
   @cloud-drives/digests @unit
   Scenario: A node computes the proof the drive requests from the actual file
     Given a file downloaded by the node

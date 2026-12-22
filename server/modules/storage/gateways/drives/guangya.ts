@@ -247,11 +247,6 @@ const ossToken = z.object({
   creds: z.object({ accessKeyID: nonempty, secretAccessKey: nonempty, sessionToken: nonempty }),
 })
 const upload = task.extend({ oss: z.looseObject({ endpoint: ossEndpoint }), count: z.int().positive() })
-const digest = z
-  .string()
-  .regex(/^[\da-f]{40}$/u)
-  .transform((hash) => hash.toUpperCase())
-const confirmed = z.object({ canFlashUpload: z.boolean().optional(), taskId: z.string().optional() })
 
 export const guangyaUpload: UploadFactory = (context) => {
   const post = guangya(context)
@@ -274,32 +269,19 @@ export const guangyaUpload: UploadFactory = (context) => {
   }
   return {
     async start({ parentId, name, totalBytes, hashes }) {
-      const small = totalBytes < MiB
-      const proof = small ? undefined : read(z.object({ gcid: digest, cid: digest }), hashes)
       const result = await post(
         '/v2/get_res_center_token',
         {
           capacity: 2,
           parentId: parent(parentId),
           name,
-          res: { fileSize: totalBytes, md5: small ? read(md5, hashes.md5) : undefined },
+          res: { fileSize: totalBytes, md5: read(md5, hashes.md5) },
         },
         [156],
       )
       const { taskId } = read(task, result.data)
       if (result.code === 156) {
         return { instant: true, state: null, resultEtag: hashes.md5, fileId: await verify(taskId) }
-      }
-      if (proof) {
-        const match = read(confirmed.optional(), (await post('/v1/check_can_flash_upload', { taskId, ...proof })).data)
-        if (match?.canFlashUpload) {
-          return {
-            instant: true,
-            state: null,
-            resultEtag: proof.gcid,
-            fileId: await verify(read(nonempty, match.taskId)),
-          }
-        }
       }
       const token = read(ossToken, result.data)
       if (Object.values(token.creds).includes(bearer(context.credential).slice(7))) throw new DriveError('invalid')
@@ -333,7 +315,7 @@ export const guangyaUpload: UploadFactory = (context) => {
   }
 }
 
-const guangyaDigests: DigestRequest = { algorithms: ['md5', 'gcid', 'cid'] }
+const guangyaDigests: DigestRequest = { algorithms: ['md5', 'gcid'], confirmOnly: ['gcid'] }
 const guangyaParts = signParts(guangyaUpload)
 export const guangyaStorageGateway: StorageGateway = {
   deviceAuth: {

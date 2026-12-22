@@ -29,7 +29,7 @@ func TestRequestedDriveDigests(t *testing.T) {
 			t.Fatal(err)
 		}
 		hashes, err := DriveDigests(t.Context(), path, int64(n), &protocol.UploadChallenge{
-			Algorithms: []string{"md5", "sha1", "sha256", "prefixMd5", "prefixSha1", "partMd5", "gcid", "cid"}, PartSizeBytes: 1 << 20,
+			Algorithms: []string{"md5", "sha1", "sha256", "prefixMd5", "prefixSha1", "partMd5", "gcid"}, PartSizeBytes: 1 << 20,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -43,14 +43,10 @@ func TestRequestedDriveDigests(t *testing.T) {
 		for start := 0; start < n; start += 1 << 20 {
 			parts = append(parts, fmt.Sprintf("%x", md5.Sum(data[start:min(n, start+(1<<20))])))
 		}
-		cid := data[:n]
-		if n >= 60<<10 {
-			cid = bytes.Join([][]byte{data[:20<<10], data[n/3 : n/3+(20<<10)], data[n-(20<<10) : n]}, nil)
-		}
 		want := protocol.DriveHashes{
 			MD5: fmt.Sprintf("%x", md5.Sum(data[:n])), SHA1: fmt.Sprintf("%x", sha1.Sum(data[:n])), SHA256: fmt.Sprintf("%x", sha256.Sum256(data[:n])),
 			PrefixMD5: fmt.Sprintf("%x", md5.Sum(data[:min(n, 256<<10)])), PrefixSHA1: fmt.Sprintf("%x", sha1.Sum(data[:min(n, 128<<10)])),
-			PartMD5: parts, PartSizeBytes: 1 << 20, GCID: fmt.Sprintf("%x", h.Sum(nil)), CID: fmt.Sprintf("%x", sha1.Sum(cid)),
+			PartMD5: parts, PartSizeBytes: 1 << 20, GCID: fmt.Sprintf("%x", h.Sum(nil)),
 		}
 		if !reflect.DeepEqual(*hashes, want) {
 			t.Fatalf("%d: got %+v, expected %+v", n, hashes, want)
@@ -72,7 +68,7 @@ func TestDriveDigestsRefuseInvalidChallengesAndIncompleteFiles(t *testing.T) {
 	if err := os.WriteFile(path, []byte("movie"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, invalid := range []protocol.UploadChallenge{{}, {Algorithms: []string{"md5", "md5"}}, {Algorithms: []string{"custom"}}, {Algorithms: []string{"prefixMd5"}}, {Algorithms: []string{"partMd5"}, PartSizeBytes: 1<<20 - 1}, {Algorithms: []string{"partMd5"}, PartSizeBytes: 100<<20 + 1}} {
+	for _, invalid := range []protocol.UploadChallenge{{}, {Algorithms: []string{"md5", "md5"}}, {Algorithms: []string{"custom"}}, {Algorithms: []string{"md5", "cid"}}, {Algorithms: []string{"prefixMd5"}}, {Algorithms: []string{"partMd5"}, PartSizeBytes: 1<<20 - 1}, {Algorithms: []string{"partMd5"}, PartSizeBytes: 100<<20 + 1}} {
 		if _, err := DriveDigests(t.Context(), path, 5, &invalid); err == nil {
 			t.Errorf("accepted %+v", invalid)
 		}

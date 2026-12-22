@@ -7400,7 +7400,12 @@ function schemas() {
         sha1: { type: 'string', pattern: '^[0-9a-f]{40}$' },
         sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' },
         gcid: { type: 'string', pattern: '^[0-9a-f]{40}$' },
-        cid: { type: 'string', pattern: '^[0-9a-f]{40}$' },
+        cid: {
+          type: 'string',
+          pattern: '^[0-9a-f]{40}$',
+          deprecated: true,
+          description: 'Sent by older download nodes. Accepted and ignored.',
+        },
         prefixSha1: { type: 'string', pattern: '^[0-9a-f]{40}$' },
         prefixMd5: { type: 'string', pattern: '^[0-9a-f]{32}$' },
         partMd5: { type: 'array', minItems: 1, maxItems: 50000, items: { type: 'string', pattern: '^[0-9a-f]{32}$' } },
@@ -7459,7 +7464,7 @@ function schemas() {
               minItems: 1,
               items: {
                 type: 'string',
-                enum: ['md5', 'sha1', 'sha256', 'prefixMd5', 'prefixSha1', 'partMd5', 'gcid', 'cid'],
+                enum: ['md5', 'sha1', 'sha256', 'prefixMd5', 'prefixSha1', 'partMd5', 'gcid'],
               },
             },
             partSizeBytes: { type: 'integer', minimum: 1 },

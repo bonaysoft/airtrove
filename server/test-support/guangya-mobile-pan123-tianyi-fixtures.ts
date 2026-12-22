@@ -6,7 +6,7 @@ export const input = {
   objectKey: 'Movies/Film.mkv',
   totalBytes: movie.sizeBytes,
   partSizeBytes: MiB,
-  hashes: { md5: 'ab'.repeat(16), sha256: 'ce'.repeat(32), cid: '01'.repeat(20), gcid: 'ef'.repeat(20) },
+  hashes: { md5: 'ab'.repeat(16), sha256: 'ce'.repeat(32), gcid: 'ef'.repeat(20) },
 }
 export const parts = [
   { partNumber: 1, etag: 'first' },

@@ -22,7 +22,17 @@ const uploadTask = {
   creds: { accessKeyID: 'scoped-key', secretAccessKey: 'upload-private', sessionToken: 'oss-ticket' },
 }
 const large = { ...input, totalBytes: 8 * MiB + 1 }
-const miss = ok({ canFlashUpload: false })
+const held = { code: 156, data: { taskId: 'held' } }
+const measuredMiss = {
+  code: 0,
+  data: {
+    ...uploadTask,
+    endPoint: 'guangyapan.com',
+    bucketName: 'vip-lixian-04',
+    region: 'cn-qingdao',
+    fullEndPoint: 'https://vip-lixian-04.guangyapan.com',
+  },
+}
 const ossStart = '<InitiateMultipartUploadResult><UploadId>oss-up</UploadId></InitiateMultipartUploadResult>'
 const ossComplete = '<CompleteMultipartUploadResult><ETag>&quot;etag&quot;</ETag></CompleteMultipartUploadResult>'
 
@@ -316,39 +326,50 @@ describe('Guangya', () => {
     expect(JSON.parse(calls[2].body)).toEqual({ taskId: 'small' })
   })
 
-  it('[spec: cloud-drives/instant] proves a large file with both CID and GCID and verifies the resulting task', async () => {
-    const { context, calls } = upstream(token, started, ok({ canFlashUpload: true, taskId: 'matched' }), saved)
-    const start = await guangyaUpload(context).start({ ...input, totalBytes: MiB })
-    expect(start).toEqual({ instant: true, state: null, fileId: '42', resultEtag: 'EF'.repeat(20) })
-    expect(calls).toHaveLength(3)
-    expect(JSON.parse(calls[0].body).res).toEqual({ fileSize: MiB })
-    expect(calls[1].url.href).toBe(`${api}check_can_flash_upload`)
-    expect(JSON.parse(calls[1].body)).toEqual({ taskId: 'task', cid: '01'.repeat(20), gcid: 'EF'.repeat(20) })
-    expect(JSON.parse(calls[2].body)).toEqual({ taskId: 'matched' })
+  it.each([
+    75,
+    MiB - 1,
+    MiB,
+    MiB + 1,
+    10 * MiB,
+    150 * MiB,
+    353 * MiB,
+  ])('[spec: cloud-drives/guangya-md5-reuse] reuses a held file of %i bytes from its md5 and size alone', async (totalBytes) => {
+    const { context, calls } = upstream(token, held, saved)
+    const { md5 } = input.hashes
+    const start = await guangyaUpload(context).start({ ...input, totalBytes, hashes: { md5 } })
+    expect(start).toEqual({ instant: true, state: null, fileId: '42', resultEtag: md5 })
+    expect(calls.map((call) => call.url.pathname)).toEqual([
+      '/userres/v2/get_res_center_token',
+      '/userres/v1/file/get_info_by_task_id',
+    ])
+    expect(JSON.parse(calls[0].body).res).toEqual({ fileSize: totalBytes, md5 })
+    expect(JSON.parse(calls[1].body)).toEqual({ taskId: 'held' })
   })
 
-  it('[spec: cloud-drives/instant] cannot accept missing hashes, denied rapid checks or unverified files', async () => {
-    const { context, calls } = upstream(token, started, { code: 400 }, { code: 156, data: { taskId: 'small' } }, ok({}))
+  it.each([
+    ['guangyapan.com', measuredMiss, 'vip-lixian-04.guangyapan.com'],
+    ['aliyuncs.com', { code: 0, data: uploadTask }, 'drive-bucket.oss-cn-beijing.aliyuncs.com'],
+  ])('[spec: cloud-drives/guangya-md5-reuse] a miss goes straight on to an ordinary upload on %s', async (_, answer, host) => {
+    for (const totalBytes of [MiB - 1, MiB, large.totalBytes]) {
+      const { context, calls } = upstream(token, answer, ossStart)
+      const start = await guangyaUpload(context).start({ ...large, totalBytes })
+      expect(start.instant).toBeUndefined()
+      expect(start.partSizeBytes).toBe(8 * MiB)
+      expect(JSON.parse(calls[0].body).res).toEqual({ fileSize: totalBytes, md5: input.hashes.md5 })
+      expect(calls.slice(1).map((call) => call.url.href)).toEqual([`https://${host}/uploads/movie%20name.mkv?uploads`])
+    }
+  })
+
+  it('[spec: cloud-drives/instant] cannot accept a missing md5, a refused token or unverified files', async () => {
+    const { context, calls } = upstream(token, { code: 400 }, { code: 156, data: { taskId: 'small' } }, ok({}))
     const upload = guangyaUpload(context)
     await expect(upload.start({ ...large, hashes: { gcid: large.hashes.gcid } })).rejects.toMatchObject({
       reason: 'invalid',
     })
     await expect(upload.start(large)).rejects.toMatchObject({ reason: 'rejected' })
     await expect(upload.start(input)).rejects.toMatchObject({ reason: 'invalid' })
-    expect(calls).toHaveLength(4)
-  })
-
-  it.each([
-    ['data with only taskId', ok({ taskId: 'task' })],
-    ['no data', { msg: 'success' }],
-  ])('[spec: cloud-drives/instant] treats a flash-upload check with %s as a miss and uploads the parts', async (_, check) => {
-    const { context, calls } = upstream(token, ok(uploadTask), check, ossStart)
-    const start = await guangyaUpload(context).start(large)
-    expect(start.instant).toBeUndefined()
-    expect(start.partSizeBytes).toBe(8 * MiB)
     expect(calls).toHaveLength(3)
-    expect(calls[1].url.href).toBe(`${api}check_can_flash_upload`)
-    expect(calls[2].url.href).toBe('https://drive-bucket.oss-cn-beijing.aliyuncs.com/uploads/movie%20name.mkv?uploads')
   })
 
   it('[spec: cloud-drives/instant] neither starts OSS nor polls for reuse when the token request is refused', async () => {
@@ -357,16 +378,15 @@ describe('Guangya', () => {
     expect(calls).toHaveLength(1)
   })
 
-  it('[spec: cloud-drives/instant] requires complete hexadecimal MD5 and CID proofs before requesting a task', async () => {
+  it('[spec: cloud-drives/instant] requires a complete hexadecimal MD5 before requesting a task', async () => {
     const { context, calls } = upstream(token)
     const writer = guangyaUpload(context)
     for (const invalid of [`x${input.hashes.md5}`, `${input.hashes.md5}x`, 'g'.repeat(32)]) {
-      await expect(writer.start({ ...input, hashes: { md5: invalid } })).rejects.toEqual(new DriveError('invalid'))
-    }
-    for (const cid of [`x${input.hashes.cid}`, `${input.hashes.cid}x`, 'g'.repeat(40)]) {
-      await expect(writer.start({ ...large, hashes: { ...input.hashes, cid } })).rejects.toEqual(
-        new DriveError('invalid'),
-      )
+      for (const { totalBytes } of [input, large]) {
+        await expect(writer.start({ ...input, totalBytes, hashes: { md5: invalid } })).rejects.toEqual(
+          new DriveError('invalid'),
+        )
+      }
     }
     expect(calls).toHaveLength(0)
   })
@@ -375,11 +395,11 @@ describe('Guangya', () => {
     'http://drive-bucket.oss-cn-beijing.aliyuncs.com/',
     'oss-cn-beijing.ALIYUNCS.COM',
   ])('[spec: cloud-drives/uploads] uses HTTPS and increases the slice size beyond ten thousand parts for %s', async (endPoint) => {
-    const { context, calls } = upstream(token, ok({ ...uploadTask, endPoint }), miss, ossStart)
+    const { context, calls } = upstream(token, ok({ ...uploadTask, endPoint }), ossStart)
     const writer = guangyaUpload(context)
     const start = await writer.start({ ...large, totalBytes: 80_000 * MiB + 1 })
     expect(start.partSizeBytes).toBe(9 * MiB)
-    expect(calls[2].url.origin).toBe('https://drive-bucket.oss-cn-beijing.aliyuncs.com')
+    expect(calls[1].url.origin).toBe('https://drive-bucket.oss-cn-beijing.aliyuncs.com')
     await expect(writer.grants?.(start.state, [8890])).rejects.toEqual(new DriveError('invalid'))
     expect((await writer.grants?.(start.state, [8889]))?.[0].partNumber).toBe(8889)
   })
@@ -390,11 +410,11 @@ describe('Guangya', () => {
     'https://vip-lixian-04.guangyapan.com',
   ])('[spec: cloud-drives/uploads] accepts Guangya storage on guangyapan.com for %s', async (endPoint) => {
     const task = { ...uploadTask, endPoint, bucketName: 'vip-lixian-04' }
-    const { context, calls } = upstream(token, ok(task), miss, ossStart)
+    const { context, calls } = upstream(token, ok(task), ossStart)
     const writer = guangyaUpload(context)
     const start = await writer.start(large)
     const grants = await writer.grants?.(start.state, [1])
-    expect(calls[2].url.href).toBe('https://vip-lixian-04.guangyapan.com/uploads/movie%20name.mkv?uploads')
+    expect(calls[1].url.href).toBe('https://vip-lixian-04.guangyapan.com/uploads/movie%20name.mkv?uploads')
     expect(grants?.[0].url).toBe(
       'https://vip-lixian-04.guangyapan.com/uploads/movie%20name.mkv?partNumber=1&uploadId=oss-up',
     )
@@ -405,13 +425,13 @@ describe('Guangya', () => {
     'evilguangyapan.com',
     'guangyapan.com.cn',
   ])('[spec: cloud-drives/uploads] refuses a foreign upload endpoint %s', async (endPoint) => {
-    const { context, calls } = upstream(token, ok({ ...uploadTask, endPoint }), miss)
+    const { context, calls } = upstream(token, ok({ ...uploadTask, endPoint }))
     await expect(guangyaUpload(context).start(large)).rejects.toMatchObject({ reason: 'invalid' })
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(1)
   })
 
   it('[spec: cloud-drives/uploads] a miss signs OSS PUTs only for requested parts, completes and verifies the file', async () => {
-    const { context, calls } = upstream(token, ok(uploadTask), miss, ossStart, ossComplete, saved)
+    const { context, calls } = upstream(token, ok(uploadTask), ossStart, ossComplete, saved)
     const upload = guangyaUpload(context)
     const start = await upload.start(large)
     expect(start.instant).toBeUndefined()
@@ -422,9 +442,9 @@ describe('Guangya', () => {
     await expect(upload.complete(state, parts.slice(1))).rejects.toMatchObject({ reason: 'pending' })
     const grants = await upload.grants?.(state, [2, 1])
     const base = 'https://drive-bucket.oss-cn-beijing.aliyuncs.com/uploads/movie%20name.mkv?'
-    expect(calls[2].url.href).toBe(`${base}uploads`)
-    expect(calls[2].redirect).toBe('manual')
-    expect(calls[2].headers.get('Authorization')).toMatch(/^OSS scoped-key:/u)
+    expect(calls[1].url.href).toBe(`${base}uploads`)
+    expect(calls[1].redirect).toBe('manual')
+    expect(calls[1].headers.get('Authorization')).toMatch(/^OSS scoped-key:/u)
     expect(grants).toMatchObject(
       [2, 1].map((partNumber) => ({
         partNumber,
@@ -436,10 +456,10 @@ describe('Guangya', () => {
     expect(JSON.stringify(grants)).not.toContain(token)
     expect(JSON.stringify(grants)).not.toContain(uploadTask.creds.secretAccessKey)
     expect(await upload.complete(state, [parts[1], parts[0]])).toEqual({ fileId: '42', resultEtag: '"etag"' })
-    expect(calls[3].url.href).toBe(`${base}uploadId=oss-up`)
-    expect(calls[3].body).toContain('<ETag>"first"</ETag></Part><Part><PartNumber>2</PartNumber><ETag>"second"</ETag>')
-    expect(calls[4].url.href).toBe(`${api}file/get_info_by_task_id`)
-    expect(JSON.parse(calls[4].body)).toEqual({ taskId: 'server-id' })
+    expect(calls[2].url.href).toBe(`${base}uploadId=oss-up`)
+    expect(calls[2].body).toContain('<ETag>"first"</ETag></Part><Part><PartNumber>2</PartNumber><ETag>"second"</ETag>')
+    expect(calls[3].url.href).toBe(`${api}file/get_info_by_task_id`)
+    expect(JSON.parse(calls[3].body)).toEqual({ taskId: 'server-id' })
   })
 
   it('[spec: cloud-drives/uploads] aborts just the issued multipart upload and its matching drive task', async () => {
@@ -468,7 +488,6 @@ describe('Guangya', () => {
       ok({ ...uploadTask, endPoint: 'https://mypikpak.com' }),
       ok({ ...uploadTask, provider: 2 }),
       ok({ ...uploadTask, provider: 2 }),
-      miss,
     )
     const upload = guangyaUpload(context)
     await expect(upload.start(input)).rejects.toMatchObject({ reason: 'invalid' })
@@ -476,7 +495,7 @@ describe('Guangya', () => {
     await expect(upload.start(input)).rejects.toMatchObject({ reason: 'invalid' })
     await expect(upload.start(input)).rejects.toMatchObject({ reason: 'invalid' })
     await expect(upload.start(large)).rejects.toMatchObject({ reason: 'invalid' })
-    expect(calls).toHaveLength(6)
+    expect(calls).toHaveLength(5)
     expect(calls.every((call) => call.url.hostname === 'api.guangyapan.com')).toBe(true)
   })
 

@@ -296,21 +296,6 @@ function gcid(payload: Uint8Array) {
   return digestHash.digest('hex')
 }
 
-function cid(payload: Uint8Array) {
-  const piece = 20 * KiB
-  const size = payload.length
-  const hash = createHash('sha1')
-  if (size <= 3 * piece) {
-    hash.update(payload)
-  } else {
-    hash.update(payload.subarray(0, piece))
-    const middle = Math.floor(size / 3)
-    hash.update(payload.subarray(middle, middle + piece))
-    hash.update(payload.subarray(size - piece))
-  }
-  return hash.digest('hex')
-}
-
 function driveHashes(payload: Uint8Array, request: DigestRequest | undefined): DriveHashes {
   const algorithms = request?.algorithms ?? []
   const result: DriveHashes = {}
@@ -320,7 +305,6 @@ function driveHashes(payload: Uint8Array, request: DigestRequest | undefined): D
   if (algorithms.includes('prefixMd5')) result.prefixMd5 = digest(payload.subarray(0, Math.min(payload.length, 256 * KiB)), 'md5')
   if (algorithms.includes('prefixSha1')) result.prefixSha1 = digest(payload.subarray(0, Math.min(payload.length, 128 * KiB)), 'sha1')
   if (algorithms.includes('gcid')) result.gcid = gcid(payload)
-  if (algorithms.includes('cid')) result.cid = cid(payload)
   if (request?.partSizeBytes) {
     const partSize = request.partSizeBytes
     const parts: string[] = []

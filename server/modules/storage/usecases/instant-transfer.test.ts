@@ -227,6 +227,12 @@ describe('instantFromDigests [spec: cloud-drives/instant-cross] [spec: requests/
   it('never tries a target that also asks for evidence from parts of the file', () => {
     expect(instantFromDigests({ algorithms: ['md5', 'partMd5'], partSizeBytes: 10 }, ['md5'])).toBe(false)
     expect(instantFromDigests({ algorithms: ['sha1', 'prefixSha1'] }, ['sha1'])).toBe(false)
-    expect(instantFromDigests({ algorithms: ['md5', 'gcid', 'cid'] }, ['md5', 'gcid'])).toBe(false)
+  })
+
+  it('[spec: cloud-drives/guangya-md5-reuse] needs the md5 but not the gcid that only confirms the saved file', () => {
+    const guangya = { algorithms: ['md5', 'gcid'], confirmOnly: ['gcid'] } as const
+    expect(instantFromDigests(guangya, ['md5'])).toBe(true)
+    expect(instantFromDigests(guangya, ['md5', 'gcid'])).toBe(true)
+    expect(instantFromDigests(guangya, ['gcid'])).toBe(false)
   })
 })

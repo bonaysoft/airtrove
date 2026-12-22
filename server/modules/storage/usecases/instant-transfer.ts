@@ -1,3 +1,4 @@
+import { reuseDigests } from '../domain/digests'
 import type { ContentDigest, DigestRequest, DriveHashes, StorageDeps, StorageGateway } from '../ports'
 import { DriveProofRequired } from '../ports'
 import { resolveStorageConfig } from './storages'
@@ -65,7 +66,7 @@ export function instantFromDigests(
 ): boolean {
   if (!target || target.partSizeBytes !== undefined || target.algorithms.length === 0) return false
   const have = new Set<string>(known)
-  return target.algorithms.every((algorithm) => WHOLE_FILE.has(algorithm) && have.has(algorithm))
+  return reuseDigests(target).every((algorithm) => WHOLE_FILE.has(algorithm) && have.has(algorithm))
 }
 
 function digestOnlyHashes(gateway: StorageGateway, digests: readonly ContentDigest[]): DriveHashes | null {

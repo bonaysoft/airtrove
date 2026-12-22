@@ -2,6 +2,7 @@ import { upstream as driveUpstream } from '@server/test-support/drive-request-up
 import { MiB, upstream as pan123Upstream } from '@server/test-support/guangya-mobile-pan123-tianyi-fixtures'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StorageConfig } from '../../ports'
+import { guangyaStorageGateway } from './guangya'
 import { pan123StorageGateway } from './pan123'
 import { quarkStorageGateway } from './quark'
 
@@ -89,5 +90,38 @@ describe('cross-vendor instant transfer [spec: cloud-drives/instant-cross]', () 
       etag: MD5,
       size: files[0].sizeBytes,
     })
+  })
+
+  it('[spec: cloud-drives/guangya-md5-reuse] reuses a large file on Guangya from an md5 with no gcid', async () => {
+    const sizeBytes = 353 * MiB
+    const ok = (data: unknown) => ({ code: 0, msg: 'success', data })
+    const film = { resType: 1, fileId: '42', fileName: 'Film.mkv', fileSize: sizeBytes, gcid: 'EF'.repeat(20) }
+    const guangya = pan123Upstream(
+      'account',
+      ok({ list: [], total: 0 }),
+      { code: 156, data: { taskId: 'held' } },
+      ok({ fileId: '42' }),
+      ok({ list: [film], total: 1 }),
+    )
+    vi.stubGlobal('fetch', guangya.context.fetch)
+    const config: StorageConfig = {
+      kind: 'guangya',
+      bucket: '',
+      region: 'auto',
+      endpoint: '',
+      prefix: '',
+      options: { forcePathStyle: true },
+      credentials: { driveSession: 'account' },
+      uploadState: { storageId: 'test', seal: async () => '', open: async () => null },
+    }
+    const result = await guangyaStorageGateway.createMultipartUpload(config, {
+      objectKey: 'Film.mkv',
+      fileName: 'Film.mkv',
+      totalBytes: sizeBytes,
+      partSizeBytes: MiB,
+      digests: { md5: MD5 },
+    })
+    expect(result).toEqual({ providerUploadId: '42', instant: true, resultEtag: MD5 })
+    expect(JSON.parse(guangya.calls[1].body).res).toEqual({ fileSize: sizeBytes, md5: MD5 })
   })
 })

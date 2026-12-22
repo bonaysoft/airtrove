@@ -23,6 +23,12 @@ it('marks only a verified manifest mismatch for the downloader to report as a re
   expect(body).toMatchObject({ leftOutFiles: [{ path: 'extra.mkv', reason: 'extra-video' }] })
 })
 
+it('accepts the cid an older download node still sends beside the hashes Airtrove asks for', () => {
+  const digests = { md5: 'a'.repeat(32), gcid: 'b'.repeat(40), cid: 'c'.repeat(40) }
+  const files = [{ path: 'film.mkv', sizeBytes: 10, digests }]
+  expect(manifestSchema.parse({ files }).files).toEqual(files)
+})
+
 describe('a manifest with and without tags [spec: downloads/nodes/report-tags]', () => {
   const tags = {
     album: 'Abbey Road',

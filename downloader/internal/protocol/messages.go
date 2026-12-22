@@ -71,7 +71,6 @@ type DriveHashes struct {
 	SHA1          string      `json:"sha1,omitempty"`
 	SHA256        string      `json:"sha256,omitempty"`
 	GCID          string      `json:"gcid,omitempty"`
-	CID           string      `json:"cid,omitempty"`
 	PrefixMD5     string      `json:"prefixMd5,omitempty"`
 	PrefixSHA1    string      `json:"prefixSha1,omitempty"`
 	PartMD5       []string    `json:"partMd5,omitempty"`

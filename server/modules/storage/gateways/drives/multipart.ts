@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { reuseDigests } from '../../domain/digests'
 import type { DigestRequest, DriveHashes, StorageConfig, StorageGateway } from '../../ports'
 import { type DriveEntry, DriveError, type DriveFiles } from './client'
 import {
@@ -61,7 +62,7 @@ function checkDigests(digests: DigestRequest, hashes: DriveHashes | undefined, t
       hashes.partMd5?.length !== Math.ceil(totalBytes / digests.partSizeBytes))
   )
     throw new DriveError('invalid')
-  if (digests.algorithms.some((key) => !hashes[key])) throw new DriveError('invalid')
+  if (reuseDigests(digests).some((key) => !hashes[key])) throw new DriveError('invalid')
   return hashes
 }
 

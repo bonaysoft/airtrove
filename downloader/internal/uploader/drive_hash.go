@@ -64,24 +64,6 @@ func fileSection(f *os.File, h hash.Hash, start, length int64) error {
 	return err
 }
 
-func computeCID(f *os.File, size int64) (string, error) {
-	const piece = 20 << 10
-	h := sha1.New()
-	sample := min(size, 3*piece)
-	if sample == size {
-		if err := fileSection(f, h, 0, sample); err != nil {
-			return "", err
-		}
-	} else {
-		for _, pos := range []int64{0, size / 3, size - piece} {
-			if err := fileSection(f, h, pos, piece); err != nil {
-				return "", err
-			}
-		}
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
 // [spec: cloud-drives/digests]
 func DriveDigests(ctx context.Context, path string, size int64, challenge *protocol.UploadChallenge) (*protocol.DriveHashes, error) {
 	if size <= 0 || challenge == nil || len(challenge.Algorithms) == 0 {
@@ -125,11 +107,6 @@ func DriveDigests(ctx context.Context, path string, size int64, challenge *proto
 				return nil, err
 			}
 			result.PrefixSHA1 = hex.EncodeToString(h.Sum(nil))
-		case "cid":
-			result.CID, err = computeCID(f, size)
-			if err != nil {
-				return nil, err
-			}
 		case "gcid":
 			digest := sha1.New()
 			blocks = append(blocks, &blockDigest{hash: sha1.New(), length: gcidBlockSize(size), record: func(sum []byte) { digest.Write(sum) }})

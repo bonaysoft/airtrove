@@ -28,7 +28,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile', openList = false) {
+async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile' | 'guangya', openList = false) {
   const { cookie, userId } = await createAuthedUser('node-drive', 'admin')
   const source = await post(cookie, 'media-sources', {
     description: 'TMDB',
@@ -293,11 +293,11 @@ function metadata(url: URL) {
     })
   return new Response(null, { status: 404 })
 }
-async function expectFiled(cookie: string, storageId: string) {
+async function expectFiled(cookie: string, storageId: string, sizeBytes = bytes.length) {
   const index = await apiFetch('/api/media-files?tmdbId=550&mediaType=movie', { cookie })
   expect(index.status).toBe(200)
   expect(await index.json()).toMatchObject({
-    items: [{ storageId, objectKey: destination, sizeBytes: bytes.length, imdbId: 'tt0137523' }],
+    items: [{ storageId, objectKey: destination, sizeBytes, imdbId: 'tt0137523' }],
   })
 }
 
@@ -543,6 +543,74 @@ it('[spec: cloud-drives/node] relays only a bounded 115 range challenge and acce
   })
   const upload = await readSession(await manifest({ ...hashes, proof: { key: 'key', sha1: sha1('ello') } }))
   expect(upload).toMatchObject({ status: 'completed', parts: [], resultEtag: hashes.sha1 })
+})
+
+it.each([
+  'held',
+  'new',
+])('[spec: cloud-drives/node] archives a large %s file to Guangya from an older node that still sends a cid', async (content) => {
+  const { challenge, manifest, auth, root, cookie, storageId } = await assigned('guangya')
+  expect(challenge).toEqual({ algorithms: ['md5', 'gcid'] })
+  const { folders, name } = tree()
+  const sizeBytes = 2 * 1024 * 1024
+  const gcid = 'b'.repeat(40)
+  let visible = false
+  const asked: unknown[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init)
+    const url = new URL(request.url)
+    if (url.hostname === 'api.themoviedb.org') return metadata(url)
+    if (url.hostname === 'vip-lixian-04.guangyapan.com') {
+      if (url.searchParams.has('uploads'))
+        return new Response('<InitiateMultipartUploadResult><UploadId>up</UploadId></InitiateMultipartUploadResult>')
+      visible = true
+      return new Response('<CompleteMultipartUploadResult><ETag>"done"</ETag></CompleteMultipartUploadResult>')
+    }
+    expect(url.hostname).toBe('api.guangyapan.com')
+    expect(request.headers.get('authorization')).toBe(`Bearer ${secret}`)
+    const body = await request.json<{ parentId: string; res: unknown }>()
+    if (url.pathname.endsWith('/get_file_list')) {
+      const i = Number(body.parentId)
+      const list =
+        i < folders.length
+          ? [{ resType: 2, fileId: String(i + 1), fileName: folders[i] }]
+          : visible
+            ? [{ resType: 1, fileId: '42', fileName: name, fileSize: sizeBytes, gcid: gcid.toUpperCase() }]
+            : []
+      return Response.json({ code: 0, msg: 'success', data: { list, total: list.length } })
+    }
+    if (url.pathname.endsWith('/get_info_by_task_id')) return Response.json({ code: 0, data: { fileId: '42' } })
+    expect(url.pathname).toBe('/userres/v2/get_res_center_token')
+    asked.push(body.res)
+    if (content === 'held') {
+      visible = true
+      return Response.json({ code: 156, data: { taskId: 'task' } })
+    }
+    return Response.json({
+      code: 0,
+      data: {
+        taskId: 'task',
+        provider: 1,
+        endPoint: 'guangyapan.com',
+        bucketName: 'vip-lixian-04',
+        objectPath: 'v/film',
+        creds: { accessKeyID: 'key', secretAccessKey: 'private-key', sessionToken: 'ticket' },
+      },
+    })
+  })
+  const session = await readSession(await manifest({ md5, gcid, cid: 'c'.repeat(40) }, sizeBytes))
+  expect(asked).toEqual([{ fileSize: sizeBytes, md5 }])
+  if (content === 'held') expect(session).toMatchObject({ status: 'completed', parts: [], resultEtag: md5 })
+  else {
+    expect(session.parts?.map((part) => new URL(part.url).hostname)).toEqual(['vip-lixian-04.guangyapan.com'])
+    const complete = await apiFetch(`${root}/uploads/${session.id}/completion`, {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ parts: [{ partNumber: 1, etag: 'part' }] }),
+    })
+    expect(complete.status, await complete.clone().text()).toBe(201)
+  }
+  await expectFiled(cookie, storageId, sizeBytes)
 })
 
 it('[spec: cloud-drives/accounts] approves and refreshes a Baidu device without exposing either grant', async () => {

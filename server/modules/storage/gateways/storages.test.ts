@@ -12,7 +12,7 @@ const plans = {
   '123pan': { algorithms: ['md5'], listsContentDigests: true },
   tianyi: { algorithms: ['md5', 'partMd5'], partSizeBytes: 10485760 },
   mobile: { algorithms: ['md5', 'sha256'] },
-  guangya: { algorithms: ['md5', 'gcid', 'cid'] },
+  guangya: { algorithms: ['md5', 'gcid'] },
   pikpak: { algorithms: ['gcid'] },
 }
 

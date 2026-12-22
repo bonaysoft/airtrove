@@ -31,7 +31,6 @@ const digests = {
   sha1: 'a'.repeat(40),
   sha256: 'b'.repeat(64),
   gcid: 'c'.repeat(40),
-  cid: 'd'.repeat(40),
   prefixMd5: 'e'.repeat(32),
   prefixSha1: '7'.repeat(40),
   partMd5: ['9'.repeat(32)],
@@ -507,6 +506,29 @@ describe('matching the provider receipt to the directory [spec: cloud-drives/ins
           )
       }
     }
+  })
+  it('[spec: cloud-drives/guangya-md5-reuse] starts a Guangya upload from an md5 alone and checks the gcid a node also reported', async () => {
+    const { config, gateway, start, complete, children } = setup('guangya')
+    const listed = { ...file, digest: { algorithm: 'gcid' as const, value: 'd'.repeat(40) } }
+    start.mockImplementationOnce(async () => {
+      children.movies.push(listed)
+      return { state: null, instant: true }
+    })
+    const { md5, gcid } = digests
+    expect(await gateway.createMultipartUpload(config, { ...input, digests: { md5 } })).toMatchObject({ instant: true })
+
+    children.movies = []
+    const { providerUploadId } = await gateway.createMultipartUpload(config, { ...input, digests: { md5, gcid } })
+    complete.mockImplementationOnce(async () => {
+      children.movies.push(listed)
+      return {}
+    })
+    await expect(gateway.completeMultipartUpload(config, { ...input, providerUploadId, parts })).rejects.toMatchObject({
+      reason: 'conflict',
+    })
+    await expect(gateway.createMultipartUpload(config, { ...input, digests: { gcid } })).rejects.toMatchObject({
+      reason: 'invalid',
+    })
   })
   it('does not confuse an unrelated digest or an opaque revision with a comparable hash', async () => {
     const { config, gateway, start, children } = setup()

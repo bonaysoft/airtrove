@@ -50122,7 +50122,9 @@
           },
           "cid": {
             "type": "string",
-            "pattern": "^[0-9a-f]{40}$"
+            "pattern": "^[0-9a-f]{40}$",
+            "deprecated": true,
+            "description": "Sent by older download nodes. Accepted and ignored."
           },
           "prefixSha1": {
             "type": "string",
@@ -50266,8 +50268,7 @@
                     "prefixMd5",
                     "prefixSha1",
                     "partMd5",
-                    "gcid",
-                    "cid"
+                    "gcid"
                   ]
                 }
               },
