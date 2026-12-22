@@ -4819,7 +4819,6 @@ function schemas() {
             'usedBytes',
             'available',
             'allowanceBytes',
-            'concurrentTasks',
             'refusal',
             'failure',
           ],
@@ -4835,10 +4834,6 @@ function schemas() {
             allowanceBytes: {
               type: ['integer', 'null'],
               description: 'The account’s monthly allowance; null when unlimited or unavailable.',
-            },
-            concurrentTasks: {
-              type: ['integer', 'null'],
-              description: 'Hosted tasks the account may run at once; null when unlimited or unavailable.',
             },
             refusal: { ...hostedRefusal, type: ['string', 'null'], enum: [...hostedRefusal.enum, null] },
             failure: { ...hostedFailure, type: ['string', 'null'], enum: [...hostedFailure.enum, null] },

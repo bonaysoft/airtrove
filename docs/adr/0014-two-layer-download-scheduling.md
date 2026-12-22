@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-03
 - Amended: 2026-12-16 (each hosted task names its class)
+- Note: hosted-download concurrency is the cloud's scheduling by tier, not a `hosted_download.concurrent_tasks` limit (Keel ADR 0009, saltbo/keel#152).
 
 ## Context
 

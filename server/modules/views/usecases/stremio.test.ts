@@ -703,7 +703,7 @@ describe('streaming while downloading', () => {
             {
               key: 'hosted_download',
               endpoint: 'https://cloud.test/v1/hosted-download',
-              limits: { 'hosted_download.concurrent_tasks': 1 },
+              limits: {},
             },
           ],
         },
@@ -815,7 +815,7 @@ describe('streaming while downloading', () => {
             {
               key: 'hosted_download',
               endpoint: 'https://cloud.test/v1/hosted-download',
-              limits: { 'hosted_download.concurrent_tasks': 1 },
+              limits: {},
             },
           ],
         },

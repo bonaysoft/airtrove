@@ -89,7 +89,6 @@ function editionResponse() {
       usedBytes: 0,
       available: false,
       allowanceBytes: null,
-      concurrentTasks: null,
       refusal: null,
       failure: null,
     },

@@ -49,9 +49,9 @@ Feature: Hosted download
 
   @downloads/hosted/usage-shown @web
   Scenario: Hosted download shows this month's usage against the account's allowance
-    Given an instance whose account may use hosted download with a monthly allowance and a limit on downloads at once
+    Given an instance whose account may use hosted download with a monthly allowance
     When an administrator opens Admin › Downloads
-    Then hosted download shows the traffic used this month, the allowance left and how many downloads may run at once
+    Then hosted download shows the traffic used this month and the allowance left
 
   @downloads/hosted/waits-its-turn @api
   Scenario: A hosted download past the account's limit waits its turn instead of being refused

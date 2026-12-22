@@ -14,7 +14,6 @@ import { sessionCookie, sessionInsert } from './sessions'
 const ORIGIN = 'https://app.test'
 const CLOUD = (env as { CLOUD_ORIGIN?: string }).CLOUD_ORIGIN as string
 const ACCOUNT = { id: 'acc_tasks', name: 'Tasks household' }
-const LIMIT = 1
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -80,7 +79,6 @@ async function hostedInstance() {
   }
   const { instanceId } = await sync()
   cloud.connect(instanceId, ACCOUNT)
-  cloud.setHostedLimits(ACCOUNT.id, { 'hosted_download.concurrent_tasks': LIMIT })
   await sync()
   const listed = (await (await apiFetch('/api/downloaders', { cookie: admin.cookie })).json()) as {
     items: Array<{ id: string; kind: string; attachment?: { attachmentId: string } }>
@@ -382,7 +380,6 @@ describe('hosted tasks in the cloud queue', () => {
     }
     expect(instance.cloud.attachments.get(instance.attachmentId)?.nodes).toEqual(['node-a', 'node-b'])
 
-    instance.cloud.setHostedLimits(ACCOUNT.id, { 'hosted_download.concurrent_tasks': 2 })
     const download = await createDownload(instance)
     expect(started(first, download.id)).toBe(true)
     const assignment = await first.claim(download.id)

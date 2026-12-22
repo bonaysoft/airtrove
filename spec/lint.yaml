@@ -30,6 +30,9 @@ waivers:
   - rule: verification/scenario-text-changed
     paths: ["spec/features/downloads/tasks.feature"]
     reason: the approved split (#766) moved its scenarios into spec/features/downloads/tasks/ with their text, steps and layer tags unchanged; the diff-guard sees the moved lines as removed from the old file
+  - rule: verification/scenario-text-changed
+    paths: ["spec/features/downloads/hosted.feature"]
+    reason: the leader removed the concurrent-tasks term from the usage-shown scenario with the term itself (#158)
   - rule: project/no-other-documents
     paths: ["docs/self-hosting.md"]
     reason: the self-hosting guide is documentation the product publishes for the people who deploy it, linked from the README, which keeps only what a newcomer needs to decide

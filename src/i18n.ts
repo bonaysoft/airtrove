@@ -2851,8 +2851,6 @@ const resources = {
       usersInviteCancelled: '已取消邀请',
       usersMemberExists: '这个邮箱已经有人用了。',
       hostedMonthlyAllowance: '每月 {{size}}',
-      hostedConcurrentTasks_one: '同时 {{count}} 个任务',
-      hostedConcurrentTasks_other: '同时 {{count}} 个任务',
       hostedAllowanceOf: '每月额度 {{size}}',
       'hostedRefusal_quota-exhausted':
         '云账户本月的托管下载额度已用完。额度重置或购买更多之前，新任务交给你自己的节点。',
@@ -5986,8 +5984,6 @@ const resources = {
       usersInviteCancelled: 'Invitation cancelled',
       usersMemberExists: 'That address already belongs to a member.',
       hostedMonthlyAllowance: '{{size}} a month',
-      hostedConcurrentTasks_one: '{{count}} task at once',
-      hostedConcurrentTasks_other: '{{count}} tasks at once',
       hostedAllowanceOf: 'of {{size}} a month',
       'hostedRefusal_quota-exhausted':
         "Your cloud account's hosted download allowance is used up this month. New tasks go to your own nodes until it resets or you buy more.",

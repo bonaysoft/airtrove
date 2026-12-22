@@ -76,7 +76,6 @@ export interface HostedDownloadUsage {
   usedBytes: number
   available: boolean
   allowanceBytes: number | null
-  concurrentTasks: number | null
   refusal: HostedRefusal | null
   failure: HostedFailure | null
 }

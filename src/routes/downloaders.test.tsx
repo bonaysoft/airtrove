@@ -183,7 +183,7 @@ function serveNodes(items: DownloaderSummary[], tasks: AdminDownloadTask[] = [ru
 }
 
 describe('Admin › Downloads › Nodes', () => {
-  it('shows this month’s hosted traffic against the account’s allowance and concurrent tasks [spec: downloads/hosted/usage-shown]', async () => {
+  it('shows this month’s hosted traffic against the account’s allowance [spec: downloads/hosted/usage-shown]', async () => {
     serveNodes([hosted, nas], [])
     const hostedDownload = {
       period: '2026-12',
@@ -193,7 +193,6 @@ describe('Admin › Downloads › Nodes', () => {
       usedBytes: 186 * GIB,
       available: true,
       allowanceBytes: 300 * GIB,
-      concurrentTasks: 3,
       refusal: null,
       failure: null,
     }
@@ -213,7 +212,7 @@ describe('Admin › Downloads › Nodes', () => {
     const { queryClient } = renderApp('/admin/downloaders')
     expect(await screen.findByText('This instance used 186 GiB this month')).toBeInTheDocument()
     expect(screen.getByText('of 300 GiB a month')).toBeInTheDocument()
-    expect(screen.getByText('Saltbo · 300 GiB a month · 3 tasks at once')).toBeInTheDocument()
+    expect(screen.getByText('Saltbo · 300 GiB a month')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Buy traffic' })).toHaveAttribute('href', 'https://cloud.test/billing')
     expect(screen.getByText(/The monthly allowance resets on Jan 1 and is shared/u)).toBeInTheDocument()
     expect(screen.queryByRole('status')).not.toBeInTheDocument()

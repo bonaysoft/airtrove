@@ -45,7 +45,7 @@ const ACCOUNT: CloudAccount = { id: 'acc_1', name: 'Saltbo' }
 const hostedService: CloudService = {
   key: 'hosted_download',
   endpoint: SERVICE,
-  limits: { 'hosted_download.bytes_per_month': 107374182400, 'hosted_download.concurrent_tasks': 2 },
+  limits: { 'hosted_download.bytes_per_month': 107374182400 },
 }
 
 const proLicense: CloudLicense = {

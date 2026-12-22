@@ -106,7 +106,6 @@ describe('The cloud gateway', () => {
     const key = await cloud.generateKey()
     const { instanceId } = await cloud.register(key, INPUT)
     fake.connect(instanceId, ACCOUNT)
-    fake.setHostedLimits(ACCOUNT.id, { 'hosted_download.concurrent_tasks': 1 })
     const { attachmentId } = await cloud.attach(key, fake.serviceEndpoint, {
       ...INPUT,
       joinUrl: 'https://app.test/api/downloaders/joins',
@@ -156,6 +155,38 @@ describe('The cloud gateway', () => {
 
     node.close()
     expect(fake.tasks.has(`${attachmentId}:d1`)).toBe(false)
+  })
+
+  it('starts up to five hosted tasks at once on a paid account, as the cloud schedules by tier', async () => {
+    const { fake, cloud } = setup()
+    const key = await cloud.generateKey()
+    const { instanceId } = await cloud.register(key, INPUT)
+    fake.connect(instanceId, ACCOUNT)
+    fake.grant(instanceId)
+    const { attachmentId } = await cloud.attach(key, fake.serviceEndpoint, {
+      ...INPUT,
+      joinUrl: 'https://app.test/api/downloaders/joins',
+      downloaderId: 'dl-1',
+      joinCode: 'akj_code',
+    })
+    const node = fake.connectNode('node-1', () => {})
+    node.receive({ type: 'join.result', attachmentId, ok: true })
+    const task = (downloadId: string) => ({
+      serviceEndpoint: fake.serviceEndpoint,
+      attachmentId,
+      downloadId,
+      class: 'torrent' as const,
+    })
+
+    for (const id of ['d1', 'd2', 'd3', 'd4', 'd5']) {
+      expect(await cloud.submitTask(key, task(id))).toEqual({ downloadId: id, status: 'starting' })
+    }
+    expect(await cloud.submitTask(key, task('d6'))).toEqual({
+      downloadId: 'd6',
+      status: 'queued',
+      reason: 'account-limit',
+    })
+    node.close()
   })
 
   it('reports an unknown key as unauthorized, a refused attachment by its reason, and anything else as unavailable', async () => {

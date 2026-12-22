@@ -42499,7 +42499,6 @@
               "usedBytes",
               "available",
               "allowanceBytes",
-              "concurrentTasks",
               "refusal",
               "failure"
             ],
@@ -42535,13 +42534,6 @@
                   "null"
                 ],
                 "description": "The account’s monthly allowance; null when unlimited or unavailable."
-              },
-              "concurrentTasks": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "description": "Hosted tasks the account may run at once; null when unlimited or unavailable."
               },
               "refusal": {
                 "type": [

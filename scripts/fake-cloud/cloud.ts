@@ -81,8 +81,8 @@ const CLAIM_TTL_SECONDS = 900
 const HOSTED_DOWNLOAD = 'hosted_download'
 export const FREE_HOSTED_LIMITS = {
   'hosted_download.bytes_per_month': 107374182400,
-  'hosted_download.concurrent_tasks': 2,
 }
+const HOSTED_SLOTS = { free: 1, paid: 5 }
 
 export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 1_000 }: FakeCloudOptions) {
   const instances = new Map<string, Instance>()
@@ -94,7 +94,6 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
   const channels = new Map<string, NodeChannel>()
   const tasks = new Map<string, FakeTask>()
   let arrivals = 0
-  const hostedLimits = new Map<string, Record<string, number> | null>()
   const exhausted = new Set<string>()
   const signingKey = generateKeyPair('EdDSA', { crv: 'Ed25519' })
   const rulesSigningKey = importJWK(FAKE_RULES_KEY.private, 'EdDSA')
@@ -145,8 +144,7 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
 
   function servicesOf(instance: Instance) {
     if (!instance.account) return []
-    const limits = limitsOf(instance.account.id)
-    return limits ? [{ key: HOSTED_DOWNLOAD, endpoint: serviceEndpoint, limits }] : []
+    return [{ key: HOSTED_DOWNLOAD, endpoint: serviceEndpoint, limits: FREE_HOSTED_LIMITS }]
   }
 
   async function certificateImageOf(license: FakeLicense) {
@@ -231,8 +229,11 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
     }
   }
 
-  function limitsOf(accountId: string) {
-    return hostedLimits.has(accountId) ? hostedLimits.get(accountId) : FREE_HOSTED_LIMITS
+  function hostedSlots(accountId: string) {
+    const paid = [...instances.values()].some(
+      (instance) => instance.account?.id === accountId && instance.license !== null,
+    )
+    return paid ? HOSTED_SLOTS.paid : HOSTED_SLOTS.free
   }
 
   function taskKey(attachmentId: string, downloadId: string) {
@@ -268,7 +269,7 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
       .filter((task) => task.status === 'queued' || (task.status === 'paused' && task.resume))
       .sort((a, b) => a.arrival - b.arrival)
     for (const task of waiting) {
-      const limit = limitsOf(task.accountId)?.['hosted_download.concurrent_tasks'] ?? Number.POSITIVE_INFINITY
+      const limit = hostedSlots(task.accountId)
       const busy = [...tasks.values()].filter(
         (other) =>
           other.accountId === task.accountId &&
@@ -635,10 +636,6 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
     pendingClaims: () => [...claims.keys()],
     release(instanceId: string) {
       instanceOf(instanceId).account = null
-    },
-    setHostedLimits(accountId: string, limits: Record<string, number> | null) {
-      hostedLimits.set(accountId, limits)
-      pump()
     },
     exhaust(accountId: string, used = true) {
       if (used) exhausted.add(accountId)

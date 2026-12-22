@@ -37,7 +37,7 @@ const ACCOUNT: CloudAccount = { id: 'acc_1', name: 'Saltbo' }
 const hostedService: CloudService = {
   key: 'hosted_download',
   endpoint: 'https://cloud.test/v1/hosted-download',
-  limits: { 'hosted_download.bytes_per_month': 300 * 1024 ** 3, 'hosted_download.concurrent_tasks': 3 },
+  limits: { 'hosted_download.bytes_per_month': 300 * 1024 ** 3 },
 }
 
 function setup(
@@ -308,7 +308,7 @@ describe('hosted-download metering', () => {
     expect(fakes.hostedUsageRepo.add).not.toHaveBeenCalled()
   })
 
-  it('reports usage against the account’s allowance and concurrent tasks', async () => {
+  it('reports usage against the account’s allowance', async () => {
     const { deps, usage } = setup({ account: ACCOUNT, services: [hostedService], hostedRefusal: 'quota-exhausted' })
     usage.set('2026-12', { period: '2026-12', downloadedBytes: 100 * 1024 ** 3, uploadedBytes: 86 * 1024 ** 3 })
     const { hostedDownload } = await summaryOf(deps)
@@ -320,7 +320,6 @@ describe('hosted-download metering', () => {
       usedBytes: 186 * 1024 ** 3,
       available: true,
       allowanceBytes: 300 * 1024 ** 3,
-      concurrentTasks: 3,
       refusal: 'quota-exhausted',
       failure: null,
     })
@@ -328,8 +327,8 @@ describe('hosted-download metering', () => {
 
   it('reports no allowance while the account may not use hosted download, and none for a missing limit', async () => {
     const none = await summaryOf(setup({ license: proLicense }).deps)
-    expect(none.hostedDownload).toMatchObject({ available: false, allowanceBytes: null, concurrentTasks: null })
+    expect(none.hostedDownload).toMatchObject({ available: false, allowanceBytes: null })
     const unlimited = await summaryOf(setup({ account: ACCOUNT, services: [{ ...hostedService, limits: {} }] }).deps)
-    expect(unlimited.hostedDownload).toMatchObject({ available: true, allowanceBytes: null, concurrentTasks: null })
+    expect(unlimited.hostedDownload).toMatchObject({ available: true, allowanceBytes: null })
   })
 })

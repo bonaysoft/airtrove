@@ -179,7 +179,6 @@ function HostedCard({ node, tasks }: { node: DownloaderSummary; tasks: AdminDown
         usage.allowanceBytes !== null
           ? t('hostedMonthlyAllowance', { size: formatTraffic(usage.allowanceBytes) })
           : null,
-        usage.concurrentTasks !== null ? t('hostedConcurrentTasks', { count: usage.concurrentTasks }) : null,
       ].filter(Boolean)
     : []
   return (
