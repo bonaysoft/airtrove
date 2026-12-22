@@ -46,6 +46,68 @@ const bookDetails = (): BookDetails => ({
 const getBook = vi.fn(async () => bookDetails())
 vi.mock('@server/modules/metadata/usecases/books', () => ({ getBook: () => getBook() }))
 
+const JIANG_KEY = 'airmeta:book:01a29bea-7650-7200-9694-f2b53cdfee8a'
+const HONG_LOU_MENG_KEY = 'airmeta:book:01a27d5f-3afe-7a2c-bd26-801342ebf47a'
+
+const jiangCheng = (): BookDetails => ({
+  mediaKey: JIANG_KEY,
+  title: 'Jiang cheng =',
+  authors: ['Peter Hessler'],
+  authorRefs: [
+    {
+      id: null,
+      name: 'Peter Hessler',
+      names: [
+        { value: 'Peter Hessler', locale: null, primary: true },
+        { value: 'Hessler, Peter, 1969-', locale: null, primary: false },
+      ],
+    },
+  ],
+  languages: [],
+  firstPublishYear: 2012,
+  coverUrl: null,
+  isbnCandidates: ['9787532756728'],
+  editionKeys: [],
+  aliases: [],
+  description: null,
+  subjects: [],
+  covers: [],
+  workKey: null,
+  editionKey: null,
+  editions: [],
+  degraded: true,
+  degradedSources: ['doubanbook'],
+  source: { provider: 'openlibrary', url: 'https://openlibrary.org/works/OL19369122W' },
+})
+
+const hongLouMeng = (): BookDetails => ({
+  mediaKey: HONG_LOU_MENG_KEY,
+  title: 'Hong lou meng',
+  authors: ['Tsʻao, Hsüeh-chʻin.', 'Cao xue qin'],
+  authorRefs: [
+    {
+      id: null,
+      name: 'Tsʻao, Hsüeh-chʻin.',
+      names: [{ value: 'Cao Xueqin', locale: null, primary: true }],
+    },
+  ],
+  languages: [],
+  firstPublishYear: 1900,
+  coverUrl: null,
+  isbnCandidates: [],
+  editionKeys: [],
+  aliases: [],
+  description: null,
+  subjects: [],
+  covers: [],
+  workKey: null,
+  editionKey: null,
+  editions: [],
+  degraded: true,
+  degradedSources: ['doubanbook'],
+  source: { provider: 'openlibrary', url: 'https://openlibrary.org/works/OL11675949W' },
+})
+
 const openArchivedFile = vi.fn(async () => ({ kind: 'redirect' as const, location: 'https://s3/file' }))
 vi.mock('@server/modules/storage', async (original) => ({
   ...(await original<object>()),
@@ -379,6 +441,119 @@ describe('book index', () => {
     await expect(book.acquisition.archiveSubject(deps, download as unknown as DownloadRecord)).rejects.toBeInstanceOf(
       NoArchivableFilesError,
     )
+  })
+
+  it('files a degraded Open Library book whose title and author it gives', async () => {
+    const { rows, file } = fakeDeps()
+    getBook.mockResolvedValueOnce(jiangCheng())
+    expect(
+      await file(
+        archived({
+          mediaKey: JIANG_KEY,
+          objectKey: 'Ebooks/Peter Hessler/Jiang cheng = - Peter Hessler (2012).epub',
+          fileName: 'Jiang cheng = - Peter Hessler (2012).epub',
+        }),
+      ),
+    ).toBe(true)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.book).toMatchObject({ bookKey: JIANG_KEY, title: 'Jiang cheng =' })
+    getBook.mockResolvedValueOnce(jiangCheng())
+    expect(
+      await file(
+        archived({
+          mediaKey: JIANG_KEY,
+          objectKey: 'Ebooks/Peter Hessler/Oracle Bones - Peter Hessler (2012).epub',
+          fileName: 'Oracle Bones - Peter Hessler (2012).epub',
+        }),
+      ),
+    ).toBe(false)
+    expect(rows).toHaveLength(1)
+  })
+
+  it('files a degraded Open Library book under the author credit it gives', async () => {
+    const { rows, file } = fakeDeps()
+    getBook.mockResolvedValueOnce(hongLouMeng())
+    expect(
+      await file(
+        archived({
+          mediaKey: HONG_LOU_MENG_KEY,
+          objectKey: 'Ebooks/Tsʻao, Hsüeh-chʻin/Hong lou meng - Tsʻao, Hsüeh-chʻin (1900).epub',
+          fileName: 'Hong lou meng - Tsʻao, Hsüeh-chʻin (1900).epub',
+        }),
+      ),
+    ).toBe(true)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.book).toMatchObject({ bookKey: HONG_LOU_MENG_KEY, title: 'Hong lou meng' })
+  })
+
+  it('refuses a degraded Open Library book whose own details may be out of date or whose evidence is missing', async () => {
+    const download = { id: 'd', resourceKey: BOOK_KEY, spec: { title: 'Three Body', category: null } }
+    for (const details of [
+      { ...jiangCheng(), degradedSources: ['openlibrary'] },
+      { ...jiangCheng(), degradedSources: ['openlibrary', 'doubanbook'] },
+      { ...jiangCheng(), degradedSources: [] },
+      { ...jiangCheng(), source: null },
+      { ...jiangCheng(), title: ' ' },
+    ]) {
+      const { deps, rows, file } = fakeDeps()
+      getBook.mockResolvedValueOnce(details)
+      await expect(book.acquisition.archiveSubject(deps, download as unknown as DownloadRecord)).rejects.toBeInstanceOf(
+        NoArchivableFilesError,
+      )
+      getBook.mockResolvedValueOnce(details)
+      expect(
+        await file(
+          archived({
+            mediaKey: JIANG_KEY,
+            objectKey: 'Ebooks/Peter Hessler/Jiang cheng = - Peter Hessler (2012).epub',
+            fileName: 'Jiang cheng = - Peter Hessler (2012).epub',
+          }),
+        ),
+      ).toBe(false)
+      expect(rows).toHaveLength(0)
+    }
+    for (const details of [
+      { ...jiangCheng(), authors: [], authorRefs: [] },
+      { ...jiangCheng(), authors: ['Unknown author'], authorRefs: [{ id: null, name: 'Unknown author' }] },
+    ]) {
+      const { deps } = fakeDeps()
+      getBook.mockResolvedValueOnce(details)
+      await expect(book.acquisition.archiveSubject(deps, download as unknown as DownloadRecord)).rejects.toBeInstanceOf(
+        NoArchivableFilesError,
+      )
+    }
+  })
+
+  it('still archives and files a degraded Douban-only book whose Open Library read is out of date', async () => {
+    const { deps, rows, file } = fakeDeps()
+    const orwell = {
+      ...bookDetails(),
+      title: '1984',
+      originalTitle: 'Nineteen Eighty-Four',
+      authors: ['[英] 乔治·奥威尔'],
+      authorRefs: [{ id: null, name: '[英] 乔治·奥威尔', names: [{ value: 'George Orwell' }] }],
+      firstPublishYear: 2010,
+      degraded: true,
+      degradedSources: ['openlibrary'],
+      source: { provider: 'doubanbook' as const, url: 'https://book.douban.com/subject/4820710/' },
+    }
+    const download = { id: 'd', resourceKey: BOOK_KEY, spec: { title: '1984 EPUB', category: null } }
+    getBook.mockResolvedValueOnce(orwell)
+    await expect(book.acquisition.archiveSubject(deps, download as unknown as DownloadRecord)).resolves.toMatchObject({
+      kind: 'book',
+      title: '1984',
+    })
+    getBook.mockResolvedValueOnce(orwell)
+    expect(
+      await file(
+        archived({
+          objectKey: 'Ebooks/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub',
+          fileName: '1984 - 乔治·奥威尔 (2010).epub',
+        }),
+      ),
+    ).toBe(true)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.book.title).toBe('1984')
   })
 
   it('files a book AirMeta composed without Open Library with its card on the item, read once', async () => {

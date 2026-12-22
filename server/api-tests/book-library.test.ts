@@ -22,6 +22,8 @@ const LACKING_ID = 'am-7f1c2a4e-9b3d-4c5a-8e6f-0a1b2c3d4e5f'
 const LACKING_KEY = `airmeta:book:${LACKING_ID}`
 const DOUBAN_ONLY_ID = '01a27b62-3357-7afc-a8f4-40381b5ded59'
 const DOUBAN_ONLY_KEY = `airmeta:book:${DOUBAN_ONLY_ID}`
+const JIANG_ID = '01a29bea-7650-7200-9694-f2b53cdfee8a'
+const JIANG_KEY = `airmeta:book:${JIANG_ID}`
 
 const testEnv = {
   ...env,
@@ -100,6 +102,32 @@ function stubUpstreams(bookStatus?: number) {
                 names: [
                   { value: '[英] 乔治·奥威尔', locale: 'zh', primary: true },
                   { value: 'George Orwell', locale: null, primary: true },
+                ],
+              },
+            ],
+          }),
+        )
+      }
+      if (id === JIANG_ID) {
+        return Response.json(
+          bookWork({
+            airmetaId: JIANG_ID,
+            work: 'OL19369122W',
+            doubanIds: [],
+            requestedId: id,
+            title: 'Jiang cheng =',
+            firstPublishYear: 2012,
+            isbns13: ['9787532756728'],
+            degraded: true,
+            degradedSources: ['doubanbook'],
+            authors: [
+              {
+                airmetaId: null,
+                id: null,
+                name: 'Peter Hessler',
+                names: [
+                  { value: 'Peter Hessler', locale: null, primary: true },
+                  { value: 'Hessler, Peter, 1969-', locale: null, primary: false },
                 ],
               },
             ],
@@ -560,6 +588,36 @@ describe('book library', { timeout: 30_000 }, () => {
     const details = await read<LibraryBookDetails>(
       reader.cookie,
       `/api/book-library/books/${encodeURIComponent(DOUBAN_ONLY_KEY)}`,
+    )
+    expect(details.files).toHaveLength(1)
+    expect(details.files[0]).toMatchObject({ fileFormat: 'epub' })
+    instance.ws.close(1000, 'done')
+  })
+
+  it('archives, files and shows a book Open Library holds while another source has nothing on it [spec: books/degraded-open-library-filed]', async () => {
+    stubUpstreams()
+    const instance = await configureInstance()
+    const reader = await signIn('book-degraded-openlibrary', 'user')
+    const ebook = await archiveBook(
+      instance,
+      reader,
+      'ebook',
+      {
+        title: 'Peter Hessler - Jiang cheng EPUB',
+        hash: '9999999999999999999999999999999999999999',
+        files: ['Jiang cheng - Peter Hessler.epub', 'Oracle Bones - Peter Hessler.epub'],
+      },
+      JIANG_KEY,
+    )
+    expect(ebook.objectKeys).toEqual(['library/Ebooks/Peter Hessler/Jiang cheng = - Peter Hessler (2012).epub'])
+    expect((await read<{ status: string }>(reader.cookie, `/api/requests/${ebook.requestId}`)).status).toBe('completed')
+    const books = await read<{ items: LibraryBook[] }>(reader.cookie, '/api/book-library/books')
+    expect(books.items).toContainEqual(
+      expect.objectContaining({ mediaKey: JIANG_KEY, title: 'Jiang cheng =', formats: ['ebook'] }),
+    )
+    const details = await read<LibraryBookDetails>(
+      reader.cookie,
+      `/api/book-library/books/${encodeURIComponent(JIANG_KEY)}`,
     )
     expect(details.files).toHaveLength(1)
     expect(details.files[0]).toMatchObject({ fileFormat: 'epub' })

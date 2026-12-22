@@ -2242,6 +2242,12 @@ function schemas() {
         held: { type: 'boolean' },
         isbnCount: { type: 'integer', minimum: 0 },
         degraded: { type: 'boolean' },
+        degradedSources: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'The sources whose read failed, found nothing or was out of date; `openlibrary` means the title and authors may be out of date.',
+        },
         requestedId: { type: 'string' },
         authorIds: { type: 'array', items: { type: 'string' } },
 

@@ -24,8 +24,18 @@ export function downloadBookFormat(category: string | null | undefined): BookFor
   return parseDownloadResourceType(category) === 'audiobook' ? 'audiobook' : 'ebook'
 }
 
-export function isBookDetailsUsable(details: Pick<BookDetails, 'degraded' | 'source' | 'title'>): boolean {
-  return !details.degraded || (details.source?.provider === 'doubanbook' && details.title.trim() !== '')
+export function isBookDetailsUsable(
+  details: Pick<BookDetails, 'degraded' | 'degradedSources' | 'source' | 'title'>,
+): boolean {
+  if (!details.degraded) return true
+  if (details.title.trim() === '') return false
+  if (details.source?.provider === 'doubanbook') return true
+  return (
+    details.source?.provider === 'openlibrary' &&
+    details.degradedSources !== undefined &&
+    details.degradedSources.length > 0 &&
+    !details.degradedSources.includes('openlibrary')
+  )
 }
 
 export function createBookLibraryKind(reads: Pick<LibraryKindReads, 'book'>): BookLibraryKind {

@@ -80,6 +80,7 @@ export interface ResourcePage<T> {
 
 export interface BookDetails extends BookSearchItem {
   degraded?: boolean
+  degradedSources?: string[]
   requestedId?: string
   idAliases?: string[]
   authorIds?: string[]

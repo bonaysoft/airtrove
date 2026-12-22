@@ -39,6 +39,7 @@ const workSchema = listItem.extend({
   requestedId: z.string(),
   identity: z.object({ aliases: strings }).nullish(),
   degraded: z.boolean(),
+  degradedSources: z.array(z.string()).optional(),
   originalTitle: nullableText,
   description: nullableText,
   subjects: strings,

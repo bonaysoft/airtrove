@@ -1171,6 +1171,26 @@ describe('download upload usecases', () => {
     expect(storageGateway.createMultipartUpload).toHaveBeenCalledOnce()
   })
 
+  it('archives a degraded Open Library book while another source has nothing on it', async () => {
+    getBook.mockResolvedValueOnce({
+      title: 'Hong lou meng',
+      authors: ['Tsʻao, Hsüeh-chʻin.', 'Cao xue qin'],
+      authorRefs: [{ id: null, name: 'Tsʻao, Hsüeh-chʻin.', names: [{ value: 'Cao Xueqin' }] }],
+      firstPublishYear: 1900,
+      aliases: [],
+      degraded: true,
+      degradedSources: ['doubanbook'],
+      source: { provider: 'openlibrary', url: 'https://openlibrary.org/works/OL11675949W' },
+    })
+    const { deps, setDownload, storageGateway } = await bookDownload('media:ebook')
+    setDownload({ resourceKey: 'airmeta:book:01a27d5f-3afe-7a2c-bd26-801342ebf47a' })
+    const entries = await manifest(deps, 'Hong lou meng - Cao Xueqin.epub')
+    expect(entries.map((entry) => entry.upload.objectKey)).toEqual([
+      'media/Ebooks/Tsʻao, Hsüeh-chʻin/Hong lou meng - Tsʻao, Hsüeh-chʻin (1900).epub',
+    ])
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledOnce()
+  })
+
   it('returns the session another request opened for the same file at the same moment', async () => {
     const { deps, storageGateway } = await createUploadDeps()
     const repo = deps.downloadUploadsRepo as NonNullable<Deps['downloadUploadsRepo']>

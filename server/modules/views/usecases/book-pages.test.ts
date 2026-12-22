@@ -211,6 +211,17 @@ describe('composed books', () => {
     expect((await getBook(none.deps, 'airmeta:book:ol-OL1W')).source).toBeNull()
   })
 
+  it('passes on the sources that left a degraded book incomplete', async () => {
+    const { deps, fetcher } = fixture(bookWork({ degraded: true, degradedSources: ['doubanbook'] }))
+    expect((await getBook(deps, 'airmeta:book:ol-OL1W')).degradedSources).toEqual(['doubanbook'])
+    fetcher.mockResolvedValueOnce(
+      Response.json(bookWork({ degraded: true, degradedSources: ['doubanbook', 'somefuture'] })),
+    )
+    expect((await getBook(deps, 'airmeta:book:ol-OL1W')).degradedSources).toEqual(['doubanbook', 'somefuture'])
+    fetcher.mockResolvedValueOnce(Response.json(bookWork({ degraded: true })))
+    expect((await getBook(deps, 'airmeta:book:ol-OL1W')).degradedSources).toBeUndefined()
+  })
+
   it('reads an old Open Library address as its AirMeta book, and refuses a book AirMeta has not identified', async () => {
     const { deps, fetcher, url } = fixture(bookWork({ identity: { aliases: ['OL1W'] } }))
     expect(await getBook(deps, 'openlibrary:work:OL1W')).toMatchObject({

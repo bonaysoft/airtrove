@@ -33,6 +33,9 @@ waivers:
   - rule: verification/scenario-text-changed
     paths: ["spec/features/downloads/hosted.feature"]
     reason: the leader removed the concurrent-tasks term from the usage-shown scenario with the term itself (#158)
+  - rule: verification/scenario-text-changed
+    paths: ["spec/features/books.feature"]
+    reason: "the leader narrowed the refusal in books/douban-only-filed to a book whose Open Library details may be out of date (#930)"
   - rule: project/no-other-documents
     paths: ["docs/self-hosting.md"]
     reason: the self-hosting guide is documentation the product publishes for the people who deploy it, linked from the README, which keeps only what a newcomer needs to decide

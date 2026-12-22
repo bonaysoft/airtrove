@@ -124,6 +124,7 @@ export async function getBook(deps: BookReadDeps, mediaKey: string, language?: s
   return {
     ...item,
     degraded: book.degraded,
+    ...(book.degradedSources !== undefined ? { degradedSources: book.degradedSources } : {}),
     requestedId: book.requestedId,
     idAliases: book.identity?.aliases ?? [],
     authorIds: book.authors?.flatMap(({ airmetaId }) => (airmetaId ? [airmetaId] : [])),

@@ -382,6 +382,7 @@ export interface ComposedBookResponses {
     requestedId: string
     identity?: { aliases: string[] } | null
     degraded: boolean
+    degradedSources?: string[]
     originalTitle: string | null
     description: string | null
     subjects: string[]

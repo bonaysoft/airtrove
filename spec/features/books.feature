@@ -117,7 +117,14 @@ Feature: Books
     When a release of it finishes downloading
     Then its file is archived under the author's name without the mark and filed in Books with that book
     And a file in the release that names another book is left out
-    And a book Open Library holds is still refused while its details are incomplete, as is a book with no title or no author
+    And a book Open Library holds is still refused while Open Library's own details may be out of date, as is a book with no title or no author
+
+  @books/degraded-open-library-filed @api
+  Scenario: A book Open Library holds is archived and filed while another source has nothing on it
+    Given a book whose title and author Open Library gives, and whose Douban page no longer exists
+    When a release of it finishes downloading
+    Then its file is archived under the title and author Open Library gives and filed in Books with that book
+    And a file in the release that names another book is left out
 
   @books/discover-rails-and-grid @web
   Scenario: Discover shows book charts as rails, and becomes a grid once a chart, subject or language is chosen
