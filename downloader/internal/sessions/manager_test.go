@@ -283,6 +283,7 @@ func proofThumbprint(proof string) string {
 type claimHub struct {
 	t            *testing.T
 	downloaderID string
+	acceptIDs    map[string]bool
 	thumbprint   string
 	content      []byte
 	sourceGate   <-chan struct{}
@@ -328,7 +329,8 @@ func (h *claimHub) attachment() node.Attachment {
 }
 
 func (h *claimHub) session(w http.ResponseWriter, r *http.Request) {
-	if r.PathValue("id") != h.downloaderID || proofThumbprint(r.Header.Get("DPoP")) != h.thumbprint {
+	id := r.PathValue("id")
+	if (id != h.downloaderID && !h.acceptIDs[id]) || proofThumbprint(r.Header.Get("DPoP")) != h.thumbprint {
 		http.Error(w, "invalid-node-proof", http.StatusUnauthorized)
 		return
 	}
@@ -1662,6 +1664,488 @@ func TestRefusalDoesNotFollowASymlink(t *testing.T) {
 	})
 	if data, err := os.ReadFile(targetFile); err != nil || string(data) != "outside" {
 		t.Fatalf("the symlink's target file = %q, %v, want it kept", data, err)
+	}
+}
+
+func (n *nodeUnderTest) newManagerWithLogger(t *testing.T, logger slog.Handler) *sessions.Manager {
+	t.Helper()
+	manager, err := sessions.New(sessions.Config{
+		Key:           n.key,
+		Attachments:   n.attachments,
+		DownloadDir:   n.downloadDir,
+		ReportsDir:    filepath.Join(n.stateDir, "hash-reports"),
+		PartSizeBytes: 8 << 20,
+		Engine:        &engine.Router{HTTP: engine.NewHTTP(engine.HTTPConfig{ProgressInterval: 10 * time.Millisecond})},
+		Uploader:      uploader.New(uploader.Config{Concurrency: 2, ProgressInterval: 10 * time.Millisecond}),
+		AgentVersion:  "test",
+		PollInterval:  20 * time.Millisecond,
+		Logger:        slog.New(logger),
+		OnRevoked: func(attachment node.Attachment, status int) {
+			n.revoked <- revocation{attachment, status}
+		},
+		Client: func(cfg *wsclient.Config) {
+			cfg.InitialBackoff = 10 * time.Millisecond
+			cfg.MaxBackoff = 50 * time.Millisecond
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return manager
+}
+
+func addPollTicker(t *testing.T, n *nodeUnderTest) {
+	t.Helper()
+	if err := n.attachments.Save(node.Attachment{
+		InstanceURL:  "https://ticker.example",
+		DownloaderID: "tick",
+		SessionURL:   "",
+		JoinedAt:     time.Now().UTC(),
+		Source:       node.SourceManual,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func claimSessionURL(h *claimHub, downloaderID string) string {
+	return "ws" + strings.TrimPrefix(h.srv.URL, "http") + "/api/downloaders/" + downloaderID + "/session"
+}
+
+func TestARejoinWhileTheNodeWasDownRemovesTheOldDownloadersDirectory(t *testing.T) {
+	n := newNode(t)
+	hub := newClaimHub(t, "rejoin-down", "dl-new", n.key)
+	old := hub.attachment()
+	old.DownloaderID = "dl-old"
+	old.SessionURL = claimSessionURL(hub, "dl-old")
+	if err := n.attachments.Save(old); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.attachments.Save(hub.attachment()); err != nil {
+		t.Fatal(err)
+	}
+	other := newClaimHub(t, "rejoin-down-other", "dl-other", n.key)
+	otherAttachment := other.attachment()
+	otherAttachment.AttachmentID = "att-2"
+	if err := n.attachments.Save(otherAttachment); err != nil {
+		t.Fatal(err)
+	}
+	oldKey := sessions.AttachmentKey(hub.srv.URL, "dl-old")
+	newKey := sessions.AttachmentKey(hub.srv.URL, "dl-new")
+	otherKey := sessions.AttachmentKey(other.srv.URL, "dl-other")
+	writeTestFile(t, filepath.Join(n.downloadDir, oldKey, "dl-shared", "movie.mkv"), "old shared")
+	writeTestFile(t, filepath.Join(n.downloadDir, oldKey, "dl-other", "movie.mkv"), "old other")
+	newFile := filepath.Join(n.downloadDir, newKey, "dl-shared", "movie.mkv")
+	writeTestFile(t, newFile, "new exact")
+	otherFile := filepath.Join(n.downloadDir, otherKey, "dl-shared", "movie.mkv")
+	writeTestFile(t, otherFile, "other exact")
+
+	manager := n.newManager(t)
+	stop := n.startManagerWithStop(t, manager)
+	waitFor(t, "the old downloader's directory is removed", func() bool {
+		_, err := os.Lstat(filepath.Join(n.downloadDir, oldKey))
+		return os.IsNotExist(err)
+	})
+	waitFor(t, "the detached record is cleared", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+	waitFor(t, "both sessions are open", func() bool {
+		_, openHub := hub.counts()
+		_, openOther := other.counts()
+		return openHub == 1 && openOther == 1
+	})
+	checkFiles := func() {
+		t.Helper()
+		if data, err := os.ReadFile(newFile); err != nil || string(data) != "new exact" {
+			t.Fatalf("the new downloader's file = %q, %v, want its exact bytes", data, err)
+		}
+		if data, err := os.ReadFile(otherFile); err != nil || string(data) != "other exact" {
+			t.Fatalf("the other instance's file = %q, %v, want its exact bytes", data, err)
+		}
+		if _, err := os.Lstat(filepath.Join(n.downloadDir, oldKey)); !os.IsNotExist(err) {
+			t.Fatalf("the old downloader's directory exists: %v", err)
+		}
+	}
+	checkFiles()
+	stop()
+	restarted := n.newManager(t)
+	n.startManager(t, restarted)
+	waitFor(t, "the restarted node's sessions are open", func() bool {
+		hubSessions, openHub := hub.counts()
+		otherSessions, openOther := other.counts()
+		return hubSessions >= 2 && openHub == 1 && otherSessions >= 2 && openOther == 1
+	})
+	checkFiles()
+}
+
+func TestARejoinDeletesTheOldDirectoryOnlyOnceItsSessionEnded(t *testing.T) {
+	n := newNode(t)
+	hub := newClaimHub(t, "rejoin-running", "dl-old", n.key)
+	gate := make(chan struct{})
+	t.Cleanup(func() { close(gate) })
+	hub.sourceGate = gate
+	hub.acceptIDs = map[string]bool{"dl-new": true}
+	started := make(chan struct{}, 1)
+	hub.onSource = func() {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+	}
+	old := hub.attachment()
+	if err := n.attachments.Save(old); err != nil {
+		t.Fatal(err)
+	}
+	addPollTicker(t, n)
+	oldKey := sessions.AttachmentKey(hub.srv.URL, "dl-old")
+	writeTestFile(t, filepath.Join(n.downloadDir, oldKey, "dl-slow", "movie.mkv"), "old")
+	logger := &messageCounter{}
+	manager := n.newManagerWithLogger(t, logger)
+	n.startManager(t, manager)
+	waitFor(t, "the old session is open", func() bool {
+		_, open := hub.counts()
+		return open == 1
+	})
+	if err := manager.Claim(context.Background(), "att-1", "dl-slow"); err != nil {
+		t.Fatalf("Claim: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the download never started")
+	}
+	rejoined := hub.attachment()
+	rejoined.DownloaderID = "dl-new"
+	rejoined.SessionURL = claimSessionURL(hub, "dl-new")
+	if err := node.OpenAttachments(n.stateDir).Save(rejoined); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the old directory is removed", func() bool {
+		_, err := os.Lstat(filepath.Join(n.downloadDir, oldKey))
+		return os.IsNotExist(err)
+	})
+	waitFor(t, "the new session is open", func() bool {
+		count, open := hub.counts()
+		return count >= 2 && open == 1
+	})
+	baseline := logger.count("failed to initialize wsclient")
+	waitFor(t, "at least five more polls have passed", func() bool {
+		return logger.count("failed to initialize wsclient") >= baseline+5
+	})
+	if _, err := os.Lstat(filepath.Join(n.downloadDir, oldKey)); !os.IsNotExist(err) {
+		t.Fatalf("the old directory came back: %v", err)
+	}
+}
+
+func TestARejoinThatReturnsTheSameDownloaderKeepsItsDownloads(t *testing.T) {
+	n := newNode(t)
+	hub := newClaimHub(t, "same-downloader", "dl-same", n.key)
+	attachment := hub.attachment()
+	if err := n.attachments.Save(attachment); err != nil {
+		t.Fatal(err)
+	}
+	key := sessions.AttachmentKey(attachment.InstanceURL, attachment.DownloaderID)
+	file := filepath.Join(n.downloadDir, key, "dl-keep", "movie.mkv")
+	writeTestFile(t, file, "kept exact")
+	manager := n.newManager(t)
+	n.startManager(t, manager)
+	waitFor(t, "the first session is open", func() bool {
+		_, open := hub.counts()
+		return open == 1
+	})
+	again := attachment
+	again.SessionURL = hub.sessionURL() + "?again=1"
+	if err := n.attachments.Save(again); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the second session is open", func() bool {
+		count, open := hub.counts()
+		return count >= 2 && open == 1
+	})
+	if data, err := os.ReadFile(file); err != nil || string(data) != "kept exact" {
+		t.Fatalf("the attachment's file = %q, %v, want its exact bytes", data, err)
+	}
+	if keys, err := n.attachments.Detached(); err != nil || len(keys) != 0 {
+		t.Fatalf("detached record = %v, %v, want empty", keys, err)
+	}
+	saved, ok, err := n.attachments.ForInstance(attachment.InstanceURL)
+	if err != nil || !ok || saved.DownloaderID != "dl-same" || len(saved.Replaced) != 0 {
+		t.Fatalf("saved attachment = %+v ok=%v err=%v, want dl-same with no replaced ids", saved, ok, err)
+	}
+}
+
+func TestAReplacedDirectoryAnotherAttachmentUsesIsKept(t *testing.T) {
+	n := newNode(t)
+	hub := newClaimHub(t, "replaced-shared", "dl-shared-key", n.key)
+	hub.acceptIDs = map[string]bool{"dl-new": true}
+	manual := hub.attachment()
+	manual.Source = node.SourceManual
+	manual.AttachmentID = ""
+	cloud := manual
+	cloud.InstanceURL = "https://" + strings.TrimPrefix(hub.srv.URL, "http://")
+	cloud.Source = node.SourceCloud
+	cloud.AttachmentID = "att-cloud"
+	for _, item := range []node.Attachment{manual, cloud} {
+		if err := n.attachments.Save(item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := sessions.AttachmentKey(manual.InstanceURL, manual.DownloaderID)
+	if other := sessions.AttachmentKey(cloud.InstanceURL, cloud.DownloaderID); other != key {
+		t.Fatalf("AttachmentKey(cloud) = %q, want %q", other, key)
+	}
+	replacement := cloud
+	replacement.DownloaderID = "dl-new"
+	replacement.SessionURL = claimSessionURL(hub, "dl-new")
+	if err := n.attachments.Save(replacement); err != nil {
+		t.Fatal(err)
+	}
+	keptFile := filepath.Join(n.downloadDir, key, "dl-keep", "movie.mkv")
+	writeTestFile(t, keptFile, "keep exact")
+	manager := n.newManager(t)
+	n.startManager(t, manager)
+	waitFor(t, "both attachments' sessions are open", func() bool {
+		_, open := hub.counts()
+		return open == 2
+	})
+	if data, err := os.ReadFile(keptFile); err != nil || string(data) != "keep exact" {
+		t.Fatalf("the shared directory's file = %q, %v, want its exact bytes", data, err)
+	}
+	if keys, err := n.attachments.Detached(); err != nil || len(keys) != 0 {
+		t.Fatalf("detached record = %v, %v, want empty", keys, err)
+	}
+}
+
+func TestARejoinDoesNotFollowASymlink(t *testing.T) {
+	n := newNode(t)
+	hub := newClaimHub(t, "rejoin-symlink", "dl-new", n.key)
+	old := hub.attachment()
+	old.DownloaderID = "dl-old"
+	old.SessionURL = claimSessionURL(hub, "dl-old")
+	if err := n.attachments.Save(old); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.attachments.Save(hub.attachment()); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	targetFile := filepath.Join(outside, "movie.mkv")
+	writeTestFile(t, targetFile, "outside exact")
+	link := filepath.Join(n.downloadDir, sessions.AttachmentKey(old.InstanceURL, "dl-old"))
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	manager := n.newManager(t)
+	n.startManager(t, manager)
+	waitFor(t, "the symlink is removed", func() bool {
+		_, err := os.Lstat(link)
+		return os.IsNotExist(err)
+	})
+	waitFor(t, "the detached record is cleared", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+	if data, err := os.ReadFile(targetFile); err != nil || string(data) != "outside exact" {
+		t.Fatalf("the symlink's target file = %q, %v, want its exact bytes", data, err)
+	}
+}
+
+func TestADamagedReplacedListDeletesNothingElse(t *testing.T) {
+	n := newNode(t)
+	base := t.TempDir()
+	n.downloadDir = filepath.Join(base, "downloads")
+	if err := os.MkdirAll(n.downloadDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(n.downloadDir, "keep.txt"), "root")
+	writeTestFile(t, filepath.Join(n.downloadDir, ".torrent", "keep.txt"), "torrent")
+	outside := filepath.Join(base, "outside")
+	writeTestFile(t, filepath.Join(outside, "keep.txt"), "outside")
+	hub := newClaimHub(t, "damaged-replaced", "dl-own", n.key)
+	attachment := hub.attachment()
+	attachment.Replaced = []string{"", ".", "..", "../outside", "/abs", "a/b", "dl-own", "dl-gone"}
+	data, err := json.Marshal([]node.Attachment{attachment})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(n.stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(n.stateDir, "attachments.json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ownKey := sessions.AttachmentKey(attachment.InstanceURL, "dl-own")
+	ownFile := filepath.Join(n.downloadDir, ownKey, "dl-keep", "movie.mkv")
+	writeTestFile(t, ownFile, "own")
+	goneKey := sessions.AttachmentKey(attachment.InstanceURL, "dl-gone")
+	goneDir := filepath.Join(n.downloadDir, goneKey)
+	writeTestFile(t, filepath.Join(goneDir, "dl-gone", "movie.mkv"), "gone")
+	manager := n.newManager(t)
+	n.startManager(t, manager)
+	waitFor(t, "the session is open", func() bool {
+		_, open := hub.counts()
+		return open == 1
+	})
+	waitFor(t, "the gone downloader's directory is removed", func() bool {
+		_, err := os.Lstat(goneDir)
+		return os.IsNotExist(err)
+	})
+	waitFor(t, "the detached record is cleared", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+	for _, sentinel := range []string{
+		filepath.Join(n.downloadDir, "keep.txt"),
+		filepath.Join(n.downloadDir, ".torrent", "keep.txt"),
+		filepath.Join(outside, "keep.txt"),
+		ownFile,
+	} {
+		if _, err := os.Stat(sentinel); err != nil {
+			t.Fatalf("sentinel %s was removed: %v", sentinel, err)
+		}
+	}
+}
+
+func TestADetachRightAfterARejoinRemovesBothDirectories(t *testing.T) {
+	n := newNode(t)
+	hub := newClaimHub(t, "detach-rejoin", "dl-old", n.key)
+	old := hub.attachment()
+	if err := n.attachments.Save(old); err != nil {
+		t.Fatal(err)
+	}
+	rejoined := old
+	rejoined.DownloaderID = "dl-new"
+	rejoined.SessionURL = claimSessionURL(hub, "dl-new")
+	if err := n.attachments.Save(rejoined); err != nil {
+		t.Fatal(err)
+	}
+	other := newClaimHub(t, "detach-rejoin-other", "dl-other", n.key)
+	otherAttachment := other.attachment()
+	otherAttachment.AttachmentID = "att-2"
+	if err := n.attachments.Save(otherAttachment); err != nil {
+		t.Fatal(err)
+	}
+	oldKey := sessions.AttachmentKey(hub.srv.URL, "dl-old")
+	newKey := sessions.AttachmentKey(hub.srv.URL, "dl-new")
+	otherKey := sessions.AttachmentKey(other.srv.URL, "dl-other")
+	writeTestFile(t, filepath.Join(n.downloadDir, oldKey, "dl-shared", "movie.mkv"), "old")
+	writeTestFile(t, filepath.Join(n.downloadDir, newKey, "dl-shared", "movie.mkv"), "new")
+	otherFile := filepath.Join(n.downloadDir, otherKey, "dl-shared", "movie.mkv")
+	writeTestFile(t, otherFile, "other exact")
+	manager := n.newManager(t)
+	if found, err := manager.Detach("att-1"); err != nil || !found {
+		t.Fatalf("Detach = %v, %v, want true", found, err)
+	}
+	fresh := n.newManager(t)
+	n.startManager(t, fresh)
+	waitFor(t, "both directories are removed", func() bool {
+		_, errOld := os.Lstat(filepath.Join(n.downloadDir, oldKey))
+		_, errNew := os.Lstat(filepath.Join(n.downloadDir, newKey))
+		return os.IsNotExist(errOld) && os.IsNotExist(errNew)
+	})
+	waitFor(t, "the detached record is cleared", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+	if data, err := os.ReadFile(otherFile); err != nil || string(data) != "other exact" {
+		t.Fatalf("the other attachment's file = %q, %v, want its exact bytes", data, err)
+	}
+}
+
+func TestARefusalRightAfterARejoinRemovesBothDirectories(t *testing.T) {
+	n := newNode(t)
+	hub := newFakeHub(t, "refuse-rejoin", "dl-new", n.key)
+	hub.refuse = http.StatusForbidden
+	old := hub.attachment()
+	old.DownloaderID = "dl-old"
+	old.SessionURL = "ws" + strings.TrimPrefix(hub.srv.URL, "http") + "/api/downloaders/dl-old/session"
+	if err := n.attachments.Save(old); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.attachments.Save(hub.attachment()); err != nil {
+		t.Fatal(err)
+	}
+	oldKey := sessions.AttachmentKey(hub.srv.URL, "dl-old")
+	newKey := sessions.AttachmentKey(hub.srv.URL, "dl-new")
+	writeTestFile(t, filepath.Join(n.downloadDir, oldKey, "dl-shared", "movie.mkv"), "old")
+	writeTestFile(t, filepath.Join(n.downloadDir, newKey, "dl-shared", "movie.mkv"), "new")
+	n.run(t)
+	waitFor(t, "both directories are removed", func() bool {
+		_, errOld := os.Lstat(filepath.Join(n.downloadDir, oldKey))
+		_, errNew := os.Lstat(filepath.Join(n.downloadDir, newKey))
+		return os.IsNotExist(errOld) && os.IsNotExist(errNew)
+	})
+	waitFor(t, "the detached record is cleared", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+	waitFor(t, "the attachment list is empty", func() bool {
+		items, err := n.attachments.List()
+		return err == nil && len(items) == 0
+	})
+}
+
+func TestANodeThatReplacedADownloaderStopsWritingItsRecord(t *testing.T) {
+	n := newNode(t)
+	hub := newClaimHub(t, "quiet-record", "dl-new", n.key)
+	old := hub.attachment()
+	old.DownloaderID = "dl-old"
+	old.SessionURL = claimSessionURL(hub, "dl-old")
+	if err := n.attachments.Save(old); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.attachments.Save(hub.attachment()); err != nil {
+		t.Fatal(err)
+	}
+	addPollTicker(t, n)
+	oldKey := sessions.AttachmentKey(hub.srv.URL, "dl-old")
+	writeTestFile(t, filepath.Join(n.downloadDir, oldKey, "dl-shared", "movie.mkv"), "old")
+	logger := &messageCounter{}
+	manager := n.newManagerWithLogger(t, logger)
+	stop := n.startManagerWithStop(t, manager)
+	waitFor(t, "the old directory is removed", func() bool {
+		_, err := os.Lstat(filepath.Join(n.downloadDir, oldKey))
+		return os.IsNotExist(err)
+	})
+	waitFor(t, "the detached record is cleared", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+	waitFor(t, "the session is open", func() bool {
+		_, open := hub.counts()
+		return open == 1
+	})
+	recordPath := filepath.Join(n.stateDir, "detached.json")
+	if err := os.Remove(recordPath); err != nil {
+		t.Fatal(err)
+	}
+	baseline := logger.count("failed to initialize wsclient")
+	waitFor(t, "at least five polls passed", func() bool {
+		return logger.count("failed to initialize wsclient") >= baseline+5
+	})
+	if _, err := os.Stat(recordPath); !os.IsNotExist(err) {
+		t.Fatalf("detached.json was recreated: %v", err)
+	}
+	if sessionsCount, open := hub.counts(); sessionsCount != 1 || open != 1 {
+		t.Fatalf("hub sessions = %d open = %d, want 1 and 1", sessionsCount, open)
+	}
+	stop()
+	restartedLogger := &messageCounter{}
+	restarted := n.newManagerWithLogger(t, restartedLogger)
+	n.startManager(t, restarted)
+	waitFor(t, "the restarted node's session is open", func() bool {
+		count, open := hub.counts()
+		return count >= 2 && open == 1
+	})
+	restartedBaseline := restartedLogger.count("failed to initialize wsclient")
+	waitFor(t, "at least five polls passed after the restart", func() bool {
+		return restartedLogger.count("failed to initialize wsclient") >= restartedBaseline+5
+	})
+	if _, err := os.Stat(recordPath); !os.IsNotExist(err) {
+		t.Fatalf("detached.json was recreated after the restart: %v", err)
+	}
+	if sessionsCount, open := hub.counts(); sessionsCount != 2 || open != 1 {
+		t.Fatalf("hub sessions = %d open = %d, want 2 and 1", sessionsCount, open)
 	}
 }
 

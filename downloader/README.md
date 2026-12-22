@@ -31,7 +31,7 @@ docker exec downloader downloader join https://<your-instance-host> akj_...
 
 One node can join several instances, one downloader on each: run `downloader join` again with another instance's URL and join code. The node keeps one session per attachment, each reconnecting on its own, and picks up an attachment that `downloader join` saved while it runs. Each attachment has its own working directory under `DOWNLOAD_DIR`, so two instances never share a task or a file, and each task uploads only to the storage of the instance that assigned it.
 
-The node keeps its key and attachments in `STATE_DIR`, so that directory must persist. A node that loses it has to join again with a new code. Joining a downloader again, from this node or another, replaces the key bound to it and closes the old key's session.
+The node keeps its key and attachments in `STATE_DIR`, so that directory must persist. A node that loses it has to join again with a new code. Joining a downloader again, from this node or another, replaces the key bound to it and closes the old key's session, and a node that joins an instance again as a new downloader deletes what the old one left under `DOWNLOAD_DIR`, also after a kill, except that a torrent still seeding goes at its limit.
 
 ## Hosted download
 

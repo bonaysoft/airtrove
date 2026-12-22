@@ -307,7 +307,7 @@ func (m *Manager) Detach(attachmentID string) (bool, error) {
 		keys = append(keys, s.target.Key)
 	}
 	for _, item := range detached {
-		keys = append(keys, AttachmentKey(item.InstanceURL, item.DownloaderID))
+		keys = append(keys, attachmentKeys(item)...)
 	}
 	m.recordDetached(keys, kept)
 	for _, item := range detached {
@@ -323,7 +323,7 @@ func (m *Manager) Detach(attachmentID string) (bool, error) {
 	return len(detached) > 0 || s != nil, nil
 }
 
-func (m *Manager) recordDetached(keys []string, kept []node.Attachment) {
+func (m *Manager) recordDetached(keys []string, kept []node.Attachment) bool {
 	inUse := make(map[string]bool, len(kept))
 	for _, item := range kept {
 		inUse[AttachmentKey(item.InstanceURL, item.DownloaderID)] = true
@@ -352,6 +352,16 @@ func (m *Manager) recordDetached(keys []string, kept []node.Attachment) {
 			m.logger.Error("failed to record the detached attachment's directory", "error", err)
 		}
 	}
+	return len(added) > 0
+}
+
+func attachmentKeys(item node.Attachment) []string {
+	keys := make([]string, 0, 1+len(item.Replaced))
+	keys = append(keys, AttachmentKey(item.InstanceURL, item.DownloaderID))
+	for _, id := range item.Replaced {
+		keys = append(keys, AttachmentKey(item.InstanceURL, id))
+	}
+	return keys
 }
 
 func (m *Manager) byAttachmentID(attachmentID string) *session {
@@ -400,10 +410,11 @@ func (m *Manager) Busy() bool {
 func (m *Manager) reconcile(ctx context.Context) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	targets, err := m.targets()
+	items, err := m.cfg.Attachments.List()
 	if err != nil {
 		return 0, err
 	}
+	targets := targetsOf(m.cfg.Key, items)
 	for key, s := range m.running {
 		select {
 		case <-s.done:
@@ -425,6 +436,28 @@ func (m *Manager) reconcile(ctx context.Context) (int, error) {
 			delete(m.refused, key)
 		}
 	}
+	inUse := make(map[string]bool, len(items))
+	for _, item := range items {
+		inUse[AttachmentKey(item.InstanceURL, item.DownloaderID)] = true
+	}
+	var replaced []string
+	for _, item := range items {
+		for _, id := range item.Replaced {
+			key := AttachmentKey(item.InstanceURL, id)
+			if m.pending[key] != nil || inUse[key] || slices.Contains(replaced, key) {
+				continue
+			}
+			if m.running[key] == nil {
+				if _, err := os.Lstat(filepath.Join(m.cfg.DownloadDir, key)); errors.Is(err, fs.ErrNotExist) {
+					continue
+				}
+			}
+			replaced = append(replaced, key)
+		}
+	}
+	if m.recordDetached(replaced, items) {
+		m.Nudge()
+	}
 	for key, target := range targets {
 		if _, ok := m.running[key]; ok {
 			continue
@@ -445,12 +478,16 @@ func (m *Manager) targets() (map[string]Target, error) {
 	if err != nil {
 		return nil, err
 	}
+	return targetsOf(m.cfg.Key, items), nil
+}
+
+func targetsOf(key *node.Key, items []node.Attachment) map[string]Target {
 	targets := make(map[string]Target, len(items))
 	for _, item := range items {
-		target := AttachmentTarget(m.cfg.Key, item)
+		target := AttachmentTarget(key, item)
 		targets[target.Key] = target
 	}
-	return targets, nil
+	return targets
 }
 
 func (m *Manager) start(parent context.Context, target Target) {
@@ -594,12 +631,18 @@ func (m *Manager) refuse(s *session, status int, log *slog.Logger) {
 		return
 	}
 	var kept []node.Attachment
+	var keys []string
 	for _, item := range items {
 		if !item.SameAs(attachment) {
 			kept = append(kept, item)
+			continue
 		}
+		keys = append(keys, attachmentKeys(item)...)
 	}
-	m.recordDetached([]string{AttachmentKey(attachment.InstanceURL, attachment.DownloaderID)}, kept)
+	if len(keys) == 0 {
+		keys = []string{AttachmentKey(attachment.InstanceURL, attachment.DownloaderID)}
+	}
+	m.recordDetached(keys, kept)
 	err = m.cfg.Attachments.Drop(attachment)
 	m.mu.Unlock()
 	if err != nil {

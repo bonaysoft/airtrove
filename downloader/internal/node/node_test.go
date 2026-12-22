@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -277,6 +278,94 @@ func TestJoinReportsTheRefusal(t *testing.T) {
 	var refused *JoinError
 	if !errors.As(err, &refused) || refused.Status != http.StatusUnauthorized || !strings.HasSuffix(refused.Type, "/invalid-join-code") {
 		t.Fatalf("Join error = %v", err)
+	}
+}
+
+func TestSaveRecordsTheDownloaderItReplaced(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	store := OpenAttachments(dir)
+	save := func(item Attachment) Attachment {
+		t.Helper()
+		if err := store.Save(item); err != nil {
+			t.Fatalf("Save %+v: %v", item, err)
+		}
+		got, ok, err := store.ForInstance(item.InstanceURL)
+		if err != nil || !ok {
+			t.Fatalf("ForInstance(%q) = %v, %v", item.InstanceURL, ok, err)
+		}
+		return got
+	}
+	b := save(Attachment{InstanceURL: "https://b.example", DownloaderID: "d1", SessionURL: "wss://b.example/1", Source: SourceManual})
+	if len(b.Replaced) != 0 {
+		t.Fatalf("first save of b = %+v, want no replaced ids", b)
+	}
+	a1 := save(Attachment{InstanceURL: "https://a.example", DownloaderID: "d1", SessionURL: "wss://a.example/1", Source: SourceManual})
+	if len(a1.Replaced) != 0 {
+		t.Fatalf("first save of a = %+v, want no replaced ids", a1)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, attachmentsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"replaced"`) {
+		t.Fatalf("attachments.json = %s, want no replaced key yet", data)
+	}
+	a2 := save(Attachment{InstanceURL: "https://A.example/", DownloaderID: "d2", SessionURL: "wss://a.example/2", Source: SourceManual})
+	if a2.DownloaderID != "d2" || !slices.Equal(a2.Replaced, []string{"d1"}) {
+		t.Fatalf("second save of a = %+v, want d2 replacing [d1]", a2)
+	}
+	a3 := save(Attachment{InstanceURL: "https://a.example", DownloaderID: "d3", SessionURL: "wss://a.example/3", Source: SourceManual})
+	if !slices.Equal(a3.Replaced, []string{"d1", "d2"}) {
+		t.Fatalf("third save of a = %+v, want replacing [d1 d2]", a3)
+	}
+	a3again := save(Attachment{InstanceURL: "https://a.example", DownloaderID: "d3", SessionURL: "wss://a.example/3b", Source: SourceManual})
+	if !slices.Equal(a3again.Replaced, []string{"d1", "d2"}) {
+		t.Fatalf("same downloader saved again = %+v, want replacing [d1 d2]", a3again)
+	}
+	a1again := save(Attachment{InstanceURL: "https://a.example", DownloaderID: "d1", SessionURL: "wss://a.example/1b", Source: SourceManual})
+	if !slices.Equal(a1again.Replaced, []string{"d2", "d3"}) {
+		t.Fatalf("d1 saved again = %+v, want replacing [d2 d3]", a1again)
+	}
+	bStill := save(Attachment{InstanceURL: "https://b.example", DownloaderID: "d1", SessionURL: "wss://b.example/2", Source: SourceManual})
+	if len(bStill.Replaced) != 0 {
+		t.Fatalf("b with the same downloader id = %+v, want no replaced ids", bStill)
+	}
+	if err := store.Save(b); err != nil {
+		t.Fatal(err)
+	}
+	reopened := OpenAttachments(dir)
+	gotA, ok, err := reopened.ForInstance("https://a.example")
+	if err != nil || !ok || gotA.DownloaderID != "d1" || !slices.Equal(gotA.Replaced, []string{"d2", "d3"}) {
+		t.Fatalf("reopened a = %+v ok=%v err=%v, want d1 replacing [d2 d3]", gotA, ok, err)
+	}
+	gotB, ok, err := reopened.ForInstance("https://b.example")
+	if err != nil || !ok || len(gotB.Replaced) != 0 {
+		t.Fatalf("reopened b = %+v ok=%v err=%v, want no replaced ids", gotB, ok, err)
+	}
+}
+
+func TestAFailedSaveRecordsNothingReplaced(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, attachmentsFile)
+	if err := os.WriteFile(path, []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store := OpenAttachments(dir)
+	if err := store.Save(Attachment{InstanceURL: "https://a.example", DownloaderID: "d2", SessionURL: "wss://a.example/2", Source: SourceManual}); err == nil {
+		t.Fatal("Save = nil error, want a parse error")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "not json" {
+		t.Fatalf("attachments.json = %q, want it unchanged", data)
+	}
+	if _, err := os.Stat(filepath.Join(dir, detachedFile)); !os.IsNotExist(err) {
+		t.Fatalf("detached.json exists after a failed save: %v", err)
 	}
 }
 

@@ -103,6 +103,7 @@ type fakeInstance struct {
 	order []string
 
 	assignOnConnect bool
+	downloaderID    string
 
 	frames   recorder
 	released chan struct{}
@@ -167,12 +168,22 @@ func (inst *fakeInstance) join(w http.ResponseWriter, r *http.Request) {
 	inst.mu.Lock()
 	inst.joinedKey = claims.thumbprint
 	inst.mu.Unlock()
+	id := inst.currentDownloaderID()
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(map[string]string{
-		"downloaderId":      testDownloaderID,
-		"sessionUrl":        "ws" + strings.TrimPrefix(inst.srv.URL, "http") + "/api/downloaders/" + testDownloaderID + "/session",
+		"downloaderId":      id,
+		"sessionUrl":        "ws" + strings.TrimPrefix(inst.srv.URL, "http") + "/api/downloaders/" + id + "/session",
 		"nodeKeyThumbprint": claims.thumbprint,
 	})
+}
+
+func (inst *fakeInstance) currentDownloaderID() string {
+	inst.mu.Lock()
+	defer inst.mu.Unlock()
+	if inst.downloaderID != "" {
+		return inst.downloaderID
+	}
+	return testDownloaderID
 }
 
 func (inst *fakeInstance) session(w http.ResponseWriter, r *http.Request) {
@@ -203,7 +214,7 @@ func (inst *fakeInstance) session(w http.ResponseWriter, r *http.Request) {
 		data, _ := json.Marshal(msg)
 		_ = conn.Write(ctx, websocket.MessageText, data)
 	}
-	send(protocol.HubWelcome{Type: protocol.TypeHubWelcome, DownloaderID: testDownloaderID, ServerTime: time.Now().UnixMilli()})
+	send(protocol.HubWelcome{Type: protocol.TypeHubWelcome, DownloaderID: inst.currentDownloaderID(), ServerTime: time.Now().UnixMilli()})
 	if inst.assignOnConnect {
 		for _, id := range inst.order {
 			send(inst.assignment(id))
@@ -650,6 +661,26 @@ func writeBytes(t *testing.T, path string, data []byte) {
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func runJoinCommand(t *testing.T, stateDir, instanceURL, joinCode string) error {
+	t.Helper()
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"join", "--state-dir", stateDir, instanceURL, joinCode})
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	return cmd.Execute()
+}
+
+func dirHasBytes(dir string) bool {
+	found := false
+	_ = filepath.Walk(dir, func(_ string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() && info.Size() > 0 {
+			found = true
+		}
+		return nil
+	})
+	return found
 }
 
 func joinThroughService(t *testing.T, service *fakeService, inst *fakeInstance, requestID, joinCode string) frame {
@@ -1495,4 +1526,229 @@ func TestRefusalKeepsATorrentSeedingUntilItsLimit(t *testing.T) {
 		keys, err := n.attachments.Detached()
 		return err == nil && len(keys) == 0
 	})
+}
+
+// [spec: downloads/nodes/joined-again-as-new]
+func TestJoiningAgainAsANewDownloaderRemovesTheOldDownloads(t *testing.T) {
+	content := bytes.Repeat([]byte("r"), 64*4096)
+	inst := newFakeInstance(t, &fakeTask{id: "dl-rejoin", content: content, chunkDelay: 10 * time.Millisecond})
+	inst.assignOnConnect = true
+	inst.downloaderID = "dl-old"
+	stateDir := t.TempDir()
+	downloadDir := t.TempDir()
+	if err := runJoinCommand(t, stateDir, inst.srv.URL, testJoinCode); err != nil {
+		t.Fatalf("first join: %v", err)
+	}
+	oldKey := sessions.AttachmentKey(inst.srv.URL, "dl-old")
+	oldDir := filepath.Join(downloadDir, oldKey)
+	extra := func(cfg *nodeConfig) {
+		cfg.StateDir = stateDir
+		cfg.DownloadDir = downloadDir
+	}
+	running, stop := startStoppableNode(t, nil, extra)
+	waitUntil(t, "the old download has data on disk", func() bool {
+		return dirHasBytes(filepath.Join(oldDir, "dl-rejoin"))
+	})
+	inst.mu.Lock()
+	inst.downloaderID = "dl-new"
+	inst.mu.Unlock()
+	if err := runJoinCommand(t, stateDir, inst.srv.URL, testJoinCode); err != nil {
+		t.Fatalf("second join: %v", err)
+	}
+	waitUntil(t, "the old downloader's directory is removed", func() bool {
+		_, err := os.Lstat(oldDir)
+		return os.IsNotExist(err)
+	})
+	items, err := running.attachments.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].DownloaderID != "dl-new" {
+		t.Fatalf("attachments = %+v, want only dl-new", items)
+	}
+	waitUntil(t, "the download is archived through the new downloader", func() bool {
+		return inst.state(func(i *fakeInstance) bool { return i.completed["dl-rejoin"] })
+	})
+	if !inst.state(func(i *fakeInstance) bool { return bytes.Equal(i.stored["dl-rejoin"], content) }) {
+		t.Fatal("the storage did not get the whole download through the new downloader")
+	}
+	stop()
+	waitUntil(t, "the old sessions are closed", func() bool {
+		return inst.state(func(i *fakeInstance) bool { return i.conn == nil })
+	})
+	_, stopAgain := startStoppableNode(t, nil, extra)
+	waitUntil(t, "the restarted node's session is open", func() bool {
+		return inst.state(func(i *fakeInstance) bool { return i.conn != nil })
+	})
+	if _, err := os.Lstat(oldDir); !os.IsNotExist(err) {
+		t.Fatalf("the old downloader's directory exists after restart: %v", err)
+	}
+	stopAgain()
+}
+
+// [spec: downloads/nodes/joined-again-as-new]
+func TestJoiningAgainAfterAKillRemovesTheOldDownloads(t *testing.T) {
+	instA := newFakeInstance(t)
+	instB := newFakeInstance(t)
+	stateDir := t.TempDir()
+	downloadDir := t.TempDir()
+	instA.downloaderID = "dl-old"
+	instB.downloaderID = "dl-b"
+	if err := runJoinCommand(t, stateDir, instA.srv.URL, testJoinCode); err != nil {
+		t.Fatalf("join A: %v", err)
+	}
+	if err := runJoinCommand(t, stateDir, instB.srv.URL, testJoinCode); err != nil {
+		t.Fatalf("join B: %v", err)
+	}
+	keyAOld := sessions.AttachmentKey(instA.srv.URL, "dl-old")
+	keyB := sessions.AttachmentKey(instB.srv.URL, "dl-b")
+	fileA1 := filepath.Join(downloadDir, keyAOld, "dl-shared", "movie.mkv")
+	fileA2 := filepath.Join(downloadDir, keyAOld, "dl-other", "movie.mkv")
+	fileB := filepath.Join(downloadDir, keyB, "dl-shared", "movie.mkv")
+	writeBytes(t, fileA1, []byte("A old shared"))
+	writeBytes(t, fileA2, []byte("A old other"))
+	contentB := []byte("B exact bytes")
+	writeBytes(t, fileB, contentB)
+	instA.mu.Lock()
+	instA.downloaderID = "dl-new"
+	instA.mu.Unlock()
+	if err := runJoinCommand(t, stateDir, instA.srv.URL, testJoinCode); err != nil {
+		t.Fatalf("rejoin A: %v", err)
+	}
+	if _, err := os.Stat(fileA1); err != nil {
+		t.Fatalf("A's old file is gone before the node starts: %v", err)
+	}
+	if _, err := os.Stat(fileA2); err != nil {
+		t.Fatalf("A's old other file is gone before the node starts: %v", err)
+	}
+	if data, err := os.ReadFile(fileB); err != nil || !bytes.Equal(data, contentB) {
+		t.Fatalf("B's file before the node starts = %q, %v, want its exact bytes", data, err)
+	}
+	extra := func(cfg *nodeConfig) {
+		cfg.StateDir = stateDir
+		cfg.DownloadDir = downloadDir
+	}
+	_, stop := startStoppableNode(t, nil, extra)
+	waitUntil(t, "A's old directory is removed", func() bool {
+		_, err := os.Lstat(filepath.Join(downloadDir, keyAOld))
+		return os.IsNotExist(err)
+	})
+	if data, err := os.ReadFile(fileB); err != nil || !bytes.Equal(data, contentB) {
+		t.Fatalf("B's file = %q, %v, want its exact bytes", data, err)
+	}
+	stop()
+	waitUntil(t, "the old sessions are closed", func() bool {
+		return instA.state(func(i *fakeInstance) bool { return i.conn == nil }) &&
+			instB.state(func(i *fakeInstance) bool { return i.conn == nil })
+	})
+	_, stopAgain := startStoppableNode(t, nil, extra)
+	waitUntil(t, "both restarted sessions are open", func() bool {
+		return instA.state(func(i *fakeInstance) bool { return i.conn != nil }) &&
+			instB.state(func(i *fakeInstance) bool { return i.conn != nil })
+	})
+	if _, err := os.Lstat(filepath.Join(downloadDir, keyAOld)); !os.IsNotExist(err) {
+		t.Fatalf("A's old directory exists after restart: %v", err)
+	}
+	if data, err := os.ReadFile(fileB); err != nil || !bytes.Equal(data, contentB) {
+		t.Fatalf("B's file after restart = %q, %v, want its exact bytes", data, err)
+	}
+	stopAgain()
+}
+
+// [spec: downloads/nodes/joined-again-as-new]
+func TestAFailedRejoinKeepsTheOldDownloads(t *testing.T) {
+	inst := newFakeInstance(t)
+	inst.downloaderID = "dl-old"
+	stateDir := t.TempDir()
+	downloadDir := t.TempDir()
+	if err := runJoinCommand(t, stateDir, inst.srv.URL, testJoinCode); err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	key := sessions.AttachmentKey(inst.srv.URL, "dl-old")
+	file := filepath.Join(downloadDir, key, "dl-shared", "movie.mkv")
+	content := []byte("old exact bytes")
+	writeBytes(t, file, content)
+	before, err := os.ReadFile(filepath.Join(stateDir, "attachments.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runJoinCommand(t, stateDir, inst.srv.URL, "akj_wrong"); err == nil {
+		t.Fatal("join with a wrong code succeeded")
+	}
+	after, err := os.ReadFile(filepath.Join(stateDir, "attachments.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(after, before) {
+		t.Fatalf("attachments.json changed after a failed join:\n%s\nwant:\n%s", after, before)
+	}
+	extra := func(cfg *nodeConfig) {
+		cfg.StateDir = stateDir
+		cfg.DownloadDir = downloadDir
+	}
+	running, stop := startStoppableNode(t, nil, extra)
+	inst.waitSession(t)
+	if data, err := os.ReadFile(file); err != nil || !bytes.Equal(data, content) {
+		t.Fatalf("the attachment's file = %q, %v, want its exact bytes", data, err)
+	}
+	keys, err := running.attachments.Detached()
+	if err != nil || len(keys) != 0 {
+		t.Fatalf("detached record = %v, %v, want empty", keys, err)
+	}
+	stop()
+}
+
+// [spec: downloads/nodes/joined-again-as-new]
+func TestARejoinKeepsATorrentSeedingUntilItsLimit(t *testing.T) {
+	const size = 4 << 20
+	const pieceLength = 64 << 10
+	seed := newLoopbackSeeder(t, size, pieceLength, 1<<20)
+	inst := newFakeInstance(t, &fakeTask{id: "dl-torrent", magnet: seed.magnet})
+	inst.downloaderID = "dl-old"
+	stateDir := t.TempDir()
+	downloadDir := t.TempDir()
+	if err := runJoinCommand(t, stateDir, inst.srv.URL, testJoinCode); err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	key := sessions.AttachmentKey(inst.srv.URL, "dl-old")
+	keyDir := filepath.Join(downloadDir, key)
+	leftDir := filepath.Join(keyDir, "dl-left")
+	torrentFile := filepath.Join(keyDir, "dl-torrent", seed.name)
+	writeBytes(t, filepath.Join(leftDir, "movie.mkv"), []byte("left"))
+	extra := func(cfg *nodeConfig) {
+		cfg.StateDir = stateDir
+		cfg.DownloadDir = downloadDir
+		cfg.Seed = engine.SeedPolicy{Time: 2 * time.Second}
+	}
+	running, stop := startStoppableNode(t, nil, extra)
+	inst.waitSession(t)
+	inst.send(t, inst.assignment("dl-torrent"))
+	waitUntil(t, "the torrent is archived", func() bool {
+		return inst.state(func(i *fakeInstance) bool { return i.completed["dl-torrent"] })
+	})
+	if _, err := os.Stat(torrentFile); err != nil {
+		t.Fatalf("the archived torrent's file is not kept while seeding: %v", err)
+	}
+	inst.mu.Lock()
+	inst.downloaderID = "dl-new"
+	inst.mu.Unlock()
+	if err := runJoinCommand(t, stateDir, inst.srv.URL, testJoinCode); err != nil {
+		t.Fatalf("rejoin: %v", err)
+	}
+	waitUntil(t, "the leftover directory is removed", func() bool {
+		_, err := os.Stat(leftDir)
+		return os.IsNotExist(err)
+	})
+	if _, err := os.Stat(torrentFile); err != nil {
+		t.Fatalf("the seeding torrent's file was removed before its limit: %v", err)
+	}
+	waitUntil(t, "the seeding torrent's directory is removed at its limit", func() bool {
+		_, err := os.Stat(keyDir)
+		return os.IsNotExist(err)
+	})
+	waitUntil(t, "the detached record lists nothing", func() bool {
+		keys, err := running.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+	stop()
 }

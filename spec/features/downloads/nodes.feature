@@ -96,6 +96,14 @@ Feature: Download nodes
     Then the node forgets that instance and nothing of its downloads is left on the node, also after another restart
     And the other instance's downloads keep their files
 
+  @downloads/nodes/joined-again-as-new @unit
+  Scenario: A node that joins its instance again as a new downloader deletes what the old one left
+    Given a node that holds downloads of an instance, running or left paused from before it was killed
+    When it joins that instance again and the instance makes it a new downloader
+    Then nothing of the old downloader's downloads is left on the node, also after another restart
+    And the new downloader's downloads and another instance's downloads keep their files
+    And a join that fails, or that returns the same downloader, deletes nothing
+
   @downloads/nodes/unreachable-keeps-data @unit
   Scenario: A node keeps its downloads while an instance is unreachable or failing
     Given a node killed while it held a paused download

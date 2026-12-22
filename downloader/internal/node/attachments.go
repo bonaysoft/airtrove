@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ type Attachment struct {
 	JoinedAt     time.Time `json:"joinedAt"`
 	Source       string    `json:"source"`
 	AttachmentID string    `json:"attachmentId,omitempty"`
+	Replaced     []string  `json:"replaced,omitempty"`
 }
 
 type Attachments struct {
@@ -68,10 +70,21 @@ func (a *Attachments) Save(attachment Attachment) error {
 		return err
 	}
 	kept := items[:0]
+	var replaced []string
+	found := false
 	for _, item := range items {
 		if !sameInstance(item.InstanceURL, attachment.InstanceURL) {
 			kept = append(kept, item)
+			continue
 		}
+		found = true
+		for _, id := range item.Replaced {
+			replaced = appendReplaced(replaced, id, attachment.DownloaderID)
+		}
+		replaced = appendReplaced(replaced, item.DownloaderID, attachment.DownloaderID)
+	}
+	if found {
+		attachment.Replaced = replaced
 	}
 	return a.write(append(kept, attachment))
 }
@@ -135,6 +148,13 @@ func (a *Attachments) write(items []Attachment) error {
 		items = []Attachment{}
 	}
 	return writeJSON(a.path, attachmentsFile, items)
+}
+
+func appendReplaced(replaced []string, id, current string) []string {
+	if id == "" || id == current || slices.Contains(replaced, id) {
+		return replaced
+	}
+	return append(replaced, id)
 }
 
 func sameInstance(a, b string) bool {
