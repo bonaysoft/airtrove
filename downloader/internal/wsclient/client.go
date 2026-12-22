@@ -239,12 +239,6 @@ func (c *Client) runOnce(ctx context.Context) (bool, error) {
 	}
 	conn.SetReadLimit(4 * 1024 * 1024)
 
-	c.setConn(conn)
-	defer func() {
-		c.clearConn(conn)
-		_ = conn.Close(websocket.StatusNormalClosure, "shutdown")
-	}()
-
 	hello := protocol.WorkerHello{
 		Type:            protocol.TypeWorkerHello,
 		ProtocolVersion: protocol.CurrentProtocolVersion,
@@ -253,9 +247,24 @@ func (c *Client) runOnce(ctx context.Context) (bool, error) {
 		Capabilities:    c.cfg.Capabilities,
 		Platform:        runtime.GOOS + "/" + runtime.GOARCH,
 	}
-	if err := c.SendJSON(ctx, hello); err != nil {
+	payload, err := json.Marshal(hello)
+	if err != nil {
+		_ = conn.Close(websocket.StatusInternalError, "send worker.hello")
 		return false, fmt.Errorf("send worker.hello: %w", err)
 	}
+	writeCtx, cancelWrite := context.WithTimeout(ctx, c.cfg.WriteTimeout)
+	err = conn.Write(writeCtx, websocket.MessageText, payload)
+	cancelWrite()
+	if err != nil {
+		_ = conn.Close(websocket.StatusInternalError, "send worker.hello")
+		return false, fmt.Errorf("send worker.hello: %w", err)
+	}
+
+	c.setConn(conn)
+	defer func() {
+		c.clearConn(conn)
+		_ = conn.Close(websocket.StatusNormalClosure, "shutdown")
+	}()
 
 	sessionCtx, cancelSession := context.WithCancel(ctx)
 	defer cancelSession()

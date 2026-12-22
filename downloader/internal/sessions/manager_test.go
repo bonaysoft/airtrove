@@ -45,6 +45,7 @@ type fakeHub struct {
 	onManifest   func(h *fakeHub)
 	reportsURL   string
 	permit       protocol.PermitResult
+	onAccept     func()
 	srv          *httptest.Server
 
 	mu         sync.Mutex
@@ -118,6 +119,9 @@ func (h *fakeHub) session(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
+	}
+	if h.onAccept != nil {
+		h.onAccept()
 	}
 	defer conn.CloseNow()
 	h.mu.Lock()
@@ -359,6 +363,36 @@ func (n *nodeUnderTest) newManager(t *testing.T) *sessions.Manager {
 		Client: func(cfg *wsclient.Config) {
 			cfg.InitialBackoff = 10 * time.Millisecond
 			cfg.MaxBackoff = 50 * time.Millisecond
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return manager
+}
+
+func (n *nodeUnderTest) newManagerWithClient(t *testing.T, tune func(*wsclient.Config)) *sessions.Manager {
+	t.Helper()
+	manager, err := sessions.New(sessions.Config{
+		Key:           n.key,
+		Attachments:   n.attachments,
+		DownloadDir:   n.downloadDir,
+		ReportsDir:    filepath.Join(n.stateDir, "hash-reports"),
+		PartSizeBytes: 8 << 20,
+		Engine:        &engine.Router{HTTP: engine.NewHTTP(engine.HTTPConfig{ProgressInterval: 10 * time.Millisecond})},
+		Uploader:      uploader.New(uploader.Config{Concurrency: 2, ProgressInterval: 10 * time.Millisecond}),
+		AgentVersion:  "test",
+		PollInterval:  20 * time.Millisecond,
+		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		OnRevoked: func(attachment node.Attachment, status int) {
+			n.revoked <- revocation{attachment, status}
+		},
+		Client: func(cfg *wsclient.Config) {
+			cfg.InitialBackoff = 10 * time.Millisecond
+			cfg.MaxBackoff = 50 * time.Millisecond
+			if tune != nil {
+				tune(cfg)
+			}
 		},
 	})
 	if err != nil {
@@ -717,5 +751,95 @@ func TestDetachDropsAnAbortHeldForTheAttachment(t *testing.T) {
 		if f.Type == protocol.TypeTaskAbort {
 			t.Fatalf("a detached held abort was delivered: %+v", f)
 		}
+	}
+}
+
+// [spec: downloads/hosted/abort-after-node-killed]
+func TestAbortWhileTheSessionStartsReachesTheInstance(t *testing.T) {
+	const attempts = 100
+	for i := 0; i < attempts; i++ {
+		func() {
+			n := newNode(t)
+			hub := newFakeHub(t, fmt.Sprintf("race-%d", i), "dl-race", n.key)
+			accepted := make(chan struct{}, 1)
+			hub.onAccept = func() {
+				select {
+				case accepted <- struct{}{}:
+				default:
+				}
+			}
+			attachment := hub.attachment()
+			attachment.Source = node.SourceCloud
+			attachment.AttachmentID = "att-1"
+			if err := n.attachments.Save(attachment); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(n.downloadDir, sessions.AttachmentKey(hub.srv.URL, hub.downloaderID), "dl-expired")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "movie.mkv"), []byte("expired"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			manager := n.newManagerWithClient(t, func(cfg *wsclient.Config) {
+				cfg.Capabilities = make([]string, 1000)
+				for j := range cfg.Capabilities {
+					cfg.Capabilities[j] = "capability-for-the-hello-race"
+				}
+			})
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				_ = manager.Run(ctx)
+			}()
+			defer func() { <-done }()
+			defer cancel()
+			aborted := make(chan bool, 1)
+			go func() {
+				select {
+				case <-accepted:
+				case <-ctx.Done():
+					aborted <- false
+					return
+				}
+				aborted <- manager.Abort("att-1", "dl-expired", "pause_expired")
+			}()
+			select {
+			case ok := <-aborted:
+				if !ok {
+					t.Fatalf("iteration %d: Abort = false, want true", i+1)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("iteration %d: Abort was not called", i+1)
+			}
+			poll.Require(t, 2*time.Second, fmt.Sprintf("iteration %d: the download is removed and the hub has the abort", i+1), func() bool {
+				if _, err := os.Stat(dir); !os.IsNotExist(err) {
+					return false
+				}
+				var abort, failed bool
+				for _, f := range hub.sentFrames() {
+					if f.Type == protocol.TypeTaskAbort && f.DownloadID == "dl-expired" {
+						abort = true
+					}
+					if f.Type == protocol.TypeTaskFailed && f.DownloadID == sharedDownloadID {
+						failed = true
+					}
+				}
+				return abort && failed
+			})
+			aborts := 0
+			for _, f := range hub.sentFrames() {
+				if f.Type == protocol.TypeTaskAbort && f.DownloadID == "dl-expired" {
+					if f.Reason != "pause_expired" {
+						t.Fatalf("iteration %d: task.abort reason = %q, want pause_expired", i+1, f.Reason)
+					}
+					aborts++
+				}
+			}
+			if aborts != 1 {
+				t.Fatalf("iteration %d: task.abort frames = %d, want 1", i+1, aborts)
+			}
+		}()
 	}
 }

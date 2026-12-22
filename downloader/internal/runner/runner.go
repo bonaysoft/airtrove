@@ -231,22 +231,33 @@ func (r *Runner) OnWelcome(ctx context.Context, msg protocol.HubWelcome) {
 }
 
 func (r *Runner) OnTaskAssign(ctx context.Context, assign protocol.TaskAssign) {
-	if !plainName(assign.DownloadID) || !r.takeClaim(ctx, assign.DownloadID) {
+	if !plainName(assign.DownloadID) {
 		return
 	}
 	r.mu.Lock()
+	if r.cfg.ClaimsOnly {
+		claim := r.claims[assign.DownloadID]
+		if claim == nil {
+			r.mu.Unlock()
+			r.logger.Warn("refusing a task this node did not claim", "downloadId", assign.DownloadID)
+			r.emit(ctx, protocol.TaskFailed{
+				Type:       protocol.TypeTaskFailed,
+				DownloadID: assign.DownloadID,
+				Error:      protocol.FailedNotClaimed,
+				Reason:     protocol.FailedNotClaimed,
+				Code:       protocol.FailureCodeNotClaimed,
+			})
+			return
+		}
+		claim.Stop()
+		delete(r.claims, assign.DownloadID)
+	}
 	kept := r.paused[assign.DownloadID]
 	delete(r.paused, assign.DownloadID)
-	r.mu.Unlock()
 	usage := Usage{}
 	if kept != nil {
 		usage = kept.usage
 	}
-	r.start(ctx, assign, usage, kept != nil)
-}
-
-func (r *Runner) start(ctx context.Context, assign protocol.TaskAssign, usage Usage, resume bool) {
-	r.mu.Lock()
 	if _, exists := r.active[assign.DownloadID]; exists {
 		r.mu.Unlock()
 		r.logger.Info("ignoring duplicate task.assign for active download", "downloadId", assign.DownloadID)
@@ -254,8 +265,8 @@ func (r *Runner) start(ctx context.Context, assign protocol.TaskAssign, usage Us
 	}
 	taskCtx, cancel := context.WithCancel(ctx)
 	seq := r.seq
-	if kept := r.forgetStopped(assign.DownloadID); kept >= 0 {
-		seq = kept
+	if stopped := r.forgetStopped(assign.DownloadID); stopped >= 0 {
+		seq = stopped
 	} else {
 		r.seq++
 	}
@@ -266,7 +277,7 @@ func (r *Runner) start(ctx context.Context, assign protocol.TaskAssign, usage Us
 
 	go func() {
 		defer r.wg.Done()
-		paused := r.run(taskCtx, assign, state, resume)
+		paused := r.run(taskCtx, assign, state, kept != nil)
 		cancel()
 		end := TaskEnd{DownloadID: assign.DownloadID, Usage: state.usage.snapshot(), Paused: paused}
 		r.mu.Lock()
@@ -347,21 +358,6 @@ func (r *Runner) dropClaim(downloadID string) bool {
 	timer.Stop()
 	delete(r.claims, downloadID)
 	return true
-}
-
-func (r *Runner) takeClaim(ctx context.Context, downloadID string) bool {
-	if !r.cfg.ClaimsOnly || r.dropClaim(downloadID) {
-		return true
-	}
-	r.logger.Warn("refusing a task this node did not claim", "downloadId", downloadID)
-	r.emit(ctx, protocol.TaskFailed{
-		Type:       protocol.TypeTaskFailed,
-		DownloadID: downloadID,
-		Error:      protocol.FailedNotClaimed,
-		Reason:     protocol.FailedNotClaimed,
-		Code:       protocol.FailureCodeNotClaimed,
-	})
-	return false
 }
 
 func (r *Runner) OnTaskPause(ctx context.Context, msg protocol.TaskControl) {

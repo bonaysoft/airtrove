@@ -591,3 +591,83 @@ func TestClientHelloReportsTheCommitBesideTheVersion(t *testing.T) {
 	cancel()
 	<-done
 }
+
+func TestClientSendsNothingBeforeItsHello(t *testing.T) {
+	const connections = 20
+	firsts := make(chan string, connections)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+		ctx := r.Context()
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		var frame struct {
+			Type string `json:"type"`
+		}
+		_ = json.Unmarshal(data, &frame)
+		firsts <- frame.Type
+		welcome, _ := json.Marshal(protocol.HubWelcome{Type: protocol.TypeHubWelcome, DownloaderID: "dl-hello-first"})
+		_ = conn.Write(ctx, websocket.MessageText, welcome)
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := newTestHandler()
+	go func() {
+		for {
+			select {
+			case <-h.welcomes:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	client, err := New(Config{
+		SessionURL:     "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/downloaders/dl-hello-first/session",
+		Authorize:      bearer("agt_secret"),
+		InitialBackoff: time.Millisecond,
+		MaxBackoff:     2 * time.Millisecond,
+		WriteTimeout:   5 * time.Millisecond,
+		JitterFn:       func() float64 { return 1.0 },
+		SleepFn:        func(context.Context, time.Duration) error { return nil },
+	}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var senders sync.WaitGroup
+	for range 4 {
+		senders.Add(1)
+		go func() {
+			defer senders.Done()
+			for ctx.Err() == nil {
+				_ = client.SendJSON(ctx, protocol.TaskControl{
+					Type:       protocol.TypeTaskAbort,
+					DownloadID: "task-1",
+					Reason:     "pause_expired",
+				})
+			}
+		}()
+	}
+	done := make(chan error, 1)
+	go func() { done <- client.Run(ctx) }()
+
+	for i := 0; i < connections; i++ {
+		select {
+		case got := <-firsts:
+			if got != protocol.TypeWorkerHello {
+				t.Fatalf("connection %d: first frame = %q, want %q", i+1, got, protocol.TypeWorkerHello)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for connection %d", i+1)
+		}
+	}
+	cancel()
+	senders.Wait()
+	<-done
+}

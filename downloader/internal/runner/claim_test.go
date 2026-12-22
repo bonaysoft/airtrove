@@ -735,3 +735,135 @@ func TestCancelLeavesAPendingClaimForTheInstanceToAnswer(t *testing.T) {
 		t.Fatalf("released = %v, want task-1 released as refused once", released)
 	}
 }
+
+func TestAbortWhileAPausedDownloadResumesEndsIt(t *testing.T) {
+	const attempts = 60
+	for _, claimsOnly := range []bool{false, true} {
+		name := "not_claims_only"
+		if claimsOnly {
+			name = "claims_only"
+		}
+		t.Run(name, func(t *testing.T) {
+			for i := 0; i < attempts; i++ {
+				runAbortResumeAttempt(t, claimsOnly, i)
+			}
+		})
+	}
+}
+
+func runAbortResumeAttempt(t *testing.T, claimsOnly bool, i int) {
+	t.Helper()
+	baseDir := t.TempDir()
+	var mu sync.Mutex
+	calls := 0
+	started := make(chan struct{}, 1)
+	eng := newFakeEngine(func(ctx context.Context, req engine.DownloadRequest, cb engine.Callbacks) (*engine.DownloadResult, error) {
+		mu.Lock()
+		calls++
+		call := calls
+		mu.Unlock()
+		if !req.Resume {
+			if call == 1 {
+				if err := os.MkdirAll(req.Dir, 0o755); err != nil {
+					return nil, err
+				}
+				path := filepath.Join(req.Dir, "movie.mkv")
+				if err := os.WriteFile(path, []byte("first half "), 0o644); err != nil {
+					return nil, err
+				}
+				cb.OnProgress(engine.Progress{DownloadedBytes: 11, TotalBytes: 22})
+				started <- struct{}{}
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			if err := os.MkdirAll(req.Dir, 0o755); err != nil {
+				return nil, err
+			}
+			path := filepath.Join(req.Dir, "movie.mkv")
+			if err := os.WriteFile(path, []byte("new"), 0o644); err != nil {
+				return nil, err
+			}
+			return &engine.DownloadResult{TotalBytes: 3, Files: []engine.DownloadedFile{{Path: path, SizeBytes: 3}}}, nil
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	sender := &recordingSender{}
+	r := New(Config{
+		DownloadDir:  baseDir,
+		ClaimsOnly:   claimsOnly,
+		ClaimTimeout: time.Minute,
+	}, eng, &fakeUploader{res: &uploader.UploadResult{UploadID: "up-1", TotalBytes: 3}})
+	r.SetSender(sender)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	if claimsOnly {
+		if err := r.Claim(ctx, "task-1"); err != nil {
+			t.Fatal(err)
+		}
+		sender.waitSent(t, "setup task.claim", control(protocol.TypeTaskClaim, "task-1"))
+	}
+	r.OnTaskAssign(ctx, assignOf("task-1"))
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the setup download did not start")
+	}
+	r.OnTaskPause(ctx, protocol.TaskControl{Type: protocol.TypeTaskPause, DownloadID: "task-1"})
+	sender.waitSent(t, "task.paused", control(protocol.TypeTaskPaused, "task-1"))
+	if claimsOnly {
+		if err := r.Claim(ctx, "task-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		r.OnTaskAssign(ctx, assignOf("task-1"))
+	}()
+	go func() {
+		defer wg.Done()
+		r.Abort("task-1", "pause_expired")
+	}()
+	wg.Wait()
+	eng.mu.Lock()
+	releases := append([]release(nil), (*eng.releases)...)
+	eng.mu.Unlock()
+	for _, got := range releases {
+		if got.sourceType == "" {
+			t.Fatalf("iteration %d: Abort did not find the download active or paused: released %+v", i, got)
+		}
+	}
+	cancel()
+	r.Wait()
+
+	if _, err := os.Stat(filepath.Join(baseDir, "task-1")); !os.IsNotExist(err) {
+		t.Fatalf("iteration %d: the directory is still there: %v", i, err)
+	}
+	aborts := 0
+	for _, msg := range sender.sent() {
+		if c, ok := msg.(protocol.TaskControl); ok && c.Type == protocol.TypeTaskAbort && c.DownloadID == "task-1" {
+			if c.Reason != "pause_expired" {
+				t.Fatalf("iteration %d: task.abort reason = %q, want pause_expired", i, c.Reason)
+			}
+			aborts++
+		}
+		if f, ok := msg.(protocol.TaskFailed); ok && f.DownloadID == "task-1" {
+			if !claimsOnly || f.Reason != protocol.FailedNotClaimed {
+				t.Fatalf("iteration %d: task.failed = %+v", i, f)
+			}
+		}
+	}
+	if aborts != 1 {
+		t.Fatalf("iteration %d: task.abort frames = %d, want 1", i, aborts)
+	}
+	r.mu.Lock()
+	active := len(r.active)
+	paused := len(r.paused)
+	r.mu.Unlock()
+	if active != 0 || paused != 0 {
+		t.Fatalf("iteration %d: active=%d paused=%d, want none", i, active, paused)
+	}
+}
