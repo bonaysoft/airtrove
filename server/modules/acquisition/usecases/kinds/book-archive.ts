@@ -339,11 +339,21 @@ function titleSource(files: ArchiveCandidate[], indices: number[]): Map<number, 
   const numbers = new Map<number, number>()
   for (const index of indices) {
     const title = files[index]!.tags?.title
-    const number = title ? bareChapterNumber(title) : null
+    const number = title ? titleChapterNumber(title) : null
     if (number === null) return null
     numbers.set(index, number)
   }
   return numbers
+}
+
+function titleChapterNumber(text: string): number | null {
+  const bare = bareChapterNumber(text)
+  if (bare !== null) return bare
+  const leading = text.normalize('NFKC').trim().match(LEADING_CHAPTER)
+  if (!leading) return null
+  if (/^[1-9]\d{3}$/u.test(leading[1]!)) return null
+  const number = Number(leading[1])
+  return number >= 1 ? number : null
 }
 
 function nameSource(files: ArchiveCandidate[], indices: number[]): Map<number, number> | null {
@@ -359,6 +369,7 @@ function nameSource(files: ArchiveCandidate[], indices: number[]): Map<number, n
 }
 
 const BARE_CHAPTER = /^(?:(?:chapter|ch|track|part|pt|disc|disk|cd)[\s._-]*)?(\d{1,4})$|^第(\d{1,4})[章節节回集]$/iu
+const LEADING_CHAPTER = /^(\d{1,4})(?:\s*[-–—:.)]\s*|\s+)\S/u
 const DECLARED_TOTAL = /(?<=[\d章節节回集])\s+of\s+(\d{1,4})(\D.*)?$/iu
 
 function bareChapterNumber(text: string): number | null {

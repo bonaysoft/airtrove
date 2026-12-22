@@ -920,6 +920,75 @@ describe('an audiobook filed by its tags [spec: books/filing/audiobook-filed-by-
     expect(byName.leftOut).toEqual([])
   })
 
+  it('files an audiobook by leading chapter numbers in its titles when it has no track numbers', () => {
+    const plan = planTagged(
+      Array.from({ length: 13 }, (_, index) => ({
+        path: `r/audio_${String.fromCharCode(97 + index)}.mp3`,
+        tags: { ...pp, title: `${String(index + 1).padStart(2, '0')} - Chapter ${index + 1}` },
+      })),
+    )
+    expect(filed(plan)).toEqual(
+      Array.from({ length: 13 }, (_, index) => [
+        `r/audio_${String.fromCharCode(97 + index)}.mp3`,
+        `${group}/Chapter ${String(index + 1).padStart(2, '0')}.mp3`,
+      ]),
+    )
+    expect(plan.leftOut).toEqual([])
+  })
+
+  it('keeps track numbers ahead of leading title numbers', () => {
+    const plan = planTagged([
+      { path: 'r/a.mp3', tags: { ...pp, trackNumber: 2, title: '01 - Laying Plans' } },
+      { path: 'r/b.mp3', tags: { ...pp, trackNumber: 1, title: '02 - Waging War' } },
+    ])
+    expect(filed(plan)).toEqual([
+      ['r/b.mp3', `${group}/Chapter 01.mp3`],
+      ['r/a.mp3', `${group}/Chapter 02.mp3`],
+    ])
+    expect(plan.leftOut).toEqual([])
+  })
+
+  it('refuses leading title numbers with a gap, a repeat, a missing number or a number inside the title', () => {
+    const titled = (path: string, title: string) => ({ path, tags: { ...pp, title } })
+    const gap = planTagged([
+      titled('r/a.mp3', '01 - Laying Plans'),
+      titled('r/b.mp3', '02 - Waging War'),
+      titled('r/c.mp3', '04 - The Use of Spies'),
+    ])
+    expect(filed(gap)).toEqual([])
+    expect(gap.leftOut).toEqual([
+      { path: 'r/a.mp3', reason: 'chapter-gap' },
+      { path: 'r/b.mp3', reason: 'chapter-gap' },
+      { path: 'r/c.mp3', reason: 'chapter-gap' },
+    ])
+
+    const repeated = planTagged([
+      titled('r/a.mp3', '01 - Laying Plans'),
+      titled('r/b.mp3', '02 - Waging War'),
+      titled('r/c.mp3', '02 - Waging War'),
+    ])
+    expect(filed(repeated)).toEqual([])
+    expect(repeated.leftOut).toEqual([
+      { path: 'r/a.mp3', reason: 'chapter-gap' },
+      { path: 'r/b.mp3', reason: 'chapter-gap' },
+      { path: 'r/c.mp3', reason: 'chapter-gap' },
+    ])
+
+    const missing = planTagged([titled('r/a.mp3', '01 - Laying Plans'), titled('r/b.mp3', 'Laying Plans')])
+    expect(filed(missing)).toEqual([])
+    expect(missing.leftOut).toEqual([
+      { path: 'r/a.mp3', reason: 'chapter-gap' },
+      { path: 'r/b.mp3', reason: 'chapter-gap' },
+    ])
+
+    const inside = planTagged([titled('r/a.mp3', 'Book 1 of the Series'), titled('r/b.mp3', 'Book 2 of the Series')])
+    expect(filed(inside)).toEqual([])
+    expect(inside.leftOut).toEqual([
+      { path: 'r/a.mp3', reason: 'chapter-gap' },
+      { path: 'r/b.mp3', reason: 'chapter-gap' },
+    ])
+  })
+
   it('lets tags place files ahead of the names that place them', () => {
     const otherFolder = planTagged([
       { path: 'Jane Austen/Emma/Chapter 01.mp3', tags: { ...pp, trackNumber: 1 } },
