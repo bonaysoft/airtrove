@@ -20,10 +20,11 @@ drive asks for. A share file carries `digests`, a set. Each drive's gateway decl
 `shareDigests`, the algorithms its shares give that are the content's own; Quark declares none. A
 gateway whose listing lacks them reads them on demand (`readShareDigests`), as UC does through
 `file/download` under the same share token as its listing. The solver (`instantFromDigests`) says a
-copy may be tried when every whole-file algorithm the target asks for is known, and never for a
-target that also asks for evidence computed from parts of the file (part digests, prefix digests, a
-cid or a range proof), which only the node can compute after it downloads. A target's refusal is
-answered as a refusal, an outcome beside a hit and a miss.
+copy may be tried when every whole-file algorithm the target needs to find the content is known, and
+never for a target that also asks for evidence computed from parts of the file (part digests, prefix
+digests or a range proof), which only the node can compute after it downloads. An algorithm the target
+asks a node for only to check the saved file, as Guangya does with gcid, is marked `confirmOnly` and is
+not needed for a copy. A target's refusal is answered as a refusal, an outcome beside a hit and a miss.
 
 Bringing a release in has three actions, and a candidate has exactly one on a given drive: a share
 of the drive's own provider is transferred, a share of another drive whose known digests satisfy
