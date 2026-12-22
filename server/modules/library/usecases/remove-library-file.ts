@@ -18,7 +18,7 @@ export async function removeLibraryFileWithStoredObject(
   const other = await otherStorageHolding(deps, file)
   if (other) {
     throw new ResourceConflictError(
-      `The storage ${other.name} also holds this file. Take its library entry out first before deleting the stored file.`,
+      `The storage ${other.name} may hold this same file: it has an entry with the same path. Take that library entry out first before deleting the stored file.`,
     )
   }
   await removeStoredFile(deps, credentialsSecret, {
@@ -39,7 +39,7 @@ async function otherStorageHolding(deps: LibraryDeps, file: LibraryFileRecord): 
     const { items, total } = await repo.list({ page, pageSize: 100 })
     for (const item of items) {
       if (item.id === file.storageId) continue
-      if (item.kind !== current.kind || item.endpoint !== current.endpoint) continue
+      if (item.kind !== current.kind) continue
       others.push(item)
     }
     if (items.length === 0 || page * 100 >= total) break

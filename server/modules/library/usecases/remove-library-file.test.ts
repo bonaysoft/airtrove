@@ -134,20 +134,31 @@ describe('removing a library file with its stored object', () => {
       sharing: [{ ...file, id: 'g'.repeat(32), storageId: 'st2' }],
     })
     await expect(removeLibraryFileWithStoredObject(shared.deps, 'secret', file.id, 'delete')).rejects.toThrow(
-      /Second.*also holds this file/u,
+      /Second.*may hold this same file.*same path.*out first/u,
     )
     expect(shared.filesSharingObject).toHaveBeenCalledWith(['st2'], file.key)
     expect(removeStoredFile).not.toHaveBeenCalled()
     expect(shared.removeFile).not.toHaveBeenCalled()
 
     const otherKind = storage({ id: 'st2', kind: 'google_drive' })
-    const otherEndpoint = storage({ id: 'st3', endpoint: 'https://other.test' })
     const filtered = makeDeps({
-      pages: [{ items: [storage(), otherKind, otherEndpoint], total: 3 }],
+      pages: [{ items: [storage(), otherKind], total: 2 }],
     })
     await expect(removeLibraryFileWithStoredObject(filtered.deps, 'secret', file.id, 'delete')).resolves.toBeUndefined()
     expect(filtered.filesSharingObject).not.toHaveBeenCalled()
     expect(removeStoredFile).toHaveBeenCalledOnce()
+
+    const otherEndpoint = storage({ id: 'st3', name: 'Other endpoint', endpoint: 'https://other.test' })
+    const mirror = makeDeps({
+      pages: [{ items: [storage(), otherEndpoint], total: 2 }],
+      sharing: [{ ...file, id: 'g'.repeat(32), storageId: 'st3' }],
+    })
+    await expect(removeLibraryFileWithStoredObject(mirror.deps, 'secret', file.id, 'delete')).rejects.toThrow(
+      /Other endpoint.*may hold this same file/u,
+    )
+    expect(mirror.filesSharingObject).toHaveBeenCalledWith(['st3'], file.key)
+    expect(removeStoredFile).not.toHaveBeenCalled()
+    expect(mirror.removeFile).not.toHaveBeenCalled()
 
     const samePlace = storage({ id: 'st2', name: 'Same place' })
     const differentKey = makeDeps({

@@ -119,14 +119,17 @@ async function createGoogleDriveStorage(cookie: string, name: string, bucket: st
   return (await res.json()) as { id: string; name: string }
 }
 
-async function createStorage(cookie: string, input: { name?: string; bucket?: string; prefix?: string } = {}) {
+async function createStorage(
+  cookie: string,
+  input: { name?: string; bucket?: string; prefix?: string; endpoint?: string } = {},
+) {
   const res = await apiFetch('/api/storages', {
     method: 'POST',
     cookie,
     body: JSON.stringify({
       name: input.name ?? 'Media S3',
       kind: 's3',
-      endpoint: S3_ORIGIN,
+      endpoint: input.endpoint ?? S3_ORIGIN,
       bucket: input.bucket ?? 'media',
       prefix: input.prefix ?? 'library',
       isDefault: input.name === undefined,
@@ -417,7 +420,8 @@ describe('removing one stored file together with its library entry', () => {
     expect(shared.status).toBe(409)
     const problem = (await shared.json()) as { detail: string }
     expect(problem.detail).toContain(second.name)
-    expect(problem.detail).toMatch(/also holds this file/iu)
+    expect(problem.detail).toMatch(/may hold this same file/iu)
+    expect(problem.detail).toMatch(/same path/iu)
     expect(problem.detail).toMatch(/out first/iu)
     expect(stub.requests.filter((request) => request.method === 'DELETE')).toEqual([])
     expect(await testLibrary().libraryCatalog.getFile(firstFile.id)).not.toBeNull()
@@ -707,5 +711,50 @@ describe('removing one stored file together with its library entry', () => {
 
     expect(await testLibrary().libraryCatalog.filesSharingObject([third.id], besideKey)).toEqual([])
     expect(await testLibrary().libraryCatalog.filesSharingObject([first.id], lookalikeKey)).toEqual([])
+  })
+
+  it('A23 refuses another storage in the same bucket under a different endpoint and prefix [spec: storages/stored-file-removed]', async () => {
+    const stub = stubS3()
+    const instance = await configureInstance()
+    const mirror = await createStorage(instance.admin.cookie, {
+      name: 'Mirror S3',
+      bucket: 'media',
+      prefix: 'library/Movies',
+      endpoint: 'https://s3.mirror.test',
+    })
+    const key = 'library/Movies/Shared (2013)/Shared.mkv'
+    stub.put('media', key, 6)
+    const firstFile = await fileVideo({
+      storageId: instance.storage.id,
+      tmdbId: 741_020,
+      mediaType: 'movie',
+      fileName: 'Shared.mkv',
+      objectKey: key,
+      sizeBytes: 6,
+      card: { title: 'Shared A' },
+    })
+    const secondFile = await fileVideo({
+      storageId: mirror.id,
+      tmdbId: 741_021,
+      mediaType: 'movie',
+      fileName: 'Shared.mkv',
+      objectKey: key,
+      sizeBytes: 6,
+      card: { title: 'Shared B' },
+    })
+    const refused = await apiFetch(`/api/media-files/${firstFile.id}?storedObject=delete`, {
+      method: 'DELETE',
+      cookie: instance.admin.cookie,
+    })
+    expect(refused.status).toBe(409)
+    const problem = (await refused.json()) as { detail: string }
+    expect(problem.detail).toContain(mirror.name)
+    expect(problem.detail).toMatch(/may hold this same file/iu)
+    expect(problem.detail).toMatch(/same path/iu)
+    expect(problem.detail).toMatch(/out first/iu)
+    expect(stub.has('media', key)).toBe(true)
+    expect(stub.requests.filter((request) => request.method === 'DELETE')).toEqual([])
+    expect(await testLibrary().libraryCatalog.getFile(firstFile.id)).not.toBeNull()
+    expect(await testLibrary().libraryCatalog.getFile(secondFile.id)).not.toBeNull()
   })
 })
