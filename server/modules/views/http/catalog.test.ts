@@ -451,6 +451,70 @@ describe('catalog resources and parent relationships', () => {
     })
   })
 
+  it('rejects an invalid extras context before reading the provider', async () => {
+    const { request, deps } = fixture()
+    const valid = {
+      title: 'Fixture',
+      originalTitle: 'Fixture',
+      language: 'EN',
+      originalLanguageCode: 'en',
+      genres: ['Drama'],
+      imdb: 'tt0137523',
+      tvdb: '42',
+      collectionId: 1,
+      directorId: 2,
+      logoUrl: null,
+      hasPreferredLogo: false,
+    }
+    const invalid = [
+      '{',
+      JSON.stringify({ ...valid, unknown: true }),
+      JSON.stringify({ ...valid, imdb: '../x' }),
+      JSON.stringify({ ...valid, tvdb: '1/2' }),
+      JSON.stringify({ ...valid, collectionId: -1 }),
+      'x'.repeat(4001),
+    ]
+    for (const path of ['/api/catalog/movies/550/extras', '/api/catalog/series/55/extras']) {
+      for (const context of invalid) {
+        const response = await request(`${path}?context=${encodeURIComponent(context)}`)
+        expect(response.status).toBe(422)
+      }
+    }
+    expect(deps.mediaProvider.titleExtras).not.toHaveBeenCalled()
+  })
+
+  it('omits extrasContext when the provider gave no facts, and never exposes raw facts', async () => {
+    const { request, deps } = fixture()
+    const plain = (await (await request('/api/catalog/movies/550')).json()) as Record<string, unknown>
+    expect(plain).not.toHaveProperty('extrasContext')
+
+    const coreFacts = {
+      kind: 'movie' as const,
+      id: 550,
+      title: 'Fixture',
+      originalTitle: 'Fixture',
+      language: 'EN',
+      originalLanguageCode: 'en',
+      genres: ['Drama'],
+      ids: { tmdb: '550', imdb: 'tt0137523', tvdb: '42' },
+      collectionId: 726871,
+      directorId: 137427,
+      logoUrl: null,
+      hasPreferredLogo: false,
+    }
+    deps.mediaProvider.details.mockResolvedValueOnce({ ...movie, seasons: [season], coreFacts } as never)
+    const withFacts = (await (await request('/api/catalog/movies/550')).json()) as Record<string, unknown>
+    expect(withFacts).not.toHaveProperty('coreFacts')
+    expect(withFacts).not.toHaveProperty('hasPreferredLogo')
+    expect(typeof withFacts.extrasContext).toBe('string')
+    expect(JSON.parse(String(withFacts.extrasContext))).toMatchObject({
+      imdb: 'tt0137523',
+      tvdb: '42',
+      collectionId: 726871,
+      directorId: 137427,
+    })
+  })
+
   it('finds people by name, each linking to their profile', async () => {
     const { request } = fixture()
     expect(await (await request('/api/catalog/people?q=Person')).json()).toEqual({

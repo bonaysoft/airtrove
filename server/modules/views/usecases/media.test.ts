@@ -1,6 +1,7 @@
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { createMemorySiteSettings } from '@server/modules/platform'
 import { metadataPreferences } from '@server/test-support/site-settings'
+import { parseExtrasContext } from '@shared/extras-context'
 import { describe, expect, it, vi } from 'vitest'
 import type { Deps } from './deps'
 import {
@@ -141,5 +142,140 @@ describe('display language preference', () => {
     await expect(listSeriesSeasons(deps, 99)).resolves.toMatchObject([{ seasonNumber: 1 }])
     expect(mediaProvider.seasons).toHaveBeenCalledTimes(1)
     expect(mediaProvider.details).not.toHaveBeenCalled()
+  })
+})
+
+describe('extras context from core facts', () => {
+  it('turns corrupt upstream values into null and cuts a long title, keeping the context valid', async () => {
+    const mediaProvider = {
+      details: vi.fn(async () => ({}) as never),
+    }
+    const deps = {
+      mediaSourcesRepo: { findEnabled: async () => null },
+      metadataCloud: { baseUrl: () => cloudTarget.baseUrl, providers: async () => ['tmdb'] },
+      metadataSettingsRepo: { listAddons: async () => [] },
+      siteSettings: createMemorySiteSettings({
+        metadata_preferences: metadataPreferences({ language: 'en-US' }),
+      }),
+      userSettings: createMemoryUserSettings(),
+      mediaProvider,
+    } as never as Deps
+    const longTitle = 'A'.repeat(3000)
+    const facts = {
+      kind: 'movie' as const,
+      id: 1,
+      title: longTitle,
+      originalTitle: longTitle,
+      language: 'EN',
+      originalLanguageCode: 'en',
+      genres: ['Drama'],
+      ids: { tmdb: '1', imdb: 'garbage/../x', tvdb: null },
+      collectionId: null,
+      directorId: null,
+      logoUrl: null,
+      hasPreferredLogo: false,
+    }
+    mediaProvider.details.mockResolvedValueOnce({
+      id: 1,
+      kind: 'movie',
+      title: longTitle,
+      originalTitle: longTitle,
+      overview: '',
+      posterUrl: null,
+      backdropUrl: null,
+      releaseYear: null,
+      rating: null,
+      genres: ['Drama'],
+      language: 'EN',
+      logoUrl: null,
+      ids: { tmdb: '1', imdb: 'garbage/../x', tvdb: null },
+      coreFacts: facts,
+    } as never)
+
+    const details = await getMediaDetails(deps, 'movie', 1, 'US', 'en-US')
+    expect(details).not.toHaveProperty('coreFacts')
+    const context = parseExtrasContext(details.extrasContext ?? '')
+    expect(context).not.toBeNull()
+    expect(context?.imdb).toBeNull()
+    expect(context?.title.length).toBeLessThan(3000)
+  })
+})
+
+describe('kept Chinese names in core', () => {
+  const anime = (overrides: Record<string, unknown> = {}) => ({
+    id: 209867,
+    kind: 'tv',
+    title: 'Sousou no Frieren',
+    originalTitle: '葬送のフリーレン',
+    overview: '',
+    posterUrl: null,
+    backdropUrl: null,
+    releaseYear: '2023',
+    rating: null,
+    genres: ['Animation'],
+    language: 'JA',
+    logoUrl: null,
+    ids: { tmdb: '209867', imdb: null, tvdb: null },
+    ...overrides,
+  })
+
+  function nameDeps(card: Record<string, unknown> | null = null) {
+    const titleCards = vi.fn(async (titles: Array<{ kind: string; tmdbId: number }>) => {
+      if (!card) return new Map()
+      return new Map(titles.map((title) => [`tmdb:${title.kind}:${title.tmdbId}`, card]))
+    })
+    const details = vi.fn(async () => anime())
+    const deps = {
+      mediaSourcesRepo: { findEnabled: async () => null },
+      metadataCloud: { baseUrl: () => cloudTarget.baseUrl, providers: async () => ['tmdb'] },
+      metadataSettingsRepo: {
+        listAddons: async () => [{ id: 'bangumi', enabled: true, apiKey: null, updatedAt: null }],
+      },
+      siteSettings: createMemorySiteSettings(),
+      userSettings: createMemoryUserSettings(),
+      mediaProvider: { details },
+      itemCards: { titleCards },
+    } as never as Deps
+    return { deps, details, titleCards }
+  }
+
+  it('keeps the TMDB title when there is no kept name or no library item', async () => {
+    const noName = nameDeps({
+      itemId: 'item-tv-209867',
+      kind: 'tv',
+      tmdbId: 209867,
+      title: 'Sousou no Frieren',
+      year: 2023,
+      premiereDate: null,
+      communityRating: null,
+      details: {},
+      held: false,
+    })
+    await expect(getMediaDetails(noName.deps, 'tv', 209867, 'US', 'zh-CN')).resolves.toMatchObject({
+      title: 'Sousou no Frieren',
+    })
+    expect(noName.titleCards).toHaveBeenCalledOnce()
+
+    const noItem = nameDeps(null)
+    await expect(getMediaDetails(noItem.deps, 'tv', 209867, 'US', 'zh-CN')).resolves.toMatchObject({
+      title: 'Sousou no Frieren',
+    })
+    expect(noItem.titleCards).toHaveBeenCalledOnce()
+  })
+
+  it('makes no itemCards lookup for an anime already named in Chinese or a non-anime', async () => {
+    const chinese = nameDeps()
+    chinese.details.mockResolvedValueOnce(anime({ title: '葬送的芙莉莲' }))
+    await expect(getMediaDetails(chinese.deps, 'tv', 209867, 'US', 'zh-CN')).resolves.toMatchObject({
+      title: '葬送的芙莉莲',
+    })
+    expect(chinese.titleCards).not.toHaveBeenCalled()
+
+    const drama = nameDeps()
+    drama.details.mockResolvedValueOnce(anime({ language: 'JA', genres: ['Drama'] }))
+    await expect(getMediaDetails(drama.deps, 'tv', 209867, 'US', 'zh-CN')).resolves.toMatchObject({
+      title: 'Sousou no Frieren',
+    })
+    expect(drama.titleCards).not.toHaveBeenCalled()
   })
 })

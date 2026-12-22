@@ -12,6 +12,16 @@ const ANIMATION_GENRES = new Set([
   'animação',
 ])
 
+const ANIME_GENRES = new Set(['Animation', '动画'])
+
+export function isAnime(title: { language: string | null; genres: readonly string[] }): boolean {
+  return title.language === 'JA' && title.genres.some((genre) => ANIME_GENRES.has(genre))
+}
+
+export function hasChinese(value: string): boolean {
+  return /[一-鿿]/.test(value) && !/[぀-ヿ]/.test(value)
+}
+
 export function isAnimation(genres: readonly string[]): boolean {
   return genres.some((genre) => ANIMATION_GENRES.has(genre.trim().toLowerCase()))
 }

@@ -28,6 +28,7 @@ import { throwIfMetadataBusy } from '../gateways/metadata-cloud'
 import type {
   ImdbTitle,
   MediaDetailsCoreFacts,
+  MediaDetailsRead,
   MediaProvider,
   MetadataCloud,
   MetadataReadResult,
@@ -568,7 +569,7 @@ export async function getMediaDetails(
   id: number,
   language: string,
   watchRegion = DEFAULT_WATCH_REGION,
-): Promise<MediaDetails> {
+): Promise<MediaDetailsRead> {
   const target = toTarget(source)
   const endpoint = kind === 'movie' ? 'movie' : 'tv'
   const url = new URL(`${target.baseUrl}/${endpoint}/${id}`)
@@ -606,11 +607,9 @@ export async function getMediaDetails(
     localizedArtwork,
     originalLanguage,
   )
-  rememberTitleCore(
-    titleCoreKey(target, kind, id, language, localizedArtwork, originalLanguage),
-    coreFactsOf(kind, payload, details, language, localizedArtwork),
-  )
-  return details
+  const coreFacts = coreFactsOf(kind, payload, details, language, localizedArtwork)
+  rememberTitleCore(titleCoreKey(target, kind, id, language, localizedArtwork, originalLanguage), coreFacts)
+  return { ...details, coreFacts }
 }
 
 export async function getTitleExtras(
@@ -619,28 +618,32 @@ export async function getTitleExtras(
   id: number,
   language: string,
   now: () => number = Date.now,
+  facts?: MediaDetailsCoreFacts,
 ): Promise<TmdbTitleExtras> {
   const target = toTarget(source)
   const endpoint = kind === 'movie' ? 'movie' : 'tv'
   const originalLanguage = Boolean(source.originalLanguage)
   const localizedArtwork = originalLanguage ? false : source.localizedArtwork !== false
-  const key = titleCoreKey(target, kind, id, language, localizedArtwork, originalLanguage)
-  const cached = titleCoreMemo.get(key)
-  const facts =
-    cached && cached.expiresAt > now()
-      ? cached.facts
-      : await readTitleCoreFacts(target, kind, id, language, localizedArtwork, originalLanguage, key, now)
+  const resolvedFacts =
+    facts ??
+    (await (async () => {
+      const key = titleCoreKey(target, kind, id, language, localizedArtwork, originalLanguage)
+      const cached = titleCoreMemo.get(key)
+      return cached && cached.expiresAt > now()
+        ? cached.facts
+        : await readTitleCoreFacts(target, kind, id, language, localizedArtwork, originalLanguage, key, now)
+    })())
 
   const [collection, directorFilms, logoUrl] = await Promise.all([
-    kind === 'movie' && facts.collectionId
-      ? getMovieCollection(target, facts.collectionId, language).catch(() => null)
+    kind === 'movie' && resolvedFacts.collectionId
+      ? getMovieCollection(target, resolvedFacts.collectionId, language).catch(() => null)
       : null,
-    kind === 'movie' && facts.directorId
-      ? getDirectedFilms(target, facts.directorId, id, language).catch(() => [])
+    kind === 'movie' && resolvedFacts.directorId
+      ? getDirectedFilms(target, resolvedFacts.directorId, id, language).catch(() => [])
       : ([] as MediaSearchItem[]),
-    fetchOriginalLanguageLogo(target, endpoint, id, facts, language, localizedArtwork),
+    fetchOriginalLanguageLogo(target, endpoint, id, resolvedFacts, language, localizedArtwork),
   ])
-  return { facts, collection, directorFilms, logoUrl }
+  return { facts: resolvedFacts, collection, directorFilms, logoUrl }
 }
 
 export async function getTitleFacts(
@@ -1861,7 +1864,7 @@ export function createTmdbMediaProvider(
     summaries: (source, titles) =>
       readCardSummaries(tmdbReads(toTarget(withReads(source)), metadataCloud), source, titles),
     details: (source, kind, id, watchRegion) => tmdbMediaProvider.details(withReads(source), kind, id, watchRegion),
-    titleExtras: (source, kind, id) => tmdbMediaProvider.titleExtras(withReads(source), kind, id),
+    titleExtras: (source, kind, id, facts) => tmdbMediaProvider.titleExtras(withReads(source), kind, id, facts),
     titleFacts: (source, kind, id) => tmdbMediaProvider.titleFacts(withReads(source), kind, id),
     seasons: (source, id) => tmdbMediaProvider.seasons(withReads(source), id),
     collection: (source, id) => tmdbMediaProvider.collection(withReads(source), id),
@@ -1881,7 +1884,7 @@ export const tmdbMediaProvider: MediaProvider = {
   genres: (source, kind) => listMediaGenres(source, kind, source.language),
   summary: (source, kind, id) => getMediaSummary(source, kind, id, source.language),
   details: (source, kind, id, watchRegion) => getMediaDetails(source, kind, id, source.language, watchRegion),
-  titleExtras: (source, kind, id) => getTitleExtras(source, kind, id, source.language),
+  titleExtras: (source, kind, id, facts) => getTitleExtras(source, kind, id, source.language, undefined, facts),
   titleFacts: (source, kind, id) => getTitleFacts(source, kind, id, source.language),
   seasons: (source, id) => getSeriesSeasons(source, id, source.language),
   season: (source, id, seasonNumber) => getSeasonDetails(source, id, seasonNumber, source.language),

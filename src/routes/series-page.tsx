@@ -78,6 +78,7 @@ import {
   StageTitle,
   stageImage,
   TopBar,
+  useStableTitle,
 } from '@/routes/title-page'
 
 export function SeriesTitlePage() {
@@ -91,9 +92,15 @@ export function SeriesTitlePage() {
   const preview = useMemo(() => routeMediaPreview(state, 'tv', tmdbId), [state, tmdbId])
   const details = useMediaDetails('tv', tmdbId, language, 'US', preview)
   const readyForExtras = Boolean(details.data && details.data.id === tmdbId && !details.isPlaceholderData)
-  const extras = useMediaExtras('tv', tmdbId, language, { enabled: readyForExtras })
+  const extras = useMediaExtras('tv', tmdbId, language, {
+    enabled: readyForExtras,
+    context: details.data?.extrasContext,
+  })
   const availability = useTitleAvailability(valid ? buildTmdbMediaKey('tv', tmdbId) : null)
-  const media = details.data ? mergeMediaExtras(details.data, readyForExtras ? extras.data : undefined) : null
+  const merged = details.data ? mergeMediaExtras(details.data, readyForExtras ? extras.data : undefined) : null
+  const resetKey = `tv:${tmdbId}:${language}`
+  const lockable = !details.isPlaceholderData || details.placeholderLanguage === language
+  const { media, onTitlePainted } = useStableTitle(merged, resetKey, lockable)
   const askedSeason = Number(searchParams.get('s') ?? Number.NaN)
   const likelySeason = Number.isInteger(askedSeason)
     ? askedSeason
@@ -142,10 +149,12 @@ export function SeriesTitlePage() {
       {media ? (
         <>
           <SeriesStage
+            key={resetKey}
             media={media}
             availability={availability.data ?? undefined}
             availabilityLoading={availability.isLoading}
             logoPending={extras.isPending}
+            onTitlePainted={onTitlePainted}
             selectedSeasonNumber={currentSeason?.seasonNumber ?? null}
           />
           {details.isPlaceholderData ? (
@@ -169,12 +178,14 @@ function SeriesStage({
   availability,
   availabilityLoading,
   logoPending,
+  onTitlePainted,
   selectedSeasonNumber,
 }: {
   media: MediaDetails
   availability: TitleAvailability | undefined
   availabilityLoading: boolean
   logoPending: boolean
+  onTitlePainted: (title: string) => void
   selectedSeasonNumber: number | null
 }) {
   const { t } = useTranslation()
@@ -210,6 +221,7 @@ function SeriesStage({
           <StageTitle
             media={media}
             logoPending={logoPending}
+            onPainted={onTitlePainted}
             logoClassName="max-h-[120px] w-[72%] sm:max-h-[150px] sm:w-[min(420px,80%)]"
           />
         </h1>

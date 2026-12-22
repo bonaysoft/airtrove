@@ -25,6 +25,7 @@ import type {
   MetadataPreferences,
   MetadataRefreshInterval,
 } from '@shared/types/metadata'
+import { hasChinese, isAnime } from '../domain/library-title'
 import type { LibraryDeps } from './deps'
 import { refreshItemCards } from './item-refresh'
 
@@ -316,14 +317,4 @@ async function fanartLogo(deps: LibraryDeps, target: AddonTarget, facts: Enrichm
     if (tracksCooldown) await noteMetadataBusy(deps, error, Date.now()).catch(() => false)
     return null
   }
-}
-
-const ANIMATION_GENRES = new Set(['Animation', '动画'])
-
-function isAnime(facts: Pick<EnrichmentFacts, 'language' | 'genres'>): boolean {
-  return facts.language === 'JA' && facts.genres.some((genre) => ANIMATION_GENRES.has(genre))
-}
-
-function hasChinese(value: string): boolean {
-  return /[一-鿿]/.test(value) && !/[぀-ヿ]/.test(value)
 }

@@ -47,6 +47,7 @@ export {
   addonRecords,
   addonSources,
   addonTarget,
+  bangumiEnabled,
   bangumiSource,
   enabledAddons,
   isAirMetaAvailable,

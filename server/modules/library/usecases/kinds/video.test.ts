@@ -3,7 +3,7 @@ import { MetadataBusyError, ResourceUpstreamError } from '@server/kernel/errors'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { createMemorySiteSettings } from '@server/modules/platform'
 import { testMediaKinds } from '@server/test-support/media-kinds'
-import type { MediaSearchItem } from '@shared/types/metadata'
+import type { MediaDetails, MediaSearchItem } from '@shared/types/metadata'
 import type { StorageScanFileMedia } from '@shared/types/storage'
 import { describe, expect, it, vi } from 'vitest'
 import { episodeKey, movieKey, PROVIDERS, seriesKey } from '../../domain/item-keys'
@@ -521,5 +521,115 @@ describe('downloaded anime episodes named by season and number', () => {
       seasonKey(95479, 2),
       episodeKey(95479, 2, 5),
     ])
+  })
+})
+
+describe('keeping the Bangumi Chinese name on a title card', () => {
+  const animeDetails = (overrides: Partial<MediaDetails> = {}): MediaDetails =>
+    ({
+      id: 209867,
+      kind: 'tv',
+      title: 'Sousou no Frieren',
+      originalTitle: '葬送のフリーレン',
+      overview: '',
+      posterUrl: null,
+      backdropUrl: null,
+      releaseYear: '2023',
+      rating: null,
+      genres: ['Animation'],
+      language: 'JA',
+      logoUrl: null,
+      status: 'Ended',
+      ids: { tmdb: '209867', imdb: null, tvdb: null },
+      ...overrides,
+    }) as MediaDetails
+
+  function refreshDeps({
+    details = animeDetails(),
+    bangumiOn = true,
+    bangumiSearch = vi.fn(async () => ({
+      id: 400602,
+      name: '葬送のフリーレン',
+      nameCn: '葬送的芙莉莲',
+      score: 9,
+      imageUrl: null,
+    })),
+  }: {
+    details?: MediaDetails
+    bangumiOn?: boolean
+    bangumiSearch?: ReturnType<typeof vi.fn>
+  } = {}) {
+    const listAddons = vi.fn(async () =>
+      bangumiOn ? [{ id: 'bangumi' as const, enabled: true, apiKey: null, updatedAt: null }] : [],
+    )
+    const refreshCard = vi.fn(async (_key: unknown, _card: { details?: { chineseTitle?: string } }) => true)
+    const deps = {
+      siteSettings: createMemorySiteSettings(),
+      userSettings: createMemoryUserSettings(),
+      mediaSourcesRepo: { findEnabled: async () => null },
+      metadataCloud: {
+        baseUrl: (provider: string) => `https://airmeta.test/api/mirrors/${provider}`,
+        providers: async () => ['tmdb'],
+      },
+      metadataSettingsRepo: { listAddons },
+      metadataAddons: { bangumiSearch },
+      mediaProvider: {
+        details: vi.fn(async () => details),
+        schedule: vi.fn(async () => ({ releases: [], episodes: [], externalIds: null })),
+      },
+      libraryCatalog: { refreshCard },
+    } as unknown as LibraryKindDeps
+    return { deps, refreshCard, bangumiSearch, listAddons }
+  }
+
+  const item = { itemId: 'series', key: seriesKey(209867), mediaKey: 'tmdb:tv:209867', refreshedAt: null }
+
+  it('stores chineseTitle when refreshing an anime with Bangumi on', async () => {
+    const { deps, refreshCard, bangumiSearch } = refreshDeps()
+    await video.library.refresh(deps, item)
+    expect(bangumiSearch).toHaveBeenCalledWith({ baseUrl: 'https://api.bgm.tv', viaAirMeta: false }, '葬送のフリーレン')
+    expect(refreshCard).toHaveBeenCalledWith(
+      seriesKey(209867),
+      expect.objectContaining({
+        details: expect.objectContaining({ chineseTitle: '葬送的芙莉莲' }),
+      }),
+    )
+  })
+
+  it('reads no Bangumi and stores no name when Bangumi is off or the title is not an anime', async () => {
+    const off = refreshDeps({ bangumiOn: false })
+    await video.library.refresh(off.deps, item)
+    expect(off.bangumiSearch).not.toHaveBeenCalled()
+    expect(off.refreshCard.mock.calls[0]?.[1]?.details).not.toHaveProperty('chineseTitle')
+
+    const drama = refreshDeps({ details: animeDetails({ genres: ['Drama'] }) })
+    await video.library.refresh(drama.deps, item)
+    expect(drama.bangumiSearch).not.toHaveBeenCalled()
+    expect(drama.listAddons).not.toHaveBeenCalled()
+    expect(drama.refreshCard.mock.calls[0]?.[1]?.details).not.toHaveProperty('chineseTitle')
+  })
+
+  it('still refreshes the card and leaves an earlier name alone when Bangumi throws or answers no Chinese name', async () => {
+    const failed = refreshDeps({
+      bangumiSearch: vi.fn(async () => {
+        throw new Error('down')
+      }),
+    })
+    await video.library.refresh(failed.deps, item)
+    expect(failed.refreshCard).toHaveBeenCalledOnce()
+    expect(failed.refreshCard.mock.calls[0]?.[1]?.details).not.toHaveProperty('chineseTitle')
+
+    const unnamed = refreshDeps({
+      bangumiSearch: vi.fn(async () => ({
+        id: 400602,
+        name: '葬送のフリーレン',
+        nameCn: null,
+        score: 9,
+        imageUrl: null,
+      })),
+    })
+    await video.library.refresh(unnamed.deps, item)
+    expect(unnamed.refreshCard).toHaveBeenCalledOnce()
+    expect(unnamed.refreshCard.mock.calls[0]?.[1]?.details).not.toHaveProperty('chineseTitle')
   })
 })

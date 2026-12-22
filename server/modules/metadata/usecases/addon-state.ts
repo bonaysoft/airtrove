@@ -179,6 +179,11 @@ export async function enabledAddons(
   }
 }
 
+export async function bangumiEnabled(deps: AddonDeps): Promise<boolean> {
+  const record = (await addonRecords(deps)).get('bangumi')
+  return isOn('bangumi', record, false)
+}
+
 export async function bangumiSource(deps: AddonDeps): Promise<BangumiTarget> {
   return bangumiTarget(deps, (await servedByAirMeta(deps)).has('bangumi'))
 }

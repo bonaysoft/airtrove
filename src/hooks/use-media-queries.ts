@@ -2,6 +2,7 @@ import type { MediaKind } from '@shared/types/common'
 import type { LibraryTitleKind, LibraryTitleSort } from '@shared/types/library'
 import type { MediaDetails, MediaDiscoverInput } from '@shared/types/metadata'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useRef } from 'react'
 import {
   discoverMedia,
   getLibraryTitles,
@@ -68,19 +69,32 @@ export function useMediaDetails(
   watchRegion = 'US',
   preview?: MediaDetails,
 ) {
-  return useQuery({
+  const placeholderLanguage = useRef<string | null>(null)
+  const query = useQuery({
     queryKey: queryKeys.media.details(kind, id, language, watchRegion),
     queryFn: async () => await getMediaDetails(kind, id, language, watchRegion),
     enabled: Number.isInteger(id) && id > 0,
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[2] === kind && previousQuery.queryKey[3] === id ? previous : preview,
+    placeholderData: (previous, previousQuery) => {
+      if (previousQuery?.queryKey[2] === kind && previousQuery.queryKey[3] === id) {
+        placeholderLanguage.current = String(previousQuery.queryKey[4] ?? '')
+        return previous
+      }
+      placeholderLanguage.current = preview ? language : null
+      return preview
+    },
   })
+  return { ...query, placeholderLanguage: query.isPlaceholderData ? placeholderLanguage.current : null }
 }
 
-export function useMediaExtras(kind: MediaKind, id: number, language: string, options?: { enabled?: boolean }) {
+export function useMediaExtras(
+  kind: MediaKind,
+  id: number,
+  language: string,
+  options?: { enabled?: boolean; context?: string },
+) {
   return useQuery({
     queryKey: queryKeys.media.extras(kind, id, language),
-    queryFn: async () => await getMediaExtras(kind, id, language),
+    queryFn: async () => await getMediaExtras(kind, id, language, options?.context),
     enabled: Number.isInteger(id) && id > 0 && options?.enabled !== false,
   })
 }

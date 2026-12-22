@@ -8,7 +8,7 @@ import type {
   MediaVersion,
   TitleAvailability,
 } from '@shared/types/views'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import i18n from '@/i18n'
@@ -450,6 +450,101 @@ describe('title page', () => {
     expect(
       within(screen.getByRole('heading', { level: 1 })).getByRole('img', { name: 'Dune: Part Two' }),
     ).toHaveAttribute('src', 'https://assets.fanart.tv/dune.png')
+  })
+
+  it('sends the core extrasContext as context on the extras request and omits it when core has none', async () => {
+    const seen: Array<string | null> = []
+    const defaultExtras: MediaExtras = { collection: null, directorFilms: [], externalRatings: [] }
+    const capture = () =>
+      server.use(
+        http.get(`/api/catalog/movies/${DUNE}/extras`, ({ request }) => {
+          seen.push(new URL(request.url).searchParams.get('context'))
+          return HttpResponse.json(defaultExtras)
+        }),
+      )
+
+    serveTitle(details({ extrasContext: '{"title":"Dune: Part Two"}' }), noAvailability(`tmdb:movie:${DUNE}`))
+    capture()
+    const first = renderApp(`/movies/${DUNE}`, { role: 'user' })
+    await waitFor(() => expect(seen).toEqual(['{"title":"Dune: Part Two"}']))
+    first.unmount()
+
+    seen.length = 0
+    serveTitle(details(), noAvailability(`tmdb:movie:${DUNE}`))
+    capture()
+    renderApp(`/movies/${DUNE}`, { role: 'user' })
+    await waitFor(() => expect(seen).toEqual([null]))
+  })
+
+  it('keeps the title it painted when extras bring another later', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    let resolveExtras!: (value: MediaExtras) => void
+    const pendingExtras = new Promise<MediaExtras>((resolve) => {
+      resolveExtras = resolve
+    })
+    serveTitle(
+      details({ title: 'Sousou no Frieren', originalTitle: '葬送のフリーレン' }),
+      noAvailability(`tmdb:movie:${DUNE}`),
+      { extras: () => pendingExtras },
+    )
+    renderApp(`/movies/${DUNE}`, { role: 'user' })
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Sousou no Frieren' })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_600)
+    })
+    expect(heading).toHaveTextContent('Sousou no Frieren')
+    expect(within(heading).getByText('Sousou no Frieren')).not.toHaveClass('sr-only')
+
+    resolveExtras({
+      collection: null,
+      directorFilms: [],
+      externalRatings: [{ source: 'imdb', value: '8.5/10', url: 'https://www.imdb.com/title/tt15239678/' }],
+      title: '葬送的芙莉莲',
+    })
+    expect(await screen.findByText('8.5/10')).toBeInTheDocument()
+    const after = screen.getByRole('heading', { level: 1 })
+    expect(after).toHaveTextContent('Sousou no Frieren')
+    expect(after).not.toHaveTextContent('葬送的芙莉莲')
+    expect(screen.queryByText('葬送的芙莉莲')).toBeNull()
+  })
+
+  it('replaces a title painted from another language’s placeholder when the new language’s details arrive', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    let releaseChinese!: () => void
+    const chinesePending = new Promise<void>((resolve) => {
+      releaseChinese = resolve
+    })
+    const english = details({ title: 'Dune: Part Two', originalTitle: 'Dune: Part Two' })
+    const chinese = details({ title: '沙丘2', originalTitle: 'Dune: Part Two' })
+    serveTitle(english, noAvailability(`tmdb:movie:${DUNE}`))
+    server.use(
+      http.get(`/api/catalog/movies/${DUNE}`, async ({ request }) => {
+        const language = new URL(request.url).searchParams.get('language')
+        if (language === 'zh-CN') {
+          await chinesePending
+          return HttpResponse.json(chinese)
+        }
+        return HttpResponse.json(english)
+      }),
+    )
+    renderApp(`/movies/${DUNE}`, { role: 'user' })
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Dune: Part Two' })
+    await waitFor(() => expect(within(heading).getByText('Dune: Part Two')).not.toHaveClass('sr-only'))
+    await interfaceLanguage('zh-CN')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_600)
+    })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Dune: Part Two')
+    releaseChinese()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('沙丘2'))
   })
 
   it('adds a film in the library to a playlist from More [spec: playlists/add-from-title]', async () => {

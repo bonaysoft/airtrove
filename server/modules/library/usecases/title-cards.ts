@@ -23,6 +23,13 @@ export async function titleCard(deps: Deps, title: TitleRef): Promise<MediaSearc
   return mediaCard(known)
 }
 
+export async function keptChineseTitle(deps: Deps, title: TitleRef): Promise<string | null> {
+  const mediaKey = buildTmdbMediaKey(title.kind, title.tmdbId)
+  const known = (await deps.itemCards.titleCards([title])).get(mediaKey)
+  const name = known?.details.chineseTitle?.trim()
+  return name ? name : null
+}
+
 export function mediaCard(record: TitleCardRecord): MediaSearchItem {
   const { details } = record
   return {

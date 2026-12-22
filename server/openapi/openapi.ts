@@ -2075,6 +2075,12 @@ function schemas() {
             videos: { type: 'array', items: { $ref: '#/components/schemas/MediaVideo' } },
             images: { type: 'array', items: { $ref: '#/components/schemas/MediaImage' } },
             logoUrl: { type: ['string', 'null'], format: 'uri' },
+            extrasContext: {
+              type: 'string',
+              maxLength: 4000,
+              description:
+                'Compact JSON of the facts extras need, handed back as the context query when extras are requested.',
+            },
             collection: { anyOf: [{ $ref: '#/components/schemas/MediaCollection' }, { type: 'null' }] },
             directorFilms: { type: 'array', items: { $ref: '#/components/schemas/ScreenTitleSummary' } },
             recommendations: { type: 'array', items: { $ref: '#/components/schemas/ScreenTitleSummary' } },

@@ -18,7 +18,7 @@ import {
   Video,
 } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { GlobalSearchTrigger } from '@/components/app-shell/global-search'
@@ -106,9 +106,15 @@ export function MovieTitlePage() {
   const preview = useMemo(() => routeMediaPreview(state, 'movie', tmdbId), [state, tmdbId])
   const details = useMediaDetails('movie', tmdbId, language, 'US', preview)
   const readyForExtras = Boolean(details.data && details.data.id === tmdbId && !details.isPlaceholderData)
-  const extras = useMediaExtras('movie', tmdbId, language, { enabled: readyForExtras })
+  const extras = useMediaExtras('movie', tmdbId, language, {
+    enabled: readyForExtras,
+    context: details.data?.extrasContext,
+  })
   const availability = useTitleAvailability(valid ? buildTmdbMediaKey('movie', tmdbId) : null)
-  const media = details.data ? mergeMediaExtras(details.data, readyForExtras ? extras.data : undefined) : null
+  const merged = details.data ? mergeMediaExtras(details.data, readyForExtras ? extras.data : undefined) : null
+  const resetKey = `movie:${tmdbId}:${language}`
+  const lockable = !details.isPlaceholderData || details.placeholderLanguage === language
+  const { media, onTitlePainted } = useStableTitle(merged, resetKey, lockable)
   const [filmMatchOpen, setFilmMatchOpen] = useState(false)
 
   if (!valid || (!media && !details.isLoading)) {
@@ -145,10 +151,12 @@ export function MovieTitlePage() {
     <div className="pb-16">
       {media ? (
         <TitleStage
+          key={resetKey}
           media={media}
           availability={availability.data ?? undefined}
           availabilityLoading={availability.isLoading}
           logoPending={extras.isPending}
+          onTitlePainted={onTitlePainted}
         />
       ) : (
         <StageSkeleton />
@@ -184,11 +192,13 @@ function TitleStage({
   availability,
   availabilityLoading,
   logoPending,
+  onTitlePainted,
 }: {
   media: MediaDetails
   availability: TitleAvailability | undefined
   availabilityLoading: boolean
   logoPending: boolean
+  onTitlePainted: (title: string) => void
 }) {
   const { t } = useTranslation()
   const { refusalFor } = useRequestComposer()
@@ -222,6 +232,7 @@ function TitleStage({
           <StageTitle
             media={media}
             logoPending={logoPending}
+            onPainted={onTitlePainted}
             logoClassName="max-h-[120px] w-[72%] sm:max-h-[170px] sm:w-[min(440px,80%)]"
           />
         </h1>
@@ -286,14 +297,32 @@ function TitleStage({
 
 const LOGO_PATIENCE_MS = 2500
 
+export function useStableTitle(media: MediaDetails | null, resetKey: string, lockable = true) {
+  const [locked, setLocked] = useState<{ key: string; title: string } | null>(null)
+  useEffect(() => {
+    setLocked((current) => (current && current.key !== resetKey ? null : current))
+  }, [resetKey])
+  const onTitlePainted = useCallback(
+    (title: string) => {
+      if (!lockable) return
+      setLocked((current) => (current?.key === resetKey ? current : { key: resetKey, title }))
+    },
+    [lockable, resetKey],
+  )
+  const stable = media && locked?.key === resetKey ? { ...media, title: locked.title } : media
+  return { media: stable, onTitlePainted }
+}
+
 export function StageTitle({
   media,
   logoPending,
   logoClassName,
+  onPainted,
 }: {
   media: Pick<MediaDetails, 'title' | 'logoUrl'>
   logoPending: boolean
   logoClassName: string
+  onPainted?: (title: string) => void
 }) {
   const [loaded, setLoaded] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
@@ -305,6 +334,9 @@ export function StageTitle({
   }, [logoPending])
 
   const waiting = logoPending && !impatient
+  useEffect(() => {
+    if (!waiting) onPainted?.(media.title)
+  }, [waiting, media.title, onPainted])
   const logo = !waiting && media.logoUrl && failed !== media.logoUrl ? media.logoUrl : null
   if (logo) {
     return (

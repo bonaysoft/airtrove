@@ -5,7 +5,13 @@ import {
   readAbsoluteEpisodeName,
 } from '@server/kernel/domain/media-file'
 import type { AnimeAiring, AnimeSeries, MediaSchedule } from '@server/modules/metadata'
-import { addonSources, noteMetadataBusy, resolveSourceTarget, type SourceTarget } from '@server/modules/metadata'
+import {
+  addonSources,
+  enabledAddons,
+  noteMetadataBusy,
+  resolveSourceTarget,
+  type SourceTarget,
+} from '@server/modules/metadata'
 import { parseDownloadResourceType } from '@shared/download-metadata'
 import { parseTmdbMediaKey } from '@shared/media-key'
 import { releaseSeasons } from '@shared/release-season'
@@ -13,7 +19,7 @@ import { AIRING_SERIES_STATUSES, type StorageScanFileCandidate } from '@shared/t
 import type { MediaDetails, MediaSeasonDetails } from '@shared/types/metadata'
 import type { StorageScanFileMedia } from '@shared/types/storage'
 import { type CatalogKey, type ExternalId, episodeKey, movieKey, PROVIDERS, seriesKey } from '../../domain/item-keys'
-import { isAnimation } from '../../domain/library-title'
+import { isAnimation, isAnime } from '../../domain/library-title'
 import { seasonFoldersOf, videoScanPath } from '../../domain/scan-path'
 import type { CardDetails, CatalogCard, CatalogNode, FileMediaInfo, FilePlacement, ScanGuess } from '../../ports'
 import { type ScannedFile, scanCandidates } from '../scan-candidates'
@@ -199,10 +205,24 @@ async function readTitle(
 ): Promise<{ card: DetailedCard; externalIds: ExternalId[] }> {
   const details = await deps.mediaProvider.details(source, kind, tmdbId, 'US')
   const facts = kind === 'movie' ? await deps.mediaProvider.titleFacts(source, kind, tmdbId) : null
-  const card = { ...titleCard(details), ...(facts?.collectionId ? { tmdbCollectionId: facts.collectionId } : {}) }
+  const chineseTitle = await readKeptChineseTitle(deps, details)
+  const base = { ...titleCard(details), ...(facts?.collectionId ? { tmdbCollectionId: facts.collectionId } : {}) }
+  const card = chineseTitle ? { ...base, details: { ...base.details, chineseTitle } } : base
   return {
     card: withReleases(card, facts?.releases),
     externalIds: details.ids.imdb ? [{ provider: PROVIDERS.imdb, externalId: details.ids.imdb }] : [],
+  }
+}
+
+async function readKeptChineseTitle(deps: Deps, details: MediaDetails): Promise<string | null> {
+  if (!isAnime(details)) return null
+  try {
+    const { bangumi } = await enabledAddons(deps)
+    if (!bangumi) return null
+    const name = (await deps.metadataAddons.bangumiSearch(bangumi, details.originalTitle))?.nameCn?.trim()
+    return name ? name : null
+  } catch {
+    return null
   }
 }
 

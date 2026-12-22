@@ -78,3 +78,24 @@ Feature: Titles
     When an external player opens the address without the member's session
     Then it plays the file from its storage
     And an address that was tampered with or has expired plays nothing
+
+  @title/extras-read-once @api
+  Scenario: Opening a title reads its details from the metadata source once
+    Given a title whose main details were just read for a member
+    When its extras are asked for, on a server that has not seen the title
+    Then the extras are complete
+    And the title's details are not read from the metadata source again
+
+  @title/kept-chinese-name @api
+  Scenario: An anime in the library shows its Chinese name without asking Bangumi
+    Given Bangumi is on, and the library keeps the Chinese name of an anime TMDB has no Chinese title for
+    When a member who reads Chinese opens it
+    Then its main details carry the Chinese name, and Bangumi is not read
+    And with Bangumi off, or for a member who reads another language, they carry TMDB's title
+
+  @title/heading-settles @web
+  Scenario: A title's name does not change once it is shown
+    Given an anime the library does not know, whose Chinese name arrives with its extras
+    When the name arrives before the heading shows
+    Then the heading shows the Chinese name from the start
+    And when it arrives later, the heading keeps the name it already shows

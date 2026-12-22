@@ -526,6 +526,7 @@ export interface MediaDetails extends MediaSearchItem {
   releaseInfo: MediaReleaseInfo | null
   ids: MediaExternalIds
   externalRatings?: MediaExternalRating[]
+  extrasContext?: string
 }
 
 export const MEDIA_SOURCE_KINDS = ['tmdb'] as const

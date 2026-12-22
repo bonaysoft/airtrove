@@ -1,10 +1,12 @@
 import { zValidator } from '@hono/zod-validator'
 import { boundedCollection, problem, readerOf } from '@server/kernel/http'
 import { resolveSourceTarget } from '@server/modules/metadata'
+import { EXTRAS_CONTEXT_MAX_LENGTH, parseExtrasContext } from '@shared/extras-context'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import {
   discoverMedia,
+  extrasContextFacts,
   getMediaDetails,
   getMediaExtras,
   getPersonCredits,
@@ -19,6 +21,10 @@ import type { ViewsEnv } from './env'
 
 const languageQuerySchema = z.object({
   language: z.string().trim().min(2).optional(),
+})
+
+const extrasQuerySchema = languageQuerySchema.extend({
+  context: z.string().max(EXTRAS_CONTEXT_MAX_LENGTH).optional(),
 })
 
 const mediaDetailQuerySchema = languageQuerySchema.extend({
@@ -201,11 +207,14 @@ export function registerMediaRoutes(routes: Hono<ViewsEnv>) {
   routes.get(
     '/movies/:id/extras',
     zValidator('param', mediaIdParamsSchema),
-    zValidator('query', languageQuerySchema),
+    zValidator('query', extrasQuerySchema),
     async (c) => {
       const { id } = c.req.valid('param')
-      const { language } = c.req.valid('query')
-      return c.json(await getMediaExtras(c.get('deps'), 'movie', id, readerOf(c, language)))
+      const { language, context } = c.req.valid('query')
+      const parsed = context === undefined ? undefined : parseExtrasContext(context)
+      if (context !== undefined && !parsed) return problem(c, 422, 'validation-error', 'Invalid extras context')
+      const facts = parsed ? extrasContextFacts('movie', id, parsed) : undefined
+      return c.json(await getMediaExtras(c.get('deps'), 'movie', id, readerOf(c, language), facts))
     },
   )
 
@@ -292,11 +301,14 @@ export function registerMediaRoutes(routes: Hono<ViewsEnv>) {
   routes.get(
     '/series/:id/extras',
     zValidator('param', mediaIdParamsSchema),
-    zValidator('query', languageQuerySchema),
+    zValidator('query', extrasQuerySchema),
     async (c) => {
       const { id } = c.req.valid('param')
-      const { language } = c.req.valid('query')
-      return c.json(await getMediaExtras(c.get('deps'), 'tv', id, readerOf(c, language)))
+      const { language, context } = c.req.valid('query')
+      const parsed = context === undefined ? undefined : parseExtrasContext(context)
+      if (context !== undefined && !parsed) return problem(c, 422, 'validation-error', 'Invalid extras context')
+      const facts = parsed ? extrasContextFacts('tv', id, parsed) : undefined
+      return c.json(await getMediaExtras(c.get('deps'), 'tv', id, readerOf(c, language), facts))
     },
   )
 

@@ -1,6 +1,7 @@
-import { enrichMediaExtras } from '@server/modules/library'
-import type { SourceTarget } from '@server/modules/metadata'
-import { type ReaderLanguage, resolveSourceTarget } from '@server/modules/metadata'
+import { enrichMediaExtras, hasChinese, isAnime, keptChineseTitle } from '@server/modules/library'
+import type { MediaDetailsCoreFacts, SourceTarget } from '@server/modules/metadata'
+import { bangumiEnabled, type ReaderLanguage, resolveSourceTarget } from '@server/modules/metadata'
+import { type ExtrasContext, extrasContextJson } from '@shared/extras-context'
 import type { MediaKind } from '@shared/types/common'
 import type {
   MediaDetails,
@@ -58,8 +59,52 @@ export async function getMediaDetails(
   language?: ReaderLanguage,
 ): Promise<MediaDetails> {
   const source = await resolveSourceTarget(deps, 'tmdb', language)
-  const details = await deps.mediaProvider.details(source, kind, id, watchRegion)
-  return source.originalLanguage ? { ...details, title: details.originalTitle || details.title } : details
+  const { coreFacts, ...details } = await deps.mediaProvider.details(source, kind, id, watchRegion)
+  let media: MediaDetails = source.originalLanguage
+    ? { ...details, title: details.originalTitle || details.title }
+    : details
+  if (couldUseKeptChineseTitle(source, media) && (await bangumiEnabled(deps))) {
+    const kept = await keptChineseTitle(deps, { kind, tmdbId: id })
+    if (kept) media = { ...media, title: kept }
+  }
+  if (!coreFacts) return media
+  return {
+    ...media,
+    extrasContext: extrasContextJson({
+      title: media.title,
+      originalTitle: coreFacts.originalTitle,
+      language: coreFacts.language,
+      originalLanguageCode: coreFacts.originalLanguageCode,
+      genres: coreFacts.genres,
+      imdb: coreFacts.ids.imdb,
+      tvdb: coreFacts.ids.tvdb,
+      collectionId: coreFacts.collectionId,
+      directorId: coreFacts.directorId,
+      logoUrl: coreFacts.logoUrl,
+      hasPreferredLogo: coreFacts.hasPreferredLogo,
+    }),
+  }
+}
+
+function couldUseKeptChineseTitle(source: SourceTarget, media: MediaDetails): boolean {
+  return source.language.startsWith('zh') && !source.originalLanguage && isAnime(media) && !hasChinese(media.title)
+}
+
+export function extrasContextFacts(kind: MediaKind, id: number, context: ExtrasContext): MediaDetailsCoreFacts {
+  return {
+    kind,
+    id,
+    title: context.title,
+    originalTitle: context.originalTitle,
+    language: context.language,
+    originalLanguageCode: context.originalLanguageCode,
+    genres: context.genres,
+    ids: { tmdb: String(id), imdb: context.imdb, tvdb: context.tvdb },
+    collectionId: context.collectionId,
+    directorId: context.directorId,
+    logoUrl: context.logoUrl,
+    hasPreferredLogo: context.hasPreferredLogo,
+  }
 }
 
 export async function getMediaExtras(
@@ -67,9 +112,10 @@ export async function getMediaExtras(
   kind: MediaKind,
   id: number,
   language?: ReaderLanguage,
+  facts?: MediaDetailsCoreFacts,
 ): Promise<MediaExtras> {
   const source = await resolveSourceTarget(deps, 'tmdb', language)
-  const tmdbExtras = await deps.mediaProvider.titleExtras(source, kind, id)
+  const tmdbExtras = await deps.mediaProvider.titleExtras(source, kind, id, facts)
   const enriched = await enrichMediaExtras(deps, tmdbExtras.facts, tmdbExtras.logoUrl, source)
   const collection =
     tmdbExtras.collection && source.originalLanguage

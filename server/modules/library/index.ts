@@ -20,7 +20,7 @@ export {
   workMediaKey,
 } from './domain/item-keys'
 export { type LibraryResourceIdentity, toLibraryResource } from './domain/library-resource'
-export { isAnimation } from './domain/library-title'
+export { hasChinese, isAnimation, isAnime } from './domain/library-title'
 export { type AlbumTrack, placeAudioFile, placeTaggedAudio } from './domain/music-file'
 export { fetchNeteaseCoverBytes, isNeteaseCoverUrl, readResponseBytes } from './gateways/cover-bytes'
 export { bookLibraryLinks } from './http/book-library'
@@ -130,4 +130,4 @@ export {
   verifyStremioTicket,
 } from './usecases/stremio-ticket'
 export { searchSubtitles } from './usecases/subtitles'
-export { imageUrl, mediaCard, titleCard, titleCards } from './usecases/title-cards'
+export { imageUrl, keptChineseTitle, mediaCard, titleCard, titleCards } from './usecases/title-cards'

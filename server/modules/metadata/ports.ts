@@ -291,8 +291,13 @@ export interface MediaProvider {
     source: SourceTarget,
     titles: readonly TmdbTitleRef[],
   ): Promise<Array<PromiseSettledResult<MediaSearchItem>>>
-  details(source: SourceTarget, kind: MediaKind, id: number, watchRegion: string): Promise<MediaDetails>
-  titleExtras(source: SourceTarget, kind: MediaKind, id: number): Promise<TmdbTitleExtras>
+  details(source: SourceTarget, kind: MediaKind, id: number, watchRegion: string): Promise<MediaDetailsRead>
+  titleExtras(
+    source: SourceTarget,
+    kind: MediaKind,
+    id: number,
+    facts?: MediaDetailsCoreFacts,
+  ): Promise<TmdbTitleExtras>
   titleFacts(source: SourceTarget, kind: MediaKind, id: number): Promise<MediaDetailsCoreFacts>
   seasons(source: SourceTarget, id: number): Promise<MediaSeasonSummary[]>
   season(source: SourceTarget, id: number, seasonNumber: number): Promise<MediaSeasonDetails>
@@ -325,6 +330,10 @@ export interface MediaDetailsCoreFacts {
   logoUrl: string | null
   hasPreferredLogo: boolean
   releases?: MediaSchedule['releases']
+}
+
+export interface MediaDetailsRead extends MediaDetails {
+  coreFacts?: MediaDetailsCoreFacts
 }
 
 export interface TmdbTitleExtras {

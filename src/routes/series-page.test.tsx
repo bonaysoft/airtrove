@@ -13,7 +13,7 @@ import type {
 } from '@shared/types/views'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { server } from '@/test/msw'
 import { pageOf } from '@/test/pages'
 import { streamedSearch } from '@/test/releases'
@@ -547,6 +547,152 @@ describe('series page', () => {
       'src',
       'https://assets.fanart.tv/severance.png',
     )
+  })
+
+  it('sends the core extrasContext as context on the extras request and omits it when core has none', async () => {
+    const seen: Array<string | null> = []
+    const defaultExtras: MediaExtras = { collection: null, directorFilms: [], externalRatings: [] }
+    const capture = () =>
+      server.use(
+        http.get(`/api/catalog/series/${SEVERANCE}/extras`, ({ request }) => {
+          seen.push(new URL(request.url).searchParams.get('context'))
+          return HttpResponse.json(defaultExtras)
+        }),
+      )
+
+    serveSeries(series({ extrasContext: '{"title":"Severance"}' }), noAvailability(KEY))
+    serveSeason(1, [episode(1)], seasonAvailability(1, {}))
+    capture()
+    const first = renderApp(`/series/${SEVERANCE}`, { role: 'user' })
+    await waitFor(() => expect(seen).toEqual(['{"title":"Severance"}']))
+    first.unmount()
+
+    seen.length = 0
+    serveSeries(series(), noAvailability(KEY))
+    capture()
+    renderApp(`/series/${SEVERANCE}`, { role: 'user' })
+    await waitFor(() => expect(seen).toEqual([null]))
+  })
+
+  it('uses the title extras bring before the heading shows [spec: title/heading-settles]', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    let resolveExtras!: (value: MediaExtras) => void
+    const pendingExtras = new Promise<MediaExtras>((resolve) => {
+      resolveExtras = resolve
+    })
+    serveSeries(
+      series({ title: 'Sousou no Frieren', originalTitle: '葬送のフリーレン' }),
+      noAvailability(KEY),
+      undefined,
+      () => pendingExtras,
+    )
+    serveSeason(1, [episode(1)], seasonAvailability(1, {}))
+    renderApp(`/series/${SEVERANCE}`, { role: 'user' })
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Sousou no Frieren' })
+    expect(within(heading).getByText('Sousou no Frieren')).toHaveClass('sr-only')
+    resolveExtras({
+      collection: null,
+      directorFilms: [],
+      externalRatings: [],
+      title: '葬送的芙莉莲',
+    })
+    await waitFor(() => expect(heading).toHaveTextContent('葬送的芙莉莲'))
+    expect(within(heading).getByText('葬送的芙莉莲')).not.toHaveClass('sr-only')
+    expect(heading).not.toHaveTextContent('Sousou no Frieren')
+  })
+
+  it('keeps the title it painted when extras bring another later', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    let resolveExtras!: (value: MediaExtras) => void
+    const pendingExtras = new Promise<MediaExtras>((resolve) => {
+      resolveExtras = resolve
+    })
+    serveSeries(
+      series({ title: 'Sousou no Frieren', originalTitle: '葬送のフリーレン' }),
+      noAvailability(KEY),
+      undefined,
+      () => pendingExtras,
+    )
+    serveSeason(1, [episode(1)], seasonAvailability(1, {}))
+    renderApp(`/series/${SEVERANCE}`, { role: 'user' })
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Sousou no Frieren' })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_600)
+    })
+    expect(within(heading).getByText('Sousou no Frieren')).not.toHaveClass('sr-only')
+
+    resolveExtras({
+      collection: null,
+      directorFilms: [],
+      externalRatings: [{ source: 'imdb', value: '8.7/10', url: 'https://www.imdb.com/title/tt11280740/' }],
+      title: '葬送的芙莉莲',
+    })
+    expect(await screen.findByText('8.7/10')).toBeInTheDocument()
+    const after = screen.getByRole('heading', { level: 1 })
+    expect(after).toHaveTextContent('Sousou no Frieren')
+    expect(after).not.toHaveTextContent('葬送的芙莉莲')
+    expect(screen.queryByText('葬送的芙莉莲')).toBeNull()
+  })
+
+  it('starts over on another series, holding its own title blank again while extras are pending', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const SECOND = 1396
+    let resolveExtras!: (value: MediaExtras) => void
+    const pendingExtras = new Promise<MediaExtras>((resolve) => {
+      resolveExtras = resolve
+    })
+    let secondExtras!: (value: MediaExtras) => void
+    const pendingSecond = new Promise<MediaExtras>((resolve) => {
+      secondExtras = resolve
+    })
+    serveSeries(series(), noAvailability(KEY), undefined, () => pendingExtras)
+    serveSeason(1, [episode(1)], seasonAvailability(1, {}))
+    server.use(
+      http.get(`/api/catalog/series/${SECOND}`, () =>
+        HttpResponse.json({ ...series(), id: SECOND, title: 'Breaking Bad', originalTitle: 'Breaking Bad' }),
+      ),
+      http.get(`/api/catalog/series/${SECOND}/extras`, async () => HttpResponse.json(await pendingSecond)),
+      http.get(`/api/catalog/series/${SECOND}/seasons/1`, () =>
+        HttpResponse.json({ ...seasonSummary(1, '2008-01-20', 1), seriesId: SECOND, episodes: [episode(1)] }),
+      ),
+      http.get(`/api/availability/series/${SECOND}/seasons/1`, () => HttpResponse.json(seasonAvailability(1, {}))),
+      http.get(`/api/playback/series/${SECOND}`, () => HttpResponse.json({ episodes: [], upNext: null })),
+    )
+    const { router } = renderApp(`/series/${SEVERANCE}`, { role: 'user' })
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Severance' })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_600)
+    })
+    expect(within(heading).getByText('Severance')).not.toHaveClass('sr-only')
+    resolveExtras({
+      collection: null,
+      directorFilms: [],
+      externalRatings: [{ source: 'imdb', value: '8.7/10', url: 'https://www.imdb.com/title/tt11280740/' }],
+      title: '葬送的芙莉莲',
+    })
+    expect(await screen.findByText('8.7/10')).toBeInTheDocument()
+
+    await act(() => router.navigate(`/series/${SECOND}`))
+    const next = await screen.findByRole('heading', { level: 1, name: 'Breaking Bad' })
+    expect(within(next).getByText('Breaking Bad')).toHaveClass('sr-only')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000)
+    })
+    expect(within(next).getByText('Breaking Bad')).toHaveClass('sr-only')
+    secondExtras({ collection: null, directorFilms: [], externalRatings: [], title: '绝命毒师' })
+    await waitFor(() => expect(next).toHaveTextContent('绝命毒师'))
   })
 
   it('shows each season’s own request status at the top without claiming another member’s request [spec: requests/shared-status]', async () => {

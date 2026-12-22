@@ -13,6 +13,11 @@ const page = query('page', { type: 'integer', minimum: 1, default: 1 })
 const pageSize = query('pageSize', { type: 'integer', minimum: 1, maximum: 60, default: 20 })
 const screenPageSize = query('pageSize', { type: 'integer', const: 20, default: 20 })
 const language = query('language', { type: 'string', minLength: 2, maxLength: 35 })
+const extrasContext = query('context', {
+  type: 'string',
+  maxLength: 4000,
+  description: 'The extrasContext core returned for this title, so extras need no second details read.',
+})
 const q = query('q', { type: 'string', minLength: 1, maxLength: 200 })
 
 export function catalogPathParameter(operationId: string, name: string): object | undefined {
@@ -153,10 +158,9 @@ export function catalogQueryParameters(operationId: string): object[] | undefine
         description: 'Embed cast and directing credits in the profile response so the person page reads TMDB once.',
       }),
     ]
+  if (operationId === 'getMovieExtras' || operationId === 'getSeriesExtras') return [language, extrasContext]
   if (
     [
-      'getMovieExtras',
-      'getSeriesExtras',
       'getBook',
       'getBookAuthor',
       'getBookEdition',

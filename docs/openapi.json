@@ -954,6 +954,16 @@
               "minLength": 2,
               "maxLength": 35
             }
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4000,
+              "description": "The extrasContext core returned for this title, so extras need no second details read."
+            }
           }
         ],
         "responses": {
@@ -1423,6 +1433,16 @@
               "type": "string",
               "minLength": 2,
               "maxLength": 35
+            }
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4000,
+              "description": "The extrasContext core returned for this title, so extras need no second details read."
             }
           }
         ],
@@ -34225,6 +34245,11 @@
                   "null"
                 ],
                 "format": "uri"
+              },
+              "extrasContext": {
+                "type": "string",
+                "maxLength": 4000,
+                "description": "Compact JSON of the facts extras need, handed back as the context query when extras are requested."
               },
               "collection": {
                 "anyOf": [

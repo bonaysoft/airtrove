@@ -30,10 +30,10 @@ export async function getMediaDetails(kind: MediaKind, id: number, language: str
   )
 }
 
-export async function getMediaExtras(kind: MediaKind, id: number, language: string) {
+export async function getMediaExtras(kind: MediaKind, id: number, language: string, context?: string) {
   const resource = kind === 'movie' ? 'movies' : 'series'
   return apiRequest<MediaExtras>(
-    `/api/catalog/${resource}/${id}/extras${query({ language })}`,
+    `/api/catalog/${resource}/${id}/extras${query({ language, context })}`,
     'Failed to load media extras.',
   )
 }
