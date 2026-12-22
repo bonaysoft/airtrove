@@ -28,6 +28,15 @@ Feature: Series
     And an approved episode still waiting shows Queued, and an episode not aired yet shows when it airs
     And a watched episode carries a check on its picture, and a started one its progress and the time left
 
+  @series/season-numbered-episode @unit
+  Scenario: A downloaded episode named by its season and number is held in that season
+    Given a downloaded anime episode whose file name gives a season and the number within it, such as "S2 - 05"
+    When it enters the library
+    Then it is held at that season and the episode number its name gives
+    And a season its name or folder gives wins over the season an absolute number would air in
+    And an absolute-numbered episode whose name and folder give no season is still held at the season and episode that aired that day
+    And a name that gives its season and episode, such as "S02E05", is held as before
+
   @series/up-next @unit
   Scenario: A series goes on where the member left off
     Given a member who has played episodes of a series

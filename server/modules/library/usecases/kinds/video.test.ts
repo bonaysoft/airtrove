@@ -1,3 +1,4 @@
+import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import { MetadataBusyError, ResourceUpstreamError } from '@server/kernel/errors'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { createMemorySiteSettings } from '@server/modules/platform'
@@ -48,11 +49,13 @@ function fakeDeps({
   search = vi.fn(async (_source: unknown, title: string) => (title === 'One Piece' ? ONE_PIECE_RESULTS : [])),
   scheduleEpisodes = SCHEDULE_EPISODES,
   airings = vi.fn(ONE_PIECE_AIRINGS),
+  airing = vi.fn(),
 }: {
   listed?: string[]
   search?: ReturnType<typeof vi.fn>
   scheduleEpisodes?: typeof SCHEDULE_EPISODES
   airings?: ReturnType<typeof vi.fn>
+  airing?: ReturnType<typeof vi.fn>
 } = {}) {
   const schedule = vi.fn(async (_source: unknown, _kind: string, _id: number, range: { from: string; to: string }) => ({
     title: 'One Piece',
@@ -73,7 +76,7 @@ function fakeDeps({
     },
     libraryCatalog: { knows: async () => true },
     mediaProvider: { search, schedule },
-    animeEpisodes: { airings, airing: vi.fn() },
+    animeEpisodes: { airings, airing },
     scannedFiles,
   } as unknown as LibraryKindDeps
   return { deps, schedule, search, airings, siteSettings }
@@ -99,6 +102,23 @@ const scan = (
     media: options.media ?? null,
     memo: options.memo,
   })
+
+const archived = (overrides: Partial<ArchivedFile>): ArchivedFile => ({
+  downloadId: 'download-1',
+  mediaKey: 'tmdb:tv:95479',
+  releaseTitle: null,
+  infoHash: null,
+  storageId: 'storage-1',
+  objectKey: 'library/download-1/file.mkv',
+  fileName: 'file.mkv',
+  contentType: 'video/x-matroska',
+  sizeBytes: 10,
+  fileIdx: null,
+  ...overrides,
+})
+
+const download = (deps: LibraryKindDeps, file: Partial<ArchivedFile>) =>
+  video.library.locate(deps, { from: 'download', file: archived(file) })
 
 describe('scanned anime episodes numbered from the start of the series', () => {
   it('files a numbered anime episode at its season and episode with the codecs the scan read [spec: library/anime-absolute-number]', async () => {
@@ -225,6 +245,74 @@ describe('scanned anime episodes numbered from the start of the series', () => {
       seriesKey(37854),
       seasonKey(37854, 22),
       episodeKey(37854, 22, 2),
+    ])
+  })
+})
+
+describe('downloaded anime episodes named by season and number', () => {
+  const episodes = [
+    { date: '2020-10-31', seasonNumber: 1, episodeNumber: 5, episodeTitle: null, seasonFinale: false },
+    { date: '2024-04-07', seasonNumber: 22, episodeNumber: 1, episodeTitle: null, seasonFinale: false },
+    { date: '2024-04-07', seasonNumber: 22, episodeNumber: 2, episodeTitle: null, seasonFinale: false },
+  ]
+  const airing = () =>
+    vi.fn(async (_baseUrl: string, tmdbId: number, absolute: number) => {
+      if (tmdbId === 95479 && absolute === 5) return { date: '2020-10-31', sameDayBefore: 0 }
+      if (tmdbId === 37854 && absolute === 1100) return { date: '2024-04-07', sameDayBefore: 1 }
+      return null
+    })
+  const depsFor = () => fakeDeps({ scheduleEpisodes: episodes, airing: airing() }).deps
+
+  it('keeps the season the name gives instead of the season an absolute number aired in [spec: series/season-numbered-episode]', async () => {
+    const deps = depsFor()
+    const placed = await download(deps, {
+      fileName: '[SubsPlease] Jujutsu Kaisen S2 - 05 (1080p).mkv',
+      objectKey: 'library/download-1/[SubsPlease] Jujutsu Kaisen S2 - 05 (1080p).mkv',
+    })
+    expect(placed?.items.map((item) => item.key)).toEqual([
+      seriesKey(95479),
+      seasonKey(95479, 2),
+      episodeKey(95479, 2, 5),
+    ])
+  })
+
+  it('keeps the season the folder gives when it differs from the season an absolute number aired in', async () => {
+    const deps = depsFor()
+    const placed = await download(deps, {
+      fileName: '[SubsPlease] Jujutsu Kaisen - 05 (1080p).mkv',
+      objectKey: 'media/Series/Jujutsu Kaisen [tmdbid-95479]/Season 2/[SubsPlease] Jujutsu Kaisen - 05 (1080p).mkv',
+    })
+    expect(placed?.items.map((item) => item.key)).toEqual([
+      seriesKey(95479),
+      seasonKey(95479, 2),
+      episodeKey(95479, 2, 5),
+    ])
+  })
+
+  it('still places an absolute-numbered episode by air date when its folder names the season it aired in', async () => {
+    const deps = depsFor()
+    const placed = await download(deps, {
+      mediaKey: 'tmdb:tv:37854',
+      fileName: '[G] One Piece - 1100.mkv',
+      objectKey: 'media/Series/One Piece [tmdbid-37854]/Season 22/[G] One Piece - 1100.mkv',
+    })
+    expect(placed?.items.map((item) => item.key)).toEqual([
+      seriesKey(37854),
+      seasonKey(37854, 22),
+      episodeKey(37854, 22, 2),
+    ])
+  })
+
+  it('keeps the season a release title gives when the file name gives none', async () => {
+    const deps = depsFor()
+    const placed = await download(deps, {
+      releaseTitle: '[SubsPlease] Jujutsu Kaisen S2 (1080p)',
+      fileName: '[SubsPlease] Jujutsu Kaisen - 05 (1080p).mkv',
+    })
+    expect(placed?.items.map((item) => item.key)).toEqual([
+      seriesKey(95479),
+      seasonKey(95479, 2),
+      episodeKey(95479, 2, 5),
     ])
   })
 })

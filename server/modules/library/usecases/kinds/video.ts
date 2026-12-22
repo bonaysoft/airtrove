@@ -1,8 +1,14 @@
-import { type MediaFilePlacement, placeArchivedFile, readAbsoluteEpisode } from '@server/kernel/domain/media-file'
+import {
+  type ArchivedFile,
+  type MediaFilePlacement,
+  placeArchivedFile,
+  readAbsoluteEpisodeName,
+} from '@server/kernel/domain/media-file'
 import type { AnimeAiring, MediaSchedule } from '@server/modules/metadata'
 import { addonSources, noteMetadataBusy, resolveSourceTarget, type SourceTarget } from '@server/modules/metadata'
 import { parseDownloadResourceType } from '@shared/download-metadata'
 import { parseTmdbMediaKey } from '@shared/media-key'
+import { releaseSeasons } from '@shared/release-season'
 import { AIRING_SERIES_STATUSES, type StorageScanFileCandidate } from '@shared/types/library'
 import type { MediaDetails, MediaSeasonDetails } from '@shared/types/metadata'
 import type { StorageScanFileMedia } from '@shared/types/storage'
@@ -50,7 +56,7 @@ export const videoLibraryKind: LibraryKind = {
     const placed = placeArchivedFile(file)
     if (!placed) return null
     const tmdb = await resolveSourceTarget(deps, 'tmdb')
-    const placement = { ...placed, ...(await absoluteEpisodePlacement(deps, tmdb, placed, file.fileName)) }
+    const placement = { ...placed, ...(await absoluteEpisodePlacement(deps, tmdb, placed, file)) }
     const title = await placeTitle(deps, {
       kind: placement.mediaType === 'movie' ? 'movie' : 'tv',
       tmdbId: placement.tmdbId,
@@ -365,22 +371,42 @@ async function absoluteEpisodePlacement(
   deps: Deps,
   source: SourceTarget,
   placement: MediaFilePlacement,
-  fileName: string,
+  file: Pick<ArchivedFile, 'fileName' | 'objectKey'>,
 ): Promise<Pick<MediaFilePlacement, 'seasonNumber' | 'episodeNumber'> | null> {
   if (placement.mediaType !== 'series' || placement.episodeNumber !== null) return null
-  const absolute = readAbsoluteEpisode(fileName)
-  if (absolute === null) return null
+  const absolute = readAbsoluteEpisodeName(file.fileName)
+  if (!absolute) return null
+  const named = releaseSeasons(absolute.before)
+  if (named.length > 0) {
+    const [seasonNumber] = named
+    if (named.length !== 1 || seasonNumber === undefined) return null
+    return { seasonNumber, episodeNumber: absolute.number }
+  }
+  if (placement.seasonNumber !== null) {
+    return { seasonNumber: placement.seasonNumber, episodeNumber: absolute.number }
+  }
+  const folders = seasonFoldersOf(file.objectKey)
   const baseUrl = (await addonSources(deps, 'anizip'))?.anizip
   if (!baseUrl) return null
   let airing: { date: string; sameDayBefore: number } | null
   try {
-    airing = await deps.animeEpisodes.airing(baseUrl, placement.tmdbId, absolute)
+    airing = await deps.animeEpisodes.airing(baseUrl, placement.tmdbId, absolute.number)
   } catch (error) {
     if (await noteMetadataBusy(deps, error, Date.now())) return null
     throw error
   }
-  if (!airing) return null
-  return episodeAiredOn(deps, source, placement.tmdbId, airing)
+  const aired = airing ? await episodeAiredOn(deps, source, placement.tmdbId, airing) : null
+  if (aired && seasonAllowed(folders, aired.seasonNumber)) return aired
+  const folderSeason = firstFolderSeason(folders)
+  return aired && folderSeason !== null ? { seasonNumber: folderSeason, episodeNumber: absolute.number } : null
+}
+
+function firstFolderSeason(folders: ReadonlyArray<readonly number[] | null>): number | null {
+  for (const folder of folders) {
+    const season = folder?.[0]
+    if (season !== undefined) return season
+  }
+  return null
 }
 
 async function episodeAiredOn(
