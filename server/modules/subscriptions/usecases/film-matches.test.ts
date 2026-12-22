@@ -17,7 +17,7 @@ import {
   subscriptionRecord,
 } from '../testing'
 import type { Deps } from './deps'
-import { correctFilmMatch, FilmMatchForbiddenError } from './film-matches'
+import { correctableFilmMatches, correctFilmMatch, FilmMatchForbiddenError } from './film-matches'
 import { checkSubscription } from './subscription-check'
 
 vi.mock('@server/modules/requests/usecases/notifications', () => ({
@@ -565,5 +565,128 @@ describe('correcting a film match', () => {
       ),
     ).rejects.toBeInstanceOf(FilmMatchForbiddenError)
     await expect(f.deps.subscriptionsRepo.filmMatchCorrections('douban')).resolves.toEqual([])
+  })
+  describe('who is offered a correction', () => {
+    it('offers a handled film to the member who imported it and to an administrator, but not to another member [spec: imports/correct-match-who]', async () => {
+      const f = setup()
+      const item = await f.catalog.put(movieKey(9501), { title: 'Film' })
+      await f.catalog.addExternalIds(item, [{ provider: PROVIDERS.doubanFilm, externalId: '9401' }])
+      const account = f.doubanAccount('member-1')
+      await f.handle(account, item, 'seen')
+      const key = 'tmdb:movie:9501'
+
+      await expect(correctableFilmMatches(f.deps, { userId: 'member-1', isAdmin: false }, [key])).resolves.toEqual(
+        new Map([[key, [{ source: 'douban', sourceId: '9401' }]]]),
+      )
+      await expect(correctableFilmMatches(f.deps, { userId: 'member-2', isAdmin: false }, [key])).resolves.toEqual(
+        new Map(),
+      )
+      await expect(correctableFilmMatches(f.deps, { userId: 'admin', isAdmin: true }, [key])).resolves.toEqual(
+        new Map([[key, [{ source: 'douban', sourceId: '9401' }]]]),
+      )
+    })
+
+    it('offers a member only the refs of the source their subscription handled', async () => {
+      const f = setup()
+      const item = await f.catalog.put(movieKey(9501), { title: 'Film' })
+      await f.catalog.addExternalIds(item, [
+        { provider: PROVIDERS.doubanFilm, externalId: '9401' },
+        { provider: PROVIDERS.letterboxdFilm, externalId: 'harakiri' },
+      ])
+      const list = f.subscribe({
+        userId: 'member-1',
+        source: 'list',
+        sourceKey: 'letterboxd:someone/list',
+        action: 'mark',
+      })
+      await f.handle(list, item, 'seen')
+
+      await expect(
+        correctableFilmMatches(f.deps, { userId: 'member-1', isAdmin: false }, ['tmdb:movie:9501']),
+      ).resolves.toEqual(new Map([['tmdb:movie:9501', [{ source: 'letterboxd', sourceId: 'harakiri' }]]]))
+    })
+
+    it('offers a corrected entry on the new title only, including to the member who corrected it', async () => {
+      const f = setup()
+      const wrong = await f.catalog.put(movieKey(9501), { title: 'Wrong' })
+      await f.catalog.addExternalIds(wrong, [{ provider: PROVIDERS.doubanFilm, externalId: '9401' }])
+      await f.catalog.put(movieKey(9502), { title: 'Right' })
+      const account = f.doubanAccount('member-1')
+      await f.handle(account, wrong, 'seen')
+      await f.deps.subscriptionsRepo.saveFilmMatchCorrection(
+        { source: 'douban', sourceId: '9401', mediaKey: 'tmdb:movie:9502', correctedBy: 'member-1' },
+        NOW,
+      )
+
+      const mine = await correctableFilmMatches(f.deps, { userId: 'member-1', isAdmin: false }, [
+        'tmdb:movie:9501',
+        'tmdb:movie:9502',
+      ])
+      expect(mine.has('tmdb:movie:9501')).toBe(false)
+      expect(mine.get('tmdb:movie:9502')).toEqual([{ source: 'douban', sourceId: '9401' }])
+      await expect(
+        correctableFilmMatches(f.deps, { userId: 'member-2', isAdmin: false }, ['tmdb:movie:9502']),
+      ).resolves.toEqual(new Map())
+    })
+
+    it('offers an entry corrected to null nowhere', async () => {
+      const f = setup()
+      const wrong = await f.catalog.put(movieKey(9501), { title: 'Wrong' })
+      await f.catalog.addExternalIds(wrong, [{ provider: PROVIDERS.doubanFilm, externalId: '9401' }])
+      await f.deps.subscriptionsRepo.saveFilmMatchCorrection(
+        { source: 'douban', sourceId: '9401', mediaKey: null, correctedBy: 'member-1' },
+        NOW,
+      )
+
+      await expect(
+        correctableFilmMatches(f.deps, { userId: 'member-1', isAdmin: false }, ['tmdb:movie:9501']),
+      ).resolves.toEqual(new Map())
+      await expect(
+        correctableFilmMatches(f.deps, { userId: 'admin', isAdmin: true }, ['tmdb:movie:9501']),
+      ).resolves.toEqual(new Map())
+    })
+
+    it('offers refs for films and series asked together and ignores non-TMDB or unknown keys', async () => {
+      const f = setup()
+      const film = await f.catalog.put(movieKey(9501), { title: 'Film' })
+      await f.catalog.addExternalIds(film, [{ provider: PROVIDERS.doubanFilm, externalId: '9401' }])
+      const series = await f.catalog.put(seriesKey(200), { title: 'Series' })
+      await f.catalog.addExternalIds(series, [{ provider: PROVIDERS.letterboxdFilm, externalId: 'show' }])
+
+      const result = await correctableFilmMatches(f.deps, { userId: 'admin', isAdmin: true }, [
+        'tmdb:movie:9501',
+        'tmdb:tv:200',
+        'airmeta:book:x',
+        'tmdb:movie:999999',
+      ])
+      expect([...result.keys()].sort()).toEqual(['tmdb:movie:9501', 'tmdb:tv:200'])
+      expect(result.get('tmdb:movie:9501')).toEqual([{ source: 'douban', sourceId: '9401' }])
+      expect(result.get('tmdb:tv:200')).toEqual([{ source: 'letterboxd', sourceId: 'show' }])
+    })
+
+    it('reads the same number of repository rows for one key and for twenty', async () => {
+      const f = setup()
+      const keys = Array.from({ length: 20 }, (_, index) => `tmdb:movie:${1000 + index}`)
+      for (const [index, key] of keys.entries()) {
+        const item = await f.catalog.put(movieKey(1000 + index), { title: key })
+        await f.catalog.addExternalIds(item, [{ provider: PROVIDERS.doubanFilm, externalId: `d${index}` }])
+      }
+      const spies = [
+        vi.spyOn(f.catalog, 'itemsByExternalIds'),
+        vi.spyOn(f.catalog, 'externalIdsOf'),
+        vi.spyOn(f.subscriptions, 'filmMatchCorrections'),
+        vi.spyOn(f.subscriptions, 'handledItems'),
+      ]
+      const total = () => spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0)
+
+      const one = await correctableFilmMatches(f.deps, { userId: 'admin', isAdmin: true }, [keys[0] as string])
+      const oneReads = total()
+      for (const spy of spies) spy.mockClear()
+      const twenty = await correctableFilmMatches(f.deps, { userId: 'admin', isAdmin: true }, keys)
+      const twentyReads = total()
+      expect(one.size).toBe(1)
+      expect(twenty.size).toBe(20)
+      expect(twentyReads).toBe(oneReads)
+    })
   })
 })
