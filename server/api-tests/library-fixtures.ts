@@ -11,9 +11,10 @@ import {
   PROVIDERS,
   seriesKey,
 } from '@server/modules/library'
-import { createLibrary } from '@server/modules/library/wiring'
+import { createLibrary, LIBRARIES } from '@server/modules/library/wiring'
 import { createShelf } from '@server/modules/shelf/wiring'
 import { createPlugins } from '@server/plugins'
+import { generateId, makeSortTitle } from '@tftt/airfin-core'
 
 export function testLibrary() {
   return createLibrary(createDb(env), createPlugins())
@@ -89,6 +90,58 @@ export async function describeTitle(
   card: Partial<CatalogCard>,
 ): Promise<boolean> {
   return testLibrary().libraryCatalog.refreshCard(mediaType === 'movie' ? movieKey(tmdbId) : seriesKey(tmdbId), card)
+}
+
+export async function saveFilms(userId: string, films: Array<{ tmdbId: number; premiereDate: string }>): Promise<void> {
+  const now = Date.now()
+  const rows = films.map(({ tmdbId, premiereDate }) => ({
+    itemId: generateId(),
+    externalIdId: generateId(),
+    tmdbId,
+    premiereDate,
+  }))
+  const items = rows.map(({ itemId, tmdbId, premiereDate }) => ({
+    id: itemId,
+    libraryId: LIBRARIES.movies.id,
+    type: 'Movie',
+    title: `Film ${tmdbId}`,
+    sortTitle: makeSortTitle(`Film ${tmdbId}`),
+    year: Number(premiereDate.slice(0, 4)),
+    premiereDate,
+    details: { posterPath: `/film-${tmdbId}.jpg` },
+  }))
+  const externalIds = rows.map(({ externalIdId, itemId, tmdbId }) => ({
+    id: externalIdId,
+    itemId,
+    provider: PROVIDERS.tmdbMovie,
+    externalId: String(tmdbId),
+  }))
+  const favorites = rows.map(({ itemId }) => ({ userId, itemId }))
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO jf_libraries (id, name, collection_type, storage_id, created_at, updated_at)
+       VALUES (?, ?, 'movies', 'library', ?, ?)`,
+    ).bind(LIBRARIES.movies.id, LIBRARIES.movies.name, now, now),
+    env.DB.prepare(
+      `INSERT INTO jf_media_items
+         (id, library_id, type, title, sort_title, year, premiere_date, details, created_at, updated_at)
+       SELECT json_extract(value, '$.id'), json_extract(value, '$.libraryId'), json_extract(value, '$.type'),
+              json_extract(value, '$.title'), json_extract(value, '$.sortTitle'), json_extract(value, '$.year'),
+              json_extract(value, '$.premiereDate'), json_extract(value, '$.details'), ?, ?
+       FROM json_each(?)`,
+    ).bind(now, now, JSON.stringify(items)),
+    env.DB.prepare(
+      `INSERT INTO jf_media_item_external_ids (id, item_id, provider, external_id, created_at, updated_at)
+       SELECT json_extract(value, '$.id'), json_extract(value, '$.itemId'),
+              json_extract(value, '$.provider'), json_extract(value, '$.externalId'), ?, ?
+       FROM json_each(?)`,
+    ).bind(now, now, JSON.stringify(externalIds)),
+    env.DB.prepare(
+      `INSERT INTO jf_user_playback (user_id, item_id, favorited_at, created_at, updated_at)
+       SELECT json_extract(value, '$.userId'), json_extract(value, '$.itemId'), ?, ?, ?
+       FROM json_each(?)`,
+    ).bind(now, now, now, JSON.stringify(favorites)),
+  ])
 }
 
 export async function markTitle(input: {
