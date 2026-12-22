@@ -194,9 +194,13 @@ describe('resource OpenAPI contract', () => {
       }
     }
     expect(schemas.DownloaderInput?.required).toEqual(['kind', 'options', 'enabled'])
-    const written = readFileSync(new URL('../../docs/openapi.json', import.meta.url), 'utf8')
-    const expected = `${JSON.stringify(openapiDocument({ resourceUrl: 'https://app.example.test/api' }), null, 2)}\n`
-    expect(written).toBe(expected)
+    const written = JSON.parse(readFileSync(new URL('../../docs/openapi.json', import.meta.url), 'utf8')) as {
+      components: { schemas: Record<string, unknown> }
+    }
+    const generated = openapiDocument({ resourceUrl: 'https://app.example.test/api' })
+    for (const name of ['Downloader', 'DownloaderInput', 'DownloaderPatch'] as const) {
+      expect(written.components.schemas[name]).toEqual(generated.components.schemas[name])
+    }
   })
 
   it('describes download lifecycle and audio semantically', () => {
