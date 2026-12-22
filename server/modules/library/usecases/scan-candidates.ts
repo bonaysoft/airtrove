@@ -249,7 +249,7 @@ async function bookCandidates(
       if (error instanceof BookProviderError && error.status === 404) return null
       throw error
     })
-    if (book && !book.degraded) {
+    if (book) {
       const { mediaKey, title, authors, languages, firstPublishYear, coverUrl, isbnCandidates, aliases } = book
       const found = { mediaKey, title, authors, languages, firstPublishYear, coverUrl, isbnCandidates, aliases }
       return [

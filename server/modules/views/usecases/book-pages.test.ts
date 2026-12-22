@@ -167,6 +167,29 @@ describe('composed books', () => {
     expect(await getBookEdition(deps, isbn)).toMatchObject({ editionKey: 'openlibrary:edition:OL2M' })
   })
 
+  it('opens a Douban-only book by its ISBN when AirMeta answers degraded', async () => {
+    const isbn = '9787530210291'
+    const { deps, url } = fixture(
+      bookWork({
+        airmetaId: '01a27b62-3357-7afc-a8f4-40381b5ded59',
+        work: null,
+        requestedId: `isbn:${isbn}`,
+        degraded: true,
+        title: '1984',
+        originalTitle: 'Nineteen Eighty-Four',
+        authors: [{ airmetaId: '01a27d5f-3a1d-7d8d-8dc8-c31638179336', id: null, name: '[英] 乔治·奥威尔' }],
+        isbns13: [isbn],
+      }),
+    )
+    expect(await getBook(deps, `isbn:book:${isbn}`)).toMatchObject({
+      mediaKey: 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded59',
+      title: '1984',
+      degraded: true,
+      isbnCandidates: [isbn],
+    })
+    expect(url().pathname).toBe(`/api/book/works/isbn%3A${isbn}`)
+  })
+
   it('reads an old Open Library address as its AirMeta book, and refuses a book AirMeta has not identified', async () => {
     const { deps, fetcher, url } = fixture(bookWork({ identity: { aliases: ['OL1W'] } }))
     expect(await getBook(deps, 'openlibrary:work:OL1W')).toMatchObject({

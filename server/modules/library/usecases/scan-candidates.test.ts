@@ -110,6 +110,42 @@ describe('scan candidate prefetch [spec: library/scan-music-and-books]', () => {
     ).toMatchObject([{ best: true, reason: 'title_and_creator', book: { title: '沙丘', authors: ['Frank Herbert'] } }])
   })
 
+  it('matches a file by the ISBN of a Douban-only book AirMeta answers degraded [spec: library/scan-music-and-books]', async () => {
+    const isbn = '9787530210291'
+    const book = bookWork({
+      airmetaId: '01a27b62-3357-7afc-a8f4-40381b5ded59',
+      work: null,
+      requestedId: `isbn:${isbn}`,
+      degraded: true,
+      title: '1984',
+      originalTitle: 'Nineteen Eighty-Four',
+      authors: [{ airmetaId: '01a27d5f-3a1d-7d8d-8dc8-c31638179336', id: null, name: '[英] 乔治·奥威尔' }],
+      isbns13: [isbn],
+    })
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const { pathname } = new URL(String(input))
+      if (pathname === `/api/book/works/isbn%3A${isbn}`) return Response.json(book)
+      if (pathname === '/api/book/works')
+        return Response.json({ items: [], pagination: { page: 1, pageSize: 10, total: 0, totalPages: 1 } })
+      throw new Error(`Unexpected AirMeta read: ${pathname}`)
+    })
+    const deps = { composedBooks: createAirMetaBooks('https://airmeta.test', fetch) } as unknown as LibraryKindDeps
+    const candidates = await scanCandidates(deps, {
+      collectionType: 'books',
+      path: `Books/1984 [${isbn}].epub`,
+      guess: guess('1984', null),
+    })
+    expect(candidates).toMatchObject([
+      {
+        kind: 'book',
+        reason: 'isbn',
+        best: true,
+        book: { mediaKey: 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded59', title: '1984' },
+      },
+    ])
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([`/api/book/works/isbn%3A${isbn}`])
+  })
+
   it('keeps different ISBNs in a chapter folder separate', async () => {
     const read = vi.fn(async (_kind: string, path: string) => {
       const work = path.endsWith('3593') ? 'OL1W' : 'OL2W'
