@@ -49,7 +49,7 @@ export function latinNames(names: readonly KnownName[]): string[] {
 
 const NOT_LATIN_OR_MISDECODED = /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]|[\u0080-¿×÷]/u
 
-function writtenInLatin(value: string): boolean {
+export function writtenInLatin(value: string): boolean {
   return /\p{Script=Latin}/u.test(value) && !NOT_LATIN_OR_MISDECODED.test(value)
 }
 

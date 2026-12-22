@@ -20,6 +20,8 @@ const AIRMETA = 'https://airmeta-manual-search.app.test'
 const INDEX = 'https://airindex-manual-search.test'
 const BOOK_ID = '01a27b62-3357-7afc-a8f4-40381b5ded59'
 const BOOK_KEY = `airmeta:book:${BOOK_ID}`
+const HLM_ID = '01a27d5f-3afe-7a2c-bd26-801342ebf47a'
+const HLM_KEY = `airmeta:book:${HLM_ID}`
 const SONG_ID = '01a27d59-546a-7c3d-96a7-fd9f43c16cc0'
 const SONG_KEY = `airmeta:song:${SONG_ID}`
 const ALBUM_ID = '01a27d59-546a-7c3d-96a7-fd9f43c16cc1'
@@ -79,6 +81,55 @@ function upstream(asked: Asked[], releases: { titles: string[] }) {
           title: '1984',
           authors: [{ airmetaId: 'author-orwell', id: 'OL-orwell', name: '[英] 乔治·奥威尔' }],
           firstPublishYear: 2010,
+        }),
+      )
+    }
+    if (url.origin === AIRMETA && url.pathname === `/api/book/works/${HLM_ID}`) {
+      return Response.json(
+        bookWork({
+          requestedId: HLM_ID,
+          airmetaId: HLM_ID,
+          title: 'Hong lou meng',
+          originalTitle: 'Hong lou meng',
+          authors: [
+            {
+              airmetaId: 'author-cao',
+              id: 'OL-cao',
+              name: 'Tsʻao, Hsüeh-chʻin.',
+              names: [{ value: 'Cao Xueqin', locale: null, primary: true }],
+            },
+          ],
+          firstPublishYear: 1900,
+          editions: [
+            ...Array.from({ length: 5 }, (_, index) => ({
+              key: `hlm-zh-${index}`,
+              title: '紅樓夢',
+              year: null,
+              isbn13: null,
+              language: 'chi',
+            })),
+            ...Array.from({ length: 40 }, (_, index) => ({
+              key: `hlm-main-${index}`,
+              title: 'Hong lou meng',
+              year: null,
+              isbn13: null,
+              language: 'chi',
+            })),
+            ...Array.from({ length: 2 }, (_, index) => ({
+              key: `hlm-en-${index}`,
+              title: 'Dream of the red chamber',
+              year: null,
+              isbn13: null,
+              language: 'eng',
+            })),
+            ...Array.from({ length: 2 }, (_, index) => ({
+              key: `hlm-en-the-${index}`,
+              title: 'The dream of the red chamber',
+              year: null,
+              isbn13: null,
+              language: 'eng',
+            })),
+          ],
         }),
       )
     }
@@ -207,6 +258,47 @@ describe('a manual release search [spec: requests/manual-search-same-plan]', () 
       )
     expect(verdict('1984 - 乔治·奥威尔 epub').reason).not.toBe('wrong-title')
     expect(verdict('Animal Farm - 乔治·奥威尔 epub').reason).toBe('wrong-title')
+  })
+
+  it('asks for a book catalogued under a romanized title by its real titles, as the automatic search does', async () => {
+    const automatic = await automaticAsks(asked, member, HLM_KEY, 'Hong lou meng')
+    const manual = await manualSearch(
+      asked,
+      admin,
+      `/api/torrents?mediaKey=${encodeURIComponent(HLM_KEY)}&target=ebook&view=full`,
+    )
+
+    expect(automatic.length).toBeGreaterThan(0)
+    expect(sorted(manual.asks)).toEqual(sorted(automatic))
+    expect(manual.body.search.queries).toEqual([
+      'Hong lou meng Tsʻao, Hsüeh-chʻin.',
+      '红楼梦',
+      'Dream of the red chamber',
+      '紅樓夢',
+    ])
+    expect(manual.body.search.target).toMatchObject({
+      kind: 'book',
+      bookFormat: 'ebook',
+      subject: {
+        titles: expect.arrayContaining(['紅樓夢', '红楼梦', 'The dream of the red chamber']),
+      },
+    })
+
+    releases.titles = ['Cao Xueqin - The Dream of the Red Chamber', 'Cao Xueqin - Monkey']
+    const found = await manualSearch(
+      asked,
+      admin,
+      `/api/torrents?mediaKey=${encodeURIComponent(HLM_KEY)}&target=ebook&view=full`,
+    )
+    const verdict = (title: string) =>
+      judgeRelease(
+        DEFAULT_FULFILMENT_RULES,
+        found.body.search.target,
+        judgeable(found.body.items.find((item) => item.title === title) as ReleaseFull),
+        { downloadable: true },
+      )
+    expect(verdict('Cao Xueqin - The Dream of the Red Chamber').reason).not.toBe('wrong-title')
+    expect(verdict('Cao Xueqin - Monkey').reason).toBe('wrong-title')
   })
 
   it('asks for a song credited to [unknown] by its title, as the automatic search does', async () => {

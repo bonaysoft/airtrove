@@ -6,8 +6,10 @@ import {
   downloadBookFormat,
   isBookDetailsUsable,
 } from '@server/modules/library'
-import { creditNames } from '@server/modules/metadata'
+import { creditNames, readOtherBookTitles } from '@server/modules/metadata'
+import { toSimplified, toTraditional } from '@shared/chinese-script'
 import type { ReleaseSubject } from '@shared/fulfilment-rules'
+import { uniqueStrings } from '@shared/indexer-search'
 import { withoutNationalityMark } from '@shared/media-names'
 import { otherNameQueries, writtenVariants } from '@shared/release-names'
 import type { BookDetails } from '@shared/types/metadata'
@@ -25,6 +27,7 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
       const author = withoutNationalityMark(book?.authors[0]?.trim() ?? '')
       if (!book || !isBookDetailsUsable(book) || !book.title.trim() || !author || /^unknown author$/iu.test(author))
         throw new NoArchivableFilesError()
+      const other = await readOtherBookTitles(deps, book)
       const key = bookKey(subject.resourceKey, format)
       if (key) {
         await deps.libraryCatalog
@@ -36,17 +39,18 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
         title: book.title,
         author,
         year: book.firstPublishYear,
-        ...bookNames(book),
+        ...bookNames(book, other),
         releaseTitle: subject.spec.title ?? '',
       })
     },
 
     async searchPlan(deps, work, { bookFormat }) {
       const book = await library.read(deps, work.mediaKey)
+      const other = await readOtherBookTitles(deps, book)
       const author = book.authors[0] ? withoutNationalityMark(book.authors[0]) : null
       const query = [book.title, author].filter(Boolean).join(' ')
       const subject: ReleaseSubject = {
-        ...bookNames(book),
+        ...bookNames(book, other),
         year: book.firstPublishYear ? String(book.firstPublishYear) : null,
         imdbId: null,
         tmdbId: null,
@@ -62,6 +66,9 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
         creatorNames: book.authorRefs?.[0]?.names ?? [],
         order: 'title-creator',
       })
+      const extra = uniqueStrings([...otherTitleQueries(other), ...others])
+        .filter((text) => text.toLowerCase() !== query.trim().toLowerCase())
+        .slice(0, MAX_OTHER_QUERIES)
       const isbn = book.isbnCandidates?.find((value) => /^97[89]\d{10}$/.test(value))
       const identity = { title: book.title, ...(author ? { author } : {}), ...(isbn ? { isbn } : {}) }
       const display = {
@@ -74,7 +81,7 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
           display,
           target: { kind: 'book', bookFormat: 'audiobook', subject },
           inputs: [
-            ...[query, ...others].map((text) => ({
+            ...[query, ...extra].map((text) => ({
               query: text,
               ...identity,
               names: subject.titles,
@@ -92,7 +99,7 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
         display,
         target: { kind: 'book', bookFormat: 'ebook', subject },
         inputs: [
-          ...[query, ...others].map((text) => ({
+          ...[query, ...extra].map((text) => ({
             query: text,
             ...identity,
             names: subject.titles,
@@ -109,14 +116,36 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
   }
 }
 
-function bookNames(book: BookDetails): { titles: string[]; creators: string[] } {
+function bookNames(
+  book: BookDetails,
+  other: Awaited<ReturnType<typeof readOtherBookTitles>>,
+): { titles: string[]; creators: string[] } {
   return {
     titles: writtenVariants([
       book.title,
       book.originalTitle,
       ...(book.aliases ?? []),
       ...(book.names ?? []).map(({ value }) => value),
+      ...(other?.native ?? []),
+      ...(other?.english ?? []),
     ]),
     creators: writtenVariants([...book.authors, ...creditNames(book.authorRefs ?? [])].map(withoutNationalityMark)),
   }
+}
+
+const MAX_OTHER_QUERIES = 3
+
+function otherTitleQueries(other: Awaited<ReturnType<typeof readOtherBookTitles>>): string[] {
+  if (!other) return []
+  const chinese = other.language === 'chi' || other.language === 'zho'
+  const firstNative = other.native[0]
+  const firstEnglish = other.english[0]
+  const queries: string[] = []
+  if (firstNative) queries.push(chinese ? toSimplified(firstNative) : firstNative)
+  if (firstEnglish) queries.push(firstEnglish.replace(/^(?:the|an|a)\s+/iu, ''))
+  if (firstNative && chinese) {
+    const traditional = toTraditional(firstNative)
+    if (traditional !== queries[0]) queries.push(traditional)
+  }
+  return queries
 }

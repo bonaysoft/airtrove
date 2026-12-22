@@ -1,5 +1,7 @@
 import { normalizeMatchName } from '@tftt/airfin-core'
 
+export { normalizeMatchName }
+
 export function normalizeTitle(value: string): string {
   return value
     .normalize('NFKC')

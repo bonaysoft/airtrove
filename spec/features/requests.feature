@@ -116,6 +116,21 @@ Feature: Requests
     Then the indexers are also asked for it by the Latin names the catalog knows for its creator and title, and in the other Chinese script
     And a release that names it in any of those names, in either Chinese script, fulfils it
 
+  @requests/romanized-book-titles @unit
+  Scenario: A book catalogued under a romanized title is also searched by its real titles
+    Given a book whose catalog title spells its original title in Latin letters, such as "Hong lou meng"
+    When its request is searched
+    Then the indexers are also asked for it by its title in its own script and by its English title, in no more than three further searches
+    And a release that names it by one of those titles and by its author fulfils it
+    And the downloaded file that names it so is filed with the book, under the catalog's title
+
+  @requests/loose-edition-title @unit
+  Scenario: A title that only one odd edition carries is not taken for the book's title
+    Given a book catalogued under a romanized title, with an edition whose title no other edition in its language shares
+    When a release or a file is named by that odd title
+    Then it is not taken for the book
+    And neither is one named after a single volume of the book
+
   @requests/release-not-another-version @unit
   Scenario: An album request requires the requested version
     Given an album someone asked for

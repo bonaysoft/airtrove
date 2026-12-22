@@ -2724,3 +2724,166 @@ describe('automatic fulfilment when the target storage is full', () => {
     }
   })
 })
+
+describe('books catalogued under a romanized title [spec: requests/romanized-book-titles]', () => {
+  const HLM_ID = '01a27d5f-3afe-7a2c-bd26-801342ebf47a'
+  const HLM = `airmeta:book:${HLM_ID}`
+  const hlmWork = () =>
+    bookWork({
+      requestedId: HLM_ID,
+      airmetaId: HLM_ID,
+      title: 'Hong lou meng',
+      originalTitle: 'Hong lou meng',
+      authors: [
+        {
+          airmetaId: 'ol-OL333A',
+          id: 'OL333A',
+          name: 'Tsʻao, Hsüeh-chʻin.',
+          names: [{ value: 'Cao Xueqin', locale: null, primary: true }],
+        },
+      ],
+      firstPublishYear: 1900,
+      editions: [
+        ...Array.from({ length: 5 }, (_, index) => ({
+          key: `hlm-zh-${index}`,
+          title: '紅樓夢',
+          year: null,
+          isbn13: null,
+          language: 'chi',
+        })),
+        ...Array.from({ length: 40 }, (_, index) => ({
+          key: `hlm-main-${index}`,
+          title: 'Hong lou meng',
+          year: null,
+          isbn13: null,
+          language: 'chi',
+        })),
+        ...Array.from({ length: 2 }, (_, index) => ({
+          key: `hlm-en-${index}`,
+          title: 'Dream of the red chamber',
+          year: null,
+          isbn13: null,
+          language: 'eng',
+        })),
+        ...Array.from({ length: 2 }, (_, index) => ({
+          key: `hlm-en-the-${index}`,
+          title: 'The dream of the red chamber',
+          year: null,
+          isbn13: null,
+          language: 'eng',
+        })),
+        { key: 'hlm-monkey', title: 'Monkey', year: null, isbn13: null, language: 'eng' },
+        ...Array.from({ length: 2 }, (_, index) => ({
+          key: `hlm-vol-${index}`,
+          title: '紅樓夢 第16冊',
+          year: null,
+          isbn13: null,
+          language: 'chi',
+        })),
+      ],
+    })
+
+  it('finds and starts a release named by the real titles of a book catalogued under a romanized title', async () => {
+    const { deps, put, record, searches } = createDeps({
+      releases: {
+        'Dream of the red chamber': [
+          release('Hung lou Meng - The Dream of the Red Chamber [eBook] PDF'),
+          release('Cao Xueqin - Dream of the Red Chamber / Story of Stone (9 books) ...'),
+          release('Cao Xueqin - The Dream of the Red Chamber.epub'),
+        ],
+      },
+    })
+    deps.composedBooks = { read: async () => hlmWork() } as never
+    await put(requestRecord({ id: 'book', mediaKey: HLM }))
+
+    expect(await fulfilRequest(deps, env, 'book')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
+    expect(searches.map(({ query }) => query)).toEqual([
+      'Hong lou meng Tsʻao, Hsüeh-chʻin.',
+      '红楼梦',
+      'Dream of the red chamber',
+    ])
+    expect(vi.mocked(startStreamingDownload).mock.calls.at(-1)?.[4]).toMatchObject({
+      title: 'Cao Xueqin - The Dream of the Red Chamber.epub',
+    })
+    expect((await record('book'))?.release?.title).toBe('Cao Xueqin - The Dream of the Red Chamber.epub')
+  })
+
+  it('asks only the real titles and waits when nothing matches, refusing another book or author', async () => {
+    const main = 'Hong lou meng Tsʻao, Hsüeh-chʻin.'
+    const { deps, put, record, searches } = createDeps()
+    deps.composedBooks = { read: async () => hlmWork() } as never
+    await put(requestRecord({ id: 'book', mediaKey: HLM }))
+
+    expect(await fulfilRequest(deps, env, 'book')).toEqual({ kind: 'waiting', message: 'no-release' })
+    const queries = searches.map(({ query }) => query)
+    expect([...new Set(queries)]).toEqual([main, '红楼梦', 'Dream of the red chamber', '紅樓夢', `${main} audiobook`])
+    expect([...new Set(queries.filter((query) => query !== `${main} audiobook`))]).toEqual([
+      main,
+      '红楼梦',
+      'Dream of the red chamber',
+      '紅樓夢',
+    ])
+    expect((await record('book'))?.fulfilmentMessage).toBe('no-release')
+
+    const refused = createDeps({
+      releases: {
+        红楼梦: [release('Cao Xueqin - Monkey.epub')],
+        'Dream of the red chamber': [release('Dream of the Red Chamber - Other Author.epub')],
+      },
+    })
+    refused.deps.composedBooks = { read: async () => hlmWork() } as never
+    await refused.put(requestRecord({ id: 'book', mediaKey: HLM }))
+    expect(await fulfilRequest(refused.deps, env, 'book')).toEqual({ kind: 'waiting', message: 'no-release' })
+    expect(vi.mocked(startStreamingDownload)).not.toHaveBeenCalled()
+  })
+
+  it('asks a book with a Chinese original title by its native title first, then the Latin names it knows', async () => {
+    const BAIYE_ID = '01a27d5f-3afe-7a2c-bd26-801342ebf47b'
+    const BAIYE = `airmeta:book:${BAIYE_ID}`
+    const baiyeWork = () =>
+      bookWork({
+        requestedId: BAIYE_ID,
+        airmetaId: BAIYE_ID,
+        title: 'Bai ye xing',
+        originalTitle: '白夜行',
+        authors: [
+          {
+            airmetaId: 'ol-OL444A',
+            id: 'OL444A',
+            name: '東野圭吾',
+            names: [{ value: 'Keigo Higashino', locale: 'en', primary: true }],
+          },
+        ],
+        firstPublishYear: 1999,
+        editions: Array.from({ length: 2 }, (_, index) => ({
+          key: `baiye-${index}`,
+          title: 'Bai ye xing',
+          year: null,
+          isbn13: null,
+          language: 'chi',
+        })),
+      })
+    const planFixture = createDeps()
+    planFixture.deps.composedBooks = { read: async () => baiyeWork() } as never
+    const plan = await planFixture.deps.mediaKinds.book.acquisition.searchPlan(
+      planFixture.deps,
+      { mediaKey: BAIYE, seasonNumber: null },
+      { bookFormat: 'ebook' },
+    )
+    const extras = plan.inputs
+      .filter((input) => !input.broadFallback)
+      .slice(1)
+      .map(({ query }) => query)
+    expect(extras).toHaveLength(3)
+    expect(extras[0]).toBe('白夜行')
+    expect(extras).toEqual(['白夜行', 'Bai ye xing Keigo Higashino', 'Bai ye xing 东野圭吾'])
+
+    const { deps, put, record } = createDeps({
+      releases: { 白夜行: [release('东野圭吾 - 白夜行.epub')] },
+    })
+    deps.composedBooks = { read: async () => baiyeWork() } as never
+    await put(requestRecord({ id: 'book', mediaKey: BAIYE }))
+    expect(await fulfilRequest(deps, env, 'book')).toEqual({ kind: 'started', downloadIds: ['download-1'] })
+    expect((await record('book'))?.release?.title).toBe('东野圭吾 - 白夜行.epub')
+  })
+})
