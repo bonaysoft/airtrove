@@ -70,7 +70,7 @@ interface RequestOptions {
 export function driveV1(context: DriveContext) {
   const headers = authorization(context.credential.trim())
   return async <T>(path: string, schema: z.ZodType<T>, options: RequestOptions = {}): Promise<T> => {
-    const url = URL.parse(`https://api-drive.mypikpak.com/drive/v1/${path}`) as URL
+    const url = new URL(`https://api-drive.mypikpak.com/drive/v1/${path}`)
     url.search = new URLSearchParams(options.query).toString()
     let response: Response
     try {
@@ -143,7 +143,7 @@ function filePath(value: string) {
 const downloadHosts = ['mypikpak.com', 'mypikpak.net', 'pikpakdrive.com', 'pikpak.me']
 
 function playback(link: string) {
-  const url = URL.parse(link)
+  const url = URL.canParse(link) ? new URL(link) : null
   if (
     !url ||
     (url.protocol !== 'https:' && url.protocol !== 'http:') ||

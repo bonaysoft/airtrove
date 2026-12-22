@@ -122,7 +122,7 @@ function mobile(context: DriveContext) {
   ).split(':')
   const commonAccountInfo = { account, accountType: 1 }
   const id = crypto.randomUUID().replaceAll('-', '')
-  async function post(path: string, request: Record<string, unknown>, encrypted = false) {
+  async function post(path: string, request: object, encrypted = false) {
     const body = JSON.stringify(request)
     const headers: Record<string, string> = encrypted
       ? { 'hcy-cool-flag': '1', 'X-DeviceInfo': `||3|12.27.0|||${id}||||||` }
