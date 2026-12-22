@@ -29,12 +29,16 @@ type Attachment struct {
 }
 
 type Attachments struct {
-	path string
-	mu   sync.Mutex
+	path         string
+	detachedPath string
+	mu           sync.Mutex
 }
 
 func OpenAttachments(stateDir string) *Attachments {
-	return &Attachments{path: filepath.Join(stateDir, attachmentsFile)}
+	return &Attachments{
+		path:         filepath.Join(stateDir, attachmentsFile),
+		detachedPath: filepath.Join(stateDir, detachedFile),
+	}
 }
 
 func (a *Attachments) List() ([]Attachment, error) {
@@ -126,29 +130,7 @@ func (a *Attachments) write(items []Attachment) error {
 	if items == nil {
 		items = []Attachment{}
 	}
-	data, err := json.MarshalIndent(items, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(a.path), 0o700); err != nil {
-		return fmt.Errorf("create state directory: %w", err)
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(a.path), attachmentsFile+".*")
-	if err != nil {
-		return fmt.Errorf("save attachments: %w", err)
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		tmp.Close()
-		return fmt.Errorf("save attachments: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("save attachments: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), a.path); err != nil {
-		return fmt.Errorf("save attachments: %w", err)
-	}
-	return nil
+	return writeJSON(a.path, attachmentsFile, items)
 }
 
 func sameInstance(a, b string) bool {

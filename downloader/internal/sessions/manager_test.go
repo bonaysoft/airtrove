@@ -280,6 +280,132 @@ func proofThumbprint(proof string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
+type claimHub struct {
+	t            *testing.T
+	downloaderID string
+	thumbprint   string
+	content      []byte
+	sourceGate   <-chan struct{}
+	onSource     func()
+	srv          *httptest.Server
+
+	mu           sync.Mutex
+	sessions     int
+	open         int
+	openAtAccept []int
+}
+
+func newClaimHub(t *testing.T, name, downloaderID string, key *node.Key) *claimHub {
+	t.Helper()
+	h := &claimHub{
+		t:            t,
+		downloaderID: downloaderID,
+		thumbprint:   key.Thumbprint(),
+		content:      bytes.Repeat([]byte(name+" movie bytes\n"), 4096),
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/downloaders/{id}/session", h.session)
+	mux.HandleFunc("GET /source/movie.mkv", h.source)
+	h.srv = httptest.NewServer(mux)
+	t.Cleanup(h.srv.Close)
+	return h
+}
+
+func (h *claimHub) sessionURL() string {
+	return "ws" + strings.TrimPrefix(h.srv.URL, "http") + "/api/downloaders/" + h.downloaderID + "/session"
+}
+
+func (h *claimHub) attachment() node.Attachment {
+	return node.Attachment{
+		InstanceURL:  h.srv.URL,
+		DownloaderID: h.downloaderID,
+		SessionURL:   h.sessionURL(),
+		JoinedAt:     time.Now().UTC(),
+		Source:       node.SourceCloud,
+		AttachmentID: "att-1",
+	}
+}
+
+func (h *claimHub) session(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("id") != h.downloaderID || proofThumbprint(r.Header.Get("DPoP")) != h.thumbprint {
+		http.Error(w, "invalid-node-proof", http.StatusUnauthorized)
+		return
+	}
+	conn, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+	h.mu.Lock()
+	h.sessions++
+	h.openAtAccept = append(h.openAtAccept, h.open)
+	h.open++
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		h.open--
+		h.mu.Unlock()
+	}()
+	ctx := r.Context()
+	if _, _, err := conn.Read(ctx); err != nil {
+		return
+	}
+	send := func(msg any) {
+		data, _ := json.Marshal(msg)
+		_ = conn.Write(ctx, websocket.MessageText, data)
+	}
+	send(protocol.HubWelcome{Type: protocol.TypeHubWelcome, DownloaderID: h.downloaderID, ServerTime: time.Now().UnixMilli()})
+	base := h.srv.URL + "/api/downloads/" + sharedDownloadID
+	for {
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		var frame hubFrame
+		if json.Unmarshal(data, &frame) != nil || frame.Type != protocol.TypeTaskClaim {
+			continue
+		}
+		send(protocol.TaskAssign{
+			Type:          protocol.TypeTaskAssign,
+			DownloadID:    frame.DownloadID,
+			UploadToken:   "upload-token",
+			ManifestURL:   base + "/manifest",
+			UploadBaseURL: base + "/uploads",
+			Resource:      protocol.TaskResource{SourceType: protocol.SourceTypeHTTP, URI: h.srv.URL + "/source/movie.mkv"},
+		})
+	}
+}
+
+func (h *claimHub) source(w http.ResponseWriter, r *http.Request) {
+	if h.onSource != nil {
+		h.onSource()
+	}
+	if h.sourceGate != nil {
+		select {
+		case <-h.sourceGate:
+		case <-r.Context().Done():
+			return
+		case <-time.After(10 * time.Second):
+			http.Error(w, "the gate never opened", http.StatusGatewayTimeout)
+			return
+		}
+	}
+	w.Header().Set("Content-Length", fmt.Sprint(len(h.content)))
+	_, _ = w.Write(h.content)
+}
+
+func (h *claimHub) counts() (sessions, open int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.sessions, h.open
+}
+
+func (h *claimHub) acceptedOpen() []int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]int(nil), h.openAtAccept...)
+}
+
 type nodeUnderTest struct {
 	key         *node.Key
 	stateDir    string
@@ -417,6 +543,39 @@ func (n *nodeUnderTest) startManager(t *testing.T, manager *sessions.Manager) {
 			t.Error("the sessions did not stop")
 		}
 	})
+}
+
+func (n *nodeUnderTest) startManagerWithStop(t *testing.T, manager *sessions.Manager) func() {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = manager.Run(ctx)
+	}()
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Error("the sessions did not stop")
+			}
+		})
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {
@@ -841,5 +1000,341 @@ func TestAbortWhileTheSessionStartsReachesTheInstance(t *testing.T) {
 				t.Fatalf("iteration %d: task.abort frames = %d, want 1", i+1, aborts)
 			}
 		}()
+	}
+}
+
+func TestDetachBeforeTheSessionStartsRemovesTheAttachmentsDirectory(t *testing.T) {
+	n := newNode(t)
+	hub := newFakeHub(t, "detach-before-run", "dl-before", n.key)
+	attachment := hub.attachment()
+	attachment.Source = node.SourceCloud
+	attachment.AttachmentID = "att-1"
+	other := newFakeHub(t, "other", "dl-other", n.key)
+	otherAttachment := other.attachment()
+	otherAttachment.Source = node.SourceCloud
+	otherAttachment.AttachmentID = "att-2"
+	for _, item := range []node.Attachment{attachment, otherAttachment} {
+		if err := n.attachments.Save(item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := filepath.Join(n.downloadDir, sessions.AttachmentKey(hub.srv.URL, hub.downloaderID))
+	otherDir := filepath.Join(n.downloadDir, sessions.AttachmentKey(other.srv.URL, other.downloaderID))
+	writeTestFile(t, filepath.Join(dir, "dl-left", "movie.mkv"), "left")
+	otherFile := filepath.Join(otherDir, "dl-keep", "movie.mkv")
+	writeTestFile(t, otherFile, "keep")
+
+	manager := n.newManager(t)
+	if found, err := manager.Detach("att-1"); err != nil || !found {
+		t.Fatalf("Detach = %v, %v, want true", found, err)
+	}
+	n.startManager(t, manager)
+	waitFor(t, "the detached attachment's directory is removed", func() bool {
+		_, err := os.Stat(dir)
+		return os.IsNotExist(err)
+	})
+	if data, err := os.ReadFile(otherFile); err != nil || string(data) != "keep" {
+		t.Fatalf("the other attachment's file = %q, %v, want it kept", data, err)
+	}
+}
+
+func TestARestartFinishesADetachThatWasCutShort(t *testing.T) {
+	n := newNode(t)
+	hub := newFakeHub(t, "cut-short", "dl-short", n.key)
+	attachment := hub.attachment()
+	attachment.Source = node.SourceCloud
+	attachment.AttachmentID = "att-1"
+	other := newFakeHub(t, "cut-short-other", "dl-other", n.key)
+	otherAttachment := other.attachment()
+	otherAttachment.Source = node.SourceCloud
+	otherAttachment.AttachmentID = "att-2"
+	for _, item := range []node.Attachment{attachment, otherAttachment} {
+		if err := n.attachments.Save(item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := filepath.Join(n.downloadDir, sessions.AttachmentKey(hub.srv.URL, hub.downloaderID))
+	otherDir := filepath.Join(n.downloadDir, sessions.AttachmentKey(other.srv.URL, other.downloaderID))
+	writeTestFile(t, filepath.Join(dir, "dl-left", "movie.mkv"), "left")
+	otherFile := filepath.Join(otherDir, "dl-keep", "movie.mkv")
+	writeTestFile(t, otherFile, "keep")
+
+	killed := n.newManager(t)
+	if found, err := killed.Detach("att-1"); err != nil || !found {
+		t.Fatalf("Detach = %v, %v, want true", found, err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("the killed manager removed the directory itself: %v", err)
+	}
+	manager := n.newManager(t)
+	n.startManager(t, manager)
+	waitFor(t, "the restarted manager removes the detached directory", func() bool {
+		_, err := os.Stat(dir)
+		return os.IsNotExist(err)
+	})
+	waitFor(t, "the detached record is cleared", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+	if data, err := os.ReadFile(otherFile); err != nil || string(data) != "keep" {
+		t.Fatalf("the other attachment's file = %q, %v, want it kept", data, err)
+	}
+}
+
+func TestAnInstanceJoinedAgainKeepsItsNewDownloads(t *testing.T) {
+	n := newNode(t)
+	hub := newFakeHub(t, "rejoin", "dl-rejoin", n.key)
+	attachment := hub.attachment()
+	attachment.Source = node.SourceCloud
+	attachment.AttachmentID = "att-1"
+	if err := n.attachments.Save(attachment); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(n.downloadDir, sessions.AttachmentKey(hub.srv.URL, hub.downloaderID))
+	oldFile := filepath.Join(dir, "dl-old", "movie.mkv")
+	writeTestFile(t, oldFile, "old")
+
+	var acceptMu sync.Mutex
+	var oldSeenAtAccept []bool
+	hub.onAccept = func() {
+		_, err := os.Stat(oldFile)
+		acceptMu.Lock()
+		oldSeenAtAccept = append(oldSeenAtAccept, err == nil)
+		acceptMu.Unlock()
+	}
+
+	manager := n.newManager(t)
+	stop := n.startManagerWithStop(t, manager)
+	waitFor(t, "the first session is open", func() bool {
+		_, open := hub.counts()
+		return open == 1
+	})
+	if found, err := manager.Detach("att-1"); err != nil || !found {
+		t.Fatalf("Detach = %v, %v, want true", found, err)
+	}
+	if err := n.attachments.Save(attachment); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the re-joined session is open", func() bool {
+		count, open := hub.counts()
+		return count >= 2 && open == 1
+	})
+	acceptMu.Lock()
+	if len(oldSeenAtAccept) < 2 || oldSeenAtAccept[1] {
+		acceptMu.Unlock()
+		t.Fatalf("old files seen when sessions were accepted = %v, want gone before the second", oldSeenAtAccept)
+	}
+	acceptMu.Unlock()
+	if _, err := os.Stat(oldFile); !os.IsNotExist(err) {
+		t.Fatalf("the old file is still there: %v", err)
+	}
+	newFile := filepath.Join(dir, "dl-kept", "movie.mkv")
+	writeTestFile(t, newFile, "kept")
+
+	stop()
+	restarted := n.newManager(t)
+	n.startManager(t, restarted)
+	waitFor(t, "the restarted node opens its session", func() bool {
+		count, open := hub.counts()
+		return count >= 3 && open == 1
+	})
+	if data, err := os.ReadFile(newFile); err != nil || string(data) != "kept" {
+		t.Fatalf("the re-joined attachment's file = %q, %v, want it kept across a restart", data, err)
+	}
+	if keys, err := n.attachments.Detached(); err != nil || len(keys) != 0 {
+		t.Fatalf("detached record = %v, %v, want empty", keys, err)
+	}
+}
+
+func TestDetachWaitsForTheSessionToEnd(t *testing.T) {
+	n := newNode(t)
+	hub := newClaimHub(t, "wait", "dl-wait", n.key)
+	gate := make(chan struct{})
+	t.Cleanup(func() { close(gate) })
+	hub.sourceGate = gate
+	started := make(chan struct{}, 1)
+	hub.onSource = func() {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+	}
+	attachment := hub.attachment()
+	if err := n.attachments.Save(attachment); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(n.downloadDir, sessions.AttachmentKey(hub.srv.URL, hub.downloaderID))
+	oldFile := filepath.Join(dir, "dl-old", "movie.mkv")
+	writeTestFile(t, oldFile, "old")
+
+	manager := n.newManager(t)
+	n.startManager(t, manager)
+	waitFor(t, "the session is open", func() bool {
+		_, open := hub.counts()
+		return open == 1
+	})
+	if err := manager.Claim(context.Background(), "att-1", "dl-slow"); err != nil {
+		t.Fatalf("Claim: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the download never started")
+	}
+	if found, err := manager.Detach("att-1"); err != nil || !found {
+		t.Fatalf("Detach = %v, %v, want true", found, err)
+	}
+	if err := n.attachments.Save(attachment); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the session is open again", func() bool {
+		count, open := hub.counts()
+		return count >= 2 && open == 1
+	})
+	accepted := hub.acceptedOpen()
+	if len(accepted) < 2 {
+		t.Fatalf("sessions accepted = %v, want two", accepted)
+	}
+	if accepted[1] != 0 {
+		t.Fatalf("sessions open when the second was accepted = %d, want 0", accepted[1])
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the detached directory came back: %v", err)
+	}
+}
+
+func TestADamagedDetachRecordDeletesNothing(t *testing.T) {
+	n := newNode(t)
+	base := t.TempDir()
+	n.downloadDir = filepath.Join(base, "downloads")
+	if err := os.MkdirAll(n.downloadDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(n.downloadDir, "keep.txt"), "root")
+	writeTestFile(t, filepath.Join(n.downloadDir, ".torrent", "keep.txt"), "torrent")
+	outside := filepath.Join(base, "outside")
+	writeTestFile(t, filepath.Join(outside, "keep.txt"), "outside")
+	absolute := filepath.Join(base, "absolute")
+	writeTestFile(t, filepath.Join(absolute, "keep.txt"), "absolute")
+	hub := newFakeHub(t, "damaged-other", "dl-damaged", n.key)
+	if err := n.attachments.Save(hub.attachment()); err != nil {
+		t.Fatal(err)
+	}
+	otherFile := filepath.Join(n.downloadDir, sessions.AttachmentKey(hub.srv.URL, hub.downloaderID), "dl-keep", "movie.mkv")
+	writeTestFile(t, otherFile, "other")
+	bad := []string{"", ".", "..", "../outside", absolute, "a/b", `a\b`, ".torrent"}
+	data, err := json.Marshal(bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(n.stateDir, "detached.json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manager := n.newManager(t)
+	n.startManager(t, manager)
+	waitFor(t, "the damaged record is cleared", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
+	for _, sentinel := range []string{
+		filepath.Join(n.downloadDir, "keep.txt"),
+		filepath.Join(n.downloadDir, ".torrent", "keep.txt"),
+		filepath.Join(outside, "keep.txt"),
+		filepath.Join(absolute, "keep.txt"),
+		otherFile,
+	} {
+		if _, err := os.Stat(sentinel); err != nil {
+			t.Fatalf("sentinel %s was removed: %v", sentinel, err)
+		}
+	}
+
+	other := newNode(t)
+	hub2 := newFakeHub(t, "not-json", "dl-not-json", other.key)
+	if err := other.attachments.Save(hub2.attachment()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other.stateDir, "detached.json"), []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manager2 := other.newManager(t)
+	other.startManager(t, manager2)
+	waitClosed(t, "the attachment's download is archived", hub2.completed)
+}
+
+func TestDetachDoesNotFollowASymlink(t *testing.T) {
+	n := newNode(t)
+	hub := newFakeHub(t, "symlink", "dl-link", n.key)
+	attachment := hub.attachment()
+	attachment.Source = node.SourceCloud
+	attachment.AttachmentID = "att-1"
+	if err := n.attachments.Save(attachment); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	targetFile := filepath.Join(outside, "movie.mkv")
+	writeTestFile(t, targetFile, "outside")
+	link := filepath.Join(n.downloadDir, sessions.AttachmentKey(hub.srv.URL, hub.downloaderID))
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	manager := n.newManager(t)
+	if found, err := manager.Detach("att-1"); err != nil || !found {
+		t.Fatalf("Detach = %v, %v, want true", found, err)
+	}
+	n.startManager(t, manager)
+	waitFor(t, "the symlink is removed", func() bool {
+		_, err := os.Lstat(link)
+		return os.IsNotExist(err)
+	})
+	if data, err := os.ReadFile(targetFile); err != nil || string(data) != "outside" {
+		t.Fatalf("the symlink's target file = %q, %v, want it kept", data, err)
+	}
+	if keys, err := n.attachments.Detached(); err != nil || len(keys) != 0 {
+		t.Fatalf("detached record = %v, %v, want empty", keys, err)
+	}
+}
+
+func TestDetachKeepsADirectoryAnotherAttachmentUses(t *testing.T) {
+	n := newNode(t)
+	hub := newFakeHub(t, "shared-key", "dl-shared-key", n.key)
+	manual := hub.attachment()
+	cloud := manual
+	cloud.InstanceURL = "https://" + strings.TrimPrefix(hub.srv.URL, "http://")
+	cloud.Source = node.SourceCloud
+	cloud.AttachmentID = "att-cloud"
+	for _, item := range []node.Attachment{manual, cloud} {
+		if err := n.attachments.Save(item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := sessions.AttachmentKey(manual.InstanceURL, manual.DownloaderID)
+	if other := sessions.AttachmentKey(cloud.InstanceURL, cloud.DownloaderID); other != key {
+		t.Fatalf("AttachmentKey(cloud) = %q, want %q", other, key)
+	}
+	keptFile := filepath.Join(n.downloadDir, key, "dl-keep", "movie.mkv")
+	writeTestFile(t, keptFile, "keep")
+
+	manager := n.newManager(t)
+	n.startManager(t, manager)
+	waitFor(t, "the cloud session is open", func() bool {
+		_, open := hub.counts()
+		return open == 1
+	})
+	if found, err := manager.Detach("att-cloud"); err != nil || !found {
+		t.Fatalf("Detach = %v, %v, want true", found, err)
+	}
+	waitFor(t, "only the manual attachment remains", func() bool {
+		items, err := n.attachments.List()
+		return err == nil && len(items) == 1 && items[0].Source == node.SourceManual
+	})
+	waitFor(t, "the manual attachment's session is open", func() bool {
+		count, open := hub.counts()
+		return count >= 2 && open == 1
+	})
+	if data, err := os.ReadFile(keptFile); err != nil || string(data) != "keep" {
+		t.Fatalf("the shared directory's file = %q, %v, want it kept", data, err)
+	}
+	if keys, err := n.attachments.Detached(); err != nil || len(keys) != 0 {
+		t.Fatalf("detached record = %v, %v, want empty", keys, err)
 	}
 }

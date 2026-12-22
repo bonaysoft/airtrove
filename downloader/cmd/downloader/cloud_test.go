@@ -22,6 +22,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/bonaysoft/airtrove/downloader/internal/cloud"
+	"github.com/bonaysoft/airtrove/downloader/internal/engine"
 	"github.com/bonaysoft/airtrove/downloader/internal/node"
 	"github.com/bonaysoft/airtrove/downloader/internal/poll"
 	"github.com/bonaysoft/airtrove/downloader/internal/protocol"
@@ -569,6 +570,78 @@ func startNode(t *testing.T, service *fakeService, extra func(*nodeConfig)) *run
 	return &runningNode{cfg: cfg, attachments: node.OpenAttachments(cfg.StateDir)}
 }
 
+func startStoppableNode(t *testing.T, service *fakeService, extra func(*nodeConfig)) (*runningNode, func()) {
+	t.Helper()
+	cfg := nodeConfig{
+		StateDir:          t.TempDir(),
+		DownloadDir:       t.TempDir(),
+		UploadConcurrency: 2,
+		PartSizeBytes:     8 << 20,
+		ProgressInterval:  10 * time.Millisecond,
+		PingInterval:      time.Second,
+		tuneSessions: func(c *sessions.Config) {
+			c.PollInterval = 20 * time.Millisecond
+			c.Client = func(w *wsclient.Config) {
+				w.InitialBackoff = 10 * time.Millisecond
+				w.MaxBackoff = 50 * time.Millisecond
+			}
+		},
+		tuneCloud: func(c *cloud.Config) {
+			c.UsageInterval = 30 * time.Millisecond
+			c.InitialBackoff = 10 * time.Millisecond
+			c.MaxBackoff = 50 * time.Millisecond
+		},
+		tuneTorrent: func(c *torrent.ClientConfig) {
+			c.NoDHT = true
+			c.DisableTrackers = true
+			c.DisablePEX = true
+			c.NoDefaultPortForwarding = true
+			c.DisableIPv6 = true
+			c.ListenHost = func(string) string { return "127.0.0.1" }
+			c.ListenPort = 0
+		},
+	}
+	if service != nil {
+		parsed, ok, err := cloud.ParseConfig(service.url(), testNodeToken)
+		if err != nil || !ok {
+			t.Fatalf("cloud config: ok=%v err=%v", ok, err)
+		}
+		cfg.Cloud = &parsed
+	}
+	if extra != nil {
+		extra(&cfg)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil))) }()
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("serve: %v", err)
+				}
+			case <-time.After(15 * time.Second):
+				t.Error("the node did not stop")
+			}
+		})
+	}
+	t.Cleanup(stop)
+	return &runningNode{cfg: cfg, attachments: node.OpenAttachments(cfg.StateDir)}, stop
+}
+
+func writeBytes(t *testing.T, path string, data []byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func joinThroughService(t *testing.T, service *fakeService, inst *fakeInstance, requestID, joinCode string) frame {
 	t.Helper()
 	service.send(t, protocol.JoinRequest{
@@ -1008,4 +1081,194 @@ func TestKilledNodeDeletesAnExpiredPausedDownloadAndKeepsTheOther(t *testing.T) 
 	}); len(got) != 0 {
 		t.Fatalf("usage.report for dl-expired = %v, want none", got)
 	}
+}
+
+// [spec: downloads/hosted/detach-after-node-killed]
+func TestDetachAfterAKillRemovesEverythingOfThatAttachment(t *testing.T) {
+	instA := newFakeInstance(t)
+	instB := newFakeInstance(t)
+	service := newFakeService(t)
+	stateDir := t.TempDir()
+	downloadDir := t.TempDir()
+	attA := node.Attachment{
+		InstanceURL:  instA.srv.URL,
+		DownloaderID: testDownloaderID,
+		SessionURL:   "ws" + strings.TrimPrefix(instA.srv.URL, "http") + "/api/downloaders/" + testDownloaderID + "/session",
+		JoinedAt:     time.Now().UTC(),
+		Source:       node.SourceCloud,
+		AttachmentID: "att-1",
+	}
+	attB := node.Attachment{
+		InstanceURL:  instB.srv.URL,
+		DownloaderID: testDownloaderID,
+		SessionURL:   "ws" + strings.TrimPrefix(instB.srv.URL, "http") + "/api/downloaders/" + testDownloaderID + "/session",
+		JoinedAt:     time.Now().UTC(),
+		Source:       node.SourceCloud,
+		AttachmentID: "att-2",
+	}
+	store := node.OpenAttachments(stateDir)
+	for _, item := range []node.Attachment{attA, attB} {
+		if err := store.Save(item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keyA := sessions.AttachmentKey(attA.InstanceURL, attA.DownloaderID)
+	keyB := sessions.AttachmentKey(attB.InstanceURL, attB.DownloaderID)
+	fileA1 := filepath.Join(downloadDir, keyA, "dl-shared", "movie.mkv")
+	fileA2 := filepath.Join(downloadDir, keyA, "dl-other", "movie.mkv")
+	fileB := filepath.Join(downloadDir, keyB, "dl-shared", "movie.mkv")
+	contentB := []byte("att-2's exact bytes")
+	writeBytes(t, fileA1, []byte("att-1 shared"))
+	writeBytes(t, fileA2, []byte("att-1 other"))
+	writeBytes(t, fileB, contentB)
+
+	extra := func(cfg *nodeConfig) {
+		cfg.StateDir = stateDir
+		cfg.DownloadDir = downloadDir
+		key, err := node.LoadOrCreateKey(cfg.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, inst := range []*fakeInstance{instA, instB} {
+			inst.mu.Lock()
+			inst.joinedKey = key.Thumbprint()
+			inst.mu.Unlock()
+		}
+	}
+	n, stop := startStoppableNode(t, service, extra)
+	service.waitHello(t, 1)
+	service.send(t, protocol.DetachRequest{Type: protocol.TypeDetachRequest, AttachmentID: "att-1"})
+	waitUntil(t, "att-1's directory is removed", func() bool {
+		_, err := os.Lstat(filepath.Join(downloadDir, keyA))
+		return os.IsNotExist(err)
+	})
+	waitUntil(t, "att-1 is gone from the attachments file", func() bool {
+		items, err := n.attachments.List()
+		return err == nil && len(items) == 1 && items[0].AttachmentID == "att-2"
+	})
+	if data, err := os.ReadFile(fileB); err != nil || !bytes.Equal(data, contentB) {
+		t.Fatalf("att-2's file = %q, %v, want its exact bytes", data, err)
+	}
+	if got := instA.frames.all(func(f frame) bool {
+		typ := f.str("type")
+		return typ == protocol.TypeTaskAbort || typ == protocol.TypeTaskCancel || typ == protocol.TypeTaskFailed
+	}); len(got) != 0 {
+		t.Fatalf("att-1's instance was told %v, want nothing about its tasks", got)
+	}
+
+	stop()
+	_, _ = startStoppableNode(t, service, extra)
+	hello := service.waitHello(t, 2)
+	want := protocol.CloudAttachment{AttachmentID: "att-2", InstanceURL: instB.srv.URL, DownloaderID: testDownloaderID}
+	if len(hello.Attachments) != 1 || hello.Attachments[0] != want {
+		t.Fatalf("node.hello after restart lists %+v, want only %+v", hello.Attachments, want)
+	}
+	if _, err := os.Lstat(filepath.Join(downloadDir, keyA)); !os.IsNotExist(err) {
+		t.Fatalf("att-1's directory exists after restart: %v", err)
+	}
+	if data, err := os.ReadFile(fileB); err != nil || !bytes.Equal(data, contentB) {
+		t.Fatalf("att-2's file after restart = %q, %v, want its exact bytes", data, err)
+	}
+}
+
+func TestDetachOfARunningNodeRemovesItsDownloads(t *testing.T) {
+	pausedContent := bytes.Repeat([]byte("p"), 64*4096)
+	uploadContent := bytes.Repeat([]byte("u"), 16*4096)
+	inst := newFakeInstance(t,
+		&fakeTask{id: "dl-paused", content: pausedContent, chunkDelay: 10 * time.Millisecond},
+		&fakeTask{id: "dl-upload", content: uploadContent, holdUpload: true},
+	)
+	service := newFakeService(t)
+	n := startNode(t, service, nil)
+	service.waitHello(t, 1)
+	if result := joinThroughService(t, service, inst, "req-1", testJoinCode); !result.flag("ok") {
+		t.Fatalf("join.result = %v", result)
+	}
+	startTask(t, service, inst, "dl-paused", false)
+	inst.frames.wait(t, "some of dl-paused downloaded", func(f frame) bool {
+		return f.str("type") == protocol.TypeTaskProgress && f.str("downloadId") == "dl-paused" && f.num("downloadedBytes") > 0
+	})
+	inst.send(t, protocol.TaskControl{Type: protocol.TypeTaskPause, DownloadID: "dl-paused"})
+	inst.frames.wait(t, "task.paused", func(f frame) bool {
+		return f.str("type") == protocol.TypeTaskPaused && f.str("downloadId") == "dl-paused"
+	})
+	service.frames.wait(t, "the paused usage.report of dl-paused", func(f frame) bool {
+		return f.str("type") == protocol.TypeUsageReport && f.str("downloadId") == "dl-paused" && f.str("state") == protocol.TaskStatePaused
+	})
+	dir := filepath.Join(n.cfg.DownloadDir, sessions.AttachmentKey(inst.srv.URL, testDownloaderID))
+	pausedDir := filepath.Join(dir, "dl-paused")
+	waitUntil(t, "dl-paused has data on disk", func() bool {
+		entries, err := os.ReadDir(pausedDir)
+		if err != nil || len(entries) == 0 {
+			return false
+		}
+		info, err := entries[0].Info()
+		return err == nil && info.Size() > 0
+	})
+	startTask(t, service, inst, "dl-upload", false)
+	waitUntil(t, "dl-upload is uploading", func() bool {
+		return inst.state(func(i *fakeInstance) bool { return i.uploadStarted["dl-upload"] })
+	})
+
+	service.send(t, protocol.DetachRequest{Type: protocol.TypeDetachRequest, AttachmentID: "att-1"})
+	service.frames.wait(t, "the final usage.report of dl-paused", usageOf("dl-paused", true))
+	service.frames.wait(t, "the final usage.report of dl-upload", usageOf("dl-upload", true))
+	waitUntil(t, "the attachment's directory is removed", func() bool {
+		_, err := os.Stat(dir)
+		return os.IsNotExist(err)
+	})
+	if got := inst.frames.all(func(f frame) bool {
+		typ := f.str("type")
+		return typ == protocol.TypeTaskAbort || typ == protocol.TypeTaskCancel || typ == protocol.TypeTaskFailed
+	}); len(got) != 0 {
+		t.Fatalf("the instance was told %v, want nothing", got)
+	}
+}
+
+func TestDetachKeepsATorrentSeedingUntilItsLimit(t *testing.T) {
+	const size = 4 << 20
+	const pieceLength = 64 << 10
+	seed := newLoopbackSeeder(t, size, pieceLength, 1<<20)
+	inst := newFakeInstance(t, &fakeTask{id: "dl-torrent", magnet: seed.magnet})
+	service := newFakeService(t)
+	var keyDir string
+	var leftDir string
+	var torrentFile string
+	n := startNode(t, service, func(cfg *nodeConfig) {
+		cfg.Seed = engine.SeedPolicy{Time: 2 * time.Second}
+		key := sessions.AttachmentKey(inst.srv.URL, testDownloaderID)
+		keyDir = filepath.Join(cfg.DownloadDir, key)
+		leftDir = filepath.Join(keyDir, "dl-left")
+		torrentFile = filepath.Join(keyDir, "dl-torrent", seed.name)
+		writeBytes(t, filepath.Join(leftDir, "movie.mkv"), []byte("left"))
+	})
+	service.waitHello(t, 1)
+	if result := joinThroughService(t, service, inst, "req-1", testJoinCode); !result.flag("ok") {
+		t.Fatalf("join.result = %v", result)
+	}
+	startTask(t, service, inst, "dl-torrent", false)
+	waitUntil(t, "the torrent is archived", func() bool {
+		return inst.state(func(i *fakeInstance) bool { return i.completed["dl-torrent"] })
+	})
+	service.frames.wait(t, "the final usage.report of dl-torrent", usageOf("dl-torrent", true))
+	if _, err := os.Stat(torrentFile); err != nil {
+		t.Fatalf("the archived torrent's file is not kept while seeding: %v", err)
+	}
+
+	service.send(t, protocol.DetachRequest{Type: protocol.TypeDetachRequest, AttachmentID: "att-1"})
+	waitUntil(t, "the leftover directory is removed", func() bool {
+		_, err := os.Stat(leftDir)
+		return os.IsNotExist(err)
+	})
+	if _, err := os.Stat(torrentFile); err != nil {
+		t.Fatalf("the seeding torrent's file was removed before its limit: %v", err)
+	}
+	waitUntil(t, "the seeding torrent's directory is removed at its limit", func() bool {
+		_, err := os.Stat(keyDir)
+		return os.IsNotExist(err)
+	})
+	waitUntil(t, "the detached record lists nothing", func() bool {
+		keys, err := n.attachments.Detached()
+		return err == nil && len(keys) == 0
+	})
 }

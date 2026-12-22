@@ -524,6 +524,7 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 		Engine:             router,
 		Stream:             torrentEngine,
 		Uploader:           up,
+		Holds:              torrentEngine.Holds,
 		AgentVersion:       version,
 		AgentCommit:        buildCommit(),
 		PingInterval:       cfg.PingInterval,

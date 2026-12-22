@@ -3,8 +3,10 @@ package sessions
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -52,6 +54,7 @@ type Config struct {
 	OnTaskEnd  func(attachment node.Attachment, end runner.TaskEnd)
 	OnReleased func(attachment node.Attachment, downloadID, reason string)
 	OnNotify   func(notification protocol.RpcNotification)
+	Holds      func(engineID string) bool
 
 	Client func(*wsclient.Config)
 }
@@ -65,8 +68,14 @@ type Manager struct {
 	running    map[string]*session
 	refused    map[string]string
 	heldAborts map[string][]heldAbort
+	pending    map[string]*pendingDetach
 	wg         sync.WaitGroup
 	nudge      chan struct{}
+}
+
+type pendingDetach struct {
+	swept  bool
+	logged bool
 }
 
 type heldAbort struct {
@@ -81,6 +90,7 @@ type session struct {
 	reports  *hashcache.Reporter
 	cancel   context.CancelFunc
 	done     chan struct{}
+	stopping bool
 }
 
 type TaskUsage struct {
@@ -105,6 +115,14 @@ func New(cfg Config) (*Manager, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	pending := map[string]*pendingDetach{}
+	if keys, err := cfg.Attachments.Detached(); err != nil {
+		logger.Error("failed to read the detached attachment record", "error", err)
+	} else {
+		for _, key := range keys {
+			pending[key] = &pendingDetach{}
+		}
+	}
 	return &Manager{
 		cfg:        cfg,
 		logger:     logger,
@@ -112,6 +130,7 @@ func New(cfg Config) (*Manager, error) {
 		running:    map[string]*session{},
 		refused:    map[string]string{},
 		heldAborts: map[string][]heldAbort{},
+		pending:    pending,
 		nudge:      make(chan struct{}, 1),
 	}, nil
 }
@@ -122,6 +141,7 @@ func (m *Manager) Run(ctx context.Context) error {
 	defer ticker.Stop()
 	waiting := false
 	for {
+		m.sweep()
 		count, err := m.reconcile(ctx)
 		if err != nil {
 			m.logger.Error("failed to read attachments", "error", err)
@@ -133,6 +153,8 @@ func (m *Manager) Run(ctx context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
+			m.wg.Wait()
+			m.sweep()
 			return nil
 		case <-ticker.C:
 		case <-m.nudge:
@@ -232,6 +254,9 @@ func (m *Manager) Abort(attachmentID, downloadID, reason string) bool {
 			continue
 		default:
 		}
+		if s.stopping {
+			continue
+		}
 		m.mu.Unlock()
 		return s.runner.Abort(downloadID, reason)
 	}
@@ -263,25 +288,59 @@ func (m *Manager) Detach(attachmentID string) (bool, error) {
 		s.runner.Detach()
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	delete(m.heldAborts, attachmentID)
-	m.mu.Unlock()
-	found := false
 	items, err := m.cfg.Attachments.List()
 	if err != nil {
 		return false, err
 	}
+	var detached []node.Attachment
 	for _, item := range items {
 		if attachmentID != "" && item.AttachmentID == attachmentID && item.Source == node.SourceCloud {
-			found = true
-			if err := m.cfg.Attachments.Drop(item); err != nil {
-				return true, err
-			}
+			detached = append(detached, item)
+		}
+	}
+	keys := map[string]bool{}
+	if s != nil {
+		keys[s.target.Key] = true
+	}
+	for _, item := range detached {
+		keys[AttachmentKey(item.InstanceURL, item.DownloaderID)] = true
+	}
+	for _, item := range items {
+		if attachmentID != "" && item.AttachmentID == attachmentID && item.Source == node.SourceCloud {
+			continue
+		}
+		delete(keys, AttachmentKey(item.InstanceURL, item.DownloaderID))
+	}
+	added := make([]string, 0, len(keys))
+	for key := range keys {
+		added = append(added, key)
+	}
+	slices.Sort(added)
+	for _, key := range added {
+		if p := m.pending[key]; p != nil {
+			p.logged = false
+		} else {
+			m.pending[key] = &pendingDetach{}
+		}
+	}
+	if len(added) > 0 {
+		if err := m.cfg.Attachments.AddDetached(added...); err != nil {
+			m.logger.Error("failed to record the detached attachment's directory", "error", err)
+		}
+	}
+	for _, item := range detached {
+		if err := m.cfg.Attachments.Drop(item); err != nil {
+			return true, err
 		}
 	}
 	if s != nil {
+		s.stopping = true
 		s.cancel()
 	}
-	return found || s != nil, nil
+	m.Nudge()
+	return len(detached) > 0 || s != nil, nil
 }
 
 func (m *Manager) byAttachmentID(attachmentID string) *session {
@@ -328,12 +387,12 @@ func (m *Manager) Busy() bool {
 }
 
 func (m *Manager) reconcile(ctx context.Context) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	targets, err := m.targets()
 	if err != nil {
 		return 0, err
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	for key, s := range m.running {
 		select {
 		case <-s.done:
@@ -341,10 +400,13 @@ func (m *Manager) reconcile(ctx context.Context) (int, error) {
 			continue
 		default:
 		}
+		if s.stopping {
+			continue
+		}
 		if target, ok := targets[key]; !ok || identity(target) != s.identity {
 			m.logger.Info("attachment removed or replaced; stopping its session", "instance", s.target.InstanceURL, "session", key)
+			s.stopping = true
 			s.cancel()
-			delete(m.running, key)
 		}
 	}
 	for key, refusedIdentity := range m.refused {
@@ -357,6 +419,9 @@ func (m *Manager) reconcile(ctx context.Context) (int, error) {
 			continue
 		}
 		if _, ok := m.refused[key]; ok {
+			continue
+		}
+		if p, ok := m.pending[key]; ok && !p.swept {
 			continue
 		}
 		m.start(ctx, target)
@@ -378,6 +443,12 @@ func (m *Manager) targets() (map[string]Target, error) {
 }
 
 func (m *Manager) start(parent context.Context, target Target) {
+	if _, ok := m.pending[target.Key]; ok {
+		delete(m.pending, target.Key)
+		if err := m.cfg.Attachments.ClearDetached(target.Key); err != nil {
+			m.logger.Error("failed to clear the detached attachment's record", "key", target.Key, "error", err)
+		}
+	}
 	ctx, cancel := context.WithCancel(parent)
 	log := m.logger.With("instance", target.InstanceURL, "session", target.Key)
 	runnerCfg := runner.Config{
@@ -411,6 +482,7 @@ func (m *Manager) start(parent context.Context, target Target) {
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
+		defer m.Nudge()
 		defer close(s.done)
 		defer cancel()
 		for _, abort := range held {
@@ -509,6 +581,121 @@ func (m *Manager) markRefused(s *session) {
 	m.mu.Lock()
 	m.refused[s.target.Key] = s.identity
 	m.mu.Unlock()
+}
+
+func (m *Manager) sweep() {
+	m.mu.Lock()
+	keys := make([]string, 0, len(m.pending))
+	for key := range m.pending {
+		if s := m.running[key]; s != nil {
+			select {
+			case <-s.done:
+			default:
+				continue
+			}
+		}
+		keys = append(keys, key)
+	}
+	m.mu.Unlock()
+	for _, key := range keys {
+		m.sweepDetached(key)
+	}
+}
+
+func (m *Manager) sweepDetached(key string) {
+	if !plainDirName(key) {
+		m.logger.Warn("ignoring a detached attachment key that is not a plain directory name", "key", key)
+		m.clearPending(key)
+		return
+	}
+	dir := filepath.Join(m.cfg.DownloadDir, key)
+	info, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		m.clearPending(key)
+		return
+	}
+	if err != nil {
+		m.pendingFailed(key, err)
+		return
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		if err := os.Remove(dir); err != nil {
+			m.pendingFailed(key, err)
+			return
+		}
+		m.clearPending(key)
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		m.pendingFailed(key, err)
+		return
+	}
+	held := false
+	for _, entry := range entries {
+		if entry.IsDir() && m.holds(key+"/"+entry.Name()) {
+			held = true
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
+			m.pendingFailed(key, err)
+			return
+		}
+	}
+	if held {
+		m.markSwept(key)
+		return
+	}
+	if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		m.pendingFailed(key, err)
+		return
+	}
+	m.clearPending(key)
+}
+
+func (m *Manager) holds(engineID string) bool {
+	return m.cfg.Holds != nil && m.cfg.Holds(engineID)
+}
+
+func (m *Manager) clearPending(key string) {
+	m.mu.Lock()
+	delete(m.pending, key)
+	m.mu.Unlock()
+	if err := m.cfg.Attachments.ClearDetached(key); err != nil {
+		m.logger.Error("failed to clear the detached attachment's record", "key", key, "error", err)
+	}
+}
+
+func (m *Manager) markSwept(key string) {
+	m.mu.Lock()
+	if p := m.pending[key]; p != nil {
+		p.swept = true
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) pendingFailed(key string, err error) {
+	m.mu.Lock()
+	p := m.pending[key]
+	log := false
+	if p != nil {
+		p.swept = true
+		if !p.logged {
+			p.logged = true
+			log = true
+		}
+	}
+	m.mu.Unlock()
+	if log {
+		m.logger.Error("failed to remove a detached attachment's directory", "key", key, "error", err)
+	}
+}
+
+func plainDirName(key string) bool {
+	if key == "" || key == "." || key == ".." || filepath.IsAbs(key) || strings.HasPrefix(key, ".") {
+		return false
+	}
+	return !strings.ContainsAny(key, `/\`)
 }
 
 func AttachmentTarget(key *node.Key, attachment node.Attachment) Target {

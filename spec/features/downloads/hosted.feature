@@ -135,6 +135,13 @@ Feature: Hosted download
     Then the node deletes that download's files and tells the instance it was cancelled, with the reason
     And the other download keeps its files and continues from them
 
+  @downloads/hosted/detach-after-node-killed @unit
+  Scenario: A hosted node that was killed deletes an instance's downloads once it is detached
+    Given a hosted node killed while it held paused downloads of two instances
+    When it starts again and the cloud detaches one of the instances
+    Then nothing of that instance's downloads is left on the node, also after another restart
+    And the other instance's downloads keep their files
+
   @downloads/hosted/recovers-on-new-download @unit
   Scenario: Starting a new download triggers hosted download recovery when its node is offline
     Given an instance whose hosted download node is offline

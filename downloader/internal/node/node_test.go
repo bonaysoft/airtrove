@@ -164,6 +164,36 @@ func TestAttachmentsDropKeepsAnAttachmentSavedSince(t *testing.T) {
 	}
 }
 
+func TestDetachedRecordSurvivesReopeningAndClears(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	store := OpenAttachments(dir)
+	if items, err := store.Detached(); err != nil || len(items) != 0 {
+		t.Fatalf("empty record = %v, %v", items, err)
+	}
+	if err := store.AddDetached("key-b", "key-a", "key-b"); err != nil {
+		t.Fatalf("AddDetached: %v", err)
+	}
+	if items, err := store.Detached(); err != nil || len(items) != 2 || items[0] != "key-a" || items[1] != "key-b" {
+		t.Fatalf("record = %v, %v, want key-a and key-b", items, err)
+	}
+	if err := store.AddDetached("key-c"); err != nil {
+		t.Fatalf("AddDetached: %v", err)
+	}
+	if err := store.ClearDetached("key-b"); err != nil {
+		t.Fatalf("ClearDetached: %v", err)
+	}
+	reopened := OpenAttachments(dir)
+	if items, err := reopened.Detached(); err != nil || len(items) != 2 || items[0] != "key-a" || items[1] != "key-c" {
+		t.Fatalf("reopened record = %v, %v, want key-a and key-c", items, err)
+	}
+	if err := reopened.ClearDetached("key-a", "key-c"); err != nil {
+		t.Fatalf("ClearDetached: %v", err)
+	}
+	if items, err := reopened.Detached(); err != nil || len(items) != 0 {
+		t.Fatalf("cleared record = %v, %v, want empty", items, err)
+	}
+}
+
 func TestNormalizeInstanceURL(t *testing.T) {
 	instance, err := NormalizeInstanceURL(" https://airtrove.example/ ")
 	if err != nil || instance != "https://airtrove.example" {

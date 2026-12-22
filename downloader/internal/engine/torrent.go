@@ -358,6 +358,12 @@ func (e *TorrentEngine) Pause(downloadID, _ string) {
 	e.drop(held, "")
 }
 
+func (e *TorrentEngine) Holds(downloadID string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.tasks[downloadID] != nil
+}
+
 func (e *TorrentEngine) drop(held *torrentEntry, dir string) {
 	if held != nil {
 		held.torrent.Drop()
