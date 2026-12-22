@@ -6,7 +6,7 @@ export function releaseSeasons(title: string): number[] {
   }
   const text = title.replace(/[._]/g, ' ')
 
-  for (const match of text.matchAll(/(?<![a-z0-9])s(\d{1,2})(?:e\d{1,4})*(?:\s*-\s*s?(\d{1,2})(?!\d|e\d))?/gi)) {
+  for (const match of text.matchAll(/(?<![a-z0-9])s(\d{1,2})(?:e\d{1,4})*(?:(?:-|\s*-\s*s)(\d{1,2})(?!\d|e\d))?/gi)) {
     add(Number(match[1]), match[2] ? Number(match[2]) : undefined)
   }
   for (const match of text.matchAll(/\bseasons?\s*(\d{1,2})(?:\s*(?:-|to|~)\s*(\d{1,2}))?\b/gi)) {

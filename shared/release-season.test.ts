@@ -20,6 +20,15 @@ describe('release seasons', () => {
     expect(releaseSeasons(title)).toEqual(seasons)
   })
 
+  it.each([
+    '[SubsPlease] Jujutsu Kaisen S2 - 05 (1080p).mkv',
+    '[SubsPlease] Jujutsu Kaisen S2 - 5 (1080p).mkv',
+    '[SubsPlease] Jujutsu Kaisen S02 - 05 (1080p).mkv',
+  ])('reads %s as season 2, not a range', (title) => {
+    expect(releaseSeasons(title)).toEqual([2])
+    expect(releaseCoversSeason(title, 3)).toBe(false)
+  })
+
   it('does not read season tokens inside words or codecs', () => {
     expect(releaseSeasons('Fake.Series.2024.1080p.WEBRip.DDPS5.1')).toEqual([])
     expect(releaseCoversSeason('Fake.Series.S01-S03', 2)).toBe(true)
