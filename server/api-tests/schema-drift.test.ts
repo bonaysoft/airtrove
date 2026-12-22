@@ -41,6 +41,7 @@ const OWN_TABLES = [
   'requests',
   'subscriptions',
   'subscription_items',
+  'film_match_corrections',
   'connectors',
   'connector_login_attempts',
   'notification_channels',

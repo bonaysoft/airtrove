@@ -24,6 +24,7 @@ import { mediaFailureMessage } from '@/components/requests/request-status'
 import { ScrollRow } from '@/components/scroll-row'
 import { TextExcerpt } from '@/components/text-excerpt'
 import { ExternalRatings } from '@/components/title/external-ratings'
+import { FilmMatchDialog } from '@/components/title/film-match-dialog'
 import { PlaySplit } from '@/components/title/play-split'
 import { Poster, Rail } from '@/components/title/poster'
 import { mediaResource, SaveMarkIcon, SaveMarkMenu, saveMarkLabel } from '@/components/title/save-mark'
@@ -100,12 +101,34 @@ export function SeriesTitlePage() {
       ? (firstHeldSeason(availability.data) ?? 1)
       : -1
   useSeasonDetails(valid ? tmdbId : 0, likelySeason, language)
+  const [filmMatchOpen, setFilmMatchOpen] = useState(false)
 
   if (!valid || (!media && !details.isLoading)) {
+    const filmMatches = availability.data?.filmMatches
     return (
       <div className="relative grid min-h-[60vh] place-items-center px-4 pt-16 text-ink-2">
         <TopBar />
-        {mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}
+        <div className="flex flex-col items-center gap-3">
+          <span>{mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}</span>
+          {filmMatches?.length ? (
+            <button
+              type="button"
+              className="rounded-lg border border-line px-3 py-1.5 font-medium text-[14px] text-ink hover:border-ink/30"
+              onClick={() => setFilmMatchOpen(true)}
+            >
+              {t('filmMatchWrongSeries')}
+            </button>
+          ) : null}
+        </div>
+        {filmMatches?.length ? (
+          <FilmMatchDialog
+            kind="tv"
+            currentId={valid ? tmdbId : 0}
+            filmMatches={filmMatches}
+            open={filmMatchOpen}
+            onOpenChange={setFilmMatchOpen}
+          />
+        ) : null}
       </div>
     )
   }
@@ -233,6 +256,7 @@ function SeriesStage({
             media={media}
             inLibrary={Boolean(availability?.seasons.length)}
             seasonNumber={selectedSeasonNumber ?? undefined}
+            filmMatches={availability?.filmMatches}
           >
             {availability && availability.state !== 'none' ? (
               <DropdownMenuItem className="gap-2.5 rounded-lg px-2.5 py-2 text-[14px]" onClick={getSeasons}>

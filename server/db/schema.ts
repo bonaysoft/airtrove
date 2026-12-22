@@ -48,6 +48,7 @@ import {
   CONNECTOR_LOGIN_PURPOSES,
   CONNECTOR_LOGIN_STATUSES,
   CONNECTOR_STATUSES,
+  FILM_MATCH_SOURCES,
   IMPORT_LIST_FREQUENCIES,
   SUBSCRIPTION_ACTIONS,
   SUBSCRIPTION_ITEM_STATES,
@@ -1195,6 +1196,30 @@ export const subscriptions = sqliteTable(
   ],
 )
 export type SubscriptionRow = typeof subscriptions.$inferSelect
+
+export const filmMatchCorrections = sqliteTable(
+  'film_match_corrections',
+  {
+    id: text('id').primaryKey(),
+    source: text('source', { enum: FILM_MATCH_SOURCES }).notNull(),
+    sourceId: text('source_id').notNull(),
+    mediaKey: text('media_key'),
+    correctedBy: text('corrected_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [
+    check('film_match_corrections_source_check', oneOf(table.source, FILM_MATCH_SOURCES)),
+    uniqueIndex('film_match_corrections_source_source_id_live_idx')
+      .on(table.source, table.sourceId)
+      .where(sql`deleted_at IS NULL`),
+    index('film_match_corrections_media_key_live_idx')
+      .on(table.mediaKey)
+      .where(sql`media_key IS NOT NULL AND deleted_at IS NULL`),
+  ],
+)
+export type FilmMatchCorrectionRow = typeof filmMatchCorrections.$inferSelect
 
 export const subscriptionItems = sqliteTable(
   'subscription_items',

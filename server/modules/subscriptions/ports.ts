@@ -9,6 +9,7 @@ import type {
   ConnectorPlaylist,
   ConnectorStatus,
   ConnectorSyncResult,
+  FilmMatchSource,
   ImportListFrequency,
   ImportListProvider,
   SubscriptionAction,
@@ -46,6 +47,26 @@ export interface DueSubscriptionRecord extends SubscriptionRecord {
 }
 
 export interface SubscriptionItemRecord {
+  itemId: string
+  state: SubscriptionItemState
+  firstSeenAt: number
+}
+
+export interface FilmMatchCorrectionRecord {
+  id: string
+  source: FilmMatchSource
+  sourceId: string
+  mediaKey: string | null
+  correctedBy: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface HandledSubscriptionItem {
+  subscriptionId: string
+  userId: string
+  source: SubscriptionSource
+  sourceKey: string
   itemId: string
   state: SubscriptionItemState
   firstSeenAt: number
@@ -105,6 +126,21 @@ export interface SubscriptionsRepo {
     now: number,
   ): Promise<void>
   forgetItemsExcept(subscriptionId: string, itemIds: readonly string[]): Promise<void>
+  filmMatchCorrections(source: FilmMatchSource): Promise<FilmMatchCorrectionRecord[]>
+  filmMatchCorrectionsForMediaKeys(mediaKeys: readonly string[]): Promise<FilmMatchCorrectionRecord[]>
+  saveFilmMatchCorrection(
+    input: { source: FilmMatchSource; sourceId: string; mediaKey: string | null; correctedBy: string | null },
+    now: number,
+  ): Promise<FilmMatchCorrectionRecord>
+  handledItems(itemIds: readonly string[]): Promise<HandledSubscriptionItem[]>
+  forgetItem(subscriptionId: string, itemId: string, now: number): Promise<void>
+  moveHandledItem(
+    subscriptionId: string,
+    fromItemId: string,
+    toItemId: string,
+    state: SubscriptionItemState,
+    now: number,
+  ): Promise<void>
 }
 
 export interface ConnectorRecord {

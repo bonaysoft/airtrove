@@ -58,6 +58,7 @@ const OWNERS: Record<string, string> = {
   requests: 'requests',
   subscriptions: 'subscriptions',
   subscription_items: 'subscriptions',
+  film_match_corrections: 'subscriptions',
   connectors: 'subscriptions',
   connector_login_attempts: 'subscriptions',
 }

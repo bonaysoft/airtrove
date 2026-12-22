@@ -82,6 +82,7 @@ import {
 } from '@shared/types/storage'
 import {
   AUTHOR_FOLLOW_FORMATS,
+  FILM_MATCH_SOURCES,
   IMPORT_LIST_FREQUENCIES,
   IMPORT_LIST_PROVIDERS,
   IMPORT_POLICIES,
@@ -680,6 +681,13 @@ const sessionOperations: SessionOperation[] = [
   ['get', '/connectors', 'listConnectors', 'List connectors', 'connectors'],
   ['post', '/connectors', 'createConnector', 'Create a connector', 'connectors'],
   ['get', '/connectors/{id}', 'getConnector', 'Get a connector', 'connectors'],
+  [
+    'put',
+    '/film-matches/{source}/{sourceId}',
+    'replaceFilmMatch',
+    'Correct the title a film entry stands for',
+    'connectors',
+  ],
   ['get', '/music-profiles', 'listMusicProfiles', 'Find public profiles on a music service', 'connectors'],
   ['post', '/trakt-logins', 'createTraktLogin', 'Start a Trakt sign-in', 'connectors'],
   ['get', '/trakt-logins/{id}', 'getTraktLogin', 'Check a Trakt sign-in', 'connectors'],
@@ -1117,6 +1125,7 @@ const sessionResponseSchemaByOperation: Record<string, string> = {
   listConnectors: 'ConnectorCollection',
   createConnector: 'Connector',
   getConnector: 'Connector',
+  replaceFilmMatch: 'FilmMatchCorrection',
   listMusicProfiles: 'MusicProfileCollection',
   updateConnector: 'Connector',
   createTraktLogin: 'TraktLogin',
@@ -1196,6 +1205,7 @@ const sessionRequestSchemaByOperation: Record<string, string> = {
   replaceFavoriteMusicTrack: '#/components/schemas/FavoriteTrackMutation',
   createConnector: '#/components/schemas/ConnectorInput',
   updateConnector: '#/components/schemas/ConnectorPatch',
+  replaceFilmMatch: '#/components/schemas/FilmMatchInput',
   createImportList: '#/components/schemas/ImportListInput',
   updateImportList: '#/components/schemas/ImportListPatch',
   createConnectorSyncJob: '#/components/schemas/ConnectorSyncJobInput',
@@ -1264,6 +1274,10 @@ function sessionPathParameter(operationId: string, name: string) {
   if (name === 'tmdbCollectionId') return pathParameter(name, { type: 'integer', minimum: 1 })
   if (operationId === 'updateSubtitleSource')
     return pathParameter(name, { type: 'string', enum: ['assrt', 'opensubtitles'] })
+  if (operationId === 'replaceFilmMatch' && name === 'source')
+    return pathParameter(name, { type: 'string', enum: [...FILM_MATCH_SOURCES] })
+  if (operationId === 'replaceFilmMatch' && name === 'sourceId')
+    return pathParameter(name, { type: 'string', minLength: 1, maxLength: 200 })
   if (
     name === 'id' &&
     [
@@ -2899,6 +2913,37 @@ function schemas() {
       additionalProperties: false,
       required: ['connectorId'],
       properties: { connectorId: { type: 'string', minLength: 1 } },
+    },
+    FilmMatchRef: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['source', 'sourceId'],
+      properties: {
+        source: { type: 'string', enum: [...FILM_MATCH_SOURCES] },
+        sourceId: { type: 'string', minLength: 1, maxLength: 200 },
+      },
+    },
+    FilmMatchCorrection: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['source', 'sourceId', 'mediaKey'],
+      properties: {
+        source: { type: 'string', enum: [...FILM_MATCH_SOURCES] },
+        sourceId: { type: 'string', minLength: 1, maxLength: 200 },
+        mediaKey: {
+          anyOf: [{ type: 'string', pattern: '^tmdb:(?:movie|tv):[1-9][0-9]*$' }, { type: 'null' }],
+        },
+      },
+    },
+    FilmMatchInput: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['mediaKey'],
+      properties: {
+        mediaKey: {
+          anyOf: [{ type: 'string', pattern: '^tmdb:(?:movie|tv):[1-9][0-9]*$' }, { type: 'null' }],
+        },
+      },
     },
     ConnectorSyncJob: {
       type: 'object',
@@ -6211,6 +6256,11 @@ function schemas() {
         },
         downloads: { type: 'array', items: { $ref: '#/components/schemas/AvailabilityDownload' } },
         requests: { type: 'array', items: { $ref: '#/components/schemas/AvailabilityRequest' } },
+        filmMatches: {
+          type: 'array',
+          description: 'Imported entries that stand for this title and that the caller may correct.',
+          items: { $ref: '#/components/schemas/FilmMatchRef' },
+        },
       },
     },
     TitleAvailabilityCollection: items('#/components/schemas/TitleAvailability'),

@@ -20,7 +20,7 @@ import type {
 } from './metadata'
 import type { MusicTrackRequest, RequestStatus, RequestSummary, WeeklyQuotas } from './requests'
 import type { PlaylistDetails, PlaylistEntry, PlaylistTrackEntry } from './shelf'
-import type { Subscription } from './subscriptions'
+import type { FilmMatchRef, Subscription } from './subscriptions'
 
 export const BOOK_DISCOVER_SUBJECTS = [
   'fiction',
@@ -205,6 +205,7 @@ export interface TitleAvailability {
   seasons: Array<{ seasonNumber: number; episodeCount: number }>
   downloads: AvailabilityDownload[]
   requests: AvailabilityRequest[]
+  filmMatches?: FilmMatchRef[]
 }
 
 export interface EpisodeDownload {

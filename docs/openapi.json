@@ -6194,6 +6194,116 @@
         }
       }
     },
+    "/film-matches/{source}/{sourceId}": {
+      "put": {
+        "operationId": "replaceFilmMatch",
+        "summary": "Correct the title a film entry stands for",
+        "tags": [
+          "connectors"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "douban",
+                "letterboxd"
+              ]
+            }
+          },
+          {
+            "name": "sourceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ConditionalIfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmMatchCorrection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilmMatchInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/music-profiles": {
       "get": {
         "operationId": "listMusicProfiles",
@@ -36722,6 +36832,82 @@
           }
         }
       },
+      "FilmMatchRef": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "sourceId"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "douban",
+              "letterboxd"
+            ]
+          },
+          "sourceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "FilmMatchCorrection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "sourceId",
+          "mediaKey"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "douban",
+              "letterboxd"
+            ]
+          },
+          "sourceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "mediaKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tmdb:(?:movie|tv):[1-9][0-9]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "FilmMatchInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mediaKey"
+        ],
+        "properties": {
+          "mediaKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tmdb:(?:movie|tv):[1-9][0-9]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ConnectorSyncJob": {
         "type": "object",
         "additionalProperties": false,
@@ -46740,6 +46926,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AvailabilityRequest"
+            }
+          },
+          "filmMatches": {
+            "type": "array",
+            "description": "Imported entries that stand for this title and that the caller may correct.",
+            "items": {
+              "$ref": "#/components/schemas/FilmMatchRef"
             }
           }
         }

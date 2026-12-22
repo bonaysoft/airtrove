@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1632f8a2-194c-45bc-a9da-06dc854819eb",
-  "prevId": "045674d1-6f74-47ef-9cc7-4c4164fe0646",
+  "id": "51578341-e9df-49b5-a7a1-0240b5a2fe26",
+  "prevId": "1632f8a2-194c-45bc-a9da-06dc854819eb",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -1988,6 +1988,109 @@
         "fetched_subtitles_format_check": {
           "name": "fetched_subtitles_format_check",
           "value": "\"fetched_subtitles\".\"format\" IN ('srt', 'vtt', 'ass', 'ssa')"
+        }
+      }
+    },
+    "film_match_corrections": {
+      "name": "film_match_corrections",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "media_key": {
+          "name": "media_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "corrected_by": {
+          "name": "corrected_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "film_match_corrections_source_source_id_live_idx": {
+          "name": "film_match_corrections_source_source_id_live_idx",
+          "columns": [
+            "source",
+            "source_id"
+          ],
+          "isUnique": true,
+          "where": "deleted_at IS NULL"
+        },
+        "film_match_corrections_media_key_live_idx": {
+          "name": "film_match_corrections_media_key_live_idx",
+          "columns": [
+            "media_key"
+          ],
+          "isUnique": false,
+          "where": "media_key IS NOT NULL AND deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "film_match_corrections_corrected_by_users_id_fk": {
+          "name": "film_match_corrections_corrected_by_users_id_fk",
+          "tableFrom": "film_match_corrections",
+          "tableTo": "users",
+          "columnsFrom": [
+            "corrected_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "film_match_corrections_source_check": {
+          "name": "film_match_corrections_source_check",
+          "value": "\"film_match_corrections\".\"source\" IN ('douban', 'letterboxd')"
         }
       }
     },

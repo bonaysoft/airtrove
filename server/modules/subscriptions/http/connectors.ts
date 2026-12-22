@@ -1,5 +1,5 @@
 import { zValidator } from '@hono/zod-validator'
-import { ResourceNotFoundError } from '@server/kernel/errors'
+import { ResourceNotFoundError, UpstreamNotFoundError } from '@server/kernel/errors'
 import {
   boundedCollection,
   idParamsSchema,
@@ -9,7 +9,8 @@ import {
   problem,
   requireMergePatch,
 } from '@server/kernel/http'
-import { IMPORT_POLICIES } from '@shared/types/subscriptions'
+import { parseTmdbMediaKey } from '@shared/media-key'
+import { FILM_MATCH_SOURCES, IMPORT_POLICIES } from '@shared/types/subscriptions'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { listConnectorProviders } from '../usecases/connector-auth'
@@ -28,6 +29,7 @@ import {
   saveDoubanConnector,
   updateConnector,
 } from '../usecases/connectors'
+import { correctFilmMatch, FilmMatchForbiddenError } from '../usecases/film-matches'
 import {
   findMusicProfiles,
   linkMusicProfile,
@@ -75,6 +77,16 @@ const connectorPlaylistsPageQuery = pageQuery({ maxPageSize: 100 })
 const playlistSelectionSchema = z.object({
   selectedPlaylistIds: z.array(z.string().uuid()).max(1000),
 })
+
+const filmMatchParamsSchema = z.object({
+  source: z.enum(FILM_MATCH_SOURCES),
+  sourceId: z.string().min(1).max(200),
+})
+const filmMatchSchema = z
+  .object({
+    mediaKey: z.union([z.string().refine((value) => parseTmdbMediaKey(value) !== null), z.null()]),
+  })
+  .strict()
 export function registerConnectorRoutes(routes: Hono<SubscriptionsEnv>) {
   routes.get('/connectors/providers', (c) => {
     return c.json(boundedCollection(listConnectorProviders(c.get('deps'))))
@@ -236,6 +248,32 @@ export function registerConnectorRoutes(routes: Hono<SubscriptionsEnv>) {
       throw error
     }
   })
+
+  routes.put(
+    '/film-matches/:source/:sourceId',
+    zValidator('param', filmMatchParamsSchema),
+    zValidator('json', filmMatchSchema),
+    async (c) => {
+      try {
+        const principal = c.get('principal')
+        const { source, sourceId } = c.req.valid('param')
+        const { mediaKey } = c.req.valid('json')
+        return c.json(
+          await correctFilmMatch(
+            c.get('deps'),
+            { userId: principal.userId, isAdmin: principal.role === 'admin' },
+            { source, sourceId },
+            mediaKey,
+          ),
+        )
+      } catch (error) {
+        if (error instanceof FilmMatchForbiddenError)
+          return problem(c, 403, 'forbidden', 'Authorization denied', error.message)
+        if (error instanceof UpstreamNotFoundError) return problem(c, 422, 'validation-error', error.message)
+        throw error
+      }
+    },
+  )
 }
 
 function musicProfileProblem(c: Context<SubscriptionsEnv>, error: unknown) {

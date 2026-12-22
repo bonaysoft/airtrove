@@ -2,6 +2,8 @@ import type {
   ConnectorRecord,
   ConnectorsRepo,
   DueSubscriptionRecord,
+  FilmMatchCorrectionRecord,
+  HandledSubscriptionItem,
   SubscriptionItemRecord,
   SubscriptionRecord,
   SubscriptionsRepo,
@@ -10,6 +12,7 @@ import type {
 export interface MemorySubscriptionsRepo extends SubscriptionsRepo {
   rows: SubscriptionRecord[]
   handled: Map<string, Map<string, SubscriptionItemRecord>>
+  corrections: FilmMatchCorrectionRecord[]
 }
 
 export function subscriptionRecord(
@@ -40,10 +43,12 @@ export function subscriptionRecord(
 export function createMemorySubscriptionsRepo(admins: ReadonlySet<string> = new Set()): MemorySubscriptionsRepo {
   const rows: SubscriptionRecord[] = []
   const handled = new Map<string, Map<string, SubscriptionItemRecord>>()
+  const corrections: FilmMatchCorrectionRecord[] = []
   const copy = (record: SubscriptionRecord): SubscriptionRecord => ({ ...record })
   return {
     rows,
     handled,
+    corrections,
     async listForUser(userId, sources) {
       return rows
         .filter((row) => row.userId === userId && (!sources?.length || sources.includes(row.source)))
@@ -173,6 +178,66 @@ export function createMemorySubscriptionsRepo(admins: ReadonlySet<string> = new 
       const known = handled.get(subscriptionId)
       if (!known) return
       for (const id of [...known.keys()]) if (!keep.has(id)) known.delete(id)
+    },
+    async filmMatchCorrections(source) {
+      return corrections.filter((row) => row.source === source).map((row) => ({ ...row }))
+    },
+    async filmMatchCorrectionsForMediaKeys(mediaKeys) {
+      const keys = new Set(mediaKeys)
+      return corrections.filter((row) => row.mediaKey !== null && keys.has(row.mediaKey)).map((row) => ({ ...row }))
+    },
+    async saveFilmMatchCorrection(input, now) {
+      const existing = corrections.find((row) => row.source === input.source && row.sourceId === input.sourceId)
+      if (existing) {
+        Object.assign(existing, {
+          mediaKey: input.mediaKey,
+          correctedBy: input.correctedBy,
+          updatedAt: now,
+        })
+        return { ...existing }
+      }
+      const record: FilmMatchCorrectionRecord = {
+        id: crypto.randomUUID(),
+        source: input.source,
+        sourceId: input.sourceId,
+        mediaKey: input.mediaKey,
+        correctedBy: input.correctedBy,
+        createdAt: now,
+        updatedAt: now,
+      }
+      corrections.push(record)
+      return { ...record }
+    },
+    async handledItems(itemIds) {
+      const wanted = new Set(itemIds)
+      const found: HandledSubscriptionItem[] = []
+      for (const row of rows) {
+        const known = handled.get(row.id)
+        if (!known) continue
+        for (const item of known.values()) {
+          if (!wanted.has(item.itemId)) continue
+          found.push({
+            subscriptionId: row.id,
+            userId: row.userId,
+            source: row.source,
+            sourceKey: row.sourceKey,
+            itemId: item.itemId,
+            state: item.state,
+            firstSeenAt: item.firstSeenAt,
+          })
+        }
+      }
+      return found
+    },
+    async forgetItem(subscriptionId, itemId) {
+      handled.get(subscriptionId)?.delete(itemId)
+    },
+    async moveHandledItem(subscriptionId, fromItemId, toItemId, state) {
+      const known = handled.get(subscriptionId)
+      const moved = known?.get(fromItemId)
+      if (!known || !moved) return
+      known.delete(fromItemId)
+      if (!known.has(toItemId)) known.set(toItemId, { ...moved, itemId: toItemId, state })
     },
   }
 }

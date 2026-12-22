@@ -249,6 +249,17 @@ export function createMemoryLibraryCatalog(): MemoryLibraryCatalog {
       }
       return found
     },
+    async externalIdsOf(itemIds, providers) {
+      const found = new Map<string, ExternalId[]>()
+      const wanted = new Set(providers)
+      for (const itemId of itemIds) {
+        const item = items.get(itemId)
+        if (!item) continue
+        const ids = item.ids.filter((id) => wanted.has(id.provider)).map((id) => ({ ...id }))
+        if (ids.length > 0) found.set(itemId, ids)
+      }
+      return found
+    },
     async addExternalIds(itemId, ids) {
       const item = items.get(itemId)
       if (!item) return

@@ -4,6 +4,7 @@ import {
   ResourceConflictError,
   ResourceNotFoundError,
   ResourceUpstreamError,
+  UpstreamNotFoundError,
 } from '@server/kernel/errors'
 import { type LibraryKind, type MemoryLibraryCatalog, movieKey, seriesKey } from '@server/modules/library'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
@@ -621,6 +622,30 @@ describe('a connected account’s subscription', () => {
     await expect(checkSubscription(f.deps, null, account, NOW)).rejects.toThrow(
       'Trakt is read with the instance secrets.',
     )
+  })
+
+  it('leaves out a title TMDB no longer has, counts it unmatched and saves the other entries [spec: imports/title-gone]', async () => {
+    const f = setup({
+      douban: [wish('1'), wish('2')],
+      films: { 'douban:1': film(404404), 'douban:2': film(12) },
+    })
+    const original = f.deps.mediaKinds.video.library.itemOf.bind(f.deps.mediaKinds.video.library)
+    f.deps.mediaKinds.video.library.itemOf = async (deps, mediaKey, options) => {
+      if (mediaKey === 'tmdb:movie:404404') throw new UpstreamNotFoundError('TMDB request failed: 404')
+      if (mediaKey === 'tmdb:movie:404405') throw new Error('TMDB is down')
+      return original(deps, mediaKey, options)
+    }
+    const account = f.doubanAccount('mark')
+    await expect(checkSubscription(f.deps, env, account, NOW)).resolves.toMatchObject({ saved: 1, unmatched: 1 })
+    expect((await f.catalog.itemsByExternalIds('douban-film', ['1'])).size).toBe(0)
+    const saved = (await f.catalog.itemsByExternalIds('douban-film', ['2'])).get('2')
+    expect(saved).toBeTruthy()
+    expect(await f.handled(account.id)).toEqual({ 'tmdb:movie:12': 'seen' })
+
+    f.douban.value = [wish('3')]
+    f.deps.filmIds = { match: vi.fn(async () => [{ kind: 'movie' as const, tmdbId: 404405 }]) }
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await expect(checkSubscription(f.deps, env, account, NOW + DAY)).rejects.toThrow('TMDB is down')
   })
 
   it('records an account whose connector is gone or lists no films', async () => {

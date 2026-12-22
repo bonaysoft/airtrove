@@ -273,6 +273,8 @@ export function createLibraryCatalog(db: Db, storage?: StorageRegistry): Library
 
     itemsByExternalIds: (provider, externalIds) => itemsByExternalIds(db, provider, externalIds),
 
+    externalIdsOf: (itemIds, providers) => externalIdsFor(db, itemIds, providers),
+
     async addExternalIds(itemId, ids) {
       const now = Date.now()
       for (const id of ids) {
@@ -365,7 +367,16 @@ async function itemsById(db: Db, ids: readonly string[]): Promise<Map<string, Me
 }
 
 async function externalIdsOf(db: Db, itemIds: readonly string[]): Promise<Map<string, ExternalId[]>> {
+  return externalIdsFor(db, itemIds)
+}
+
+async function externalIdsFor(
+  db: Db,
+  itemIds: readonly string[],
+  providers?: readonly string[],
+): Promise<Map<string, ExternalId[]>> {
   const found = new Map<string, ExternalId[]>()
+  if (providers && providers.length === 0) return found
   for (const chunk of chunks([...new Set(itemIds)])) {
     const rows = await db
       .select({
@@ -374,7 +385,13 @@ async function externalIdsOf(db: Db, itemIds: readonly string[]): Promise<Map<st
         externalId: jfMediaItemExternalIds.externalId,
       })
       .from(jfMediaItemExternalIds)
-      .where(and(inArray(jfMediaItemExternalIds.itemId, chunk), isNull(jfMediaItemExternalIds.deletedAt)))
+      .where(
+        and(
+          inArray(jfMediaItemExternalIds.itemId, chunk),
+          isNull(jfMediaItemExternalIds.deletedAt),
+          providers ? inArray(jfMediaItemExternalIds.provider, [...providers]) : undefined,
+        ),
+      )
     for (const row of rows)
       found.set(row.itemId, [...(found.get(row.itemId) ?? []), { provider: row.provider, externalId: row.externalId }])
   }

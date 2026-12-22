@@ -150,6 +150,7 @@ export interface LibraryCatalog {
   itemIdsOf(mediaKeys: readonly string[]): Promise<Map<string, string[]>>
   holdsItems(ids: readonly string[]): Promise<boolean[]>
   itemsByExternalIds(provider: string, externalIds: readonly string[]): Promise<Map<string, string>>
+  externalIdsOf(itemIds: readonly string[], providers: readonly string[]): Promise<Map<string, ExternalId[]>>
   addExternalIds(itemId: string, ids: readonly ExternalId[]): Promise<void>
 }
 

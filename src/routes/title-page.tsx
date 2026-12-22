@@ -1,6 +1,7 @@
 import { buildTmdbMediaKey } from '@shared/media-key'
 import type { MediaDetails } from '@shared/types/metadata'
 import type { PlaybackState } from '@shared/types/shelf'
+import type { FilmMatchRef } from '@shared/types/subscriptions'
 import type { MediaExtras, MediaVersion, TitleAvailability } from '@shared/types/views'
 import {
   ArrowLeft,
@@ -28,6 +29,7 @@ import { RequestRefusal, useRequestComposer } from '@/components/requests/reques
 import { mediaFailureMessage } from '@/components/requests/request-status'
 import { TextExcerpt } from '@/components/text-excerpt'
 import { ExternalRatings } from '@/components/title/external-ratings'
+import { FilmMatchDialog } from '@/components/title/film-match-dialog'
 import { PlaySplit } from '@/components/title/play-split'
 import { Poster, Rail } from '@/components/title/poster'
 import { mediaResource, SaveMarkIcon, SaveMarkMenu, saveMarkLabel } from '@/components/title/save-mark'
@@ -107,12 +109,34 @@ export function MovieTitlePage() {
   const extras = useMediaExtras('movie', tmdbId, language, { enabled: readyForExtras })
   const availability = useTitleAvailability(valid ? buildTmdbMediaKey('movie', tmdbId) : null)
   const media = details.data ? mergeMediaExtras(details.data, readyForExtras ? extras.data : undefined) : null
+  const [filmMatchOpen, setFilmMatchOpen] = useState(false)
 
   if (!valid || (!media && !details.isLoading)) {
+    const filmMatches = availability.data?.filmMatches
     return (
       <div className="relative grid min-h-[60vh] place-items-center px-4 pt-16 text-ink-2">
         <TopBar />
-        {mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}
+        <div className="flex flex-col items-center gap-3">
+          <span>{mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}</span>
+          {filmMatches?.length ? (
+            <button
+              type="button"
+              className="rounded-lg border border-line px-3 py-1.5 font-medium text-[14px] text-ink hover:border-ink/30"
+              onClick={() => setFilmMatchOpen(true)}
+            >
+              {t('filmMatchWrongMovie')}
+            </button>
+          ) : null}
+        </div>
+        {filmMatches?.length ? (
+          <FilmMatchDialog
+            kind="movie"
+            currentId={valid ? tmdbId : 0}
+            filmMatches={filmMatches}
+            open={filmMatchOpen}
+            onOpenChange={setFilmMatchOpen}
+          />
+        ) : null}
       </div>
     )
   }
@@ -231,7 +255,11 @@ function TitleStage({
               <Video className="size-[22px]" strokeWidth={1.8} aria-hidden="true" />
             </ActionSibling>
           ) : null}
-          <MoreMenu media={media} inLibrary={availability?.state === 'available'} />
+          <MoreMenu
+            media={media}
+            inLibrary={availability?.state === 'available'}
+            filmMatches={availability?.filmMatches}
+          />
         </div>
         <RequestRefusal message={refusalFor({ mediaKey: buildTmdbMediaKey('movie', media.id) })} className="mt-3" />
 
@@ -451,17 +479,20 @@ export function MoreMenu({
   media,
   inLibrary = false,
   seasonNumber,
+  filmMatches,
   children,
 }: {
   media: MediaDetails
   inLibrary?: boolean
   seasonNumber?: number
+  filmMatches?: FilmMatchRef[]
   children?: ReactNode
 }) {
   const { t } = useTranslation()
   const { isAdmin } = useAuth()
   const [searching, setSearching] = useState(false)
   const [addingToPlaylist, setAddingToPlaylist] = useState(false)
+  const [filmMatchOpen, setFilmMatchOpen] = useState(false)
   const tmdbUrl = `https://www.themoviedb.org/${media.kind}/${media.id}`
   const imdbUrl = media.ids.imdb ? `https://www.imdb.com/title/${media.ids.imdb}/` : null
 
@@ -481,6 +512,15 @@ export function MoreMenu({
           name={media.title}
         />
       ) : null}
+      {filmMatches?.length ? (
+        <FilmMatchDialog
+          kind={media.kind}
+          currentId={media.id}
+          filmMatches={filmMatches}
+          open={filmMatchOpen}
+          onOpenChange={setFilmMatchOpen}
+        />
+      ) : null}
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
@@ -498,6 +538,15 @@ export function MoreMenu({
             >
               <ListPlus strokeWidth={1.8} />
               {t('playlistAddTo')}
+            </DropdownMenuItem>
+          ) : null}
+          {filmMatches?.length ? (
+            <DropdownMenuItem
+              className="gap-2.5 rounded-lg px-2.5 py-2 text-[14px]"
+              onClick={() => setFilmMatchOpen(true)}
+            >
+              <Search strokeWidth={1.8} />
+              {t(media.kind === 'tv' ? 'filmMatchWrongSeries' : 'filmMatchWrongMovie')}
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem

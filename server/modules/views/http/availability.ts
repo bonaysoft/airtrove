@@ -7,9 +7,9 @@ import {
   AvailabilityKeyError,
   type AvailabilityLinks,
   getSeasonAvailability,
-  getTitleAvailability,
   MAX_AVAILABILITY_TITLES,
 } from '../usecases/availability'
+import { getTitleAvailabilityWithMatches } from '../usecases/availability-matches'
 import type { ViewsEnv } from './env'
 
 const titlesQuerySchema = z
@@ -30,7 +30,7 @@ const seasonParamsSchema = z.object({
 export function registerAvailabilityRoutes(routes: Hono<ViewsEnv>) {
   routes.get('/availability', zValidator('query', titlesQuerySchema), async (c) => {
     try {
-      const items = await getTitleAvailability(
+      const items = await getTitleAvailabilityWithMatches(
         c.get('deps'),
         viewer(c),
         c.req.valid('query').mediaKeys,

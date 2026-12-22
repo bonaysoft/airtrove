@@ -98,3 +98,45 @@ Feature: Imports
     Given a member who adds an outside list in Settings
     When the first sync finishes and they run Sync now to read the updated list
     Then they see the original list name followed by its new name on the same page
+
+  @imports/correct-match @api
+  Scenario: A member corrects an entry their import took for the wrong title
+    Given a member whose Douban sync saved the wrong film for an entry
+    When they choose the right film for that entry
+    Then the right film is on their list with the mark the entry had, and the wrong film is off it
+    And the next sync keeps their choice and does not look the entry up again
+
+  @imports/correct-match-none @unit
+  Scenario: An entry that no title stands for stays unmatched
+    Given an entry an import took for the wrong title
+    When the member says it is none of the titles
+    Then the wrong title is off their list
+    And later syncs count the entry as unmatched and do not look it up again
+
+  @imports/correct-match-members @unit
+  Scenario: A correction reaches every member who imported the entry and leaves their own marks alone
+    Given two members whose imports took the same entry for the wrong title, one of whom had marked that title themselves
+    When one of them corrects it
+    Then both have the right title on their lists
+    And the wrong title stays only with the member who had marked it themselves
+
+  @imports/correct-match-who @api
+  Scenario: Only an administrator or a member who imported a title can correct it
+    Given a title one member's import brought in
+    When another member who did not import it tries to correct it
+    Then they are refused, and its page does not offer it to them
+    And an administrator can correct it
+
+  @imports/correct-match-page @web
+  Scenario: The page of an imported title offers to correct it
+    Given a member on the page of a film their import brought in
+    When they open More, say it is not the right film, search and choose the right one
+    Then they land on the right film's page
+    And a title that can no longer be found offers the same on its page
+
+  @imports/title-gone @unit
+  Scenario: An entry whose title no longer exists is left out
+    Given a Douban library with an entry matched to a title TMDB no longer has
+    When it syncs
+    Then the entry is counted as unmatched and shown as no other title
+    And the other entries are saved

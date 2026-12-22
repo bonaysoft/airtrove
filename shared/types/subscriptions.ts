@@ -204,3 +204,15 @@ export interface ImportListInput {
   frequency: ImportListFrequency
   policy: ImportPolicy
 }
+
+export const FILM_MATCH_SOURCES = ['douban', 'letterboxd'] as const
+export type FilmMatchSource = (typeof FILM_MATCH_SOURCES)[number]
+
+export interface FilmMatchRef {
+  source: FilmMatchSource
+  sourceId: string
+}
+
+export interface FilmMatchCorrection extends FilmMatchRef {
+  mediaKey: string | null
+}
