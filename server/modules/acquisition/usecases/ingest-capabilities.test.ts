@@ -1,11 +1,19 @@
+import { Buffer } from 'node:buffer'
 import type { Env } from '@server/env'
 import { createMemorySiteSettings } from '@server/modules/platform'
+import { createSecretSealer } from '@server/modules/platform/usecases/secret-sealer'
 import type { StorageGateway, StorageRecord } from '@server/modules/storage'
+import { mobileStorageGateway } from '@server/modules/storage/gateways/drives/mobile'
 import { hashCacheSettings } from '@server/test-support/site-settings'
 import type { SiteSettingValues } from '@shared/settings'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Deps } from './deps'
-import { ingestCapabilities, listIngestDestinations, shareSearchScope } from './ingest-capabilities'
+import {
+  ingestCapabilities,
+  listIngestDestinations,
+  lookedUpShareSources,
+  shareSearchScope,
+} from './ingest-capabilities'
 
 function storage(id: string, kind: string, isDefault = false): StorageRecord {
   return { id, name: id, kind, isEnabled: true, isDefault } as StorageRecord
@@ -108,6 +116,125 @@ describe('ingest capabilities', () => {
         expect(await sourcesOf(TIANYI, settings)).toEqual([])
         expect(await sourcesOf(PAN, settings)).toEqual(['uc', 'tianyi'])
       }
+    })
+  })
+
+  describe('a mobile sign-in that takes no looked-up hashes', () => {
+    const SECRET = '0123456789abcdef0123456789abcdef'
+    const sealer = createSecretSealer(() => SECRET)
+    const basic = Buffer.from('pc:13800000000:secret').toString('base64')
+    const application = {
+      clientId: 'app',
+      clientSecret: 'secret',
+      refreshToken: '{"deviceId":"d","token":"t","expiresAt":1}',
+    }
+    const mobileSources = {
+      ...reads,
+      uc: { ...reads, shareDigests: ['md5'], readShareRanges: async () => [] },
+      baidu: { ...reads, lookupDigests: ['md5'] },
+    } as unknown as Record<string, StorageGateway>
+    const UC_RECORD = storage('uc-1', 'uc')
+    const BAIDU_RECORD = storage('baidu-1', 'baidu')
+
+    async function mobileRecord(
+      id: string,
+      credentials: unknown,
+      options: StorageRecord['options'] = { forcePathStyle: true },
+    ) {
+      return {
+        ...storage(id, 'mobile'),
+        credentialsEncrypted: await sealer.seal(credentials),
+        options,
+      } as StorageRecord
+    }
+
+    function mobileDeps(
+      enabled: StorageRecord[],
+      storageGateways: Record<string, StorageGateway>,
+      settings: Partial<SiteSettingValues> = hashCacheSettings(),
+    ) {
+      return {
+        ...deps(enabled, settings),
+        storageGateways,
+        secretSealer: sealer,
+      } as unknown as Parameters<typeof ingestCapabilities>[0]
+    }
+
+    const gatewaysWith = (mobile: StorageGateway = mobileStorageGateway) =>
+      ({ ...mobileSources, mobile }) as unknown as Record<string, StorageGateway>
+
+    it('offers an application-signed mobile storage no looked-up copy [spec: downloads/hash-cache/shares/sign-in-without-look-ups]', async () => {
+      const target = await mobileRecord('mobile-app', application)
+      const enabled = [target, UC_RECORD, BAIDU_RECORD]
+      const deps = mobileDeps(enabled, gatewaysWith())
+      expect(await ingestCapabilities(deps, target)).toMatchObject({
+        instantSources: [],
+        transfersShares: true,
+      })
+      expect(await lookedUpShareSources(deps, target)).toEqual([])
+    })
+
+    it('keeps the looked-up copies for a mobile storage signed in on the web [spec: downloads/hash-cache/shares/sign-in-without-look-ups]', async () => {
+      for (const credentials of [{ cookieCloud: true }, { driveSession: basic }]) {
+        const target = await mobileRecord('mobile-web', credentials)
+        const enabled = [target, UC_RECORD, BAIDU_RECORD]
+        const deps = mobileDeps(enabled, gatewaysWith())
+        expect((await ingestCapabilities(deps, target)).instantSources).toEqual(['uc', 'baidu'])
+        expect(await lookedUpShareSources(deps, target)).toEqual(['uc', 'baidu'])
+      }
+    })
+
+    it('lists every mobile storage and keeps the offers of the web-signed one without a network call [spec: downloads/hash-cache/shares/sign-in-without-look-ups]', async () => {
+      const app = await mobileRecord('mobile-app', application)
+      const web = await mobileRecord('mobile-web', { cookieCloud: true })
+      const corrupt = {
+        ...(await mobileRecord('mobile-corrupt', { cookieCloud: true })),
+        credentialsEncrypted: 'corrupt',
+      }
+      const enabled = [app, web, corrupt, UC_RECORD, BAIDU_RECORD]
+      const fetchSpy = vi.fn()
+      vi.stubGlobal('fetch', fetchSpy)
+      try {
+        const destinations = await listIngestDestinations(mobileDeps(enabled, gatewaysWith()), {
+          settings: {},
+        } as unknown as Env)
+        expect(destinations.map(({ storage: record }) => record.id)).toEqual([
+          'mobile-app',
+          'mobile-web',
+          'mobile-corrupt',
+          'uc-1',
+          'baidu-1',
+        ])
+        const sourcesOf = (id: string) =>
+          destinations.find(({ storage: record }) => record.id === id)?.capabilities.instantSources
+        expect(sourcesOf('mobile-app')).toEqual([])
+        expect(sourcesOf('mobile-web')).toEqual(['uc', 'baidu'])
+        expect(sourcesOf('mobile-corrupt')).toEqual([])
+        expect(fetchSpy).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it('keeps the copies its own digests cover for an application-signed mobile storage [spec: downloads/hash-cache/shares/sign-in-without-look-ups]', async () => {
+      const target = await mobileRecord('mobile-app', application)
+      const enabled = [target, UC_RECORD, BAIDU_RECORD]
+      const mobile = { ...mobileStorageGateway, digests: { algorithms: ['md5' as const] } }
+      expect((await ingestCapabilities(mobileDeps(enabled, gatewaysWith(mobile)), target)).instantSources).toEqual([
+        'uc',
+      ])
+    })
+
+    it('does not search shares on a drive only an application-signed mobile storage can take [spec: downloads/hash-cache/shares/sign-in-without-look-ups]', async () => {
+      const uc = { ...reads, shareDigests: ['md5'], readShareRanges: async () => [] }
+      const storageGateways = { ...reads, mobile: mobileStorageGateway, uc } as unknown as Record<
+        string,
+        StorageGateway
+      >
+      const app = await mobileRecord('mobile-app', application)
+      expect(await shareSearchScope(mobileDeps([app, UC_RECORD], storageGateways))).not.toContain('uc')
+      const web = await mobileRecord('mobile-web', { cookieCloud: true })
+      expect(await shareSearchScope(mobileDeps([web, UC_RECORD], storageGateways))).toContain('uc')
     })
   })
 })

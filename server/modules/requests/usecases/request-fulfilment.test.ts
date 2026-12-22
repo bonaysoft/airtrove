@@ -20,6 +20,8 @@ import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { albumKey, bookKey, episodeKey, PROVIDERS } from '@server/modules/library'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
 import { createMemorySiteSettings } from '@server/modules/platform'
+import { createSecretSealer } from '@server/modules/platform/usecases/secret-sealer'
+import { mobileStorageGateway } from '@server/modules/storage/gateways/drives/mobile'
 import { bookWork } from '@server/test-support/composed-books'
 import { memoryItemCards } from '@server/test-support/item-cards'
 import { testMediaKinds } from '@server/test-support/media-kinds'
@@ -2639,6 +2641,69 @@ describe('a film request with shares that need a look-up', () => {
     await put(requestRecord({ status: 'approved' }))
     expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({ kind: 'started', downloadIds: ['download-1'] })
     expect(copyShareByDigests).toHaveBeenCalledTimes(3)
+  })
+
+  async function mobileLookingUpDeps(credentials: unknown) {
+    const fixture = shareCapableDeps()
+    const { deps } = fixture
+    const sealer = createSecretSealer(() => '0123456789abcdef0123456789abcdef')
+    const mobile = {
+      ...SHARE_STORAGE,
+      id: 'storage-mobile',
+      name: 'Mobile',
+      kind: 'mobile' as const,
+      isDefault: true,
+      credentialsEncrypted: await sealer.seal(credentials),
+    }
+    const uc = { ...SHARE_STORAGE, id: 'storage-uc', name: 'UC', kind: 'uc' as const, isDefault: false }
+    Object.assign(deps, {
+      siteSettings: createMemorySiteSettings(hashCacheSettings()),
+      secretSealer: sealer,
+      storagesRepo: {
+        ...deps.storagesRepo,
+        getDefault: vi.fn(async () => mobile),
+        listEnabled: vi.fn(async () => [mobile, uc]),
+      },
+      storageGateways: {
+        mobile: mobileStorageGateway,
+        uc: { listShareFiles: vi.fn(), shareDigests: ['md5'] },
+      },
+    })
+    deps.indexerGateways.torznab = {
+      ...torznabIndexerGateway,
+      capabilities: vi.fn(async () => capabilities(['movie'], { routed: true, protocols: ['torrent', 'cloudshare'] })),
+      searchPage: vi.fn(async (_config: unknown, input: { protocol?: string }, batch: number) => {
+        if (input.protocol !== 'cloudshare')
+          return { items: [release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264')], more: false }
+        return { items: batch === 0 ? [onUc('looked-up')] : [], more: false }
+      }),
+    } as never
+    return fixture
+  }
+
+  it('starts the download without a looked-up copy on an application-signed mobile storage [spec: downloads/hash-cache/shares/sign-in-without-look-ups]', async () => {
+    const { deps, put } = await mobileLookingUpDeps({
+      clientId: 'app',
+      clientSecret: 'secret',
+      refreshToken: '{"deviceId":"d","token":"t","expiresAt":1}',
+    })
+    await put(requestRecord({ status: 'approved' }))
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({
+      kind: 'started',
+      downloadIds: ['download-1'],
+    })
+    expect(copyShareByDigests).not.toHaveBeenCalled()
+  })
+
+  it('tries the looked-up copy on a web-signed mobile storage [spec: downloads/hash-cache/shares/sign-in-without-look-ups]', async () => {
+    vi.mocked(copyShareByDigests).mockResolvedValue({ transferId: 'transfer-1' })
+    const { deps, put } = await mobileLookingUpDeps({ cookieCloud: true })
+    await put(requestRecord({ status: 'approved' }))
+    expect(await fulfilRequest(deps, env, 'request-1')).toMatchObject({
+      kind: 'started',
+      transferIds: ['transfer-1'],
+    })
+    expect(vi.mocked(copyShareByDigests).mock.calls[0]?.[2].release.id).toBe('looked-up')
   })
 })
 

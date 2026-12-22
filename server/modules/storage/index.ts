@@ -32,6 +32,7 @@ export {
   instantTransferFromDigest,
 } from './usecases/instant-transfer'
 export { type LandingCheck, readShared, sameAsShare } from './usecases/landing-check'
+export { storageTakesLookedUpHashes } from './usecases/looked-up-sign-in'
 export {
   copiesLookedUpShares,
   type LookedUpTransfer,

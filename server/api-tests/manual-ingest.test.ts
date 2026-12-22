@@ -4,6 +4,7 @@ import { createDeps } from '@server/composition'
 import { encryptConnectorPayload } from '@server/modules/platform'
 import type { ShareFile, StorageGateway } from '@server/modules/storage'
 import { addonPage, addonRelease, anynabManifest } from '@server/test-support/anynab-addon'
+import { hashCacheSettings } from '@server/test-support/site-settings'
 import type { IngestAttempt, IngestDestinationSummary, ReleaseFull, ShareReleaseFull } from '@shared/types/acquisition'
 import type { TitleAvailability } from '@shared/types/views'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -172,6 +173,27 @@ async function insertStorage(id: string, name: string, kind: 'uc' | '123pan', is
       Date.now(),
     )
     .run()
+}
+
+async function insertMobileStorage(id: string, name: string, credentials: object) {
+  const sealed = await encryptConnectorPayload(runEnv.connectorCredentialsSecret, credentials)
+  await env.DB.prepare(
+    `INSERT INTO storages
+       (id, name, kind, endpoint, bucket, region, prefix, capacity_bytes, credentials_encrypted, options_json,
+        is_default, is_enabled, health_status, health_message, health_checked_at, failed_check_count,
+        is_failure_alerted, created_at, updated_at, deleted_at)
+     VALUES (?, ?, 'mobile', 'https://yun.139.com', 'media', 'auto', NULL, NULL, ?, ?, 0, 1, 'online', NULL, NULL, 0, 0, ?, ?, NULL)`,
+  )
+    .bind(id, name, sealed, JSON.stringify({ directories: { movie: 'Movies' } }), Date.now(), Date.now())
+    .run()
+}
+
+async function enableHashCache() {
+  const cache = hashCacheSettings()
+  const { siteSettings } = createDeps(runEnv)
+  await siteSettings.set('cloud_registration', cache.cloud_registration, Date.now())
+  await siteSettings.set('cloud_registration_key', cache.cloud_registration_key, Date.now())
+  await siteSettings.set('hash_cache', cache.hash_cache, Date.now())
 }
 
 async function approvedRequest(member: Session): Promise<string> {
@@ -379,6 +401,37 @@ describe('a release picked by hand is brought in only the way chosen', () => {
     expect(own).not.toContain('drive.uc.cn')
     expect(own).not.toContain('not-on-target')
     expect(own).not.toContain('AirIndex')
+  })
+
+  it('offers no looked-up copy to a mobile storage signed in with an application [spec: downloads/hash-cache/shares/sign-in-without-look-ups]', async () => {
+    await enableHashCache()
+    const APP_ID = '7a000000-0000-4000-8000-000000000003'
+    const WEB_ID = '7a000000-0000-4000-8000-000000000004'
+    await insertMobileStorage(APP_ID, 'Mobile App', {
+      clientId: 'app',
+      clientSecret: 'secret',
+      refreshToken: JSON.stringify({ deviceId: 'd', token: 't', expiresAt: Date.now() + 3_600_000 }),
+    })
+    await insertMobileStorage(WEB_ID, 'Mobile Web', { cookieCloud: true })
+    const requestId = await approvedRequest(member)
+    const found = await searchShares(admin)
+    const shareId = found.items.find((item) => item.title === 'Film 9003 (2026) 1080p WEB-DL H.264')?.id ?? ''
+
+    const destinations = (await (await api('/api/ingest-destinations', admin)).json()) as {
+      items: IngestDestinationSummary[]
+    }
+    expect(destinations.items.find((item) => item.storageId === APP_ID)?.capabilities.instantSources).not.toContain(
+      'uc',
+    )
+    expect(destinations.items.find((item) => item.storageId === WEB_ID)?.capabilities.instantSources).toContain('uc')
+
+    const refused = await attempt(admin, requestId, { releaseId: shareId, storageId: APP_ID })
+    expect(refused.status).toBe(422)
+    expect(await refused.json()).toMatchObject({
+      type: expect.stringMatching(/\/problems\/ingest-method-unavailable$/),
+    })
+    expect(await count('share_transfers')).toBe(0)
+    expect(await count('downloads')).toBe(0)
   })
 })
 

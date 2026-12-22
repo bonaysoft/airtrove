@@ -28,3 +28,10 @@ Feature: Looking shares up
     Given a film in two parts whose first part was copied with looked-up hashes
     When the drive does not have the second part, or saved another file for it
     Then the first part is removed from the drive again, and the request goes on to its next release
+
+  @downloads/hash-cache/shares/sign-in-without-look-ups @unit
+  Scenario: A storage whose sign-in takes no looked-up hashes is offered no copy that needs a look-up
+    Given a China Mobile storage signed in with an application
+    When a request or a manual ingest looks for a copy to bring onto it
+    Then no copy that needs a look-up is offered to it
+    And a China Mobile storage signed in on the web keeps those copies

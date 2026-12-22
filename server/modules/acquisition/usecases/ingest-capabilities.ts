@@ -1,12 +1,17 @@
 import type { Env } from '@server/env'
 import { canLookUpHashes } from '@server/modules/platform'
-import { copiesLookedUpShares, instantFromDigests, type StorageRecord } from '@server/modules/storage'
+import {
+  copiesLookedUpShares,
+  instantFromDigests,
+  type StorageRecord,
+  storageTakesLookedUpHashes,
+} from '@server/modules/storage'
 import { type IngestCapabilities, shareProviders } from '@shared/ingest-plan'
 import { STORAGE_DIRECTORY_KEYS, type StorageDirectoryKey } from '@shared/types/storage'
 import type { Deps } from './deps'
 import { pickTargetStorage } from './storage-routing'
 
-type CapabilityDeps = Pick<Deps, 'storagesRepo' | 'storageGateways' | 'siteSettings'>
+type CapabilityDeps = Pick<Deps, 'storagesRepo' | 'storageGateways' | 'siteSettings' | 'secretSealer'>
 
 export interface IngestDestination {
   storage: StorageRecord
@@ -22,7 +27,7 @@ export async function ingestCapabilities(
 ): Promise<IngestCapabilities> {
   const storages = enabled ?? (await deps.storagesRepo?.listEnabled()) ?? []
   const gateway = deps.storageGateways?.[storage.kind]
-  const { covered, lookedUp } = crossDiskSources(deps, storage, storages)
+  const { covered, lookedUp } = await crossDiskSources(deps, storage, storages)
   const canLookUp = lookedUp.length > 0 && (await canLookUpHashes(deps))
   return {
     storageKind: storage.kind,
@@ -33,10 +38,10 @@ export async function ingestCapabilities(
 
 // [spec: downloads/hash-cache/shares/look-up-is-a-chance]
 export async function lookedUpShareSources(deps: CapabilityDeps, storage: StorageRecord): Promise<string[]> {
-  return crossDiskSources(deps, storage, (await deps.storagesRepo?.listEnabled()) ?? []).lookedUp
+  return (await crossDiskSources(deps, storage, (await deps.storagesRepo?.listEnabled()) ?? [])).lookedUp
 }
 
-function crossDiskSources(deps: CapabilityDeps, storage: StorageRecord, enabled: StorageRecord[]) {
+async function crossDiskSources(deps: CapabilityDeps, storage: StorageRecord, enabled: StorageRecord[]) {
   const target = deps.storageGateways?.[storage.kind]
   const covered = new Set<string>()
   const lookedUp = new Set<string>()
@@ -46,6 +51,7 @@ function crossDiskSources(deps: CapabilityDeps, storage: StorageRecord, enabled:
     if (instantFromDigests(target?.digests, source.shareDigests ?? [])) covered.add(kind)
     else if (copiesLookedUpShares(source, target)) lookedUp.add(kind)
   }
+  if (lookedUp.size > 0 && !(await storageTakesLookedUpHashes(deps, storage))) lookedUp.clear()
   return { covered: [...covered], lookedUp: [...lookedUp] }
 }
 

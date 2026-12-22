@@ -189,6 +189,31 @@ describe('a drive that copies from looked-up hashes', () => {
     expect(ucStorageGateway.lookedUpHashes?.(web)).toEqual(['md5', 'sha1'])
     expect(aliyunDriveStorageGateway.lookedUpHashes?.(web)).toEqual(['sha1'])
   })
+
+  it('takes looked-up hashes only from a web sign-in [spec: downloads/hash-cache/shares/sign-in-without-look-ups]', () => {
+    expect(mobileStorageGateway.signInTakesLookedUpHashes?.({ cookieCloud: true })).toBe(true)
+    expect(mobileStorageGateway.signInTakesLookedUpHashes?.({ driveSession: basic })).toBe(true)
+    expect(
+      mobileStorageGateway.signInTakesLookedUpHashes?.({
+        clientId: 'app',
+        clientSecret: 'secret',
+        refreshToken: '{"deviceId":"d","token":"t","expiresAt":1}',
+      }),
+    ).toBe(false)
+    expect(mobileStorageGateway.signInTakesLookedUpHashes?.({ driveSession: '{"accesstoken":"a"}' })).toBe(false)
+    for (const gateway of [
+      pan123StorageGateway,
+      guangyaStorageGateway,
+      pikpakStorageGateway,
+      tianyiStorageGateway,
+      baiduStorageGateway,
+      quarkStorageGateway,
+      ucStorageGateway,
+      aliyunDriveStorageGateway,
+    ]) {
+      expect(gateway.signInTakesLookedUpHashes).toBeUndefined()
+    }
+  })
 })
 
 describe('the hash a share is looked up by [spec: downloads/hash-cache/shares/share-keys]', () => {

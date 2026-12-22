@@ -1,6 +1,6 @@
 import { SaxesParser } from 'saxes'
 import { z } from 'zod'
-import type { DigestRequest, StorageGateway } from '../../ports'
+import type { DigestRequest, StorageConfig, StorageGateway } from '../../ports'
 import { type DriveContext, DriveError, type DriveFiles } from './client'
 import {
   bytes,
@@ -219,6 +219,11 @@ export const mobileUpload: UploadFactory = (context) => {
 }
 const isWebMobile = (context: Pick<DriveContext, 'authMode' | 'credential'>) =>
   context.authMode === 'web' || !context.credential.trim().startsWith('{')
+const isWebMobileCredentials = (credentials: StorageConfig['credentials']) => {
+  if (credentials.cookieCloud) return true
+  if (credentials.refreshToken || credentials.clientId) return false
+  return isWebMobile({ authMode: credentials.authMode, credential: credentials.driveSession ?? '' })
+}
 const mobileUnifiedFiles: Files = (context) => (isWebMobile(context) ? mobileWebDrive(context) : mobileDrive(context))
 const mobileUnifiedUpload: UploadFactory = (context) =>
   isWebMobile(context) ? mobileWebUpload(context) : mobileUpload(context)
@@ -232,6 +237,7 @@ export const mobileStorageGateway: StorageGateway = {
   uploadMode: 'sequential',
   digests: mobileDigests,
   lookedUpHashes: (config) => (isWebMobile(driveContext(config, fetch)) ? ['sha256'] : null),
+  signInTakesLookedUpHashes: (credentials) => isWebMobileCredentials(credentials),
   removeFile: removeFile(mobileUnifiedFiles),
   listShareFiles: listShareFiles(mobileShareClient),
   shareDigests: ['md5'],

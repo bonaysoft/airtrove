@@ -554,7 +554,7 @@ export async function resolveStorageConfig(
 }
 
 type ApplicationToken = { accessToken: string; expiresAt: number }
-type StoredCredentials = StorageConfig['credentials'] & { applicationToken?: ApplicationToken }
+export type StoredCredentials = StorageConfig['credentials'] & { applicationToken?: ApplicationToken }
 const applications = new Map<string, { pending: Promise<ApplicationToken>; expiresAt?: number }>()
 async function applicationCredentials(deps: StorageDeps, kind: StorageKind, input: StorageCredentialsInput) {
   const clientId = input.clientId?.trim()
@@ -706,7 +706,7 @@ function mergeCredentials(
   return normalizeCredentials(kind, merged)
 }
 
-function normalizeCredentials(kind: StorageKind, credentials: StoredCredentials): StoredCredentials {
+export function normalizeCredentials(kind: StorageKind, credentials: StoredCredentials): StoredCredentials {
   if (isCookieCloudPrimaryDrive(kind) && credentials.cookieCloud) {
     return { cookieCloud: true }
   }

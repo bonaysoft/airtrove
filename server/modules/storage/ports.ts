@@ -2,7 +2,7 @@ import type { ByteRange } from '@server/kernel/byte-range'
 import type { HashType } from '@server/kernel/domain/hash-set'
 import { ResourceConflictError } from '@server/kernel/errors'
 import type { FailureStreaks } from '@server/kernel/health'
-import type { Leases, SiteSettings } from '@server/modules/platform'
+import type { Leases, SecretSealer, SiteSettings } from '@server/modules/platform'
 import type { CookieCloudConfig, CookieCloudSessions } from '@shared/settings'
 import type { HealthStatus } from '@shared/types/common'
 import type {
@@ -396,6 +396,8 @@ export interface StorageGateway {
   readonly rangeProof?: true
   /** [spec: downloads/hash-cache/shares/share-looked-up] */
   lookedUpHashes?(config: StorageConfig): readonly HashType[] | null
+  /** [spec: downloads/hash-cache/shares/sign-in-without-look-ups] */
+  signInTakesLookedUpHashes?(credentials: StorageConfig['credentials']): boolean
   /** [spec: downloads/hash-cache/look-ups/spot-check-answered] */
   proveContent?(config: StorageConfig, input: ContentToProve): Promise<CreateMultipartUploadInput['contentHash'] | null>
   /** [spec: downloads/hash-cache/look-ups/landing-undone] */
@@ -559,6 +561,7 @@ export interface StorageDeps {
   aliyunDriveRelay?: AliyunDriveRelay
   leases: Leases
   siteSettings: SiteSettings
+  secretSealer?: SecretSealer
 }
 
 export interface Storage {
@@ -567,4 +570,5 @@ export interface Storage {
   storedFileProxy: StoredFileProxy
   storedFileAccessCache: StoredFileAccessCache
   cookieCloud: CookieCloudClient
+  secretSealer: SecretSealer
 }

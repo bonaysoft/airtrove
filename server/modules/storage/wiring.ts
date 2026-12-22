@@ -26,6 +26,7 @@ export function createStorage(db: ReturnType<typeof createDb>, sealer: SecretSea
       sealer,
     }),
     cookieCloud: cookieCloudClient,
+    secretSealer: sealer,
   }
 }
 export { createZpanOAuth } from './gateways/zpan-oauth'
