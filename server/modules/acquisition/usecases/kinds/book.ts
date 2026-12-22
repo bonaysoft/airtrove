@@ -1,5 +1,11 @@
 import { NoArchivableFilesError } from '@server/kernel/errors'
-import { type BookLibraryKind, bookCard, bookKey, downloadBookFormat } from '@server/modules/library'
+import {
+  type BookLibraryKind,
+  bookCard,
+  bookKey,
+  downloadBookFormat,
+  isBookDetailsUsable,
+} from '@server/modules/library'
 import { creditNames } from '@server/modules/metadata'
 import type { ReleaseSubject } from '@shared/fulfilment-rules'
 import { withoutNationalityMark } from '@shared/media-names'
@@ -16,8 +22,8 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
       if (!library.owns({ mediaKey: subject.resourceKey })) return null
       const format = downloadBookFormat(subject.spec.category)
       const book = await library.read(deps, subject.resourceKey).catch(() => null)
-      const author = book?.authors[0]?.trim()
-      if (!book || book.degraded || !book.title.trim() || !author || /^unknown author$/iu.test(author))
+      const author = withoutNationalityMark(book?.authors[0]?.trim() ?? '')
+      if (!book || !isBookDetailsUsable(book) || !book.title.trim() || !author || /^unknown author$/iu.test(author))
         throw new NoArchivableFilesError()
       const key = bookKey(subject.resourceKey, format)
       if (key) {

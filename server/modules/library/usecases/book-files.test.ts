@@ -311,6 +311,76 @@ describe('book index', () => {
     })
   })
 
+  it('files a download of a degraded Douban-only book with its card, and refuses another title', async () => {
+    const orwell = {
+      ...bookDetails(),
+      title: '1984',
+      originalTitle: 'Nineteen Eighty-Four',
+      authors: ['[英] 乔治·奥威尔'],
+      authorRefs: [{ id: null, name: '[英] 乔治·奥威尔', names: [{ value: 'George Orwell' }] }],
+      firstPublishYear: 2010,
+      degraded: true,
+      source: { provider: 'doubanbook' as const, url: 'https://book.douban.com/subject/4820710/' },
+    }
+    const first = fakeDeps()
+    getBook.mockResolvedValueOnce(orwell)
+    expect(
+      await first.file(
+        archived({
+          objectKey: 'Ebooks/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub',
+          fileName: '1984 - 乔治·奥威尔 (2010).epub',
+        }),
+      ),
+    ).toBe(true)
+    expect(first.rows[0]?.book.title).toBe('1984')
+    const second = fakeDeps()
+    getBook.mockResolvedValueOnce(orwell)
+    expect(
+      await second.file(
+        archived({
+          objectKey: 'Ebooks/乔治·奥威尔/动物农场 - 乔治·奥威尔 (2010).epub',
+          fileName: '动物农场 - 乔治·奥威尔 (2010).epub',
+        }),
+      ),
+    ).toBe(false)
+    expect(second.rows).toHaveLength(0)
+  })
+
+  it('refuses a degraded Open Library book in both paths', async () => {
+    const degraded = {
+      ...bookDetails(),
+      degraded: true,
+      source: { provider: 'openlibrary' as const, url: 'https://openlibrary.org/works/OL1W' },
+    }
+    const { deps, rows, file } = fakeDeps()
+    const download = { id: 'd', resourceKey: BOOK_KEY, spec: { title: 'Three Body', category: null } }
+    getBook.mockResolvedValueOnce(degraded)
+    await expect(book.acquisition.archiveSubject(deps, download as unknown as DownloadRecord)).rejects.toBeInstanceOf(
+      NoArchivableFilesError,
+    )
+    getBook.mockResolvedValueOnce(degraded)
+    expect(await file(archived())).toBe(false)
+    expect(rows).toHaveLength(0)
+  })
+
+  it('refuses a degraded Douban-only book whose evidence is missing', async () => {
+    const source = { provider: 'doubanbook' as const, url: 'https://book.douban.com/subject/4820710/' }
+    const { deps, rows, file } = fakeDeps()
+    const download = { id: 'd', resourceKey: BOOK_KEY, spec: { title: 'Three Body', category: null } }
+    const blank = { ...bookDetails(), title: ' ', originalTitle: 'The Three-Body Problem', degraded: true, source }
+    getBook.mockResolvedValueOnce(blank)
+    await expect(book.acquisition.archiveSubject(deps, download as unknown as DownloadRecord)).rejects.toBeInstanceOf(
+      NoArchivableFilesError,
+    )
+    getBook.mockResolvedValueOnce(blank)
+    expect(await file(archived())).toBe(false)
+    expect(rows).toHaveLength(0)
+    getBook.mockResolvedValueOnce({ ...bookDetails(), authors: [], authorRefs: [], degraded: true, source })
+    await expect(book.acquisition.archiveSubject(deps, download as unknown as DownloadRecord)).rejects.toBeInstanceOf(
+      NoArchivableFilesError,
+    )
+  })
+
   it('files a book AirMeta composed without Open Library with its card on the item, read once', async () => {
     const mediaKey = 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded59'
     getBook.mockResolvedValueOnce({ ...bookDetails(), mediaKey })

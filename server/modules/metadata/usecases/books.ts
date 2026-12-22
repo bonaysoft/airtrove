@@ -120,6 +120,7 @@ export async function getBook(deps: BookReadDeps, mediaKey: string, language?: s
     isbnCandidates: isbn13 ? [isbn13] : [],
   }))
   const item = card(book, canonical)
+  const doubanId = book.doubanId ?? book.doubanIds?.[0]
   return {
     ...item,
     degraded: book.degraded,
@@ -134,8 +135,8 @@ export async function getBook(deps: BookReadDeps, mediaKey: string, language?: s
     workKey: canonical,
     source: book.work
       ? { provider: 'openlibrary', url: `https://openlibrary.org/works/${book.work}` }
-      : book.doubanId
-        ? { provider: 'doubanbook', url: `https://book.douban.com/subject/${book.doubanId}/` }
+      : doubanId
+        ? { provider: 'doubanbook', url: `https://book.douban.com/subject/${doubanId}/` }
         : null,
     editionKey: null,
     editionKeys: editions.map(({ mediaKey }) => mediaKey),

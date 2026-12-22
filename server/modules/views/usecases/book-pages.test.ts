@@ -190,6 +190,27 @@ describe('composed books', () => {
     expect(url().pathname).toBe(`/api/book/works/isbn%3A${isbn}`)
   })
 
+  it('names the source of a degraded book from its Douban ids', async () => {
+    const { deps } = fixture(
+      bookWork({
+        airmetaId: '01a27b62-3357-7afc-a8f4-40381b5ded59',
+        work: null,
+        doubanId: null,
+        doubanIds: ['4820710'],
+        degraded: true,
+        title: '1984',
+      }),
+    )
+    expect((await getBook(deps, 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded59')).source).toEqual({
+      provider: 'doubanbook',
+      url: 'https://book.douban.com/subject/4820710/',
+    })
+    const openLibrary = fixture(bookWork({ work: 'OL1W', doubanIds: ['4820710'], degraded: true }))
+    expect((await getBook(openLibrary.deps, 'airmeta:book:ol-OL1W')).source).toMatchObject({ provider: 'openlibrary' })
+    const none = fixture(bookWork({ work: null, doubanId: null, doubanIds: [], degraded: true }))
+    expect((await getBook(none.deps, 'airmeta:book:ol-OL1W')).source).toBeNull()
+  })
+
   it('reads an old Open Library address as its AirMeta book, and refuses a book AirMeta has not identified', async () => {
     const { deps, fetcher, url } = fixture(bookWork({ identity: { aliases: ['OL1W'] } }))
     expect(await getBook(deps, 'openlibrary:work:OL1W')).toMatchObject({

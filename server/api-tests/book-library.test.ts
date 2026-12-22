@@ -20,6 +20,8 @@ const BOOK_ID = 'ol-OL17267881W'
 const BOOK_KEY = `airmeta:book:${BOOK_ID}`
 const LACKING_ID = 'am-7f1c2a4e-9b3d-4c5a-8e6f-0a1b2c3d4e5f'
 const LACKING_KEY = `airmeta:book:${LACKING_ID}`
+const DOUBAN_ONLY_ID = '01a27b62-3357-7afc-a8f4-40381b5ded59'
+const DOUBAN_ONLY_KEY = `airmeta:book:${DOUBAN_ONLY_ID}`
 
 const testEnv = {
   ...env,
@@ -71,6 +73,36 @@ function stubUpstreams(bookStatus?: number) {
             isbns13: ['9787309188189'],
             authors: [{ airmetaId: null, id: null, name: '王兴' }],
             firstPublishYear: 2025,
+          }),
+        )
+      }
+      if (id === DOUBAN_ONLY_ID) {
+        return Response.json(
+          bookWork({
+            airmetaId: DOUBAN_ONLY_ID,
+            work: null,
+            doubanId: null,
+            doubanIds: ['4820710'],
+            requestedId: id,
+            degraded: true,
+            title: '1984',
+            originalTitle: 'Nineteen Eighty-Four',
+            localizedTitle: null,
+            firstPublishYear: 2010,
+            isbns13: ['9787530210291'],
+            identity: { aliases: [`am-${DOUBAN_ONLY_ID}`] },
+            authors: [
+              {
+                airmetaId: '01a27d5f-3a1d-7d8d-8dc8-c31638179336',
+                id: null,
+                name: '[英] 乔治·奥威尔',
+                doubanId: '4512435',
+                names: [
+                  { value: '[英] 乔治·奥威尔', locale: 'zh', primary: true },
+                  { value: 'George Orwell', locale: null, primary: true },
+                ],
+              },
+            ],
           }),
         )
       }
@@ -501,6 +533,36 @@ describe('book library', { timeout: 30_000 }, () => {
     const unknownFile = `/api/book-library/files/${crypto.randomUUID().replaceAll('-', '')}/annotations`
     expect((await apiFetch(unknownFile, { cookie: reader.cookie })).status).toBe(404)
     expect((await apiFetch(annotations)).status).toBe(401)
+    instance.ws.close(1000, 'done')
+  })
+
+  it('archives, files and shows a Douban-only book AirMeta answers degraded [spec: books/douban-only-filed]', async () => {
+    stubUpstreams()
+    const instance = await configureInstance()
+    const reader = await signIn('book-douban-only', 'user')
+    const ebook = await archiveBook(
+      instance,
+      reader,
+      'ebook',
+      {
+        title: '乔治·奥威尔 - 1984 EPUB',
+        hash: '8888888888888888888888888888888888888888',
+        files: ['1984 - 乔治·奥威尔.epub', '动物农场 - 乔治·奥威尔.epub'],
+      },
+      DOUBAN_ONLY_KEY,
+    )
+    expect(ebook.objectKeys).toEqual(['library/Ebooks/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub'])
+    expect((await read<{ status: string }>(reader.cookie, `/api/requests/${ebook.requestId}`)).status).toBe('completed')
+    const books = await read<{ items: LibraryBook[] }>(reader.cookie, '/api/book-library/books')
+    expect(books.items).toContainEqual(
+      expect.objectContaining({ mediaKey: DOUBAN_ONLY_KEY, title: '1984', formats: ['ebook'] }),
+    )
+    const details = await read<LibraryBookDetails>(
+      reader.cookie,
+      `/api/book-library/books/${encodeURIComponent(DOUBAN_ONLY_KEY)}`,
+    )
+    expect(details.files).toHaveLength(1)
+    expect(details.files[0]).toMatchObject({ fileFormat: 'epub' })
     instance.ws.close(1000, 'done')
   })
 

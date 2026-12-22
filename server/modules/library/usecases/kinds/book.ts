@@ -24,6 +24,10 @@ export function downloadBookFormat(category: string | null | undefined): BookFor
   return parseDownloadResourceType(category) === 'audiobook' ? 'audiobook' : 'ebook'
 }
 
+export function isBookDetailsUsable(details: Pick<BookDetails, 'degraded' | 'source' | 'title'>): boolean {
+  return !details.degraded || (details.source?.provider === 'doubanbook' && details.title.trim() !== '')
+}
+
 export function createBookLibraryKind(reads: Pick<LibraryKindReads, 'book'>): BookLibraryKind {
   async function bookNode(
     deps: Deps,
@@ -68,7 +72,7 @@ export function createBookLibraryKind(reads: Pick<LibraryKindReads, 'book'>): Bo
         ...(details.names ?? []).map(({ value }) => value),
         details.originalTitle ?? '',
       ]
-      if (details.degraded || !namesDownloadedBook(path, details.title, authors, aliases)) return null
+      if (!isBookDetailsUsable(details) || !namesDownloadedBook(path, details.title, authors, aliases)) return null
     }
     const node = await bookNode(deps, mediaKey, format, details)
     return { collection: 'books', items: [node] }

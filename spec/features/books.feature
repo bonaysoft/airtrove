@@ -111,6 +111,14 @@ Feature: Books
     And a gap, a duplicate chapter or a missing part of a declared total stops the whole chapter upload
     And without reliable book metadata the upload stops before creating a file on the drive
 
+  @books/douban-only-filed @api
+  Scenario: A book only Douban Book knows is archived and filed like any other
+    Given a book Douban Book knows and Open Library does not, whose author carries a nationality mark
+    When a release of it finishes downloading
+    Then its file is archived under the author's name without the mark and filed in Books with that book
+    And a file in the release that names another book is left out
+    And a book Open Library holds is still refused while its details are incomplete, as is a book with no title or no author
+
   @books/discover-rails-and-grid @web
   Scenario: Discover shows book charts as rails, and becomes a grid once a chart, subject or language is chosen
     Given a member on the Books Discover tab
