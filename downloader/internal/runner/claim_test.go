@@ -691,3 +691,47 @@ func TestRunnerCancelDeletesADownloadLeftByAKilledProcess(t *testing.T) {
 		t.Fatalf("sent %+v, want nothing", got)
 	}
 }
+
+func TestCancelLeavesAPendingClaimForTheInstanceToAnswer(t *testing.T) {
+	baseDir := t.TempDir()
+	dir := filepath.Join(baseDir, "task-1")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "movie.mkv"), []byte("claimed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sender := &recordingSender{}
+	var mu sync.Mutex
+	var released []string
+	r := New(Config{
+		DownloadDir:  baseDir,
+		ClaimsOnly:   true,
+		ClaimTimeout: time.Minute,
+		OnReleased: func(downloadID, reason string) {
+			mu.Lock()
+			released = append(released, downloadID+":"+reason)
+			mu.Unlock()
+		},
+	}, newPausableEngine(), &fakeUploader{})
+	r.SetSender(sender)
+	ctx := context.Background()
+	if err := r.Claim(ctx, "task-1"); err != nil {
+		t.Fatal(err)
+	}
+	sender.waitSent(t, "task.claim", control(protocol.TypeTaskClaim, "task-1"))
+	r.OnTaskCancel(ctx, protocol.TaskControl{Type: protocol.TypeTaskCancel, DownloadID: "task-1", Reason: "canceled"})
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the canceled download's directory is still there: %v", err)
+	}
+	sent := sender.sent()
+	if len(sent) != 1 || !control(protocol.TypeTaskClaim, "task-1")(sent[0]) {
+		t.Fatalf("sent %+v, want only task.claim", sent)
+	}
+	r.OnTaskRefused(ctx, protocol.TaskControl{Type: protocol.TypeTaskRefused, DownloadID: "task-1", Reason: "canceled"})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(released) != 1 || released[0] != "task-1:"+protocol.ReleasedRefused {
+		t.Fatalf("released = %v, want task-1 released as refused once", released)
+	}
+}

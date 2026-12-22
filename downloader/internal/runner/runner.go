@@ -512,7 +512,7 @@ func (r *Runner) cancelTask(downloadID string, abort bool, reason string) bool {
 		r.mu.Unlock()
 		return false
 	}
-	if claim != nil {
+	if abort && claim != nil {
 		claim.Stop()
 		delete(r.claims, downloadID)
 	}
