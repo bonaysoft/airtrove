@@ -1099,4 +1099,104 @@ describe('an audiobook filed by its tags [spec: books/filing/audiobook-filed-by-
     expect(filed(plan)).toEqual([])
     expect(plan.leftOut).toEqual([{ path: 'x.epub', reason: 'not-this-book' }])
   })
+
+  it('stops a tagged set when a tagged file is not placed by names and an undecided file sits beside it', () => {
+    const plan = planTagged([
+      { path: 'r/pp_a.mp3', tags: { ...pp, trackNumber: 1 } },
+      { path: 'r/pp_b.mp3', tags: { ...pp, trackNumber: 2 } },
+      { path: 'Jane Austen/Pride and Prejudice/Chapter 03.mp3' },
+      { path: 'r/y.mp3' },
+    ])
+    expect(filed(plan)).toEqual([])
+    expect(plan.leftOut).toEqual([
+      { path: 'r/pp_a.mp3', reason: 'not-this-book' },
+      { path: 'r/pp_b.mp3', reason: 'not-this-book' },
+      { path: 'r/y.mp3', reason: 'not-this-book' },
+      { path: 'Jane Austen/Pride and Prejudice/Chapter 03.mp3', reason: 'chapter-gap' },
+    ])
+  })
+
+  it('refuses a tagged chapter set whose file names declare a total it does not reach', () => {
+    const named = planTagged([
+      { path: 'Jane Austen/Pride and Prejudice/Disc 01 of 3.mp3', tags: { ...pp, trackNumber: 1 } },
+      { path: 'Jane Austen/Pride and Prejudice/Disc 02 of 3.mp3', tags: { ...pp, trackNumber: 2 } },
+    ])
+    expect(filed(named)).toEqual([])
+    expect(named.leftOut).toEqual([
+      { path: 'Jane Austen/Pride and Prejudice/Disc 01 of 3.mp3', reason: 'chapter-count-mismatch' },
+      { path: 'Jane Austen/Pride and Prejudice/Disc 02 of 3.mp3', reason: 'chapter-count-mismatch' },
+    ])
+    const opaque = planTagged([
+      { path: 'r/Disc 01 of 3.mp3', tags: { ...pp, trackNumber: 1 } },
+      { path: 'r/Disc 02 of 3.mp3', tags: { ...pp, trackNumber: 2 } },
+    ])
+    expect(filed(opaque)).toEqual([])
+    expect(opaque.leftOut).toEqual([
+      { path: 'r/Disc 01 of 3.mp3', reason: 'chapter-count-mismatch' },
+      { path: 'r/Disc 02 of 3.mp3', reason: 'chapter-count-mismatch' },
+    ])
+  })
+
+  it('accepts text after a declared total in a tagged file name, and refuses a wrong total', () => {
+    const matching = planTagged([
+      { path: 'r/Chapter 1 of 2 - One.mp3', tags: { ...pp, trackNumber: 1 } },
+      { path: 'r/Chapter 2 of 2 - Two.mp3', tags: { ...pp, trackNumber: 2 } },
+    ])
+    expect(filed(matching)).toEqual([
+      ['r/Chapter 1 of 2 - One.mp3', `${group}/Chapter 01.mp3`],
+      ['r/Chapter 2 of 2 - Two.mp3', `${group}/Chapter 02.mp3`],
+    ])
+    expect(matching.leftOut).toEqual([])
+    const wrong = planTagged([
+      { path: 'r/Chapter 1 of 3 - One.mp3', tags: { ...pp, trackNumber: 1 } },
+      { path: 'r/Chapter 2 of 3 - Two.mp3', tags: { ...pp, trackNumber: 2 } },
+    ])
+    expect(filed(wrong)).toEqual([])
+    expect(wrong.leftOut).toEqual([
+      { path: 'r/Chapter 1 of 3 - One.mp3', reason: 'chapter-count-mismatch' },
+      { path: 'r/Chapter 2 of 3 - Two.mp3', reason: 'chapter-count-mismatch' },
+    ])
+  })
+
+  it('ignores declared totals that disagree with the chapter the tags give', () => {
+    const plan = planTagged([
+      { path: 'r/CD 1 of 2 - Track 01.mp3', tags: { ...pp, trackNumber: 1 } },
+      { path: 'r/CD 1 of 2 - Track 02.mp3', tags: { ...pp, trackNumber: 2 } },
+      { path: 'r/CD 2 of 2 - Track 03.mp3', tags: { ...pp, trackNumber: 3 } },
+    ])
+    expect(filed(plan)).toEqual([
+      ['r/CD 1 of 2 - Track 01.mp3', `${group}/Chapter 01.mp3`],
+      ['r/CD 1 of 2 - Track 02.mp3', `${group}/Chapter 02.mp3`],
+      ['r/CD 2 of 2 - Track 03.mp3', `${group}/Chapter 03.mp3`],
+    ])
+    expect(plan.leftOut).toEqual([])
+  })
+
+  it('does not file a lone declared part as the whole book', () => {
+    for (const tags of [
+      { ...pp, title: 'Pride and Prejudice', trackNumber: 1 },
+      { ...pp, title: 'Pride and Prejudice' },
+    ]) {
+      const plan = planTagged([{ path: 'r/Part 1 of 2.m4b', tags }])
+      expect(filed(plan), JSON.stringify(tags)).toEqual([])
+      expect(plan.leftOut, JSON.stringify(tags)).toEqual([
+        { path: 'r/Part 1 of 2.m4b', reason: 'chapter-count-mismatch' },
+      ])
+    }
+  })
+
+  it('files a lone chapter label in a tagged file name as its chapter', () => {
+    const plan = planTagged([{ path: 'r/Part 1.m4b', tags: { ...pp, title: 'Pride and Prejudice' } }])
+    expect(filed(plan)).toEqual([['r/Part 1.m4b', `${group}/Chapter 01.m4b`]])
+    expect(plan.leftOut).toEqual([])
+  })
+
+  it('does not file a lone tagged file as the whole book beside an undecided file', () => {
+    const plan = planTagged([{ path: 'r/audio.m4b', tags: { ...pp, trackNumber: 1 } }, { path: 'r/y.mp3' }])
+    expect(filed(plan)).toEqual([])
+    expect(plan.leftOut).toEqual([
+      { path: 'r/audio.m4b', reason: 'chapter-gap' },
+      { path: 'r/y.mp3', reason: 'not-this-book' },
+    ])
+  })
 })

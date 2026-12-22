@@ -51,6 +51,17 @@ type TagState =
   | { kind: 'title-no-author' }
   | { kind: 'other-book' }
 
+interface TaggedFiles {
+  states: Array<TagState | null>
+  tagged: Set<number>
+}
+
+interface DeclaredTotal {
+  total: number
+  extra: boolean
+  before: string
+}
+
 export function bookWork(book: Book): ArchiveWork & Book {
   const totals = new Set<number>()
   return {
@@ -62,108 +73,13 @@ export function bookWork(book: Book): ArchiveWork & Book {
       totals.clear()
       const parsed = files.map((file) => parseBookFile(file, book))
       const outcomes = namesOutcomes(parsed)
-      if (book.format !== 'audiobook') {
-        return placeOutcomes(outcomes, book, directories, totals)
-      }
       const namesPlaceAny = outcomes.some((outcome) => 'entry' in outcome)
-      const placeNames = () => {
-        totals.clear()
-        return placeOutcomes(outcomes, book, directories, totals)
-      }
-      const tagStates = parsed.map((entry, index) =>
-        'reason' in entry && entry.reason === 'wrong-format' ? null : classifyTags(files[index]!, book),
-      )
-      const candidates = tagStates
-        .map((state, index) => (state?.kind === 'tag-candidate' ? { index, match: state.match } : null))
-        .filter((candidate): candidate is { index: number; match: BookMatch } => candidate !== null)
-      const exact = candidates.some(({ match }) => match.length === 0)
-      const otherYears = candidates.filter(({ match }) => match.length > 0)
-      const sameOtherYear =
-        otherYears.length > 0 &&
-        otherYears.every(({ match }) => match.length === 1) &&
-        new Set(otherYears.map(({ match }) => match[0])).size === 1
-      const tagged = new Set(
-        candidates.filter(({ match }) => match.length === 0 || (!exact && sameOtherYear)).map(({ index }) => index),
-      )
-      if (tagged.size === 1) {
-        const index = [...tagged][0]!
-        if ('entry' in outcomes[index]!) return placeNames()
-        if (!namesPlaceAny) {
-          const tags = files[index]!.tags
-          const track = tags?.trackNumber
-          const title = tags?.title?.trim()
-          if ((track === undefined || track === 1) && (!title || albumTitleMatch(book, title) !== null)) {
-            totals.clear()
-            const whole: MatchedBookFile = {
-              file: files[index]!,
-              ext: extensionOf(files[index]!.path),
-              chapter: null,
-              position: 'whole',
-              count: null,
-              match: [],
-            }
-            return files.map((_, i) => {
-              if (i === index) return placeBookFile(whole, book, directories, totals)
-              const outcome = outcomes[i]!
-              return 'entry' in outcome ? placeBookFile(outcome.entry, book, directories, totals) : outcome
-            })
-          }
-        }
-      }
-      if (tagged.size > 0) {
-        const taggedIndices = [...tagged]
-        const otherChapters: number[] = []
-        let otherWhole = false
-        for (let i = 0; i < outcomes.length; i++) {
-          if (tagged.has(i)) continue
-          const outcome = outcomes[i]!
-          if (!('entry' in outcome)) continue
-          if (outcome.entry.chapter === null) {
-            otherWhole = true
-            continue
-          }
-          otherChapters.push(outcome.entry.chapter)
-        }
-        let chosen: Map<number, number> | null = null
-        if (!otherWhole) {
-          for (const source of [trackSource, discSource, titleSource, nameSource]) {
-            const numbers = source(files, taggedIndices)
-            if (!numbers || !formsChapters([...numbers.values(), ...otherChapters])) continue
-            chosen = numbers
-            break
-          }
-        }
-        if (chosen) {
-          const numbers = chosen
-          const undecided = files.some((_, index) => isUndecided(parsed[index]!, tagStates[index] ?? null))
-          if (!(undecided && !namesPlaceAny)) {
-            totals.clear()
-            return files.map((file, index) => {
-              if (tagged.has(index)) {
-                const chapter = numbers.get(index)!
-                const entry: MatchedBookFile = {
-                  file,
-                  ext: extensionOf(file.path),
-                  chapter,
-                  position: `${chapter}`,
-                  count: null,
-                  match: [],
-                }
-                return placeBookFile(entry, book, directories, totals)
-              }
-              const outcome = outcomes[index]!
-              return 'entry' in outcome ? placeBookFile(outcome.entry, book, directories, totals) : outcome
-            })
-          }
-        }
-      }
-      if (namesPlaceAny) return placeNames()
-      const repeated = hasRepeatedTrack(files, [...tagged])
-      return files.map((file, index) => {
-        if (tagged.has(index)) return { file, reason: repeated ? 'duplicate-position' : 'chapter-gap' }
-        const outcome = outcomes[index]!
-        return 'entry' in outcome ? placeBookFile(outcome.entry, book, directories, totals) : outcome
-      })
+      const tags = book.format === 'audiobook' ? classifyBookTags(files, parsed, book) : null
+      const byTags = tags ? placeByTags(tags, files, parsed, outcomes, book, directories, totals) : null
+      if (byTags) return byTags
+      totals.clear()
+      if (namesPlaceAny || !tags) return placeOutcomes(outcomes, book, directories, totals)
+      return refuseTagged(tags, files, outcomes)
     },
     check(placed) {
       if (totals.size > 1) return 'chapter-count-mismatch'
@@ -179,17 +95,22 @@ export function bookWork(book: Book): ArchiveWork & Book {
   }
 }
 
-function namesOutcomes(parsed: ParsedBookFile[]): NameOutcome[] {
-  const matched = parsed.filter((entry): entry is MatchedBookFile => 'match' in entry)
-  const exact = matched.some(({ match }) => match.length === 0)
-  const otherYears = matched.filter(({ match }) => match.length > 0)
+function allowedYears(matches: BookMatch[]): (match: BookMatch) => boolean {
+  const exact = matches.some((match) => match.length === 0)
+  const otherYears = matches.filter((match) => match.length > 0)
   const sameOtherYear =
     otherYears.length > 0 &&
-    otherYears.every(({ match }) => match.length === 1) &&
-    new Set(otherYears.map(({ match }) => match[0])).size === 1
+    otherYears.every((match) => match.length === 1) &&
+    new Set(otherYears.map((match) => match[0])).size === 1
+  return (match) => match.length === 0 || (!exact && sameOtherYear)
+}
+
+function namesOutcomes(parsed: ParsedBookFile[]): NameOutcome[] {
+  const matched = parsed.filter((entry): entry is MatchedBookFile => 'match' in entry)
+  const allowed = allowedYears(matched.map(({ match }) => match))
   return parsed.map((entry) => {
     if (!('match' in entry)) return { file: entry.file, reason: entry.reason }
-    if (entry.match.length > 0 && (exact || !sameOtherYear)) return { file: entry.file, reason: 'not-this-book' }
+    if (!allowed(entry.match)) return { file: entry.file, reason: 'not-this-book' }
     return { entry }
   })
 }
@@ -201,6 +122,131 @@ function placeOutcomes(
   totals: Set<number>,
 ): Identified[] {
   return outcomes.map((outcome) => ('entry' in outcome ? placeBookFile(outcome.entry, book, dirs, totals) : outcome))
+}
+
+function classifyBookTags(files: ArchiveCandidate[], parsed: ParsedBookFile[], book: Book): TaggedFiles {
+  const states = parsed.map((entry, index) =>
+    'reason' in entry && entry.reason === 'wrong-format' ? null : classifyTags(files[index]!, book),
+  )
+  const candidates = states
+    .map((state, index) => (state?.kind === 'tag-candidate' ? { index, match: state.match } : null))
+    .filter((candidate): candidate is { index: number; match: BookMatch } => candidate !== null)
+  const allowed = allowedYears(candidates.map(({ match }) => match))
+  return {
+    states,
+    tagged: new Set(candidates.filter(({ match }) => allowed(match)).map(({ index }) => index)),
+  }
+}
+
+function placeByTags(
+  tags: TaggedFiles,
+  files: ArchiveCandidate[],
+  parsed: ParsedBookFile[],
+  outcomes: NameOutcome[],
+  book: Book,
+  dirs: ResolvedStorageDirectories,
+  totals: Set<number>,
+): Identified[] | null {
+  const { states, tagged } = tags
+  if (tagged.size === 0) return null
+  const namesPlaceAny = outcomes.some((outcome) => 'entry' in outcome)
+  const undecided = files.some((_, index) => isUndecided(parsed[index]!, states[index] ?? null))
+  if (tagged.size === 1) {
+    const index = [...tagged][0]!
+    if ('entry' in outcomes[index]!) return null
+    if (!namesPlaceAny && !undecided && wholeBookByTags(files[index]!, book)) {
+      totals.clear()
+      return files.map((file, i) => {
+        if (i === index) return placeBookFile(taggedEntry(file, null), book, dirs, totals)
+        const outcome = outcomes[i]!
+        return 'entry' in outcome ? placeBookFile(outcome.entry, book, dirs, totals) : outcome
+      })
+    }
+  }
+  const taggedIndices = [...tagged]
+  const otherChapters: number[] = []
+  let otherWhole = false
+  for (let i = 0; i < outcomes.length; i++) {
+    if (tagged.has(i)) continue
+    const outcome = outcomes[i]!
+    if (!('entry' in outcome)) continue
+    if (outcome.entry.chapter === null) otherWhole = true
+    else otherChapters.push(outcome.entry.chapter)
+  }
+  let numbers: Map<number, number> | null = null
+  if (!otherWhole) {
+    for (const source of [trackSource, discSource, titleSource, nameSource]) {
+      const found = source(files, taggedIndices)
+      if (found && formsChapters([...found.values(), ...otherChapters])) {
+        numbers = found
+        break
+      }
+    }
+  }
+  if (!numbers) return null
+  if (undecided && taggedIndices.some((index) => !('entry' in outcomes[index]!))) return null
+  const chosen = numbers
+  const counts = taggedCounts(files, chosen)
+  totals.clear()
+  return files.map((file, index) => {
+    if (tagged.has(index)) {
+      const chapter = chosen.get(index)!
+      return placeBookFile(taggedEntry(file, chapter, counts.get(index) ?? null), book, dirs, totals)
+    }
+    const outcome = outcomes[index]!
+    return 'entry' in outcome ? placeBookFile(outcome.entry, book, dirs, totals) : outcome
+  })
+}
+
+function wholeBookByTags(file: ArchiveCandidate, book: Book): boolean {
+  const tags = file.tags
+  const track = tags?.trackNumber
+  const title = tags?.title?.trim()
+  return (
+    (track === undefined || track === 1) &&
+    (!title || albumTitleMatch(book, title) !== null) &&
+    !isChapterLabelFile(file.path)
+  )
+}
+
+function taggedEntry(
+  file: ArchiveCandidate,
+  chapter: number | null,
+  count: { total: number; extra: boolean } | null = null,
+): MatchedBookFile {
+  return {
+    file,
+    ext: extensionOf(file.path),
+    chapter,
+    position: chapter === null ? 'whole' : `${chapter}`,
+    count,
+    match: [],
+  }
+}
+
+function taggedCounts(
+  files: ArchiveCandidate[],
+  numbers: Map<number, number>,
+): Map<number, { total: number; extra: boolean }> {
+  const declared = new Map<number, DeclaredTotal>()
+  for (const [index, chapter] of numbers) {
+    const count = declaredTotal(fileStem(files[index]!.path))
+    if (!count) continue
+    if (declaredChapter(count.before) !== chapter) return new Map()
+    declared.set(index, count)
+  }
+  const counts = new Map<number, { total: number; extra: boolean }>()
+  for (const [index, count] of declared) counts.set(index, { total: count.total, extra: false })
+  return counts
+}
+
+function refuseTagged(tags: TaggedFiles, files: ArchiveCandidate[], outcomes: NameOutcome[]): Identified[] {
+  const repeated = hasRepeatedTrack(files, [...tags.tagged])
+  return files.map((file, index) => {
+    if (tags.tagged.has(index)) return { file, reason: repeated ? 'duplicate-position' : 'chapter-gap' }
+    const outcome = outcomes[index]!
+    return 'entry' in outcome ? { file: outcome.entry.file, reason: 'not-this-book' } : outcome
+  })
 }
 
 function classifyTags(file: ArchiveCandidate, book: Book): TagState {
@@ -303,11 +349,9 @@ function titleSource(files: ArchiveCandidate[], indices: number[]): Map<number, 
 function nameSource(files: ArchiveCandidate[], indices: number[]): Map<number, number> | null {
   const numbers = new Map<number, number>()
   for (const index of indices) {
-    const path = files[index]!.path
-    const name = baseName(path)
-    const ext = extensionOf(path)
-    const stem = ext ? name.slice(0, -(ext.length + 1)) : name
-    const number = bareChapterNumber(stem)
+    const stem = fileStem(files[index]!.path)
+    const declared = declaredTotal(stem)
+    const number = bareChapterNumber(declared?.before ?? stem)
     if (number === null) return null
     numbers.set(index, number)
   }
@@ -315,6 +359,7 @@ function nameSource(files: ArchiveCandidate[], indices: number[]): Map<number, n
 }
 
 const BARE_CHAPTER = /^(?:(?:chapter|ch|track|part|pt|disc|disk|cd)[\s._-]*)?(\d{1,4})$|^第(\d{1,4})[章節节回集]$/iu
+const DECLARED_TOTAL = /(?<=[\d章節节回集])\s+of\s+(\d{1,4})(\D.*)?$/iu
 
 function bareChapterNumber(text: string): number | null {
   const normalized = text.normalize('NFKC').trim()
@@ -323,6 +368,30 @@ function bareChapterNumber(text: string): number | null {
   if (!chapter) return null
   const number = Number(chapter[1] ?? chapter[2])
   return number >= 1 ? number : null
+}
+
+function fileStem(path: string): string {
+  const name = baseName(path)
+  const ext = extensionOf(path)
+  return ext ? name.slice(0, -(ext.length + 1)) : name
+}
+
+function declaredTotal(stem: string): DeclaredTotal | null {
+  const normalized = stem.normalize('NFKC').trim()
+  const count = normalized.match(DECLARED_TOTAL)
+  if (!count) return null
+  return { total: Number(count[1]), extra: Boolean(count[2]), before: normalized.slice(0, count.index) }
+}
+
+function declaredChapter(text: string): number | null {
+  const parts = text.split(/\s+(?:--?|–|—)\s+/u)
+  return bareChapterNumber(parts.at(-1) ?? '')
+}
+
+function isChapterLabelFile(path: string): boolean {
+  const stem = fileStem(path)
+  const declared = declaredTotal(stem)
+  return bareChapterNumber(declared?.before ?? stem) !== null
 }
 
 function formsChapters(numbers: number[]): boolean {
@@ -347,8 +416,7 @@ function parseBookFile(file: ArchiveCandidate, book: Book): ParsedBookFile {
   const source = file.path
   const ext = extensionOf(source)
   if (scannedBookFormat(source) !== book.format) return { file, reason: 'wrong-format' }
-  const name = baseName(source)
-  const stem = name.slice(0, -(ext.length + 1))
+  const stem = fileStem(source)
   const folders = source.split('/').slice(0, -1)
   const texts = [stem, ...folders.slice().reverse(), book.releaseTitle]
   const match = (parts: string[]) => matchBook(book, parts, texts)
@@ -365,15 +433,15 @@ function parseBookFile(file: ArchiveCandidate, book: Book): ParsedBookFile {
   }
   if (book.format !== 'audiobook') return { file, reason: 'not-this-book' }
   const normalized = stem.normalize('NFKC').trim()
-  const count = normalized.match(/(?<=[\d章節节回集])\s+of\s+(\d{1,4})(\D.*)?$/iu)
-  const chapter = chapterNumber(normalized.slice(0, count?.index), folders, match)
+  const declared = declaredTotal(stem)
+  const chapter = chapterNumber(declared?.before ?? normalized, folders, match)
   if (!chapter) return { file, reason: 'not-this-book' }
   return {
     file,
     ext,
     chapter: chapter.number,
     position: `${chapter.number}`,
-    count: count ? { total: Number(count[1]), extra: Boolean(count[2]) } : null,
+    count: declared ? { total: declared.total, extra: declared.extra } : null,
     match: chapter.match,
   }
 }
