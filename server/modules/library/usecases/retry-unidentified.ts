@@ -1,5 +1,5 @@
 import { MetadataBusyError } from '@server/kernel/errors'
-import { resolveStorageConfig, type StorageConfig } from '@server/modules/storage'
+import { libraryRoot, resolveStorageConfig, type StorageConfig } from '@server/modules/storage'
 import type { StorageDirectories } from '@shared/types/storage'
 import { fileStoredObject, type StorageScanDeps } from './files'
 import type { ScanMemo } from './kinds/kind'
@@ -97,7 +97,7 @@ async function folderOfStorage(
   const { config } = await resolveStorageConfig(deps, credentialsSecret, storageId)
   const where = {
     storage: config,
-    root: config.prefix?.replace(/^\/+|\/+$/gu, '') ?? '',
+    root: libraryRoot(config),
     directories: config.options.directories,
     memo: new Map(),
   }

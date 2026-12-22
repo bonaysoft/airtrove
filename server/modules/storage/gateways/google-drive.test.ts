@@ -596,4 +596,183 @@ describe('Google Drive storage gateway', () => {
     expect(both.writes()[0]?.url.pathname).toBe('/drive/v3/files/file-exact')
     expect(both.calls.some((call) => call.method === 'DELETE')).toBe(false)
   })
+
+  it('case 1 opens a marked key in its own folder whatever the storage bucket is', async () => {
+    const FOLDER = 'application/vnd.google-apps.folder'
+    const requests: URL[] = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      const url = new URL(request.url)
+      if (url.pathname === '/token') return Response.json({ access_token: 'token' })
+      requests.push(url)
+      if (url.pathname === '/drive/v3/files' && request.method === 'GET') {
+        const q = url.searchParams.get('q') ?? ''
+        const name = /name = '([^']*)'/u.exec(q)?.[1] ?? ''
+        const parent = /'([^']*)' in parents/u.exec(q)?.[1] ?? ''
+        const folderQuery = q.includes(`mimeType = '${FOLDER}'`)
+        if (folderQuery && name === 'Movies' && parent === 'A')
+          return Response.json({ files: [{ id: 'movies-a', name: 'Movies', mimeType: FOLDER }] })
+        if (folderQuery && name === 'Movies' && parent === 'B')
+          return Response.json({ files: [{ id: 'movies-b', name: 'Movies', mimeType: FOLDER }] })
+        if (!folderQuery && name === 'Film.mkv' && parent === 'movies-a')
+          return Response.json({ files: [{ id: 'film', name: 'Film.mkv', mimeType: 'video/x-matroska', size: '12' }] })
+        if (!folderQuery && name === 'Film.mkv' && parent === 'movies-b')
+          return Response.json({ files: [{ id: 'other', name: 'Film.mkv', mimeType: 'video/x-matroska', size: '12' }] })
+        return Response.json({ files: [] })
+      }
+      return new Response('unexpected', { status: 500 })
+    })
+    const gateway = createGoogleDriveStorageGateway(fetchMock as typeof fetch)
+    const marked = 'folder-id:A/Movies/Film.mkv'
+    const url = 'https://www.googleapis.com/drive/v3/files/film?alt=media&supportsAllDrives=true'
+    expect(await gateway.createDownloadRequest?.({ ...baseConfig, bucket: 'A' }, { objectKey: marked })).toMatchObject({
+      url,
+    })
+    expect(await gateway.createDownloadRequest?.({ ...baseConfig, bucket: 'B' }, { objectKey: marked })).toMatchObject({
+      url,
+    })
+    for (const request of requests) expect(request.search).not.toContain('B')
+  })
+  it('case 2 looks up a folder-id:root key under root', async () => {
+    const FOLDER = 'application/vnd.google-apps.folder'
+    const requests: URL[] = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      const url = new URL(request.url)
+      if (url.pathname === '/token') return Response.json({ access_token: 'token' })
+      requests.push(url)
+      if (url.pathname === '/drive/v3/files' && request.method === 'GET') {
+        const q = url.searchParams.get('q') ?? ''
+        if (q.startsWith("name = 'Movies'") && q.includes("'root' in parents"))
+          return Response.json({ files: [{ id: 'movies-root', name: 'Movies', mimeType: FOLDER }] })
+        if (q.startsWith("name = 'Film.mkv'") && q.includes("'movies-root' in parents"))
+          return Response.json({
+            files: [{ id: 'film-root', name: 'Film.mkv', mimeType: 'video/x-matroska', size: '12' }],
+          })
+        return Response.json({ files: [] })
+      }
+      return new Response('unexpected', { status: 500 })
+    })
+    const gateway = createGoogleDriveStorageGateway(fetchMock as typeof fetch)
+    const request = await gateway.createDownloadRequest?.(
+      { ...baseConfig, bucket: 'A' },
+      { objectKey: 'folder-id:root/Movies/Film.mkv' },
+    )
+    expect(request?.url).toBe('https://www.googleapis.com/drive/v3/files/film-root?alt=media&supportsAllDrives=true')
+    expect(requests.some((url) => url.searchParams.get('q')?.includes("'root' in parents"))).toBe(true)
+    expect(requests.every((url) => !url.searchParams.get('q')?.includes("'A' in parents"))).toBe(true)
+  })
+
+  it('case 3 locates a marked upload and names a missing file without the marker', async () => {
+    const FOLDER = 'application/vnd.google-apps.folder'
+    let present = true
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      const url = new URL(request.url)
+      if (url.pathname === '/token') return Response.json({ access_token: 'token' })
+      if (url.pathname === '/drive/v3/files' && request.method === 'GET') {
+        const q = url.searchParams.get('q') ?? ''
+        if (q.startsWith("name = 'Movies'") && q.includes("'A' in parents") && q.includes(`mimeType = '${FOLDER}'`))
+          return Response.json({ files: [{ id: 'movies-a', name: 'Movies', mimeType: FOLDER }] })
+        if (q.startsWith("name = 'Film.mkv'") && q.includes("'movies-a' in parents"))
+          return Response.json({
+            files: present ? [{ id: 'film', name: 'Film.mkv', mimeType: 'video/x-matroska', size: '12' }] : [],
+          })
+        return Response.json({ files: [] })
+      }
+      return new Response('unexpected', { status: 500 })
+    })
+    const gateway = createGoogleDriveStorageGateway(fetchMock as typeof fetch)
+    const source = { ...baseConfig, bucket: 'A' }
+    const marked = 'folder-id:A/Movies/Film.mkv'
+    expect(await gateway.locateUpload?.(source, marked)).toBe(marked)
+    present = false
+    expect(await gateway.locateUpload?.(source, marked)).toBeNull()
+    const error = await gateway
+      .createDownloadRequest?.(source, { objectKey: 'folder-id:A/Movies/Missing.mkv' })
+      .catch((cause: unknown) => cause)
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toBe('Google Drive file not found: Movies/Missing.mkv')
+    expect((error as Error).message).not.toContain('folder-id:')
+  })
+
+  it('case 4 creates upload folders under the folder in the key', async () => {
+    const FOLDER = 'application/vnd.google-apps.folder'
+    const created: Array<{ name: string; parents: string[] }> = []
+    const queries: string[] = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      const url = new URL(request.url)
+      if (url.pathname === '/token') return Response.json({ access_token: 'token' })
+      if (url.pathname === '/drive/v3/files' && request.method === 'GET') {
+        queries.push(url.searchParams.get('q') ?? '')
+        return Response.json({ files: [] })
+      }
+      if (url.pathname === '/drive/v3/files' && request.method === 'POST') {
+        const body = (await request.json()) as { name: string; mimeType: string; parents: string[] }
+        expect(body.mimeType).toBe(FOLDER)
+        created.push({ name: body.name, parents: body.parents })
+        return Response.json({ id: `folder-${body.name}` })
+      }
+      if (url.pathname === '/upload/drive/v3/files' && url.searchParams.get('uploadType') === 'resumable') {
+        return new Response(null, { status: 200, headers: { Location: 'https://www.googleapis.com/session/1' } })
+      }
+      return new Response('unexpected', { status: 500 })
+    })
+    const gateway = createGoogleDriveStorageGateway(fetchMock as typeof fetch)
+    await gateway.createMultipartUpload(
+      { ...baseConfig, bucket: 'B' },
+      {
+        objectKey: 'folder-id:B/Movies/New/New.mkv',
+        fileName: 'New.mkv',
+        totalBytes: 10,
+        partSizeBytes: 10,
+        contentType: 'video/x-matroska',
+      },
+    )
+    expect(created).toEqual([
+      { name: 'Movies', parents: ['B'] },
+      { name: 'New', parents: ['folder-Movies'] },
+    ])
+    expect(created.every((folder) => !folder.name.includes('folder-id:'))).toBe(true)
+    expect(queries.every((query) => !query.includes('folder-id:'))).toBe(true)
+  })
+
+  it('case 5 removes a marked file from its own folder and not the same path in the bucket', async () => {
+    const FOLDER = 'application/vnd.google-apps.folder'
+    const patched: string[] = []
+    type Entry = { id: string; name: string; mimeType: string; size?: string }
+    const entries: Record<string, Entry[]> = {
+      'A/Movies': [{ id: 'movies-a', name: 'Movies', mimeType: FOLDER }],
+      'B/Movies': [{ id: 'movies-b', name: 'Movies', mimeType: FOLDER }],
+      'movies-a/Film.mkv': [{ id: 'film-a', name: 'Film.mkv', mimeType: 'video/x-matroska', size: '6' }],
+      'movies-b/Film.mkv': [{ id: 'film-b', name: 'Film.mkv', mimeType: 'video/x-matroska', size: '6' }],
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      const url = new URL(request.url)
+      if (url.pathname === '/token') return Response.json({ access_token: 'token' })
+      if (url.pathname === '/drive/v3/files' && request.method === 'GET') {
+        const q = url.searchParams.get('q') ?? ''
+        const name = /name = '([^']*)'/u.exec(q)?.[1] ?? ''
+        const parent = /'([^']*)' in parents/u.exec(q)?.[1] ?? ''
+        const folderQuery = q.includes(`mimeType = '${FOLDER}'`)
+        const matches = (entries[`${parent}/${name}`] ?? []).filter((entry) =>
+          folderQuery ? entry.mimeType === FOLDER : entry.mimeType !== FOLDER,
+        )
+        return Response.json({ files: matches })
+      }
+      if (url.pathname.startsWith('/drive/v3/files/') && request.method === 'PATCH') {
+        patched.push(url.pathname.split('/').pop() ?? '')
+        return Response.json({ trashed: true })
+      }
+      return new Response('unexpected', { status: 500 })
+    })
+    const gateway = createGoogleDriveStorageGateway(fetchMock as typeof fetch)
+    await gateway.removeFile?.(
+      { ...baseConfig, bucket: 'B' },
+      { objectKey: 'folder-id:A/Movies/Film.mkv', sizeBytes: 6 },
+    )
+    expect(patched).toEqual(['film-a'])
+  })
 })

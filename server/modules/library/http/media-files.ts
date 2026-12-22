@@ -4,6 +4,7 @@ import { pageRepresentation, problem, requireAdminMiddleware, setPageLinks } fro
 import {
   archivedFileError,
   credentialsSecret,
+  displayPath,
   type HlsLink,
   openArchivedFile,
   openArchivedFilePart,
@@ -163,7 +164,7 @@ function representation(record: MediaFileRecord): MediaFile {
     seasonNumber: record.seasonNumber,
     episodeNumber: record.episodeNumber,
     storageId: record.storageId,
-    objectKey: record.objectKey,
+    objectKey: displayPath(record.objectKey),
     fileName: record.fileName,
     sizeBytes: record.sizeBytes,
     quality: record.quality,

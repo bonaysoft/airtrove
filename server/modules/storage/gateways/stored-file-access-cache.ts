@@ -11,6 +11,10 @@ interface Entry {
 
 const isolateMemory = new Map<string, Entry>()
 
+export function resetStoredFileAccessCache() {
+  isolateMemory.clear()
+}
+
 export function createStoredFileAccessCache(input: {
   cache: Cache | undefined
   sealer: SecretSealer
@@ -59,7 +63,9 @@ export function createStoredFileAccessCache(input: {
             headers: { 'Content-Type': 'text/plain', 'Cache-Control': `max-age=${ttlSeconds}` },
           }),
         )
-      } catch {}
+      } catch {
+        return
+      }
     },
   }
 }

@@ -94,6 +94,16 @@ Feature: Storages
     And the folder of a connected storage is picked again through the sign-in kept with the storage, which is never shown nor sent to another address
     And only an administrator can browse a drive, and a drive that no longer accepts the sign-in answers with its own error
 
+  @storages/folder-change-keeps-playing @api
+  Scenario: Files already in the library play on after a Google Drive storage's folder changes
+    Given a Google Drive storage with files in the library
+    When an administrator chooses another folder for it
+    Then the files already in the library still play on the web, in Jellyfin clients and in Stremio
+    And new downloads go to the new folder
+    And deleting a stored file deletes it from the folder it is in, never a file at the same path in the new folder
+    And files that were in the library before keys named their folder play on in the same way
+    And no page, notification or node is shown the folder's id as part of a path
+
   @storages/node-uploads-directly @api
   Scenario: A node uploads a download straight to the storage
     Given a storage of any kind and a download node that finished a download

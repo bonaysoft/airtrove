@@ -1,3 +1,4 @@
+export { displayPath, libraryRoot, splitLibraryKey } from './domain/library-root'
 export { type StoredObjectLocation, sameStoredObject } from './domain/same-stored-object'
 export { readAudioEvidence } from './gateways/audio-evidence'
 export { shareLinkProvider, stripShareLinkPasscode } from './gateways/drives/link'

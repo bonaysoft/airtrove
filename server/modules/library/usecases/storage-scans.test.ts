@@ -1810,4 +1810,55 @@ describe('storage scans named by TMDB romaji titles', () => {
     ])
     expect(romajiTitles).toHaveBeenCalled()
   })
+  it('case 14 refuses a Drive scan saved with the old scope and bare cursor', async () => {
+    const { deps, storage, jobsRepo, listFiles, scanFiles } = await depsWith([{ files: [], cursor: null }])
+    storage.kind = 'google_drive'
+    storage.bucket = 'A'
+    storage.prefix = null
+    storage.credentialsEncrypted = await encryptConnectorPayload(SECRET, {
+      clientId: 'id',
+      clientSecret: 'secret',
+      refreshToken: 'refresh',
+    })
+    deps.storageGateways!.google_drive = { listFiles } as unknown as StorageGateway
+    const oldRoot = ''
+    const settings = JSON.stringify([
+      3,
+      storage.updatedAt,
+      storage.kind,
+      storage.endpoint,
+      storage.bucket,
+      storage.region,
+      oldRoot,
+      storage.options,
+    ])
+    const oldScope = Array.from(
+      new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settings))),
+      (byte) => byte.toString(16).padStart(2, '0'),
+    ).join('')
+    const scan = await createStorageScan(deps, { storageId: storage.id, requestedByUserId: 'admin-1' })
+    const job = jobsRepo.rows.get(scan.id)
+    expect(job).toBeTruthy()
+    job!.progress = {
+      cursor: JSON.stringify({ pages: [], pending: [{ id: 'movies', path: 'Movies' }] }),
+      scope: oldScope,
+      processedCount: 1,
+      skippedCount: 0,
+      addedCount: 1,
+      updatedCount: 0,
+      failedCount: 0,
+      unidentifiedCount: 0,
+      removedCount: 0,
+      lastError: null,
+    }
+    await processStorageScan(deps, scan.id)
+    expect(await getStorageScan(deps, scan.id)).toMatchObject({
+      status: 'failed',
+      lastError: expect.stringContaining('settings changed'),
+    })
+    expect(listFiles).not.toHaveBeenCalled()
+    expect(deps.libraryCatalog.file).not.toHaveBeenCalled()
+    expect(deps.libraryCatalog.removeFile).not.toHaveBeenCalled()
+    expect(scanFiles.rows.size).toBe(0)
+  })
 })

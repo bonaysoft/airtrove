@@ -1,4 +1,5 @@
 import type { DownloadUploadPartGrant } from '@shared/types/storage'
+import { splitLibraryKey } from '../domain/library-root'
 import type { StorageConfig, StorageFolder, StorageGateway, StoredFile } from '../ports'
 import { baseName, joinPath, listingFetch, trimPath, walkFolders } from './folder-walk'
 import {
@@ -97,10 +98,10 @@ export function createGoogleDriveStorageGateway(
     async createMultipartUpload(config, input) {
       const accessToken = await exchangeRefreshToken(fetchImpl, config)
       const base = apiBaseUrl(config)
-      const key = trimPath(input.objectKey)
-      const name = baseName(key)
+      const { folderId, path } = drivePath(config, input.objectKey)
+      const name = baseName(path)
       const drive = new DriveFiles(fetchImpl, base, accessToken)
-      const folder = await drive.ensureFolder(targetFolderId(config), parentPath(key, name))
+      const folder = await drive.ensureFolder(folderId, parentPath(path, name))
       const existing = await drive.findFile(folder.id, name)
       const resource = existing ? `files/${encodeURIComponent(existing.id)}` : 'files'
       const metadata = existing ? {} : { name, ...(folder.id !== 'root' ? { parents: [folder.id] } : {}) }
@@ -166,7 +167,8 @@ export function createGoogleDriveStorageGateway(
 
     async startChanges(config, root) {
       const drive = await scanDrive(config)
-      const scope = await drive.scope(targetFolderId(config), trimPath(root))
+      const target = drivePath(config, root)
+      const scope = await drive.scope(target.folderId, target.path)
       const result = (await drive.get('changes/startPageToken', changeParams(scope, 'startPageToken'))) as {
         startPageToken?: unknown
       } | null
@@ -178,7 +180,8 @@ export function createGoogleDriveStorageGateway(
     async readChanges(config, root, checkpoint) {
       try {
         const drive = await scanDrive(config)
-        const scope = await drive.scope(targetFolderId(config), trimPath(root))
+        const target = drivePath(config, root)
+        const scope = await drive.scope(target.folderId, target.path)
         return await readDriveChanges(scope, checkpoint, (params) => drive.get('changes', params))
       } catch {
         return null
@@ -187,9 +190,15 @@ export function createGoogleDriveStorageGateway(
 
     async listFiles(config, input) {
       const drive = await scanDrive(config)
-      const root = input.cursor
-        ? { id: '', path: '' }
-        : await drive.resolveFolder(targetFolderId(config), trimPath(input.path), true)
+      let root: { id: string; path: string }
+      if (input.cursor) {
+        root = { id: '', path: '' }
+      } else {
+        const trimmed = trimPath(input.path)
+        const { folderId, path } = splitLibraryKey(trimmed)
+        const resolved = await drive.resolveFolder(folderId ?? targetFolderId(config), path, true)
+        root = { id: resolved.id, path: folderId ? [`folder-id:${folderId}`, path].filter(Boolean).join('/') : path }
+      }
       if (root.id === 'root') root.id = (await drive.folderInfo(root.id)).id
       const locations = new Map<string, string>()
       const batch = await walkFolders(
@@ -244,11 +253,11 @@ export function createGoogleDriveStorageGateway(
       const accessToken = await exchangeRefreshToken(fetchImpl, config)
       const base = apiBaseUrl(config)
       const drive = new DriveFiles(fetchImpl, base, accessToken)
-      const key = trimPath(input.objectKey)
-      const name = baseName(key)
-      const folder = await drive.resolveFolder(targetFolderId(config), parentPath(key, name))
+      const { folderId, path } = drivePath(config, input.objectKey)
+      const name = baseName(path)
+      const folder = await drive.resolveFolder(folderId, parentPath(path, name))
       const file = await drive.findFile(folder.id, name)
-      if (!file) throw new GoogleDriveStorageError(`Google Drive file not found: ${key}`, 404)
+      if (!file) throw new GoogleDriveStorageError(`Google Drive file not found: ${path}`, 404)
       return {
         url: `${base}/drive/v3/files/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`,
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -259,13 +268,12 @@ export function createGoogleDriveStorageGateway(
       const accessToken = await exchangeRefreshToken(fetchImpl, config)
       const drive = new DriveFiles(fetchImpl, apiBaseUrl(config), accessToken)
       const key = trimPath(objectKey)
-      const name = baseName(key)
-      const folder = await drive
-        .resolveFolder(targetFolderId(config), parentPath(key, name))
-        .catch((error: unknown) => {
-          if (error instanceof GoogleDriveStorageError && error.status === 404) return null
-          throw error
-        })
+      const { folderId, path } = drivePath(config, key)
+      const name = baseName(path)
+      const folder = await drive.resolveFolder(folderId, parentPath(path, name)).catch((error: unknown) => {
+        if (error instanceof GoogleDriveStorageError && error.status === 404) return null
+        throw error
+      })
       return folder && (await drive.findFile(folder.id, name)) ? key : null
     },
 
@@ -275,8 +283,9 @@ export function createGoogleDriveStorageGateway(
       const base = apiBaseUrl(config)
       const drive = new DriveFiles(fetchImpl, base, accessToken)
       const key = trimPath(file.objectKey)
-      const name = baseName(key)
-      const folder = await drive.resolveFolderForRemoval(targetFolderId(config), parentPath(key, name))
+      const { folderId, path } = drivePath(config, key)
+      const name = baseName(path)
+      const folder = await drive.resolveFolderForRemoval(folderId, parentPath(path, name))
       if (!folder) return
       const query = `name = '${escapeQueryValue(name)}' and '${escapeQueryValue(folder.id)}' in parents and mimeType != '${FOLDER_MIME_TYPE}' and trashed = false`
       const matches = (await drive.listAll(query)).filter((entry) => entry.name === name)
@@ -477,6 +486,11 @@ class DriveFiles {
     }
     return { id, path }
   }
+}
+
+function drivePath(config: StorageConfig, value: string): { folderId: string; path: string } {
+  const { folderId, path } = splitLibraryKey(trimPath(value))
+  return { folderId: folderId ?? targetFolderId(config), path }
 }
 
 function parentPath(key: string, name: string): string {

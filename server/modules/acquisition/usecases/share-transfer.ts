@@ -2,6 +2,7 @@ import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors'
 import {
+  libraryRoot,
   requireStorageGateway,
   resolveStorageConfig,
   type ShareFile,
@@ -132,7 +133,7 @@ export async function transferShareRelease(
     throw new ShareTransferError('No files in this share match the requested work.')
   }
 
-  const prefix = config.prefix?.replace(/^\/+|\/+$/gu, '')
+  const prefix = libraryRoot(config)
   const byPath = new Map(files.map((file) => [normalizePath(file.path) ?? file.path, file]))
   let progress = { ...record.progress }
   let updatedAt = record.updatedAt

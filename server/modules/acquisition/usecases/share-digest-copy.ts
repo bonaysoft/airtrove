@@ -8,6 +8,7 @@ import {
   copiesLookedUpShares,
   instantFromDigests,
   instantTransferFromDigest,
+  libraryRoot,
   readShared,
   requireStorageGateway,
   resolveStorageConfig,
@@ -131,7 +132,7 @@ export async function copyShareByDigests(
     throw new ShareTransferError('No files in this share match the requested work.')
   }
 
-  const prefix = target.config.prefix?.replace(/^\/+|\/+$/gu, '')
+  const prefix = libraryRoot(target.config)
   const keyOf = (placement: ArchivePlacement) => [prefix, placement.path].filter(Boolean).join('/')
   const byPath = new Map(files.map((file) => [normalizePath(file.path) ?? file.path, file]))
   let progress = { ...record.progress }

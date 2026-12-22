@@ -64,4 +64,30 @@ describe('same stored object', () => {
       ),
     ).toBe(false)
   })
+  it('case 8 compares Google Drive objects by the folder in the key and the path without its marker', () => {
+    expect(
+      sameStoredObject(
+        { kind: 'google_drive', bucket: 'first', key: 'folder-id:A/Movies/Film.mkv' },
+        { kind: 'google_drive', bucket: 'second', key: 'folder-id:A/Movies/Film.mkv' },
+      ),
+    ).toBe(true)
+    expect(
+      sameStoredObject(
+        { kind: 'google_drive', bucket: 'same', key: 'folder-id:A/Movies/Film.mkv' },
+        { kind: 'google_drive', bucket: 'same', key: 'folder-id:B/Movies/Film.mkv' },
+      ),
+    ).toBe(false)
+    expect(
+      sameStoredObject(
+        { kind: 'google_drive', bucket: 'first', key: 'folder-id:A/Movies/Film.mkv' },
+        { kind: 'google_drive', bucket: 'second', key: 'folder-id:B/Film.mkv' },
+      ),
+    ).toBe(true)
+    expect(
+      sameStoredObject(
+        { kind: 'google_drive', bucket: 'elsewhere', key: 'folder-id:A/Movies/Film.mkv' },
+        { kind: 'google_drive', bucket: 'A', key: 'Movies/Film.mkv' },
+      ),
+    ).toBe(true)
+  })
 })

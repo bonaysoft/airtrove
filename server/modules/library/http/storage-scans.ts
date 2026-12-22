@@ -8,7 +8,7 @@ import {
   requireAdminMiddleware,
   setPageLinks,
 } from '@server/kernel/http'
-import { credentialsSecret } from '@server/modules/storage'
+import { credentialsSecret, displayPath } from '@server/modules/storage'
 import type { StorageScan, StorageScanFile } from '@shared/types/library'
 import { Hono } from 'hono'
 import { z } from 'zod'
@@ -134,7 +134,7 @@ function fileRepresentation(record: StorageScanFileRecord): StorageScanFile {
     id: record.id,
     scanId: record.scanId,
     storageId: record.storageId,
-    path: record.path,
+    path: displayPath(record.path),
     name: record.name,
     sizeBytes: record.sizeBytes,
     collectionType: record.collectionType,

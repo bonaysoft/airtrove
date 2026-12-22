@@ -11,6 +11,7 @@ import { hashSecret } from '@server/modules/identity'
 import {
   type DriveHashes,
   DriveProofRequired,
+  displayPath,
   openRapidUploadChallenge,
   type RapidUploadChallenge,
   redeemRapidUploadTicket,
@@ -575,7 +576,7 @@ function toSession(
     id: record.id,
     downloadId: record.downloadId,
     storageId: record.storageId,
-    objectKey: record.objectKey,
+    objectKey: displayPath(record.objectKey),
     fileName: record.fileName,
     contentType: record.contentType,
     fileIdx: record.fileIdx,

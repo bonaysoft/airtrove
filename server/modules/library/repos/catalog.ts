@@ -5,6 +5,7 @@ import {
   jfMediaItems,
   mediaItemArtworkChecks,
 } from '@server/db/schema'
+import { displayPath } from '@server/modules/storage'
 import { type ItemKey, MediaCatalog, type StorageRegistry } from '@tftt/airfin-core'
 import type { MediaInfo, MediaItemRow } from '@tftt/airfin-core/schema'
 import { and, eq, exists, inArray, isNull, or, sql } from 'drizzle-orm'
@@ -182,9 +183,14 @@ export function createLibraryCatalog(db: Db, storage?: StorageRegistry): Library
 
     async filesSharingObject(storageIds, key) {
       if (storageIds.length === 0) return []
-      const normalized = key.replace(/^\/+/u, '')
+      const normalized = displayPath(key.replace(/^\/+/u, ''))
       if (!normalized) return []
-      const remote = sql<string>`ltrim(${jfMediaFiles.remoteId}, '/')`
+      const raw = sql<string>`ltrim(${jfMediaFiles.remoteId}, '/')`
+      const remote = sql<string>`case
+        when substr(${raw}, 1, 10) = 'folder-id:' and instr(${raw}, '/') = 0 and length(${raw}) > 10 then ''
+        when substr(${raw}, 1, 10) = 'folder-id:' and instr(${raw}, '/') > 11 then substr(${raw}, instr(${raw}, '/') + 1)
+        else ${raw}
+      end`
       const rows = await db
         .select({ file: jfMediaFiles, itemType: jfMediaItems.type })
         .from(jfMediaFiles)

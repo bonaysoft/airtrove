@@ -1,7 +1,7 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import { ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors'
 import { hashSecret } from '@server/modules/identity'
-import type { StorageConfig } from '@server/modules/storage'
+import { libraryRoot, type StorageConfig } from '@server/modules/storage'
 import type { FilePlacement } from '../domain/checked-pieces'
 import type { DownloadRecord, DownloadUploadRecord } from '../ports'
 import type { Deps } from './deps'
@@ -13,8 +13,7 @@ export const ENDED_STATUSES: ReadonlyArray<DownloadRecord['status']> = ['complet
 const COMPLETE_ATTEMPTS = 5
 
 export function archivedObjectKey(config: StorageConfig, { path }: Pick<FilePlacement, 'path'>): string {
-  const prefix = config.prefix?.replace(/^\/+|\/+$/gu, '')
-  return [prefix, path].filter(Boolean).join('/')
+  return [libraryRoot(config), path].filter(Boolean).join('/')
 }
 
 export async function archivedFileKey({ sourcePath }: Pick<FilePlacement, 'sourcePath'>): Promise<string> {

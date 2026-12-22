@@ -280,4 +280,52 @@ describe('Google Drive Changes API', () => {
     expect(await read(await start())).toBeNull()
     expect(pages).toBe(10)
   })
+  it('case 6 lists and follows changes from the folder marker path', async () => {
+    const FOLDER = 'application/vnd.google-apps.folder'
+    const queries: string[] = []
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      const url = new URL(request.url)
+      if (url.pathname === '/token') return Response.json({ access_token: 'access-token' })
+      if (url.pathname === '/drive/v3/about') return Response.json({ user: { permissionId: 'account' } })
+      if (url.pathname === '/drive/v3/files/A') return Response.json({ id: 'A', mimeType: FOLDER, trashed: false })
+      if (url.pathname === '/drive/v3/files/root')
+        return Response.json({ id: 'my-drive-id', mimeType: FOLDER, trashed: false })
+      if (url.pathname === '/drive/v3/changes/startPageToken') return Response.json({ startPageToken: 'start' })
+      if (url.pathname === '/drive/v3/changes') return Response.json({ changes: [], newStartPageToken: 'start' })
+      if (url.pathname === '/drive/v3/files' && request.method === 'GET') {
+        const q = url.searchParams.get('q') ?? ''
+        queries.push(q)
+        if (q === "'A' in parents and trashed = false")
+          return Response.json({ files: [{ id: 'movies-a', name: 'Movies', mimeType: FOLDER }] })
+        if (q === "'movies-a' in parents and trashed = false")
+          return Response.json({
+            files: [{ id: 'film', name: 'Film.mkv', mimeType: 'video/x-matroska', size: '12' }],
+          })
+        if (q === "'my-drive-id' in parents and trashed = false")
+          return Response.json({ files: [{ id: 'movies-root', name: 'Movies', mimeType: FOLDER }] })
+        return Response.json({ files: [] })
+      }
+      return new Response('unexpected', { status: 500 })
+    }
+    const gateway = createGoogleDriveStorageGateway(fetchImpl)
+    const source = { ...config, bucket: 'bucket-ignored' }
+    const marked = await gateway.listFiles(source, { path: 'folder-id:A', cursor: null })
+    expect(marked.folders).toEqual([
+      { id: 'A', path: 'folder-id:A' },
+      { id: 'movies-a', path: 'folder-id:A/Movies' },
+    ])
+    expect(marked.files).toMatchObject([{ key: 'folder-id:A/Movies/Film.mkv' }])
+
+    const rootList = await gateway.listFiles(source, { path: 'folder-id:root', cursor: null })
+    expect(rootList.folders).toContainEqual({ id: 'my-drive-id', path: 'folder-id:root' })
+    expect(rootList.folders).toContainEqual({ id: 'movies-root', path: 'folder-id:root/Movies' })
+
+    const checkpoint = await gateway.startChanges!(source, 'folder-id:A')
+    expect(JSON.parse(checkpoint)).toMatchObject({ rootId: 'A' })
+    const changes = await gateway.readChanges!(source, 'folder-id:A', checkpoint)
+    expect(changes).toMatchObject({ changes: [] })
+    expect(changes?.checkpoint).toContain('"rootId":"A"')
+    expect(queries.every((query) => !query.includes('bucket-ignored'))).toBe(true)
+  })
 })

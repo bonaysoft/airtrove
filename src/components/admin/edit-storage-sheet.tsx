@@ -442,10 +442,7 @@ export function EditStorageSheet({
         className="mt-3 flex gap-2 rounded-[10px] bg-glass p-3 text-[13px] text-in-flight leading-normal"
       >
         <AdminGlyph name="alert" className="mt-0.5 shrink-0" />
-        <span>
-          {t('storageEditFolderChangeNotice')}
-          {form.kind === 'google_drive' ? ` ${t('storageEditFolderChangePlaybackNotice')}` : null}
-        </span>
+        <span>{t('storageEditFolderChangeNotice')}</span>
       </p>
     ) : null
 

@@ -1,5 +1,6 @@
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
 import { type PageQuery, pageWindow } from '@server/kernel/http'
+import { libraryRoot } from '@server/modules/storage'
 import type { StorageScanFileCandidate, StorageScanFileMatch } from '@shared/types/library'
 import { folderOf } from '../domain/scan-path'
 import type { StorageScanFileRecord } from '../ports'
@@ -61,7 +62,7 @@ async function bookShelf(deps: StorageScanDeps, file: StorageScanFileRecord) {
   if (file.collectionType !== 'books') return null
   const storage = await deps.storagesRepo?.getEnabled(file.storageId)
   if (!storage) return null
-  return { root: storage.prefix?.replace(/^\/+|\/+$/gu, '') ?? '', directories: storage.options.directories }
+  return { root: libraryRoot(storage), directories: storage.options.directories }
 }
 
 function fileMatched(

@@ -3,6 +3,8 @@ import { MetadataBusyError, ResourceNotFoundError, ResourceUnavailableError } fr
 import { notify } from '@server/modules/notifications'
 import { dispatchJob, enqueueJob, type Job, type JobOutcome } from '@server/modules/platform'
 import {
+  displayPath,
+  libraryRoot,
   requireStorageGateway,
   resolveStorageConfig,
   type StorageConfig,
@@ -144,7 +146,7 @@ export async function cancelStorageScan(deps: StorageScanDeps, id: string) {
 }
 
 async function scanScope(config: StorageRecord) {
-  const root = config.prefix?.replace(/^\/+|\/+$/gu, '') ?? ''
+  const root = libraryRoot(config)
   const settings = JSON.stringify([
     RECOGNITION_VERSION,
     config.updatedAt,
@@ -186,7 +188,7 @@ export async function runStorageScanJob(
   try {
     const { record, config } = await resolveStorageConfig(deps, credentialsSecret, scan.storageId)
     storage = config
-    root = config.prefix?.replace(/^\/+|\/+$/gu, '') ?? ''
+    root = libraryRoot(config)
     directories = config.options.directories
     const scope = await scanScope(record)
     if (progress.scope && progress.scope !== scope) throw new Error(SETTINGS_CHANGED)
@@ -243,7 +245,7 @@ export async function runStorageScanJob(
   progress.processedCount += page.files.length - files.length
   if (page.foldersVisited !== undefined) progress.foldersVisited = (progress.foldersVisited ?? 0) + page.foldersVisited
   progress.pendingFolders = page.pendingFolders
-  progress.currentFolder = page.currentFolder
+  progress.currentFolder = page.currentFolder === undefined ? undefined : displayPath(page.currentFolder)
 
   const revisions: { key: string; revision: string | null; fileId?: string; updatedAt?: number }[] = []
   let lastReport = now()
@@ -282,7 +284,7 @@ export async function runStorageScanJob(
             await catalog.fileSubtitle(object)
           } catch (error) {
             progress.failedCount++
-            progress.lastError = `${file.key}: ${errorMessage(error)}`
+            progress.lastError = `${displayPath(file.key)}: ${errorMessage(error)}`
           }
           continue
         }
@@ -307,7 +309,7 @@ export async function runStorageScanJob(
         } catch (error) {
           if (error instanceof MetadataBusyError) throw error
           progress.failedCount++
-          progress.lastError = `${file.key}: ${errorMessage(error)}`
+          progress.lastError = `${displayPath(file.key)}: ${errorMessage(error)}`
           unidentified = { reason: 'failed', error: errorMessage(error) }
         }
         if (filed.has(file.key)) {
@@ -399,7 +401,7 @@ export async function runStorageScanJob(
     event: 'storage-scan-finished',
     onceKey: `storage-scan-finished:${id}`,
     payload: {
-      path: root,
+      path: displayPath(root),
       scan: {
         added: progress.addedCount,
         updated: progress.updatedCount,

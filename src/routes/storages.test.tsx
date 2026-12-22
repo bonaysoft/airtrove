@@ -2063,7 +2063,7 @@ describe('StoragesPage', () => {
     expect(await screen.findByText('/Media / Archive / Films')).toBeInTheDocument()
     const notice = screen.getByRole('status')
     expect(notice).toHaveTextContent(folderChangeNotice)
-    expect(notice).toHaveTextContent(folderChangePlaybackNotice)
+    expect(notice).not.toHaveTextContent(folderChangePlaybackNotice)
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(patchBodies).toHaveLength(1))
     expect(patchBodies[0]?.body).toMatchObject({ bucket: 'f-films', folderPath: 'Media / Archive / Films' })
