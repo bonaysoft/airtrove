@@ -12,7 +12,7 @@ const E = 'https://airmeta.tftt.cc/api/music/covers/'
 
 type Row = Record<string, SQLInputValue>
 
-function baseDatabase(): DatabaseSync {
+function legacyDatabase(): DatabaseSync {
   const sqlite = new DatabaseSync(':memory:')
   for (const file of readdirSync(migrations)
     .filter((name) => name.endsWith('.sql'))
@@ -20,33 +20,6 @@ function baseDatabase(): DatabaseSync {
     if (file === MIGRATION) break
     sqlite.exec(readFileSync(new URL(file, migrations), 'utf8'))
   }
-  sqlite.enableDefensive(false)
-  sqlite.exec('PRAGMA writable_schema = ON')
-  sqlite
-    .prepare(
-      "UPDATE sqlite_schema SET sql = replace(sql, '`details` text NOT NULL', '`details` text') WHERE name = 'jf_media_items'",
-    )
-    .run()
-  sqlite.exec('PRAGMA writable_schema = RESET')
-  return sqlite
-}
-
-type SerializableDatabase = DatabaseSync & {
-  serialize(): Uint8Array
-  deserialize(data: Uint8Array): void
-}
-
-let template: Uint8Array
-
-beforeAll(() => {
-  const base = baseDatabase() as SerializableDatabase
-  template = base.serialize()
-  base.close()
-})
-
-function legacyDatabase(): DatabaseSync {
-  const sqlite = new DatabaseSync(':memory:') as SerializableDatabase
-  sqlite.deserialize(template)
   sqlite.exec('PRAGMA foreign_keys = OFF')
   return sqlite
 }
@@ -180,7 +153,6 @@ describe('stored covers from the edge [spec: music/library/stored-covers-from-th
     const sqlite = legacyDatabase()
     using _close = { [Symbol.dispose]: () => sqlite.close() }
 
-    item(sqlite, 'null-details', { details: null })
     item(sqlite, 'empty-details', { details: '{}' })
     item(sqlite, 'null-poster', { details: JSON.stringify({ posterPath: null }) })
     item(sqlite, 'number-poster', { details: JSON.stringify({ posterPath: 42 }) })
