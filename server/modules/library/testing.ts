@@ -187,6 +187,9 @@ export function createMemoryLibraryCatalog(): MemoryLibraryCatalog {
     async getFile() {
       return null
     },
+    async filesSharingObject() {
+      return []
+    },
     async filedPaths() {
       return new Set()
     },

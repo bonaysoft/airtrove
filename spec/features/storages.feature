@@ -192,3 +192,12 @@ Feature: Storages
     Given an administrator adding a drive that signs in through CookieCloud, from the storages page or the setup guide
     When CookieCloud is not set up yet
     Then the wizard offers to set it up, opens its settings over the wizard and shows the drive as ready once synced
+
+  @storages/stored-file-removed @api
+  Scenario: An administrator deletes one stored file together with its library entry
+    Given a library that holds a file of a storage
+    When an administrator takes the file out of the library and asks for the stored file to be deleted too
+    Then that one file is deleted from the storage, no other file or folder is, and its entry leaves the library
+    And the next scan of the storage does not bring it back
+    And a file the storage no longer holds still leaves the library
+    And a storage that fails, or cannot delete a single file, keeps the entry in the library and tells the administrator why

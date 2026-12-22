@@ -553,6 +553,14 @@ export async function resolveStorageConfig(
   }
 }
 
+export function storageConfigOf(
+  deps: StorageDeps,
+  credentialsSecret: string,
+  record: StorageRecord,
+): Promise<StorageConfig> {
+  return toStorageConfig(deps, credentialsSecret, record)
+}
+
 type ApplicationToken = { accessToken: string; expiresAt: number }
 export type StoredCredentials = StorageConfig['credentials'] & { applicationToken?: ApplicationToken }
 const applications = new Map<string, { pending: Promise<ApplicationToken>; expiresAt?: number }>()

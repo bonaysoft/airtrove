@@ -448,4 +448,93 @@ describe('Google Drive storage gateway', () => {
       'Google Drive list files failed with HTTP 403.',
     )
   })
+
+  it('A14 trashes the matching file and refuses an ambiguous path', async () => {
+    const folderMime = 'application/vnd.google-apps.folder'
+    type Entry = { id: string; name: string; mimeType?: string; size?: string }
+    function gatewayWith(entries: Record<string, Entry[]>) {
+      const calls: Array<{ method: string; url: URL; body?: string }> = []
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init)
+        const url = new URL(request.url)
+        calls.push({ method: request.method, url, body: init?.body === undefined ? undefined : String(init.body) })
+        if (url.origin === 'https://oauth2.googleapis.com') return Response.json({ access_token: 'token' })
+        if (url.pathname === '/drive/v3/files' && request.method === 'GET') {
+          const query = url.searchParams.get('q') ?? ''
+          const name = /name = '([^']*)'/u.exec(query)?.[1] ?? ''
+          const parent = /'([^']*)' in parents/u.exec(query)?.[1] ?? ''
+          const folderQuery = query.includes(`mimeType = '${folderMime}'`)
+          const matches = (entries[`${parent}/${name}`] ?? []).filter((entry) =>
+            folderQuery ? entry.mimeType === folderMime : entry.mimeType !== folderMime,
+          )
+          return Response.json({ files: matches.map((entry) => ({ mimeType: folderMime, ...entry })) })
+        }
+        if (url.pathname.startsWith('/drive/v3/files/') && request.method === 'PATCH') {
+          return Response.json({ id: url.pathname.split('/').pop(), trashed: true })
+        }
+        return new Response('unexpected', { status: 500 })
+      })
+      const gateway = createGoogleDriveStorageGateway(fetchMock as typeof fetch)
+      const writes = () =>
+        calls.filter((call) => call.method !== 'GET' && call.url.origin !== 'https://oauth2.googleapis.com')
+      return { gateway, calls, writes }
+    }
+    const file = { objectKey: 'Movies/Film.mkv', sizeBytes: 6 }
+    const folder = (id: string, name: string): Entry => ({ id, name, mimeType: folderMime })
+    const video = (id: string, name: string, size: string): Entry => ({
+      id,
+      name,
+      mimeType: 'video/x-matroska',
+      size,
+    })
+    const movies = [folder('folder-movies', 'Movies')]
+
+    const matched = gatewayWith({
+      'folder_abc/Movies': movies,
+      'folder-movies/Film.mkv': [video('file-1', 'Film.mkv', '6')],
+    })
+    await expect(matched.gateway.removeFile?.(baseConfig, file)).resolves.toBeUndefined()
+    const patched = matched.writes()
+    expect(patched).toHaveLength(1)
+    expect(patched[0]?.method).toBe('PATCH')
+    expect(patched[0]?.url.pathname).toBe('/drive/v3/files/file-1')
+    expect(patched[0]?.url.searchParams.get('supportsAllDrives')).toBe('true')
+    expect(patched[0]?.body).toBe('{"trashed":true}')
+    expect(matched.calls.some((call) => call.method === 'DELETE')).toBe(false)
+
+    const untouchedCases: Record<string, Entry[]>[] = [
+      { 'folder_abc/Movies': movies, 'folder-movies/Film.mkv': [folder('folder-film', 'Film.mkv')] },
+      { 'folder_abc/Movies': movies },
+      {},
+      { 'folder_abc/Movies': movies, 'folder-movies/Film.mkv': [video('file-1', 'Film.mkv', '7')] },
+    ]
+    for (const entries of untouchedCases) {
+      const untouched = gatewayWith(entries)
+      await expect(untouched.gateway.removeFile?.(baseConfig, file)).resolves.toBeUndefined()
+      expect(untouched.writes()).toEqual([])
+    }
+
+    const ambiguous = gatewayWith({
+      'folder_abc/Movies': movies,
+      'folder-movies/Film.mkv': [video('file-1', 'Film.mkv', '6'), video('file-2', 'Film.mkv', '6')],
+    })
+    await expect(ambiguous.gateway.removeFile?.(baseConfig, file)).rejects.toThrow(/refusing to delete/u)
+    expect(ambiguous.writes()).toEqual([])
+
+    const ambiguousFolder = gatewayWith({
+      'folder_abc/Movies': [folder('folder-a', 'Movies'), folder('folder-b', 'Movies')],
+    })
+    await expect(ambiguousFolder.gateway.removeFile?.(baseConfig, file)).rejects.toThrow(/ambiguous/u)
+    expect(ambiguousFolder.writes()).toEqual([])
+
+    const byId = gatewayWith({
+      'folder_abc/Movies': movies,
+      'folder-movies/Film.mkv': [video('file-1', 'Film.mkv', '9')],
+    })
+    await expect(
+      byId.gateway.removeFile?.(baseConfig, { objectKey: 'Movies/Film.mkv', fileId: 'file-1' }),
+    ).resolves.toBeUndefined()
+    expect(byId.writes()).toHaveLength(1)
+    expect(byId.writes()[0]?.method).toBe('PATCH')
+  })
 })

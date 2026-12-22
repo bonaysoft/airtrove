@@ -268,6 +268,41 @@ export function createGoogleDriveStorageGateway(
         })
       return folder && (await drive.findFile(folder.id, name)) ? key : null
     },
+
+    // [spec: storages/stored-file-removed]
+    async removeFile(config, file) {
+      const accessToken = await exchangeRefreshToken(fetchImpl, config)
+      const base = apiBaseUrl(config)
+      const drive = new DriveFiles(fetchImpl, base, accessToken)
+      const key = trimPath(file.objectKey)
+      const name = baseName(key)
+      const folder = await drive.resolveFolderForRemoval(targetFolderId(config), parentPath(key, name))
+      if (!folder) return
+      const query = `name = '${escapeQueryValue(name)}' and '${escapeQueryValue(folder.id)}' in parents and mimeType != '${FOLDER_MIME_TYPE}' and trashed = false`
+      const matches = await drive.listAll(query)
+      if (matches.length === 0) return
+      if (matches.length > 1) {
+        throw new GoogleDriveStorageError('Google Drive has more than one file at that path; refusing to delete.')
+      }
+      const match = matches[0]
+      const isTheFile =
+        'fileId' in file ? match.id === file.fileId : match.size !== undefined && Number(match.size) === file.sizeBytes
+      if (!isTheFile) return
+      const response = await fetchImpl(
+        `${base}/drive/v3/files/${encodeURIComponent(match.id)}?supportsAllDrives=true`,
+        {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json; charset=UTF-8' },
+          body: JSON.stringify({ trashed: true }),
+        },
+      )
+      if (!response.ok) {
+        throw new GoogleDriveStorageError(
+          `Google Drive trash file failed with HTTP ${response.status}.`,
+          response.status,
+        )
+      }
+    },
   }
 }
 
@@ -346,6 +381,32 @@ class DriveFiles {
       throw new GoogleDriveStorageError('Google Drive returned an incomplete file listing.')
     }
     return { files: payload.files, nextPageToken: payload.nextPageToken ?? null }
+  }
+
+  async listAll(query: string): Promise<DriveFile[]> {
+    const files: DriveFile[] = []
+    let page: string | null = null
+    do {
+      const result = await this.list(query, page)
+      files.push(...result.files)
+      page = result.nextPageToken
+    } while (page)
+    return files
+  }
+
+  async resolveFolderForRemoval(rootId: string, path: string): Promise<{ id: string; path: string } | null> {
+    let id = rootId
+    for (const name of path ? path.split('/') : []) {
+      const matches = await this.listAll(
+        `name = '${escapeQueryValue(name)}' and '${escapeQueryValue(id)}' in parents and mimeType = '${FOLDER_MIME_TYPE}' and trashed = false`,
+      )
+      if (matches.length === 0) return null
+      if (matches.length > 1) {
+        throw new GoogleDriveStorageError('Google Drive folder path is ambiguous; refusing to delete.')
+      }
+      id = matches[0].id
+    }
+    return { id, path }
   }
 
   async findFile(folderId: string, name: string): Promise<DriveFile | null> {

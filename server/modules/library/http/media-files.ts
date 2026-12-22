@@ -13,13 +13,19 @@ import { MEDIA_FILE_MEDIA_TYPES, type MediaFile } from '@shared/types/library'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { MediaFileRecord } from '../ports'
-import { openIndexedFile, removeLibraryFile } from '../usecases/library-files'
+import { openIndexedFile } from '../usecases/library-files'
 import { issuePlayAddress } from '../usecases/play-addresses'
+import { removeLibraryFileWithStoredObject } from '../usecases/remove-library-file'
 import { InvalidStremioTicketError, verifyStremioTicket } from '../usecases/stremio-ticket'
 import type { LibraryEnv } from './env'
 import { libraryFileId } from './schemas'
 
 const fileParamsSchema = z.object({ fileId: libraryFileId })
+const deleteQuerySchema = z
+  .object({
+    storedObject: z.enum(['keep', 'delete']).default('keep'),
+  })
+  .strict()
 const listQuerySchema = z
   .object({
     tmdbId: z.coerce.number().int().positive().optional(),
@@ -52,10 +58,15 @@ export function registerMediaFileRoutes(routes: Hono<LibraryEnv>) {
     return c.json(pageRepresentation(result.items.map(representation), query.page, query.pageSize, result.total))
   })
 
-  routes.delete('/media-files/:fileId', requireAdminMiddleware, async (c) => {
+  routes.delete('/media-files/:fileId', requireAdminMiddleware, zValidator('query', deleteQuerySchema), async (c) => {
     const params = fileParamsSchema.safeParse(c.req.param())
     if (!params.success) return problem(c, 404, 'not-found', 'File not found')
-    await removeLibraryFile(c.get('deps'), params.data.fileId)
+    await removeLibraryFileWithStoredObject(
+      c.get('deps'),
+      credentialsSecret(c),
+      params.data.fileId,
+      c.req.valid('query').storedObject,
+    )
     return c.body(null, 204)
   })
 
@@ -85,10 +96,12 @@ export function registerMediaFileRoutes(routes: Hono<LibraryEnv>) {
   routes.post('/media-files/:fileId/play-addresses', async (c) => {
     const params = fileParamsSchema.safeParse(c.req.param())
     if (!params.success) return problem(c, 404, 'not-found', 'File not found')
+    const requestUrl = URL.parse(c.req.url)
+    if (!requestUrl) return problem(c, 400, 'invalid-request-url', 'The request URL is invalid')
     const address = await issuePlayAddress(c.get('deps'), playTicketSecret(c), {
       userId: c.get('principal').userId,
       fileId: params.data.fileId,
-      playBase: `${new URL(c.req.url).origin}/api/play-addresses`,
+      playBase: `${requestUrl.origin}/api/play-addresses`,
     })
     c.header('Cache-Control', 'private, no-store')
     c.header('Location', address.url)

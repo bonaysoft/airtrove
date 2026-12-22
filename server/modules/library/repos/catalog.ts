@@ -7,7 +7,7 @@ import {
 } from '@server/db/schema'
 import { type ItemKey, MediaCatalog, type StorageRegistry } from '@tftt/airfin-core'
 import type { MediaInfo, MediaItemRow } from '@tftt/airfin-core/schema'
-import { and, eq, exists, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, exists, inArray, isNull, or, sql } from 'drizzle-orm'
 import {
   bookKey,
   type CatalogItemType,
@@ -179,6 +179,36 @@ export function createLibraryCatalog(db: Db, storage?: StorageRegistry): Library
     },
 
     getFile,
+
+    async filesSharingObject(storageIds, key) {
+      if (storageIds.length === 0) return []
+      const normalized = key.replace(/^\/+/u, '')
+      if (!normalized) return []
+      const remote = sql<string>`ltrim(${jfMediaFiles.remoteId}, '/')`
+      const rows = await db
+        .select({ file: jfMediaFiles, itemType: jfMediaItems.type })
+        .from(jfMediaFiles)
+        .innerJoin(jfMediaItems, eq(jfMediaItems.id, jfMediaFiles.itemId))
+        .where(
+          and(
+            inArray(jfMediaFiles.storageId, [...storageIds]),
+            isNull(jfMediaFiles.deletedAt),
+            liveItem,
+            or(
+              eq(remote, normalized),
+              and(
+                sql`length(${remote}) > ${normalized.length}`,
+                sql`substr(${remote}, ${-(normalized.length + 1)}) = ${`/${normalized}`}`,
+              ),
+              and(
+                sql`length(${remote}) < ${normalized.length}`,
+                sql`substr(${normalized}, -(length(${remote}) + 1)) = ${'/'} || ${remote}`,
+              ),
+            ),
+          ),
+        )
+      return rows.map((row) => toFileRecord(row.file, row.itemType))
+    },
 
     backfillAudioRuntimes: (storageId, after) => catalog.backfillAudioRuntimes(storageId, after),
 

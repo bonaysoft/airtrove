@@ -275,4 +275,58 @@ describe('OneDrive storage gateway', () => {
       'OneDrive list folders failed with HTTP 403.',
     )
   })
+
+  it('A15 deletes the matching item and leaves folders, missing items and other sizes alone', async () => {
+    function gatewayWith(answer: () => Response | Promise<Response>, deleteStatus = 204) {
+      const calls: Array<{ method: string; url: URL }> = []
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init)
+        const url = new URL(request.url)
+        calls.push({ method: request.method, url })
+        if (url.origin === 'https://login.microsoftonline.com') return Response.json({ access_token: 'token' })
+        if (request.method === 'GET' && url.pathname.includes('/root:/')) return answer()
+        if (request.method === 'DELETE' && url.pathname.includes('/items/')) {
+          return deleteStatus === 204
+            ? new Response(null, { status: 204 })
+            : new Response('refused', { status: deleteStatus })
+        }
+        return new Response('unexpected', { status: 500 })
+      })
+      const gateway = createOneDriveStorageGateway(fetchMock as typeof fetch)
+      const deletes = () => calls.filter((call) => call.method === 'DELETE')
+      return { gateway, calls, deletes }
+    }
+    const file = { objectKey: 'media/dl-1/album.flac', sizeBytes: 6 }
+    const item = (body: unknown) => () => Response.json(body)
+
+    const matched = gatewayWith(item({ id: 'item-1', size: 6, file: {} }))
+    await expect(matched.gateway.removeFile?.(baseConfig, file)).resolves.toBeUndefined()
+    const get = matched.calls.find((call) => call.method === 'GET' && call.url.origin === 'https://graph.microsoft.com')
+    expect(get?.url.pathname).toBe('/v1.0/me/drive/root:/media/dl-1/album.flac')
+    expect(get?.url.searchParams.get('$select')).toBe('id,size,file,folder')
+    expect(matched.deletes()).toHaveLength(1)
+    expect(matched.deletes()[0]?.url.pathname).toBe('/v1.0/me/drive/items/item-1')
+
+    const folder = gatewayWith(item({ id: 'folder-1', size: 0, folder: {} }))
+    await expect(folder.gateway.removeFile?.(baseConfig, file)).resolves.toBeUndefined()
+    expect(folder.deletes()).toEqual([])
+
+    const missing = gatewayWith(() => new Response('not found', { status: 404 }))
+    await expect(missing.gateway.removeFile?.(baseConfig, file)).resolves.toBeUndefined()
+    expect(missing.deletes()).toEqual([])
+
+    const differentSize = gatewayWith(item({ id: 'item-1', size: 7, file: {} }))
+    await expect(differentSize.gateway.removeFile?.(baseConfig, file)).resolves.toBeUndefined()
+    expect(differentSize.deletes()).toEqual([])
+
+    const refused = gatewayWith(item({ id: 'item-1', size: 6, file: {} }), 403)
+    await expect(refused.gateway.removeFile?.(baseConfig, file)).rejects.toThrow('HTTP 403')
+    expect(refused.deletes()).toHaveLength(1)
+
+    const byId = gatewayWith(item({ id: 'item-1', size: 9, file: {} }))
+    await expect(
+      byId.gateway.removeFile?.(baseConfig, { objectKey: 'media/dl-1/album.flac', fileId: 'item-1' }),
+    ).resolves.toBeUndefined()
+    expect(byId.deletes()).toHaveLength(1)
+  })
 })

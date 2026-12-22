@@ -185,4 +185,56 @@ describe('S3 SigV4 storage gateway', () => {
     expect(link.searchParams.get('X-Amz-SignedHeaders')).toBe('host')
     expect(link.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/)
   })
+
+  it('A13 deletes only the file whose size matches and signs the encoded key', async () => {
+    const objectKey = 'library/Movies/Sintel (2010) [1080p] #1.mkv'
+    const file = { objectKey, sizeBytes: 6 }
+    const head = (status = 200, length?: string) =>
+      new Response(null, { status, headers: length === undefined ? {} : { 'Content-Length': length } })
+    const gatewayFor = (fetchMock: typeof fetch) =>
+      createS3StorageGateway(fetchMock, () => new Date('2026-11-30T00:00:00.000Z'))
+    const methods = (fetchMock: ReturnType<typeof vi.fn<typeof fetch>>) =>
+      fetchMock.mock.calls.map(([, init]) => init?.method)
+
+    const missing = vi.fn<typeof fetch>().mockResolvedValueOnce(head(404))
+    await expect(gatewayFor(missing).removeFile?.(baseConfig, file)).resolves.toBeUndefined()
+    expect(methods(missing)).toEqual(['HEAD'])
+
+    const different = vi.fn<typeof fetch>().mockResolvedValueOnce(head(200, '7'))
+    await expect(gatewayFor(different).removeFile?.(baseConfig, file)).resolves.toBeUndefined()
+    expect(methods(different)).toEqual(['HEAD'])
+
+    const unknownSize = vi.fn<typeof fetch>().mockResolvedValueOnce(head(200))
+    await expect(gatewayFor(unknownSize).removeFile?.(baseConfig, file)).rejects.toBeInstanceOf(S3StorageError)
+    expect(methods(unknownSize)).toEqual(['HEAD'])
+
+    const matching = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(head(200, '6'))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await expect(gatewayFor(matching).removeFile?.(baseConfig, file)).resolves.toBeUndefined()
+    expect(methods(matching)).toEqual(['HEAD', 'DELETE'])
+    const [headUrl, headInit] = matching.mock.calls[0] ?? []
+    const [deleteUrl, deleteInit] = matching.mock.calls[1] ?? []
+    expect(headInit?.method).toBe('HEAD')
+    expect(deleteInit?.method).toBe('DELETE')
+    expect(new URL(String(headUrl)).pathname).toBe(new URL(String(deleteUrl)).pathname)
+    const target = new URL(String(deleteUrl))
+    expect(target.pathname).toBe('/media-bucket/library/Movies/Sintel%20%282010%29%20%5B1080p%5D%20%231.mkv')
+    expect(target.search).toBe('')
+    expect(new Headers(deleteInit?.headers).get('Authorization')).toMatch(/^AWS4-HMAC-SHA256 /)
+
+    const refused = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(head(200, '6'))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    await expect(gatewayFor(refused).removeFile?.(baseConfig, file)).rejects.toBeInstanceOf(S3StorageError)
+    expect(methods(refused)).toEqual(['HEAD', 'DELETE'])
+
+    const byId = vi.fn<typeof fetch>()
+    await expect(gatewayFor(byId).removeFile?.(baseConfig, { objectKey, fileId: 'remote-1' })).rejects.toBeInstanceOf(
+      S3StorageError,
+    )
+    expect(byId).not.toHaveBeenCalled()
+  })
 })

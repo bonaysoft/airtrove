@@ -130,6 +130,28 @@ export function createS3StorageGateway(
       }
       return objectKey
     },
+
+    // [spec: storages/stored-file-removed]
+    async removeFile(config, file) {
+      if ('fileId' in file) {
+        throw new S3StorageError('S3 cannot delete a file by remote id; use its object key and size.')
+      }
+      const target = buildS3Url(config, file.objectKey)
+      const head = await signedFetch(fetchImpl, config, 'HEAD', target, {}, '', now())
+      if (head.status === 404) return
+      if (!head.ok) {
+        throw new S3StorageError(`S3 HeadObject failed with HTTP ${head.status}.`, head.status)
+      }
+      const length = head.headers.get('Content-Length')?.trim()
+      if (!length || !/^\d+$/u.test(length) || !Number.isSafeInteger(Number(length))) {
+        throw new S3StorageError('S3 HeadObject response did not report a usable Content-Length.')
+      }
+      if (Number(length) !== file.sizeBytes) return
+      const deletion = await signedFetch(fetchImpl, config, 'DELETE', buildS3Url(config, file.objectKey), {}, '', now())
+      if (!deletion.ok && deletion.status !== 404) {
+        throw new S3StorageError(`S3 DeleteObject failed with HTTP ${deletion.status}.`, deletion.status)
+      }
+    },
   }
 }
 
@@ -232,7 +254,8 @@ function parseListing(xml: string, prefix: string, cursor: string | null) {
 }
 
 function buildS3Url(config: StorageConfig, objectKey: string | null): URL {
-  const endpoint = new URL(config.endpoint)
+  const endpoint = URL.parse(config.endpoint)
+  if (!endpoint) throw new S3StorageError('S3 endpoint is not a valid URL.')
   const basePath = endpoint.pathname.replace(/\/+$/u, '')
   const encodedBucket = encodeRfc3986(config.bucket)
   const encodedKey = objectKey
@@ -324,7 +347,8 @@ async function presignRequest(
   const region = config.region || 'auto'
   const scope = `${dateStamp}/${region}/${SERVICE}/aws4_request`
 
-  const signedUrl = new URL(url.toString())
+  const signedUrl = URL.parse(url.toString())
+  if (!signedUrl) throw new S3StorageError('S3 signing URL is not a valid URL.')
   signedUrl.searchParams.set('X-Amz-Algorithm', ALGORITHM)
   signedUrl.searchParams.set('X-Amz-Credential', `${credentials.accessKeyId}/${scope}`)
   signedUrl.searchParams.set('X-Amz-Date', amzDate)

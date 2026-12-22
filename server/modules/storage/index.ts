@@ -1,3 +1,4 @@
+export { type StoredObjectLocation, sameStoredObject } from './domain/same-stored-object'
 export { readAudioEvidence } from './gateways/audio-evidence'
 export { shareLinkProvider, stripShareLinkPasscode } from './gateways/drives/link'
 export { createGoogleDriveOAuth } from './gateways/google-drive-oauth'
@@ -43,6 +44,7 @@ export {
   transferLookedUp,
 } from './usecases/looked-up-transfer'
 export { openRapidUploadChallenge, type RapidUploadChallenge, redeemRapidUploadTicket } from './usecases/rapid-upload'
+export { removeStoredFile, type StoredFileRemoval } from './usecases/remove-stored-file'
 export { countedStorages, resolveStorageConfig } from './usecases/storages'
 export {
   type ArchivedFileStream,

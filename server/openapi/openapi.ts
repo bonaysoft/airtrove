@@ -7842,11 +7842,22 @@ function mediaFilePath() {
       operationId: 'deleteMediaFile',
       summary: 'Take a file out of the library (administrators)',
       description:
-        "The stored object stays in its storage. A work none of whose files is left leaves the web app's libraries and Jellyfin clients, and stays on members' lists as a work the library does not hold. A removed file is not filed again by the library's backfill.",
+        "Removes one file from the library. With storedObject=keep (the default) the stored object stays in its storage. With storedObject=delete the one stored object the entry records is deleted from its storage before the entry is removed; on drives with a trash the file goes to the trash, so its space may only come back once the trash is emptied. An object already missing from its storage is still a success, and a failed delete leaves the entry in place. An object another library entry of a storage at the same place also uses, a storage that is disabled or cannot delete a single file, or an object whose size does not match the entry answers 409. A work none of whose files is left leaves the web app's libraries and Jellyfin clients, and stays on members' lists as a work the library does not hold. A removed file is not filed again by the library's backfill.",
       tags: ['media-files'],
       security: sessionSecurity,
       'x-local-role': 'admin',
-      parameters: [...parameters, pathParameter('fileId', libraryFileId)],
+      parameters: [
+        ...parameters,
+        pathParameter('fileId', libraryFileId),
+        {
+          name: 'storedObject',
+          in: 'query',
+          required: false,
+          schema: { type: 'string', enum: ['keep', 'delete'], default: 'keep' },
+          description:
+            'keep leaves the stored object in its storage; delete removes the one stored object together with the library entry.',
+        },
+      ],
       responses: { '204': { description: 'The file left the library', headers: headers() }, ...errors },
     },
   }

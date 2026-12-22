@@ -130,6 +130,7 @@ export interface LibraryCatalog {
   fileSubtitle(object: StoredObject): Promise<void>
   removeFile(fileId: string): Promise<LibraryFileRecord | null>
   getFile(fileId: string): Promise<LibraryFileRecord | null>
+  filesSharingObject(storageIds: readonly string[], key: string): Promise<LibraryFileRecord[]>
   filedPaths(storageId: string, paths: readonly string[]): Promise<Set<string>>
   filesOf(storageId: string): Promise<LibraryFileRecord[]>
   markFileSeen(storageId: string, key: string, seenAt: number): Promise<void>
