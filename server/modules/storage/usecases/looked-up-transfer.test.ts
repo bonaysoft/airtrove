@@ -1,3 +1,4 @@
+import { ResourceUpstreamError } from '@server/kernel/errors'
 import type { StorageKind } from '@shared/types/storage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StorageConfig, StorageGateway, StorageRecord } from '../ports'
@@ -179,6 +180,17 @@ describe('copying a file from looked-up hashes', () => {
   )('keeps the file when %s [spec: downloads/hash-cache/landing-checked]', async (_case, input) => {
     const t = setup(input)
     expect(await t.run()).toMatchObject({ kind: 'hit', landing: 'unread' })
+  })
+
+  it('logs why the saved file could not be read, without its address', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const refuse = (error: Error) => ({ createDownloadRequest: vi.fn(async () => Promise.reject(error)) })
+    await setup({ target: refuse(new ResourceUpstreamError('123pan answered code 5113')) }).run()
+    await setup({ target: refuse(new Error(`cannot fetch ${LANDED}`)) }).run()
+    await setup({ landed: () => new Response('no', { status: 403 }) }).run()
+    const reasons = warn.mock.calls.map(([line]) => JSON.parse(line).reason)
+    warn.mockRestore()
+    expect([...new Set(reasons)]).toEqual(['123pan answered code 5113', 'Error', 'The drive answered HTTP 403'])
   })
 
   it('waits no longer than the limit for a range', async () => {

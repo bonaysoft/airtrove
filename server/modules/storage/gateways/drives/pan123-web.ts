@@ -181,6 +181,12 @@ function pan(context: DriveContext) {
   }
 }
 
+function nameDownloadRefusal(error: unknown): never {
+  if (error instanceof DriveError && error.cause instanceof Error)
+    throw new DriveError('rejected', error.cause.message, { cause: error.cause })
+  throw error
+}
+
 async function resolveDownload(request: typeof fetch, raw: string) {
   const outer = URL.parse(trustedUrl(raw, domains))
   if (!outer) throw new DriveError('invalid')
@@ -203,7 +209,8 @@ async function resolveDownload(request: typeof fetch, raw: string) {
       return trustedUrl(body.data.redirect_url, domains)
     }
     await response.body?.cancel()
-    if (!response.ok || response.headers.get('Content-Type')?.includes('text/html')) throw new DriveError('rejected')
+    if (!response.ok) throw new DriveError('rejected', `123pan answered the download with HTTP ${response.status}`)
+    if (response.headers.get('Content-Type')?.includes('text/html')) throw new DriveError('rejected')
     return url
   } catch (error) {
     if (error instanceof DriveError) throw error
@@ -312,7 +319,7 @@ export const pan123WebDrive: DriveFactory = (context) => {
           etag: read(nonempty, file.revision),
           s3keyFlag: read(z.string(), file.extra),
         },
-      })
+      }).catch(nameDownloadRefusal)
       const { DownloadUrl } = read(z.object({ DownloadUrl: nonempty }), result)
       return {
         url: await resolveDownload(context.fetch, DownloadUrl),

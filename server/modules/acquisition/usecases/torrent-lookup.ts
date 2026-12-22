@@ -185,7 +185,7 @@ function samePieces(pieces: TorrentLookUp['pieces']): LandingCheck {
   return async (read, _sizeBytes, signal) => {
     let isUnread = false
     for (const { range, sha1 } of pieces) {
-      const bytes = await read({ offset: range.start, length: range.end - range.start + 1 }, signal).catch(() => null)
+      const bytes = await read({ offset: range.start, length: range.end - range.start + 1 }, signal)
       if (!bytes) isUnread = true
       else if ((await hexSha1(bytes)) !== sha1) return 'failed'
     }

@@ -154,6 +154,12 @@ Feature: Cloud drives
     Then the refusal names the drive's own answer, with a specific reason when it is out of space, the file is too large or the share has expired
     And no sign-in token or extraction code appears in it
 
+  @cloud-drives/download-refusal-named @unit
+  Scenario: A file a drive will not hand over names what the drive said
+    Given a file on a drive that refuses to hand it over
+    When the file is opened
+    Then the refusal names the drive's own answer, without the account's sign-in
+
   @cloud-drives/refused-save-asked-again @unit
   Scenario: Retrying a share save the drive refused asks the drive to save again
     Given a share whose save the drive refused

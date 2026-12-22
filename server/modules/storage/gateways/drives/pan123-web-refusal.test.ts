@@ -107,3 +107,28 @@ describe('a refused 123pan share save [spec: cloud-drives/share-save-refusal-nam
     expect(causeOf(drive)).toBe('123pan copy task task-9 was still at status 1 after 5 checks')
   })
 })
+
+describe('a refused 123pan download [spec: cloud-drives/download-refusal-named]', () => {
+  const downloading = (...responses: unknown[]) => drive123(upstream(token, ...responses).context).download(movie)
+
+  it('names the code and message 123pan answered', async () => {
+    await expect(downloading({ code: 5113, message: '单文件大小超过限制 account.token.secret' })).rejects.toMatchObject(
+      {
+        reason: 'rejected',
+        detail: '123pan answered code 5113: 单文件大小超过限制 [redacted]',
+      },
+    )
+  })
+
+  it('names the status its download host answered', async () => {
+    const DownloadUrl = 'https://cdn.123pan.cn/file?sig=secret'
+    await expect(downloading(ok({ DownloadUrl }), new Response(null, { status: 403 }))).rejects.toMatchObject({
+      reason: 'rejected',
+      detail: '123pan answered the download with HTTP 403',
+    })
+  })
+
+  it('still says the sign-in ended when it did', async () => {
+    await expect(downloading({ code: 401, message: 'expired' })).rejects.toMatchObject({ reason: 'authorization' })
+  })
+})
