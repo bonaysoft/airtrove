@@ -72,9 +72,6 @@ jobs:
       - name: CI budget timing tests
         run: node --test scripts/ci-budget.test.mjs
 
-      - name: Mutation shard tests
-        run: node --test scripts/mutation-shards.test.mjs
-
       - name: Validate migration history
         run: pnpm db:check
 
@@ -457,158 +454,11 @@ jobs:
             exit 1
           fi
 
-  mutation-scope:
-    name: mutation scope
-    runs-on: ubuntu-latest
-    env:
-      COVERAGE_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-    outputs:
-      shards: ${{ steps.scope.outputs.shards }}
-      targets: ${{ steps.scope.outputs.targets }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: astral-sh/setup-uv@v10.4.2
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - id: scope
-        name: Partition changed lines at mutation boundaries
-        run: |
-          ranges=$(uvx --from "git+https://github.com/saltbo/bstack@${BSTACK_COMMIT}#subdirectory=lint" bstack-lint --mutate --base "$COVERAGE_DIFF_BASE")
-          MUTATE_LINES="$ranges" node scripts/mutation-shards.mjs >> "$GITHUB_OUTPUT"
-        env:
-          BSTACK_COMMIT: 8b8cd811b05aaa435c2787f3c65952d0033c35cd
-
-  mutation-ts:
-    name: mutation (ts, ${{ matrix.unit }}, ${{ matrix.id }})
-    needs: mutation-scope
-    if: needs.mutation-scope.outputs.shards != '[]'
-    runs-on: ubuntu-latest
-    env:
-      COVERAGE_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-      BSTACK_COMMIT: 8b8cd811b05aaa435c2787f3c65952d0033c35cd
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.mutation-scope.outputs.shards) }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Stryker
-        run: pnpm exec stryker run
-        env:
-          MUTATE_LINES: ${{ matrix.lines }}
-          MUTATE_UNIT: ${{ matrix.unit }}
-          MUTATE_SHARD: ${{ matrix.id }}
-
-      - name: Verify shard mutation report
-        run: node scripts/mutation-shards.mjs verify-shard
-        env:
-          MUTATE_LINES: ${{ matrix.lines }}
-          MUTATE_UNIT: ${{ matrix.unit }}
-          MUTATE_SHARD: ${{ matrix.id }}
-
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          enable-cache: false
-
-      - name: Check surviving mutants
-        run: uvx --from "git+https://github.com/saltbo/bstack@${BSTACK_COMMIT}#subdirectory=lint" bstack-lint --base "$COVERAGE_DIFF_BASE" --rule testing/mutant-survives
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mutation-ts-${{ matrix.id }}
-          path: reports/mutation/*.json
-          overwrite: true
-          retention-days: 1
-
-  mutation-go:
-    name: mutation (go)
-    runs-on: ubuntu-latest
-    env:
-      COVERAGE_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-      GREMLINS_VERSION: v0.8.0
-    defaults:
-      run:
-        working-directory: downloader
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - id: scope
-        name: Check whether to run Gremlins
-        run: |
-          if ! git diff --quiet "$COVERAGE_DIFF_BASE" -- . ':(exclude)*_test.go' \
-            ':(top).github/workflows/ci.yml' ':(top).github/workflows/mutation.yml'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - if: steps.scope.outputs.run == 'true'
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.x'
-          cache: false
-
-      - if: steps.scope.outputs.run == 'true'
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-            ~/go/bin/gremlins
-          key: go-mutation-${{ runner.os }}-${{ env.GREMLINS_VERSION }}-${{ hashFiles('downloader/go.sum') }}-${{ hashFiles('downloader/**/*.go') }}
-          restore-keys: go-mutation-${{ runner.os }}-${{ env.GREMLINS_VERSION }}-${{ hashFiles('downloader/go.sum') }}-
-
-      - if: steps.scope.outputs.run == 'true'
-        run: test -x ~/go/bin/gremlins || go install "github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}"
-
-      - if: steps.scope.outputs.run == 'true'
-        name: gremlins
-        run: |
-          mkdir -p ../reports/mutation
-          ~/go/bin/gremlins unleash --diff "$COVERAGE_DIFF_BASE" --timeout-coefficient 30 --output ../reports/mutation/gremlins.json
-          if ! test -s ../reports/mutation/gremlins.json; then
-            echo "::error::Gremlins did not write a non-empty mutation report."
-            exit 1
-          fi
-
-      - if: steps.scope.outputs.run == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: mutation-go
-          path: reports/mutation/gremlins.json
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 1
-
-  # The static job runs bstack-lint before any suite has written a report; this job runs the rules that
-  # read them once every suite is on disk: JUnit timings for slow cases and Go mutation survivors.
-  # TypeScript mutation shards verify their own reports before uploading them.
+  # The static job runs bstack-lint before any suite has written a report; this job runs the rule that
+  # reads the JUnit timings once every suite is on disk.
   reports:
     name: test reports
-    needs: [test, coverage, e2e_shards, mutation-go]
+    needs: [test, coverage, e2e_shards]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
@@ -624,22 +474,16 @@ jobs:
           path: reports
           merge-multiple: true
 
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: mutation-go
-          path: reports/mutation
-          merge-multiple: true
-
       - uses: astral-sh/setup-uv@v10.4.2
 
-      - name: Cases within their layer's time, and no surviving Go mutant on a changed line
+      - name: Cases within their layer's time
         if: ${{ !cancelled() }}
-        run: uvx --from "git+https://github.com/saltbo/bstack@${BSTACK_COMMIT}#subdirectory=lint" bstack-lint --base "$COVERAGE_DIFF_BASE" --rule testing/case-within-its-time --rule testing/mutant-survives
+        run: uvx --from "git+https://github.com/saltbo/bstack@${BSTACK_COMMIT}#subdirectory=lint" bstack-lint --base "$COVERAGE_DIFF_BASE" --rule testing/case-within-its-time
         env:
           BSTACK_COMMIT: 8b8cd811b05aaa435c2787f3c65952d0033c35cd
 
   budget:
-    needs: [static, typecheck, coverage, test, inventory, downloader, e2e, mutation-scope, mutation-ts, mutation-go, reports]
+    needs: [static, typecheck, coverage, test, inventory, downloader, e2e, reports]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:

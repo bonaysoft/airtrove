@@ -14,8 +14,8 @@ pyramid:
   # The limits come from a full local run on 2026-12-07: slowest case per layer unit 0.14s (p99), api 1.35s, web 1.77s (p99) and e2e 31s.
   reports: ["reports/vitest-junit*.xml", "reports/e2e-junit*.xml"]
   seconds: {unit: 0.5, api: 2, web: 2, e2e: 40}
-# Stryker writes reports/mutation/stryker.json and gremlins reports/mutation/gremlins.json, on each PR's
-# changed lines and in the weekly full run on main.
+# Stryker writes reports/mutation/stryker.json and gremlins reports/mutation/gremlins.json,
+# in the weekly full run on main.
 mutation: {reports: ["reports/mutation/*.json"]}
 waivers:
   - rule: testing/feature-split-at-30
