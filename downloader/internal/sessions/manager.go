@@ -61,11 +61,17 @@ type Manager struct {
 	logger *slog.Logger
 	gate   *runner.Gate
 
-	mu      sync.Mutex
-	running map[string]*session
-	refused map[string]string
-	wg      sync.WaitGroup
-	nudge   chan struct{}
+	mu         sync.Mutex
+	running    map[string]*session
+	refused    map[string]string
+	heldAborts map[string][]heldAbort
+	wg         sync.WaitGroup
+	nudge      chan struct{}
+}
+
+type heldAbort struct {
+	downloadID string
+	reason     string
 }
 
 type session struct {
@@ -100,12 +106,13 @@ func New(cfg Config) (*Manager, error) {
 		logger = slog.Default()
 	}
 	return &Manager{
-		cfg:     cfg,
-		logger:  logger,
-		gate:    runner.NewGate(cfg.MaxConcurrentTasks),
-		running: map[string]*session{},
-		refused: map[string]string{},
-		nudge:   make(chan struct{}, 1),
+		cfg:        cfg,
+		logger:     logger,
+		gate:       runner.NewGate(cfg.MaxConcurrentTasks),
+		running:    map[string]*session{},
+		refused:    map[string]string{},
+		heldAborts: map[string][]heldAbort{},
+		nudge:      make(chan struct{}, 1),
 	}, nil
 }
 
@@ -211,11 +218,43 @@ func (m *Manager) Claim(ctx context.Context, attachmentID, downloadID string) er
 }
 
 func (m *Manager) Abort(attachmentID, downloadID, reason string) bool {
-	s := m.byAttachmentID(attachmentID)
-	if s == nil {
+	if attachmentID == "" {
 		return false
 	}
-	return s.runner.Abort(downloadID, reason)
+	m.mu.Lock()
+	for _, s := range m.running {
+		a := s.target.Attachment
+		if a.Source != node.SourceCloud || a.AttachmentID != attachmentID {
+			continue
+		}
+		select {
+		case <-s.done:
+			continue
+		default:
+		}
+		m.mu.Unlock()
+		return s.runner.Abort(downloadID, reason)
+	}
+	if items, err := m.cfg.Attachments.List(); err == nil {
+		for _, item := range items {
+			if item.Source == node.SourceCloud && item.AttachmentID == attachmentID {
+				m.heldAborts[attachmentID] = append(m.heldAborts[attachmentID], heldAbort{downloadID: downloadID, reason: reason})
+				m.mu.Unlock()
+				return true
+			}
+		}
+	}
+	m.mu.Unlock()
+	return false
+}
+
+func (m *Manager) takeHeldAborts(attachment node.Attachment) []heldAbort {
+	if attachment.Source != node.SourceCloud || attachment.AttachmentID == "" {
+		return nil
+	}
+	held := m.heldAborts[attachment.AttachmentID]
+	delete(m.heldAborts, attachment.AttachmentID)
+	return held
 }
 
 func (m *Manager) Detach(attachmentID string) (bool, error) {
@@ -223,6 +262,9 @@ func (m *Manager) Detach(attachmentID string) (bool, error) {
 	if s != nil {
 		s.runner.Detach()
 	}
+	m.mu.Lock()
+	delete(m.heldAborts, attachmentID)
+	m.mu.Unlock()
 	found := false
 	items, err := m.cfg.Attachments.List()
 	if err != nil {
@@ -365,11 +407,15 @@ func (m *Manager) start(parent context.Context, target Target) {
 	}
 	s.runner = runner.New(runnerCfg, m.cfg.Engine, m.cfg.Uploader)
 	m.running[target.Key] = s
+	held := m.takeHeldAborts(attachment)
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
 		defer close(s.done)
 		defer cancel()
+		for _, abort := range held {
+			s.runner.Abort(abort.downloadID, abort.reason)
+		}
 		m.serve(ctx, s, log)
 		m.discardReports(s, log)
 	}()

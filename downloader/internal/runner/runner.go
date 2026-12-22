@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -230,7 +231,7 @@ func (r *Runner) OnWelcome(ctx context.Context, msg protocol.HubWelcome) {
 }
 
 func (r *Runner) OnTaskAssign(ctx context.Context, assign protocol.TaskAssign) {
-	if assign.DownloadID == "" || !r.takeClaim(ctx, assign.DownloadID) {
+	if !plainName(assign.DownloadID) || !r.takeClaim(ctx, assign.DownloadID) {
 		return
 	}
 	r.mu.Lock()
@@ -472,11 +473,27 @@ func (r *Runner) startStream(ctx context.Context, assign protocol.TaskAssign, st
 	}
 }
 
+func plainName(id string) bool {
+	if id == "" || id == "." || id == ".." || filepath.IsAbs(id) {
+		return false
+	}
+	return !strings.ContainsAny(id, `/\`)
+}
+
 func (r *Runner) cancelTask(downloadID string, abort bool, reason string) bool {
-	if r.dropPaused(downloadID, abort, reason) {
-		return true
+	if !plainName(downloadID) {
+		r.logger.Warn("refusing a task id that is not a plain name", "downloadId", downloadID, "abort", abort)
+		return false
 	}
 	r.mu.Lock()
+	kept := r.paused[downloadID]
+	if kept != nil {
+		delete(r.paused, downloadID)
+		r.keepStopped(stoppedTask{seq: kept.seq, assign: kept.assign, status: aria2.StatusRemoved, usage: kept.usage, detail: kept.detail})
+		r.mu.Unlock()
+		r.finishPaused(downloadID, kept, abort, reason)
+		return true
+	}
 	state, ok := r.active[downloadID]
 	if ok {
 		if abort {
@@ -485,27 +502,38 @@ func (r *Runner) cancelTask(downloadID string, abort bool, reason string) bool {
 			state.canceled = true
 		}
 		state.reason = reason
-	}
-	r.mu.Unlock()
-
-	if ok {
+		r.mu.Unlock()
 		r.logger.Info("stopping task", "downloadId", downloadID, "abort", abort, "reason", reason)
 		state.cancel()
+		return true
 	}
-	return ok
-}
-
-func (r *Runner) dropPaused(downloadID string, abort bool, reason string) bool {
-	r.mu.Lock()
-	kept := r.paused[downloadID]
-	delete(r.paused, downloadID)
-	if kept != nil {
-		r.keepStopped(stoppedTask{seq: kept.seq, assign: kept.assign, status: aria2.StatusRemoved, usage: kept.usage, detail: kept.detail})
-	}
-	r.mu.Unlock()
-	if kept == nil {
+	claim := r.claims[downloadID]
+	if r.isStopped(downloadID) && claim == nil {
+		r.mu.Unlock()
 		return false
 	}
+	if claim != nil {
+		claim.Stop()
+		delete(r.claims, downloadID)
+	}
+	r.mu.Unlock()
+	r.engine.Release("", r.engineID(downloadID), r.taskDir(downloadID), false)
+	if abort {
+		r.deliverAbort(downloadID, reason)
+	}
+	return true
+}
+
+func (r *Runner) isStopped(downloadID string) bool {
+	for _, task := range r.stopped {
+		if task.assign.DownloadID == downloadID {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Runner) finishPaused(downloadID string, kept *pausedTask, abort bool, reason string) {
 	r.notify(aria2.OnDownloadStop, downloadID)
 	r.logger.Info("ending paused task", "downloadId", downloadID, "abort", abort, "reason", reason)
 	r.release(kept.assign, false)
@@ -517,7 +545,6 @@ func (r *Runner) dropPaused(downloadID string, abort bool, reason string) bool {
 	if r.cfg.OnTaskEnd != nil {
 		r.cfg.OnTaskEnd(TaskEnd{DownloadID: downloadID, Usage: kept.usage})
 	}
-	return true
 }
 
 func (r *Runner) DropPaused() {

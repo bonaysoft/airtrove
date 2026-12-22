@@ -916,3 +916,96 @@ func TestNodeHelloReportsTheCommitBesideTheVersion(t *testing.T) {
 		t.Fatalf("node.hello = %+v, want agentVersion 1.2.0 and agentCommit abc1234", hello)
 	}
 }
+
+// [spec: downloads/hosted/abort-after-node-killed]
+func TestKilledNodeDeletesAnExpiredPausedDownloadAndKeepsTheOther(t *testing.T) {
+	const size = 4 << 20
+	const pieceLength = 64 << 10
+	seed := newLoopbackSeeder(t, size, pieceLength, 1<<20)
+	inst := newFakeInstance(t, &fakeTask{id: "dl-kept", magnet: seed.magnet})
+	service := newFakeService(t)
+	var attachDir string
+	var keptPath string
+	startNode(t, service, func(cfg *nodeConfig) {
+		key, err := node.LoadOrCreateKey(cfg.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inst.mu.Lock()
+		inst.joinedKey = key.Thumbprint()
+		inst.mu.Unlock()
+		if err := node.OpenAttachments(cfg.StateDir).Save(node.Attachment{
+			InstanceURL:  inst.srv.URL,
+			DownloaderID: testDownloaderID,
+			SessionURL:   "ws" + strings.TrimPrefix(inst.srv.URL, "http") + "/api/downloaders/" + testDownloaderID + "/session",
+			JoinedAt:     time.Now().UTC(),
+			Source:       node.SourceCloud,
+			AttachmentID: "att-1",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		attachDir = filepath.Join(cfg.DownloadDir, sessions.AttachmentKey(inst.srv.URL, testDownloaderID))
+		expired := filepath.Join(attachDir, "dl-expired")
+		if err := os.MkdirAll(expired, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(expired, "movie.mkv"), []byte("expired bytes"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		kept := filepath.Join(attachDir, "dl-kept")
+		if err := os.MkdirAll(kept, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		keptPath = filepath.Join(kept, seed.name)
+		if err := os.WriteFile(keptPath, seed.content[:len(seed.content)/2], 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	service.waitHello(t, 1)
+	service.send(t, protocol.CloudTaskAbort{
+		Type:         protocol.TypeTaskAbort,
+		AttachmentID: "att-1",
+		DownloadID:   "dl-expired",
+		Reason:       "pause_expired",
+	})
+	waitUntil(t, "dl-expired's files are removed", func() bool {
+		_, err := os.Stat(filepath.Join(attachDir, "dl-expired"))
+		return os.IsNotExist(err)
+	})
+	told := inst.frames.wait(t, "task.abort at the instance", func(f frame) bool {
+		return f.str("type") == protocol.TypeTaskAbort && f.str("downloadId") == "dl-expired"
+	})
+	if told.str("reason") != "pause_expired" {
+		t.Fatalf("task.abort at the instance = %v, want reason pause_expired", told)
+	}
+	if data, err := os.ReadFile(keptPath); err != nil || !bytes.Equal(data, seed.content[:len(seed.content)/2]) {
+		t.Fatalf("dl-kept's file = %d bytes err=%v, want its first half unchanged", len(data), err)
+	}
+	if got := service.frames.all(func(f frame) bool {
+		return f.str("type") == protocol.TypeUsageReport && f.str("downloadId") == "dl-expired"
+	}); len(got) != 0 {
+		t.Fatalf("usage.report for dl-expired = %v, want none", got)
+	}
+	sentBefore := seed.sent()
+	complete := seed.completePieceBytes(keptPath)
+	startTask(t, service, inst, "dl-kept", true)
+	waitUntil(t, "the resumed download is archived", func() bool {
+		return inst.state(func(i *fakeInstance) bool { return i.completed["dl-kept"] })
+	})
+	if !inst.state(func(i *fakeInstance) bool { return bytes.Equal(i.stored["dl-kept"], seed.content) }) {
+		t.Fatal("the storage did not get the torrent's bytes")
+	}
+	if sent := seed.sent() - sentBefore; sent > int64(size)-complete {
+		t.Fatalf("the seeder sent %d bytes after the resume, want at most %d", sent, int64(size)-complete)
+	}
+	if got := inst.frames.all(func(f frame) bool {
+		return f.str("type") == protocol.TypeTaskAbort && f.str("downloadId") == "dl-expired"
+	}); len(got) != 1 {
+		t.Fatalf("task.abort frames for dl-expired = %d, want 1", len(got))
+	}
+	if got := service.frames.all(func(f frame) bool {
+		return f.str("type") == protocol.TypeUsageReport && f.str("downloadId") == "dl-expired"
+	}); len(got) != 0 {
+		t.Fatalf("usage.report for dl-expired = %v, want none", got)
+	}
+}

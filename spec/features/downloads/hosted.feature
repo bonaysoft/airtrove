@@ -128,6 +128,13 @@ Feature: Hosted download
     When the node reconnects and reports the abort with its reason
     Then the download ends cancelled with that reason and is withdrawn from the cloud queue
 
+  @downloads/hosted/abort-after-node-killed @unit
+  Scenario: A hosted node that was killed deletes a paused download the cloud then cancels
+    Given a hosted node killed while it held two paused downloads
+    When it starts again and the cloud cancels one of them because it was paused too long
+    Then the node deletes that download's files and tells the instance it was cancelled, with the reason
+    And the other download keeps its files and continues from them
+
   @downloads/hosted/recovers-on-new-download @unit
   Scenario: Starting a new download triggers hosted download recovery when its node is offline
     Given an instance whose hosted download node is offline
