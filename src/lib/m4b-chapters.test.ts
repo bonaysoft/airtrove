@@ -36,7 +36,7 @@ function chpl(chapters: Array<[number, string]>): Uint8Array {
 }
 
 describe('M4B chapters', () => {
-  it('reads the Nero chapter list with byte ranges, skipping the audio [spec: books/listen]', async () => {
+  it('reads the Nero chapter list with byte ranges, skipping the audio [spec: books/reading/listen]', async () => {
     const file = concat(
       atom('ftyp', new Uint8Array(12)),
       atom('mdat', new Uint8Array(4096)),

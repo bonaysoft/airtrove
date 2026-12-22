@@ -478,7 +478,7 @@ describe('book library', { timeout: 30_000 }, () => {
     instance.ws.close(1000, 'done')
   })
 
-  it("keeps each member's highlights and notes on an ebook file to themselves [spec: books/annotations-private]", async () => {
+  it("keeps each member's highlights and notes on an ebook file to themselves [spec: books/reading/annotations-private]", async () => {
     stubUpstreams()
     const instance = await configureInstance()
     const reader = await signIn('book-annotator', 'user')
@@ -564,7 +564,7 @@ describe('book library', { timeout: 30_000 }, () => {
     instance.ws.close(1000, 'done')
   })
 
-  it('archives, files and shows a Douban-only book AirMeta answers degraded [spec: books/douban-only-filed]', async () => {
+  it('archives, files and shows a Douban-only book AirMeta answers degraded [spec: books/filing/douban-only-filed]', async () => {
     stubUpstreams()
     const instance = await configureInstance()
     const reader = await signIn('book-douban-only', 'user')
@@ -594,7 +594,7 @@ describe('book library', { timeout: 30_000 }, () => {
     instance.ws.close(1000, 'done')
   })
 
-  it('archives, files and shows a book Open Library holds while another source has nothing on it [spec: books/degraded-open-library-filed]', async () => {
+  it('archives, files and shows a book Open Library holds while another source has nothing on it [spec: books/filing/degraded-open-library-filed]', async () => {
     stubUpstreams()
     const instance = await configureInstance()
     const reader = await signIn('book-degraded-openlibrary', 'user')

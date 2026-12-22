@@ -204,7 +204,7 @@ describe('a book whose AirMeta id changes', () => {
     )
   }
 
-  it('files the AirMeta id beside a Douban book, keeping its files, saved mark and progress [spec: books/identity-stable]', async () => {
+  it('files the AirMeta id beside a Douban book, keeping its files, saved mark and progress [spec: books/pages/identity-stable]', async () => {
     const key: CatalogKey = { type: 'Book', provider: 'douban-book', externalId: '2567698' }
     const { catalog, itemId, shelf } = await heldBook(key)
     const am = 'am-01a27b62-3357-7afc-a8f4-40381b5ded59'
@@ -223,7 +223,7 @@ describe('a book whose AirMeta id changes', () => {
     expect(catalog.items.get(itemId)?.card.title).toBe('The Three-Body Problem')
   })
 
-  it('adds the id AirMeta merged a book into beside the one it was filed under [spec: books/identity-stable]', async () => {
+  it('adds the id AirMeta merged a book into beside the one it was filed under [spec: books/pages/identity-stable]', async () => {
     const filed = bookKey('airmeta:book:am-01a27b62-0000-7afc-a8f4-40381b5ded59', 'ebook') as CatalogKey
     const { catalog, itemId, shelf } = await heldBook(filed)
     const due = {

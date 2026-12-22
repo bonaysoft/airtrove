@@ -237,7 +237,7 @@ describe('book index', () => {
     expect(await book.acquisition.archiveSubject(deps, download(null, 'tmdb:movie:1'))).toBeNull()
   })
 
-  it('files only the downloaded files that name the book [spec: books/file-names-the-book]', async () => {
+  it('files only the downloaded files that name the book [spec: books/filing/file-names-the-book]', async () => {
     const { rows, file } = fakeDeps()
     expect(await file(archived())).toBe(true)
     expect(
@@ -261,7 +261,7 @@ describe('book index', () => {
     expect(rows).toHaveLength(1)
   })
 
-  it('accepts credited author and book spellings and preserves the catalog title [spec: books/file-names-the-book]', async () => {
+  it('accepts credited author and book spellings and preserves the catalog title [spec: books/filing/file-names-the-book]', async () => {
     const { deps, file } = fakeDeps()
     getBook.mockResolvedValueOnce({
       ...bookDetails(),
@@ -274,7 +274,7 @@ describe('book index', () => {
     expect(details?.files[0]).toMatchObject({ fileName, title: 'The Three-Body Problem' })
   })
 
-  it('compares every download with the requested work even after its card is known [spec: books/file-names-the-book]', async () => {
+  it('compares every download with the requested work even after its card is known [spec: books/filing/file-names-the-book]', async () => {
     const { file } = fakeDeps()
     const ebook = (name: string) => file(archived({ objectKey: `Ebooks/Liu Cixin/${name}`, fileName: name }))
     const audio = (name: string) =>
@@ -295,7 +295,7 @@ describe('book index', () => {
     expect(await audio('The Three-Body Problem (2008)/02 - The Dark Forest.mp3')).toBe(false)
   })
 
-  it('searches for a book by its author without a nationality mark [spec: books/author-nationality-mark]', async () => {
+  it('searches for a book by its author without a nationality mark [spec: books/filing/author-nationality-mark]', async () => {
     const { deps } = fakeDeps()
     getBook.mockResolvedValueOnce({
       ...bookDetails(),
@@ -312,7 +312,7 @@ describe('book index', () => {
     expect(plan.target.subject?.creators?.join(' ')).not.toMatch(/英/u)
   })
 
-  it('files a download whose folder names the author without the nationality mark [spec: books/author-nationality-mark]', async () => {
+  it('files a download whose folder names the author without the nationality mark [spec: books/filing/author-nationality-mark]', async () => {
     const { file } = fakeDeps()
     const orwell = {
       ...bookDetails(),
@@ -583,7 +583,7 @@ describe('book index', () => {
     expect(book).toMatchObject({ mediaKey, title: 'The Three-Body Problem' })
   })
 
-  it('files an ebook and an audiobook under one book, each member with their own place [spec: books/two-formats]', async () => {
+  it('files an ebook and an audiobook under one book, each member with their own place [spec: books/pages/two-formats]', async () => {
     const { deps, rows, memberState, file } = fakeDeps()
     expect(await file(archived())).toBe(true)
     expect(

@@ -406,7 +406,7 @@ describe('music and book archive paths', () => {
     }
   })
 
-  it('requires work evidence for each chapter and reads it back from the one work folder [spec: books/file-names-the-book]', () => {
+  it('requires work evidence for each chapter and reads it back from the one work folder [spec: books/filing/file-names-the-book]', () => {
     const collection = { ...book, releaseTitle: 'Jane Austen Collection' }
     const archived = paths(
       collection,
@@ -427,7 +427,7 @@ describe('music and book archive paths', () => {
     expect(paths(book, 'Chapter 1.mp3')).toEqual([`${group}/Chapter 01.mp3`])
   })
 
-  it('files a book whose file names another year than the catalog [spec: books/file-names-another-year]', () => {
+  it('files a book whose file names another year than the catalog [spec: books/filing/file-names-another-year]', () => {
     const pp = 'Library/Books/Jane Austen/Pride and Prejudice - Jane Austen (1813).epub'
     const orwellFile = bookPlan(orwell, 'Nineteen Eighty-Four (1984) by George Orwell.epub')
     expect(
@@ -507,7 +507,7 @@ describe('music and book archive paths', () => {
     ])
   })
 
-  it('reads a bracketed number that is the title as the title, not as a year [spec: books/file-names-another-year]', () => {
+  it('reads a bracketed number that is the title as the title, not as a year [spec: books/filing/file-names-another-year]', () => {
     expect(paths(orwell, 'George Orwell (1984).epub'), '8').toEqual([
       'Library/Books/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub',
     ])
@@ -545,7 +545,7 @@ describe('music and book archive paths', () => {
     ])
   })
 
-  it('lets the year tell apart files of one download [spec: books/year-tells-files-apart]', () => {
+  it('lets the year tell apart files of one download [spec: books/filing/year-tells-files-apart]', () => {
     const withCatalog = bookPlan(
       austen,
       'Jane Austen - Pride and Prejudice (1813).epub',
@@ -621,7 +621,7 @@ describe('music and book archive paths', () => {
     ])
   })
 
-  it('refuses a book file whose brackets hold more than a year [spec: books/file-names-another-year]', () => {
+  it('refuses a book file whose brackets hold more than a year [spec: books/filing/file-names-another-year]', () => {
     for (const brackets of ['(Annotated)', '(2nd Edition)', '(Book 2)', '(1853-1854)', '(18530)', '(0853)']) {
       const file = `Jane Austen - Pride and Prejudice ${brackets}.epub`
       const plan = bookPlan(austen, file)
@@ -630,7 +630,7 @@ describe('music and book archive paths', () => {
     }
   })
 
-  it('files a book whose release folder names several formats [spec: books/file-names-the-book]', () => {
+  it('files a book whose release folder names several formats [spec: books/filing/file-names-the-book]', () => {
     const folder = 'George Orwell - Animal Farm [1945] [EPUB-MOBI-PDF]'
     const plan = bookPlan(farm, `${folder}/Animal Farm.epub`, `${folder}/Animal Farm.mobi`, `${folder}/Animal Farm.pdf`)
     expect(plan.placements.map(({ path }) => path)).toEqual([
@@ -641,7 +641,7 @@ describe('music and book archive paths', () => {
     expect(plan.leftOut).toEqual([])
   })
 
-  it('files a book whose folder or release names only formats in its tags [spec: books/file-names-the-book]', () => {
+  it('files a book whose folder or release names only formats in its tags [spec: books/filing/file-names-the-book]', () => {
     const filed = 'Library/Books/George Orwell/Animal Farm - George Orwell (1945).epub'
     for (const tag of [
       '[EPUB-MOBI-PDF]',
@@ -666,7 +666,7 @@ describe('music and book archive paths', () => {
     expect(paths(farm, 'George Orwell - Animal Farm [EPUB-MOBI].epub'), 'file').toEqual([filed])
   })
 
-  it('files an audiobook whose folder names several audio formats [spec: books/file-names-the-book]', () => {
+  it('files an audiobook whose folder names several audio formats [spec: books/filing/file-names-the-book]', () => {
     const chapters = bookPlan(
       { ...book, releaseTitle: 'Unknown' },
       'Jane Austen - Pride and Prejudice [MP3-M4B]/Chapter 1.mp3',
@@ -687,7 +687,7 @@ describe('music and book archive paths', () => {
     expect(single.leftOut).toEqual([])
   })
 
-  it('refuses another work or author beside a folder naming several formats [spec: books/file-names-the-book]', () => {
+  it('refuses another work or author beside a folder naming several formats [spec: books/filing/file-names-the-book]', () => {
     for (const file of [
       'George Orwell - 1984 [EPUB-MOBI-PDF]/Animal Farm.epub',
       'Aldous Huxley - Animal Farm [EPUB-MOBI-PDF]/Animal Farm.epub',
@@ -700,7 +700,7 @@ describe('music and book archive paths', () => {
     }
   })
 
-  it('refuses a folder whose tag holds more than formats [spec: books/file-names-the-book]', () => {
+  it('refuses a folder whose tag holds more than formats [spec: books/filing/file-names-the-book]', () => {
     for (const tag of ['[EPUB-MOBI Annotated]', '[Annotated EPUB]', '[EPUB-1984]', '[EPUB-MOBI Book 2]']) {
       const file = `George Orwell - Animal Farm ${tag}/Animal Farm.epub`
       const plan = bookPlan(farm, file)
@@ -709,7 +709,7 @@ describe('music and book archive paths', () => {
     }
   })
 
-  it('files a book whose title ends in a format word [spec: books/file-names-the-book]', () => {
+  it('files a book whose title ends in a format word [spec: books/filing/file-names-the-book]', () => {
     const formatting = { ...farm, title: 'Formatting for MOBI', titles: ['Formatting for MOBI'] }
     const filed = 'Library/Books/George Orwell/Formatting for MOBI - George Orwell (1945).epub'
     expect(paths(formatting, 'George Orwell - Formatting for MOBI.epub')).toEqual([filed])

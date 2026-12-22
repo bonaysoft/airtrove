@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { bookPath, readerPath } from './book-format'
 
 describe('book links', () => {
-  it('lead to the AirMeta address, never an encoded media key [spec: books/one-address]', () => {
+  it('lead to the AirMeta address, never an encoded media key [spec: books/pages/one-address]', () => {
     expect(bookPath('airmeta:book:ol-OL27448W')).toBe('/books/ol-OL27448W')
     expect(bookPath('airmeta:book:am-01a27b62-3357-7c2e-9e51-4d8f3a2b1c0d', 'audiobook')).toBe(
       '/books/am-01a27b62-3357-7c2e-9e51-4d8f3a2b1c0d?f=audio',
@@ -13,7 +13,7 @@ describe('book links', () => {
     expect(bookPath('isbn:book:9787309188189')).toBe('/books')
   })
 
-  it('read an address an older version gave out as the key AirMeta answers for [spec: books/one-address]', () => {
+  it('read an address an older version gave out as the key AirMeta answers for [spec: books/pages/one-address]', () => {
     expect(bookKeyFromAddress('ol-OL27448W')).toBe('airmeta:book:ol-OL27448W')
     expect(bookKeyFromAddress('OL27448W')).toBeNull()
     expect(legacyBookKey('OL27448W')).toBe('openlibrary:work:OL27448W')

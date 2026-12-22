@@ -48,7 +48,7 @@ describe('book Discover shelves', () => {
     expect(readDoubanBookChart).toHaveBeenCalledTimes(2)
   })
 
-  it('leaves the Douban shelves out unless the reader reads Chinese [spec: books/douban-charts]', async () => {
+  it('leaves the Douban shelves out unless the reader reads Chinese [spec: books/discovery/douban-charts]', async () => {
     const deps = shelves()
     const result = await getBookDiscover(deps, 'reader', 'en-US')
     expect(Object.keys(result.shelves)).toHaveLength(6)

@@ -1093,7 +1093,7 @@ describe('download upload usecases', () => {
     await expect(manifest(deps, 'Radiohead - Paranoid Android.flac')).rejects.toBeInstanceOf(NoArchivableFilesError)
   })
 
-  it('keeps only the requested book and format from a collection [spec: books/get-whole]', async () => {
+  it('keeps only the requested book and format from a collection [spec: books/requests/get-whole]', async () => {
     getBook.mockResolvedValue(book)
     const { deps, storageGateway } = await bookDownload('media:ebook')
     const entries = await manifest(
@@ -1144,7 +1144,7 @@ describe('download upload usecases', () => {
     expect(storageGateway.createMultipartUpload).toHaveBeenCalledOnce()
   })
 
-  it('opens no upload when an ambiguous chapter declares an incomplete book [spec: books/file-names-the-book]', async () => {
+  it('opens no upload when an ambiguous chapter declares an incomplete book [spec: books/filing/file-names-the-book]', async () => {
     getBook.mockResolvedValue(book)
     const { deps, storageGateway } = await bookDownload('media:audiobook')
     await expect(manifest(deps, 'Chapter 1.mp3', 'Chapter 2 of 3 - The Test.mp3')).rejects.toBeInstanceOf(

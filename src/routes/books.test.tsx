@@ -384,7 +384,7 @@ describe('books', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/books/authors/${AUTHOR_ID}`))
   })
 
-  it('opens another book on its card at once and never shows the book before it [spec: books/open-another-book]', async () => {
+  it('opens another book on its card at once and never shows the book before it [spec: books/pages/open-another-book]', async () => {
     serveBook()
     let release = () => {}
     const held = new Promise<void>((resolve) => {
@@ -620,7 +620,7 @@ describe('books', () => {
     await waitFor(() => expect(unfollowed).toEqual(['airmeta:author:ol-OL31353A']))
   })
 
-  it('reads the ebook in the browser from where the member stopped, and keeps the new place [spec: books/read-in-browser]', async () => {
+  it('reads the ebook in the browser from where the member stopped, and keeps the new place [spec: books/reading/read-in-browser]', async () => {
     const { saves } = serveBook()
     const { router } = renderApp(path, { role: 'user' })
     fireEvent.click(await screen.findByRole('button', { name: 'Continue reading' }))
@@ -648,7 +648,7 @@ describe('books', () => {
     expect(foliate.goRight).toHaveBeenCalled()
   })
 
-  it('opens the ebook at its start when the saved place is no longer in the file [spec: books/read-in-browser]', async () => {
+  it('opens the ebook at its start when the saved place is no longer in the file [spec: books/reading/read-in-browser]', async () => {
     serveBook()
     foliate.missing = 'epubcfi(/6/14!/4/2:0)'
     renderApp(`${path}/read`, { role: 'user' })
@@ -656,7 +656,7 @@ describe('books', () => {
     expect(screen.queryByText('This book could not open. You can download it instead.')).not.toBeInTheDocument()
   })
 
-  it('goes to a chapter from the contents, to a match of a search, and anywhere by the progress bar [spec: books/reader-navigation]', async () => {
+  it('goes to a chapter from the contents, to a match of a search, and anywhere by the progress bar [spec: books/reading/reader-navigation]', async () => {
     serveBook()
     renderApp(`${path}/read`, { role: 'user' })
     await waitFor(() => expect(foliate.opened).toHaveLength(1))
@@ -684,7 +684,7 @@ describe('books', () => {
     expect(foliate.goToFraction).toHaveBeenCalledWith(0.75)
   })
 
-  it('remembers the reading settings on this device and lays the book out with them [spec: books/reading-settings]', async () => {
+  it('remembers the reading settings on this device and lays the book out with them [spec: books/reading/reading-settings]', async () => {
     serveBook()
     const first = renderApp(`${path}/read`, { role: 'user' })
     await waitFor(() => expect(foliate.opened).toHaveLength(1))
@@ -711,7 +711,7 @@ describe('books', () => {
     expect(foliate.styles.at(-1)).toContain('font-size: 115%')
   })
 
-  it('highlights selected text, writes notes on highlights, and lists them to go back to [spec: books/highlights-and-notes]', async () => {
+  it('highlights selected text, writes notes on highlights, and lists them to go back to [spec: books/reading/highlights-and-notes]', async () => {
     const { annotationCalls } = serveBook([reading, listening], [darkForest])
     renderApp(`${path}/read`, { role: 'user' })
     await waitFor(() => expect(foliate.opened).toHaveLength(1))
@@ -790,7 +790,7 @@ describe('books', () => {
     expect(foliate.goTo).toHaveBeenCalledWith('epubcfi(/6/14!/4/2,/1:4,/1:15)')
   })
 
-  it('reads the book aloud with a bar to pause, change the pace and stop [spec: books/read-aloud]', async () => {
+  it('reads the book aloud with a bar to pause, change the pace and stop [spec: books/reading/read-aloud]', async () => {
     serveBook()
     const spoken: Array<{ text: string; rate: number }> = []
     const cancel = vi.fn()
@@ -843,7 +843,7 @@ describe('books', () => {
     expect(screen.getByRole('button', { name: 'More ways to listen' })).toBeInTheDocument()
   })
 
-  it('listens to the audiobook by chapter in the mini player, with speed and a sleep timer [spec: books/listen]', async () => {
+  it('listens to the audiobook by chapter in the mini player, with speed and a sleep timer [spec: books/reading/listen]', async () => {
     const { saves } = serveBook()
     renderApp(`${path}?f=audio`, { role: 'user' })
     fireEvent.click(await screen.findByRole('button', { name: 'Continue listening' }))
@@ -901,7 +901,7 @@ describe('books', () => {
     expect(within(bar).getByRole('button', { name: 'Sleep timer' })).toBeInTheDocument()
   })
 
-  it('opens each book at the one address of its AirMeta book, and moves an older address there [spec: books/one-address]', async () => {
+  it('opens each book at the one address of its AirMeta book, and moves an older address there [spec: books/pages/one-address]', async () => {
     serveBook()
     const asked: string[] = []
     server.use(
@@ -939,7 +939,7 @@ describe('books', () => {
     expect(await screen.findByText('Media not found.')).toBeInTheDocument()
   })
 
-  it('opens a book Open Library does not hold at its AirMeta address, from its ISBN, and gets it [spec: books/one-address]', async () => {
+  it('opens a book Open Library does not hold at its AirMeta address, from its ISBN, and gets it [spec: books/pages/one-address]', async () => {
     const airmetaKey = 'airmeta:book:01a27b62-3357-7c2e-9e51-4d8f3a2b1c0d'
     const asked: Array<Record<string, unknown>> = []
     const read: string[] = []
@@ -966,7 +966,7 @@ describe('books', () => {
     await waitFor(() => expect(asked).toEqual([{ mediaKey: airmetaKey }]))
   })
 
-  it("lists the library with each book's formats and place, and filters by format [spec: books/library]", async () => {
+  it("lists the library with each book's formats and place, and filters by format [spec: books/pages/library]", async () => {
     serveBook()
     const { router } = renderApp('/books', { role: 'user' })
     const grid = await screen.findByRole('region', { name: 'Library' })

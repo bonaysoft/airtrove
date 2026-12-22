@@ -11,7 +11,7 @@ import {
 } from './book-file'
 
 describe('book files', () => {
-  it('keeps only ebook files for an ebook request and audio for an audiobook one [spec: books/two-formats]', () => {
+  it('keeps only ebook files for an ebook request and audio for an audiobook one [spec: books/pages/two-formats]', () => {
     expect(placeBookFile('Liu Cixin/The Three-Body Problem (2008)/The Three-Body Problem.EPUB', 'ebook')).toEqual({
       format: 'ebook',
       fileFormat: 'epub',
@@ -31,7 +31,7 @@ describe('book files', () => {
     })
   })
 
-  it('requires a chapter marker or an unqualified part number [spec: books/file-names-the-book]', () => {
+  it('requires a chapter marker or an unqualified part number [spec: books/filing/file-names-the-book]', () => {
     for (const name of [
       'Disc 01 of 11.mp3',
       '第12章.mp3',

@@ -112,7 +112,7 @@ describe('a playlist page', () => {
   })
 })
 
-describe('author page open book requests [spec: books/author-page]', () => {
+describe('author page open book requests [spec: books/authors/author-page]', () => {
   it('reads the open requests for books, asked for whole or as audiobooks', async () => {
     const listOpenOfTypes = vi.fn().mockResolvedValue([])
     const deps = { requestsRepo: { listOpenOfTypes } } as unknown as Deps

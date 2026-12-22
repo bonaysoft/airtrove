@@ -21,7 +21,7 @@ describe('composed authors', () => {
     ['wikipedia', 'https://en.wikipedia.org/wiki/Example'],
     ['doubanbook', 'https://www.douban.com/personage/1'],
     ['openlibrary', 'https://openlibrary.org/authors/OL1A'],
-  ])('maps a composed profile with a %s biography [spec: books/author-page]', async (source, url) => {
+  ])('maps a composed profile with a %s biography [spec: books/authors/author-page]', async (source, url) => {
     const { deps, fetcher } = fixture({
       airmetaId: 'am-01a27b53-b461-7116-80c0-6fa0d937f9f4',
       id: 'douban:123',
@@ -40,7 +40,7 @@ describe('composed authors', () => {
     expect(String(fetcher.mock.calls[0][0])).toBe('https://airmeta.test/api/book/authors/douban%3A123?lang=zh')
   })
 
-  it('reads author works in one page [spec: books/author-by-id, books/airmeta-author-works]', async () => {
+  it('reads author works in one page [spec: books/authors/author-by-id, books/authors/airmeta-author-works]', async () => {
     const { deps, fetcher } = fixture({
       items: [
         bookWork({

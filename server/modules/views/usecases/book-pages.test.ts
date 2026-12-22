@@ -22,7 +22,7 @@ function fixture(body: unknown) {
 const douban = 'am-01a27b53-b461-7116-80c0-6fa0d937f9f4'
 
 describe('composed books', () => {
-  it('renders composed search cards in one read [spec: books/search-in-chinese]', async () => {
+  it('renders composed search cards in one read [spec: books/discovery/search-in-chinese]', async () => {
     const coverUrl = 'https://img1.doubanio.com/view/subject/l/public/a.jpg'
     const { deps, fetcher, url } = fixture({
       items: [
@@ -76,7 +76,7 @@ describe('composed books', () => {
   it.each([
     'top250',
     'latest',
-  ] as const)('reads the composed Douban %s chart [spec: books/douban-charts]', async (list) => {
+  ] as const)('reads the composed Douban %s chart [spec: books/discovery/douban-charts]', async (list) => {
     const { deps, url } = fixture({ items: [], pagination: { page: 1, pageSize: 20, total: 0, totalPages: 0 } })
     await readDoubanBookChart(deps, { list, page: 1, pageSize: 20 })
     expect(url().pathname).toBe(`/api/book/charts/douban-${list === 'latest' ? 'new' : list}`)
@@ -134,7 +134,7 @@ describe('composed books', () => {
     expect(url().searchParams.has('exclude')).toBe(false)
   })
 
-  it('uses the composed canonical address and edition facts [spec: books/edition-facts]', async () => {
+  it('uses the composed canonical address and edition facts [spec: books/pages/edition-facts]', async () => {
     const isbn = '9780140328721'
     const { deps, fetcher, url } = fixture(
       bookWork({

@@ -126,7 +126,7 @@ describe('Books → Discover', () => {
     expect(screen.queryByText('Results for “dune”')).toBeNull()
   })
 
-  it("shows Open Library's trending books first, what the member is reading and each subject as rails, without Douban's lists in English [spec: books/discover-rails-and-grid]", async () => {
+  it("shows Open Library's trending books first, what the member is reading and each subject as rails, without Douban's lists in English [spec: books/discovery/discover-rails-and-grid]", async () => {
     await interfaceLanguage('en-US')
     serveLists()
     renderApp('/books/discover', { role: 'user' })
@@ -155,7 +155,7 @@ describe('Books → Discover', () => {
     ).toHaveAttribute('href', '/books?state=reading&sort=recent')
   })
 
-  it("shows Douban's lists first to a reader in Chinese [spec: books/discover-rails-and-grid]", async () => {
+  it("shows Douban's lists first to a reader in Chinese [spec: books/discovery/discover-rails-and-grid]", async () => {
     await interfaceLanguage('zh-CN')
     const t = i18n.getFixedT('zh-CN')
     serveLists()
@@ -181,7 +181,7 @@ describe('Books → Discover', () => {
     expect(within(unowned).queryByText(/50%/)).toBeNull()
   })
 
-  it('offers no Douban list among the charts to a reader not reading Chinese [spec: books/discover-rails-and-grid]', async () => {
+  it('offers no Douban list among the charts to a reader not reading Chinese [spec: books/discovery/discover-rails-and-grid]', async () => {
     await interfaceLanguage('en-US')
     serveLists()
     renderApp('/books/discover', { role: 'user' })
@@ -193,7 +193,7 @@ describe('Books → Discover', () => {
     expect(screen.queryByRole('menuitemradio', { name: 'New on Douban Book' })).toBeNull()
   })
 
-  it("shows Douban's Top 250 as a chart to a reader reading Chinese [spec: books/discover-rails-and-grid]", async () => {
+  it("shows Douban's Top 250 as a chart to a reader reading Chinese [spec: books/discovery/discover-rails-and-grid]", async () => {
     await interfaceLanguage('zh-CN')
     const t = i18n.getFixedT('zh-CN')
     serveLists([])
@@ -210,7 +210,7 @@ describe('Books → Discover', () => {
     expect(screen.getByRole('link', { name: /三体.*在库/ })).toHaveAttribute('href', '/books/am-2567698')
   })
 
-  it('turns into one grid once a chart, subject or language is chosen, kept in the address [spec: books/discover-rails-and-grid]', async () => {
+  it('turns into one grid once a chart, subject or language is chosen, kept in the address [spec: books/discovery/discover-rails-and-grid]', async () => {
     await interfaceLanguage('en-US')
     const asked = serveLists()
     const { router } = renderApp('/books/discover', { role: 'user' })

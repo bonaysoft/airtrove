@@ -482,7 +482,7 @@ describe('catalog resources and parent relationships', () => {
     expect((await request('/api/catalog/books?author=Liu&q=dune')).status).toBe(422)
   })
 
-  it('lists associated book editions while retaining one canonical edition address [spec: books/airmeta-editions]', async () => {
+  it('lists associated book editions while retaining one canonical edition address [spec: books/pages/airmeta-editions]', async () => {
     const { request } = fixture()
     const response = await request(`/api/catalog/books/${bookKey}/editions?page=2`)
     expect(await response.json()).toMatchObject({
@@ -713,7 +713,7 @@ describe('catalog resources and parent relationships', () => {
     expect(entries).toHaveProperty('pagination.totalItems', 100)
   })
 
-  it("serves Douban's Top 250 and new books, each book at its AirMeta book [spec: books/douban-charts]", async () => {
+  it("serves Douban's Top 250 and new books, each book at its AirMeta book [spec: books/discovery/douban-charts]", async () => {
     const { request, deps } = fixture()
     deps.metadataCloud.providers = async () => ['doubanbook']
     expect(await (await request('/charts/books-douban-top250')).json()).toMatchObject({ source: 'doubanbook' })
@@ -740,7 +740,7 @@ describe('catalog resources and parent relationships', () => {
     expect(deps.composedBooks.read).toHaveBeenLastCalledWith('page', 'charts/douban-new', expect.anything(), undefined)
   })
 
-  it('marks only the held Douban id when two books share a title and author [spec: books/douban-chart-holdings]', async () => {
+  it('marks only the held Douban id when two books share a title and author [spec: books/discovery/douban-chart-holdings]', async () => {
     const { request, deps } = fixture()
     deps.metadataCloud.providers = async () => ['doubanbook']
     const sameName = { work: null, title: '同名书', authors: [{ name: '作者' }], isbns13: [] }
@@ -911,7 +911,7 @@ describe('AirMeta list and detail languages', () => {
   it.each([
     'zh-CN',
     'en-US',
-  ] as const)('sends %s to book charts, subjects and the work page [spec: books/discovery-detail-language]', async (language) => {
+  ] as const)('sends %s to book charts, subjects and the work page [spec: books/discovery/discovery-detail-language]', async (language) => {
     const fetcher = vi.fn(async (input: URL | RequestInfo) => {
       const { pathname } = new URL(String(input))
       return Response.json(

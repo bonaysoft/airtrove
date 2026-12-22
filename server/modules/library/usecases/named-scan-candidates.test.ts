@@ -185,7 +185,7 @@ describe('scan candidate projection [spec: library/scan-music-and-books]', () =>
 })
 
 describe('book scan candidates', () => {
-  it('matches a book author written with a nationality mark by the name alone [spec: books/author-nationality-mark]', () => {
+  it('matches a book author written with a nationality mark by the name alone [spec: books/filing/author-nationality-mark]', () => {
     const book = {
       mediaKey: 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded59',
       title: '1984',

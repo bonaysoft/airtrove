@@ -1140,7 +1140,7 @@ describe('works named in Chinese [spec: requests/other-names]', () => {
   })
 })
 
-describe('books got whole [spec: books/get-whole]', () => {
+describe('books got whole [spec: books/requests/get-whole]', () => {
   const DUNE = 'airmeta:book:ol-OL893415W'
   const arrived = (at: number) => ({ id: 'download-0', status: 'completed', completedAt: new Date(at).toISOString() })
 

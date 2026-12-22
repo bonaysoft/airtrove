@@ -43,7 +43,7 @@ async function openEpub(location: string | null, shows: string) {
 }
 
 describe('reading an EPUB', () => {
-  test('it opens where the member stopped, and a page turn saves the new place [spec: books/read-in-browser]', async () => {
+  test('it opens where the member stopped, and a page turn saves the new place [spec: books/reading/read-in-browser]', async () => {
     const { saves } = await openEpub(CHAPTER_TWO, 'Chapter Two')
     await expect.element(page.getByText('Chapter Two', { exact: true })).toBeVisible()
 
@@ -53,21 +53,21 @@ describe('reading an EPUB', () => {
     expect(saves.at(-1)?.fraction).toBeGreaterThan(0)
   })
 
-  test('a saved place the file no longer has opens it at its start [spec: books/read-in-browser]', async () => {
+  test('a saved place the file no longer has opens it at its start [spec: books/reading/read-in-browser]', async () => {
     await openEpub('epubcfi(/6/40!/4/2/1:0)', 'First chapter text.')
     await expect
       .element(page.getByText('This book could not open. You can download it instead.'))
       .not.toBeInTheDocument()
   })
 
-  test("the book's own scripts never run [spec: books/book-scripts-blocked]", async () => {
+  test("the book's own scripts never run [spec: books/reading/book-scripts-blocked]", async () => {
     await openEpub(null, 'First chapter text.')
     await expect.poll(bookImagesSettled).toBe(true)
     expect((window.top as unknown as { bookScript?: string }).bookScript).toBeUndefined()
     expect((window as unknown as { bookScript?: string }).bookScript).toBeUndefined()
   })
 
-  test('the contents and a footnote move around the book [spec: books/reader-navigation]', async () => {
+  test('the contents and a footnote move around the book [spec: books/reading/reader-navigation]', async () => {
     await openEpub(null, 'First chapter text.')
     await page.getByRole('button', { name: 'Contents' }).click()
     const contents = page.getByRole('navigation', { name: 'Contents' })
@@ -92,7 +92,7 @@ describe('reading an EPUB', () => {
     await expect.poll(bookText).toContain('The keeper climbed')
   })
 
-  test('a search of the whole book and the progress bar move around it [spec: books/reader-navigation]', async () => {
+  test('a search of the whole book and the progress bar move around it [spec: books/reading/reader-navigation]', async () => {
     await openEpub(null, 'First chapter text.')
     await page.getByRole('button', { name: 'Search in book' }).click()
     await page.getByRole('searchbox', { name: 'Search in book' }).fill('paragraph 42')
@@ -105,7 +105,7 @@ describe('reading an EPUB', () => {
     await expect.poll(bookText).toContain('First chapter text.')
   })
 
-  test('reading settings lay the book out at once and stay for the next visit [spec: books/reading-settings]', async () => {
+  test('reading settings lay the book out at once and stay for the next visit [spec: books/reading/reading-settings]', async () => {
     const { view } = await openEpub(CHAPTER_TWO, 'Chapter Two')
     await page.getByRole('button', { name: 'Reading settings' }).click()
     await page.getByRole('button', { name: 'Larger text' }).click()
@@ -124,7 +124,7 @@ describe('reading an EPUB', () => {
 })
 
 describe('highlights and notes', () => {
-  test('a selected passage is highlighted and given a note [spec: books/highlights-and-notes]', async () => {
+  test('a selected passage is highlighted and given a note [spec: books/reading/highlights-and-notes]', async () => {
     const { highlights } = await openEpub(CHAPTER_TWO, 'Second chapter paragraph 1,')
     await selectInBook('Second chapter paragraph 1,')
     await page.getByRole('button', { name: 'Highlight: green' }).click()
@@ -149,7 +149,7 @@ describe('highlights and notes', () => {
     await expect.poll(() => highlights[0]?.note).toBe('Where it all begins')
   })
 
-  test('the list of highlights goes back to a passage and removes it [spec: books/highlights-and-notes]', async () => {
+  test('the list of highlights goes back to a passage and removes it [spec: books/reading/highlights-and-notes]', async () => {
     const { highlights } = holdEpub(null)
     highlights.push({
       id: 'highlight-1',
@@ -189,7 +189,7 @@ describe('reading aloud', () => {
     return { voice, bar }
   }
 
-  test('the book is read sentence by sentence, marked as it goes and on into the next chapter [spec: books/read-aloud]', async () => {
+  test('the book is read sentence by sentence, marked as it goes and on into the next chapter [spec: books/reading/read-aloud]', async () => {
     const { voice } = await readAloud()
     await expect.poll(() => voice.said).toContain('First chapter text.')
     await expect.poll(() => voice.said, { timeout: 10_000 }).toContain('Chapter Two')
@@ -197,7 +197,7 @@ describe('reading aloud', () => {
     await expect.poll(readerHeader).toContain('Chapter Two')
   })
 
-  test('reading aloud pauses, resumes and stops [spec: books/read-aloud]', async () => {
+  test('reading aloud pauses, resumes and stops [spec: books/reading/read-aloud]', async () => {
     const { voice, bar } = await readAloud(new FakeVoice({ stepped: true }))
     await expect.poll(() => voice.speaking).toBe(true)
     voice.finishSentence()
@@ -216,7 +216,7 @@ describe('reading aloud', () => {
   })
 })
 
-test('a PDF has its outline as contents, a search of its text and a page bar [spec: books/reader-navigation]', async () => {
+test('a PDF has its outline as contents, a search of its text and a page bar [spec: books/reading/reader-navigation]', async () => {
   const key = 'airmeta:book:01a27b53-b461-7caa-a89c-92572d2c3d22'
   holdBook({
     key,
@@ -286,7 +286,7 @@ for (const [format, load, first, chapterTwo, second] of [
     'mentions a harbour',
   ],
 ] as const) {
-  test(`a ${format.toUpperCase()} book opens in the reader with its contents [spec: books/read-in-browser]`, async () => {
+  test(`a ${format.toUpperCase()} book opens in the reader with its contents [spec: books/reading/read-in-browser]`, async () => {
     openReader(holdFile(format, await load()))
     await expect.poll(bookText, { timeout: 10_000 }).toContain(first)
     await page.getByRole('button', { name: 'Contents' }).click()
@@ -295,7 +295,7 @@ for (const [format, load, first, chapterTwo, second] of [
   })
 }
 
-test('a CBZ comic opens page by page in the reader [spec: books/read-in-browser]', async () => {
+test('a CBZ comic opens page by page in the reader [spec: books/reading/read-in-browser]', async () => {
   openReader(holdFile('cbz', await sampleCbz()))
   await expect.poll(bookImageCount, { timeout: 10_000 }).toBeGreaterThan(0)
   await expect.element(page.getByRole('button', { name: 'Reading settings' })).not.toBeInTheDocument()

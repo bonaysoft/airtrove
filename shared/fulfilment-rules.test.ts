@@ -439,7 +439,7 @@ describe('fulfilment rules [spec: indexing/rules/rules-pick]', () => {
     ).toBe(true)
   })
 
-  it('matches a book whose author carries a nationality mark by the name alone [spec: books/author-nationality-mark]', () => {
+  it('matches a book whose author carries a nationality mark by the name alone [spec: books/filing/author-nationality-mark]', () => {
     const judge = (titles: string[], creators: string[], title: string) =>
       judgeRelease(
         DEFAULT_FULFILMENT_RULES,

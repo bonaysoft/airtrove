@@ -583,7 +583,7 @@ describe('requests API', () => {
     expect((await api(`/api/requests/${legacyId}`, alice)).status).toBe(404)
   })
 
-  it('lists and fulfils an approved request for a book catalogued only under a legacy external id without waiting for refresh [spec: books/legacy-request]', async () => {
+  it('lists and fulfils an approved request for a book catalogued only under a legacy external id without waiting for refresh [spec: books/requests/legacy-request]', async () => {
     const airmeta = 'https://airmeta-legacy.app.test'
     const airmetaEnv = { ...testEnv, AIRMETA_ORIGIN: airmeta, AIRMETA_LISTING_CACHE: 'off' }
     const canonicalId = '01a27b62-2861-7b2e-8a1a-56b8e800b5bc'

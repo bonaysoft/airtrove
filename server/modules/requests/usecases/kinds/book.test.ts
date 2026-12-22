@@ -27,7 +27,7 @@ vi.mock('@server/modules/metadata/usecases/books', () => ({
   })),
 }))
 
-describe('book requests [spec: books/get-whole]', () => {
+describe('book requests [spec: books/requests/get-whole]', () => {
   it('asks for a book only Douban Book knows at its AirMeta address', async () => {
     const doubanOnly = 'airmeta:book:am-01a27b62-3357-7afc-a8f4-40381b5ded59'
     vi.mocked(getBook).mockResolvedValueOnce({

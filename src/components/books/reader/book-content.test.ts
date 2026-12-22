@@ -33,7 +33,7 @@ describe('withoutScripts', () => {
 })
 
 describe('keepBookScriptsOut', () => {
-  it('shows a MOBI, AZW3 or FB2 page only once its scripts are out [spec: books/book-scripts-blocked]', async () => {
+  it('shows a MOBI, AZW3 or FB2 page only once its scripts are out [spec: books/reading/book-scripts-blocked]', async () => {
     const pages = new Map<string, Blob>()
     let made = 0
     vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
