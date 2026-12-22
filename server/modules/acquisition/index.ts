@@ -128,6 +128,7 @@ export {
   type ShareIngestInput,
   type ShareIngestResult,
 } from './usecases/share-ingest'
+export { lookedUpHashesTried } from './usecases/share-lookup'
 export { sealStoredSharePasscodes } from './usecases/share-passcode-sealing'
 export {
   ShareTransferError,

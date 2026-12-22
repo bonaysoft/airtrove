@@ -1,14 +1,17 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceUnavailableError, StaleWriteError } from '@server/kernel/errors'
+import { canLookUpHashes } from '@server/modules/platform'
 import {
   type ContentDigest,
   type CopyProgress,
+  copiesLookedUpShares,
   instantFromDigests,
   instantTransferFromDigest,
   requireStorageGateway,
   resolveStorageConfig,
   type ShareFile,
+  shareLookupKeys,
   stripShareLinkPasscode,
 } from '@server/modules/storage'
 import { isShareRelease } from '@shared/fulfilment-rules'
@@ -18,6 +21,7 @@ import { normalizePath, planArchive } from './archive'
 import type { Deps } from './deps'
 import { downloadArchivedOf } from './download-events'
 import { archiveSubject } from './kinds'
+import { copyLookedUp, type LookedUpFile, lookUpShareFile } from './share-lookup'
 import {
   ShareTransferError,
   ShareTransferPartialError,
@@ -50,11 +54,18 @@ export async function copyShareByDigests(
   const share = { url: shareUrl, ...(passcode ? { passcode } : {}) }
 
   const target = await resolveStorageConfig(deps, credentialsSecret, input.targetStorageId)
-  const targetDigests = requireStorageGateway(deps, target.config.kind).digests
+  const targetGateway = requireStorageGateway(deps, target.config.kind)
+  const targetDigests = targetGateway.digests
   const source = await resolveStorageConfig(deps, credentialsSecret, input.sourceStorageId)
   const sourceGateway = requireStorageGateway(deps, source.config.kind)
   const trusted = new Set(sourceGateway.shareDigests ?? [])
-  if (!sourceGateway.listShareFiles || !instantFromDigests(targetDigests, trusted)) {
+  const direct = instantFromDigests(targetDigests, trusted)
+  const looksUp =
+    !direct &&
+    copiesLookedUpShares(sourceGateway, targetGateway) &&
+    Boolean(targetGateway.lookedUpHashes?.(target.config)) &&
+    (await canLookUpHashes(deps))
+  if (!sourceGateway.listShareFiles || !(direct || looksUp)) {
     throw new ShareTransferUnavailableError(`A ${target.config.kind} storage cannot copy this share by digest.`)
   }
 
@@ -146,15 +157,22 @@ export async function copyShareByDigests(
     }
   }
 
-  const copy = (placement: ArchivePlacement, file: ShareFile) =>
-    instantTransferFromDigest(deps, credentialsSecret, {
+  const transferId = record.id
+  const keys = shareLookupKeys(sourceGateway)
+  const lookUp = async (file: ShareFile): Promise<LookedUpFile | null> =>
+    looksUp ? lookUpShareFile(deps, { transferId, file, keys, target: targetGateway }) : null
+  const copy = (placement: ArchivePlacement, file: ShareFile, found: LookedUpFile | null) => {
+    const copied = {
       storageId: input.targetStorageId,
       objectKey: keyOf(placement),
       fileName: placement.fileName,
       contentType: placement.contentType,
       sizeBytes: file.sizeBytes,
-      digests: known(file),
-    })
+    }
+    if (!found) return instantTransferFromDigest(deps, credentialsSecret, { ...copied, digests: known(file) })
+    const from = { storageId: input.sourceStorageId, share, file }
+    return copyLookedUp(deps, credentialsSecret, { ...copied, found, from, drive: target.config.kind })
+  }
   const confirm = async (targetKey: string, id: string) => {
     progress = { ...progress, [targetKey]: { phase: 'verified', id } }
     const saved = await repo.saveProgress(record.id, progress, updatedAt)
@@ -176,7 +194,9 @@ export async function copyShareByDigests(
       const targetKey = keyOf(placement)
       if (progress[targetKey]?.phase !== 'verified') {
         const source = byPath.get(placement.sourcePath)
-        const outcome = source && covered(source) ? await copy(placement, source) : null
+        const isCovered = source !== undefined && covered(source)
+        const found = source && !isCovered ? await lookUp(source) : null
+        const outcome = source && (isCovered || found) ? await copy(placement, source, found) : null
         if (outcome?.kind !== 'hit') {
           failure = outcome?.kind === 'refused' ? 'refused' : (failure ?? 'not-on-target')
           continue
@@ -201,18 +221,19 @@ export async function copyShareByDigests(
     if (reason === 'file-missing' || reason === 'refused') throw new ShareTransferError(message)
     return null
   }
-  const pending: Array<{ placement: ArchivePlacement; source: ShareFile }> = []
+  const pending: Array<{ placement: ArchivePlacement; source: ShareFile; found: LookedUpFile | null }> = []
   for (const placement of placements) {
     const confirmed = progress[keyOf(placement)]
     if (confirmed && confirmed.phase !== 'saving') continue
     const source = byPath.get(placement.sourcePath)
     if (!source) return stop('file-missing', 'The share no longer lists a file it was to transfer.')
-    if (!covered(source)) return stop('no-digest', 'The source share gives no digest the target can use.')
-    pending.push({ placement, source })
+    const found = covered(source) ? null : await lookUp(source)
+    if (!found && !covered(source)) return stop('no-digest', 'The source share gives no digest the target can use.')
+    pending.push({ placement, source, found })
   }
 
-  for (const { placement, source } of pending) {
-    const outcome = await copy(placement, source)
+  for (const { placement, source, found } of pending) {
+    const outcome = await copy(placement, source, found)
     if (outcome.kind === 'refused') return stop('refused', 'The target drive refused the copy.')
     if (outcome.kind === 'miss') return stop('not-on-target', 'The target drive does not hold this content.')
     await confirm(keyOf(placement), outcome.resultEtag ?? keyOf(placement))

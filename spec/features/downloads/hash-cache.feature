@@ -67,6 +67,61 @@ Feature: Hash cache
     Then no node is asked for hashes or permitted to report, and nodes drop the reports they still keep
     And turning it on again resumes reporting
 
+  @downloads/hash-cache/share-looked-up @unit
+  Scenario: A share is copied with the hashes the cache has for its files
+    Given an instance that reports to the hash cache, and a share on another drive that lists one hash of each of its files
+    When the storage it is meant for asks for other hashes
+    Then the instance looks each file up by its size and that hash, and copies the share with the hashes it gets
+    And nothing is copied before every file the storage still lacks was found
+    And a hash missing from the answer rules out only the storages that ask for it
+
+  @downloads/hash-cache/share-keys @unit
+  Scenario: Only a hash that is really the file's own is looked up
+    Given shares on drives that list hashes of their files
+    When they are looked up
+    Then Baidu's listed md5 is decoded first, and is only looked up, never given to a drive as the file's own
+    And Quark's listed md5 is never looked up
+
+  @downloads/hash-cache/look-up-never-stops-ingest @unit
+  Scenario: A look-up that finds nothing costs the ingest nothing
+    Given a request that found a share the instance can look up and a torrent
+    When the cache does not know the file, refuses the look-up, or does not answer
+    Then the request goes on to its next release, as it would have without the cache
+    And after a refusal or no answer the cache is left alone for a while, so that no ingest waits for it again
+
+  @downloads/hash-cache/landing-checked @unit
+  Scenario: What a drive saved from looked-up hashes is compared with its source
+    Given a drive that saved a file from hashes the cache gave
+    When random ranges of the saved file and of the share are read
+    Then the file is filed when they are the same
+    And it is also filed when a range could not be read, because that says nothing about its content
+
+  @downloads/hash-cache/landing-undone @unit
+  Scenario: A file that is not its source is removed again
+    Given a drive that saved a file from hashes the cache gave
+    When a range of it differs from the share's
+    Then the file is removed from the drive and not filed, and the ingest goes on as after a miss
+    And a file that was on the drive before is left there
+
+  @downloads/hash-cache/outcome-reported @api
+  Scenario: The cache learns what a drive did with its hashes
+    Given a file that was looked up
+    When a drive took or did not know the hashes, or the saved file passed or failed its check
+    Then the instance tells the cache, naming exactly the hashes the drive was sent
+    And an outcome that could not be sent is sent again later
+
+  @downloads/hash-cache/looked-up-once @unit
+  Scenario: Looking a share up again is the same look-up
+    Given a share whose files were looked up
+    When the same transfer is tried again
+    Then its look-ups and outcomes go under the same ids, so they are paid and counted once
+
+  @downloads/hash-cache/no-look-ups-while-off @unit
+  Scenario: Only an instance that reports looks files up
+    Given an instance without a cloud account, or with reporting turned off
+    When it finds a share on another drive
+    Then nothing is looked up, and the share is offered only where its own hashes are enough
+
   @downloads/hash-cache/switch-shown @web
   Scenario: Admin › Downloads shows the instance's part in the hash cache
     Given an instance connected to a cloud account

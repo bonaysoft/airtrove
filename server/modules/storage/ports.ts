@@ -1,3 +1,5 @@
+import type { ByteRange } from '@server/kernel/byte-range'
+import type { HashType } from '@server/kernel/domain/hash-set'
 import type { FailureStreaks } from '@server/kernel/health'
 import type { Leases, SiteSettings } from '@server/modules/platform'
 import type { CookieCloudConfig, CookieCloudSessions } from '@shared/settings'
@@ -358,10 +360,21 @@ export interface StorageGateway {
   readonly shareDigests?: readonly ContentDigest['algorithm'][]
   /** [spec: requests/share-digest-trust] */
   readShareDigests?(config: StorageConfig, input: ShareDigestsInput): Promise<ShareFile[]>
+  /** [spec: downloads/hash-cache/share-keys] */
+  readonly lookupDigests?: readonly ContentDigest['algorithm'][]
+  /** [spec: downloads/hash-cache/landing-checked] */
+  readShareRanges?(
+    config: StorageConfig,
+    input: ShareInput & { file: ShareFile; ranges: readonly ByteRange[] },
+  ): Promise<(Uint8Array | null)[]>
   transferShare?(config: StorageConfig, input: TransferShareInput): Promise<void>
   readonly uploadMode?: 'content_range' | 'sequential'
   readonly digests?: DigestRequest
   readonly rangeProof?: true
+  /** [spec: downloads/hash-cache/share-looked-up] */
+  lookedUpHashes?(config: StorageConfig): readonly HashType[] | null
+  /** [spec: downloads/hash-cache/landing-undone] */
+  removeFile?(config: StorageConfig, input: { objectKey: string; fileId: string }): Promise<void>
   readonly relayPart?: (
     config: StorageConfig,
     input: {

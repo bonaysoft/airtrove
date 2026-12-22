@@ -1,13 +1,16 @@
 import { registrationWith } from '@server/test-support/site-settings'
 import type { SiteSettingValues } from '@shared/settings'
 import { describe, expect, it, vi } from 'vitest'
-import { CloudUnavailableError } from '../ports'
+import { CloudUnavailableError, type HashAnswer, HashCacheRefusedError } from '../ports'
 import { createMemorySiteSettings } from '../testing'
 import {
+  canLookUpHashes,
   HashCacheAccountRequiredError,
   hashReportsUrl,
+  lookUpHashes,
   permitHashReports,
   readHashCacheSettings,
+  reportHashOutcome,
   updateHashCacheSettings,
 } from './hash-cache'
 import type { LicenseDeps } from './license'
@@ -23,8 +26,16 @@ const REGISTRATION = {
 const BOUND: Partial<SiteSettingValues> = { cloud_registration: REGISTRATION, cloud_registration_key: KEY }
 const OFF: Partial<SiteSettingValues> = { ...BOUND, hash_cache: { isReporting: false } }
 
+const ANSWER: HashAnswer = { size: 100, hashes: { md5: 'a'.repeat(32) } }
+const LOOKUP_ID = '00000000-0000-8000-8000-000000000001'
+const HASH_KEY = { size: 100, hash: { type: 'sha1' as const, value: 'b'.repeat(40) } }
+const OUTCOME = { lookupId: LOOKUP_ID, drive: '123pan', result: 'hit' as const, hashes: ANSWER.hashes }
+const MINUTE = 60_000
+
 function fixture(initial: Partial<SiteSettingValues> = BOUND) {
   const hashCache = {
+    lookUp: vi.fn(async (): Promise<HashAnswer | null> => ANSWER),
+    putOutcome: vi.fn(async () => undefined),
     readSettings: vi.fn(async () => ({ isReporting: true, hitsLeft: 20 })),
     saveSettings: vi.fn(async (_key: unknown, _endpoint: string, patch: { isReporting: boolean }) => ({
       ...patch,
@@ -102,5 +113,64 @@ describe('the hash cache', () => {
       HashCacheAccountRequiredError,
     )
     expect(t.hashCache.readSettings).not.toHaveBeenCalled()
+  })
+})
+
+describe('looking hashes up', () => {
+  it('asks the cache under the id it was given', async () => {
+    const t = fixture()
+    expect(await canLookUpHashes(t.deps, NOW)).toBe(true)
+    expect(await lookUpHashes(t.deps, LOOKUP_ID, HASH_KEY, NOW)).toEqual(ANSWER)
+    expect(t.hashCache.lookUp).toHaveBeenCalledWith(KEY, ENDPOINT, LOOKUP_ID, HASH_KEY)
+  })
+
+  it.each([
+    ['without an account', {}],
+    ['with reporting off', OFF],
+  ])('asks nothing and tells nothing %s [spec: downloads/hash-cache/no-look-ups-while-off]', async (_case, settings) => {
+    const t = fixture(settings)
+    expect(await canLookUpHashes(t.deps, NOW)).toBe(false)
+    expect(await lookUpHashes(t.deps, LOOKUP_ID, HASH_KEY, NOW)).toBeNull()
+    await reportHashOutcome(t.deps, OUTCOME)
+    expect(t.hashCache.lookUp).not.toHaveBeenCalled()
+    expect(t.hashCache.putOutcome).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['is unavailable', new CloudUnavailableError('offline'), 10],
+    ['has no hits left', new HashCacheRefusedError('quota-exhausted', 'none left'), 60],
+    ['takes no part', new HashCacheRefusedError('reporting-off', 'off'), 10],
+    ['does not know the instance', new HashCacheRefusedError('unregistered-instance', 'who'), 10],
+  ])('leaves the cache alone for a while when it %s [spec: downloads/hash-cache/look-up-never-stops-ingest]', async (_case, error, minutes) => {
+    const t = fixture()
+    t.hashCache.lookUp.mockRejectedValueOnce(error)
+    expect(await lookUpHashes(t.deps, LOOKUP_ID, HASH_KEY, NOW)).toBeNull()
+    expect(await lookUpHashes(t.deps, LOOKUP_ID, HASH_KEY, NOW + minutes * MINUTE - 1)).toBeNull()
+    expect(t.hashCache.lookUp).toHaveBeenCalledTimes(1)
+    expect(await hashReportsUrl(t.deps)).not.toBeNull()
+
+    await updateHashCacheSettings(t.deps, { isReporting: true }, NOW)
+    expect(await canLookUpHashes(t.deps, NOW)).toBe(false)
+    expect(await lookUpHashes(t.deps, LOOKUP_ID, HASH_KEY, NOW + minutes * MINUTE)).toEqual(ANSWER)
+  })
+
+  it.each([
+    'lookup-id-reused',
+    'validation-error',
+  ])('goes on asking after %s, which is about one file', async (reason) => {
+    const t = fixture()
+    t.hashCache.lookUp.mockRejectedValueOnce(new HashCacheRefusedError(reason, reason))
+    expect(await lookUpHashes(t.deps, LOOKUP_ID, HASH_KEY, NOW)).toBeNull()
+    expect(await lookUpHashes(t.deps, LOOKUP_ID, HASH_KEY, NOW)).toEqual(ANSWER)
+  })
+
+  it('tells an outcome, lets a refusal rest and leaves an unanswered one to be sent again', async () => {
+    const t = fixture()
+    await reportHashOutcome(t.deps, OUTCOME)
+    expect(t.hashCache.putOutcome).toHaveBeenCalledWith(KEY, ENDPOINT, OUTCOME)
+    t.hashCache.putOutcome.mockRejectedValueOnce(new HashCacheRefusedError('lookup-not-found', 'unknown'))
+    await expect(reportHashOutcome(t.deps, OUTCOME)).resolves.toBeUndefined()
+    t.hashCache.putOutcome.mockRejectedValueOnce(new CloudUnavailableError('offline'))
+    await expect(reportHashOutcome(t.deps, OUTCOME)).rejects.toThrow('offline')
   })
 })

@@ -209,6 +209,9 @@ export const pikpakDrive: DriveFactory = (context) => {
         body: { name },
       })
     },
+    async remove(file) {
+      await api('files:batchTrash', z.unknown(), { body: { ids: [file.id] } })
+    },
     async download(file) {
       const link = await api(
         filePath(file.id),

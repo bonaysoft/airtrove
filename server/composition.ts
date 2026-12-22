@@ -15,6 +15,7 @@ import {
   followLicense,
   forgetMember as forgetDownloadsMember,
   forgetRequester,
+  lookedUpHashesTried,
   type TitleCardRead,
 } from './modules/acquisition'
 import { createAcquisition, createStreamBuffer, downloadSourceContentGateway } from './modules/acquisition/wiring'
@@ -62,6 +63,7 @@ import {
   on,
   type PlatformRouteDeps,
   readInstanceIdentity,
+  reportHashOutcome,
   resolveRuntime,
   validateConnectorCredentialsSecret,
 } from './modules/platform'
@@ -148,6 +150,9 @@ export function eventSubscribers(deps: AppDeps, credentialsSecret: () => string)
     on(memberPurged, 'shelf.forget-member', (purged) => forgetMember(deps, purged)),
     on(playlistRemoved, 'subscriptions.forget-removed-playlist', (removed) =>
       removeSyncedPlaylist(deps, removed.listId),
+    ),
+    on(lookedUpHashesTried, 'platform.report-hash-outcome', ({ lookupId, drive, result, ...hashes }) =>
+      reportHashOutcome(deps, { lookupId, drive, result, hashes }),
     ),
     on(memberPurged, 'acquisition.forget-member', (purged) => forgetDownloadsMember(deps, purged)),
     on(songMerged, 'shelf.move-song-rows', (merged) => moveSongRows(deps, merged)),

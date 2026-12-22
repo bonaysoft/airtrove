@@ -1,5 +1,8 @@
 import type { Env } from '@server/env'
+import { createMemorySiteSettings } from '@server/modules/platform'
 import type { StorageGateway, StorageRecord } from '@server/modules/storage'
+import { hashCacheSettings } from '@server/test-support/site-settings'
+import type { SiteSettingValues } from '@shared/settings'
 import { describe, expect, it } from 'vitest'
 import type { Deps } from './deps'
 import { ingestCapabilities, listIngestDestinations, shareSearchScope } from './ingest-capabilities'
@@ -28,15 +31,16 @@ const TIANYI = storage('tianyi-1', 'tianyi')
 const PAN = storage('pan-1', '123pan', true)
 const S3 = storage('s3-1', 's3')
 
-function deps(enabled: StorageRecord[]) {
+function deps(enabled: StorageRecord[], settings: Partial<SiteSettingValues> = {}) {
   return {
+    siteSettings: createMemorySiteSettings(settings),
     storageGateways: gateways,
     storagesRepo: {
       listEnabled: async () => enabled,
       getEnabled: async (id: string) => enabled.find((record) => record.id === id) ?? null,
       getDefault: async () => enabled.find((record) => record.isDefault) ?? null,
     },
-  } as unknown as Pick<Deps, 'storagesRepo' | 'storageGateways'>
+  } as unknown as Pick<Deps, 'storagesRepo' | 'storageGateways' | 'siteSettings'>
 }
 
 const env = { settings: { storageRouting: { tv: 's3-1' } } } as unknown as Env
@@ -78,5 +82,32 @@ describe('ingest capabilities', () => {
   it('reads no share of a drive no enabled storage connects', async () => {
     expect(await ingestCapabilities(deps([PAN]), PAN)).toMatchObject({ instantSources: [] })
     expect(await listIngestDestinations({ storageGateways: gateways } as never, env)).toEqual([])
+  })
+
+  describe('looking shares up', () => {
+    const lookedUpHashes = () => ['md5'] as const
+    const lookingUp = {
+      ...gateways,
+      tianyi: { ...gateways.tianyi, lookedUpHashes },
+      baidu: { ...reads, lookupDigests: ['md5'], digests: { algorithms: ['md5', 'partMd5'] }, lookedUpHashes },
+      '123pan': { ...gateways['123pan'], lookedUpHashes },
+    } as unknown as Record<string, StorageGateway>
+    const BAIDU = storage('baidu-1', 'baidu')
+    const all = [QUARK, UC, TIANYI, BAIDU, PAN]
+    const sourcesOf = async (target: StorageRecord, settings: Partial<SiteSettingValues>) =>
+      (await ingestCapabilities({ ...deps(all, settings), storageGateways: lookingUp }, target)).instantSources
+
+    it('adds the drives whose shares list a real hash, for a drive that takes looked-up ones [spec: downloads/hash-cache/share-looked-up]', async () => {
+      expect(await sourcesOf(TIANYI, hashCacheSettings())).toEqual(['uc', 'baidu'])
+      expect(await sourcesOf(PAN, hashCacheSettings())).toEqual(['uc', 'tianyi', 'baidu'])
+      expect(await sourcesOf(QUARK, hashCacheSettings())).toEqual([])
+    })
+
+    it('adds none without an account or with reporting off [spec: downloads/hash-cache/no-look-ups-while-off]', async () => {
+      for (const settings of [{}, hashCacheSettings({ isReporting: false })]) {
+        expect(await sourcesOf(TIANYI, settings)).toEqual([])
+        expect(await sourcesOf(PAN, settings)).toEqual(['uc', 'tianyi'])
+      }
+    })
   })
 })

@@ -21,6 +21,21 @@ export function proSiteSettings(initial: Partial<SiteSettingValues> = {}) {
   return createMemorySiteSettings({ cloud_registration: registrationWith({ entitlements: ['pro'] }), ...initial })
 }
 
+export function hashCacheSettings(hashCache: SiteSettingValues['hash_cache'] = { isReporting: true }) {
+  return {
+    cloud_registration: {
+      ...registrationWith(null),
+      account: { id: 'acct_test', name: 'Home' },
+      services: [{ key: 'hash_cache', endpoint: 'https://cloud.test/v1/hash-cache', limits: {} }],
+    },
+    cloud_registration_key: {
+      privateJwk: { kty: 'OKP' as const, crv: 'Ed25519' as const, x: 'x', d: 'd' },
+      thumbprint: 'instance-key',
+    },
+    hash_cache: hashCache,
+  } satisfies Partial<SiteSettingValues>
+}
+
 export function metadataPreferences(patch: Partial<MetadataPreferences> = {}): MetadataPreferences {
   return {
     language: null,

@@ -296,6 +296,11 @@ export const pan123WebDrive: DriveFactory = (context) => {
     async rename(file, name) {
       await api('/file/rename', { body: { driveId: 0, fileId: numberId(file.id), fileName: name } })
     },
+    async remove(file) {
+      await api('/file/trash', {
+        body: { driveId: 0, operation: true, fileTrashInfoList: [{ FileId: numberId(file.id) }] },
+      })
+    },
     async download(file) {
       const result = await api('/file/download_info', {
         body: {

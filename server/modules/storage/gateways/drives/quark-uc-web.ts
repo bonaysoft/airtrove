@@ -2,7 +2,14 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { DigestRequest, StorageGateway } from '../../ports'
-import { type DriveContext, DriveError, type DriveFactory, type DrivePage, saveUnconfirmed } from './client'
+import {
+  type DriveContext,
+  type DriveEntry,
+  DriveError,
+  type DriveFactory,
+  type DrivePage,
+  saveUnconfirmed,
+} from './client'
 import {
   checked,
   cookie,
@@ -18,7 +25,7 @@ import {
   upstreamDetail,
 } from './drive-request'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
-import { listShareFiles, readShareDigests, transferShare } from './share'
+import { listShareFiles, readShareDigests, readShareRanges, transferShare } from './share'
 import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { DrivePart, UploadFactory } from './upload'
 
@@ -362,27 +369,32 @@ function drive(kind: QuarkOrUC): DriveFactory {
           payload,
           'share',
         ).data
+        async function sharedFile(file: DriveEntry) {
+          const ref = checked(source, file.extra, 'share')
+          if (file.folder || ref.code !== code) throw new DriveError('share')
+          const payload = await call('file/download', {
+            share: true,
+            body: { fids: [file.id], pwd_id: code, stoken, fids_token: [ref.token] },
+          })
+          const item = z.object({
+            fid: z.literal(file.id).optional(),
+            md5: z.string().optional(),
+            download_url: z.string().optional(),
+          })
+          return checked(z.object({ data: z.tuple([item]) }), payload, 'share').data[0]
+        }
         return {
           rootId,
           list: (parentId, cursor) => list(parentId, cursor, { code, stoken }),
-          // [spec: requests/share-digest-trust]
           ...(kind === 'uc' && {
+            // [spec: requests/share-digest-trust]
             async digests(file) {
-              const ref = checked(source, file.extra, 'share')
-              if (file.folder || ref.code !== code) throw new DriveError('share')
-              const payload = await call('file/download', {
-                share: true,
-                body: { fids: [file.id], pwd_id: code, stoken, fids_token: [ref.token] },
-              })
-              const { data } = checked(
-                z.object({
-                  data: z.tuple([z.object({ fid: z.literal(file.id).optional(), md5: z.string().optional() })]),
-                }),
-                payload,
-                'share',
-              )
-              const value = contentMd5(data[0].md5)
+              const value = contentMd5((await sharedFile(file)).md5)
               return value ? [{ algorithm: 'md5' as const, value }] : []
+            },
+            async source(file) {
+              const url = downloadUrl(checked(nonempty, (await sharedFile(file)).download_url, 'share'), [domain])
+              return { url: url.href, headers: headers(), getOnly: true }
             },
           }),
           async save(parentId, files, destinationId) {
@@ -580,6 +592,7 @@ export const ucStorageGateway: StorageGateway = {
   listShareFiles: listShareFiles(ucWebDrive),
   shareDigests: ['md5'],
   readShareDigests: readShareDigests(ucWebDrive),
+  readShareRanges: readShareRanges(ucWebDrive),
   transferShare: transferShare(ucWebDrive),
   probe: probe(ucWebDrive),
   readQuota: readQuota(ucWebDrive),

@@ -322,7 +322,7 @@ Feature: Requests
     When a same-drive share fails to transfer and a 1080p share on another connected drive is known by the whole-file digests the target asks for
     Then the 1080p share is copied onto the target storage by those digests and filed into the library with no download dispatched, before a 4K torrent is downloaded
     And a cross-drive share whose instant copy misses falls through to the next item before any download starts
-    And an instant copy is tried only when every whole-file digest the target asks for is known for the share's files, and never for a target that also asks for proofs computed from parts of the file
+    And a share's own digests start an instant copy only when they include every digest the target asks for, so never for a target that also asks for digests of parts of the file
 
   @requests/share-digest-trust @unit
   Scenario: Only digests a drive reports as the file's own content can start an instant copy

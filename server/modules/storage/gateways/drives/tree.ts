@@ -198,6 +198,17 @@ export function download(client: Files): NonNullable<StorageGateway['createDownl
     })
 }
 
+// [spec: downloads/hash-cache/landing-undone]
+export function removeFile(client: Files): NonNullable<StorageGateway['removeFile']> {
+  return (config, { objectKey, fileId }) =>
+    driveCall(async () => {
+      const api = files(client, config)
+      const entry = await findFile(api, objectKey)
+      if (!api.remove || entry?.id !== fileId) throw new DriveError('conflict')
+      await api.remove(entry)
+    })
+}
+
 export function readQuota(client: Files): NonNullable<StorageGateway['readQuota']> {
   return (config) =>
     driveCall(async () => {

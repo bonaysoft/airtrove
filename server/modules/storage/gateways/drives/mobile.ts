@@ -18,7 +18,17 @@ import { mobileAuth, mobileHeaders } from './mobile-auth'
 import { mobileWebDrive, mobileWebUpload } from './mobile-web'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { listShareFiles, transferShare } from './share'
-import { download, type Files, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
+import {
+  download,
+  driveContext,
+  type Files,
+  listFiles,
+  listFolders,
+  locateUpload,
+  probe,
+  readQuota,
+  removeFile,
+} from './tree'
 import type { UploadFactory } from './upload'
 
 const origin = 'https://miniapp.yun.139.com/richlifeApp/devapp/'
@@ -207,7 +217,8 @@ export const mobileUpload: UploadFactory = (context) => {
     },
   }
 }
-const isWebMobile = (context: DriveContext) => context.authMode === 'web' || !context.credential.trim().startsWith('{')
+const isWebMobile = (context: Pick<DriveContext, 'authMode' | 'credential'>) =>
+  context.authMode === 'web' || !context.credential.trim().startsWith('{')
 const mobileUnifiedFiles: Files = (context) => (isWebMobile(context) ? mobileWebDrive(context) : mobileDrive(context))
 const mobileUnifiedUpload: UploadFactory = (context) =>
   isWebMobile(context) ? mobileWebUpload(context) : mobileUpload(context)
@@ -220,6 +231,8 @@ export const mobileStorageGateway: StorageGateway = {
   deviceAuth: mobileAuth,
   uploadMode: 'sequential',
   digests: mobileDigests,
+  lookedUpHashes: (config) => (isWebMobile(driveContext(config, fetch)) ? ['sha256'] : null),
+  removeFile: removeFile(mobileUnifiedFiles),
   listShareFiles: listShareFiles(mobileShareClient),
   shareDigests: ['md5'],
   transferShare: transferShare(mobileShareClient),

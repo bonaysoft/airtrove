@@ -1,11 +1,12 @@
 import type { Env } from '@server/env'
-import { instantFromDigests, type StorageRecord } from '@server/modules/storage'
+import { canLookUpHashes } from '@server/modules/platform'
+import { copiesLookedUpShares, instantFromDigests, type StorageRecord } from '@server/modules/storage'
 import { type IngestCapabilities, shareProviders } from '@shared/ingest-plan'
 import { STORAGE_DIRECTORY_KEYS, type StorageDirectoryKey } from '@shared/types/storage'
 import type { Deps } from './deps'
 import { pickTargetStorage } from './storage-routing'
 
-type CapabilityDeps = Pick<Deps, 'storagesRepo' | 'storageGateways'>
+type CapabilityDeps = Pick<Deps, 'storagesRepo' | 'storageGateways' | 'siteSettings'>
 
 export interface IngestDestination {
   storage: StorageRecord
@@ -13,7 +14,7 @@ export interface IngestDestination {
   automaticFor: StorageDirectoryKey[]
 }
 
-// [spec: requests/ingest-action-table] [spec: requests/cross-disk-instant] [spec: requests/share-digest-trust]
+// [spec: requests/ingest-action-table] [spec: requests/cross-disk-instant] [spec: requests/share-digest-trust] [spec: downloads/hash-cache/no-look-ups-while-off]
 export async function ingestCapabilities(
   deps: CapabilityDeps,
   storage: StorageRecord,
@@ -22,15 +23,15 @@ export async function ingestCapabilities(
   const storages = enabled ?? (await deps.storagesRepo?.listEnabled()) ?? []
   const gateway = deps.storageGateways?.[storage.kind]
   const instantSources = new Set<string>()
-  for (const record of storages) {
-    const candidate = deps.storageGateways?.[record.kind]
-    if (
-      record.kind !== storage.kind &&
-      candidate?.listShareFiles &&
-      instantFromDigests(gateway?.digests, candidate.shareDigests ?? [])
-    )
-      instantSources.add(record.kind)
+  const lookedUpSources = new Set<string>()
+  for (const { kind } of storages) {
+    const candidate = deps.storageGateways?.[kind]
+    if (kind === storage.kind || !candidate?.listShareFiles) continue
+    if (instantFromDigests(gateway?.digests, candidate.shareDigests ?? [])) instantSources.add(kind)
+    else if (copiesLookedUpShares(candidate, gateway)) lookedUpSources.add(kind)
   }
+  if (lookedUpSources.size > 0 && (await canLookUpHashes(deps)))
+    for (const kind of lookedUpSources) instantSources.add(kind)
   return {
     storageKind: storage.kind,
     transfersShares: Boolean(gateway?.listShareFiles && gateway.transferShare),

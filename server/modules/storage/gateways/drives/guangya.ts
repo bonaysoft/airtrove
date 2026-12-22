@@ -21,7 +21,7 @@ import {
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { abortOss, completeOss, ossGrants, startOss } from './oss'
 import { listShareFiles, transferShare } from './share'
-import { download, driveCall, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
+import { download, driveCall, listFiles, listFolders, locateUpload, probe, readQuota, removeFile } from './tree'
 import type { UploadFactory } from './upload'
 
 const api = 'https://api.guangyapan.com/userres'
@@ -162,6 +162,14 @@ export const guangyaDrive: DriveFactory = (context) => {
     },
     async rename(file, name) {
       await post('/v1/file/rename', { fileId: file.id, newName: name })
+    },
+    async remove(file) {
+      const { taskId } = read(task, (await post('/v1/file/delete_file', { fileIds: [file.id] })).data)
+      await waitForConfirmation(async () => {
+        const { status, detail } = read(taskStatus, (await post('/v1/get_task_status', { taskId })).data)
+        if (status < 0 || status > 2 || detail?.code) throw new DriveError('rejected')
+        return status === 2
+      })
     },
     async download(file) {
       const { signedURL } = read(
@@ -328,6 +336,8 @@ export const guangyaStorageGateway: StorageGateway = {
   },
   uploadMode: 'sequential',
   digests: guangyaDigests,
+  lookedUpHashes: () => ['md5'],
+  removeFile: removeFile(guangyaDrive),
   listShareFiles: listShareFiles(guangyaDrive),
   shareDigests: ['gcid'],
   transferShare: transferShare(guangyaDrive),

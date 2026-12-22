@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { StorageConfig, StorageFolder, StorageGateway, StoredFile } from '../ports'
 import { ALIYUNDRIVE_OPENAPI } from './aliyundrive-oauth'
 import { aliyunShareDrive } from './drives/aliyun-share'
-import { listShareFiles, transferShare } from './drives/share'
+import { listShareFiles, readShareRanges, transferShare } from './drives/share'
 import { baseName, joinPath, listingFetch, trimPath, walkFolders } from './folder-walk'
 
 const MAX_PARTS = 10_000
@@ -434,6 +434,7 @@ export function createAliyunDriveStorageGateway(
 
     listShareFiles: listShareFiles(aliyunShareDrive),
     shareDigests: ['sha1'],
+    readShareRanges: readShareRanges(aliyunShareDrive),
     transferShare: transferShare(aliyunShareDrive),
 
     async locateUpload(config, objectKey) {

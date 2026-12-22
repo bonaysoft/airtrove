@@ -18,7 +18,7 @@ import {
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { pan123WebDrive, pan123WebUpload } from './pan123-web'
 import { listShareFiles, transferShare } from './share'
-import { download, type Files, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
+import { download, type Files, listFiles, listFolders, locateUpload, probe, readQuota, removeFile } from './tree'
 import type { UploadFactory } from './upload'
 
 const origin = 'https://open-api.123pan.com'
@@ -152,6 +152,9 @@ function drive123(context: DriveContext): DriveFiles {
       if (decoded(url).includes(bearer(context.credential).slice(7))) throw new DriveError('invalid')
       return { url, headers: {}, getOnly: true }
     },
+    async remove(file) {
+      await api('/api/v1/file/trash', { fileIDs: [numberId(file.id)] })
+    },
   }
 }
 
@@ -218,6 +221,8 @@ const pan123Digests: DigestRequest = { algorithms: ['md5'], listsContentDigests:
 const pan123Parts = signParts(pan123UnifiedUpload)
 export const pan123StorageGateway: StorageGateway = {
   digests: pan123Digests,
+  lookedUpHashes: () => ['md5'],
+  removeFile: removeFile(pan123UnifiedFiles),
   authorizeApplication: (id, secret) => pan123Token(id, secret, fetch),
   listShareFiles: listShareFiles(pan123ShareClient),
   shareDigests: ['md5'],

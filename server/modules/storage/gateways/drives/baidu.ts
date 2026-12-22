@@ -83,6 +83,18 @@ export function baiduApi(context: DriveContext) {
   return { xpan, accessToken, shareCookie }
 }
 
+// [spec: downloads/hash-cache/share-keys]
+function listedMd5(value: string | undefined): string | null {
+  const text = value?.toLowerCase() ?? ''
+  if (/^[\da-f]{32}$/u.test(text)) return text
+  if (!/^[\da-f]{9}[g-v][\da-f]{22}$/u.test(text)) return null
+  const digits = Array.from(text, (char, index) => {
+    const digit = index === 9 ? char.charCodeAt(0) - 'g'.charCodeAt(0) : Number.parseInt(char, 16)
+    return (digit ^ (index & 15)).toString(16)
+  }).join('')
+  return digits.slice(8, 16) + digits.slice(0, 8) + digits.slice(24, 32) + digits.slice(16, 24)
+}
+
 function entries(raw: unknown, parentId: string, offset: number, code?: string) {
   const { list, has_more, cur_total } = checked(listing, raw)
   const more =
@@ -96,12 +108,14 @@ function entries(raw: unknown, parentId: string, offset: number, code?: string) 
   const items = list.map((file) => {
     const folder = file.isdir === 1
     if (!code && file.path !== pathFor(parentId, file.server_filename)) throw new DriveError('invalid')
+    const md5 = code && !folder ? listedMd5(file.md5) : null
     return {
       id: folder ? file.path : file.fs_id,
       name: file.server_filename,
       folder,
       sizeBytes: folder ? 0 : checked(sizeBytes, file.size),
       revision: file.md5 || file.server_mtime,
+      ...(md5 && { digest: { algorithm: 'md5' as const, value: md5 } }),
       extra: code ? { code, parentId } : { path: file.path },
     }
   })
@@ -278,6 +292,13 @@ export const baiduDrive: DriveFactory = (context) => {
       const result = await xpan('filemanager', { opera: 'rename' }, { async: '0', filelist, ondup: 'fail' })
       const { info } = checked(z.object({ info: z.tuple([z.object({ errno: z.int() })]) }), result)
       if (info[0].errno !== 0) throw new DriveError(info[0].errno === -8 ? 'conflict' : 'rejected')
+    },
+    async remove(file) {
+      const { path } = checked(z.object({ path: baiduPath }), file.extra)
+      const filelist = JSON.stringify([path])
+      const result = await xpan('filemanager', { opera: 'delete' }, { async: '0', filelist, ondup: 'fail' })
+      const { info } = checked(z.object({ info: z.tuple([z.object({ errno: z.int() })]) }), result)
+      if (info[0].errno !== 0) throw new DriveError('rejected')
     },
     async download(file) {
       const result = await xpan('filemetas', { fsids: `[${checked(decimal, file.id)}]`, dlink: '1' })

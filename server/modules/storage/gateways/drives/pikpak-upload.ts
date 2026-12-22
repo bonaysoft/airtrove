@@ -5,7 +5,7 @@ import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './m
 import { abortOss, completeOss, ossGrants, startOss } from './oss'
 import { confirmDriveV1, driveV1, driveV1Entry, driveV1Parent, driveV1Size, pikpakDrive } from './pikpak'
 import { listShareFiles, transferShare } from './share'
-import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
+import { download, listFiles, listFolders, locateUpload, probe, readQuota, removeFile } from './tree'
 import type { UploadFactory } from './upload'
 
 const field = z.string().regex(/\S/u)
@@ -164,6 +164,8 @@ const pikpakDigests: DigestRequest = { algorithms: ['gcid'] }
 const pikpakParts = signParts(pikpakUpload)
 export const pikpakStorageGateway: StorageGateway = {
   digests: pikpakDigests,
+  lookedUpHashes: () => ['gcid'],
+  removeFile: removeFile(pikpakDrive),
   listShareFiles: listShareFiles(pikpakDrive),
   shareDigests: ['gcid'],
   transferShare: transferShare(pikpakDrive),

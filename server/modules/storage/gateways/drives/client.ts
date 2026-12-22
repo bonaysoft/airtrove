@@ -29,6 +29,7 @@ export interface DriveShare extends DriveTree {
     destinationId: string,
   ): Promise<void> | Promise<ReadonlyMap<string, string>>
   digests?(file: DriveEntry): Promise<ContentDigest[]>
+  source?(file: DriveEntry): Promise<StoredFileRequest>
 }
 
 export interface DriveQuota {
@@ -41,6 +42,7 @@ export interface DriveFiles extends DriveTree {
   createFolder(parentId: string, name: string): Promise<string>
   download(file: DriveEntry): Promise<StoredFileRequest>
   quota?(): Promise<DriveQuota | null>
+  remove?(file: DriveEntry): Promise<void>
 }
 
 export interface ManagedFiles extends DriveFiles {

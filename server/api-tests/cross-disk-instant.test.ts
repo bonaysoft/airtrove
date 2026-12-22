@@ -5,7 +5,9 @@ import { encryptConnectorPayload } from '@server/modules/platform'
 import { fulfilDueRequests } from '@server/modules/requests'
 import type { ShareFile, StorageGateway } from '@server/modules/storage'
 import { addonPage, addonRelease, anynabManifest } from '@server/test-support/anynab-addon'
+import worker from '@server/worker'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createFakeCloud } from '../../scripts/fake-cloud/cloud'
 import { connectNode } from './node-session'
 import { insertRequest, requestedItemId } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
@@ -460,5 +462,163 @@ describe('a film request reuses a cross-drive share by digest [spec: requests/cr
     const asked = (await (await api(`/api/requests/${requestId}`, member)).json()) as { status: string }
     expect(asked.status).toBe('completed')
     ws.close(1000, 'done')
+  })
+})
+
+describe('a film request copies a share whose hashes the cache knows', () => {
+  const CLOUD = (env as { CLOUD_ORIGIN?: string }).CLOUD_ORIGIN as string
+  const LANDED = 'https://landed.mock.test/film'
+  const SHA1 = '33'.repeat(20)
+  const SIZE = 4 * 1024 ** 3
+  const sent: { type: string; jobId?: string }[] = []
+  const queueEnv = {
+    ...runEnv,
+    JOBS: { send: async (message: { type: string }) => void sent.push(message) },
+  } as unknown as typeof runEnv
+  let member: Session
+  let cloud: ReturnType<typeof createFakeCloud>
+  let isOutcomeLost = false
+  let landedSeed = 0
+  let ws: WebSocket
+  const stored = new Set<string>()
+
+  const film = (offset: number, length: number, seed = 0) =>
+    Uint8Array.from({ length }, (_, index) => (offset + index + seed) % 251)
+
+  function deps() {
+    const built = createDeps(queueEnv)
+    built.storageGateways = {
+      ...(built.storageGateways ?? {}),
+      [TARGET_KIND]: {
+        ...targetGateway(),
+        lookedUpHashes: () => ['md5'],
+        async createMultipartUpload(config, input) {
+          const created = await targetGateway().createMultipartUpload(config, input)
+          if (created.instant) stored.add(input.objectKey)
+          return created
+        },
+        locateUpload: async (_config, objectKey) => (stored.has(objectKey) ? objectKey : null),
+        createDownloadRequest: async () => ({ url: LANDED, headers: {} }),
+        removeFile: async (_config, { objectKey }) => void stored.delete(objectKey),
+      },
+      [SOURCE_KIND]: {
+        ...sourceGateway(() => [
+          {
+            id: 'film',
+            path: 'Film 9002 (2026) 1080p.mkv',
+            sizeBytes: SIZE,
+            digests: [{ algorithm: 'sha1', value: SHA1 }],
+          },
+        ]),
+        shareDigests: ['sha1'],
+        readShareRanges: async (_config, { ranges }) => ranges.map(({ offset, length }) => film(offset, length)),
+      },
+    }
+    return built
+  }
+
+  beforeEach(async () => {
+    held.clear()
+    held.add(MD5_PART1)
+    sent.length = 0
+    stored.clear()
+    isOutcomeLost = false
+    landedSeed = 0
+    cloud = createFakeCloud({ origin: CLOUD, hasHashCache: true })
+    const answer = movieUpstream()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      const url = new URL(request.url)
+      if (url.origin === CLOUD) {
+        if (isOutcomeLost && url.pathname.includes('/outcomes/')) return new Response(null, { status: 503 })
+        return cloud.handle(request)
+      }
+      if (request.url === LANDED) {
+        const [, from, to] = /^bytes=(\d+)-(\d+)$/u.exec(request.headers.get('range') ?? '') ?? []
+        const offset = Number(from)
+        return new Response(film(offset, Number(to) - offset + 1, landedSeed), {
+          status: 206,
+          headers: { 'Content-Range': `bytes ${from}-${to}/${SIZE}` },
+        })
+      }
+      if (url.origin === INDEX && url.pathname !== '/anynab/manifest') {
+        const isShare = url.searchParams.get('protocol') === 'cloudshare'
+        return new Response(addonPage([isShare ? SHARE_GOOD : TORRENT_4K]))
+      }
+      return answer(input, init)
+    })
+    await addTmdbSource()
+    await insertStorage({ id: TARGET_ID, name: '123 Pan', kind: TARGET_KIND, isDefault: true })
+    await insertStorage({ id: SOURCE_ID, name: 'Quark', kind: SOURCE_KIND, isDefault: false })
+    const admin = await signIn('Admin', 'admin')
+    member = await signIn('Member', 'user')
+    await installIndexer(admin)
+    const sync = async () => {
+      const synced = await api('/api/license/syncs', admin, { method: 'POST' })
+      expect(synced.status).toBe(201)
+      return ((await synced.json()) as { license: { instanceId: string } }).license.instanceId
+    }
+    cloud.connect(await sync(), { id: 'acc_hashes', name: 'Hash household' })
+    await sync()
+    cloud.hashCache.reports.set('r1', {
+      reportId: 'r1',
+      accountId: 'acc_other',
+      nodeThumbprint: 'node-key',
+      size: SIZE,
+      hashes: [
+        { type: 'md5', value: MD5_PART1 },
+        { type: 'sha1', value: SHA1 },
+      ],
+    })
+    ws = await connectOnlineNode(admin)
+  })
+
+  afterEach(() => {
+    ws.close(1000, 'done')
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  const fulfil = async () => {
+    const requestId = await describeMovieRequest(member)
+    await fulfilDueRequests(deps(), queueEnv, Date.now())
+    return (await (await api(`/api/requests/${requestId}`, member)).json()) as { status: string }
+  }
+  const outcomes = () => [...cloud.hashCache.lookUps.values()].flatMap((lookUp) => [...lookUp.outcomes])
+
+  it('files it without a download and tells the cache, again later when the cache did not answer [spec: downloads/hash-cache/outcome-reported]', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    isOutcomeLost = true
+    expect(await fulfil()).toMatchObject({ status: 'completed' })
+    expect(await downloadCount()).toBe(0)
+    expect(stored.size).toBe(1)
+    expect(outcomes()).toEqual([])
+
+    isOutcomeLost = false
+    const kept = await env.DB.prepare("SELECT id FROM jobs WHERE kind = 'event_delivery'").all<{ id: string }>()
+    expect(kept.results).toHaveLength(1)
+    const message = sent.find(({ jobId }) => jobId === kept.results[0].id)
+    const batch = { messages: [{ id: 'm1', body: message, ack: vi.fn(), retry: vi.fn() }] }
+    await worker.queue(batch as unknown as Parameters<typeof worker.queue>[0], queueEnv)
+    expect(outcomes()).toEqual([
+      [TARGET_KIND, { result: 'landing-passed', hashes: [{ type: 'md5', value: MD5_PART1 }] }],
+    ])
+  })
+
+  it('downloads the torrent after a copy that was not the file', async () => {
+    landedSeed = 1
+    expect(await fulfil()).toMatchObject({ status: 'approved' })
+    expect(stored.size).toBe(0)
+    expect(outcomes()).toEqual([
+      [TARGET_KIND, { result: 'landing-failed', hashes: [{ type: 'md5', value: MD5_PART1 }] }],
+    ])
+    expect(await downloadCount()).toBe(1)
+  })
+
+  it('downloads the torrent when the cache does not answer', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    cloud.hashCache.setUnavailable(true)
+    expect(await fulfil()).toMatchObject({ status: 'approved' })
+    expect(await downloadCount()).toBe(1)
   })
 })

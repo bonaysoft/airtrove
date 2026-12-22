@@ -385,6 +385,17 @@ export const aliyunShareDrive: DriveFactory = (context) => {
           )
           return page(result, cursor, { shareId: code })
         },
+        async source(file) {
+          const auth = webAuth(context.shareCredential ?? context.credential)
+          const link = await client.post(
+            `${web}/v2/file/get_share_link_download_url`,
+            z.object({ download_url: z.string() }),
+            { share_id: code, file_id: file.id, expire_sec: 600 },
+            { ...auth, ...headers },
+            true,
+          )
+          return { url: downloadUrl(link.download_url), headers: ref, getOnly: true }
+        },
         async save(_parentId, files, destinationId) {
           if (!files.length || files.some((f) => f.folder || !id.safeParse(f.id).success))
             throw new DriveError('invalid')

@@ -1,5 +1,5 @@
 import { reuseDigests } from '../domain/digests'
-import type { ContentDigest, DigestRequest, DriveHashes, StorageDeps, StorageGateway } from '../ports'
+import type { ContentDigest, DigestRequest, DriveHashes, StorageConfig, StorageDeps, StorageGateway } from '../ports'
 import { DriveProofRequired } from '../ports'
 import { resolveStorageConfig } from './storages'
 import { requireStorageGateway } from './stored-files'
@@ -32,6 +32,21 @@ export async function instantTransferFromDigest(
   const digests = digestOnlyHashes(gateway, input.digests)
   if (!digests) return { kind: 'miss' }
 
+  const offer = await offerDigests(gateway, config, input, digests)
+  return offer.kind === 'hit' ? { kind: 'hit', objectKey: input.objectKey, resultEtag: offer.resultEtag } : offer
+}
+
+export type DigestOffer =
+  | { kind: 'hit'; fileId: string; resultEtag: string | null }
+  | { kind: 'miss' }
+  | { kind: 'refused' }
+
+export async function offerDigests(
+  gateway: StorageGateway,
+  config: StorageConfig,
+  input: Pick<InstantTransferInput, 'objectKey' | 'fileName' | 'contentType' | 'sizeBytes'>,
+  digests: DriveHashes,
+): Promise<DigestOffer> {
   let created: Awaited<ReturnType<StorageGateway['createMultipartUpload']>>
   try {
     created = await gateway.createMultipartUpload(config, {
@@ -56,7 +71,11 @@ export async function instantTransferFromDigest(
       .catch(() => undefined)
     return { kind: 'miss' }
   }
-  return { kind: 'hit', objectKey: input.objectKey, resultEtag: created.resultEtag ?? null }
+  return {
+    kind: 'hit',
+    fileId: created.providerUploadId,
+    resultEtag: created.resultEtag ?? null,
+  }
 }
 
 /** [spec: cloud-drives/instant-cross] [spec: requests/cross-disk-instant] */

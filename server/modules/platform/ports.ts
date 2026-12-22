@@ -1,3 +1,4 @@
+import type { HashSet, HashType } from '@server/kernel/domain/hash-set'
 import type { JobKind, JobStatus } from '@shared/jobs'
 import type {
   CloudAccount,
@@ -145,7 +146,27 @@ export interface HashCachePermitClaims {
   now: number
 }
 
+export type HashKey =
+  | { size: number; hash: { type: Exclude<HashType, 'part4mMd5' | 'part10mMd5'>; value: string } }
+  | { torrentFile: { infoHash: string; path: string } }
+
+export interface HashAnswer {
+  size: number
+  hashes: HashSet
+}
+
+export type HashOutcomeResult = 'hit' | 'miss' | 'landing-passed' | 'landing-failed'
+
+export interface HashOutcome {
+  lookupId: string
+  drive: string
+  result: HashOutcomeResult
+  hashes: HashSet
+}
+
 export interface HashCache {
+  lookUp(key: InstanceKey, endpoint: string, lookupId: string, hashKey: HashKey): Promise<HashAnswer | null>
+  putOutcome(key: InstanceKey, endpoint: string, outcome: HashOutcome): Promise<void>
   readSettings(key: InstanceKey, endpoint: string): Promise<HashCacheSettings>
   saveSettings(
     key: InstanceKey,

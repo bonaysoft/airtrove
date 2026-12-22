@@ -1,3 +1,4 @@
+import { nameBasedId } from '@server/kernel/domain/name-based-id'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceConflictError, ResourceNotFoundError, ResourceUnavailableError } from '@server/kernel/errors'
 import {
@@ -41,7 +42,6 @@ import {
 } from '../domain/notifications'
 import type { NotificationChannelRecord, NotificationDeliveryRecord, Notifications, NotificationsRepo } from '../ports'
 import { type InboxDeps, tellInbox } from './inbox'
-import { nameBasedId } from './name-based-id'
 
 export type NotificationDeps = Notifications & InboxDeps & { siteSettings: SiteSettings; secretSealer?: SecretSealer }
 

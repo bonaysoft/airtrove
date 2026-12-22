@@ -17,6 +17,7 @@ export {
 export {
   CloudRefusedError,
   type Events,
+  type HashOutcomeResult,
   type HostedAttach,
   type HostedTaskRef,
   type HostedUsageRecord,
@@ -52,7 +53,13 @@ export {
   ProRequiredError,
 } from './usecases/editions'
 export { createEvents, defineEvent, type EventSubscribers, eventDeliveryHandler, on } from './usecases/events'
-export { hashReportsUrl, permitHashReports } from './usecases/hash-cache'
+export {
+  canLookUpHashes,
+  hashReportsUrl,
+  lookUpHashes,
+  permitHashReports,
+  reportHashOutcome,
+} from './usecases/hash-cache'
 export {
   dispatchJob,
   enqueueJob,

@@ -22,7 +22,7 @@ import {
 } from './guangya-mobile-pan123-tianyi'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { listShareFiles, transferShare } from './share'
-import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
+import { download, listFiles, listFolders, locateUpload, probe, readQuota, removeFile } from './tree'
 import type { UploadFactory } from './upload'
 
 const origin = 'https://cloud.189.cn'
@@ -236,6 +236,20 @@ export const tianyiDrive: DriveFactory = (context) => {
           ? await call('/api/open/file/renameFolder', { folderId: file.id, destFolderName: name }, true)
           : await call('/api/open/file/renameFile', { fileId: file.id, destFileName: name }, true),
       )
+    },
+    async remove(file) {
+      const type = 'DELETE'
+      const taskInfos = JSON.stringify([{ fileId: file.id, fileName: file.name, isFolder: 0 }])
+      const { taskId } = read(
+        task,
+        await call('/api/open/batch/createBatchTask', { type, targetFolderId: '', taskInfos }, true),
+      )
+      await waitForConfirmation(async () => {
+        const result = read(taskStatus, await call('/api/open/batch/checkBatchTask', { type, taskId }, true))
+        if (result.taskStatus === 1 || result.taskStatus === 3) return false
+        if (result.taskStatus !== 4 || result.failedCount) throw new DriveError('rejected')
+        return true
+      })
     },
     async download(file) {
       const data = read(urls, await call('/api/portal/getFileInfo', { fileId: file.id }))
@@ -482,6 +496,8 @@ const tianyiDigests: DigestRequest = { algorithms: ['md5', 'partMd5'], partSizeB
 const tianyiParts = signParts(tianyiUpload)
 export const tianyiStorageGateway: StorageGateway = {
   digests: tianyiDigests,
+  lookedUpHashes: () => ['md5', 'part10mMd5'],
+  removeFile: removeFile(tianyiDrive),
   listShareFiles: listShareFiles(tianyiDrive),
   shareDigests: ['md5'],
   transferShare: transferShare(tianyiDrive),

@@ -92,3 +92,82 @@ describe('The hash cache gateway', () => {
     await expect((await answering(response))()).rejects.toBeInstanceOf(CloudUnavailableError)
   })
 })
+
+describe('A look-up', () => {
+  const md5 = 'a'.repeat(32)
+  const sha1 = 'b'.repeat(40)
+  const ID = '00000000-0000-8000-8000-000000000001'
+
+  async function holding() {
+    const context = await setup()
+    context.fake.connect(context.instanceId, { id: 'acc_1', name: 'Saltbo' })
+    context.fake.hashCache.reports.set('r1', {
+      reportId: 'r1',
+      accountId: 'acc_2',
+      nodeThumbprint: 'node-key',
+      size: 100,
+      hashes: [
+        { type: 'md5', value: md5 },
+        { type: 'sha1', value: sha1 },
+        { type: 'part4mMd5', value: [md5] },
+      ],
+      torrentFile: { infoHash: sha1, path: 'Film/film.mkv' },
+    })
+    return context
+  }
+
+  it.each([
+    ['a hash of the file', { size: 100, hash: { type: 'sha1' as const, value: sha1 } }],
+    ['its place in a torrent', { torrentFile: { infoHash: sha1, path: 'Film/film.mkv' } }],
+  ])('by %s answers every hash the cache has', async (_case, hashKey) => {
+    const { cloud, key } = await holding()
+    expect(await cloud.hashCache.lookUp(key, ENDPOINT, ID, hashKey)).toEqual({
+      size: 100,
+      hashes: { md5, sha1, part4mMd5: [md5] },
+    })
+  })
+
+  it('answers nothing for a file the cache does not know', async () => {
+    const { cloud, key } = await holding()
+    expect(
+      await cloud.hashCache.lookUp(key, ENDPOINT, ID, { size: 99, hash: { type: 'sha1', value: sha1 } }),
+    ).toBeNull()
+  })
+
+  it('leaves out a kind of hash it does not know, and trusts no malformed one', async () => {
+    const { key } = await setup()
+    const answering = (hashes: unknown[]) =>
+      createHashCache(async () => Response.json({ lookupId: ID, result: 'hit', hitsLeft: 1, size: 100, hashes }))
+    const hashKey = { size: 100, hash: { type: 'sha1' as const, value: sha1 } }
+    const newer = answering([
+      { type: 'md5', value: md5 },
+      { type: 'blake3', value: 'c' },
+    ])
+    expect(await newer.lookUp(key, ENDPOINT, ID, hashKey)).toEqual({ size: 100, hashes: { md5 } })
+    await expect(answering([{ type: 'md5', value: 'x' }]).lookUp(key, ENDPOINT, ID, hashKey)).rejects.toBeInstanceOf(
+      CloudUnavailableError,
+    )
+  })
+
+  it('takes the outcome with the hashes that were sent [spec: downloads/hash-cache/outcome-reported]', async () => {
+    const { fake, cloud, key } = await holding()
+    await cloud.hashCache.lookUp(key, ENDPOINT, ID, { size: 100, hash: { type: 'sha1', value: sha1 } })
+    const outcome = {
+      lookupId: ID,
+      drive: '123pan',
+      result: 'landing-passed' as const,
+      hashes: { md5, part4mMd5: [md5] },
+    }
+    await cloud.hashCache.putOutcome(key, ENDPOINT, outcome)
+    expect(fake.hashCache.lookUps.get(ID)?.outcomes.get('123pan')).toEqual({
+      result: 'landing-passed',
+      hashes: [
+        { type: 'md5', value: md5 },
+        { type: 'part4mMd5', value: [md5] },
+      ],
+    })
+    await expect(
+      cloud.hashCache.putOutcome(key, ENDPOINT, { ...outcome, lookupId: crypto.randomUUID() }),
+    ).rejects.toMatchObject({ reason: 'lookup-not-found' })
+  })
+})

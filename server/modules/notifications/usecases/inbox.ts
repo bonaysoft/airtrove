@@ -1,3 +1,4 @@
+import { nameBasedId } from '@server/kernel/domain/name-based-id'
 import type { PageOf, PageWindow } from '@server/kernel/domain/page-window'
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceNotFoundError } from '@server/kernel/errors'
@@ -16,7 +17,6 @@ import {
   tellsAdministrators,
 } from '../domain/notifications'
 import type { InboxMessageRecord, Notifications } from '../ports'
-import { nameBasedId } from './name-based-id'
 
 export type InboxDeps = Pick<Notifications, 'inboxRepo'> & {
   membersRepo?: Pick<Identity['membersRepo'], 'list'>

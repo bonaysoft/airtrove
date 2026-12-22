@@ -10,6 +10,7 @@ export type {
   CopyProgress,
   DriveHashes,
   ShareFile,
+  ShareInput,
   StorageChange,
   StorageChanges,
   StorageConfig,
@@ -30,6 +31,14 @@ export {
   instantFromDigests,
   instantTransferFromDigest,
 } from './usecases/instant-transfer'
+export { type LandingCheck, sameAsShare } from './usecases/landing-check'
+export {
+  copiesLookedUpShares,
+  type LookedUpTransfer,
+  shareLookupKeys,
+  takesLookedUpHashes,
+  transferLookedUp,
+} from './usecases/looked-up-transfer'
 export { openRapidUploadChallenge, type RapidUploadChallenge, redeemRapidUploadTicket } from './usecases/rapid-upload'
 export { countedStorages, resolveStorageConfig } from './usecases/storages'
 export {

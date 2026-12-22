@@ -8,7 +8,7 @@ import { checked, decimal, driveJson, md5, nonempty, requestDrive, sizeBytes } f
 import { trustedUrl } from './guangya-mobile-pan123-tianyi'
 import { abortUpload, beginUpload, finishUpload, relayPart, signPart, signParts } from './multipart'
 import { listShareFiles, transferShare } from './share'
-import { download, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
+import { download, listFiles, listFolders, locateUpload, probe, readQuota, removeFile } from './tree'
 
 import type { UploadFactory } from './upload'
 
@@ -244,6 +244,9 @@ export const baiduStorageGateway: StorageGateway = {
   deviceAuth: baiduAuth(),
   uploadMode: 'sequential',
   digests: baiduDigests,
+  lookedUpHashes: () => ['md5', 'prefixMd5', 'part4mMd5'],
+  lookupDigests: ['md5'],
+  removeFile: removeFile(baiduDrive),
   relayPart: relayPart(baiduUpload),
   listShareFiles: listShareFiles(baiduDrive),
   transferShare: transferShare(baiduDrive),

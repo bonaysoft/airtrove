@@ -1,5 +1,7 @@
-import type { CopyProgress, ShareFile, ShareInput, StorageConfig, StorageGateway } from '../../ports'
+import { rangeBytes, rangeHeader } from '@server/kernel/byte-range'
+import type { CopyProgress, ShareFile, ShareInput, StorageConfig, StorageGateway, StoredFileRequest } from '../../ports'
 import { joinPath } from '../folder-walk'
+import { storedFileProxy } from '../stored-file-proxy'
 import {
   type DriveClient,
   type DriveEntry,
@@ -9,11 +11,12 @@ import {
   SaveUnconfirmedError,
 } from './client'
 import { parseShareLink } from './link'
-import { driveCall, driveContext, entries, entryPages, folderId, named, splitKey } from './tree'
+import { checkUrl, driveCall, driveContext, entries, entryPages, folderId, named, splitKey } from './tree'
 
 interface OpenShare {
   files: ShareFile[]
   digests(files: ShareFile[]): Promise<ShareFile[]>
+  source(file: ShareFile): Promise<StoredFileRequest>
   copy(
     source: ShareFile,
     targetKey: string,
@@ -84,6 +87,11 @@ function maySaveAgain(progress: CopyProgress | undefined, now = Date.now()) {
 }
 
 function session(api: DriveClient, share: DriveShare, sources: Map<string, Source>): OpenShare {
+  function listed(file: ShareFile) {
+    const found = sources.get(file.path)
+    if (!found || found.file.id !== file.id || found.file.sizeBytes !== file.sizeBytes) throw new DriveError('share')
+    return found
+  }
   return {
     files: Array.from(sources.values(), ({ file }) => ({ ...file })),
     // [spec: requests/share-digest-trust]
@@ -93,14 +101,20 @@ function session(api: DriveClient, share: DriveShare, sources: Map<string, Sourc
         if (!read) throw new DriveError('share')
         return Promise.all(
           files.map(async (file) => {
-            const found = sources.get(file.path)
-            if (!found || found.file.id !== file.id || found.file.sizeBytes !== file.sizeBytes)
-              throw new DriveError('share')
+            const found = listed(file)
             const known = new Map((found.file.digests ?? []).map((digest) => [digest.algorithm, digest]))
             for (const digest of await read(found.item)) known.set(digest.algorithm, digest)
             return { ...found.file, digests: [...known.values()] }
           }),
         )
+      }),
+    source: (file) =>
+      driveCall(async () => {
+        const { item } = listed(file)
+        if (!share.source) throw new DriveError('share')
+        const request = await share.source(item)
+        checkUrl(request.url)
+        return request
       }),
     copy: (source, targetKey, previous, checkpoint) =>
       driveCall(async () => {
@@ -198,6 +212,25 @@ export function listShareFiles(client: DriveFactory): NonNullable<StorageGateway
 export function readShareDigests(client: DriveFactory): NonNullable<StorageGateway['readShareDigests']> {
   const open = openDriveShare(client)
   return async (config, input) => (await open(config, input)).digests(input.files)
+}
+
+const CHECKED_BYTES_MAX = 1024 * 1024
+
+// [spec: downloads/hash-cache/landing-checked]
+export function readShareRanges(client: DriveFactory): NonNullable<StorageGateway['readShareRanges']> {
+  const open = openDriveShare(client)
+  return async (config, { file, ranges, ...input }) => {
+    if (ranges.reduce((total, { length }) => total + length, 0) > CHECKED_BYTES_MAX) throw new DriveError('invalid')
+    const request = await (await open(config, input)).source(file)
+    return Promise.all(
+      ranges.map((range) =>
+        storedFileProxy
+          .fetch(request, { method: 'GET', range: rangeHeader(range) })
+          .then((response) => rangeBytes(response, range, file.sizeBytes))
+          .catch(() => null),
+      ),
+    )
+  }
 }
 
 export function transferShare(client: DriveFactory): NonNullable<StorageGateway['transferShare']> {

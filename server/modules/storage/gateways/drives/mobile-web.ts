@@ -19,6 +19,7 @@ import {
 import type { UploadFactory } from './upload'
 
 const personal = 'https://personal-kd-njs.yun.139.com/hcy/file/'
+const recycle = 'https://personal-kd-njs.yun.139.com/hcy/recyclebin/'
 const share = 'https://share-kd-njs.yun.139.com/yun-share/richlifeApp/devapp/'
 const domains = ['yun.139.com', 'mcloud.139.com', 'cmecloud.cn']
 const origin = { Origin: 'https://yun.139.com', Referer: 'https://yun.139.com/' }
@@ -253,6 +254,9 @@ export const mobileWebDrive: DriveFactory = (context) => {
     },
     async rename(file, name) {
       await post('update', { fileId: file.id, name, description: '' })
+    },
+    async remove(file) {
+      await post(`${recycle}batchTrash`, { fileIds: [file.id] })
     },
     async download(file) {
       const data = read(download, await post('getDownloadUrl', { fileId: file.id }))
