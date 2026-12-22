@@ -1578,12 +1578,8 @@ function canonicalLanguage(code: string): string {
 
 function languageName(code: string, readerLanguage: string): string {
   if (!code || code === 'und') return ''
-  const [first, ...rest] = code.split(/[-_]/)
-  const normalized = (first ?? '').toLowerCase()
-  const base = LANGUAGE_ALIASES[normalized] ?? normalized
-  const tag = [base, ...rest].filter(Boolean).join('-')
   try {
-    return new Intl.DisplayNames([readerLanguage], { type: 'language' }).of(tag) ?? code
+    return new Intl.DisplayNames([readerLanguage], { type: 'language' }).of(canonicalLanguage(code)) ?? code
   } catch {
     return code
   }

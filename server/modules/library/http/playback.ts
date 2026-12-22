@@ -23,12 +23,7 @@ export function registerPlaybackRoutes(routes: Hono<LibraryEnv>) {
   routes.get('/media-files/:fileId/subtitles', async (c) => {
     const params = fileParamsSchema.safeParse(c.req.param())
     if (!params.success) return problem(c, 404, 'not-found', 'File not found')
-    let api = ''
-    try {
-      api = `${new URL(c.req.url).origin}/api`
-    } catch {
-      api = ''
-    }
+    const api = `${new URL(c.req.url).origin}/api`
     try {
       const items = await listFileSubtitles(
         c.get('deps'),

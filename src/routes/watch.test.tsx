@@ -1497,3 +1497,17 @@ describe('embedded tracks in the web player', () => {
     expect(within(subtitles).getByRole('menuitemradio', { name: /Traditional Chinese/ })).toBeInTheDocument()
   })
 })
+
+describe('remembered subtitle languages', () => {
+  it('picks a stored subtitle whose three-letter language was remembered [spec: playback/remember-preferences]', async () => {
+    window.localStorage.setItem(
+      'player',
+      JSON.stringify({ version: 1, volume: 1, muted: false, rate: 1, subtitleSize: 'medium', subtitleLanguage: 'chi' }),
+    )
+    serveFilm({ subtitles: [subtitle('sub-en', 'eng', 'English', true), subtitle('sub-zh', 'chi', '中文')] })
+    renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    const video = (await screen.findByLabelText('Dune: Part Two', { selector: 'video' })) as HTMLVideoElement
+    await act(() => video.play())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent('中文'))
+  })
+})
