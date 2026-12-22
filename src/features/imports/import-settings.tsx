@@ -13,8 +13,9 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { fromNow } from '@/components/admin/admin-ui'
+import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { LoadMore } from '@/components/load-more'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -732,7 +733,11 @@ function ListSettingsDialog({ list }: { list: ImportListSummary }) {
   const remove = useMutation({
     mutationFn: () => deleteImportList(list.id),
     onSuccess: async () => {
-      await refresh()
+      await Promise.all([
+        refresh(),
+        queryClient.invalidateQueries({ queryKey: queryKeys.requests.root }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.availability.root }),
+      ])
       setOpen(false)
       toast.success(t('listRemoved'))
     },
@@ -765,10 +770,16 @@ function ListSettingsDialog({ list }: { list: ImportListSummary }) {
           <ListChoices frequency={frequency} policy={policy} onFrequency={setFrequency} onPolicy={setPolicy} />
           <DialogFooter className="gap-2 sm:justify-between">
             <div className="flex gap-2">
-              <Button type="button" variant="ghost" onClick={() => remove.mutate()} disabled={busy}>
-                {remove.isPending ? <LoaderCircle className="animate-spin" /> : null}
-                {t('listRemove')}
-              </Button>
+              <ConfirmDeleteButton
+                label={t('listRemove')}
+                title={t('listRemoveTitle', { title: list.title })}
+                description={t('listRemoveBody')}
+                triggerClassName={buttonVariants({ variant: 'ghost' })}
+                disabled={busy}
+                onConfirm={async () => {
+                  await remove.mutateAsync()
+                }}
+              />
               <Button type="button" variant="secondary" onClick={() => sync.mutate()} disabled={busy || syncing}>
                 {syncing ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
                 {t('importSyncNow')}

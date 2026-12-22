@@ -185,7 +185,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
       {
         name: 'subscriptions',
         description:
-          "The caller's follows of artists, authors and series. A follow tells the caller of new works (`notify`) or requests them as the caller (`auto`), under approval and the weekly quota. Ending a follow withdraws its requests that have not started downloading.",
+          "The caller's follows of artists, authors and series, and the outside lists it syncs. A follow tells the caller of new works (`notify`) or requests them as the caller (`auto`), under approval and the weekly quota. Ending a follow or removing an outside list withdraws the requests it made that have not started downloading; a request another of the caller's follows or lists also asks for stays.",
       },
       {
         name: 'app-passwords',
@@ -695,7 +695,13 @@ const sessionOperations: SessionOperation[] = [
   ['post', '/import-lists', 'createImportList', 'Follow a public list', 'connectors'],
   ['get', '/import-lists/{id}', 'getImportList', 'Get a followed list', 'connectors'],
   ['patch', '/import-lists/{id}', 'updateImportList', 'Update a followed list', 'connectors'],
-  ['delete', '/import-lists/{id}', 'deleteImportList', 'Stop following a list', 'connectors'],
+  [
+    'delete',
+    '/import-lists/{id}',
+    'deleteImportList',
+    'Stop following a list; the requests its sync made that have not started downloading are withdrawn',
+    'connectors',
+  ],
   ['post', '/import-lists/{id}/syncs', 'createImportListSync', 'Sync a followed list now', 'connectors'],
   ['get', '/import-lists/{id}/syncs/{syncId}', 'getImportListSync', 'Read one sync of a followed list', 'connectors'],
   ['patch', '/connectors/{id}', 'updateConnector', 'Update a connector', 'connectors'],
@@ -6870,7 +6876,7 @@ function schemas() {
           type: ['string', 'null'],
           format: 'uuid',
           description:
-            'The follow that requested it, when one did; ending the follow withdraws it while it is not downloading.',
+            'The follow or outside list that requested it, when one did; ending it withdraws the request while it has not started downloading, unless another of the caller’s follows or lists also asks for it.',
         },
         fulfilmentMessage: {
           type: ['string', 'null'],

@@ -55,6 +55,7 @@ export function isImdbLink(input: string): boolean {
 export type ImportedStatus = 'saved' | 'watched'
 
 export const IMPORT_FIRST_REQUESTS = 10
+export const LIST_SEASON_NUMBER = 1
 export const IMPORT_RECENT_MS = 30 * 24 * 60 * 60 * 1000
 
 export interface ImportRequestCandidate {

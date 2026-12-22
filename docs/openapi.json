@@ -65,7 +65,7 @@
     },
     {
       "name": "subscriptions",
-      "description": "The caller's follows of artists, authors and series. A follow tells the caller of new works (`notify`) or requests them as the caller (`auto`), under approval and the weekly quota. Ending a follow withdraws its requests that have not started downloading."
+      "description": "The caller's follows of artists, authors and series, and the outside lists it syncs. A follow tells the caller of new works (`notify`) or requests them as the caller (`auto`), under approval and the weekly quota. Ending a follow or removing an outside list withdraws the requests it made that have not started downloading; a request another of the caller's follows or lists also asks for stays."
     },
     {
       "name": "app-passwords",
@@ -6948,7 +6948,7 @@
       },
       "delete": {
         "operationId": "deleteImportList",
-        "summary": "Stop following a list",
+        "summary": "Stop following a list; the requests its sync made that have not started downloading are withdrawn",
         "tags": [
           "connectors"
         ],
@@ -49193,7 +49193,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The follow that requested it, when one did; ending the follow withdraws it while it is not downloading."
+            "description": "The follow or outside list that requested it, when one did; ending it withdraws the request while it has not started downloading, unless another of the caller’s follows or lists also asks for it."
           },
           "fulfilmentMessage": {
             "type": [

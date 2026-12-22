@@ -45,6 +45,11 @@ export function createRequestsRepo(rows: RequestRows, items: RequestItems): Requ
     moveItem: (fromItemId, toItemId, now) => rows.moveItem(fromItemId, toItemId, now),
     adoptForSubscription: (subscriptionId, requestIds, now) =>
       rows.adoptForSubscription(subscriptionId, requestIds, now),
+    async listOpenForSubscription(subscriptionId) {
+      return withItems(await rows.listOpenForSubscription(subscriptionId))
+    },
+    moveForSubscription: (fromSubscriptionId, toSubscriptionId, requestIds, now) =>
+      rows.moveForSubscription(fromSubscriptionId, toSubscriptionId, requestIds, now),
     listDue: async (now, limit) => withItems(await rows.listDue(now, limit)),
     async listForRequester(requestedByUserId, mediaKeys, options) {
       if (mediaKeys.length === 0) return []

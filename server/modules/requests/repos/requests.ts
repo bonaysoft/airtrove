@@ -352,6 +352,28 @@ export function createRequestRows(db: Db): RequestRows {
       }
     },
 
+    async listOpenForSubscription(subscriptionId) {
+      const rows = await select().where(
+        and(eq(requests.subscriptionId, subscriptionId), isNull(requests.deletedAt), open),
+      )
+      return rows.map(toRow)
+    },
+
+    async moveForSubscription(fromSubscriptionId, toSubscriptionId, requestIds, now) {
+      for (let start = 0; start < requestIds.length; start += IDS_PER_STATEMENT) {
+        await db
+          .update(requests)
+          .set({ subscriptionId: toSubscriptionId, updatedAt: now })
+          .where(
+            and(
+              inArray(requests.id, requestIds.slice(start, start + IDS_PER_STATEMENT)),
+              eq(requests.subscriptionId, fromSubscriptionId),
+              isNull(requests.deletedAt),
+            ),
+          )
+      }
+    },
+
     async listDue(now, limit) {
       const rows = await select()
         .where(

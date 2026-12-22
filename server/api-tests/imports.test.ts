@@ -1,9 +1,11 @@
 import { env } from 'cloudflare:test'
 import { app } from '@server/app'
 import type { Env } from '@server/env'
+import { encryptConnectorPayload } from '@server/modules/platform'
 import worker from '@server/worker'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seedProLicense } from './pro-license'
+import { insertRequest, requestedItemId } from './request-rows'
 import { sessionCookie, sessionInsert } from './sessions'
 import { addTmdbSource } from './tmdb-source'
 
@@ -414,6 +416,84 @@ describe('imports', () => {
       .bind(id)
       .first<{ status: string; error: string | null }>()
     expect(job).toMatchObject({ status: 'failed', error: expect.stringMatching(/AirMeta could not be reached/) })
+  })
+
+  it('withdraws a removed list’s unstarted requests and keeps started, finished, own and shared ones [spec: imports/remove-list-withdraws-requests]', async () => {
+    const now = Date.now()
+    const a = 'list-a'
+    const b = 'list-b'
+    const films = await Promise.all(
+      [1, 2, 3, 4, 5, 6, 7].map((n) => requestedItemId(`tmdb:movie:${9100 + n}`, `Film ${n}`)),
+    )
+    const add = (
+      id: string,
+      itemId: string,
+      status: 'pending' | 'approved' | 'completed',
+      subscriptionId: string | null,
+    ) => insertRequest({ id, userId: member.userId, itemId, status, subscriptionId, at: now })
+    const download = (id: string, status: string, requestId: string) =>
+      env.DB.prepare(
+        `INSERT INTO downloads (id, user_id, idempotency_key, request_hash, resource_ref, resource_key, downloader_id, spec_json, status, request_id, created_at, updated_at)
+         VALUES (?, ?, ?, 'hash', 'ref', ?, 'list-remove-node', '{}', ?, ?, ?, ?)`,
+      ).bind(id, member.userId, id, id, status, requestId, now, now)
+    const item = (id: string, subscriptionId: string, itemId: string) =>
+      env.DB.prepare(
+        `INSERT INTO subscription_items (id, subscription_id, item_id, state, created_at, updated_at)
+         VALUES (?, ?, ?, 'skipped', ?, ?)`,
+      ).bind(id, subscriptionId, itemId, now, now)
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO subscriptions (id, user_id, source, source_key, action, title, created_at, updated_at)
+         VALUES (?, ?, 'list', 'tmdb:a', 'request', 'List A', ?, ?)`,
+      ).bind(a, member.userId, now, now),
+      env.DB.prepare(
+        `INSERT INTO subscriptions (id, user_id, source, source_key, action, title, created_at, updated_at)
+         VALUES (?, ?, 'list', 'tmdb:b', 'request', 'List B', ?, ?)`,
+      ).bind(b, member.userId, now, now),
+      env.DB.prepare(
+        `INSERT INTO downloaders (id, kind, endpoint, credentials_encrypted, created_at, updated_at)
+         VALUES ('list-remove-node', 'agent', 'https://node.test', ?, ?, ?)`,
+      ).bind(await encryptConnectorPayload(env.connectorCredentialsSecret, {}), now, now),
+      add('a1', films[0] as string, 'pending', a),
+      add('a2', films[1] as string, 'approved', a),
+      add('a3', films[2] as string, 'approved', a),
+      add('a4', films[3] as string, 'approved', a),
+      add('a5', films[4] as string, 'completed', a),
+      add('a6', films[5] as string, 'pending', null),
+      add('a7', films[6] as string, 'pending', a),
+      download('dl-failed', 'failed', 'a3'),
+      download('dl-running', 'running', 'a4'),
+      item('item-a6', a, films[5] as string),
+      item('item-a7', b, films[6] as string),
+    ])
+
+    expect((await api(`/api/import-lists/${a}`, member, { method: 'DELETE' })).status).toBe(204)
+    const { results } = await env.DB.prepare(
+      'SELECT id, status, subscription_id, deleted_at FROM requests ORDER BY id',
+    ).all<{ id: string; status: string; subscription_id: string | null; deleted_at: number | null }>()
+    const byId = new Map(results.map((row) => [row.id, row]))
+    expect(
+      Object.fromEntries(results.map((row) => [row.id, row.deleted_at === null ? row.status : 'withdrawn'])),
+    ).toEqual({
+      a1: 'withdrawn',
+      a2: 'withdrawn',
+      a3: 'withdrawn',
+      a4: 'approved',
+      a5: 'completed',
+      a6: 'pending',
+      a7: 'pending',
+    })
+    expect(byId.get('a4')?.subscription_id).toBe(a)
+    expect(byId.get('a6')?.subscription_id).toBeNull()
+    expect(byId.get('a7')?.subscription_id).toBe(b)
+
+    const listed = (await (await api('/api/requests?pageSize=50', member)).json()) as {
+      items: Array<{ id: string }>
+    }
+    const ids = listed.items.map((entry) => entry.id)
+    expect(ids).not.toEqual(expect.arrayContaining(['a1', 'a2', 'a3']))
+    expect(ids).toEqual(expect.arrayContaining(['a4', 'a5', 'a6', 'a7']))
+    expect((await api(`/api/import-lists/${a}`, member, { method: 'DELETE' })).status).toBe(404)
   })
 
   it('follows a list link, syncs it and requests its new titles', async () => {

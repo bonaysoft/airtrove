@@ -58,6 +58,28 @@ Feature: Imports
     And when its policy is to request, titles new to the list are requested once
     And an IMDb list link is not read; the member is told to import it through MDBList
 
+  @imports/remove-list-withdraws-requests @api
+  Scenario: Removing a list withdraws its requests that are not downloading
+    Given a followed list whose requests wait for approval, wait for a release, download or are done
+    When the member removes the list
+    Then the requests that have not started downloading are withdrawn
+    And those downloading or done stay
+    And a request the member made themselves, or one another of their lists also asks for, stays
+
+  @imports/shared-request-stays @unit
+  Scenario: A request two of a member's sources ask for ends with the last of them
+    Given a title requested by one of a member's lists or follows that another of them also asks for
+    When the first is removed
+    Then the request stays and belongs to the other
+    And when the other is removed too, the request is withdrawn if it has not started downloading
+
+  @imports/remove-list-confirms @web
+  Scenario: Removing a list asks first and says what happens to its requests
+    Given a member in the settings of a followed list
+    When they choose to stop syncing it
+    Then they are told that the titles it saved stay and that its requests that have not started downloading are withdrawn
+    And nothing is removed until they confirm
+
   @imports/first-import-requests-recent @unit
   Scenario: A first import requests a short wanted list whole and a long one by its recent marks
     Given a source whose policy is to request, synced for the first time

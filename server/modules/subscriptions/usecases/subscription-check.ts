@@ -293,7 +293,7 @@ async function adoptRequests(
   asked: Awaited<ReturnType<Deps['requestsRepo']['listForRequester']>>,
   now: number,
 ): Promise<void> {
-  if (subscription.checkedAt !== null) return
+  if (subscription.source === 'list' || subscription.checkedAt !== null) return
   const adopt = asked.filter(
     (request) =>
       request.subscriptionId === null &&

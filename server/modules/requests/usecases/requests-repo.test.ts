@@ -126,6 +126,24 @@ describe('requests read with their items [spec: requests/one-per-work]', () => {
     expect(await repo.countMadeSinceByUser(0)).toEqual(new Map())
   })
 
+  it('lists a subscription’s open requests and moves only the ones it still owns', async () => {
+    const { repo, catalog, film, album, ask } = await setup()
+    const other = await catalog.put(movieKey(604), { title: 'Another Film' })
+    const add = (id: string, itemId: string, subscriptionId: string, status: 'pending' | 'approved' = 'pending') =>
+      repo.create({ id, requestedByUserId: 'alice', itemId, createdAt: 1, status, subscriptionId })
+    await add('r1', film, 'a')
+    await add('r2', album, 'c')
+    await add('r3', other, 'a')
+    await repo.transition('r3', 'pending', { status: 'completed' }, 2)
+    await ask('r4', film, 'a')
+
+    expect((await repo.listOpenForSubscription('a')).map((request) => request.id)).toEqual(['r1'])
+
+    await repo.moveForSubscription('a', 'b', ['r1', 'r2'], 3)
+    expect((await repo.get('r1'))?.subscriptionId).toBe('b')
+    expect((await repo.get('r2'))?.subscriptionId).toBe('c')
+  })
+
   it('says which works a request names, which the sweep of works nothing needs keeps', async () => {
     const { repo, film, album, ask } = await setup()
     await ask('r1', film)

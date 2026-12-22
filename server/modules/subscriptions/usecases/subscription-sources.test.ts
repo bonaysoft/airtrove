@@ -402,6 +402,27 @@ describe('a list subscription', () => {
     ])
   })
 
+  it('does not adopt a member’s own request when a list first syncs, and removing the list leaves it', async () => {
+    const f = setup({ entries: [{ type: 'tmdb', kind: 'movie', tmdbId: 9500 }] })
+    const item = await f.catalog.put(movieKey(9500), { title: 'Film X' })
+    const list = f.subscribe({ source: 'list', sourceKey: 'letterboxd:a/films', action: 'request' })
+    await f.deps.requestsRepo.create({
+      id: 'mine',
+      requestedByUserId: 'user-1',
+      itemId: item,
+      createdAt: NOW + 1,
+      status: 'pending',
+      subscriptionId: null,
+    })
+
+    await checkSubscription(f.deps, env, list, NOW + 2)
+    expect((await f.deps.requestsRepo.get('mine'))?.subscriptionId).toBeNull()
+    expect(await f.handled(list.id)).toEqual({ 'tmdb:movie:9500': 'skipped' })
+
+    await deleteImportList(f.deps, 'user-1', list.id)
+    expect(await f.deps.requestsRepo.get('mine')).not.toBeNull()
+  })
+
   it('only saves under the save policy, and later requests only titles added after the switch', async () => {
     const f = setup({ entries: [{ type: 'tmdb', kind: 'movie', tmdbId: 1 }] })
     const list = f.subscribe({ source: 'list', sourceKey: 'mdblist:a/b', action: 'mark', frequency: 'weekly' })

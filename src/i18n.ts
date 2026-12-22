@@ -1197,6 +1197,7 @@ const resources = {
       followStop_artist: '取消关注',
       followStop_author: '取消关注',
       followStop_series: '取消追更',
+      followStopNote: '它发起的、还没开始下载的请求会一并撤回；你的其他关注或片单也想要的会保留。',
       followDone_artist: '已关注 {{name}}',
       followDone_author: '已关注 {{name}}',
       followDone_series: '已追更《{{name}}》',
@@ -2987,6 +2988,9 @@ const resources = {
       listSyncing: '正在读取片单…',
       listSettings: '设置',
       listRemove: '停止同步',
+      listRemoveTitle: '停止同步“{{title}}”？',
+      listRemoveBody:
+        '这个片单会从导入里移除，它保存过的片子仍留在你的清单里。它发起的、还没开始下载的请求会一并撤回；你的其他关注或片单也想要的会保留。',
       listOpen: '在 {{site}} 打开',
       listAdded: '片单已添加，正在同步',
       listAddFailed: '片单添加失败。',
@@ -4265,6 +4269,8 @@ const resources = {
       followStop_artist: 'Stop following',
       followStop_author: 'Stop following',
       followStop_series: 'Stop following',
+      followStopNote:
+        'Withdraws the requests it made that have not started downloading, unless another follow or list of yours also asks for them.',
       followDone_artist: 'Following {{name}}',
       followDone_author: 'Following {{name}}',
       followDone_series: 'Following {{name}}',
@@ -6161,6 +6167,9 @@ const resources = {
       listSyncing: 'Reading the list…',
       listSettings: 'Settings',
       listRemove: 'Stop syncing',
+      listRemoveTitle: 'Stop syncing “{{title}}”?',
+      listRemoveBody:
+        'The list is removed from Imports, and the titles it saved stay on your list. Requests it made that have not started downloading are withdrawn, unless another follow or list of yours also asks for them.',
       listOpen: 'Open on {{site}}',
       listAdded: 'List added. Syncing now.',
       listAddFailed: 'Could not add the list.',

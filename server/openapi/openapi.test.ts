@@ -183,6 +183,18 @@ describe('resource OpenAPI contract', () => {
     expect(parameter(paths['/catalog/movies'].get, 'year').schema.maximum).toBe(new Date().getUTCFullYear() + 2)
   })
 
+  it('says removing a list withdraws the requests its sync made that have not started downloading', () => {
+    const operation = paths['/import-lists/{id}'].delete
+    expect(`${operation.summary ?? ''} ${operation.description ?? ''}`).toMatch(/withdraw/i)
+    expect(operation.summary).toMatch(/requests/i)
+    const written = JSON.parse(readFileSync(new URL('../../docs/openapi.json', import.meta.url), 'utf8')) as {
+      paths: Record<string, Record<string, Operation>>
+    }
+    const generated = openapiDocument({ resourceUrl: 'https://app.example.test/api' })
+    const generatedPaths = generated.paths as unknown as Record<string, Record<string, Operation>>
+    expect(written.paths['/import-lists/{id}']?.delete).toEqual(generatedPaths['/import-lists/{id}']?.delete)
+  })
+
   it('describes downloaders without the endpoint and credentials nodes never had', () => {
     const schemas = document.components.schemas as unknown as Record<
       string,
@@ -271,6 +283,7 @@ describe('resource OpenAPI contract', () => {
 
 interface Operation {
   operationId: string
+  summary?: string
   description?: string
   'x-query-constraint'?: { atLeastOne: string[] }
   tags?: string[]

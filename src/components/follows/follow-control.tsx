@@ -7,7 +7,7 @@ import type {
 } from '@shared/types/subscriptions'
 import type { TFunction } from 'i18next'
 import { Bell, BellRing, Check, ChevronDown, UserPlus } from 'lucide-react'
-import { type ComponentProps, type ReactElement, useState } from 'react'
+import { type ComponentProps, type ReactElement, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { isMetadataUnavailableError } from '@/components/requests/request-status'
@@ -47,6 +47,7 @@ export function FollowControl({
   look: FollowControlLook
 }) {
   const { t } = useTranslation()
+  const stopId = useId()
   const create = useFollow()
   const change = useChangeFollow()
   const unfollow = useUnfollow()
@@ -95,8 +96,18 @@ export function FollowControl({
         {follow ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="rounded-lg px-2.5 py-2 text-[14px]" onClick={stop}>
-              {t(`followStop_${subject}`)}
+            <DropdownMenuItem
+              className="rounded-lg px-2.5 py-2 text-[14px]"
+              aria-labelledby={`${stopId}-label`}
+              aria-describedby={`${stopId}-note`}
+              onClick={stop}
+            >
+              <span className="flex flex-col items-start gap-0.5">
+                <span id={`${stopId}-label`}>{t(`followStop_${subject}`)}</span>
+                <span id={`${stopId}-note`} className="text-[12px] text-ink-2 leading-snug">
+                  {t('followStopNote')}
+                </span>
+              </span>
             </DropdownMenuItem>
           </>
         ) : null}

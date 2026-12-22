@@ -128,6 +128,13 @@ export interface RequestRows {
   withdrawForMember(userId: string, now: number): Promise<string[]>
   moveItem(fromItemId: string, toItemId: string, now: number): Promise<string[]>
   adoptForSubscription(subscriptionId: string, requestIds: readonly string[], now: number): Promise<void>
+  listOpenForSubscription(subscriptionId: string): Promise<RequestRow[]>
+  moveForSubscription(
+    fromSubscriptionId: string,
+    toSubscriptionId: string,
+    requestIds: readonly string[],
+    now: number,
+  ): Promise<void>
   listDue(now: number, limit: number): Promise<RequestRow[]>
   listForRequester(
     requestedByUserId: string,
@@ -173,6 +180,13 @@ export interface RequestsRepo {
   withdrawForMember(userId: string, now: number): Promise<string[]>
   moveItem(fromItemId: string, toItemId: string, now: number): Promise<string[]>
   adoptForSubscription(subscriptionId: string, requestIds: readonly string[], now: number): Promise<void>
+  listOpenForSubscription(subscriptionId: string): Promise<RequestRecord[]>
+  moveForSubscription(
+    fromSubscriptionId: string,
+    toSubscriptionId: string,
+    requestIds: readonly string[],
+    now: number,
+  ): Promise<void>
   listDue(now: number, limit: number): Promise<RequestRecord[]>
   listForRequester(
     requestedByUserId: string,

@@ -3,7 +3,6 @@ import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { ResourceNotFoundError } from '@server/kernel/errors'
 import { artistKey, authorKey, followedSeriesItem, followSeries, titleCard } from '@server/modules/library'
 import { getBookAuthor, getMusicArtistPage, resolveSourceTarget } from '@server/modules/metadata'
-import { withdrawRequestsOfSubscription } from '@server/modules/requests'
 import { bookAuthorIdFromKey } from '@shared/book-address'
 import { airMetaIdOf, airMetaKey, isCanonicalAirMetaId, musicRequestTarget, parseTmdbMediaKey } from '@shared/media-key'
 import type { MediaSeasonSummary } from '@shared/types/metadata'
@@ -15,6 +14,7 @@ import type {
 } from '@shared/types/subscriptions'
 import type { SubscriptionRecord } from '../ports'
 import type { Deps } from './deps'
+import { endSubscription } from './end-subscription'
 
 export class SubscriptionInvalidError extends Error {}
 
@@ -170,9 +170,7 @@ export async function unfollowSubject(
 ): Promise<string[]> {
   const current = await findFollow(deps, userId, subjectKey)
   if (!current) throw new ResourceNotFoundError('It is not followed.')
-  const withdrawn = await withdrawRequestsOfSubscription(deps, current.id, now)
-  await deps.subscriptionsRepo.remove(current.id)
-  return withdrawn
+  return endSubscription(deps, current, now)
 }
 
 export async function markSubscriptionSeen(deps: Deps, userId: string, subjectKey: string): Promise<void> {

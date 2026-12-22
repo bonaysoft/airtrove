@@ -54,3 +54,9 @@ Feature: Follows
     When the member stops following
     Then the requests that have not started downloading are withdrawn
     And those downloading or done stay
+
+  @follows/stop-says-requests @web
+  Scenario: Stopping a follow says what happens to its requests
+    Given a member who follows an artist, an author or a series
+    When they open Follow to stop following
+    Then beside stopping it says that the requests it made that have not started downloading are withdrawn, unless another of their follows or lists also asks for them

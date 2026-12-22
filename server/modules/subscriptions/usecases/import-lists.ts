@@ -15,6 +15,7 @@ import type {
 import { type ImportListRef, isImdbLink, parseImportListUrl } from '../domain/imports'
 import type { SubscriptionRecord } from '../ports'
 import type { Deps } from './deps'
+import { endSubscription } from './end-subscription'
 import { checkSubscription } from './subscription-check'
 import { listKey, parseListKey } from './subscription-sources'
 
@@ -97,8 +98,8 @@ export async function updateImportList(
 }
 
 export async function deleteImportList(deps: Deps, userId: string, id: string): Promise<void> {
-  await ownList(deps, userId, id)
-  await deps.subscriptionsRepo.remove(id)
+  const list = await ownList(deps, userId, id)
+  await endSubscription(deps, list)
 }
 
 export async function getImportList(deps: Deps, userId: string, id: string): Promise<ImportListSummary> {

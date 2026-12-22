@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
 import { server } from '@/test/msw'
 import { paged } from '@/test/paged'
 import { pageOf } from '@/test/pages'
@@ -521,6 +522,105 @@ describe('Settings › Imports', () => {
     await waitFor(() => expect(syncRead).toBe(true))
     listError = error
     expect(await within(row).findByText(error, {}, { timeout: 1600 })).toBeInTheDocument()
+  })
+
+  it('asks before removing a list and says what happens to its saved titles and requests [spec: imports/remove-list-confirms]', async () => {
+    serveImportSettings()
+    let lists = [list]
+    const deletes: string[] = []
+    server.use(
+      http.get('/api/import-lists', () => HttpResponse.json(pageOf(lists))),
+      http.delete('/api/import-lists/list-1', () => {
+        deletes.push('list-1')
+        lists = []
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    renderApp('/settings#imports', { role: 'user' })
+
+    const title = await screen.findByText('Letterboxd · Best of the 2020s')
+    const row = title.parentElement?.parentElement as HTMLElement
+    fireEvent.click(within(row).getByRole('button', { name: 'Settings' }))
+    const settings = await screen.findByRole('dialog', { name: list.title })
+    fireEvent.click(within(settings).getByRole('button', { name: 'Stop syncing' }))
+
+    const confirm = await screen.findByRole('dialog', { name: 'Stop syncing “Best of the 2020s”?' })
+    expect(
+      within(confirm).getByText(
+        'The list is removed from Imports, and the titles it saved stay on your list. Requests it made that have not started downloading are withdrawn, unless another follow or list of yours also asks for them.',
+      ),
+    ).toBeInTheDocument()
+    expect(deletes).toEqual([])
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Stop syncing “Best of the 2020s”?' })).toBeNull())
+    expect(deletes).toEqual([])
+
+    fireEvent.click(within(settings).getByRole('button', { name: 'Stop syncing' }))
+    const again = await screen.findByRole('dialog', { name: 'Stop syncing “Best of the 2020s”?' })
+    fireEvent.click(within(again).getByRole('button', { name: 'Stop syncing' }))
+    await waitFor(() => expect(deletes).toEqual(['list-1']))
+    await waitFor(() => expect(screen.queryByText('Letterboxd · Best of the 2020s')).toBeNull())
+  })
+
+  it('keeps the list and shows the error when removing it fails', async () => {
+    serveImportSettings()
+    server.use(
+      http.get('/api/import-lists', () => HttpResponse.json(pageOf([list]))),
+      http.delete('/api/import-lists/list-1', () =>
+        HttpResponse.json(
+          {
+            type: 'https://app.test/problems/server-error',
+            title: 'Server error',
+            status: 500,
+            detail: 'Could not remove the list.',
+          },
+          { status: 500, headers: { 'content-type': 'application/problem+json' } },
+        ),
+      ),
+    )
+    const rejections: unknown[] = []
+    const onRejection = (reason: unknown) => rejections.push(reason)
+    process.on('unhandledRejection', onRejection)
+    try {
+      renderApp('/settings#imports', { role: 'user' })
+      const title = await screen.findByText('Letterboxd · Best of the 2020s')
+      const row = title.parentElement?.parentElement as HTMLElement
+      fireEvent.click(within(row).getByRole('button', { name: 'Settings' }))
+      const settings = await screen.findByRole('dialog', { name: list.title })
+      fireEvent.click(within(settings).getByRole('button', { name: 'Stop syncing' }))
+      const confirm = await screen.findByRole('dialog', { name: 'Stop syncing “Best of the 2020s”?' })
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Stop syncing' }))
+      expect(await screen.findByText('Could not remove the list.')).toBeInTheDocument()
+      expect(screen.getByText('Letterboxd · Best of the 2020s')).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Stop syncing “Best of the 2020s”?' })).toBeInTheDocument()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(rejections).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onRejection)
+    }
+  })
+
+  it('asks before removing a list in Chinese too', async () => {
+    serveImportSettings()
+    server.use(http.get('/api/import-lists', () => HttpResponse.json(pageOf([list]))))
+    window.localStorage.setItem('language', 'zh-CN')
+    await i18n.changeLanguage('zh-CN')
+    try {
+      renderApp('/settings#imports', { role: 'user' })
+      const title = await screen.findByText('Letterboxd · Best of the 2020s')
+      const row = title.parentElement?.parentElement as HTMLElement
+      fireEvent.click(within(row).getByRole('button', { name: '设置' }))
+      const settings = await screen.findByRole('dialog', { name: list.title })
+      fireEvent.click(within(settings).getByRole('button', { name: '停止同步' }))
+      const confirm = await screen.findByRole('dialog', { name: '停止同步“Best of the 2020s”？' })
+      expect(
+        within(confirm).getByText(
+          '这个片单会从导入里移除，它保存过的片子仍留在你的清单里。它发起的、还没开始下载的请求会一并撤回；你的其他关注或片单也想要的会保留。',
+        ),
+      ).toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage('en-US')
+    }
   })
 
   it('links a NetEase Cloud Music profile by link, id or nickname with no sign-in, and chooses its playlists [spec: imports/music-profile-link]', async () => {

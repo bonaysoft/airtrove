@@ -16,7 +16,7 @@ import { bookAuthorIdFromKey } from '@shared/book-address'
 import { airMetaIdOf, buildTmdbMediaKey, parseTmdbMediaKey } from '@shared/media-key'
 import { isStudioAlbumOrEp } from '@shared/music-releases'
 import type { ImportListFrequency, ImportListProvider, SubscriptionSource } from '@shared/types/subscriptions'
-import type { ImportedStatus } from '../domain/imports'
+import { type ImportedStatus, LIST_SEASON_NUMBER } from '../domain/imports'
 import type { ImportListEntry, SubscriptionRecord } from '../ports'
 import { readAuthorWorks } from './author-follows'
 import type { Deps } from './deps'
@@ -439,7 +439,7 @@ async function titleWorks(
       itemId: placed.itemId,
       title: mediaKey,
       seasonNumber: null,
-      request: { mediaKey, ...(title.kind === 'tv' ? { seasonNumber: 1 } : {}) },
+      request: { mediaKey, ...(title.kind === 'tv' ? { seasonNumber: LIST_SEASON_NUMBER } : {}) },
       heldKeys: [key],
       mark: { status: title.status, resource: { mediaKey, kind: title.kind } },
       at: title.at,

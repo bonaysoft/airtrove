@@ -208,6 +208,16 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
         if (requestIds.includes(row.id) && row.subscriptionId === null)
           Object.assign(row, { subscriptionId, updatedAt: now })
     },
+    async listOpenForSubscription(subscriptionId) {
+      return live()
+        .filter((row) => row.subscriptionId === subscriptionId && isOpen(row))
+        .map(toRow)
+    },
+    async moveForSubscription(fromSubscriptionId, toSubscriptionId, requestIds, now) {
+      for (const row of live())
+        if (requestIds.includes(row.id) && row.subscriptionId === fromSubscriptionId)
+          Object.assign(row, { subscriptionId: toSubscriptionId, updatedAt: now })
+    },
     async listDue(now, limit) {
       return live()
         .filter(
