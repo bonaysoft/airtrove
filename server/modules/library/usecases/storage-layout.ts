@@ -1,3 +1,5 @@
+import { type AbsoluteEpisodeName, readAbsoluteEpisodeName } from '@server/kernel/domain/media-file'
+import { releaseSeasons } from '@shared/release-season'
 import type { StorageScanFileGuess } from '@shared/types/library'
 import type { ResolvedStorageDirectories, StorageDirectories } from '@shared/types/storage'
 import {
@@ -10,7 +12,7 @@ import {
   readBookGuess,
 } from '@tftt/airfin-core'
 import { isBookChapter } from '../domain/book-file'
-import { videoScanPath } from '../domain/scan-path'
+import { nearestNonSeasonFolder, readNamedTitle, videoScanPath } from '../domain/scan-path'
 
 export type PathGuess = StorageScanFileGuess & Omit<Guess, 'season' | 'episode'>
 
@@ -90,8 +92,11 @@ export function readVideoPath(
   directories: StorageDirectories | null | undefined,
   hint: 'movies' | 'tvshows',
 ): PathGuess {
-  const parsed = parseVideoPath(videoScanPath(path, root, directories), hint)
+  const relative = videoScanPath(path, root, directories)
+  const absolute = readAbsoluteVideoName(relative)
+  const parsed = parseVideoPath(absolute ? withoutResolution(relative) : relative, hint)
   if (parsed.mediaType === 'movie') {
+    if (hint === 'tvshows' && absolute) return absoluteEpisodeGuess(relative, absolute)
     return { title: parsed.title, creator: null, year: parsed.year ?? null, seasonNumber: null, episodeNumber: null }
   }
   return {
@@ -101,6 +106,42 @@ export function readVideoPath(
     seasonNumber: parsed.seasonNumber,
     episodeNumber: parsed.episodeNumber,
   }
+}
+
+const FOLLOWING_YEAR =
+  /^\s*(?:\(\s*(?:19|20)\d{2}\s*\)|\[\s*(?:19|20)\d{2}\s*\]|\{\s*(?:19|20)\d{2}\s*\}|（\s*(?:19|20)\d{2}\s*）|【\s*(?:19|20)\d{2}\s*】)/u
+const RESOLUTION = /\b\d{3,4}x\d{3,4}\b/gi
+
+function readAbsoluteVideoName(path: string): AbsoluteEpisodeName | null {
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  const absolute = readAbsoluteEpisodeName(name)
+  if (!absolute) return null
+  if (absolute.number >= 1900 && absolute.number <= 2099) return null
+  if (FOLLOWING_YEAR.test(absolute.after)) return null
+  if (releaseSeasons(absolute.before).length > 0) return null
+  return absolute
+}
+
+function withoutResolution(path: string): string {
+  const slash = path.lastIndexOf('/')
+  const name = path.slice(slash + 1).replace(RESOLUTION, ' ')
+  return slash >= 0 ? `${path.slice(0, slash + 1)}${name}` : name
+}
+
+function absoluteEpisodeGuess(path: string, absolute: AbsoluteEpisodeName): PathGuess {
+  const named = readNamedTitle(absolute.before)
+  const folderName = nearestNonSeasonFolder(path)
+  const folder = folderName ? readNamedTitle(folderName) : null
+  let title = named.title
+  let year = named.year
+  if (!title && folder) {
+    title = folder.title
+    year = folder.year
+  }
+  if (title && year === null && folder && normalizeMatchName(folder.title) === normalizeMatchName(title)) {
+    year = folder.year
+  }
+  return { title, creator: null, year, seasonNumber: null, episodeNumber: absolute.number }
 }
 
 export function albumTrackPath(

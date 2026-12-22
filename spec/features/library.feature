@@ -43,10 +43,12 @@ Feature: Library
 
   @library/anime-absolute-number @unit
   Scenario: An anime episode numbered from the start of the series enters the library at its season and episode
-    Given a downloaded anime episode whose file name gives only its number from the start of the series, such as "One Piece - 1100"
+    Given an anime episode, downloaded or found by a storage scan, whose file name gives only its number from the start of the series, such as "One Piece - 1100"
     When the file is added to the library
     Then it is placed at the season and episode that aired on the day that number aired
-    And a file that cannot be placed is filed without an episode number
+    And a downloaded file that cannot be placed is filed without an episode number
+    And a scanned file that cannot be placed stays unidentified with the series title and the number its name gives
+    And a film whose title ends in a number is still filed as that film
 
   @library/scan-finds-files @api
   Scenario: A storage scan files the media already in a storage

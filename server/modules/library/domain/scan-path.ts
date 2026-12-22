@@ -91,6 +91,33 @@ export function readNamedTitle(name: string): { title: string; year: number | nu
   return { title, year: year ? Number(year[1]) : null }
 }
 
+const SEASON_FOLDER = /^(?:season|s|第)\s*0*(\d+)\s*(?:季)?$/i
+
+export function seasonFolderNumber(name: string): number | null {
+  const trimmed = name.trim()
+  if (/^specials$/i.test(trimmed)) return 0
+  const match = trimmed.match(SEASON_FOLDER)
+  return match?.[1] ? Number(match[1]) : null
+}
+
+export function seasonFoldersOf(path: string): number[] {
+  return segments(path)
+    .slice(0, -1)
+    .flatMap((name) => {
+      const season = seasonFolderNumber(name)
+      return season === null ? [] : [season]
+    })
+}
+
+export function nearestNonSeasonFolder(path: string): string | null {
+  const folders = segments(path).slice(0, -1)
+  for (let index = folders.length - 1; index >= 0; index -= 1) {
+    const folder = folders[index]!
+    if (seasonFolderNumber(folder) === null) return folder
+  }
+  return null
+}
+
 function segments(path: string): string[] {
   return path.replaceAll('\\', '/').split('/').filter(Boolean)
 }

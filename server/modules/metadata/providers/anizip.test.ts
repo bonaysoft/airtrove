@@ -1,4 +1,4 @@
-import { MetadataBusyError } from '@server/kernel/errors'
+import { MetadataBusyError, ResourceUpstreamError } from '@server/kernel/errors'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { aniZipEpisodes, createAniZipEpisodes } from './anizip'
 
@@ -54,5 +54,60 @@ describe('ani.zip episodes', () => {
       fetch: async () => Response.json({ code: 404 }, { status: 404 }),
     })
     await expect(notFound.airing(BASE, 1, 1)).resolves.toBeNull()
+  })
+  it('answers every numbered, dated episode of a series with its date and same-day count', async () => {
+    const fetch = vi.fn(async () =>
+      Response.json({
+        episodes: {
+          '1099': { absoluteEpisodeNumber: 1099, airDate: '2024-03-31' },
+          '1100': { absoluteEpisodeNumber: 1100, airDate: '2024-04-07' },
+          '1101': { absoluteEpisodeNumber: 1101, airDate: '2024-04-07' },
+          S1: { airDate: '2024-04-07' },
+          bad: { absoluteEpisodeNumber: 1102, airDate: 'not-a-date' },
+        },
+      }),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const episodes = await aniZipEpisodes.airings(BASE, 37854)
+    expect(episodes?.size).toBe(3)
+    expect(episodes?.get(1099)).toEqual({ date: '2024-03-31', sameDayBefore: 0 })
+    expect(episodes?.get(1100)).toEqual({ date: '2024-04-07', sameDayBefore: 0 })
+    expect(episodes?.get(1101)).toEqual({ date: '2024-04-07', sameDayBefore: 1 })
+    expect((fetch.mock.calls as unknown as [string][])[0]?.[0]).toBe(`${BASE}/mappings?themoviedb_id=37854`)
+  })
+
+  it('answers null on a 404, busy on a 429, and a failure when ani.zip errors or cannot be read', async () => {
+    const notFound = createAniZipEpisodes({
+      origin: 'https://airmeta.app.test',
+      fetch: async () => Response.json({ code: 404 }, { status: 404 }),
+    })
+    await expect(notFound.airings(BASE, 1)).resolves.toBeNull()
+
+    const busy = createAniZipEpisodes({
+      origin: 'https://airmeta.app.test',
+      fetch: async () => new Response(null, { status: 429, headers: { 'Retry-After': '45' } }),
+    })
+    await expect(busy.airings(BASE, 1)).rejects.toBeInstanceOf(MetadataBusyError)
+    await expect(busy.airings(BASE, 1)).rejects.toMatchObject({ retryAfterSeconds: 45 })
+
+    const failed = createAniZipEpisodes({
+      origin: 'https://airmeta.app.test',
+      fetch: async () => new Response(null, { status: 500 }),
+    })
+    await expect(failed.airings(BASE, 1)).rejects.toBeInstanceOf(ResourceUpstreamError)
+
+    const offline = createAniZipEpisodes({
+      origin: 'https://airmeta.app.test',
+      fetch: async () => {
+        throw new TypeError('offline')
+      },
+    })
+    await expect(offline.airings(BASE, 1)).rejects.toBeInstanceOf(ResourceUpstreamError)
+
+    const unreadable = createAniZipEpisodes({
+      origin: 'https://airmeta.app.test',
+      fetch: async () => new Response('not json', { status: 200 }),
+    })
+    await expect(unreadable.airings(BASE, 1)).rejects.toBeInstanceOf(ResourceUpstreamError)
   })
 })

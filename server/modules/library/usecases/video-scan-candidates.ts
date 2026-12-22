@@ -14,17 +14,20 @@ export function rankScanCandidates(
     mediaByCandidate.set(videoCandidate(item), item)
   }
   const type = collectionType === 'tvshows' ? 'series' : 'movie'
-  return rankCandidates(guess, [...mediaByCandidate.keys()], { type })
-    .slice(0, MAX_SCAN_CANDIDATES)
-    .map(({ candidate, matchedName, yearMatched }, index) => {
-      const reason = titleReason(Boolean(matchedName), false, yearMatched)
-      return {
-        kind: 'video',
-        media: mediaByCandidate.get(candidate)!,
-        reason,
-        best: index === 0 && reason !== 'search',
-      }
-    })
+  const numbered = guess.seasonNumber === null && guess.episodeNumber !== null
+  const ranked = rankCandidates(guess, [...mediaByCandidate.keys()], { type }).slice(0, MAX_SCAN_CANDIDATES)
+  let bestSeries = -1
+  const candidates = ranked.map(({ candidate, matchedName, yearMatched }, index) => {
+    const media = mediaByCandidate.get(candidate)!
+    const reason = titleReason(Boolean(matchedName), false, yearMatched)
+    if (numbered) {
+      if (bestSeries === -1 && media.kind === 'tv' && matchedName) bestSeries = index
+      return { kind: 'video' as const, media, reason, best: false }
+    }
+    return { kind: 'video' as const, media, reason, best: index === 0 && reason !== 'search' }
+  })
+  if (bestSeries >= 0) candidates[bestSeries] = { ...candidates[bestSeries]!, best: true }
+  return candidates
 }
 
 function videoCandidate(item: MediaSearchItem): Candidate<number> {

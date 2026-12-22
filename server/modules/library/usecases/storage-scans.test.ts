@@ -1,4 +1,9 @@
-import { MetadataBusyError, ResourceNotFoundError, ResourceUnavailableError } from '@server/kernel/errors'
+import {
+  MetadataBusyError,
+  ResourceNotFoundError,
+  ResourceUnavailableError,
+  ResourceUpstreamError,
+} from '@server/kernel/errors'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { inboxDeps } from '@server/modules/notifications/testing'
 import { createMemorySiteSettings, type Job, type JobHandlers, recoverJobs, runJob } from '@server/modules/platform'
@@ -10,6 +15,7 @@ import type { Deps } from '@server/modules/views/usecases/deps'
 import { bookWork } from '@server/test-support/composed-books'
 import { testMediaKinds } from '@server/test-support/media-kinds'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { episodeKey, seriesKey } from '../domain/item-keys'
 import type {
   LibraryCatalog,
   LibraryFileRecord,
@@ -1554,5 +1560,122 @@ describe('storage scans', () => {
     expect([...scanFiles.rows.values()].map((row) => [row.path, row.collectionType, row.guess.title])).toEqual([
       ['Airtrove/Books/Mystery Notes.pdf', 'books', 'Mystery Notes'],
     ])
+  })
+  const onePieceResults = [
+    {
+      id: 111110,
+      kind: 'tv' as const,
+      title: 'ONE PIECE',
+      originalTitle: 'ONE PIECE',
+      overview: '',
+      posterUrl: null,
+      backdropUrl: null,
+      releaseYear: '2023',
+      rating: null,
+      genres: [],
+    },
+    {
+      id: 37854,
+      kind: 'tv' as const,
+      title: 'One Piece',
+      originalTitle: 'One Piece',
+      overview: '',
+      posterUrl: null,
+      backdropUrl: null,
+      releaseYear: '1999',
+      rating: null,
+      genres: [],
+    },
+  ]
+
+  function animeDeps(
+    deps: Deps,
+    {
+      airings,
+      scheduleEpisodes = [
+        { date: '2024-04-07', seasonNumber: 22, episodeNumber: 1, episodeTitle: null, seasonFinale: false },
+        { date: '2024-04-07', seasonNumber: 22, episodeNumber: 2, episodeTitle: null, seasonFinale: false },
+      ],
+    }: {
+      airings: ReturnType<typeof vi.fn>
+      scheduleEpisodes?: Array<{
+        date: string
+        seasonNumber: number
+        episodeNumber: number
+        episodeTitle: string | null
+        seasonFinale: boolean
+      }>
+    },
+  ) {
+    const search = vi.fn(async (_source: unknown, title: string) => (title === 'One Piece' ? onePieceResults : []))
+    const schedule = vi.fn(async () => ({
+      title: 'One Piece',
+      posterUrl: null,
+      animation: true,
+      releases: [],
+      externalIds: null,
+      episodes: scheduleEpisodes,
+    }))
+    Object.assign(deps, {
+      scannedFiles: realScannedFiles,
+      mediaKinds: testMediaKinds,
+      mediaProvider: { search, schedule },
+      animeEpisodes: { airings, airing: vi.fn() },
+      metadataCloud: { ...deps.metadataCloud, providers: async () => ['tmdb', 'anizip'] },
+      libraryCatalog: { ...deps.libraryCatalog, knows: vi.fn(async () => true) },
+    })
+  }
+
+  it('files a scanned anime episode numbered from the start of the series and keeps an unknown number unidentified', async () => {
+    const paths = [
+      'Airtrove/Anime/[SubsPlease] One Piece - 1100 (1080p).mkv',
+      'Airtrove/Anime/[SubsPlease] One Piece - 1101 (1080p).mkv',
+    ]
+    const { deps, scanFiles } = await depsWith([{ files: paths.map(file), cursor: null }], undefined, 'Airtrove')
+    const airings = vi.fn(async (_baseUrl: string, tmdbId: number) =>
+      tmdbId === 37854 ? new Map([[1100, { date: '2024-04-07', sameDayBefore: 1 }]]) : null,
+    )
+    animeDeps(deps, { airings })
+    const scan = await createStorageScan(deps, { storageId: 'storage-1', requestedByUserId: 'admin-1' })
+    await processStorageScan(deps, scan.id)
+
+    expect(await getStorageScan(deps, scan.id)).toMatchObject({ addedCount: 1, unidentifiedCount: 1, failedCount: 0 })
+    const filed = vi.mocked(deps.libraryCatalog.file).mock.calls.map(([placement]) => placement)
+    expect(filed).toHaveLength(1)
+    expect(filed[0]?.collection).toBe('tvshows')
+    expect(filed[0]?.items.map((item) => item.key)).toEqual([
+      seriesKey(37854),
+      expect.objectContaining({ type: 'Season', seasonNumber: 22 }),
+      episodeKey(37854, 22, 2),
+    ])
+    expect([...scanFiles.rows.values()]).toEqual([
+      expect.objectContaining({
+        objectKey: paths[1],
+        collectionType: 'tvshows',
+        status: 'unidentified',
+        reason: 'no_match',
+        guess: expect.objectContaining({ title: 'One Piece', seasonNumber: null, episodeNumber: 1101 }),
+      }),
+    ])
+  })
+
+  it('records a scanned anime episode as failed when ani.zip cannot be reached', async () => {
+    const path = 'Airtrove/Anime/[SubsPlease] One Piece - 1100 (1080p).mkv'
+    const { deps, scanFiles } = await depsWith([{ files: [file(path)], cursor: null }], undefined, 'Airtrove')
+    const airings = vi.fn(async () => {
+      throw new ResourceUpstreamError('ani.zip down')
+    })
+    animeDeps(deps, { airings })
+    const scan = await createStorageScan(deps, { storageId: 'storage-1', requestedByUserId: 'admin-1' })
+    await processStorageScan(deps, scan.id)
+
+    expect(await getStorageScan(deps, scan.id)).toMatchObject({ addedCount: 0, unidentifiedCount: 0, failedCount: 1 })
+    expect(deps.libraryCatalog.file).not.toHaveBeenCalled()
+    expect(scanFiles.rows.get(path)).toMatchObject({
+      collectionType: 'tvshows',
+      status: 'unidentified',
+      reason: 'failed',
+      error: 'ani.zip down',
+    })
   })
 })

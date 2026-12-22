@@ -59,14 +59,26 @@ export function readEpisode(fileName: string): { seasonNumber: number; episodeNu
   return { seasonNumber: Number(match[1]), episodeNumber: Number(match[2]) }
 }
 
-export function readAbsoluteEpisode(fileName: string): number | null {
+export interface AbsoluteEpisodeName {
+  number: number
+  before: string
+  after: string
+}
+
+export function readAbsoluteEpisodeName(fileName: string): AbsoluteEpisodeName | null {
   const name = fileName.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/_/g, ' ')
   const match =
     name.match(/\s-\s(\d{1,4})(?:v\d)?(?=$|[\s[(])/) ??
     name.match(/(?<![a-z0-9])ep?(\d{1,4})(?:v\d)?(?![a-z0-9])/i) ??
     name.match(/第(\d{1,4})[话話集]/)
-  const number = match ? Number(match[1]) : 0
-  return number > 0 ? number : null
+  if (!match || match.index === undefined) return null
+  const number = Number(match[1])
+  if (!(number > 0)) return null
+  return { number, before: name.slice(0, match.index), after: name.slice(match.index + match[0].length) }
+}
+
+export function readAbsoluteEpisode(fileName: string): number | null {
+  return readAbsoluteEpisodeName(fileName)?.number ?? null
 }
 
 function onlySeason(title: string): number | null {

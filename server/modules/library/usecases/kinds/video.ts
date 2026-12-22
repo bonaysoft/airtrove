@@ -1,15 +1,16 @@
 import { type MediaFilePlacement, placeArchivedFile, readAbsoluteEpisode } from '@server/kernel/domain/media-file'
-import type { MediaSchedule } from '@server/modules/metadata'
+import type { AnimeAiring, MediaSchedule } from '@server/modules/metadata'
 import { addonSources, noteMetadataBusy, resolveSourceTarget, type SourceTarget } from '@server/modules/metadata'
 import { parseDownloadResourceType } from '@shared/download-metadata'
 import { parseTmdbMediaKey } from '@shared/media-key'
-import { AIRING_SERIES_STATUSES } from '@shared/types/library'
+import { AIRING_SERIES_STATUSES, type StorageScanFileCandidate } from '@shared/types/library'
 import type { MediaDetails, MediaSeasonDetails } from '@shared/types/metadata'
 import type { StorageScanFileMedia } from '@shared/types/storage'
 import { type CatalogKey, type ExternalId, episodeKey, movieKey, PROVIDERS, seriesKey } from '../../domain/item-keys'
-import type { CardDetails, CatalogCard, CatalogNode, FileMediaInfo, FilePlacement } from '../../ports'
+import { seasonFoldersOf, videoScanPath } from '../../domain/scan-path'
+import type { CardDetails, CatalogCard, CatalogNode, FileMediaInfo, FilePlacement, ScanGuess } from '../../ports'
 import { scanCandidates } from '../scan-candidates'
-import type { FileSource, LibraryKind, LibraryKindDeps } from './kind'
+import type { FileSource, LibraryKind, LibraryKindDeps, ScanMemo } from './kind'
 
 type Deps = LibraryKindDeps
 
@@ -270,12 +271,80 @@ async function identifyScannedFile(
   if (collectionType !== 'movies' && collectionType !== 'tvshows') return null
   const guess = deps.scannedFiles.read(collectionType, path, source.root, source.directories)
   if (!guess?.title.trim()) return null
-  const found = await scanCandidates(deps, { collectionType, path, guess }, source.memo)
+  if (guess.seasonNumber !== null || guess.episodeNumber === null) {
+    const found = await scanCandidates(deps, { collectionType, path, guess }, source.memo)
+    return placeBest(guess, found)
+  }
+  const filmGuess = deps.scannedFiles.read('movies', path, source.root, source.directories)
+  const filmFound = filmGuess?.title.trim()
+    ? await scanCandidates(deps, { collectionType: 'movies', path, guess: filmGuess }, source.memo)
+    : []
+  const fallback = filmGuess ? placeBest(filmGuess, filmFound) : null
+  if (fallback?.kind === 'movie') return fallback
+  return (await placeNumberedEpisode(deps, source, guess)) ?? fallback
+}
+
+function placeBest(
+  guess: { seasonNumber: number | null; episodeNumber: number | null },
+  found: readonly StorageScanFileCandidate[],
+): TitlePlace | null {
   const candidate = found.find((each) => each.best)
   const best = candidate?.kind === 'video' ? candidate.media : null
   if (!best || (best.kind !== 'movie' && best.kind !== 'tv')) return null
   if (best.kind === 'movie') return { kind: 'movie', tmdbId: best.id, seasonNumber: null, episodeNumber: null }
   return { kind: 'tv', tmdbId: best.id, seasonNumber: guess.seasonNumber, episodeNumber: guess.episodeNumber }
+}
+
+type VideoCandidate = Extract<StorageScanFileCandidate, { kind: 'video' }>
+
+async function placeNumberedEpisode(
+  deps: Deps,
+  source: Extract<FileSource, { from: 'scan' }>,
+  guess: ScanGuess,
+): Promise<TitlePlace | null> {
+  const absolute = guess.episodeNumber
+  if (absolute === null) return null
+  const { collectionType, path } = source
+  const found = await scanCandidates(deps, { collectionType, path, guess }, source.memo)
+  const series = found.filter((candidate): candidate is VideoCandidate => matchedNumberedSeries(candidate, guess))
+  if (series.length === 0) return null
+  const baseUrl = (await addonSources(deps, 'anizip'))?.anizip
+  if (!baseUrl) return null
+  const seasons = seasonFoldersOf(videoScanPath(path, source.root, source.directories))
+  let tmdb: SourceTarget | null = null
+  for (const candidate of series) {
+    const tmdbId = candidate.media.id
+    const airings = await animeAirings(deps, baseUrl, tmdbId, source.memo)
+    const airing = airings?.get(absolute)
+    if (!airing) continue
+    tmdb ??= await resolveSourceTarget(deps, 'tmdb')
+    const episode = await episodeAiredOn(deps, tmdb, tmdbId, airing)
+    if (!episode) continue
+    if (seasons.length > 0 && !seasons.includes(episode.seasonNumber)) continue
+    return { kind: 'tv', tmdbId, seasonNumber: episode.seasonNumber, episodeNumber: episode.episodeNumber }
+  }
+  return null
+}
+
+function matchedNumberedSeries(candidate: StorageScanFileCandidate, guess: ScanGuess): candidate is VideoCandidate {
+  if (candidate.kind !== 'video' || candidate.media.kind !== 'tv') return false
+  if (guess.year !== null) return candidate.reason === 'title_and_year'
+  return candidate.reason === 'title' || candidate.reason === 'title_and_year'
+}
+
+function animeAirings(
+  deps: Deps,
+  baseUrl: string,
+  tmdbId: number,
+  memo: ScanMemo | undefined,
+): Promise<Map<number, AnimeAiring> | null> {
+  if (!memo) return deps.animeEpisodes.airings(baseUrl, tmdbId)
+  memo.anime ??= new Map()
+  const known = memo.anime.get(tmdbId)
+  if (known) return known
+  const read = deps.animeEpisodes.airings(baseUrl, tmdbId)
+  memo.anime.set(tmdbId, read)
+  return read
 }
 
 function scannedMediaInfo(media: StorageScanFileMedia | null): FileMediaInfo | undefined {
@@ -307,8 +376,17 @@ async function absoluteEpisodePlacement(
     throw error
   }
   if (!airing) return null
+  return episodeAiredOn(deps, source, placement.tmdbId, airing)
+}
+
+async function episodeAiredOn(
+  deps: Deps,
+  source: SourceTarget,
+  tmdbId: number,
+  airing: AnimeAiring,
+): Promise<{ seasonNumber: number; episodeNumber: number } | null> {
   const day = { from: airing.date, to: airing.date }
-  const schedule = await deps.mediaProvider.schedule(source, 'tv', placement.tmdbId, day)
+  const schedule = await deps.mediaProvider.schedule(source, 'tv', tmdbId, day)
   const episode = schedule.episodes
     .filter((candidate) => candidate.date === airing.date)
     .sort((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber)[airing.sameDayBefore]

@@ -38,3 +38,99 @@ describe('scannedFiles with custom storage directories', () => {
     })
   })
 })
+
+describe('scannedFiles with anime numbered from the start of the series', () => {
+  const read = (path: string, kind: 'movies' | 'tvshows' = 'tvshows') => ({
+    kind: scannedFiles.classify(path),
+    guess: scannedFiles.read(kind, path, ''),
+  })
+
+  it('reads an absolute episode number from a grouped file name', () => {
+    const path = '[SubsPlease] One Piece - 1100 (1080p) [A1B2C3D4].mkv'
+    const { kind, guess } = read(path)
+    expect(kind).toBe('tvshows')
+    expect(guess).toMatchObject({ title: 'One Piece', year: null, seasonNumber: null, episodeNumber: 1100 })
+  })
+
+  it('reads an absolute episode number with the year from the file name or its folder', () => {
+    for (const path of ['TV/One Piece (1999)/One Piece - 1100.mkv', 'One Piece (1999) - 1100.mkv']) {
+      const { kind, guess } = read(path)
+      expect(kind).toBe('tvshows')
+      expect(guess).toMatchObject({ title: 'One Piece', year: 1999, seasonNumber: null, episodeNumber: 1100 })
+    }
+  })
+
+  it('reads an absolute episode number from an episode-only file name, using its folder for the title', () => {
+    const tmdb = read('One Piece [tmdbid-37854]/EP1100.mkv')
+    expect(tmdb.kind).toBe('tvshows')
+    expect(tmdb.guess).toMatchObject({ title: 'One Piece', year: null, seasonNumber: null, episodeNumber: 1100 })
+
+    const underscored = read('Bocchi_the_Rock_EP12_1080p.mkv')
+    expect(underscored.kind).toBe('tvshows')
+    expect(underscored.guess).toMatchObject({
+      title: 'Bocchi the Rock',
+      year: null,
+      seasonNumber: null,
+      episodeNumber: 12,
+    })
+
+    const chinese = read('葬送的芙莉莲 第28话.mkv')
+    expect(chinese.kind).toBe('tvshows')
+    expect(chinese.guess).toMatchObject({
+      title: '葬送的芙莉莲',
+      year: null,
+      seasonNumber: null,
+      episodeNumber: 28,
+    })
+  })
+
+  it('does not read a resolution as a season and episode in an absolute-numbered file name', () => {
+    const path = '[Group] One Piece - 1100 (1920x1080 x264).mkv'
+    const { kind, guess } = read(path)
+    expect(kind).toBe('tvshows')
+    expect(guess).toMatchObject({ title: 'One Piece', year: null, seasonNumber: null, episodeNumber: 1100 })
+  })
+
+  it('keeps season and episode file names reading as before', () => {
+    expect(read('One Piece - S22E03.mkv')).toMatchObject({
+      kind: 'tvshows',
+      guess: { title: 'One Piece', seasonNumber: 22, episodeNumber: 3 },
+    })
+    expect(read('One Piece/Season 22/[Group] One Piece - S22E03 - 1090 [1080p].mkv')).toMatchObject({
+      kind: 'tvshows',
+      guess: { title: 'One Piece', seasonNumber: 22, episodeNumber: 3 },
+    })
+    expect(read('Severance/Season 1/E04.mkv')).toMatchObject({
+      kind: 'tvshows',
+      guess: { title: 'Severance', seasonNumber: 1, episodeNumber: 4 },
+    })
+  })
+
+  it('keeps films whose title ends in a number reading as films', () => {
+    const apollo = read('Apollo - 13 (1995).mkv', 'movies')
+    expect(apollo.kind).toBe('movies')
+    expect(apollo.guess).toMatchObject({ title: 'Apollo - 13', year: 1995, seasonNumber: null, episodeNumber: null })
+
+    const blade = read('Blade Runner - 2049 (2017).mkv', 'movies')
+    expect(blade.kind).toBe('movies')
+    expect(blade.guess).toMatchObject({
+      title: 'Blade Runner - 2049',
+      year: 2017,
+      seasonNumber: null,
+      episodeNumber: null,
+    })
+
+    const kimi = read('Kimi no Na wa - 2016.mkv', 'movies')
+    expect(kimi.kind).toBe('movies')
+    expect(kimi.guess).toMatchObject({ title: 'Kimi no Na wa', year: 2016, seasonNumber: null, episodeNumber: null })
+
+    const jujutsu = read('Jujutsu Kaisen S2 - 05.mkv', 'movies')
+    expect(jujutsu.kind).toBe('movies')
+    expect(jujutsu.guess).toMatchObject({
+      title: 'Jujutsu Kaisen S2 - 05',
+      year: null,
+      seasonNumber: null,
+      episodeNumber: null,
+    })
+  })
+})

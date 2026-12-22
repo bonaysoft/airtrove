@@ -1,6 +1,6 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import type { Identity } from '@server/modules/identity'
-import type { Metadata } from '@server/modules/metadata'
+import type { AnimeAiring, Metadata } from '@server/modules/metadata'
 import type { Events, Platform } from '@server/modules/platform'
 import type {
   BookFormat,
@@ -41,6 +41,7 @@ export type ScanMemo = Map<string, Promise<StorageScanFileCandidate[]>> & {
   recordingRetryAt?: number
   albums?: Map<string, ReturnType<LibraryKindReads['musicAlbum']>>
   artists?: Map<string, string | null>
+  anime?: Map<number, Promise<Map<number, AnimeAiring> | null>>
 }
 
 export type FileSource =

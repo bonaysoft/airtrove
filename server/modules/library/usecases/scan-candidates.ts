@@ -82,7 +82,13 @@ export function scanGroupKey({
 }
 
 function candidatesKey(file: ScannedFile): string {
-  return scanGroupKey(file) ?? `${file.collectionType}:${file.path}`
+  const group = scanGroupKey(file)
+  if (group) return group
+  const { guess } = file
+  if (file.collectionType === 'tvshows' && guess.seasonNumber === null && guess.episodeNumber !== null) {
+    return `numbered:${JSON.stringify([guess.title, guess.year])}`
+  }
+  return `${file.collectionType}:${file.path}`
 }
 
 function albumFolders(files: readonly ScannedFile[], memo: ScanMemo): { key: string; file: ScannedFile }[] {

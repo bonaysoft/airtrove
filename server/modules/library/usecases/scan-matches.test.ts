@@ -513,4 +513,29 @@ describe('scan matches', () => {
       matchScanFile(deps, 'file-1', { kind: 'book', mediaKey: 'airmeta:book:ol-OL893415W' }),
     ).rejects.toBeInstanceOf(ResourceConflictError)
   })
+  it('never recommends a film for an episode numbered from the start of the series, and recommends the series when it names one', async () => {
+    const numbered = (title: string, episodeNumber: number, id: string) =>
+      scanFile({
+        id,
+        path: `TV/${title} - ${episodeNumber}.mkv`,
+        collectionType: 'tvshows',
+        guess: { title, creator: null, year: null, seasonNumber: null, episodeNumber },
+      })
+    const rocky = fakeDeps([numbered('Rocky', 4, 'rocky')], [result(1366, 'Rocky', '1976')])
+    expect(await scanFileCandidates(rocky.deps, 'rocky')).toMatchObject([
+      { kind: 'video', media: { id: 1366 }, best: false },
+    ])
+
+    const onePiece = fakeDeps(
+      [numbered('One Piece', 1101, 'one-piece')],
+      [result(111110, 'One Piece', '2023'), { ...result(37854, 'One Piece', '1999'), kind: 'tv' as const }],
+    )
+    const candidates = await scanFileCandidates(onePiece.deps, 'one-piece')
+    expect(candidates.find((candidate) => candidate.kind === 'video' && candidate.media.kind === 'tv')).toMatchObject({
+      best: true,
+    })
+    expect(
+      candidates.find((candidate) => candidate.kind === 'video' && candidate.media.kind === 'movie'),
+    ).toMatchObject({ best: false })
+  })
 })

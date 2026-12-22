@@ -13,6 +13,7 @@ export { resetMetadataCloudListings } from './gateways/metadata-cloud'
 export { metadataRoutes } from './http/sources'
 export {
   type AddonTarget,
+  type AnimeAiring,
   type ArtworkCheck,
   BookProviderError,
   type CheckMusicArtwork,

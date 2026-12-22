@@ -162,7 +162,7 @@ async function scanScope(config: StorageRecord) {
 
 const SETTINGS_CHANGED = 'Storage settings changed during the scan. Start another scan.'
 
-const RECOGNITION_VERSION = 2
+const RECOGNITION_VERSION = 3
 
 export async function runStorageScanJob(
   deps: StorageScanDeps,

@@ -116,12 +116,14 @@ export interface AirTimeProvider {
   airTimes(baseUrl: string, ids: { tvdb: number | null; imdb: string | null }): Promise<Map<string, string>>
 }
 
+export interface AnimeAiring {
+  date: string
+  sameDayBefore: number
+}
+
 export interface AnimeEpisodeProvider {
-  airing(
-    baseUrl: string,
-    tmdbId: number,
-    absoluteNumber: number,
-  ): Promise<{ date: string; sameDayBefore: number } | null>
+  airing(baseUrl: string, tmdbId: number, absoluteNumber: number): Promise<AnimeAiring | null>
+  airings(baseUrl: string, tmdbId: number): Promise<Map<number, AnimeAiring> | null>
 }
 
 export type MetadataProviderId =
