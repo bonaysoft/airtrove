@@ -140,6 +140,12 @@ Feature: Download nodes
     And the instance keeps each node's commit, with none for the older node
     And a node built locally without a commit reports unknown in its join, hello and startup log
 
+  @downloads/nodes/commit-beside-version-on-card @web
+  Scenario: A node's card shows the commit it was built from beside its version, and only its version for an older node
+    Given a node built from version 1.2.0 and commit abc1234, and older nodes built from version 0.8.7 without a commit
+    When an administrator opens Admin › Downloads
+    Then the newer node's card shows v1.2.0 · abc1234, and each older node's card shows only v0.8.7
+
   @downloads/nodes/hosted-reconnect-refreshes-build @api
   Scenario: A hosted node that reconnects with a new build is the one the hosted downloader shows
     Given a hosted attachment with two joined nodes

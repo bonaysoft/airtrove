@@ -752,7 +752,7 @@ describe('Admin › Downloads › Tasks', () => {
     await waitFor(() => expect(actions).toContain('retry task-fail'))
   })
 
-  it('shows the commit a node was built from beside its version, and only the version for an older node [spec: downloads/nodes/version-and-commit-shown]', async () => {
+  it('shows the commit a node was built from beside its version, and only the version for an older node [spec: downloads/nodes/commit-beside-version-on-card]', async () => {
     const stamped = downloader({
       id: '66666666-6666-7666-8666-666666666666',
       description: 'Stamped node',
