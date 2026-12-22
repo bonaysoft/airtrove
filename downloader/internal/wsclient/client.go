@@ -252,15 +252,18 @@ func (c *Client) runOnce(ctx context.Context) (bool, error) {
 		_ = conn.Close(websocket.StatusInternalError, "send worker.hello")
 		return false, fmt.Errorf("send worker.hello: %w", err)
 	}
+	c.writeMu.Lock()
+	c.setConn(conn)
 	writeCtx, cancelWrite := context.WithTimeout(ctx, c.cfg.WriteTimeout)
 	err = conn.Write(writeCtx, websocket.MessageText, payload)
 	cancelWrite()
+	c.writeMu.Unlock()
 	if err != nil {
+		c.clearConn(conn)
 		_ = conn.Close(websocket.StatusInternalError, "send worker.hello")
 		return false, fmt.Errorf("send worker.hello: %w", err)
 	}
 
-	c.setConn(conn)
 	defer func() {
 		c.clearConn(conn)
 		_ = conn.Close(websocket.StatusNormalClosure, "shutdown")

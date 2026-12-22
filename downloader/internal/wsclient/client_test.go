@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -590,6 +591,141 @@ func TestClientHelloReportsTheCommitBesideTheVersion(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+type helloGatedConn struct {
+	net.Conn
+	release <-chan struct{}
+	writes  atomic.Int32
+}
+
+func (c *helloGatedConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	if c.writes.Add(1) == 2 && err == nil {
+		<-c.release
+	}
+	return n, err
+}
+
+// [spec: downloads/hosted/node-runs-only-given-tasks]
+func TestClientSendsWhatIsAskedWhileItsHelloIsBeingWritten(t *testing.T) {
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseHello := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseHello()
+
+	firsts := make(chan string, 1)
+	seconds := make(chan struct {
+		Type       string `json:"type"`
+		DownloadID string `json:"downloadId"`
+	}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+		ctx := r.Context()
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		var first struct {
+			Type string `json:"type"`
+		}
+		_ = json.Unmarshal(data, &first)
+		firsts <- first.Type
+
+		_, data, err = conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		var second struct {
+			Type       string `json:"type"`
+			DownloadID string `json:"downloadId"`
+		}
+		_ = json.Unmarshal(data, &second)
+		seconds <- second
+		<-ctx.Done()
+	}))
+	defer srv.Close()
+
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			return &helloGatedConn{Conn: conn, release: release}, nil
+		},
+	}
+	defer transport.CloseIdleConnections()
+
+	client, err := New(Config{
+		SessionURL: "ws" + strings.TrimPrefix(srv.URL, "http"),
+		Authorize:  bearer("agt_secret"),
+		HTTPClient: &http.Client{Transport: transport},
+		JitterFn:   func() float64 { return 1.0 },
+	}, newTestHandler())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	defer func() {
+		releaseHello()
+		cancel()
+		select {
+		case <-runDone:
+		case <-time.After(5 * time.Second):
+			t.Error("Run did not return")
+		}
+	}()
+	go func() { runDone <- client.Run(ctx) }()
+
+	select {
+	case got := <-firsts:
+		if got != protocol.TypeWorkerHello {
+			t.Fatalf("first frame = %q, want %q", got, protocol.TypeWorkerHello)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for worker.hello")
+	}
+
+	sendResult := make(chan error, 1)
+	go func() {
+		sendResult <- client.SendJSON(ctx, protocol.TaskControl{
+			Type:       protocol.TypeTaskClaim,
+			DownloadID: "dl-early",
+		})
+	}()
+
+	select {
+	case err := <-sendResult:
+		t.Fatalf("SendJSON returned before the hello write finished: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	releaseHello()
+
+	select {
+	case err := <-sendResult:
+		if err != nil {
+			t.Fatalf("SendJSON after the hello: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for SendJSON to return")
+	}
+
+	select {
+	case second := <-seconds:
+		if second.Type != protocol.TypeTaskClaim || second.DownloadID != "dl-early" {
+			t.Fatalf("second frame = %+v, want task.claim for dl-early", second)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for task.claim")
+	}
 }
 
 func TestClientSendsNothingBeforeItsHello(t *testing.T) {
