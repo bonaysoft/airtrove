@@ -1,5 +1,5 @@
 import { HOSTED_ATTACHMENT_STATUSES, HOSTED_QUEUE_REASONS } from '@shared/types/platform'
-import { calculateJwkThumbprint, exportJWK, generateKeyPair, importJWK, SignJWT } from 'jose'
+import { calculateJwkThumbprint, exportJWK, generateKeyPair } from 'jose'
 import { z } from 'zod'
 import {
   type Cloud,
@@ -10,6 +10,10 @@ import {
   type HostedTaskRef,
   type InstanceKey,
 } from '../ports'
+import { problemCode, problemDetail, publicJwk, requestCloud, signInstanceProof } from './cloud-request'
+import { createHashCache } from './hash-cache'
+
+export { signInstanceProof } from './cloud-request'
 
 const PRODUCT_LINE = 'airtrove'
 
@@ -91,22 +95,7 @@ const REFUSALS: Readonly<Record<CloudRefusal, number>> = {
 
 export function createCloud(origin: string, fetchImpl: typeof fetch = (input, init) => fetch(input, init)): Cloud {
   async function send(key: InstanceKey, method: 'POST' | 'DELETE', url: string, body?: unknown): Promise<unknown> {
-    const headers = new Headers({
-      Accept: 'application/json',
-      DPoP: await signInstanceProof(key.privateJwk, method, url),
-    })
-    if (body !== undefined) headers.set('Content-Type', 'application/json')
-    let response: Response
-    try {
-      response = await fetchImpl(url, {
-        method,
-        headers,
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      })
-    } catch (cause) {
-      throw new CloudUnavailableError(`The cloud could not be reached at ${url}.`, { cause })
-    }
-    const json = await response.json().catch(() => null)
+    const { response, json } = await requestCloud(fetchImpl, key, method, url, { body })
     if (response.status === 401) {
       throw new CloudUnauthorizedError(problemDetail(json) ?? 'The cloud does not know the instance key.')
     }
@@ -123,6 +112,8 @@ export function createCloud(origin: string, fetchImpl: typeof fetch = (input, in
   }
 
   return {
+    hashCache: createHashCache(fetchImpl),
+
     async generateKey() {
       const { privateKey } = await generateKeyPair('EdDSA', { crv: 'Ed25519', extractable: true })
       const privateJwk = await exportJWK(privateKey)
@@ -196,35 +187,8 @@ function tasksUrl(task: HostedTaskRef): string {
   return `${task.serviceEndpoint.replace(/\/+$/u, '')}/attachments/${encodeURIComponent(task.attachmentId)}/tasks`
 }
 
-export async function signInstanceProof(privateJwk: JsonWebKey, method: string, url: URL | string): Promise<string> {
-  const target = url instanceof URL ? url : URL.parse(url)
-  if (!target) throw new CloudUnavailableError(`The proof URL is invalid: ${String(url)}`)
-  const { origin, pathname } = target
-  return new SignJWT({ htm: method.toUpperCase(), htu: origin + pathname, jti: crypto.randomUUID() })
-    .setProtectedHeader({ typ: 'dpop+jwt', alg: 'EdDSA', jwk: publicJwk(privateJwk) })
-    .setIssuedAt()
-    .sign(await importJWK(privateJwk, 'EdDSA'))
-}
-
-function publicJwk(privateJwk: JsonWebKey) {
-  return { kty: 'OKP', crv: 'Ed25519', x: privateJwk.x as string }
-}
-
 function parse<T>(schema: z.ZodType<T>, json: unknown, what: string): T {
   const parsed = schema.safeParse(json)
   if (!parsed.success) throw new CloudUnavailableError(`the cloud's ${what} response is not as expected.`)
   return parsed.data
-}
-
-function problemCode(json: unknown): string | undefined {
-  if (!json || typeof json !== 'object') return undefined
-  const { type } = json as { type?: unknown }
-  return typeof type === 'string' ? type.split('/').at(-1) : undefined
-}
-
-function problemDetail(json: unknown): string | undefined {
-  if (!json || typeof json !== 'object') return undefined
-  const { detail, title } = json as { detail?: unknown; title?: unknown }
-  if (typeof detail === 'string' && detail) return detail
-  return typeof title === 'string' && title ? title : undefined
 }

@@ -18,7 +18,7 @@ export interface FakeCloudListeners {
 }
 
 export function fakeCloudListeners(origin: string, log = false): FakeCloudListeners {
-  const cloud = createFakeCloud({ origin })
+  const cloud = createFakeCloud({ origin, hasHashCache: true })
   const request: RequestListener = async (incoming, outgoing) => {
     const chunks: Buffer[] = []
     for await (const chunk of incoming) chunks.push(chunk as Buffer)

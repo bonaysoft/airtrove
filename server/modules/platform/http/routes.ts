@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { registerBackgroundTaskRoutes } from './background-tasks'
 import type { PlatformEnv } from './env'
+import { registerHashCacheRoutes } from './hash-cache'
 import { registerInstanceSettingsRoutes } from './instance-settings'
 import { registerLicenseRoutes } from './license'
 import { registerLiveRoutes } from './live'
@@ -13,6 +14,7 @@ function routesOf(register: (routes: Hono<PlatformEnv>) => void): Hono<PlatformE
 }
 
 export const backgroundTaskRoutes = routesOf(registerBackgroundTaskRoutes)
+export const hashCacheRoutes = routesOf(registerHashCacheRoutes)
 export const licenseRoutes = routesOf(registerLicenseRoutes)
 export const liveRoutes = routesOf(registerLiveRoutes)
 export const instanceSettingsRoutes = routesOf(registerInstanceSettingsRoutes)

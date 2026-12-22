@@ -1,5 +1,8 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo, Socket } from 'node:net'
+import { fakeCloudListeners } from '../scripts/fake-cloud/server'
 import { ensurePro } from './support/pro'
 import {
   downloadTorrent,
@@ -159,6 +162,54 @@ test('a torrent download on a joined node is archived to the storage [spec: down
   const [stored] = outside.completed
   expect(stored?.key).toMatch(/^\/s3\/media\/library\/.+\.webm$/u)
   expect(stored?.bytes).toBe(video.size)
+})
+
+test('a node reports the hashes of what it archived to the cloud, for the account of its instance [spec: downloads/hash-cache/reported]', async ({
+  page,
+  stack,
+  rig,
+}) => {
+  const video = makeVideo(rig.workDir, VIDEO_NAME, 20)
+  const seeder = await seed(rig, video, PIECE_LENGTH, 8 * 1024 * 1024)
+  const outside = await startOutsideServices(rig, video, seeder)
+  const { api, downloaderId } = await prepareNodeDownloads(page, stack, rig, outside.origin, 'Hashes E2E')
+  const { cloud, request, upgrade, close } = fakeCloudListeners(`http://localhost:${stack.cloud.port}`)
+  const release = stack.cloud.lend(request, upgrade)
+  const sync = async () => {
+    const synced = await api.post('/api/license/syncs')
+    expect(synced.status(), await synced.text()).toBe(201)
+    return ((await synced.json()) as { license: { instanceId: string } }).license.instanceId
+  }
+  const instanceId = await sync()
+  rig.defer(async () => {
+    cloud.release(instanceId)
+    await sync()
+    close()
+    await release()
+  })
+  cloud.connect(instanceId, { id: 'acc_hashes', name: 'Hashes E2E' })
+  cloud.grant(instanceId)
+  await sync()
+
+  const downloadId = await downloadTorrent(api, downloaderId)
+  await expect
+    .poll(async () => (await (await api.get(`/api/downloads/${downloadId}`)).json()).status, { timeout: 120_000 })
+    .toBe('completed')
+  await expect.poll(() => cloud.hashCache.reports.size, { timeout: 30_000 }).toBe(1)
+  const [report] = cloud.hashCache.reports.values()
+  const bytes = readFileSync(video.path)
+  expect(report).toMatchObject({
+    accountId: 'acc_hashes',
+    size: video.size,
+    torrentFile: { infoHash: seeder.infoHash, path: VIDEO_NAME },
+  })
+  expect(report?.hashes).toEqual(
+    expect.arrayContaining([
+      { type: 'md5', value: createHash('md5').update(bytes).digest('hex') },
+      { type: 'sha256', value: createHash('sha256').update(bytes).digest('hex') },
+      { type: 'prefixSha1', value: createHash('sha1').update(bytes.subarray(0, 131_072)).digest('hex') },
+    ]),
+  )
 })
 
 test('a user pauses a download on a node, which keeps what it downloaded, and resumes it where it stopped [spec: downloads/tasks/pause/pause-resume]', async ({

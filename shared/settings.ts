@@ -127,6 +127,7 @@ export interface SiteSettingValues {
   cloud_registration: CloudRegistration
   cloud_registration_key: CloudRegistrationKey
   license_certificate_image: LicenseCertificateImage
+  hash_cache: { isReporting: boolean }
 }
 
 export type SiteSettingKey = keyof SiteSettingValues
@@ -241,6 +242,7 @@ export const siteSettingSchemas: { [K in SiteSettingKey]: z.ZodType<SiteSettingV
     sha256: z.string().min(1),
     svg: z.string().min(1),
   }),
+  hash_cache: z.object({ isReporting: z.boolean() }),
 }
 
 export const SITE_SETTING_KEYS = Object.keys(siteSettingSchemas) as [SiteSettingKey, ...SiteSettingKey[]]

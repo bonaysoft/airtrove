@@ -22,6 +22,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/bonaysoft/airtrove/downloader/internal/engine"
+	"github.com/bonaysoft/airtrove/downloader/internal/hashcache"
 	"github.com/bonaysoft/airtrove/downloader/internal/node"
 	"github.com/bonaysoft/airtrove/downloader/internal/poll"
 	"github.com/bonaysoft/airtrove/downloader/internal/protocol"
@@ -42,6 +43,8 @@ type fakeHub struct {
 	sourceGate   <-chan struct{}
 	onSource     func()
 	onManifest   func(h *fakeHub)
+	reportsURL   string
+	permit       protocol.PermitResult
 	srv          *httptest.Server
 
 	mu         sync.Mutex
@@ -129,25 +132,28 @@ func (h *fakeHub) session(w http.ResponseWriter, r *http.Request) {
 	send(protocol.HubWelcome{Type: protocol.TypeHubWelcome, DownloaderID: h.downloaderID, ServerTime: time.Now().UnixMilli()})
 	base := h.srv.URL + "/api/downloads/" + sharedDownloadID
 	send(protocol.TaskAssign{
-		Type:          protocol.TypeTaskAssign,
-		DownloadID:    sharedDownloadID,
-		UploadToken:   "upload-token-" + h.name,
-		ManifestURL:   base + "/manifest",
-		UploadBaseURL: base + "/uploads",
-		Resource:      protocol.TaskResource{SourceType: protocol.SourceTypeHTTP, URI: h.srv.URL + "/source/movie.mkv"},
+		Type:           protocol.TypeTaskAssign,
+		DownloadID:     sharedDownloadID,
+		UploadToken:    "upload-token-" + h.name,
+		ManifestURL:    base + "/manifest",
+		UploadBaseURL:  base + "/uploads",
+		HashReportsURL: h.reportsURL,
+		Resource:       protocol.TaskResource{SourceType: protocol.SourceTypeHTTP, URI: h.srv.URL + "/source/movie.mkv"},
 	})
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
 			return
 		}
-		h.record(data)
+		if h.record(data) == protocol.TypePermitRequest {
+			send(h.permit)
+		}
 	}
 }
 
-func (h *fakeHub) record(data []byte) {
+func (h *fakeHub) record(data []byte) string {
 	if string(data) == "ping" || string(data) == "pong" {
-		return
+		return ""
 	}
 	var frame struct {
 		Type       string `json:"type"`
@@ -160,6 +166,7 @@ func (h *fakeHub) record(data []byte) {
 	if frame.DownloadID != "" && frame.DownloadID != sharedDownloadID {
 		h.foreignIDs = append(h.foreignIDs, frame.DownloadID)
 	}
+	return frame.Type
 }
 
 func (h *fakeHub) source(w http.ResponseWriter, r *http.Request) {
@@ -282,6 +289,7 @@ func (n *nodeUnderTest) run(t *testing.T) *sessions.Manager {
 		Key:           n.key,
 		Attachments:   n.attachments,
 		DownloadDir:   n.downloadDir,
+		ReportsDir:    filepath.Join(n.stateDir, "hash-reports"),
 		PartSizeBytes: 8 << 20,
 		Engine:        &engine.Router{HTTP: engine.NewHTTP(engine.HTTPConfig{ProgressInterval: 10 * time.Millisecond})},
 		Uploader:      uploader.New(uploader.Config{Concurrency: 2, ProgressInterval: 10 * time.Millisecond}),
@@ -442,6 +450,47 @@ func TestRefusedAttachmentIsDroppedAndReported(t *testing.T) {
 		t.Fatalf("reported twice: %+v", got)
 	default:
 	}
+}
+
+// [spec: downloads/hash-cache/reported]
+func TestANodeReportsWhatItReadWithAPermitOfTheInstance(t *testing.T) {
+	n := newNode(t)
+	type sent struct{ path, authorization, thumbprint string }
+	reported := make(chan sent, 4)
+	cache := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "3600")
+		w.WriteHeader(http.StatusTooManyRequests)
+		reported <- sent{r.URL.Path, r.Header.Get("Authorization"), proofThumbprint(r.Header.Get("DPoP"))}
+	}))
+	defer cache.Close()
+	h := newFakeHub(t, "reports", "dl-h", n.key)
+	h.reportsURL = cache.URL + "/reports"
+	h.permit = protocol.PermitResult{Type: protocol.TypePermitResult, Permit: "signed.by.instance", ExpiresIn: 3600}
+	if err := n.attachments.Save(h.attachment()); err != nil {
+		t.Fatal(err)
+	}
+	manager := n.run(t)
+	want := sent{"/reports/" + hashcache.ReportID(sharedDownloadID, "movie.mkv"), "DPoP signed.by.instance", n.key.Thumbprint()}
+	select {
+	case got := <-reported:
+		if got != want {
+			t.Fatalf("reported %+v, want %+v", got, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing was reported")
+	}
+
+	kept := filepath.Join(n.stateDir, "hash-reports", sessions.AttachmentKey(h.srv.URL, h.downloaderID))
+	if entries, err := os.ReadDir(kept); err != nil || len(entries) != 1 {
+		t.Fatalf("%d reports kept, %v", len(entries), err)
+	}
+	if err := n.attachments.Remove("dl-h"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the reports of a removed instance are dropped", func() bool {
+		_, err := os.Stat(kept)
+		return os.IsNotExist(err) && len(manager.Running()) == 0
+	})
 }
 
 func TestRemovedAttachmentStopsItsSession(t *testing.T) {

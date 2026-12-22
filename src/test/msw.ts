@@ -35,6 +35,7 @@ export const server = setupServer(
       drives: [],
     }),
   ),
+  http.get('/api/hash-cache-settings', () => HttpResponse.json({ isReporting: true, hitsLeft: 20 })),
   live.addEventListener('connection', ({ client }) => {
     if (!liveOpen) client.close(1011, 'down')
   }),

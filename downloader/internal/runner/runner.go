@@ -45,6 +45,7 @@ type Config struct {
 	HTTPClient    *http.Client
 	OnTaskEnd     func(end TaskEnd)
 	OnNotify      func(notification protocol.RpcNotification)
+	HashReports   HashReports
 
 	ClaimsOnly   bool
 	OnReleased   func(downloadID, reason string)
@@ -693,7 +694,7 @@ func (r *Runner) execute(ctx context.Context, assign protocol.TaskAssign, state 
 }
 
 // [spec: storages/aliyundrive-rapid-upload]
-func (r *Runner) proveContent(ctx context.Context, assign protocol.TaskAssign, local map[string]string, files []protocol.ManifestFile) (string, error) {
+func (r *Runner) proveContent(ctx context.Context, assign protocol.TaskAssign, local map[string]string, sets hashSets, files []protocol.ManifestFile) (string, error) {
 	if assign.UploadChallengeURL == "" {
 		return "", nil
 	}
@@ -703,14 +704,14 @@ func (r *Runner) proveContent(ctx context.Context, assign protocol.TaskAssign, l
 	}
 	for i := range files {
 		if len(challenge.Algorithms) > 0 {
-			hashes, err := uploader.DriveDigests(ctx, local[files[i].Path], files[i].SizeBytes, challenge)
+			hashes, err := uploader.DriveDigests(ctx, local[files[i].Path], files[i].SizeBytes, challenge, sets[files[i].Path])
 			if err != nil {
 				return "", err
 			}
 			files[i].Digests = hashes
 			continue
 		}
-		hash, err := uploader.HashForChallenge(local[files[i].Path], files[i].SizeBytes, challenge.Seed)
+		hash, err := uploader.HashForChallenge(local[files[i].Path], files[i].SizeBytes, challenge.Seed, sets[files[i].Path])
 		if err != nil {
 			return "", err
 		}
@@ -737,7 +738,9 @@ func (r *Runner) archive(ctx context.Context, assign protocol.TaskAssign, upload
 		}
 		files = append(files, file)
 	}
-	ticket, err := r.proveContent(ctx, assign, local, files)
+	sets := r.newHashSets(assign, files)
+	defer r.reportHashes(assign, result.InfoHash, files, sets)
+	ticket, err := r.proveContent(ctx, assign, local, sets, files)
 	if err != nil {
 		return err
 	}
@@ -777,6 +780,7 @@ func (r *Runner) archive(ctx context.Context, assign protocol.TaskAssign, upload
 			UploadBaseURL: uploadBaseURL,
 			UploadToken:   assign.UploadToken,
 			FilePath:      path,
+			Hashes:        sets.unread(entry.SourcePath),
 			OnProgress: func(uploadedBytes, _, uploadBps int64) {
 				usage.observeStorageFile(uploadedBytes - held)
 				r.emitProgress(ctx, aria2.Progress{

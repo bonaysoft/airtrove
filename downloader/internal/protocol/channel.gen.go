@@ -513,6 +513,27 @@ type NodeToCloud interface{}
 
 type NodeToInstance interface{}
 
+// The node has hashes to report and no permit that lasts.
+type PermitRequest struct {
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
+// A permit to report hashes to the cloud as this node, or why there is none.
+type PermitResult struct {
+	// Seconds the permit still lasts.
+	ExpiresIn int64 `json:"expiresIn,omitempty,omitzero"`
+
+	// Permit corresponds to the JSON schema field "permit".
+	Permit string `json:"permit,omitempty,omitzero"`
+
+	// Refusal corresponds to the JSON schema field "refusal".
+	Refusal string `json:"refusal,omitempty,omitzero"`
+
+	// Type corresponds to the JSON schema field "type".
+	Type string `json:"type"`
+}
+
 // The channel protocol a side speaks. A hello without one speaks version 1, the
 // protocol before the aria2 JSON-RPC.
 type ProtocolVersion int
@@ -600,6 +621,10 @@ type TaskAssign struct {
 
 	// DownloadID corresponds to the JSON schema field "downloadId".
 	DownloadID string `json:"downloadId"`
+
+	// Where the node reports the hashes of each file it reads whole, with a permit of
+	// the instance. Absent when the instance wants none.
+	HashReportsURL string `json:"hashReportsUrl,omitempty,omitzero"`
 
 	// IssuedAt corresponds to the JSON schema field "issuedAt".
 	IssuedAt int64 `json:"issuedAt"`

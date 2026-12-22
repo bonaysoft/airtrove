@@ -45,6 +45,10 @@ Over the channel the service has the node join instances with join codes, and th
 
 An instance can pause any node's task: the node stops the transfer and keeps what it downloaded until the task is resumed, when a torrent checks the pieces it kept and fetches only the rest. A self-hosted node's task resumes when its instance says so; a hosted one resumes when the service starts it again. A paused task's data is kept while the node runs, and deleted when the task is canceled or the node stops.
 
+## Hash reports
+
+When the instance has a cloud account and reporting is on, the node sends the size and hashes of each file it read in full, and the torrent and path the file came from, to the cloud's hash cache ([ADR 0054](../docs/adr/0054-nodes-report-hashes-to-the-cloud-themselves.md)). It therefore needs outbound HTTPS to the cloud as well as to the instance. Reports the cache cannot take yet wait in `hash-reports` under `STATE_DIR`.
+
 ## Environment Variables & Flags
 
 Every environment variable has a matching CLI flag (e.g. `SEED_RATIO` ↔ `--seed-ratio`); a flag overrides its environment variable. Run `downloader --help` or `downloader join --help` for full usage.
@@ -54,7 +58,7 @@ Every environment variable has a matching CLI flag (e.g. `SEED_RATIO` ↔ `--see
 | `AIRTROVE_URL` | `--airtrove-url` | — | Self-hosted Airtrove instance URL to join on startup (requires `NODE_TOKEN`; mutually exclusive with `CLOUD_URL`). Skipped if already joined. |
 | `CLOUD_URL` | `--cloud-url` | — | Hosted-download service endpoint (requires `NODE_TOKEN`; mutually exclusive with `AIRTROVE_URL`). See [Hosted download](#hosted-download). |
 | `NODE_TOKEN` | `--node-token` | — | One-time join code for `AIRTROVE_URL`, or bearer token for `CLOUD_URL`. |
-| `STATE_DIR` | `--state-dir` | `/data/state` | Holds the node key (`node.key`, PKCS#8 PEM) and `attachments.json`. Shared with `downloader join`. |
+| `STATE_DIR` | `--state-dir` | `/data/state` | Holds the node key (`node.key`, PKCS#8 PEM), `attachments.json` and `hash-reports`. Shared with `downloader join`. |
 | `DOWNLOAD_DIR` | `--download-dir` | `/data/downloads` | Temporary working directory for active downloads, one subdirectory per attachment (cleaned after upload or cancel). |
 | `SEED_RATIO` | `--seed-ratio` | `0` | Keep seeding an archived torrent until it has uploaded this many times its size, e.g. `1.5` (`0`: no ratio limit). |
 | `SEED_TIME` | `--seed-time` | `0s` | Keep seeding an archived torrent for this long, e.g. `30m` or `24h` (`0s`: no time limit). |

@@ -36,6 +36,9 @@
         },
         {
           "$ref": "#/$defs/DownloadProgressNotification"
+        },
+        {
+          "$ref": "#/$defs/PermitRequest"
         }
       ]
     },
@@ -59,6 +62,9 @@
         },
         {
           "$ref": "#/$defs/RpcRequest"
+        },
+        {
+          "$ref": "#/$defs/PermitResult"
         }
       ]
     },
@@ -291,6 +297,13 @@
         "uploadBaseUrl": {
           "type": "string"
         },
+        "hashReportsUrl": {
+          "type": "string",
+          "description": "Where the node reports the hashes of each file it reads whole, with a permit of the instance. Absent when the instance wants none.",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
         "resource": {
           "$ref": "#/$defs/TaskResource"
         },
@@ -307,6 +320,54 @@
           "type": "integer",
           "goJSONSchema": {
             "type": "int64"
+          }
+        }
+      }
+    },
+    "PermitRequest": {
+      "title": "PermitRequest",
+      "description": "The node has hashes to report and no permit that lasts.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "permit.request"
+        }
+      }
+    },
+    "PermitResult": {
+      "title": "PermitResult",
+      "description": "A permit to report hashes to the cloud as this node, or why there is none.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "permit.result"
+        },
+        "permit": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
+          }
+        },
+        "expiresIn": {
+          "type": "integer",
+          "description": "Seconds the permit still lasts.",
+          "goJSONSchema": {
+            "type": "int64",
+            "pointer": false
+          }
+        },
+        "refusal": {
+          "type": "string",
+          "goJSONSchema": {
+            "pointer": false
           }
         }
       }

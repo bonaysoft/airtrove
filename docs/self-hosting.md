@@ -20,7 +20,7 @@ The onboarding page then takes three steps in order:
 
 1. **Add an indexer**, where releases are searched. For music, add a music index that speaks Torznab as a Torznab indexer for music.
 2. **Add a storage**, the cloud drive the library lives in.
-3. **Set up a downloader**: connect a cloud account at [cloud.tftt.cc](https://cloud.tftt.cc) to switch on hosted download, which comes with a free monthly allowance, or join a [download node](../downloader/README.md) you run.
+3. **Set up a downloader**: connect a cloud account at [cloud.tftt.cc](https://cloud.tftt.cc) to switch on hosted download, which comes with a free monthly allowance, or join a [download node](../downloader/README.md) you run. With a cloud account connected, your nodes also report the hashes of the files they download to a shared cache, which earns the account look-ups of files a drive may already hold ([ADR 0054](adr/0054-nodes-report-hashes-to-the-cloud-themselves.md)). Admin › Downloads turns this off.
 
 Metadata sources and members are set up in Admin once the three steps are done. Password-reset and notification mail goes out through [Cloudflare Email Service](https://developers.cloudflare.com/email-service/): onboard your sending domain, then set the sender address in Admin › Instance. [Accounts](accounts.md) covers account settings.
 

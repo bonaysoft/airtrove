@@ -39,6 +39,7 @@ export const queryKeys = {
   downloaderOrder: ['downloaders', 'order'] as const,
   license: ['license'] as const,
   licenseClaim: (userCode: string) => ['license-claim', userCode] as const,
+  hashCache: ['hash-cache'] as const,
   edition: ['edition'] as const,
   onboarding: ['onboarding'] as const,
   instanceVersion: ['instance-version'] as const,

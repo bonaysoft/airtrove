@@ -222,6 +222,68 @@ describe('Admin › Downloads › Nodes', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(/allowance is used up this month/u)
   })
 
+  it('shows what the hash cache sends and earns, and turns it off and on [spec: downloads/hash-cache/switch-shown]', async () => {
+    serveNodes([hosted, nas], [])
+    let isReporting = true
+    let isCloudUp = false
+    server.use(
+      http.get('/api/edition', () => HttpResponse.json(editionSummary({ account: { id: 'acc_1', name: 'Saltbo' } }))),
+      http.get('/api/hash-cache-settings', () => HttpResponse.json({ isReporting, hitsLeft: 7 })),
+      http.patch('/api/hash-cache-settings', async ({ request }) => {
+        if (!isCloudUp) return HttpResponse.json({ title: 'The hash cache could not be reached' }, { status: 502 })
+        expect(request.headers.get('Content-Type')).toBe('application/merge-patch+json')
+        isReporting = ((await request.json()) as { isReporting: boolean }).isReporting
+        return HttpResponse.json({ isReporting, hitsLeft: 7 })
+      }),
+    )
+    renderApp('/admin/downloaders')
+    expect(await screen.findByText('Reporting · 7 look-ups left')).toBeInTheDocument()
+    const reporting = screen.getByRole('switch', { name: 'Hash cache' })
+    expect(reporting).toBeChecked()
+    expect(reporting).toHaveAccessibleDescription(/size and hashes are sent to the cloud.*you earn look-ups/u)
+
+    fireEvent.click(reporting)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved, and nothing changed.')
+    expect(reporting).toBeChecked()
+
+    isCloudUp = true
+    fireEvent.click(reporting)
+    expect(
+      await screen.findByText(/Off: nothing is reported or looked up\. Your 7 look-ups are kept/u),
+    ).toBeInTheDocument()
+    expect(reporting).not.toBeChecked()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    fireEvent.click(reporting)
+    expect(await screen.findByText('Reporting · 7 look-ups left')).toBeInTheDocument()
+  })
+
+  it('says until when reports earn nothing, and that the setting cannot be read', async () => {
+    serveNodes([hosted, nas], [])
+    server.use(
+      http.get('/api/edition', () => HttpResponse.json(editionSummary({ account: { id: 'acc_1', name: 'Saltbo' } }))),
+      http.get('/api/hash-cache-settings', () =>
+        HttpResponse.json({ isReporting: true, hitsLeft: 1, earningSuspendedUntil: '2027-01-20T12:00:00.000Z' }),
+      ),
+    )
+    const { unmount } = renderApp('/admin/downloaders')
+    expect(await screen.findByText(/1 look-up left · Reports earn nothing until Jan 20/u)).toBeInTheDocument()
+    unmount()
+
+    server.use(http.get('/api/hash-cache-settings', () => new HttpResponse(null, { status: 502 })))
+    renderApp('/admin/downloaders')
+    expect(await screen.findByText(/setting cannot be read right now/u)).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Hash cache' })).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('says nothing about the hash cache without a cloud account', async () => {
+    serveNodes([nas], [])
+    server.use(http.get('/api/edition', () => HttpResponse.json(editionSummary({}))))
+    renderApp('/admin/downloaders')
+    expect(await screen.findByRole('link', { name: 'Connect cloud account' })).toBeInTheDocument()
+    expect(screen.queryByText('Hash cache')).not.toBeInTheDocument()
+  })
+
   it('says in words why no hosted node is assigned, and stops once one connects [spec: downloads/hosted/no-node-reason]', async () => {
     let current = downloader({
       ...hosted,

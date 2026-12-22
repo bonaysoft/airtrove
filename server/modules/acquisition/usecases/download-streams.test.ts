@@ -1,5 +1,6 @@
 import type { Env } from '@server/env'
 import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
+import { createMemorySiteSettings } from '@server/modules/platform'
 import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
 import { describe, expect, it, vi } from 'vitest'
 import type { DownloadRecord } from '../domain/download'
@@ -62,6 +63,7 @@ function fixture(
     downloadUploadsRepo: { listByDownload: async () => uploads },
     downloadersRepo: { listEnabled: async () => [{ id: 'downloader-1', kind: 'agent' }] },
     storagesRepo: { getDefault: async () => ({ id: 'storage-1' }) },
+    siteSettings: createMemorySiteSettings(),
     downloaderHub: hub,
     streamBuffer,
   } as unknown as Deps
@@ -646,6 +648,7 @@ describe('starting a stream on a connected downloader', () => {
           { id: 'online-1', kind: 'agent' },
         ],
       },
+      siteSettings: createMemorySiteSettings(),
       downloaderHub: {
         ...f.hub,
         assignTask,

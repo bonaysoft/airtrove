@@ -128,6 +128,7 @@ function setup(
     submitTask: vi.fn(),
     resumeTask: vi.fn(),
     withdrawTask: vi.fn(),
+    hashCache: { readSettings: vi.fn(), saveSettings: vi.fn(), signPermit: vi.fn() },
   } satisfies Cloud
   const deps = {
     licensing: {

@@ -57,6 +57,7 @@ import { metadataRoutes, noteMetadataBusy } from './modules/metadata'
 import { notificationRoutes } from './modules/notifications'
 import {
   backgroundTaskRoutes,
+  hashCacheRoutes,
   instanceSettingsRoutes,
   licenseRoutes,
   liveRoutes,
@@ -187,6 +188,7 @@ routes.route('/', subtitleRoutes)
 routes.route('/', notificationRoutes)
 routes.route('/', downloaderRoutes)
 routes.route('/', licenseRoutes)
+routes.route('/', hashCacheRoutes)
 routes.route('/', editionRoutes)
 routes.route('/', onboardingRoutes)
 routes.route('/', instanceSettingsRoutes)

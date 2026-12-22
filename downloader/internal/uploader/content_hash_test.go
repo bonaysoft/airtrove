@@ -15,7 +15,7 @@ func TestHashForChallengeTakesTheBytesTheSeedSelectsUpToTheEnd(t *testing.T) {
 	if err := os.WriteFile(path, []byte("0123456789"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	hash, err := HashForChallenge(path, 10, "0000000000000011")
+	hash, err := HashForChallenge(path, 10, "0000000000000011", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +25,7 @@ func TestHashForChallengeTakesTheBytesTheSeedSelectsUpToTheEnd(t *testing.T) {
 	if hash.Proof != base64.StdEncoding.EncodeToString([]byte("789")) {
 		t.Fatalf("expected the bytes from offset 17 %% 10 to the end, got %s", hash.Proof)
 	}
-	if _, err := HashForChallenge(path, 11, "0000000000000011"); err == nil {
+	if _, err := HashForChallenge(path, 11, "0000000000000011", nil); err == nil {
 		t.Fatal("expected a file whose size changed to be refused")
 	}
 }

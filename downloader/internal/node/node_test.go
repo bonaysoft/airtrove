@@ -92,6 +92,24 @@ func TestProofIsASignedDPoPJWTForTheHTTPFormOfTheURL(t *testing.T) {
 	}
 }
 
+func TestBoundProofNamesTheAccessTokenItComesWith(t *testing.T) {
+	key := testKey(t)
+	now := time.Unix(1_800_000_000, 0)
+	bound, err := key.BoundProof("put", "https://cloud.example/v1/reports/1", "the.permit.itself", now)
+	if err != nil {
+		t.Fatalf("BoundProof: %v", err)
+	}
+	_, claims := verifyProof(t, key, bound)
+	sum := sha256.Sum256([]byte("the.permit.itself"))
+	if claims["ath"] != base64.RawURLEncoding.EncodeToString(sum[:]) || claims["htm"] != "PUT" || claims["htu"] != "https://cloud.example/v1/reports/1" {
+		t.Fatalf("claims = %v", claims)
+	}
+	plain, _ := key.Proof("PUT", "https://cloud.example/v1/reports/1", now)
+	if _, claims := verifyProof(t, key, plain); claims["ath"] != nil {
+		t.Fatalf("an unbound proof has ath: %v", claims)
+	}
+}
+
 func TestAttachmentsSaveOnePerInstanceAndRemove(t *testing.T) {
 	store := OpenAttachments(filepath.Join(t.TempDir(), "state"))
 	if items, err := store.List(); err != nil || len(items) != 0 {

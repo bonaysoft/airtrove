@@ -29,6 +29,7 @@ const (
 	defaultGrantBufferMs   = 60_000
 	defaultMaxGrantBatch   = 50
 	defaultProgressCadence = 10 * time.Second
+	maxHeldPartBytes       = 128 << 20
 )
 
 type Config struct {
@@ -46,6 +47,7 @@ type UploadRequest struct {
 	UploadBaseURL string
 	UploadToken   string
 	FilePath      string
+	Hashes        *HashSet
 	OnProgress    func(uploadedBytes, totalBytes, uploadBps int64)
 }
 
@@ -257,11 +259,15 @@ func (u *Uploader) Transfer(ctx context.Context, req UploadRequest, session *pro
 
 	tracker := newProgressTracker(totalBytes, u.cfg.ProgressInterval, u.nowFn, req.OnProgress)
 
+	var source io.ReaderAt = file
+	if req.Hashes != nil {
+		source = &orderedTap{from: file, set: req.Hashes}
+	}
 	var completedParts []protocol.CompletedPart
 	if isSingleURLContentRange(session) {
-		completedParts, err = u.uploadContentRangeSequential(ctx, file, totalBytes, partSize, partCount, session, tracker)
+		completedParts, err = u.uploadContentRangeSequential(ctx, source, totalBytes, partSize, partCount, session, tracker)
 	} else {
-		completedParts, err = u.uploadMultipartConcurrent(ctx, req, file, totalBytes, partSize, partCount, session, tracker)
+		completedParts, err = u.uploadMultipartConcurrent(ctx, req, source, totalBytes, partSize, partCount, session, tracker)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -299,7 +305,7 @@ func isSingleURLContentRange(s *protocol.UploadSession) bool {
 
 func (u *Uploader) uploadContentRangeSequential(
 	ctx context.Context,
-	file *os.File,
+	file io.ReaderAt,
 	totalBytes int64,
 	partSize int64,
 	partCount int,
@@ -434,7 +440,7 @@ func parseCommittedRange(header string) int64 {
 func (u *Uploader) uploadMultipartConcurrent(
 	ctx context.Context,
 	req UploadRequest,
-	file *os.File,
+	file io.ReaderAt,
 	totalBytes int64,
 	partSize int64,
 	partCount int,
@@ -480,13 +486,44 @@ func (u *Uploader) uploadMultipartConcurrent(
 	if strings.EqualFold(strings.TrimSpace(session.UploadMode), protocol.UploadModeSequential) {
 		workers = 1
 	}
+	// [spec: downloads/hash-cache/hashed-while-read]
+	hashing := req.Hashes != nil && len(completed) == 0
+	if hashing && int64(workers)*partSize > maxHeldPartBytes {
+		workers = int(max(1, maxHeldPartBytes/partSize))
+	}
+	var takeMu sync.Mutex
+	take := func() (partNum int, part io.ReaderAt, ok bool, err error) {
+		if !hashing || workers == 1 {
+			partNum, ok = <-jobs
+			return partNum, file, ok, nil
+		}
+		takeMu.Lock()
+		defer takeMu.Unlock()
+		if partNum, ok = <-jobs; !ok {
+			return 0, nil, false, nil
+		}
+		offset := int64(partNum-1) * partSize
+		data := make([]byte, min(partSize, totalBytes-offset))
+		if n, err := file.ReadAt(data, offset); n < len(data) {
+			return partNum, nil, true, err
+		}
+		return partNum, heldPart{offset: offset, data: bytes.NewReader(data)}, true, nil
+	}
 	var wg sync.WaitGroup
 	wg.Add(workers)
 	for range workers {
 		go func() {
 			defer wg.Done()
-			for partNum := range jobs {
-				if workCtx.Err() != nil {
+			for workCtx.Err() == nil {
+				partNum, part, ok, err := take()
+				if !ok {
+					return
+				}
+				if err != nil {
+					errOnce.Do(func() {
+						firstErr = fmt.Errorf("read part %d/%d: %w", partNum, partCount, err)
+						cancel()
+					})
 					return
 				}
 				offset := int64(partNum-1) * partSize
@@ -501,7 +538,7 @@ func (u *Uploader) uploadMultipartConcurrent(
 					return
 				}
 
-				etag, err := u.putPartWithRetry(workCtx, file, offset, length, totalBytes, grant, func(rctx context.Context) (protocol.UploadPartGrant, error) {
+				etag, err := u.putPartWithRetry(workCtx, part, offset, length, totalBytes, grant, func(rctx context.Context) (protocol.UploadPartGrant, error) {
 					return cache.Get(rctx, partNum, true)
 				}, tracker.Add)
 				if err != nil {
@@ -531,7 +568,7 @@ func (u *Uploader) uploadMultipartConcurrent(
 
 func (u *Uploader) putPartWithRetry(
 	ctx context.Context,
-	file *os.File,
+	file io.ReaderAt,
 	offset int64,
 	length int64,
 	totalBytes int64,
@@ -540,6 +577,15 @@ func (u *Uploader) putPartWithRetry(
 	progress func(int64),
 ) (string, error) {
 	return u.putPartAttempts(ctx, u.cfg.MaxRetries, file, offset, length, totalBytes, grant, renewFn, progress)
+}
+
+type heldPart struct {
+	offset int64
+	data   *bytes.Reader
+}
+
+func (p heldPart) ReadAt(b []byte, offset int64) (int, error) {
+	return p.data.ReadAt(b, offset-p.offset)
 }
 
 type sentCounter struct {
@@ -571,7 +617,7 @@ func (c *sentCounter) settle() int64 {
 func (u *Uploader) putPartAttempts(
 	ctx context.Context,
 	maxRetries int,
-	file *os.File,
+	file io.ReaderAt,
 	offset int64,
 	length int64,
 	totalBytes int64,

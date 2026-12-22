@@ -30,7 +30,7 @@ func TestRequestedDriveDigests(t *testing.T) {
 		}
 		hashes, err := DriveDigests(t.Context(), path, int64(n), &protocol.UploadChallenge{
 			Algorithms: []string{"md5", "sha1", "sha256", "prefixMd5", "prefixSha1", "partMd5", "gcid"}, PartSizeBytes: 1 << 20,
-		})
+		}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,7 @@ func TestRequestedDriveDigests(t *testing.T) {
 		if !reflect.DeepEqual(*hashes, want) {
 			t.Fatalf("%d: got %+v, expected %+v", n, hashes, want)
 		}
-		one, err := DriveDigests(t.Context(), path, int64(n), &protocol.UploadChallenge{Algorithms: []string{"sha256"}})
+		one, err := DriveDigests(t.Context(), path, int64(n), &protocol.UploadChallenge{Algorithms: []string{"sha256"}}, nil)
 		if err != nil || !reflect.DeepEqual(*one, protocol.DriveHashes{SHA256: want.SHA256}) {
 			t.Fatalf("reported extra digests: %+v %v", one, err)
 		}
@@ -69,22 +69,22 @@ func TestDriveDigestsRefuseInvalidChallengesAndIncompleteFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, invalid := range []protocol.UploadChallenge{{}, {Algorithms: []string{"md5", "md5"}}, {Algorithms: []string{"custom"}}, {Algorithms: []string{"md5", "cid"}}, {Algorithms: []string{"prefixMd5"}}, {Algorithms: []string{"partMd5"}, PartSizeBytes: 1<<20 - 1}, {Algorithms: []string{"partMd5"}, PartSizeBytes: 100<<20 + 1}} {
-		if _, err := DriveDigests(t.Context(), path, 5, &invalid); err == nil {
+		if _, err := DriveDigests(t.Context(), path, 5, &invalid, nil); err == nil {
 			t.Errorf("accepted %+v", invalid)
 		}
 	}
 	valid := protocol.UploadChallenge{Algorithms: []string{"md5", "partMd5"}, PartSizeBytes: 100 << 20}
 	for _, size := range []int64{0, 4, 6, 50000*(100<<20) + 1} {
-		if _, err := DriveDigests(t.Context(), path, size, &valid); err == nil {
+		if _, err := DriveDigests(t.Context(), path, size, &valid, nil); err == nil {
 			t.Errorf("accepted size %d", size)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := DriveDigests(ctx, path, 5, &valid); !errors.Is(err, context.Canceled) {
+	if _, err := DriveDigests(ctx, path, 5, &valid, nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if hashes, err := DriveDigests(t.Context(), path, 5, &valid); err != nil || hashes.PartSizeBytes != 100<<20 {
+	if hashes, err := DriveDigests(t.Context(), path, 5, &valid, nil); err != nil || hashes.PartSizeBytes != 100<<20 {
 		t.Fatal(hashes, err)
 	}
 }
@@ -100,7 +100,7 @@ func TestRangeProofUsesOnlyTheChallengedFileOnce(t *testing.T) {
 		fmt.Fprintf(w, `{"type":"https://host/problems/%s","proof":{"path":"film.mkv","key":"key1","start":1,"end":4}}`, r.URL.Path[1:])
 	}))
 	defer server.Close()
-	hashes, err := DriveDigests(t.Context(), path, 5, &protocol.UploadChallenge{Algorithms: []string{"prefixSha1", "sha1"}})
+	hashes, err := DriveDigests(t.Context(), path, 5, &protocol.UploadChallenge{Algorithms: []string{"prefixSha1", "sha1"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,10 +146,10 @@ func TestDriveDigestBoundaries(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := DriveDigests(t.Context(), path, 0, &empty); err == nil {
+	if _, err := DriveDigests(t.Context(), path, 0, &empty, nil); err == nil {
 		t.Fatal("empty file proved")
 	}
-	if _, err := DriveDigests(t.Context(), path, 1, nil); err == nil {
+	if _, err := DriveDigests(t.Context(), path, 1, nil, nil); err == nil {
 		t.Fatal("missing challenge accepted")
 	}
 	const block = (1 << 20) + 3
@@ -158,7 +158,7 @@ func TestDriveDigestBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	challenge := protocol.UploadChallenge{Algorithms: []string{"partMd5"}, PartSizeBytes: block}
-	hashes, err := DriveDigests(t.Context(), path, int64(len(data)), &challenge)
+	hashes, err := DriveDigests(t.Context(), path, int64(len(data)), &challenge, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,10 +168,10 @@ func TestDriveDigestBoundaries(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := DriveDigests(ctx, path, 50000*block, &challenge); !errors.Is(err, context.Canceled) {
+	if _, err := DriveDigests(ctx, path, 50000*block, &challenge, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("rejected a legitimate part count: %v", err)
 	}
-	if _, err := DriveDigests(ctx, path, 50000*block+1, &challenge); err == nil || !strings.Contains(err.Error(), "part size or count") {
+	if _, err := DriveDigests(ctx, path, 50000*block+1, &challenge, nil); err == nil || !strings.Contains(err.Error(), "part size or count") {
 		t.Fatalf("unexpected error for too many pieces: %v", err)
 	}
 }

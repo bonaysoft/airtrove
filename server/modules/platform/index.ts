@@ -6,7 +6,14 @@ export {
 } from './domain/connector-credentials'
 export { backgroundTaskRunCreated, backgroundTaskRunHref } from './http/background-tasks'
 export type { PlatformRouteDeps } from './http/env'
-export { backgroundTaskRoutes, instanceSettingsRoutes, licenseRoutes, liveRoutes, versionRoutes } from './http/routes'
+export {
+  backgroundTaskRoutes,
+  hashCacheRoutes,
+  instanceSettingsRoutes,
+  licenseRoutes,
+  liveRoutes,
+  versionRoutes,
+} from './http/routes'
 export {
   CloudRefusedError,
   type Events,
@@ -45,6 +52,7 @@ export {
   ProRequiredError,
 } from './usecases/editions'
 export { createEvents, defineEvent, type EventSubscribers, eventDeliveryHandler, on } from './usecases/events'
+export { hashReportsUrl, permitHashReports } from './usecases/hash-cache'
 export {
   dispatchJob,
   enqueueJob,

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bonaysoft/airtrove/downloader/internal/aria2"
+	"github.com/bonaysoft/airtrove/downloader/internal/hashcache"
 	"github.com/bonaysoft/airtrove/downloader/internal/node"
 	"github.com/bonaysoft/airtrove/downloader/internal/protocol"
 	"github.com/bonaysoft/airtrove/downloader/internal/runner"
@@ -33,6 +34,7 @@ type Config struct {
 	Key           *node.Key
 	Attachments   *node.Attachments
 	DownloadDir   string
+	ReportsDir    string
 	PartSizeBytes int64
 	Engine        runner.DownloadEngine
 	Stream        runner.StreamEngine
@@ -70,6 +72,7 @@ type session struct {
 	target   Target
 	identity string
 	runner   *runner.Runner
+	reports  *hashcache.Reporter
 	cancel   context.CancelFunc
 	done     chan struct{}
 }
@@ -345,6 +348,13 @@ func (m *Manager) start(parent context.Context, target Target) {
 		ClaimsOnly:    target.Source == node.SourceCloud,
 		Gate:          m.gate,
 	}
+	s := &session{target: target, identity: identity(target), cancel: cancel, done: make(chan struct{})}
+	s.reports = hashcache.NewReporter(hashcache.Config{
+		Dir:    filepath.Join(m.cfg.ReportsDir, target.Key),
+		Key:    m.cfg.Key,
+		Logger: log,
+	})
+	runnerCfg.HashReports = s.reports
 	attachment := target.Attachment
 	if m.cfg.OnTaskEnd != nil {
 		runnerCfg.OnTaskEnd = func(end runner.TaskEnd) { m.cfg.OnTaskEnd(attachment, end) }
@@ -353,13 +363,7 @@ func (m *Manager) start(parent context.Context, target Target) {
 	if m.cfg.OnReleased != nil {
 		runnerCfg.OnReleased = func(downloadID, reason string) { m.cfg.OnReleased(attachment, downloadID, reason) }
 	}
-	s := &session{
-		target:   target,
-		identity: identity(target),
-		runner:   runner.New(runnerCfg, m.cfg.Engine, m.cfg.Uploader),
-		cancel:   cancel,
-		done:     make(chan struct{}),
-	}
+	s.runner = runner.New(runnerCfg, m.cfg.Engine, m.cfg.Uploader)
 	m.running[target.Key] = s
 	m.wg.Add(1)
 	go func() {
@@ -367,7 +371,35 @@ func (m *Manager) start(parent context.Context, target Target) {
 		defer close(s.done)
 		defer cancel()
 		m.serve(ctx, s, log)
+		m.discardReports(s, log)
 	}()
+}
+
+func (m *Manager) discardReports(s *session, log *slog.Logger) {
+	targets, err := m.targets()
+	if err == nil {
+		if _, kept := targets[s.target.Key]; kept {
+			return
+		}
+		err = s.reports.Discard()
+	}
+	if err != nil {
+		log.Warn("cannot drop the hash reports of a removed attachment", "error", err)
+	}
+}
+
+type sessionHandler struct {
+	*runner.Runner
+	reports *hashcache.Reporter
+}
+
+func (h sessionHandler) OnWelcome(ctx context.Context, msg protocol.HubWelcome) {
+	h.Runner.OnWelcome(ctx, msg)
+	h.reports.OnWelcome()
+}
+
+func (h sessionHandler) OnPermitResult(_ context.Context, msg protocol.PermitResult) {
+	h.reports.OnPermit(msg)
 }
 
 func (m *Manager) serve(ctx context.Context, s *session, log *slog.Logger) {
@@ -387,13 +419,21 @@ func (m *Manager) serve(ctx context.Context, s *session, log *slog.Logger) {
 	if m.cfg.Client != nil {
 		m.cfg.Client(&clientCfg)
 	}
-	client, err := wsclient.New(clientCfg, taskRunner)
+	client, err := wsclient.New(clientCfg, sessionHandler{Runner: taskRunner, reports: s.reports})
 	if err != nil {
 		log.Error("failed to initialize wsclient", "error", err)
 		return
 	}
 	taskRunner.SetSender(client)
 	log.Info("connecting", "sessionUrl", target.SessionURL, "source", target.Source)
+
+	reporting, stopReporting := context.WithCancel(ctx)
+	defer stopReporting()
+	m.wg.Go(func() {
+		s.reports.Run(reporting, func(ctx context.Context) error {
+			return client.SendJSON(ctx, protocol.PermitRequest{Type: protocol.TypePermitRequest})
+		})
+	})
 
 	err = client.Run(ctx)
 	if ctx.Err() != nil {

@@ -30,6 +30,7 @@ import {
   taskAssignment,
   withdrawHostedDownload,
 } from '@server/modules/acquisition'
+import { permitHashReports } from '@server/modules/platform'
 import { isDownloadFinished } from '@shared/downloads'
 import {
   isDownloadProgress,
@@ -58,15 +59,17 @@ interface AgentSocketAttachment {
 
 type AgentInboundMessage = Extract<NodeToInstanceFrame, { type: string }>
 type TaskEvent =
-  | Exclude<AgentInboundMessage, { type: 'task.progress' | 'worker.hello' }>
+  | Exclude<AgentInboundMessage, { type: 'task.progress' | 'worker.hello' | 'permit.request' }>
   | { type: 'progress'; downloadId: string; progress: NodeProgress }
 
 const NODE_RPC_TIMEOUT_MS = 5_000
 
 const AGENT_TAG = 'agent'
 
+const NODE_KEY_PREFIX = 'node-key:'
+
 function nodeKeyTag(keyThumbprint: string) {
-  return `node-key:${keyThumbprint}`
+  return `${NODE_KEY_PREFIX}${keyThumbprint}`
 }
 
 function nodeTag(nodeId: string) {
@@ -306,6 +309,19 @@ export class DownloaderHub {
       })
       if (answer.type !== 'task.refused' && attachment.nodeId) this.nodes.set(parsed.downloadId, attachment.nodeId)
       ws.send(JSON.stringify(answer))
+      return
+    }
+
+    if (parsed.type === 'permit.request') {
+      const tag = this.ctx.getTags(ws).find((item) => item.startsWith(NODE_KEY_PREFIX))
+      if (!tag) return
+      const { deps } = await this.runtime()
+      ws.send(
+        JSON.stringify({
+          type: 'permit.result',
+          ...(await permitHashReports(deps, tag.slice(NODE_KEY_PREFIX.length))),
+        }),
+      )
       return
     }
 

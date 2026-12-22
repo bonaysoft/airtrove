@@ -118,6 +118,25 @@ describe('OnboardingPage', () => {
     expect(screen.getByRole('button', { name: 'Add node' })).toBeVisible()
   })
 
+  it('says what connecting an account sends to the hash cache and where to turn it off [spec: downloads/hash-cache/onboarding-says-so]', async () => {
+    server.use(
+      http.get('/api/onboarding', () =>
+        HttpResponse.json(onboardingStatus({ steps: steps({ indexer: true, storage: true }) })),
+      ),
+      http.get('/api/edition', editionResponse),
+      http.get('/api/downloaders', () => HttpResponse.json({ items: [] })),
+    )
+    renderApp('/onboarding', { role: 'admin' })
+
+    expect(await screen.findByText('Connecting joins the hash cache')).toBeVisible()
+    expect(screen.getByText(/its size and hashes are sent to the cloud/u)).toBeVisible()
+    expect(screen.getByText(/you earn look-ups to spend/u)).toBeVisible()
+    expect(screen.getByText(/Turn it off any time under Admin › Downloads/u)).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: /Self-hosted downloader/i }))
+    expect(screen.queryByText('Connecting joins the hash cache')).not.toBeInTheDocument()
+  })
+
   it('walks only the indexer, storage, and downloader steps [spec: instance/onboarding-steps-in-order]', async () => {
     server.use(
       http.get('/api/onboarding', () => HttpResponse.json(onboardingStatus())),

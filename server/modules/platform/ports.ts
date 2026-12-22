@@ -9,6 +9,7 @@ import type {
   SiteSettingValues,
 } from '@shared/settings'
 import type {
+  HashCacheSettings,
   HostedAttachment,
   HostedQueueReason,
   HostedRefusal,
@@ -137,7 +138,35 @@ export type CloudCertificateImageResult =
   | { status: 'ok'; svg: string; sha256: string | null }
   | { status: 'not-modified' }
 
+export interface HashCachePermitClaims {
+  endpoint: string
+  instanceId: string
+  nodeThumbprint: string
+  now: number
+}
+
+export interface HashCache {
+  readSettings(key: InstanceKey, endpoint: string): Promise<HashCacheSettings>
+  saveSettings(
+    key: InstanceKey,
+    endpoint: string,
+    settings: Pick<HashCacheSettings, 'isReporting'>,
+  ): Promise<HashCacheSettings>
+  signPermit(key: InstanceKey, claims: HashCachePermitClaims): Promise<{ permit: string; expiresIn: number }>
+}
+
+export class HashCacheRefusedError extends Error {
+  constructor(
+    readonly reason: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'HashCacheRefusedError'
+  }
+}
+
 export interface Cloud {
+  hashCache: HashCache
   generateKey(): Promise<InstanceKey>
   register(key: InstanceKey, input: { instanceUrl: string; version: string }): Promise<{ instanceId: string }>
   claim(key: InstanceKey): Promise<CloudClaim>

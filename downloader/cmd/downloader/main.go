@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -518,6 +519,7 @@ func serve(ctx context.Context, cfg nodeConfig, logger *slog.Logger) error {
 		Key:                key,
 		Attachments:        attachments,
 		DownloadDir:        cfg.DownloadDir,
+		ReportsDir:         filepath.Join(cfg.StateDir, "hash-reports"),
 		PartSizeBytes:      cfg.PartSizeBytes,
 		Engine:             router,
 		Stream:             torrentEngine,

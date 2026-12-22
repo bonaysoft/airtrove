@@ -48,6 +48,7 @@ export type HostedQueueReason = (typeof HOSTED_QUEUE_REASONS)[number]
 export type HostedTaskClass = 'direct' | 'torrent'
 
 export const HOSTED_DOWNLOAD_SERVICE = 'hosted_download'
+export const HASH_CACHE_SERVICE = 'hash_cache'
 
 export interface InstanceLicense {
   instanceId?: string
@@ -90,6 +91,12 @@ export type HostedRefusal = (typeof HOSTED_REFUSALS)[number]
 
 export const HOSTED_FAILURES = ['cloud-unavailable', 'cloud-unauthorized', 'instance-claimed', 'attach-failed'] as const
 export type HostedFailure = (typeof HOSTED_FAILURES)[number]
+
+export interface HashCacheSettings {
+  isReporting: boolean
+  hitsLeft: number
+  earningSuspendedUntil?: string
+}
 
 export interface LiveDownloadProgress {
   stage: 'downloading' | 'uploading' | null

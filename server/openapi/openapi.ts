@@ -472,6 +472,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/license/syncs/{syncId}': licenseSyncPath(),
       '/license/claims': licenseClaimsPath(),
       '/license/claims/{claimId}': licenseClaimPath(),
+      '/hash-cache-settings': hashCacheSettingsPath(),
       '/edition': editionPath(),
       '/onboarding': onboardingPath(),
       '/version': versionPath(),
@@ -4609,6 +4610,21 @@ function schemas() {
             'Where the account holder manages instances in the cloud, as the cloud named it in the last sync; null before one.',
         },
         syncedAt: dateTime,
+      },
+    },
+    HashCacheSettings: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['isReporting', 'hitsLeft'],
+      description: 'This instance’s part in the shared hash cache, as the cloud keeps it.',
+      properties: {
+        isReporting: {
+          type: 'boolean',
+          description:
+            'Whether the instance reports the hashes of files its nodes read. It may look hashes up only while it reports.',
+        },
+        hitsLeft: { type: 'integer', minimum: 0, description: 'Look-ups the account can still have answered.' },
+        earningSuspendedUntil: { ...dateTime, description: 'Until when reports earn nothing, after a wrong one.' },
       },
     },
     LicenseSync: {
@@ -9510,6 +9526,47 @@ function downloaderOrderPath() {
         '200': success('#/components/schemas/DownloaderOrder'),
         ...errors,
         '422': problemResponse('invalid-downloader-order: a downloader is listed twice'),
+      },
+    },
+  }
+}
+
+function hashCacheSettingsPath() {
+  const shared = { tags: ['configuration'], security: sessionSecurity, 'x-local-role': 'admin', parameters }
+  const responses = {
+    '200': success('#/components/schemas/HashCacheSettings'),
+    ...errors,
+    '409': problemResponse('account-required: the instance belongs to no cloud account'),
+    '502': problemResponse('hash-cache-unavailable: the cloud could not be reached or refused the request'),
+  }
+  return {
+    get: {
+      operationId: 'getHashCacheSettings',
+      summary: 'Read whether this instance reports to the shared hash cache, and its look-ups left',
+      ...shared,
+      responses,
+    },
+    patch: {
+      operationId: 'updateHashCacheSettings',
+      summary: 'Turn reporting to the shared hash cache on or off',
+      description: 'While reporting is off the instance sends no hashes and looks none up.',
+      ...shared,
+      requestBody: {
+        required: true,
+        content: {
+          'application/merge-patch+json': {
+            schema: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['isReporting'],
+              properties: { isReporting: { type: 'boolean' } },
+            },
+          },
+        },
+      },
+      responses: {
+        ...responses,
+        '415': problemResponse('unsupported-media-type: PATCH requires application/merge-patch+json'),
       },
     },
   }

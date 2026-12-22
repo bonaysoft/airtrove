@@ -33,6 +33,7 @@ type Handler interface {
 	OnTaskPause(ctx context.Context, msg protocol.TaskControl)
 	OnTaskRefused(ctx context.Context, msg protocol.TaskControl)
 	OnStreamWant(ctx context.Context, msg protocol.StreamWant)
+	OnPermitResult(ctx context.Context, msg protocol.PermitResult)
 	OnRPCRequest(ctx context.Context, req protocol.RpcRequest)
 }
 
@@ -341,6 +342,11 @@ func (c *Client) dispatch(ctx context.Context, frame protocol.Frame) {
 		var msg protocol.StreamWant
 		if decode(c.logger, frame, &msg) {
 			c.handler.OnStreamWant(ctx, msg)
+		}
+	case protocol.TypePermitResult:
+		var msg protocol.PermitResult
+		if decode(c.logger, frame, &msg) {
+			c.handler.OnPermitResult(ctx, msg)
 		}
 	case protocol.TypeTaskCancel, protocol.TypeTaskAbort, protocol.TypeTaskPause, protocol.TypeTaskRefused:
 		var msg protocol.TaskControl

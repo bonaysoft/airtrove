@@ -4,7 +4,7 @@
  * This interface was referenced by `NodeChannel`'s JSON-Schema
  * via the `definition` "NodeToInstance".
  */
-export type NodeToInstanceFrame = (WorkerHello | TaskMetadata | TaskProgress | TaskProgressFromOlderNode | TaskFailed | TaskControl | RpcResult | RpcErrorResponse | RpcNotification | DownloadProgressNotification)
+export type NodeToInstanceFrame = (WorkerHello | TaskMetadata | TaskProgress | TaskProgressFromOlderNode | TaskFailed | TaskControl | RpcResult | RpcErrorResponse | RpcNotification | DownloadProgressNotification | PermitRequest)
 /**
  * Why a node failed a download. A node of the previous release sends none.
  */
@@ -20,7 +20,7 @@ export type Aria2Number = string
  * This interface was referenced by `NodeChannel`'s JSON-Schema
  * via the `definition` "InstanceToNode".
  */
-export type InstanceToNodeFrame = (HubWelcome | HubError | TaskAssign | TaskControl | StreamWant | RpcRequest)
+export type InstanceToNodeFrame = (HubWelcome | HubError | TaskAssign | TaskControl | StreamWant | RpcRequest | PermitResult)
 /**
  * What a hosted node sends the cloud. It answers each RpcRequest with an RpcResult or RpcErrorResponse carrying the request's id, in any order, and refuses aria2's write methods with an error. It sends aria2's onDownload* notifications for every download it runs while the channel is open. Its node.hello carries protocolVersion, so the cloud relays RPC only to a node at version 2 or later.
  * 
@@ -244,6 +244,15 @@ storageUploadedLength: Aria2Number
 storageUploadSpeed: Aria2Number
 }
 /**
+ * The node has hashes to report and no permit that lasts.
+ * 
+ * This interface was referenced by `NodeChannel`'s JSON-Schema
+ * via the `definition` "PermitRequest".
+ */
+export interface PermitRequest {
+type: "permit.request"
+}
+/**
  * This interface was referenced by `NodeChannel`'s JSON-Schema
  * via the `definition` "HubWelcome".
  */
@@ -276,6 +285,10 @@ uploadToken: string
 manifestUrl: string
 uploadChallengeUrl?: string
 uploadBaseUrl: string
+/**
+ * Where the node reports the hashes of each file it reads whole, with a permit of the instance. Absent when the instance wants none.
+ */
+hashReportsUrl?: string
 resource: TaskResource
 stream?: TaskStream
 acceptsTags?: boolean
@@ -320,6 +333,21 @@ jsonrpc: "2.0"
 id: (string | number)
 method: string
 params?: unknown[]
+}
+/**
+ * A permit to report hashes to the cloud as this node, or why there is none.
+ * 
+ * This interface was referenced by `NodeChannel`'s JSON-Schema
+ * via the `definition` "PermitResult".
+ */
+export interface PermitResult {
+type: "permit.result"
+permit?: string
+/**
+ * Seconds the permit still lasts.
+ */
+expiresIn?: number
+refusal?: string
 }
 /**
  * This interface was referenced by `NodeChannel`'s JSON-Schema

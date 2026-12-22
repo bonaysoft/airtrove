@@ -548,6 +548,7 @@ export interface AgentTaskAssignment {
     title?: string
   }
   stream?: { fileIdx: number }
+  hashReportsUrl?: string
   acceptsTags: true
   issuedAt: number
 }

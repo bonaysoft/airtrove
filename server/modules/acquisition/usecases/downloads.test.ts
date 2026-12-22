@@ -1,5 +1,6 @@
 import type { Env } from '@server/env'
 import { DownloadNotTerminalError, ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
+import { createMemorySiteSettings } from '@server/modules/platform'
 import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
 import type { DomainEvent } from '@server/modules/platform/ports'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
@@ -273,6 +274,7 @@ describe('unified download management', () => {
         },
         delete: async (_userId: string, id: string) => records.delete(id),
       },
+      siteSettings: createMemorySiteSettings(),
       downloaderHub: {
         assignTask: async (_downloaderId: string, task: { downloadId: string }) => {
           dispatched.push(task.downloadId)
@@ -474,6 +476,7 @@ function pauseFixture(initial: DownloadRecord, kind: 'agent' | 'hosted' = 'agent
       },
     },
     downloadersRepo: { get: async () => downloader, getEnabled: async () => downloader as unknown },
+    siteSettings: createMemorySiteSettings(),
     downloaderHub: { pauseTask, assignTask, cancelTask, releaseStream: async () => undefined },
     streamBuffer: { deleteDownload: async () => undefined },
     licensing: {},
@@ -502,6 +505,7 @@ function agentDeps() {
     storagesRepo: { getEnabled: async () => ({ id: 'storage-1' }), getDefault: async () => ({ id: 'storage-1' }) },
     indexersRepo: { listEnabled: async () => [] },
     downloaderGateways: { agent: { supportedSourceTypes: ['magnet', 'torrent_url', 'http'] } },
+    siteSettings: createMemorySiteSettings(),
     downloaderHub: { assignTask: async () => ({ delivered: true, queued: false }) },
   }
 }
@@ -528,6 +532,7 @@ function submissionFixture() {
       },
     },
     downloaderGateways: { agent: { supportedSourceTypes: ['magnet'] } },
+    siteSettings: createMemorySiteSettings(),
     downloaderHub: {
       assignTask: async (_downloaderId: string, task: { downloadId: string }) => {
         dispatched.push(task.downloadId)
@@ -673,6 +678,7 @@ describe('agent download dispatch and cancellation', () => {
       downloaderGateways: {
         agent: { supportedSourceTypes: ['magnet', 'torrent_url', 'http'], supportsIdempotentSubmission: true },
       },
+      siteSettings: createMemorySiteSettings(),
       downloaderHub: { assignTask, cancelTask, releaseStream },
       streamBuffer: { deleteDownload },
     } as never as Deps
@@ -985,6 +991,7 @@ describe('storage capacity on downloads', () => {
         },
         delete: async (_userId: string, id: string) => records.delete(id),
       },
+      siteSettings: createMemorySiteSettings(),
       downloaderHub: {
         assignTask: async (_downloaderId: string, task: { downloadId: string }) => {
           dispatched.push(task.downloadId)

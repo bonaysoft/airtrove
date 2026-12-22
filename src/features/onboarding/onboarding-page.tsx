@@ -509,6 +509,16 @@ function DownloaderStep({ status }: { status: OnboardingStatus }) {
             </button>
           </div>
         )}
+        {mode === 'hosted' ? (
+          <section
+            aria-label={t('onboardingHashCacheTitle')}
+            className="mt-3 px-1 text-[12.5px] text-ink-3 leading-relaxed"
+          >
+            <b className="font-semibold text-ink-2">{t('onboardingHashCacheTitle')}</b>
+            <p className="mt-1">{t('hashCacheExplained')}</p>
+            <p>{t('onboardingHashCacheOff')}</p>
+          </section>
+        ) : null}
       </div>
       {gate.dialog}
     </>

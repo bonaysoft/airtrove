@@ -1,9 +1,11 @@
 import { base64url, calculateJwkThumbprint, decodeProtectedHeader, generateKeyPair, importJWK, jwtVerify, SignJWT } from 'jose'
+import { createFakeHashCache, sha256Base64url } from './hash-cache'
 
 export interface FakeCloudOptions {
   origin: string
   clock?: () => number
   schedulingDelayMs?: number
+  hasHashCache?: boolean
 }
 
 export interface RecordedRegistration {
@@ -84,7 +86,12 @@ export const FREE_HOSTED_LIMITS = {
 }
 const HOSTED_SLOTS = { free: 1, paid: 5 }
 
-export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 1_000 }: FakeCloudOptions) {
+export function createFakeCloud({
+  origin,
+  clock = Date.now,
+  schedulingDelayMs = 1_000,
+  hasHashCache = false,
+}: FakeCloudOptions) {
   const instances = new Map<string, Instance>()
   const claims = new Map<string, Claim>()
   const seenProofs = new Set<string>()
@@ -98,6 +105,7 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
   const signingKey = generateKeyPair('EdDSA', { crv: 'Ed25519' })
   const rulesSigningKey = importJWK(FAKE_RULES_KEY.private, 'EdDSA')
   const serviceEndpoint = `${origin}/v1/hosted-download`
+  const hashCache = createFakeHashCache({ endpoint: `${origin}/v1/hash-cache`, clock, problem })
 
   function byThumbprint(thumbprint: string) {
     for (const instance of instances.values()) if (instance.keyThumbprint === thumbprint) return instance
@@ -110,10 +118,10 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
     return instance
   }
 
-  async function verifyProof(request: Request): Promise<string | Response> {
+  async function verifyProof(request: Request, accessToken?: string): Promise<string | Response> {
     const proof = request.headers.get('DPoP')
     if (!proof) return problem(401, 'invalid-dpop-proof', 'A DPoP proof is required.')
-    if (request.headers.has('Authorization')) {
+    if (accessToken === undefined && request.headers.has('Authorization')) {
       return problem(400, 'unexpected-authorization', 'The cloud calls carry no Authorization header.')
     }
     try {
@@ -131,7 +139,8 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
       if (payload.htu !== `${url.origin}${url.pathname}`) throw new Error('htu')
       if (typeof payload.iat !== 'number' || Math.abs(payload.iat - now) > PROOF_SKEW_SECONDS) throw new Error('iat')
       if (typeof payload.jti !== 'string' || !payload.jti) throw new Error('jti')
-      if ('ath' in payload) throw new Error('ath without a token')
+      const ath = accessToken === undefined ? undefined : await sha256Base64url(accessToken)
+      if (payload.ath !== ath) throw new Error('ath')
       const thumbprint = await calculateJwkThumbprint({ kty: 'OKP', crv: 'Ed25519', x: jwk.x })
       const replayKey = `${thumbprint}:${payload.jti}`
       if (seenProofs.has(replayKey)) throw new Error('replay')
@@ -144,7 +153,12 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
 
   function servicesOf(instance: Instance) {
     if (!instance.account) return []
-    return [{ key: HOSTED_DOWNLOAD, endpoint: serviceEndpoint, limits: FREE_HOSTED_LIMITS }]
+    return [
+      { key: HOSTED_DOWNLOAD, endpoint: serviceEndpoint, limits: FREE_HOSTED_LIMITS },
+      ...(hasHashCache
+        ? [{ key: 'hash_cache', endpoint: `${origin}/v1/hash-cache`, limits: { 'hash_cache.hits': 20 } }]
+        : []),
+    ]
   }
 
   async function certificateImageOf(license: FakeLicense) {
@@ -606,12 +620,37 @@ export function createFakeCloud({ origin, clock = Date.now, schedulingDelayMs = 
       }
     }
 
+    if (url.pathname.startsWith('/v1/hash-cache/reports/')) {
+      const permit = request.headers.get('Authorization')?.match(/^DPoP (\S+)$/u)?.[1]
+      const nodeThumbprint = await verifyProof(request, permit ?? '')
+      if (nodeThumbprint instanceof Response) return nodeThumbprint
+      const claims = await hashCache.readPermit(permit ?? '', nodeThumbprint)
+      const instance = claims && instances.get(claims.instanceId)
+      if (instance?.keyThumbprint !== claims?.signerThumbprint || !instance) {
+        return problem(401, 'invalid-permit', 'A permit signed by the instance for this node is required.')
+      }
+      return hashCache.report(request, {
+        instanceId: instance.instanceId,
+        accountId: instance.account?.id ?? null,
+        nodeThumbprint,
+      })
+    }
+
+    if (url.pathname.startsWith('/v1/hash-cache/')) {
+      const thumbprint = await verifyProof(request)
+      if (thumbprint instanceof Response) return thumbprint
+      const instance = byThumbprint(thumbprint)
+      if (!instance) return problem(401, 'unregistered-instance', 'The instance key is not registered.')
+      return hashCache.handle(request, instance.instanceId, instance.account?.id ?? null)
+    }
+
     return problem(404, 'not-found', `${route} is not served by the fake cloud.`)
   }
 
   return {
     origin,
     serviceEndpoint,
+    hashCache,
     handle,
     instances,
     attachmentRequests,

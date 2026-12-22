@@ -64,7 +64,7 @@ interface HostedNode {
 }
 
 async function hostedInstance() {
-  const cloud = createFakeCloud({ origin: CLOUD })
+  const cloud = createFakeCloud({ origin: CLOUD, hasHashCache: true })
   const originalFetch = globalThis.fetch
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init)
@@ -429,6 +429,23 @@ describe('hosted tasks in the cloud queue', () => {
     await expect.poll(async () => (await readDownload(instance, download.id)).status).toBe('running')
     first.ws.close(1000, 'done')
     second.ws.close(1000, 'done')
+  })
+
+  it('asks a hosted node for hashes and permits it to report them itself [spec: downloads/hash-cache/reported]', async () => {
+    const instance = await hostedInstance()
+    const node = await joinHostedNode(instance, 'node-a')
+    const download = await createDownload(instance)
+    expect(await node.claim(download.id)).toMatchObject({
+      type: 'task.assign',
+      downloadId: download.id,
+      hashReportsUrl: `${CLOUD}/v1/hash-cache/reports`,
+    })
+    node.ws.send(JSON.stringify({ type: 'permit.request' }))
+    const { permit } = await node.hub.next((message) => message.type === 'permit.result')
+    expect(await instance.cloud.hashCache.readPermit(permit as string, node.key.thumbprint)).toMatchObject({
+      instanceId: instance.instanceId,
+    })
+    node.ws.close(1000, 'done')
   })
 
   it('keeps a failed download terminal when late progress arrives [spec: downloads/tasks/progress/terminal-stays-terminal]', async () => {

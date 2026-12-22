@@ -47,6 +47,7 @@ func (h *testHandler) OnTaskAssign(_ context.Context, msg protocol.TaskAssign) {
 func (h *testHandler) OnTaskCancel(_ context.Context, msg protocol.TaskControl) {
 	h.cancels <- msg
 }
+func (h *testHandler) OnPermitResult(context.Context, protocol.PermitResult)   {}
 func (h *testHandler) OnStreamWant(_ context.Context, msg protocol.StreamWant) { h.wants <- msg }
 func (h *testHandler) OnRPCRequest(_ context.Context, req protocol.RpcRequest) { h.rpcs <- req }
 
