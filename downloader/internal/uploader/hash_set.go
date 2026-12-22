@@ -24,7 +24,7 @@ var hashSetParts = []struct {
 	size int64
 }{{hashcache.Part4MMD5, 4 << 20}, {hashcache.Part10MMD5, 10 << 20}}
 
-// [spec: downloads/hash-cache/hashed-while-read]
+// [spec: downloads/hash-cache/reporting/hashed-while-read]
 type HashSet struct {
 	size                    int64
 	read                    int64

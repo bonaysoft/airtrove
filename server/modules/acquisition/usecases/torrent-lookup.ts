@@ -55,7 +55,7 @@ export async function planTorrentLookUps(
   return withPieceHashes(deps, download, layout, placements)
 }
 
-// [spec: downloads/hash-cache/torrent-looked-up]
+// [spec: downloads/hash-cache/torrents/torrent-looked-up]
 export async function lookUpTorrentFile(
   deps: Deps,
   credentialsSecret: string,
@@ -113,7 +113,7 @@ async function saveFile(
   })
   if (copy.kind !== 'hit') return true
   const now = Date.now()
-  // [spec: downloads/hash-cache/torrent-canceled]
+  // [spec: downloads/hash-cache/torrents/torrent-canceled]
   const current = await deps.downloadsRepo.findById(download.id)
   const saved =
     current && !ENDED_STATUSES.includes(current.status)
@@ -137,13 +137,13 @@ function isOnDisk({ path, length }: StreamFile): boolean {
   return length > 0 && !path.split('/').includes('.pad')
 }
 
-// [spec: downloads/hash-cache/torrent-not-held-up]
+// [spec: downloads/hash-cache/torrents/torrent-not-held-up]
 function isStillDownloading({ status, stage, downloadedBytes, totalBytes }: DownloadRecord): boolean {
   if (status !== 'running' || stage === 'uploading') return false
   return totalBytes === null || downloadedBytes < totalBytes
 }
 
-// [spec: downloads/hash-cache/torrent-needs-check]
+// [spec: downloads/hash-cache/torrents/torrent-needs-check]
 async function withPieceHashes(
   deps: Deps,
   download: DownloadRecord,
@@ -184,7 +184,7 @@ async function lookUpPath(
   return { lookupId, hashes: answer.hashes }
 }
 
-// [spec: downloads/hash-cache/torrent-checked]
+// [spec: downloads/hash-cache/torrents/torrent-checked]
 function samePieces(pieces: TorrentLookUp['pieces']): LandingCheck {
   return async (read, _sizeBytes, signal) => {
     let isUnread = false

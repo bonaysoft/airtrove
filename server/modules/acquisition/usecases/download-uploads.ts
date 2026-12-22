@@ -119,7 +119,7 @@ export async function submitDownloadManifest(
   return archiveManifest(deps, credentialsSecret, claims, input, target, gateway)
 }
 
-// [spec: downloads/hash-cache/torrent-not-held-up]
+// [spec: downloads/hash-cache/torrents/torrent-not-held-up]
 async function endLookUps(deps: Deps, claims: GrantScope, downloadId: string): Promise<void> {
   for (let attempt = 0; attempt < STAGE_ATTEMPTS; attempt++) {
     const { stage, updatedAt } = await uploadingDownload(deps, claims, downloadId)
@@ -184,13 +184,13 @@ async function archiveManifest(
     )
     const objectKey = archivedObjectKey(config, placement)
     const existing = await uploadsRepo.findByIdempotency(download.id, idempotencyKey)
-    // [spec: downloads/hash-cache/torrent-partly-saved]
+    // [spec: downloads/hash-cache/torrents/torrent-partly-saved]
     const lookedUp = existing?.requestHash === LOOKED_UP_REQUEST ? existing : null
     if (lookedUp?.status === 'completed') {
       entries.push({ sourcePath: placement.sourcePath, upload: toSession(lookedUp, []) })
       continue
     }
-    // [spec: downloads/hash-cache/torrent-saved-unnoticed]
+    // [spec: downloads/hash-cache/torrents/torrent-saved-unnoticed]
     if (lookedUp) {
       const { storageId, objectKey, totalBytes: sizeBytes } = lookedUp
       await removeSavedFile(deps, credentialsSecret, { storageId, objectKey, sizeBytes })

@@ -24,7 +24,7 @@ export interface LookedUpFile {
   hashes: HashSet
 }
 
-// [spec: downloads/hash-cache/landing-checked] [spec: downloads/hash-cache/outcome-reported]
+// [spec: downloads/hash-cache/look-ups/landing-checked] [spec: downloads/hash-cache/look-ups/outcome-reported]
 export async function copyLookedUp(
   deps: Deps,
   credentialsSecret: string,
@@ -49,7 +49,7 @@ export async function copyLookedUp(
     const { resultEtag, saved } = transfer
     return { kind: 'hit', objectKey: input.objectKey, resultEtag, saved }
   }
-  // [spec: downloads/hash-cache/landing-undone]
+  // [spec: downloads/hash-cache/look-ups/landing-undone]
   if (transfer.kind === 'landing-failed' && transfer.saved) await deps.events.publish(savedFileRejected(transfer.saved))
   return { kind: 'miss' }
 }

@@ -36,8 +36,8 @@ func (s hashSets) unread(path string) *uploader.HashSet {
 	return nil
 }
 
-// [spec: downloads/hash-cache/reported]
-// [spec: downloads/hash-cache/torrent-path]
+// [spec: downloads/hash-cache/reporting/reported]
+// [spec: downloads/hash-cache/reporting/torrent-path]
 func (r *Runner) reportHashes(assign protocol.TaskAssign, infoHash string, files []protocol.ManifestFile, sets hashSets) {
 	sizes := make(map[string]int64, len(files))
 	for _, file := range files {
@@ -52,7 +52,7 @@ func (r *Runner) reportHashes(assign protocol.TaskAssign, infoHash string, files
 		if infoHash != "" {
 			report.TorrentFile = &hashcache.TorrentFile{InfoHash: strings.ToLower(infoHash), Path: path}
 		}
-		// [spec: downloads/hash-cache/report-never-fails-download]
+		// [spec: downloads/hash-cache/reporting/report-never-fails-download]
 		if err := r.cfg.HashReports.Keep(assign.HashReportsURL, hashcache.ReportID(assign.DownloadID, path), report); err != nil {
 			r.logger.Warn("cannot keep the hashes of a file to report", "downloadId", assign.DownloadID, "error", err)
 			return

@@ -132,7 +132,7 @@ describe('copying a share with looked-up hashes', () => {
     vi.mocked(transferLookedUp).mockResolvedValue(hit())
   })
 
-  it('looks every file up by its size and listed hash before it copies any [spec: downloads/hash-cache/share-looked-up]', async () => {
+  it('looks every file up by its size and listed hash before it copies any [spec: downloads/hash-cache/shares/share-looked-up]', async () => {
     const t = setup()
     vi.mocked(transferLookedUp).mockImplementation(async () => {
       expect(t.lookUp).toHaveBeenCalledTimes(2)
@@ -154,7 +154,7 @@ describe('copying a share with looked-up hashes', () => {
   it.each([
     ['the cache does not know', null],
     ['has hashes the storage cannot use', { size: 2 * 1024 ** 3, hashes: { sha256: 'c'.repeat(64) } }],
-  ])('copies nothing when a later file is one %s [spec: downloads/hash-cache/share-looked-up]', async (_case, answer) => {
+  ])('copies nothing when a later file is one %s [spec: downloads/hash-cache/shares/share-looked-up]', async (_case, answer) => {
     const t = setup()
     t.lookUp.mockResolvedValueOnce({ size: 1, hashes: { md5: MD5 } }).mockResolvedValueOnce(answer as never)
     expect(await t.copy()).toBeNull()
@@ -167,7 +167,7 @@ describe('copying a share with looked-up hashes', () => {
     [hit('unread'), 'hit'],
     [{ kind: 'miss', sent: { md5: MD5 } } as const, 'miss'],
     [{ kind: 'landing-failed', saved: saved('cd1'), sent: { md5: MD5 } } as const, 'landing-failed'],
-  ])('tells what became of the hashes it sent: $1 [spec: downloads/hash-cache/outcome-reported]', async (transfer, result) => {
+  ])('tells what became of the hashes it sent: $1 [spec: downloads/hash-cache/look-ups/outcome-reported]', async (transfer, result) => {
     const t = setup()
     vi.mocked(transferLookedUp).mockResolvedValue(transfer)
     const copied = await t.copy()
@@ -187,7 +187,7 @@ describe('copying a share with looked-up hashes', () => {
       { kind: 'landing-failed', saved: saved('cd2'), sent: { md5: MD5 } } as const,
       [saved('cd2'), saved('cd1')],
     ],
-  ])('takes the first part back when the drive %s the second [spec: downloads/hash-cache/looked-up-part-missing]', async (_case, second, removed) => {
+  ])('takes the first part back when the drive %s the second [spec: downloads/hash-cache/shares/looked-up-part-missing]', async (_case, second, removed) => {
     const t = setup()
     vi.mocked(transferLookedUp).mockResolvedValueOnce(hit()).mockResolvedValueOnce(second)
     expect(await t.copy()).toBeNull()
@@ -205,7 +205,7 @@ describe('copying a share with looked-up hashes', () => {
     expect(t.rejected()).toEqual([])
   })
 
-  it('files the episodes that landed and goes on past the others [spec: downloads/hash-cache/share-looked-up]', async () => {
+  it('files the episodes that landed and goes on past the others [spec: downloads/hash-cache/shares/share-looked-up]', async () => {
     const t = setup()
     const episode = (number: number): ShareFile => ({ ...FILES[0], id: `e${number}`, path: `Show.S01E0${number}.mkv` })
     Object.assign(t.deps.storageGateways?.aliyundrive ?? {}, { listShareFiles: async () => [1, 2, 3].map(episode) })
@@ -233,7 +233,7 @@ describe('copying a share with looked-up hashes', () => {
     expect(t.tried()).toEqual([])
   })
 
-  it('looks up under the same ids when the transfer is tried again [spec: downloads/hash-cache/looked-up-once]', async () => {
+  it('looks up under the same ids when the transfer is tried again [spec: downloads/hash-cache/look-ups/looked-up-once]', async () => {
     const t = setup()
     vi.mocked(transferLookedUp).mockResolvedValue({ kind: 'miss', sent: { md5: MD5 } })
     await t.copy()
@@ -245,7 +245,7 @@ describe('copying a share with looked-up hashes', () => {
     expect(ids[0]).toMatch(/^[\da-f]{8}-[\da-f]{4}-8[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u)
   })
 
-  it('looks nothing up while reporting is off [spec: downloads/hash-cache/no-look-ups-while-off]', async () => {
+  it('looks nothing up while reporting is off [spec: downloads/hash-cache/look-ups/no-look-ups-while-off]', async () => {
     const t = setup(hashCacheSettings({ isReporting: false }))
     await expect(t.copy()).rejects.toBeInstanceOf(ShareTransferUnavailableError)
     expect(t.lookUp).not.toHaveBeenCalled()

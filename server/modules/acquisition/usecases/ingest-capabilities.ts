@@ -14,7 +14,7 @@ export interface IngestDestination {
   automaticFor: StorageDirectoryKey[]
 }
 
-// [spec: requests/ingest-action-table] [spec: requests/cross-disk-instant] [spec: requests/share-digest-trust] [spec: downloads/hash-cache/no-look-ups-while-off]
+// [spec: requests/ingest-action-table] [spec: requests/cross-disk-instant] [spec: requests/share-digest-trust] [spec: downloads/hash-cache/look-ups/no-look-ups-while-off]
 export async function ingestCapabilities(
   deps: CapabilityDeps,
   storage: StorageRecord,
@@ -31,7 +31,7 @@ export async function ingestCapabilities(
   }
 }
 
-// [spec: downloads/hash-cache/look-up-is-a-chance]
+// [spec: downloads/hash-cache/shares/look-up-is-a-chance]
 export async function lookedUpShareSources(deps: CapabilityDeps, storage: StorageRecord): Promise<string[]> {
   return crossDiskSources(deps, storage, (await deps.storagesRepo?.listEnabled()) ?? []).lookedUp
 }

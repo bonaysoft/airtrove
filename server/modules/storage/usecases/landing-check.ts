@@ -46,7 +46,7 @@ function errorClass(error: unknown): string {
   return error instanceof Error ? error.name : 'UnknownError'
 }
 
-// [spec: downloads/hash-cache/landing-checked]
+// [spec: downloads/hash-cache/look-ups/landing-checked]
 export async function checkLanding(check: LandingCheck, read: ReadRange, sizeBytes: number): Promise<Landing> {
   try {
     return await withinLimit<Landing>(TIME_LIMIT_MS, 'unread', (signal) => check(read, sizeBytes, signal))
@@ -58,7 +58,7 @@ export async function checkLanding(check: LandingCheck, read: ReadRange, sizeByt
 
 export type SharedFile = { storageId: string; share: ShareInput; file: ShareFile }
 
-// [spec: downloads/hash-cache/spot-check-answered]
+// [spec: downloads/hash-cache/look-ups/spot-check-answered]
 export function readShared(deps: StorageDeps, credentialsSecret: string, source: SharedFile): ReadRange {
   return async (range, signal) => {
     const { config } = await resolveStorageConfig(deps, credentialsSecret, source.storageId)

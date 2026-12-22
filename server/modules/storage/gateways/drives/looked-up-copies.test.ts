@@ -149,7 +149,7 @@ const removals: Record<string, Removal> = {
 describe('a drive that copies from looked-up hashes', () => {
   it.each(
     Object.entries(removals),
-  )('%s removes the one file it saved, and nothing that took its name [spec: downloads/hash-cache/landing-undone]', async (_name, removal) => {
+  )('%s removes the one file it saved, and nothing that took its name [spec: downloads/hash-cache/look-ups/landing-undone]', async (_name, removal) => {
     const calls = serve(removal.listing, ...removal.answers)
     await removal.gateway.removeFile?.(removal.config, film)
     expect(calls[1].url.pathname).toBe(removal.path)
@@ -161,7 +161,7 @@ describe('a drive that copies from looked-up hashes', () => {
     expect(others).toHaveLength(1)
   })
 
-  it('removes a file it was not told the id of only when the size is the same [spec: downloads/hash-cache/torrent-saved-unnoticed]', async () => {
+  it('removes a file it was not told the id of only when the size is the same [spec: downloads/hash-cache/torrents/torrent-saved-unnoticed]', async () => {
     const [removal] = Object.values(removals)
     const { objectKey } = film
     const same = serve(removal.listing, ...removal.answers)
@@ -191,7 +191,7 @@ describe('a drive that copies from looked-up hashes', () => {
   })
 })
 
-describe('the hash a share is looked up by [spec: downloads/hash-cache/share-keys]', () => {
+describe('the hash a share is looked up by [spec: downloads/hash-cache/shares/share-keys]', () => {
   function listedByBaidu(md5: string) {
     const text = md5.slice(8, 16) + md5.slice(0, 8) + md5.slice(24, 32) + md5.slice(16, 24)
     return Array.from(text, (char, index) => {
@@ -227,7 +227,7 @@ describe('the hash a share is looked up by [spec: downloads/hash-cache/share-key
   })
 })
 
-describe('reading ranges of a share [spec: downloads/hash-cache/landing-checked]', () => {
+describe('reading ranges of a share [spec: downloads/hash-cache/look-ups/landing-checked]', () => {
   const file = { id: 'movie', path: 'Film.mkv', sizeBytes: 75 }
   const range = { offset: 10, length: 4 }
   const part = () => new Response('film', { status: 206, headers: { 'Content-Range': 'bytes 10-13/75' } })

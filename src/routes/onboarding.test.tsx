@@ -118,7 +118,7 @@ describe('OnboardingPage', () => {
     expect(screen.getByRole('button', { name: 'Add node' })).toBeVisible()
   })
 
-  it('says what connecting an account sends to the hash cache and where to turn it off [spec: downloads/hash-cache/onboarding-says-so]', async () => {
+  it('says what connecting an account sends to the hash cache and where to turn it off [spec: downloads/hash-cache/reporting/onboarding-says-so]', async () => {
     server.use(
       http.get('/api/onboarding', () =>
         HttpResponse.json(onboardingStatus({ steps: steps({ indexer: true, storage: true }) })),

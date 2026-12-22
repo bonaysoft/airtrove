@@ -222,7 +222,7 @@ describe('Admin › Downloads › Nodes', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(/allowance is used up this month/u)
   })
 
-  it('shows what the hash cache sends and earns, and turns it off and on [spec: downloads/hash-cache/switch-shown]', async () => {
+  it('shows what the hash cache sends and earns, and turns it off and on [spec: downloads/hash-cache/reporting/switch-shown]', async () => {
     serveNodes([hosted, nas], [])
     let isReporting = true
     let isCloudUp = false

@@ -4,7 +4,7 @@ import { driveHashes, pickHashes } from './looked-up-hashes'
 const MiB = 1024 * 1024
 const hashes = { md5: 'm', sha1: 's', gcid: 'g', prefixMd5: 'p', part4mMd5: ['a', 'b'], part10mMd5: ['c'] }
 
-describe('the hashes a drive gets from an answer [spec: downloads/hash-cache/share-looked-up]', () => {
+describe('the hashes a drive gets from an answer [spec: downloads/hash-cache/shares/share-looked-up]', () => {
   it('are the ones it asks for, with the parts in its own size', () => {
     expect(driveHashes({ algorithms: ['md5'] }, hashes)).toEqual({ md5: 'm' })
     expect(driveHashes({ algorithms: ['md5', 'partMd5'], partSizeBytes: 10 * MiB }, hashes)).toEqual({

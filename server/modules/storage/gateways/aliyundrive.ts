@@ -366,7 +366,7 @@ export function createAliyunDriveStorageGateway(
 
     lookedUpHashes: () => ['sha1'],
 
-    // [spec: downloads/hash-cache/spot-check-answered]
+    // [spec: downloads/hash-cache/look-ups/spot-check-answered]
     async proveContent(config, { sizeBytes, sha1, read, signal }) {
       const seed = await api(config).tokenSeed()
       if (!seed || sizeBytes === 0) return null
@@ -375,7 +375,7 @@ export function createAliyunDriveStorageGateway(
       return bytes && { sha1: sha1.toUpperCase(), proof: Buffer.from(bytes).toString('base64'), seed }
     },
 
-    // [spec: downloads/hash-cache/landing-undone]
+    // [spec: downloads/hash-cache/look-ups/landing-undone]
     async removeFile(config, file) {
       const drive = api(config)
       const found = await drive.byPath(file.objectKey)

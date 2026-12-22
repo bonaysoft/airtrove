@@ -106,7 +106,7 @@ afterEach(() => {
 })
 
 describe('copying a file from looked-up hashes', () => {
-  it('keeps what the drive saved when random ranges equal the share [spec: downloads/hash-cache/landing-checked]', async () => {
+  it('keeps what the drive saved when random ranges equal the share [spec: downloads/hash-cache/look-ups/landing-checked]', async () => {
     const t = setup({})
     expect(await t.run()).toEqual({ kind: 'hit', landing: 'passed', resultEtag: MD5, saved: SAVED, sent: { md5: MD5 } })
     expect(t.target.createMultipartUpload).toHaveBeenCalledWith(
@@ -118,7 +118,7 @@ describe('copying a file from looked-up hashes', () => {
     expect(ranges(LANDED).sort()).toEqual(ranges(SHARED).sort())
   })
 
-  it('asks before it saves, and only where nothing is on the drive [spec: downloads/hash-cache/torrent-saved-unnoticed]', async () => {
+  it('asks before it saves, and only where nothing is on the drive [spec: downloads/hash-cache/torrents/torrent-saved-unnoticed]', async () => {
     const t = setup({})
     const allowed = vi.fn(async () => {
       expect(t.target.createMultipartUpload).not.toHaveBeenCalled()
@@ -135,14 +135,14 @@ describe('copying a file from looked-up hashes', () => {
     for (const { target } of [refused, taken]) expect(target.createMultipartUpload).not.toHaveBeenCalled()
   })
 
-  it('names the file to remove when it differs from the share [spec: downloads/hash-cache/landing-undone]', async () => {
+  it('names the file to remove when it differs from the share [spec: downloads/hash-cache/look-ups/landing-undone]', async () => {
     const t = setup({ landed: (range) => rangeOf(content(2), range) })
     expect(await t.run()).toEqual({ kind: 'landing-failed', saved: SAVED, sent: { md5: MD5 } })
     await removeSavedFile(t.deps, 'secret', SAVED)
     expect(t.target.removeFile).toHaveBeenCalledWith({ kind: 'guangya' }, { objectKey: OBJECT_KEY, fileId: 'file-1' })
   })
 
-  it('leaves a differing file that was there before [spec: downloads/hash-cache/landing-undone]', async () => {
+  it('leaves a differing file that was there before [spec: downloads/hash-cache/look-ups/landing-undone]', async () => {
     const t = setup({
       landed: (range) => rangeOf(content(2), range),
       target: { locateUpload: vi.fn(async () => OBJECT_KEY) },
@@ -150,12 +150,12 @@ describe('copying a file from looked-up hashes', () => {
     expect(await t.run()).toMatchObject({ kind: 'landing-failed', saved: null })
   })
 
-  it('fails a removal the drive refuses, so that it is tried again [spec: downloads/hash-cache/landing-undone]', async () => {
+  it('fails a removal the drive refuses, so that it is tried again [spec: downloads/hash-cache/look-ups/landing-undone]', async () => {
     const t = setup({ target: { removeFile: vi.fn(async () => Promise.reject(new Error('refused'))) } })
     await expect(removeSavedFile(t.deps, 'secret', SAVED)).rejects.toThrow('refused')
   })
 
-  describe('to a drive that asks for bytes of the file [spec: downloads/hash-cache/spot-check-answered]', () => {
+  describe('to a drive that asks for bytes of the file [spec: downloads/hash-cache/look-ups/spot-check-answered]', () => {
     const asks = (overrides: Partial<StorageGateway> = {}): Partial<StorageGateway> => ({
       digests: undefined,
       lookedUpHashes: () => ['sha1'],
@@ -244,7 +244,7 @@ describe('copying a file from looked-up hashes', () => {
   }
   it.each(
     Object.entries(unread),
-  )('keeps the file when %s [spec: downloads/hash-cache/landing-checked]', async (_case, input) => {
+  )('keeps the file when %s [spec: downloads/hash-cache/look-ups/landing-checked]', async (_case, input) => {
     const t = setup(input)
     expect(await t.run()).toMatchObject({ kind: 'hit', landing: 'unread' })
   })

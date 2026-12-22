@@ -452,7 +452,7 @@ func TestRefusedAttachmentIsDroppedAndReported(t *testing.T) {
 	}
 }
 
-// [spec: downloads/hash-cache/reported]
+// [spec: downloads/hash-cache/reporting/reported]
 func TestANodeReportsWhatItReadWithAPermitOfTheInstance(t *testing.T) {
 	n := newNode(t)
 	type sent struct{ path, authorization, thumbprint string }

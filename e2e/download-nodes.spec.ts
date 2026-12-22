@@ -164,7 +164,7 @@ test('a torrent download on a joined node is archived to the storage [spec: down
   expect(stored?.bytes).toBe(video.size)
 })
 
-test('a node reports the hashes of what it archived to the cloud, for the account of its instance [spec: downloads/hash-cache/reported]', async ({
+test('a node reports the hashes of what it archived to the cloud, for the account of its instance [spec: downloads/hash-cache/reporting/reported]', async ({
   page,
   stack,
   rig,

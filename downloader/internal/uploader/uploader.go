@@ -486,7 +486,7 @@ func (u *Uploader) uploadMultipartConcurrent(
 	if strings.EqualFold(strings.TrimSpace(session.UploadMode), protocol.UploadModeSequential) {
 		workers = 1
 	}
-	// [spec: downloads/hash-cache/hashed-while-read]
+	// [spec: downloads/hash-cache/reporting/hashed-while-read]
 	hashing := req.Hashes != nil && len(completed) == 0
 	if hashing && int64(workers)*partSize > maxHeldPartBytes {
 		workers = int(max(1, maxHeldPartBytes/partSize))

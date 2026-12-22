@@ -623,7 +623,7 @@ export class DownloaderHub {
     }
   }
 
-  // [spec: downloads/hash-cache/torrent-looked-up]
+  // [spec: downloads/hash-cache/torrents/torrent-looked-up]
   private async lookUpFiles(deps: AppDeps, env: Env, download: DownloadRecord, layout: StreamLayout): Promise<void> {
     try {
       for (const file of await planTorrentLookUps(deps, storageCredentialsSecret(env), download, layout)) {

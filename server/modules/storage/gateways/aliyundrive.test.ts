@@ -170,7 +170,7 @@ describe('Aliyun Drive storage gateway', () => {
     expect(plain.initialParts).toHaveLength(1)
   })
 
-  it('proves a file it never held by the bytes the drive asks for [spec: downloads/hash-cache/spot-check-answered]', async () => {
+  it('proves a file it never held by the bytes the drive asks for [spec: downloads/hash-cache/look-ups/spot-check-answered]', async () => {
     const { drive, config, gateway } = await setup()
     const content = new TextEncoder().encode('held-film-bytes')
     drive.hold(content)
@@ -194,7 +194,7 @@ describe('Aliyun Drive storage gateway', () => {
     expect(await gateway.proveContent!({ ...config, session: undefined }, { ...proving, read })).toBeNull()
   })
 
-  it('removes the one file it saved, and nothing that took its name [spec: downloads/hash-cache/landing-undone]', async () => {
+  it('removes the one file it saved, and nothing that took its name [spec: downloads/hash-cache/look-ups/landing-undone]', async () => {
     const { drive, config, gateway } = await setup()
     const folder = drive.add('resource', 'root', 'Airtrove', 'folder')
     const film = drive.add('resource', folder.id, 'Film.mkv', 'file', 3)

@@ -25,7 +25,7 @@ export interface TorrentLookUp {
   pieces: (CheckedPiece & { sha1: string })[]
 }
 
-// [spec: downloads/hash-cache/torrent-needs-check]
+// [spec: downloads/hash-cache/torrents/torrent-needs-check]
 export function piecesToCheck(layout: StreamLayout, file: StreamFile, random: () => number): CheckedPiece[] {
   const { pieceLength } = layout
   if (pieceLength > MAX_PIECE_BYTES) return []

@@ -28,7 +28,7 @@ function hashTypes(request: RequestedDigests): HashType[] | null {
   return types
 }
 
-// [spec: downloads/hash-cache/share-looked-up]
+// [spec: downloads/hash-cache/shares/share-looked-up]
 export function driveHashes(request: RequestedDigests, hashes: HashSet): OfferedHashes | null {
   const types = hashTypes(request)
   if (!types || types.some((type) => !hashes[type]?.length)) return null

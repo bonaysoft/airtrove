@@ -372,9 +372,9 @@ export interface StorageGateway {
   readonly shareDigests?: readonly ContentDigest['algorithm'][]
   /** [spec: requests/share-digest-trust] */
   readShareDigests?(config: StorageConfig, input: ShareDigestsInput): Promise<ShareFile[]>
-  /** [spec: downloads/hash-cache/share-keys] */
+  /** [spec: downloads/hash-cache/shares/share-keys] */
   readonly lookupDigests?: readonly ContentDigest['algorithm'][]
-  /** [spec: downloads/hash-cache/landing-checked] */
+  /** [spec: downloads/hash-cache/look-ups/landing-checked] */
   readShareRanges?(
     config: StorageConfig,
     input: ShareInput & { file: ShareFile; ranges: readonly ByteRange[]; signal?: AbortSignal },
@@ -383,11 +383,11 @@ export interface StorageGateway {
   readonly uploadMode?: 'content_range' | 'sequential'
   readonly digests?: DigestRequest
   readonly rangeProof?: true
-  /** [spec: downloads/hash-cache/share-looked-up] */
+  /** [spec: downloads/hash-cache/shares/share-looked-up] */
   lookedUpHashes?(config: StorageConfig): readonly HashType[] | null
-  /** [spec: downloads/hash-cache/spot-check-answered] */
+  /** [spec: downloads/hash-cache/look-ups/spot-check-answered] */
   proveContent?(config: StorageConfig, input: ContentToProve): Promise<CreateMultipartUploadInput['contentHash'] | null>
-  /** [spec: downloads/hash-cache/landing-undone] */
+  /** [spec: downloads/hash-cache/look-ups/landing-undone] */
   removeFile?(config: StorageConfig, file: FileToRemove): Promise<void>
   readonly relayPart?: (
     config: StorageConfig,

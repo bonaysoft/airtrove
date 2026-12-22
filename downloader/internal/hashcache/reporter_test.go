@@ -157,7 +157,7 @@ func keep(t *testing.T, r *Reporter, cache *fakeCache, ids ...string) {
 	}
 }
 
-// [spec: downloads/hash-cache/reported]
+// [spec: downloads/hash-cache/reporting/reported]
 func TestAReportGoesToTheCacheWithThePermitAndAProofThatNamesIt(t *testing.T) {
 	cache := newFakeCache(t)
 	dir := t.TempDir()
@@ -189,7 +189,7 @@ func TestAReportGoesToTheCacheWithThePermitAndAProofThatNamesIt(t *testing.T) {
 	}
 }
 
-// [spec: downloads/hash-cache/report-retried]
+// [spec: downloads/hash-cache/reporting/report-retried]
 func TestAReportThatCannotBeSentIsKeptAndSentAgainAsTheSame(t *testing.T) {
 	for name, answer := range map[string]func(http.ResponseWriter){
 		"outage":          problem(http.StatusServiceUnavailable, "service-unavailable"),
@@ -216,7 +216,7 @@ func TestAReportThatCannotBeSentIsKeptAndSentAgainAsTheSame(t *testing.T) {
 	}
 }
 
-// [spec: downloads/hash-cache/report-waits]
+// [spec: downloads/hash-cache/reporting/report-waits]
 func TestReportsWaitOutTheWriteLimitAndARestart(t *testing.T) {
 	cache := newFakeCache(t, func(w http.ResponseWriter) {
 		w.Header().Set("Retry-After", "3600")
@@ -243,7 +243,7 @@ func TestReportsWaitOutTheWriteLimitAndARestart(t *testing.T) {
 	}
 }
 
-// [spec: downloads/hash-cache/permit-renewed]
+// [spec: downloads/hash-cache/reporting/permit-renewed]
 func TestANewPermitIsAskedForWhenTheOldOneIsOverOrRefused(t *testing.T) {
 	cache := newFakeCache(t, problem(http.StatusUnauthorized, "invalid-permit"))
 	dir := t.TempDir()
@@ -290,7 +290,7 @@ func TestAPermitIsAskedForAgainOnceTheSessionIsBack(t *testing.T) {
 	}
 }
 
-// [spec: downloads/hash-cache/turned-off]
+// [spec: downloads/hash-cache/reporting/turned-off]
 func TestReportsAreDroppedOnceTheInstanceOrTheCacheWantsNone(t *testing.T) {
 	cache := newFakeCache(t, problem(http.StatusForbidden, "reporting-off"), problem(http.StatusUnprocessableEntity, "validation-error"))
 	dir := t.TempDir()
@@ -330,7 +330,7 @@ func TestTheOldestReportMakesRoomForANewOne(t *testing.T) {
 	}
 }
 
-// [spec: downloads/hash-cache/report-retried]
+// [spec: downloads/hash-cache/reporting/report-retried]
 func TestReportIDsAreStableUUIDs(t *testing.T) {
 	id := ReportID("dl", "a/film.mkv")
 	if !regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$").MatchString(id) {

@@ -97,13 +97,13 @@ describe('ingest capabilities', () => {
     const sourcesOf = async (target: StorageRecord, settings: Partial<SiteSettingValues>) =>
       (await ingestCapabilities({ ...deps(all, settings), storageGateways: lookingUp }, target)).instantSources
 
-    it('adds the drives whose shares list a real hash, for a drive that takes looked-up ones [spec: downloads/hash-cache/share-looked-up]', async () => {
+    it('adds the drives whose shares list a real hash, for a drive that takes looked-up ones [spec: downloads/hash-cache/shares/share-looked-up]', async () => {
       expect(await sourcesOf(TIANYI, hashCacheSettings())).toEqual(['uc', 'baidu'])
       expect(await sourcesOf(PAN, hashCacheSettings())).toEqual(['uc', 'tianyi', 'baidu'])
       expect(await sourcesOf(QUARK, hashCacheSettings())).toEqual([])
     })
 
-    it('adds none without an account or with reporting off [spec: downloads/hash-cache/no-look-ups-while-off]', async () => {
+    it('adds none without an account or with reporting off [spec: downloads/hash-cache/look-ups/no-look-ups-while-off]', async () => {
       for (const settings of [{}, hashCacheSettings({ isReporting: false })]) {
         expect(await sourcesOf(TIANYI, settings)).toEqual([])
         expect(await sourcesOf(PAN, settings)).toEqual(['uc', 'tianyi'])

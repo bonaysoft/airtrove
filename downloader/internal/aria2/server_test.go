@@ -223,7 +223,7 @@ func TestMulticallAnswersEachCall(t *testing.T) {
 		{"code":1,"message":"aria2.pause is refused: a download on this node is started, paused and removed only by its instance"}]`)
 }
 
-// [spec: downloads/hash-cache/torrent-needs-check]
+// [spec: downloads/hash-cache/torrents/torrent-needs-check]
 func TestPieceHashesAreToldForTheAskedPieces(t *testing.T) {
 	d := torrentDownload()
 	d.Detail.PieceHashes = append(bytes.Repeat([]byte{0xab}, 20), bytes.Repeat([]byte{0x01}, 20)...)

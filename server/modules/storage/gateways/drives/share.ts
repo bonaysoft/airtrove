@@ -216,7 +216,7 @@ export function readShareDigests(client: DriveFactory): NonNullable<StorageGatew
 
 const CHECKED_BYTES_MAX = 1024 * 1024
 
-// [spec: downloads/hash-cache/landing-checked]
+// [spec: downloads/hash-cache/look-ups/landing-checked]
 export function readShareRanges(client: DriveFactory): NonNullable<StorageGateway['readShareRanges']> {
   const open = openDriveShare(client)
   return async (config, { file, ranges, signal, ...input }) => {

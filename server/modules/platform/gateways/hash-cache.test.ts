@@ -30,7 +30,7 @@ const problem = (status: number, code: string) =>
   )
 
 describe('The hash cache gateway', () => {
-  it('signs a permit for one node with the instance key [spec: downloads/hash-cache/permit-names-node]', async () => {
+  it('signs a permit for one node with the instance key [spec: downloads/hash-cache/reporting/permit-names-node]', async () => {
     const { cloud, key } = await setup()
     const { permit, expiresIn } = await cloud.hashCache.signPermit(key, {
       endpoint: ENDPOINT,
@@ -149,7 +149,7 @@ describe('A look-up', () => {
     )
   })
 
-  it('takes the outcome with the hashes that were sent [spec: downloads/hash-cache/outcome-reported]', async () => {
+  it('takes the outcome with the hashes that were sent [spec: downloads/hash-cache/look-ups/outcome-reported]', async () => {
     const { fake, cloud, key } = await holding()
     await cloud.hashCache.lookUp(key, ENDPOINT, ID, { size: 100, hash: { type: 'sha1', value: sha1 } })
     const outcome = {

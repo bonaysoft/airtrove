@@ -535,7 +535,7 @@ func TestSeedPolicyReached(t *testing.T) {
 	}
 }
 
-// [spec: downloads/hash-cache/torrent-path]
+// [spec: downloads/hash-cache/reporting/torrent-path]
 func TestAV2TorrentIsNamedByItsWholeInfoHash(t *testing.T) {
 	info := "d9:file treed5:a.bind0:d6:lengthi4e11:pieces root32:" + strings.Repeat("r", 32) + "eee12:meta versioni2e4:name5:a.bin12:piece lengthi16384ee"
 	e := newTestEngine(t, SeedPolicy{})

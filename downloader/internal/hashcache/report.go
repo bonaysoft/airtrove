@@ -33,7 +33,7 @@ type Report struct {
 	TorrentFile *TorrentFile `json:"torrentFile,omitempty"`
 }
 
-// [spec: downloads/hash-cache/report-retried]
+// [spec: downloads/hash-cache/reporting/report-retried]
 func ReportID(downloadID, path string) string {
 	sum := sha256.Sum256([]byte("hash-report\n" + downloadID + "\n" + path))
 	sum[6] = sum[6]&0x0f | 0x80

@@ -85,13 +85,13 @@ export async function taskAssignment(
     },
     ...(stream && deps.streamBuffer ? { stream } : {}),
     acceptsTags: true,
-    // [spec: downloads/hash-cache/reported]
+    // [spec: downloads/hash-cache/reporting/reported]
     ...(reportsUrl ? { hashReportsUrl: reportsUrl } : {}),
     issuedAt: Date.now(),
   }
 }
 
-// [spec: downloads/hash-cache/report-never-fails-download]
+// [spec: downloads/hash-cache/reporting/report-never-fails-download]
 async function readHashReportsUrl(deps: Deps): Promise<string | null> {
   try {
     return await hashReportsUrl(deps)

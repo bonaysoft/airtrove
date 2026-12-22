@@ -34,8 +34,8 @@ func (k *keptReports) Keep(url, id string, report hashcache.Report) error {
 	return k.err
 }
 
-// [spec: downloads/hash-cache/hashed-while-read]
-// [spec: downloads/hash-cache/torrent-path]
+// [spec: downloads/hash-cache/reporting/hashed-while-read]
+// [spec: downloads/hash-cache/reporting/torrent-path]
 func TestRunnerReportsTheHashesOfEachTorrentFileItRead(t *testing.T) {
 	seedDir := t.TempDir()
 	root := filepath.Join(seedDir, "Show.S01.1080p")
@@ -105,7 +105,7 @@ func archiveOneFile(t *testing.T, up *fakeUploader, kept *keptReports, url strin
 	return r.archive(t.Context(), assign, "https://app.test/uploads", dir, &engine.DownloadResult{Files: []engine.DownloadedFile{{Path: file, SizeBytes: 4}}}, &meter{})
 }
 
-// [spec: downloads/hash-cache/report-never-fails-download]
+// [spec: downloads/hash-cache/reporting/report-never-fails-download]
 func TestHashReportsNeverDecideAnUpload(t *testing.T) {
 	lost := &keptReports{err: errors.New("the disk is full")}
 	if err := archiveOneFile(t, &fakeUploader{}, lost, reportsURL); err != nil || len(lost.reports) != 1 {
@@ -125,7 +125,7 @@ func TestHashReportsNeverDecideAnUpload(t *testing.T) {
 	}
 }
 
-// [spec: downloads/hash-cache/hashed-while-read]
+// [spec: downloads/hash-cache/reporting/hashed-while-read]
 func TestOnlyAFileNotReadYetIsHashedInARead(t *testing.T) {
 	sets := hashSets{"new": uploader.NewHashSet(4), "partial": uploader.NewHashSet(4), "whole": uploader.NewHashSet(4)}
 	_, _ = sets["partial"].Write([]byte("ab"))

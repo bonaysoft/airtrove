@@ -213,7 +213,7 @@ export async function openDownloadStream(
   }
 }
 
-// [spec: downloads/hash-cache/spot-check-answered]
+// [spec: downloads/hash-cache/look-ups/spot-check-answered]
 export async function readDownloadingFile(
   deps: Deps,
   download: DownloadRecord,

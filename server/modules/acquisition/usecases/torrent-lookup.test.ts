@@ -231,7 +231,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('looking a torrent up while a node downloads it', () => {
-  it('saves every file by the torrent and its path, and ends the node’s task [spec: downloads/hash-cache/torrent-looked-up]', async () => {
+  it('saves every file by the torrent and its path, and ends the node’s task [spec: downloads/hash-cache/torrents/torrent-looked-up]', async () => {
     const t = setup()
     await t.run()
     expect(t.lookUp.mock.calls.map((call) => call[3])).toEqual(
@@ -246,7 +246,7 @@ describe('looking a torrent up while a node downloads it', () => {
     expect(t.deps.downloaderHub?.cancelTask).toHaveBeenCalledWith('downloader-1', 'download-1', expect.any(String))
   })
 
-  it('asks under the same ids when the node starts over [spec: downloads/hash-cache/looked-up-once]', async () => {
+  it('asks under the same ids when the node starts over [spec: downloads/hash-cache/look-ups/looked-up-once]', async () => {
     const t = setup()
     t.lookUp.mockResolvedValue(null)
     await t.run()
@@ -256,7 +256,7 @@ describe('looking a torrent up while a node downloads it', () => {
     expect(new Set(ids).size).toBe(2)
   })
 
-  it('passes a saved file whose pieces are the torrent’s [spec: downloads/hash-cache/torrent-checked]', async () => {
+  it('passes a saved file whose pieces are the torrent’s [spec: downloads/hash-cache/torrents/torrent-checked]', async () => {
     const t = setup()
     await t.run()
     expect(landings).toEqual(['passed', 'passed'])
@@ -280,7 +280,7 @@ describe('looking a torrent up while a node downloads it', () => {
     expect(entries.map(({ upload }) => upload.status)).toEqual(['open', 'completed'])
   })
 
-  it('has the node upload only the files it could not save [spec: downloads/hash-cache/torrent-partly-saved]', async () => {
+  it('has the node upload only the files it could not save [spec: downloads/hash-cache/torrents/torrent-partly-saved]', async () => {
     const t = setup()
     t.lookUp.mockResolvedValueOnce(null)
     await t.run()
@@ -305,7 +305,7 @@ describe('looking a torrent up while a node downloads it', () => {
   })
 })
 
-describe('a drive that asks for bytes of the file [spec: downloads/hash-cache/spot-check-answered]', () => {
+describe('a drive that asks for bytes of the file [spec: downloads/hash-cache/look-ups/spot-check-answered]', () => {
   function asked(waitForPiece = vi.fn(async () => 'stored')) {
     const t = setup()
     const whole = Uint8Array.from(PACK.files.flatMap(({ path }) => [...contentOf(path)]))
@@ -356,7 +356,7 @@ describe('a drive that asks for bytes of the file [spec: downloads/hash-cache/sp
 })
 
 describe('a copy that was not recorded as saved', () => {
-  it('makes way for the node’s own upload [spec: downloads/hash-cache/torrent-saved-unnoticed]', async () => {
+  it('makes way for the node’s own upload [spec: downloads/hash-cache/torrents/torrent-saved-unnoticed]', async () => {
     const t = setup()
     vi.mocked(transferLookedUp).mockImplementationOnce(async (_deps, _secret, input) => {
       expect(await input.beforeSaving?.()).toBe(true)
@@ -386,7 +386,7 @@ describe('a copy that was not recorded as saved', () => {
   it.each([
     'canceled',
     'failed',
-  ] as const)('is removed when the download was %s meanwhile [spec: downloads/hash-cache/torrent-canceled]', async (status) => {
+  ] as const)('is removed when the download was %s meanwhile [spec: downloads/hash-cache/torrents/torrent-canceled]', async (status) => {
     const t = setup()
     vi.mocked(transferLookedUp).mockImplementationOnce(async (...args) => {
       const saved = await saves()(...args)
@@ -426,7 +426,7 @@ describe('a copy that was not recorded as saved', () => {
   })
 })
 
-describe('a node that is done first [spec: downloads/hash-cache/torrent-not-held-up]', () => {
+describe('a node that is done first [spec: downloads/hash-cache/torrents/torrent-not-held-up]', () => {
   it.each([
     { downloadedBytes: 2 * SIZE },
     { stage: 'uploading' as const },
@@ -464,7 +464,7 @@ describe('a node that is done first [spec: downloads/hash-cache/torrent-not-held
 })
 
 describe('a torrent that is not looked up', () => {
-  it('asks nothing when its files could not be checked [spec: downloads/hash-cache/torrent-needs-check]', async () => {
+  it('asks nothing when its files could not be checked [spec: downloads/hash-cache/torrents/torrent-needs-check]', async () => {
     const old = setup()
     old.callNode.mockResolvedValue({ answered: true, results: [{ code: 1, message: 'No such method' }] })
     await old.run()
@@ -477,7 +477,7 @@ describe('a torrent that is not looked up', () => {
     for (const t of [old, offline, small]) expect(t.lookUp).not.toHaveBeenCalled()
   })
 
-  it('asks nothing for an instance that does not report [spec: downloads/hash-cache/no-look-ups-while-off]', async () => {
+  it('asks nothing for an instance that does not report [spec: downloads/hash-cache/look-ups/no-look-ups-while-off]', async () => {
     const t = setup({ settings: {} })
     await t.run()
     expect(t.callNode).not.toHaveBeenCalled()

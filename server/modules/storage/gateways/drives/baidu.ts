@@ -83,7 +83,7 @@ export function baiduApi(context: DriveContext) {
   return { xpan, accessToken, shareCookie }
 }
 
-// [spec: downloads/hash-cache/share-keys]
+// [spec: downloads/hash-cache/shares/share-keys]
 function listedMd5(value: string | undefined): string | null {
   const text = value?.toLowerCase() ?? ''
   if (/^[\da-f]{32}$/u.test(text)) return text

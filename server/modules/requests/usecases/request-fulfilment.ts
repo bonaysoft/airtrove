@@ -612,7 +612,7 @@ async function createRun(deps: Deps, env: Env, request: RequestRecord, now: numb
         ranked
           .filter((pick) => pick.action === action)
           .map(({ release, grade, browserPlayable }) => ({ release, grade, browserPlayable }))
-      // [spec: downloads/hash-cache/look-up-is-a-chance]
+      // [spec: downloads/hash-cache/shares/look-up-is-a-chance]
       let chances = 0
       const crossDisk = tier('instant').filter((pick) => !needsLookUp(pick) || ++chances <= LOOKED_UP_SHARES_PER_SEARCH)
       return { transferable: tier('transfer'), crossDisk, origins }

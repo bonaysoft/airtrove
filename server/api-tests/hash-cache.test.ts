@@ -255,7 +255,7 @@ function setReporting(instance: Instance, isReporting: boolean) {
 }
 
 describe('hash cache', () => {
-  it('has its own node report to the cloud under the account of the instance [spec: downloads/hash-cache/reported]', async () => {
+  it('has its own node report to the cloud under the account of the instance [spec: downloads/hash-cache/reporting/reported]', async () => {
     const instance = await startInstance({ account: ACCOUNT })
     expect((await assignDownload(instance)).hashReportsUrl).toBe(REPORTS_URL)
 
@@ -268,7 +268,7 @@ describe('hash cache', () => {
     ])
   })
 
-  it('permits only the node that asked [spec: downloads/hash-cache/permit-names-node]', async () => {
+  it('permits only the node that asked [spec: downloads/hash-cache/reporting/permit-names-node]', async () => {
     const instance = await startInstance({ account: ACCOUNT })
     const { permit } = await instance.askPermit()
     const stolen = await report(instance, permit as string, reportOf('a whole film'), await nodeKey())
@@ -277,7 +277,7 @@ describe('hash cache', () => {
     expect(instance.cloud.hashCache.reports.size).toBe(0)
   })
 
-  it('asks nodes for nothing and permits nothing without a cloud account [spec: downloads/hash-cache/needs-account]', async () => {
+  it('asks nodes for nothing and permits nothing without a cloud account [spec: downloads/hash-cache/reporting/needs-account]', async () => {
     const instance = await startInstance({ account: null })
     expect((await assignDownload(instance)).hashReportsUrl).toBeUndefined()
     expect(await instance.askPermit()).toEqual({ type: 'permit.result', refusal: 'account-required' })
@@ -288,7 +288,7 @@ describe('hash cache', () => {
     expect((await setReporting(instance, false)).status).toBe(409)
   })
 
-  it('stops asking for hashes while an administrator has reporting off [spec: downloads/hash-cache/turned-off]', async () => {
+  it('stops asking for hashes while an administrator has reporting off [spec: downloads/hash-cache/reporting/turned-off]', async () => {
     const instance = await startInstance({ account: ACCOUNT })
     const before = await apiFetch(SETTINGS, { cookie: instance.admin.cookie })
     expect(before.status).toBe(200)
@@ -306,7 +306,7 @@ describe('hash cache', () => {
     expect(await instance.askPermit()).toMatchObject({ permit: expect.any(String) })
   })
 
-  it('files a torrent’s film from the copy the drive has, and stops the node [spec: downloads/hash-cache/torrent-saved-by-drive]', async () => {
+  it('files a torrent’s film from the copy the drive has, and stops the node [spec: downloads/hash-cache/torrents/torrent-saved-by-drive]', async () => {
     const PIECE = 16 * 1024
     const film = Uint8Array.from({ length: 5 * PIECE }, (_, at) => (at * 31) % 251)
     const path = 'Film.2026.1080p/Film.2026.1080p.mkv'

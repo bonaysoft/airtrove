@@ -18,7 +18,7 @@ function layout(pieceLength: number, lengths: number[]): StreamLayout {
 const first = () => 0
 const last = () => 0.999
 
-describe('the pieces a saved file is checked by [spec: downloads/hash-cache/torrent-needs-check]', () => {
+describe('the pieces a saved file is checked by [spec: downloads/hash-cache/torrents/torrent-needs-check]', () => {
   it('are pieces that hold nothing of the files beside it', () => {
     const pack = layout(100, [250, 480, 270])
     expect(piecesToCheck(pack, pack.files[1], first)).toEqual([

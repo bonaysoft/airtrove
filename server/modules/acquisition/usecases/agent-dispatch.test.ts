@@ -526,7 +526,7 @@ describe('without the stream buffer', () => {
 })
 
 describe('assigning a task to a node', () => {
-  it('goes ahead when the hash cache settings cannot be read [spec: downloads/hash-cache/report-never-fails-download]', async () => {
+  it('goes ahead when the hash cache settings cannot be read [spec: downloads/hash-cache/reporting/report-never-fails-download]', async () => {
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const siteSettings = { ...createMemorySiteSettings(), getMany: () => Promise.reject(new Error('unreadable')) }
     const assignment = await taskAssignment({ siteSettings } as unknown as Deps, env, download())

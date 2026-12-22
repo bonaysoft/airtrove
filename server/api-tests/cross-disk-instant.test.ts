@@ -595,7 +595,7 @@ describe('a film request copies a share whose hashes the cache knows', () => {
   }
   const outcomes = () => [...cloud.hashCache.lookUps.values()].flatMap((lookUp) => [...lookUp.outcomes])
 
-  it('files it without a download and tells the cache, again later when the cache did not answer [spec: downloads/hash-cache/outcome-reported]', async () => {
+  it('files it without a download and tells the cache, again later when the cache did not answer [spec: downloads/hash-cache/look-ups/outcome-reported]', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     isOutcomeLost = true
     expect(await fulfil()).toMatchObject({ status: 'completed' })

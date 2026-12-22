@@ -17,12 +17,12 @@ import { withinLimit } from './time-limit'
 
 const PROOF_LIMIT_MS = 10_000
 
-// [spec: downloads/hash-cache/share-keys]
+// [spec: downloads/hash-cache/shares/share-keys]
 export function shareLookupKeys(source: StorageGateway): ReadonlySet<ContentDigest['algorithm']> {
   return new Set([...(source.shareDigests ?? []), ...(source.lookupDigests ?? [])])
 }
 
-// [spec: downloads/hash-cache/share-looked-up]
+// [spec: downloads/hash-cache/shares/share-looked-up]
 export function copiesLookedUpShares(source: StorageGateway | undefined, target: StorageGateway | undefined): boolean {
   if (!source?.listShareFiles || shareLookupKeys(source).size === 0 || !target?.lookedUpHashes) return false
   return !target.proveContent || source.readShareRanges !== undefined
@@ -92,7 +92,7 @@ export async function transferLookedUp(
   return { kind: 'hit', landing, resultEtag: offer.resultEtag, saved, sent }
 }
 
-// [spec: downloads/hash-cache/spot-check-answered]
+// [spec: downloads/hash-cache/look-ups/spot-check-answered]
 async function evidenceOf(
   gateway: StorageGateway,
   config: StorageConfig,
@@ -122,7 +122,7 @@ function warnUnproved(reason: string): void {
   console.warn(JSON.stringify({ event: 'hash_cache.proof.unread', reason }))
 }
 
-// [spec: downloads/hash-cache/landing-undone]
+// [spec: downloads/hash-cache/look-ups/landing-undone]
 export async function removeSavedFile(
   deps: StorageDeps,
   credentialsSecret: string,

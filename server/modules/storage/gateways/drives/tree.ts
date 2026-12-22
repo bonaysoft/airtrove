@@ -198,7 +198,7 @@ export function download(client: Files): NonNullable<StorageGateway['createDownl
     })
 }
 
-// [spec: downloads/hash-cache/landing-undone]
+// [spec: downloads/hash-cache/look-ups/landing-undone]
 export function removeFile(client: Files): NonNullable<StorageGateway['removeFile']> {
   return (config, file) =>
     driveCall(async () => {

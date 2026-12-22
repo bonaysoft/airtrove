@@ -431,7 +431,7 @@ describe('hosted tasks in the cloud queue', () => {
     second.ws.close(1000, 'done')
   })
 
-  it('asks a hosted node for hashes and permits it to report them itself [spec: downloads/hash-cache/reported]', async () => {
+  it('asks a hosted node for hashes and permits it to report them itself [spec: downloads/hash-cache/reporting/reported]', async () => {
     const instance = await hostedInstance()
     const node = await joinHostedNode(instance, 'node-a')
     const download = await createDownload(instance)

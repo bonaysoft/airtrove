@@ -127,7 +127,7 @@ describe('looking hashes up', () => {
   it.each([
     ['without an account', {}],
     ['with reporting off', OFF],
-  ])('asks nothing and tells nothing %s [spec: downloads/hash-cache/no-look-ups-while-off]', async (_case, settings) => {
+  ])('asks nothing and tells nothing %s [spec: downloads/hash-cache/look-ups/no-look-ups-while-off]', async (_case, settings) => {
     const t = fixture(settings)
     expect(await canLookUpHashes(t.deps, NOW)).toBe(false)
     expect(await lookUpHashes(t.deps, LOOKUP_ID, HASH_KEY, NOW)).toBeNull()
@@ -141,7 +141,7 @@ describe('looking hashes up', () => {
     ['has no hits left', new HashCacheRefusedError('quota-exhausted', 'none left'), 60],
     ['takes no part', new HashCacheRefusedError('reporting-off', 'off'), 10],
     ['does not know the instance', new HashCacheRefusedError('unregistered-instance', 'who'), 10],
-  ])('leaves the cache alone for a while when it %s [spec: downloads/hash-cache/look-up-never-stops-ingest]', async (_case, error, minutes) => {
+  ])('leaves the cache alone for a while when it %s [spec: downloads/hash-cache/look-ups/look-up-never-stops-ingest]', async (_case, error, minutes) => {
     const t = fixture()
     t.hashCache.lookUp.mockRejectedValueOnce(error)
     expect(await lookUpHashes(t.deps, LOOKUP_ID, HASH_KEY, NOW)).toBeNull()

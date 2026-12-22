@@ -58,7 +58,7 @@ func sampleBytes(size int) []byte {
 	return data
 }
 
-// [spec: downloads/hash-cache/hashed-while-read]
+// [spec: downloads/hash-cache/reporting/hashed-while-read]
 func TestHashSetMatchesEveryHashOfTheBytes(t *testing.T) {
 	for _, size := range []int{1, 128 << 10, 128<<10 + 1, 256<<10 + 1, 4 << 20, 11<<20 + 3} {
 		data := sampleBytes(size)
@@ -120,7 +120,7 @@ func partSession(server *httptest.Server, total, partSize int64) *protocol.Uploa
 	return session
 }
 
-// [spec: downloads/hash-cache/hashed-while-read]
+// [spec: downloads/hash-cache/reporting/hashed-while-read]
 func TestConcurrentPartsAreHashedInTheReadThatSendsThem(t *testing.T) {
 	storage := &partStorage{}
 	storage.refusals.Store(2)
@@ -154,7 +154,7 @@ func TestConcurrentPartsAreHashedInTheReadThatSendsThem(t *testing.T) {
 	}
 }
 
-// [spec: downloads/hash-cache/hashed-while-read]
+// [spec: downloads/hash-cache/reporting/hashed-while-read]
 func TestAResentRangeIsHashedOnce(t *testing.T) {
 	storage := &partStorage{}
 	storage.refusals.Store(1)
@@ -174,7 +174,7 @@ func TestAResentRangeIsHashedOnce(t *testing.T) {
 	}
 }
 
-// [spec: downloads/hash-cache/hashed-while-read]
+// [spec: downloads/hash-cache/reporting/hashed-while-read]
 func TestAFileThatWasNotReadWholeHasNoHashes(t *testing.T) {
 	server := httptest.NewServer(&partStorage{})
 	defer server.Close()
@@ -201,7 +201,7 @@ func writeSample(t *testing.T, data []byte) string {
 	return file
 }
 
-// [spec: downloads/hash-cache/hashed-while-read]
+// [spec: downloads/hash-cache/reporting/hashed-while-read]
 func TestDriveDigestsComeFromTheSamePass(t *testing.T) {
 	data := sampleBytes(5<<20 + 9)
 	want := fullHashes(data)

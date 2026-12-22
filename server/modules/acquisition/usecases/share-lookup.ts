@@ -4,7 +4,7 @@ import { type ContentDigest, type ShareFile, type StorageGateway, takesLookedUpH
 import type { Deps } from './deps'
 import type { LookedUpFile } from './looked-up-copy'
 
-// [spec: downloads/hash-cache/share-looked-up] [spec: downloads/hash-cache/looked-up-once]
+// [spec: downloads/hash-cache/shares/share-looked-up] [spec: downloads/hash-cache/look-ups/looked-up-once]
 export async function lookUpShareFile(
   deps: Deps,
   input: {

@@ -2621,7 +2621,7 @@ describe('a film request with shares that need a look-up', () => {
   }
   const onUc = (id: string) => shareRelease('The.Zone.of.Interest.2023.1080p.WEB-DL', { id, provider: 'uc' })
 
-  it('still finds the share on its own drive on a later page [spec: downloads/hash-cache/look-up-is-a-chance]', async () => {
+  it('still finds the share on its own drive on a later page [spec: downloads/hash-cache/shares/look-up-is-a-chance]', async () => {
     vi.mocked(transferShareRelease).mockResolvedValue({ transferId: 'transfer-1' })
     const { deps, put, asked } = lookingUpDeps([
       [onUc('looked-up')],
@@ -2633,7 +2633,7 @@ describe('a film request with shares that need a look-up', () => {
     expect(copyShareByDigests).not.toHaveBeenCalled()
   })
 
-  it('tries three of them, then downloads [spec: downloads/hash-cache/look-up-is-a-chance] [spec: downloads/hash-cache/look-up-never-stops-ingest]', async () => {
+  it('tries three of them, then downloads [spec: downloads/hash-cache/shares/look-up-is-a-chance] [spec: downloads/hash-cache/look-ups/look-up-never-stops-ingest]', async () => {
     vi.mocked(copyShareByDigests).mockResolvedValue(null)
     const { deps, put } = lookingUpDeps([['a', 'b', 'c', 'd', 'e'].map(onUc)])
     await put(requestRecord({ status: 'approved' }))

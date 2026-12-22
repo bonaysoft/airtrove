@@ -224,7 +224,7 @@ export async function copyShareByDigests(
   }
 
   const savedHere = new Map<string, SavedFile>()
-  // [spec: downloads/hash-cache/looked-up-part-missing]
+  // [spec: downloads/hash-cache/shares/looked-up-part-missing]
   const undoLookedUp = async () => {
     const confirmed = Object.keys(progress).filter((key) => progress[key].phase !== 'saving')
     if (confirmed.length === 0 || !confirmed.every((key) => savedHere.has(key))) return

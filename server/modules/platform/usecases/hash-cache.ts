@@ -26,7 +26,7 @@ interface Membership {
   lookupsPausedUntil: number
 }
 
-// [spec: downloads/hash-cache/needs-account]
+// [spec: downloads/hash-cache/reporting/needs-account]
 async function membership(deps: Pick<HashCacheDeps, 'siteSettings'>): Promise<Membership | null> {
   const stored = await deps.siteSettings.getMany(['cloud_registration', 'cloud_registration_key', 'hash_cache'])
   const { cloud_registration: registration, cloud_registration_key: key } = stored
@@ -48,7 +48,7 @@ export async function hashReportsUrl(deps: Pick<HashCacheDeps, 'siteSettings'>):
 
 export type HashReportPermit = { permit: string; expiresIn: number } | { refusal: string }
 
-// [spec: downloads/hash-cache/permit-names-node]
+// [spec: downloads/hash-cache/reporting/permit-names-node]
 export async function permitHashReports(
   deps: HashCacheDeps,
   nodeThumbprint: string,
@@ -63,7 +63,7 @@ export async function permitHashReports(
 
 const looksUp = (member: Membership, now: number) => member.isReporting && member.lookupsPausedUntil <= now
 
-// [spec: downloads/hash-cache/no-look-ups-while-off]
+// [spec: downloads/hash-cache/look-ups/no-look-ups-while-off]
 export async function canLookUpHashes(deps: Pick<HashCacheDeps, 'siteSettings'>, now = Date.now()): Promise<boolean> {
   const member = await membership(deps)
   return member !== null && looksUp(member, now)
@@ -79,7 +79,7 @@ function pauseAfter(error: HashCacheRefusedError | CloudUnavailableError): numbe
   return error.reason === 'quota-exhausted' ? NO_HITS_PAUSE_MS : FAILURE_PAUSE_MS
 }
 
-// [spec: downloads/hash-cache/look-up-never-stops-ingest]
+// [spec: downloads/hash-cache/look-ups/look-up-never-stops-ingest]
 export async function lookUpHashes(
   deps: HashCacheDeps,
   lookupId: string,
@@ -99,7 +99,7 @@ export async function lookUpHashes(
   }
 }
 
-// [spec: downloads/hash-cache/outcome-reported]
+// [spec: downloads/hash-cache/look-ups/outcome-reported]
 export async function reportHashOutcome(deps: HashCacheDeps, outcome: HashOutcome): Promise<void> {
   const member = await membership(deps)
   if (!member?.isReporting) return
@@ -118,7 +118,7 @@ export async function readHashCacheSettings(deps: HashCacheDeps, now = Date.now(
   return remember(deps, await deps.licensing.cloud.hashCache.readSettings(key, endpoint), now)
 }
 
-// [spec: downloads/hash-cache/turned-off]
+// [spec: downloads/hash-cache/reporting/turned-off]
 export async function updateHashCacheSettings(
   deps: HashCacheDeps,
   patch: Pick<HashCacheSettings, 'isReporting'>,
