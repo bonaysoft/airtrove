@@ -608,6 +608,13 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	poll.Require(t, 10*time.Second, what, cond)
 }
 
+func waitForActiveSession(t *testing.T, logger *messageCounter) {
+	t.Helper()
+	waitFor(t, "the node's session is active", func() bool {
+		return logger.count("session active") >= 1
+	})
+}
+
 func waitClosed(t *testing.T, what string, ch <-chan struct{}) {
 	t.Helper()
 	select {
@@ -1200,12 +1207,14 @@ func TestDetachWaitsForTheSessionToEnd(t *testing.T) {
 		acceptMu.Unlock()
 	}
 
-	manager := n.newManager(t)
+	logger := &messageCounter{}
+	manager := n.newManagerWithLogger(t, logger)
 	n.startManager(t, manager)
 	waitFor(t, "the session is open", func() bool {
 		_, open := hub.counts()
 		return open == 1
 	})
+	waitForActiveSession(t, logger)
 	if err := manager.Claim(context.Background(), "att-1", "dl-slow"); err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
@@ -1806,6 +1815,7 @@ func TestARejoinDeletesTheOldDirectoryOnlyOnceItsSessionEnded(t *testing.T) {
 		_, open := hub.counts()
 		return open == 1
 	})
+	waitForActiveSession(t, logger)
 	if err := manager.Claim(context.Background(), "att-1", "dl-slow"); err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
