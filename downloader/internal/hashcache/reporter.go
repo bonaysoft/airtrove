@@ -136,6 +136,9 @@ func (r *Reporter) flush(ctx context.Context, ask AskPermit) time.Duration {
 			return defaultMaxRetry
 		}
 		report, err := r.outbox.read(kept[0])
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			r.cfg.Logger.Warn("cannot read a kept hash report", "error", err)
 			r.drop(kept[0])

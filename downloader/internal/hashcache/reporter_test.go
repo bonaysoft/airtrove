@@ -311,6 +311,45 @@ func TestReportsAreDroppedOnceTheInstanceOrTheCacheWantsNone(t *testing.T) {
 	}
 }
 
+func TestAReportRemovedWhileTheOutboxIsListedIsSkipped(t *testing.T) {
+	dir := t.TempDir()
+	write := func(id string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, id+reportSuffix), []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("gone")
+	o := outbox{dir: dir, beforeInfo: func(name string) {
+		if name == "gone.json" {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}}
+	kept, err := o.list()
+	if err != nil || len(kept) != 0 {
+		t.Fatalf("%d kept, %v", len(kept), err)
+	}
+
+	write("other")
+	r := NewReporter(Config{Dir: dir, Key: testKey(t)})
+	r.outbox.beforeInfo = func(name string) {
+		if name == "other.json" {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := r.Keep("https://cloud.test/v1/hash-cache/reports/", "new", film); err != nil {
+		t.Fatal(err)
+	}
+	kept, err = outbox{dir: dir}.list()
+	if err != nil || len(kept) != 1 || kept[0].id() != "new" {
+		t.Fatalf("%d kept, %v", len(kept), err)
+	}
+}
+
 func TestTheOldestReportMakesRoomForANewOne(t *testing.T) {
 	dir := t.TempDir()
 	o := outbox{dir: dir}

@@ -23,7 +23,8 @@ type keptReport struct {
 }
 
 type outbox struct {
-	dir string
+	dir        string
+	beforeInfo func(name string)
 }
 
 type keptFile struct {
@@ -81,7 +82,13 @@ func (o outbox) list() ([]keptFile, error) {
 		if !strings.HasSuffix(entry.Name(), reportSuffix) {
 			continue
 		}
+		if o.beforeInfo != nil {
+			o.beforeInfo(entry.Name())
+		}
 		info, err := entry.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("read the kept reports: %w", err)
 		}
