@@ -37,6 +37,13 @@ Feature: Series
     And an absolute-numbered episode whose name and folder give no season is still held at the season and episode that aired that day
     And a name that gives its season and episode, such as "S02E05", is held as before
 
+  @series/anime-other-titles @unit
+  Scenario: A scanned anime file named by another of its titles is identified
+    Given a storage holds an anime episode named by the romaji title, or another title the anime is known by, that the catalog does not show
+    When an administrator scans
+    Then it is filed as that anime's episode
+    And a name that equals none of the titles stays unidentified
+
   @series/up-next @unit
   Scenario: A series goes on where the member left off
     Given a member who has played episodes of a series

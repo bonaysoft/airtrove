@@ -299,7 +299,7 @@ describe('scanned anime episodes named by another of their titles', () => {
     return { deps, series, airings, airing, search }
   }
 
-  it('identifies an anime file named by its romaji title [spec: library/anime-other-titles]', async () => {
+  it('identifies an anime file named by its romaji title [spec: series/anime-other-titles]', async () => {
     const { deps, series, airings } = frierenDeps()
     const placed = await scan(deps, '[SubsPlease] Sousou no Frieren - 07 (1080p).mkv')
 
