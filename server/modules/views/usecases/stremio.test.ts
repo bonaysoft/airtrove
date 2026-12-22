@@ -1040,6 +1040,117 @@ describe('streaming while downloading', () => {
     ).rejects.toMatchObject({ reason: 'piece-timeout' })
     expect(hub.getStreamLayout.mock.calls.length).toBeGreaterThan(2)
   })
+
+  it("switches the user's only stream at a limit of one, and leaves other downloads alone [spec: stremio/switch-release]", async () => {
+    for (const status of ['running', 'submitted'] as const) {
+      const earlier = download({
+        id: 'd-b',
+        idempotencyKey: `stremio:${HASH_B}:1`,
+        infoHash: HASH_B,
+        status,
+      })
+      const plain = download({ id: 'd-plain', idempotencyKey: 'request-1' })
+      const others = download({
+        id: 'd-other',
+        userId: 'user-2',
+        idempotencyKey: `stremio:${'c'.repeat(40)}:1`,
+        infoHash: 'c'.repeat(40),
+      })
+      const f = fixture({ downloads: [earlier, plain, others], layout: null })
+      await expect(openLiveStream(f.deps, env, secret, { ticket, limit: 1 }, timing)).rejects.toMatchObject({
+        reason: 'piece-timeout',
+      })
+      expect(f.downloads.find((d) => d.userId === 'user-1' && d.idempotencyKey === `stremio:${HASH_A}:1`)).toBeDefined()
+      expect(f.downloads.find((d) => d.id === 'd-b')).toMatchObject({ status: 'pausing' })
+      expect(f.pauseTask).toHaveBeenCalledExactlyOnceWith('downloader-1', 'd-b')
+      expect(f.downloads.find((d) => d.id === 'd-plain')).toMatchObject({ status: 'running' })
+      expect(f.downloads.find((d) => d.id === 'd-other')).toMatchObject({ status: 'running' })
+    }
+  })
+
+  it('refuses another release at a limit of one while the only stream cannot be paused yet', async () => {
+    for (const status of ['submitting', 'submissionUnknown'] as const) {
+      const waiting = download({
+        id: 'd-b',
+        idempotencyKey: `stremio:${HASH_B}:1`,
+        infoHash: HASH_B,
+        status,
+      })
+      const f = fixture({ downloads: [waiting] })
+      const refused = openLiveStream(f.deps, env, secret, { ticket, limit: 1 }, timing)
+      await expect(refused).rejects.toBeInstanceOf(LiveStreamLimitError)
+      await expect(refused).rejects.toMatchObject({
+        message:
+          'You already have 1 stream downloading, and the limit is 1. Wait for one to finish, or cancel one in Downloads.',
+      })
+      expect(f.downloads).toHaveLength(1)
+      expect(f.downloads[0]).toMatchObject({ status })
+      expect(f.pauseTask).not.toHaveBeenCalled()
+      expect(f.assignTask).not.toHaveBeenCalled()
+    }
+  })
+
+  it('refuses another release when more streams run at once than a lowered limit allows, and pauses none', async () => {
+    const running = [
+      download({ id: 'd-b', idempotencyKey: `stremio:${HASH_B}:1`, infoHash: HASH_B }),
+      download({ id: 'd-c', idempotencyKey: `stremio:${'c'.repeat(40)}:1`, infoHash: 'c'.repeat(40) }),
+    ]
+    const f = fixture({ downloads: running })
+    const refused = openLiveStream(f.deps, env, secret, { ticket, limit: 1 }, timing)
+    await expect(refused).rejects.toBeInstanceOf(LiveStreamLimitError)
+    await expect(refused).rejects.toThrow('You already have 2 streams downloading, and the limit is 1.')
+    expect(f.downloads).toHaveLength(2)
+    expect(f.downloads.find((d) => d.id === 'd-b')).toMatchObject({ status: 'running' })
+    expect(f.downloads.find((d) => d.id === 'd-c')).toMatchObject({ status: 'running' })
+    expect(f.pauseTask).not.toHaveBeenCalled()
+  })
+
+  it('pauses every running stream of the user when the pick is under the limit', async () => {
+    const running = [
+      download({ id: 'd-b', idempotencyKey: `stremio:${HASH_B}:1`, infoHash: HASH_B }),
+      download({ id: 'd-c', idempotencyKey: `stremio:${'c'.repeat(40)}:1`, infoHash: 'c'.repeat(40) }),
+    ]
+    const f = fixture({ downloads: running, layout: null })
+    await expect(openLiveStream(f.deps, env, secret, { ticket, limit: 3 }, timing)).rejects.toMatchObject({
+      reason: 'piece-timeout',
+    })
+    expect(f.downloads.find((d) => d.id === 'd-b')).toMatchObject({ status: 'pausing' })
+    expect(f.downloads.find((d) => d.id === 'd-c')).toMatchObject({ status: 'pausing' })
+    expect(f.downloads.find((d) => d.userId === 'user-1' && d.idempotencyKey === `stremio:${HASH_A}:1`)).toBeDefined()
+  })
+
+  it('does not treat a stored stream of the same torrent under another title as one to switch from', async () => {
+    const stored = download({
+      id: 'd-b',
+      idempotencyKey: `stremio:${HASH_B}:1`,
+      infoHash: HASH_A,
+      resourceKey: 'tmdb:movie:1',
+    })
+    const f = fixture({ downloads: [stored] })
+    await expect(openLiveStream(f.deps, env, secret, { ticket, limit: 1 }, timing)).rejects.toBeInstanceOf(
+      LiveStreamLimitError,
+    )
+    expect(f.downloads).toHaveLength(1)
+    expect(f.downloads[0]).toMatchObject({ status: 'running' })
+  })
+
+  it('switches from a stream whose downloader no longer exists', async () => {
+    const gone = download({
+      id: 'd-b',
+      idempotencyKey: `stremio:${HASH_B}:1`,
+      infoHash: HASH_B,
+      downloaderId: 'gone-1',
+    })
+    const f = fixture({ downloads: [gone], layout: null })
+    const repo = f.deps.downloadersRepo as unknown as { get: (id: string) => Promise<unknown> }
+    const usual = repo.get
+    repo.get = async (id: string) => (id === 'gone-1' ? null : usual(id))
+    await expect(openLiveStream(f.deps, env, secret, { ticket, limit: 1 }, timing)).rejects.toMatchObject({
+      reason: 'piece-timeout',
+    })
+    expect(f.downloads.find((d) => d.userId === 'user-1' && d.idempotencyKey === `stremio:${HASH_A}:1`)).toBeDefined()
+    expect(f.pauseTask).not.toHaveBeenCalled()
+  })
 })
 
 async function storageDeps(storageGateways: Record<string, unknown>) {

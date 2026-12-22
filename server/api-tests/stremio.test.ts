@@ -439,6 +439,60 @@ describe('the Stremio addon', () => {
     })
     expect((await deps.downloadsRepo.listByIdempotencyPrefix(user.userId, `stremio:${'3'.repeat(40)}:`)).length).toBe(0)
   })
+
+  it('says how many streams run and the limit when a lowered limit refuses another one [spec: stremio/concurrency-limit]', async () => {
+    const { admin } = await createStorage()
+    const downloader = await request('/api/downloaders', {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: JSON.stringify({
+        description: 'Agent',
+        kind: 'agent',
+        credentials: {},
+        options: {},
+        enabled: true,
+      }),
+    })
+    expect(downloader.status).toBe(201)
+    const downloaderId = ((await downloader.json()) as { id: string }).id
+    const user = await signIn('stremio-lowered-limit')
+    const base = (await installLink(user.cookie)).manifestUrl.replace(/\/manifest\.json$/, '')
+    const deps = createDeps(testEnv)
+    for (const digit of ['1', '2']) {
+      await insertRunningStream(user.userId, downloaderId, digit.repeat(40))
+    }
+
+    const ticket = await issueStremioTicket(RESOURCE_REF_SECRET, {
+      kind: 'live',
+      userId: user.userId,
+      magnet: `magnet:?xt=urn:btih:${'3'.repeat(40)}`,
+      infoHash: '3'.repeat(40),
+      mediaKey: 'tmdb:movie:45745',
+      title: 'Sintel 2010',
+      season: null,
+      episode: null,
+    })
+    const limitedEnv = { ...testEnv, settings: { ...testEnv.settings, stremioLiveStreamLimit: 1 } }
+    const refused = await app.fetch(
+      new Request(`${base}/live/${ticket}`, { headers: { Range: 'bytes=0-' } }),
+      limitedEnv,
+      {
+        waitUntil: () => undefined,
+        passThroughOnException: () => undefined,
+        props: {},
+      } as unknown as ExecutionContext,
+    )
+    expect(refused.status).toBe(429)
+    const body = (await refused.json()) as { type: string; title: string; detail: string }
+    expect(body.type).toMatch(/\/problems\/stream-limit-reached$/u)
+    expect(body.title).toBe('Too many streams are downloading')
+    expect(body.detail).toBe(
+      'You already have 2 streams downloading, and the limit is 1. Wait for one to finish, or cancel one in Downloads.',
+    )
+    expect((await deps.downloadsRepo.listByIdempotencyPrefix(user.userId, `stremio:${'3'.repeat(40)}:`)).length).toBe(0)
+    const still = await deps.downloadsRepo.listByIdempotencyPrefix(user.userId, 'stremio:', ['running'])
+    expect(still).toHaveLength(2)
+  })
 })
 
 async function insertRunningStream(userId: string, downloaderId: string, infoHash: string) {

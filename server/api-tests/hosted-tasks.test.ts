@@ -1182,6 +1182,92 @@ describe('Stremio streams on the downloaders', () => {
     ])
     node.ws.close(1000, 'done')
   })
+
+  it('switches between releases on a node at a limit of one stream [spec: stremio/switch-release]', async () => {
+    const instance = await hostedInstance()
+    const own = await ownNode(instance)
+    const session = await own.open()
+    const ordered = { ...env, settings: { ...env.settings, downloaderOrder: [own.id] } }
+    const deps = createDeps(ordered)
+    const play = (ticket: ReturnType<typeof liveTicket>) =>
+      openLiveStream(
+        deps,
+        ordered,
+        env.connectorCredentialsSecret,
+        { ticket, limit: 1 },
+        { filesWaitMs: 50, filesPollMs: 10 },
+      )
+    const running = async (downloadId: string) => {
+      session.ws.send(JSON.stringify({ type: 'task.progress', downloadId, downloadedBytes: 8, totalBytes: 16 }))
+      await expect.poll(async () => (await deps.downloadsRepo.findById(downloadId))?.status).toBe('running')
+    }
+    const attempts = (userId: string, hash: string) =>
+      deps.downloadsRepo.listByIdempotencyPrefix(userId, `stremio:${hash}:`)
+
+    const first = '8'.repeat(40)
+    await expect(play(liveTicket(instance.admin.userId, first))).rejects.toMatchObject({ reason: 'piece-timeout' })
+    const [firstDownload] = await attempts(instance.admin.userId, first)
+    const firstAssign = await session.hub.next(
+      (message) => message.type === 'task.assign' && message.downloadId === firstDownload?.id,
+    )
+    await running(firstDownload?.id as string)
+
+    const second = '9'.repeat(40)
+    await expect(play(liveTicket(instance.admin.userId, second))).rejects.toMatchObject({ reason: 'piece-timeout' })
+    const [secondDownload] = await attempts(instance.admin.userId, second)
+    await session.hub.next((message) => message.type === 'task.assign' && message.downloadId === secondDownload?.id)
+    await session.hub.next((message) => message.type === 'task.pause' && message.downloadId === firstDownload?.id)
+    expect(await readDownload(instance, firstDownload?.id as string)).toMatchObject({ status: 'pausing' })
+    session.ws.send(JSON.stringify({ type: 'task.paused', downloadId: firstDownload?.id }))
+    await expect.poll(async () => (await readDownload(instance, firstDownload?.id as string)).status).toBe('paused')
+    expect(session.hub.messages.filter((message) => message.type === 'task.cancel')).toEqual([])
+    await running(secondDownload?.id as string)
+
+    await expect(play(liveTicket(instance.admin.userId, first))).rejects.toMatchObject({ reason: 'piece-timeout' })
+    const again = await session.hub.next(
+      (message) =>
+        message.type === 'task.assign' && message.downloadId === firstDownload?.id && message !== firstAssign,
+    )
+    expect(again.uploadToken).not.toBe(firstAssign.uploadToken)
+    expect(await attempts(instance.admin.userId, first)).toEqual([expect.objectContaining({ id: firstDownload?.id })])
+    await session.hub.next((message) => message.type === 'task.pause' && message.downloadId === secondDownload?.id)
+    session.ws.close(1000, 'done')
+  })
+
+  it('switches from a stream waiting in the hosted queue at a limit of one stream [spec: stremio/switch-release]', async () => {
+    const instance = await hostedInstance()
+    const node = await joinHostedNode(instance, 'node-a')
+    const busy = await createDownload(instance)
+    expect(await node.claim(busy.id)).toMatchObject({ type: 'task.assign', downloadId: busy.id })
+    const deps = createDeps(env)
+    const play = (ticket: ReturnType<typeof liveTicket>) =>
+      openLiveStream(
+        deps,
+        env,
+        env.connectorCredentialsSecret,
+        { ticket, limit: 1 },
+        { filesWaitMs: 50, filesPollMs: 10 },
+      )
+    const attempts = (userId: string, hash: string) =>
+      deps.downloadsRepo.listByIdempotencyPrefix(userId, `stremio:${hash}:`)
+
+    const firstHash = '8'.repeat(40)
+    await expect(play(liveTicket(instance.admin.userId, firstHash))).rejects.toBeInstanceOf(StreamQueuedError)
+    const [first] = await attempts(instance.admin.userId, firstHash)
+    expect(first).toMatchObject({ status: 'queued', queueReason: 'account-limit' })
+
+    const secondHash = '9'.repeat(40)
+    await expect(play(liveTicket(instance.admin.userId, secondHash))).rejects.toBeInstanceOf(StreamQueuedError)
+    const [second] = await attempts(instance.admin.userId, secondHash)
+    expect(await readDownload(instance, second?.id as string)).toMatchObject({ status: 'queued' })
+    expect(await readDownload(instance, first?.id as string)).toMatchObject({ status: 'paused' })
+    expect(await deps.downloadsRepo.get(instance.admin.userId, first?.id as string)).toMatchObject({
+      queueReason: null,
+      suspensionCreatedAt: expect.any(String),
+    })
+    expect(instance.cloud.tasks.has(`${instance.attachmentId}:${first?.id}`)).toBe(false)
+    node.ws.close(1000, 'done')
+  })
 })
 
 describe('progress reports', () => {

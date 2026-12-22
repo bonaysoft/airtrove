@@ -65,16 +65,19 @@ Feature: Stremio addon
 
   @stremio/concurrency-limit @api
   Scenario: A stream past the member's limit of downloads at once is refused
-    Given a member who already has as many streams downloading as the limit allows
+    Given a member who already has as many streams downloading at once as the limit allows, such as an earlier one they resumed in Downloads
     When they start another one
-    Then it is refused with the reason
+    Then it is refused with how many are downloading and the limit
+    And no stream is started or paused
+    But a member's only stream never counts against the release they switch to, unless it cannot be paused yet
 
   @stremio/switch-release @unit
   Scenario: Picking another release pauses the user's earlier stream
     Given a user is streaming one release of a film while it downloads
     And the earlier stream may still be waiting for a hosted node
     When they pick another release in Stremio
-    Then the earlier download is paused, not canceled, and another user's downloads are untouched
+    Then the other release plays, even when the limit is one stream at once
+    And the earlier download is paused, not canceled, and another user's downloads are untouched
     And a queued earlier stream is never taken by a node afterwards
     And the user's other downloads are untouched
     When they pick the first release again

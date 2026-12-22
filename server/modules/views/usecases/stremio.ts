@@ -68,9 +68,12 @@ const AWAITING_NODE_STATUSES: readonly DownloadStatus[] = [
 const QUOTA_EXCEEDED_ERROR = 'quota_exceeded'
 
 export class LiveStreamLimitError extends Error {
-  constructor(readonly limit: number) {
+  constructor(
+    readonly count: number,
+    readonly limit: number,
+  ) {
     super(
-      `You already have ${limit} streams downloading, the most at once. Wait for one to finish, or cancel one in Downloads.`,
+      `You already have ${count} ${count === 1 ? 'stream' : 'streams'} downloading, and the limit is ${limit}. Wait for one to finish, or cancel one in Downloads.`,
     )
     this.name = 'LiveStreamLimitError'
   }
@@ -428,7 +431,10 @@ async function streamDownload(
     }
   }
   const active = await deps.downloadsRepo.listByIdempotencyPrefix(ticket.userId, STREAM_KEY_PREFIX, ACTIVE_STATUSES)
-  if (active.length >= limit) throw new LiveStreamLimitError(limit)
+  const [only] = active
+  const pickedHash = ticket.infoHash ? ticket.infoHash.toLowerCase() : null
+  const switching = active.length === 1 && only !== undefined && switchesFrom(only, pickedHash)
+  if (!switching && active.length >= limit) throw new LiveStreamLimitError(active.length, limit)
   describeTitleSoon(deps, ticket.mediaKey)
   return startStreamingDownload(
     deps,
@@ -444,11 +450,16 @@ function reusable(download: DownloadRecord, userId: string): boolean {
   return download.userId === userId && PAUSED_STATUSES.includes(download.status)
 }
 
+function switchesFrom(other: DownloadRecord, infoHash: string | null): boolean {
+  if (!SWITCHABLE_STATUSES.includes(other.status)) return false
+  return !(infoHash && downloadInfoHash(other) === infoHash)
+}
+
 async function pauseOtherStreams(deps: Deps, userId: string, playing: DownloadRecord): Promise<void> {
   const infoHash = downloadInfoHash(playing)
   const earlier = await deps.downloadsRepo.listByIdempotencyPrefix(userId, STREAM_KEY_PREFIX, SWITCHABLE_STATUSES)
   for (const other of earlier) {
-    if (other.id === playing.id || (infoHash && downloadInfoHash(other) === infoHash)) continue
+    if (other.id === playing.id || !switchesFrom(other, infoHash)) continue
     try {
       await suspendDownload(deps, userId, other.id)
     } catch (error) {
