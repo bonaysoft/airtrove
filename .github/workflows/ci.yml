@@ -492,7 +492,10 @@ jobs:
           persist-credentials: false
 
       - name: CI finished within its time budget
+        # BUDGET_SECONDS limits work on the critical path; TARGET_SECONDS is the
+        # end-to-end feedback target, where overrun warns about queue and runner time.
         env:
           GH_TOKEN: ${{ github.token }}
-          BUDGET_SECONDS: 300
+          BUDGET_SECONDS: 180
+          TARGET_SECONDS: 300
         run: node scripts/ci-budget.mjs
