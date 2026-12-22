@@ -7,7 +7,15 @@ import {
 } from '@shared/background-tasks'
 import type { Events, Job, Platform } from '../ports'
 import { defineEvent } from './events'
-import { dispatchJob, enqueueJob, type JobHandler, type JobHandlers, type JobOutcome, runJob } from './jobs'
+import {
+  dispatchJob,
+  enqueueJob,
+  type JobHandler,
+  type JobHandlers,
+  type JobOutcome,
+  recoverJobs,
+  runJob,
+} from './jobs'
 
 export const FREQUENT_CRON = '*/30 * * * *'
 const RECENT_RUNS = 5
@@ -79,7 +87,6 @@ const tasks = {
       'backfill-music-artwork',
       'refresh-playlist-covers',
       'backfill-audio-runtimes',
-      'recover-storage-scans',
       'retry-unidentified-files',
     ],
     manual: [
@@ -237,6 +244,18 @@ export async function runCronTasks(
   cadence: Cadence,
   now: () => number = Date.now,
 ) {
+  if (cadence === 'frequent') {
+    try {
+      await recoverJobs(deps, 'storage_scan', now())
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          event: 'storage_scan.recovery_failed',
+          errorClass: error instanceof Error ? error.name : 'UnknownError',
+        }),
+      )
+    }
+  }
   const startable = (job: Pick<Job, 'status' | 'runAfter'>) => job.status === 'running' || job.runAfter <= now()
   const unfinished = new Map(
     (await deps.jobsRepo.listUnfinished('background_task', 100))

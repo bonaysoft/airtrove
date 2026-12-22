@@ -1,7 +1,7 @@
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import { MetadataBusyError, ResourceNotFoundError, ResourceUnavailableError } from '@server/kernel/errors'
 import { notify } from '@server/modules/notifications'
-import { dispatchJob, enqueueJob, type Job, type JobOutcome } from '@server/modules/platform'
+import { dispatchJob, enqueueJob, type Job, type JobOutcome, wakeStalledJob } from '@server/modules/platform'
 import {
   displayPath,
   libraryRoot,
@@ -73,6 +73,8 @@ const NOT_STARTED: StorageScanProgress = {
   lastError: null,
 }
 
+const INTERRUPTED_SCAN_ERROR = 'The scan was interrupted too many times. Start another scan.'
+
 function toRecord(job: Job): StorageScanRecord {
   const scan = job as StorageScanJob
   const progress = scan.status === 'running' ? (scan.progress?.preview ?? scan.progress) : scan.progress
@@ -84,12 +86,20 @@ function toRecord(job: Job): StorageScanRecord {
     scope: _scope,
     cancelled,
     preview: _preview,
+    lastError: progressLastError,
     ...counts
   } = { ...NOT_STARTED, ...progress }
+  const lastError =
+    scan.status === 'failed'
+      ? scan.error === 'interrupted'
+        ? INTERRUPTED_SCAN_ERROR
+        : (scan.error ?? progressLastError)
+      : progressLastError
   return {
     id: scan.id,
     storageId: scan.payload.storageId,
     ...counts,
+    lastError,
     mode: scan.payload.mode ?? 'incremental',
     cancelRequested: Boolean(scan.payload.cancelRequested && (scan.status === 'queued' || scan.status === 'running')),
     status: scan.status === 'succeeded' ? (cancelled ? 'cancelled' : 'completed') : scan.status,
@@ -126,23 +136,32 @@ export async function createStorageScan(
       await deps.jobsRepo.failQueued(job.id, 'Storage scan could not be queued.', now)
       throw error
     }
+  } else {
+    await wakeStalledJob(deps, job, now)
   }
   return toRecord(job)
 }
 
-export async function cancelStorageScan(deps: StorageScanDeps, id: string) {
+export async function cancelStorageScan(deps: StorageScanDeps, id: string, now = Date.now()) {
   const job = await deps.jobsRepo.get(id)
   if (job?.kind !== 'storage_scan') return 'missing'
   const payload = job.payload as StorageScanPayload
-  if (payload.cancelRequested) return 'accepted'
-  if (
+  let answer: 'accepted' | 'closed'
+  if (payload.cancelRequested) {
+    answer = 'accepted'
+  } else if (
     payload.finalizing ||
     !(await deps.jobsRepo.replaceActivePayload(id, payload, { ...payload, cancelRequested: true }))
-  )
-    return ((await deps.jobsRepo.get(id))?.payload as StorageScanPayload | undefined)?.cancelRequested
+  ) {
+    answer = ((await deps.jobsRepo.get(id))?.payload as StorageScanPayload | undefined)?.cancelRequested
       ? 'accepted'
       : 'closed'
-  return 'accepted'
+  } else {
+    answer = 'accepted'
+  }
+  const current = await deps.jobsRepo.get(id)
+  if (current) await wakeStalledJob(deps, current, now)
+  return answer
 }
 
 async function scanScope(config: StorageRecord) {

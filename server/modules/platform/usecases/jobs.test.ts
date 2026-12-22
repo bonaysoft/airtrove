@@ -12,6 +12,7 @@ import {
   latestJob,
   recoverJobs,
   runJob,
+  wakeStalledJob,
 } from './jobs'
 
 afterEach(() => {
@@ -253,5 +254,41 @@ describe('recoverJobs', () => {
     expect(await recoverJobs(deps, 'storage_scan', now)).toBe(2)
     expect(deps.jobQueue.sent.map((message) => message.jobId).sort()).toEqual([lost.id, abandoned.id].sort())
     expect([fresh.id, other.id].some((id) => deps.jobQueue.sent.some((message) => message.jobId === id))).toBe(false)
+  })
+})
+
+describe('wakeStalledJob', () => {
+  it('wakes a dead or long-due queued job and leaves live, fresh, future and finished jobs alone [spec: background-tasks/stopped-scan-woken]', async () => {
+    const { deps, handlers } = fixture()
+    const now = 60 * 60_000
+    const create = async (input: { runAfter?: number } = {}) =>
+      (await enqueueJob(deps, { kind: 'storage_scan', payload: null, ...input }, input.runAfter ?? 0)).job
+    const [dead, stalled, live, fresh, future, succeeded, failed] = [
+      await create(),
+      await create(),
+      await create(),
+      (await enqueueJob(deps, { kind: 'storage_scan', payload: null }, now)).job,
+      await create({ runAfter: now + 60_000 }),
+      await create(),
+      await create(),
+    ]
+    await deps.jobsRepo.claim(dead.id, 'stopped-worker', 0, JOB_LEASE_MS)
+    await deps.jobsRepo.claim(live.id, 'working', now - 1, now + JOB_LEASE_MS)
+    await runJob(deps, succeeded.id, handlers, () => 1)
+    await deps.jobsRepo.claim(failed.id, 'worker', 0, JOB_LEASE_MS)
+    await deps.jobsRepo.finish(failed.id, 'worker', { status: 'failed', result: null, error: 'interrupted', now: 1 })
+    deps.jobQueue.sent.length = 0
+
+    const jobs = await Promise.all(
+      [dead, stalled, live, fresh, future, succeeded, failed].map((job) => deps.jobsRepo.get(job.id)),
+    )
+    for (const job of jobs) await wakeStalledJob(deps, job!, now)
+
+    expect(deps.jobQueue.sent).toEqual([
+      { jobId: dead.id, delaySeconds: undefined },
+      { jobId: stalled.id, delaySeconds: undefined },
+    ])
+    expect((await deps.jobsRepo.get(succeeded.id))?.leaseExpiresAt).toBeNull()
+    expect((await deps.jobsRepo.get(failed.id))?.leaseExpiresAt).toBeNull()
   })
 })

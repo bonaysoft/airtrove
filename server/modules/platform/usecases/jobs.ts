@@ -236,10 +236,18 @@ function keepLease(repo: JobsRepo, id: string, owner: string, now: () => number)
   }
 }
 
+function isStalled(job: Job, now: number) {
+  if (job.status === 'queued') return job.runAfter <= now - STALLED_AFTER_MS
+  return job.status === 'running' && (job.leaseExpiresAt ?? 0) < now
+}
+
+export async function wakeStalledJob(deps: Pick<JobsDeps, 'jobQueue'>, job: Job, now = Date.now()): Promise<void> {
+  if (!isStalled(job, now)) return
+  await dispatchJob(deps, { id: job.id, runAfter: now }, now)
+}
+
 export async function recoverJobs(deps: JobsDeps, kind: JobKind, now = Date.now()): Promise<number> {
-  const stalled = (await deps.jobsRepo.listUnfinished(kind, RECOVERY_LIMIT)).filter((job) =>
-    job.status === 'queued' ? job.runAfter <= now - STALLED_AFTER_MS : (job.leaseExpiresAt ?? 0) < now,
-  )
+  const stalled = (await deps.jobsRepo.listUnfinished(kind, RECOVERY_LIMIT)).filter((job) => isStalled(job, now))
   for (const job of stalled) await dispatchJob(deps, { id: job.id, runAfter: now }, now)
   return stalled.length
 }

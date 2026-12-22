@@ -73,6 +73,7 @@ export {
   recordFinishedJob,
   recoverJobs,
   runJob,
+  wakeStalledJob,
 } from './usecases/jobs'
 export {
   attachHostedDownload,

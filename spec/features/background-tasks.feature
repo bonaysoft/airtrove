@@ -14,3 +14,17 @@ Feature: Background tasks
     When the change is made
     Then the change stands and the second piece of work runs
     And the failed one is run again later until it succeeds
+
+  @background-tasks/stopped-scan-resumed @unit
+  Scenario: A storage scan whose worker stopped is taken up again within half an hour
+    Given a storage scan that is still marked as running although its worker stopped
+    When the next half-hourly pass runs
+    Then the scan goes on from the last page it finished
+    And a scan whose worker is still at work is left alone
+    And a scan that is stopped again and again ends as failed and says that it was interrupted
+
+  @background-tasks/stopped-scan-woken @unit
+  Scenario: Starting or canceling a scan whose worker stopped takes effect at once
+    Given a storage scan that is still marked as running although its worker stopped
+    When an administrator starts a scan of that storage or cancels the stopped one
+    Then the stopped scan is taken up at once, to go on after a start or to end as canceled after a cancel

@@ -9,7 +9,7 @@ import { inboxDeps } from '@server/modules/notifications/testing'
 import { createMemorySiteSettings, type Job, type JobHandlers, recoverJobs, runJob } from '@server/modules/platform'
 import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
 import { createMemoryJobQueue, createMemoryJobsRepo } from '@server/modules/platform/testing'
-import { JOB_LEASE_MS } from '@server/modules/platform/usecases/jobs'
+import { JOB_LEASE_MS, JOB_MAX_ATTEMPTS } from '@server/modules/platform/usecases/jobs'
 import type { StorageGateway, StorageRecord, StoredFilePage } from '@server/modules/storage'
 import type { Deps } from '@server/modules/views/usecases/deps'
 import { bookWork } from '@server/test-support/composed-books'
@@ -916,6 +916,246 @@ describe('storage scans', () => {
     jobQueue.sent.length = 0
     expect(await recoverJobs(deps, 'storage_scan', 60 * 60 * 1000)).toBe(2)
     expect(jobQueue.sent.map((message) => message.jobId).sort()).toEqual([lost.id, abandoned.id].sort())
+  })
+
+  it('takes up a scan whose worker stopped after page 1 without listing page 1 again [spec: background-tasks/stopped-scan-resumed]', async () => {
+    const { deps, jobsRepo, jobQueue, listFiles } = await depsWith([
+      { files: [file('Movies/A.mkv'), file('Movies/B.mkv')], cursor: 'page-2' },
+      { files: [file('Movies/C.mkv'), file('Movies/D.mkv')], cursor: null },
+    ])
+    const base = 1_000_000
+    const scan = await createStorageScan(deps, { storageId: 'storage-1', requestedByUserId: 'admin' }, base)
+    expect(await processStorageScan(deps, scan.id, () => base)).toBe(true)
+    const page1 = jobsRepo.rows.get(scan.id)!.progress as Record<string, unknown>
+    expect(page1).toMatchObject({ cursor: 'page-2', addedCount: 2, processedCount: 2 })
+    expect(await jobsRepo.claim(scan.id, 'stopped-worker', base + 1, base + 1 + JOB_LEASE_MS)).not.toBeNull()
+    await jobsRepo.reportProgress(
+      scan.id,
+      'stopped-worker',
+      { ...page1, preview: { ...page1, addedCount: 3 } },
+      base + 2,
+    )
+    expect(await getStorageScan(deps, scan.id)).toMatchObject({ status: 'running', addedCount: 3 })
+    jobQueue.sent.length = 0
+    const after = base + 1 + JOB_LEASE_MS + 1
+    expect(await recoverJobs(deps, 'storage_scan', after)).toBe(1)
+    expect(jobQueue.sent).toEqual([{ jobId: scan.id, delaySeconds: undefined }])
+    expect(await processStorageScan(deps, scan.id, () => after)).toBe(false)
+    expect(listFiles).toHaveBeenCalledTimes(2)
+    expect(listFiles).toHaveBeenNthCalledWith(2, expect.objectContaining({ prefix: null }), {
+      path: '',
+      cursor: 'page-2',
+    })
+    expect(await getStorageScan(deps, scan.id)).toMatchObject({
+      status: 'completed',
+      addedCount: 4,
+      processedCount: 4,
+      skippedCount: 0,
+    })
+  })
+
+  it('wakes a dead scan when an administrator starts a scan of that storage [spec: background-tasks/stopped-scan-woken]', async () => {
+    const { deps, jobsRepo, jobQueue } = await depsWith([{ files: [file('Movies/A.mkv')], cursor: null }])
+    const input = { storageId: 'storage-1', requestedByUserId: 'admin' }
+    const base = 1_000_000
+    const scan = await createStorageScan(deps, input, base)
+    expect(await jobsRepo.claim(scan.id, 'stopped-worker', base, base + JOB_LEASE_MS)).not.toBeNull()
+    jobQueue.sent.length = 0
+    const after = base + JOB_LEASE_MS + 1
+    const again = await createStorageScan(deps, input, after)
+    expect(again.id).toBe(scan.id)
+    expect(jobQueue.sent).toEqual([{ jobId: scan.id, delaySeconds: undefined }])
+    expect([...jobsRepo.rows.values()].filter((job) => job.kind === 'storage_scan')).toHaveLength(1)
+    expect(await processStorageScan(deps, scan.id, () => after)).toBe(false)
+    expect(await getStorageScan(deps, scan.id)).toMatchObject({ status: 'completed', addedCount: 1 })
+  })
+
+  it('leaves a live running scan alone when an administrator starts a scan of that storage [spec: background-tasks/stopped-scan-woken]', async () => {
+    const { deps, jobsRepo, jobQueue } = await depsWith([])
+    const input = { storageId: 'storage-1', requestedByUserId: 'admin' }
+    const base = 1_000_000
+    const scan = await createStorageScan(deps, input, base)
+    expect(await jobsRepo.claim(scan.id, 'working', base, base + JOB_LEASE_MS)).not.toBeNull()
+    jobQueue.sent.length = 0
+    const again = await createStorageScan(deps, input, base + 1)
+    expect(again.id).toBe(scan.id)
+    expect(jobQueue.sent).toEqual([])
+    expect(jobsRepo.rows.get(scan.id)).toMatchObject({ status: 'running', leaseOwner: 'working' })
+  })
+
+  it('keeps a dead scan running when the queue refuses to wake it, and wakes it on the next start [spec: background-tasks/stopped-scan-woken]', async () => {
+    const { deps, jobsRepo, jobQueue } = await depsWith([])
+    const input = { storageId: 'storage-1', requestedByUserId: 'admin' }
+    const base = 1_000_000
+    const scan = await createStorageScan(deps, input, base)
+    await jobsRepo.claim(scan.id, 'stopped-worker', base, base + JOB_LEASE_MS)
+    jobQueue.sent.length = 0
+    const after = base + JOB_LEASE_MS + 1
+    vi.spyOn(jobQueue, 'send').mockRejectedValueOnce(new Error('offline'))
+    await expect(createStorageScan(deps, input, after)).rejects.toThrow()
+    expect(jobsRepo.rows.get(scan.id)).toMatchObject({ status: 'running', error: null })
+    const again = await createStorageScan(deps, input, after + 1)
+    expect(again.id).toBe(scan.id)
+    expect(jobQueue.sent.map((message) => message.jobId)).toEqual([scan.id])
+  })
+
+  it('cancels a dead scan at once without listing or removing files, and lets a new scan start [spec: background-tasks/stopped-scan-woken]', async () => {
+    const { deps, jobsRepo, jobQueue, listFiles } = await depsWith([])
+    const input = { storageId: 'storage-1', requestedByUserId: 'admin' }
+    const base = 1_000_000
+    const scan = await createStorageScan(deps, input, base)
+    await jobsRepo.claim(scan.id, 'stopped-worker', base, base + JOB_LEASE_MS)
+    jobQueue.sent.length = 0
+    const after = base + JOB_LEASE_MS + 1
+    expect(await cancelStorageScan(deps, scan.id, after)).toBe('accepted')
+    expect(jobQueue.sent).toEqual([{ jobId: scan.id, delaySeconds: undefined }])
+    expect(await processStorageScan(deps, scan.id, () => after)).toBe(false)
+    expect(await getStorageScan(deps, scan.id)).toMatchObject({ status: 'cancelled' })
+    expect(listFiles).not.toHaveBeenCalled()
+    expect(deps.libraryCatalog.filesOf).not.toHaveBeenCalled()
+    expect(deps.unidentifiedFilesRepo.forgetMissing).not.toHaveBeenCalled()
+    const next = await createStorageScan(deps, input, after + 1)
+    expect(next.id).not.toBe(scan.id)
+  })
+
+  it('wakes a dead scan whose cancellation was already requested [spec: background-tasks/stopped-scan-woken]', async () => {
+    const { deps, jobsRepo, jobQueue } = await depsWith([])
+    const input = { storageId: 'storage-1', requestedByUserId: 'admin' }
+    const base = 1_000_000
+    const scan = await createStorageScan(deps, input, base)
+    await jobsRepo.claim(scan.id, 'stopped-worker', base, base + JOB_LEASE_MS)
+    jobQueue.sent.length = 0
+    expect(await cancelStorageScan(deps, scan.id, base + 1)).toBe('accepted')
+    expect(jobQueue.sent).toEqual([])
+    const after = base + JOB_LEASE_MS + 1
+    expect(await cancelStorageScan(deps, scan.id, after)).toBe('accepted')
+    expect(jobQueue.sent).toEqual([{ jobId: scan.id, delaySeconds: undefined }])
+  })
+
+  it('leaves a live running scan in place when it is canceled [spec: background-tasks/stopped-scan-woken]', async () => {
+    const { deps, jobsRepo, jobQueue } = await depsWith([])
+    const input = { storageId: 'storage-1', requestedByUserId: 'admin' }
+    const base = 1_000_000
+    const scan = await createStorageScan(deps, input, base)
+    await jobsRepo.claim(scan.id, 'working', base, base + JOB_LEASE_MS)
+    jobQueue.sent.length = 0
+    expect(await cancelStorageScan(deps, scan.id, base + 1)).toBe('accepted')
+    expect(jobQueue.sent).toEqual([])
+    expect(await getStorageScan(deps, scan.id)).toMatchObject({ status: 'running', cancelRequested: true })
+  })
+
+  it('closes a finished scan without waking it, and closes a dead finalizing scan while waking it [spec: background-tasks/stopped-scan-woken]', async () => {
+    const input = { storageId: 'storage-1', requestedByUserId: 'admin' }
+    const base = 1_000_000
+    const finished = await depsWith([{ files: [], cursor: null }])
+    const done = await createStorageScan(finished.deps, input, base)
+    await processStorageScan(finished.deps, done.id, () => base)
+    finished.jobQueue.sent.length = 0
+    expect(await cancelStorageScan(finished.deps, done.id, base + 1)).toBe('closed')
+    expect(finished.jobQueue.sent).toEqual([])
+
+    const finalizing = await depsWith([])
+    const scan = await createStorageScan(finalizing.deps, input, base)
+    expect(await finalizing.jobsRepo.claim(scan.id, 'worker', base, base + JOB_LEASE_MS)).not.toBeNull()
+    const payload = (finalizing.jobsRepo.rows.get(scan.id) as Job).payload
+    expect(
+      await finalizing.jobsRepo.replaceActivePayload(
+        scan.id,
+        payload,
+        { ...(payload as object), finalizing: true },
+        'worker',
+      ),
+    ).not.toBeNull()
+    finalizing.jobQueue.sent.length = 0
+    const after = base + JOB_LEASE_MS + 1
+    expect(await cancelStorageScan(finalizing.deps, scan.id, after)).toBe('closed')
+    expect(finalizing.jobQueue.sent).toEqual([{ jobId: scan.id, delaySeconds: undefined }])
+    const stored = (finalizing.jobsRepo.rows.get(scan.id) as Job).payload as {
+      finalizing?: boolean
+      cancelRequested?: boolean
+    }
+    expect(stored.finalizing).toBe(true)
+    expect(stored.cancelRequested).toBeFalsy()
+  })
+
+  it('fails a scan stopped at every start as interrupted, not with an old file error, and lets another scan start [spec: background-tasks/stopped-scan-resumed]', async () => {
+    const { deps, jobsRepo } = await depsWith([])
+    const input = { storageId: 'storage-1', requestedByUserId: 'admin' }
+    const scan = await createStorageScan(deps, input, 0)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let clock = 0
+    for (let start = 1; start <= JOB_MAX_ATTEMPTS; start += 1) {
+      expect(await jobsRepo.claim(scan.id, `stopped-${start}`, clock, clock + JOB_LEASE_MS)).not.toBeNull()
+      if (start === JOB_MAX_ATTEMPTS) {
+        await jobsRepo.reportProgress(
+          scan.id,
+          `stopped-${start}`,
+          {
+            cursor: 'page-2',
+            processedCount: 1,
+            skippedCount: 0,
+            addedCount: 1,
+            updatedCount: 0,
+            failedCount: 1,
+            unidentifiedCount: 0,
+            removedCount: 0,
+            lastError: 'Movies/Bad.mkv: TMDB down',
+          },
+          clock,
+        )
+      }
+      clock += JOB_LEASE_MS + 1
+    }
+    await processStorageScan(deps, scan.id, () => clock)
+    const record = await getStorageScan(deps, scan.id)
+    expect(record).toMatchObject({
+      status: 'failed',
+      lastError: 'The scan was interrupted too many times. Start another scan.',
+    })
+    expect(record?.lastError).not.toBe('interrupted')
+    expect(record?.lastError).not.toContain('TMDB down')
+    expect(jobsRepo.rows.get(scan.id)?.error).toBe('interrupted')
+    expect(error).toHaveBeenCalled()
+    const next = await createStorageScan(deps, input, clock + 1)
+    expect(next.id).not.toBe(scan.id)
+  })
+
+  it('keeps a file error as lastError on a completed or still running scan [spec: background-tasks/stopped-scan-resumed]', async () => {
+    const locate = vi.fn<LibraryKind['locate']>(async () => {
+      throw new Error('TMDB down')
+    })
+    const { deps } = await depsWith([{ files: [file('Movies/Bad.mkv')], cursor: null }], locate)
+    const scan = await createStorageScan(deps, { storageId: 'storage-1', requestedByUserId: 'admin' }, 100)
+    await processStorageScan(deps, scan.id, () => 100)
+    expect(await getStorageScan(deps, scan.id)).toMatchObject({
+      status: 'completed',
+      failedCount: 1,
+      lastError: 'Movies/Bad.mkv: TMDB down',
+    })
+
+    const running = await depsWith([])
+    const held = await createStorageScan(running.deps, { storageId: 'storage-1', requestedByUserId: 'admin' }, 100)
+    expect(await running.jobsRepo.claim(held.id, 'working', 100, 100 + JOB_LEASE_MS)).not.toBeNull()
+    await running.jobsRepo.reportProgress(
+      held.id,
+      'working',
+      {
+        cursor: 'page-2',
+        processedCount: 1,
+        skippedCount: 0,
+        addedCount: 0,
+        updatedCount: 0,
+        failedCount: 1,
+        unidentifiedCount: 0,
+        removedCount: 0,
+        lastError: 'Movies/Bad.mkv: TMDB down',
+      },
+      101,
+    )
+    expect(await getStorageScan(running.deps, held.id)).toMatchObject({
+      status: 'running',
+      lastError: 'Movies/Bad.mkv: TMDB down',
+    })
   })
 
   it('files an album folder whose title differs in punctuation, searching once per folder [spec: library/scan-music-and-books]', async () => {

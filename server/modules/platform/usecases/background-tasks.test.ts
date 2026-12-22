@@ -1,4 +1,5 @@
 import { MetadataBusyError } from '@server/kernel/errors'
+import { createStorageScan } from '@server/modules/library/usecases/storage-scans'
 import { holdMetadataCooldown, metadataCooldownGate } from '@server/modules/metadata'
 import { continueTrace } from '@server/observability/trace'
 import { describe, expect, it, vi } from 'vitest'
@@ -23,6 +24,23 @@ function fixture(cooldown: MetadataCooldownGate = idle) {
   const task = async (id: string, now?: number) => (await listBackgroundTasks(deps, now)).find((item) => item.id === id)
   const steps = () => execute.mock.calls.map(([step]) => step)
   return { deps, execute, handlers, task, steps, events }
+}
+
+async function scanHeldUntil(
+  deps: { jobsRepo: ReturnType<typeof createMemoryJobsRepo>; jobQueue: ReturnType<typeof createMemoryJobQueue> },
+  leaseExpiresAt: number,
+) {
+  const scan = await createStorageScan(
+    {
+      ...deps,
+      storagesRepo: { getEnabled: async () => ({ id: 'storage-1' }) },
+    } as unknown as Parameters<typeof createStorageScan>[0],
+    { storageId: 'storage-1', requestedByUserId: 'admin' },
+    0,
+  )
+  await deps.jobsRepo.claim(scan.id, 'stopped-worker', leaseExpiresAt - JOB_LEASE_MS, leaseExpiresAt)
+  deps.jobQueue.sent.length = 0
+  return scan
 }
 
 it('lists both schedules for a shared task with its latest runs', async () => {
@@ -334,5 +352,62 @@ describe('background work while AirMeta is busy [spec: metadata/busy-pauses-back
     expect(await gate.until()).toBe(now + 120_000)
     expect((await task('repair-library-index', now))?.run).toMatchObject({ status: 'deferred', failure: null })
     expect(deps.jobsRepo.rows.get(accepted.run.id)).toMatchObject({ status: 'queued', runAfter: now + 120_000 })
+  })
+})
+
+describe('storage scans whose worker stopped', () => {
+  it('wakes a scan whose lease ended 1 ms ago on a frequent pass [spec: background-tasks/stopped-scan-resumed]', async () => {
+    const { deps, handlers } = fixture()
+    const now = 10 * JOB_LEASE_MS
+    const scan = await scanHeldUntil(deps, now - 1)
+    await runCronTasks(deps, handlers, 'frequent', () => now)
+    expect(deps.jobQueue.sent).toEqual([{ jobId: scan.id, delaySeconds: undefined }])
+  })
+
+  it('leaves a scan whose lease ends now or later alone on a frequent pass [spec: background-tasks/stopped-scan-resumed]', async () => {
+    const now = 10 * JOB_LEASE_MS
+    for (const leaseExpiresAt of [now, now + 60_000]) {
+      const { deps, handlers } = fixture()
+      const scan = await scanHeldUntil(deps, leaseExpiresAt)
+      const before = deps.jobsRepo.rows.get(scan.id)
+      await runCronTasks(deps, handlers, 'frequent', () => now)
+      expect(deps.jobQueue.sent.some((message) => message.jobId === scan.id)).toBe(false)
+      expect(deps.jobsRepo.rows.get(scan.id)).toEqual(before)
+    }
+  })
+
+  it('wakes a scan whose lease ended while AirMeta is cooling down [spec: background-tasks/stopped-scan-resumed]', async () => {
+    const now = 10 * JOB_LEASE_MS
+    const cooldown: MetadataCooldownGate = { until: async () => now + 60_000, note: async () => false }
+    const { deps, handlers } = fixture(cooldown)
+    const scan = await scanHeldUntil(deps, now - 1)
+    await runCronTasks(deps, handlers, 'frequent', () => now)
+    expect(deps.jobQueue.sent.filter((message) => message.jobId === scan.id)).toHaveLength(1)
+  })
+
+  it('goes on with the frequent pass when waking a scan fails, and logs it [spec: background-tasks/stopped-scan-resumed]', async () => {
+    const now = 10 * JOB_LEASE_MS
+    const { deps, execute, handlers } = fixture()
+    const scan = await scanHeldUntil(deps, now - 1)
+    vi.spyOn(deps.jobQueue, 'send').mockRejectedValue(new Error('queue unavailable'))
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await runCronTasks(deps, handlers, 'frequent', () => now)
+    expect(execute).toHaveBeenCalledTimes(11)
+    expect(deps.jobsRepo.rows.get(scan.id)).toMatchObject({ status: 'running', error: null })
+    const records = error.mock.calls.map(
+      ([line]) => JSON.parse(String(line)) as { event?: string; errorClass?: string },
+    )
+    expect(records.filter((record) => record.event === 'storage_scan.recovery_failed')).toEqual([
+      { event: 'storage_scan.recovery_failed', errorClass: 'JobDispatchError' },
+    ])
+  })
+
+  it('does not run the storage scan recovery step on a maintenance pass [spec: background-tasks/stopped-scan-resumed]', async () => {
+    const now = 10 * JOB_LEASE_MS
+    const { deps, execute, handlers } = fixture()
+    const scan = await scanHeldUntil(deps, now - 1)
+    await runCronTasks(deps, handlers, 'maintenance', () => now)
+    expect(execute).not.toHaveBeenCalledWith('recover-storage-scans', expect.anything(), expect.anything())
+    expect(deps.jobQueue.sent.some((message) => message.jobId === scan.id)).toBe(false)
   })
 })
