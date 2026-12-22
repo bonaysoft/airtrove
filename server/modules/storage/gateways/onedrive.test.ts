@@ -329,4 +329,37 @@ describe('OneDrive storage gateway', () => {
     ).resolves.toBeUndefined()
     expect(byId.deletes()).toHaveLength(1)
   })
+
+  it('A21 refuses a lookup error, a non-JSON answer and an item without an id', async () => {
+    function gatewayWith(answer: () => Response | Promise<Response>) {
+      const calls: Array<{ method: string; url: URL }> = []
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init)
+        const url = new URL(request.url)
+        calls.push({ method: request.method, url })
+        if (url.origin === 'https://login.microsoftonline.com') return Response.json({ access_token: 'token' })
+        if (request.method === 'GET' && url.pathname.includes('/root:/')) return answer()
+        if (request.method === 'DELETE' && url.pathname.includes('/items/')) {
+          return new Response(null, { status: 204 })
+        }
+        return new Response('unexpected', { status: 500 })
+      })
+      const gateway = createOneDriveStorageGateway(fetchMock as typeof fetch)
+      const deletes = () => calls.filter((call) => call.method === 'DELETE')
+      return { gateway, deletes }
+    }
+    const file = { objectKey: 'media/dl-1/album.flac', sizeBytes: 6 }
+
+    const lookupFailed = gatewayWith(() => new Response('failed', { status: 500 }))
+    await expect(lookupFailed.gateway.removeFile?.(baseConfig, file)).rejects.toThrow('HTTP 500')
+    expect(lookupFailed.deletes()).toEqual([])
+
+    const invalidJson = gatewayWith(() => new Response('not json', { status: 200 }))
+    await expect(invalidJson.gateway.removeFile?.(baseConfig, file)).rejects.toThrow('not valid JSON')
+    expect(invalidJson.deletes()).toEqual([])
+
+    const noId = gatewayWith(() => Response.json({ size: 6, file: {} }))
+    await expect(noId.gateway.removeFile?.(baseConfig, file)).rejects.toThrow('did not include an id')
+    expect(noId.deletes()).toEqual([])
+  })
 })

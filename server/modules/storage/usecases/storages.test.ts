@@ -32,6 +32,7 @@ import {
   parseStorageEtag,
   resolveStorageConfig,
   StorageValidationError,
+  storageConfigOf,
   storageEtag,
   testStorageConnection,
   updateStorage,
@@ -1301,4 +1302,29 @@ it('connects CookieCloud primary drives and auto-refreshes once when a health ch
   resetCookieCloudRefreshCooldownForTest()
   const recreated = await createStorage(adapter, SECRET, draft)
   expect(recreated.cookieCloud).toBe(true)
+})
+
+it('A22 resolves a stored record into a config with decrypted credentials', async () => {
+  const { deps, store } = createInMemoryDeps()
+  const created = await createStorage(deps, SECRET, {
+    name: 'Config S3',
+    kind: 's3',
+    endpoint: 'https://s3.example.test',
+    bucket: 'media',
+    region: 'us-east-1',
+    prefix: 'media',
+    isDefault: true,
+    credentials: { accessKeyId: 'AKIA_CONFIG', secretAccessKey: 'SECRET_CONFIG' },
+  })
+  const record = store.get(created.id) as StorageRecord
+  const config = await storageConfigOf(deps, SECRET, record)
+  expect(config).toMatchObject({
+    kind: 's3',
+    endpoint: 'https://s3.example.test',
+    bucket: 'media',
+    region: 'us-east-1',
+    prefix: 'media',
+    credentials: { accessKeyId: 'AKIA_CONFIG', secretAccessKey: 'SECRET_CONFIG' },
+    options: { forcePathStyle: true },
+  })
 })
