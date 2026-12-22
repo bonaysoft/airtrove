@@ -103,6 +103,22 @@ function stubS3() {
   }
 }
 
+async function createGoogleDriveStorage(cookie: string, name: string, bucket: string) {
+  const res = await apiFetch('/api/storages', {
+    method: 'POST',
+    cookie,
+    body: JSON.stringify({
+      name,
+      kind: 'google_drive',
+      endpoint: 'https://www.googleapis.com',
+      bucket,
+      credentials: { clientId: 'gd-client', clientSecret: 'gd-secret', refreshToken: 'gd-refresh' },
+    }),
+  })
+  expect(res.status).toBe(201)
+  return (await res.json()) as { id: string; name: string }
+}
+
 async function createStorage(cookie: string, input: { name?: string; bucket?: string; prefix?: string } = {}) {
   const res = await apiFetch('/api/storages', {
     method: 'POST',
@@ -618,5 +634,78 @@ describe('removing one stored file together with its library entry', () => {
     })
     expect(unknown.status).toBe(404)
     expect(stub.requests).toEqual([])
+  })
+
+  it('A19 refuses nested Google Drive folders for the same file across storages [spec: storages/stored-file-removed]', async () => {
+    const stub = stubS3()
+    const admin = await signIn('admin', 'admin')
+    const first = await createGoogleDriveStorage(admin.cookie, 'Drive A', 'root-a')
+    const second = await createGoogleDriveStorage(admin.cookie, 'Drive B', 'root-b')
+    const third = await createGoogleDriveStorage(admin.cookie, 'Drive C', 'root-c')
+    const firstKey = 'Movies/🎬 Film (2012)/Film.mkv'
+    const secondKey = '🎬 Film (2012)/Film.mkv'
+    const lookalikeKey = 'xMovies/🎬 Other/Other.mkv'
+    const besideKey = 'Movies/🎬 Other/Other.mkv'
+    const firstFile = await fileVideo({
+      storageId: first.id,
+      tmdbId: 741_016,
+      mediaType: 'movie',
+      fileName: 'Film.mkv',
+      objectKey: firstKey,
+      sizeBytes: 6,
+      card: { title: 'Film A' },
+    })
+    const secondFile = await fileVideo({
+      storageId: second.id,
+      tmdbId: 741_017,
+      mediaType: 'movie',
+      fileName: 'Film.mkv',
+      objectKey: secondKey,
+      sizeBytes: 6,
+      card: { title: 'Film B' },
+    })
+    await fileVideo({
+      storageId: first.id,
+      tmdbId: 741_018,
+      mediaType: 'movie',
+      fileName: 'Other.mkv',
+      objectKey: besideKey,
+      sizeBytes: 6,
+      card: { title: 'Other A' },
+    })
+    await fileVideo({
+      storageId: third.id,
+      tmdbId: 741_019,
+      mediaType: 'movie',
+      fileName: 'Other.mkv',
+      objectKey: lookalikeKey,
+      sizeBytes: 6,
+      card: { title: 'Other C' },
+    })
+
+    const removeFirst = await apiFetch(`/api/media-files/${firstFile.id}?storedObject=delete`, {
+      method: 'DELETE',
+      cookie: admin.cookie,
+    })
+    expect(removeFirst.status).toBe(409)
+    const firstProblem = (await removeFirst.json()) as { detail: string }
+    expect(firstProblem.detail).toContain(second.name)
+    expect(stub.requests).toEqual([])
+    expect(stub.otherRequests).toEqual([])
+
+    const removeSecond = await apiFetch(`/api/media-files/${secondFile.id}?storedObject=delete`, {
+      method: 'DELETE',
+      cookie: admin.cookie,
+    })
+    expect(removeSecond.status).toBe(409)
+    const secondProblem = (await removeSecond.json()) as { detail: string }
+    expect(secondProblem.detail).toContain(first.name)
+    expect(stub.requests).toEqual([])
+    expect(stub.otherRequests).toEqual([])
+    expect(await testLibrary().libraryCatalog.getFile(firstFile.id)).not.toBeNull()
+    expect(await testLibrary().libraryCatalog.getFile(secondFile.id)).not.toBeNull()
+
+    expect(await testLibrary().libraryCatalog.filesSharingObject([third.id], besideKey)).toEqual([])
+    expect(await testLibrary().libraryCatalog.filesSharingObject([first.id], lookalikeKey)).toEqual([])
   })
 })

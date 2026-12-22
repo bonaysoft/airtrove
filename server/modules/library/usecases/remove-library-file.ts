@@ -2,7 +2,7 @@ import { ResourceConflictError, ResourceNotFoundError } from '@server/kernel/err
 import { removeStoredFile, type StorageRecord, sameStoredObject } from '@server/modules/storage'
 import type { LibraryFileRecord } from '../ports'
 import type { LibraryDeps } from './deps'
-import { fileRemoved, removeLibraryFile } from './library-files'
+import { removeLibraryFile } from './library-files'
 
 export type StoredObjectChoice = 'keep' | 'delete'
 
@@ -26,9 +26,7 @@ export async function removeLibraryFileWithStoredObject(
     objectKey: file.key,
     sizeBytes: file.sizeBytes,
   })
-  const removed = await deps.libraryCatalog.removeFile(fileId)
-  if (!removed) throw new ResourceNotFoundError('Media file not found.')
-  await deps.events.publish(fileRemoved({ fileId: removed.id, itemId: removed.itemId }))
+  await removeLibraryFile(deps, fileId)
 }
 
 async function otherStorageHolding(deps: LibraryDeps, file: LibraryFileRecord): Promise<StorageRecord | null> {

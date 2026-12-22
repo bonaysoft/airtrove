@@ -1,4 +1,5 @@
 import { ResourceConflictError, ResourceUpstreamError } from '@server/kernel/errors'
+import { ConnectorCredentialsUnreadableError } from '@server/modules/platform'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StorageConfig, StorageDeps, StorageGateway, StorageRecord } from '../ports'
 
@@ -34,6 +35,7 @@ function setup(gatewayOverrides: Partial<StorageGateway> = {}) {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
   vi.mocked(storageConfigOf).mockResolvedValue(config)
 })
 
@@ -44,9 +46,16 @@ describe('removing one stored file', () => {
       await expect(removeStoredFile(t.deps, 'secret', { ...removal, objectKey })).rejects.toBeInstanceOf(
         ResourceConflictError,
       )
+      expect(storageConfigOf).not.toHaveBeenCalled()
       expect(t.removeFile).not.toHaveBeenCalled()
       expect(t.locateUpload).not.toHaveBeenCalled()
     }
+
+    const incapable = setup({ removeFile: undefined })
+    await expect(removeStoredFile(incapable.deps, 'secret', removal)).rejects.toBeInstanceOf(ResourceConflictError)
+    expect(storageConfigOf).not.toHaveBeenCalled()
+    expect(incapable.removeFile).not.toHaveBeenCalled()
+    expect(incapable.locateUpload).not.toHaveBeenCalled()
 
     const refused = setup()
     refused.removeFile.mockRejectedValueOnce(new Error('provider down'))
@@ -69,5 +78,19 @@ describe('removing one stored file', () => {
       sizeBytes: removal.sizeBytes,
     })
     expect(stillThere.locateUpload).toHaveBeenCalledWith(config, removal.objectKey)
+  })
+
+  it('A17 reports a config failure and unreadable saved credentials', async () => {
+    const failedConfig = setup()
+    vi.mocked(storageConfigOf).mockRejectedValueOnce(new Error('token renewal failed'))
+    await expect(removeStoredFile(failedConfig.deps, 'secret', removal)).rejects.toBeInstanceOf(ResourceUpstreamError)
+    expect(failedConfig.removeFile).not.toHaveBeenCalled()
+    expect(failedConfig.locateUpload).not.toHaveBeenCalled()
+
+    const unreadable = setup()
+    vi.mocked(storageConfigOf).mockRejectedValueOnce(new ConnectorCredentialsUnreadableError())
+    await expect(removeStoredFile(unreadable.deps, 'secret', removal)).rejects.toBeInstanceOf(ResourceConflictError)
+    expect(unreadable.removeFile).not.toHaveBeenCalled()
+    expect(unreadable.locateUpload).not.toHaveBeenCalled()
   })
 })

@@ -1,4 +1,5 @@
 import { ResourceConflictError, ResourceUpstreamError } from '@server/kernel/errors'
+import { ConnectorCredentialsUnreadableError } from '@server/modules/platform'
 import type { StorageKind } from '@shared/types/storage'
 import type { StorageDeps } from '../ports'
 import { AliyunDriveAuthorizationError } from './aliyundrive-authorization'
@@ -22,13 +23,13 @@ export async function removeStoredFile(
       'The storage is disabled or no longer connected, so its stored file cannot be deleted.',
     )
   }
-  const config = await storageConfigOf(deps, credentialsSecret, record)
-  const gateway = deps.storageGateways?.[config.kind]
+  const gateway = deps.storageGateways?.[record.kind]
   if (!gateway?.removeFile) {
-    throw new ResourceConflictError(`A ${config.kind} storage cannot delete a single file.`)
+    throw new ResourceConflictError(`A ${record.kind} storage cannot delete a single file.`)
   }
   assertSingleObjectKey(input.objectKey)
   try {
+    const config = await storageConfigOf(deps, credentialsSecret, record)
     await gateway.removeFile(config, { objectKey: input.objectKey, sizeBytes: input.sizeBytes })
     const remaining = await gateway.locateUpload(config, input.objectKey)
     if (remaining !== null) {
@@ -37,7 +38,7 @@ export async function removeStoredFile(
       )
     }
   } catch (error) {
-    throw removalFailure(config.kind, error)
+    throw removalFailure(record.kind, error)
   }
 }
 
@@ -54,6 +55,12 @@ function removalFailure(kind: StorageKind, error: unknown): Error {
   if (error instanceof ResourceConflictError) return error
   if (error instanceof ZpanAuthorizationError || error instanceof AliyunDriveAuthorizationError) return error
   if (error instanceof ResourceUpstreamError) return error
+  if (error instanceof ConnectorCredentialsUnreadableError) {
+    return new ResourceConflictError(
+      "The storage's saved credentials can no longer be read. Enter the storage's credentials again.",
+      { cause: error },
+    )
+  }
   const status =
     typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number'
       ? error.status

@@ -279,7 +279,7 @@ export function createGoogleDriveStorageGateway(
       const folder = await drive.resolveFolderForRemoval(targetFolderId(config), parentPath(key, name))
       if (!folder) return
       const query = `name = '${escapeQueryValue(name)}' and '${escapeQueryValue(folder.id)}' in parents and mimeType != '${FOLDER_MIME_TYPE}' and trashed = false`
-      const matches = await drive.listAll(query)
+      const matches = (await drive.listAll(query)).filter((entry) => entry.name === name)
       if (matches.length === 0) return
       if (matches.length > 1) {
         throw new GoogleDriveStorageError('Google Drive has more than one file at that path; refusing to delete.')
@@ -397,9 +397,11 @@ class DriveFiles {
   async resolveFolderForRemoval(rootId: string, path: string): Promise<{ id: string; path: string } | null> {
     let id = rootId
     for (const name of path ? path.split('/') : []) {
-      const matches = await this.listAll(
-        `name = '${escapeQueryValue(name)}' and '${escapeQueryValue(id)}' in parents and mimeType = '${FOLDER_MIME_TYPE}' and trashed = false`,
-      )
+      const matches = (
+        await this.listAll(
+          `name = '${escapeQueryValue(name)}' and '${escapeQueryValue(id)}' in parents and mimeType = '${FOLDER_MIME_TYPE}' and trashed = false`,
+        )
+      ).filter((entry) => entry.name === name)
       if (matches.length === 0) return null
       if (matches.length > 1) {
         throw new GoogleDriveStorageError('Google Drive folder path is ambiguous; refusing to delete.')

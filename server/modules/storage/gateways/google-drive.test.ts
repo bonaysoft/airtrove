@@ -537,4 +537,63 @@ describe('Google Drive storage gateway', () => {
     expect(byId.writes()).toHaveLength(1)
     expect(byId.writes()[0]?.method).toBe('PATCH')
   })
+
+  it('A18 matches file and folder names exactly', async () => {
+    const folderMime = 'application/vnd.google-apps.folder'
+    type Entry = { id: string; name: string; mimeType?: string; size?: string }
+    function gatewayWith(entries: Record<string, Entry[]>) {
+      const calls: Array<{ method: string; url: URL; body?: string }> = []
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init)
+        const url = new URL(request.url)
+        calls.push({ method: request.method, url, body: init?.body === undefined ? undefined : String(init.body) })
+        if (url.origin === 'https://oauth2.googleapis.com') return Response.json({ access_token: 'token' })
+        if (url.pathname === '/drive/v3/files' && request.method === 'GET') {
+          const query = url.searchParams.get('q') ?? ''
+          const name = /name = '([^']*)'/u.exec(query)?.[1] ?? ''
+          const parent = /'([^']*)' in parents/u.exec(query)?.[1] ?? ''
+          const folderQuery = query.includes(`mimeType = '${folderMime}'`)
+          const key = `${parent}/${name.toLowerCase()}`
+          const matches = (entries[key] ?? []).filter((entry) =>
+            folderQuery ? entry.mimeType === folderMime : entry.mimeType !== folderMime,
+          )
+          return Response.json({ files: matches.map((entry) => ({ mimeType: folderMime, ...entry })) })
+        }
+        if (url.pathname.startsWith('/drive/v3/files/') && request.method === 'PATCH') {
+          return Response.json({ trashed: true })
+        }
+        return new Response('unexpected', { status: 500 })
+      })
+      const gateway = createGoogleDriveStorageGateway(fetchMock as typeof fetch)
+      const writes = () =>
+        calls.filter((call) => call.method !== 'GET' && call.url.origin !== 'https://oauth2.googleapis.com')
+      return { gateway, calls, writes }
+    }
+    const file = { objectKey: 'Movies/Film.mkv', sizeBytes: 6 }
+    const folder = (id: string, name: string): Entry => ({ id, name, mimeType: folderMime })
+    const video = (id: string, name: string): Entry => ({ id, name, mimeType: 'video/x-matroska', size: '6' })
+
+    const lowerFile = gatewayWith({
+      'folder_abc/movies': [folder('folder-movies', 'Movies')],
+      'folder-movies/film.mkv': [video('file-lower', 'film.mkv')],
+    })
+    await expect(lowerFile.gateway.removeFile?.(baseConfig, file)).resolves.toBeUndefined()
+    expect(lowerFile.writes()).toEqual([])
+
+    const lowerFolder = gatewayWith({
+      'folder_abc/movies': [folder('folder-movies', 'movies')],
+    })
+    await expect(lowerFolder.gateway.removeFile?.(baseConfig, file)).resolves.toBeUndefined()
+    expect(lowerFolder.writes()).toEqual([])
+
+    const both = gatewayWith({
+      'folder_abc/movies': [folder('folder-movies', 'Movies')],
+      'folder-movies/film.mkv': [video('file-exact', 'Film.mkv'), video('file-lower', 'film.mkv')],
+    })
+    await expect(both.gateway.removeFile?.(baseConfig, file)).resolves.toBeUndefined()
+    expect(both.writes()).toHaveLength(1)
+    expect(both.writes()[0]?.method).toBe('PATCH')
+    expect(both.writes()[0]?.url.pathname).toBe('/drive/v3/files/file-exact')
+    expect(both.calls.some((call) => call.method === 'DELETE')).toBe(false)
+  })
 })

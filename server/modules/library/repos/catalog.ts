@@ -197,12 +197,12 @@ export function createLibraryCatalog(db: Db, storage?: StorageRegistry): Library
             or(
               eq(remote, normalized),
               and(
-                sql`length(${remote}) > ${normalized.length}`,
-                sql`substr(${remote}, ${-(normalized.length + 1)}) = ${`/${normalized}`}`,
+                sql`length(${remote}) > length(${normalized})`,
+                sql`substr(${remote}, -(length(${normalized}) + 1)) = '/' || ${normalized}`,
               ),
               and(
-                sql`length(${remote}) < ${normalized.length}`,
-                sql`substr(${normalized}, -(length(${remote}) + 1)) = ${'/'} || ${remote}`,
+                sql`length(${remote}) < length(${normalized})`,
+                sql`substr(${normalized}, -(length(${remote}) + 1)) = '/' || ${remote}`,
               ),
             ),
           ),

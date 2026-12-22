@@ -225,12 +225,7 @@ export function createOneDriveStorageGateway(
       const drive = `${graphBaseUrl(config)}/v1.0/${resolveDrivePath(config.bucket)}`
       const folders: { id: string; path: string }[] = []
       if (!input.cursor && input.checkpoint) {
-        let saved: z.infer<typeof checkpointSchema>
-        try {
-          saved = checkpointSchema.parse(JSON.parse(input.checkpoint))
-        } catch (cause) {
-          throw new OneDriveStorageError('OneDrive checkpoint is invalid.', undefined, { cause })
-        }
+        const saved = checkpointSchema.parse(JSON.parse(input.checkpoint))
         folders.push({ id: saved.rootId, path: trimPath(input.path) })
       }
       const batch = await walkFolders(
@@ -329,17 +324,9 @@ export function createOneDriveStorageGateway(
 function graphPage(page: unknown, drive: string): string | null {
   if (page == null) return null
   if (typeof page === 'string' && z.url().safeParse(page).success) {
-    const url = URL.parse(page)
-    const base = URL.parse(drive)
-    if (
-      url &&
-      base &&
-      url.protocol === base.protocol &&
-      url.origin === base.origin &&
-      !url.username &&
-      !url.password &&
-      !url.hash
-    )
+    const url = new URL(page)
+    const base = new URL(drive)
+    if (url.protocol === base.protocol && url.origin === base.origin && !url.username && !url.password && !url.hash)
       return page
   }
   throw new OneDriveStorageError('OneDrive returned an invalid pagination URL.')

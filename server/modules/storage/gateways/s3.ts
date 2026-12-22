@@ -254,8 +254,7 @@ function parseListing(xml: string, prefix: string, cursor: string | null) {
 }
 
 function buildS3Url(config: StorageConfig, objectKey: string | null): URL {
-  const endpoint = URL.parse(config.endpoint)
-  if (!endpoint) throw new S3StorageError('S3 endpoint is not a valid URL.')
+  const endpoint = new URL(config.endpoint)
   const basePath = endpoint.pathname.replace(/\/+$/u, '')
   const encodedBucket = encodeRfc3986(config.bucket)
   const encodedKey = objectKey
@@ -347,8 +346,7 @@ async function presignRequest(
   const region = config.region || 'auto'
   const scope = `${dateStamp}/${region}/${SERVICE}/aws4_request`
 
-  const signedUrl = URL.parse(url.toString())
-  if (!signedUrl) throw new S3StorageError('S3 signing URL is not a valid URL.')
+  const signedUrl = new URL(url.toString())
   signedUrl.searchParams.set('X-Amz-Algorithm', ALGORITHM)
   signedUrl.searchParams.set('X-Amz-Credential', `${credentials.accessKeyId}/${scope}`)
   signedUrl.searchParams.set('X-Amz-Date', amzDate)

@@ -96,12 +96,10 @@ export function registerMediaFileRoutes(routes: Hono<LibraryEnv>) {
   routes.post('/media-files/:fileId/play-addresses', async (c) => {
     const params = fileParamsSchema.safeParse(c.req.param())
     if (!params.success) return problem(c, 404, 'not-found', 'File not found')
-    const requestUrl = URL.parse(c.req.url)
-    if (!requestUrl) return problem(c, 400, 'invalid-request-url', 'The request URL is invalid')
     const address = await issuePlayAddress(c.get('deps'), playTicketSecret(c), {
       userId: c.get('principal').userId,
       fileId: params.data.fileId,
-      playBase: `${requestUrl.origin}/api/play-addresses`,
+      playBase: `${new URL(c.req.url).origin}/api/play-addresses`,
     })
     c.header('Cache-Control', 'private, no-store')
     c.header('Location', address.url)
