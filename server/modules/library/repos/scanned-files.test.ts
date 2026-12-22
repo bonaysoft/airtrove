@@ -139,3 +139,27 @@ describe('scannedFiles with anime numbered from the start of the series', () => 
     expect(guess).toMatchObject({ title: 'One Piece', year: null, seasonNumber: null, episodeNumber: 1100 })
   })
 })
+
+describe('scannedFiles for names fixed in airfin-core 1.13.1', () => {
+  it('reads a season and episode numbered 1000 or more', () => {
+    const path = 'One Piece/Season 21/One Piece - S21E1100.mkv'
+    expect(scannedFiles.classify(path)).toBe('tvshows')
+    expect(scannedFiles.read('tvshows', path, '')).toMatchObject({
+      title: 'One Piece',
+      year: null,
+      seasonNumber: 21,
+      episodeNumber: 1100,
+    })
+  })
+
+  it('reads a film resolution in a series library as part of the film, not an episode', () => {
+    const path = 'Movies/Inception (2010) (1920x1080).mkv'
+    expect(scannedFiles.classify(path)).toBe('movies')
+    expect(scannedFiles.read('tvshows', path, '')).toMatchObject({
+      title: 'Inception',
+      year: 2010,
+      seasonNumber: null,
+      episodeNumber: null,
+    })
+  })
+})
