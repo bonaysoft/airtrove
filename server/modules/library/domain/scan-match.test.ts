@@ -132,6 +132,8 @@ describe('wholeSeriesTitles', () => {
     for (const [titles, kept] of [
       [['Shingeki no Kyojin', 'Shingeki no Kyojin The Final Season'], ['Shingeki no Kyojin']],
       [['Shingeki no Kyojin The Final Season', 'Shingeki no Kyojin'], ['Shingeki no Kyojin']],
+      [['Shingeki no Kyojin', 'Shingeki no Kyojin:The Final Season'], ['Shingeki no Kyojin']],
+      [['Sousou no Frieren～2nd Season', 'Sousou no Frieren'], ['Sousou no Frieren']],
       [
         ['Mushoku Tensei: Isekai Ittara Honki Dasu', 'Mushoku Tensei III: Isekai Ittara Honki Dasu'],
         ['Mushoku Tensei: Isekai Ittara Honki Dasu'],

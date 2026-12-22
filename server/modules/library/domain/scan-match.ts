@@ -1,15 +1,10 @@
-import { normalizeMatchName } from '@shared/media-names'
+import { normalizeTitle } from '@shared/media-names'
 import type { StorageScanCandidateReason } from '@shared/types/library'
 
 export const MAX_SCAN_CANDIDATES = 4
 
 export function wholeSeriesTitles(titles: readonly string[]): string[] {
-  const words = titles.map((title) =>
-    title
-      .split(/\s+/)
-      .map((word) => normalizeMatchName(word))
-      .filter(Boolean),
-  )
+  const words = titles.map((title) => normalizeTitle(title).split(' ').filter(Boolean))
   return titles.filter((_, index) => {
     const own = words[index]!
     if (own.length === 0) return false
