@@ -619,6 +619,7 @@ describe('Settings › Imports', () => {
         ),
       ).toBeInTheDocument()
     } finally {
+      window.localStorage.removeItem('language')
       await i18n.changeLanguage('en-US')
     }
   })

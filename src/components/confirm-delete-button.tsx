@@ -17,14 +17,12 @@ export function ConfirmDeleteButton({
   description,
   onConfirm,
   triggerClassName,
-  disabled = false,
 }: {
   label: string
   title: string
   description: string
   onConfirm: () => Promise<void>
   triggerClassName?: string
-  disabled?: boolean
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -33,10 +31,8 @@ export function ConfirmDeleteButton({
   async function confirm() {
     setPending(true)
     try {
-      await onConfirm().then(
-        () => setOpen(false),
-        () => undefined,
-      )
+      await onConfirm()
+      setOpen(false)
     } finally {
       setPending(false)
     }
@@ -45,11 +41,11 @@ export function ConfirmDeleteButton({
   return (
     <>
       {triggerClassName ? (
-        <button type="button" className={triggerClassName} onClick={() => setOpen(true)} disabled={disabled}>
+        <button type="button" className={triggerClassName} onClick={() => setOpen(true)}>
           {label}
         </button>
       ) : (
-        <Button type="button" variant="destructive" onClick={() => setOpen(true)} disabled={disabled}>
+        <Button type="button" variant="destructive" onClick={() => setOpen(true)}>
           <Trash2 data-icon="inline-start" />
           {label}
         </Button>

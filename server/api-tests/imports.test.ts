@@ -491,8 +491,7 @@ describe('imports', () => {
       items: Array<{ id: string }>
     }
     const ids = listed.items.map((entry) => entry.id)
-    expect(ids).not.toEqual(expect.arrayContaining(['a1', 'a2', 'a3']))
-    expect(ids).toEqual(expect.arrayContaining(['a4', 'a5', 'a6', 'a7']))
+    expect(ids.sort()).toEqual(['a4', 'a5', 'a6', 'a7'])
     expect((await api(`/api/import-lists/${a}`, member, { method: 'DELETE' })).status).toBe(404)
   })
 

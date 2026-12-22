@@ -13,9 +13,8 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { fromNow } from '@/components/admin/admin-ui'
-import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
 import { LoadMore } from '@/components/load-more'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -696,6 +695,7 @@ function ListSettingsDialog({ list }: { list: ImportListSummary }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [frequency, setFrequency] = useState(list.frequency)
   const [policy, setPolicy] = useState(list.policy)
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.importLists })
@@ -738,6 +738,7 @@ function ListSettingsDialog({ list }: { list: ImportListSummary }) {
         queryClient.invalidateQueries({ queryKey: queryKeys.requests.root }),
         queryClient.invalidateQueries({ queryKey: queryKeys.availability.root }),
       ])
+      setConfirming(false)
       setOpen(false)
       toast.success(t('listRemoved'))
     },
@@ -746,52 +747,71 @@ function ListSettingsDialog({ list }: { list: ImportListSummary }) {
   const busy = save.isPending || remove.isPending
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<button type="button" className={settingsButtonClassName} />}>
-        {t('listSettings')}
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{list.title}</DialogTitle>
-          <DialogDescription>
-            <a href={list.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">
-              {t('listOpen', { site: PROVIDER_NAMES[list.provider] })}
-              <ExternalLink className="size-3.5" aria-hidden="true" />
-            </a>
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          className="grid gap-4"
-          onSubmit={(event) => {
-            event.preventDefault()
-            save.mutate()
-          }}
-        >
-          <ListChoices frequency={frequency} policy={policy} onFrequency={setFrequency} onPolicy={setPolicy} />
-          <DialogFooter className="gap-2 sm:justify-between">
-            <div className="flex gap-2">
-              <ConfirmDeleteButton
-                label={t('listRemove')}
-                title={t('listRemoveTitle', { title: list.title })}
-                description={t('listRemoveBody')}
-                triggerClassName={buttonVariants({ variant: 'ghost' })}
-                disabled={busy}
-                onConfirm={async () => {
-                  await remove.mutateAsync()
-                }}
-              />
-              <Button type="button" variant="secondary" onClick={() => sync.mutate()} disabled={busy || syncing}>
-                {syncing ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
-                {t('importSyncNow')}
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next)
+          if (!next) setConfirming(false)
+        }}
+      >
+        <DialogTrigger render={<button type="button" className={settingsButtonClassName} />}>
+          {t('listSettings')}
+        </DialogTrigger>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{list.title}</DialogTitle>
+            <DialogDescription>
+              <a href={list.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">
+                {t('listOpen', { site: PROVIDER_NAMES[list.provider] })}
+                <ExternalLink className="size-3.5" aria-hidden="true" />
+              </a>
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              save.mutate()
+            }}
+          >
+            <ListChoices frequency={frequency} policy={policy} onFrequency={setFrequency} onPolicy={setPolicy} />
+            <DialogFooter className="gap-2 sm:justify-between">
+              <div className="flex gap-2">
+                <Button type="button" variant="ghost" onClick={() => setConfirming(true)} disabled={busy}>
+                  {remove.isPending ? <LoaderCircle className="animate-spin" /> : null}
+                  {t('listRemove')}
+                </Button>
+                <Button type="button" variant="secondary" onClick={() => sync.mutate()} disabled={busy || syncing}>
+                  {syncing ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
+                  {t('importSyncNow')}
+                </Button>
+              </div>
+              <Button type="submit" disabled={busy}>
+                {save.isPending ? <LoaderCircle className="animate-spin" /> : null}
+                {t('save')}
               </Button>
-            </div>
-            <Button type="submit" disabled={busy}>
-              {save.isPending ? <LoaderCircle className="animate-spin" /> : null}
-              {t('save')}
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={confirming} onOpenChange={(next) => (remove.isPending ? null : setConfirming(next))}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('listRemoveTitle', { title: list.title })}</DialogTitle>
+            <DialogDescription>{t('listRemoveBody')}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="secondary" disabled={remove.isPending} onClick={() => setConfirming(false)}>
+              {t('cancel')}
+            </Button>
+            <Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>
+              {remove.isPending ? <LoaderCircle data-icon="inline-start" className="animate-spin" /> : null}
+              {t('listRemove')}
             </Button>
           </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
