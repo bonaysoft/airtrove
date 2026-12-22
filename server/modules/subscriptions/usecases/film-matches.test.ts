@@ -567,7 +567,7 @@ describe('correcting a film match', () => {
     await expect(f.deps.subscriptionsRepo.filmMatchCorrections('douban')).resolves.toEqual([])
   })
   describe('who is offered a correction', () => {
-    it('offers a handled film to the member who imported it and to an administrator, but not to another member [spec: imports/correct-match-who]', async () => {
+    it('offers a handled film to the member who imported it and to an administrator, but not to another member', async () => {
       const f = setup()
       const item = await f.catalog.put(movieKey(9501), { title: 'Film' })
       await f.catalog.addExternalIds(item, [{ provider: PROVIDERS.doubanFilm, externalId: '9401' }])
