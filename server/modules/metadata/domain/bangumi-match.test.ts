@@ -10,7 +10,7 @@ const subject = (overrides: Partial<Parameters<typeof matchesBangumiSubject>[0]>
 describe('Bangumi title match', () => {
   it.each([
     {
-      name: 'another work with different years',
+      name: 'another work, other years',
       searched: { originalTitle: '映画『タコピーの原罪 -ありがとう、また明日-』', releaseYear: 2026 },
       subject: subject({
         name: 'ドラえもん のび太の恐竜2006',
@@ -35,37 +35,37 @@ describe('Bangumi title match', () => {
       expected: true,
     },
     {
-      name: 'a shorter title contained in the searched one',
+      name: 'a shorter title',
       searched: { originalTitle: '機動戦士ガンダムSEED FREEDOM ZERO', releaseYear: 2027 },
       subject: subject({ name: '機動戦士ガンダムSEED FREEDOM', nameCn: null, releaseYear: 2024 }),
       expected: false,
     },
     {
-      name: 'a shorter title contained in the searched one without years',
+      name: 'a shorter title, no years',
       searched: { originalTitle: '機動戦士ガンダムSEED FREEDOM ZERO' },
       subject: subject({ name: '機動戦士ガンダムSEED FREEDOM', nameCn: null }),
       expected: false,
     },
     {
-      name: 'a longer title containing the searched one',
+      name: 'a longer title',
       searched: { originalTitle: '機動戦士ガンダムSEED FREEDOM', releaseYear: 2024 },
       subject: subject({ name: '機動戦士ガンダムSEED FREEDOM ZERO', nameCn: null, releaseYear: 2027 }),
       expected: false,
     },
     {
-      name: 'a longer title containing the searched one without years',
+      name: 'a longer title, no years',
       searched: { originalTitle: '機動戦士ガンダムSEED FREEDOM' },
       subject: subject({ name: '機動戦士ガンダムSEED FREEDOM ZERO', nameCn: null }),
       expected: false,
     },
     {
-      name: 'the same title with different punctuation and spacing',
+      name: 'other punctuation and spacing',
       searched: { originalTitle: '劇場版「鬼滅の刃」無限城編 第一章 猗窩座再来' },
       subject: subject({ name: '劇場版 鬼滅の刃 無限城編 第一章 猗窩座再来', nameCn: null }),
       expected: true,
     },
     {
-      name: 'the same title in full-width and half-width letters',
+      name: 'full-width letters',
       searched: { originalTitle: 'ＨＵＮＴＥＲ×ＨＵＮＴＥＲ' },
       subject: subject({ name: 'HUNTER×HUNTER', nameCn: null }),
       expected: true,
@@ -83,7 +83,7 @@ describe('Bangumi title match', () => {
       expected: true,
     },
     {
-      name: 'the same title another year apart',
+      name: 'same title, another year',
       searched: { originalTitle: 'HUNTER×HUNTER', releaseYear: 2011 },
       subject: subject({ name: 'HUNTER×HUNTER', nameCn: null, releaseYear: 1999 }),
       expected: false,
@@ -101,13 +101,13 @@ describe('Bangumi title match', () => {
       expected: false,
     },
     {
-      name: 'the same title without a subject year',
+      name: 'same title, no subject year',
       searched: { originalTitle: 'HUNTER×HUNTER', releaseYear: 2011 },
       subject: subject({ name: 'HUNTER×HUNTER', nameCn: null }),
       expected: true,
     },
     {
-      name: 'the same title without a searched year',
+      name: 'same title, no searched year',
       searched: { originalTitle: 'HUNTER×HUNTER' },
       subject: subject({ name: 'HUNTER×HUNTER', nameCn: null, releaseYear: 1999 }),
       expected: true,
