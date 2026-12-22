@@ -17,7 +17,6 @@ import {
   checkDownloaderHealth,
   DownloaderDisabledError,
   deleteDownloader,
-  getDownloader,
   getDownloaderChoice,
   getDownloaderJoinCode,
   getDownloaderNode,
@@ -37,7 +36,7 @@ const downloader: DownloaderRecord = {
   id: 'dl-1',
   description: 'Agent',
   kind: 'agent',
-  config: { endpoint: '', credentials: {}, options: {} },
+  config: { options: {} },
   enabled: true,
   healthStatus: 'online',
   healthMessage: null,
@@ -81,34 +80,26 @@ const httpInput: CreateDownloadInput = {
   sourceType: 'http',
 }
 
-it('keeps saved credentials private and applies nested Merge Patch without dropping sibling keys', async () => {
+it('applies nested Merge Patch to options without dropping sibling keys', async () => {
   let current = {
     ...downloader,
     config: {
       ...downloader.config,
-      credentials: { username: 'owner', password: 'old-secret' },
       options: { dir: '/media', other: 'keep' },
     },
   } as DownloaderRecord
   const deps = {
     downloadersRepo: {
       get: async () => current,
-      update: async (_id: string, input: { credentials: Record<string, string>; options: Record<string, string> }) => {
-        current = { ...current, config: { ...current.config, credentials: input.credentials, options: input.options } }
+      update: async (_id: string, input: { options: Record<string, string> }) => {
+        current = { ...current, config: { ...current.config, options: input.options } }
         return current
       },
     },
     downloaderGateways: { agent: { supportedSourceTypes: ['http'] } },
   } as unknown as Deps
-  const detail = await getDownloader(deps, current.id)
-  expect(detail).not.toHaveProperty('credentials')
-  expect(JSON.stringify(detail)).not.toContain('old-secret')
-  expect(detail?.configuredCredentials).toEqual(['password', 'username'])
-  await updateDownloader(deps, current.id, { credentials: { password: 'new-secret' }, options: { dir: null } })
-  expect(current.config.credentials).toEqual({ username: 'owner', password: 'new-secret' })
+  await updateDownloader(deps, current.id, { options: { dir: null } })
   expect(current.config.options).toEqual({ other: 'keep' })
-  await updateDownloader(deps, current.id, { credentials: null })
-  expect(current.config.credentials).toEqual({})
 })
 
 it('applies downloader mutations against the latest record', async () => {
@@ -118,7 +109,7 @@ it('applies downloader mutations against the latest record', async () => {
     downloadersRepo: { get: async () => downloader, update, delete: remove },
     downloaderGateways: { agent: { supportedSourceTypes: ['magnet'] } },
   } as never as Deps
-  const input = { kind: 'agent' as const, endpoint: '', credentials: {}, options: {}, enabled: true }
+  const input = { kind: 'agent' as const, options: {}, enabled: true }
 
   await expect(updateDownloader(deps, 'dl-1', input)).resolves.toMatchObject({ id: 'dl-1' })
   await expect(deleteDownloader(deps, 'dl-1')).resolves.toBe(true)
@@ -146,10 +137,7 @@ it('shows administrators every downloader and other users only enabled choices w
     healthStatus: 'online',
   }
 
-  expect((await listDownloaders(deps)).map((item) => [item.id, item.endpoint])).toEqual([
-    ['dl-1', ''],
-    ['dl-2', ''],
-  ])
+  expect((await listDownloaders(deps)).map((item) => item.id)).toEqual(['dl-1', 'dl-2'])
   await expect(listDownloaderChoices(deps)).resolves.toEqual([choice])
   await expect(getDownloaderChoice(deps, 'dl-1')).resolves.toEqual(choice)
   await expect(getDownloaderChoice(deps, 'dl-2')).resolves.toBeNull()

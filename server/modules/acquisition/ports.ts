@@ -40,10 +40,12 @@ export interface ConnectorConfig {
   options: Record<string, string>
 }
 
+export type DownloaderConfig = Pick<ConnectorConfig, 'options'>
+
 export interface DownloaderGateway {
   readonly supportedSourceTypes: ReadonlyArray<CreateDownloadInput['sourceType']>
   readonly supportsIdempotentSubmission?: boolean
-  submit(config: ConnectorConfig, input: CreateDownloadInput, idempotencyKey?: string): Promise<void>
+  submit(config: DownloaderConfig, input: CreateDownloadInput, idempotencyKey?: string): Promise<void>
 }
 
 export class StorageFullError extends ResourceConflictError {
@@ -318,7 +320,7 @@ export interface DownloaderRecord {
   id: string
   description: string | null
   kind: DownloaderKind
-  config: ConnectorConfig
+  config: DownloaderConfig
   enabled: boolean
   healthStatus: ConnectorHealthStatus
   healthMessage: string | null
@@ -354,7 +356,6 @@ export interface DownloaderNodePresence {
 }
 
 export interface DownloadersRepo extends FailureStreaks {
-  sealUnsealedCredentials(): Promise<number>
   list(): Promise<DownloaderRecord[]>
   get(id: string): Promise<DownloaderRecord | null>
   getEnabled(id: string): Promise<DownloaderRecord | null>

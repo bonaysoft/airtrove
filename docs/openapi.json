@@ -42282,9 +42282,6 @@
               ]
             }
           },
-          "endpoint": {
-            "type": "string"
-          },
           "enabled": {
             "type": "boolean"
           },
@@ -42375,12 +42372,6 @@
                 "type": "null"
               }
             ]
-          },
-          "configuredCredentials": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           },
           "options": {
             "type": "object",
@@ -43485,9 +43476,9 @@
       "DownloaderInput": {
         "type": "object",
         "additionalProperties": false,
+        "description": "Fields it does not list are ignored, `endpoint` and `credentials` of earlier versions among them.",
         "required": [
           "kind",
-          "credentials",
           "options",
           "enabled"
         ],
@@ -43500,15 +43491,6 @@
             "enum": [
               "agent"
             ]
-          },
-          "endpoint": {
-            "type": "string"
-          },
-          "credentials": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
           },
           "options": {
             "type": "object",
@@ -43524,6 +43506,7 @@
       "DownloaderPatch": {
         "type": "object",
         "additionalProperties": false,
+        "description": "Fields it does not list are ignored, `endpoint` and `credentials` of earlier versions among them.",
         "minProperties": 1,
         "properties": {
           "description": {
@@ -43537,21 +43520,6 @@
             "enum": [
               "agent"
             ]
-          },
-          "endpoint": {
-            "type": "string"
-          },
-          "credentials": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "additionalProperties": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
           },
           "options": {
             "type": [

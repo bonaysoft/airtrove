@@ -1,4 +1,5 @@
 import type { DownloadFailureCode, DownloadStatus } from '../downloads'
+import type { ConnectionPatch } from './common'
 import type { HostedAttachment, HostedQueueReason } from './platform'
 import type { DownloadUploadPartGrant, StorageDirectoryKey } from './storage'
 
@@ -381,7 +382,6 @@ export interface DownloaderChoice {
 }
 
 export interface DownloaderSummary extends DownloaderChoice {
-  endpoint: string
   healthMessage: string | null
   healthCheckedAt: string | null
   node: DownloaderNode | null
@@ -462,7 +462,6 @@ export interface DownloaderJoinResult {
 }
 
 export interface DownloaderDetails extends DownloaderSummary {
-  configuredCredentials: string[]
   options: Record<string, string>
 }
 
@@ -475,11 +474,11 @@ export interface DownloaderHealth {
 export interface DownloaderInput {
   description?: string
   kind: DownloaderKind
-  endpoint: string
-  credentials: Record<string, string>
   options: Record<string, string>
   enabled: boolean
 }
+
+export type DownloaderPatch = Omit<ConnectionPatch<DownloaderInput>, 'credentials'>
 
 export const LEFT_OUT_REASONS = [
   'unsafe-path',

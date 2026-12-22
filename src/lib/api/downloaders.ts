@@ -5,9 +5,9 @@ import type {
   DownloaderHealth,
   DownloaderInput,
   DownloaderJoinCode,
+  DownloaderPatch,
   DownloaderSummary,
 } from '@shared/types/acquisition'
-import type { ConnectionPatch } from '@shared/types/common'
 import { apiRequest, jsonBody, mergePatch } from './client'
 
 export async function listDownloaders(options: { totals?: boolean } = {}) {
@@ -40,7 +40,7 @@ export async function getDownloader(id: string) {
   return apiRequest<DownloaderDetails>(`/api/downloaders/${id}`, 'Failed to load downloader.')
 }
 
-export async function updateDownloader(id: string, input: ConnectionPatch<DownloaderInput>) {
+export async function updateDownloader(id: string, input: DownloaderPatch) {
   return apiRequest<DownloaderSummary>(`/api/downloaders/${id}`, 'Failed to update downloader.', {
     ...mergePatch(input),
   })

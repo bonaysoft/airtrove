@@ -62,7 +62,7 @@ function hostedDownloader(patch: Partial<DownloaderRecord> = {}): DownloaderReco
     id: 'hosted-1',
     description: 'Hosted download',
     kind: 'hosted',
-    config: { endpoint: '', credentials: {}, options: {} },
+    config: { options: {} },
     enabled: true,
     healthStatus: 'unknown',
     healthMessage: null,

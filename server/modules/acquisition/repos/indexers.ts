@@ -13,7 +13,7 @@ type Db = ReturnType<typeof createDb>
 const MAX_COOLDOWN_MS = 1_800_000
 
 export function createIndexersRepo(db: Db, sealer: SecretSealer): IndexersRepo {
-  const sealing = createCredentialSealing(db, sealer, indexers)
+  const sealing = createCredentialSealing(db, sealer)
 
   async function toRecord(row: Indexer): Promise<IndexerRecord> {
     return {

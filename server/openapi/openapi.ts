@@ -4545,7 +4545,6 @@ function schemas() {
           description: '`hosted` is the hosted downloader, which only the license sync creates and removes.',
         },
         supportedSourceTypes: { type: 'array', items: { type: 'string', enum: ['http', 'magnet', 'torrent_url'] } },
-        endpoint: { type: 'string' },
         enabled: { type: 'boolean' },
         healthStatus: { type: 'string', enum: ['unknown', 'online', 'offline'] },
         healthMessage: nullableString,
@@ -4585,7 +4584,6 @@ function schemas() {
             'Listed for administrators with include=totals: what the node itself reports, or null when it is offline, predates the report or did not answer in time.',
           oneOf: [{ $ref: '#/components/schemas/DownloaderNodeTotals' }, { type: 'null' }],
         },
-        configuredCredentials: { type: 'array', items: { type: 'string' } },
         options: stringMap,
       },
     },
@@ -5061,15 +5059,14 @@ function schemas() {
     DownloaderInput: {
       type: 'object',
       additionalProperties: false,
-      required: ['kind', 'credentials', 'options', 'enabled'],
+      description: 'Fields it does not list are ignored, `endpoint` and `credentials` of earlier versions among them.',
+      required: ['kind', 'options', 'enabled'],
       properties: {
         description: { type: 'string' },
         kind: {
           type: 'string',
           enum: ['agent'],
         },
-        endpoint: { type: 'string' },
-        credentials: stringMap,
         options: stringMap,
         enabled: { type: 'boolean' },
       },
@@ -5077,6 +5074,7 @@ function schemas() {
     DownloaderPatch: {
       type: 'object',
       additionalProperties: false,
+      description: 'Fields it does not list are ignored, `endpoint` and `credentials` of earlier versions among them.',
       minProperties: 1,
       properties: {
         description: { type: ['string', 'null'] },
@@ -5084,8 +5082,6 @@ function schemas() {
           type: 'string',
           enum: ['agent'],
         },
-        endpoint: { type: 'string' },
-        credentials: stringMapPatch,
         options: stringMapPatch,
         enabled: { type: 'boolean' },
       },

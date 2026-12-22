@@ -10,24 +10,25 @@ import {
 import { generateUuidV7 } from '@server/kernel/domain/uuidv7'
 import type { SecretSealer } from '@server/modules/platform'
 import { type DownloaderInput, HOSTED_DOWNLOADER_KIND, type NodePublicKey } from '@shared/types/acquisition'
-import { and, desc, eq, exists, gt, inArray, isNull, lt, or } from 'drizzle-orm'
+import { and, desc, eq, exists, getTableColumns, gt, inArray, isNull, lt, or } from 'drizzle-orm'
 import type { ConnectorHealthPatch, DownloaderNodeRecord, DownloaderRecord, DownloadersRepo } from '../ports'
-import { createCredentialSealing } from './credential-sealing'
 
 type Db = ReturnType<typeof createDb>
 
-export function createDownloadersRepo(db: Db, sealer: SecretSealer): DownloadersRepo {
-  const sealCredentials = (credentials: Record<string, string>) => sealer.seal(credentials)
-  const sealing = createCredentialSealing(db, sealer, downloaders)
+const {
+  endpoint: _endpoint,
+  credentialsEncrypted: _credentialsEncrypted,
+  ...downloaderColumns
+} = getTableColumns(downloaders)
+type DownloaderRow = Omit<Downloader, 'endpoint' | 'credentialsEncrypted'>
 
-  async function toRecord(row: Downloader, nodes: DownloaderNodeRecord[]): Promise<DownloaderRecord> {
+export function createDownloadersRepo(db: Db, sealer: SecretSealer): DownloadersRepo {
+  function toRecord(row: DownloaderRow, nodes: DownloaderNodeRecord[]): DownloaderRecord {
     return {
       id: row.id,
       description: row.description,
       kind: row.kind,
       config: {
-        endpoint: row.endpoint,
-        credentials: await sealing.open(row.id, row.credentialsEncrypted),
         options: JSON.parse(row.optionsJson) as Record<string, string>,
       },
       enabled: row.isEnabled,
@@ -49,7 +50,7 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
     }
   }
 
-  async function withNodes(rows: Downloader[]): Promise<DownloaderRecord[]> {
+  async function withNodes(rows: DownloaderRow[]): Promise<DownloaderRecord[]> {
     if (rows.length === 0) return []
     const nodes = await db
       .select()
@@ -64,12 +65,10 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
         ),
       )
       .orderBy(desc(downloaderNodes.lastSeenAt), desc(downloaderNodes.joinedAt), desc(downloaderNodes.id))
-    return Promise.all(
-      rows.map((row) => toRecord(row, nodes.filter((node) => node.downloaderId === row.id).map(toNodeRecord))),
-    )
+    return rows.map((row) => toRecord(row, nodes.filter((node) => node.downloaderId === row.id).map(toNodeRecord)))
   }
 
-  async function one(rows: Downloader[]): Promise<DownloaderRecord | null> {
+  async function one(rows: DownloaderRow[]): Promise<DownloaderRecord | null> {
     const [record] = await withNodes(rows.slice(0, 1))
     return record ?? null
   }
@@ -77,7 +76,7 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
   async function byId(id: string) {
     return one(
       await db
-        .select()
+        .select(downloaderColumns)
         .from(downloaders)
         .where(and(eq(downloaders.id, id), live()))
         .limit(1),
@@ -86,9 +85,14 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
 
   return {
     ...createFailureStreaks(db, downloaders),
-    sealUnsealedCredentials: sealing.sealUnsealed,
     async list() {
-      return withNodes(await db.select().from(downloaders).where(live()).orderBy(downloaders.createdAt, downloaders.id))
+      return withNodes(
+        await db
+          .select(downloaderColumns)
+          .from(downloaders)
+          .where(live())
+          .orderBy(downloaders.createdAt, downloaders.id),
+      )
     },
 
     get: byId,
@@ -96,7 +100,7 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
     async getEnabled(id) {
       return one(
         await db
-          .select()
+          .select(downloaderColumns)
           .from(downloaders)
           .where(and(eq(downloaders.id, id), eq(downloaders.isEnabled, true), live()))
           .limit(1),
@@ -106,7 +110,7 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
     async listEnabled() {
       return withNodes(
         await db
-          .select()
+          .select(downloaderColumns)
           .from(downloaders)
           .where(and(eq(downloaders.isEnabled, true), live()))
           .orderBy(downloaders.createdAt, downloaders.id),
@@ -119,8 +123,9 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
         id: generateUuidV7(now),
         description: input.description || null,
         kind: input.kind,
-        endpoint: input.endpoint,
-        credentialsEncrypted: await sealCredentials(input.credentials),
+        // workaround: https://github.com/bonaysoft/airtrove/issues/370
+        endpoint: '',
+        credentialsEncrypted: await sealer.seal({}),
         optionsJson: JSON.stringify(input.options),
         isEnabled: input.enabled,
         healthStatus: 'unknown',
@@ -147,14 +152,12 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
         .set({
           description: input.description || null,
           kind: input.kind,
-          endpoint: input.endpoint,
-          credentialsEncrypted: await sealCredentials(input.credentials),
           optionsJson: JSON.stringify(input.options),
           isEnabled: input.enabled,
           updatedAt,
         })
         .where(and(eq(downloaders.id, id), eq(downloaders.updatedAt, Date.parse(expectedUpdatedAt)), live()))
-        .returning()
+        .returning(downloaderColumns)
 
       return one(rows)
     },
@@ -225,7 +228,7 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
             or(isNull(downloaders.healthCheckedAt), lt(downloaders.healthCheckedAt, Date.parse(health.checkedAt))),
           ),
         )
-        .returning()
+        .returning(downloaderColumns)
       if (rows[0]) return one(rows)
       return byId(id)
     },
@@ -313,10 +316,12 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
     },
 
     async getHosted() {
-      return one(await db.select().from(downloaders).where(hostedKind()).limit(1))
+      return one(await db.select(downloaderColumns).from(downloaders).where(hostedKind()).limit(1))
     },
 
     async ensureHosted({ description, now: at }) {
+      const existing = await one(await db.select(downloaderColumns).from(downloaders).where(hostedKind()).limit(1))
+      if (existing) return existing
       const now = Date.parse(at)
       await db
         .insert(downloaders)
@@ -324,8 +329,9 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
           id: generateUuidV7(now),
           description,
           kind: HOSTED_DOWNLOADER_KIND,
+          // workaround: https://github.com/bonaysoft/airtrove/issues/370
           endpoint: '',
-          credentialsEncrypted: await sealCredentials({}),
+          credentialsEncrypted: await sealer.seal({}),
           optionsJson: '{}',
           isEnabled: true,
           healthStatus: 'unknown',
@@ -333,7 +339,7 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
           updatedAt: now,
         })
         .onConflictDoNothing()
-      const hosted = await one(await db.select().from(downloaders).where(hostedKind()).limit(1))
+      const hosted = await one(await db.select(downloaderColumns).from(downloaders).where(hostedKind()).limit(1))
       if (!hosted) throw new Error('The hosted downloader was not stored.')
       return hosted
     },
@@ -349,7 +355,7 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
           updatedAt: Date.parse(now),
         })
         .where(and(eq(downloaders.id, id), hostedKind()))
-        .returning()
+        .returning(downloaderColumns)
       return one(rows)
     },
 
@@ -366,7 +372,7 @@ export function createDownloadersRepo(db: Db, sealer: SecretSealer): Downloaders
             updatedAt: now,
           })
           .where(hosted)
-          .returning(),
+          .returning(downloaderColumns),
         db
           .update(downloaderJoinCodes)
           .set({ revokedAt: now, updatedAt: now })

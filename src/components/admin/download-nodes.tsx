@@ -630,8 +630,6 @@ export function JoinPanel({
           target === '1' && !pending
             ? await createDownloader({
                 kind: 'agent',
-                endpoint: '',
-                credentials: {},
                 options: {},
                 enabled: true,
               })

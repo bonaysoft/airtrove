@@ -25,7 +25,6 @@ function downloader(overrides: Partial<DownloaderSummary>): DownloaderSummary {
     description: null,
     kind: 'agent',
     supportedSourceTypes: ['magnet', 'torrent_url', 'http'],
-    endpoint: '',
     enabled: true,
     healthStatus: 'online',
     healthMessage: null,
@@ -513,6 +512,26 @@ describe('Admin › Downloads › Nodes', () => {
     for (const browser of browsers) browser.send(JSON.stringify({ type: 'downloader.changed', id: created.id }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Add node' })).not.toBeInTheDocument())
     expect(await screen.findByText('“garage-pc” connected')).toBeInTheDocument()
+  })
+
+  it('creates the Add node downloader with only the fields it needs', async () => {
+    const created = downloader({ id: '44444444-4444-7444-8444-444444444444', healthStatus: 'unknown' })
+    let body: unknown = null
+    server.use(
+      http.get('/api/downloaders', () => HttpResponse.json({ items: [nas] })),
+      http.get('/api/license', () => HttpResponse.json({ manageUrl: 'https://cloud.test/instances', services: [] })),
+      http.get('/api/node-tasks', () => HttpResponse.json(page([]))),
+      http.post('/api/downloaders', async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(created, { status: 201 })
+      }),
+      http.post(`/api/downloaders/${created.id}/join-codes`, () => HttpResponse.json(joinCode, { status: 201 })),
+    )
+    renderApp('/admin/downloaders')
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Add node' }))
+    await screen.findByRole('region', { name: 'Add node' })
+    await waitFor(() => expect(body).toEqual({ kind: 'agent', options: {}, enabled: true }))
   })
 
   it('removes the downloader it made when Add node is canceled before a node joins', async () => {

@@ -18,23 +18,15 @@ async function seedUnsealedRows() {
       `INSERT INTO indexers (id, kind, endpoint, credentials_encrypted, created_at, updated_at)
        VALUES ('indexer-plain', 'prowlarr', 'https://prowlarr.test', '{"apiKey":"prowlarr-key"}', ?, ?)`,
     ).bind(now, now),
-    env.DB.prepare(
-      `INSERT INTO downloaders (id, kind, endpoint, credentials_encrypted, created_at, updated_at)
-       VALUES ('downloader-plain', 'agent', 'https://agent.test', '{"token":"agent-token"}', ?, ?)`,
-    ).bind(now, now),
-    env.DB.prepare(
-      `INSERT INTO downloaders (id, kind, endpoint, credentials_encrypted, created_at, updated_at, deleted_at)
-       VALUES ('downloader-removed', 'agent', 'https://old.test', '{"token":"old-token"}', ?, ?, ?)`,
-    ).bind(now, now, now),
   ])
   return sessionCookie(token)
 }
 
 async function storedCredentials() {
-  const { results } = await env.DB.prepare(
-    `SELECT id, credentials_encrypted AS value FROM downloaders
-     UNION ALL SELECT id, credentials_encrypted AS value FROM indexers ORDER BY id`,
-  ).all<{ id: string; value: string }>()
+  const { results } = await env.DB.prepare('SELECT id, credentials_encrypted AS value FROM indexers ORDER BY id').all<{
+    id: string
+    value: string
+  }>()
   return results
 }
 
@@ -46,19 +38,18 @@ describe('credentials the migration left unsealed', () => {
     expect(await response.json()).toMatchObject({ items: [{ id: 'indexer-plain' }] })
 
     const deps = createDeps(env)
-    expect((await deps.downloadersRepo.get('downloader-plain'))?.config.credentials).toEqual({ token: 'agent-token' })
     expect((await deps.indexersRepo.get('indexer-plain'))?.config.credentials).toEqual({ apiKey: 'prowlarr-key' })
     const stored = await storedCredentials()
-    expect(stored).toHaveLength(3)
+    expect(stored).toHaveLength(1)
     for (const row of stored) expect(row.value).toMatch(/^v1\./u)
   })
 
   it('are sealed once: a second pass changes nothing', async () => {
     await seedUnsealedRows()
     const deps = createDeps(env)
-    expect(await sealStoredCredentials(deps)).toEqual({ downloaders: 2, indexers: 1 })
+    expect(await sealStoredCredentials(deps)).toEqual({ indexers: 1 })
     const sealed = await storedCredentials()
-    expect(await sealStoredCredentials(createDeps(env))).toEqual({ downloaders: 0, indexers: 0 })
+    expect(await sealStoredCredentials(createDeps(env))).toEqual({ indexers: 0 })
     expect(await storedCredentials()).toEqual(sealed)
   })
 })

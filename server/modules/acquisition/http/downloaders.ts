@@ -38,8 +38,6 @@ const downloaderOrderSchema = z.object({ order: z.array(z.string().uuid()).max(1
 const downloaderSchema = z.object({
   description: z.string().trim().optional(),
   kind: z.enum(ADMIN_DOWNLOADER_KINDS),
-  endpoint: z.union([z.literal(''), z.string().trim().url()]).optional(),
-  credentials: z.record(z.string(), z.string()).default({}),
   options: z.record(z.string(), z.string()).default({}),
   enabled: z.boolean(),
 })
@@ -48,8 +46,6 @@ const downloaderPatchSchema = z
   .object({
     description: z.string().trim().nullable().optional(),
     kind: z.enum(ADMIN_DOWNLOADER_KINDS).optional(),
-    endpoint: z.string().trim().optional(),
-    credentials: z.record(z.string(), z.string().nullable()).nullable().optional(),
     options: z.record(z.string(), z.string().nullable()).nullable().optional(),
     enabled: z.boolean().optional(),
   })
@@ -189,10 +185,7 @@ export function registerDownloaderRoutes(routes: Hono<AcquisitionEnv>) {
 
   routes.post('/downloaders', requireAdminMiddleware, zValidator('json', downloaderSchema), async (c) => {
     const data = c.req.valid('json')
-    const item = await createDownloader(c.get('deps'), {
-      ...data,
-      endpoint: data.endpoint ?? '',
-    })
+    const item = await createDownloader(c.get('deps'), data)
     c.header('Location', new URL(`/api/downloaders/${item.id}`, c.req.url).toString())
     return c.json(item, 201)
   })

@@ -44,7 +44,7 @@ function downloader(patch: Partial<DownloaderRecord> = {}): DownloaderRecord {
     id: 'hosted-1',
     description: 'Hosted download',
     kind: 'hosted',
-    config: { endpoint: '', credentials: {}, options: {} },
+    config: { options: {} },
     enabled: true,
     healthStatus: 'online',
     healthMessage: null,

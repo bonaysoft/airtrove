@@ -23,11 +23,11 @@ import {
   type DownloaderJoinResult,
   type DownloaderNode,
   type DownloaderNodeTotals,
+  type DownloaderPatch,
   type DownloaderSummary,
   ENTITLEMENT_ENDED_ERROR,
   HOSTED_DOWNLOADER_KIND,
 } from '@shared/types/acquisition'
-import type { ConnectionPatch } from '@shared/types/common'
 import { HOSTED_DOWNLOAD_SERVICE } from '@shared/types/platform'
 import { NODE_TOTALS_CALLS, nodeTotals } from '../domain/node-rpc'
 import {
@@ -108,7 +108,7 @@ export async function createDownloader(deps: Deps, input: DownloaderInput): Prom
 export async function updateDownloader(
   deps: Deps,
   id: string,
-  input: ConnectionPatch<DownloaderInput>,
+  input: DownloaderPatch,
 ): Promise<DownloaderSummary | null> {
   const current = await deps.downloadersRepo.get(id)
   if (!current) return null
@@ -116,8 +116,6 @@ export async function updateDownloader(
   const merged: DownloaderInput = {
     description: input.description === null ? undefined : (input.description ?? current.description ?? undefined),
     kind: input.kind ?? current.kind,
-    endpoint: input.endpoint ?? current.config.endpoint,
-    credentials: patchStringMap(current.config.credentials, input.credentials),
     options: patchStringMap(current.config.options, input.options),
     enabled: input.enabled ?? current.enabled,
   }
@@ -428,7 +426,6 @@ function toSummary(deps: Deps, record: DownloaderRecord): DownloaderSummary {
     description: record.description,
     kind: record.kind,
     supportedSourceTypes: [...deps.downloaderGateways[record.kind].supportedSourceTypes],
-    endpoint: record.config.endpoint,
     enabled: record.enabled,
     healthStatus: record.healthStatus,
     healthMessage: record.healthMessage,
@@ -454,7 +451,6 @@ function toChoice(deps: Deps, record: DownloaderRecord): DownloaderChoice {
 function toDetails(deps: Deps, record: DownloaderRecord): DownloaderDetails {
   return {
     ...toSummary(deps, record),
-    configuredCredentials: Object.keys(record.config.credentials).sort(),
     options: record.config.options,
   }
 }
