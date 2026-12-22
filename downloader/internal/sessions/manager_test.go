@@ -289,10 +289,11 @@ type claimHub struct {
 	onSource     func()
 	srv          *httptest.Server
 
-	mu           sync.Mutex
-	sessions     int
-	open         int
-	openAtAccept []int
+	onAccept func()
+
+	mu       sync.Mutex
+	sessions int
+	open     int
 }
 
 func newClaimHub(t *testing.T, name, downloaderID string, key *node.Key) *claimHub {
@@ -335,10 +336,12 @@ func (h *claimHub) session(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	if h.onAccept != nil {
+		h.onAccept()
+	}
 	defer conn.CloseNow()
 	h.mu.Lock()
 	h.sessions++
-	h.openAtAccept = append(h.openAtAccept, h.open)
 	h.open++
 	h.mu.Unlock()
 	defer func() {
@@ -398,12 +401,6 @@ func (h *claimHub) counts() (sessions, open int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.sessions, h.open
-}
-
-func (h *claimHub) acceptedOpen() []int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return append([]int(nil), h.openAtAccept...)
 }
 
 type nodeUnderTest struct {
@@ -543,6 +540,32 @@ func (n *nodeUnderTest) startManager(t *testing.T, manager *sessions.Manager) {
 			t.Error("the sessions did not stop")
 		}
 	})
+}
+
+type messageCounter struct {
+	mu     sync.Mutex
+	counts map[string]int
+}
+
+func (c *messageCounter) Enabled(context.Context, slog.Level) bool { return true }
+
+func (c *messageCounter) Handle(_ context.Context, r slog.Record) error {
+	c.mu.Lock()
+	if c.counts == nil {
+		c.counts = map[string]int{}
+	}
+	c.counts[r.Message]++
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *messageCounter) WithAttrs([]slog.Attr) slog.Handler { return c }
+func (c *messageCounter) WithGroup(string) slog.Handler      { return c }
+
+func (c *messageCounter) count(message string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.counts[message]
 }
 
 func (n *nodeUnderTest) startManagerWithStop(t *testing.T, manager *sessions.Manager) func() {
@@ -1166,6 +1189,14 @@ func TestDetachWaitsForTheSessionToEnd(t *testing.T) {
 	dir := filepath.Join(n.downloadDir, sessions.AttachmentKey(hub.srv.URL, hub.downloaderID))
 	oldFile := filepath.Join(dir, "dl-old", "movie.mkv")
 	writeTestFile(t, oldFile, "old")
+	var acceptMu sync.Mutex
+	var dirAtAccept []bool
+	hub.onAccept = func() {
+		_, err := os.Stat(dir)
+		acceptMu.Lock()
+		dirAtAccept = append(dirAtAccept, err == nil)
+		acceptMu.Unlock()
+	}
 
 	manager := n.newManager(t)
 	n.startManager(t, manager)
@@ -1191,13 +1222,16 @@ func TestDetachWaitsForTheSessionToEnd(t *testing.T) {
 		count, open := hub.counts()
 		return count >= 2 && open == 1
 	})
-	accepted := hub.acceptedOpen()
-	if len(accepted) < 2 {
-		t.Fatalf("sessions accepted = %v, want two", accepted)
+	acceptMu.Lock()
+	if len(dirAtAccept) < 2 {
+		acceptMu.Unlock()
+		t.Fatalf("sessions accepted = %v, want two", dirAtAccept)
 	}
-	if accepted[1] != 0 {
-		t.Fatalf("sessions open when the second was accepted = %d, want 0", accepted[1])
+	if dirAtAccept[1] {
+		acceptMu.Unlock()
+		t.Fatal("the attachment's directory was still there when the second session was accepted")
 	}
+	acceptMu.Unlock()
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("the detached directory came back: %v", err)
 	}
@@ -1336,5 +1370,39 @@ func TestDetachKeepsADirectoryAnotherAttachmentUses(t *testing.T) {
 	}
 	if keys, err := n.attachments.Detached(); err != nil || len(keys) != 0 {
 		t.Fatalf("detached record = %v, %v, want empty", keys, err)
+	}
+}
+
+func TestASessionThatCannotStartIsRetriedOnlyAtThePollInterval(t *testing.T) {
+	n := newNode(t)
+	hub := newFakeHub(t, "cannot-start", "dl-cannot", n.key)
+	attachment := hub.attachment()
+	attachment.SessionURL = ""
+	if err := n.attachments.Save(attachment); err != nil {
+		t.Fatal(err)
+	}
+	logger := &messageCounter{}
+	manager, err := sessions.New(sessions.Config{
+		Key:           n.key,
+		Attachments:   n.attachments,
+		DownloadDir:   n.downloadDir,
+		ReportsDir:    filepath.Join(n.stateDir, "hash-reports"),
+		PartSizeBytes: 8 << 20,
+		Engine:        &engine.Router{HTTP: engine.NewHTTP(engine.HTTPConfig{ProgressInterval: 10 * time.Millisecond})},
+		Uploader:      uploader.New(uploader.Config{Concurrency: 2, ProgressInterval: 10 * time.Millisecond}),
+		AgentVersion:  "test",
+		PollInterval:  100 * time.Millisecond,
+		Logger:        slog.New(logger),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	n.startManager(t, manager)
+	waitFor(t, "the session failed to initialize three times", func() bool {
+		return logger.count("failed to initialize wsclient") >= 3
+	})
+	if elapsed := time.Since(start); elapsed < 150*time.Millisecond {
+		t.Fatalf("three attempts took %v, want at least 150ms", elapsed)
 	}
 }

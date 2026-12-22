@@ -482,8 +482,15 @@ func (m *Manager) start(parent context.Context, target Target) {
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
-		defer m.Nudge()
-		defer close(s.done)
+		defer func() {
+			close(s.done)
+			m.mu.Lock()
+			stopping := s.stopping
+			m.mu.Unlock()
+			if stopping {
+				m.Nudge()
+			}
+		}()
 		defer cancel()
 		for _, abort := range held {
 			s.runner.Abort(abort.downloadID, abort.reason)

@@ -23,7 +23,11 @@ func (a *Attachments) AddDetached(keys ...string) error {
 	defer a.mu.Unlock()
 	items, err := a.readDetached()
 	if err != nil {
-		return err
+		var parse *detachedParseError
+		if !errors.As(err, &parse) {
+			return err
+		}
+		items = nil
 	}
 	set := make(map[string]bool, len(items)+len(keys))
 	for _, key := range items {
@@ -45,7 +49,11 @@ func (a *Attachments) ClearDetached(keys ...string) error {
 	defer a.mu.Unlock()
 	items, err := a.readDetached()
 	if err != nil {
-		return err
+		var parse *detachedParseError
+		if !errors.As(err, &parse) {
+			return err
+		}
+		items = nil
 	}
 	drop := make(map[string]bool, len(keys))
 	for _, key := range keys {
@@ -70,10 +78,21 @@ func (a *Attachments) readDetached() ([]string, error) {
 	}
 	var items []string
 	if err := json.Unmarshal(data, &items); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", a.detachedPath, err)
+		return nil, &detachedParseError{path: a.detachedPath, err: err}
 	}
 	return items, nil
 }
+
+type detachedParseError struct {
+	path string
+	err  error
+}
+
+func (e *detachedParseError) Error() string {
+	return fmt.Sprintf("parse %s: %v", e.path, e.err)
+}
+
+func (e *detachedParseError) Unwrap() error { return e.err }
 
 func writeJSON(path, name string, value any) error {
 	data, err := json.MarshalIndent(value, "", "  ")
