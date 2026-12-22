@@ -85,6 +85,7 @@ export function FilmMatchDialog({
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const value = query.trim()
+    setChosen(null)
     setSearched(value ? value : null)
   }
 
@@ -116,7 +117,10 @@ export function FilmMatchDialog({
               label: t('filmMatchUndo'),
               onClick: () => {
                 void correctFilmMatch(ref.source, ref.sourceId, oldMediaKey)
-                  .then(invalidate)
+                  .then(async () => {
+                    await invalidate()
+                    toast.success(t('filmMatchUndone'))
+                  })
                   .catch((error: unknown) =>
                     toast.error(error instanceof Error && error.message ? error.message : t('matchFailed')),
                   )
@@ -132,13 +136,13 @@ export function FilmMatchDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-3 overflow-hidden sm:max-w-xl">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t(kind === 'tv' ? 'filmMatchWrongSeries' : 'filmMatchWrongMovie')}</DialogTitle>
           <DialogDescription>{t('filmMatchDescription')}</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4">
-          <ul className="grid gap-2">
+        <div className="flex min-h-0 flex-col gap-3">
+          <ul className="grid max-h-[16vh] shrink-0 gap-2 overflow-y-auto">
             {filmMatches.map((item) => (
               <li key={refKey(item)} className="flex flex-wrap items-center gap-2 text-[14px]">
                 {filmMatches.length > 1 ? (
@@ -163,7 +167,7 @@ export function FilmMatchDialog({
               </li>
             ))}
           </ul>
-          <form onSubmit={submitSearch} className="flex items-center gap-2">
+          <form onSubmit={submitSearch} className="flex shrink-0 items-center gap-2">
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -173,61 +177,69 @@ export function FilmMatchDialog({
               className="h-9 min-w-0 flex-1 rounded-[9px] border border-line bg-ground/50 px-3 font-medium text-base mouse:text-[14px] text-ink outline-none placeholder:text-ink-3 focus-visible:border-ink/35"
             />
           </form>
-          {searched !== null && search.error ? (
-            <p role="alert" className="py-8 text-center text-danger text-[14px]">
-              {search.error instanceof Error && search.error.message ? search.error.message : t('matchSearchFailed')}
-            </p>
-          ) : search.isLoading ? (
-            <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-              {[0, 1, 2, 3].map((index) => (
-                <Skeleton key={index} className="aspect-[2/3] rounded-xl" />
-              ))}
-            </div>
-          ) : searched !== null && choices.length === 0 ? (
-            <p className="py-8 text-center text-[14px] text-ink-3">{t('matchNoResults')}</p>
-          ) : choices.length > 0 ? (
-            <ul className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-              {choices.map((media) => {
-                const on = chosen?.id === media.id && chosen.kind === media.kind
-                return (
-                  <li key={`${media.kind}:${media.id}`}>
-                    <button
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => setChosen(media)}
-                      className={cn(
-                        'block w-full rounded-xl border border-line p-2.5 text-left hover:border-ink/30',
-                        on && 'border-brand bg-brand/6 hover:border-brand',
-                      )}
-                    >
-                      <span className="block aspect-[2/3] overflow-hidden rounded-[7px] bg-glass">
-                        {media.posterUrl ? (
-                          <img src={media.posterUrl} alt="" className="size-full object-cover" />
-                        ) : null}
-                      </span>
-                      <b className="mt-2 block truncate font-semibold text-[14px] text-ink">{media.title}</b>
-                      <small className="mt-0.5 block text-[12px] text-ink-3">
-                        {t(`matchKind_${media.kind === 'tv' ? 'tv' : 'movie'}`)}
-                        {media.releaseYear ? ` · ${media.releaseYear}` : ''}
-                      </small>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          ) : null}
-        </div>
-        <DialogFooter className="gap-2 sm:justify-between">
-          <Button type="button" variant="secondary" disabled={busy || !selected} onClick={chooseNone}>
-            {t('filmMatchNone')}
-          </Button>
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {failure ? (
-              <p role="alert" className="mr-auto text-danger text-[13px]">
-                {failure}
+          <div className="min-h-0 max-h-[38vh] overflow-y-auto">
+            {searched !== null && search.error ? (
+              <p role="alert" className="py-8 text-center text-danger text-[14px]">
+                {search.error instanceof Error && search.error.message ? search.error.message : t('matchSearchFailed')}
               </p>
+            ) : search.isLoading ? (
+              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+                {[0, 1, 2, 3].map((index) => (
+                  <Skeleton key={index} className="aspect-[2/3] rounded-xl" />
+                ))}
+              </div>
+            ) : searched !== null && choices.length === 0 ? (
+              <p className="py-8 text-center text-[14px] text-ink-3">{t('matchNoResults')}</p>
+            ) : choices.length > 0 ? (
+              <ul className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+                {choices.map((media) => {
+                  const on = chosen?.id === media.id && chosen.kind === media.kind
+                  return (
+                    <li key={`${media.kind}:${media.id}`}>
+                      <button
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => setChosen(media)}
+                        className={cn(
+                          'block w-full rounded-xl border border-line p-2.5 text-left hover:border-ink/30',
+                          on && 'border-brand bg-brand/6 hover:border-brand',
+                        )}
+                      >
+                        <span className="block aspect-[2/3] overflow-hidden rounded-[7px] bg-glass">
+                          {media.posterUrl ? (
+                            <img src={media.posterUrl} alt="" className="size-full object-cover" />
+                          ) : null}
+                        </span>
+                        <b className="mt-2 block truncate font-semibold text-[14px] text-ink">{media.title}</b>
+                        <small className="mt-0.5 block text-[12px] text-ink-3">
+                          {t(`matchKind_${media.kind === 'tv' ? 'tv' : 'movie'}`)}
+                          {media.releaseYear ? ` · ${media.releaseYear}` : ''}
+                        </small>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
             ) : null}
-            <Button type="button" disabled={busy || !chosen} onClick={chooseTitle}>
+          </div>
+        </div>
+        <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-between">
+          {failure ? (
+            <p role="alert" className="w-full text-danger text-[13px] sm:mr-auto sm:w-auto">
+              {failure}
+            </p>
+          ) : null}
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full sm:w-auto"
+              disabled={busy || !selected}
+              onClick={chooseNone}
+            >
+              {t('filmMatchNone')}
+            </Button>
+            <Button type="button" className="w-full sm:w-auto" disabled={busy || !chosen} onClick={chooseTitle}>
               {busy ? <LoaderCircle className="animate-spin" /> : null}
               {t('filmMatchUse')}
             </Button>

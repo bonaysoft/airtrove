@@ -124,6 +124,20 @@ async function availability(session: Session, mediaKeys: string) {
   return body.items
 }
 
+async function liveSubscriptionItemTmdbIds(session: Session): Promise<string[]> {
+  const rows = await env.DB.prepare(
+    `SELECT e.external_id AS external_id
+     FROM subscription_items si
+     JOIN subscriptions s ON s.id = si.subscription_id
+     JOIN jf_media_item_external_ids e ON e.item_id = si.item_id
+     WHERE s.user_id = ? AND si.deleted_at IS NULL AND s.deleted_at IS NULL
+       AND e.deleted_at IS NULL AND e.provider = 'tmdb-movie'`,
+  )
+    .bind(session.userId)
+    .all<{ external_id: string }>()
+  return rows.results.map((row) => row.external_id).sort()
+}
+
 async function syncDouban(member: Session, key: string) {
   const created = await api('/api/connectors', member, {
     method: 'POST',
@@ -188,6 +202,7 @@ describe('film matches', () => {
       watchedAt: null,
     })
     expect(after.has('tmdb:movie:9501')).toBe(false)
+    expect(await liveSubscriptionItemTmdbIds(member)).toEqual(['9502'])
 
     await syncAgain(member, connectorId, 'douban-sync-2')
     expect(matches).toEqual([['9401']])
@@ -202,6 +217,14 @@ describe('film matches', () => {
     expect(right[0]?.filmMatches).toEqual([{ source: 'douban', sourceId: '9401' }])
     const wrong = await availability(member, 'tmdb:movie:9501')
     expect(wrong[0]).not.toHaveProperty('filmMatches')
+
+    const cleared = await api('/api/film-matches/douban/9401', member, {
+      method: 'PUT',
+      body: JSON.stringify({ mediaKey: null }),
+    })
+    expect(cleared.status).toBe(200)
+    expect(await cleared.json()).toEqual({ source: 'douban', sourceId: '9401', mediaKey: null })
+    expect(await liveSubscriptionItemTmdbIds(member)).toEqual([])
   })
 
   it('lets only an administrator or a member who imported the title correct it [spec: imports/correct-match-who]', async () => {

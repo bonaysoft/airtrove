@@ -127,7 +127,6 @@ export interface SubscriptionsRepo {
   ): Promise<void>
   forgetItemsExcept(subscriptionId: string, itemIds: readonly string[]): Promise<void>
   filmMatchCorrections(source: FilmMatchSource): Promise<FilmMatchCorrectionRecord[]>
-  filmMatchCorrectionsForMediaKeys(mediaKeys: readonly string[]): Promise<FilmMatchCorrectionRecord[]>
   saveFilmMatchCorrection(
     input: { source: FilmMatchSource; sourceId: string; mediaKey: string | null; correctedBy: string | null },
     now: number,
@@ -140,6 +139,7 @@ export interface SubscriptionsRepo {
     toItemId: string,
     state: SubscriptionItemState,
     now: number,
+    firstSeenAt?: number,
   ): Promise<void>
 }
 

@@ -52,57 +52,68 @@ export async function correctFilmMatch(
   const newItemId = mediaKey === null ? null : await deps.mediaKinds.video.library.itemOf(deps, mediaKey)
   const changed = currentMediaKey !== mediaKey
   const oldTitle = currentMediaKey === null ? null : parseTmdbMediaKey(currentMediaKey)
+  const newTitle = mediaKey === null ? null : parseTmdbMediaKey(mediaKey)
+  const nowIso = new Date(now).toISOString()
+  let pending: Array<{ row: HandledSubscriptionItem; resetFirstSeen: boolean }> = []
   if (changed && oldTitle && currentItemId !== null) {
     const oldResource = { mediaKey: currentMediaKey as string, kind: oldTitle.kind }
-    if (!(await anotherSourceIdStands(deps, currentItemId, ref, currentMediaKey as string))) {
-      const allHandled = await deps.subscriptionsRepo.handledItems([currentItemId])
-      const handled = allHandled.filter((row) => subscriptionOfSource(row, source))
-      if (mediaKey === null) {
-        for (const row of handled) {
-          const memberRows = allHandled.filter((other) => other.userId === row.userId)
-          if (memberRows.length === 1) {
-            await takeBackImportedMark(deps, row.userId, oldResource, row.firstSeenAt)
+    const allHandled = await deps.subscriptionsRepo.handledItems([currentItemId])
+    const handled = allHandled.filter((row) => subscriptionOfSource(row, source))
+    const byMember = new Map<string, HandledSubscriptionItem[]>()
+    for (const row of handled) byMember.set(row.userId, [...(byMember.get(row.userId) ?? []), row])
+    const resetByMember = new Map<string, boolean>()
+    if (newTitle && newItemId) {
+      const newResource = { mediaKey: mediaKey as string, kind: newTitle.kind }
+      for (const [userId, rows] of byMember) {
+        const memberRows = allHandled.filter((row) => row.userId === userId)
+        const firstSeenAt = Math.min(...memberRows.map((row) => row.firstSeenAt))
+        const times = await takeBackImportedMark(deps, userId, oldResource, firstSeenAt, { takeBack: false })
+        const watched = rows.some((row) => row.state === 'watched')
+        const mark = (await deps.memberStateRepo.marksOf(userId, [newItemId])).get(newItemId)
+        const carried = watched ? times.watchedAt !== null : times.savedAt !== null
+        let created = false
+        if (watched) {
+          if (mark?.playedAt == null) {
+            await setWatchedState(deps, userId, newResource, true, times.watchedAt ?? nowIso, { prefetch: false })
+            created = true
           }
-          await deps.subscriptionsRepo.forgetItem(row.subscriptionId, currentItemId, now)
+        } else if (mark?.favoritedAt == null) {
+          await saveLibraryState(deps, userId, newResource, times.savedAt ?? nowIso, { prefetch: false })
+          created = true
         }
-      } else if (newItemId && parseTmdbMediaKey(mediaKey)) {
-        const newResource = { mediaKey, kind: parseTmdbMediaKey(mediaKey)!.kind }
-        const byMember = new Map<string, HandledSubscriptionItem[]>()
-        for (const row of handled) byMember.set(row.userId, [...(byMember.get(row.userId) ?? []), row])
-        const nowIso = new Date(now).toISOString()
-        for (const [userId, rows] of byMember) {
-          const memberRows = allHandled.filter((row) => row.userId === userId)
-          const firstSeenAt = Math.min(...memberRows.map((row) => row.firstSeenAt))
-          const times = await takeBackImportedMark(deps, userId, oldResource, firstSeenAt, { takeBack: false })
-          const watched = rows.some((row) => row.state === 'watched')
-          const mark = (await deps.memberStateRepo.marksOf(userId, [newItemId])).get(newItemId)
-          if (watched) {
-            if (mark?.playedAt == null) {
-              await setWatchedState(deps, userId, newResource, true, times.watchedAt ?? nowIso, { prefetch: false })
-            }
-          } else if (mark?.favoritedAt == null) {
-            await saveLibraryState(deps, userId, newResource, times.savedAt ?? nowIso, { prefetch: false })
-          }
-          if (memberRows.length === 1) {
-            await takeBackImportedMark(deps, userId, oldResource, memberRows[0].firstSeenAt)
-          }
-          for (const row of rows) {
-            await deps.subscriptionsRepo.moveHandledItem(
-              row.subscriptionId,
-              currentItemId,
-              newItemId,
-              movedState(row.state),
-              now,
-            )
-          }
-        }
+        resetByMember.set(userId, created && !carried)
       }
     }
+    for (const [userId, rows] of byMember) {
+      const anotherSource = allHandled.some((row) => row.userId === userId && !subscriptionOfSource(row, source))
+      if (anotherSource) continue
+      const firstSeenAt = Math.min(...rows.map((row) => row.firstSeenAt))
+      await takeBackImportedMark(deps, userId, oldResource, firstSeenAt)
+    }
+    pending = handled.map((row) => ({ row, resetFirstSeen: resetByMember.get(row.userId) ?? false }))
   }
   const saved = await deps.subscriptionsRepo.saveFilmMatchCorrection(
     { source, sourceId, mediaKey, correctedBy: actor.userId },
     now,
   )
+  if (pending.length > 0 && currentItemId !== null) {
+    if (mediaKey === null) {
+      for (const { row } of pending) {
+        await deps.subscriptionsRepo.forgetItem(row.subscriptionId, currentItemId, now)
+      }
+    } else if (newItemId) {
+      for (const { row, resetFirstSeen } of pending) {
+        await deps.subscriptionsRepo.moveHandledItem(
+          row.subscriptionId,
+          currentItemId,
+          newItemId,
+          movedState(row.state),
+          now,
+          resetFirstSeen ? now : undefined,
+        )
+      }
+    }
+  }
   return { source: saved.source, sourceId: saved.sourceId, mediaKey: saved.mediaKey }
 }
 
@@ -192,32 +203,6 @@ async function titleItemOf(deps: Deps, mediaKey: string): Promise<string | null>
   return (
     (await deps.libraryCatalog.itemsByExternalIds(provider, [String(title.tmdbId)])).get(String(title.tmdbId)) ?? null
   )
-}
-
-async function anotherSourceIdStands(
-  deps: Deps,
-  itemId: string,
-  ref: FilmMatchRef,
-  mediaKey: string,
-): Promise<boolean> {
-  const ids = (await deps.libraryCatalog.externalIdsOf([itemId], [PROVIDERS.doubanFilm, PROVIDERS.letterboxdFilm])).get(
-    itemId,
-  )
-  const others = (ids ?? []).filter(
-    (id) => !(SOURCE_OF_PROVIDER[id.provider] === ref.source && id.externalId === ref.sourceId),
-  )
-  if (others.length === 0) return false
-  const [douban, letterboxd] = await Promise.all([
-    deps.subscriptionsRepo.filmMatchCorrections('douban'),
-    deps.subscriptionsRepo.filmMatchCorrections('letterboxd'),
-  ])
-  const byRef = new Map([...douban, ...letterboxd].map((row) => [`${row.source}:${row.sourceId}`, row]))
-  return others.some((id) => {
-    const source = SOURCE_OF_PROVIDER[id.provider]
-    if (!source) return false
-    const correction = byRef.get(`${source}:${id.externalId}`)
-    return !correction || correction.mediaKey === mediaKey
-  })
 }
 
 function subscriptionOfSource(

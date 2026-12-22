@@ -11,5 +11,4 @@ CREATE TABLE `film_match_corrections` (
 	CONSTRAINT "film_match_corrections_source_check" CHECK("film_match_corrections"."source" IN ('douban', 'letterboxd'))
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `film_match_corrections_source_source_id_live_idx` ON `film_match_corrections` (`source`,`source_id`) WHERE deleted_at IS NULL;--> statement-breakpoint
-CREATE INDEX `film_match_corrections_media_key_live_idx` ON `film_match_corrections` (`media_key`) WHERE media_key IS NOT NULL AND deleted_at IS NULL;
+CREATE UNIQUE INDEX `film_match_corrections_source_source_id_live_idx` ON `film_match_corrections` (`source`,`source_id`) WHERE deleted_at IS NULL;

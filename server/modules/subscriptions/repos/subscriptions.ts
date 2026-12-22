@@ -308,23 +308,6 @@ export function createSubscriptionsRepo(db: Db): SubscriptionsRepo {
       return rows.map(toCorrection)
     },
 
-    async filmMatchCorrectionsForMediaKeys(mediaKeys) {
-      const found: FilmMatchCorrectionRecord[] = []
-      for (let start = 0; start < mediaKeys.length; start += IDS_PER_STATEMENT) {
-        const rows = await db
-          .select()
-          .from(filmMatchCorrections)
-          .where(
-            and(
-              inArray(filmMatchCorrections.mediaKey, mediaKeys.slice(start, start + IDS_PER_STATEMENT)),
-              liveCorrection,
-            ),
-          )
-        found.push(...rows.map(toCorrection))
-      }
-      return found
-    },
-
     async saveFilmMatchCorrection(input, now) {
       const [row] = await db
         .insert(filmMatchCorrections)
@@ -378,7 +361,7 @@ export function createSubscriptionsRepo(db: Db): SubscriptionsRepo {
         )
     },
 
-    async moveHandledItem(subscriptionId, fromItemId, toItemId, state, now) {
+    async moveHandledItem(subscriptionId, fromItemId, toItemId, state, now, firstSeenAt) {
       const [target] = await db
         .select({ id: subscriptionItems.id })
         .from(subscriptionItems)
@@ -401,7 +384,12 @@ export function createSubscriptionsRepo(db: Db): SubscriptionsRepo {
       }
       await db
         .update(subscriptionItems)
-        .set({ itemId: toItemId, state, updatedAt: now })
+        .set({
+          itemId: toItemId,
+          state,
+          updatedAt: now,
+          ...(firstSeenAt === undefined ? {} : { createdAt: firstSeenAt }),
+        })
         .where(
           and(eq(subscriptionItems.subscriptionId, subscriptionId), eq(subscriptionItems.itemId, fromItemId), liveItem),
         )

@@ -182,10 +182,6 @@ export function createMemorySubscriptionsRepo(admins: ReadonlySet<string> = new 
     async filmMatchCorrections(source) {
       return corrections.filter((row) => row.source === source).map((row) => ({ ...row }))
     },
-    async filmMatchCorrectionsForMediaKeys(mediaKeys) {
-      const keys = new Set(mediaKeys)
-      return corrections.filter((row) => row.mediaKey !== null && keys.has(row.mediaKey)).map((row) => ({ ...row }))
-    },
     async saveFilmMatchCorrection(input, now) {
       const existing = corrections.find((row) => row.source === input.source && row.sourceId === input.sourceId)
       if (existing) {
@@ -232,12 +228,19 @@ export function createMemorySubscriptionsRepo(admins: ReadonlySet<string> = new 
     async forgetItem(subscriptionId, itemId) {
       handled.get(subscriptionId)?.delete(itemId)
     },
-    async moveHandledItem(subscriptionId, fromItemId, toItemId, state) {
+    async moveHandledItem(subscriptionId, fromItemId, toItemId, state, _now, firstSeenAt) {
       const known = handled.get(subscriptionId)
       const moved = known?.get(fromItemId)
       if (!known || !moved) return
       known.delete(fromItemId)
-      if (!known.has(toItemId)) known.set(toItemId, { ...moved, itemId: toItemId, state })
+      if (!known.has(toItemId)) {
+        known.set(toItemId, {
+          ...moved,
+          itemId: toItemId,
+          state,
+          firstSeenAt: firstSeenAt ?? moved.firstSeenAt,
+        })
+      }
     },
   }
 }

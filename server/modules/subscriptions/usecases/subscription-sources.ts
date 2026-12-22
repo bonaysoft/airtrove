@@ -411,7 +411,10 @@ async function titleItem(deps: Deps, title: TmdbTitleRef, part: Part): Promise<T
   try {
     return { itemId: await deps.mediaKinds.video.library.itemOf(deps, mediaKey) }
   } catch (error) {
-    if (error instanceof UpstreamNotFoundError) return 'gone'
+    if (error instanceof UpstreamNotFoundError) {
+      part.left += 1
+      return 'gone'
+    }
     throw error
   }
 }

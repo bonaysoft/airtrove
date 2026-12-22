@@ -17,7 +17,7 @@ import {
   subscriptionRecord,
 } from '../testing'
 import type { Deps } from './deps'
-import { correctFilmMatch } from './film-matches'
+import { correctFilmMatch, FilmMatchForbiddenError } from './film-matches'
 import { checkSubscription } from './subscription-check'
 
 vi.mock('@server/modules/requests/usecases/notifications', () => ({
@@ -240,7 +240,7 @@ describe('correcting a film match', () => {
     expect((await f.deps.subscriptionsRepo.items(list.id)).get(oldItem)?.state).toBe('seen')
   })
 
-  it('leaves marks and subscription items alone while another subject still stands for the old title, and the next sync saves the right title', async () => {
+  it('moves a series to the right title at once, and the next sync brings the old one back with the other subject’s date', async () => {
     const f = setup()
     const oldItem = await f.catalog.put(seriesKey(100), { title: 'Wrong series' })
     await f.catalog.addExternalIds(oldItem, [
@@ -259,9 +259,11 @@ describe('correcting a film match', () => {
       'tmdb:tv:200',
       NOW,
     )
-    expect(f.memberState.marks.get('member-1')?.get(oldItem)?.favoritedAt).toBe(Date.parse(MIDNIGHT))
-    expect((await f.deps.subscriptionsRepo.items(account.id)).get(oldItem)?.state).toBe('seen')
-    expect((await f.deps.subscriptionsRepo.items(account.id)).size).toBe(1)
+    const rightItem = (await f.catalog.find(seriesKey(200))) as string
+    expect(f.memberState.marks.get('member-1')?.get(oldItem)?.favoritedAt).toBeNull()
+    expect(f.memberState.marks.get('member-1')?.get(rightItem)?.favoritedAt).toBe(Date.parse(MIDNIGHT))
+    expect((await f.deps.subscriptionsRepo.items(account.id)).get(oldItem)).toBeUndefined()
+    expect((await f.deps.subscriptionsRepo.items(account.id)).get(rightItem)?.state).toBe('seen')
 
     f.match.mockClear()
     await expect(checkSubscription(f.deps, env, account, NOW + DAY)).resolves.toMatchObject({
@@ -270,9 +272,10 @@ describe('correcting a film match', () => {
       unmatched: 0,
     })
     expect(f.match).not.toHaveBeenCalled()
-    const rightItem = (await f.catalog.find(seriesKey(200))) as string
+    expect(f.memberState.marks.get('member-1')?.get(oldItem)?.favoritedAt).toBe(Date.parse('2026-11-02T00:00:00.000Z'))
     expect(f.memberState.marks.get('member-1')?.get(rightItem)?.favoritedAt).toBe(Date.parse(MIDNIGHT))
-    expect(f.memberState.marks.get('member-1')?.get(oldItem)?.favoritedAt).toBe(Date.parse(MIDNIGHT))
+    expect((await f.deps.subscriptionsRepo.items(account.id)).get(oldItem)?.state).toBe('seen')
+    expect((await f.deps.subscriptionsRepo.items(account.id)).get(rightItem)?.state).toBe('seen')
   })
 
   it('wins over a remembered external id in a sync for Douban and for Letterboxd', async () => {
@@ -334,5 +337,233 @@ describe('correcting a film match', () => {
     f.deps.filmIds = { match: vi.fn(async () => [{ kind: 'movie' as const, tmdbId: 404405 }]) }
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     await expect(checkSubscription(f.deps, env, account, NOW + DAY)).rejects.toThrow('TMDB is down')
+  })
+  it('does not let another member’s entry on the old title keep the wrong title on the corrector’s list', async () => {
+    const f = setup()
+    const oldItem = await f.catalog.put(movieKey(9501), { title: 'Wrong' })
+    await f.catalog.addExternalIds(oldItem, [
+      { provider: PROVIDERS.doubanFilm, externalId: '9401' },
+      { provider: PROVIDERS.doubanFilm, externalId: '9999' },
+    ])
+    const mine = f.doubanAccount('member-1')
+    const theirs = f.doubanAccount('member-2')
+    await f.handle(mine, oldItem, 'seen')
+    await f.handle(theirs, oldItem, 'seen')
+    f.memberState.mark('member-1', oldItem, { favoritedAt: Date.parse(MIDNIGHT) })
+    f.memberState.mark('member-2', oldItem, { favoritedAt: Date.parse(MIDNIGHT) })
+
+    await correctFilmMatch(
+      f.deps,
+      { userId: 'member-1', isAdmin: false },
+      { source: 'douban', sourceId: '9401' },
+      'tmdb:movie:9502',
+      NOW,
+    )
+    const rightItem = (await f.catalog.find(movieKey(9502))) as string
+    expect(f.memberState.marks.get('member-1')?.get(oldItem)?.favoritedAt).toBeNull()
+    expect(f.memberState.marks.get('member-1')?.get(rightItem)?.favoritedAt).toBe(Date.parse(MIDNIGHT))
+    expect((await f.deps.subscriptionsRepo.items(mine.id)).get(oldItem)).toBeUndefined()
+    expect((await f.deps.subscriptionsRepo.items(mine.id)).get(rightItem)?.state).toBe('seen')
+    expect((await f.catalog.itemsByExternalIds(PROVIDERS.doubanFilm, ['9999'])).get('9999')).toBe(oldItem)
+  })
+
+  it('takes the mark back when two Letterboxd lists of the same member hold the entry and it is cleared', async () => {
+    const f = setup()
+    const oldItem = await f.catalog.put(movieKey(9501), { title: 'Wrong' })
+    await f.catalog.addExternalIds(oldItem, [{ provider: PROVIDERS.letterboxdFilm, externalId: 'harakiri' }])
+    const first = f.subscribe({
+      userId: 'member-1',
+      source: 'list',
+      sourceKey: 'letterboxd:someone/list-one',
+      action: 'mark',
+    })
+    const second = f.subscribe({
+      userId: 'member-1',
+      source: 'list',
+      sourceKey: 'letterboxd:someone/list-two',
+      action: 'mark',
+    })
+    await f.handle(first, oldItem, 'seen')
+    await f.handle(second, oldItem, 'seen')
+    f.memberState.mark('member-1', oldItem, { favoritedAt: Date.parse(MIDNIGHT) })
+
+    await correctFilmMatch(
+      f.deps,
+      { userId: 'member-1', isAdmin: false },
+      { source: 'letterboxd', sourceId: 'harakiri' },
+      null,
+      NOW,
+    )
+    expect(f.memberState.marks.get('member-1')?.get(oldItem)?.favoritedAt).toBeNull()
+    await expect(f.deps.subscriptionsRepo.handledItems([oldItem])).resolves.toEqual([])
+  })
+
+  it('lets the same non-admin member retry a correction after saving the correction failed, for a new title', async () => {
+    const f = setup()
+    const oldItem = await f.catalog.put(movieKey(9501), { title: 'Wrong' })
+    await f.catalog.addExternalIds(oldItem, [{ provider: PROVIDERS.doubanFilm, externalId: '9401' }])
+    const account = f.doubanAccount('member-1')
+    await f.handle(account, oldItem, 'seen')
+    f.memberState.mark('member-1', oldItem, { favoritedAt: Date.parse(MIDNIGHT) })
+    const save = f.deps.subscriptionsRepo.saveFilmMatchCorrection.bind(f.deps.subscriptionsRepo)
+    let attempts = 0
+    f.deps.subscriptionsRepo.saveFilmMatchCorrection = async (input, at) => {
+      attempts += 1
+      if (attempts === 1) throw new Error('write failed')
+      return save(input, at)
+    }
+
+    await expect(
+      correctFilmMatch(
+        f.deps,
+        { userId: 'member-1', isAdmin: false },
+        { source: 'douban', sourceId: '9401' },
+        'tmdb:movie:9502',
+        NOW,
+      ),
+    ).rejects.toThrow('write failed')
+    const rightItem = (await f.catalog.find(movieKey(9502))) as string
+    expect(f.memberState.marks.get('member-1')?.get(oldItem)?.favoritedAt).toBeNull()
+    expect(f.memberState.marks.get('member-1')?.get(rightItem)?.favoritedAt).toBe(Date.parse(MIDNIGHT))
+    expect((await f.deps.subscriptionsRepo.items(account.id)).get(oldItem)?.state).toBe('seen')
+    await expect(f.deps.subscriptionsRepo.filmMatchCorrections('douban')).resolves.toEqual([])
+
+    await expect(
+      correctFilmMatch(
+        f.deps,
+        { userId: 'member-1', isAdmin: false },
+        { source: 'douban', sourceId: '9401' },
+        'tmdb:movie:9502',
+        NOW + 1,
+      ),
+    ).resolves.toEqual({ source: 'douban', sourceId: '9401', mediaKey: 'tmdb:movie:9502' })
+    expect(f.memberState.marks.get('member-1')?.get(oldItem)?.favoritedAt).toBeNull()
+    expect(f.memberState.marks.get('member-1')?.get(rightItem)?.favoritedAt).toBe(Date.parse(MIDNIGHT))
+    expect((await f.deps.subscriptionsRepo.items(account.id)).get(oldItem)).toBeUndefined()
+    expect((await f.deps.subscriptionsRepo.items(account.id)).get(rightItem)?.state).toBe('seen')
+  })
+
+  it('lets the same non-admin member retry a cleared entry after saving the correction failed', async () => {
+    const f = setup()
+    const oldItem = await f.catalog.put(movieKey(9501), { title: 'Wrong' })
+    await f.catalog.addExternalIds(oldItem, [{ provider: PROVIDERS.doubanFilm, externalId: '9401' }])
+    const account = f.doubanAccount('member-1')
+    await f.handle(account, oldItem, 'seen')
+    f.memberState.mark('member-1', oldItem, { favoritedAt: Date.parse(MIDNIGHT) })
+    const save = f.deps.subscriptionsRepo.saveFilmMatchCorrection.bind(f.deps.subscriptionsRepo)
+    let attempts = 0
+    f.deps.subscriptionsRepo.saveFilmMatchCorrection = async (input, at) => {
+      attempts += 1
+      if (attempts === 1) throw new Error('write failed')
+      return save(input, at)
+    }
+
+    await expect(
+      correctFilmMatch(
+        f.deps,
+        { userId: 'member-1', isAdmin: false },
+        { source: 'douban', sourceId: '9401' },
+        null,
+        NOW,
+      ),
+    ).rejects.toThrow('write failed')
+    expect(f.memberState.marks.get('member-1')?.get(oldItem)?.favoritedAt).toBeNull()
+    expect((await f.deps.subscriptionsRepo.items(account.id)).get(oldItem)?.state).toBe('seen')
+    await expect(f.deps.subscriptionsRepo.filmMatchCorrections('douban')).resolves.toEqual([])
+
+    await expect(
+      correctFilmMatch(
+        f.deps,
+        { userId: 'member-1', isAdmin: false },
+        { source: 'douban', sourceId: '9401' },
+        null,
+        NOW + 1,
+      ),
+    ).resolves.toEqual({ source: 'douban', sourceId: '9401', mediaKey: null })
+    expect(f.memberState.marks.get('member-1')?.get(oldItem)?.favoritedAt).toBeNull()
+    expect((await f.deps.subscriptionsRepo.items(account.id)).size).toBe(0)
+  })
+
+  it('recognises the mark the first correction made when the member corrects the right title again', async () => {
+    const f = setup()
+    const firstItem = await f.catalog.put(movieKey(9501), { title: 'First' })
+    await f.catalog.addExternalIds(firstItem, [{ provider: PROVIDERS.doubanFilm, externalId: '9401' }])
+    const account = f.doubanAccount('member-1')
+    const initialSeen = Date.parse('2026-11-15T00:00:00.000Z')
+    await f.handle(account, firstItem, 'seen', initialSeen)
+    const ownTime = Date.parse('2026-10-01T12:00:00.000Z')
+    f.memberState.mark('member-1', firstItem, { favoritedAt: ownTime })
+
+    await correctFilmMatch(
+      f.deps,
+      { userId: 'member-1', isAdmin: false },
+      { source: 'douban', sourceId: '9401' },
+      'tmdb:movie:9502',
+      NOW,
+    )
+    const secondItem = (await f.catalog.find(movieKey(9502))) as string
+    expect(f.memberState.marks.get('member-1')?.get(firstItem)?.favoritedAt).toBe(ownTime)
+    expect(f.memberState.marks.get('member-1')?.get(secondItem)?.favoritedAt).toBe(NOW)
+    expect((await f.deps.subscriptionsRepo.items(account.id)).get(secondItem)?.firstSeenAt).toBe(NOW)
+
+    await correctFilmMatch(
+      f.deps,
+      { userId: 'member-1', isAdmin: false },
+      { source: 'douban', sourceId: '9401' },
+      'tmdb:movie:9503',
+      NOW + 1000,
+    )
+    const thirdItem = (await f.catalog.find(movieKey(9503))) as string
+    expect(f.memberState.marks.get('member-1')?.get(firstItem)?.favoritedAt).toBe(ownTime)
+    expect(f.memberState.marks.get('member-1')?.get(secondItem)?.favoritedAt).toBeNull()
+    expect(f.memberState.marks.get('member-1')?.get(thirdItem)?.favoritedAt).toBe(NOW)
+    expect((await f.deps.subscriptionsRepo.items(account.id)).get(thirdItem)?.firstSeenAt).toBe(NOW)
+  })
+
+  it('does not overwrite a member’s own watched time on the right title when a watched entry moves', async () => {
+    const f = setup()
+    const oldItem = await f.catalog.put(movieKey(9501), { title: 'Wrong' })
+    await f.catalog.addExternalIds(oldItem, [{ provider: PROVIDERS.doubanFilm, externalId: '9401' }])
+    const rightItem = await f.catalog.put(movieKey(9502), { title: 'Right' })
+    const account = f.doubanAccount('member-1')
+    await f.handle(account, oldItem, 'watched')
+    f.memberState.mark('member-1', oldItem, { playedAt: Date.parse(MIDNIGHT) })
+    const ownWatched = Date.parse('2026-12-05T18:00:00.000Z')
+    f.memberState.mark('member-1', rightItem, { playedAt: ownWatched })
+
+    await correctFilmMatch(
+      f.deps,
+      { userId: 'member-1', isAdmin: false },
+      { source: 'douban', sourceId: '9401' },
+      'tmdb:movie:9502',
+      NOW,
+    )
+    expect(f.memberState.marks.get('member-1')?.get(oldItem)?.playedAt).toBeNull()
+    expect(f.memberState.marks.get('member-1')?.get(rightItem)?.playedAt).toBe(ownWatched)
+    expect((await f.deps.subscriptionsRepo.items(account.id)).get(rightItem)?.state).toBe('watched')
+  })
+
+  it('refuses a member whose only handled subscription is of another source', async () => {
+    const f = setup()
+    const oldItem = await f.catalog.put(movieKey(9501), { title: 'Wrong' })
+    await f.catalog.addExternalIds(oldItem, [{ provider: PROVIDERS.doubanFilm, externalId: '9401' }])
+    const list = f.subscribe({
+      userId: 'member-1',
+      source: 'list',
+      sourceKey: 'letterboxd:someone/list',
+      action: 'mark',
+    })
+    await f.handle(list, oldItem, 'seen')
+
+    await expect(
+      correctFilmMatch(
+        f.deps,
+        { userId: 'member-1', isAdmin: false },
+        { source: 'douban', sourceId: '9401' },
+        'tmdb:movie:9502',
+        NOW,
+      ),
+    ).rejects.toBeInstanceOf(FilmMatchForbiddenError)
+    await expect(f.deps.subscriptionsRepo.filmMatchCorrections('douban')).resolves.toEqual([])
   })
 })

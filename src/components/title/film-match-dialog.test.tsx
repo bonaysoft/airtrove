@@ -214,5 +214,22 @@ describe('film match dialog', () => {
         { source: 'douban', sourceId: '9401', body: { mediaKey: `tmdb:movie:${FILM}` } },
       ]),
     )
+    expect(await screen.findByText('Undone. The title returns to your list at the next sync.')).toBeInTheDocument()
+  })
+
+  it('clears the chosen title when a new search is submitted', async () => {
+    serveTitle(withMatch())
+    renderApp(`/movies/${FILM}`, { role: 'user' })
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Not the right film?' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Not the right film?' })
+    const input = within(dialog).getByLabelText('Search for a title')
+    fireEvent.change(input, { target: { value: 'Right' } })
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Right Film/ }))
+    expect(within(dialog).getByRole('button', { name: 'Use this title' })).toBeEnabled()
+    fireEvent.change(input, { target: { value: 'Other' } })
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+    expect(within(dialog).getByRole('button', { name: 'Use this title' })).toBeDisabled()
   })
 })

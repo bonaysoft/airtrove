@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "51578341-e9df-49b5-a7a1-0240b5a2fe26",
+  "id": "74b685fa-d72c-4f9b-84f6-59ad9a0143ae",
   "prevId": "1632f8a2-194c-45bc-a9da-06dc854819eb",
   "tables": {
     "accounts": {
@@ -2060,14 +2060,6 @@
           ],
           "isUnique": true,
           "where": "deleted_at IS NULL"
-        },
-        "film_match_corrections_media_key_live_idx": {
-          "name": "film_match_corrections_media_key_live_idx",
-          "columns": [
-            "media_key"
-          ],
-          "isUnique": false,
-          "where": "media_key IS NOT NULL AND deleted_at IS NULL"
         }
       },
       "foreignKeys": {

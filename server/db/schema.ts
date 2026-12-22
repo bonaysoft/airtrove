@@ -1214,9 +1214,6 @@ export const filmMatchCorrections = sqliteTable(
     uniqueIndex('film_match_corrections_source_source_id_live_idx')
       .on(table.source, table.sourceId)
       .where(sql`deleted_at IS NULL`),
-    index('film_match_corrections_media_key_live_idx')
-      .on(table.mediaKey)
-      .where(sql`media_key IS NOT NULL AND deleted_at IS NULL`),
   ],
 )
 export type FilmMatchCorrectionRow = typeof filmMatchCorrections.$inferSelect

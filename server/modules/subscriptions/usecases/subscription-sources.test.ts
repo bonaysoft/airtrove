@@ -648,6 +648,30 @@ describe('a connected account’s subscription', () => {
     await expect(checkSubscription(f.deps, env, account, NOW + DAY)).rejects.toThrow('TMDB is down')
   })
 
+  it('gives the place of a gone title back so a read still reaches the good entry and leaves nothing remaining', async () => {
+    const goneIds = Array.from({ length: 31 }, (_, index) => String(100 + index))
+    const f = setup({
+      douban: [...goneIds.map((id) => wish(id)), wish('999')],
+      films: {
+        ...Object.fromEntries(goneIds.map((id, index) => [`douban:${id}`, film(404001 + index)])),
+        'douban:999': film(12),
+      },
+    })
+    const original = f.deps.mediaKinds.video.library.itemOf.bind(f.deps.mediaKinds.video.library)
+    f.deps.mediaKinds.video.library.itemOf = async (deps, mediaKey, options) => {
+      if (/^tmdb:movie:404\d+$/.test(mediaKey)) throw new UpstreamNotFoundError('TMDB request failed: 404')
+      return original(deps, mediaKey, options)
+    }
+    const account = f.doubanAccount('mark')
+    await expect(checkSubscription(f.deps, env, account, NOW)).resolves.toMatchObject({
+      saved: 1,
+      unmatched: 31,
+      remaining: 0,
+    })
+    expect(f.match).toHaveBeenCalledTimes(1)
+    expect(await f.handled(account.id)).toEqual({ 'tmdb:movie:12': 'seen' })
+  })
+
   it('records an account whose connector is gone or lists no films', async () => {
     const f = setup()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
