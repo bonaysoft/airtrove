@@ -2,7 +2,7 @@ import { encryptConnectorPayload } from '@server/modules/platform/domain/connect
 import { createSecretSealer } from '@server/modules/platform/usecases/secret-sealer'
 import { describe, expect, it, vi } from 'vitest'
 import { createStoredFileAccessCache } from '../gateways/stored-file-access-cache'
-import { createStoredFileProxy, type StoredFileDial } from '../gateways/stored-file-proxy'
+import { createStoredFileProxy } from '../gateways/stored-file-proxy'
 import type { StorageDeps, StoredFileProxy, StoredFileRequest } from '../ports'
 import { type HlsLink, openArchivedFile, openArchivedFilePart, STORED_FILE_ACCESS_TTL_SECONDS } from './stored-files'
 
@@ -27,28 +27,21 @@ const media = [
   '#EXT-X-ENDLIST',
 ].join('\n')
 
-async function harness(
-  offer: (resolution: number) => StoredFileRequest,
-  options: { fetch?: typeof fetch; dial?: StoredFileDial } = {},
-) {
+async function harness(offer: (resolution: number) => StoredFileRequest) {
   const calls: Request[] = []
   let now = 1_000_000
   let resolutions = 0
   const live = new Set<string>()
-  const proxy: StoredFileProxy = createStoredFileProxy(
-    options.fetch ??
-      (async (input, init) => {
-        const request = new Request(input, init)
-        calls.push(request)
-        const url = new URL(request.url)
-        const sign = url.searchParams.get('sign') ?? ''
-        if (!live.has(sign)) return new Response('expired', { status: 403 })
-        if (url.pathname.endsWith('/master.m3u8')) return new Response(master.replaceAll('SIGN', sign))
-        if (url.pathname.endsWith('.m3u8')) return new Response(media.replaceAll('SIGN', sign))
-        return new Response(`bytes of ${url.pathname}`, { status: request.headers.has('Range') ? 206 : 200 })
-      }),
-    options.dial,
-  )
+  const proxy: StoredFileProxy = createStoredFileProxy(async (input, init) => {
+    const request = new Request(input, init)
+    calls.push(request)
+    const url = new URL(request.url)
+    const sign = url.searchParams.get('sign') ?? ''
+    if (!live.has(sign)) return new Response('expired', { status: 403 })
+    if (url.pathname.endsWith('/master.m3u8')) return new Response(master.replaceAll('SIGN', sign))
+    if (url.pathname.endsWith('.m3u8')) return new Response(media.replaceAll('SIGN', sign))
+    return new Response(`bytes of ${url.pathname}`, { status: request.headers.has('Range') ? 206 : 200 })
+  })
   const storage = {
     id: 'quark-1',
     kind: 'quark',
@@ -181,6 +174,7 @@ describe('[spec: cloud-drives/quark-hls-playback] playing a file its drive strea
       reason: 'file-not-found',
     })
   })
+
   it('serves a stalled HLS playlist from a dialed answer with no drive address in it', async () => {
     vi.useFakeTimers()
     try {
@@ -200,16 +194,14 @@ describe('[spec: cloud-drives/quark-hls-playback] playing a file its drive strea
           headers: { 'content-type': 'application/vnd.apple.mpegurl' },
         })
       })
-      const { deps, input } = await harness(
-        () => ({
-          url: 'https://video-play-h-zb.drive.quark.cn/film/master.m3u8?sign=v1',
-          headers: { Cookie: cookie, Referer: 'https://pan.quark.cn/' },
-          getOnly: true,
-          hls: { domains: ['quark.cn'] },
-        }),
-        { fetch: fetchImpl, dial },
-      )
-      const promise = openArchivedFile(deps, secret, input)
+      const held = await harness(() => ({
+        url: 'https://video-play-h-zb.drive.quark.cn/film/master.m3u8?sign=v1',
+        headers: { Cookie: cookie, Referer: 'https://pan.quark.cn/' },
+        getOnly: true,
+        hls: { domains: ['quark.cn'] },
+      }))
+      const deps = { ...held.deps, storedFileProxy: createStoredFileProxy(fetchImpl, dial) }
+      const promise = openArchivedFile(deps, secret, held.input)
       await started
       await vi.advanceTimersByTimeAsync(3000)
       const top = await promise

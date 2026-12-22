@@ -254,6 +254,7 @@ describe('[spec: cloud-drives/stalled-connection-retried]', () => {
       }
     }
   })
+
   it('uses a slow fetch answer while both dials are still open and aborts the dials', async () => {
     vi.useFakeTimers()
     let fetchSignal: AbortSignal | undefined
