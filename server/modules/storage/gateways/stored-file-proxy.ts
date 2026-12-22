@@ -230,6 +230,7 @@ export function createStoredFileProxy(
       const headers = new Headers(request.headers)
       const redirect = Object.keys(request.headers).length === 0 ? 'follow' : 'manual'
       if (input.range) headers.set('Range', input.range)
+      for (const [name, value] of Object.entries(input.conditions ?? {})) headers.set(name, value)
       const method = request.getOnly ? 'GET' : input.method
       if (!dial || !isDriveCdn(request.url)) {
         const upstream = await fetchImpl(request.url, {

@@ -28,4 +28,4 @@ Measured on 2026-12-22 from Workers:
 ## Consequences
 
 - About one read in fifty still fails, after 15 seconds instead of 40, and the next one usually succeeds.
-- Jellyfin clients are not covered: airfin-core fetches a film itself.
+- Jellyfin clients are covered too: airfin-core 1.14.0 lets the host fetch a proxied film, and Airtrove hands it to this proxy.

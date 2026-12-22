@@ -84,3 +84,10 @@ Feature: Jellyfin
     When a client asks for the album's picture with a width of 300
     Then it is sent to the 400 pixel cover
     And a client that names no width is sent to the stored address
+
+  @jellyfin/stalled-drive-retried @api
+  Scenario: A film on a stalled drive plays in a Jellyfin client
+    Given a film stored on a Quark drive
+    And the servers the drive first sends Airtrove to do not accept a connection
+    When a Jellyfin client plays it
+    Then Airtrove tries the drive's other servers, and the client gets the film from the first that answers

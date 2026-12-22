@@ -9,6 +9,7 @@ import {
 import type {
   AuthAdapter,
   JellyfinClientInfo,
+  JellyfinDeps,
   JellyfinUser,
   LyricsProvider,
   MusicGenres,
@@ -58,6 +59,27 @@ export function createJellyfinAuth(deps: JellyfinGatewayDeps): AuthAdapter {
     async logout(token) {
       await signOutAppPasswordSession(deps, token)
     },
+  }
+}
+
+export function createJellyfinPlayTargetFetch(
+  deps: Pick<LibraryDeps, 'storedFileProxy'>,
+): NonNullable<JellyfinDeps['fetchPlayTarget']> {
+  return async (url, { method, headers, signal }) => {
+    let range: string | null = null
+    const conditions: Record<string, string> = {}
+    const requestHeaders: Record<string, string> = {}
+    headers.forEach((value, name) => {
+      const lower = name.toLowerCase()
+      if (lower === 'range') range = value
+      else if (lower === 'if-range' || lower === 'if-none-match' || lower === 'if-modified-since') {
+        conditions[lower] = value
+      } else requestHeaders[name] = value
+    })
+    return deps.storedFileProxy.fetch(
+      { url, headers: requestHeaders },
+      { method, range: range ?? undefined, conditions, signal },
+    )
   }
 }
 

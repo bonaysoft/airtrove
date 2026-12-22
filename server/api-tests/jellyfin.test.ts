@@ -3062,3 +3062,141 @@ it('[spec: cloud-drives/uc-playback-refused] answers a UC playback refusal on th
       "This UC account can't play this file outside UC. UC may still be preparing a version that can: try again in a few minutes.",
   })
 })
+
+it('[spec: jellyfin/stalled-drive-retried] dials a stalled drive again when a Jellyfin client plays a film', async () => {
+  const storageId = crypto.randomUUID()
+  const sealed = await encryptConnectorPayload(CREDENTIALS_SECRET, { driveSession: '__pus=quark-secret' })
+  await env.DB.prepare(
+    `INSERT INTO storages
+       (id, name, kind, endpoint, bucket, region, prefix, capacity_bytes, credentials_encrypted, options_json,
+        is_default, is_enabled, health_status, health_message, health_checked_at, failed_check_count,
+        is_failure_alerted, created_at, updated_at, deleted_at)
+     VALUES (?, 'Quark', 'quark', 'https://pan.quark.cn', '', 'auto', NULL, NULL, ?, '{}', 0, 1, 'online',
+             NULL, NULL, 0, 0, ?, ?, NULL)`,
+  )
+    .bind(storageId, sealed, Date.now(), Date.now())
+    .run()
+  const film = await fileVideo({
+    storageId,
+    tmdbId: 27205,
+    mediaType: 'movie',
+    fileName: 'Inception (2010).mp4',
+    objectKey: 'Inception (2010).mp4',
+    sizeBytes: 100,
+  })
+  const playUrl = 'https://video-play-c-zb.drive.quark.cn/film.mp4?auth_key=one'
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init)
+    const url = new URL(request.url)
+    if (url.pathname === '/1/clouddrive/file/sort') {
+      const list = [{ fid: 'film', file_name: 'Inception (2010).mp4', file: true, size: 100 }]
+      return Response.json({ status: 200, code: 0, data: { list }, metadata: { _total: 1, _page: 1, _size: 100 } })
+    }
+    if (url.pathname === '/1/clouddrive/file/v2/play') {
+      return Response.json({
+        status: 200,
+        code: 0,
+        data: { video_list: [{ resolution: 'low', accessable: true, video_info: { url: playUrl } }] },
+      })
+    }
+    if (request.url === playUrl) return new Response(null, { status: 522 })
+    throw new Error(`Unexpected upstream call: ${url.href}`)
+  })
+
+  const connections: Array<{ hostname: string; port: number }> = []
+  const requestTexts: string[] = []
+  const encoder = new TextEncoder()
+  const decoder = new TextDecoder()
+  vi.doMock('cloudflare:sockets', () => ({
+    connect: (address: { hostname: string; port: number }) => {
+      connections.push({ hostname: address.hostname, port: address.port })
+      let request = ''
+      let resolveClosed!: () => void
+      const closed = new Promise<void>((resolve) => {
+        resolveClosed = resolve
+      })
+      let controller!: ReadableStreamDefaultController<Uint8Array>
+      const readable = new ReadableStream<Uint8Array>({
+        start(c) {
+          controller = c
+        },
+      })
+      let ended = false
+      const closeReadable = () => {
+        if (ended) return
+        ended = true
+        controller.close()
+      }
+      const close = async () => {
+        closeReadable()
+        resolveClosed()
+      }
+      const writable = new WritableStream<Uint8Array>({
+        write(chunk) {
+          request += decoder.decode(chunk, { stream: true })
+          if (!request.includes('\r\n\r\n')) return
+          requestTexts.push(request)
+          controller.enqueue(
+            encoder.encode(
+              'HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Range: bytes 0-3/100\r\nContent-Length: 4\r\n\r\nfilm',
+            ),
+          )
+          closeReadable()
+        },
+      })
+      let tlsSocket: unknown
+      const rawSocket = {
+        readable,
+        writable,
+        closed,
+        opened: Promise.resolve({}),
+        upgraded: false,
+        secureTransport: 'starttls',
+        close,
+        startTls: () => tlsSocket,
+      }
+      tlsSocket = {
+        readable,
+        writable,
+        closed,
+        opened: Promise.resolve({}),
+        upgraded: true,
+        secureTransport: 'on',
+        close,
+        startTls: () => tlsSocket,
+      }
+      return rawSocket
+    },
+  }))
+  try {
+    const admin = await signIn(`quark-retried-${crypto.randomUUID().slice(0, 8)}`, 'admin')
+    const appPassword = await createAppPassword(admin.cookie)
+    const client = jellyfinClient('quark-tv')
+    const { userId } = await client.signIn(admin.name, appPassword.password)
+    const item = (await listItems(client, userId as string, 'Movie')).find(
+      (candidate) => candidate.ProviderIds.Tmdb === '27205',
+    )
+    expect(item).toBeDefined()
+    const stream = await client.request(`/Videos/${item!.Id}/stream?static=true&mediaSourceId=${film.id}`, {
+      headers: { Range: 'bytes=0-3' },
+    })
+    expect(stream.status).toBe(206)
+    expect(stream.headers.get('Content-Range')).toBe('bytes 0-3/100')
+    expect(await stream.text()).toBe('film')
+    expect(connections.length).toBeGreaterThan(0)
+    for (const connection of connections) {
+      expect(connection.hostname.toLowerCase()).toBe('video-play-c-zb.drive.quark.cn')
+      expect(connection.port).toBe(443)
+    }
+    expect(requestTexts.length).toBeGreaterThan(0)
+    for (const text of requestTexts) {
+      expect(text).toContain('Range: bytes=0-3')
+      expect(text).toContain('Cookie: __pus=quark-secret')
+      expect(text).not.toMatch(/x-emby/i)
+      expect(text).not.toMatch(/authorization/i)
+      expect(text).not.toMatch(/token=/i)
+    }
+  } finally {
+    vi.doUnmock('cloudflare:sockets')
+  }
+})

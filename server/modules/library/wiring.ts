@@ -19,6 +19,7 @@ export {
   createJellyfinAuth,
   createJellyfinLyrics,
   createJellyfinMusicGenres,
+  createJellyfinPlayTargetFetch,
   createJellyfinStorageRegistry,
 } from './gateways/jellyfin'
 export { LIBRARIES } from './repos/catalog'

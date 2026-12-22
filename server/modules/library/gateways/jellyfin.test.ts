@@ -1,9 +1,15 @@
 import { hashSecret, type MediaServerUser } from '@server/modules/identity'
 import type { AppPasswordsRepo } from '@server/modules/identity/ports'
 import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
+import { createStoredFileProxy } from '@server/modules/storage/gateways/stored-file-proxy'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JellyfinGatewayDeps as Deps } from './jellyfin'
-import { createJellyfinAuth, createJellyfinMusicGenres, createJellyfinStorageRegistry } from './jellyfin'
+import {
+  createJellyfinAuth,
+  createJellyfinMusicGenres,
+  createJellyfinPlayTargetFetch,
+  createJellyfinStorageRegistry,
+} from './jellyfin'
 
 const SECRET = '0123456789abcdef0123456789abcdef'
 const admin: MediaServerUser = { id: 'user-1', name: 'Ada', role: 'admin' }
@@ -192,5 +198,187 @@ describe('fetched subtitles in the Jellyfin storage registry', () => {
     await expect(storage?.readSmallFile('sub-1')).resolves.toContain('你好')
     await expect(storage?.readSmallFile('gone')).rejects.toThrow('no longer exists')
     await expect(storage?.getPlayTarget('sub-1')).rejects.toThrow('not a playable file')
+  })
+})
+
+type DialCall = { url: string; headers: Headers; name: string; signal: AbortSignal }
+
+function recordingDial(respond: (call: DialCall) => Promise<Response>) {
+  const calls: DialCall[] = []
+  const dial = (input: { url: string; headers: Headers; name: string }, signal: AbortSignal) => {
+    const call = { url: input.url, headers: new Headers(input.headers), name: input.name, signal }
+    calls.push(call)
+    return respond(call)
+  }
+  return { dial, calls }
+}
+
+describe('playing a proxied film for a Jellyfin client', () => {
+  const signal = () => new AbortController().signal
+
+  it('dials the UC CDN again when the drive answers 522', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 522 }))
+    const { dial, calls } = recordingDial(
+      async () =>
+        new Response('film', {
+          status: 206,
+          headers: { 'Content-Range': 'bytes 0-3/100', 'Content-Type': 'video/mp4' },
+        }),
+    )
+    const fetchPlayTarget = createJellyfinPlayTargetFetch({
+      storedFileProxy: createStoredFileProxy(fetchMock as unknown as typeof fetch, dial),
+    })
+    const response = await fetchPlayTarget('https://video-play-h-zb.drive.uc.cn/film.mp4?auth_key=one', {
+      method: 'GET',
+      headers: new Headers({ Cookie: 'session=secret', Range: 'bytes=0-3', 'If-Range': '"v1"' }),
+      signal: signal(),
+    })
+    expect(response.status).toBe(206)
+    expect(await response.text()).toBe('film')
+    expect(calls.length).toBeGreaterThan(0)
+    expect(calls[0]!.headers.get('Cookie')).toBe('session=secret')
+    expect(calls[0]!.headers.get('Range')).toBe('bytes=0-3')
+    expect(calls[0]!.headers.get('If-Range')).toBe('"v1"')
+  })
+
+  it('keeps an open link on a redirect follow with the range and conditional headers', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response('film', {
+          status: 206,
+          headers: { 'Content-Range': 'bytes 0-3/100', 'Content-Type': 'video/mp4' },
+        }),
+    )
+    const { dial, calls } = recordingDial(async () => {
+      throw new Error('The dial must not be used for an open link.')
+    })
+    const fetchPlayTarget = createJellyfinPlayTargetFetch({
+      storedFileProxy: createStoredFileProxy(fetchMock as unknown as typeof fetch, dial),
+    })
+    const response = await fetchPlayTarget('https://cdn.aliyun.example.test/film.mp4?sig=1', {
+      method: 'GET',
+      headers: new Headers({ Range: 'bytes=0-3', 'If-Range': '"v1"' }),
+      signal: signal(),
+    })
+    expect(response.status).toBe(206)
+    expect(await response.text()).toBe('film')
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://cdn.aliyun.example.test/film.mp4?sig=1',
+      expect.objectContaining({ redirect: 'follow' }),
+    )
+    const sent = new Headers(fetchMock.mock.calls[0]![1]?.headers)
+    expect(sent.get('Range')).toBe('bytes=0-3')
+    expect(sent.get('If-Range')).toBe('"v1"')
+    expect(calls).toEqual([])
+  })
+
+  it('refuses a redirect from a link that carries credentials, without a location', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response('private', { status: 302, headers: { Location: 'https://other.test/' } }),
+    )
+    const { dial, calls } = recordingDial(async () => {
+      throw new Error('The dial must not be used for a non-CDN link.')
+    })
+    const fetchPlayTarget = createJellyfinPlayTargetFetch({
+      storedFileProxy: createStoredFileProxy(fetchMock as unknown as typeof fetch, dial),
+    })
+    const response = await fetchPlayTarget('https://drive.example.test/film.mp4', {
+      method: 'GET',
+      headers: new Headers({ Authorization: 'Bearer drive', 'If-Range': '"v1"' }),
+      signal: signal(),
+    })
+    expect(response.status).toBe(502)
+    expect(response.headers.has('location')).toBe(false)
+    expect(await response.text()).toBe('')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://drive.example.test/film.mp4',
+      expect.objectContaining({ redirect: 'manual' }),
+    )
+    expect(new Headers(fetchMock.mock.calls[0]![1]?.headers).get('If-Range')).toBe('"v1"')
+    expect(calls).toEqual([])
+  })
+
+  it('sends HEAD with no range and keeps the content length', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response('ignored', { headers: { 'Content-Length': '10', 'Content-Type': 'video/mp4' } }),
+    )
+    const { dial } = recordingDial(async () => {
+      throw new Error('The dial must not be used for a non-CDN link.')
+    })
+    const fetchPlayTarget = createJellyfinPlayTargetFetch({
+      storedFileProxy: createStoredFileProxy(fetchMock as unknown as typeof fetch, dial),
+    })
+    const response = await fetchPlayTarget('https://drive.example.test/film.mp4', {
+      method: 'HEAD',
+      headers: new Headers({ Cookie: 'session=drive' }),
+      signal: signal(),
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const init = fetchMock.mock.calls[0]![1]
+    expect(init?.method).toBe('HEAD')
+    expect(new Headers(init?.headers).has('Range')).toBe(false)
+    expect(response.headers.get('content-length')).toBe('10')
+    expect(response.body).toBeNull()
+  })
+
+  it('passes a conditional 304 on with its ETag and no body', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(null, { status: 304, headers: { ETag: '"v1"' } }),
+    )
+    const { dial } = recordingDial(async () => {
+      throw new Error('The dial must not be used for a non-CDN link.')
+    })
+    const fetchPlayTarget = createJellyfinPlayTargetFetch({
+      storedFileProxy: createStoredFileProxy(fetchMock as unknown as typeof fetch, dial),
+    })
+    const response = await fetchPlayTarget('https://drive.example.test/film.mp4', {
+      method: 'GET',
+      headers: new Headers({ Cookie: 'session=drive', 'If-None-Match': '"v1"' }),
+      signal: signal(),
+    })
+    expect(response.status).toBe(304)
+    expect(response.headers.get('etag')).toBe('"v1"')
+    expect(response.body).toBeNull()
+    expect(new Headers(fetchMock.mock.calls[0]![1]?.headers).get('If-None-Match')).toBe('"v1"')
+  })
+
+  it('rejects and aborts the fetch signal when the caller aborts a pending read', async () => {
+    const controller = new AbortController()
+    let fetchSignal: AbortSignal | undefined
+    const fetchMock = vi.fn((_url: RequestInfo | URL, init?: RequestInit) => {
+      fetchSignal = init?.signal ?? undefined
+      return new Promise<Response>(() => {})
+    })
+    const { dial } = recordingDial(() => new Promise<Response>(() => {}))
+    const fetchPlayTarget = createJellyfinPlayTargetFetch({
+      storedFileProxy: createStoredFileProxy(fetchMock as unknown as typeof fetch, dial),
+    })
+    const promise = fetchPlayTarget('https://video-play-h-zb.drive.uc.cn/film.mp4?auth_key=one', {
+      method: 'GET',
+      headers: new Headers({ Cookie: 'session=secret' }),
+      signal: controller.signal,
+    })
+    controller.abort()
+    await expect(promise).rejects.toBeDefined()
+    expect(fetchSignal?.aborted).toBe(true)
+  })
+
+  it('passes a 522 from any other drive on and never dials it', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 522 }))
+    const { dial, calls } = recordingDial(async () => new Response('film', { status: 206 }))
+    const fetchPlayTarget = createJellyfinPlayTargetFetch({
+      storedFileProxy: createStoredFileProxy(fetchMock as unknown as typeof fetch, dial),
+    })
+    const response = await fetchPlayTarget('https://drive.example.test/f', {
+      method: 'GET',
+      headers: new Headers({ Cookie: 'session=drive' }),
+      signal: signal(),
+    })
+    expect(response.status).toBe(522)
+    expect(calls).toEqual([])
   })
 })

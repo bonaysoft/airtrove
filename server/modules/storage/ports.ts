@@ -489,7 +489,12 @@ export interface StoredFileAccessCache {
 export interface StoredFileProxy {
   fetch(
     request: StoredFileRequest,
-    input: { method: 'GET' | 'HEAD'; range?: string; signal?: AbortSignal },
+    input: {
+      method: 'GET' | 'HEAD'
+      range?: string
+      conditions?: Record<string, string>
+      signal?: AbortSignal
+    },
   ): Promise<Response>
 }
 
