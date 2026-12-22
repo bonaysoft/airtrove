@@ -155,6 +155,15 @@ Feature: Cloud drives
     And the refusal is told on the web stream, the play address, Stremio and Jellyfin routes
     And a later request plays the film once UC offers a version it may watch
 
+  @cloud-drives/stalled-connection-retried @unit
+  Scenario: A film plays when the drive's nearest servers do not answer
+    Given a film stored on a UC or Quark drive
+    And the servers the drive first sends Airtrove to do not accept a connection
+    When it is played
+    Then Airtrove tries the drive's other servers within a few seconds, and streams from the first that answers
+    And a slow answer that arrives in the meantime is still used
+    And when none answers, the request fails within 15 seconds instead of hanging
+
   @cloud-drives/hls-parts-need-access @api
   Scenario: The parts of an HLS stream go only to someone who may play the film
     Given a film on Quark that Airtrove streams as HLS
