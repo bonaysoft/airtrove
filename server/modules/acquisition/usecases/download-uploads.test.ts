@@ -1167,6 +1167,41 @@ describe('download upload usecases', () => {
     expect(storageGateway.createMultipartUpload).not.toHaveBeenCalled()
   })
 
+  it('files an audiobook by its tags through the manifest and rejects a gap [spec: books/filing/audiobook-filed-by-tags]', async () => {
+    const tags = (trackNumber: number) => ({ album: 'Pride and Prejudice', artist: 'Jane Austen', trackNumber })
+    const files = ([first, second]: [number, number]) => [
+      { path: 'r/pp_a.mp3', sizeBytes: 100, fileIdx: 0, tags: tags(first) },
+      { path: 'r/pp_b.mp3', sizeBytes: 100, fileIdx: 1, tags: tags(second) },
+    ]
+
+    getBook.mockResolvedValue(book)
+    const filed = await bookDownload('media:audiobook')
+    filed.setDownload({ spec: { ...filed.getDownload().spec, title: 'Unknown' } })
+    const entries = await submitDownloadManifest(filed.deps, SECRET, claims, {
+      downloadId: 'download-1',
+      files: files([1, 2]),
+    })
+    expect(entries.map(({ sourcePath, upload }) => [sourcePath, upload.objectKey])).toEqual([
+      ['r/pp_a.mp3', 'media/Audiobooks/Jane Austen/Pride and Prejudice (1813)/Chapter 01.mp3'],
+      ['r/pp_b.mp3', 'media/Audiobooks/Jane Austen/Pride and Prejudice (1813)/Chapter 02.mp3'],
+    ])
+
+    getBook.mockResolvedValue(book)
+    const gap = await bookDownload('media:audiobook')
+    gap.setDownload({ spec: { ...gap.getDownload().spec, title: 'Unknown' } })
+    await expect(
+      submitDownloadManifest(gap.deps, SECRET, claims, {
+        downloadId: 'download-1',
+        files: files([1, 3]),
+      }),
+    ).rejects.toBeInstanceOf(NoMatchingFilesError)
+    expect(gap.storageGateway.createMultipartUpload).not.toHaveBeenCalled()
+    expect(gap.getDownload().leftOutFiles).toEqual([
+      { path: 'r/pp_a.mp3', reason: 'chapter-gap' },
+      { path: 'r/pp_b.mp3', reason: 'chapter-gap' },
+    ])
+  })
+
   it('files a degraded Douban-only audiobook under the author without the mark', async () => {
     getBook.mockResolvedValueOnce({
       title: '1984',

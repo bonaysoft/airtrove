@@ -51,3 +51,12 @@ Feature: Filing book downloads
     Then the search names the author without the mark
     And a release naming the title and the author without the mark is accepted
     And a downloaded or scanned file naming the author without the mark, or by another name the catalog gives the author, is filed with the book
+
+  @books/filing/audiobook-filed-by-tags @unit
+  Scenario: An audiobook whose files carry tags is filed by its tags, whatever its files are called
+    Given a book the library is filing an audiobook download of
+    When the download's audio files carry the book's title as album, its author as artist and chapter numbers, under names that do not name the book
+    Then each file is filed as the chapter its tags number, and a single file as the whole book
+    And a file whose tags name another book, or another author, is not taken for this one
+    And a file whose tags do not name the book is identified by its names as before
+    And when chapters are missing or repeated, or a file beside them cannot be told to be a chapter or not, nothing is filed by tags
