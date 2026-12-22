@@ -511,6 +511,54 @@ describe('TMDB request boundaries', () => {
     })
   })
 
+  it('builds a film’s collection from the facts handed to the factory provider without reading details', async () => {
+    const fetch = vi.fn(async (input: string | URL) => {
+      const url = new URL(input.toString())
+      if (url.pathname.endsWith('/collection/726871')) {
+        return Response.json({
+          id: 726871,
+          name: 'Dune Collection',
+          parts: [
+            { id: 438631, title: 'Dune', release_date: '2021-09-15' },
+            { id: 693134, title: 'Dune: Part Two', release_date: '2024-02-27' },
+          ],
+        })
+      }
+      if (url.pathname.endsWith('/genre/movie/list')) return Response.json({ genres: [] })
+      return new Response('unexpected', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const source = { baseUrl: 'https://api.themoviedb.org/3', auth: { apiKey: 'tmdb-key' }, language: 'en-US' }
+    const facts = {
+      kind: 'movie' as const,
+      id: 693134,
+      title: 'Dune: Part Two',
+      originalTitle: 'Dune: Part Two',
+      language: 'EN',
+      originalLanguageCode: 'en',
+      genres: ['Science Fiction'],
+      ids: { tmdb: '693134', imdb: 'tt15239678', tvdb: null },
+      collectionId: 726871,
+      directorId: null,
+      logoUrl: 'https://image.tmdb.org/t/p/w500/en.png',
+      hasPreferredLogo: true,
+    }
+
+    const extras = await createTmdbMediaProvider().titleExtras(source, 'movie', 693134, facts)
+    expect(extras.facts).toEqual(facts)
+    expect(extras.collection).toMatchObject({
+      id: 726871,
+      name: 'Dune Collection',
+      parts: [
+        expect.objectContaining({ id: 438631, title: 'Dune' }),
+        expect.objectContaining({ id: 693134, title: 'Dune: Part Two' }),
+      ],
+    })
+    const requested = fetch.mock.calls.map(([input]) => new URL(input.toString()).pathname)
+    expect(requested).toContain('/3/collection/726871')
+    expect(requested.some((path) => path.includes('/movie/693134'))).toBe(false)
+  })
+
   it('derives original-language title, overview, tagline and homepage from translations in one read', async () => {
     const fetch = vi.fn(async () =>
       Response.json({
