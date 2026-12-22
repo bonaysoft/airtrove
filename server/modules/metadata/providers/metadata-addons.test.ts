@@ -203,8 +203,8 @@ describe('Bangumi', () => {
       score: null,
       imageUrl: null,
     })
-    const [url, init] = fetch.mock.calls[0]
-    expect(String(url)).toBe('https://api.bgm.tv/v0/search/subjects?limit=1')
+    const [url, init] = fetch.mock.calls[0] as [string | URL, RequestInit]
+    expect(String(url)).toBe('https://api.bgm.tv/v0/search/subjects?limit=10')
     expect(String(fetch.mock.calls[1][0])).toBe('https://api.bgm.tv/v0/subjects/400602')
     expect(init?.method).toBe('POST')
     expect(JSON.parse(String(init?.body))).toEqual({ keyword: '葬送のフリーレン', filter: { type: [2] } })
@@ -289,6 +289,67 @@ describe('Bangumi', () => {
     }
   })
 
+  it('takes the right subject when a namesake of another year comes first', async () => {
+    const fetch = stubFetch(() =>
+      Response.json({
+        data: [
+          {
+            id: 1704,
+            name: 'HUNTER×HUNTER',
+            name_cn: '全职猎人',
+            date: '1999-10-16',
+            rating: { score: 9 },
+          },
+          {
+            id: 21032,
+            name: 'HUNTER×HUNTER',
+            name_cn: '全职猎人（2011）',
+            date: '2011-10-02',
+            rating: { score: 8.8 },
+          },
+        ],
+      }),
+    )
+    await expect(metadataAddonsProvider.bangumiSearch(BANGUMI_DIRECT, 'HUNTER×HUNTER', '2011')).resolves.toMatchObject({
+      id: 21032,
+      nameCn: '全职猎人（2011）',
+      score: 8.8,
+      releaseYear: 2011,
+    })
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
+  it('answers no match when no subject has the title and year', async () => {
+    const fetch = stubFetch(() =>
+      Response.json({
+        data: [
+          { id: 1704, name: 'HUNTER×HUNTER', name_cn: '全职猎人', date: '1999-10-16', rating: { score: 9 } },
+          { id: 21033, name: 'Another title', name_cn: '别的', date: '2011-10-02', rating: { score: 8 } },
+        ],
+      }),
+    )
+    await expect(metadataAddonsProvider.bangumiSearch(BANGUMI_DIRECT, 'HUNTER×HUNTER', '2011')).resolves.toBeNull()
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the first matching subject when several match', async () => {
+    const fetch = stubFetch(() =>
+      Response.json({
+        data: [
+          { id: 2789, name: 'らんま1/2', name_cn: '乱马1/2', date: '1989-04-15', rating: { score: 8 } },
+          { id: 489820, name: 'らんま1/2', name_cn: '乱马1/2（2024）', date: '2024-10-06', rating: { score: 7.8 } },
+          { id: 489821, name: 'らんま1/2', name_cn: '乱马1/2 第二季', date: '2024-10-06', rating: { score: 7.6 } },
+        ],
+      }),
+    )
+    await expect(metadataAddonsProvider.bangumiSearch(BANGUMI_DIRECT, 'らんま1/2', '2024')).resolves.toMatchObject({
+      id: 489820,
+      nameCn: '乱马1/2（2024）',
+      score: 7.8,
+    })
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
   it('fails on a search answer without a usable result list or subject', async () => {
     for (const body of [{}, { data: null }, { data: [{ id: 1 }] }]) {
       stubFetch(() => Response.json(body))
@@ -312,7 +373,7 @@ describe('Bangumi', () => {
     const [url, init] = fetch.mock.calls[0]
     const search = new URL(String(url))
     expect(`${search.origin}${search.pathname}`).toBe('https://airmeta.test/api/mirrors/bangumi/v0/search/subjects')
-    expect(Object.fromEntries(search.searchParams)).toEqual({ limit: '1', keyword: '葬送のフリーレン', type: '2' })
+    expect(Object.fromEntries(search.searchParams)).toEqual({ limit: '10', keyword: '葬送のフリーレン', type: '2' })
     expect(init?.method ?? 'GET').toBe('GET')
     expect(init?.body).toBeUndefined()
     expect(String(fetch.mock.calls[1][0])).toBe('https://airmeta.test/api/mirrors/bangumi/v0/subjects/400602')

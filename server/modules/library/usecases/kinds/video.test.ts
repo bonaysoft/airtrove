@@ -871,7 +871,11 @@ describe('keeping the Bangumi Chinese name on a title card', () => {
   it('stores chineseTitle when refreshing an anime with Bangumi on', async () => {
     const { deps, refreshCard, bangumiSearch } = refreshDeps()
     await video.library.refresh(deps, item)
-    expect(bangumiSearch).toHaveBeenCalledWith({ baseUrl: 'https://api.bgm.tv', viaAirMeta: false }, '葬送のフリーレン')
+    expect(bangumiSearch).toHaveBeenCalledWith(
+      { baseUrl: 'https://api.bgm.tv', viaAirMeta: false },
+      '葬送のフリーレン',
+      '2023',
+    )
     expect(refreshCard).toHaveBeenCalledWith(
       seriesKey(209867),
       expect.objectContaining({

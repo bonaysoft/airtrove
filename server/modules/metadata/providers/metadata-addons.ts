@@ -1,10 +1,12 @@
 import { ResourceUpstreamError } from '@server/kernel/errors'
 import type { MediaExternalRating } from '@shared/types/metadata'
+import { matchesBangumiSubject } from '../domain/bangumi-match'
 import { fetchMetadata, type MetadataDestination } from '../gateways/airmeta-transport'
 import { throwIfMetadataBusy } from '../gateways/metadata-cloud'
 import type { AddonTarget, BangumiSubject, BangumiTarget, FanartTitle, MetadataAddonsProvider } from '../ports'
 
 const BANGUMI_USER_AGENT = 'airtrove/1.0 (https://github.com/bonaysoft/airtrove)'
+const BANGUMI_SEARCH_LIMIT = '10'
 
 interface OmdbResponse {
   Response?: string
@@ -210,10 +212,11 @@ function toBangumiSubject(payload: BangumiSubjectResponse): BangumiSubject | nul
 export async function searchBangumi(
   target: BangumiTarget,
   name: string,
+  releaseYear?: string | number | null,
   metadataOrigin?: MetadataDestination,
 ): Promise<BangumiSubject | null> {
   const url = new URL(`${target.baseUrl}/v0/search/subjects`)
-  url.searchParams.set('limit', '1')
+  url.searchParams.set('limit', BANGUMI_SEARCH_LIMIT)
   let init: RequestInit = {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'User-Agent': BANGUMI_USER_AGENT },
@@ -227,11 +230,12 @@ export async function searchBangumi(
   const payload = await readJson<{ data?: unknown } | null>('Bangumi', url, init, metadataOrigin)
   const data = isRecord(payload) ? payload.data : undefined
   if (!Array.isArray(data)) throw new ResourceUpstreamError('Bangumi returned an unexpected search answer.')
-  const first = data[0]
-  if (first === undefined) return null
-  const subject = isRecord(first) ? toBangumiSubject(first as BangumiSubjectResponse) : null
-  if (!subject) throw new ResourceUpstreamError('Bangumi returned no subject.')
-  return subject
+  const subjects = data.flatMap((entry) => {
+    const subject = isRecord(entry) ? toBangumiSubject(entry as BangumiSubjectResponse) : null
+    return subject ? [subject] : []
+  })
+  if (data.length > 0 && subjects.length === 0) throw new ResourceUpstreamError('Bangumi returned no subject.')
+  return subjects.find((subject) => matchesBangumiSubject(subject, { originalTitle: name, releaseYear })) ?? null
 }
 
 export async function readBangumiSubject(
@@ -257,7 +261,7 @@ export function createMetadataAddonsProvider(metadataOrigin?: MetadataDestinatio
     omdbRatings: (target, id) => readOmdbRatings(target, id, metadataOrigin),
     fanartLogo: (target, title, language) => readFanartLogo(target, title, language, metadataOrigin),
     mdblistRatings: (target, kind, id) => readMdblistRatings(target, kind, id, metadataOrigin),
-    bangumiSearch: (target, name) => searchBangumi(target, name, metadataOrigin),
+    bangumiSearch: (target, name, releaseYear) => searchBangumi(target, name, releaseYear, metadataOrigin),
     bangumiSubject: (target, id) => readBangumiSubject(target, id, metadataOrigin),
   }
 }

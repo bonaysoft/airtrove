@@ -62,6 +62,9 @@ export async function findBangumiSubject(
   target: BangumiTarget,
   query: BangumiMatchQuery,
 ): Promise<BangumiSubject | null> {
-  const subject = await deps.metadataAddons.bangumiSearch(target, query.originalTitle)
+  const subject =
+    query.releaseYear == null
+      ? await deps.metadataAddons.bangumiSearch(target, query.originalTitle)
+      : await deps.metadataAddons.bangumiSearch(target, query.originalTitle, query.releaseYear)
   return subject && matchesBangumiSubject(subject, query) ? subject : null
 }

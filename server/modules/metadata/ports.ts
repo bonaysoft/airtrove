@@ -110,7 +110,11 @@ export interface MetadataAddonsProvider {
     kind: 'movie' | 'show',
     imdbId: string,
   ): Promise<{ title: string | null; ratings: MediaExternalRating[] }>
-  bangumiSearch(target: BangumiTarget, name: string): Promise<BangumiSubject | null>
+  bangumiSearch(
+    target: BangumiTarget,
+    name: string,
+    releaseYear?: string | number | null,
+  ): Promise<BangumiSubject | null>
   bangumiSubject(target: BangumiTarget, id: number): Promise<BangumiSubject>
 }
 
