@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { DigestRequest, StorageGateway } from '../../ports'
-import { type DriveContext, DriveError, type DriveFactory } from './client'
+import { type DriveContext, DriveError, type DriveFactory, saveUnconfirmed } from './client'
 import { checkGuangya, refreshGuangya, startGuangya } from './guangya-auth'
 import {
   bearer,
@@ -221,7 +221,10 @@ export const guangyaDrive: DriveFactory = (context) => {
             ).data,
           )
           await waitForConfirmation(async () => {
-            const { status, detail } = read(taskStatus, (await post('/v1/get_task_status', { taskId })).data)
+            const { status, detail } = read(
+              taskStatus,
+              (await saveUnconfirmed(post('/v1/get_task_status', { taskId }))).data,
+            )
             if (status < 0 || status > 2 || detail?.code) throw new DriveError('rejected')
             return status === 2
           })

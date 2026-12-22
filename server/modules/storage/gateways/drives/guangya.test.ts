@@ -1,6 +1,6 @@
 import { input, MiB, movie, parts, upstream } from '@server/test-support/guangya-mobile-pan123-tianyi-fixtures'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DriveError } from './client'
+import { DriveError, SaveUnconfirmedError } from './client'
 import { guangyaDrive, guangyaUpload } from './guangya'
 
 const token = 'test-personal-account-token'
@@ -517,5 +517,20 @@ describe('Guangya', () => {
     expect(first.next).toBe('1')
     expect((await drive.list('root', first.next)).next).toBeNull()
     await expect(opened.list('root', null)).rejects.toMatchObject({ reason: 'share' })
+  })
+
+  it('[spec: cloud-drives/unanswered-save-not-repeated] treats a failed status poll as an unconfirmed save but a failed task as a refusal', async () => {
+    const pollError = upstream(token, ok(share), access, started, { code: 401 })
+    const opened = await guangyaDrive(pollError.context).openShare(link)
+    const failedPoll = await opened.save('root', [movie], 'dest').catch((error: unknown) => error)
+    expect(failedPoll).toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedPoll).toMatchObject({ reason: 'authorization' })
+
+    const taskFailed = upstream(token, ok(share), access, started, ok({ status: -1 }))
+    const openedFailed = await guangyaDrive(taskFailed.context).openShare(link)
+    const failedTask = await openedFailed.save('root', [movie], 'dest').catch((error: unknown) => error)
+    expect(failedTask).toBeInstanceOf(DriveError)
+    expect(failedTask).not.toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedTask).toMatchObject({ reason: 'rejected' })
   })
 })

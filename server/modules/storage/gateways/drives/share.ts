@@ -1,6 +1,13 @@
 import type { CopyProgress, ShareFile, ShareInput, StorageConfig, StorageGateway } from '../../ports'
 import { joinPath } from '../folder-walk'
-import { type DriveClient, type DriveEntry, DriveError, type DriveFactory, type DriveShare } from './client'
+import {
+  type DriveClient,
+  type DriveEntry,
+  DriveError,
+  type DriveFactory,
+  type DriveShare,
+  SaveUnconfirmedError,
+} from './client'
 import { parseShareLink } from './link'
 import { driveCall, driveContext, entries, entryPages, folderId, named, splitKey } from './tree'
 
@@ -62,6 +69,20 @@ function verifyCopy(source: DriveEntry, copy: DriveEntry, id?: string) {
   return true
 }
 
+const SAVE_SETTLES_MS = 60 * 60_000
+const SAVE_REFUSALS = new Set<DriveError['reason']>(['rejected', 'share', 'conflict', 'authorization'])
+
+function refusedSave(error: unknown) {
+  return error instanceof DriveError && !(error instanceof SaveUnconfirmedError) && SAVE_REFUSALS.has(error.reason)
+}
+
+function maySaveAgain(progress: CopyProgress | undefined, now = Date.now()) {
+  return (
+    progress?.phase === 'saving' &&
+    (progress.refused === true || (typeof progress.at === 'number' && now - progress.at >= SAVE_SETTLES_MS))
+  )
+}
+
 function session(api: DriveClient, share: DriveShare, sources: Map<string, Source>): OpenShare {
   return {
     files: Array.from(sources.values(), ({ file }) => ({ ...file })),
@@ -93,16 +114,31 @@ function session(api: DriveClient, share: DriveShare, sources: Map<string, Sourc
           throw new DriveError('share')
         const progress = previous && { ...previous }
         const { name, parent } = splitKey(targetKey)
-        const destination = await folderId(api, parent, !progress)
+        const original = found.item.name
+        const askAgain = maySaveAgain(progress)
+        const destination = await folderId(api, parent, !progress || askAgain)
         if (destination === null) throw new DriveError('pending')
         let items = await entries(api, destination)
-        const original = found.item.name
         let expectedId = progress && progress.phase !== 'saving' ? progress.id : undefined
         let savedWithoutReceipt = false
+        let saved = false
+        let save = !progress
         if (!progress) {
           if (named(items, name) || named(items, original)) throw new DriveError('conflict')
+        } else if (askAgain) {
+          save = !named(items, original)
+          if (save && named(items, name)) throw new DriveError('conflict')
+        }
+        if (save) {
           await checkpoint({ phase: 'saving' })
-          const receipt = await share.save(found.parentId, [found.item], destination)
+          let receipt: Awaited<ReturnType<DriveShare['save']>> | undefined
+          try {
+            receipt = await share.save(found.parentId, [found.item], destination)
+          } catch (error) {
+            if (refusedSave(error)) await checkpoint({ phase: 'saving', refused: true })
+            throw error
+          }
+          saved = true
           expectedId = receipt?.get(found.item.id)
           if (expectedId) await checkpoint({ phase: 'saved', id: expectedId })
           else savedWithoutReceipt = true
@@ -119,7 +155,7 @@ function session(api: DriveClient, share: DriveShare, sources: Map<string, Sourc
                 })
               : new DriveError('pending')
           const sameContent = verifyCopy(found.item, copy)
-          if (progress && !sameContent) throw new DriveError('pending')
+          if (progress && !saved && !sameContent) throw new DriveError('pending')
           expectedId = copy.id
           await checkpoint({ phase: 'saved', id: expectedId })
         }

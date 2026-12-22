@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { input, MiB, movie, parts, upstream } from '@server/test-support/guangya-mobile-pan123-tianyi-fixtures'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DriveError } from './client'
+import { DriveError, SaveUnconfirmedError } from './client'
 import { mobileWebDrive as mobileDrive, mobileWebUpload as mobileUpload } from './mobile-web'
 
 const token = Buffer.from('pc:test-account:auth-ticket').toString('base64')
@@ -480,5 +480,24 @@ describe('China Mobile', () => {
   it.each(['+75', '75.0'])('[spec: cloud-drives/providers] refuses nondecimal file sizes (%s)', async (size) => {
     const { context } = upstream(token, ok({ items: [{ ...file, size }] }))
     await expect(mobileDrive(context).list('/', null)).rejects.toEqual(new DriveError('invalid'))
+  })
+
+  it('[spec: cloud-drives/unanswered-save-not-repeated] treats a failed China Mobile task poll as an unconfirmed save but a failed task as a refusal', async () => {
+    const pollError = upstream(token, encrypt({ taskId: 'copy' }), encrypt({}, '401'))
+    const opened = await mobileDrive(pollError.context).openShare({ code: 'public' })
+    const failedPoll = await opened.save('root', [movie], 'dst').catch((error: unknown) => error)
+    expect(failedPoll).toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedPoll).toMatchObject({ reason: 'authorization' })
+
+    const taskFailed = upstream(
+      token,
+      encrypt({ taskId: 'copy' }),
+      encrypt({ batchOprTask: { taskStatus: 2, taskResultCode: 2 } }),
+    )
+    const openedFailed = await mobileDrive(taskFailed.context).openShare({ code: 'public' })
+    const failedTask = await openedFailed.save('root', [movie], 'dst').catch((error: unknown) => error)
+    expect(failedTask).toBeInstanceOf(DriveError)
+    expect(failedTask).not.toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedTask).toMatchObject({ reason: 'rejected' })
   })
 })

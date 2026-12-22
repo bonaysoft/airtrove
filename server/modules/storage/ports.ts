@@ -331,7 +331,9 @@ export interface ShareFile {
   digests?: ContentDigest[]
 }
 
-export type CopyProgress = { phase: 'saving' } | { phase: 'saved' | 'verified'; id: string }
+export type CopyProgress =
+  | { phase: 'saving'; at?: number; refused?: true }
+  | { phase: 'saved' | 'verified'; id: string }
 
 export interface ShareInput {
   url: string

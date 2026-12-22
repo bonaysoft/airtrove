@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { constants, createCipheriv, createHash, createHmac, publicEncrypt } from 'node:crypto'
 import { z } from 'zod'
 import type { DigestRequest, StorageGateway } from '../../ports'
-import { type DriveContext, DriveError, type DriveFactory } from './client'
+import { type DriveContext, DriveError, type DriveFactory, saveUnconfirmed } from './client'
 import {
   bytes,
   checkComplete,
@@ -291,7 +291,10 @@ export const tianyiDrive: DriveFactory = (context) => {
             ),
           )
           await waitForConfirmation(async () => {
-            const result = read(taskStatus, await call('/api/open/batch/checkBatchTask', { type, taskId }, true))
+            const result = read(
+              taskStatus,
+              await saveUnconfirmed(call('/api/open/batch/checkBatchTask', { type, taskId }, true)),
+            )
             if (result.taskStatus === 2) throw new DriveError('conflict')
             if (result.taskStatus === 1 || result.taskStatus === 3) return false
             if (

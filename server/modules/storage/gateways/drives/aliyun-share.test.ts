@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { aliyunShareDrive } from './aliyun-share'
-import { type DriveContext, DriveError } from './client'
+import { type DriveContext, DriveError, SaveUnconfirmedError } from './client'
 
 const open = 'https://openapi.alipan.com/adrive/v1.0'
 const web = 'https://api.aliyundrive.com'
@@ -432,5 +432,42 @@ describe('Aliyun Drive', () => {
     const drive = client({ bucket: 'direct' })
     for (const _ of bad) await refused(drive.download(chosen), 'invalid')
     expect(await drive.download(chosen)).toEqual({ url, headers: {}, getOnly: true })
+  })
+
+  it('[spec: cloud-drives/unanswered-save-not-repeated] treats a failed Aliyun task poll as an unconfirmed save but a failed task as a refusal', async () => {
+    const pollError = setup(
+      link,
+      info,
+      info,
+      { responses: [job] },
+      { responses: [{ id: '0', status: 401, body: { code: 'AccessTokenInvalid' } }] },
+    )
+    const treeError = await pollError.client().openShare({ code: 'share' })
+    const failedPoll = await treeError.save('root', [chosen], 'dest').catch((error: unknown) => error)
+    expect(failedPoll).toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedPoll).toMatchObject({ reason: 'authorization' })
+
+    const taskFailed = setup(
+      link,
+      info,
+      info,
+      { responses: [job] },
+      { responses: [{ ...finished, body: { ...finished.body, state: 'Failed' } }] },
+    )
+    const treeFailed = await taskFailed.client().openShare({ code: 'share' })
+    const failedTask = await treeFailed.save('root', [chosen], 'dest').catch((error: unknown) => error)
+    expect(failedTask).toBeInstanceOf(DriveError)
+    expect(failedTask).not.toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedTask).toMatchObject({ reason: 'rejected' })
+  })
+
+  it('[spec: cloud-drives/unanswered-save-not-repeated] treats a succeeded task naming another file id as an unconfirmed conflict', async () => {
+    const receipt = { ...finished, body: { ...finished.body, file_id: 'later' } }
+    const initial = { ...job, body: { ...job.body, file_id: 'initial' } }
+    const { client } = setup(link, info, info, { responses: [initial] }, { responses: [receipt] })
+    const tree = await client().openShare({ code: 'share' })
+    const error = await tree.save('root', [chosen], 'dest').catch((error: unknown) => error)
+    expect(error).toBeInstanceOf(SaveUnconfirmedError)
+    expect(error).toMatchObject({ reason: 'conflict' })
   })
 })

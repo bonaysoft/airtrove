@@ -145,3 +145,17 @@ Feature: Cloud drives
     When the save is refused or never confirmed
     Then the refusal names the drive's own answer, with a specific reason when it is out of space, the file is too large or the share has expired
     And no sign-in token or extraction code appears in it
+
+  @cloud-drives/refused-save-asked-again @unit
+  Scenario: Retrying a share save the drive refused asks the drive to save again
+    Given a share whose save the drive refused
+    When the same release is brought in again
+    Then the drive is asked to save the file again, and the work is filed once it accepts
+    And a copy that is already at the destination is used instead of a second one
+
+  @cloud-drives/unanswered-save-not-repeated @unit
+  Scenario: A share save the drive never answered is not repeated while it may still finish
+    Given a share save whose answer never arrived, and no copy at the destination
+    When the same release is brought in again
+    Then within an hour of that save the drive is not asked again
+    And once the hour has passed the drive is asked to save the file again

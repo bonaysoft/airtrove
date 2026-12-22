@@ -101,6 +101,7 @@ export async function transferShareRelease(
       if (!record) throw new ShareTransferError('The transfer could not be recorded.')
     }
   }
+  const storedUpdatedAt = record.updatedAt
   if (record.status === 'failed') {
     const resumed = await repo.resume(record.id, record.updatedAt)
     if (resumed) record = resumed
@@ -135,20 +136,25 @@ export async function transferShareRelease(
   const byPath = new Map(files.map((file) => [normalizePath(file.path) ?? file.path, file]))
   let progress = { ...record.progress }
   let updatedAt = record.updatedAt
-  const copy = async (source: ShareFile, targetKey: string) =>
-    gateway.transferShare?.(config, {
+  const copy = async (source: ShareFile, targetKey: string) => {
+    const stored = progress[targetKey]
+    const previous =
+      stored?.phase === 'saving' && typeof stored.at !== 'number' ? { ...stored, at: storedUpdatedAt } : stored
+    return gateway.transferShare?.(config, {
       url: shareUrl,
       ...(passcode ? { passcode } : {}),
       source,
       targetKey,
-      previous: progress[targetKey],
+      previous,
       checkpoint: async (next) => {
-        progress = { ...progress, [targetKey]: next }
+        const entry = next.phase === 'saving' ? { ...next, at: Date.now() } : next
+        progress = { ...progress, [targetKey]: entry }
         const saved = await repo.saveProgress(record.id, progress, updatedAt)
         if (!saved) throw new StaleWriteError()
         updatedAt = saved.updatedAt
       },
     })
+  }
   const file = (placement: ArchivePlacement, targetKey: string) =>
     deps.events.publish(
       downloadArchivedOf(

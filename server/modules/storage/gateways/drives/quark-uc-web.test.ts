@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { upstream } from '@server/test-support/drive-request-upstream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DriveError } from './client'
+import { DriveError, SaveUnconfirmedError } from './client'
 import { quarkWebDrive, quarkWebUpload, ucWebDrive, ucWebUpload } from './quark-uc-web'
 
 const credential = '__uid=private; __puus=old'
@@ -799,6 +799,23 @@ describe.each([
     expect(calls[4].url.href).toBe(`${api}/1/clouddrive/file/upload/abort?pr=${pr}&fr=pc`)
     expect(JSON.parse(calls[4].body)).toEqual({ task_id: 'task' })
     expect(calls).toHaveLength(5)
+  })
+
+  it(`[spec: cloud-drives/unanswered-save-not-repeated] treats a failed ${kind} task poll as an unconfirmed save but a failed task as a refusal`, async () => {
+    const pollError = upstream(credential, token, sources, accepted, rejected)
+    const shareError = await drive(pollError.context).openShare({ code: 'code' })
+    const listedError = await shareError.list('0', null)
+    const failedPoll = await shareError.save('0', listedError.items, 'dest').catch((error: unknown) => error)
+    expect(failedPoll).toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedPoll).toMatchObject({ reason: 'share' })
+
+    const taskFailed = upstream(credential, token, sources, accepted, ok({ status: 3 }))
+    const shareFailed = await drive(taskFailed.context).openShare({ code: 'code' })
+    const listedFailed = await shareFailed.list('0', null)
+    const failedTask = await shareFailed.save('0', listedFailed.items, 'dest').catch((error: unknown) => error)
+    expect(failedTask).toBeInstanceOf(DriveError)
+    expect(failedTask).not.toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedTask).toMatchObject({ reason: 'share' })
   })
 })
 

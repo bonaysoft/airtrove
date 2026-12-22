@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import { type DriveContext, DriveError, type DriveFactory } from './client'
+import { type DriveContext, DriveError, type DriveFactory, saveUnconfirmed } from './client'
 import {
   bytes,
   checkComplete,
@@ -122,7 +122,7 @@ function mobile(context: DriveContext) {
   ).split(':')
   const commonAccountInfo = { account, accountType: 1 }
   const id = crypto.randomUUID().replaceAll('-', '')
-  async function post(path: string, request: object, encrypted = false) {
+  async function post(path: string, request: Record<string, unknown>, encrypted = false) {
     const body = JSON.stringify(request)
     const headers: Record<string, string> = encrypted
       ? { 'hcy-cool-flag': '1', 'X-DeviceInfo': `||3|12.27.0|||${id}||||||` }
@@ -336,12 +336,14 @@ export const mobileWebDrive: DriveFactory = (context) => {
           await waitForConfirmation(async () => {
             const { batchOprTask } = read(
               taskStatus,
-              await post(
-                'IBatchOprTask/queryBatchOprTaskDetail',
-                {
-                  queryBatchOprTaskDetailReq: { taskID, msisdn: account, commonAccountInfo },
-                },
-                true,
+              await saveUnconfirmed(
+                post(
+                  'IBatchOprTask/queryBatchOprTaskDetail',
+                  {
+                    queryBatchOprTaskDetailReq: { taskID, msisdn: account, commonAccountInfo },
+                  },
+                  true,
+                ),
               ),
             )
             if ([0, 1, 5].includes(batchOprTask.taskStatus)) return false

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { type DriveContext, DriveError } from './client'
+import { type DriveContext, DriveError, SaveUnconfirmedError } from './client'
 import { pikpakDrive } from './pikpak'
 import { pikpakUpload } from './pikpak-upload'
 
@@ -587,5 +587,30 @@ describe('PikPak', () => {
     await refused(writer.complete(ref.state, parts), 'invalid')
     await timed(() => refused(writer.complete(ref.state, parts), 'pending'), 1500)
     expect(calls.slice(-3).map((call) => call.url.pathname)).toEqual(Array(3).fill('/drive/v1/files/new'))
+  })
+
+  it('[spec: cloud-drives/unanswered-save-not-repeated] treats a failed PikPak task poll as an unconfirmed save but a failed task as a refusal', async () => {
+    const pollError = requests(
+      credential,
+      share,
+      { restore_status: 'RESTORE_START', restore_task_id: 'task-1', share_status: 'OK' },
+      new Response('{}', { status: 401 }),
+    )
+    const linkError = await drive(pollError.context).openShare({ code: 'link' })
+    const failedPoll = await linkError.save('A', [entry], 'library').catch((error: unknown) => error)
+    expect(failedPoll).toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedPoll).toMatchObject({ reason: 'authorization' })
+
+    const taskFailed = requests(
+      credential,
+      share,
+      { restore_status: 'RESTORE_START', restore_task_id: 'task-1', share_status: 'OK' },
+      { id: 'task-1', phase: 'PHASE_TYPE_ERROR' },
+    )
+    const linkFailed = await drive(taskFailed.context).openShare({ code: 'link' })
+    const failedTask = await linkFailed.save('A', [entry], 'library').catch((error: unknown) => error)
+    expect(failedTask).toBeInstanceOf(DriveError)
+    expect(failedTask).not.toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedTask).toMatchObject({ reason: 'rejected' })
   })
 })

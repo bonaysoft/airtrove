@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { DigestRequest, StorageGateway } from '../../ports'
-import { type DriveContext, DriveError, type DriveFactory, type DrivePage } from './client'
+import { type DriveContext, DriveError, type DriveFactory, type DrivePage, saveUnconfirmed } from './client'
 import {
   checked,
   cookie,
@@ -406,7 +406,9 @@ function drive(kind: QuarkOrUC): DriveFactory {
             })
             const { task_id } = checked(z.object({ data: z.object({ task_id: nonempty }) }), reply).data
             for (let attempt = 0; attempt < SAVE_POLLS; attempt++) {
-              const result = await call('task', { share: true, query: { task_id, retry_index: String(attempt) } })
+              const result = await saveUnconfirmed(
+                call('task', { share: true, query: { task_id, retry_index: String(attempt) } }),
+              )
               const task = checked(
                 z.object({
                   data: z.object({ task_id: z.literal(task_id).optional(), status: z.int() }),

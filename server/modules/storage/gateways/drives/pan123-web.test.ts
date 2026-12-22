@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { crc32 } from 'node:zlib'
 import { input, MiB, movie, parts, upstream } from '@server/test-support/guangya-mobile-pan123-tianyi-fixtures'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DriveError } from './client'
+import { DriveError, SaveUnconfirmedError } from './client'
 import { pan123WebDrive as drive123, pan123WebUpload as upload123 } from './pan123-web'
 
 const token = 'account.token.secret'
@@ -596,5 +596,20 @@ describe('123 Pan', () => {
     expect(await drive.createFolder('0', 'Films')).toBe('20')
     const first = await drive.list('20', null)
     await expect(drive.list('20', first.next)).rejects.toMatchObject({ reason: 'invalid' })
+  })
+
+  it('[spec: cloud-drives/unanswered-save-not-repeated] treats a failed copy poll as an unconfirmed save but a failed task as a refusal', async () => {
+    const pollError = upstream(token, ok({ taskID: 'transfer-id' }), { code: 401 })
+    const shareError = await drive123(pollError.context).openShare(opened)
+    const failedPoll = await shareError.save('0', [movie], '12').catch((error: unknown) => error)
+    expect(failedPoll).toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedPoll).toMatchObject({ reason: 'authorization' })
+
+    const taskFailed = upstream(token, ok({ taskID: 'transfer-id' }), ok({ status: -1 }))
+    const shareFailed = await drive123(taskFailed.context).openShare(opened)
+    const failedTask = await shareFailed.save('0', [movie], '12').catch((error: unknown) => error)
+    expect(failedTask).toBeInstanceOf(DriveError)
+    expect(failedTask).not.toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedTask).toMatchObject({ reason: 'rejected' })
   })
 })

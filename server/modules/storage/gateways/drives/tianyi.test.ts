@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { createDecipheriv, createHash, createHmac, generateKeyPairSync } from 'node:crypto'
 import { input, MiB, movie, parts, upstream } from '@server/test-support/guangya-mobile-pan123-tianyi-fixtures'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DriveError } from './client'
+import { DriveError, SaveUnconfirmedError } from './client'
 import { tianyiDrive, tianyiUpload } from './tianyi'
 
 const cookie = 'cloudSession=account-secret; device=test'
@@ -689,5 +689,20 @@ describe('Tianyi', () => {
     expect((await opened.list(opened.rootId, null)).items[0]).toMatchObject({ id, revision: 'yesterday' })
     expect(calls[1].url.searchParams.get('isFolder')).toBe('false')
     expect(calls[1].url.searchParams.get('accessCode')).toBe('')
+  })
+
+  it('[spec: cloud-drives/unanswered-save-not-repeated] treats a failed Tianyi task poll as an unconfirmed save but a failed task as a refusal', async () => {
+    const pollError = upstream(cookie, share, { ...ok, taskId: 10 }, { res_code: 401 })
+    const opened = await tianyiDrive(pollError.context).openShare(link)
+    const failedPoll = await opened.save('50', [movie], 'dst').catch((error: unknown) => error)
+    expect(failedPoll).toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedPoll).toMatchObject({ reason: 'authorization' })
+
+    const taskFailed = upstream(cookie, share, { ...ok, taskId: 10 }, { ...ok, taskStatus: 5 })
+    const openedFailed = await tianyiDrive(taskFailed.context).openShare(link)
+    const failedTask = await openedFailed.save('50', [movie], 'dst').catch((error: unknown) => error)
+    expect(failedTask).toBeInstanceOf(DriveError)
+    expect(failedTask).not.toBeInstanceOf(SaveUnconfirmedError)
+    expect(failedTask).toMatchObject({ reason: 'rejected' })
   })
 })

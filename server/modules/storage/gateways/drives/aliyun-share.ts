@@ -1,6 +1,13 @@
 import { z } from 'zod'
 import { ALIYUNDRIVE_OPENAPI } from '../aliyundrive-oauth'
-import { type DriveContext, DriveError, type DriveFactory, type DrivePage } from './client'
+import {
+  type DriveContext,
+  DriveError,
+  type DriveFactory,
+  type DrivePage,
+  SaveUnconfirmedError,
+  saveUnconfirmed,
+} from './client'
 
 const web = 'https://api.aliyundrive.com'
 const user = 'https://user.aliyundrive.com'
@@ -256,16 +263,18 @@ async function copy(
     })
     if (!pending.length) continue
     const check = async () => {
-      const rows = await submit(
-        '/async_task/get',
-        pending.map(({ task }) => ({ async_task_id: task })),
+      const rows = await saveUnconfirmed(
+        submit(
+          '/async_task/get',
+          pending.map(({ task }) => ({ async_task_id: task })),
+        ),
       )
       pending = rows.flatMap((row, index) => {
         const { task, source } = pending[index]
         if (row.async_task_id !== task) throw new DriveError('invalid')
         if (row.state === 'Succeed') {
           if (row.file_id) {
-            if (copies.has(source) && copies.get(source) !== row.file_id) throw new DriveError('conflict')
+            if (copies.has(source) && copies.get(source) !== row.file_id) throw new SaveUnconfirmedError('conflict')
             copies.set(source, row.file_id)
           }
           return []

@@ -1,5 +1,12 @@
 import { z } from 'zod'
-import { type DriveContext, type DriveEntry, DriveError, type DriveFactory, type DrivePage } from './client'
+import {
+  type DriveContext,
+  type DriveEntry,
+  DriveError,
+  type DriveFactory,
+  type DrivePage,
+  saveUnconfirmed,
+} from './client'
 
 const token = z.string().regex(/^[\x21-\x7e]+$/u)
 export const driveV1Size = z
@@ -63,7 +70,7 @@ interface RequestOptions {
 export function driveV1(context: DriveContext) {
   const headers = authorization(context.credential.trim())
   return async <T>(path: string, schema: z.ZodType<T>, options: RequestOptions = {}): Promise<T> => {
-    const url = new URL(`https://api-drive.mypikpak.com/drive/v1/${path}`)
+    const url = URL.parse(`https://api-drive.mypikpak.com/drive/v1/${path}`) as URL
     url.search = new URLSearchParams(options.query).toString()
     let response: Response
     try {
@@ -136,7 +143,7 @@ function filePath(value: string) {
 const downloadHosts = ['mypikpak.com', 'mypikpak.net', 'pikpakdrive.com', 'pikpak.me']
 
 function playback(link: string) {
-  const url = URL.canParse(link) ? new URL(link) : null
+  const url = URL.parse(link)
   if (
     !url ||
     (url.protocol !== 'https:' && url.protocol !== 'http:') ||
@@ -251,7 +258,7 @@ export const pikpakDrive: DriveFactory = (context) => {
           const taskId = saved.restore_task_id
           if (!taskId || !id.safeParse(taskId).success) throw new DriveError('invalid')
           await confirmDriveV1(async () => {
-            const item: z.infer<typeof task> = await api(`tasks/${taskId}`, task)
+            const item: z.infer<typeof task> = await saveUnconfirmed(api(`tasks/${taskId}`, task))
             if (item.id && item.id !== taskId) throw new DriveError('invalid')
             if (item.phase === complete) return true
             if (!['PHASE_TYPE_PENDING', 'PHASE_TYPE_RUNNING'].includes(item.phase)) throw new DriveError('rejected')

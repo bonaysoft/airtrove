@@ -82,3 +82,14 @@ export class DriveError extends ResourceUpstreamError {
     this.name = 'DriveError'
   }
 }
+
+export class SaveUnconfirmedError extends DriveError {}
+
+export async function saveUnconfirmed<T>(request: Promise<T>): Promise<T> {
+  try {
+    return await request
+  } catch (error) {
+    if (error instanceof DriveError) throw new SaveUnconfirmedError(error.reason, error.detail, { cause: error.cause })
+    throw error
+  }
+}

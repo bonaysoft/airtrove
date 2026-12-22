@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { randomInt } from 'node:crypto'
 import { crc32 } from 'node:zlib'
 import { z } from 'zod'
-import { type DriveContext, DriveError, type DriveFactory } from './client'
+import { type DriveContext, DriveError, type DriveFactory, saveUnconfirmed } from './client'
 import { sanitizeDetail } from './drive-request'
 import {
   bearer,
@@ -350,7 +350,7 @@ export const pan123WebDrive: DriveFactory = (context) => {
               checks += 1
               const state = read(
                 taskState,
-                await api(`${copy}/get`, { share: true, passcode: share.passcode, query: { taskID } }),
+                await saveUnconfirmed(api(`${copy}/get`, { share: true, passcode: share.passcode, query: { taskID } })),
               )
               const { status, errorCode } = state
               lastStatus = status
