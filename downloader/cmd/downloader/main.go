@@ -75,9 +75,23 @@ const (
 )
 
 func main() {
+	ensureWebseedRequestChunkSize()
 	if err := newRootCmd().Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+}
+
+func ensureWebseedRequestChunkSize() {
+	if _, ok := os.LookupEnv(engine.WebseedRequestChunkSizeEnv); ok {
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	if err := syscall.Exec(exe, os.Args, engine.TorrentProcessEnv(os.Environ())); err != nil {
+		fmt.Fprintln(os.Stderr, "cannot apply the webseed request size:", err)
 	}
 }
 

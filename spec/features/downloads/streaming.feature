@@ -35,6 +35,12 @@ Feature: Playing while downloading
     When the member drags the position
     Then the node sends several parts after the new position at once, so the player resumes within a few seconds
 
+  @downloads/streaming/webseed-seek @unit
+  Scenario: A drag on a webseed-only torrent does not wait for the bytes before the new position
+    Given a film downloading from a webseed alone
+    When the member drags the position far into the file
+    Then the node asks the webseed for the part at the new position without first fetching the bytes before it
+
   @downloads/streaming/buffer-cleanup @unit
   Scenario: What was kept for playing a download is cleared once it ends
     Given a download that is being played while it downloads
