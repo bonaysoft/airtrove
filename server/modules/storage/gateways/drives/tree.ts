@@ -147,8 +147,8 @@ export async function listFolderPage(drive: DriveFiles, folder: { id: string; pa
 export type Files = (context: DriveContext) => DriveFiles
 export const files = (client: Files, config: StorageConfig) => client(driveContext(config, fetch))
 export function checkUrl(value: string) {
-  const url = URL.parse(value)
-  if (url?.protocol !== 'https:' || url.username || url.password) throw new DriveError('invalid')
+  const url = new URL(value)
+  if (url.protocol !== 'https:' || url.username || url.password) throw new DriveError('invalid')
 }
 
 export function probe(client: Files): NonNullable<StorageGateway['probe']> {

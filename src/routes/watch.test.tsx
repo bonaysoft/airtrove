@@ -774,6 +774,34 @@ describe('web player settings and devices', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('cancels a film that starts playing between the HEAD and the GET [spec: playback/uc-refused]', async () => {
+    let cancelled = false
+    server.use(http.head('/api/media-files/:fileId/stream', () => new HttpResponse(null, { status: 409 })))
+    const fetchStream = globalThis.fetch
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const raw = input instanceof Request ? input.url : input instanceof URL ? input.href : String(input)
+      const url = new URL(raw, 'https://app.test')
+      const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
+      if (method === 'GET' && url.pathname.endsWith('/stream')) {
+        const body = new ReadableStream<Uint8Array>({
+          pull() {},
+          cancel() {
+            cancelled = true
+          },
+        })
+        return new Response(body, { status: 200, headers: { 'Content-Type': 'video/mp4' } })
+      }
+      return fetchStream(input, init)
+    })
+    const { video } = await openFilm()
+    Object.defineProperty(video, 'error', { configurable: true, value: { code: 4, message: 'unsupported' } })
+    fireEvent(video, new Event('error'))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Playback stopped. Try again in a moment.')
+    expect(within(alert).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    await waitFor(() => expect(cancelled).toBe(true))
+  })
+
   it.each([
     ['another problem type', 409, true],
     ['a server error', 502, false],

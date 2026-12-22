@@ -46,10 +46,7 @@ const parts = [
   { partNumber: 1, etag: `"${'b2'.repeat(16)}"` },
 ]
 
-afterEach(() => {
-  vi.useRealTimers()
-  vi.unstubAllGlobals()
-})
+afterEach(() => vi.useRealTimers())
 
 it('[spec: cloud-drives/uploads] aborts the upload task through the Quark API', async () => {
   const { context, calls } = upstream(credential, prepare('quark.cn'), miss, ok({ status_code: 204 }))
@@ -862,6 +859,7 @@ describe.each([
 })
 
 describe('UC playback of a file UC hands out something else in place of', () => {
+  afterEach(() => vi.unstubAllGlobals())
   const own = 'https://dl.uc.cn/film?ticket=one'
   const config: StorageConfig = {
     kind: 'uc',

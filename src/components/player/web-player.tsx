@@ -143,6 +143,10 @@ async function probeStream(src: string): Promise<StreamProbe> {
   if (response.status !== 409) return 'failed'
   const refusal = await fetch(src).catch(() => null)
   if (!refusal) return 'failed'
+  if (refusal.status !== 409) {
+    void refusal.body?.cancel()
+    return 'failed'
+  }
   const document = (await refusal.json().catch(() => null)) as { type?: unknown } | null
   return typeof document?.type === 'string' && document.type.endsWith('/problems/uc-playback-refused')
     ? 'refused'
