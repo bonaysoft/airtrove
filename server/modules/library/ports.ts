@@ -2,6 +2,7 @@ import type { ArtworkCheck, SubtitleSourceCredentials } from '@server/modules/me
 import type { StoredFile } from '@server/modules/storage'
 import type {
   BookFormat,
+  EmbeddedTrack,
   MediaFileMediaType,
   MediaFileQuality,
   MusicLibraryAlbumSort,
@@ -73,6 +74,7 @@ export interface FileMediaInfo {
   channels?: number
   bitDepth?: number
   quality?: MediaFileQuality
+  embeddedTracks?: EmbeddedTrack[]
 }
 
 export interface FilePlacement {
@@ -738,6 +740,11 @@ export interface TrackLyricsRepo {
   itemsWithout(itemIds: readonly string[]): Promise<Set<string>>
 }
 
+export interface EmbeddedTracksRepo {
+  get(fileId: string): Promise<EmbeddedTrack[] | null>
+  keep(file: { id: string; updatedAt: number }, tracks: readonly EmbeddedTrack[]): Promise<void>
+}
+
 export interface Library {
   libraryCatalog: LibraryCatalog
   libraryVideoItems: LibraryVideoItems
@@ -753,4 +760,5 @@ export interface Library {
   fetchedSubtitlesRepo: FetchedSubtitlesRepo
   unidentifiedFilesRepo: UnidentifiedFilesRepo
   trackLyricsRepo: TrackLyricsRepo
+  embeddedTracksRepo: EmbeddedTracksRepo
 }

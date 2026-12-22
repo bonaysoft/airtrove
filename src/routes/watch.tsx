@@ -49,6 +49,7 @@ export function WatchMoviePage() {
           playbackTitle={{ kind: 'movie', tmdbId }}
           playback={playback.data ?? null}
           subtitles={subtitles.data ?? []}
+          subtitlesLoading={subtitles.isLoading}
           next={next}
           backHref={backHref}
         />
@@ -182,6 +183,7 @@ export function WatchEpisodePage() {
         playbackTitle={playbackTitle}
         playback={playback.data ?? null}
         subtitles={play.kind === 'play' ? (subtitles.data ?? []) : []}
+        subtitlesLoading={play.kind === 'play' ? subtitles.isLoading : false}
         live={play.kind === 'playNow' ? { progress: play.progress } : null}
         next={next}
         episodes={episodes}

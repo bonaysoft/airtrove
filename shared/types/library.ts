@@ -377,6 +377,18 @@ export interface ExternalSubtitle {
   links: { vtt: string }
 }
 
+export const EMBEDDED_TRACK_KINDS = ['audio', 'subtitle'] as const
+export type EmbeddedTrackKind = (typeof EMBEDDED_TRACK_KINDS)[number]
+
+export interface EmbeddedTrack {
+  kind: EmbeddedTrackKind
+  index: number
+  language: string
+  title: string | null
+  isDefault: boolean
+  isForced: boolean
+}
+
 export const SUBTITLE_LANGUAGES = ['zh-Hans', 'zh-Hant', 'en'] as const
 export const SUBTITLE_ORIGINS = ['assrt', 'opensubtitles', 'machine'] as const
 export const SUBTITLE_FORMATS = ['srt', 'vtt', 'ass', 'ssa'] as const

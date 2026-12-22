@@ -3,8 +3,6 @@ import { createTimeRange, HTMLVideoAdapter } from '@videojs/media/dom'
 import { type DesktopPlayer, desktopPlayer } from '@/lib/jellyfin-desktop'
 
 const STREAM_DATA = { type: 'video', headers: {}, metadata: {}, media: {} } as const
-const FIRST_AUDIO_TRACK = 1
-const NO_SUBTITLE = -1
 
 class MpvError {
   readonly code = 4
@@ -26,6 +24,8 @@ export class MpvMedia extends HTMLVideoAdapter {
   #rate = 1
   #error: MpvError | null = null
   #startAt = 0
+  #audioStream = 1
+  #subtitleStream = -1
   #disconnect: Array<() => void> = []
 
   override attach(target: Parameters<HTMLVideoAdapter['attach']>[0]): void {
@@ -36,6 +36,8 @@ export class MpvMedia extends HTMLVideoAdapter {
       if (this.target !== target) return
       this.#player = player
       this.#connect(player)
+      if (this.#audioStream !== 1) player.setAudioStream(this.#audioStream)
+      if (this.#subtitleStream !== -1) player.setSubtitleStream(this.#subtitleStream)
       player.setVideoRectangle(0, 0, 0, 0)
       if (this.#src) this.#load()
     })
@@ -127,6 +129,23 @@ export class MpvMedia extends HTMLVideoAdapter {
     return Number.isFinite(this.#duration) ? createTimeRange(0, this.#duration) : createTimeRange(0, 0)
   }
 
+  get audioStream(): number {
+    return this.#audioStream
+  }
+  set audioStream(value: number) {
+    if (value === this.#audioStream) return
+    this.#audioStream = value
+    this.#player?.setAudioStream(value)
+  }
+  get subtitleStream(): number {
+    return this.#subtitleStream
+  }
+  set subtitleStream(value: number) {
+    if (value === this.#subtitleStream) return
+    this.#subtitleStream = value
+    this.#player?.setSubtitleStream(value)
+  }
+
   override get volume(): number {
     return this.#volume
   }
@@ -163,8 +182,8 @@ export class MpvMedia extends HTMLVideoAdapter {
       this.#src,
       { startMilliseconds: Math.round(this.#startAt * 1000), autoplay: true },
       STREAM_DATA,
-      FIRST_AUDIO_TRACK,
-      NO_SUBTITLE,
+      this.#audioStream,
+      this.#subtitleStream,
     )
     this.#time = this.#startAt
     this.#startAt = 0
@@ -233,7 +252,7 @@ export class MpvMedia extends HTMLVideoAdapter {
   }
 
   #onTextTrackChange = () => {
-    this.#player?.setSubtitleStream(-1)
+    this.#player?.setSubtitleStream(this.#subtitleStream)
   }
 
   #onPageHide = () => {

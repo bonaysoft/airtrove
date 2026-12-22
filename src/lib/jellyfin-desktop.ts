@@ -18,6 +18,7 @@ export interface DesktopPlayer {
   setVolume(volume: number): void
   setMuted(muted: boolean): void
   setPlaybackRate(rate: number): void
+  setAudioStream(stream: number): void
   setSubtitleStream(stream: number): void
   setVideoRectangle(x: number, y: number, width: number, height: number): void
   playing: DesktopSignal<[]>

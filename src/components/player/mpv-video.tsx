@@ -4,12 +4,14 @@ import { MpvMedia } from './mpv-media'
 
 interface MpvVideoProps extends Omit<VideoHTMLAttributes<HTMLVideoElement>, 'src' | 'autoPlay'> {
   src: string
+  audioStream?: number
+  subtitleStream?: number
 }
 
 const CLEAR_PAGE = 'mpv-video'
 
 export const MpvVideo = forwardRef<HTMLVideoElement, MpvVideoProps>(function MpvVideo(
-  { src, children, ...props },
+  { src, audioStream = 1, subtitleStream = -1, children, ...props },
   ref,
 ) {
   const media = useMediaInstance(MpvMedia)
@@ -20,6 +22,14 @@ export const MpvVideo = forwardRef<HTMLVideoElement, MpvVideoProps>(function Mpv
   useEffect(() => {
     media.src = src
   }, [media, src])
+
+  useEffect(() => {
+    media.audioStream = audioStream
+  }, [media, audioStream])
+
+  useEffect(() => {
+    media.subtitleStream = subtitleStream
+  }, [media, subtitleStream])
 
   useEffect(() => {
     const element = elementRef.current

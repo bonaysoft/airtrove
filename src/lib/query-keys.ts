@@ -94,6 +94,7 @@ export const queryKeys = {
     title: (title: unknown) => ['playback', title] as const,
     series: (tmdbId: number) => ['playback', 'series', tmdbId] as const,
     subtitles: (fileId: string) => ['playback', 'subtitles', fileId] as const,
+    embeddedTracks: (fileId: string) => ['playback', 'embedded-tracks', fileId] as const,
     preferences: ['playback', 'preferences'] as const,
     continueWatching: (limit: number, language: string) => ['playback', 'continue-watching', limit, language] as const,
   },

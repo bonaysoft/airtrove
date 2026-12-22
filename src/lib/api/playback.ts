@@ -1,4 +1,4 @@
-import type { ExternalSubtitle, PlayerPreferences } from '@shared/types/library'
+import type { EmbeddedTrack, ExternalSubtitle, PlayerPreferences } from '@shared/types/library'
 import type { ContinueWatching, PlaybackReport, PlaybackState, SeriesPlayback } from '@shared/types/shelf'
 import { apiRequest, query } from './client'
 
@@ -47,6 +47,14 @@ export async function listFileSubtitles(fileId: string): Promise<ExternalSubtitl
   const response = await apiRequest<{ items: ExternalSubtitle[] }>(
     `/api/media-files/${encodeURIComponent(fileId)}/subtitles`,
     'Failed to load subtitles.',
+  )
+  return response.items
+}
+
+export async function listEmbeddedTracks(fileId: string): Promise<EmbeddedTrack[]> {
+  const response = await apiRequest<{ items: EmbeddedTrack[] }>(
+    `/api/media-files/${encodeURIComponent(fileId)}/embedded-tracks`,
+    'Failed to load the tracks inside the file.',
   )
   return response.items
 }

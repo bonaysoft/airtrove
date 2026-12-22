@@ -54,6 +54,23 @@ Feature: Playing
     When a member opens the tracks panel in the web player
     Then each list scrolls inside the panel, so every track can be reached
 
+  @playback/embedded-tracks @web
+  Scenario: The tracks panel offers the audio and subtitle tracks inside a file
+    Given a film whose file holds several audio and subtitle tracks
+    When a member opens the tracks panel in the web player
+    Then it lists each of them with its language and title, beside the stored subtitles
+    And in Jellyfin Desktop, or for audio in a browser that can switch audio tracks, picking one plays it
+    And a browser that cannot switch them shows them as not selectable and says so
+    And in Jellyfin Desktop the next title picks an embedded subtitle in the language the member chose, when it has no stored one
+
+  @playback/embedded-tracks-read @api
+  Scenario: The tracks inside a file are read from its header once
+    Given a film in the library, filed before or after Airtrove listed embedded tracks
+    When a member first asks for its tracks
+    Then Airtrove reads the file's header, not the whole file, and keeps the tracks with the file
+    And later plays read no storage, until the file changes
+    And a file whose header cannot be read lists no tracks and plays as before
+
   @playback/touch @web
   Scenario: On a touch screen the player answers taps the way phone players do
     Given the web player on a phone or tablet

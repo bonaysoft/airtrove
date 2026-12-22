@@ -1,13 +1,13 @@
-import type { AudioSample } from './sample'
+import type { AudioSample, RangeSample } from './sample'
 import { type AudioEvidence, addTag, duration, LYRICS_BYTES } from './tags'
 
-interface Box {
+export interface Box {
   type: string
   start: number
   end: number
 }
 
-async function* boxes(file: AudioSample, parent: Box) {
+export async function* boxes(file: RangeSample, parent: Box) {
   let offset = parent.start
   for (let i = 0; i < 256 && offset + 8 <= parent.end; i++) {
     const header = await file.read(offset, 8)

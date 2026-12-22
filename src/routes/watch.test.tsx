@@ -1,4 +1,4 @@
-import type { ExternalSubtitle } from '@shared/types/library'
+import type { EmbeddedTrack, ExternalSubtitle } from '@shared/types/library'
 import type { MediaDetails, MediaSeasonDetails } from '@shared/types/metadata'
 import type { PlaybackReport, PlaybackState } from '@shared/types/shelf'
 import type { MediaFileTech, MediaVersion, SeasonAvailability } from '@shared/types/views'
@@ -77,6 +77,57 @@ const DUNE = 693134
 const SEVERANCE = 95396
 
 const media = { duration: 6000 }
+
+interface FakeAudioTrack {
+  id: string
+  kind?: string
+  label: string
+  language: string
+  enabled: boolean
+}
+
+type FakeAudioTrackSpec = Omit<FakeAudioTrack, 'enabled'> & { enabled?: boolean }
+
+let fakeAudioTracks: {
+  tracks: FakeAudioTrack[]
+  list: EventTarget & { length: number; [Symbol.iterator](): Iterator<FakeAudioTrack> }
+} | null = null
+
+function setFakeAudioTracks(specs: FakeAudioTrackSpec[] | null): FakeAudioTrack[] {
+  if (!specs) {
+    fakeAudioTracks = null
+    return []
+  }
+  const tracks: FakeAudioTrack[] = []
+  const list = Object.assign(new EventTarget(), {
+    get length() {
+      return tracks.length
+    },
+    *[Symbol.iterator]() {
+      for (const track of tracks) yield track
+    },
+  })
+  for (const spec of specs) {
+    let enabled = spec.enabled ?? false
+    tracks.push({
+      id: spec.id,
+      ...(spec.kind ? { kind: spec.kind } : {}),
+      label: spec.label,
+      language: spec.language,
+      get enabled() {
+        return enabled
+      },
+      set enabled(value: boolean) {
+        if (value === enabled) return
+        enabled = value
+        list.dispatchEvent(new Event('change'))
+      },
+    })
+  }
+  fakeAudioTracks = { tracks, list }
+  return tracks
+}
+
 beforeAll(() => {
   const state = new WeakMap<HTMLMediaElement, { time: number; paused: boolean }>()
   const of = (element: HTMLMediaElement) => {
@@ -98,7 +149,7 @@ beforeAll(() => {
     audioTracks: {
       configurable: true,
       get(this: HTMLMediaElement) {
-        return noTracks(this)
+        return fakeAudioTracks ? fakeAudioTracks.list : noTracks(this)
       },
     },
     currentTime: {
@@ -161,6 +212,7 @@ afterEach(() => {
   vi.useRealTimers()
   media.duration = 6000
   subtitleCues.clear()
+  setFakeAudioTracks(null)
   window.localStorage.removeItem('player')
 })
 
@@ -904,6 +956,7 @@ function fakeJellyfinDesktop() {
     setVolume: vi.fn(),
     setMuted: vi.fn(),
     setPlaybackRate: vi.fn(),
+    setAudioStream: vi.fn(),
     setSubtitleStream: vi.fn(),
     setVideoRectangle: vi.fn(),
     ...Object.fromEntries(
@@ -967,6 +1020,7 @@ function version(id: string, tech: MediaFileTech, episodeNumber: number | null =
 
 function serveFilm(options: {
   subtitles?: ExternalSubtitle[]
+  embeddedTracks?: EmbeddedTrack[]
   playback?: Partial<PlaybackState>
   downloading?: boolean
   tech?: MediaFileTech
@@ -1052,6 +1106,9 @@ function serveFilm(options: {
       return HttpResponse.json({ tracked: true, played: false })
     }),
     http.get('/api/media-files/:fileId/subtitles', () => HttpResponse.json({ items: options.subtitles ?? [] })),
+    http.get('/api/media-files/:fileId/embedded-tracks', () =>
+      HttpResponse.json({ items: options.embeddedTracks ?? [] }),
+    ),
     http.get('/api/subtitles/:id/vtt', () => new HttpResponse('WEBVTT\n', { headers: { 'Content-Type': 'text/vtt' } })),
     http.get('/api/account/player-preferences', () => HttpResponse.json({ defaultPlayer: 'web' })),
     http.post('/api/media-files/:fileId/play-addresses', () =>
@@ -1064,7 +1121,11 @@ function serveFilm(options: {
   return reports
 }
 
-function serveSeason(options: { playback?: Partial<PlaybackState>; lastEpisode?: boolean }) {
+function serveSeason(options: {
+  playback?: Partial<PlaybackState>
+  lastEpisode?: boolean
+  embeddedTracks?: EmbeddedTrack[]
+}) {
   browserPlaysMp4()
   const inLibrary = options.lastEpisode ? [5] : [3, 4]
   const season = (seasonNumber: number, numbers: number[]): SeasonAvailability => ({
@@ -1119,5 +1180,320 @@ function serveSeason(options: { playback?: Partial<PlaybackState>; lastEpisode?:
       HttpResponse.json({ tracked: true, played: false }),
     ),
     http.get('/api/media-files/:fileId/subtitles', () => HttpResponse.json({ items: [] })),
+    http.get('/api/media-files/:fileId/embedded-tracks', () =>
+      HttpResponse.json({ items: options.embeddedTracks ?? [] }),
+    ),
   )
 }
+
+describe('embedded tracks in the web player', () => {
+  const desktopTech: MediaFileTech = { ...mp4, container: 'mkv', videoCodec: 'hevc' }
+  const audioTrack = (index: number, language: string, title: string | null, isDefault = false): EmbeddedTrack => ({
+    kind: 'audio',
+    index,
+    language,
+    title,
+    isDefault,
+    isForced: false,
+  })
+  const subtitleTrack = (index: number, language: string, title: string | null, isForced = false): EmbeddedTrack => ({
+    kind: 'subtitle',
+    index,
+    language,
+    title,
+    isDefault: false,
+    isForced,
+  })
+  const openPanel = async () => {
+    const video = (await screen.findByLabelText('Dune: Part Two', { selector: 'video' })) as HTMLVideoElement
+    fireEvent.click(await screen.findByRole('button', { name: 'Audio and subtitles' }))
+    return video
+  }
+
+  it('switches embedded audio and subtitle tracks in Jellyfin Desktop [spec: playback/embedded-tracks]', async () => {
+    serveFilm({
+      tech: desktopTech,
+      subtitles: [subtitle('sub-zh', 'zh', '简体中文', true)],
+      embeddedTracks: [
+        audioTrack(1, 'jpn', 'Original', true),
+        audioTrack(2, 'eng', 'Commentary'),
+        subtitleTrack(1, 'eng', 'SDH'),
+        subtitleTrack(2, 'zh-Hans', null),
+      ],
+    })
+    const mpv = fakeJellyfinDesktop()
+    renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    const video = await openPanel()
+    const audio = screen.getByRole('region', { name: 'Audio' })
+    await waitFor(() =>
+      expect(within(audio).getByRole('menuitemradio', { name: /Japanese · Original/ })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
+    )
+    expect(within(audio).getByRole('menuitemradio', { name: /English · Commentary/ })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
+    const subtitles = screen.getByRole('region', { name: 'Subtitles' })
+    await waitFor(() =>
+      expect(within(subtitles).getByRole('menuitemradio', { name: /简体中文/ })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
+    )
+    expect(within(subtitles).getByRole('menuitemradio', { name: /English · SDH/ })).toBeInTheDocument()
+    expect(within(subtitles).getByRole('menuitemradio', { name: /Simplified Chinese/ })).toBeInTheDocument()
+
+    fireEvent.click(within(audio).getByRole('menuitemradio', { name: /English · Commentary/ }))
+    await waitFor(() => expect(mpv.setAudioStream).toHaveBeenCalledWith(2))
+    await waitFor(() =>
+      expect(within(audio).getByRole('menuitemradio', { name: /English · Commentary/ })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
+    )
+
+    const control = screen.getByRole('button', { name: 'Audio and subtitles' })
+    const trackList = video.textTracks as unknown as FakeTextTrackList
+    fireEvent.click(within(subtitles).getByRole('menuitemradio', { name: /English · SDH/ }))
+    await waitFor(() => expect(mpv.setSubtitleStream).toHaveBeenLastCalledWith(1))
+    await waitFor(() => expect(control).toHaveTextContent('English · SDH'))
+    await waitFor(() => expect(trackList.getTrackById('subtitle-sub-zh')?.mode).toBe('disabled'))
+
+    fireEvent.click(within(subtitles).getByRole('menuitemradio', { name: /简体中文/ }))
+    await waitFor(() => expect(mpv.setSubtitleStream).toHaveBeenLastCalledWith(-1))
+    await waitFor(() => expect(trackList.getTrackById('subtitle-sub-zh')?.mode).toBe('showing'))
+
+    fireEvent.click(within(subtitles).getByRole('menuitemradio', { name: 'Off' }))
+    await waitFor(() => expect(control).toHaveTextContent('Off'))
+    await waitFor(() => expect(mpv.setSubtitleStream).toHaveBeenLastCalledWith(-1))
+
+    fireEvent.keyDown(window, { key: 'c' })
+    await waitFor(() => expect(control).toHaveTextContent('简体中文'))
+    fireEvent.keyDown(window, { key: 'c' })
+    await waitFor(() => expect(control).toHaveTextContent('English · SDH'))
+    fireEvent.keyDown(window, { key: 'c' })
+    await waitFor(() => expect(control).toHaveTextContent('Simplified Chinese'))
+    fireEvent.keyDown(window, { key: 'c' })
+    await waitFor(() => expect(control).toHaveTextContent('Off'))
+  })
+
+  it('starts on the default embedded audio track and keeps a manual pick across a refetch [spec: playback/embedded-tracks]', async () => {
+    serveFilm({
+      tech: desktopTech,
+      embeddedTracks: [audioTrack(1, 'jpn', 'Original'), audioTrack(2, 'eng', 'Main', true)],
+    })
+    const mpv = fakeJellyfinDesktop()
+    const view = renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    await openPanel()
+    await waitFor(() => expect(mpv.setAudioStream).toHaveBeenCalledWith(2))
+    const audio = screen.getByRole('region', { name: 'Audio' })
+    await waitFor(() =>
+      expect(within(audio).getByRole('menuitemradio', { name: /English · Main/ })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
+    )
+    fireEvent.click(within(audio).getByRole('menuitemradio', { name: /Japanese · Original/ }))
+    await waitFor(() => expect(mpv.setAudioStream).toHaveBeenLastCalledWith(1))
+    await act(() => view.queryClient.refetchQueries({ queryKey: ['playback', 'embedded-tracks'] }))
+    expect(mpv.setAudioStream).toHaveBeenLastCalledWith(1)
+    expect(within(audio).getByRole('menuitemradio', { name: /Japanese · Original/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+  })
+
+  it('picks embedded subtitles in the remembered language in Jellyfin Desktop [spec: playback/embedded-tracks]', async () => {
+    serveFilm({
+      tech: desktopTech,
+      embeddedTracks: [subtitleTrack(1, 'eng', 'Full')],
+    })
+    fakeJellyfinDesktop()
+    const first = renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    await openPanel()
+    const firstSubtitles = screen.getByRole('region', { name: 'Subtitles' })
+    fireEvent.click(await within(firstSubtitles).findByRole('menuitemradio', { name: /English · Full/ }))
+    await waitFor(() => expect(window.localStorage.getItem('player')).toContain('"subtitleLanguage":"eng"'))
+    first.unmount()
+
+    serveFilm({
+      tech: desktopTech,
+      embeddedTracks: [subtitleTrack(1, 'eng', 'Forced', true), subtitleTrack(2, 'eng', 'Full')],
+    })
+    const secondMpv = fakeJellyfinDesktop()
+    const second = renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    await waitFor(() => expect(secondMpv.setSubtitleStream).toHaveBeenCalledWith(2))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent('English · Full'),
+    )
+    second.unmount()
+
+    serveFilm({
+      tech: desktopTech,
+      subtitles: [subtitle('sub-en', 'en', 'Stored English', true)],
+      embeddedTracks: [subtitleTrack(1, 'eng', 'Full')],
+    })
+    const thirdMpv = fakeJellyfinDesktop()
+    const third = renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    await waitFor(() => expect(thirdMpv.setSubtitleStream).toHaveBeenLastCalledWith(-1))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent('Stored English'),
+    )
+    third.unmount()
+
+    window.localStorage.setItem(
+      'player',
+      JSON.stringify({ version: 1, volume: 1, muted: false, rate: 1, subtitleSize: 'medium', subtitleLanguage: 'off' }),
+    )
+    serveFilm({
+      tech: desktopTech,
+      embeddedTracks: [subtitleTrack(1, 'eng', 'Full')],
+    })
+    const offMpv = fakeJellyfinDesktop()
+    const off = renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    await openPanel()
+    const offSubtitles = screen.getByRole('region', { name: 'Subtitles' })
+    await within(offSubtitles).findByRole('menuitemradio', { name: /English · Full/ })
+    expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent('Off')
+    expect(offMpv.setSubtitleStream).not.toHaveBeenCalledWith(1)
+    off.unmount()
+
+    window.localStorage.removeItem('player')
+    serveFilm({
+      tech: desktopTech,
+      embeddedTracks: [subtitleTrack(1, 'eng', 'Full')],
+    })
+    const noneMpv = fakeJellyfinDesktop()
+    renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    await openPanel()
+    const noneSubtitles = screen.getByRole('region', { name: 'Subtitles' })
+    await within(noneSubtitles).findByRole('menuitemradio', { name: /English · Full/ })
+    expect(screen.getByRole('button', { name: 'Audio and subtitles' })).toHaveTextContent('Off')
+    expect(noneMpv.setSubtitleStream).not.toHaveBeenCalledWith(1)
+  })
+
+  it('shows embedded tracks as not selectable in a browser that cannot switch them [spec: playback/embedded-tracks]', async () => {
+    const tracks = [
+      audioTrack(1, 'jpn', 'Original'),
+      audioTrack(2, 'eng', 'Commentary'),
+      subtitleTrack(1, 'eng', 'SDH'),
+    ]
+    serveFilm({ embeddedTracks: tracks })
+    let requests = 0
+    server.use(
+      http.get('/api/media-files/:fileId/embedded-tracks', () => {
+        requests++
+        return HttpResponse.json({ items: tracks })
+      }),
+    )
+    renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    const video = (await screen.findByLabelText('Dune: Part Two', { selector: 'video' })) as HTMLVideoElement
+    await act(() => video.play())
+    expect(requests).toBe(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }))
+    const audio = await screen.findByRole('region', { name: 'Audio' })
+    await waitFor(() => expect(requests).toBe(1))
+    expect(within(audio).getByRole('menuitemradio', { name: 'Default audio' })).toHaveAttribute('aria-checked', 'true')
+    const japanese = await within(audio).findByRole('menuitemradio', { name: /Japanese · Original/ })
+    expect(japanese).toBeDisabled()
+    expect(within(audio).getByRole('menuitemradio', { name: /English · Commentary/ })).toBeDisabled()
+    const subtitles = screen.getByRole('region', { name: 'Subtitles' })
+    expect(await within(subtitles).findByRole('menuitemradio', { name: /English · SDH/ })).toBeDisabled()
+    expect(
+      screen.getByText('This browser cannot switch to the greyed-out tracks. An external player can.'),
+    ).toBeInTheDocument()
+    const control = screen.getByRole('button', { name: 'Audio and subtitles' })
+    fireEvent.keyDown(window, { key: 'c' })
+    await waitFor(() => expect(control).toHaveTextContent('Off'))
+  })
+
+  it('labels browser audio tracks from the file when their count matches and switches them [spec: playback/embedded-tracks]', async () => {
+    const tracks = setFakeAudioTracks([
+      { id: 'a1', kind: 'main', label: 'Browser One', language: 'eng', enabled: true },
+      { id: 'a2', kind: 'main', label: 'Browser Two', language: 'eng', enabled: false },
+    ])
+    serveFilm({ embeddedTracks: [audioTrack(1, 'jpn', 'Original'), audioTrack(2, 'eng', 'Commentary')] })
+    const first = renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    const video = (await screen.findByLabelText('Dune: Part Two', { selector: 'video' })) as HTMLVideoElement
+    await act(() => video.play())
+    fireEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }))
+    const audio = await screen.findByRole('region', { name: 'Audio' })
+    await waitFor(() =>
+      expect(within(audio).getByRole('menuitemradio', { name: /Japanese · Original/ })).toBeInTheDocument(),
+    )
+    expect(within(audio).queryByText(/Browser One/)).toBeNull()
+    fireEvent.click(within(audio).getByRole('menuitemradio', { name: /English · Commentary/ }))
+    await waitFor(() => expect(tracks[1]?.enabled).toBe(true))
+    expect(tracks[0]?.enabled).toBe(false)
+    expect(screen.queryByText(/This browser cannot switch/)).toBeNull()
+    first.unmount()
+
+    setFakeAudioTracks([
+      { id: 'a1', label: 'Browser One', language: 'eng', enabled: true },
+      { id: 'a2', label: 'Browser Two', language: 'eng', enabled: false },
+    ])
+    serveFilm({
+      embeddedTracks: [
+        audioTrack(1, 'jpn', 'Original'),
+        audioTrack(2, 'eng', 'Commentary'),
+        audioTrack(3, 'fra', 'French'),
+        subtitleTrack(1, 'eng', 'SDH'),
+      ],
+    })
+    renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    const video2 = (await screen.findByLabelText('Dune: Part Two', { selector: 'video' })) as HTMLVideoElement
+    await act(() => video2.play())
+    fireEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }))
+    const audio2 = await screen.findByRole('region', { name: 'Audio' })
+    const browserOne = await within(audio2).findByRole('menuitemradio', { name: /Browser One/ })
+    expect(browserOne).toBeInTheDocument()
+    expect(browserOne).not.toBeDisabled()
+    expect(within(audio2).getByRole('menuitemradio', { name: /Browser Two/ })).not.toBeDisabled()
+    const subtitles2 = screen.getByRole('region', { name: 'Subtitles' })
+    expect(await within(subtitles2).findByRole('menuitemradio', { name: /English · SDH/ })).toBeDisabled()
+    expect(
+      screen.getByText('This browser cannot switch to the greyed-out tracks. An external player can.'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows one embedded audio track as the checked choice, and stays as before when the tracks fail to load [spec: playback/embedded-tracks]', async () => {
+    serveFilm({ embeddedTracks: [audioTrack(1, 'und', 'Main', true)] })
+    const first = renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    const video = (await screen.findByLabelText('Dune: Part Two', { selector: 'video' })) as HTMLVideoElement
+    await act(() => video.play())
+    fireEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }))
+    const audio = await screen.findByRole('region', { name: 'Audio' })
+    const row = await within(audio).findByRole('menuitemradio', { name: 'Main' })
+    expect(row).toHaveAttribute('aria-checked', 'true')
+    expect(row).not.toBeDisabled()
+    expect(screen.queryByText(/This browser cannot switch/)).toBeNull()
+    first.unmount()
+
+    serveFilm({})
+    server.use(http.get('/api/media-files/:fileId/embedded-tracks', () => new HttpResponse(null, { status: 503 })))
+    renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    const video2 = (await screen.findByLabelText('Dune: Part Two', { selector: 'video' })) as HTMLVideoElement
+    await act(() => video2.play())
+    fireEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }))
+    const audio2 = await screen.findByRole('region', { name: 'Audio' })
+    expect(within(audio2).getByRole('menuitemradio', { name: 'Default audio' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.queryByText(/This browser cannot switch/)).toBeNull()
+    expect(screen.getByRole('region', { name: 'Subtitles' })).toBeInTheDocument()
+  })
+
+  it('labels zh-Hans and zh-Hant subtitles differently [spec: playback/embedded-tracks]', async () => {
+    serveFilm({
+      embeddedTracks: [subtitleTrack(1, 'zh-Hans', null), subtitleTrack(2, 'zh-Hant', null)],
+    })
+    renderApp(`/watch/movie/${DUNE}`, { role: 'user' })
+    const video = (await screen.findByLabelText('Dune: Part Two', { selector: 'video' })) as HTMLVideoElement
+    await act(() => video.play())
+    fireEvent.click(screen.getByRole('button', { name: 'Audio and subtitles' }))
+    const subtitles = await screen.findByRole('region', { name: 'Subtitles' })
+    expect(await within(subtitles).findByRole('menuitemradio', { name: /Simplified Chinese/ })).toBeInTheDocument()
+    expect(within(subtitles).getByRole('menuitemradio', { name: /Traditional Chinese/ })).toBeInTheDocument()
+  })
+})

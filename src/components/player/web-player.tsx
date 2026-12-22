@@ -1,4 +1,4 @@
-import type { ExternalSubtitle } from '@shared/types/library'
+import type { EmbeddedTrack, ExternalSubtitle } from '@shared/types/library'
 import type { PlaybackState } from '@shared/types/shelf'
 import { useQueryClient } from '@tanstack/react-query'
 import { Container, createPlayer, Gesture, type MediaTextTrack, SeekIndicator, useActiveTextCues } from '@videojs/react'
@@ -44,6 +44,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { usePlayAddress } from '@/hooks/use-availability-queries'
 import { useLeaveBack } from '@/hooks/use-leave-back'
+import { useEmbeddedTracks } from '@/hooks/use-playback-queries'
 import { type PlaybackTitle, reportPlayback } from '@/lib/api'
 import { inJellyfinDesktop } from '@/lib/jellyfin-desktop'
 import { formatClock } from '@/lib/players'
@@ -97,6 +98,7 @@ interface WebPlayerProps {
   playbackTitle: PlaybackTitle | null
   playback: PlaybackState | null
   subtitles: readonly ExternalSubtitle[]
+  subtitlesLoading?: boolean
   live?: { progress: number | null } | null
   next?: NextEpisode | null
   episodes?: readonly EpisodeEntry[]
@@ -109,6 +111,7 @@ interface TrackChoice {
   key: string
   label: string
   note: string | null
+  disabled?: boolean
 }
 
 interface AudioChoice {
@@ -116,6 +119,7 @@ interface AudioChoice {
   label: string
   note: string | null
   enabled: boolean
+  disabled?: boolean
 }
 
 const SUBTITLES_OFF = 'off'
@@ -175,6 +179,7 @@ function PlayerSurface({
   playbackTitle,
   playback,
   subtitles,
+  subtitlesLoading,
   live,
   next,
   episodes,
@@ -222,6 +227,13 @@ function PlayerSurface({
   const [countdown, setCountdown] = useState<number | null>(null)
   const resumed = useRef(false)
   const pickedSubtitle = useRef(false)
+  const pickedAudio = useRef(false)
+  const [audioStream, setAudioStream] = useState(1)
+  const [subtitleStream, setSubtitleStream] = useState(-1)
+  const embeddedQuery = useEmbeddedTracks(fileId && (mpv || panel === 'tracks') ? fileId : null)
+  const embeddedTracks = useMemo(() => embeddedQuery.data ?? [], [embeddedQuery.data])
+  const embeddedAudio = useMemo(() => embeddedTracks.filter((track) => track.kind === 'audio'), [embeddedTracks])
+  const embeddedSubtitles = useMemo(() => embeddedTracks.filter((track) => track.kind === 'subtitle'), [embeddedTracks])
 
   const [preferences, setPreferences] = useState(readPlayerPreferences)
   const [restored, setRestored] = useState(false)
@@ -289,7 +301,19 @@ function PlayerSurface({
   }, [report, queryClient])
 
   const subtitleTracks = useMemo(() => textTrackList.filter(isSubtitleTrack), [textTrackList])
-  const textTracks = useMemo<TrackChoice[]>(
+  const embeddedLabel = useCallback(
+    (track: EmbeddedTrack) => {
+      const language = languageName(track.language, i18n.language)
+      const title = track.title
+      const parts: string[] = []
+      if (language && !title?.toLowerCase().includes(language.toLowerCase())) parts.push(language)
+      if (title) parts.push(title)
+      if (parts.length > 0) return parts.join(' · ')
+      return track.kind === 'audio' ? t('playerTrackNumber', { number: track.index }) : t('playerTrackUnnamed')
+    },
+    [i18n.language, t],
+  )
+  const storedTextTracks = useMemo<TrackChoice[]>(
     () => [
       { key: SUBTITLES_OFF, label: t('playerSubtitlesOff'), note: null },
       ...subtitleTracks.map((track) => {
@@ -305,36 +329,141 @@ function PlayerSurface({
     ],
     [subtitleTracks, subtitles, t, i18n.language],
   )
-  const textTrack = subtitleTracks.find((track) => track.mode === 'showing')?.id ?? SUBTITLES_OFF
+  const textTracks = useMemo<TrackChoice[]>(() => {
+    if (mpv) {
+      return [
+        ...storedTextTracks,
+        ...embeddedSubtitles.map((track) => ({
+          key: `embedded-subtitle-${track.index}`,
+          label: embeddedLabel(track),
+          note: t('playerSubtitleEmbedded'),
+        })),
+      ]
+    }
+    if (subtitleTracks.some((track) => !track.id.startsWith('subtitle-'))) return storedTextTracks
+    return [
+      ...storedTextTracks,
+      ...embeddedSubtitles.map((track) => ({
+        key: `embedded-subtitle-${track.index}`,
+        label: embeddedLabel(track),
+        note: t('playerSubtitleEmbedded'),
+        disabled: true,
+      })),
+    ]
+  }, [mpv, storedTextTracks, embeddedSubtitles, subtitleTracks, embeddedLabel, t])
+  const selectableTextTracks = useMemo(() => textTracks.filter((choice) => !choice.disabled), [textTracks])
+  const activeEmbeddedSubtitle = mpv ? embeddedSubtitles.find((track) => track.index === subtitleStream) : undefined
+  const textTrack = activeEmbeddedSubtitle
+    ? `embedded-subtitle-${activeEmbeddedSubtitle.index}`
+    : (subtitleTracks.find((track) => track.mode === 'showing')?.id ?? SUBTITLES_OFF)
 
-  const audioTracks = useMemo<AudioChoice[]>(
-    () =>
-      audioTrackList.map((track, index) => ({
+  const audioTracks = useMemo<AudioChoice[]>(() => {
+    if (mpv && embeddedAudio.length > 0) {
+      return embeddedAudio.map((track) => ({
+        id: `embedded-audio-${track.index}`,
+        label: embeddedLabel(track),
+        note: null,
+        enabled: track.index === audioStream,
+      }))
+    }
+    if (!mpv && audioTrackList.length >= 2) {
+      return audioTrackList.map((track, index) => ({
         id: track.id,
         label:
-          track.label || languageName(track.language, i18n.language) || t('playerTrackNumber', { number: index + 1 }),
+          embeddedAudio.length === audioTrackList.length
+            ? embeddedLabel(embeddedAudio[index] as EmbeddedTrack)
+            : track.label ||
+              languageName(track.language, i18n.language) ||
+              t('playerTrackNumber', { number: index + 1 }),
         note: track.kind === 'commentary' ? t('playerAudioCommentary') : null,
         enabled: track.enabled,
-      })),
-    [audioTrackList, t, i18n.language],
-  )
+      }))
+    }
+    if (!mpv) {
+      if (embeddedAudio.length === 1) {
+        const track = embeddedAudio[0] as EmbeddedTrack
+        return [{ id: `embedded-audio-${track.index}`, label: embeddedLabel(track), note: null, enabled: true }]
+      }
+      if (embeddedAudio.length >= 2) {
+        return [
+          { id: 'default', label: t('playerAudioDefault'), note: null, enabled: true },
+          ...embeddedAudio.map((track) => ({
+            id: `embedded-audio-${track.index}`,
+            label: embeddedLabel(track),
+            note: null,
+            enabled: false,
+            disabled: true,
+          })),
+        ]
+      }
+    }
+    return audioTrackList.map((track, index) => ({
+      id: track.id,
+      label:
+        track.label || languageName(track.language, i18n.language) || t('playerTrackNumber', { number: index + 1 }),
+      note: track.kind === 'commentary' ? t('playerAudioCommentary') : null,
+      enabled: track.enabled,
+    }))
+  }, [mpv, embeddedAudio, embeddedLabel, audioStream, audioTrackList, t, i18n.language])
 
   const selectTextTrack = useCallback(
-    (key: string) => store.selectSubtitlesTrack(key === SUBTITLES_OFF ? null : key),
+    (key: string) => {
+      if (!store.target) return
+      store.selectSubtitlesTrack(key === SUBTITLES_OFF ? null : key)
+    },
     [store],
+  )
+
+  const chooseEmbeddedSubtitle = useCallback(
+    (track: EmbeddedTrack) => {
+      setSubtitleStream(track.index)
+      selectTextTrack(SUBTITLES_OFF)
+    },
+    [selectTextTrack],
   )
 
   const chooseTextTrack = useCallback(
     (key: string) => {
+      pickedSubtitle.current = true
+      const embedded = mpv ? embeddedSubtitles.find((track) => `embedded-subtitle-${track.index}` === key) : undefined
+      if (embedded) {
+        chooseEmbeddedSubtitle(embedded)
+        if (embedded.language !== 'und') updatePreferences({ subtitleLanguage: embedded.language })
+        return
+      }
+      if (mpv) setSubtitleStream(-1)
       selectTextTrack(key)
       const language = subtitleTracks.find((track) => track.id === key)?.language
       if (key === SUBTITLES_OFF) updatePreferences({ subtitleLanguage: SUBTITLES_OFF })
       else if (language && language !== 'und') updatePreferences({ subtitleLanguage: language })
     },
-    [selectTextTrack, subtitleTracks, updatePreferences],
+    [mpv, embeddedSubtitles, chooseEmbeddedSubtitle, selectTextTrack, subtitleTracks, updatePreferences],
+  )
+
+  const chooseAudio = useCallback(
+    (id: string) => {
+      if (mpv) {
+        const track = embeddedAudio.find((candidate) => `embedded-audio-${candidate.index}` === id)
+        if (track) {
+          pickedAudio.current = true
+          setAudioStream(track.index)
+          return
+        }
+      }
+      if (id === 'default' || id.startsWith('embedded-audio-')) return
+      store.selectAudioTrack(id)
+    },
+    [mpv, embeddedAudio, store],
   )
 
   useEffect(() => {
+    if (!mpv || pickedAudio.current || embeddedAudio.length === 0) return
+    const preferred = embeddedAudio.find((track) => track.isDefault)?.index ?? 1
+    setAudioStream(preferred)
+  }, [mpv, embeddedAudio])
+
+  useEffect(() => {
+    if (mpv) return
     if (pickedSubtitle.current || subtitleTracks.length === 0) return
     pickedSubtitle.current = true
     const chosen = preferences.subtitleLanguage
@@ -346,11 +475,62 @@ function PlayerSurface({
       subtitleTracks.some((track) => track.id === `subtitle-${candidate.id}`)
     const candidates = subtitles.filter(loaded)
     const preferred =
-      (chosen ? candidates.find((candidate) => matchesLanguage(candidate.language, chosen)) : undefined) ??
+      (chosen
+        ? candidates.find((candidate) => matchesLanguage(candidate.language, canonicalLanguage(chosen)))
+        : undefined) ??
       candidates.find((candidate) => candidate.isDefault || candidate.isForced) ??
       candidates.find((candidate) => matchesLanguage(candidate.language, i18n.language))
     if (preferred) selectTextTrack(`subtitle-${preferred.id}`)
-  }, [subtitleTracks, subtitles, i18n.language, selectTextTrack, preferences.subtitleLanguage])
+  }, [mpv, subtitleTracks, subtitles, i18n.language, selectTextTrack, preferences.subtitleLanguage])
+
+  useEffect(() => {
+    if (!mpv || pickedSubtitle.current) return
+    if (subtitlesLoading) return
+    if (!embeddedQuery.isSuccess && !embeddedQuery.isError) return
+    if (subtitles.length > 0 && subtitleTracks.length === 0) return
+    if (subtitleTracks.length === 0 && embeddedSubtitles.length === 0) return
+    pickedSubtitle.current = true
+    const chosen = preferences.subtitleLanguage
+    if (chosen === SUBTITLES_OFF) {
+      setSubtitleStream(-1)
+      selectTextTrack(SUBTITLES_OFF)
+      return
+    }
+    const loaded = (candidate: ExternalSubtitle) =>
+      subtitleTracks.some((track) => track.id === `subtitle-${candidate.id}`)
+    const candidates = subtitles.filter(loaded)
+    const stored = chosen
+      ? candidates.find((candidate) => matchesLanguage(candidate.language, canonicalLanguage(chosen)))
+      : undefined
+    if (stored) {
+      setSubtitleStream(-1)
+      selectTextTrack(`subtitle-${stored.id}`)
+      return
+    }
+    const embedded = chosen
+      ? embeddedSubtitles.find((track) => !track.isForced && matchesLanguage(track.language, canonicalLanguage(chosen)))
+      : undefined
+    if (embedded) {
+      chooseEmbeddedSubtitle(embedded)
+      return
+    }
+    const preferred =
+      candidates.find((candidate) => candidate.isDefault || candidate.isForced) ??
+      candidates.find((candidate) => matchesLanguage(candidate.language, i18n.language))
+    if (preferred) selectTextTrack(`subtitle-${preferred.id}`)
+  }, [
+    mpv,
+    subtitlesLoading,
+    embeddedQuery.isSuccess,
+    embeddedQuery.isError,
+    subtitleTracks,
+    embeddedSubtitles,
+    subtitles,
+    i18n.language,
+    selectTextTrack,
+    chooseEmbeddedSubtitle,
+    preferences.subtitleLanguage,
+  ])
 
   const [nativeFullscreen, setNativeFullscreen] = useState(false)
   useEffect(() => {
@@ -444,7 +624,7 @@ function PlayerSurface({
         case 'cycle-subtitles':
           chooseTextTrack(
             nextInCycle(
-              textTracks.map((choice) => choice.key),
+              selectableTextTracks.map((choice) => choice.key),
               textTrack,
             ),
           )
@@ -479,7 +659,7 @@ function PlayerSurface({
       seekTo,
       toggleFullscreen,
       chooseTextTrack,
-      textTracks,
+      selectableTextTracks,
       textTrack,
       goNext,
       intro,
@@ -558,7 +738,9 @@ function PlayerSurface({
   })
 
   const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2
-  const currentSubtitle = textTracks.find((choice) => choice.key === textTrack && choice.key !== SUBTITLES_OFF)
+  const currentSubtitle = selectableTextTracks.find(
+    (choice) => choice.key === textTrack && choice.key !== SUBTITLES_OFF,
+  )
   const chromeVisible = userActive || panel !== null || failed
   const share = duration ? clampShare(time / duration) : 0
   const buffered = useMemo(() => bufferedShares(bufferedRanges, mediaDuration), [bufferedRanges, mediaDuration])
@@ -605,6 +787,8 @@ function PlayerSurface({
           <MpvVideo
             ref={videoRef}
             src={mpvAddress.data.url}
+            audioStream={audioStream}
+            subtitleStream={subtitleStream}
             poster={poster ?? undefined}
             aria-label={subtitle ? `${title} · ${subtitle}` : title}
             className="absolute inset-0 size-full object-contain [&::cue]:bg-transparent [&::cue]:text-transparent [html.mpv-video_&]:invisible"
@@ -854,7 +1038,7 @@ function PlayerSurface({
           audio={audioTracks}
           text={textTracks}
           selectedText={textTrack}
-          onAudio={(id) => store.selectAudioTrack(id)}
+          onAudio={chooseAudio}
           onText={chooseTextTrack}
         />
       ) : null}
@@ -1252,6 +1436,7 @@ function TracksPanel({
   onText: (key: string) => void
 }) {
   const { t } = useTranslation()
+  const locked = audio.some((track) => track.disabled) || text.some((track) => track.disabled)
   return (
     <div
       data-interactive
@@ -1266,6 +1451,7 @@ function TracksPanel({
               checked={track.enabled}
               label={track.label}
               note={track.note}
+              disabled={track.disabled}
               onSelect={() => onAudio(track.id)}
             />
           ))
@@ -1281,10 +1467,16 @@ function TracksPanel({
             checked={track.key === selectedText}
             label={track.label}
             note={track.note}
+            disabled={track.disabled}
             onSelect={() => onText(track.key)}
           />
         ))}
       </section>
+      {locked ? (
+        <p className="col-span-2 border-line border-t px-4 py-2.5 text-[12px] text-ink-3">
+          {t('playerEmbeddedTracksLocked')}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -1293,11 +1485,13 @@ function TrackOption({
   checked,
   label,
   note,
+  disabled = false,
   onSelect,
 }: {
   checked: boolean
   label: string
   note: string | null
+  disabled?: boolean
   onSelect: () => void
 }) {
   return (
@@ -1305,10 +1499,12 @@ function TrackOption({
       type="button"
       role="menuitemradio"
       aria-checked={checked}
+      disabled={disabled}
       onClick={onSelect}
       className={cn(
         'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[9px] text-left text-[14px] text-ink-2 hover:bg-glass',
         checked && 'font-semibold text-ink',
+        disabled && 'cursor-default text-ink-3 hover:bg-transparent',
       )}
     >
       <Check className={cn('size-4 shrink-0', !checked && 'opacity-0')} aria-hidden="true" />
@@ -1373,12 +1569,21 @@ export function matchesLanguage(code: string, readerLanguage: string): boolean {
   return base !== '' && base === readerLanguage.toLowerCase().split(/[-_]/)[0]
 }
 
+function canonicalLanguage(code: string): string {
+  const [first, ...rest] = code.split(/[-_]/)
+  const normalized = (first ?? '').toLowerCase()
+  const base = LANGUAGE_ALIASES[normalized] ?? normalized
+  return [base, ...rest].filter(Boolean).join('-')
+}
+
 function languageName(code: string, readerLanguage: string): string {
   if (!code || code === 'und') return ''
-  const normalized = code.toLowerCase().split(/[-_]/)[0] ?? ''
+  const [first, ...rest] = code.split(/[-_]/)
+  const normalized = (first ?? '').toLowerCase()
   const base = LANGUAGE_ALIASES[normalized] ?? normalized
+  const tag = [base, ...rest].filter(Boolean).join('-')
   try {
-    return new Intl.DisplayNames([readerLanguage], { type: 'language' }).of(base) ?? code
+    return new Intl.DisplayNames([readerLanguage], { type: 'language' }).of(tag) ?? code
   } catch {
     return code
   }

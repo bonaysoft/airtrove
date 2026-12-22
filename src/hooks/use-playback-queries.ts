@@ -5,6 +5,7 @@ import {
   getPlayback,
   getPlayerPreferences,
   getSeriesPlayback,
+  listEmbeddedTracks,
   listFileSubtitles,
   type PlaybackTitle,
   setPlayerPreferences,
@@ -35,6 +36,15 @@ export function useFileSubtitles(fileId: string | null) {
     queryFn: () => listFileSubtitles(fileId as string),
     enabled: Boolean(fileId),
     staleTime: 5 * 60 * 1000,
+  })
+}
+
+export function useEmbeddedTracks(fileId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.playback.embeddedTracks(fileId ?? ''),
+    queryFn: () => listEmbeddedTracks(fileId as string),
+    enabled: Boolean(fileId),
+    staleTime: Infinity,
   })
 }
 

@@ -2,11 +2,23 @@ import { Buffer } from 'node:buffer'
 import type { StoredFileRequest } from '../../ports'
 import { createStoredFileProxy } from '../stored-file-proxy'
 
-const WINDOW = 16 * 1024
-const MAX_REQUESTS = 6
-const MAX_BYTES = 96 * 1024
+export interface SampleLimits {
+  window: number
+  maxRequests: number
+  maxBytes: number
+  halfOfFile?: boolean
+  label: string
+}
 
-export class AudioSample {
+const AUDIO_LIMITS: SampleLimits = {
+  window: 16 * 1024,
+  maxRequests: 6,
+  maxBytes: 96 * 1024,
+  halfOfFile: true,
+  label: 'audio',
+}
+
+export class RangeSample {
   readonly window: number
   private readonly timeout = AbortSignal.timeout(15_000)
   private readonly proxy = createStoredFileProxy((url, init) => fetch(url, { ...init, signal: this.timeout }))
@@ -18,16 +30,17 @@ export class AudioSample {
   constructor(
     private readonly request: StoredFileRequest,
     readonly size: number,
+    private readonly limits: SampleLimits,
   ) {
-    this.window = Math.min(WINDOW, Math.floor(size / 4))
-    this.remaining = Math.min(Math.floor(size / 2), MAX_BYTES)
+    this.window = Math.min(limits.window, Math.floor(size / 4))
+    this.remaining = limits.halfOfFile ? Math.min(Math.floor(size / 2), limits.maxBytes) : limits.maxBytes
   }
 
   async read(start: number, length: number): Promise<Buffer | undefined> {
     if (start < 0 || length <= 0 || start + length > this.size) return
     const index = start - this.offset
     if (index >= 0 && index + length <= this.bytes.length) return this.bytes.subarray(index, index + length)
-    if (length > this.remaining || this.requests >= MAX_REQUESTS) return
+    if (length > this.remaining || this.requests >= this.limits.maxRequests) return
 
     const count = Math.min(Math.max(length, this.window), this.size - start, this.remaining)
     const end = start + count - 1
@@ -44,20 +57,24 @@ export class AudioSample {
       await response.body?.cancel()
       this.remaining = 0
       if (!response.ok) {
-        throw new Error(`Audio range request failed with HTTP ${response.status}.`)
+        const label = this.limits.label
+        throw new Error(
+          `${label[0]?.toUpperCase()}${label.slice(1)} range request failed with HTTP ${response.status}.`,
+        )
       }
       return
     }
 
     const reader = response.body?.getReader()
-    if (!reader) throw new Error('Missing audio range response body.')
+    if (!reader) throw new Error(`Missing ${this.limits.label} range response body.`)
     const bytes = Buffer.alloc(count)
     let received = 0
     try {
       while (received < count) {
         const { value, done } = await reader.read()
         if (done) {
-          if (range || response.headers.has('content-length')) throw new Error('Incomplete audio range response.')
+          if (range || response.headers.has('content-length'))
+            throw new Error(`Incomplete ${this.limits.label} range response.`)
           break
         }
         if (!value.length || value.length > count - received) return
@@ -70,5 +87,11 @@ export class AudioSample {
     this.offset = start
     this.bytes = bytes.subarray(0, received)
     if (received >= length) return this.bytes.subarray(0, length)
+  }
+}
+
+export class AudioSample extends RangeSample {
+  constructor(request: StoredFileRequest, size: number) {
+    super(request, size, AUDIO_LIMITS)
   }
 }

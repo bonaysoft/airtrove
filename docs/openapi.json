@@ -18106,6 +18106,91 @@
         }
       }
     },
+    "/media-files/{fileId}/embedded-tracks": {
+      "get": {
+        "operationId": "listEmbeddedTracks",
+        "summary": "The audio and subtitle tracks inside a file of the media index",
+        "description": "Read from the container header the first time they are asked for and kept with the file until it is filed again. Bounded collection, returned whole: The audio and subtitle tracks inside one video.",
+        "tags": [
+          "playback"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/Tracestate"
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddedTrackCollection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/subtitles/{subtitleId}/vtt": {
       "get": {
         "operationId": "getSubtitleVtt",
@@ -45617,6 +45702,92 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ExternalSubtitle"
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "required": [
+              "page",
+              "pageSize",
+              "totalItems",
+              "totalPages"
+            ],
+            "description": "A bounded collection, returned whole as its one page.",
+            "properties": {
+              "page": {
+                "type": "integer",
+                "const": 1
+              },
+              "pageSize": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The number of items, all on this page."
+              },
+              "totalItems": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalPages": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        }
+      },
+      "EmbeddedTrack": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "index",
+          "language",
+          "title",
+          "isDefault",
+          "isForced"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "audio",
+              "subtitle"
+            ]
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "language": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "isForced": {
+            "type": "boolean"
+          }
+        }
+      },
+      "EmbeddedTrackCollection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "pagination"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmbeddedTrack"
             }
           },
           "pagination": {

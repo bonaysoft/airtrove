@@ -4,6 +4,7 @@ import type { Library } from './index'
 import { createBookLibraryRepo } from './repos/books'
 import { createLibraryCatalog } from './repos/catalog'
 import { createCatalogEntries } from './repos/catalog-entries'
+import { createEmbeddedTracksRepo } from './repos/embedded-tracks'
 import { createFetchedSubtitlesRepo } from './repos/fetched-subtitles'
 import { createItemCardsRepo } from './repos/item-cards'
 import { createTrackLyricsRepo } from './repos/media-file-lyrics'
@@ -44,6 +45,7 @@ export function createLibrary(
     fetchedSubtitlesRepo: createFetchedSubtitlesRepo(db),
     unidentifiedFilesRepo: createUnidentifiedFilesRepo(db),
     trackLyricsRepo: createTrackLyricsRepo(db),
+    embeddedTracksRepo: createEmbeddedTracksRepo(db),
   }
 }
 export { openAiCompatibleTranslator } from './gateways/subtitle-translator'

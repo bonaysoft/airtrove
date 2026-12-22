@@ -45,6 +45,7 @@ import {
   SHARE_TRANSFER_FAILURES,
 } from '@shared/types/acquisition'
 import {
+  EMBEDDED_TRACK_KINDS,
   LIBRARY_TITLE_KINDS,
   LIBRARY_TITLE_ORDER_BY,
   LIBRARY_TITLE_ORDERS,
@@ -427,6 +428,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
         pathParameter('episodeNumber', { type: 'integer', minimum: 0 }),
       ]),
       '/media-files/{fileId}/subtitles': fileSubtitlesPath(),
+      '/media-files/{fileId}/embedded-tracks': embeddedTracksPath(),
       '/subtitles/{subtitleId}/vtt': subtitleVttPath(),
       '/account/player-preferences': playerPreferencesPath(),
       '/account/metadata-preferences': memberMetadataPreferencesPath(),
@@ -1649,6 +1651,7 @@ export const BOUNDED_COLLECTIONS: Record<string, string> = {
   '/downloader-order': 'The downloaders an administrator configured.',
   '/notifications/channels': 'Configured by an administrator.',
   '/media-files/{fileId}/subtitles': 'The subtitles stored next to one video.',
+  '/media-files/{fileId}/embedded-tracks': 'The audio and subtitle tracks inside one video.',
   '/storage-scan-files/{fileId}/candidates': 'The few titles one file may be.',
   '/downloads/{downloadId}/files': 'The files of one download.',
 }
@@ -5846,6 +5849,25 @@ function schemas() {
       required: ['items'],
       properties: { items: { type: 'array', items: { $ref: '#/components/schemas/ExternalSubtitle' } } },
     },
+    EmbeddedTrack: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'index', 'language', 'title', 'isDefault', 'isForced'],
+      properties: {
+        kind: { type: 'string', enum: [...EMBEDDED_TRACK_KINDS] },
+        index: { type: 'integer', minimum: 1 },
+        language: { type: 'string' },
+        title: { type: ['string', 'null'] },
+        isDefault: { type: 'boolean' },
+        isForced: { type: 'boolean' },
+      },
+    },
+    EmbeddedTrackCollection: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['items'],
+      properties: { items: { type: 'array', items: { $ref: '#/components/schemas/EmbeddedTrack' } } },
+    },
     NotificationChannelConfig: {
       type: 'object',
       additionalProperties: false,
@@ -8355,6 +8377,21 @@ function fileSubtitlesPath() {
       security: sessionSecurity,
       parameters: [...parameters, pathParameter('fileId', libraryFileId)],
       responses: { '200': success('#/components/schemas/ExternalSubtitleCollection'), ...errors },
+    },
+  }
+}
+
+function embeddedTracksPath() {
+  return {
+    get: {
+      operationId: 'listEmbeddedTracks',
+      summary: 'The audio and subtitle tracks inside a file of the media index',
+      description:
+        'Read from the container header the first time they are asked for and kept with the file until it is filed again.',
+      tags: ['playback'],
+      security: sessionSecurity,
+      parameters: [...parameters, pathParameter('fileId', libraryFileId)],
+      responses: { '200': success('#/components/schemas/EmbeddedTrackCollection'), ...errors },
     },
   }
 }
