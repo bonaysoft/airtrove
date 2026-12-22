@@ -8,7 +8,7 @@ import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './m
 import { quarkAgentId, quarkAuth, quarkRequest, quarkSession, signature } from './quark-auth'
 import { quarkWebDrive, quarkWebUpload } from './quark-uc-web'
 import { listShareFiles, transferShare } from './share'
-import { download, type Files, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
+import { download, driveContext, type Files, listFiles, listFolders, locateUpload, probe, readQuota } from './tree'
 import type { UploadFactory } from './upload'
 
 const session = (context: DriveContext) =>
@@ -227,6 +227,7 @@ const digests: DigestRequest = { algorithms: ['md5', 'sha1'] }
 const grants = signParts(quarkUnifiedUpload)
 export const quarkStorageGateway: StorageGateway = {
   deviceAuth: quarkAuth,
+  needsPartHashState: (config) => isWebQuark(driveContext(config, fetch)),
   digests,
   rangeProof: true,
   uploadMode: 'sequential',

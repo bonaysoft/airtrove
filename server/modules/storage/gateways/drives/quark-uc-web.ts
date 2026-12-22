@@ -482,10 +482,30 @@ function manifest(parts: DrivePart[], count: number) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<CompleteMultipartUpload>${entries.join('')}</CompleteMultipartUpload>`
 }
 
+function hashContext(partNumber: number, partSizeBytes: number, state: string): string {
+  const chunks = state.match(/.{8}/gu) ?? []
+  if (chunks.length !== 5) throw new DriveError('invalid')
+  const bits = BigInt(partNumber - 1) * BigInt(partSizeBytes) * 8n
+  return Buffer.from(
+    JSON.stringify({
+      hash_type: 'sha1',
+      h0: String(Number.parseInt(chunks[0], 16)),
+      h1: String(Number.parseInt(chunks[1], 16)),
+      h2: String(Number.parseInt(chunks[2], 16)),
+      h3: String(Number.parseInt(chunks[3], 16)),
+      h4: String(Number.parseInt(chunks[4], 16)),
+      Nl: String(bits & 0xffffffffn),
+      Nh: String(bits >> 32n),
+      data: '',
+      num: '0',
+    }),
+  ).toString('base64')
+}
+
 function upload(kind: QuarkOrUC): UploadFactory {
   return (context) => {
     const { call, origin } = quarkApi(context, kind)
-    async function sign(state: Upload, method: 'PUT' | 'POST', query: string, body?: string) {
+    async function sign(state: Upload, method: 'PUT' | 'POST', query: string, body?: string, hashCtx?: string) {
       const host = URL.parse(state.upload_url)?.hostname
       if (!host) throw new DriveError('invalid')
       const url = URL.parse(`https://${state.bucket}.${host}/${state.obj_key}?${query}`)
@@ -495,6 +515,7 @@ function upload(kind: QuarkOrUC): UploadFactory {
       const contentType = method === 'PUT' ? mime : 'application/xml'
       const digest = body ? createHash('md5').update(body).digest('base64') : ''
       const oss: Record<string, string> = { 'x-oss-date': date, 'x-oss-user-agent': 'aliyun-sdk-js/6.6.1' }
+      if (hashCtx) oss['x-oss-hash-ctx'] = hashCtx
       if (body) oss['x-oss-callback'] = Buffer.from(JSON.stringify(state.callback)).toString('base64')
       const meta = [
         method,
@@ -550,13 +571,24 @@ function upload(kind: QuarkOrUC): UploadFactory {
         const count = Math.ceil(totalBytes / metadata.part_size)
         return { partSizeBytes: metadata.part_size, state: checked(session, { ...data, count, md5: proof.md5 }) }
       },
-      async grants(raw, partNumbers) {
+      async grants(raw, partNumbers, hashStates) {
         const state = checked(session, raw)
         const numbers = checked(z.array(z.int().min(1).max(state.count)), partNumbers)
+        if (hashStates && hashStates.sha1States.length !== numbers.length) throw new DriveError('invalid')
         return Promise.all(
-          numbers.map(async (partNumber) => {
+          numbers.map(async (partNumber, index) => {
+            const hashCtx =
+              partNumber > 1 && hashStates
+                ? hashContext(partNumber, hashStates.partSizeBytes, hashStates.sha1States[index])
+                : undefined
             const expiresAt = Date.now() + 12 * 60 * 1000
-            const { url, headers } = await sign(state, 'PUT', `partNumber=${partNumber}&uploadId=${state.upload_id}`)
+            const { url, headers } = await sign(
+              state,
+              'PUT',
+              `partNumber=${partNumber}&uploadId=${state.upload_id}`,
+              undefined,
+              hashCtx,
+            )
             return { partNumber, url: url.href, headers, method: 'PUT' as const, expiresAt }
           }),
         )
@@ -591,6 +623,7 @@ export const ucWebUpload = upload('uc')
 const ucDigests: DigestRequest = { algorithms: ['md5', 'sha1'] }
 const ucParts = signParts(ucWebUpload)
 export const ucStorageGateway: StorageGateway = {
+  needsPartHashState: () => true,
   digests: ucDigests,
   lookedUpHashes: () => ['md5', 'sha1'],
   removeFile: removeFile(ucWebDrive),

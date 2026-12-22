@@ -298,6 +298,27 @@ describe('cloud drive storage', () => {
     expect(complete).toHaveBeenCalledWith({ token: 'upload secret' }, sorted)
   })
 
+  it('[spec: cloud-drives/parts-follow-hash] hands each part its own hash state with the sealed upload part size', async () => {
+    const { config, gateway, grants } = setup('uc')
+    const request = { ...input, totalBytes: 3 * MB }
+    const created = await gateway.createMultipartUpload(config, request)
+    const s3 = 'c'.repeat(40)
+    const s2 = 'd'.repeat(40)
+    const result = await gateway.presignUploadParts?.(config, {
+      ...request,
+      providerUploadId: created.providerUploadId,
+      partSizeBytes: MB,
+      expiresInSeconds: 60,
+      partNumbers: [3, 2],
+      sha1States: [s3, s2],
+    })
+    expect(grants).toHaveBeenCalledWith({ token: 'upload secret' }, [3, 2], {
+      partSizeBytes: MB,
+      sha1States: [s3, s2],
+    })
+    expect(result?.map((part) => part.partNumber)).toEqual([3, 2])
+  })
+
   it('refuses invalid, mismatched or unbound provider sessions and tolerates providers without remote abort', async () => {
     const { config, api, start, gateway, abort, complete } = setup()
     const ref = await gateway.createMultipartUpload(config, input)

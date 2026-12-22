@@ -153,6 +153,7 @@ type UploadSession struct {
 	Skipped       bool              `json:"skipped,omitempty"`
 	UploadMode    string            `json:"uploadMode,omitempty"`
 	UploadURL     string            `json:"uploadUrl,omitempty"`
+	PartHashState string            `json:"partHashState,omitempty"`
 	ExpiresAt     int64             `json:"expiresAt"`
 	CompletedAt   *int64            `json:"completedAt"`
 	CanceledAt    *int64            `json:"canceledAt"`

@@ -14,6 +14,7 @@ Some drives can recognize a complete file or individual parts from hashes. The r
 2. For missing parts the instance issues a short-lived grant to upload directly to storage whenever the provider supports one. The node follows the provider's part size and ordering requirements. Account credentials stay on the instance.
 3. Only the Baidu adapter can request a relay. The instance starts and commits the upload. It selects the upload host, rejects redirects and adds the account token. Each grant binds the node, user, download, storage, upload session, part number and exact length. It expires within 15 minutes and no later than the download grant or upload session. The Worker streams one part of at most 4 MiB at a time and records the provider's receipt. A retry can resend an unconfirmed part. A completed part cannot be replayed.
 4. Saving a file from a share on the same drive is a separate storage operation. Ordinary downloads never invoke it.
+5. UC and Quark's web sign-in want each part after the first signed with the SHA-1 state of the bytes before it. The node sends those states when it asks for part grants, because the part size is known only once the upload is open. A node that sends none is told to update.
 
 ## Consequences
 

@@ -672,6 +672,43 @@ describe.each([
     }
   })
 
+  it('[spec: cloud-drives/parts-follow-hash] signs each part after the first with the hash state of the bytes before it', async () => {
+    const { context, calls } = upstream(credential, prepare(domain), miss, signed, signed)
+    const uploader = upload(context)
+    const state = '0123456789abcdef0123456789abcdef01234567'
+    const totalBytes = 129 * 4194304
+    const session = await uploader.start({ ...input, totalBytes })
+    const grants = await uploader.grants!(session.state, [2, 129], {
+      partSizeBytes: 4194304,
+      sha1States: [state, state],
+    })
+    const expected = [
+      'eyJoYXNoX3R5cGUiOiJzaGExIiwiaDAiOiIxOTA4ODc0MyIsImgxIjoiMjMwOTczNzk2NyIsImgyIjoiMTkwODg3NDMiLCJoMyI6IjIzMDk3Mzc5NjciLCJoNCI6IjE5MDg4NzQzIiwiTmwiOiIzMzU1NDQzMiIsIk5oIjoiMCIsImRhdGEiOiIiLCJudW0iOiIwIn0=',
+      'eyJoYXNoX3R5cGUiOiJzaGExIiwiaDAiOiIxOTA4ODc0MyIsImgxIjoiMjMwOTczNzk2NyIsImgyIjoiMTkwODg3NDMiLCJoMyI6IjIzMDk3Mzc5NjciLCJoNCI6IjE5MDg4NzQzIiwiTmwiOiIwIiwiTmgiOiIxIiwiZGF0YSI6IiIsIm51bSI6IjAifQ==',
+    ]
+    expect(grants.map((grant) => grant.partNumber)).toEqual([2, 129])
+    for (const [index, grant] of grants.entries()) {
+      expect(grant.headers?.['x-oss-hash-ctx']).toBe(expected[index])
+      const date = grant.headers?.['x-oss-date']
+      const authMeta = JSON.parse(calls[index + 2].body).auth_meta as string
+      expect(authMeta).toContain(
+        `\nx-oss-date:${date}\nx-oss-hash-ctx:${expected[index]}\nx-oss-user-agent:aliyun-sdk-js/6.6.1\n`,
+      )
+    }
+  })
+
+  it('[spec: cloud-drives/parts-follow-hash] leaves the first part without a hash state even when one is given', async () => {
+    const { context, calls } = upstream(credential, prepare(domain), miss, signed)
+    const uploader = upload(context)
+    const session = await uploader.start(input)
+    const [grant] = await uploader.grants!(session.state, [1], {
+      partSizeBytes: 4194304,
+      sha1States: ['0123456789abcdef0123456789abcdef01234567'],
+    })
+    expect(grant.headers).not.toHaveProperty('x-oss-hash-ctx')
+    expect(JSON.parse(calls[2].body).auth_meta).not.toContain('x-oss-hash-ctx')
+  })
+
   it('[spec: cloud-drives/instant] refuses bad hashes, errors presented as hits, and unsafe upload destinations', async () => {
     const pre = prepare(domain)
     const { context, calls } = upstream(

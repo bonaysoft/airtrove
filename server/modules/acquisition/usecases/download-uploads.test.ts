@@ -271,6 +271,20 @@ describe('download upload usecases', () => {
     return { deps, submit, scope, getDownload, storageGateway }
   }
 
+  async function withPartHashState() {
+    const fixture = await createUploadDeps()
+    const presign = vi.fn(async (_config: unknown, input: { partNumbers: number[]; sha1States?: string[] }) =>
+      input.partNumbers.map((partNumber) => ({
+        partNumber,
+        url: `https://s3.example.test/media/part/${partNumber}`,
+        method: 'PUT' as const,
+        expiresAt: Date.now() + 600_000,
+      })),
+    )
+    Object.assign(fixture.storageGateway, { needsPartHashState: () => true, presignUploadParts: presign })
+    return { ...fixture, presign }
+  }
+
   it('[spec: cloud-drives/instant] gives only the ticketed upload the seed and proof for the selected source', async () => {
     const { deps, storage, storageGateway } = await createUploadDeps()
     storage.kind = 'aliyundrive'
@@ -1313,5 +1327,69 @@ describe('download upload usecases', () => {
     expect(getDownload().status).toBe('completed')
     expect(getDownload().resultObjectId).toBe(entries[0]!.upload.objectKey)
     expect(getDownload().resultName).toBe(entries[0]!.upload.fileName)
+  })
+
+  it('[spec: cloud-drives/parts-follow-hash] announces the part hash state and grants only the first part on a storage that needs it', async () => {
+    const { deps, presign } = await withPartHashState()
+    const { upload } = await submitOne(deps, { partSizeBytes: 4 })
+    expect(upload.partHashState).toBe('sha1')
+    expect(upload.parts?.map((part) => part.partNumber)).toEqual([1])
+    expect(presign).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ partNumbers: [1] }))
+    expect(presign.mock.calls[0]?.[1]).not.toHaveProperty('sha1States')
+
+    const instantFixture = await withPartHashState()
+    instantFixture.storageGateway.createMultipartUpload.mockResolvedValueOnce({
+      providerUploadId: '{"objectId":"obj_1","sessionId":null,"instant":true}',
+      partCount: 1,
+      instant: true,
+      resultEtag: '"instant-etag"',
+    } as never)
+    const { upload: instant } = await submitOne(instantFixture.deps, { partSizeBytes: 4 })
+    expect(instant).not.toHaveProperty('partHashState')
+
+    const plain = await createUploadDeps()
+    const { upload: ordinary } = await submitOne(plain.deps, { partSizeBytes: 4 })
+    expect(ordinary).not.toHaveProperty('partHashState')
+    expect(ordinary.parts).toHaveLength(10)
+  })
+
+  it('[spec: cloud-drives/parts-follow-hash] keeps each hash state with its part when grants are asked out of order', async () => {
+    const { deps, presign } = await withPartHashState()
+    const { upload } = await submitOne(deps, { partSizeBytes: 4 })
+    presign.mockClear()
+    const s3 = 'c'.repeat(40)
+    const s2 = 'd'.repeat(40)
+    const result = await createDownloadUploadPartGrants(
+      deps,
+      SECRET,
+      claims,
+      claims.downloadId,
+      upload.id,
+      [3, 2],
+      [s3, s2],
+    )
+    expect(presign).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ partNumbers: [2, 3], sha1States: [s2, s3] }),
+    )
+    expect(result.grants.map((grant) => grant.partNumber)).toEqual([2, 3])
+  })
+
+  it('[spec: cloud-drives/parts-follow-hash-node-outdated] refuses a part after the first without its hash state and tells the node to update', async () => {
+    const { deps, presign } = await withPartHashState()
+    const { upload } = await submitOne(deps, { partSizeBytes: 4 })
+    presign.mockClear()
+    const refused = await createDownloadUploadPartGrants(deps, SECRET, claims, claims.downloadId, upload.id, [2]).catch(
+      (error: unknown) => error,
+    )
+    expect(refused).toBeInstanceOf(ResourceConflictError)
+    expect((refused as Error).message).toBe(
+      'This download node is too old to upload large files to the Test S3 storage; update the download node and retry the download.',
+    )
+    expect(presign).not.toHaveBeenCalled()
+    const granted = await createDownloadUploadPartGrants(deps, SECRET, claims, claims.downloadId, upload.id, [1])
+    expect(granted.grants.map((grant) => grant.partNumber)).toEqual([1])
+    expect(presign).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ partNumbers: [1] }))
+    expect(presign.mock.calls[0]?.[1]).not.toHaveProperty('sha1States')
   })
 })

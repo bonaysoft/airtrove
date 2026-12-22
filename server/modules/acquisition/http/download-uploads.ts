@@ -115,8 +115,14 @@ const partGrantsQuerySchema = z
       .string()
       .regex(/^[1-9][0-9]{0,5}(?:,[1-9][0-9]{0,5}){0,49}$/u)
       .transform((value) => value.split(',').map(Number)),
+    sha1States: z
+      .string()
+      .regex(/^(?:[0-9a-f]{40})(?:,[0-9a-f]{40}){0,49}$/u)
+      .transform((value) => value.split(','))
+      .optional(),
   })
   .strict()
+  .refine((query) => query.sha1States === undefined || query.sha1States.length === query.partNumbers.length)
 
 const completionSchema = z
   .object({
@@ -219,7 +225,13 @@ export function registerDownloadUploadRoutes(routes: Hono<AcquisitionEnv>) {
     if (auth instanceof Response) return auth
 
     try {
-      const session = await getDownloadUpload(c.get('deps'), auth, params.data.downloadId, params.data.uploadId)
+      const session = await getDownloadUpload(
+        c.get('deps'),
+        auth,
+        params.data.downloadId,
+        params.data.uploadId,
+        credentialsSecret(c),
+      )
       c.header('ETag', downloadUploadEtag(session))
       c.header('Cache-Control', 'no-transform')
       return c.json(session)
@@ -245,6 +257,7 @@ export function registerDownloadUploadRoutes(routes: Hono<AcquisitionEnv>) {
         params.data.downloadId,
         params.data.uploadId,
         query.data.partNumbers,
+        query.data.sha1States,
       )
       c.header('Cache-Control', 'private, no-store')
       return c.json(result)
@@ -299,7 +312,13 @@ export function registerDownloadUploadRoutes(routes: Hono<AcquisitionEnv>) {
       if (auth instanceof Response) return auth
 
       try {
-        const session = await getDownloadUpload(c.get('deps'), auth, params.data.downloadId, params.data.uploadId)
+        const session = await getDownloadUpload(
+          c.get('deps'),
+          auth,
+          params.data.downloadId,
+          params.data.uploadId,
+          credentialsSecret(c),
+        )
         if (session.status !== status) return problem(c, 404, 'not-found', `The upload has no ${outcome}`)
         c.header('ETag', downloadUploadEtag(session))
         c.header('Cache-Control', 'no-transform')

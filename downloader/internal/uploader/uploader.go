@@ -3,14 +3,19 @@ package uploader
 import (
 	"bytes"
 	"context"
+	sha1state "crypto/sha1"
+	"encoding"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,6 +54,7 @@ type UploadRequest struct {
 	FilePath      string
 	Hashes        *HashSet
 	OnProgress    func(uploadedBytes, totalBytes, uploadBps int64)
+	hashStates    *partHashStates
 }
 
 type UploadResult struct {
@@ -256,6 +262,9 @@ func (u *Uploader) Transfer(ctx context.Context, req UploadRequest, session *pro
 	if partCount <= 0 {
 		partCount = int((totalBytes + partSize - 1) / partSize)
 	}
+	if session.PartHashState == "sha1" {
+		req.hashStates = newPartHashStates(file, partSize)
+	}
 
 	tracker := newProgressTracker(totalBytes, u.cfg.ProgressInterval, u.nowFn, req.OnProgress)
 
@@ -448,7 +457,7 @@ func (u *Uploader) uploadMultipartConcurrent(
 	tracker *progressTracker,
 ) ([]protocol.CompletedPart, error) {
 	cache := newGrantCache(session.Parts, partCount, u.nowFn, func(ctx context.Context, parts []int) ([]protocol.UploadPartGrant, error) {
-		return u.fetchPartGrants(ctx, req, session.ID, parts)
+		return u.fetchPartGrants(ctx, req, session.ID, parts, req.hashStates)
 	})
 
 	workCtx, cancel := context.WithCancel(ctx)
@@ -710,9 +719,15 @@ func (u *Uploader) putPartAttempts(
 
 			if resp.StatusCode >= 400 && resp.StatusCode < 500 &&
 				resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests {
-				return "", fmt.Errorf("storage rejected part %d with HTTP %d", currentGrant.PartNumber, resp.StatusCode)
+				return "", withStorageAnswer(
+					fmt.Sprintf("storage rejected part %d with HTTP %d", currentGrant.PartNumber, resp.StatusCode),
+					storageAnswer(reply),
+				)
 			}
-			err = fmt.Errorf("storage returned HTTP %d for part %d", resp.StatusCode, currentGrant.PartNumber)
+			err = withStorageAnswer(
+				fmt.Sprintf("storage returned HTTP %d for part %d", resp.StatusCode, currentGrant.PartNumber),
+				storageAnswer(reply),
+			)
 		} else {
 			unsend()
 			var requestErr *url.Error
@@ -737,13 +752,25 @@ func (u *Uploader) fetchPartGrants(
 	req UploadRequest,
 	uploadID string,
 	partNumbers []int,
+	hashStates *partHashStates,
 ) ([]protocol.UploadPartGrant, error) {
 	numbers := make([]string, len(partNumbers))
 	for i, partNumber := range partNumbers {
 		numbers[i] = strconv.Itoa(partNumber)
 	}
-	endpoint := strings.TrimRight(req.UploadBaseURL, "/") + "/" + uploadID + "/part-grants?" +
-		url.Values{"partNumbers": {strings.Join(numbers, ",")}}.Encode()
+	query := url.Values{"partNumbers": {strings.Join(numbers, ",")}}
+	if hashStates != nil {
+		states := make([]string, len(partNumbers))
+		for i, partNumber := range partNumbers {
+			state, err := hashStates.state(partNumber)
+			if err != nil {
+				return nil, fmt.Errorf("hash state for part %d: %w", partNumber, err)
+			}
+			states[i] = state
+		}
+		query.Set("sha1States", strings.Join(states, ","))
+	}
+	endpoint := strings.TrimRight(req.UploadBaseURL, "/") + "/" + uploadID + "/part-grants?" + query.Encode()
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -947,5 +974,151 @@ func sleepWithContext(ctx context.Context, d time.Duration) error {
 		return ctx.Err()
 	case <-timer.C:
 		return nil
+	}
+}
+
+type partHashStates struct {
+	file     *os.File
+	partSize int64
+	hashed   int64
+	hash     hash.Hash
+	states   map[int]string
+}
+
+func newPartHashStates(file *os.File, partSize int64) *partHashStates {
+	return &partHashStates{file: file, partSize: partSize, hash: sha1state.New(), states: map[int]string{}}
+}
+
+func (s *partHashStates) state(partNumber int) (string, error) {
+	if state, ok := s.states[partNumber]; ok {
+		return state, nil
+	}
+	if s.hashed == 0 {
+		if err := s.record(1); err != nil {
+			return "", err
+		}
+	}
+	target := int64(partNumber-1) * s.partSize
+	buf := make([]byte, 256<<10)
+	for s.hashed < target {
+		next := min((s.hashed/s.partSize+1)*s.partSize, target)
+		for s.hashed < next {
+			size := min(int64(len(buf)), next-s.hashed)
+			read, err := s.file.ReadAt(buf[:size], s.hashed)
+			if read > 0 {
+				_, _ = s.hash.Write(buf[:read])
+				s.hashed += int64(read)
+			}
+			if err != nil && s.hashed < next {
+				return "", err
+			}
+		}
+		if err := s.record(int(s.hashed/s.partSize) + 1); err != nil {
+			return "", err
+		}
+	}
+	return s.states[partNumber], nil
+}
+
+func (s *partHashStates) record(partNumber int) error {
+	if _, ok := s.states[partNumber]; ok {
+		return nil
+	}
+	marshaler, ok := s.hash.(encoding.BinaryMarshaler)
+	if !ok {
+		return errors.New("sha1 state is unavailable")
+	}
+	raw, err := marshaler.MarshalBinary()
+	if err != nil {
+		return err
+	}
+	if len(raw) < 24 {
+		return errors.New("sha1 state is too short")
+	}
+	s.states[partNumber] = hex.EncodeToString(raw[4:24])
+	return nil
+}
+
+var urlPattern = regexp.MustCompile(`(?i)https?://[^ \t\r\n<>"']+`)
+
+func withStorageAnswer(message, answer string) error {
+	if answer == "" {
+		return errors.New(message)
+	}
+	return fmt.Errorf("%s: %s", message, answer)
+}
+
+func storageAnswer(reply []byte) string {
+	if len(reply) == 0 {
+		return ""
+	}
+	answer := xmlErrorAnswer(reply)
+	if answer == "" {
+		answer = jsonErrorAnswer(reply)
+	}
+	if answer == "" {
+		return ""
+	}
+	answer = strings.Join(strings.Fields(answer), " ")
+	answer = urlPattern.ReplaceAllStringFunc(answer, func(raw string) string {
+		if i := strings.IndexByte(raw, '?'); i >= 0 {
+			return raw[:i]
+		}
+		return raw
+	})
+	answer = strings.TrimSpace(answer)
+	if runes := []rune(answer); len(runes) > 300 {
+		answer = strings.TrimSpace(string(runes[:300]))
+	}
+	return answer
+}
+
+func xmlErrorAnswer(reply []byte) string {
+	var parsed struct {
+		XMLName xml.Name
+		Code    string `xml:"Code"`
+		Message string `xml:"Message"`
+	}
+	if err := xml.Unmarshal(reply, &parsed); err != nil || parsed.XMLName.Local != "Error" {
+		return ""
+	}
+	return combineCodeMessage(parsed.Code, parsed.Message)
+}
+
+func jsonErrorAnswer(reply []byte) string {
+	var parsed map[string]any
+	if err := json.Unmarshal(reply, &parsed); err != nil {
+		return ""
+	}
+	if answer := jsonCodeMessage(parsed); answer != "" {
+		return answer
+	}
+	if nested, ok := parsed["error"].(map[string]any); ok {
+		if answer := jsonCodeMessage(nested); answer != "" {
+			return answer
+		}
+	}
+	if detail, ok := parsed["detail"].(string); ok {
+		return strings.TrimSpace(detail)
+	}
+	return ""
+}
+
+func jsonCodeMessage(value map[string]any) string {
+	code, _ := value["code"].(string)
+	message, _ := value["message"].(string)
+	return combineCodeMessage(code, message)
+}
+
+func combineCodeMessage(code, message string) string {
+	code = strings.TrimSpace(code)
+	message = strings.TrimSpace(message)
+	switch {
+	case code != "" && message != "":
+		return code + ": " + message
+	case code != "":
+		return code
+	default:
+		return message
 	}
 }

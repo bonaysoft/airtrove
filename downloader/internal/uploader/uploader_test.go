@@ -1069,3 +1069,460 @@ func TestSubmitManifestStopsImmediatelyOnContextCancellation(t *testing.T) {
 		}
 	})
 }
+
+// [spec: cloud-drives/parts-follow-hash]
+func TestUploaderSendsSha1HashStatesWithPartGrants(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "movie.mkv")
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 12)
+	if err := os.WriteFile(filePath, payload, 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	const (
+		state2 = "f6db1983aba565fde1610578040c9ac7c13da731"
+		state3 = "26eac161208a4237437fc86464dfa2f07a0d0b2b"
+	)
+	var (
+		mu        sync.Mutex
+		uploaded  = make(map[int][]byte)
+		states    = make(map[int]string)
+		requested []int
+		completed protocol.CompletionRequest
+	)
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-hash/manifest":
+			_ = writeManifest(w, protocol.UploadSession{
+				ID:            "up-hash",
+				ObjectKey:     "downloads/dl-hash/movie.mkv",
+				TotalBytes:    int64(len(payload)),
+				PartSizeBytes: 64,
+				PartCount:     3,
+				Status:        protocol.UploadStatusOpen,
+				PartHashState: "sha1",
+				Parts: []protocol.UploadPartGrant{{
+					PartNumber: 1,
+					URL:        srv.URL + "/drive/part/1",
+					Method:     http.MethodPut,
+					ExpiresAt:  time.Now().Add(time.Hour).UnixMilli(),
+				}},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/downloads/dl-hash/uploads/up-hash/part-grants":
+			parts := strings.Split(r.URL.Query().Get("partNumbers"), ",")
+			hashes := strings.Split(r.URL.Query().Get("sha1States"), ",")
+			if len(hashes) != len(parts) {
+				t.Errorf("part-grants for %v carried %d hash states", parts, len(hashes))
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				return
+			}
+			grants := make([]protocol.UploadPartGrant, 0, len(parts))
+			for i, value := range parts {
+				pn, err := strconv.Atoi(value)
+				if err != nil {
+					w.WriteHeader(http.StatusUnprocessableEntity)
+					return
+				}
+				mu.Lock()
+				requested = append(requested, pn)
+				states[pn] = hashes[i]
+				mu.Unlock()
+				grants = append(grants, protocol.UploadPartGrant{
+					PartNumber: pn,
+					URL:        fmt.Sprintf("%s/drive/part/%d", srv.URL, pn),
+					Method:     http.MethodPut,
+					ExpiresAt:  time.Now().Add(time.Hour).UnixMilli(),
+				})
+			}
+			_ = json.NewEncoder(w).Encode(protocol.PartGrantsResponse{UploadID: "up-hash", Grants: grants})
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/drive/part/"):
+			pn, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/drive/part/"))
+			body, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			uploaded[pn] = body
+			mu.Unlock()
+			w.Header().Set("ETag", fmt.Sprintf(`"e%d"`, pn))
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-hash/uploads/up-hash/completion":
+			_ = json.NewDecoder(r.Body).Decode(&completed)
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(protocol.UploadSession{ID: "up-hash", ObjectKey: "downloads/dl-hash/movie.mkv", Status: protocol.UploadStatusCompleted})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	u := New(Config{Concurrency: 3, PartSizeBytes: 64, MaxRetries: 0})
+	if _, err := upload(u, UploadRequest{
+		UploadBaseURL: srv.URL + "/api/downloads/dl-hash/uploads",
+		UploadToken:   "tok-hash",
+		FilePath:      filePath,
+	}); err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(slices.Sorted(slices.Values(requested)), []int{2, 3}) || len(requested) != 2 {
+		t.Fatalf("requested parts = %v, want parts 2 and 3", requested)
+	}
+	if states[2] != state2 || states[3] != state3 {
+		t.Fatalf("part hash states = %v, want part 2 %s and part 3 %s", states, state2, state3)
+	}
+	for i := 1; i <= 3; i++ {
+		if !bytes.Equal(uploaded[i], payload[(i-1)*64:i*64]) {
+			t.Fatalf("part %d bytes mismatch", i)
+		}
+	}
+	if len(completed.Parts) != 3 {
+		t.Fatalf("completed parts = %+v", completed.Parts)
+	}
+	for i, part := range completed.Parts {
+		if part.PartNumber != i+1 {
+			t.Fatalf("completed parts not sorted: %+v", completed.Parts)
+		}
+	}
+}
+
+// [spec: cloud-drives/parts-follow-hash]
+func TestUploaderRenewsAPartWithTheSameSha1HashState(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "movie.mkv")
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 12)
+	if err := os.WriteFile(filePath, payload, 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	const (
+		state2 = "f6db1983aba565fde1610578040c9ac7c13da731"
+		state3 = "26eac161208a4237437fc86464dfa2f07a0d0b2b"
+	)
+	var (
+		mu            sync.Mutex
+		uploaded      = make(map[int][]byte)
+		statesForPart = make(map[int][]string)
+		part3Grants   int
+		part3Rejected atomic.Bool
+		completed     protocol.CompletionRequest
+	)
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-hash2/manifest":
+			_ = writeManifest(w, protocol.UploadSession{
+				ID:            "up-hash2",
+				ObjectKey:     "downloads/dl-hash2/movie.mkv",
+				TotalBytes:    int64(len(payload)),
+				PartSizeBytes: 64,
+				PartCount:     3,
+				Status:        protocol.UploadStatusOpen,
+				PartHashState: "sha1",
+				Parts: []protocol.UploadPartGrant{{
+					PartNumber: 1,
+					URL:        srv.URL + "/drive/part/1",
+					Method:     http.MethodPut,
+					ExpiresAt:  time.Now().Add(time.Hour).UnixMilli(),
+				}},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/downloads/dl-hash2/uploads/up-hash2/part-grants":
+			parts := strings.Split(r.URL.Query().Get("partNumbers"), ",")
+			hashes := strings.Split(r.URL.Query().Get("sha1States"), ",")
+			if len(hashes) != len(parts) {
+				t.Errorf("part-grants for %v carried %d hash states", parts, len(hashes))
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				return
+			}
+			grants := make([]protocol.UploadPartGrant, 0, len(parts))
+			for i, value := range parts {
+				pn, err := strconv.Atoi(value)
+				if err != nil {
+					w.WriteHeader(http.StatusUnprocessableEntity)
+					return
+				}
+				mu.Lock()
+				statesForPart[pn] = append(statesForPart[pn], hashes[i])
+				version := ""
+				if pn == 3 {
+					part3Grants++
+					if part3Grants == 1 {
+						version = "?v=first"
+					} else {
+						version = "?v=renewed"
+					}
+				}
+				mu.Unlock()
+				grants = append(grants, protocol.UploadPartGrant{
+					PartNumber: pn,
+					URL:        fmt.Sprintf("%s/drive/part/%d%s", srv.URL, pn, version),
+					Method:     http.MethodPut,
+					ExpiresAt:  time.Now().Add(time.Hour).UnixMilli(),
+				})
+			}
+			_ = json.NewEncoder(w).Encode(protocol.PartGrantsResponse{UploadID: "up-hash2", Grants: grants})
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/drive/part/"):
+			pn, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/drive/part/"))
+			if pn == 3 && r.URL.Query().Get("v") == "first" {
+				part3Rejected.Store(true)
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			body, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			uploaded[pn] = body
+			mu.Unlock()
+			w.Header().Set("ETag", fmt.Sprintf(`"e%d"`, pn))
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-hash2/uploads/up-hash2/completion":
+			_ = json.NewDecoder(r.Body).Decode(&completed)
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(protocol.UploadSession{ID: "up-hash2", ObjectKey: "downloads/dl-hash2/movie.mkv", Status: protocol.UploadStatusCompleted})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	u := New(Config{
+		Concurrency:   3,
+		PartSizeBytes: 64,
+		MaxRetries:    2,
+		RetryBackoff:  time.Millisecond,
+		SleepFn:       func(context.Context, time.Duration) error { return nil },
+	})
+	if _, err := upload(u, UploadRequest{
+		UploadBaseURL: srv.URL + "/api/downloads/dl-hash2/uploads",
+		UploadToken:   "tok-hash2",
+		FilePath:      filePath,
+	}); err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+	if !part3Rejected.Load() {
+		t.Fatal("expected part 3 first grant to be rejected")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(statesForPart[3]) < 2 {
+		t.Fatalf("expected part 3 to be granted again, got %v", statesForPart[3])
+	}
+	for _, state := range statesForPart[3] {
+		if state != state3 {
+			t.Fatalf("part 3 renewal state = %s, want %s", state, state3)
+		}
+	}
+	if len(statesForPart[2]) != 1 || statesForPart[2][0] != state2 {
+		t.Fatalf("part 2 states = %v, want %s", statesForPart[2], state2)
+	}
+	for i := 1; i <= 3; i++ {
+		if !bytes.Equal(uploaded[i], payload[(i-1)*64:i*64]) {
+			t.Fatalf("part %d bytes mismatch", i)
+		}
+	}
+	if len(completed.Parts) != 3 {
+		t.Fatalf("completed parts = %+v", completed.Parts)
+	}
+}
+
+// [spec: cloud-drives/parts-follow-hash]
+func TestUploaderOmitsSha1HashStatesWithoutPartHashState(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "movie.mkv")
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 8)
+	if err := os.WriteFile(filePath, payload, 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	var (
+		mu        sync.Mutex
+		grantGets int
+		completed protocol.CompletionRequest
+	)
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-plain/manifest":
+			_ = writeManifest(w, protocol.UploadSession{
+				ID:            "up-plain",
+				ObjectKey:     "downloads/dl-plain/movie.mkv",
+				TotalBytes:    int64(len(payload)),
+				PartSizeBytes: 64,
+				PartCount:     2,
+				Status:        protocol.UploadStatusOpen,
+				Parts: []protocol.UploadPartGrant{{
+					PartNumber: 1,
+					URL:        srv.URL + "/drive/part/1",
+					Method:     http.MethodPut,
+					ExpiresAt:  time.Now().Add(time.Hour).UnixMilli(),
+				}},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/downloads/dl-plain/uploads/up-plain/part-grants":
+			mu.Lock()
+			grantGets++
+			mu.Unlock()
+			if r.URL.Query().Has("sha1States") {
+				t.Errorf("part-grants request carried sha1States: %s", r.URL.RawQuery)
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				return
+			}
+			var grants []protocol.UploadPartGrant
+			for _, value := range strings.Split(r.URL.Query().Get("partNumbers"), ",") {
+				pn, err := strconv.Atoi(value)
+				if err != nil {
+					w.WriteHeader(http.StatusUnprocessableEntity)
+					return
+				}
+				grants = append(grants, protocol.UploadPartGrant{
+					PartNumber: pn,
+					URL:        fmt.Sprintf("%s/drive/part/%d", srv.URL, pn),
+					Method:     http.MethodPut,
+					ExpiresAt:  time.Now().Add(time.Hour).UnixMilli(),
+				})
+			}
+			_ = json.NewEncoder(w).Encode(protocol.PartGrantsResponse{UploadID: "up-plain", Grants: grants})
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/drive/part/"):
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/downloads/dl-plain/uploads/up-plain/completion":
+			_ = json.NewDecoder(r.Body).Decode(&completed)
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(protocol.UploadSession{ID: "up-plain", ObjectKey: "downloads/dl-plain/movie.mkv", Status: protocol.UploadStatusCompleted})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	u := New(Config{Concurrency: 2, PartSizeBytes: 64, MaxRetries: 0})
+	if _, err := upload(u, UploadRequest{
+		UploadBaseURL: srv.URL + "/api/downloads/dl-plain/uploads",
+		UploadToken:   "tok-plain",
+		FilePath:      filePath,
+	}); err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if grantGets == 0 {
+		t.Fatal("expected a part-grants request for part 2")
+	}
+	if len(completed.Parts) != 2 {
+		t.Fatalf("completed parts = %+v", completed.Parts)
+	}
+}
+
+// [spec: downloads/tasks/progress/refusal-named]
+func TestRefusedPartNamesStorageAnswer(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "part")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err := file.WriteString("film"); err != nil {
+		t.Fatal(err)
+	}
+	longMessage := "https://oss.test/object?Signature=private\n" + strings.Repeat("detail ", 60)
+	cases := []struct {
+		name        string
+		status      int
+		body        string
+		retries     int
+		part        int
+		want        string
+		wantPrefix  string
+		notContains []string
+		maxAnswer   int
+	}{
+		{
+			name:   "uc hash context",
+			status: http.StatusBadRequest,
+			body:   `<Error><Code>NoHashContext</Code><Message>Has No Hash Context in Parallel Multipart file.</Message><RequestId>private-request</RequestId><HostId>private-host</HostId><PartNumber>3</PartNumber><EC>0042-00000106</EC></Error>`,
+			part:   3,
+			want:   "storage rejected part 3 with HTTP 400: NoHashContext: Has No Hash Context in Parallel Multipart file.",
+		},
+		{
+			name:        "xml signature refusal keeps only code and message",
+			status:      http.StatusForbidden,
+			body:        `<Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calculated does not match the signature you provided.</Message><OSSAccessKeyId>private-access-key</OSSAccessKeyId><SignatureProvided>private-signature</SignatureProvided><StringToSign>private-string-to-sign</StringToSign></Error>`,
+			part:        3,
+			want:        "storage rejected part 3 with HTTP 403: SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided.",
+			notContains: []string{"private-access-key", "private-signature", "private-string-to-sign"},
+		},
+		{
+			name:   "json error object",
+			status: http.StatusBadRequest,
+			body:   `{"error":{"code":"quotaExceeded","message":"The drive is full."}}`,
+			part:   3,
+			want:   "storage rejected part 3 with HTTP 400: quotaExceeded: The drive is full.",
+		},
+		{
+			name:    "problem document on every attempt",
+			status:  http.StatusBadGateway,
+			body:    `{"title":"The drive failed.","status":502,"detail":"The drive refused the part."}`,
+			retries: 1,
+			part:    1,
+			want:    "storage returned HTTP 502 for part 1: The drive refused the part.",
+		},
+		{
+			name:   "empty body",
+			status: http.StatusBadRequest,
+			body:   "",
+			part:   1,
+			want:   "storage rejected part 1 with HTTP 400",
+		},
+		{
+			name:   "html page",
+			status: http.StatusBadRequest,
+			body:   `<html><body><h1>Bad Request</h1></body></html>`,
+			part:   1,
+			want:   "storage rejected part 1 with HTTP 400",
+		},
+		{
+			name:   "broken xml",
+			status: http.StatusBadRequest,
+			body:   `<Error><Code>NoHashContext</Code>`,
+			part:   1,
+			want:   "storage rejected part 1 with HTTP 400",
+		},
+		{
+			name:        "long message drops the query and stays on one line",
+			status:      http.StatusBadRequest,
+			body:        `{"message":` + strconv.Quote(longMessage) + `}`,
+			part:        1,
+			wantPrefix:  "storage rejected part 1 with HTTP 400: https://oss.test/object",
+			notContains: []string{"private", "Signature", "\n"},
+			maxAnswer:   300,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			u := New(Config{SleepFn: func(context.Context, time.Duration) error { return nil }})
+			grant := protocol.UploadPartGrant{PartNumber: tc.part, URL: server.URL, Method: http.MethodPut}
+			_, err := u.putPartAttempts(t.Context(), tc.retries, file, 0, 4, 4, grant, nil, nil)
+			if err == nil {
+				t.Fatal("expected a refused part error")
+			}
+			message := err.Error()
+			if tc.want != "" && message != tc.want {
+				t.Fatalf("error = %q, want %q", message, tc.want)
+			}
+			if tc.wantPrefix != "" && !strings.HasPrefix(message, tc.wantPrefix) {
+				t.Fatalf("error = %q, want prefix %q", message, tc.wantPrefix)
+			}
+			for _, value := range tc.notContains {
+				if strings.Contains(message, value) {
+					t.Fatalf("error %q contains %q", message, value)
+				}
+			}
+			if tc.maxAnswer > 0 {
+				prefix := fmt.Sprintf("storage rejected part %d with HTTP %d: ", tc.part, tc.status)
+				answer := strings.TrimPrefix(message, prefix)
+				if len([]rune(answer)) > tc.maxAnswer {
+					t.Fatalf("answer has %d characters, want at most %d: %q", len([]rune(answer)), tc.maxAnswer, answer)
+				}
+			}
+		})
+	}
+}

@@ -173,3 +173,16 @@ Feature: Cloud drives
     When the same release is brought in again
     Then within an hour of that save the drive is not asked again
     And once the hour has passed the drive is asked to save the file again
+
+  @cloud-drives/parts-follow-hash @unit
+  Scenario: A film of many parts reaches a drive that checks each part against the bytes before it
+    Given a drive, such as UC, that takes a part only with the state of the file's hash up to that part
+    When a node uploads to it a film of many parts that the drive does not hold
+    Then every part after the first is authorized with the hash state of the bytes before it
+    And a part whose authorization is renewed carries the same state again
+
+  @cloud-drives/parts-follow-hash-node-outdated @unit
+  Scenario: A node too old to give the hash state of a part is told to update
+    Given a drive, such as UC, that takes a part only with the state of the file's hash up to that part
+    When a node that gives no hash state asks to send the second part of a film
+    Then Airtrove authorizes no such part and says the node must be updated

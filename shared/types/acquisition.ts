@@ -359,6 +359,7 @@ export interface DownloadUploadSession {
   uploadedParts?: Array<{ partNumber: number; etag: string }>
   uploadMode?: 'content_range' | 'sequential'
   uploadUrl?: string
+  partHashState?: 'sha1'
 }
 
 interface LocalDownloadBase {

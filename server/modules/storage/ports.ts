@@ -381,6 +381,7 @@ export interface StorageGateway {
   ): Promise<(Uint8Array | null)[]>
   transferShare?(config: StorageConfig, input: TransferShareInput): Promise<void>
   readonly uploadMode?: 'content_range' | 'sequential'
+  needsPartHashState?(config: StorageConfig): boolean
   readonly digests?: DigestRequest
   readonly rangeProof?: true
   /** [spec: downloads/hash-cache/shares/share-looked-up] */
@@ -405,7 +406,7 @@ export interface StorageGateway {
   presignUploadPart(config: StorageConfig, input: PresignUploadPartInput): Promise<DownloadUploadPartGrant>
   presignUploadParts?(
     config: StorageConfig,
-    input: Omit<PresignUploadPartInput, 'partNumber'> & { partNumbers: number[] },
+    input: Omit<PresignUploadPartInput, 'partNumber'> & { partNumbers: number[]; sha1States?: string[] },
   ): Promise<DownloadUploadPartGrant[]>
   completeMultipartUpload(
     config: StorageConfig,

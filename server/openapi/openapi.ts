@@ -7377,6 +7377,12 @@ function schemas() {
             'Present when the storage limits how the parts are sent. `content_range`: the storage takes the file as one resumable upload (Google Drive, OneDrive), and the bytes are sent in order to `uploadUrl` with `Content-Range`, never in parallel. `sequential`: the storage takes each part at its own grant URL but only in order (Aliyun Drive), so the parts are sent one at a time, in order.',
         },
         uploadUrl: { type: 'string', format: 'uri', description: 'The resumable upload URL, with `uploadMode`.' },
+        partHashState: {
+          type: 'string',
+          enum: ['sha1'],
+          description:
+            'Present on an open upload session whose storage needs the SHA-1 state of the bytes before each part after the first; the node sends one state per requested part in `sha1States`.',
+        },
       },
     },
     DownloadManifestInput: {
@@ -9969,6 +9975,14 @@ function downloadUploadPartGrantsPath() {
           required: true,
           description: 'Comma-separated part numbers, at most 50.',
           schema: { type: 'string', pattern: '^[1-9][0-9]{0,5}(,[1-9][0-9]{0,5}){0,49}$' },
+        },
+        {
+          name: 'sha1States',
+          in: 'query',
+          required: false,
+          description:
+            'Comma-separated lowercase hex SHA-1 states (h0..h4, big-endian), one for each part number in the same order, for storages that require `partHashState`.',
+          schema: { type: 'string', pattern: '^(?:[0-9a-f]{40})(?:,[0-9a-f]{40}){0,49}$' },
         },
       ],
       responses: { '200': success('#/components/schemas/DownloadUploadPartGrants'), ...errors },

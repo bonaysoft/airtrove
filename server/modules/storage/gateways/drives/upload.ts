@@ -30,9 +30,14 @@ export interface DrivePart {
   etag: string
 }
 
+export interface DrivePartHashStates {
+  partSizeBytes: number
+  sha1States: string[]
+}
+
 export interface DriveUploader {
   start(input: DriveUploadInput): Promise<DriveUploadStart>
-  grants?(state: unknown, partNumbers: number[]): Promise<DownloadUploadPartGrant[]>
+  grants?(state: unknown, partNumbers: number[], hashStates?: DrivePartHashStates): Promise<DownloadUploadPartGrant[]>
   complete(state: unknown, parts: DrivePart[]): Promise<DriveReceipt>
   abort?(state: unknown): Promise<void>
   sendPart?(state: unknown, partNumber: number, body: ReadableStream<Uint8Array>, size: number): Promise<string>

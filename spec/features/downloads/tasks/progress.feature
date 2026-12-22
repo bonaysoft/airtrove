@@ -151,6 +151,13 @@ Feature: Progress and live following
     Then the node reports that reason with the failure, beside its own message
     And any other failure is reported as the node's own error
 
+  @downloads/tasks/progress/refusal-named @unit
+  Scenario: A download that failed because a storage refused a part says what the storage answered
+    Given a node uploading a downloaded file to a storage
+    When the storage refuses a part and gives a reason
+    Then the download's error names that reason beside the part and the status
+    And it repeats nothing else of the answer, such as a signature or an access key
+
   @downloads/tasks/progress/failure-reason-shown @web
   Scenario: A failed download says why in the member's language
     Given a download whose node failed it for a reason it named

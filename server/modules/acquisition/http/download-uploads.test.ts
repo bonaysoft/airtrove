@@ -3,7 +3,7 @@ import { NoArchivableFilesError } from '@server/kernel/errors'
 import { Hono } from 'hono'
 import { describe, expect, it } from 'vitest'
 import { NoMatchingFilesError } from '../usecases/download-uploads'
-import { manifestSchema, mapUploadError } from './download-uploads'
+import { manifestSchema, mapUploadError, registerDownloadUploadRoutes } from './download-uploads'
 import type { AcquisitionEnv } from './env'
 
 it('marks only a verified manifest mismatch for the downloader to report as a rejected source', async () => {
@@ -67,4 +67,22 @@ describe('a manifest with and without tags [spec: downloads/nodes/report-tags]',
     ])
     expect(manifestSchema.safeParse({ files: [{ path: 'a/x.flac', sizeBytes: 10, unknown: 1 }] }).success).toBe(false)
   })
+})
+
+it('[spec: cloud-drives/parts-follow-hash] refuses malformed or unaligned part hash states before issuing a grant', async () => {
+  const app = new Hono<AcquisitionEnv>()
+  registerDownloadUploadRoutes(app)
+  const id = '00000000-0000-7000-8000-000000000001'
+  const state = '0123456789abcdef0123456789abcdef01234567'
+  for (const query of [
+    `partNumbers=2&sha1States=${'z'.repeat(40)}`,
+    `partNumbers=2&sha1States=${state.slice(1)}`,
+    `partNumbers=2,3&sha1States=${state}`,
+  ]) {
+    const response = await app.request(`/downloads/${id}/uploads/${id}/part-grants?${query}`, {}, {
+      PUBLIC_APP_ORIGIN: 'https://app.test',
+    } as Env)
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({ type: 'https://app.test/problems/validation-error' })
+  }
 })

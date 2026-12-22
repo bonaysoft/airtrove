@@ -1,4 +1,4 @@
-import { SHARE_DRIVE_KINDS } from '@shared/types/storage'
+import { SHARE_DRIVE_KINDS, STORAGE_KINDS, type StorageKind } from '@shared/types/storage'
 import { expect, it } from 'vitest'
 import type { StorageConfig } from '../ports'
 import { openRapidUploadChallenge } from '../usecases/rapid-upload'
@@ -66,5 +66,29 @@ it('[spec: cloud-drives/uploads] registers an upload, content check and share tr
       credentials: {},
     }
     expect(await openRapidUploadChallenge('key', 'drive', config, gateway)).toEqual(plans[kind])
+  }
+})
+
+it('[spec: cloud-drives/parts-follow-hash] needs part hash states only from UC and Quark web sessions', () => {
+  const config = (kind: StorageKind, credentials: StorageConfig['credentials']): StorageConfig => ({
+    kind,
+    endpoint: '',
+    bucket: 'disk',
+    region: 'auto',
+    prefix: '',
+    options: { forcePathStyle: true },
+    credentials,
+  })
+  expect(storageGateways.uc.needsPartHashState?.(config('uc', {}))).toBe(true)
+  expect(storageGateways.quark.needsPartHashState?.(config('quark', { authMode: 'web', driveSession: '{}' }))).toBe(
+    true,
+  )
+  expect(storageGateways.quark.needsPartHashState?.(config('quark', { driveSession: '__pus=cookie' }))).toBe(true)
+  expect(storageGateways.quark.needsPartHashState?.(config('quark', { driveSession: '{"clientId":"app"}' }))).toBe(
+    false,
+  )
+  for (const kind of STORAGE_KINDS) {
+    if (kind === 'uc' || kind === 'quark') continue
+    expect(storageGateways[kind].needsPartHashState).toBeUndefined()
   }
 })
