@@ -393,6 +393,13 @@
       "when": 1797927753677,
       "tag": "20261222082233_ambiguous_wilson_fisk",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1797958815510,
+      "tag": "20261222170015_map_stored_archive_covers",
+      "breakpoints": true
     }
   ]
 }

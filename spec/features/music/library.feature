@@ -85,6 +85,14 @@ Feature: Music library
     Then the page loads the cover from AirMeta, which keeps it at Cloudflare's edge, instead of following the archive's redirects
     And a cover on any other site, or an archive address that names no image, loads from where it is
 
+  @music/library/stored-covers-from-the-edge @unit
+  Scenario: A cover stored before AirMeta served it loads from the edge after an upgrade
+    Given an instance that kept an album's cover as a Cover Art Archive address
+    When the instance is upgraded
+    Then the library and Jellyfin clients load the same picture from AirMeta
+    And a cover on any other site, or an archive address that names no image, stays as it was
+    And upgrading again changes nothing
+
   @music/library/card-artwork-size @unit
   Scenario: A library card asks AirMeta for the size it shows
     Given a held album or artist whose cover AirMeta serves by identity

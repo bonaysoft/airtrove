@@ -1,8 +1,8 @@
 {
+  "id": "e922c507-045a-4f9f-a0fb-cdbe73d76bf2",
+  "prevId": "74b685fa-d72c-4f9b-84f6-59ad9a0143ae",
   "version": "6",
   "dialect": "sqlite",
-  "id": "74b685fa-d72c-4f9b-84f6-59ad9a0143ae",
-  "prevId": "1632f8a2-194c-45bc-a9da-06dc854819eb",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -112,15 +112,15 @@
         "accounts_user_id_users_id_fk": {
           "name": "accounts_user_id_users_id_fk",
           "tableFrom": "accounts",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -193,8 +193,8 @@
           "columns": [
             "token_hash"
           ],
-          "isUnique": true,
-          "where": "\"app_password_sessions\".\"deleted_at\" IS NULL"
+          "where": "\"app_password_sessions\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "app_password_sessions_password_idx": {
           "name": "app_password_sessions_password_idx",
@@ -208,15 +208,15 @@
         "app_password_sessions_app_password_id_app_passwords_id_fk": {
           "name": "app_password_sessions_app_password_id_app_passwords_id_fk",
           "tableFrom": "app_password_sessions",
-          "tableTo": "app_passwords",
           "columnsFrom": [
             "app_password_id"
           ],
+          "tableTo": "app_passwords",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -297,8 +297,8 @@
           "columns": [
             "secret_hash"
           ],
-          "isUnique": true,
-          "where": "\"app_passwords\".\"deleted_at\" IS NULL"
+          "where": "\"app_passwords\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "app_passwords_user_created_live_idx": {
           "name": "app_passwords_user_created_live_idx",
@@ -306,31 +306,31 @@
             "user_id",
             "created_at"
           ],
-          "isUnique": false,
-          "where": "\"app_passwords\".\"deleted_at\" IS NULL"
+          "where": "\"app_passwords\".\"deleted_at\" IS NULL",
+          "isUnique": false
         },
         "app_passwords_user_stremio_live_idx": {
           "name": "app_passwords_user_stremio_live_idx",
           "columns": [
             "user_id"
           ],
-          "isUnique": true,
-          "where": "\"app_passwords\".\"kind\" = 'stremio' AND \"app_passwords\".\"deleted_at\" IS NULL"
+          "where": "\"app_passwords\".\"kind\" = 'stremio' AND \"app_passwords\".\"deleted_at\" IS NULL",
+          "isUnique": true
         }
       },
       "foreignKeys": {
         "app_passwords_user_id_users_id_fk": {
           "name": "app_passwords_user_id_users_id_fk",
           "tableFrom": "app_passwords",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -430,36 +430,36 @@
             "user_id",
             "file_id"
           ],
-          "isUnique": false,
-          "where": "\"book_annotations\".\"deleted_at\" IS NULL"
+          "where": "\"book_annotations\".\"deleted_at\" IS NULL",
+          "isUnique": false
         }
       },
       "foreignKeys": {
         "book_annotations_user_id_users_id_fk": {
           "name": "book_annotations_user_id_users_id_fk",
           "tableFrom": "book_annotations",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "book_annotations_file_id_jf_media_files_id_fk": {
           "name": "book_annotations_file_id_jf_media_files_id_fk",
           "tableFrom": "book_annotations",
-          "tableTo": "jf_media_files",
           "columnsFrom": [
             "file_id"
           ],
+          "tableTo": "jf_media_files",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -588,15 +588,15 @@
         "connector_login_attempts_user_id_users_id_fk": {
           "name": "connector_login_attempts_user_id_users_id_fk",
           "tableFrom": "connector_login_attempts",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -747,23 +747,23 @@
             "user_id",
             "kind"
           ],
-          "isUnique": true,
-          "where": "\"connectors\".\"deleted_at\" IS NULL"
+          "where": "\"connectors\".\"deleted_at\" IS NULL",
+          "isUnique": true
         }
       },
       "foreignKeys": {
         "connectors_user_id_users_id_fk": {
           "name": "connectors_user_id_users_id_fk",
           "tableFrom": "connectors",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -955,8 +955,8 @@
             "download_id",
             "created_at"
           ],
-          "isUnique": false,
-          "where": "\"download_uploads\".\"deleted_at\" IS NULL"
+          "where": "\"download_uploads\".\"deleted_at\" IS NULL",
+          "isUnique": false
         },
         "download_uploads_download_idempotency_live_idx": {
           "name": "download_uploads_download_idempotency_live_idx",
@@ -964,36 +964,36 @@
             "download_id",
             "idempotency_key"
           ],
-          "isUnique": true,
-          "where": "\"download_uploads\".\"idempotency_key\" IS NOT NULL AND \"download_uploads\".\"deleted_at\" IS NULL"
+          "where": "\"download_uploads\".\"idempotency_key\" IS NOT NULL AND \"download_uploads\".\"deleted_at\" IS NULL",
+          "isUnique": true
         }
       },
       "foreignKeys": {
         "download_uploads_download_id_downloads_id_fk": {
           "name": "download_uploads_download_id_downloads_id_fk",
           "tableFrom": "download_uploads",
-          "tableTo": "downloads",
           "columnsFrom": [
             "download_id"
           ],
+          "tableTo": "downloads",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "download_uploads_storage_id_storages_id_fk": {
           "name": "download_uploads_storage_id_storages_id_fk",
           "tableFrom": "download_uploads",
-          "tableTo": "storages",
           "columnsFrom": [
             "storage_id"
           ],
+          "tableTo": "storages",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
@@ -1078,31 +1078,31 @@
           "columns": [
             "code_hash"
           ],
-          "isUnique": true,
-          "where": "\"downloader_join_codes\".\"deleted_at\" IS NULL"
+          "where": "\"downloader_join_codes\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "downloader_join_codes_downloader_unused_idx": {
           "name": "downloader_join_codes_downloader_unused_idx",
           "columns": [
             "downloader_id"
           ],
-          "isUnique": false,
-          "where": "\"downloader_join_codes\".\"used_at\" IS NULL AND \"downloader_join_codes\".\"revoked_at\" IS NULL AND \"downloader_join_codes\".\"deleted_at\" IS NULL"
+          "where": "\"downloader_join_codes\".\"used_at\" IS NULL AND \"downloader_join_codes\".\"revoked_at\" IS NULL AND \"downloader_join_codes\".\"deleted_at\" IS NULL",
+          "isUnique": false
         }
       },
       "foreignKeys": {
         "downloader_join_codes_downloader_id_downloaders_id_fk": {
           "name": "downloader_join_codes_downloader_id_downloaders_id_fk",
           "tableFrom": "downloader_join_codes",
-          "tableTo": "downloaders",
           "columnsFrom": [
             "downloader_id"
           ],
+          "tableTo": "downloaders",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1218,23 +1218,23 @@
             "downloader_id",
             "key_thumbprint"
           ],
-          "isUnique": true,
-          "where": "\"downloader_nodes\".\"deleted_at\" IS NULL"
+          "where": "\"downloader_nodes\".\"deleted_at\" IS NULL",
+          "isUnique": true
         }
       },
       "foreignKeys": {
         "downloader_nodes_downloader_id_downloaders_id_fk": {
           "name": "downloader_nodes_downloader_id_downloaders_id_fk",
           "tableFrom": "downloader_nodes",
-          "tableTo": "downloaders",
           "columnsFrom": [
             "downloader_id"
           ],
+          "tableTo": "downloaders",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1382,8 +1382,8 @@
           "columns": [
             "kind"
           ],
-          "isUnique": true,
-          "where": "\"downloaders\".\"kind\" = 'hosted' AND \"downloaders\".\"deleted_at\" IS NULL"
+          "where": "\"downloaders\".\"kind\" = 'hosted' AND \"downloaders\".\"deleted_at\" IS NULL",
+          "isUnique": true
         }
       },
       "foreignKeys": {},
@@ -1680,8 +1680,8 @@
             "user_id",
             "idempotency_key"
           ],
-          "isUnique": true,
-          "where": "\"downloads\".\"deleted_at\" IS NULL"
+          "where": "\"downloads\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "downloads_user_created_idx": {
           "name": "downloads_user_created_idx",
@@ -1704,16 +1704,16 @@
           "columns": [
             "downloader_node_id"
           ],
-          "isUnique": false,
-          "where": "\"downloads\".\"downloader_node_id\" IS NOT NULL"
+          "where": "\"downloads\".\"downloader_node_id\" IS NOT NULL",
+          "isUnique": false
         },
         "downloads_for_user_idx": {
           "name": "downloads_for_user_idx",
           "columns": [
             "for_user_id"
           ],
-          "isUnique": false,
-          "where": "\"downloads\".\"for_user_id\" IS NOT NULL"
+          "where": "\"downloads\".\"for_user_id\" IS NOT NULL",
+          "isUnique": false
         },
         "downloads_request_created_idx": {
           "name": "downloads_request_created_idx",
@@ -1721,101 +1721,101 @@
             "request_id",
             "created_at"
           ],
-          "isUnique": false,
-          "where": "\"downloads\".\"request_id\" IS NOT NULL AND \"downloads\".\"deleted_at\" IS NULL"
+          "where": "\"downloads\".\"request_id\" IS NOT NULL AND \"downloads\".\"deleted_at\" IS NULL",
+          "isUnique": false
         }
       },
       "foreignKeys": {
         "downloads_user_id_users_id_fk": {
           "name": "downloads_user_id_users_id_fk",
           "tableFrom": "downloads",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "downloads_downloader_id_downloaders_id_fk": {
           "name": "downloads_downloader_id_downloaders_id_fk",
           "tableFrom": "downloads",
-          "tableTo": "downloaders",
           "columnsFrom": [
             "downloader_id"
           ],
+          "tableTo": "downloaders",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "downloads_storage_id_storages_id_fk": {
           "name": "downloads_storage_id_storages_id_fk",
           "tableFrom": "downloads",
-          "tableTo": "storages",
           "columnsFrom": [
             "storage_id"
           ],
+          "tableTo": "storages",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         },
         "downloads_downloader_node_id_downloader_nodes_id_fk": {
           "name": "downloads_downloader_node_id_downloader_nodes_id_fk",
           "tableFrom": "downloads",
-          "tableTo": "downloader_nodes",
           "columnsFrom": [
             "downloader_node_id"
           ],
+          "tableTo": "downloader_nodes",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "downloads_request_id_requests_id_fk": {
           "name": "downloads_request_id_requests_id_fk",
           "tableFrom": "downloads",
-          "tableTo": "requests",
           "columnsFrom": [
             "request_id"
           ],
+          "tableTo": "requests",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "downloads_for_user_id_users_id_fk": {
           "name": "downloads_for_user_id_users_id_fk",
           "tableFrom": "downloads",
-          "tableTo": "users",
           "columnsFrom": [
             "for_user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "downloads_indexer_id_indexers_id_fk": {
           "name": "downloads_indexer_id_indexers_id_fk",
           "tableFrom": "downloads",
-          "tableTo": "indexers",
           "columnsFrom": [
             "indexer_id"
           ],
+          "tableTo": "indexers",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -1963,15 +1963,15 @@
         "fetched_subtitles_file_id_jf_media_files_id_fk": {
           "name": "fetched_subtitles_file_id_jf_media_files_id_fk",
           "tableFrom": "fetched_subtitles",
-          "tableTo": "jf_media_files",
           "columnsFrom": [
             "file_id"
           ],
+          "tableTo": "jf_media_files",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2058,23 +2058,23 @@
             "source",
             "source_id"
           ],
-          "isUnique": true,
-          "where": "deleted_at IS NULL"
+          "where": "deleted_at IS NULL",
+          "isUnique": true
         }
       },
       "foreignKeys": {
         "film_match_corrections_corrected_by_users_id_fk": {
           "name": "film_match_corrections_corrected_by_users_id_fk",
           "tableFrom": "film_match_corrections",
-          "tableTo": "users",
           "columnsFrom": [
             "corrected_by"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -2244,15 +2244,15 @@
         "inbox_messages_user_id_users_id_fk": {
           "name": "inbox_messages_user_id_users_id_fk",
           "tableFrom": "inbox_messages",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2366,15 +2366,15 @@
         "indexer_checks_indexer_id_indexers_id_fk": {
           "name": "indexer_checks_indexer_id_indexers_id_fk",
           "tableFrom": "indexer_checks",
-          "tableTo": "indexers",
           "columnsFrom": [
             "indexer_id"
           ],
+          "tableTo": "indexers",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2613,28 +2613,28 @@
         "jf_custom_list_items_list_id_jf_custom_lists_id_fk": {
           "name": "jf_custom_list_items_list_id_jf_custom_lists_id_fk",
           "tableFrom": "jf_custom_list_items",
-          "tableTo": "jf_custom_lists",
           "columnsFrom": [
             "list_id"
           ],
+          "tableTo": "jf_custom_lists",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "jf_custom_list_items_item_id_jf_media_items_id_fk": {
           "name": "jf_custom_list_items_item_id_jf_media_items_id_fk",
           "tableFrom": "jf_custom_list_items",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2722,8 +2722,8 @@
           "columns": [
             "tmdb_collection_id"
           ],
-          "isUnique": true,
-          "where": "\"jf_custom_lists\".\"deleted_at\" is null"
+          "where": "\"jf_custom_lists\".\"deleted_at\" is null",
+          "isUnique": true
         }
       },
       "foreignKeys": {},
@@ -2907,8 +2907,8 @@
             "storage_id",
             "remote_id"
           ],
-          "isUnique": true,
-          "where": "\"jf_media_files\".\"deleted_at\" is null"
+          "where": "\"jf_media_files\".\"deleted_at\" is null",
+          "isUnique": true
         },
         "idx_jf_media_files_item": {
           "name": "idx_jf_media_files_item",
@@ -2930,15 +2930,15 @@
         "jf_media_files_item_id_jf_media_items_id_fk": {
           "name": "jf_media_files_item_id_jf_media_items_id_fk",
           "tableFrom": "jf_media_files",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3005,8 +3005,8 @@
             "provider",
             "external_id"
           ],
-          "isUnique": true,
-          "where": "\"jf_media_item_external_ids\".\"deleted_at\" is null"
+          "where": "\"jf_media_item_external_ids\".\"deleted_at\" is null",
+          "isUnique": true
         },
         "idx_jf_media_item_external_ids_item": {
           "name": "idx_jf_media_item_external_ids_item",
@@ -3020,15 +3020,15 @@
         "jf_media_item_external_ids_item_id_jf_media_items_id_fk": {
           "name": "jf_media_item_external_ids_item_id_jf_media_items_id_fk",
           "tableFrom": "jf_media_item_external_ids",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3201,8 +3201,8 @@
             "parent_id",
             "index_number"
           ],
-          "isUnique": true,
-          "where": "\"jf_media_items\".\"deleted_at\" is null and \"jf_media_items\".\"index_number\" is not null and \"jf_media_items\".\"type\" <> 'Audio'"
+          "where": "\"jf_media_items\".\"deleted_at\" is null and \"jf_media_items\".\"index_number\" is not null and \"jf_media_items\".\"type\" <> 'Audio'",
+          "isUnique": true
         },
         "uq_jf_media_items_album_track": {
           "name": "uq_jf_media_items_album_track",
@@ -3211,8 +3211,8 @@
             "parent_index_number",
             "index_number"
           ],
-          "isUnique": true,
-          "where": "\"jf_media_items\".\"deleted_at\" is null and \"jf_media_items\".\"index_number\" is not null and \"jf_media_items\".\"parent_index_number\" is not null and \"jf_media_items\".\"type\" = 'Audio'"
+          "where": "\"jf_media_items\".\"deleted_at\" is null and \"jf_media_items\".\"index_number\" is not null and \"jf_media_items\".\"parent_index_number\" is not null and \"jf_media_items\".\"type\" = 'Audio'",
+          "isUnique": true
         },
         "idx_jf_media_items_parent": {
           "name": "idx_jf_media_items_parent",
@@ -3241,41 +3241,41 @@
         "jf_media_items_library_id_jf_libraries_id_fk": {
           "name": "jf_media_items_library_id_jf_libraries_id_fk",
           "tableFrom": "jf_media_items",
-          "tableTo": "jf_libraries",
           "columnsFrom": [
             "library_id"
           ],
+          "tableTo": "jf_libraries",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "jf_media_items_parent_id_jf_media_items_id_fk": {
           "name": "jf_media_items_parent_id_jf_media_items_id_fk",
           "tableFrom": "jf_media_items",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "parent_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "jf_media_items_root_id_jf_media_items_id_fk": {
           "name": "jf_media_items_root_id_jf_media_items_id_fk",
           "tableFrom": "jf_media_items",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "root_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3410,8 +3410,8 @@
             "storage_id",
             "remote_id"
           ],
-          "isUnique": true,
-          "where": "\"jf_media_subtitles\".\"deleted_at\" is null"
+          "where": "\"jf_media_subtitles\".\"deleted_at\" is null",
+          "isUnique": true
         },
         "idx_jf_media_subtitles_file": {
           "name": "idx_jf_media_subtitles_file",
@@ -3425,28 +3425,28 @@
         "jf_media_subtitles_item_id_jf_media_items_id_fk": {
           "name": "jf_media_subtitles_item_id_jf_media_items_id_fk",
           "tableFrom": "jf_media_subtitles",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "jf_media_subtitles_file_id_jf_media_files_id_fk": {
           "name": "jf_media_subtitles_file_id_jf_media_files_id_fk",
           "tableFrom": "jf_media_subtitles",
-          "tableTo": "jf_media_files",
           "columnsFrom": [
             "file_id"
           ],
+          "tableTo": "jf_media_files",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3570,15 +3570,15 @@
         "jf_playback_history_item_id_jf_media_items_id_fk": {
           "name": "jf_playback_history_item_id_jf_media_items_id_fk",
           "tableFrom": "jf_playback_history",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3741,15 +3741,15 @@
         "jf_user_playback_item_id_jf_media_items_id_fk": {
           "name": "jf_user_playback_item_id_jf_media_items_id_fk",
           "tableFrom": "jf_user_playback",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -3962,8 +3962,8 @@
             "kind",
             "dedupe_key"
           ],
-          "isUnique": true,
-          "where": "\"jobs\".\"status\" IN ('queued', 'running') AND \"jobs\".\"deleted_at\" IS NULL"
+          "where": "\"jobs\".\"status\" IN ('queued', 'running') AND \"jobs\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "jobs_kind_key_created_idx": {
           "name": "jobs_kind_key_created_idx",
@@ -3994,15 +3994,15 @@
         "jobs_requested_by_user_id_users_id_fk": {
           "name": "jobs_requested_by_user_id_users_id_fk",
           "tableFrom": "jobs",
-          "tableTo": "users",
           "columnsFrom": [
             "requested_by_user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -4172,15 +4172,15 @@
         "media_file_lyrics_file_id_jf_media_files_id_fk": {
           "name": "media_file_lyrics_file_id_jf_media_files_id_fk",
           "tableFrom": "media_file_lyrics",
-          "tableTo": "jf_media_files",
           "columnsFrom": [
             "file_id"
           ],
+          "tableTo": "jf_media_files",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4240,15 +4240,15 @@
         "media_file_revisions_file_id_jf_media_files_id_fk": {
           "name": "media_file_revisions_file_id_jf_media_files_id_fk",
           "tableFrom": "media_file_revisions",
-          "tableTo": "jf_media_files",
           "columnsFrom": [
             "file_id"
           ],
+          "tableTo": "jf_media_files",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4313,15 +4313,15 @@
         "media_item_artwork_checks_item_id_jf_media_items_id_fk": {
           "name": "media_item_artwork_checks_item_id_jf_media_items_id_fk",
           "tableFrom": "media_item_artwork_checks",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4450,8 +4450,8 @@
             "role",
             "provider"
           ],
-          "isUnique": true,
-          "where": "\"metadata_sources\".\"role\" <> 'primary' AND \"metadata_sources\".\"deleted_at\" IS NULL"
+          "where": "\"metadata_sources\".\"role\" <> 'primary' AND \"metadata_sources\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "metadata_sources_primary_live_idx": {
           "name": "metadata_sources_primary_live_idx",
@@ -4459,8 +4459,8 @@
             "provider",
             "created_at"
           ],
-          "isUnique": false,
-          "where": "\"metadata_sources\".\"role\" = 'primary' AND \"metadata_sources\".\"deleted_at\" IS NULL"
+          "where": "\"metadata_sources\".\"role\" = 'primary' AND \"metadata_sources\".\"deleted_at\" IS NULL",
+          "isUnique": false
         }
       },
       "foreignKeys": {},
@@ -4612,15 +4612,15 @@
         "notification_channel_deliveries_channel_id_notification_channels_id_fk": {
           "name": "notification_channel_deliveries_channel_id_notification_channels_id_fk",
           "tableFrom": "notification_channel_deliveries",
-          "tableTo": "notification_channels",
           "columnsFrom": [
             "channel_id"
           ],
+          "tableTo": "notification_channels",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4744,23 +4744,23 @@
           "columns": [
             "user_id"
           ],
-          "isUnique": true,
-          "where": "\"notification_channels\".\"deleted_at\" IS NULL"
+          "where": "\"notification_channels\".\"deleted_at\" IS NULL",
+          "isUnique": true
         }
       },
       "foreignKeys": {
         "notification_channels_user_id_users_id_fk": {
           "name": "notification_channels_user_id_users_id_fk",
           "tableFrom": "notification_channels",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4877,15 +4877,15 @@
         "passkeys_user_id_users_id_fk": {
           "name": "passkeys_user_id_users_id_fk",
           "tableFrom": "passkeys",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4959,8 +4959,8 @@
             "user_id",
             "expires_at"
           ],
-          "isUnique": false,
-          "where": "\"release_searches\".\"deleted_at\" IS NULL"
+          "where": "\"release_searches\".\"deleted_at\" IS NULL",
+          "isUnique": false
         },
         "release_searches_expires_idx": {
           "name": "release_searches_expires_idx",
@@ -4974,15 +4974,15 @@
         "release_searches_user_id_users_id_fk": {
           "name": "release_searches_user_id_users_id_fk",
           "tableFrom": "release_searches",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -5154,24 +5154,24 @@
           "columns": [
             "item_id"
           ],
-          "isUnique": true,
-          "where": "\"requests\".\"status\" IN ('pending', 'approved') AND \"requests\".\"deleted_at\" IS NULL"
+          "where": "\"requests\".\"status\" IN ('pending', 'approved') AND \"requests\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "requests_undescribed_open_idx": {
           "name": "requests_undescribed_open_idx",
           "columns": [
             "work_key"
           ],
-          "isUnique": true,
-          "where": "\"requests\".\"item_id\" IS NULL AND \"requests\".\"status\" IN ('pending', 'approved') AND \"requests\".\"deleted_at\" IS NULL"
+          "where": "\"requests\".\"item_id\" IS NULL AND \"requests\".\"status\" IN ('pending', 'approved') AND \"requests\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "requests_subscription_idx": {
           "name": "requests_subscription_idx",
           "columns": [
             "subscription_id"
           ],
-          "isUnique": false,
-          "where": "\"requests\".\"subscription_id\" IS NOT NULL"
+          "where": "\"requests\".\"subscription_id\" IS NOT NULL",
+          "isUnique": false
         },
         "requests_requester_created_live_idx": {
           "name": "requests_requester_created_live_idx",
@@ -5179,78 +5179,78 @@
             "requested_by_user_id",
             "created_at"
           ],
-          "isUnique": false,
-          "where": "\"requests\".\"deleted_at\" IS NULL"
+          "where": "\"requests\".\"deleted_at\" IS NULL",
+          "isUnique": false
         },
         "requests_created_live_idx": {
           "name": "requests_created_live_idx",
           "columns": [
             "created_at"
           ],
-          "isUnique": false,
-          "where": "\"requests\".\"deleted_at\" IS NULL"
+          "where": "\"requests\".\"deleted_at\" IS NULL",
+          "isUnique": false
         },
         "requests_next_search_live_idx": {
           "name": "requests_next_search_live_idx",
           "columns": [
             "next_search_at"
           ],
-          "isUnique": false,
-          "where": "\"requests\".\"next_search_at\" IS NOT NULL AND \"requests\".\"deleted_at\" IS NULL"
+          "where": "\"requests\".\"next_search_at\" IS NOT NULL AND \"requests\".\"deleted_at\" IS NULL",
+          "isUnique": false
         }
       },
       "foreignKeys": {
         "requests_requested_by_user_id_users_id_fk": {
           "name": "requests_requested_by_user_id_users_id_fk",
           "tableFrom": "requests",
-          "tableTo": "users",
           "columnsFrom": [
             "requested_by_user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "requests_item_id_jf_media_items_id_fk": {
           "name": "requests_item_id_jf_media_items_id_fk",
           "tableFrom": "requests",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "requests_subscription_id_subscriptions_id_fk": {
           "name": "requests_subscription_id_subscriptions_id_fk",
           "tableFrom": "requests",
-          "tableTo": "subscriptions",
           "columnsFrom": [
             "subscription_id"
           ],
+          "tableTo": "subscriptions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "requests_source_track_id_jf_media_items_id_fk": {
           "name": "requests_source_track_id_jf_media_items_id_fk",
           "tableFrom": "requests",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "source_track_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -5361,15 +5361,15 @@
         "sessions_user_id_users_id_fk": {
           "name": "sessions_user_id_users_id_fk",
           "tableFrom": "sessions",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -5507,49 +5507,49 @@
             "request_id",
             "created_at"
           ],
-          "isUnique": false,
-          "where": "\"share_transfers\".\"request_id\" IS NOT NULL AND \"share_transfers\".\"deleted_at\" IS NULL"
+          "where": "\"share_transfers\".\"request_id\" IS NOT NULL AND \"share_transfers\".\"deleted_at\" IS NULL",
+          "isUnique": false
         }
       },
       "foreignKeys": {
         "share_transfers_request_id_requests_id_fk": {
           "name": "share_transfers_request_id_requests_id_fk",
           "tableFrom": "share_transfers",
-          "tableTo": "requests",
           "columnsFrom": [
             "request_id"
           ],
+          "tableTo": "requests",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "share_transfers_indexer_id_indexers_id_fk": {
           "name": "share_transfers_indexer_id_indexers_id_fk",
           "tableFrom": "share_transfers",
-          "tableTo": "indexers",
           "columnsFrom": [
             "indexer_id"
           ],
+          "tableTo": "indexers",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "share_transfers_storage_id_storages_id_fk": {
           "name": "share_transfers_storage_id_storages_id_fk",
           "tableFrom": "share_transfers",
-          "tableTo": "storages",
           "columnsFrom": [
             "storage_id"
           ],
+          "tableTo": "storages",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
@@ -5734,23 +5734,23 @@
             "snapshot_id",
             "path"
           ],
-          "isUnique": true,
-          "where": "deleted_at IS NULL"
+          "where": "deleted_at IS NULL",
+          "isUnique": true
         }
       },
       "foreignKeys": {
         "storage_scan_snapshot_entries_snapshot_id_storage_scan_snapshots_id_fk": {
           "name": "storage_scan_snapshot_entries_snapshot_id_storage_scan_snapshots_id_fk",
           "tableFrom": "storage_scan_snapshot_entries",
-          "tableTo": "storage_scan_snapshots",
           "columnsFrom": [
             "snapshot_id"
           ],
+          "tableTo": "storage_scan_snapshots",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -5831,44 +5831,44 @@
           "columns": [
             "scan_id"
           ],
-          "isUnique": true,
-          "where": "deleted_at IS NULL"
+          "where": "deleted_at IS NULL",
+          "isUnique": true
         },
         "storage_scan_snapshots_committed_live_idx": {
           "name": "storage_scan_snapshots_committed_live_idx",
           "columns": [
             "storage_id"
           ],
-          "isUnique": true,
-          "where": "checkpoint IS NOT NULL AND deleted_at IS NULL"
+          "where": "checkpoint IS NOT NULL AND deleted_at IS NULL",
+          "isUnique": true
         }
       },
       "foreignKeys": {
         "storage_scan_snapshots_scan_id_jobs_id_fk": {
           "name": "storage_scan_snapshots_scan_id_jobs_id_fk",
           "tableFrom": "storage_scan_snapshots",
-          "tableTo": "jobs",
           "columnsFrom": [
             "scan_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "storage_scan_snapshots_storage_id_storages_id_fk": {
           "name": "storage_scan_snapshots_storage_id_storages_id_fk",
           "tableFrom": "storage_scan_snapshots",
-          "tableTo": "storages",
           "columnsFrom": [
             "storage_id"
           ],
+          "tableTo": "storages",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -6081,8 +6081,8 @@
             "storage_id",
             "object_key"
           ],
-          "isUnique": true,
-          "where": "\"storage_unidentified_files\".\"deleted_at\" IS NULL"
+          "where": "\"storage_unidentified_files\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "storage_unidentified_files_status_live_idx": {
           "name": "storage_unidentified_files_status_live_idx",
@@ -6090,8 +6090,8 @@
             "status",
             "created_at"
           ],
-          "isUnique": false,
-          "where": "\"storage_unidentified_files\".\"deleted_at\" IS NULL"
+          "where": "\"storage_unidentified_files\".\"deleted_at\" IS NULL",
+          "isUnique": false
         },
         "storage_unidentified_files_scan_idx": {
           "name": "storage_unidentified_files_scan_idx",
@@ -6105,28 +6105,28 @@
         "storage_unidentified_files_scan_id_jobs_id_fk": {
           "name": "storage_unidentified_files_scan_id_jobs_id_fk",
           "tableFrom": "storage_unidentified_files",
-          "tableTo": "jobs",
           "columnsFrom": [
             "scan_id"
           ],
+          "tableTo": "jobs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "storage_unidentified_files_storage_id_storages_id_fk": {
           "name": "storage_unidentified_files_storage_id_storages_id_fk",
           "tableFrom": "storage_unidentified_files",
-          "tableTo": "storages",
           "columnsFrom": [
             "storage_id"
           ],
+          "tableTo": "storages",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -6307,16 +6307,16 @@
           "columns": [
             "created_at"
           ],
-          "isUnique": false,
-          "where": "\"storages\".\"deleted_at\" IS NULL"
+          "where": "\"storages\".\"deleted_at\" IS NULL",
+          "isUnique": false
         },
         "storages_default_live_idx": {
           "name": "storages_default_live_idx",
           "columns": [
             "is_default"
           ],
-          "isUnique": true,
-          "where": "\"storages\".\"is_default\" = 1 AND \"storages\".\"deleted_at\" IS NULL"
+          "where": "\"storages\".\"is_default\" = 1 AND \"storages\".\"deleted_at\" IS NULL",
+          "isUnique": true
         }
       },
       "foreignKeys": {},
@@ -6393,8 +6393,8 @@
             "subscription_id",
             "item_id"
           ],
-          "isUnique": true,
-          "where": "\"subscription_items\".\"deleted_at\" IS NULL"
+          "where": "\"subscription_items\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "subscription_items_item_idx": {
           "name": "subscription_items_item_idx",
@@ -6408,28 +6408,28 @@
         "subscription_items_subscription_id_subscriptions_id_fk": {
           "name": "subscription_items_subscription_id_subscriptions_id_fk",
           "tableFrom": "subscription_items",
-          "tableTo": "subscriptions",
           "columnsFrom": [
             "subscription_id"
           ],
+          "tableTo": "subscriptions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "subscription_items_item_id_jf_media_items_id_fk": {
           "name": "subscription_items_item_id_jf_media_items_id_fk",
           "tableFrom": "subscription_items",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -6601,8 +6601,8 @@
             "source",
             "source_key"
           ],
-          "isUnique": true,
-          "where": "\"subscriptions\".\"deleted_at\" IS NULL"
+          "where": "\"subscriptions\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "subscriptions_source_created_live_idx": {
           "name": "subscriptions_source_created_live_idx",
@@ -6610,94 +6610,94 @@
             "source",
             "created_at"
           ],
-          "isUnique": false,
-          "where": "\"subscriptions\".\"deleted_at\" IS NULL"
+          "where": "\"subscriptions\".\"deleted_at\" IS NULL",
+          "isUnique": false
         },
         "subscriptions_next_check_live_idx": {
           "name": "subscriptions_next_check_live_idx",
           "columns": [
             "next_check_at"
           ],
-          "isUnique": false,
-          "where": "\"subscriptions\".\"next_check_at\" IS NOT NULL AND \"subscriptions\".\"deleted_at\" IS NULL"
+          "where": "\"subscriptions\".\"next_check_at\" IS NOT NULL AND \"subscriptions\".\"deleted_at\" IS NULL",
+          "isUnique": false
         },
         "subscriptions_connector_idx": {
           "name": "subscriptions_connector_idx",
           "columns": [
             "connector_id"
           ],
-          "isUnique": false,
-          "where": "\"subscriptions\".\"connector_id\" IS NOT NULL"
+          "where": "\"subscriptions\".\"connector_id\" IS NOT NULL",
+          "isUnique": false
         },
         "subscriptions_list_idx": {
           "name": "subscriptions_list_idx",
           "columns": [
             "list_id"
           ],
-          "isUnique": false,
-          "where": "\"subscriptions\".\"list_id\" IS NOT NULL"
+          "where": "\"subscriptions\".\"list_id\" IS NOT NULL",
+          "isUnique": false
         },
         "subscriptions_item_idx": {
           "name": "subscriptions_item_idx",
           "columns": [
             "item_id"
           ],
-          "isUnique": false,
-          "where": "\"subscriptions\".\"item_id\" IS NOT NULL"
+          "where": "\"subscriptions\".\"item_id\" IS NOT NULL",
+          "isUnique": false
         }
       },
       "foreignKeys": {
         "subscriptions_user_id_users_id_fk": {
           "name": "subscriptions_user_id_users_id_fk",
           "tableFrom": "subscriptions",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "subscriptions_item_id_jf_media_items_id_fk": {
           "name": "subscriptions_item_id_jf_media_items_id_fk",
           "tableFrom": "subscriptions",
-          "tableTo": "jf_media_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "jf_media_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "subscriptions_connector_id_connectors_id_fk": {
           "name": "subscriptions_connector_id_connectors_id_fk",
           "tableFrom": "subscriptions",
-          "tableTo": "connectors",
           "columnsFrom": [
             "connector_id"
           ],
+          "tableTo": "connectors",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "subscriptions_list_id_jf_custom_lists_id_fk": {
           "name": "subscriptions_list_id_jf_custom_lists_id_fk",
           "tableFrom": "subscriptions",
-          "tableTo": "jf_custom_lists",
           "columnsFrom": [
             "list_id"
           ],
+          "tableTo": "jf_custom_lists",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -6813,31 +6813,31 @@
           "columns": [
             "file_id"
           ],
-          "isUnique": true,
-          "where": "\"subtitle_searches\".\"deleted_at\" IS NULL"
+          "where": "\"subtitle_searches\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "subtitle_searches_due_idx": {
           "name": "subtitle_searches_due_idx",
           "columns": [
             "next_search_at"
           ],
-          "isUnique": false,
-          "where": "\"subtitle_searches\".\"next_search_at\" IS NOT NULL AND \"subtitle_searches\".\"deleted_at\" IS NULL"
+          "where": "\"subtitle_searches\".\"next_search_at\" IS NOT NULL AND \"subtitle_searches\".\"deleted_at\" IS NULL",
+          "isUnique": false
         }
       },
       "foreignKeys": {
         "subtitle_searches_file_id_jf_media_files_id_fk": {
           "name": "subtitle_searches_file_id_jf_media_files_id_fk",
           "tableFrom": "subtitle_searches",
-          "tableTo": "jf_media_files",
           "columnsFrom": [
             "file_id"
           ],
+          "tableTo": "jf_media_files",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -7039,31 +7039,31 @@
           "columns": [
             "token_hash"
           ],
-          "isUnique": true,
-          "where": "\"user_invitations\".\"deleted_at\" IS NULL"
+          "where": "\"user_invitations\".\"deleted_at\" IS NULL",
+          "isUnique": true
         },
         "user_invitations_live_user_idx": {
           "name": "user_invitations_live_user_idx",
           "columns": [
             "user_id"
           ],
-          "isUnique": true,
-          "where": "\"user_invitations\".\"deleted_at\" IS NULL AND \"user_invitations\".\"accepted_at\" IS NULL AND \"user_invitations\".\"revoked_at\" IS NULL"
+          "where": "\"user_invitations\".\"deleted_at\" IS NULL AND \"user_invitations\".\"accepted_at\" IS NULL AND \"user_invitations\".\"revoked_at\" IS NULL",
+          "isUnique": true
         }
       },
       "foreignKeys": {
         "user_invitations_user_id_users_id_fk": {
           "name": "user_invitations_user_id_users_id_fk",
           "tableFrom": "user_invitations",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -7121,15 +7121,15 @@
         "user_settings_user_id_users_id_fk": {
           "name": "user_settings_user_id_users_id_fk",
           "tableFrom": "user_settings",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -7213,9 +7213,9 @@
   "views": {},
   "enums": {},
   "_meta": {
+    "columns": {},
     "schemas": {},
-    "tables": {},
-    "columns": {}
+    "tables": {}
   },
   "internal": {
     "indexes": {}
