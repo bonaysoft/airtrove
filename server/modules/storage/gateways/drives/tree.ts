@@ -1,5 +1,5 @@
 import type { StorageConfig, StorageGateway } from '../../ports'
-import { DriveProofRequired } from '../../ports'
+import { DriveProofRequired, PlaybackRefusedError } from '../../ports'
 import { joinPath, trimPath, walkFolders } from '../folder-walk'
 import {
   type DriveContext,
@@ -31,6 +31,7 @@ export async function driveCall<T>(operation: () => Promise<T>): Promise<T> {
     return await operation()
   } catch (error) {
     if (error instanceof DriveProofRequired) throw error
+    if (error instanceof PlaybackRefusedError) throw error
     if (error instanceof DriveError) throw new DriveError(error.reason, error.detail, { cause: error })
     throw new DriveError('unavailable')
   }
@@ -146,8 +147,8 @@ export async function listFolderPage(drive: DriveFiles, folder: { id: string; pa
 export type Files = (context: DriveContext) => DriveFiles
 export const files = (client: Files, config: StorageConfig) => client(driveContext(config, fetch))
 export function checkUrl(value: string) {
-  const url = new URL(value)
-  if (url.protocol !== 'https:' || url.username || url.password) throw new DriveError('invalid')
+  const url = URL.parse(value)
+  if (url?.protocol !== 'https:' || url.username || url.password) throw new DriveError('invalid')
 }
 
 export function probe(client: Files): NonNullable<StorageGateway['probe']> {

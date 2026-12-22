@@ -708,6 +708,95 @@ describe('web player settings and devices', () => {
     expect(probes).toEqual([new URL(video.src).pathname])
     expect(screen.queryByRole('alert')).toBeNull()
   })
+
+  it('says why a UC account cannot play outside UC, and offers Retry [spec: playback/uc-refused]', async () => {
+    const probes: string[] = []
+    server.use(
+      http.head('/api/media-files/:fileId/stream', () => {
+        probes.push('HEAD')
+        return new HttpResponse(null, { status: 409 })
+      }),
+      http.get('/api/media-files/:fileId/stream', () => {
+        probes.push('GET')
+        return HttpResponse.json(
+          {
+            type: 'https://app.test/problems/uc-playback-refused',
+            detail: 'The UC account cannot play this file outside UC',
+          },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        )
+      }),
+    )
+    const { video } = await openFilm()
+    Object.defineProperty(video, 'error', { configurable: true, value: { code: 4, message: 'unsupported' } })
+    fireEvent(video, new Event('error'))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      "This UC account can't play this file outside UC. UC may still be preparing a version that can: try again in a few minutes.",
+    )
+    expect(alert).not.toHaveTextContent('Playback stopped. Try again in a moment.')
+    expect(within(alert).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(probes).toEqual(['HEAD', 'GET'])
+  })
+
+  it('retries after the UC refusal and plays HLS once the storage offers it [spec: playback/uc-refused]', async () => {
+    let hls = false
+    server.use(
+      http.head('/api/media-files/:fileId/stream', () =>
+        hls
+          ? new HttpResponse(null, { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } })
+          : new HttpResponse(null, { status: 409 }),
+      ),
+      http.get('/api/media-files/:fileId/stream', () =>
+        HttpResponse.json(
+          {
+            type: 'https://app.test/problems/uc-playback-refused',
+            detail: 'The UC account cannot play this file outside UC',
+          },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    )
+    const { video } = await openFilm()
+    Object.defineProperty(video, 'error', { configurable: true, value: { code: 4, message: 'unsupported' } })
+    fireEvent(video, new Event('error'))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("This UC account can't play this file outside UC.")
+    const load = vi.spyOn(video, 'load').mockImplementation(() => undefined)
+    Object.defineProperty(video, 'error', { configurable: true, value: null })
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+    expect(load).toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    hls = true
+    Object.defineProperty(video, 'error', { configurable: true, value: { code: 4, message: 'unsupported' } })
+    fireEvent(video, new Event('error'))
+    await waitFor(() => expect(screen.getByLabelText('Dune: Part Two', { selector: 'video' })).not.toBe(video))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['another problem type', 409, true],
+    ['a server error', 502, false],
+  ])('shows the generic playback failure on a %s [spec: playback/uc-refused]', async (_case, status, problem) => {
+    const gets: string[] = []
+    server.use(
+      http.head('/api/media-files/:fileId/stream', () => new HttpResponse(null, { status })),
+      http.get('/api/media-files/:fileId/stream', () => {
+        gets.push('GET')
+        return HttpResponse.json(
+          { type: 'https://app.test/problems/other', detail: 'Not this one' },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        )
+      }),
+    )
+    const { video } = await openFilm()
+    Object.defineProperty(video, 'error', { configurable: true, value: { code: 4, message: 'unsupported' } })
+    fireEvent(video, new Event('error'))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Playback stopped. Try again in a moment.')
+    expect(alert).not.toHaveTextContent("This UC account can't play this file outside UC.")
+    expect(gets).toEqual(problem ? ['GET'] : [])
+  })
 })
 
 describe('system media controls', () => {

@@ -1,8 +1,10 @@
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import type { DigestRequest, StorageGateway } from '../../ports'
+import type { DigestRequest, StorageGateway, StoredFileRequest } from '../../ports'
+import { PlaybackRefusedError } from '../../ports'
 import {
+  type DriveClient,
   type DriveContext,
   type DriveEntry,
   DriveError,
@@ -26,7 +28,7 @@ import {
 } from './drive-request'
 import { abortUpload, beginUpload, finishUpload, signPart, signParts } from './multipart'
 import { listShareFiles, readShareDigests, readShareRanges, transferShare } from './share'
-import { download, listFiles, listFolders, locateUpload, probe, readQuota, removeFile } from './tree'
+import { download, type Files, listFiles, listFolders, locateUpload, probe, readQuota, removeFile } from './tree'
 import type { DrivePart, UploadFactory } from './upload'
 
 const providers = {
@@ -203,244 +205,300 @@ export function quarkApi(context: DriveContext, kind: QuarkOrUC) {
   return { call, headers, origin, domain }
 }
 
-function drive(kind: QuarkOrUC): DriveFactory {
-  return (context) => {
-    const { call, headers, origin, domain } = quarkApi(context, kind)
-    const rootId = '0'
+function driveWithPlay(kind: QuarkOrUC, context: DriveContext) {
+  const { call, headers, origin, domain } = quarkApi(context, kind)
+  const rootId = '0'
 
-    async function play(id: string) {
-      const payload = await call('file/v2/play', {
-        body: { fid: id, resolutions: PLAY_RESOLUTIONS.join(','), supports: 'fmp4,m3u8' },
-      })
-      const video = z.object({
-        resolution: z.string(),
-        accessable: z.boolean().optional(),
-        video_info: z.object({ url: nonempty.optional() }).optional(),
-      })
-      const { data } = checked(z.object({ data: z.object({ video_list: z.array(video) }) }), payload)
-      const best = data.video_list
-        .filter((item) => item.accessable !== false && item.video_info?.url)
-        .sort((a, b) => PLAY_RESOLUTIONS.indexOf(a.resolution) - PLAY_RESOLUTIONS.indexOf(b.resolution))[0]
-      return best?.video_info?.url ? downloadUrl(best.video_info.url, [domain]) : null
-    }
+  async function play(id: string) {
+    const payload = await call('file/v2/play', {
+      body: { fid: id, resolutions: PLAY_RESOLUTIONS.join(','), supports: 'fmp4,m3u8' },
+    })
+    const video = z.object({
+      resolution: z.string(),
+      accessable: z.boolean().optional(),
+      video_info: z.object({ url: nonempty.optional() }).optional(),
+    })
+    const { data } = checked(z.object({ data: z.object({ video_list: z.array(video) }) }), payload)
+    const best = data.video_list
+      .filter((item) => item.accessable !== false && item.video_info?.url)
+      .sort((a, b) => PLAY_RESOLUTIONS.indexOf(a.resolution) - PLAY_RESOLUTIONS.indexOf(b.resolution))[0]
+    return best?.video_info?.url ? downloadUrl(best.video_info.url, [domain]) : null
+  }
 
-    async function list(
-      parentId: string,
-      cursor: string | null,
-      share?: { code: string; stoken: string },
-    ): Promise<DrivePage> {
-      const page = cursor === null ? 1 : checked(sizeBytes, cursor)
-      if (!page) throw new DriveError('invalid')
-      const common = {
-        pdir_fid: parentId,
-        _page: String(page),
-        _size: String(pageSize),
-        _fetch_total: '1',
-        _sort: 'file_type:asc,file_name:asc',
-      }
-      const payload = share
-        ? await call('share/sharepage/detail', {
-            share: true,
-            query: {
-              pdir_fid: parentId,
-              force: '0',
-              _page: String(page),
-              _size: '50',
-              _fetch_banner: '1',
-              _fetch_share: '1',
-              _fetch_total: '1',
-              _sort: 'file_type:asc,updated_at:desc',
-              pwd_id: share.code,
-              stoken: share.stoken,
-            },
-          })
-        : await call('file/sort', { query: { ...common, fetch_all_file: '1' } })
-      const { data, metadata } = checked(listing, payload)
-      if (
-        share &&
-        (data.is_expire ||
-          data.share?.partial_violation ||
-          (data.share && data.share.status !== 1) ||
-          (parentId === rootId && page === 1 && data.list.length === 0))
-      )
-        throw new DriveError('share')
-      const limit = metadata._size ?? (share ? 50 : pageSize)
-      if (
-        !limit ||
-        (metadata._page !== undefined && metadata._page !== page) ||
-        (!data.list.length && (page - 1) * limit < metadata._total)
-      )
-        throw new DriveError('invalid')
-      const items = data.list.map((file) => {
-        const folder = file.dir ?? !file.file
-        return {
-          id: file.fid,
-          name: file.file_name,
-          folder,
-          sizeBytes: folder ? 0 : checked(sizeBytes, file.size),
-          ...(file.updated_at !== undefined && { revision: String(file.updated_at) }),
-          ...(file.md5 && { digest: { algorithm: 'md5' as const, value: file.md5 } }),
-          ...(share &&
-            !folder && {
-              extra: { code: share.code, parentId, token: checked(nonempty, file.share_fid_token, 'share') },
-            }),
-        }
-      })
-      return { items, next: page * limit < metadata._total ? String(page + 1) : null }
-    }
-
+  function playback(link: URL, current = headers()): StoredFileRequest {
     return {
-      rootId,
-      async quota() {
-        const result = await call('member', {
-          query: { fetch_subscribe: 'true', _ch: 'home', fetch_identity: 'true' },
-        })
-        const { data } = checked(
-          z.object({
-            data: z.object({
-              total_capacity: z.coerce.number().nonnegative(),
-              use_capacity: z.coerce.number().nonnegative(),
-              member_type: z.string().optional(),
-            }),
-          }),
-          result,
-        )
-        if (data.total_capacity <= 0) return null
-        let name: string | undefined
-        try {
-          const accRes = await requestDrive(context.fetch, new URL(`${origin}/account/info?fr=pc&platform=pc`), {
-            method: 'GET',
-            headers: headers(),
-          })
-          const accJson = await driveJson(accRes)
-          const parsed = z.object({ data: z.object({ nickname: nonempty.optional() }).optional() }).safeParse(accJson)
-          if (parsed.success && parsed.data.data?.nickname) name = parsed.data.data.nickname
-        } catch {
-          name = undefined
-        }
-        const rawTier = data.member_type?.toUpperCase()
-        const tier =
-          rawTier === 'SUPER_VIP' || rawTier === 'EXP_SVIP'
-            ? 'svip'
-            : rawTier === 'VIP'
-              ? 'vip'
-              : rawTier === 'NORMAL'
-                ? 'free'
-                : undefined
-        return {
-          totalBytes: data.total_capacity,
-          usedBytes: data.use_capacity,
-          ...(name || tier ? { account: { ...(name ? { name } : {}), ...(tier ? { tier } : {}) } } : {}),
-        }
-      },
-      list,
-      async createFolder(parentId, name) {
-        const result = await call('file', {
-          body: { pdir_fid: parentId, file_name: name, dir_init_lock: false, dir_path: '' },
-        })
-        return checked(z.object({ data: z.object({ fid }) }), result).data.fid
-      },
-      async rename(file, name) {
-        await call('file/rename', { body: { fid: file.id, file_name: name } })
-      },
-      async remove(file) {
-        await call('file/delete', { body: { action_type: 1, exclude_fids: [], filelist: [file.id] } })
-      },
-      async download(file) {
-        // [spec: cloud-drives/quark-playback]
-        const transcode = kind === 'quark' && VIDEO.test(file.name) ? await play(file.id).catch(() => null) : null
-        // [spec: cloud-drives/quark-hls-playback]
-        if (transcode)
-          return {
-            url: transcode.href,
-            headers: headers(),
-            getOnly: true,
-            ...(transcode.pathname.endsWith('.m3u8') && { hls: { domains: [domain] } }),
-          }
-        const payload = await call('file/download', { body: { fids: [file.id] } })
-        const link = z.object({ fid: z.literal(file.id).optional(), download_url: nonempty })
-        const { data } = checked(z.object({ data: z.tuple([link]) }), payload)
-        return { url: downloadUrl(data[0].download_url, [domain]).href, headers: headers(), getOnly: true }
-      },
-      async openShare({ code, passcode }) {
-        const payload = await call('share/sharepage/token', {
-          share: true,
-          body: { pwd_id: code, passcode: passcode ?? '' },
-        })
-        const { stoken } = checked(
-          z.object({ data: z.object({ stoken: nonempty, expired_at: expires }) }),
-          payload,
-          'share',
-        ).data
-        async function sharedFile(file: DriveEntry) {
-          const ref = checked(source, file.extra, 'share')
-          if (file.folder || ref.code !== code) throw new DriveError('share')
-          const payload = await call('file/download', {
-            share: true,
-            body: { fids: [file.id], pwd_id: code, stoken, fids_token: [ref.token] },
-          })
-          const item = z.object({
-            fid: z.literal(file.id).optional(),
-            md5: z.string().optional(),
-            download_url: z.string().optional(),
-          })
-          return checked(z.object({ data: z.tuple([item]) }), payload, 'share').data[0]
-        }
-        return {
-          rootId,
-          list: (parentId, cursor) => list(parentId, cursor, { code, stoken }),
-          ...(kind === 'uc' && {
-            // [spec: requests/share-digest-trust]
-            async digests(file) {
-              const value = contentMd5((await sharedFile(file)).md5)
-              return value ? [{ algorithm: 'md5' as const, value }] : []
-            },
-            async source(file) {
-              const url = downloadUrl(checked(nonempty, (await sharedFile(file)).download_url, 'share'), [domain])
-              return { url: url.href, headers: headers(), getOnly: true }
-            },
-          }),
-          async save(parentId, files, destinationId) {
-            if (!files.length) throw new DriveError('share')
-            const tokens = files.map((file) => {
-              const ref = checked(source, file.extra, 'share')
-              if (file.folder || ref.parentId !== parentId || ref.code !== code) throw new DriveError('share')
-              return ref.token
-            })
-            const reply = await call('share/sharepage/save', {
-              share: true,
-              body: {
-                fid_list: files.map((file) => file.id),
-                fid_token_list: tokens,
-                to_pdir_fid: destinationId,
-                pwd_id: code,
-                stoken,
-                pdir_fid: parentId,
-                scene: 'link',
-              },
-            })
-            const { task_id } = checked(z.object({ data: z.object({ task_id: nonempty }) }), reply).data
-            for (let attempt = 0; attempt < SAVE_POLLS; attempt++) {
-              const result = await saveUnconfirmed(
-                call('task', { share: true, query: { task_id, retry_index: String(attempt) } }),
-              )
-              const task = checked(
-                z.object({
-                  data: z.object({ task_id: z.literal(task_id).optional(), status: z.int() }),
-                  metadata: z.object({ tq_gap: sizeBytes.optional() }).optional(),
-                }),
-                result,
-              )
-              if (task.data.status === 2) return
-              if (![0, 1].includes(task.data.status)) throw new DriveError('share')
-              if (attempt < SAVE_POLLS - 1)
-                await new Promise((resolve) => setTimeout(resolve, Math.min(task.metadata?.tq_gap ?? 500, 1500)))
-            }
-            throw new DriveError('pending')
-          },
-        }
-      },
+      url: link.href,
+      headers: current,
+      getOnly: true,
+      ...(link.pathname.endsWith('.m3u8') && { hls: { domains: [domain] } }),
     }
+  }
+
+  async function list(
+    parentId: string,
+    cursor: string | null,
+    share?: { code: string; stoken: string },
+  ): Promise<DrivePage> {
+    const page = cursor === null ? 1 : checked(sizeBytes, cursor)
+    if (!page) throw new DriveError('invalid')
+    const common = {
+      pdir_fid: parentId,
+      _page: String(page),
+      _size: String(pageSize),
+      _fetch_total: '1',
+      _sort: 'file_type:asc,file_name:asc',
+    }
+    const payload = share
+      ? await call('share/sharepage/detail', {
+          share: true,
+          query: {
+            pdir_fid: parentId,
+            force: '0',
+            _page: String(page),
+            _size: '50',
+            _fetch_banner: '1',
+            _fetch_share: '1',
+            _fetch_total: '1',
+            _sort: 'file_type:asc,updated_at:desc',
+            pwd_id: share.code,
+            stoken: share.stoken,
+          },
+        })
+      : await call('file/sort', { query: { ...common, fetch_all_file: '1' } })
+    const { data, metadata } = checked(listing, payload)
+    if (
+      share &&
+      (data.is_expire ||
+        data.share?.partial_violation ||
+        (data.share && data.share.status !== 1) ||
+        (parentId === rootId && page === 1 && data.list.length === 0))
+    )
+      throw new DriveError('share')
+    const limit = metadata._size ?? (share ? 50 : pageSize)
+    if (
+      !limit ||
+      (metadata._page !== undefined && metadata._page !== page) ||
+      (!data.list.length && (page - 1) * limit < metadata._total)
+    )
+      throw new DriveError('invalid')
+    const items = data.list.map((file) => {
+      const folder = file.dir ?? !file.file
+      return {
+        id: file.fid,
+        name: file.file_name,
+        folder,
+        sizeBytes: folder ? 0 : checked(sizeBytes, file.size),
+        ...(file.updated_at !== undefined && { revision: String(file.updated_at) }),
+        ...(file.md5 && { digest: { algorithm: 'md5' as const, value: file.md5 } }),
+        ...(share &&
+          !folder && {
+            extra: { code: share.code, parentId, token: checked(nonempty, file.share_fid_token, 'share') },
+          }),
+      }
+    })
+    return { items, next: page * limit < metadata._total ? String(page + 1) : null }
+  }
+
+  const client: DriveClient = {
+    rootId,
+    async quota() {
+      const result = await call('member', {
+        query: { fetch_subscribe: 'true', _ch: 'home', fetch_identity: 'true' },
+      })
+      const { data } = checked(
+        z.object({
+          data: z.object({
+            total_capacity: z.coerce.number().nonnegative(),
+            use_capacity: z.coerce.number().nonnegative(),
+            member_type: z.string().optional(),
+          }),
+        }),
+        result,
+      )
+      if (data.total_capacity <= 0) return null
+      let name: string | undefined
+      try {
+        const accRes = await requestDrive(context.fetch, new URL(`${origin}/account/info?fr=pc&platform=pc`), {
+          method: 'GET',
+          headers: headers(),
+        })
+        const accJson = await driveJson(accRes)
+        const parsed = z.object({ data: z.object({ nickname: nonempty.optional() }).optional() }).safeParse(accJson)
+        if (parsed.success && parsed.data.data?.nickname) name = parsed.data.data.nickname
+      } catch {
+        name = undefined
+      }
+      const rawTier = data.member_type?.toUpperCase()
+      const tier =
+        rawTier === 'SUPER_VIP' || rawTier === 'EXP_SVIP'
+          ? 'svip'
+          : rawTier === 'VIP'
+            ? 'vip'
+            : rawTier === 'NORMAL'
+              ? 'free'
+              : undefined
+      return {
+        totalBytes: data.total_capacity,
+        usedBytes: data.use_capacity,
+        ...(name || tier ? { account: { ...(name ? { name } : {}), ...(tier ? { tier } : {}) } } : {}),
+      }
+    },
+    list,
+    async createFolder(parentId, name) {
+      const result = await call('file', {
+        body: { pdir_fid: parentId, file_name: name, dir_init_lock: false, dir_path: '' },
+      })
+      return checked(z.object({ data: z.object({ fid }) }), result).data.fid
+    },
+    async rename(file, name) {
+      await call('file/rename', { body: { fid: file.id, file_name: name } })
+    },
+    async remove(file) {
+      await call('file/delete', { body: { action_type: 1, exclude_fids: [], filelist: [file.id] } })
+    },
+    async download(file) {
+      // [spec: cloud-drives/quark-playback]
+      const transcode = kind === 'quark' && VIDEO.test(file.name) ? await play(file.id).catch(() => null) : null
+      // [spec: cloud-drives/quark-hls-playback]
+      if (transcode) return playback(transcode)
+      const payload = await call('file/download', { body: { fids: [file.id] } })
+      const link = z.object({ fid: z.literal(file.id).optional(), download_url: nonempty })
+      const { data } = checked(z.object({ data: z.tuple([link]) }), payload)
+      return { url: downloadUrl(data[0].download_url, [domain]).href, headers: headers(), getOnly: true }
+    },
+    async openShare({ code, passcode }) {
+      const payload = await call('share/sharepage/token', {
+        share: true,
+        body: { pwd_id: code, passcode: passcode ?? '' },
+      })
+      const { stoken } = checked(
+        z.object({ data: z.object({ stoken: nonempty, expired_at: expires }) }),
+        payload,
+        'share',
+      ).data
+      async function sharedFile(file: DriveEntry) {
+        const ref = checked(source, file.extra, 'share')
+        if (file.folder || ref.code !== code) throw new DriveError('share')
+        const payload = await call('file/download', {
+          share: true,
+          body: { fids: [file.id], pwd_id: code, stoken, fids_token: [ref.token] },
+        })
+        const item = z.object({
+          fid: z.literal(file.id).optional(),
+          md5: z.string().optional(),
+          download_url: z.string().optional(),
+        })
+        return checked(z.object({ data: z.tuple([item]) }), payload, 'share').data[0]
+      }
+      return {
+        rootId,
+        list: (parentId, cursor) => list(parentId, cursor, { code, stoken }),
+        ...(kind === 'uc' && {
+          // [spec: requests/share-digest-trust]
+          async digests(file) {
+            const value = contentMd5((await sharedFile(file)).md5)
+            return value ? [{ algorithm: 'md5' as const, value }] : []
+          },
+          async source(file) {
+            const url = downloadUrl(checked(nonempty, (await sharedFile(file)).download_url, 'share'), [domain])
+            return { url: url.href, headers: headers(), getOnly: true }
+          },
+        }),
+        async save(parentId, files, destinationId) {
+          if (!files.length) throw new DriveError('share')
+          const tokens = files.map((file) => {
+            const ref = checked(source, file.extra, 'share')
+            if (file.folder || ref.parentId !== parentId || ref.code !== code) throw new DriveError('share')
+            return ref.token
+          })
+          const reply = await call('share/sharepage/save', {
+            share: true,
+            body: {
+              fid_list: files.map((file) => file.id),
+              fid_token_list: tokens,
+              to_pdir_fid: destinationId,
+              pwd_id: code,
+              stoken,
+              pdir_fid: parentId,
+              scene: 'link',
+            },
+          })
+          const { task_id } = checked(z.object({ data: z.object({ task_id: nonempty }) }), reply).data
+          for (let attempt = 0; attempt < SAVE_POLLS; attempt++) {
+            const result = await saveUnconfirmed(
+              call('task', { share: true, query: { task_id, retry_index: String(attempt) } }),
+            )
+            const task = checked(
+              z.object({
+                data: z.object({ task_id: z.literal(task_id).optional(), status: z.int() }),
+                metadata: z.object({ tq_gap: sizeBytes.optional() }).optional(),
+              }),
+              result,
+            )
+            if (task.data.status === 2) return
+            if (![0, 1].includes(task.data.status)) throw new DriveError('share')
+            if (attempt < SAVE_POLLS - 1)
+              await new Promise((resolve) => setTimeout(resolve, Math.min(task.metadata?.tq_gap ?? 500, 1500)))
+          }
+          throw new DriveError('pending')
+        },
+      }
+    },
+  }
+  return { client, play, headers, domain, playback }
+}
+
+function drive(kind: QuarkOrUC): DriveFactory {
+  return (context) => driveWithPlay(kind, context).client
+}
+
+function declaredSize(headers: Headers, status: number): number {
+  if (status === 206) {
+    const match = /^bytes\s+\d+-\d+\/(\d+)$/iu.exec((headers.get('content-range') ?? '').trim())
+    const total = match ? Number(match[1]) : Number.NaN
+    if (!Number.isSafeInteger(total)) throw new DriveError('unavailable', 'HTTP 206')
+    return total
+  }
+  const length = (headers.get('content-length') ?? '').trim()
+  const total = /^\d+$/u.test(length) ? Number(length) : Number.NaN
+  if (!Number.isSafeInteger(total)) throw new DriveError('unavailable', 'HTTP 200')
+  return total
+}
+
+async function streamedSize(context: DriveContext, request: StoredFileRequest): Promise<number> {
+  let response: Response
+  try {
+    response = await context.fetch(request.url, {
+      method: 'GET',
+      headers: { ...request.headers, Range: 'bytes=0-0' },
+    })
+  } catch {
+    throw new DriveError('unavailable')
+  }
+  await response.body?.cancel().catch(() => {})
+  if (response.status !== 200 && response.status !== 206) throw new DriveError('unavailable', `HTTP ${response.status}`)
+  return declaredSize(response.headers, response.status)
+}
+
+// [spec: cloud-drives/uc-playback]
+const ucFiles: Files = (context) => {
+  const { client, play, headers, playback } = driveWithPlay('uc', context)
+  return {
+    ...client,
+    async download(file) {
+      const own = await client.download(file)
+      if (file.sizeBytes === 0) return own
+      if ((await streamedSize(context, own)) === file.sizeBytes) return own
+      let version: URL | null
+      try {
+        version = await play(file.id)
+      } catch (error) {
+        if (error instanceof DriveError && error.reason === 'rejected') throw new PlaybackRefusedError()
+        throw error
+      }
+      if (!version) throw new PlaybackRefusedError()
+      return playback(version, headers())
+    },
   }
 }
 
@@ -634,7 +692,7 @@ export const ucStorageGateway: StorageGateway = {
   listFolders: listFolders(ucWebDrive),
   listFiles: listFiles(ucWebDrive),
   locateUpload: locateUpload(ucWebDrive),
-  createDownloadRequest: download(ucWebDrive),
+  createDownloadRequest: download(ucFiles),
   createMultipartUpload: beginUpload(ucWebDrive, ucWebUpload, ucDigests),
   presignUploadPart: signPart(ucParts),
   presignUploadParts: ucParts,

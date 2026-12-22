@@ -17,7 +17,7 @@ import {
   searchSubtitles,
 } from '@server/modules/library'
 import { albumTrackKey } from '@server/modules/library/domain/item-keys'
-import { runJob } from '@server/modules/platform'
+import { encryptConnectorPayload, runJob } from '@server/modules/platform'
 import { backfillMusicArtwork, reconcileCollections } from '@server/modules/shelf'
 import { bookWork } from '@server/test-support/composed-books'
 import worker from '@server/worker'
@@ -2994,3 +2994,71 @@ function composedAlbum(releaseGroup: string, artist = crypto.randomUUID()) {
     fallbackImageUrl: `https://coverartarchive.org/release-group/${releaseGroup}/front`,
   }
 }
+
+it('[spec: cloud-drives/uc-playback-refused] answers a UC playback refusal on the Jellyfin video stream route with its message', async () => {
+  const storageId = crypto.randomUUID()
+  const sealed = await encryptConnectorPayload(CREDENTIALS_SECRET, {
+    driveSession: '__uid=private; __puus=old',
+  })
+  await env.DB.prepare(
+    `INSERT INTO storages
+       (id, name, kind, endpoint, bucket, region, prefix, capacity_bytes, credentials_encrypted, options_json,
+        is_default, is_enabled, health_status, health_message, health_checked_at, failed_check_count,
+        is_failure_alerted, created_at, updated_at, deleted_at)
+     VALUES (?, 'UC', 'uc', 'https://drive.uc.cn', '', 'auto', NULL, NULL, ?, '{}', 0, 1, 'online',
+             NULL, NULL, 0, 0, ?, ?, NULL)`,
+  )
+    .bind(storageId, sealed, Date.now(), Date.now())
+    .run()
+  await fileVideo({
+    storageId,
+    tmdbId: 27205,
+    mediaType: 'movie',
+    fileName: 'Inception (2010).mkv',
+    objectKey: 'Inception (2010).mkv',
+    sizeBytes: 100,
+  })
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init)
+    const url = new URL(request.url)
+    if (url.pathname === '/1/clouddrive/file/sort') {
+      const list = [{ fid: 'film', file_name: 'Inception (2010).mkv', file: true, size: 100 }]
+      return Response.json({ status: 200, code: 0, data: { list }, metadata: { _total: 1, _page: 1, _size: 100 } })
+    }
+    if (url.pathname === '/1/clouddrive/file/download') {
+      return Response.json({
+        status: 200,
+        code: 0,
+        data: [{ fid: 'film', download_url: 'https://dl.uc.cn/film.mp4?ticket=one' }],
+      })
+    }
+    if (url.pathname === '/film.mp4') {
+      return new Response('UC advert clip', {
+        status: 206,
+        headers: { 'Content-Range': 'bytes 0-999/15340287', 'Content-Type': 'video/mp4' },
+      })
+    }
+    if (url.pathname === '/1/clouddrive/file/v2/play') {
+      return new Response(JSON.stringify({ status: 400, code: 21002, message: 'video is transcoding [转码中]' }), {
+        status: 400,
+      })
+    }
+    throw new Error(`Unexpected upstream call: ${url.href}`)
+  })
+  const admin = await signIn(`uc-refused-${crypto.randomUUID().slice(0, 8)}`, 'admin')
+  const appPassword = await createAppPassword(admin.cookie)
+  const client = jellyfinClient('uc-refused-tv')
+  const { userId } = await client.signIn(admin.name, appPassword.password)
+  const item = (await listItems(client, userId as string, 'Movie')).find(
+    (candidate) => candidate.ProviderIds.Tmdb === '27205',
+  )
+  expect(item).toBeDefined()
+  const stream = await play(client, item?.Id as string)
+  expect(stream.status).toBe(500)
+  const text = await stream.text()
+  expect(text).not.toContain('UC advert clip')
+  expect(JSON.parse(text)).toEqual({
+    error:
+      "This UC account can't play this file outside UC. UC may still be preparing a version that can: try again in a few minutes.",
+  })
+})

@@ -31,4 +31,4 @@ Quark's Open Platform asks for 16 bytes and 115 for a range; no account was ther
 
 - A torrent bound for Aliyun Drive sends one or two pieces through the stream buffer for each file the cache knows.
 - Another drive that asks for bytes joins by declaring `proveContent`, once its question is known to outlast the read.
-- UC hands a free account an advert clip in place of any video. The landing check sees the other size and reads nothing, so what UC saved there is filed unchecked and reported as a hit.
+- UC hands a free account an advert clip in place of any video. Where UC lets the account stream the file itself, the landing check reads it; where UC offers only a transcode or nothing, it still reads nothing, so what UC saved there is filed unchecked and reported as a hit.

@@ -1977,6 +1977,7 @@ const resources = {
       playerPreparing: '正在准备播放…',
       playerUnavailable: '暂时无法播放',
       playerFailed: '播放中断，请稍后重试',
+      playerUcRefused: '这个 UC 账号不能在 UC 之外播放这个文件。UC 可能还在准备可播放的版本，请过几分钟再试。',
       downloadStatus_submissionUnknown: '提交结果待确认',
       chooseDownloadDestination: '选择下载位置',
       loadingDownloaders: '加载下载器',
@@ -5081,6 +5082,8 @@ const resources = {
       playerPreparing: 'Preparing playback…',
       playerUnavailable: 'Playback is not available yet',
       playerFailed: 'Playback stopped. Try again in a moment.',
+      playerUcRefused:
+        "This UC account can't play this file outside UC. UC may still be preparing a version that can: try again in a few minutes.",
       downloadStatus_submissionUnknown: 'Submission unconfirmed',
       chooseDownloadDestination: 'Choose download destination',
       loadingDownloaders: 'Loading downloaders',

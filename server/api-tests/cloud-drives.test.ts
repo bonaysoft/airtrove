@@ -1067,3 +1067,120 @@ it('[spec: cloud-drives/hls-parts-need-access] streams a film Quark offers only 
   expect(await external.text()).toContain(`/api/play-addresses/${ticket}/hls/0`)
   expect(await (await apiFetch(`/api/play-addresses/${ticket}/hls/0`)).text()).toBe('segment')
 })
+
+it('[spec: cloud-drives/uc-playback-refused] refuses to stream what a free UC account hands out in place of the film', async () => {
+  const storageId = crypto.randomUUID()
+  const sealed = await encryptConnectorPayload(env.connectorCredentialsSecret, {
+    driveSession: '__uid=private; __puus=old',
+  })
+  await env.DB.prepare(
+    `INSERT INTO storages
+       (id, name, kind, endpoint, bucket, region, prefix, capacity_bytes, credentials_encrypted, options_json,
+        is_default, is_enabled, health_status, health_message, health_checked_at, failed_check_count,
+        is_failure_alerted, created_at, updated_at, deleted_at)
+     VALUES (?, 'UC', 'uc', 'https://drive.uc.cn', '', 'auto', NULL, NULL, ?, '{}', 0, 1, 'online',
+             NULL, NULL, 0, 0, ?, ?, NULL)`,
+  )
+    .bind(storageId, sealed, Date.now(), Date.now())
+    .run()
+  const film = await fileVideo({
+    storageId,
+    tmdbId: 872585,
+    mediaType: 'movie',
+    fileName: 'Oppenheimer (2023).mp4',
+    objectKey: 'Oppenheimer (2023).mp4',
+    sizeBytes: 100,
+  })
+  const { cookie } = await createAuthedUser('uc-refused', 'user')
+  let offersTranscode = false
+  const upstream: Request[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init)
+    upstream.push(request)
+    const url = new URL(request.url)
+    if (url.pathname === '/1/clouddrive/file/sort') {
+      const list = [{ fid: 'film', file_name: 'Oppenheimer (2023).mp4', file: true, size: 100 }]
+      return Response.json({ status: 200, code: 0, data: { list }, metadata: { _total: 1, _page: 1, _size: 100 } })
+    }
+    if (url.pathname === '/1/clouddrive/file/download') {
+      return Response.json({
+        status: 200,
+        code: 0,
+        data: [{ fid: 'film', download_url: 'https://dl.uc.cn/film.mp4?ticket=one' }],
+      })
+    }
+    if (url.pathname === '/film.mp4') {
+      return new Response('UC advert clip', {
+        status: 206,
+        headers: { 'Content-Range': 'bytes 0-999/15340287', 'Content-Type': 'video/mp4' },
+      })
+    }
+    if (url.pathname === '/1/clouddrive/file/v2/play') {
+      if (!offersTranscode) {
+        return new Response(JSON.stringify({ status: 400, code: 21002, message: 'video is transcoding [转码中]' }), {
+          status: 400,
+        })
+      }
+      return Response.json({
+        status: 200,
+        code: 0,
+        data: {
+          video_list: [
+            {
+              resolution: 'low',
+              video_info: { url: 'https://video-play-c-zb.pds.uc.cn/film/media.m3u8?auth_key=one' },
+            },
+          ],
+        },
+      })
+    }
+    if (url.pathname === '/film/media.m3u8') {
+      return new Response('#EXTM3U\n#EXTINF:6.0,\nseg-0.ts?auth_key=one\n#EXT-X-ENDLIST')
+    }
+    if (url.pathname === '/film/seg-0.ts') {
+      return new Response('segment', { headers: { 'Content-Type': 'video/mp2t' } })
+    }
+    throw new Error(`Unexpected upstream call: ${url.href}`)
+  })
+  const refusedMessage =
+    "This UC account can't play this file outside UC. UC may still be preparing a version that can: try again in a few minutes."
+
+  const refused = await apiFetch(`/api/media-files/${film.id}/stream`, { cookie })
+  expect(refused.status).toBe(409)
+  expect(refused.headers.get('Content-Type')).toBe('application/problem+json')
+  const refusedText = await refused.text()
+  expect(refusedText).not.toContain('UC advert clip')
+  expect(JSON.parse(refusedText)).toMatchObject({
+    type: expect.stringMatching(/\/problems\/uc-playback-refused$/u),
+    detail: refusedMessage,
+  })
+
+  const head = await apiFetch(`/api/media-files/${film.id}/stream`, { cookie, method: 'HEAD' })
+  expect(head.status).toBe(409)
+
+  const created = await apiFetch(`/api/media-files/${film.id}/play-addresses`, { cookie, method: 'POST' })
+  expect(created.status).toBe(201)
+  const address = (await created.json()) as { url: string }
+  const playAddress = await apiFetch(new URL(address.url).pathname)
+  expect(playAddress.status).toBe(409)
+  expect(await playAddress.json()).toMatchObject({
+    type: expect.stringMatching(/\/problems\/uc-playback-refused$/u),
+  })
+
+  offersTranscode = true
+  const playlist = await apiFetch(`/api/media-files/${film.id}/stream`, { cookie })
+  expect(playlist.status).toBe(200)
+  expect(playlist.headers.get('Content-Type')).toBe('application/vnd.apple.mpegurl')
+  const playlistText = await playlist.text()
+  expect(playlistText).toBe(`#EXTM3U\n#EXTINF:6.0,\n/api/media-files/${film.id}/stream/hls/0\n#EXT-X-ENDLIST`)
+  expect(playlistText).not.toContain('uc.cn')
+
+  const segment = await apiFetch(`/api/media-files/${film.id}/stream/hls/0`, { cookie })
+  expect(segment.status).toBe(200)
+  expect(segment.headers.get('Content-Type')).toBe('video/mp2t')
+  const segmentText = await segment.text()
+  expect(segmentText).toBe('segment')
+  expect(segmentText).not.toContain('uc.cn')
+  expect(upstream.at(-1)?.url).toBe('https://video-play-c-zb.pds.uc.cn/film/seg-0.ts?auth_key=one')
+  expect(upstream.at(-1)?.headers.get('Cookie')).toContain('__uid=private')
+})

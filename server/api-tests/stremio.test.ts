@@ -279,6 +279,76 @@ describe('the Stremio addon', () => {
     expect(upstream.at(-1)?.headers.get('Cookie')).toContain('__pus=quark-secret')
   })
 
+  it('answers a UC playback refusal on a Stremio play link with a conflict problem [spec: cloud-drives/uc-playback-refused]', async () => {
+    const storageId = crypto.randomUUID()
+    const sealed = await encryptConnectorPayload(CREDENTIALS_SECRET, {
+      driveSession: '__uid=private; __puus=old',
+    })
+    await env.DB.prepare(
+      `INSERT INTO storages
+         (id, name, kind, endpoint, bucket, region, prefix, capacity_bytes, credentials_encrypted, options_json,
+          is_default, is_enabled, health_status, health_message, health_checked_at, failed_check_count,
+          is_failure_alerted, created_at, updated_at, deleted_at)
+       VALUES (?, 'UC', 'uc', 'https://drive.uc.cn', '', 'auto', NULL, NULL, ?, '{}', 0, 1, 'online',
+               NULL, NULL, 0, 0, ?, ?, NULL)`,
+    )
+      .bind(storageId, sealed, Date.now(), Date.now())
+      .run()
+    const imdbId = uniqueImdbId()
+    await fileVideo({
+      storageId,
+      tmdbId: 872585,
+      mediaType: 'movie',
+      fileName: 'Oppenheimer (2023).mp4',
+      objectKey: 'Oppenheimer (2023).mp4',
+      sizeBytes: 100,
+      imdbId,
+    })
+    const user = await signIn('stremio-uc-refused')
+    const base = (await installLink(user.cookie)).manifestUrl.replace(/\/manifest\.json$/, '')
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      const url = new URL(request.url)
+      if (url.pathname === '/1/clouddrive/file/sort') {
+        const list = [{ fid: 'film', file_name: 'Oppenheimer (2023).mp4', file: true, size: 100 }]
+        return Response.json({ status: 200, code: 0, data: { list }, metadata: { _total: 1, _page: 1, _size: 100 } })
+      }
+      if (url.pathname === '/1/clouddrive/file/download') {
+        return Response.json({
+          status: 200,
+          code: 0,
+          data: [{ fid: 'film', download_url: 'https://dl.uc.cn/film.mp4?ticket=one' }],
+        })
+      }
+      if (url.pathname === '/film.mp4') {
+        return new Response('UC advert clip', {
+          status: 206,
+          headers: { 'Content-Range': 'bytes 0-999/15340287', 'Content-Type': 'video/mp4' },
+        })
+      }
+      if (url.pathname === '/1/clouddrive/file/v2/play') {
+        return new Response(JSON.stringify({ status: 400, code: 21002, message: 'video is transcoding [转码中]' }), {
+          status: 400,
+        })
+      }
+      throw new Error(`Unexpected upstream call: ${url.href}`)
+    })
+
+    const { streams } = (await (await request(`${base}/stream/movie/${imdbId}.json`)).json()) as {
+      streams: Array<{ url: string }>
+    }
+    const play = await request(streams[0]?.url as string)
+    expect(play.status).toBe(409)
+    expect(play.headers.get('Content-Type')).toBe('application/problem+json')
+    const text = await play.text()
+    expect(text).not.toContain('UC advert clip')
+    expect(JSON.parse(text)).toMatchObject({
+      type: expect.stringMatching(/\/problems\/uc-playback-refused$/u),
+      detail:
+        "This UC account can't play this file outside UC. UC may still be preparing a version that can: try again in a few minutes.",
+    })
+  })
+
   it('rejects the old link once the token is reset, and the new link works [spec: stremio/token-reset]', async () => {
     const user = await signIn('stremio-reset')
     const old = await installLink(user.cookie)

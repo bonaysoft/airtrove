@@ -2,8 +2,10 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { upstream } from '@server/test-support/drive-request-upstream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { StorageConfig } from '../../ports'
+import { PlaybackRefusedError } from '../../ports'
 import { DriveError, SaveUnconfirmedError } from './client'
-import { quarkWebDrive, quarkWebUpload, ucWebDrive, ucWebUpload } from './quark-uc-web'
+import { quarkWebDrive, quarkWebUpload, ucStorageGateway, ucWebDrive, ucWebUpload } from './quark-uc-web'
 
 const credential = '__uid=private; __puus=old'
 const ok = (data: unknown, metadata = {}) => ({ status: 200, code: 0, data, metadata })
@@ -44,7 +46,10 @@ const parts = [
   { partNumber: 1, etag: `"${'b2'.repeat(16)}"` },
 ]
 
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 it('[spec: cloud-drives/uploads] aborts the upload task through the Quark API', async () => {
   const { context, calls } = upstream(credential, prepare('quark.cn'), miss, ok({ status_code: 204 }))
@@ -853,6 +858,165 @@ describe.each([
     expect(failedTask).toBeInstanceOf(DriveError)
     expect(failedTask).not.toBeInstanceOf(SaveUnconfirmedError)
     expect(failedTask).toMatchObject({ reason: 'share' })
+  })
+})
+
+describe('UC playback of a file UC hands out something else in place of', () => {
+  const own = 'https://dl.uc.cn/film?ticket=one'
+  const config: StorageConfig = {
+    kind: 'uc',
+    bucket: '',
+    region: 'auto',
+    endpoint: '',
+    prefix: '',
+    options: { forcePathStyle: true },
+    credentials: { driveSession: credential },
+  }
+  const listing = ok({ list: [file] }, { _total: 1 })
+  const download = ok([{ fid: file.fid, download_url: own }])
+  const ownRange = new Response(null, { status: 206, headers: { 'Content-Range': 'bytes 0-0/41' } })
+  const clip = new Response(null, { status: 206, headers: { 'Content-Range': 'bytes 0-0/15340287' } })
+  const high = 'https://video-play-h-zb.drive.uc.cn/film/high.mp4'
+  const low = 'https://video-play-c-zb.pds.uc.cn/film/low.m3u8'
+  const play = (videoList: unknown[]) => ok({ video_list: videoList })
+  const request = () => ucStorageGateway.createDownloadRequest!(config, { objectKey: 'Film.mkv' })
+  function serve(...responses: unknown[]) {
+    const { calls, context } = upstream(credential, ...responses)
+    vi.stubGlobal('fetch', context.fetch)
+    return calls
+  }
+
+  it('[spec: cloud-drives/uc-playback] streams a UC file whose link answers with its own size, without asking for a transcode', async () => {
+    const calls = serve(listing, download, ownRange)
+    const result = await request()
+    expect(result).toEqual({ url: own, headers: expect.objectContaining({ Cookie: credential }), getOnly: true })
+    expect(calls.map((call) => call.url.pathname)).toEqual([
+      '/1/clouddrive/file/sort',
+      '/1/clouddrive/file/download',
+      '/film',
+    ])
+    expect(calls[2].method).toBe('GET')
+    expect(calls[2].headers.get('Range')).toBe('bytes=0-0')
+    expect(calls.some((call) => call.url.pathname === '/1/clouddrive/file/v2/play')).toBe(false)
+  })
+
+  it('[spec: cloud-drives/uc-playback] plays the best version a free account may watch when UC answers with an advert clip', async () => {
+    serve(
+      listing,
+      download,
+      clip,
+      play([
+        { resolution: 'super', accessable: false },
+        { resolution: 'high', accessable: true, video_info: { url: high } },
+        { resolution: 'low', accessable: true, video_info: { url: low } },
+      ]),
+    )
+    const result = await request()
+    expect(result.url).toBe(high)
+    expect(result).not.toHaveProperty('hls')
+    expect(result.url).not.toBe(own)
+  })
+
+  it('[spec: cloud-drives/uc-playback] marks an HLS version of a UC advert-clip file for streaming as HLS', async () => {
+    serve(
+      listing,
+      download,
+      clip,
+      play([
+        { resolution: 'high', accessable: true, video_info: {} },
+        { resolution: 'low', accessable: true, video_info: { url: low } },
+      ]),
+    )
+    expect(await request()).toMatchObject({ url: low, getOnly: true, hls: { domains: ['uc.cn'] } })
+  })
+
+  it('[spec: cloud-drives/uc-playback] carries the cookie renewed by file/download through the size check, play call and result', async () => {
+    const calls = serve(
+      listing,
+      Response.json(download, { headers: { 'Set-Cookie': '__puus=renewed; Secure; Path=/' } }),
+      clip,
+      play([{ resolution: 'high', accessable: true, video_info: { url: high } }]),
+    )
+    const result = await request()
+    expect(calls[2].headers.get('cookie')).toBe('__uid=private; __puus=renewed')
+    expect(calls[3].headers.get('cookie')).toBe('__uid=private; __puus=renewed')
+    expect(result.headers.Cookie).toBe('__uid=private; __puus=renewed')
+  })
+
+  it.each([
+    [
+      'a transcoding refusal',
+      new Response(JSON.stringify({ status: 400, code: 21002, message: 'video is transcoding [转码中]' }), {
+        status: 400,
+      }),
+    ],
+    [
+      'a list where no version has a url',
+      play([
+        { resolution: 'high', accessable: true, video_info: {} },
+        { resolution: 'low', accessable: true },
+      ]),
+    ],
+    ['an empty list', play([])],
+  ])('[spec: cloud-drives/uc-playback] refuses playback for %s', async (_case, playResponse) => {
+    serve(listing, download, clip, playResponse)
+    const error = await request().catch((failure: unknown) => failure)
+    expect(error).toBeInstanceOf(PlaybackRefusedError)
+    expect((error as Error).message).toBe(
+      "This UC account can't play this file outside UC. UC may still be preparing a version that can: try again in a few minutes.",
+    )
+  })
+
+  it.each([
+    ['authorization', new Response('denied', { status: 401 }), 'authorization'],
+    ['unavailable', new Response(null, { status: 503 }), 'unavailable'],
+  ])('[spec: cloud-drives/uc-playback] leaves a play call that fails with %s as its own drive error', async (_case, playResponse, reason) => {
+    serve(listing, download, clip, playResponse)
+    const error = await request().catch((failure: unknown) => failure)
+    expect(error).not.toBeInstanceOf(PlaybackRefusedError)
+    expect(error).toMatchObject({ reason })
+  })
+
+  it.each([
+    ['HTTP 403', new Response('no', { status: 403 }), 'HTTP 403'],
+    ['a network error', new Error('offline'), undefined],
+    ['HTTP 206 without Content-Range', new Response(null, { status: 206 }), 'HTTP 206'],
+  ])('[spec: cloud-drives/uc-playback] never plays a UC link whose size cannot be read (%s)', async (_case, linkResponse, status) => {
+    const calls = serve(listing, download, linkResponse)
+    const error = await request().catch((failure: unknown) => failure)
+    expect(error).toMatchObject({ reason: 'unavailable' })
+    expect(calls).toHaveLength(3)
+    expect(calls.some((call) => call.url.pathname === '/1/clouddrive/file/v2/play')).toBe(false)
+    const message = String(error)
+    expect(message).not.toContain('ticket=one')
+    expect(message).not.toContain('__puus')
+    expect(message).not.toContain('__uid')
+    expect(message).not.toContain('private')
+    if (status) expect(message).toContain(status)
+  })
+
+  it('[spec: cloud-drives/uc-playback] streams a UC link that answers 200 with its Content-Length', async () => {
+    serve(listing, download, new Response(null, { status: 200, headers: { 'Content-Length': '41' } }))
+    expect((await request()).url).toBe(own)
+  })
+
+  it('[spec: cloud-drives/uc-playback] refuses a play link off the drive domain and never fetches it', async () => {
+    const calls = serve(
+      listing,
+      download,
+      clip,
+      play([{ resolution: 'high', accessable: true, video_info: { url: 'https://evil.test/film.mp4' } }]),
+    )
+    const error = await request().catch((failure: unknown) => failure)
+    expect(error).toMatchObject({ reason: 'invalid' })
+    expect(calls).toHaveLength(4)
+    expect(calls.some((call) => call.url.hostname === 'evil.test')).toBe(false)
+  })
+
+  it('[spec: cloud-drives/uc-playback] streams a UC file listed as empty without checking its size', async () => {
+    const calls = serve(ok({ list: [{ ...file, size: 0 }] }, { _total: 1 }), download)
+    expect((await request()).url).toBe(own)
+    expect(calls.map((call) => call.url.pathname)).toEqual(['/1/clouddrive/file/sort', '/1/clouddrive/file/download'])
   })
 })
 

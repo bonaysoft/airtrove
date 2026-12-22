@@ -139,6 +139,22 @@ Feature: Cloud drives
     And a segment asked for after Quark's link has expired is fetched from a fresh link
     And a film Quark offers as an MP4 transcode streams as before
 
+  @cloud-drives/uc-playback @unit
+  Scenario: A film on a free UC account plays from the version UC lets it watch
+    Given a film stored on a UC drive whose account is free
+    When it is played
+    Then a file whose link answers with its own size is streamed as itself
+    And a file UC hands out an advert clip in place of is streamed from the best version the account may watch
+    And a paying account whose link is the file itself is never sent to a transcode
+
+  @cloud-drives/uc-playback-refused @api
+  Scenario: What UC hands out in place of a film is never streamed
+    Given a film stored on a UC drive whose account is free
+    When UC offers no playable version of the film
+    Then the film is not streamed as the clip UC hands out
+    And the refusal is told on the web stream, the play address, Stremio and Jellyfin routes
+    And a later request plays the film once UC offers a version it may watch
+
   @cloud-drives/hls-parts-need-access @api
   Scenario: The parts of an HLS stream go only to someone who may play the film
     Given a film on Quark that Airtrove streams as HLS

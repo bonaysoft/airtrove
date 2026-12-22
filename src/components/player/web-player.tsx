@@ -134,9 +134,19 @@ const HlsJsVideo = lazy(() =>
 const HLS_TYPE = 'application/vnd.apple.mpegurl'
 const MEDIA_ERR_SRC_NOT_SUPPORTED = 4
 
-async function servesHls(src: string): Promise<boolean> {
+type StreamProbe = 'hls' | 'refused' | 'failed'
+
+async function probeStream(src: string): Promise<StreamProbe> {
   const response = await fetch(src, { method: 'HEAD' }).catch(() => null)
-  return /mpegurl/i.test(response?.headers.get('Content-Type') ?? '')
+  if (!response) return 'failed'
+  if (/mpegurl/i.test(response.headers.get('Content-Type') ?? '')) return 'hls'
+  if (response.status !== 409) return 'failed'
+  const refusal = await fetch(src).catch(() => null)
+  if (!refusal) return 'failed'
+  const document = (await refusal.json().catch(() => null)) as { type?: unknown } | null
+  return typeof document?.type === 'string' && document.type.endsWith('/problems/uc-playback-refused')
+    ? 'refused'
+    : 'failed'
 }
 
 const isSubtitleTrack = (track: MediaTextTrack) => track.kind === 'subtitles' || track.kind === 'captions'
@@ -180,6 +190,8 @@ function PlayerSurface({
   const firstLoad = usePlayer((state) => !state.canPlay)
   const [hls, setHls] = useState(false)
   const [probing, setProbing] = useState(false)
+  const [refusalSrc, setRefusalSrc] = useState<string | null>(null)
+  const refusal = refusalSrc === src
   const hlsSource = useMemo(() => ({ src, type: HLS_TYPE }), [src])
   const failed = (usePlayer((state) => state.error !== null) && !probing) || mpvAddress.isError
   const time = usePlayer((state) => state.currentTime)
@@ -497,23 +509,26 @@ function PlayerSurface({
     if (next && !nextDismissed) goNext()
   }
 
-  // [spec: cloud-drives/quark-hls-playback]
+  // [spec: cloud-drives/quark-hls-playback] [spec: playback/uc-refused]
   const playHlsInstead = (event: SyntheticEvent<HTMLVideoElement>) => {
     if (event.currentTarget.error?.code !== MEDIA_ERR_SRC_NOT_SUPPORTED) return
     setProbing(true)
-    void servesHls(src)
-      .then((found) => {
-        if (!found) return
+    void probeStream(src).then((outcome) => {
+      if (outcome === 'hls') {
         store.dismissError()
         setHls(true)
-      })
-      .finally(() => setProbing(false))
+      } else if (outcome === 'refused') {
+        setRefusalSrc(src)
+      }
+      setProbing(false)
+    })
   }
 
   const retry = () => {
     const element = videoRef.current
     if (!element) return
     const at = position.current.time
+    setRefusalSrc(null)
     store.dismissError()
     element.load()
     if (at > 0) void store.seek(at)
@@ -628,7 +643,7 @@ function PlayerSurface({
             data-interactive
             className="grid max-w-md justify-items-center gap-3 rounded-xl bg-ground-raise/92 px-5 py-4 text-center text-ink-2"
           >
-            <p>{t('playerFailed')}</p>
+            <p>{t(refusal ? 'playerUcRefused' : 'playerFailed')}</p>
             <button
               type="button"
               onClick={retry}

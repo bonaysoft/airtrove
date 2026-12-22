@@ -1,5 +1,6 @@
 import type { ByteRange } from '@server/kernel/byte-range'
 import type { HashType } from '@server/kernel/domain/hash-set'
+import { ResourceConflictError } from '@server/kernel/errors'
 import type { FailureStreaks } from '@server/kernel/health'
 import type { Leases, SiteSettings } from '@server/modules/platform'
 import type { CookieCloudConfig, CookieCloudSessions } from '@shared/settings'
@@ -279,6 +280,15 @@ export class DriveProofRequired extends Error {
     readonly secondStart?: number,
   ) {
     super('The drive requires an additional file proof.')
+  }
+}
+
+export class PlaybackRefusedError extends ResourceConflictError {
+  constructor() {
+    super(
+      "This UC account can't play this file outside UC. UC may still be preparing a version that can: try again in a few minutes.",
+    )
+    this.name = 'PlaybackRefusedError'
   }
 }
 

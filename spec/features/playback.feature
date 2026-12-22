@@ -81,6 +81,14 @@ Feature: Playing
     Then it plays, through the browser's own HLS where it has one and through hls.js elsewhere
     And a film that plays as a file starts as before, with no extra request
 
+  @playback/uc-refused @web
+  Scenario: A film a UC account cannot play outside UC says why
+    Given a film whose UC account cannot play it outside UC
+    When a member plays it in the web player
+    Then the player says the UC account cannot play the file outside UC and offers Retry
+    And Retry plays the film again once its storage offers a version that plays, without the notice
+    And another failure still shows the generic playback message
+
   @playback/retry @web
   Scenario: A title that stops playing can be retried where it stopped
     Given a film whose stream fails while playing
