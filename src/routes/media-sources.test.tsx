@@ -353,6 +353,18 @@ describe('MediaSourcesPage', () => {
     ).toHaveAttribute('aria-disabled', 'true')
   })
 
+  it('says what ani.zip is for', async () => {
+    useSourcesApi()
+    renderApp('/admin/media-sources')
+
+    const anizip = await screen.findByRole('article', { name: 'ani.zip' })
+    expect(
+      within(anizip).getByText(
+        'Recognizes anime by romaji and other titles, and places episodes numbered from the start by season',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('lists the subtitle sources with the others, and asks for credentials when one is turned on [spec: metadata/key-asked-on-enable]', async () => {
     const { sourcePatches } = useSourcesApi()
     renderApp('/admin/media-sources')

@@ -1678,4 +1678,68 @@ describe('storage scans', () => {
       error: 'ani.zip down',
     })
   })
+
+  it('files a scanned anime named by its romaji title and keeps an unknown number unidentified', async () => {
+    const paths = [
+      'Airtrove/Anime/[SubsPlease] Sousou no Frieren - 07 (1080p).mkv',
+      'Airtrove/Anime/[SubsPlease] Sousou no Frieren - 99 (1080p).mkv',
+    ]
+    const { deps, scanFiles } = await depsWith([{ files: paths.map(file), cursor: null }], undefined, 'Airtrove')
+    const frieren = {
+      id: 209867,
+      kind: 'tv' as const,
+      title: '葬送的芙莉莲',
+      originalTitle: '葬送のフリーレン',
+      overview: '',
+      posterUrl: null,
+      backdropUrl: null,
+      releaseYear: '2023',
+      rating: null,
+      genres: ['动画', '动作冒险', '剧情'],
+    }
+    const search = vi.fn(async (_source: unknown, title: string) => (title === 'Sousou no Frieren' ? [frieren] : []))
+    const schedule = vi.fn(async () => ({
+      title: 'Frieren',
+      posterUrl: null,
+      animation: true,
+      releases: [],
+      externalIds: null,
+      episodes: [{ date: '2023-10-20', seasonNumber: 1, episodeNumber: 7, episodeTitle: null, seasonFinale: false }],
+    }))
+    const series = vi.fn(async (_baseUrl: string, _tmdbId: number) => ({
+      titles: ['Sousou no Frieren', '葬送のフリーレン', 'Frieren: Beyond Journey`s End', 'Frieren', '葬送的芙莉莲'],
+      airings: new Map([[7, { date: '2023-10-20', sameDayBefore: 0 }]]),
+    }))
+    const airings = vi.fn()
+    Object.assign(deps, {
+      scannedFiles: realScannedFiles,
+      mediaKinds: testMediaKinds,
+      mediaProvider: { search, schedule },
+      animeEpisodes: { series, airings, airing: vi.fn() },
+      metadataCloud: { ...deps.metadataCloud, providers: async () => ['tmdb', 'anizip'] },
+      libraryCatalog: { ...deps.libraryCatalog, knows: vi.fn(async () => true) },
+    })
+    const scan = await createStorageScan(deps, { storageId: 'storage-1', requestedByUserId: 'admin-1' })
+    await processStorageScan(deps, scan.id)
+
+    expect(await getStorageScan(deps, scan.id)).toMatchObject({ addedCount: 1, unidentifiedCount: 1, failedCount: 0 })
+    const filed = vi.mocked(deps.libraryCatalog.file).mock.calls.map(([placement]) => placement)
+    expect(filed).toHaveLength(1)
+    expect(filed[0]?.collection).toBe('tvshows')
+    expect(filed[0]?.items.map((item) => item.key)).toEqual([
+      seriesKey(209867),
+      expect.objectContaining({ type: 'Season', seasonNumber: 1 }),
+      episodeKey(209867, 1, 7),
+    ])
+    expect([...scanFiles.rows.values()]).toEqual([
+      expect.objectContaining({
+        objectKey: paths[1],
+        collectionType: 'tvshows',
+        status: 'unidentified',
+        reason: 'no_match',
+        guess: expect.objectContaining({ title: 'Sousou no Frieren', seasonNumber: null, episodeNumber: 99 }),
+      }),
+    ])
+    expect(airings).not.toHaveBeenCalled()
+  })
 })

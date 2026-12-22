@@ -14,6 +14,7 @@ export { metadataRoutes } from './http/sources'
 export {
   type AddonTarget,
   type AnimeAiring,
+  type AnimeSeries,
   type ArtworkCheck,
   BookProviderError,
   type CheckMusicArtwork,

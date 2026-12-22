@@ -50,6 +50,13 @@ Feature: Library
     And a scanned file that cannot be placed stays unidentified with the series title and the number its name gives
     And a film whose title ends in a number is still filed as that film
 
+  @library/anime-other-titles @unit
+  Scenario: A scanned anime file named by another of its titles is identified
+    Given a storage holds an anime episode named by the romaji title, or another title the anime is known by, that the catalog does not show
+    When an administrator scans
+    Then it is filed as that anime's episode
+    And a name that equals none of the titles stays unidentified
+
   @library/scan-finds-files @api
   Scenario: A storage scan files the media already in a storage
     Given a storage holds films, series, music and books under its own root that Airtrove did not download

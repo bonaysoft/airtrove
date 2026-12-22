@@ -249,6 +249,213 @@ describe('scanned anime episodes numbered from the start of the series', () => {
   })
 })
 
+describe('scanned anime episodes named by another of their titles', () => {
+  const FRIEREN_TITLES = [
+    'Sousou no Frieren',
+    '葬送のフリーレン',
+    'Frieren: Beyond Journey`s End',
+    'Frieren',
+    '葬送的芙莉莲',
+  ]
+  const FRIEREN: MediaSearchItem = {
+    id: 209867,
+    kind: 'tv',
+    title: '葬送的芙莉莲',
+    originalTitle: '葬送のフリーレン',
+    overview: '',
+    posterUrl: null,
+    backdropUrl: null,
+    releaseYear: '2023',
+    rating: null,
+    genres: ['动画', '动作冒险', '剧情'],
+  }
+  const FRIEREN_EPISODES = [
+    { date: '2023-10-20', seasonNumber: 1, episodeNumber: 7, episodeTitle: null, seasonFinale: false },
+  ]
+  const FRIEREN_AIRINGS = new Map<number, Airing>([[7, { date: '2023-10-20', sameDayBefore: 0 }]])
+
+  function frierenDeps({
+    series = vi.fn(async () => ({ titles: FRIEREN_TITLES, airings: FRIEREN_AIRINGS })),
+    airings = vi.fn(async () => null),
+    airing = vi.fn(),
+    listed = ['tmdb', 'anizip'],
+    results = [FRIEREN],
+    titles = ['Frieren'],
+    scheduleEpisodes = FRIEREN_EPISODES,
+  }: {
+    series?: ReturnType<typeof vi.fn>
+    airings?: ReturnType<typeof vi.fn>
+    airing?: ReturnType<typeof vi.fn>
+    listed?: string[]
+    results?: MediaSearchItem[]
+    titles?: string[]
+    scheduleEpisodes?: typeof FRIEREN_EPISODES
+  } = {}) {
+    const search = vi.fn(async (_source: unknown, title: string) =>
+      titles.some((part) => title.includes(part)) ? results : [],
+    )
+    const { deps } = fakeDeps({ listed, search, scheduleEpisodes, airings, airing })
+    deps.animeEpisodes = { series, airings, airing } as unknown as LibraryKindDeps['animeEpisodes']
+    return { deps, series, airings, airing, search }
+  }
+
+  it('identifies an anime file named by its romaji title [spec: library/anime-other-titles]', async () => {
+    const { deps, series, airings } = frierenDeps()
+    const placed = await scan(deps, '[SubsPlease] Sousou no Frieren - 07 (1080p).mkv')
+
+    expect(placed).toEqual({
+      collection: 'tvshows',
+      items: [
+        { key: seriesKey(209867) },
+        { key: seasonKey(209867, 1), indexNumber: 1 },
+        { key: episodeKey(209867, 1, 7), indexNumber: 7, parentIndexNumber: 1 },
+      ],
+    })
+    expect(airings).not.toHaveBeenCalled()
+    expect(series).toHaveBeenCalledTimes(1)
+  })
+
+  it('identifies a season-named anime file named by its romaji title', async () => {
+    const { deps } = frierenDeps()
+    const placed = await scan(deps, 'Sousou no Frieren S01E07.mkv')
+    expect(placed?.items.map((item) => item.key)).toEqual([
+      seriesKey(209867),
+      seasonKey(209867, 1),
+      episodeKey(209867, 1, 7),
+    ])
+  })
+
+  it('matches the anime by its other titles from ani.zip', async () => {
+    const { deps } = frierenDeps()
+    for (const path of ['Frieren - 07.mkv', "Frieren Beyond Journey's End - 07.mkv"]) {
+      const placed = await scan(deps, path)
+      expect(placed?.items.map((item) => item.key)).toEqual([
+        seriesKey(209867),
+        seasonKey(209867, 1),
+        episodeKey(209867, 1, 7),
+      ])
+    }
+  })
+
+  it('leaves a name that equals none of the titles unidentified', async () => {
+    const { deps } = frierenDeps()
+    expect(await scan(deps, 'Sousou no Frieren Mini - 07.mkv')).toBeNull()
+  })
+
+  it('leaves the file unidentified when ani.zip knows no such episode number', async () => {
+    const { deps } = frierenDeps()
+    expect(await scan(deps, '[SubsPlease] Sousou no Frieren - 99 (1080p).mkv')).toBeNull()
+  })
+
+  it('requires the year a file gives to match the anime it names', async () => {
+    const { deps } = frierenDeps()
+    const placed = await scan(deps, 'Sousou no Frieren (2023) - 07.mkv')
+    expect(placed?.items.map((item) => item.key)).toEqual([
+      seriesKey(209867),
+      seasonKey(209867, 1),
+      episodeKey(209867, 1, 7),
+    ])
+    expect(await scan(deps, 'Sousou no Frieren (2011) - 07.mkv')).toBeNull()
+  })
+
+  it('reads ani.zip once for the series across a page of files', async () => {
+    const series = vi.fn(async (_baseUrl: string, _tmdbId: number) => ({
+      titles: FRIEREN_TITLES,
+      airings: new Map<number, Airing>([
+        [7, { date: '2023-10-20', sameDayBefore: 0 }],
+        [8, { date: '2023-10-20', sameDayBefore: 1 }],
+      ]),
+    }))
+    const { deps, airings } = frierenDeps({
+      series,
+      scheduleEpisodes: [
+        ...FRIEREN_EPISODES,
+        { date: '2023-10-20', seasonNumber: 1, episodeNumber: 8, episodeTitle: null, seasonFinale: false },
+      ],
+    })
+    const memo: ScanMemo = new Map()
+    const first = await scan(deps, '[SubsPlease] Sousou no Frieren - 07 (1080p).mkv', { memo })
+    const second = await scan(deps, '[SubsPlease] Sousou no Frieren - 08 (1080p).mkv', { memo })
+
+    expect(first?.items.at(-1)?.key).toEqual(episodeKey(209867, 1, 7))
+    expect(second?.items.at(-1)?.key).toEqual(episodeKey(209867, 1, 8))
+    expect(series.mock.calls.filter(([, id]) => id === 209867)).toHaveLength(1)
+    expect(series).toHaveBeenCalledTimes(1)
+    expect(airings).not.toHaveBeenCalled()
+  })
+
+  it('keeps placing a file whose name matches TMDB’s own title without asking ani.zip for titles', async () => {
+    const onePiece = [media(111110, 'tv', 'ONE PIECE', '2023'), media(37854, 'tv', 'One Piece', '1999')].map(
+      (item) => ({
+        ...item,
+        genres: ['Animation'],
+      }),
+    )
+    const { deps, series } = frierenDeps({
+      results: onePiece,
+      titles: ['One Piece'],
+      scheduleEpisodes: SCHEDULE_EPISODES,
+      airings: vi.fn(ONE_PIECE_AIRINGS),
+    })
+    const placed = await scan(deps, '[SubsPlease] One Piece - 1100 (1080p).mkv')
+
+    expect(placed?.items.map((item) => item.key)).toEqual([
+      seriesKey(37854),
+      seasonKey(37854, 22),
+      episodeKey(37854, 22, 2),
+    ])
+    expect(series).not.toHaveBeenCalled()
+  })
+
+  it('does not ask ani.zip for a candidate it cannot help with', async () => {
+    const drama = frierenDeps({ results: [{ ...FRIEREN, genres: ['剧情'] }] })
+    expect(await scan(drama.deps, 'Sousou no Frieren S01E07.mkv')).toBeNull()
+    expect(drama.series).not.toHaveBeenCalled()
+
+    const film = frierenDeps({ results: [{ ...FRIEREN, kind: 'movie', genres: ['Animation'] }] })
+    expect(await scan(film.deps, 'Sousou no Frieren S01E07.mkv')).toBeNull()
+    expect(film.series).not.toHaveBeenCalled()
+  })
+
+  it('does not read ani.zip when it is not listed', async () => {
+    const { deps, series } = frierenDeps({ listed: ['tmdb'] })
+    expect(await scan(deps, '[SubsPlease] Sousou no Frieren - 07 (1080p).mkv')).toBeNull()
+    expect(series).not.toHaveBeenCalled()
+  })
+
+  it('lets a busy or unreachable ani.zip fail the lookup', async () => {
+    const busy = frierenDeps({
+      series: vi.fn(async () => {
+        throw new MetadataBusyError(60)
+      }),
+    })
+    await expect(scan(busy.deps, '[SubsPlease] Sousou no Frieren - 07 (1080p).mkv')).rejects.toBeInstanceOf(
+      MetadataBusyError,
+    )
+    const down = frierenDeps({
+      series: vi.fn(async () => {
+        throw new ResourceUpstreamError('ani.zip is down.')
+      }),
+    })
+    await expect(scan(down.deps, '[SubsPlease] Sousou no Frieren - 07 (1080p).mkv')).rejects.toBeInstanceOf(
+      ResourceUpstreamError,
+    )
+  })
+
+  it('leaves the file unidentified when ani.zip does not know the series or lists no titles', async () => {
+    const unknown = frierenDeps({ series: vi.fn(async () => null) })
+    expect(await scan(unknown.deps, '[SubsPlease] Sousou no Frieren - 07 (1080p).mkv')).toBeNull()
+
+    const untitled = frierenDeps({ series: vi.fn(async () => ({ titles: [], airings: FRIEREN_AIRINGS })) })
+    expect(await scan(untitled.deps, '[SubsPlease] Sousou no Frieren - 07 (1080p).mkv')).toBeNull()
+  })
+
+  it('keeps a folder season over the season the episode aired in', async () => {
+    const { deps } = frierenDeps()
+    expect(await scan(deps, 'Sousou no Frieren/Season 2/[G] Sousou no Frieren - 07.mkv')).toBeNull()
+  })
+})
+
 describe('downloaded anime episodes named by season and number', () => {
   const episodes = [
     { date: '2020-10-31', seasonNumber: 1, episodeNumber: 5, episodeTitle: null, seasonFinale: false },

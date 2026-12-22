@@ -4,7 +4,7 @@ import {
   placeArchivedFile,
   readAbsoluteEpisodeName,
 } from '@server/kernel/domain/media-file'
-import type { AnimeAiring, MediaSchedule } from '@server/modules/metadata'
+import type { AnimeAiring, AnimeSeries, MediaSchedule } from '@server/modules/metadata'
 import { addonSources, noteMetadataBusy, resolveSourceTarget, type SourceTarget } from '@server/modules/metadata'
 import { parseDownloadResourceType } from '@shared/download-metadata'
 import { parseTmdbMediaKey } from '@shared/media-key'
@@ -13,9 +13,11 @@ import { AIRING_SERIES_STATUSES, type StorageScanFileCandidate } from '@shared/t
 import type { MediaDetails, MediaSeasonDetails } from '@shared/types/metadata'
 import type { StorageScanFileMedia } from '@shared/types/storage'
 import { type CatalogKey, type ExternalId, episodeKey, movieKey, PROVIDERS, seriesKey } from '../../domain/item-keys'
+import { isAnimation } from '../../domain/library-title'
 import { seasonFoldersOf, videoScanPath } from '../../domain/scan-path'
 import type { CardDetails, CatalogCard, CatalogNode, FileMediaInfo, FilePlacement, ScanGuess } from '../../ports'
-import { scanCandidates } from '../scan-candidates'
+import { type ScannedFile, scanCandidates } from '../scan-candidates'
+import { rankScanCandidates } from '../video-scan-candidates'
 import type { FileSource, LibraryKind, LibraryKindDeps, ScanMemo } from './kind'
 
 type Deps = LibraryKindDeps
@@ -278,7 +280,7 @@ async function identifyScannedFile(
   const guess = deps.scannedFiles.read(collectionType, path, source.root, source.directories)
   if (!guess?.title.trim()) return null
   if (guess.seasonNumber !== null || guess.episodeNumber === null) {
-    const found = await scanCandidates(deps, { collectionType, path, guess }, source.memo)
+    const found = await scanSeriesCandidates(deps, { collectionType, path, guess }, source.memo)
     return placeBest(guess, found)
   }
   const filmGuess = deps.scannedFiles.read('movies', path, source.root, source.directories)
@@ -303,6 +305,32 @@ function placeBest(
 
 type VideoCandidate = Extract<StorageScanFileCandidate, { kind: 'video' }>
 
+async function scanSeriesCandidates(
+  deps: Deps,
+  file: ScannedFile,
+  memo: ScanMemo | undefined,
+): Promise<StorageScanFileCandidate[]> {
+  const found = await scanCandidates(deps, file, memo)
+  if (file.collectionType !== 'tvshows' || found.some((candidate) => candidate.best)) return found
+  const anime = found.filter(
+    (candidate): candidate is VideoCandidate =>
+      candidate.kind === 'video' && candidate.media.kind === 'tv' && isAnimation(candidate.media.genres),
+  )
+  if (anime.length === 0) return found
+  const baseUrl = (await addonSources(deps, 'anizip'))?.anizip
+  if (!baseUrl) return found
+  const reads = await Promise.all(
+    anime.map(async (candidate) => {
+      const series = await animeSeries(deps, baseUrl, candidate.media.id, memo)
+      return [candidate.media.id, series?.titles ?? []] as const
+    }),
+  )
+  const titles = new Map(reads.filter(([, names]) => names.length > 0))
+  if (titles.size === 0) return found
+  const media = found.flatMap((candidate) => (candidate.kind === 'video' ? [candidate.media] : []))
+  return rankScanCandidates(file.guess, file.collectionType, media, titles)
+}
+
 async function placeNumberedEpisode(
   deps: Deps,
   source: Extract<FileSource, { from: 'scan' }>,
@@ -311,7 +339,8 @@ async function placeNumberedEpisode(
   const absolute = guess.episodeNumber
   if (absolute === null) return null
   const { collectionType, path } = source
-  const found = await scanCandidates(deps, { collectionType, path, guess }, source.memo)
+  const memo: ScanMemo = source.memo ?? new Map()
+  const found = await scanSeriesCandidates(deps, { collectionType, path, guess }, memo)
   const series = found.filter((candidate): candidate is VideoCandidate => matchedNumberedSeries(candidate, guess))
   if (series.length === 0) return null
   const baseUrl = (await addonSources(deps, 'anizip'))?.anizip
@@ -320,7 +349,7 @@ async function placeNumberedEpisode(
   let tmdb: SourceTarget | null = null
   for (const candidate of series) {
     const tmdbId = candidate.media.id
-    const airings = await animeAirings(deps, baseUrl, tmdbId, source.memo)
+    const airings = await animeAirings(deps, baseUrl, tmdbId, memo)
     const airing = airings?.get(absolute)
     if (!airing) continue
     tmdb ??= await resolveSourceTarget(deps, 'tmdb')
@@ -342,6 +371,21 @@ function matchedNumberedSeries(candidate: StorageScanFileCandidate, guess: ScanG
   return candidate.reason === 'title' || candidate.reason === 'title_and_year'
 }
 
+function animeSeries(
+  deps: Deps,
+  baseUrl: string,
+  tmdbId: number,
+  memo: ScanMemo | undefined,
+): Promise<AnimeSeries | null> {
+  if (!memo) return deps.animeEpisodes.series(baseUrl, tmdbId)
+  memo.animeSeries ??= new Map()
+  const known = memo.animeSeries.get(tmdbId)
+  if (known) return known
+  const read = deps.animeEpisodes.series(baseUrl, tmdbId)
+  memo.animeSeries.set(tmdbId, read)
+  return read
+}
+
 function animeAirings(
   deps: Deps,
   baseUrl: string,
@@ -352,7 +396,8 @@ function animeAirings(
   memo.anime ??= new Map()
   const known = memo.anime.get(tmdbId)
   if (known) return known
-  const read = deps.animeEpisodes.airings(baseUrl, tmdbId)
+  const series = memo.animeSeries?.get(tmdbId)
+  const read = series ? series.then((found) => found?.airings ?? null) : deps.animeEpisodes.airings(baseUrl, tmdbId)
   memo.anime.set(tmdbId, read)
   return read
 }

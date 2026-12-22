@@ -110,4 +110,61 @@ describe('ani.zip episodes', () => {
     })
     await expect(unreadable.airings(BASE, 1)).rejects.toBeInstanceOf(ResourceUpstreamError)
   })
+
+  it('answers a series with its titles and airings from one request', async () => {
+    const fetch = vi.fn(async () =>
+      Response.json({
+        titles: {
+          'x-jat': 'Sousou no Frieren',
+          ja: '葬送のフリーレン',
+          en: 'Frieren: Beyond Journey`s End',
+          fr: 'Frieren',
+          'zh-Hans': '葬送的芙莉莲',
+        },
+        episodes: {
+          '7': { absoluteEpisodeNumber: 7, airDate: '2023-10-20' },
+        },
+      }),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const series = await aniZipEpisodes.series(BASE, 209867)
+    expect(series?.titles).toEqual([
+      'Sousou no Frieren',
+      '葬送のフリーレン',
+      'Frieren: Beyond Journey`s End',
+      'Frieren',
+      '葬送的芙莉莲',
+    ])
+    expect(series?.airings.get(7)).toEqual({ date: '2023-10-20', sameDayBefore: 0 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect((fetch.mock.calls as unknown as [string][])[0]?.[0]).toBe(`${BASE}/mappings?themoviedb_id=209867`)
+  })
+
+  it('keeps only the good title strings and still answers the airings, and answers null on a 404', async () => {
+    const airings = { '7': { absoluteEpisodeNumber: 7, airDate: '2023-10-20' } }
+    const cases: Array<[unknown, string[]]> = [
+      [undefined, []],
+      [null, []],
+      [['Sousou no Frieren'], []],
+      [
+        { good: 'Sousou no Frieren', number: 1, missing: null, blank: '   ', also: 'Frieren' },
+        ['Sousou no Frieren', 'Frieren'],
+      ],
+    ]
+    for (const [titles, expected] of cases) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => Response.json({ ...(titles === undefined ? {} : { titles }), episodes: airings })),
+      )
+      const series = await aniZipEpisodes.series(BASE, 209867)
+      expect(series?.titles).toEqual(expected)
+      expect(series?.airings.get(7)).toEqual({ date: '2023-10-20', sameDayBefore: 0 })
+    }
+
+    const notFound = createAniZipEpisodes({
+      origin: 'https://airmeta.app.test',
+      fetch: async () => Response.json({ code: 404 }, { status: 404 }),
+    })
+    await expect(notFound.series(BASE, 1)).resolves.toBeNull()
+  })
 })

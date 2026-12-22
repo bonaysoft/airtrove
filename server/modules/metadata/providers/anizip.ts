@@ -1,7 +1,7 @@
 import { MetadataBusyError, ResourceUpstreamError } from '@server/kernel/errors'
 import { fetchMetadata, type MetadataDestination } from '../gateways/airmeta-transport'
 import { throwIfMetadataBusy } from '../gateways/metadata-cloud'
-import type { AnimeAiring, AnimeEpisodeProvider } from '../ports'
+import type { AnimeAiring, AnimeEpisodeProvider, AnimeSeries } from '../ports'
 
 const TIMEOUT_MS = 4000
 
@@ -12,7 +12,7 @@ interface AniZipEpisode {
 
 export function createAniZipEpisodes(destination?: MetadataDestination): AnimeEpisodeProvider {
   return {
-    async airings(baseUrl, tmdbId) {
+    async series(baseUrl, tmdbId): Promise<AnimeSeries | null> {
       const url = `${baseUrl}/mappings?themoviedb_id=${tmdbId}`
       let response: Response
       try {
@@ -32,10 +32,14 @@ export function createAniZipEpisodes(destination?: MetadataDestination): AnimeEp
         await response.body?.cancel()
         throw new ResourceUpstreamError(`ani.zip request failed: ${response.status}`)
       }
-      const payload = (await response.json().catch(() => null)) as { episodes?: Record<string, AniZipEpisode> } | null
+      const payload = (await response.json().catch(() => null)) as {
+        episodes?: Record<string, AniZipEpisode>
+        titles?: unknown
+      } | null
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         throw new ResourceUpstreamError('ani.zip answered an unreadable body.')
       }
+      const titles = readTitles(payload.titles)
       const raw = payload.episodes
       const entries = raw && typeof raw === 'object' && !Array.isArray(raw) ? Object.values(raw) : []
       const episodes = entries.filter(
@@ -49,7 +53,10 @@ export function createAniZipEpisodes(destination?: MetadataDestination): AnimeEp
         ).length
         airings.set(episode.absoluteEpisodeNumber, { date: episode.airDate, sameDayBefore })
       }
-      return airings
+      return { titles, airings }
+    },
+    async airings(baseUrl, tmdbId) {
+      return (await this.series(baseUrl, tmdbId))?.airings ?? null
     },
     async airing(baseUrl, tmdbId, absoluteNumber) {
       try {
@@ -61,6 +68,11 @@ export function createAniZipEpisodes(destination?: MetadataDestination): AnimeEp
       }
     },
   }
+}
+
+function readTitles(raw: unknown): string[] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return []
+  return Object.values(raw).filter((value): value is string => typeof value === 'string' && value.trim() !== '')
 }
 
 export const aniZipEpisodes = createAniZipEpisodes()

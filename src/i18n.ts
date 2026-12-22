@@ -406,7 +406,7 @@ const resources = {
       metadataAddonProvides_mdblist: 'Letterboxd、Trakt 等站点的汇总评分',
       metadataAddonProvides_bangumi: '动画的中文名、集数对应、评分',
       metadataAddonProvides_tvmaze: '日历里剧集的播出时间',
-      metadataAddonProvides_anizip: '动画按总集数对应季和集',
+      metadataAddonProvides_anizip: '识别动画的罗马音等标题，并按总集数对应季和集',
       metadataAddonNotServed: 'AirMeta 暂未提供',
       metadataAirMetaUnavailable: 'AirMeta 暂不可用',
       metadataAddonAlwaysOn: '无需凭证，始终开启',
@@ -3437,7 +3437,8 @@ const resources = {
       metadataAddonProvides_mdblist: 'Scores gathered from Letterboxd, Trakt and more',
       metadataAddonProvides_bangumi: 'Chinese anime names, episode mapping, scores',
       metadataAddonProvides_tvmaze: 'Air times of episodes in the calendar',
-      metadataAddonProvides_anizip: 'Places anime episodes numbered from the start by season',
+      metadataAddonProvides_anizip:
+        'Recognizes anime by romaji and other titles, and places episodes numbered from the start by season',
       metadataAddonNotServed: 'Not served by AirMeta now',
       metadataAirMetaUnavailable: 'AirMeta unavailable',
       metadataAddonAlwaysOn: 'Needs no credentials; always on',

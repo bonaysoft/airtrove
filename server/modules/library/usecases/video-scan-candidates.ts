@@ -7,11 +7,12 @@ export function rankScanCandidates(
   guess: StorageScanFileGuess,
   collectionType: StorageScanCollectionType,
   results: readonly MediaSearchItem[],
+  extraNames?: ReadonlyMap<number, readonly string[]>,
 ): StorageScanFileCandidate[] {
   const mediaByCandidate = new Map<Candidate<number>, MediaSearchItem>()
   for (const item of results) {
     if (item.kind !== 'movie' && item.kind !== 'tv') continue
-    mediaByCandidate.set(videoCandidate(item), item)
+    mediaByCandidate.set(videoCandidate(item, extraNames), item)
   }
   const type = collectionType === 'tvshows' ? 'series' : 'movie'
   const numbered = guess.seasonNumber === null && guess.episodeNumber !== null
@@ -30,10 +31,15 @@ export function rankScanCandidates(
   return candidates
 }
 
-function videoCandidate(item: MediaSearchItem): Candidate<number> {
+function videoCandidate(item: MediaSearchItem, extraNames?: ReadonlyMap<number, readonly string[]>): Candidate<number> {
   const names: Candidate<number>['names'] = []
   if (item.title.trim()) names.push({ value: item.title, primary: true })
   if (item.originalTitle.trim()) names.push({ value: item.originalTitle })
+  if (item.kind === 'tv' && extraNames) {
+    for (const name of extraNames.get(item.id) ?? []) {
+      if (name.trim()) names.push({ value: name })
+    }
+  }
   return {
     id: item.id,
     names,

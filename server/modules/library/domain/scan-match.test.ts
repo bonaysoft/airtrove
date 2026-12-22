@@ -90,6 +90,23 @@ describe('rankScanCandidates', () => {
     )
   })
 
+  it('matches a series by its extra names without giving them to a film of the same TMDB ID', () => {
+    const film = item(1, 'movie', 'Film Title', '1982', 'Film Original')
+    const series = item(1, 'tv', 'Series Title', '1982', 'Series Original')
+    const ranked = rankScanCandidates(
+      guess('Romaji Title', null),
+      'tvshows',
+      [film, series],
+      new Map([[1, ['Romaji Title']]]),
+    )
+    expect(ranked.map((candidate) => [videoId(candidate), candidate.reason, candidate.best])).toEqual([
+      [1, 'title', true],
+      [1, 'search', false],
+    ])
+    expect(ranked[0]?.kind === 'video' ? ranked[0].media : null).toBe(series)
+    expect(ranked[1]?.kind === 'video' ? ranked[1].media : null).toBe(film)
+  })
+
   it('compares titles by their letters and digits only', () => {
     expect(normalizeTitle('Spider-Man: No Way Home!')).toBe('spider man no way home')
     expect(normalizeTitle('千与千寻')).toBe('千与千寻')

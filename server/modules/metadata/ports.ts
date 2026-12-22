@@ -121,7 +121,13 @@ export interface AnimeAiring {
   sameDayBefore: number
 }
 
+export interface AnimeSeries {
+  titles: string[]
+  airings: Map<number, AnimeAiring>
+}
+
 export interface AnimeEpisodeProvider {
+  series(baseUrl: string, tmdbId: number): Promise<AnimeSeries | null>
   airing(baseUrl: string, tmdbId: number, absoluteNumber: number): Promise<AnimeAiring | null>
   airings(baseUrl: string, tmdbId: number): Promise<Map<number, AnimeAiring> | null>
 }
