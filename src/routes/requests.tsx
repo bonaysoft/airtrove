@@ -238,6 +238,8 @@ function stageBadge(request: RequestSummary, t: (key: string, options?: Record<s
       const label = progress === null ? t('requestBadgeArriving') : `${t('requestBadgeArriving')} ${progress}%`
       return badge(Download, label, 'in-flight')
     }
+    case 'filing':
+      return badge(Download, t('requestBadgeFiling'), 'in-flight')
     case 'completed':
       return badge(Check, t('requestBadgeAdded'), 'ready')
     case 'rejected':
@@ -301,6 +303,7 @@ function requestDetail(
       if (!download?.totalBytes) return one(requested)
       return one(`${formatBytes(download.downloadedBytes)} / ${formatBytes(download.totalBytes)}`)
     }
+    case 'filing':
     case 'completed':
     case 'rejected':
       return one(requestLine(request, t, language))

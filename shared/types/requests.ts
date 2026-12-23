@@ -65,6 +65,7 @@ export const REQUEST_STAGES = [
   'waiting',
   'failed',
   'downloading',
+  'filing',
   'completed',
   'rejected',
 ] as const

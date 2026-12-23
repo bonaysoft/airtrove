@@ -772,6 +772,36 @@ describe('Music', () => {
     handler.dispose()
   })
 
+  it('says the album is being filed while a finished download is filed', async () => {
+    serveLibrary()
+    const request: Partial<RequestSummary> = {
+      id: 'r1',
+      mediaKey: blueKey,
+      stage: 'filing',
+      status: 'approved',
+      download: { id: 'd1', status: 'completed', downloadedBytes: 100, totalBytes: 100 },
+    }
+    server.use(
+      http.get('/api/catalog/albums/:key', () =>
+        HttpResponse.json(catalogAlbum(BLUE, 'The Bends', [['Planet Telex', null]])),
+      ),
+      http.get('/api/music-library/page-states/:key', () =>
+        HttpResponse.json({
+          request,
+          tracks: [],
+          heldAlbum: null,
+          artistAlbums: [],
+          savedAlbumKeys: [],
+          favoriteKeys: [],
+        }),
+      ),
+    )
+    renderApp(`/music/albums/${BLUE}`, { role: 'user' })
+
+    expect(await screen.findByText('Filing')).toBeInTheDocument()
+    expect(screen.queryByText('Waiting for release')).toBeNull()
+  })
+
   it('finds artists and songs in search, to follow and to get [spec: music/discover/search]', async () => {
     serveLibrary()
     const asked: unknown[] = []

@@ -319,7 +319,7 @@ export function RequestState({ request, arrivingHint }: { request: RequestSummar
   return (
     <span title={t('titleAwaitingReleaseHint')} className={cn(primaryClassName, quietClassName)}>
       <Clock3 className="size-5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-      {request.stage === 'completed' ? t('musicFiling') : t('titleAwaitingRelease')}
+      {request.stage === 'completed' || request.stage === 'filing' ? t('musicFiling') : t('titleAwaitingRelease')}
     </span>
   )
 }

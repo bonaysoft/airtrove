@@ -428,6 +428,7 @@ export function requestStage(request: RequestRecord): RequestStage {
   if (request.status === 'completed') return 'completed'
   if (download?.status === 'failed') return 'failed'
   if (request.fulfilment) return request.fulfilment
+  if (download?.status === 'completed' && request.nextSearchAt !== null) return 'filing'
   return 'searching'
 }
 

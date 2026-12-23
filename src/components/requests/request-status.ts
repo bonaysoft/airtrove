@@ -75,6 +75,8 @@ export function requestLine(request: RequestSummary, t: Translate, language: str
       const progress = requestProgress(request)
       return progress === null ? t('requestLineArriving') : t('requestLineArrivingPercent', { percent: progress })
     }
+    case 'filing':
+      return t('requestLineFiling')
     case 'completed':
       return t('requestLineAdded', { day: shortDay(request.updatedAt, language, t) })
     case 'rejected': {
