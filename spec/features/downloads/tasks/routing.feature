@@ -19,6 +19,21 @@ Feature: Routing a download
     And while no node is online it is refused, saying that none is
 
 
+  @downloads/tasks/routing/none-set-up @api
+  Scenario: A download is refused for want of a downloader, not of a node that is online
+    Given an instance on which no downloader has been set up
+    When an administrator starts a download for a storage
+    Then it is refused, saying that no downloader is set up and where to add one
+
+
+  @downloads/tasks/routing/none-set-up-shown @web
+  Scenario: Administrators are shown where to set up a downloader before they need one
+    Given an instance on which no downloader has been set up
+    When an administrator searches releases by hand, or opens Downloads while it is empty
+    Then the page says that nothing can be downloaded yet and links to Admin › Downloads
+    And once a downloader is set up the page no longer says so
+
+
   @downloads/tasks/routing/reconnect @api
   Scenario: A download returns to its node after the node restarts
     Given a download running on a node

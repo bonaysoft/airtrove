@@ -4,6 +4,7 @@ import { archivedFileError, respondWithArchivedFile } from '@server/modules/stor
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { Viewer } from '../domain/availability'
+import { NoDownloaderSetUpError } from '../ports'
 import {
   type DownloadStream,
   DownloadStreamError,
@@ -115,6 +116,8 @@ export function streamError<E extends RequestEnv>(c: Context<E>, error: unknown)
         return problem(c, 429, 'quota-exceeded', 'Download quota reached', error.message)
     }
   }
+  if (error instanceof NoDownloaderSetUpError)
+    return problem(c, 409, 'downloader-not-set-up', 'No downloader is set up', error.message)
   if (error instanceof UploadTokenScopeMismatchError) return problem(c, 403, 'forbidden', error.message)
   return archivedFileError(c, error)
 }

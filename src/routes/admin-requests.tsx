@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { PageHeader, SegmentedControl } from '@/components/app-shell/page-header'
+import { DownloaderMissingNotice } from '@/components/downloads/downloader-missing-notice'
 import {
   RetryRequestButton,
   requestButtonClass,
@@ -17,6 +18,7 @@ import { canSearchRequestReleases, RequestReleaseDialog } from '@/components/req
 import {
   dateLocale,
   fulfilmentReason,
+  needsDownloader,
   requestBookFormat,
   requestLine,
   requestScope,
@@ -86,6 +88,7 @@ export function AdminRequestsPage() {
             {requests.error instanceof Error ? requests.error.message : t('requestsLoadFailed')}
           </p>
         ) : null}
+        {items.some(needsDownloader) ? <DownloaderMissingNotice className="mb-6" /> : null}
         {requests.isLoading ? <Skeleton className="h-48 rounded-[14px]" /> : null}
         {!requests.isLoading && !requests.error && items.length === 0 ? (
           <Empty className="py-16">

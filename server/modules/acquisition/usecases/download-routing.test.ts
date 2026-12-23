@@ -2,7 +2,7 @@ import type { Env } from '@server/env'
 import { createMemorySiteSettings } from '@server/modules/platform'
 import { describe, expect, it, vi } from 'vitest'
 import type { DownloadRecord } from '../domain/download'
-import type { DownloaderRecord } from '../ports'
+import { type DownloaderRecord, NoDownloaderSetUpError } from '../ports'
 import type { Deps } from './deps'
 import {
   NoDownloaderOnlineError,
@@ -90,6 +90,13 @@ describe('routing automatic downloads (ADR 0014 decision 2)', () => {
     const noHub = fixture({ downloaders, online: ['own-1'] })
     ;(noHub.deps as { downloaderHub?: unknown }).downloaderHub = undefined
     await expect(pickAutomaticDownloader(noHub.deps, [])).rejects.toBeInstanceOf(NoDownloaderOnlineError)
+  })
+
+  it('says that none is set up when no enabled downloader is hosted or has a node', async () => {
+    const pick = (downloaders: DownloaderRecord[]) =>
+      pickAutomaticDownloader(fixture({ downloaders, online: [] }).deps, [])
+    await expect(pick([])).rejects.toBeInstanceOf(NoDownloaderSetUpError)
+    await expect(pick([{ ...downloader('own-1'), node: null }])).rejects.toBeInstanceOf(NoDownloaderSetUpError)
   })
 
   it("moves the downloads waiting in the cloud's queue to the first other online downloader, with their stream", async () => {

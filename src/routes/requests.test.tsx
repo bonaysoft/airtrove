@@ -727,6 +727,26 @@ describe('requests', () => {
     }
   })
 
+  it('says that a request waits for a downloader, and shows only an administrator where to add one [spec: requests/waits-for-downloader-shown]', async () => {
+    const waiting = requestFixture({
+      title: 'Dune',
+      status: 'approved',
+      stage: 'failed',
+      fulfilmentMessage: 'downloader-not-set-up',
+    })
+    serveRequests([waiting]).as('user')
+    const member = renderApp('/requests', { role: 'user' })
+    const card = await screen.findByRole('listitem', { name: 'Dune' })
+    expect(within(card).getByText('No downloader is set up yet')).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'Set up a downloader' })).not.toBeInTheDocument()
+    member.unmount()
+
+    serveRequests([waiting]).as('admin')
+    renderApp('/admin/requests?tab=attention', { role: 'admin' })
+    expect(await screen.findByText('No downloader is set up yet')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Set up a downloader' })).toHaveAttribute('href', '/admin/downloaders')
+  })
+
   it('an administrator searches the indexers by hand for a song request, as for any request [spec: music/get/songs/song-release-search]', async () => {
     const songKey = 'airmeta:song:01a27b53-b461-7caa-a89c-92572d2c3d23'
     serveRequests([

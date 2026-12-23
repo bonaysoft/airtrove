@@ -25,10 +25,12 @@ import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { AdminBar } from '@/components/admin/admin-ui'
+import { DownloaderMissingNotice } from '@/components/downloads/downloader-missing-notice'
 import { useRequestComposer } from '@/components/requests/request-composer'
 import {
   fulfilmentReason,
   isAlert,
+  needsDownloader,
   requestBookFormat,
   requestHref,
   requestLine,
@@ -64,7 +66,7 @@ const skeletonKeys = ['request-skeleton-1', 'request-skeleton-2', 'request-skele
 
 export function RequestsPage() {
   const { t } = useTranslation()
-  const { user } = useAuth()
+  const { user, isAdmin } = useAuth()
   const { openRequestPicker } = useRequestComposer()
   const [searchParams, setSearchParams] = useSearchParams()
   const tab = myRequestTabs.find((value) => value === searchParams.get('tab')) ?? 'active'
@@ -123,6 +125,7 @@ export function RequestsPage() {
             {requests.error instanceof Error ? requests.error.message : t('requestsLoadFailed')}
           </p>
         ) : null}
+        {isAdmin && items.some(needsDownloader) ? <DownloaderMissingNotice className="mb-6" /> : null}
         {requests.isLoading ? <RequestsSkeleton /> : null}
         {!requests.isLoading && !requests.error && items.length === 0 ? (
           <Empty className="py-16">

@@ -92,7 +92,8 @@ Feature: Instance
   Scenario: Onboarding reports which setup steps are done and whether onboarding is still required
     Given a signed-in administrator
     When they read the onboarding status before and after configuring an indexer, a downloader, and a storage
-    Then onboarding is required while any of the three is missing, and no longer required once all three are active
+    Then onboarding is required while the indexer or the storage is missing, and no longer required once both are active
+    And the downloader's step is reported as done or not, without ever keeping onboarding required
 
   @instance/onboarding-downloader-prefers-hosted @web
   Scenario: Onboarding guides the administrator to connect a cloud account for hosted download first, with self-hosted as an alternative
@@ -100,6 +101,13 @@ Feature: Instance
     When they view the downloader step
     Then the official hosted downloader via cloud account connection is offered first
     And they can switch to joining a self-hosted download node instead
+
+  @instance/onboarding-downloader-optional @web
+  Scenario: The administrator leaves the downloader for later
+    Given an administrator who has finished the indexer and storage steps, with no downloader configured
+    When they reach the downloader step
+    Then it says the step is optional and what works without a downloader
+    And choosing to set it up later finishes onboarding, saying that requests wait for a downloader and where to add one
 
   @instance/onboarding-steps-in-order @web
   Scenario: Onboarding walks the administrator through the indexer, the storage, and the downloader in that order
@@ -135,11 +143,11 @@ Feature: Instance
     Then its connection is probed and its state on the page updates in place
 
   @instance/onboarding-required-until-ready @e2e
-  Scenario: A new instance stays in onboarding until a downloader, an indexer, and a storage are configured
+  Scenario: A new instance stays in onboarding until an indexer and a storage are configured
     Given a newly created administrator with no downloader, indexer, or storage
     When they try to open another page in Airtrove
-    Then they are kept on the onboarding page until they configure a downloader, an indexer, and a storage
-    And once all three are configured they can leave onboarding and open the app
+    Then they are kept on the onboarding page until they configure an indexer and a storage
+    And once both are configured they can leave onboarding and open the app, with or without a downloader
 
   @instance/version-and-update-check @api
   Scenario: An administrator reads the running version and learns when a newer release is available, while members are refused

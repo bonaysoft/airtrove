@@ -18,6 +18,7 @@ import {
   ingestCapabilities,
   ingestShare,
   lookedUpShareSources,
+  NoDownloaderSetUpError,
   pickTargetStorage,
   requestOfFiledTransfer,
   resolveTorrentLinkMagnet,
@@ -137,7 +138,11 @@ export async function fulfilRequest(
     return await kind.fulfil(run)
   } catch (error) {
     const failure = failureOf(error)
-    if (failure && run) return run.settle(failure, now + Math.min(run.interval, START_RETRY_MS))
+    if (failure && run) {
+      const retryIn =
+        failure.message === 'downloader-not-set-up' ? run.interval : Math.min(run.interval, START_RETRY_MS)
+      return run.settle(failure, now + retryIn)
+    }
     if (
       active.status === 'approved' &&
       !(error instanceof MetadataBusyError) &&
@@ -196,6 +201,12 @@ async function identifyLegacyBook(deps: Deps, request: RequestRecord, now: numbe
   }
   await deps.libraryCatalog.refreshCard(own, bookCard(details))
   return deps.requestsRepo.get(request.id)
+}
+
+// [spec: requests/resumes-with-downloader]
+export async function resumeRequestsWithoutDownloader(deps: Deps, now = Date.now()): Promise<void> {
+  const resumed = await deps.requestsRepo.resumeFulfilment('downloader-not-set-up', now, now + START_RETRY_MS)
+  for (const request of resumed) await enqueueRequest(deps, request)
 }
 
 export async function fulfilDueRequests(deps: Deps, env: Env, now = Date.now()): Promise<void> {
@@ -903,6 +914,7 @@ function needsHand(outcome: { kind: 'waiting' | 'failed'; message: FulfilmentMes
 }
 
 function failureOf(error: unknown): { kind: 'failed'; message: FulfilmentMessage } | null {
+  if (error instanceof NoDownloaderSetUpError) return { kind: 'failed', message: 'downloader-not-set-up' }
   if (error instanceof StorageFullError) return { kind: 'failed', message: 'storage-full' }
   if (error instanceof IndexerNotConfiguredError) return { kind: 'failed', message: 'no-indexer' }
   if (error instanceof DownloadStreamError) {

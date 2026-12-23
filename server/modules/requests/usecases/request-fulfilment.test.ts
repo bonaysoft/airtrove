@@ -4,6 +4,7 @@ import {
   type DownloadRecord,
   DownloadStreamError,
   IndexerNotConfiguredError,
+  NoDownloaderSetUpError,
   probeEnabledIndexers,
   ShareTransferError,
   ShareTransferPartialError,
@@ -27,7 +28,7 @@ import { memoryItemCards } from '@server/test-support/item-cards'
 import { testMediaKinds } from '@server/test-support/media-kinds'
 import { plainlyRequested } from '@server/test-support/requested-items'
 import { hashCacheSettings, proSiteSettings } from '@server/test-support/site-settings'
-import { DEFAULT_FULFILMENT_RULES } from '@shared/fulfilment-rules'
+import { DEFAULT_FULFILMENT_RULES, RETRY_INTERVAL_MS } from '@shared/fulfilment-rules'
 import type { IndexerSearchItem, IndexerServedKind } from '@shared/types/acquisition'
 import { NO_WEEKLY_QUOTAS } from '@shared/types/requests'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -713,6 +714,26 @@ describe('automatic fulfilment', () => {
     expect(await offline.record('request-1')).toMatchObject({
       fulfilment: 'failed',
       fulfilmentMessage: 'no-downloader',
+    })
+  })
+
+  it('says that no downloader is set up, and searches again only after the interval [spec: requests/waits-for-downloader]', async () => {
+    const t = createDeps({
+      releases: { 'The Zone of Interest 2023': [release('The.Zone.of.Interest.2023.1080p.WEB-DL.H.264')] },
+    })
+    await t.put(requestRecord())
+    vi.mocked(startStreamingDownload).mockRejectedValueOnce(new NoDownloaderSetUpError())
+    const now = Date.now()
+
+    expect(await fulfilRequest(t.deps, env, 'request-1', now)).toEqual({
+      kind: 'failed',
+      message: 'downloader-not-set-up',
+    })
+    const { retryEvery } = DEFAULT_FULFILMENT_RULES.automation
+    expect(await t.record('request-1')).toMatchObject({
+      fulfilment: 'failed',
+      fulfilmentMessage: 'downloader-not-set-up',
+      nextSearchAt: now + RETRY_INTERVAL_MS[retryEvery],
     })
   })
 

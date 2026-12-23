@@ -102,7 +102,7 @@ function fixture(
   })
   const assignTask = vi.fn(async () => ({ delivered: true, queued: false }))
   const pauseTask = vi.fn(async () => ({ delivered: true }))
-  const selfHosted = { id: 'downloader-1', kind: 'agent', enabled: true, nodes: [] }
+  const selfHosted = { id: 'downloader-1', kind: 'agent', enabled: true, node: { id: 'node-1' }, nodes: [] }
   const deps = {
     appPasswordsRepo: tokensRepo(),
     siteSettings: createMemorySiteSettings(
@@ -271,6 +271,17 @@ describe('the streams of a title', () => {
       kind: 'live',
       infoHash: HASH_B,
     })
+  })
+
+  it('offers only what the drive holds, searching nothing, while no downloader is set up [spec: stremio/no-downloader]', async () => {
+    const { deps, search } = fixture({ files: [mediaFile()], releases: [{ title: 'Sintel.2010.1080p.WEB-DL.H.264' }] })
+    const unjoined = { id: 'downloader-1', kind: 'agent', enabled: true, node: null, nodes: [] }
+    Object.assign(deps.downloadersRepo, { listEnabled: async () => [unjoined] })
+
+    const streams = await listStremioStreams(deps, secret, { userId: 'user-1', type: 'movie', id: 'tt1727587', links })
+
+    expect(streams.map((stream) => stream.url.startsWith(links.play))).toEqual([true])
+    expect(search).not.toHaveBeenCalled()
   })
 
   it('keeps the cached stream when the indexers cannot be searched', async () => {

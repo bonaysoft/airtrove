@@ -19,11 +19,13 @@ By default a download plays once it is stored. To play films and episodes while 
 
 ## Set up the instance
 
-After you create the administrator account, Airtrove walks you through three steps:
+After you create the administrator account, Airtrove walks you through three steps, of which the last can wait:
 
 1. **Add an indexer**, which is where Airtrove searches for releases. For music, add a music index that speaks Torznab.
 2. **Add a storage**, the drive the library lives in. [Connect a cloud drive](#connect-a-cloud-drive) lists what each one asks for.
 3. **Set up a downloader.** The simplest is hosted download: connect an account at [cloud.tftt.cc](https://cloud.tftt.cc), which comes with a free monthly allowance. To download on your own computer, NAS or server instead, [run a download node](download-node.md).
+
+If you choose **Set up later** at the third step, you can still scan and play what the drive already holds, and save shares to it. Requests that need a download wait, and continue by themselves once you add a downloader in Admin › Downloads.
 
 With a cloud account connected, your own nodes also report the size and hashes of the files they download to a shared cache, never the files or who asked for them. In return you can look up whether a drive already holds a file. Admin › Downloads turns this off.
 

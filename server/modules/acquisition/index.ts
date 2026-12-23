@@ -48,6 +48,7 @@ export {
   type FulfilmentSearchOutcome,
   IndexerNotConfiguredError,
   IndexerSearchError,
+  NoDownloaderSetUpError,
   RequestRefusedDownloadError,
   ShareIndexersNotConfiguredError,
   StorageFullError,
@@ -68,6 +69,7 @@ export type { Deps as AcquisitionDeps } from './usecases/deps'
 export {
   downloadArchived,
   downloadCompleted,
+  downloaderConnected,
   downloadFailed,
   downloadFailedOf,
 } from './usecases/download-events'
@@ -77,7 +79,7 @@ export {
   resolveTorrentResourceRef,
   torrentDownloadUrl,
 } from './usecases/download-resource-ref'
-export { rerouteQueuedDownloads } from './usecases/download-routing'
+export { hasDownloaderSetUp, isDownloaderSetUp, rerouteQueuedDownloads } from './usecases/download-routing'
 export {
   type DownloadStream,
   DownloadStreamError,

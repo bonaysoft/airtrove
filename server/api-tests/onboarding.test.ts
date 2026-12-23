@@ -43,7 +43,7 @@ async function createUser(role: 'admin' | 'user') {
 }
 
 describe('GET /api/onboarding', () => {
-  it('requires onboarding until both an indexer and a downloader are active [spec: instance/onboarding-status]', async () => {
+  it('requires onboarding until an indexer and a storage are active, and only reports the downloader [spec: instance/onboarding-status]', async () => {
     const h = withCloud()
     const { cookie } = await createUser('admin')
 
@@ -79,23 +79,6 @@ describe('GET /api/onboarding', () => {
       },
     })
 
-    const claim = await apiFetch(h.env, '/api/license/claims', { method: 'POST', cookie })
-    expect(claim.status).toBe(201)
-    const { userCode } = (await claim.json()) as { userCode: string }
-    h.cloud.approveClaim(userCode, { id: 'acc_1', name: 'Saltbo' })
-    const synced = await apiFetch(h.env, '/api/license/syncs', { method: 'POST', cookie })
-    expect(synced.status).toBe(201)
-
-    const afterDownloader = await apiFetch(h.env, '/api/onboarding', { cookie })
-    expect(await afterDownloader.json()).toMatchObject({
-      required: true,
-      steps: {
-        downloader: { done: true, hosted: true, selfHostedCount: 0 },
-        indexer: { done: true, count: 1 },
-        storage: { done: false, count: 0 },
-      },
-    })
-
     const addedStorage = await apiFetch(h.env, '/api/storages', {
       method: 'POST',
       cookie,
@@ -113,6 +96,19 @@ describe('GET /api/onboarding', () => {
       }),
     })
     expect(addedStorage.status).toBe(201)
+
+    const withoutDownloader = await apiFetch(h.env, '/api/onboarding', { cookie })
+    expect(await withoutDownloader.json()).toMatchObject({
+      required: false,
+      steps: { downloader: { done: false }, indexer: { done: true }, storage: { done: true, count: 1 } },
+    })
+
+    const claim = await apiFetch(h.env, '/api/license/claims', { method: 'POST', cookie })
+    expect(claim.status).toBe(201)
+    const { userCode } = (await claim.json()) as { userCode: string }
+    h.cloud.approveClaim(userCode, { id: 'acc_1', name: 'Saltbo' })
+    const synced = await apiFetch(h.env, '/api/license/syncs', { method: 'POST', cookie })
+    expect(synced.status).toBe(201)
 
     const ready = await apiFetch(h.env, '/api/onboarding', { cookie })
     expect(await ready.json()).toMatchObject({

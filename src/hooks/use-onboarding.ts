@@ -2,6 +2,11 @@ import { useQuery } from '@tanstack/react-query'
 import { getOnboardingStatus } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 
+// [spec: downloads/tasks/routing/none-set-up-shown]
+export function useDownloaderMissing(enabled = true) {
+  return useOnboarding(enabled).data?.steps.downloader.done === false
+}
+
 export function useOnboarding(enabled = true) {
   return useQuery({
     queryKey: queryKeys.onboarding,

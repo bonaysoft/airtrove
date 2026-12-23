@@ -48,6 +48,14 @@ export interface DownloaderGateway {
   submit(config: DownloaderConfig, input: CreateDownloadInput, idempotencyKey?: string): Promise<void>
 }
 
+// [spec: downloads/tasks/routing/none-set-up]
+export class NoDownloaderSetUpError extends ResourceConflictError {
+  constructor() {
+    super('No downloader is set up. An administrator adds one under Admin › Downloads.')
+    this.name = 'NoDownloaderSetUpError'
+  }
+}
+
 export class StorageFullError extends ResourceConflictError {
   readonly storageName: string
   readonly usedBytes: number

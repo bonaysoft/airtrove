@@ -36,6 +36,9 @@ const STEP_ORDER = ['indexer', 'storage', 'downloader'] as const
 type StepId = (typeof STEP_ORDER)[number]
 type DownloaderMode = 'hosted' | 'self-hosted'
 
+const OPTIONAL_STEP: StepId = 'downloader'
+const FINISHED = 'finished'
+
 const STEP_LABEL: Record<StepId, string> = {
   downloader: 'onboardingStepDownloader',
   indexer: 'onboardingStepIndexer',
@@ -89,7 +92,9 @@ export function OnboardingPage() {
   const wanted: StepId = isStep(requested) ? requested : (resumed ?? STEP_ORDER[0])
   const activeStep: StepId = status ? clampedStep(status, wanted) : wanted
 
-  function selectStep(step: StepId) {
+  const finished = !status?.required && (status?.steps[OPTIONAL_STEP].done || requested === FINISHED)
+
+  function selectStep(step: StepId | typeof FINISHED) {
     const next = new URLSearchParams(params)
     next.set('step', step)
     setParams(next, { replace: true })
@@ -132,24 +137,19 @@ export function OnboardingPage() {
       </header>
 
       <main className="mx-auto w-full max-w-[620px] px-5 pt-2 pb-24 sm:px-0">
-        {status.required ? (
+        {finished ? (
+          <ReadyPanel status={status} />
+        ) : (
           <FocusLayout
             status={status}
             activeStep={activeStep}
             onSelect={selectStep}
-            onNext={() => stepNext(activeStep, selectStep)}
+            onNext={() => selectStep(STEP_ORDER[stepIndex(activeStep) + 1] ?? FINISHED)}
           />
-        ) : (
-          <ReadyPanel />
         )}
       </main>
     </div>
   )
-}
-
-function stepNext(step: StepId, select: (step: StepId) => void): void {
-  const next = STEP_ORDER[stepIndex(step) + 1]
-  if (next) select(next)
 }
 
 function FocusLayout({
@@ -209,7 +209,7 @@ function StepTrack({
                     done ? 'bg-ready' : active ? 'bg-ink' : open ? 'bg-glass-hover group-hover:bg-ink/30' : 'bg-glass',
                   )}
                 />
-                <span className="mt-3 flex items-center gap-1.5">
+                <span className="mt-3 flex flex-wrap items-center gap-x-1.5">
                   {done ? (
                     <Check className="size-3.5 shrink-0 text-ready" aria-hidden="true" />
                   ) : (
@@ -231,6 +231,9 @@ function StepTrack({
                   >
                     {t(STEP_LABEL[step])}
                   </span>
+                  {step === OPTIONAL_STEP && !done ? (
+                    <span className="shrink-0 text-[11.5px] text-ink-3">{t('onboardingOptional')}</span>
+                  ) : null}
                 </span>
               </button>
             </li>
@@ -242,8 +245,8 @@ function StepTrack({
 }
 
 function StepBody({ status, step, onComplete }: { status: OnboardingStatus; step: StepId; onComplete: () => void }) {
+  const { t } = useTranslation()
   const done = status.steps[step].done
-  const last = stepIndex(step) === STEP_ORDER.length - 1
   return (
     <>
       {step === 'downloader' ? (
@@ -253,10 +256,18 @@ function StepBody({ status, step, onComplete }: { status: OnboardingStatus; step
       ) : (
         <StorageStep status={status} />
       )}
-      {done && !last ? (
+      {done ? (
         <footer className="mt-7 flex items-center justify-end border-line border-t pt-5">
           <button type="button" className={primaryClass} onClick={onComplete}>
             <ContinueLabel />
+          </button>
+        </footer>
+      ) : step === OPTIONAL_STEP ? (
+        // [spec: instance/onboarding-downloader-optional]
+        <footer className="mt-7 flex flex-col gap-3 border-line border-t pt-5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <p className="min-w-0 text-[12.5px] text-ink-3 leading-relaxed">{t('onboardingDownloaderSkipHint')}</p>
+          <button type="button" className={cn(quietClass, 'justify-center')} onClick={onComplete}>
+            {t('onboardingDownloaderSkip')}
           </button>
         </footer>
       ) : null}
@@ -763,16 +774,19 @@ function StorageStep({ status }: { status: OnboardingStatus }) {
   )
 }
 
-function ReadyPanel() {
+function ReadyPanel({ status }: { status: OnboardingStatus }) {
   const { t } = useTranslation()
+  const hasDownloader = status.steps[OPTIONAL_STEP].done
   return (
     <section className="flex flex-col items-center pt-10 text-center sm:pt-16">
       <BrandMark className="size-14" />
       <h2 className="mt-7 font-bold text-[24px] text-ink tracking-[-0.02em]">{t('onboardingReadyTitle')}</h2>
-      <p className="mt-2.5 max-w-[440px] text-[13.5px] text-ink-3 leading-relaxed">{t('onboardingReadyBody')}</p>
+      <p className="mt-2.5 max-w-[440px] text-[13.5px] text-ink-3 leading-relaxed">
+        {t(hasDownloader ? 'onboardingReadyBody' : 'onboardingReadyBodyNoDownloader')}
+      </p>
       <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
-        <Link to="/films/discover" className={primaryClass}>
-          {t('onboardingRequestFirst')}
+        <Link to={hasDownloader ? '/films/discover' : '/'} className={primaryClass}>
+          {t(hasDownloader ? 'onboardingRequestFirst' : 'onboardingOpenApp')}
           <ArrowRight aria-hidden="true" />
         </Link>
         <Link to="/admin" className={quietClass}>
@@ -780,7 +794,7 @@ function ReadyPanel() {
         </Link>
       </div>
       <ol className="mt-9 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
-        {STEP_ORDER.map((step) => (
+        {STEP_ORDER.filter((step) => status.steps[step].done).map((step) => (
           <li key={step} className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-3">
             <Check className="size-3.5 text-ready" aria-hidden="true" />
             {t(STEP_LABEL[step])}

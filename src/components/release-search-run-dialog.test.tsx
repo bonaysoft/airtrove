@@ -148,6 +148,34 @@ describe('ReleaseSearchRunDialog', () => {
     )
   })
 
+  it('says that nothing can be downloaded while no downloader is set up, and where to add one [spec: downloads/tasks/routing/none-set-up-shown]', async () => {
+    mockDesktop()
+    vi.mocked(searchReleases).mockResolvedValue({ items: [release('Dune 2021 1080p WEB-DL')], asked: null })
+    let done = false
+    server.use(
+      http.get('/api/onboarding', () =>
+        HttpResponse.json({
+          required: false,
+          steps: {
+            downloader: { done, hosted: done, selfHostedCount: 0 },
+            indexer: { done: true, count: 1 },
+            storage: { done: true, count: 1, healthyCount: 1 },
+          },
+        }),
+      ),
+    )
+
+    const view = renderRunDialog()
+    expect(await screen.findByText('No downloader is set up')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Set up a downloader' })).toHaveAttribute('href', '/admin/downloaders')
+    view.unmount()
+
+    done = true
+    renderRunDialog()
+    expect((await screen.findAllByText('Dune 2021 1080p WEB-DL')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('No downloader is set up')).not.toBeInTheDocument()
+  })
+
   it('offers a way to the indexer settings when no indexer is enabled', async () => {
     mockDesktop()
     const onClose = vi.fn()

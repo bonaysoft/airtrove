@@ -40,6 +40,7 @@ import {
   type ResolvedDownloadSource,
 } from '../ports'
 import type { Deps } from './deps'
+import { downloaderConnected } from './download-events'
 
 const ACTIVITY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -231,6 +232,7 @@ export async function recordNodePresence(
     platform: presence.platform?.trim().slice(0, 100) || null,
     capabilities: presence.capabilities ? nodeCapabilities(presence.capabilities) : null,
   })
+  if (presence.online) await deps.events.publish(downloaderConnected({ downloaderId }))
 }
 
 const MAX_NODE_CAPABILITIES = 32

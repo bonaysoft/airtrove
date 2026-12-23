@@ -178,6 +178,12 @@ export function createMemoryRequestRows(items?: MemoryLibraryCatalog['items']): 
         Object.assign(row, patch, { fulfilmentDetail: fulfilmentDetail ?? null, updatedAt: now })
       }
     },
+    async resumeFulfilment(message, now, nextSearchAt) {
+      const resumed = live().filter((row) => row.status === 'approved' && row.fulfilmentMessage === message)
+      for (const row of resumed)
+        Object.assign(row, { fulfilment: null, fulfilmentMessage: null, nextSearchAt, updatedAt: now })
+      return resumed.map((row) => ({ requestId: row.id, directSong: Boolean(row.sourceTrackId) }))
+    },
     async withdrawForSubscription(subscriptionId, now) {
       const withdrawn = live().filter(
         (row) =>

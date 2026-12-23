@@ -1,7 +1,7 @@
 import type { Env } from '@server/env'
 import type { DownloaderOrder } from '@shared/downloader-order'
 import { HOSTED_DOWNLOADER_KIND, NODE_DOWNLOADER_KINDS } from '@shared/types/acquisition'
-import type { DownloaderRecord, DownloadRecord } from '../ports'
+import { type DownloaderRecord, type DownloadRecord, NoDownloaderSetUpError } from '../ports'
 import { startDownloadTask, withdrawHostedDownload } from './agent-dispatch'
 import type { Deps } from './deps'
 import { listDownloaders, recoverOfflineHostedDownloader } from './downloaders'
@@ -39,6 +39,14 @@ export class NoDownloaderOnlineError extends Error {
   }
 }
 
+export function isDownloaderSetUp(downloader: Pick<DownloaderRecord, 'enabled' | 'kind' | 'node'>): boolean {
+  return downloader.enabled && (downloader.kind === HOSTED_DOWNLOADER_KIND || downloader.node !== null)
+}
+
+export async function hasDownloaderSetUp(deps: Pick<Deps, 'downloadersRepo'>): Promise<boolean> {
+  return (await deps.downloadersRepo.listEnabled()).some(isDownloaderSetUp)
+}
+
 export async function orderedDownloaders(deps: Deps, order: readonly string[]): Promise<DownloaderRecord[]> {
   const enabled = (await deps.downloadersRepo.listEnabled()).filter((downloader) =>
     NODE_DOWNLOADER_KINDS.includes(downloader.kind),
@@ -74,7 +82,9 @@ export async function pickAutomaticDownloader(deps: Deps, order: readonly string
   const downloader = await firstOnline(deps, order, undefined, (offline) => {
     if (offline.kind === HOSTED_DOWNLOADER_KIND) return recoverOfflineHostedDownloader(deps, offline)
   })
-  if (!downloader) throw new NoDownloaderOnlineError()
+  if (!downloader) {
+    throw (await hasDownloaderSetUp(deps)) ? new NoDownloaderOnlineError() : new NoDownloaderSetUpError()
+  }
   return downloader
 }
 

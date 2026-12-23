@@ -30,6 +30,7 @@ export function peersLabel(
 }
 
 export function downloadActionError(error: unknown, fallback: string, t: MessageTranslate): string {
+  if (error instanceof ApiError && error.problemType === 'downloader-not-set-up') return t('downloaderMissingTitle')
   if (error instanceof ApiError && error.problemType === 'storage-full') {
     const problem = error.problem as
       | { storageName?: unknown; usedBytes?: unknown; totalBytes?: unknown; releaseBytes?: unknown }

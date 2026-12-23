@@ -69,60 +69,75 @@ test('a fresh instance opens on creating its administrator, and the new session 
   await expect(page.getByRole('heading', { name: 'Set up Airtrove' })).toBeVisible()
 })
 
-test('a new instance stays in onboarding until the indexer, the storage and the downloader are configured [spec: instance/onboarding-required-until-ready]', async ({
-  page,
-  stack,
-}) => {
-  await signInAsAdmin(page, stack.origin)
+test.describe
+  .serial('onboarding a new instance', () => {
+    test('a new instance stays in onboarding until the indexer and the storage are configured, and opens without a downloader [spec: instance/onboarding-required-until-ready]', async ({
+      page,
+      stack,
+    }) => {
+      await signInAsAdmin(page, stack.origin)
 
-  await page.goto('/films/discover')
-  await expect(page).toHaveURL((url) => url.pathname === '/onboarding')
-  await expect(page.getByRole('button', { name: 'Downloader' })).toBeDisabled()
+      await page.goto('/films/discover')
+      await expect(page).toHaveURL((url) => url.pathname === '/onboarding')
+      await expect(page.getByRole('button', { name: /^Downloader/ })).toBeDisabled()
 
-  await page.getByRole('button', { name: 'Add indexer' }).click()
-  await expect(page.getByText('1 indexer configured.')).toBeVisible()
+      await page.getByRole('button', { name: 'Add indexer' }).click()
+      await expect(page.getByText('1 indexer configured.')).toBeVisible()
 
-  await page.goto('/admin')
-  await expect(page).toHaveURL((url) => url.pathname === '/onboarding')
+      await page.goto('/admin')
+      await expect(page).toHaveURL((url) => url.pathname === '/onboarding')
 
-  const createdStorage = await page.request.post('/api/storages', {
-    data: {
-      name: 'First S3',
-      kind: 's3',
-      endpoint: `${stack.outsideOrigin}/s3`,
-      bucket: 'media',
-      region: 'us-east-1',
-      prefix: 'library',
-      forcePathStyle: true,
-      isDefault: true,
-      isEnabled: true,
-      credentials: { accessKeyId: 'e2e-access', secretAccessKey: 'e2e-secret' },
-    },
+      const createdStorage = await page.request.post('/api/storages', {
+        data: {
+          name: 'First S3',
+          kind: 's3',
+          endpoint: `${stack.outsideOrigin}/s3`,
+          bucket: 'media',
+          region: 'us-east-1',
+          prefix: 'library',
+          forcePathStyle: true,
+          isDefault: true,
+          isEnabled: true,
+          credentials: { accessKeyId: 'e2e-access', secretAccessKey: 'e2e-secret' },
+        },
+      })
+      expect(createdStorage.status(), await createdStorage.text()).toBe(201)
+      await page.reload()
+      await expect(page.getByRole('heading', { name: 'Choose a downloader' })).toBeVisible()
+
+      await page.getByRole('button', { name: 'Set up later' }).click()
+      await expect(page.getByText('Your instance is ready')).toBeVisible()
+      await page.getByRole('link', { name: 'Open Airtrove' }).click()
+      await expect(page).toHaveURL((url) => url.pathname === '/')
+    })
+
+    test('connecting a cloud account on the downloader step finishes onboarding [spec: instance/onboarding-required-until-ready]', async ({
+      page,
+      stack,
+    }) => {
+      await signInAsAdmin(page, stack.origin)
+      await page.goto('/onboarding')
+
+      const fake = fakeCloudListeners(`http://localhost:${stack.cloud.port}`)
+      const release = stack.cloud.lend(fake.request, fake.upgrade)
+      try {
+        await page.getByRole('button', { name: 'Connect cloud account' }).click()
+        const userCode = await page.locator('output').first().textContent()
+        expect(userCode).toBeTruthy()
+        fake.cloud.approveClaim((userCode ?? '').trim(), { id: 'e2e_account', name: 'E2E Account' })
+        await expect(page.getByText('Your instance is ready')).toBeVisible({ timeout: 15_000 })
+      } finally {
+        fake.close()
+        await release()
+      }
+
+      await page.getByRole('link', { name: 'Overview' }).first().click()
+      await expect(page).toHaveURL((url) => url.pathname === '/admin')
+      await expect(
+        page.getByRole('figure', { name: 'System architecture' }).getByRole('link', { name: /Users/ }),
+      ).toBeVisible()
+    })
   })
-  expect(createdStorage.status(), await createdStorage.text()).toBe(201)
-
-  await page.reload()
-  await expect(page.getByRole('heading', { name: 'Choose a downloader' })).toBeVisible()
-
-  const fake = fakeCloudListeners(`http://localhost:${stack.cloud.port}`)
-  const release = stack.cloud.lend(fake.request, fake.upgrade)
-  try {
-    await page.getByRole('button', { name: 'Connect cloud account' }).click()
-    const userCode = await page.locator('output').first().textContent()
-    expect(userCode).toBeTruthy()
-    fake.cloud.approveClaim((userCode ?? '').trim(), { id: 'e2e_account', name: 'E2E Account' })
-    await expect(page.getByText('Your instance is ready')).toBeVisible({ timeout: 15_000 })
-  } finally {
-    fake.close()
-    await release()
-  }
-
-  await page.getByRole('link', { name: 'Overview' }).first().click()
-  await expect(page).toHaveURL((url) => url.pathname === '/admin')
-  await expect(
-    page.getByRole('figure', { name: 'System architecture' }).getByRole('link', { name: /Users/ }),
-  ).toBeVisible()
-})
 
 test('an administrator adds a passkey, signs out, is sent to sign in, and signs in with it [spec: auth/sign-in-passkey, auth/sign-out, auth/login-redirect]', async ({
   page,

@@ -291,6 +291,17 @@ export function createRequestRows(db: Db): RequestRows {
         )
     },
 
+    async resumeFulfilment(message, now, nextSearchAt) {
+      const rows = await db
+        .update(requests)
+        .set({ fulfilment: null, fulfilmentMessage: null, nextSearchAt, updatedAt: now })
+        .where(
+          and(eq(requests.status, 'approved'), eq(requests.fulfilmentMessage, message), isNull(requests.deletedAt)),
+        )
+        .returning({ requestId: requests.id, sourceTrackId: requests.sourceTrackId })
+      return rows.map((row) => ({ requestId: row.requestId, directSong: row.sourceTrackId !== null }))
+    },
+
     async withdrawForSubscription(subscriptionId, now) {
       const rows = await db
         .update(requests)

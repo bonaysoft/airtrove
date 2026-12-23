@@ -78,7 +78,7 @@ describe('getOnboardingStatus', () => {
     expect(status.steps.storage).toEqual({ done: true, count: 3, healthyCount: 2 })
   })
 
-  it('still requires onboarding when any of downloader, indexer, or storage is missing', async () => {
+  it('requires onboarding while the indexer or the storage is missing, never for want of a downloader', async () => {
     const missingIndexer = await getOnboardingStatus(
       makeDeps({
         downloaders: [{ enabled: true, kind: HOSTED_DOWNLOADER_KIND, node: null }],
@@ -93,7 +93,8 @@ describe('getOnboardingStatus', () => {
         storages: [{ isEnabled: true, healthStatus: 'online' }],
       }),
     )
-    expect(missingDownloader.required).toBe(true)
+    expect(missingDownloader.required).toBe(false)
+    expect(missingDownloader.steps.downloader.done).toBe(false)
 
     const missingStorage = await getOnboardingStatus(
       makeDeps({

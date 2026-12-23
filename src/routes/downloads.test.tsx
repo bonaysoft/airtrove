@@ -100,6 +100,25 @@ function serveDownloads() {
   )
 }
 
+const WITHOUT_DOWNLOADER = {
+  required: false,
+  steps: {
+    downloader: { done: false, hosted: false, selfHostedCount: 0 },
+    indexer: { done: true, count: 1 },
+    storage: { done: true, count: 1, healthyCount: 1 },
+  },
+}
+
+describe('Downloads while no downloader is set up', () => {
+  it('points an administrator to Admin › Downloads [spec: downloads/tasks/routing/none-set-up-shown]', async () => {
+    server.use(http.get('/api/onboarding', () => HttpResponse.json(WITHOUT_DOWNLOADER)))
+    renderApp('/downloads', { role: 'admin' })
+
+    expect(await screen.findByText('No downloader is set up')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Set up a downloader' })).toHaveAttribute('href', '/admin/downloaders')
+  })
+})
+
 describe('playing a download', () => {
   it('offers Play on a running torrent and plays its largest file in the browser player', async () => {
     serveDownloads()
