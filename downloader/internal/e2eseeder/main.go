@@ -91,8 +91,8 @@ func run(file string, pieceLength int64, bytesPerSecond int) error {
 	if err := t.VerifyDataContext(context.Background()); err != nil {
 		return fmt.Errorf("verify data: %w", err)
 	}
-	if missing := t.BytesMissing(); missing != 0 {
-		return fmt.Errorf("the file does not match its torrent: %d bytes missing", missing)
+	if !t.Complete().Bool() {
+		return fmt.Errorf("the file does not match its torrent: %d bytes missing", t.BytesMissing())
 	}
 
 	addr, ok := client.ListenAddrs()[0].(*net.TCPAddr)
