@@ -34,7 +34,7 @@ function taggedSong(): Buffer {
 }
 
 function airindexAndStorage(rig: Rig, outside: HeldPort, song: Buffer) {
-  const origin = `http://outside.localtest.me:${outside.port}`
+  const origin = `http://127.0.0.1:${outside.port}`
   const addon = `http://localhost:${outside.port}/anynab`
   const state = { origin, addon, searched: [] as URLSearchParams[], fetched: 0, objects: new Map<string, Buffer>() }
   const parts = new Map<number, Buffer>()

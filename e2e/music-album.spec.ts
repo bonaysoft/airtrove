@@ -51,7 +51,7 @@ async function startOutsideServices(
 ): Promise<OutsideServices> {
   const parts = new Map<string, Map<number, Buffer>>()
   const state: OutsideServices = {
-    origin: `http://outside.localtest.me:${outside.port}`,
+    origin: `http://127.0.0.1:${outside.port}`,
     searched: [],
     objects: new Map(),
     close: () => release(),

@@ -51,7 +51,7 @@ async function startOutsideServices(
     await new Promise<void>((done) => server.close(() => done()))
   }
   rig.defer(close)
-  return { origin: `http://outside.localtest.me:${port}`, completed, close }
+  return { origin: `http://127.0.0.1:${port}`, completed, close }
 }
 
 interface UploadProxy {
@@ -122,7 +122,7 @@ async function startUploadProxy(rig: Rig, targetOrigin: string): Promise<UploadP
   }
   rig.defer(close)
   return {
-    origin: `http://outside.localtest.me:${port}`,
+    origin: `http://127.0.0.1:${port}`,
     firstPart,
     deletedUploadIds,
     completedUploadIds,

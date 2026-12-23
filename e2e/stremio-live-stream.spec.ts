@@ -49,7 +49,7 @@ async function startOutsideServices(
   seeder: Seeder,
 ): Promise<OutsideServices> {
   const state: OutsideServices = {
-    origin: `http://outside.localtest.me:${outside.port}`,
+    origin: `http://127.0.0.1:${outside.port}`,
     searched: [],
     completedUploads: 0,
     close: () => release(),

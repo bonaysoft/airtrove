@@ -31,7 +31,7 @@ async function startOutsideServices(rig: Rig, video: Video, seeder: Seeder): Pro
     for (const socket of sockets) socket.destroy()
     await new Promise<void>((done) => server.close(() => done()))
   })
-  return `http://outside.localtest.me:${port}`
+  return `http://127.0.0.1:${port}`
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse, video: Video, seeder: Seeder) {

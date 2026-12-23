@@ -19,7 +19,7 @@ const PROWLARR_INDEXERS = [
 ]
 
 function indexerServices(port: number) {
-  const origin = `http://outside.localtest.me:${port}`
+  const origin = `http://127.0.0.1:${port}`
   return {
     origin,
     handle(req: IncomingMessage, res: ServerResponse) {
@@ -41,7 +41,7 @@ const NEWZNAB_CAPS = `<caps><searching><search available="yes" supportedParams="
   <categories><category id="7000" name="Books" /></categories></caps>`
 
 function usenetServices(port: number) {
-  const origin = `http://outside.localtest.me:${port}`
+  const origin = `http://127.0.0.1:${port}`
   const searched: URLSearchParams[] = []
   const nzb = `<rss version="2.0" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel><item>
     <title>Frank Herbert - Dune (1965) EPUB</title>
