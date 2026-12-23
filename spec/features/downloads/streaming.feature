@@ -41,6 +41,13 @@ Feature: Playing while downloading
     When the member drags the position far into the file
     Then the node asks the webseed for the part at the new position without first fetching the bytes before it
 
+  @downloads/streaming/queued-parts-give-way @unit
+  Scenario: A drag does not wait for the parts already asked of the peers
+    Given a film downloading from a peer that has already been asked for many parts in a row
+    When the member drags the position far past them
+    Then the part at the new position arrives before the parts asked for earlier
+    And the rest of the film still downloads to the end
+
   @downloads/streaming/buffer-cleanup @unit
   Scenario: What was kept for playing a download is cleared once it ends
     Given a download that is being played while it downloads

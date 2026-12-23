@@ -57,6 +57,10 @@ type torrentEntry struct {
 
 	mu          sync.Mutex
 	prioritized map[int]bool
+	newestBegin int
+	hasNewest   bool
+	nudgeStarts int
+	nudgeDone   chan struct{}
 }
 
 func NewTorrent(cfg TorrentConfig) (*TorrentEngine, error) {
