@@ -26,7 +26,8 @@ export async function startStack(parallelIndex: number): Promise<Stack> {
   const persist = join(dir, 'state')
   const [outside, cloud] = [await holdPort(), await holdPort()]
   const origin = `http://localhost:${appPort}`
-  const outsideOrigin = `http://outside.localtest.me:${outside.port}`
+  // workaround: https://github.com/bonaysoft/airtrove/issues/355
+  const outsideOrigin = `http://127.0.0.1:${outside.port}`
   const envFile = join(dir, '.env')
   writeFileSync(
     envFile,
@@ -35,6 +36,7 @@ export async function startStack(parallelIndex: number): Promise<Stack> {
       CRYPTO_SECRET: E2E_CRYPTO_SECRET,
       AIRMETA_ORIGIN: outsideOrigin,
       AIRMETA_LISTING_CACHE: 'off',
+      RELEASES_API_URL: `${outsideOrigin}/releases/latest`,
       CLOUD_ORIGIN: `http://localhost:${cloud.port}`,
       LICENSE_RULES_KEY: FAKE_RULES_KEY.public,
     })
