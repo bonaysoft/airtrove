@@ -45,6 +45,7 @@ import {
   fulfilRequest,
   REFUSAL_PASSES_OVER_MS,
   reopenRequestOfRemovedFile,
+  resumeRequestsWithoutDownloader,
   retryFulfilment,
   retryRefusedDownload,
   saveFulfilmentRules,
@@ -735,6 +736,21 @@ describe('automatic fulfilment', () => {
       fulfilmentMessage: 'downloader-not-set-up',
       nextSearchAt: now + RETRY_INTERVAL_MS[retryEvery],
     })
+  })
+
+  it('queues only the requests held up for want of a downloader once one connects', async () => {
+    const { deps, put, record } = createDeps()
+    const waiting = { fulfilment: 'failed', nextSearchAt: 9_000_000 } as const
+    await put(requestRecord({ id: 'held', ...waiting, fulfilmentMessage: 'downloader-not-set-up' }))
+    await put(requestRecord({ id: 'full', ...waiting, fulfilmentMessage: 'storage-full' }))
+    const enqueue = vi.fn(async () => undefined)
+    deps.requestFulfilmentQueue = { enqueue }
+
+    await resumeRequestsWithoutDownloader(deps, 1_000)
+
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith({ requestId: 'held' })
+    expect(await record('held')).toMatchObject({ fulfilment: null, fulfilmentMessage: null, nextSearchAt: 3_601_000 })
+    expect(await record('full')).toMatchObject({ fulfilmentMessage: 'storage-full', nextSearchAt: 9_000_000 })
   })
 
   it('searches peers together and attributes the release to its source', async () => {
