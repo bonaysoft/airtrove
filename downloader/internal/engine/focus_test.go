@@ -132,12 +132,34 @@ func focusPieceOffset(sw *focusSwarm, piece int) int64 {
 	return int64(piece) * sw.pieceLength
 }
 
+func clearRun(t *testing.T, tt *torrent.Torrent, from, count int) int {
+	t.Helper()
+	if from >= tt.NumPieces() {
+		from = tt.NumPieces() - 1
+	}
+	for end := from; end >= count-1; end-- {
+		start := end - count + 1
+		clear := true
+		for piece := start; piece <= end; piece++ {
+			if seekTarget(tt, piece) != piece {
+				clear = false
+				break
+			}
+		}
+		if clear {
+			return start
+		}
+	}
+	t.Fatalf("no run of %d neighbouring pieces at or before piece %d is neither complete nor partial", count, from)
+	return -1
+}
+
 // [spec: downloads/streaming/slow-peers-do-not-hold-a-seek]
 func TestASeekDoesNotWaitForTheSlowestPeers(t *testing.T) {
 	t.Parallel()
 	const (
 		pieceLength = 2 << 20
-		pieces      = 20
+		pieces      = 24
 		window      = 10
 	)
 	sw := newFocusSwarm(t, pieceLength, pieces, []focusSeeder{
@@ -158,12 +180,8 @@ func TestASeekDoesNotWaitForTheSlowestPeers(t *testing.T) {
 	poll.Require(t, 10*time.Second, "the download starts", func() bool {
 		return tt.BytesCompleted() > 0
 	})
-	for _, target := range []int{10, 8, 6} {
-		for _, piece := range []int{target, target + 1} {
-			if state := tt.PieceState(piece); state.Complete || state.Partial {
-				t.Fatalf("piece %d is already complete or partial before seeking to %d", piece, target)
-			}
-		}
+	for range 3 {
+		target := clearRun(t, tt, tt.NumPieces()-1, 2)
 		before := tt.BytesCompleted()
 		if _, err := e.PrioritizeRange(id, 0, focusPieceOffset(sw, target), int64(window)*sw.pieceLength); err != nil {
 			t.Fatal(err)
@@ -342,10 +360,9 @@ func TestAReaderAdvancingDuringAFocusKeepsIt(t *testing.T) {
 func TestASecondSeekDuringAFocusDownloadsTheWholeFilm(t *testing.T) {
 	t.Parallel()
 	const (
-		pieceLength = 512 << 10
-		pieces      = 12
-		first       = 9
-		second      = 4
+		pieceLength = 256 << 10
+		pieces      = 24
+		first       = 18
 	)
 	sw := newFocusSwarm(t, pieceLength, pieces, []focusSeeder{{bytesPerSecond: 8 << 20, burst: 64 << 10}})
 	e := newTestEngine(t, SeedPolicy{})
@@ -369,9 +386,7 @@ func TestASecondSeekDuringAFocusDownloadsTheWholeFilm(t *testing.T) {
 	if active == nil {
 		t.Fatal("the first seek did not start a focus")
 	}
-	if state := tt.PieceState(second); state.Complete || state.Partial {
-		t.Fatalf("piece %d is already complete or partial before the second seek", second)
-	}
+	second := clearRun(t, tt, first-1, 2)
 	if _, err := e.PrioritizeRange(id, 0, focusPieceOffset(sw, second), int64(pieces)*sw.pieceLength); err != nil {
 		t.Fatal(err)
 	}
@@ -394,8 +409,7 @@ func TestASeekFetchesOnePartAtATime(t *testing.T) {
 	t.Parallel()
 	const (
 		pieceLength = 1 << 20
-		pieces      = 6
-		target      = 3
+		pieces      = 12
 	)
 	sw := newFocusSwarm(t, pieceLength, pieces, []focusSeeder{{bytesPerSecond: 256 << 10, burst: 16 << 10}})
 	e := newTestEngine(t, SeedPolicy{})
@@ -411,9 +425,7 @@ func TestASeekFetchesOnePartAtATime(t *testing.T) {
 	poll.Require(t, 10*time.Second, "the download starts", func() bool {
 		return tt.BytesCompleted() > 0
 	})
-	if state := tt.PieceState(target); state.Complete || state.Partial {
-		t.Fatalf("piece %d is already complete or partial before the seek", target)
-	}
+	target := clearRun(t, tt, tt.NumPieces()-1, 2)
 	if _, err := e.PrioritizeRange(id, 0, focusPieceOffset(sw, target), int64(pieces)*sw.pieceLength); err != nil {
 		t.Fatal(err)
 	}
@@ -430,8 +442,7 @@ func TestTheSecondStageFollowsTheFirst(t *testing.T) {
 	t.Parallel()
 	const (
 		pieceLength = 1 << 20
-		pieces      = 6
-		target      = 2
+		pieces      = 12
 	)
 	sw := newFocusSwarm(t, pieceLength, pieces, []focusSeeder{{bytesPerSecond: 512 << 10, burst: 16 << 10}})
 	e := newTestEngine(t, SeedPolicy{})
@@ -446,8 +457,10 @@ func TestTheSecondStageFollowsTheFirst(t *testing.T) {
 	poll.Require(t, 10*time.Second, "the download starts", func() bool {
 		return tt.BytesCompleted() > 0
 	})
-	if state := tt.PieceState(target); state.Complete || state.Partial {
-		t.Fatalf("piece %d is already complete or partial before the seek", target)
+	target := clearRun(t, tt, tt.NumPieces()-1, 2)
+	before := make([]int64, pieces)
+	for piece := 0; piece < pieces; piece++ {
+		before[piece] = pieceLength - tt.PieceBytesMissing(piece)
 	}
 	if _, err := e.PrioritizeRange(id, 0, focusPieceOffset(sw, target), int64(pieces)*sw.pieceLength); err != nil {
 		t.Fatal(err)
@@ -466,10 +479,10 @@ func TestTheSecondStageFollowsTheFirst(t *testing.T) {
 		if piece == target || piece == target+1 {
 			continue
 		}
-		if tt.PieceState(piece).Complete {
+		if tt.PieceState(piece).Complete && before[piece] < pieceLength {
 			t.Fatalf("piece %d outside the focus completed before the piece after the target", piece)
 		}
-		rest += pieceLength - tt.PieceBytesMissing(piece)
+		rest += pieceLength - tt.PieceBytesMissing(piece) - before[piece]
 	}
 	if rest >= pieceLength/2 {
 		t.Fatalf("%d bytes of the rest of the film arrived before the piece after the target completed, want fewer than %d", rest, pieceLength/2)
@@ -506,8 +519,11 @@ func TestSmallPiecesFocusInStagesOfFour(t *testing.T) {
 		t.Fatal("the seek did not start a focus")
 	}
 	poll.Require(t, 5*time.Second, "the first stage is wanted", func() bool {
+		held.mu.Lock()
+		defer held.mu.Unlock()
 		return !tt.PieceState(target).Complete && tt.PieceState(target).Priority != torrent.PiecePriorityNone
 	})
+	held.mu.Lock()
 	for piece := 0; piece < pieces; piece++ {
 		state := tt.PieceState(piece)
 		if piece >= target && piece < firstEnd {
@@ -518,9 +534,13 @@ func TestSmallPiecesFocusInStagesOfFour(t *testing.T) {
 			t.Errorf("piece %d outside the first stage has priority %v, want none", piece, state.Priority)
 		}
 	}
+	held.mu.Unlock()
 	poll.Require(t, 10*time.Second, "the second stage starts", func() bool {
+		held.mu.Lock()
+		defer held.mu.Unlock()
 		return tt.PieceState(firstEnd).Priority != torrent.PiecePriorityNone
 	})
+	held.mu.Lock()
 	for piece := 0; piece < pieces; piece++ {
 		state := tt.PieceState(piece)
 		if piece >= firstEnd && piece < secondEnd {
@@ -531,6 +551,7 @@ func TestSmallPiecesFocusInStagesOfFour(t *testing.T) {
 			t.Errorf("piece %d outside the second stage has priority %v, want none", piece, state.Priority)
 		}
 	}
+	held.mu.Unlock()
 }
 
 func TestASeekToTheLastPieceEndsTheFocus(t *testing.T) {
@@ -546,16 +567,17 @@ func TestASeekToTheLastPieceEndsTheFocus(t *testing.T) {
 	held := addFocusTask(t, e, sw, id)
 	tt := held.torrent
 	startFocusConnections(t, e, id, held, sw)
-	tt.DownloadAll()
-	if _, err := e.PrioritizeRange(id, 0, 0, int64(pieces)*sw.pieceLength); err != nil {
+	if _, err := e.PrioritizeRange(id, 0, 0, int64(pieces-1)*sw.pieceLength); err != nil {
 		t.Fatal(err)
 	}
+	tt.Piece(target).SetPriority(torrent.PiecePriorityNone)
 	poll.Require(t, 10*time.Second, "the download starts", func() bool {
 		return tt.BytesCompleted() > 0
 	})
 	if state := tt.PieceState(target); state.Complete || state.Partial {
 		t.Fatalf("piece %d is already complete or partial before the seek", target)
 	}
+	tt.Piece(target).SetPriority(torrent.PiecePriorityNormal)
 	if _, err := e.PrioritizeRange(id, 0, focusPieceOffset(sw, target), sw.pieceLength); err != nil {
 		t.Fatal(err)
 	}
@@ -582,8 +604,7 @@ func TestATricklingPeerStillEndsTheFocusAtTheOverallLimit(t *testing.T) {
 	t.Parallel()
 	const (
 		pieceLength = 1 << 20
-		pieces      = 4
-		target      = 2
+		pieces      = 8
 	)
 	sw := newFocusSwarm(t, pieceLength, pieces, []focusSeeder{{bytesPerSecond: 256 << 10, burst: 16 << 10}})
 	e := newTestEngine(t, SeedPolicy{})
@@ -599,9 +620,7 @@ func TestATricklingPeerStillEndsTheFocusAtTheOverallLimit(t *testing.T) {
 	poll.Require(t, 10*time.Second, "the download starts", func() bool {
 		return tt.BytesCompleted() > 0
 	})
-	if state := tt.PieceState(target); state.Complete || state.Partial {
-		t.Fatalf("piece %d is already complete or partial before the seek", target)
-	}
+	target := clearRun(t, tt, tt.NumPieces()-1, 1)
 	before := tt.PieceBytesMissing(target)
 	if _, err := e.PrioritizeRange(id, 0, focusPieceOffset(sw, target), int64(pieces)*sw.pieceLength); err != nil {
 		t.Fatal(err)
