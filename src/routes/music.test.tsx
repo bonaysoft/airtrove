@@ -8,6 +8,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chartItemPath } from '@/components/music/music-format'
+import { createLiveEventHandler } from '@/lib/live'
 import { localChartCountry } from '@/routes/music-discover'
 import { globalSearchHandler } from '@/test/global-search'
 import { server } from '@/test/msw'
@@ -729,6 +730,46 @@ describe('Music', () => {
 
     expect(await screen.findByText('Arriving · 40%')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Request' })).toBeNull()
+  })
+
+  it('shows a filed track and its Play button when a download that ended is announced as changed', async () => {
+    serveLibrary()
+    const request: Partial<RequestSummary> = {
+      id: 'r1',
+      mediaKey: blueKey,
+      stage: 'searching',
+      status: 'approved',
+      download: { id: 'd1', status: 'completed', downloadedBytes: 100, totalBytes: 100 },
+    }
+    let filed = false
+    server.use(
+      http.get('/api/catalog/albums/:key', () =>
+        HttpResponse.json(catalogAlbum(BLUE, 'The Bends', [['Planet Telex', null]])),
+      ),
+      http.get('/api/music-library/page-states/:key', () =>
+        HttpResponse.json({
+          request,
+          tracks: filed ? [track('b1', blueKey, 1, 'Planet Telex')] : [],
+          heldAlbum: filed ? album(blueKey, 'The Bends') : null,
+          artistAlbums: [],
+          savedAlbumKeys: [],
+          favoriteKeys: [],
+        }),
+      ),
+    )
+    const { queryClient } = renderApp(`/music/albums/${BLUE}`, { role: 'user' })
+
+    expect(await screen.findByText('Waiting for release')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull()
+
+    filed = true
+    const handler = createLiveEventHandler(queryClient)
+    act(() => {
+      handler.handle({ type: 'download.changed', id: 'd1' })
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument())
+    expect(screen.queryByText('Waiting for release')).toBeNull()
+    handler.dispose()
   })
 
   it('finds artists and songs in search, to follow and to get [spec: music/discover/search]', async () => {

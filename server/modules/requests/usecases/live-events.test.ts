@@ -1,6 +1,7 @@
+import type { DownloadRecord } from '@server/modules/acquisition'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { movieKey } from '@server/modules/library'
-import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
+import { createMemoryLibraryCatalog, type MemoryLibraryCatalog } from '@server/modules/library/testing'
 import { createMemorySiteSettings, type LiveEventsGateway } from '@server/modules/platform'
 import type { DomainEvent } from '@server/modules/platform/ports'
 import { plainlyRequested } from '@server/test-support/requested-items'
@@ -10,6 +11,7 @@ import type { RequestsRepo } from '../ports'
 import { createMemoryRequestsRepo } from '../testing'
 import type { Deps } from './deps'
 import { announceRequestChanged, withLiveRequests } from './live-events'
+import { completeRequestOfFiledFile } from './request-fulfilment'
 import { requestWithdrawn, retellWithdrawals, withdrawRequest, withdrawRequestsOfSubscription } from './requests'
 
 function gateway() {
@@ -100,5 +102,130 @@ describe('live events of requests', () => {
     memory.store.addDownload('r1', { id: 'd1', status: 'failed', forUserId: 'alice' })
     expect(await retellWithdrawals(deps)).toBe(1)
     expect(published).toHaveLength(3)
+  })
+})
+
+describe('a file filed after its download ended', () => {
+  function filedDownload(overrides: Partial<DownloadRecord> = {}): DownloadRecord {
+    return { id: 'd1', status: 'completed', requestId: 'r1', ...overrides } as DownloadRecord
+  }
+
+  async function approve(
+    t: Awaited<ReturnType<typeof setup>>,
+    id = 'r1',
+    tmdbId = 1,
+    status: 'approved' | 'completed' = 'approved',
+  ) {
+    const itemId = await (t.deps.libraryCatalog as MemoryLibraryCatalog).put(movieKey(tmdbId), {
+      title: `Film ${tmdbId}`,
+    })
+    await t.memory.create({
+      id,
+      requestedByUserId: 'alice',
+      itemId,
+      createdAt: tmdbId,
+      status: 'approved',
+      subscriptionId: null,
+    })
+    if (status === 'completed') await t.memory.transition(id, 'approved', { status: 'completed' }, tmdbId + 1)
+    return itemId
+  }
+
+  function downloadsWith(record: DownloadRecord | null) {
+    return {
+      findById: vi.fn(async (id: string) => (record?.id === id ? record : null)),
+    }
+  }
+
+  it('tells open pages when the library does not yet hold the whole requested item, leaving the request approved', async () => {
+    const t = await setup()
+    await approve(t)
+    Object.assign(t.deps, { downloadsRepo: downloadsWith(filedDownload()) })
+
+    await completeRequestOfFiledFile(t.deps, { downloadId: 'd1' })
+
+    expect(t.published).toEqual([{ type: 'download.changed', id: 'd1' }])
+    expect(await t.memory.get('r1')).toMatchObject({ status: 'approved' })
+  })
+
+  it('lets the request completion announce itself when the library now holds the item', async () => {
+    const t = await setup()
+    await approve(t)
+    await (t.deps.libraryCatalog as MemoryLibraryCatalog).hold(movieKey(1))
+    Object.assign(t.deps, { downloadsRepo: downloadsWith(filedDownload()) })
+
+    await completeRequestOfFiledFile(t.deps, { downloadId: 'd1' })
+
+    expect(await t.memory.get('r1')).toMatchObject({ status: 'completed' })
+    expect(t.published.some((event) => event.type === 'request.changed')).toBe(true)
+    expect(t.published.some((event) => event.type === 'download.changed')).toBe(false)
+  })
+
+  it('tells open pages once for a later upgrade file whose request already completed', async () => {
+    const t = await setup()
+    await approve(t, 'r1', 1, 'completed')
+    Object.assign(t.deps, { downloadsRepo: downloadsWith(filedDownload()) })
+
+    await completeRequestOfFiledFile(t.deps, { downloadId: 'd1' })
+
+    expect(t.published).toEqual([{ type: 'download.changed', id: 'd1' }])
+    expect(await t.memory.get('r1')).toMatchObject({ status: 'completed' })
+  })
+
+  it('tells open pages for an administrator download with no request', async () => {
+    const t = await setup()
+    Object.assign(t.deps, { downloadsRepo: downloadsWith(filedDownload({ requestId: null })) })
+
+    await completeRequestOfFiledFile(t.deps, { downloadId: 'd1' })
+
+    expect(t.published).toEqual([{ type: 'download.changed', id: 'd1' }])
+  })
+
+  it('tells open pages when the request the download names no longer exists', async () => {
+    const t = await setup()
+    Object.assign(t.deps, { downloadsRepo: downloadsWith(filedDownload({ requestId: 'gone' })) })
+
+    await completeRequestOfFiledFile(t.deps, { downloadId: 'd1' })
+
+    expect(t.published).toEqual([{ type: 'download.changed', id: 'd1' }])
+  })
+
+  it('says nothing while the download is still running', async () => {
+    const t = await setup()
+    await approve(t)
+    Object.assign(t.deps, { downloadsRepo: downloadsWith(filedDownload({ status: 'running' })) })
+
+    await completeRequestOfFiledFile(t.deps, { downloadId: 'd1' })
+
+    expect(t.published).toEqual([])
+    expect(await t.memory.get('r1')).toMatchObject({ status: 'approved' })
+  })
+
+  it('says nothing for a file with no download or an unknown one', async () => {
+    const t = await setup()
+    Object.assign(t.deps, { downloadsRepo: downloadsWith(filedDownload()) })
+
+    await completeRequestOfFiledFile(t.deps, { downloadId: null })
+    await completeRequestOfFiledFile(t.deps, { downloadId: 'unknown' })
+
+    expect(t.published).toEqual([])
+  })
+
+  it('resolves with no live gateway, and when the gateway refuses the announcement', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const t = await setup()
+    await approve(t)
+    Object.assign(t.deps, { downloadsRepo: downloadsWith(filedDownload()) })
+    t.deps.liveEvents = undefined
+    await expect(completeRequestOfFiledFile(t.deps, { downloadId: 'd1' })).resolves.toBeUndefined()
+    expect(t.published).toEqual([])
+
+    t.deps.liveEvents = {
+      publish: async () => {
+        throw new Error('live down')
+      },
+    }
+    await expect(completeRequestOfFiledFile(t.deps, { downloadId: 'd1' })).resolves.toBeUndefined()
+    warn.mockRestore()
   })
 })

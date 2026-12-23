@@ -5,6 +5,12 @@ export async function announceRequestChanged(deps: Pick<Platform, 'liveEvents'>)
   if (deps.liveEvents) await publishLive(deps.liveEvents, { type: 'request.changed' }, 'members', Date.now())
 }
 
+export async function announceDownloadChanged(deps: Pick<Platform, 'liveEvents'>, downloadId: string): Promise<void> {
+  if (deps.liveEvents) {
+    await publishLive(deps.liveEvents, { type: 'download.changed', id: downloadId }, 'members', Date.now())
+  }
+}
+
 export function withLiveRequests(repo: RequestsRepo, live: LiveEventsGateway | undefined): RequestsRepo {
   if (!live) return repo
   return announcing(

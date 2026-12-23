@@ -62,6 +62,7 @@ import {
   type SearchOptions,
   type SeasonShares,
 } from './kinds'
+import { announceDownloadChanged } from './live-events'
 import { notifyRequest, notifyRequestCompleted, notifyRequestEpisode } from './notifications'
 import {
   approveRequest,
@@ -387,11 +388,16 @@ export async function reopenRequestOfRemovedFile(deps: Deps, removed: { itemId: 
 export async function completeRequestOfFiledFile(deps: Deps, filed: { downloadId: string | null }): Promise<void> {
   if (!filed.downloadId) return
   const download = await deps.downloadsRepo.findById(filed.downloadId)
-  if (download?.status !== 'completed' || !download.requestId) return
-  const request = await deps.requestsRepo.get(download.requestId)
-  if (request?.status !== 'approved') return
-  const run = await createView(deps, request, Date.now())
-  await run.completeIfHeld()
+  if (download?.status !== 'completed') return
+  let completed = false
+  if (download.requestId) {
+    const request = await deps.requestsRepo.get(download.requestId)
+    if (request?.status === 'approved') {
+      const run = await createView(deps, request, Date.now())
+      completed = await run.completeIfHeld()
+    }
+  }
+  if (!completed) await announceDownloadChanged(deps, download.id)
 }
 
 // [spec: requests/share-transfer-resumes]

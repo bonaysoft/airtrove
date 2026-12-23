@@ -896,6 +896,83 @@ describe('requests API', () => {
     error.mockRestore()
   })
 
+  it('tells open pages when a download with no request files its file after the download completed [spec: downloads/tasks/progress/late-filing-shown]', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const { downloaderId } = await configureDownloads(admin)
+    const agent = await connectAgent(admin, downloaderId)
+    const release = { title: 'Film.9004.1080p', magnetUrl: 'magnet:?xt=urn:btih:beefdead' } as IndexerSearchItem
+    const ref = await issueTorrentResourceRef(RESOURCE_REF_SECRET, admin.userId, 'tmdb:movie:9004', release)
+    const assigned = nextWsMessage(agent)
+    const started = await api('/api/downloads', admin, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'late-filing-shown' },
+      body: JSON.stringify({ resourceRef: ref.resourceRef, downloaderId }),
+    })
+    expect(started.status).toBe(201)
+    const download = (await started.json()) as { id: string }
+    const { uploadToken } = JSON.parse(await assigned) as { uploadToken: string }
+    unfoundFiles = 1
+    const held: Array<{ type: string; jobId?: string }> = []
+    const queueEnv = {
+      ...testEnv,
+      JOBS: { send: async (message: { type: string }) => void held.push(message) },
+    } as unknown as typeof testEnv
+    const uploaded = await app.fetch(
+      new Request(`https://app.test/api/downloads/${download.id}/manifest`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${uploadToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ files: [{ path: 'Film 9004.mkv', sizeBytes: 1_000 }], partSizeBytes: 1_000 }),
+      }),
+      queueEnv,
+    )
+    expect(uploaded.status).toBe(200)
+    expect(unfoundFiles).toBe(0)
+    const kept = await env.DB.prepare(`SELECT id, payload FROM jobs WHERE kind = 'event_delivery'`).all<{
+      id: string
+      payload: string
+    }>()
+    expect(kept.results).toHaveLength(1)
+    expect(JSON.parse(kept.results[0]?.payload ?? '{}')).toMatchObject({ subscriber: 'library.file-downloaded-file' })
+    const jobId = kept.results[0]?.id as string
+    const message = held.find((sent) => sent.type === 'job' && sent.jobId === jobId)
+    expect(message).toBeDefined()
+
+    const opened = await api('/api/live', alice, { headers: { Upgrade: 'websocket' } })
+    expect(opened.status).toBe(101)
+    const socket = opened.webSocket as WebSocket
+    socket.accept()
+    const frames: string[] = []
+    socket.addEventListener('message', (event) => frames.push(String(event.data)))
+    const changes = () =>
+      frames.flatMap((frame) => {
+        try {
+          const event = JSON.parse(frame) as { type?: string; id?: string }
+          return event.type === 'download.changed' && event.id === download.id ? [event] : []
+        } catch {
+          return []
+        }
+      })
+    expect(changes()).toEqual([])
+
+    const deliver = async () => {
+      const ack = vi.fn()
+      const batch = { messages: [{ id: 'm1', body: message, ack, retry: vi.fn() }] }
+      await worker.queue(batch as unknown as Parameters<typeof worker.queue>[0], queueEnv)
+      expect(ack).toHaveBeenCalled()
+    }
+    await deliver()
+    expect(await env.DB.prepare('SELECT status FROM jobs WHERE id = ?').bind(jobId).first('status')).toBe('succeeded')
+    await expect.poll(() => changes().length).toBe(1)
+    expect(changes()[0]).toEqual({ type: 'download.changed', id: download.id })
+
+    socket.close(1000, 'done')
+    agent.close(1000, 'done')
+    warn.mockRestore()
+    error.mockRestore()
+  })
+
   it('tells the requester once of a failed download, however often its failure is delivered', async () => {
     const bound = await api('/api/account/notification-channel', alice, {
       method: 'PUT',

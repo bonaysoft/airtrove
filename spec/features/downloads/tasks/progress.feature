@@ -176,3 +176,10 @@ Feature: Progress and live following
     Given a node connected to an instance of the previous release and to one of the current release
     When the node reports a download's progress
     Then the instance of the previous release receives it the old way, and the current one only the new way
+
+
+  @downloads/tasks/progress/late-filing-shown @api
+  Scenario: A file filed after its download ended is shown on an open page
+    Given a finished download whose file could not be filed at first, and a member with a page open
+    When a later attempt files it
+    Then the open page is told and shows it without a reload
