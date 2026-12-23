@@ -97,7 +97,7 @@ test('9 · Re-download, replace and play the standing public-domain film', async
   const release = await test.step('Search', async () => {
     const { items } = await read<{ items: TorrentFull[] }>(
       api.get('/api/torrents', {
-        params: { q: fixture.query, mediaKey: fixture.mediaKey, view: 'full', pageSize: 50 },
+        params: { q: fixture.query, view: 'full', pageSize: 50 },
         timeout: 65_000,
       }),
       `Search stage: find the pinned public-domain release of ${fixture.title}`,
