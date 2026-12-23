@@ -171,19 +171,10 @@ test('Stremio streams an uncached film while it downloads; once archived it is i
   seeder.unthrottle()
 
   await expect
-    .poll(
-      async () => {
-        // workaround: https://github.com/bonaysoft/airtrove/issues/339
-        const files = await api
-          .get(`/api/media-files?imdbId=${IMDB_ID}`, { timeout: 5_000 })
-          .catch((error: Error) => (error.name === 'TimeoutError' ? null : Promise.reject(error)))
-        return files ? ((await files.json()).items?.length ?? 0) : 0
-      },
-      {
-        timeout: 4 * 60_000,
-        intervals: [1_000],
-      },
-    )
+    .poll(async () => (await (await api.get(`/api/media-files?imdbId=${IMDB_ID}`)).json()).items?.length ?? 0, {
+      timeout: 4 * 60_000,
+      intervals: [1_000],
+    })
     .toBe(1)
   const indexed = (await (await api.get(`/api/media-files?imdbId=${IMDB_ID}`)).json()).items[0]
   expect(indexed).toMatchObject({ tmdbId: TMDB_ID, mediaType: 'movie' })
