@@ -48,7 +48,7 @@ Airtrove 要做的，就是不让这些麻烦落到家人朋友头上。它采�
   <img alt="成员向 Airtrove 请求作品，下载节点把文件存进你的网盘，成员从片库里播放。" src="docs/diagrams/how-it-works-light.zh-CN.svg">
 </picture>
 
-Airtrove 跑在你自己账号的 Cloudflare Workers 上。有人请求一部作品时，下载节点会下载文件，再上传到你的网盘。如果网盘根据文件摘要确认可以秒传，节点就不用再上传文件内容。你可以用官方托管的下载节点，每月有免费额度，也可以[自己跑一个节点](downloader/README.md)。
+Airtrove 跑在你自己账号的 Cloudflare Workers 上。有人请求一部作品时，下载节点会下载文件，再上传到你的网盘。如果网盘根据文件摘要确认可以秒传，节点就不用再上传文件内容。你可以用官方托管的下载节点，每月有免费额度，也可以[自己跑一个节点](docs/download-node.zh-CN.md)。
 
 | | 常见方案 | Airtrove |
 | --- | --- | --- |
@@ -71,12 +71,12 @@ Airtrove 跑在你自己账号的 Cloudflare Workers 上。有人请求一部作
 
 ## 快速开始
 
-1. Fork 本仓库，按[部署指南](docs/self-hosting.md)（英文）部署到 Cloudflare Workers。
+1. Fork 本仓库，按[部署指南](docs/self-hosting.zh-CN.md)部署到 Cloudflare Workers。
 2. 打开部署好的网站，第一个访问的人会成为管理员。
 3. 跟着引导完成设置：添加搜索来源、选好网盘、配置下载方式。
 4. 把家人朋友加为成员。
 
-[部署指南](docs/self-hosting.md)里还介绍了如何升级，以及[各个版本](docs/self-hosting.md#editions)的区别。免费的社区版一家人用足够了；想要更多，可以选 Plus 或 Pro。
+[部署指南](docs/self-hosting.zh-CN.md)里还介绍了如何升级，以及[各个版本](docs/self-hosting.zh-CN.md#版本区别)的区别。免费的社区版一家人用足够了；想要更多，可以选 Plus 或 Pro。
 
 ## 为什么不用 HolyArrs？
 
@@ -111,13 +111,13 @@ Airtrove 跑在你自己账号的 Cloudflare Workers 上。有人请求一部作
 <details>
 <summary><b>一定要自己跑下载节点吗？</b></summary>
 
-不用。在 [cloud.tftt.cc](https://cloud.tftt.cc) 连接云账号，就会开通托管下载，每月有免费额度。如果更想用自己的机器下载，也可以在任意一台能上网的机器上跑一个[下载节点](downloader/README.md)，不用开端口。
+不用。在 [cloud.tftt.cc](https://cloud.tftt.cc) 连接云账号，就会开通托管下载，每月有免费额度。如果更想用自己的机器下载，也可以在任意一台能上网的机器上跑一个[下载节点](docs/download-node.zh-CN.md)，不用开端口。
 
 </details>
 <details>
 <summary><b>支持哪些网盘？</b></summary>
 
-支持夸克网盘、115 网盘、阿里云盘、百度网盘、123 云盘、移动云盘、PikPak、光鸭云盘，以及 Google Drive、OneDrive、ZPan 和兼容 S3 的对象存储（如 Cloudflare R2、MinIO）。天翼云盘暂未开放新增账号授权。[部署指南](docs/self-hosting.md#connect-a-cloud-drive)列出了各网盘的授权方式和限制。
+支持夸克网盘、UC 网盘、115 网盘、阿里云盘、百度网盘、123 云盘、天翼云盘、移动云盘、PikPak、光鸭云盘，以及 Google Drive、OneDrive、ZPan 和兼容 S3 的对象存储（如 Cloudflare R2、MinIO）。[部署指南](docs/self-hosting.zh-CN.md#连接网盘)列出了各网盘的授权方式和限制。
 
 </details>
 <details>
@@ -143,13 +143,13 @@ Airtrove 的来源分两类，先弄清是哪一类出了问题。你能浏览�
 <details>
 <summary><b>我的片子会经过别人的服务器吗？</b></summary>
 
-下载时，文件会经过负责下载的节点。托管节点只拿到短期上传授权，拿不到你的网盘账号凭据。你也可以[自己跑一个节点](downloader/README.md)，让文件只在自己的设备上下载。大多数网盘支持节点直传。上传到百度网盘时，实例会转发需要补传的分片，这样百度的访问令牌就能留在实例上。播放时，播放器优先从网盘直接拉流。网盘要求携带账号凭据时，由你的实例转发。
+下载时，文件会经过负责下载的节点。托管节点只拿到短期上传授权，拿不到你的网盘账号凭据。你也可以[自己跑一个节点](docs/download-node.zh-CN.md)，让文件只在自己的设备上下载。大多数网盘支持节点直传。上传到百度网盘时，实例会转发需要补传的分片，这样百度的访问令牌就能留在实例上。播放时，播放器优先从网盘直接拉流。网盘要求携带账号凭据时，由你的实例转发。
 
 </details>
 <details>
 <summary><b>怎么升级？</b></summary>
 
-在你 fork 出来的仓库里启用 GitHub Actions，之后它会自动升级。详见[部署指南](docs/self-hosting.md#update)。
+在你 fork 出来的仓库里启用 GitHub Actions，之后它会自动升级。详见[部署指南](docs/self-hosting.zh-CN.md#升级)。
 
 </details>
 

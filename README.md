@@ -48,7 +48,7 @@ Airtrove is designed so that none of this reaches the people you share it with. 
   <img alt="Members request a title from Airtrove on your Cloudflare account. A download node saves it to your cloud drive, where members can stream it." src="docs/diagrams/how-it-works-light.svg">
 </picture>
 
-Airtrove runs on Cloudflare Workers in your own account. When someone requests a title, a download node fetches it and saves it to your drive. If the drive recognizes the file by its hashes, the node can skip the upload. You can use the hosted node with its free monthly allowance or [run a node yourself](downloader/README.md).
+Airtrove runs on Cloudflare Workers in your own account. When someone requests a title, a download node fetches it and saves it to your drive. If the drive recognizes the file by its hashes, the node can skip the upload. You can use the hosted node with its free monthly allowance or [run a node yourself](docs/download-node.md).
 
 | | The usual setup | Airtrove |
 | --- | --- | --- |
@@ -111,13 +111,13 @@ No. The free plan runs Airtrove for a household.
 <details>
 <summary><b>Do I need to run a download node?</b></summary>
 
-No. Connect a cloud account at [cloud.tftt.cc](https://cloud.tftt.cc) and hosted download is switched on, with a free monthly allowance. If you would rather download on your own machine, run a [download node](downloader/README.md) on anything with an internet connection, without opening a port.
+No. Connect a cloud account at [cloud.tftt.cc](https://cloud.tftt.cc) and hosted download is switched on, with a free monthly allowance. If you would rather download on your own machine, run a [download node](docs/download-node.md) on anything with an internet connection, without opening a port.
 
 </details>
 <details>
 <summary><b>Which cloud drives can hold the library?</b></summary>
 
-Google Drive, OneDrive, ZPan, Aliyun Drive, Quark, 115, Baidu Netdisk, 123Pan, China Mobile Cloud Drive, PikPak and Guangya. You can also use S3 or a compatible service such as Cloudflare R2 or MinIO. Tianyi Cloud is pending authorization support. See [drive setup and limits](docs/self-hosting.md#connect-a-cloud-drive).
+Google Drive, OneDrive, ZPan, Aliyun Drive, Quark, UC, 115, Baidu Netdisk, 123 Pan, Tianyi Cloud, China Mobile Cloud Drive, PikPak and Guangya. You can also use S3 or a compatible service such as Cloudflare R2 or MinIO. See [drive setup and limits](docs/self-hosting.md#connect-a-cloud-drive).
 
 </details>
 <details>
@@ -143,7 +143,7 @@ Any app that signs in to a Jellyfin server, such as Infuse, Swiftfin and the Jel
 <details>
 <summary><b>Does my media pass through someone else's servers?</b></summary>
 
-Your download node handles the files it fetches. A hosted node uses short-lived grants to upload them and never gets your account credentials. You can [run your own node](downloader/README.md) to keep downloads on your hardware. Most uploads go straight to storage. For Baidu Netdisk, your instance forwards the missing parts so the access token stays on the instance. During playback, the player streams from the drive directly when possible. Your instance streams files that require account credentials.
+Your download node handles the files it fetches. A hosted node uses short-lived grants to upload them and never gets your account credentials. You can [run your own node](docs/download-node.md) to keep downloads on your hardware. Most uploads go straight to storage. For Baidu Netdisk, your instance forwards the missing parts so the access token stays on the instance. During playback, the player streams from the drive directly when possible. Your instance streams files that require account credentials.
 
 </details>
 <details>
