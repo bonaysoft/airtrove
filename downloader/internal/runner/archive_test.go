@@ -194,6 +194,160 @@ func TestRunnerArchivesHTTPDirectLink(t *testing.T) {
 	}
 }
 
+type rangeIgnoringSource struct {
+	mu       sync.Mutex
+	requests int
+}
+
+func (s *rangeIgnoringSource) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.requests
+}
+
+func (s *rangeIgnoringSource) serve(payload []byte) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		s.mu.Lock()
+		s.requests++
+		s.mu.Unlock()
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		_, _ = w.Write(payload)
+	}
+}
+
+func blockingParts(inner http.HandlerFunc) (http.HandlerFunc, <-chan struct{}, func()) {
+	arrived := make(chan struct{})
+	release := make(chan struct{})
+	var arrivedOnce, releaseOnce sync.Once
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/s3/") {
+			first := false
+			arrivedOnce.Do(func() {
+				first = true
+				close(arrived)
+			})
+			if first {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-release:
+				}
+			}
+		}
+		inner(w, r)
+	}
+	return handler, arrived, func() { releaseOnce.Do(func() { close(release) }) }
+}
+
+func assertFinishedWebDownloadUploadedOnce(t *testing.T, sender *recordingSender, api *uploadAPI, payload []byte, source *rangeIgnoringSource, before int, baseDir string) {
+	t.Helper()
+	assertNoFailure(t, sender)
+	if got := source.count(); got != 1 {
+		t.Fatalf("source requests = %d, want 1", got)
+	}
+	for _, msg := range sender.sent()[before:] {
+		if p, ok := msg.(protocol.TaskProgress); ok && p.Stage == protocol.StageDownloading {
+			t.Fatalf("a downloading progress frame after the resume: %+v", p)
+		}
+	}
+	api.mu.Lock()
+	completed := 0
+	var archived []byte
+	for _, up := range api.uploads {
+		if up.completed {
+			completed++
+			archived = up.bytes()
+		}
+	}
+	api.mu.Unlock()
+	if completed != 1 || !bytes.Equal(archived, payload) {
+		t.Fatalf("completed uploads = %d (bytes %d, want %d)", completed, len(archived), len(payload))
+	}
+	if _, err := os.Stat(filepath.Join(baseDir, "dl")); !os.IsNotExist(err) {
+		t.Fatalf("task dir left behind: %v", err)
+	}
+}
+
+// [spec: downloads/tasks/pause/finished-not-fetched-again]
+func TestRunnerUploadsAFinishedWebDownloadAfterAPauseWithoutFetchingItAgain(t *testing.T) {
+	payload := bytes.Repeat([]byte("sintel open movie "), 20_000)
+	source := &rangeIgnoringSource{}
+	api := &uploadAPI{}
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	mux.HandleFunc("/media/Sintel.2010.1080p.mkv", source.serve(payload))
+	handler, arrived, release := blockingParts(api.handle(srv.URL))
+	t.Cleanup(release)
+	mux.HandleFunc("/", handler)
+
+	r, sender, baseDir := newArchiveRunner(t, &engine.Router{HTTP: engine.NewHTTP(engine.HTTPConfig{})})
+	assign := protocol.TaskAssign{
+		Type:          protocol.TypeTaskAssign,
+		DownloadID:    "dl",
+		UploadToken:   "tok",
+		ManifestURL:   srv.URL + "/api/downloads/dl/manifest",
+		UploadBaseURL: srv.URL + "/api/downloads/dl/uploads",
+		Resource:      protocol.TaskResource{SourceType: protocol.SourceTypeHTTP, URI: srv.URL + "/media/Sintel.2010.1080p.mkv"},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.OnTaskAssign(ctx, assign)
+	select {
+	case <-arrived:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no upload part request arrived")
+	}
+	r.OnTaskPause(ctx, protocol.TaskControl{Type: protocol.TypeTaskPause, DownloadID: "dl"})
+	sender.waitSent(t, "task.paused", control(protocol.TypeTaskPaused, "dl"))
+	before := len(sender.sent())
+	r.OnTaskAssign(ctx, assign)
+	r.Wait()
+	assertFinishedWebDownloadUploadedOnce(t, sender, api, payload, source, before, baseDir)
+}
+
+// [spec: downloads/tasks/routing/restart-keeps-data]
+func TestRunnerUploadsAFinishedWebDownloadAfterARestartWithoutFetchingItAgain(t *testing.T) {
+	payload := bytes.Repeat([]byte("sintel open movie "), 20_000)
+	source := &rangeIgnoringSource{}
+	api := &uploadAPI{}
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	mux.HandleFunc("/media/Sintel.2010.1080p.mkv", source.serve(payload))
+	handler, arrived, release := blockingParts(api.handle(srv.URL))
+	t.Cleanup(release)
+	mux.HandleFunc("/", handler)
+
+	r, sender, baseDir := newArchiveRunner(t, &engine.Router{HTTP: engine.NewHTTP(engine.HTTPConfig{})})
+	assign := protocol.TaskAssign{
+		Type:          protocol.TypeTaskAssign,
+		DownloadID:    "dl",
+		UploadToken:   "tok",
+		ManifestURL:   srv.URL + "/api/downloads/dl/manifest",
+		UploadBaseURL: srv.URL + "/api/downloads/dl/uploads",
+		Resource:      protocol.TaskResource{SourceType: protocol.SourceTypeHTTP, URI: srv.URL + "/media/Sintel.2010.1080p.mkv"},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r.OnTaskAssign(ctx, assign)
+	select {
+	case <-arrived:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no upload part request arrived")
+	}
+	cancel()
+	r.Wait()
+	before := len(sender.sent())
+
+	restarted := New(Config{DownloadDir: baseDir, PartSizeBytes: archivePartSize},
+		&engine.Router{HTTP: engine.NewHTTP(engine.HTTPConfig{})},
+		uploader.New(uploader.Config{Concurrency: 2, PartSizeBytes: archivePartSize}))
+	restarted.SetSender(sender)
+	restarted.OnTaskAssign(context.Background(), assign)
+	restarted.Wait()
+	assertFinishedWebDownloadUploadedOnce(t, sender, api, payload, source, before, baseDir)
+}
+
 func TestRunnerArchivesEveryEpisodeOfASeasonPack(t *testing.T) {
 	seedDir := t.TempDir()
 	root := filepath.Join(seedDir, "Show.S01.1080p")

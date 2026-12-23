@@ -36,6 +36,13 @@ Feature: Pausing and cancelling a download
     Then the files are uploaded again and the download completes with its files in the storage once
 
 
+  @downloads/tasks/pause/finished-not-fetched-again @unit
+  Scenario: A web download paused while its file is uploaded does not fetch the file again
+    Given a web download whose file has arrived and is being uploaded
+    When the member pauses it and resumes it
+    Then the node uploads the file it holds, without asking the download's source for it again
+
+
   @downloads/tasks/pause/pause-offline @api
   Scenario: A member pauses a download while its node is away
     Given a download waiting for its download node

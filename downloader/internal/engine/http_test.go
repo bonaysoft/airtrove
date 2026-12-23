@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 )
@@ -26,6 +28,18 @@ func servePayload(t *testing.T, payload []byte, headers map[string]string) (*htt
 	}))
 	t.Cleanup(server.Close)
 	return server, &ranges
+}
+
+func serveWholeFile(t *testing.T, payload []byte) (*httptest.Server, *atomic.Int64) {
+	t.Helper()
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		_, _ = w.Write(payload)
+	}))
+	t.Cleanup(server.Close)
+	return server, &requests
 }
 
 func TestHTTPDownloadsDirectLinkIntoTaskDir(t *testing.T) {
@@ -202,6 +216,360 @@ func TestHTTPResumesPartialFileWithRange(t *testing.T) {
 	got, _ := os.ReadFile(res.Files[0].Path)
 	if !bytes.Equal(got, payload) {
 		t.Fatalf("resumed file has %d bytes, want %d", len(got), len(payload))
+	}
+}
+
+func TestHTTPKeepsAFinishedFileWithoutAskingItsSource(t *testing.T) {
+	payload := bytes.Repeat([]byte("sintel "), 50_000)
+	server, requests := serveWholeFile(t, payload)
+	dir := filepath.Join(t.TempDir(), "task-1")
+	eng := NewHTTP(HTTPConfig{})
+	req := DownloadRequest{DownloadID: "task-1", SourceType: "http", URI: server.URL + "/media/a.mkv", Dir: dir}
+	first, err := eng.Download(context.Background(), req, Callbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.Pause("task-1", dir)
+	var metas []Metadata
+	var progress []Progress
+	second, err := eng.Download(context.Background(), req, Callbacks{
+		OnMetadata: func(m Metadata) { metas = append(metas, m) },
+		OnProgress: func(p Progress) { progress = append(progress, p) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("source requests = %d, want 1", got)
+	}
+	if len(second.Files) != 1 || second.Files[0] != first.Files[0] || second.TotalBytes != int64(len(payload)) {
+		t.Fatalf("second result = %+v, want %+v", second, first)
+	}
+	if len(metas) != 0 || len(progress) != 0 {
+		t.Fatalf("second download made callbacks: metadata=%+v progress=%+v", metas, progress)
+	}
+	got, err := os.ReadFile(second.Files[0].Path)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("file on disk differs: err=%v", err)
+	}
+	detail, ok := eng.Detail("task-1")
+	if !ok || len(detail.Files) != 1 || detail.Files[0].Path != second.Files[0].Path ||
+		detail.Files[0].Length != int64(len(payload)) || detail.Files[0].Completed != int64(len(payload)) || detail.Connections != 0 {
+		t.Fatalf("detail = %+v", detail)
+	}
+}
+
+func TestHTTPKeepsAFinishedFileAfterANodeRestart(t *testing.T) {
+	payload := bytes.Repeat([]byte("sintel "), 50_000)
+	var status atomic.Int32
+	status.Store(http.StatusOK)
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		if code := status.Load(); code != http.StatusOK {
+			w.WriteHeader(int(code))
+			return
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		_, _ = w.Write(payload)
+	}))
+	t.Cleanup(server.Close)
+	dir := filepath.Join(t.TempDir(), "task-1")
+	req := DownloadRequest{DownloadID: "task-1", SourceType: "http", URI: server.URL + "/media/a.mkv", Dir: dir}
+	first := NewHTTP(HTTPConfig{})
+	res1, err := first.Download(context.Background(), req, Callbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Pause("task-1", dir)
+	status.Store(http.StatusGone)
+	before := requests.Load()
+	var metas []Metadata
+	var progress []Progress
+	second := NewHTTP(HTTPConfig{})
+	res2, err := second.Download(context.Background(), req, Callbacks{
+		OnMetadata: func(m Metadata) { metas = append(metas, m) },
+		OnProgress: func(p Progress) { progress = append(progress, p) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests.Load() != before || requests.Load() != 1 {
+		t.Fatalf("the source was asked after the restart: %d -> %d", before, requests.Load())
+	}
+	if len(res2.Files) != 1 || res2.Files[0] != res1.Files[0] || res2.TotalBytes != int64(len(payload)) {
+		t.Fatalf("second result = %+v, want %+v", res2, res1)
+	}
+	if len(metas) != 0 || len(progress) != 0 {
+		t.Fatalf("second download made callbacks: metadata=%+v progress=%+v", metas, progress)
+	}
+	got, err := os.ReadFile(res2.Files[0].Path)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("file on disk differs: err=%v", err)
+	}
+	detail, ok := second.Detail("task-1")
+	if !ok || len(detail.Files) != 1 || detail.Files[0].Path != res2.Files[0].Path ||
+		detail.Files[0].Length != int64(len(payload)) || detail.Files[0].Completed != int64(len(payload)) || detail.Connections != 0 {
+		t.Fatalf("detail = %+v", detail)
+	}
+}
+
+func TestHTTPDoesNotTakeAPartialFileForAFinishedOne(t *testing.T) {
+	payload := bytes.Repeat([]byte("partial "), 20_000)
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n := requests.Add(1)
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		if n == 1 {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(payload[:len(payload)/2])
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		}
+		_, _ = w.Write(payload)
+	}))
+	t.Cleanup(server.Close)
+	dir := filepath.Join(t.TempDir(), "task-1")
+	eng := NewHTTP(HTTPConfig{})
+	req := DownloadRequest{DownloadID: "task-1", SourceType: "http", URI: server.URL + "/media/a.mkv", Dir: dir}
+	if _, err := eng.Download(context.Background(), req, Callbacks{}); err == nil {
+		t.Fatal("a download cut off halfway succeeded")
+	}
+	if _, err := os.Stat(filepath.Join(dir, finishedRecordName)); !os.IsNotExist(err) {
+		t.Fatalf("a partial download left a finished record: %v", err)
+	}
+	res, err := eng.Download(context.Background(), req, Callbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("source requests = %d, want 2", got)
+	}
+	if len(res.Files) != 1 {
+		t.Fatalf("files = %+v", res.Files)
+	}
+	got, err := os.ReadFile(res.Files[0].Path)
+	if err != nil || len(got) != len(payload) || !bytes.Equal(got, payload) {
+		t.Fatalf("file has %d bytes, want %d exactly: err=%v", len(got), len(payload), err)
+	}
+}
+
+func TestHTTPDistrustsARecordTheFileDisagreesWith(t *testing.T) {
+	payload := []byte(strings.Repeat("0123456789", 1000))
+	for _, tc := range []struct {
+		name      string
+		setup     func(t *testing.T, dir string)
+		wantRange string
+		check     func(t *testing.T, dir string, res *DownloadResult)
+	}{
+		{
+			name: "record size larger than file",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, "a.mkv"), payload[:4000], 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := writeFinishedRecord(dir, "a.mkv", int64(len(payload))); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantRange: "bytes=4000-",
+		},
+		{
+			name: "corrupt record",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, "a.mkv"), payload[:4000], 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, finishedRecordName), []byte("not json"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantRange: "bytes=4000-",
+		},
+		{
+			name: "record names a missing file",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				if err := writeFinishedRecord(dir, "missing.mkv", int64(len(payload))); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantRange: "",
+		},
+		{
+			name: "record name escapes the dir",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, "..", "outside.mkv"), bytes.Repeat([]byte("o"), len(payload)), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := writeFinishedRecord(dir, "../outside.mkv", int64(len(payload))); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantRange: "",
+			check: func(t *testing.T, dir string, res *DownloadResult) {
+				t.Helper()
+				outside := filepath.Join(dir, "..", "outside.mkv")
+				got, err := os.ReadFile(outside)
+				if err != nil || !bytes.Equal(got, bytes.Repeat([]byte("o"), len(payload))) {
+					t.Fatalf("the file outside the task dir changed: err=%v", err)
+				}
+				if res.Files[0].Path == outside {
+					t.Fatalf("the download took the file outside the task dir: %+v", res.Files)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, ranges := servePayload(t, payload, nil)
+			dir := filepath.Join(t.TempDir(), "task")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			tc.setup(t, dir)
+			res, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{
+				SourceType: "http", URI: server.URL + "/a.mkv", Dir: dir,
+			}, Callbacks{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(*ranges) != 1 || (*ranges)[0] != tc.wantRange {
+				t.Fatalf("ranges = %q, want one %q", *ranges, tc.wantRange)
+			}
+			if len(res.Files) != 1 || filepath.Dir(res.Files[0].Path) != dir || res.Files[0].SizeBytes != int64(len(payload)) {
+				t.Fatalf("files = %+v, want one file in %s", res.Files, dir)
+			}
+			got, err := os.ReadFile(res.Files[0].Path)
+			if err != nil || !bytes.Equal(got, payload) {
+				t.Fatalf("file differs: err=%v", err)
+			}
+			if tc.check != nil {
+				tc.check(t, dir, res)
+			}
+		})
+	}
+}
+
+func TestHTTPFetchesAgainAFileLargerThanItsSource(t *testing.T) {
+	payload := []byte(strings.Repeat("0123456789", 1000))
+	server, ranges := servePayload(t, payload, nil)
+	dir := filepath.Join(t.TempDir(), "task")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bigger := len(payload) + 100
+	if err := os.WriteFile(filepath.Join(dir, "a.mkv"), bytes.Repeat([]byte("z"), bigger), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{
+		SourceType: "http", URI: server.URL + "/a.mkv", Dir: dir,
+	}, Callbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*ranges) != 2 || (*ranges)[0] != "bytes="+strconv.Itoa(bigger)+"-" || (*ranges)[1] != "" {
+		t.Fatalf("ranges = %q", *ranges)
+	}
+	if len(res.Files) != 1 || res.Files[0].Path != filepath.Join(dir, "a.mkv") || res.Files[0].SizeBytes != int64(len(payload)) {
+		t.Fatalf("files = %+v", res.Files)
+	}
+	got, err := os.ReadFile(res.Files[0].Path)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("file differs: err=%v", err)
+	}
+}
+
+func TestHTTPKeepsAWholeFileItsSourceRefusesToExtend(t *testing.T) {
+	payload := []byte(strings.Repeat("0123456789", 1000))
+	t.Run("matching content-range", func(t *testing.T) {
+		server, ranges := servePayload(t, payload, nil)
+		dir := filepath.Join(t.TempDir(), "task")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "a.mkv")
+		if err := os.WriteFile(path, payload, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		eng := NewHTTP(HTTPConfig{})
+		req := DownloadRequest{SourceType: "http", URI: server.URL + "/a.mkv", Dir: dir}
+		res, err := eng.Download(context.Background(), req, Callbacks{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(*ranges) != 1 || len(res.Files) != 1 || res.Files[0].Path != path || res.Files[0].SizeBytes != int64(len(payload)) {
+			t.Fatalf("ranges = %q files = %+v", *ranges, res.Files)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(got, payload) {
+			t.Fatalf("file differs: err=%v", err)
+		}
+		if _, err := eng.Download(context.Background(), req, Callbacks{}); err != nil {
+			t.Fatal(err)
+		}
+		if len(*ranges) != 1 {
+			t.Fatalf("a following download asked the source: %q", *ranges)
+		}
+	})
+	t.Run("no content-range", func(t *testing.T) {
+		var requests atomic.Int64
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			requests.Add(1)
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		}))
+		t.Cleanup(server.Close)
+		dir := filepath.Join(t.TempDir(), "task")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "a.mkv")
+		if err := os.WriteFile(path, payload, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		eng := NewHTTP(HTTPConfig{})
+		req := DownloadRequest{SourceType: "http", URI: server.URL + "/a.mkv", Dir: dir}
+		res, err := eng.Download(context.Background(), req, Callbacks{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if requests.Load() != 1 || len(res.Files) != 1 || res.Files[0].Path != path || res.Files[0].SizeBytes != int64(len(payload)) {
+			t.Fatalf("requests = %d files = %+v", requests.Load(), res.Files)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(got, payload) {
+			t.Fatalf("file differs: err=%v", err)
+		}
+		if _, err := eng.Download(context.Background(), req, Callbacks{}); err != nil {
+			t.Fatal(err)
+		}
+		if requests.Load() != 1 {
+			t.Fatalf("a following download asked the source %d times", requests.Load())
+		}
+	})
+}
+
+func TestHTTPNeverNamesAFileAsItsRecord(t *testing.T) {
+	payload := []byte("movie bytes")
+	server, _ := servePayload(t, payload, map[string]string{
+		"Content-Disposition": `attachment; filename=".airtrove-finished"`,
+	})
+	dir := t.TempDir()
+	res, err := NewHTTP(HTTPConfig{}).Download(context.Background(), DownloadRequest{
+		SourceType: "http", URI: server.URL + "/a.mkv", Dir: dir,
+	}, Callbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dir, "a.mkv")
+	if len(res.Files) != 1 || res.Files[0].Path != want || res.Files[0].SizeBytes != int64(len(payload)) {
+		t.Fatalf("files = %+v", res.Files)
+	}
+	got, err := os.ReadFile(want)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("file differs: err=%v", err)
 	}
 }
 

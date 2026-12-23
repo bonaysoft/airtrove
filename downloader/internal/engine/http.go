@@ -21,6 +21,13 @@ import (
 
 const defaultHTTPFileName = "download"
 
+const finishedRecordName = ".airtrove-finished"
+
+type finishedRecord struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
 type HTTPConfig struct {
 	Client           *http.Client
 	ProgressInterval time.Duration
@@ -63,23 +70,39 @@ func (h *HTTPEngine) Download(ctx context.Context, req DownloadRequest, cb Callb
 	}
 
 	transfer := h.transfers.begin(req.DownloadID, source.String())
+	if name, size, ok := finishedDownload(req.Dir); ok {
+		target := filepath.Join(req.Dir, name)
+		h.transfers.update(transfer, func(t *httpTransfer) {
+			t.path, t.total, t.downloaded, t.speed = target, size, size, 0
+		})
+		return &DownloadResult{
+			TotalBytes: size,
+			Files:      []DownloadedFile{{Path: target, SizeBytes: size}},
+		}, nil
+	}
+	_ = os.Remove(filepath.Join(req.Dir, finishedRecordName))
 	existing, existingName := existingDownload(req.Dir)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, source.String(), nil)
+	resp, err := h.request(ctx, source, existing)
 	if err != nil {
 		return nil, err
 	}
-	if existing > 0 {
-		httpReq.Header.Set("Range", "bytes="+strconv.FormatInt(existing, 10)+"-")
-	}
-	resp, err := h.client.Do(httpReq)
-	if err != nil {
-		return nil, &SourceError{err}
+	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && existing > 0 {
+		total, ok := contentRangeTotal(resp)
+		resp.Body.Close()
+		if ok && total != existing {
+			existing, existingName = 0, ""
+			if err := clearDir(req.Dir); err != nil {
+				return nil, err
+			}
+			resp, err = h.request(ctx, source, 0)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			return h.finish(transfer, filepath.Join(req.Dir, existingName), existing, cb)
+		}
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && existing > 0 {
-		return h.finish(transfer, filepath.Join(req.Dir, existingName), existing, cb)
-	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, &SourceError{refusal(resp)}
 	}
@@ -160,11 +183,27 @@ func retryAfterSuffix(header string) string {
 	return fmt.Sprintf(" (retry after %ds)", seconds)
 }
 
+func (h *HTTPEngine) request(ctx context.Context, source *url.URL, from int64) (*http.Response, error) {
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, source.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	if from > 0 {
+		httpReq.Header.Set("Range", "bytes="+strconv.FormatInt(from, 10)+"-")
+	}
+	resp, err := h.client.Do(httpReq)
+	if err != nil {
+		return nil, &SourceError{err}
+	}
+	return resp, nil
+}
+
 func (h *HTTPEngine) finish(transfer *httpTransfer, target string, downloaded int64, cb Callbacks) (*DownloadResult, error) {
 	info, err := os.Stat(target)
 	if err != nil {
 		return nil, err
 	}
+	_ = writeFinishedRecord(filepath.Dir(target), filepath.Base(target), info.Size())
 	h.transfers.update(transfer, func(t *httpTransfer) {
 		t.path, t.total, t.downloaded, t.speed = target, info.Size(), info.Size(), 0
 	})
@@ -304,22 +343,70 @@ func dispositionName(resp *http.Response) string {
 
 func safeFileName(name string) string {
 	name = strings.TrimSpace(filepath.Base(strings.ReplaceAll(name, "\\", "/")))
-	if name == "" || name == "." || name == ".." || name == "/" || strings.ContainsRune(name, 0) {
+	if name == "" || name == "." || name == ".." || name == "/" || name == finishedRecordName || strings.ContainsRune(name, 0) {
 		return ""
 	}
 	return name
 }
 
+func writeFinishedRecord(dir, name string, size int64) error {
+	data, err := json.Marshal(finishedRecord{Name: name, Size: size})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, finishedRecordName), data, 0o644)
+}
+
+func finishedDownload(dir string) (string, int64, bool) {
+	data, err := os.ReadFile(filepath.Join(dir, finishedRecordName))
+	if err != nil {
+		return "", 0, false
+	}
+	var rec finishedRecord
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return "", 0, false
+	}
+	if rec.Name == "" || rec.Name == finishedRecordName || filepath.Base(rec.Name) != rec.Name {
+		return "", 0, false
+	}
+	info, err := os.Stat(filepath.Join(dir, rec.Name))
+	if err != nil || !info.Mode().IsRegular() || info.Size() != rec.Size {
+		return "", 0, false
+	}
+	return rec.Name, rec.Size, true
+}
+
+func contentRangeTotal(resp *http.Response) (int64, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(resp.Header.Get("Content-Range")), "bytes */")
+	if !ok {
+		return 0, false
+	}
+	total, err := strconv.ParseInt(strings.TrimSpace(rest), 10, 64)
+	if err != nil || total < 0 {
+		return 0, false
+	}
+	return total, true
+}
+
 func existingDownload(dir string) (int64, string) {
 	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 || !entries[0].Type().IsRegular() {
-		return 0, ""
-	}
-	info, err := entries[0].Info()
 	if err != nil {
 		return 0, ""
 	}
-	return info.Size(), entries[0].Name()
+	kept := make([]os.DirEntry, 0, len(entries))
+	for _, entry := range entries {
+		if entry.Name() != finishedRecordName {
+			kept = append(kept, entry)
+		}
+	}
+	if len(kept) != 1 || !kept[0].Type().IsRegular() {
+		return 0, ""
+	}
+	info, err := kept[0].Info()
+	if err != nil {
+		return 0, ""
+	}
+	return info.Size(), kept[0].Name()
 }
 
 func clearDir(dir string) error {
