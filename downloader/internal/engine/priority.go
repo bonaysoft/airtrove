@@ -11,12 +11,14 @@ import (
 )
 
 const (
-	urgentPieces    = 2
-	nextPieces      = 2
-	readaheadPieces = 8
-	nudgeInterval   = 250 * time.Millisecond
-	resumeDelay     = 100 * time.Millisecond
-	seekFocusLimit  = 10 * time.Second
+	urgentPieces      = 2
+	nextPieces        = 2
+	readaheadPieces   = 8
+	nudgeInterval     = 250 * time.Millisecond
+	resumeDelay       = 100 * time.Millisecond
+	focusStageBytes   = 1 << 20
+	seekFocusLimit    = 10 * time.Second
+	seekFocusMaxLimit = 60 * time.Second
 )
 
 func rangePriority(i int) torrent.PiecePriority {
@@ -130,14 +132,24 @@ func (e *TorrentEngine) PrioritizeRanges(downloadID string, ranges []FileRange) 
 }
 
 type pieceFocus struct {
-	begin   int
-	end     int
-	until   time.Time
-	restore map[int]torrent.PiecePriority
+	begin    int
+	end      int
+	stage    PieceSpan
+	until    time.Time
+	missing  int64
+	lastMove time.Time
+	restore  map[int]torrent.PiecePriority
 }
 
 func (f *pieceFocus) contains(piece int) bool {
-	return piece >= f.begin && piece < f.end
+	return piece >= f.stage.Begin && piece < f.stage.End
+}
+
+func focusStagePieces(pieceLength int64) int {
+	if pieceLength <= 0 {
+		return 1
+	}
+	return max(1, int((focusStageBytes+pieceLength-1)/pieceLength))
 }
 
 func setPriority(held *torrentEntry, t *torrent.Torrent, piece int, prio torrent.PiecePriority) {
@@ -152,12 +164,17 @@ func (e *TorrentEngine) focusOnJump(held *torrentEntry, t *torrent.Torrent, fron
 	if len(t.PeerConns()) == 0 {
 		return
 	}
-	end := min(front+urgentPieces, t.NumPieces())
+	now := time.Now()
+	stagePieces := focusStagePieces(t.Info().PieceLength)
+	firstEnd := min(front+stagePieces, t.NumPieces())
+	end := min(firstEnd+stagePieces, t.NumPieces())
 	focus := &pieceFocus{
-		begin:   front,
-		end:     end,
-		until:   time.Now().Add(e.focusLimit),
-		restore: map[int]torrent.PiecePriority{},
+		begin:    front,
+		end:      end,
+		stage:    PieceSpan{Begin: front, End: firstEnd},
+		until:    now.Add(e.focusMaxLimit),
+		lastMove: now,
+		restore:  map[int]torrent.PiecePriority{},
 	}
 	for piece := 0; piece < t.NumPieces(); piece++ {
 		if focus.contains(piece) {
@@ -170,6 +187,7 @@ func (e *TorrentEngine) focusOnJump(held *torrentEntry, t *torrent.Torrent, fron
 		focus.restore[piece] = state.Priority
 		t.Piece(piece).SetPriority(torrent.PiecePriorityNone)
 	}
+	focus.missing = focus.missingBytes(t)
 	held.focus = focus
 	t.DisallowDataDownload()
 	resumeAt := time.Now().Add(resumeDelay)
@@ -200,19 +218,52 @@ func (e *TorrentEngine) endFocusIfDone(held *torrentEntry, t *torrent.Torrent) {
 	if focus == nil {
 		return
 	}
-	if time.Now().Before(focus.until) && !focus.complete(t) {
-		return
+	now := time.Now()
+	for focus.stageComplete(t) {
+		if focus.stage.End >= focus.end {
+			e.endFocus(held, t)
+			return
+		}
+		focus.advance(t, now)
 	}
-	e.endFocus(held, t)
+	missing := focus.missingBytes(t)
+	if missing < focus.missing {
+		focus.missing = missing
+		focus.lastMove = now
+	}
+	if !now.Before(focus.until) || now.Sub(focus.lastMove) >= e.focusLimit {
+		e.endFocus(held, t)
+	}
 }
 
-func (f *pieceFocus) complete(t *torrent.Torrent) bool {
-	for piece := f.begin; piece < f.end; piece++ {
+func (f *pieceFocus) stageComplete(t *torrent.Torrent) bool {
+	for piece := f.stage.Begin; piece < f.stage.End; piece++ {
 		if !t.PieceState(piece).Complete {
 			return false
 		}
 	}
 	return true
+}
+
+func (f *pieceFocus) missingBytes(t *torrent.Torrent) int64 {
+	var total int64
+	for piece := f.stage.Begin; piece < f.stage.End; piece++ {
+		total += t.PieceBytesMissing(piece)
+	}
+	return total
+}
+
+func (f *pieceFocus) advance(t *torrent.Torrent, now time.Time) {
+	next := PieceSpan{Begin: f.stage.End, End: f.end}
+	for piece := next.Begin; piece < next.End; piece++ {
+		if prio, ok := f.restore[piece]; ok {
+			t.Piece(piece).SetPriority(prio)
+			delete(f.restore, piece)
+		}
+	}
+	f.stage = next
+	f.missing = f.missingBytes(t)
+	f.lastMove = now
 }
 
 func (e *TorrentEngine) resumeDownload(held *torrentEntry, t *torrent.Torrent) {
