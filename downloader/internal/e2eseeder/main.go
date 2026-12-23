@@ -18,6 +18,7 @@ import (
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
+	"github.com/anacrolix/torrent/peer_protocol"
 	"github.com/anacrolix/torrent/storage"
 	"golang.org/x/time/rate"
 )
@@ -75,9 +76,18 @@ func run(file string, pieceLength int64, bytesPerSecond int) error {
 	limiter := rate.NewLimiter(rate.Limit(bytesPerSecond), 64<<10)
 	cfg.UploadRateLimiter = limiter
 	cfg.Slogger = slog.New(slog.NewTextHandler(io.Discard, nil))
-	cfg.Callbacks.ReceivedRequested = append(cfg.Callbacks.ReceivedRequested, func(event torrent.PeerMessageEvent) {
-		out.print(map[string]any{"requested": event.Message.Index})
-	})
+	cfg.Callbacks.ReadMessage = func(_ *torrent.PeerConn, msg *peer_protocol.Message) {
+		switch msg.Type {
+		case peer_protocol.Have:
+			out.print(map[string]any{"served": msg.Index})
+		case peer_protocol.Bitfield:
+			for index, have := range msg.Bitfield {
+				if have {
+					out.print(map[string]any{"served": index})
+				}
+			}
+		}
+	}
 
 	client, err := torrent.NewClient(cfg)
 	if err != nil {

@@ -169,7 +169,7 @@ export interface Seeder {
   process: ChildProcess
   infoHash: string
   peer: string
-  requested: Set<number>
+  served: Set<number>
   unthrottle: () => void
 }
 
@@ -185,16 +185,22 @@ export async function startSeeder(
     ['-file', video.path, '-piece-length', String(pieceLength), '-rate', String(bytesPerSecond)],
     { stdio: ['pipe', 'pipe', 'inherit'] },
   )
-  const requested = new Set<number>()
+  const served = new Set<number>()
   const lines = createInterface({ input: child.stdout as NonNullable<typeof child.stdout> })
   const ready = new Promise<{ infoHash: string; peer: string }>((done, fail) => {
     child.once('exit', (code) => fail(new Error(`the seeder exited with ${code}`)))
     lines.on('line', (line) => {
-      const event = JSON.parse(line) as { requested?: number; infoHash?: string; peer?: string }
-      if (event.requested !== undefined) requested.add(event.requested)
+      let event: { served?: number; infoHash?: string; peer?: string }
+      try {
+        event = JSON.parse(line)
+      } catch {
+        fail(new Error(`the seeder wrote a non-JSON line: ${line}`))
+        return
+      }
+      if (event.served !== undefined) served.add(event.served)
       else if (event.infoHash && event.peer) done({ infoHash: event.infoHash, peer: event.peer })
     })
   })
   const unthrottle = () => void child.stdin?.write('unthrottle\n')
-  return { process: child, requested, unthrottle, ...(await ready) }
+  return { process: child, served, unthrottle, ...(await ready) }
 }

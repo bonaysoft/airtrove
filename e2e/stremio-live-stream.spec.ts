@@ -159,7 +159,7 @@ test('Stremio streams an uncached film while it downloads; once archived it is i
     .poll(() => player.evaluate((element: HTMLVideoElement) => element.currentTime), { timeout: 90_000 })
     .toBeGreaterThan(1)
   const target = Math.floor(VIDEO_SECONDS * 0.75)
-  expect(seeder.requested.has(Math.floor((video.size * target) / VIDEO_SECONDS / PIECE_LENGTH))).toBe(false)
+  expect(seeder.served.has(Math.floor((video.size * target) / VIDEO_SECONDS / PIECE_LENGTH))).toBe(false)
   await player.evaluate((element: HTMLVideoElement, position: number) => {
     element.currentTime = position
     void element.play()
