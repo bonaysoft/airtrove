@@ -378,6 +378,77 @@ describe('download upload usecases', () => {
     expect(storageGateway.completeMultipartUpload).not.toHaveBeenCalled()
   })
 
+  it.each([
+    'pausing',
+    'paused',
+  ] as const)('keeps a download that became %s while a provider prepared the upload', async (status) => {
+    const { deps, setDownload, getDownload, storageGateway } = await createUploadDeps()
+    storageGateway.createMultipartUpload.mockImplementationOnce(async () => {
+      setDownload({
+        status,
+        suspensionCreatedAt: '2026-11-30T00:00:05.000Z',
+        updatedAt: '2026-11-30T00:00:05.000Z',
+      })
+      return { providerUploadId: 'prepared' }
+    })
+
+    const entry = await submitOne(deps)
+
+    expect(entry.upload.status).toBe('open')
+    expect(getDownload()).toMatchObject({
+      status,
+      suspensionCreatedAt: '2026-11-30T00:00:05.000Z',
+      stage: 'downloading',
+      updatedAt: '2026-11-30T00:00:05.000Z',
+    })
+  })
+
+  it('resumes the saving of a download paused while a provider prepared the upload, and completes it', async () => {
+    const { deps, setDownload, getDownload, storageGateway } = await createUploadDeps()
+    storageGateway.createMultipartUpload.mockImplementationOnce(async () => {
+      setDownload({
+        status: 'paused',
+        suspensionCreatedAt: '2026-11-30T00:00:05.000Z',
+        updatedAt: '2026-11-30T00:00:05.000Z',
+      })
+      return { providerUploadId: 'prepared' }
+    })
+    const first = await submitOne(deps)
+
+    setDownload({ status: 'resuming', suspensionCreatedAt: null })
+    const again = await submitOne(deps)
+
+    expect(again.upload.id).toBe(first.upload.id)
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledTimes(1)
+    expect(getDownload()).toMatchObject({ status: 'running', stage: 'uploading', totalBytes: 100 })
+    await completeDownloadUpload(deps, SECRET, claims, 'download-1', again.upload.id, [
+      { partNumber: 1, etag: '"e1"' },
+      { partNumber: 2, etag: '"e2"' },
+    ])
+    expect(getDownload()).toMatchObject({ status: 'completed', stage: null, resultObjectId: plannedKey })
+  })
+
+  it('completes a download paused while every file is stored instantly', async () => {
+    const { deps, setDownload, getDownload, storageGateway } = await createUploadDeps()
+    storageGateway.createMultipartUpload.mockImplementationOnce(async () => {
+      setDownload({
+        status: 'paused',
+        suspensionCreatedAt: '2026-11-30T00:00:05.000Z',
+        updatedAt: '2026-11-30T00:00:05.000Z',
+      })
+      return {
+        providerUploadId: '{"objectId":"obj_1","sessionId":null,"instant":true}',
+        partCount: 1,
+        instant: true,
+        resultEtag: '"instant-etag"',
+      } as never
+    })
+
+    await submitOne(deps, { sizeBytes: 128, partSizeBytes: undefined })
+
+    expect(getDownload()).toMatchObject({ status: 'completed', stage: null })
+  })
+
   it('restarts an ordered storage without a part listing and preserves the empty initial state', async () => {
     const { deps, storageGateway } = await createUploadDeps()
     Object.assign(storageGateway, { uploadMode: 'sequential' })

@@ -28,12 +28,17 @@ interface OutsideServices {
   close: () => Promise<void>
 }
 
-async function startOutsideServices(rig: Rig, video: Video, seeder: Seeder): Promise<OutsideServices> {
+async function startOutsideServices(
+  rig: Rig,
+  video: Video,
+  seeder: Seeder,
+  beforeUpload?: () => Promise<void>,
+): Promise<OutsideServices> {
   const sockets = new Set<Socket>()
   const parts = new Map<string, Map<number, number>>()
   const completed: OutsideServices['completed'] = []
   const server: Server = createServer(
-    (req, res) => void handle(req, res, video, seeder, parts, completed).catch(() => res.destroy()),
+    (req, res) => void handle(req, res, video, seeder, parts, completed, beforeUpload).catch(() => res.destroy()),
   )
   server.on('connection', (socket) => {
     sockets.add(socket)
@@ -56,6 +61,7 @@ async function handle(
   seeder: Seeder,
   parts: Map<string, Map<number, number>>,
   completed: OutsideServices['completed'],
+  beforeUpload?: () => Promise<void>,
 ) {
   const url = new URL(req.url ?? '/', 'http://outside')
   let bytes = 0
@@ -86,6 +92,7 @@ async function handle(
   }
   const uploadId = url.searchParams.get('uploadId')
   if (req.method === 'POST' && url.searchParams.has('uploads')) {
+    await beforeUpload?.()
     const id = `node-e2e-${parts.size + 1}`
     parts.set(id, new Map())
     res.writeHead(200, { 'Content-Type': 'application/xml' })
@@ -244,6 +251,57 @@ test('a user pauses a download on a node, which keeps what it downloaded, and re
   seeder.unthrottle()
   await expect.poll(async () => (await read()).status, { timeout: 120_000 }).toBe('completed')
   expect(outside.completed.at(-1)?.bytes).toBe(video.size)
+})
+
+test('a user pauses a download as its node starts saving the files, and it stays paused until they resume it [spec: downloads/tasks/pause/pause-while-saving]', async ({
+  page,
+  stack,
+  rig,
+}) => {
+  const video = makeVideo(rig.workDir, VIDEO_NAME, 20)
+  const seeder = await seed(rig, video, PIECE_LENGTH, 8 * 1024 * 1024)
+  let uploadPosts = 0
+  let uploadArrived!: () => void
+  const arrived = new Promise<void>((resolve) => {
+    uploadArrived = resolve
+  })
+  let releaseUpload!: () => void
+  const uploadReleased = new Promise<void>((resolve) => {
+    releaseUpload = resolve
+  })
+  rig.defer(() => releaseUpload())
+  const outside = await startOutsideServices(rig, video, seeder, () => {
+    uploadPosts += 1
+    uploadArrived()
+    return uploadReleased
+  })
+  const { api, downloaderId } = await prepareNodeDownloads(page, stack, rig, outside.origin, 'Pause While Saving E2E')
+  const downloadId = await downloadTorrent(api, downloaderId)
+  const read = async () =>
+    (await (await api.get(`/api/downloads/${downloadId}`)).json()) as {
+      status: string
+    }
+
+  await page.goto('/downloads')
+  await arrived
+  await page.getByRole('button', { name: /^Pause downloading / }).click()
+  await expect.poll(async () => (await read()).status, { timeout: 30_000 }).toBe('paused')
+  await expect(page.getByText('Paused').first()).toBeVisible()
+
+  releaseUpload()
+  const deadline = Date.now() + 3_000
+  while (Date.now() < deadline) {
+    expect((await read()).status).toBe('paused')
+    await new Promise((done) => setTimeout(done, 50))
+  }
+  await expect(page.getByText('Paused').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Resume downloading / })).toBeVisible()
+
+  await page.getByRole('button', { name: /^Resume downloading / }).click()
+  await expect.poll(async () => (await read()).status, { timeout: 120_000 }).toBe('completed')
+  expect(outside.completed).toHaveLength(1)
+  expect(outside.completed[0]?.bytes).toBe(video.size)
+  expect(uploadPosts).toBe(1)
 })
 
 test('a restarted node continues its download and finishes archiving it [spec: downloads/tasks/routing/reconnect-finishes]', async ({

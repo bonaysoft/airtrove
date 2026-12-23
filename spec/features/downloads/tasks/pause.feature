@@ -18,6 +18,15 @@ Feature: Pausing and cancelling a download
     Then it continues where it stopped
 
 
+  @downloads/tasks/pause/pause-while-saving @e2e
+  Scenario: A download paused as its files start to be saved stays paused
+    Given a download whose node has started to save its files
+    When the member pauses it before the storage takes them
+    Then it shows as paused and stays paused once the storage answers
+    When the member resumes it
+    Then the saving continues and the download completes
+
+
   @downloads/tasks/pause/pause-offline @api
   Scenario: A member pauses a download while its node is away
     Given a download waiting for its download node

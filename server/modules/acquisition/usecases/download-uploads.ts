@@ -21,6 +21,7 @@ import {
 } from '@server/modules/storage'
 import type { DownloadUploadSession, LeftOutFile } from '@shared/types/acquisition'
 import type { DownloadUploadPartGrant, StorageKind } from '@shared/types/storage'
+import { isSuspended } from '../domain/node-task-events'
 import type { DownloadUploadPartRecord, DownloadUploadRecord } from '../ports'
 import { type DownloadedFile, normalizePath, planArchive } from './archive'
 import {
@@ -329,12 +330,15 @@ async function archiveManifest(
 
   const current = await uploadingDownload(deps, claims, download.id)
   if (entries.some(({ upload }) => upload.status === 'open')) {
-    await deps.downloadsRepo.update(claims.userId, current.id, current.updatedAt, {
-      status: 'running',
-      stage: 'uploading',
-      totalBytes: placements.reduce((sum, placement) => sum + placement.sizeBytes, 0),
-      resultName: current.resultName ?? placements[0].fileName,
-    })
+    // [spec: downloads/tasks/pause/pause-while-saving]
+    if (!isSuspended(current.status)) {
+      await deps.downloadsRepo.update(claims.userId, current.id, current.updatedAt, {
+        status: 'running',
+        stage: 'uploading',
+        totalBytes: placements.reduce((sum, placement) => sum + placement.sizeBytes, 0),
+        resultName: current.resultName ?? placements[0].fileName,
+      })
+    }
   } else {
     await completeDownloadIfArchived(deps, claims.userId, current.id, storage.bucket, Date.now())
   }

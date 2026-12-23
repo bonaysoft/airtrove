@@ -1,11 +1,20 @@
+import { DOWNLOAD_STATUSES } from '@shared/downloads'
 import { describe, expect, it } from 'vitest'
-import { nodeFailureOutcome, progressState } from './node-task-events'
+import { isSuspended, nodeFailureOutcome, progressState } from './node-task-events'
 
 describe('nodeFailureOutcome', () => {
   it('lets a download whose claim lapsed wait, and fails it for any other reason', () => {
     expect(nodeFailureOutcome('not_claimed')).toBe('waiting')
     expect(nodeFailureOutcome(undefined)).toBe('failed')
     expect(nodeFailureOutcome('disk_full')).toBe('failed')
+  })
+})
+
+describe('isSuspended', () => {
+  it('holds only for a download that is pausing or paused', () => {
+    for (const status of DOWNLOAD_STATUSES) {
+      expect(isSuspended(status)).toBe(status === 'pausing' || status === 'paused')
+    }
   })
 })
 
