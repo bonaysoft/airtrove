@@ -650,7 +650,7 @@ describe('download node joins', () => {
     expect(withoutNode).toMatchObject({ node: null })
   })
 
-  it('keeps the commit a node reports beside its version [spec: downloads/nodes/version-and-commit-shown]', async () => {
+  it('keeps the commit a node reports beside its version', async () => {
     const fake = fakeDeps()
     const code = await issueDownloaderJoinCode(fake.deps, 'dl-1', 'https://app.test', NOW)
     await joinDownloader(
@@ -684,7 +684,8 @@ it('refuses to change, delete or issue join codes for the hosted downloader', as
 
 it("records a node's session opening and closing, trimming what it reports", async () => {
   const presence = vi.fn(async (_id: string, _presence: { capabilities: string[] | null }) => {})
-  const deps = { downloadersRepo: { recordNodePresence: presence } } as unknown as Deps
+  const publish = vi.fn(async () => {})
+  const deps = { downloadersRepo: { recordNodePresence: presence }, events: { publish } } as unknown as Deps
   await recordNodePresence(deps, 'dl-1', {
     online: true,
     at: '2026-12-01T00:00:00.000Z',
@@ -693,6 +694,7 @@ it("records a node's session opening and closing, trimming what it reports", asy
     capabilities: [' magnet ', 'http', 'http', '', ...Array.from({ length: 40 }, (_, i) => `extra-${i}`)],
   })
   await recordNodePresence(deps, 'dl-1', { online: false, at: '2026-12-02T00:00:00.000Z' })
+  expect(publish.mock.calls).toEqual([[expect.objectContaining({ payload: { downloaderId: 'dl-1' } })]])
   const kept = presence.mock.calls[0]?.[1] as { capabilities: string[] }
   expect(kept.capabilities.slice(0, 3)).toEqual(['magnet', 'http', 'extra-0'])
   expect(kept.capabilities).toHaveLength(32)
@@ -784,9 +786,12 @@ it('reads one node of a downloader by its key thumbprint', async () => {
   await expect(getDownloaderNode(deps, 'missing', 'thumb-a')).resolves.toBeNull()
 })
 
-it('records the commit a node reports when it greets the instance [spec: downloads/nodes/version-and-commit-shown]', async () => {
+it('records the commit a node reports when it greets the instance', async () => {
   const presence = vi.fn(async (_id: string, _presence: { agentCommit?: string | null }) => {})
-  const deps = { downloadersRepo: { recordNodePresence: presence } } as unknown as Deps
+  const deps = {
+    downloadersRepo: { recordNodePresence: presence },
+    events: { publish: async () => {} },
+  } as unknown as Deps
   await recordNodePresence(deps, 'dl-1', {
     online: true,
     at: '2026-12-01T00:00:00.000Z',

@@ -5,15 +5,14 @@ import { encryptConnectorPayload } from '@server/modules/platform/domain/connect
 import { describe, expect, it, vi } from 'vitest'
 import type { DownloadRecord } from '../domain/download'
 import type { StreamLayout } from '../domain/download-stream'
-import { type DownloadUploadRecord, StorageFullError, type StreamPieceWaitResult } from '../ports'
-import type { Deps } from './deps'
 import {
-  DownloadStreamError,
-  listStreamableFiles,
-  openDownloadStream,
-  startStreamingDownload,
-  storeStreamPiece,
-} from './download-streams'
+  type DownloadUploadRecord,
+  NoDownloaderSetUpError,
+  StorageFullError,
+  type StreamPieceWaitResult,
+} from '../ports'
+import type { Deps } from './deps'
+import { listStreamableFiles, openDownloadStream, startStreamingDownload, storeStreamPiece } from './download-streams'
 import { UploadTokenScopeMismatchError } from './download-upload-token'
 
 const layout: StreamLayout = {
@@ -415,7 +414,12 @@ describe('starting a stream', () => {
     ).rejects.toThrow('no BitTorrent v1 info hash')
     await expect(
       startStreamingDownload(deps, env, actor, 'key', { infoHash: 'a'.repeat(40), fileIdx: 0 }),
-    ).rejects.toBeInstanceOf(DownloadStreamError)
+    ).rejects.toBeInstanceOf(NoDownloaderSetUpError)
+    const offline = { id: 'own-1', kind: 'agent', enabled: true, node: { id: 'node-1' } }
+    Object.assign(deps.downloadersRepo, { listEnabled: async () => [offline] as never })
+    await expect(
+      startStreamingDownload(deps, env, actor, 'key', { infoHash: 'a'.repeat(40), fileIdx: 0 }),
+    ).rejects.toMatchObject({ reason: 'agent-offline' })
   })
 })
 

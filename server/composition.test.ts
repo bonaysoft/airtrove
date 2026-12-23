@@ -2,6 +2,7 @@ import type { ArchivedFile } from '@server/kernel/domain/media-file'
 import {
   downloadArchived,
   downloadCompleted,
+  downloaderConnected,
   downloadFailed,
   lookedUpHashesTried,
   savedFileRejected,
@@ -148,6 +149,7 @@ describe('event subscribers (ADR 0025)', () => {
       `${downloadCompleted.name} → requests.settle-request`,
       `${downloadFailed.name} → requests.notify-download-failed`,
       `${downloadFailed.name} → requests.retry-refused-download`,
+      `${downloaderConnected.name} → requests.resume-without-downloader`,
       `${requestWithdrawn.name} → acquisition.forget-requester`,
       `${requestWithdrawn.name} → requests.announce-request-changed`,
       `${requestRemoved.name} → requests.announce-request-changed`,

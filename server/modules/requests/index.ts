@@ -21,6 +21,7 @@ export {
   getFulfilmentRules,
   type RequestFulfilmentMessage,
   reopenRequestOfRemovedFile,
+  resumeRequestsWithoutDownloader,
   retryRefusedDownload,
   settleRequestForDownload,
 } from './usecases/request-fulfilment'

@@ -19,11 +19,13 @@ import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { PageHeader, PageHeaderLive, SegmentedControl, ToolbarSpacer } from '@/components/app-shell/page-header'
 import { DownloadPlayerDialog } from '@/components/downloads/download-player-dialog'
+import { DownloaderSetupLink } from '@/components/downloads/downloader-missing-notice'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useAuth } from '@/contexts/auth'
 import {
   downloadStatusFilters,
   type DownloadStatusFilterOption as StatusFilter,
@@ -35,6 +37,7 @@ import {
   useRetryDownload,
 } from '@/hooks/use-download-task-queries'
 import { useCancelNodeTask } from '@/hooks/use-node-task-queries'
+import { useDownloaderMissing } from '@/hooks/use-onboarding'
 import { getTmdbLanguage } from '@/i18n'
 import { downloadActionError, failureText, peersLabel } from '@/lib/download-labels'
 import { cn, formatBytes } from '@/lib/utils'
@@ -525,15 +528,22 @@ function DownloadsSkeleton({ compact }: { compact?: boolean }) {
 
 function EmptyDownloads() {
   const { t } = useTranslation()
+  const { isAdmin } = useAuth()
+  const downloaderMissing = useDownloaderMissing(isAdmin)
   return (
     <Empty className="min-h-[360px] border">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <DownloadCloud />
         </EmptyMedia>
-        <EmptyTitle>{t('noDownloads')}</EmptyTitle>
-        <EmptyDescription>{t('noDownloadsDescription')}</EmptyDescription>
+        <EmptyTitle>{t(downloaderMissing ? 'downloaderMissingTitle' : 'noDownloads')}</EmptyTitle>
+        <EmptyDescription>{t(downloaderMissing ? 'downloaderMissingBody' : 'noDownloadsDescription')}</EmptyDescription>
       </EmptyHeader>
+      {downloaderMissing ? (
+        <EmptyContent>
+          <DownloaderSetupLink />
+        </EmptyContent>
+      ) : null}
     </Empty>
   )
 }

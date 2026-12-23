@@ -10,7 +10,7 @@ import {
 import { isAdministrator, problem } from '@server/kernel/http'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { type DownloadRecord, RequestRefusedDownloadError, StorageFullError } from '../ports'
+import { type DownloadRecord, NoDownloaderSetUpError, RequestRefusedDownloadError, StorageFullError } from '../ports'
 import { InvalidDownloadResourceRefError } from '../usecases/download-resource-ref'
 import {
   cancelDownload,
@@ -337,6 +337,8 @@ function resourceError(c: Context<AcquisitionEnv>, error: unknown): Response {
       releaseBytes: error.releaseBytes,
     })
   }
+  if (error instanceof NoDownloaderSetUpError)
+    return problem(c, 409, 'downloader-not-set-up', 'No downloader is set up', error.message)
   if (error instanceof ResourceConflictError) {
     return problem(c, 409, 'download-conflict', error.message)
   }

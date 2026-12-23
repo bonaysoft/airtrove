@@ -40,6 +40,7 @@ export function createRequestsRepo(rows: RequestRows, items: RequestItems): Requ
     counts: (input) => rows.counts(input),
     transition: async (id, from, patch, now, options) => one(await rows.transition(id, from, patch, now, options)),
     setFulfilment: (id, patch, now, expectedUpdatedAt) => rows.setFulfilment(id, patch, now, expectedUpdatedAt),
+    resumeFulfilment: (message, now, nextSearchAt) => rows.resumeFulfilment(message, now, nextSearchAt),
     withdrawForSubscription: (subscriptionId, now) => rows.withdrawForSubscription(subscriptionId, now),
     withdrawForMember: (userId, now) => rows.withdrawForMember(userId, now),
     moveItem: (fromItemId, toItemId, now) => rows.moveItem(fromItemId, toItemId, now),

@@ -78,6 +78,26 @@ Feature: Requests
     When the member opens their requests
     Then the request shows the failure message in their language
 
+  @requests/waits-for-downloader @unit
+  Scenario: A request that needs a downloader the instance does not have says so
+    Given an approved request and an instance on which no downloader has been set up
+    When a release that has to be downloaded is found for it
+    Then the request says that no downloader is set up, and is searched again only after the rules' interval
+
+  @requests/waits-for-downloader-shown @web
+  Scenario: A request waiting for a downloader tells an administrator where to add one
+    Given a request that could not start because no downloader is set up
+    When its requester or an administrator reads it
+    Then they see that reason in their language
+    And an administrator also gets a link to Admin › Downloads
+
+  @requests/resumes-with-downloader @api
+  Scenario: Requests held up for want of a downloader resume once one is set up
+    Given approved requests that could not start because no downloader was set up
+    When a download node of the instance connects
+    Then those requests are searched again at once, without anyone retrying them
+    And requests waiting for another reason keep their next search
+
   @requests/reopens-without-file @unit
   Scenario: A completed request reopens when the library no longer holds what it got
     Given a completed request whose file is removed from the library

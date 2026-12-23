@@ -1038,6 +1038,34 @@ describe('requests API', () => {
     expect((await startDownload('Fake.Series.1399.S01-S03.1080p', 'request-download-pack')).status).toBe(201)
   })
 
+  it('resumes the requests held up for want of a downloader once a node connects [spec: requests/resumes-with-downloader]', async () => {
+    const held = (await (await request(alice, { mediaKey: 'tmdb:movie:9010' })).json()) as RequestBody
+    const other = (await (await request(alice, { mediaKey: 'tmdb:movie:9011' })).json()) as RequestBody
+    for (const { id } of [held, other]) await api(`/api/requests/${id}/approval`, admin, { method: 'PUT' })
+    const repo = createDeps(testEnv).requestsRepo
+    const later = Date.now() + 86_400_000
+    const wait = (id: string, fulfilmentMessage: string) =>
+      repo.setFulfilment(
+        id,
+        { fulfilment: 'failed', fulfilmentMessage, lastSearchedAt: Date.now(), nextSearchAt: later },
+        Date.now(),
+      )
+    await wait(held.id, 'downloader-not-set-up')
+    await wait(other.id, 'no-storage')
+
+    const { downloaderId } = await configureDownloads(admin)
+    expect(await repo.get(held.id)).toMatchObject({ fulfilmentMessage: 'downloader-not-set-up' })
+    const ws = await connectAgent(admin, downloaderId)
+
+    await vi.waitFor(async () => {
+      const resumed = await repo.get(held.id)
+      expect(resumed?.fulfilmentMessage).not.toBe('downloader-not-set-up')
+      expect(resumed?.nextSearchAt).toBeLessThan(later)
+    })
+    expect(await repo.get(other.id)).toMatchObject({ fulfilmentMessage: 'no-storage', nextSearchAt: later })
+    ws.close(1000, 'done')
+  })
+
   it('approving a request asks automatic fulfilment to find its release [spec: requests/approval-fulfils]', async () => {
     const asked = (await (await request(alice, { mediaKey: 'tmdb:movie:9010' })).json()) as RequestBody
     const sent: unknown[] = []

@@ -98,6 +98,11 @@ export function fulfilmentReason(request: RequestSummary, t: Translate): string 
   return t(`fulfilment_${request.fulfilmentMessage ?? 'no-release'}`)
 }
 
+// [spec: requests/waits-for-downloader-shown]
+export function needsDownloader(request: RequestSummary): boolean {
+  return request.stage === 'failed' && request.fulfilmentMessage === 'downloader-not-set-up'
+}
+
 export function isAlert(request: RequestSummary): boolean {
   return request.stage === 'failed' || request.stage === 'rejected'
 }

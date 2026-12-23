@@ -102,6 +102,7 @@ interface ReleaseSearchContentProps {
   rulesFailed: boolean
   target: FulfilmentTarget
   requestId?: string
+  notice?: ReactNode
   withShares?: boolean
   shareSearch?: ShareSearchState | null
   failedSources?: string[]
@@ -126,6 +127,7 @@ export function ReleaseSearchDialog({
   target,
   requestId,
   work,
+  notice = null,
   withShares = false,
   shareSearch = null,
   failedSources = [],
@@ -146,6 +148,7 @@ export function ReleaseSearchDialog({
   target: FulfilmentTarget
   requestId?: string
   work?: DownloadWorkLabel
+  notice?: ReactNode
   withShares?: boolean
   shareSearch?: ShareSearchState | null
   failedSources?: string[]
@@ -170,6 +173,7 @@ export function ReleaseSearchDialog({
         rulesFailed={rulesFailed}
         target={target}
         requestId={requestId}
+        notice={notice}
         withShares={withShares}
         shareSearch={shareSearch}
         failedSources={failedSources}
@@ -214,6 +218,7 @@ function ReleaseSearchContent({
   rulesFailed,
   target,
   requestId,
+  notice = null,
   withShares = false,
   shareSearch = null,
   failedSources = [],
@@ -354,6 +359,8 @@ function ReleaseSearchContent({
       ) : null}
 
       {summaryShown ? <div className="border-b bg-muted/30 px-4 py-1.5 md:hidden">{summary}</div> : null}
+
+      {notice ? <div className="border-b px-4 py-2 sm:px-5">{notice}</div> : null}
 
       {shareSearch === 'unconfigured' || shareSearch === 'failed' ? (
         <ShareSearchNotice state={shareSearch} onConfigureIndexers={onConfigureIndexers} />

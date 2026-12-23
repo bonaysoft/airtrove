@@ -1,7 +1,9 @@
 import type { FulfilmentTarget } from '@shared/fulfilment-rules'
 import { useNavigate } from 'react-router'
+import { DownloaderMissingNotice } from '@/components/downloads/downloader-missing-notice'
 import { ReleaseSearchDialog, type ReleaseSearchMedia } from '@/components/release-search-dialog'
 import { useFulfilmentRules } from '@/hooks/use-fulfilment-rules'
+import { useDownloaderMissing } from '@/hooks/use-onboarding'
 import { useReleaseSearch } from '@/hooks/use-release-search'
 import type { ReleaseSearchContext } from '@/lib/release-search-context'
 
@@ -24,6 +26,7 @@ export function ReleaseSearchRunDialog({
 }) {
   const navigate = useNavigate()
   const rules = useFulfilmentRules()
+  const downloaderMissing = useDownloaderMissing()
   const shown = context ?? preview
   // [spec: requests/manual-ingest-methods] [spec: requests/manual-search-shares]
   const withShares = context?.shares ?? false
@@ -38,6 +41,7 @@ export function ReleaseSearchRunDialog({
       items={search.items}
       loading={search.loading}
       error={search.error}
+      notice={downloaderMissing ? <DownloaderMissingNotice /> : null}
       withShares={withShares}
       shareSearch={search.shares}
       failedSources={search.failedSources}

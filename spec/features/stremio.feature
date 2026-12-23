@@ -39,6 +39,12 @@ Feature: Stremio addon
     When Stremio picks "Stream while downloading"
     Then playback starts and can be seeked, and once the download finishes the film is in the library and in Jellyfin clients
 
+  @stremio/no-downloader @unit
+  Scenario: Without a downloader only what the drive holds is offered
+    Given an instance on which no downloader has been set up
+    When Stremio asks for a title's streams
+    Then only the files in the drive are offered, and no indexer is searched
+
   @stremio/release-rules @unit
   Scenario: Streams to download follow the fulfilment rules and indexer priority
     Given the drive does not hold the film and the instance has fulfilment rules

@@ -27229,7 +27229,7 @@
       "get": {
         "operationId": "getOnboarding",
         "summary": "Read this instance’s onboarding setup progress",
-        "description": "Reports whether onboarding is still required while a downloader, an indexer, or a storage is missing, and the status of each of the three setup steps.",
+        "description": "Reports whether onboarding is still required while an indexer or a storage is missing, and the status of each of the three setup steps. The downloader is optional: its step reports whether one is set up and never keeps onboarding required.",
         "tags": [
           "configuration"
         ],
@@ -49383,6 +49383,7 @@
               "no-indexer",
               "indexers-unreachable",
               "no-downloader",
+              "downloader-not-set-up",
               "no-storage",
               "storage-full",
               "start-failed",

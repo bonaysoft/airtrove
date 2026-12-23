@@ -3,6 +3,7 @@ import type { RejectionSummary } from '@shared/fulfilment-rules'
 import type { RequestKind } from '@shared/types/common'
 import type { BookFormat } from '@shared/types/library'
 import type {
+  FulfilmentMessage,
   RequestCounts,
   RequestDownload,
   RequestFulfilmentState,
@@ -124,6 +125,11 @@ export interface RequestRows {
     options?: { onlyUndescribed: true },
   ): Promise<RequestRow | null>
   setFulfilment(id: string, patch: RequestFulfilmentPatch, now: number, expectedUpdatedAt?: number): Promise<void>
+  resumeFulfilment(
+    message: FulfilmentMessage,
+    now: number,
+    nextSearchAt: number,
+  ): Promise<Array<{ requestId: string; directSong: boolean }>>
   withdrawForSubscription(subscriptionId: string, now: number): Promise<string[]>
   withdrawForMember(userId: string, now: number): Promise<string[]>
   moveItem(fromItemId: string, toItemId: string, now: number): Promise<string[]>
@@ -176,6 +182,11 @@ export interface RequestsRepo {
     options?: { onlyUndescribed: true },
   ): Promise<RequestRecord | null>
   setFulfilment(id: string, patch: RequestFulfilmentPatch, now: number, expectedUpdatedAt?: number): Promise<void>
+  resumeFulfilment(
+    message: FulfilmentMessage,
+    now: number,
+    nextSearchAt: number,
+  ): Promise<Array<{ requestId: string; directSong: boolean }>>
   withdrawForSubscription(subscriptionId: string, now: number): Promise<string[]>
   withdrawForMember(userId: string, now: number): Promise<string[]>
   moveItem(fromItemId: string, toItemId: string, now: number): Promise<string[]>

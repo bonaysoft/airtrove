@@ -5,6 +5,7 @@ import type { DownloadRecord, DownloadStatus } from '@server/modules/acquisition
 import {
   type DownloadStream,
   DownloadStreamError,
+  hasDownloaderSetUp,
   listStreamableFiles,
   mayOpenDownload,
   openDownloadStream,
@@ -152,7 +153,8 @@ export async function listStremioStreams(
   const title = parseStremioId(input.type, input.id)
   if (!title) return []
   const cached = await cachedStreams(deps, ticketSecret, input.userId, title, input.links)
-  if (!deps.streamBuffer) return cached.streams
+  // [spec: stremio/no-downloader]
+  if (!deps.streamBuffer || !(await hasDownloaderSetUp(deps))) return cached.streams
   try {
     const live = await liveStreams(deps, ticketSecret, input.userId, title, input.links, cached.hashes)
     return [...cached.streams, ...live]

@@ -31,6 +31,8 @@ export const downloadFailed = defineEvent<{
   error: string | null
 }>('download.failed')
 
+export const downloaderConnected = defineEvent<{ downloaderId: string }>('downloader.connected')
+
 export function downloadArchivedOf(file: ArchivedFile): ReturnType<typeof downloadArchived> {
   return downloadArchived({ ...file, category: file.category ?? null })
 }

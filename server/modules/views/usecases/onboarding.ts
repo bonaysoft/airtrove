@@ -1,3 +1,4 @@
+import { isDownloaderSetUp } from '@server/modules/acquisition'
 import { HOSTED_DOWNLOADER_KIND } from '@shared/types/acquisition'
 import type { OnboardingStatus } from '@shared/types/views'
 import type { Deps } from './deps'
@@ -9,12 +10,9 @@ export async function getOnboardingStatus(deps: Deps): Promise<OnboardingStatus>
     deps.storagesRepo?.list({ page: 1, pageSize: 100 }),
   ])
 
-  const enabledDownloaders = downloaders.filter((item) => item.enabled)
-  const hosted = enabledDownloaders.some((item) => item.kind === HOSTED_DOWNLOADER_KIND)
-  const selfHostedCount = enabledDownloaders.filter(
-    (item) => item.kind !== HOSTED_DOWNLOADER_KIND && item.node !== null,
-  ).length
-  const downloaderDone = hosted || selfHostedCount > 0
+  const setUp = downloaders.filter(isDownloaderSetUp)
+  const hosted = setUp.some((item) => item.kind === HOSTED_DOWNLOADER_KIND)
+  const selfHostedCount = setUp.filter((item) => item.kind !== HOSTED_DOWNLOADER_KIND).length
 
   const enabledIndexers = indexers.filter((item) => item.enabled)
   const indexerDone = enabledIndexers.length > 0
@@ -27,9 +25,9 @@ export async function getOnboardingStatus(deps: Deps): Promise<OnboardingStatus>
   const storageDone = storageCount > 0
 
   return {
-    required: !downloaderDone || !indexerDone || !storageDone,
+    required: !indexerDone || !storageDone,
     steps: {
-      downloader: { done: downloaderDone, hosted, selfHostedCount },
+      downloader: { done: hosted || selfHostedCount > 0, hosted, selfHostedCount },
       indexer: { done: indexerDone, count: enabledIndexers.length },
       storage: { done: storageDone, count: storageCount, healthyCount: healthyStorageCount },
     },

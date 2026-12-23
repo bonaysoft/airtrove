@@ -2160,7 +2160,7 @@ describe('storages and agent upload end-to-end slice', () => {
     ws.close(1000, 'done')
   })
 
-  it('refuses a download started for a storage while no node is online [spec: downloads/tasks/routing/stored-where-asked]', async () => {
+  it('refuses a download started for a storage while no node is online, or none is set up [spec: downloads/tasks/routing/stored-where-asked, downloads/tasks/routing/none-set-up]', async () => {
     const admin = await createAuthedUser('no-node-admin', 'admin')
     const storageRes = await apiFetch('/api/storages', {
       method: 'POST',
@@ -2176,15 +2176,35 @@ describe('storages and agent upload end-to-end slice', () => {
     })
     expect(storageRes.status).toBe(201)
     const storage = (await storageRes.json()) as { id: string }
+    const start = async () =>
+      apiFetch('/api/downloads', {
+        method: 'POST',
+        cookie: admin.cookie,
+        headers: { 'Idempotency-Key': `dl-${crypto.randomUUID()}` },
+        body: JSON.stringify({ resourceRef: (await torrentRef(admin.userId)).resourceRef, storageId: storage.id }),
+      })
 
-    const created = await apiFetch('/api/downloads', {
+    const unset = await start()
+    expect(unset.status).toBe(409)
+    expect(await unset.json()).toMatchObject({
+      type: expect.stringContaining('/problems/downloader-not-set-up'),
+      detail: 'No downloader is set up. An administrator adds one under Admin › Downloads.',
+    })
+
+    const downloaderRes = await apiFetch('/api/downloaders', {
       method: 'POST',
       cookie: admin.cookie,
-      headers: { 'Idempotency-Key': `dl-${crypto.randomUUID()}` },
-      body: JSON.stringify({ resourceRef: (await torrentRef(admin.userId)).resourceRef, storageId: storage.id }),
+      body: JSON.stringify({ description: 'Away', kind: 'agent', credentials: {}, options: {}, enabled: true }),
     })
-    expect(created.status).toBe(409)
-    expect(await created.json()).toMatchObject({ detail: 'No download node is online to take this download.' })
+    const { id } = (await downloaderRes.json()) as { id: string }
+    const ws = (await connectNode(apiFetch, admin.cookie, id)).webSocket as WebSocket
+    ws.accept()
+    ws.close(1000, 'done')
+    const offline = await waitFor(async () => {
+      const refused = await start()
+      return refused.status === 409 ? refused : null
+    })
+    expect(await offline.json()).toMatchObject({ detail: 'No download node is online to take this download.' })
   })
 
   it('pushes a node’s progress and a download’s state change to a signed-in browser, and refuses an anonymous one [spec: downloads/tasks/progress/live-connection-signed-in-only]', async () => {

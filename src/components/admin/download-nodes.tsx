@@ -7,7 +7,7 @@ import type {
 } from '@shared/types/acquisition'
 import { HOSTED_DOWNLOADER_KIND } from '@shared/types/acquisition'
 import type { InstanceLicense } from '@shared/types/platform'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -57,6 +57,13 @@ type Translate = (key: string, options?: Record<string, unknown>) => string
 
 const JOIN_POLL_MS = 3_000
 const ACTIVITY_POLL_MS = 10_000
+
+async function invalidateDownloaders(queryClient: QueryClient) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.downloaders }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.onboarding }),
+  ])
+}
 
 function useDownloadersWithTotals(refetchInterval: number | false = false) {
   return useQuery({
@@ -159,7 +166,7 @@ function useLicense() {
     mutationFn: syncLicense,
     onSuccess: async (next) => {
       queryClient.setQueryData<InstanceLicense>(queryKeys.license, next)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.downloaders })
+      await invalidateDownloaders(queryClient)
       toast.success(t('licenseSynced'))
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : t('licenseSyncFailed')),
@@ -587,6 +594,7 @@ function useRemoveNode() {
       queryClient.setQueryData<DownloaderSummary[]>(queryKeys.downloaders, (current = []) =>
         current.filter((item) => item.id !== id),
       )
+      void queryClient.invalidateQueries({ queryKey: queryKeys.onboarding })
       toast.success(t('downloaderDeleted'))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('downloaderDeleteFailed'))
@@ -779,7 +787,7 @@ function EditNodeDialog({ node, onClose }: { node: DownloaderSummary | null; onC
     setSaving(true)
     try {
       await updateDownloader(node.id, { description: name.trim() || null, enabled })
-      await queryClient.invalidateQueries({ queryKey: queryKeys.downloaders })
+      await invalidateDownloaders(queryClient)
       toast.success(t('downloaderUpdated'))
       onClose()
     } catch (error) {

@@ -137,6 +137,29 @@ describe('OnboardingPage', () => {
     expect(screen.queryByText('Connecting joins the hash cache')).not.toBeInTheDocument()
   })
 
+  it('lets the admin leave the downloader for later and says what waits for it [spec: instance/onboarding-downloader-optional]', async () => {
+    server.use(
+      http.get('/api/onboarding', () =>
+        HttpResponse.json(onboardingStatus({ required: false, steps: steps({ indexer: true, storage: true }) })),
+      ),
+      http.get('/api/edition', editionResponse),
+      http.get('/api/downloaders', () => HttpResponse.json({ items: [] })),
+    )
+
+    renderApp('/onboarding', { role: 'admin' })
+
+    expect(await screen.findByRole('heading', { name: 'Choose a downloader' })).toBeVisible()
+    expect(screen.getByRole('button', { name: /Downloader\s*Optional/ })).toBeVisible()
+    expect(screen.getByText(/scan and play what your drive holds/)).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set up later' }))
+
+    expect(await screen.findByText('Your instance is ready')).toBeVisible()
+    expect(screen.getByText(/wait for a downloader, which you can add any time under Admin › Downloads/)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Open Airtrove' })).toHaveAttribute('href', '/')
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Indexer', 'Storage'])
+  })
+
   it('walks only the indexer, storage, and downloader steps [spec: instance/onboarding-steps-in-order]', async () => {
     server.use(
       http.get('/api/onboarding', () => HttpResponse.json(onboardingStatus())),
@@ -157,7 +180,11 @@ describe('OnboardingPage', () => {
 
   it('shows the ready panel once all three steps are done', async () => {
     server.use(
-      http.get('/api/onboarding', () => HttpResponse.json(onboardingStatus({ required: false }))),
+      http.get('/api/onboarding', () =>
+        HttpResponse.json(
+          onboardingStatus({ required: false, steps: steps({ indexer: true, storage: true, downloader: true }) }),
+        ),
+      ),
       http.get('/api/indexers', () => HttpResponse.json({ items: [] })),
       http.get('/api/storages', () => HttpResponse.json({ items: [] })),
       http.get('/api/downloaders', () => HttpResponse.json({ items: [] })),
@@ -195,7 +222,7 @@ describe('OnboardingPage', () => {
     expect(await screen.findByRole('heading', { name: 'Add an indexer' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Indexer' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Storage' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Downloader' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Downloader/ })).toBeDisabled()
   })
 
   it('opens a step once every step before it is done', async () => {
@@ -209,7 +236,7 @@ describe('OnboardingPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Add a storage' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Indexer' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Downloader' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Downloader/ })).toBeDisabled()
   })
 
   it('clamps a link to a later step back to the last open one', async () => {
