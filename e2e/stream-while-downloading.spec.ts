@@ -112,7 +112,7 @@ test('a user plays a download while it downloads and seeks to a part not downloa
     type: 'seek',
     description: `to ${target}s of ${VIDEO_SECONDS}s (byte ${targetOffset}) with ${progress.downloadedBytes} of ${video.size} bytes downloaded`,
   })
-  expect(seeder.requested.has(Math.floor(targetOffset / PIECE_LENGTH))).toBe(false)
+  expect(seeder.served.has(Math.floor(targetOffset / PIECE_LENGTH))).toBe(false)
   await player.evaluate((element: HTMLVideoElement, position: number) => {
     element.currentTime = position
     void element.play()
