@@ -377,6 +377,10 @@ describe('requests', () => {
     expect(requestStage(failed)).toBe('failed')
     expect(requestStage({ ...failed, status: 'completed' })).toBe('completed')
     expect(requestStage({ ...failed, status: 'rejected' })).toBe('rejected')
+    requestsRepo.store.addDownload(asked.id, { id: 'd3', status: 'completed' })
+    const filing = await getRequest(deps, admin, asked.id)
+    expect(requestStage({ ...filing, nextSearchAt: Date.now() })).toBe('filing')
+    expect(requestStage({ ...filing, nextSearchAt: null })).toBe('searching')
   })
 
   it('surfaces a decision that lost a race as a conflict', async () => {

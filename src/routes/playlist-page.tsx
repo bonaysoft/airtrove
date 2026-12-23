@@ -585,6 +585,7 @@ const requestStageKeys = {
   searching: 'requestLineSearching',
   waiting: 'requestLineWaiting',
   downloading: 'requestLineArriving',
+  filing: 'musicFiling',
   completed: 'musicInLibrary',
   failed: 'requestLineFailed',
   rejected: 'requestLineRejected',
