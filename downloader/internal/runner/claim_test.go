@@ -867,3 +867,123 @@ func runAbortResumeAttempt(t *testing.T, claimsOnly bool, i int) {
 		t.Fatalf("iteration %d: active=%d paused=%d, want none", i, active, paused)
 	}
 }
+
+type assignDuringReleaseEngine struct {
+	fakeEngine
+	mu          sync.Mutex
+	calls       int
+	runner      *Runner
+	releaseOnce sync.Once
+	released    chan struct{}
+	started     chan engine.DownloadRequest
+}
+
+func (e *assignDuringReleaseEngine) Download(ctx context.Context, req engine.DownloadRequest, cb engine.Callbacks) (*engine.DownloadResult, error) {
+	e.mu.Lock()
+	e.calls++
+	call := e.calls
+	e.mu.Unlock()
+	e.started <- req
+	if call == 1 {
+		if err := os.MkdirAll(req.Dir, 0o755); err != nil {
+			return nil, err
+		}
+		path := filepath.Join(req.Dir, "movie.mkv")
+		if err := os.WriteFile(path, []byte("first half "), 0o644); err != nil {
+			return nil, err
+		}
+		cb.OnProgress(engine.Progress{DownloadedBytes: 11, TotalBytes: 22})
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	<-e.released
+	path := filepath.Join(req.Dir, "movie.mkv")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	_ = f.Close()
+	return &engine.DownloadResult{TotalBytes: 3, Files: []engine.DownloadedFile{{Path: path, SizeBytes: 3}}}, nil
+}
+
+func (e *assignDuringReleaseEngine) Release(_, downloadID, dir string, _ bool) {
+	e.releaseOnce.Do(func() {
+		e.runner.OnTaskAssign(context.Background(), assignOf(downloadID))
+		_ = os.RemoveAll(dir)
+		close(e.released)
+	})
+	_ = os.RemoveAll(dir)
+}
+
+func TestAbortOfAPausedTaskDropsItsClaimBeforeDeletingItsData(t *testing.T) {
+	baseDir := t.TempDir()
+	eng := &assignDuringReleaseEngine{
+		fakeEngine: newFakeEngine(nil),
+		released:   make(chan struct{}),
+		started:    make(chan engine.DownloadRequest, 2),
+	}
+	sender := &recordingSender{}
+	r := New(Config{
+		DownloadDir:  baseDir,
+		ClaimsOnly:   true,
+		ClaimTimeout: time.Minute,
+	}, eng, &fakeUploader{res: &uploader.UploadResult{UploadID: "up-1", TotalBytes: 3}})
+	eng.runner = r
+	r.SetSender(sender)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	if err := r.Claim(ctx, "task-1"); err != nil {
+		t.Fatal(err)
+	}
+	r.OnTaskAssign(ctx, assignOf("task-1"))
+	select {
+	case req := <-eng.started:
+		if req.Resume {
+			t.Fatalf("the setup download resumed: %+v", req)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the setup download did not start")
+	}
+	r.OnTaskPause(ctx, protocol.TaskControl{Type: protocol.TypeTaskPause, DownloadID: "task-1"})
+	sender.waitSent(t, "task.paused", control(protocol.TypeTaskPaused, "task-1"))
+	if err := r.Claim(ctx, "task-1"); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Abort("task-1", "pause_expired") {
+		t.Fatal("Abort of a paused download = false, want true")
+	}
+	cancel()
+	r.Wait()
+
+	if _, err := os.Stat(filepath.Join(baseDir, "task-1")); !os.IsNotExist(err) {
+		t.Fatalf("the aborted download's directory is still there: %v", err)
+	}
+	select {
+	case req := <-eng.started:
+		t.Fatalf("an assign during the abort started a download: %+v", req)
+	default:
+	}
+	aborts := 0
+	refused := false
+	for _, msg := range sender.sent() {
+		if c, ok := msg.(protocol.TaskControl); ok && c.Type == protocol.TypeTaskAbort && c.DownloadID == "task-1" {
+			if c.Reason != "pause_expired" {
+				t.Fatalf("task.abort reason = %q, want pause_expired", c.Reason)
+			}
+			aborts++
+		}
+		if f, ok := msg.(protocol.TaskFailed); ok && f.DownloadID == "task-1" {
+			if f.Reason != protocol.FailedNotClaimed || f.Code != protocol.FailureCodeNotClaimed {
+				t.Fatalf("task.failed = %+v, want not_claimed", f)
+			}
+			refused = true
+		}
+	}
+	if aborts != 1 {
+		t.Fatalf("task.abort frames = %d, want 1", aborts)
+	}
+	if !refused {
+		t.Fatal("the assign during the abort was not refused as not claimed")
+	}
+}

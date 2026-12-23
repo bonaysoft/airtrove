@@ -172,6 +172,7 @@ type Runner struct {
 	active        map[string]*activeTask
 	paused        map[string]*pausedTask
 	claims        map[string]*time.Timer
+	releasing     map[string]chan struct{}
 	pendingAborts map[string]protocol.TaskControl
 	lastProgress  map[string]aria2.Progress
 	instance      protocol.ProtocolVersion
@@ -204,6 +205,7 @@ func New(cfg Config, eng DownloadEngine, up DirectUploader) *Runner {
 		active:        make(map[string]*activeTask),
 		paused:        make(map[string]*pausedTask),
 		claims:        make(map[string]*time.Timer),
+		releasing:     make(map[string]chan struct{}),
 		pendingAborts: make(map[string]protocol.TaskControl),
 		lastProgress:  make(map[string]aria2.Progress),
 	}
@@ -235,9 +237,8 @@ func (r *Runner) OnTaskAssign(ctx context.Context, assign protocol.TaskAssign) {
 		return
 	}
 	r.mu.Lock()
-	if r.cfg.ClaimsOnly {
-		claim := r.claims[assign.DownloadID]
-		if claim == nil {
+	for {
+		if r.cfg.ClaimsOnly && r.claims[assign.DownloadID] == nil {
 			r.mu.Unlock()
 			r.logger.Warn("refusing a task this node did not claim", "downloadId", assign.DownloadID)
 			r.emit(ctx, protocol.TaskFailed{
@@ -249,6 +250,16 @@ func (r *Runner) OnTaskAssign(ctx context.Context, assign protocol.TaskAssign) {
 			})
 			return
 		}
+		done := r.releasing[assign.DownloadID]
+		if done == nil {
+			break
+		}
+		r.mu.Unlock()
+		<-done
+		r.mu.Lock()
+	}
+	if r.cfg.ClaimsOnly {
+		claim := r.claims[assign.DownloadID]
 		claim.Stop()
 		delete(r.claims, assign.DownloadID)
 	}
@@ -485,7 +496,20 @@ func (r *Runner) cancelTask(downloadID string, abort bool, reason string) bool {
 	kept := r.paused[downloadID]
 	if kept != nil {
 		delete(r.paused, downloadID)
+		if abort {
+			if claim := r.claims[downloadID]; claim != nil {
+				claim.Stop()
+				delete(r.claims, downloadID)
+			}
+		}
 		r.keepStopped(stoppedTask{seq: kept.seq, assign: kept.assign, status: aria2.StatusRemoved, usage: kept.usage, detail: kept.detail})
+		done := make(chan struct{})
+		r.releasing[downloadID] = done
+		r.mu.Unlock()
+		r.release(kept.assign, false)
+		r.mu.Lock()
+		delete(r.releasing, downloadID)
+		close(done)
 		r.mu.Unlock()
 		r.finishPaused(downloadID, kept, abort, reason)
 		return true
@@ -532,7 +556,6 @@ func (r *Runner) isStopped(downloadID string) bool {
 func (r *Runner) finishPaused(downloadID string, kept *pausedTask, abort bool, reason string) {
 	r.notify(aria2.OnDownloadStop, downloadID)
 	r.logger.Info("ending paused task", "downloadId", downloadID, "abort", abort, "reason", reason)
-	r.release(kept.assign, false)
 	if abort {
 		r.deliverAbort(downloadID, reason)
 	} else {
