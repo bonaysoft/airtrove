@@ -134,6 +134,10 @@ lists for the change, because the full `pnpm test` takes minutes and CI repeats 
 
 ## Notes
 
+- Documents for the people who use or deploy Airtrove, which are `README.md`,
+  `docs/self-hosting.md` and `docs/download-node.md`, each have a Chinese version beside them
+  in `<name>.zh-CN.md`. A change to one changes both, and names the web app's controls as
+  `src/i18n.ts` does in that language. Documents for developers are in English only.
 - Env type is `Cloudflare.Env` (generated); edit bindings in `wrangler.toml`, not by hand.
 - Migrations are generated, never hand-written: edit `server/db/schema.ts`, then
   `pnpm db:generate` (drizzle-kit) emits the diff into `migrations/`. The first file is

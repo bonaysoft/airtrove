@@ -37,8 +37,8 @@ waivers:
     paths: ["spec/features/books.{feature}"]
     reason: "the leader narrowed the refusal in books/filing/douban-only-filed to a book whose Open Library details may be out of date (#930); the approved split (#940) moved the scenarios into spec/features/books/ with their text, steps and layer tags unchanged, and the diff-guard sees the moved lines as removed from the old flat file"
   - rule: project/no-other-documents
-    paths: ["docs/self-hosting.md"]
-    reason: the self-hosting guide is documentation the product publishes for the people who deploy it, linked from the README, which keeps only what a newcomer needs to decide
+    paths: ["docs/self-hosting.md", "docs/self-hosting.zh-CN.md", "docs/download-node.md", "docs/download-node.zh-CN.md"]
+    reason: the self-hosting and download node guides are documentation the product publishes, in English and Chinese, for the people who deploy it, linked from the README, which keeps only what a newcomer needs to decide
   - rule: build/no-prose-comments
     paths: ["smoke/fixtures.ts"]
     reason: The release operator uses the rationale beside each production fixture to choose a replacement when one leaves the library (#728).
