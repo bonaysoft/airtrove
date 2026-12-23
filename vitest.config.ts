@@ -172,7 +172,11 @@ export default defineConfig({
         test: {
           name: 'api',
           include: ['server/api-tests/**/*.test.ts'],
-          setupFiles: ['./server/api-tests/file-background-guard.ts', './server/api-tests/start-each-test-empty.ts'],
+          setupFiles: [
+            './server/api-tests/file-background-guard.ts',
+            './server/api-tests/file-network-guard.ts',
+            './server/api-tests/start-each-test-empty.ts',
+          ],
           isolate: false,
         },
         resolve: { alias },
