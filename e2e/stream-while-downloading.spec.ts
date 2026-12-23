@@ -37,7 +37,7 @@ async function startOutsideServices(rig: Rig, video: Video, seeder: Seeder): Pro
     await new Promise<void>((done) => server.close(() => done()))
   }
   rig.defer(close)
-  return { origin: `http://outside.localtest.me:${port}`, close }
+  return { origin: `http://127.0.0.1:${port}`, close }
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse, video: Video, seeder: Seeder) {
