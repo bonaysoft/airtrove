@@ -199,31 +199,34 @@ async function archiveManifest(
       await removeSavedFile(deps, credentialsSecret, { storageId, objectKey, sizeBytes })
     } else if (existing) {
       if (existing.requestHash !== requestHash || existing.objectKey !== objectKey) throw new IdempotencyConflictError()
-      if (existing.status !== 'open' || gateway.uploadMode !== 'sequential') {
-        entries.push({
-          sourcePath: placement.sourcePath,
-          upload: await resumeSession(gateway, config, existing, claims, undefined, needsPartHashState),
+      // [spec: downloads/tasks/pause/pause-while-uploading]
+      if (existing.status !== 'canceled') {
+        if (existing.status !== 'open' || gateway.uploadMode !== 'sequential') {
+          entries.push({
+            sourcePath: placement.sourcePath,
+            upload: await resumeSession(gateway, config, existing, claims, undefined, needsPartHashState),
+          })
+          continue
+        }
+        // [spec: storages/parts-in-order-resumed]
+        const uploaded = uploadModes.has(RESUME_PARTS_MODE)
+          ? gateway.relayPart
+            ? existing.completedParts
+            : await gateway.listUploadedParts?.(config, { objectKey, providerUploadId: existing.providerUploadId })
+          : null
+        if (uploaded) {
+          entries.push({
+            sourcePath: placement.sourcePath,
+            upload: await resumeSession(gateway, config, existing, claims, uploaded, needsPartHashState),
+          })
+          continue
+        }
+        // [spec: storages/parts-in-order-restarted]
+        await gateway.abortMultipartUpload(config, {
+          objectKey: existing.objectKey,
+          providerUploadId: existing.providerUploadId,
         })
-        continue
       }
-      // [spec: storages/parts-in-order-resumed]
-      const uploaded = uploadModes.has(RESUME_PARTS_MODE)
-        ? gateway.relayPart
-          ? existing.completedParts
-          : await gateway.listUploadedParts?.(config, { objectKey, providerUploadId: existing.providerUploadId })
-        : null
-      if (uploaded) {
-        entries.push({
-          sourcePath: placement.sourcePath,
-          upload: await resumeSession(gateway, config, existing, claims, uploaded, needsPartHashState),
-        })
-        continue
-      }
-      // [spec: storages/parts-in-order-restarted]
-      await gateway.abortMultipartUpload(config, {
-        objectKey: existing.objectKey,
-        providerUploadId: existing.providerUploadId,
-      })
     }
 
     const contentHash =

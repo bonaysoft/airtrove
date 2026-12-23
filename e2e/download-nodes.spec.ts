@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo, Socket } from 'node:net'
 import { fakeCloudListeners } from '../scripts/fake-cloud/server'
 import { ensurePro } from './support/pro'
@@ -52,6 +52,81 @@ async function startOutsideServices(
   }
   rig.defer(close)
   return { origin: `http://outside.localtest.me:${port}`, completed, close }
+}
+
+interface UploadProxy {
+  origin: string
+  firstPart: Promise<void>
+  deletedUploadIds: string[]
+  completedUploadIds: string[]
+}
+
+async function startUploadProxy(rig: Rig, targetOrigin: string): Promise<UploadProxy> {
+  const sockets = new Set<Socket>()
+  const deletedUploadIds: string[] = []
+  const completedUploadIds: string[] = []
+  let heldFirstPart = false
+  let partArrived!: () => void
+  const firstPart = new Promise<void>((resolve) => {
+    partArrived = resolve
+  })
+  const forward = (req: IncomingMessage, res: ServerResponse, answer: boolean) =>
+    new Promise<void>((resolve, reject) => {
+      const target = new URL(req.url ?? '/', targetOrigin)
+      const upstream = httpRequest(
+        {
+          hostname: target.hostname,
+          port: target.port,
+          method: req.method,
+          path: `${target.pathname}${target.search}`,
+          headers: req.headers,
+        },
+        (upstreamRes) => {
+          if (!answer) {
+            upstreamRes.resume()
+            resolve()
+            return
+          }
+          res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers)
+          upstreamRes.pipe(res)
+          upstreamRes.on('end', resolve)
+          upstreamRes.on('error', reject)
+        },
+      )
+      upstream.on('error', reject)
+      req.on('error', reject)
+      req.pipe(upstream)
+    })
+  const server: Server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://outside')
+    const uploadId = url.searchParams.get('uploadId')
+    if (req.method === 'DELETE' && uploadId) deletedUploadIds.push(uploadId)
+    if (req.method === 'POST' && uploadId) completedUploadIds.push(uploadId)
+    if (req.method === 'PUT' && url.searchParams.has('partNumber') && !heldFirstPart) {
+      heldFirstPart = true
+      partArrived()
+      void forward(req, res, false).catch(() => {})
+      return
+    }
+    void forward(req, res, true).catch(() => res.destroy())
+  })
+  server.on('connection', (socket) => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const { port } = server.address() as AddressInfo
+  const close = async () => {
+    for (const socket of sockets) socket.destroy()
+    await new Promise<void>((done) => server.close(() => done()))
+  }
+  rig.defer(close)
+  return {
+    origin: `http://outside.localtest.me:${port}`,
+    firstPart,
+    deletedUploadIds,
+    completedUploadIds,
+  }
 }
 
 async function handle(
@@ -302,6 +377,36 @@ test('a user pauses a download as its node starts saving the files, and it stays
   expect(outside.completed).toHaveLength(1)
   expect(outside.completed[0]?.bytes).toBe(video.size)
   expect(uploadPosts).toBe(1)
+})
+
+test('a user pauses a download while its node uploads the files, and resuming uploads them once [spec: downloads/tasks/pause/pause-while-uploading]', async ({
+  page,
+  stack,
+  rig,
+}) => {
+  const video = makeVideo(rig.workDir, VIDEO_NAME, 20)
+  const seeder = await seed(rig, video, PIECE_LENGTH, 8 * 1024 * 1024)
+  const outside = await startOutsideServices(rig, video, seeder)
+  const proxy = await startUploadProxy(rig, outside.origin)
+  const { api, downloaderId } = await prepareNodeDownloads(page, stack, rig, proxy.origin, 'Pause While Uploading E2E')
+  const downloadId = await downloadTorrent(api, downloaderId)
+  const read = async () =>
+    (await (await api.get(`/api/downloads/${downloadId}`)).json()) as {
+      status: string
+    }
+
+  await proxy.firstPart
+  await page.goto('/downloads')
+  await page.getByRole('button', { name: /^Pause downloading / }).click()
+  await expect.poll(async () => (await read()).status, { timeout: 30_000 }).toBe('paused')
+  await expect(page.getByText('Paused').first()).toBeVisible()
+  expect(proxy.deletedUploadIds).toEqual(['node-e2e-1'])
+
+  await page.getByRole('button', { name: /^Resume downloading / }).click()
+  await expect.poll(async () => (await read()).status, { timeout: 120_000 }).toBe('completed')
+  expect(outside.completed).toHaveLength(1)
+  expect(outside.completed[0]?.bytes).toBe(video.size)
+  expect(proxy.completedUploadIds).toEqual(['node-e2e-2'])
 })
 
 test('a restarted node continues its download and finishes archiving it [spec: downloads/tasks/routing/reconnect-finishes]', async ({

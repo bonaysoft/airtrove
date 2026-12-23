@@ -680,6 +680,182 @@ describe('storages and agent upload end-to-end slice', () => {
     ws.close(1000, 'done')
   })
 
+  it('uploads a download again after it was paused while its files were uploaded, storing it once', async () => {
+    const { userId, cookie } = await createAuthedUser('agent-pause-upload', 'admin')
+    const mockS3 = installMockS3()
+
+    const storageRes = await apiFetch('/api/storages', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        name: 'Pause Upload S3',
+        kind: 's3',
+        endpoint: MOCK_S3_ORIGIN,
+        bucket: 'pause-bucket',
+        region: 'us-east-1',
+        prefix: 'downloads',
+        isDefault: true,
+        credentials: { accessKeyId: 'AKIA_PAUSE', secretAccessKey: 'SECRET_PAUSE' },
+      }),
+    })
+    expect(storageRes.status).toBe(201)
+    const storage = (await storageRes.json()) as { id: string }
+
+    const downloaderRes = await apiFetch('/api/downloaders', {
+      method: 'POST',
+      cookie,
+      body: JSON.stringify({
+        description: 'Pause Upload Agent',
+        kind: 'agent',
+        credentials: {},
+        options: {},
+        enabled: true,
+      }),
+    })
+    const downloader = (await downloaderRes.json()) as { id: string }
+    const wsRes = await connectNode(apiFetch, cookie, downloader.id)
+    expect(wsRes.status).toBe(101)
+    const ws = wsRes.webSocket!
+    ws.accept()
+
+    const welcomePromise = nextWsMessage(ws)
+    ws.send(JSON.stringify({ type: 'worker.hello', agentVersion: '2.0.0' }))
+    await welcomePromise
+
+    const { resourceRef } = await torrentRef(userId)
+
+    const assignPromise = nextWsMessage(ws)
+    const createDlRes = await apiFetch('/api/downloads', {
+      method: 'POST',
+      cookie,
+      headers: { 'Idempotency-Key': `dl-${crypto.randomUUID()}` },
+      body: JSON.stringify({ resourceRef, downloaderId: downloader.id, storageId: storage.id }),
+    })
+    expect(createDlRes.status).toBe(201)
+    const download = (await createDlRes.json()) as { id: string }
+    const assignMessage = JSON.parse(await assignPromise) as {
+      type: string
+      downloadId: string
+      uploadToken: string
+    }
+    expect(assignMessage).toMatchObject({ type: 'task.assign', downloadId: download.id })
+
+    const manifestBody = JSON.stringify({
+      files: [{ path: 'fight-club.mkv', sizeBytes: 12 }],
+      partSizeBytes: 6,
+    })
+    const manifestRes = await apiFetch(`/api/downloads/${download.id}/manifest`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${assignMessage.uploadToken}` },
+      body: manifestBody,
+    })
+    expect(manifestRes.status).toBe(200)
+    const manifest = (await manifestRes.json()) as {
+      files: Array<{
+        upload: {
+          id: string
+          status: string
+          canceledAt: number | null
+          parts: Array<{ partNumber: number; url: string }>
+        }
+      }>
+    }
+    const uploadSession = manifest.files[0]!.upload
+    expect(uploadSession.parts).toHaveLength(2)
+
+    const firstRow = await env.DB.prepare('SELECT provider_upload_id FROM download_uploads WHERE id = ?')
+      .bind(uploadSession.id)
+      .first<{ provider_upload_id: string }>()
+    expect(firstRow?.provider_upload_id).toBeTruthy()
+
+    const part1 = uploadSession.parts.find((part) => part.partNumber === 1)!
+    const part1Put = await fetch(part1.url, { method: 'PUT', body: 'first!' })
+    expect(part1Put.status).toBe(200)
+
+    const pauseMessage = nextWsMessage(ws)
+    const suspendRes = await apiFetch(`/api/downloads/${download.id}/suspension`, { method: 'PUT', cookie })
+    expect(suspendRes.status).toBe(201)
+    expect(JSON.parse(await pauseMessage)).toMatchObject({ type: 'task.pause', downloadId: download.id })
+
+    const cancelUploadRes = await apiFetch(`/api/downloads/${download.id}/uploads/${uploadSession.id}/cancellation`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${assignMessage.uploadToken}` },
+    })
+    expect(cancelUploadRes.status).toBe(201)
+    ws.send(JSON.stringify({ type: 'task.paused', downloadId: download.id }))
+    await waitFor(async () => {
+      const res = await apiFetch(`/api/downloads/${download.id}`, { cookie })
+      const body = (await res.json()) as { status: string }
+      return body.status === 'paused' ? body : null
+    })
+
+    const part2 = uploadSession.parts.find((part) => part.partNumber === 2)!
+    const droppedPut = await fetch(part2.url, { method: 'PUT', body: 'stale!' })
+    expect(droppedPut.status).toBe(404)
+
+    const resumeAssign = nextWsMessage(ws)
+    const resumeRes = await apiFetch(`/api/downloads/${download.id}/suspension`, { method: 'DELETE', cookie })
+    expect(resumeRes.status).toBe(204)
+    const nextAssignment = JSON.parse(await resumeAssign) as {
+      type: string
+      downloadId: string
+      uploadToken: string
+    }
+    expect(nextAssignment).toMatchObject({ type: 'task.assign', downloadId: download.id })
+    const nextHeaders = { Authorization: `Bearer ${nextAssignment.uploadToken}` }
+
+    const replayRes = await apiFetch(`/api/downloads/${download.id}/manifest`, {
+      method: 'PUT',
+      headers: nextHeaders,
+      body: manifestBody,
+    })
+    expect(replayRes.status).toBe(200)
+    const replayed = (await replayRes.json()) as typeof manifest
+    const resumed = replayed.files[0]!.upload
+    expect(resumed).toMatchObject({ id: uploadSession.id, status: 'open', canceledAt: null })
+    expect(resumed.parts).toHaveLength(2)
+
+    const rows = (
+      await env.DB.prepare('SELECT status, canceled_at, provider_upload_id FROM download_uploads WHERE download_id = ?')
+        .bind(download.id)
+        .all<{ status: string; canceled_at: number | null; provider_upload_id: string }>()
+    ).results
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ status: 'open', canceled_at: null })
+    expect(rows[0]?.provider_upload_id).not.toBe(firstRow?.provider_upload_id)
+
+    const grantsRes = await apiFetch(`/api/downloads/${download.id}/uploads/${resumed.id}/part-grants`, {
+      method: 'POST',
+      headers: nextHeaders,
+      body: JSON.stringify({ partNumbers: [1, 2] }),
+    })
+    expect(grantsRes.status).toBe(201)
+    const { grants } = (await grantsRes.json()) as { grants: Array<{ partNumber: number; url: string }> }
+    expect(grants).toHaveLength(2)
+    const parts: Array<{ partNumber: number; etag: string }> = []
+    for (const grant of grants) {
+      const put = await fetch(grant.url, { method: 'PUT', body: grant.partNumber === 1 ? 'second' : 'bytes!' })
+      expect(put.status).toBe(200)
+      parts.push({ partNumber: grant.partNumber, etag: put.headers.get('ETag')! })
+    }
+
+    const completeRes = await apiFetch(`/api/downloads/${download.id}/uploads/${resumed.id}/completion`, {
+      method: 'PUT',
+      headers: nextHeaders,
+      body: JSON.stringify({ parts }),
+    })
+    expect(completeRes.status).toBe(201)
+
+    const finalDlRes = await apiFetch(`/api/downloads/${download.id}`, { cookie })
+    expect(finalDlRes.status).toBe(200)
+    expect(await finalDlRes.json()).toMatchObject({ status: 'completed' })
+    expect(mockS3.storedObjects.size).toBe(1)
+    const [stored] = [...mockS3.storedObjects.values()]
+    expect(new TextDecoder().decode(stored)).toBe('secondbytes!')
+
+    ws.close(1000, 'done')
+  })
+
   it('shows a completed download with no transfer stage in its list and detail answers [spec: downloads/tasks/archive/completed-no-stage]', async () => {
     const { userId, cookie } = await createAuthedUser('agent-completed-stage', 'admin')
     const mockS3 = installMockS3()

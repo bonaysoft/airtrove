@@ -137,6 +137,7 @@ export function createDownloadUploadsRepo(db: Db): DownloadUploadsRepo {
           resultEtag: input.resultEtag,
           expiresAt: input.expiresAt,
           completedAt: input.completedAt,
+          canceledAt: null,
           completedPartsJson: JSON.stringify(input.completedParts),
           updatedAt,
         })
@@ -145,7 +146,7 @@ export function createDownloadUploadsRepo(db: Db): DownloadUploadsRepo {
             eq(downloadUploads.id, uploadId),
             eq(downloadUploads.downloadId, downloadId),
             eq(downloadUploads.updatedAt, expectedUpdatedAt),
-            eq(downloadUploads.status, 'open'),
+            or(eq(downloadUploads.status, 'open'), eq(downloadUploads.status, 'canceled')),
             isNull(downloadUploads.deletedAt),
           ),
         )

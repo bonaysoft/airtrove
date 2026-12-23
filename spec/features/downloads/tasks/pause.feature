@@ -27,6 +27,15 @@ Feature: Pausing and cancelling a download
     Then the saving continues and the download completes
 
 
+  @downloads/tasks/pause/pause-while-uploading @e2e
+  Scenario: A download paused while its files are uploaded is saved once when resumed
+    Given a download whose node is uploading its files
+    When the member pauses it
+    Then it shows as paused and the storage drops the unfinished upload
+    When the member resumes it
+    Then the files are uploaded again and the download completes with its files in the storage once
+
+
   @downloads/tasks/pause/pause-offline @api
   Scenario: A member pauses a download while its node is away
     Given a download waiting for its download node

@@ -923,6 +923,137 @@ describe('download upload usecases', () => {
     ).rejects.toBeInstanceOf(ResourceConflictError)
   })
 
+  it('opens a fresh upload for a file whose session a pause canceled, and completes it', async () => {
+    const { deps, storageGateway, setDownload, getDownload } = await createUploadDeps()
+    const first = await submitOne(deps)
+    await cancelDownloadUpload(deps, SECRET, claims, 'download-1', first.upload.id)
+    setDownload({ status: 'resuming', suspensionCreatedAt: null })
+    storageGateway.createMultipartUpload.mockResolvedValueOnce({ providerUploadId: 'provider-up-2' })
+
+    const again = await submitOne(deps)
+
+    expect(again.upload).toMatchObject({
+      id: first.upload.id,
+      status: 'open',
+      canceledAt: null,
+    })
+    expect(again.upload.parts?.map((part) => part.partNumber)).toEqual([1, 2])
+    const stored = await deps.downloadUploadsRepo!.get('download-1', first.upload.id)
+    expect(stored).toMatchObject({ providerUploadId: 'provider-up-2', completedParts: [] })
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledTimes(2)
+    expect(storageGateway.abortMultipartUpload).toHaveBeenCalledOnce()
+    expect(storageGateway.abortMultipartUpload).toHaveBeenCalledWith(expect.anything(), {
+      objectKey: plannedKey,
+      providerUploadId: 'provider-up-1',
+    })
+    await expect(
+      createDownloadUploadPartGrants(deps, SECRET, claims, 'download-1', first.upload.id, [2]),
+    ).resolves.toMatchObject({ uploadId: first.upload.id })
+    expect(getDownload()).toMatchObject({ status: 'running', stage: 'uploading' })
+
+    await completeDownloadUpload(deps, SECRET, claims, 'download-1', again.upload.id, [
+      { partNumber: 1, etag: '"e1"' },
+      { partNumber: 2, etag: '"e2"' },
+    ])
+
+    expect(storageGateway.completeMultipartUpload).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ providerUploadId: 'provider-up-2' }),
+    )
+    expect(getDownload()).toMatchObject({ status: 'completed', stage: null, resultObjectId: plannedKey })
+    expect(published.map((event) => event.name)).toEqual(['download.archived', 'download.completed'])
+  })
+
+  it('opens a fresh ordered upload after a pause canceled its session without listing or reusing parts', async () => {
+    const { deps, storageGateway, setDownload } = await createUploadDeps()
+    const listUploadedParts = vi.fn(async () => [{ partNumber: 1, etag: '"e1"' }])
+    Object.assign(storageGateway, { uploadMode: 'sequential', listUploadedParts })
+    const modes = ['content_range', 'resumable', 'sequential', 'resume_parts']
+    const first = await submitOne(deps, { uploadModes: modes })
+    await cancelDownloadUpload(deps, SECRET, claims, 'download-1', first.upload.id)
+    setDownload({ status: 'resuming', suspensionCreatedAt: null })
+    storageGateway.createMultipartUpload.mockResolvedValueOnce({ providerUploadId: 'provider-up-2' })
+
+    const again = await submitOne(deps, { uploadModes: modes })
+
+    expect(listUploadedParts).not.toHaveBeenCalled()
+    expect(storageGateway.abortMultipartUpload).toHaveBeenCalledOnce()
+    expect(again.upload).toMatchObject({ id: first.upload.id, status: 'open', uploadMode: 'sequential' })
+    expect(again.upload.uploadedParts).toBeUndefined()
+    expect(again.upload.parts?.map((part) => part.partNumber)).toEqual([1, 2])
+  })
+
+  it('reopens only the canceled episode of a season when its download resumes', async () => {
+    const { deps, storageGateway, getDownload, setDownload } = await seasonDownload()
+    const [first, second] = await manifest(deps, 'Severance.S01E01.mkv', 'Severance.S01E02.mkv')
+    await completeDownloadUpload(deps, SECRET, claims, claims.downloadId, first!.upload.id, [
+      { partNumber: 1, etag: '"e1"' },
+    ])
+    await cancelDownloadUpload(deps, SECRET, claims, claims.downloadId, second!.upload.id)
+    setDownload({ status: 'resuming', suspensionCreatedAt: null })
+    const createsBefore = storageGateway.createMultipartUpload.mock.calls.length
+    storageGateway.createMultipartUpload.mockResolvedValueOnce({ providerUploadId: 'provider-up-2' })
+
+    const [finished, pending] = await manifest(deps, 'Severance.S01E01.mkv', 'Severance.S01E02.mkv')
+
+    expect(finished!.upload).toMatchObject({ id: first!.upload.id, status: 'completed', parts: [] })
+    expect(pending!.upload).toMatchObject({ id: second!.upload.id, status: 'open' })
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledTimes(createsBefore + 1)
+    expect(storageGateway.createMultipartUpload).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ objectKey: second!.upload.objectKey }),
+    )
+    await completeDownloadUpload(deps, SECRET, claims, claims.downloadId, pending!.upload.id, [
+      { partNumber: 1, etag: '"e2"' },
+    ])
+    expect(getDownload().status).toBe('completed')
+  })
+
+  it('completes a download when a paused upload session is stored instantly on resume', async () => {
+    const { deps, storageGateway, setDownload, getDownload } = await createUploadDeps()
+    const first = await submitOne(deps)
+    await cancelDownloadUpload(deps, SECRET, claims, 'download-1', first.upload.id)
+    setDownload({ status: 'resuming', suspensionCreatedAt: null })
+    storageGateway.createMultipartUpload.mockResolvedValueOnce({
+      providerUploadId: '{"objectId":"obj_1","sessionId":null,"instant":true}',
+      partCount: 1,
+      instant: true,
+      resultEtag: '"instant-etag"',
+    } as never)
+
+    const again = await submitOne(deps)
+
+    expect(again.upload.status).toBe('completed')
+    expect(getDownload()).toMatchObject({ status: 'completed', stage: null })
+  })
+
+  it('rejects a manifest for other bytes at the path of a canceled upload session', async () => {
+    const { deps, storageGateway } = await createUploadDeps()
+    const first = await submitOne(deps)
+    await cancelDownloadUpload(deps, SECRET, claims, 'download-1', first.upload.id)
+
+    await expect(submitOne(deps, { sizeBytes: 200 })).rejects.toBeInstanceOf(IdempotencyConflictError)
+
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledTimes(1)
+    expect((await deps.downloadUploadsRepo!.get('download-1', first.upload.id))?.status).toBe('canceled')
+  })
+
+  it.each([
+    'canceled',
+    'failed',
+    'completed',
+  ] as const)('refuses to reopen a canceled upload session for a download that ended as %s', async (status) => {
+    const { deps, storageGateway, setDownload } = await createUploadDeps()
+    const first = await submitOne(deps)
+    await cancelDownloadUpload(deps, SECRET, claims, 'download-1', first.upload.id)
+    setDownload({ status })
+
+    await expect(submitOne(deps)).rejects.toBeInstanceOf(ResourceConflictError)
+
+    expect(storageGateway.createMultipartUpload).toHaveBeenCalledTimes(1)
+    expect((await deps.downloadUploadsRepo!.get('download-1', first.upload.id))?.status).toBe('canceled')
+  })
+
   it('completes upload and download immediately on provider instant upload (秒传)', async () => {
     const { deps, storageGateway, streamBuffer, getDownload, completedRequestDownloads } = await createUploadDeps()
     storageGateway.createMultipartUpload.mockResolvedValueOnce({
