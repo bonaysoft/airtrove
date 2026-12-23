@@ -48,6 +48,13 @@ Feature: Playing while downloading
     Then the part at the new position arrives before the parts asked for earlier
     And the rest of the film still downloads to the end
 
+  @downloads/streaming/slow-peers-do-not-hold-a-seek @unit
+  Scenario: A drag does not wait for the slowest peers
+    Given a film downloading from fast peers and from peers that hardly send anything
+    When the member drags the position to a part that has not arrived
+    Then the parts at the new position arrive before the rest of the film goes on
+    And the rest goes on after a while even when no peer has the parts at the new position
+
   @downloads/streaming/buffer-cleanup @unit
   Scenario: What was kept for playing a download is cleared once it ends
     Given a download that is being played while it downloads

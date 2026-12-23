@@ -16,6 +16,7 @@ const (
 	readaheadPieces = 8
 	nudgeInterval   = 250 * time.Millisecond
 	resumeDelay     = 100 * time.Millisecond
+	seekFocusLimit  = 10 * time.Second
 )
 
 func rangePriority(i int) torrent.PiecePriority {
@@ -105,27 +106,71 @@ func (e *TorrentEngine) PrioritizeRanges(downloadID string, ranges []FileRange) 
 	}
 	held.mu.Lock()
 	defer held.mu.Unlock()
+	front := firstIncompletePiece(t, spans[0])
+	jump := front >= 0 && isJump(t, held, front)
+	if jump {
+		e.endFocus(held, t)
+	}
 	for piece := range held.prioritized {
 		if _, ok := want[piece]; !ok {
-			t.Piece(piece).SetPriority(torrent.PiecePriorityNormal)
+			setPriority(held, t, piece, torrent.PiecePriorityNormal)
 			delete(held.prioritized, piece)
 		}
 	}
 	for piece, prio := range want {
-		t.Piece(piece).SetPriority(prio)
+		setPriority(held, t, piece, prio)
 		held.prioritized[piece] = true
 	}
-	e.cancelQueuedRequestsOnJump(held, t, spans[0])
+	if jump {
+		e.focusOnJump(held, t, front)
+	}
 	held.newestBegin = spans[0].Begin
 	held.hasNewest = true
 	return spans, nil
 }
 
-func (e *TorrentEngine) cancelQueuedRequestsOnJump(held *torrentEntry, t *torrent.Torrent, newest PieceSpan) {
-	front := firstIncompletePiece(t, newest)
-	if front < 0 || !isJump(t, held, front) || len(t.PeerConns()) == 0 {
+type pieceFocus struct {
+	begin   int
+	end     int
+	until   time.Time
+	restore map[int]torrent.PiecePriority
+}
+
+func (f *pieceFocus) contains(piece int) bool {
+	return piece >= f.begin && piece < f.end
+}
+
+func setPriority(held *torrentEntry, t *torrent.Torrent, piece int, prio torrent.PiecePriority) {
+	if held.focus != nil && !held.focus.contains(piece) {
+		held.focus.restore[piece] = prio
 		return
 	}
+	t.Piece(piece).SetPriority(prio)
+}
+
+func (e *TorrentEngine) focusOnJump(held *torrentEntry, t *torrent.Torrent, front int) {
+	if len(t.PeerConns()) == 0 {
+		return
+	}
+	end := min(front+urgentPieces, t.NumPieces())
+	focus := &pieceFocus{
+		begin:   front,
+		end:     end,
+		until:   time.Now().Add(e.focusLimit),
+		restore: map[int]torrent.PiecePriority{},
+	}
+	for piece := 0; piece < t.NumPieces(); piece++ {
+		if focus.contains(piece) {
+			continue
+		}
+		state := t.PieceState(piece)
+		if !state.Ok || state.Complete || state.Priority == torrent.PiecePriorityNone {
+			continue
+		}
+		focus.restore[piece] = state.Priority
+		t.Piece(piece).SetPriority(torrent.PiecePriorityNone)
+	}
+	held.focus = focus
 	t.DisallowDataDownload()
 	resumeAt := time.Now().Add(resumeDelay)
 	held.resumeAt = resumeAt
@@ -135,6 +180,39 @@ func (e *TorrentEngine) cancelQueuedRequestsOnJump(held *torrentEntry, t *torren
 	if held.nudgeStarts == 0 {
 		e.startNudger(held, t)
 	}
+}
+
+func (e *TorrentEngine) endFocus(held *torrentEntry, t *torrent.Torrent) {
+	if held.focus == nil {
+		return
+	}
+	focus := held.focus
+	held.focus = nil
+	for piece, prio := range focus.restore {
+		t.Piece(piece).SetPriority(prio)
+	}
+}
+
+func (e *TorrentEngine) endFocusIfDone(held *torrentEntry, t *torrent.Torrent) {
+	held.mu.Lock()
+	defer held.mu.Unlock()
+	focus := held.focus
+	if focus == nil {
+		return
+	}
+	if time.Now().Before(focus.until) && !focus.complete(t) {
+		return
+	}
+	e.endFocus(held, t)
+}
+
+func (f *pieceFocus) complete(t *torrent.Torrent) bool {
+	for piece := f.begin; piece < f.end; piece++ {
+		if !t.PieceState(piece).Complete {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *TorrentEngine) resumeDownload(held *torrentEntry, t *torrent.Torrent) {
@@ -191,6 +269,7 @@ func (e *TorrentEngine) startNudger(held *torrentEntry, t *torrent.Torrent) {
 				return
 			case <-ticker.C:
 			}
+			e.endFocusIfDone(held, t)
 			next = nudgeOnce(held, t, next)
 		}
 	}()

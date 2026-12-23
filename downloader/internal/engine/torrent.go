@@ -47,7 +47,8 @@ type TorrentEngine struct {
 	seeding sync.WaitGroup
 	closed  chan struct{}
 
-	pieceBufs sync.Pool
+	pieceBufs  sync.Pool
+	focusLimit time.Duration
 }
 
 type torrentEntry struct {
@@ -62,6 +63,7 @@ type torrentEntry struct {
 	resumeAt    time.Time
 	nudgeStarts int
 	nudgeDone   chan struct{}
+	focus       *pieceFocus
 }
 
 func NewTorrent(cfg TorrentConfig) (*TorrentEngine, error) {
@@ -122,6 +124,7 @@ func NewTorrent(cfg TorrentConfig) (*TorrentEngine, error) {
 			buf := make([]byte, 0, 1<<20)
 			return &buf
 		}},
+		focusLimit: seekFocusLimit,
 	}, nil
 }
 
