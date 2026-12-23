@@ -142,6 +142,7 @@ const dune: IndexerSearchInput = {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 describe('Anynab addons [spec: indexing/anynab/added-by-url]', () => {
@@ -823,11 +824,12 @@ describe('rate-limited addons', () => {
   })
 
   it('keeps an HTTP-date Retry-After on a busy answer', async () => {
-    const at = Math.floor((Date.now() + 120_000) / 1000) * 1000
-    const { base } = fakeAddon({ status: 429, retryAfter: new Date(at).toUTCString() })
+    vi.useFakeTimers()
+    const now = 1_800_000_000_000
+    vi.setSystemTime(now)
+    const { base } = fakeAddon({ status: 429, retryAfter: new Date(now + 120_000).toUTCString() })
     const error = await search(base).catch((reason: unknown) => reason)
-    expect((error as IndexerSearchError).retryAfterMs).toBeGreaterThanOrEqual(119_000)
-    expect((error as IndexerSearchError).retryAfterMs).toBeLessThanOrEqual(121_000)
+    expect((error as IndexerSearchError).retryAfterMs).toBe(120_000)
   })
 
   it('leaves the wait unset when a busy answer has no usable Retry-After', async () => {
