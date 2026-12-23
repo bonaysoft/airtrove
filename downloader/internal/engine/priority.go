@@ -15,6 +15,7 @@ const (
 	nextPieces      = 2
 	readaheadPieces = 8
 	nudgeInterval   = 250 * time.Millisecond
+	resumeDelay     = 100 * time.Millisecond
 )
 
 func rangePriority(i int) torrent.PiecePriority {
@@ -126,10 +127,28 @@ func (e *TorrentEngine) cancelQueuedRequestsOnJump(held *torrentEntry, t *torren
 		return
 	}
 	t.DisallowDataDownload()
-	t.AllowDataDownload()
+	resumeAt := time.Now().Add(resumeDelay)
+	held.resumeAt = resumeAt
+	time.AfterFunc(resumeDelay, func() {
+		e.resumeDownload(held, t)
+	})
 	if held.nudgeStarts == 0 {
 		e.startNudger(held, t)
 	}
+}
+
+func (e *TorrentEngine) resumeDownload(held *torrentEntry, t *torrent.Torrent) {
+	held.mu.Lock()
+	defer held.mu.Unlock()
+	select {
+	case <-t.Closed():
+		return
+	default:
+	}
+	if time.Now().Before(held.resumeAt) {
+		return
+	}
+	t.AllowDataDownload()
 }
 
 func firstIncompletePiece(t *torrent.Torrent, span PieceSpan) int {

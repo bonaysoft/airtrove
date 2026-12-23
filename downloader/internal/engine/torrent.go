@@ -59,6 +59,7 @@ type torrentEntry struct {
 	prioritized map[int]bool
 	newestBegin int
 	hasNewest   bool
+	resumeAt    time.Time
 	nudgeStarts int
 	nudgeDone   chan struct{}
 }

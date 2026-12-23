@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
@@ -134,45 +135,120 @@ func firstCompletePiece(t *torrent.Torrent) int {
 	return -1
 }
 
+func seekTarget(t *torrent.Torrent, from int) int {
+	for piece := from; piece < t.NumPieces(); piece++ {
+		state := t.PieceState(piece)
+		if !state.Complete && !state.Partial {
+			return piece
+		}
+	}
+	return -1
+}
+
+func farSeekTarget(t *torrent.Torrent, avoid, distance int) int {
+	for piece := 0; piece < t.NumPieces(); piece++ {
+		if piece-avoid < distance && avoid-piece < distance {
+			continue
+		}
+		state := t.PieceState(piece)
+		if !state.Complete && !state.Partial {
+			return piece
+		}
+	}
+	return -1
+}
+
 // [spec: downloads/streaming/queued-parts-give-way]
 func TestASeekDoesNotWaitForTheRequestsAlreadyQueued(t *testing.T) {
+	for _, afterMiB := range []int{5, 10, 13, 15, 18} {
+		t.Run(fmt.Sprintf("after %d MiB", afterMiB), func(t *testing.T) {
+			t.Parallel()
+			sw := newSeekSwarm(t)
+			e := newTestEngine(t, SeedPolicy{})
+			id := fmt.Sprintf("task-seek-%d", afterMiB)
+			held := addSeekTask(t, e, sw, id)
+			held.torrent.DownloadAll()
+			if _, err := e.PrioritizeRange(id, 0, 0, 32<<20); err != nil {
+				t.Fatal(err)
+			}
+			held.torrent.AddClientPeer(sw.seeder)
+			poll.Require(t, 30*time.Second, fmt.Sprintf("%d MiB of the film arrive", afterMiB), func() bool {
+				return held.torrent.BytesCompleted() >= int64(afterMiB)<<20
+			})
+			target := seekTarget(held.torrent, 100)
+			if target < 0 {
+				t.Fatal("no incomplete piece at or after 100 is left to seek to")
+			}
+			before := held.torrent.BytesCompleted()
+			if _, err := e.PrioritizeRanges(id, []FileRange{
+				{FileIndex: 0, Offset: pieceOffset(target), Length: 32 << 20},
+				{FileIndex: 0, Offset: 0, Length: 32 << 20},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			poll.Require(t, 30*time.Second, "the piece at the seek target is complete", func() bool {
+				complete, err := e.PieceComplete(id, target)
+				return err == nil && complete
+			})
+			if got := held.torrent.BytesCompleted() - before; got >= 4<<20 {
+				t.Fatalf("the seek downloaded %d bytes before the target piece arrived, want fewer than %d", got, 4<<20)
+			}
+			poll.Require(t, 90*time.Second, "the whole film is downloaded", func() bool {
+				return held.torrent.Complete().Bool()
+			})
+			data, err := e.ReadPiece(id, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			begin := pieceOffset(target)
+			if !bytes.Equal(data, sw.payload[begin:begin+int64(len(data))]) {
+				t.Fatal("the piece at the seek target has the wrong bytes")
+			}
+		})
+	}
+}
+
+func TestTwoSeeksInARowBothTakeEffect(t *testing.T) {
 	sw := newSeekSwarm(t)
 	e := newTestEngine(t, SeedPolicy{})
-	held := addSeekTask(t, e, sw, "task-seek")
+	held := addSeekTask(t, e, sw, "task-two-seeks")
 	held.torrent.DownloadAll()
-	if _, err := e.PrioritizeRange("task-seek", 0, 0, 32<<20); err != nil {
+	if _, err := e.PrioritizeRange("task-two-seeks", 0, 0, 32<<20); err != nil {
 		t.Fatal(err)
 	}
 	held.torrent.AddClientPeer(sw.seeder)
-	poll.Require(t, 30*time.Second, "5 MiB of the film arrive", func() bool {
-		return held.torrent.BytesCompleted() >= 5<<20
+	poll.Require(t, 30*time.Second, "13 MiB of the film arrive", func() bool {
+		return held.torrent.BytesCompleted() >= 13<<20
 	})
-	before := held.torrent.BytesCompleted()
-	const target = 107
-	if _, err := e.PrioritizeRanges("task-seek", []FileRange{
-		{FileIndex: 0, Offset: pieceOffset(target), Length: 32 << 20},
-		{FileIndex: 0, Offset: 0, Length: 32 << 20},
-	}); err != nil {
+	first := seekTarget(held.torrent, 100)
+	if first < 0 {
+		t.Fatal("no incomplete piece at or after 100 is left to seek to first")
+	}
+	if _, err := e.PrioritizeRange("task-two-seeks", 0, pieceOffset(first), 32<<20); err != nil {
 		t.Fatal(err)
 	}
-	poll.Require(t, 30*time.Second, "the piece at the seek target is complete", func() bool {
-		complete, err := e.PieceComplete("task-seek", target)
+	jumpedAt := time.Now()
+	poll.Require(t, time.Second, "half the pause passes before the second jump", func() bool {
+		return time.Since(jumpedAt) >= 50*time.Millisecond
+	})
+	second := farSeekTarget(held.torrent, first, 20)
+	if second < 0 {
+		t.Fatal("no incomplete piece far from the first target is left to seek to")
+	}
+	before := held.torrent.BytesCompleted()
+	if _, err := e.PrioritizeRange("task-two-seeks", 0, pieceOffset(second), 32<<20); err != nil {
+		t.Fatal(err)
+	}
+	poll.Require(t, 30*time.Second, "the second seek target is complete", func() bool {
+		complete, err := e.PieceComplete("task-two-seeks", second)
 		return err == nil && complete
 	})
 	if got := held.torrent.BytesCompleted() - before; got >= 4<<20 {
-		t.Fatalf("the seek downloaded %d bytes before the target piece arrived, want fewer than %d", got, 4<<20)
+		t.Fatalf("the second seek downloaded %d bytes before its target piece arrived, want fewer than %d", got, 4<<20)
 	}
-	poll.Require(t, 60*time.Second, "the whole film is downloaded", func() bool {
+	poll.Require(t, 90*time.Second, "the whole film is downloaded", func() bool {
 		return held.torrent.Complete().Bool()
 	})
-	data, err := e.ReadPiece("task-seek", target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	begin := pieceOffset(target)
-	if !bytes.Equal(data, sw.payload[begin:begin+int64(len(data))]) {
-		t.Fatal("the piece at the seek target has the wrong bytes")
-	}
 }
 
 func TestTheDownloadGoesOnAfterRepeatedSeeks(t *testing.T) {
@@ -315,6 +391,7 @@ func TestPausingAfterASeekEndsTheNudges(t *testing.T) {
 	held.mu.Lock()
 	done := held.nudgeDone
 	starts := held.nudgeStarts
+	resumeAt := held.resumeAt
 	held.mu.Unlock()
 	if starts != 1 || done == nil {
 		t.Fatalf("nudge goroutine starts = %d, done = %v", starts, done)
@@ -327,5 +404,8 @@ func TestPausingAfterASeekEndsTheNudges(t *testing.T) {
 		default:
 			return false
 		}
+	})
+	poll.Require(t, 5*time.Second, "the resume delay passes after the pause", func() bool {
+		return time.Now().After(resumeAt.Add(resumeDelay + 50*time.Millisecond))
 	})
 }
