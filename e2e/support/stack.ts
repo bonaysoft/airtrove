@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { readD1Migrations } from '@cloudflare/vitest-pool-workers'
@@ -20,11 +20,19 @@ export interface Stack {
   stop: () => Promise<void>
 }
 
+interface PortReservation {
+  appPort: number
+  inspectorPort: number
+  release: () => Promise<void>
+}
+
 export async function startStack(parallelIndex: number): Promise<Stack> {
-  const [appPort, inspectorPort] = await allocatePorts(parallelIndex)
   const dir = mkdtempSync(join(tmpdir(), 'e2e-'))
   const persist = join(dir, 'state')
   const [outside, cloud] = [await holdPort(), await holdPort()]
+  // workaround: https://github.com/bonaysoft/airtrove/issues/1036
+  const reservation = await reservePorts(parallelIndex)
+  const { appPort, inspectorPort } = reservation
   const origin = `http://localhost:${appPort}`
   // workaround: https://github.com/bonaysoft/airtrove/issues/355
   const outsideOrigin = `http://127.0.0.1:${outside.port}`
@@ -43,10 +51,16 @@ export async function startStack(parallelIndex: number): Promise<Stack> {
       .map(([name, value]) => `${name}=${value}\n`)
       .join(''),
   )
-  await prepareDatabase(persist)
+  try {
+    await prepareDatabase(persist)
+  } catch (error) {
+    await reservation.release()
+    throw error
+  }
   const wranglerLog = join(dir, 'wrangler.log')
   const wranglerOutput = join(dir, 'wrangler.out')
   const log: string[] = []
+  await reservation.release()
   const server = spawn(
     resolve('node_modules/.bin/wrangler'),
     [
@@ -65,7 +79,7 @@ export async function startStack(parallelIndex: number): Promise<Stack> {
       persist,
       '--show-interactive-dev-session=false',
       '--log-level',
-      'warn',
+      'info',
     ],
     {
       detached: true,
@@ -92,7 +106,7 @@ export async function startStack(parallelIndex: number): Promise<Stack> {
     rmSync(dir, { recursive: true, force: true })
   }
   try {
-    await waitForHealth(origin, server, log)
+    await waitForHealth(origin, appPort, server, log)
   } catch (error) {
     await stop()
     throw error
@@ -134,18 +148,28 @@ function keepEvidence(dir: string, appPort: number) {
   }
 }
 
-async function waitForHealth(origin: string, server: ChildProcess, log: string[]) {
+async function waitForHealth(origin: string, appPort: number, server: ChildProcess, log: string[]) {
   const deadline = Date.now() + 60_000
   while (Date.now() < deadline) {
-    if (server.exitCode !== null) throw new Error(`wrangler dev exited with ${server.exitCode}:\n${log.join('')}`)
-    const healthy = await fetch(`${origin}/api/health`).then(
-      (response) => response.ok,
-      () => false,
-    )
-    if (healthy) return
+    const output = stripAnsi(log.join(''))
+    if (/address already in use/i.test(output)) {
+      throw new Error(`E2E port ${appPort} is in use by another process:\n${output}`)
+    }
+    if (server.exitCode !== null) throw new Error(`wrangler dev exited with ${server.exitCode}:\n${output}`)
+    if (output.includes(`Ready on http://127.0.0.1:${appPort}`)) {
+      const healthy = await fetch(`${origin}/api/health`).then(
+        (response) => response.ok,
+        () => false,
+      )
+      if (healthy) return
+    }
     await new Promise((done) => setTimeout(done, 200))
   }
-  throw new Error(`The app at ${origin} did not become healthy:\n${log.join('')}`)
+  throw new Error(`The app at ${origin} did not become healthy:\n${stripAnsi(log.join(''))}`)
+}
+
+function stripAnsi(text: string): string {
+  return text.replace(new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*m`, 'g'), '')
 }
 
 async function terminate(child: ChildProcess) {
@@ -157,26 +181,70 @@ async function terminate(child: ChildProcess) {
   clearTimeout(timer)
 }
 
+// workaround: https://github.com/bonaysoft/airtrove/issues/377
 const PORTS_BELOW_EPHEMERAL_RANGES = { from: 20_000, to: 32_000 }
-const PORTS_PER_WORKER = 1_000
-const MAX_WORKERS = (PORTS_BELOW_EPHEMERAL_RANGES.to - PORTS_BELOW_EPHEMERAL_RANGES.from) / PORTS_PER_WORKER
+const PORTS_PER_WORKER = 100
+const MAX_WORKERS = 12
+const SUITE_SPAN = MAX_WORKERS * PORTS_PER_WORKER
+const SUITE_SLOTS = Math.floor((PORTS_BELOW_EPHEMERAL_RANGES.to - PORTS_BELOW_EPHEMERAL_RANGES.from) / SUITE_SPAN)
 
-async function allocatePorts(parallelIndex: number): Promise<[number, number]> {
+async function reservePorts(parallelIndex: number): Promise<PortReservation> {
   if (!Number.isInteger(parallelIndex) || parallelIndex < 0 || parallelIndex >= MAX_WORKERS)
     throw new Error(`Playwright worker ${parallelIndex} has no E2E port range: the ranges hold ${MAX_WORKERS} workers.`)
-  const appPort = PORTS_BELOW_EPHEMERAL_RANGES.from + parallelIndex * PORTS_PER_WORKER
-  const inspectorPort = appPort + 1
-  for (const port of [appPort, inspectorPort]) {
-    if (!(await canBind(port)))
-      throw new Error(`E2E port ${port} for Playwright worker ${parallelIndex} is in use by another process.`)
+  const offset = parallelIndex * PORTS_PER_WORKER
+  const start = suiteBase()
+  for (let attempt = 0; attempt < SUITE_SLOTS; attempt++) {
+    const slot = (start + attempt) % SUITE_SLOTS
+    const appPort = PORTS_BELOW_EPHEMERAL_RANGES.from + slot * SUITE_SPAN + offset
+    const inspectorPort = appPort + 1
+    const appServer = await tryListen(appPort)
+    if (appServer === null) continue
+    const inspectorServer = await tryListen(inspectorPort)
+    if (inspectorServer === null) {
+      await closeServer(appServer)
+      continue
+    }
+    let released = false
+    return {
+      appPort,
+      inspectorPort,
+      release: async () => {
+        if (released) return
+        released = true
+        await Promise.all([closeServer(appServer), closeServer(inspectorServer)])
+      },
+    }
   }
-  return [appPort, inspectorPort]
+  throw new Error(
+    `No free E2E port for Playwright worker ${parallelIndex}: every one of the ${SUITE_SLOTS} suite ranges is in use by another process.`,
+  )
 }
 
-function canBind(port: number): Promise<boolean> {
+function suiteBase(): number {
+  let hash = 0
+  const path = resolve('.')
+  for (let index = 0; index < path.length; index++) hash = (hash * 31 + path.charCodeAt(index)) >>> 0
+  return hash % SUITE_SLOTS
+}
+
+function tryListen(port: number): Promise<Server | null> {
   return new Promise((done) => {
     const server = createServer()
-    server.once('error', () => done(false))
-    server.listen(port, '127.0.0.1', () => server.close(() => done(true)))
+    const onError = () => done(null)
+    server.once('error', onError)
+    server.listen(port, '127.0.0.1', () => {
+      server.removeListener('error', onError)
+      done(server)
+    })
+  })
+}
+
+function closeServer(server: Server): Promise<void> {
+  return new Promise((done) => {
+    try {
+      server.close(() => done())
+    } catch {
+      done()
+    }
   })
 }
