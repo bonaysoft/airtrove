@@ -55,6 +55,13 @@ Feature: Playing while downloading
     Then the parts at the new position arrive before the rest of the film goes on
     And the rest goes on after a while even when no peer has the parts at the new position
 
+  @downloads/streaming/first-part-of-a-seek-comes-first @unit
+  Scenario: A drag on a slow connection fetches one part at a time
+    Given a film downloading from a single slow peer
+    When the member drags the position to a part that has not arrived
+    Then the part at the new position arrives before the part after it is asked for
+    And it is not given up for the rest of the film while it is still arriving
+
   @downloads/streaming/buffer-cleanup @unit
   Scenario: What was kept for playing a download is cleared once it ends
     Given a download that is being played while it downloads
