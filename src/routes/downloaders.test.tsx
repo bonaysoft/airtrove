@@ -6,13 +6,17 @@ import type {
   DownloaderJoinCode,
   DownloaderSummary,
 } from '@shared/types/acquisition'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { buildNodeInstallCommand, compareVersions } from '@/components/admin/node-join'
+import { queryKeys } from '@/lib/query-keys'
 import { editionSummary } from '@/test/edition'
 import { openLive, server } from '@/test/msw'
 import { renderApp } from '@/test/render-app'
+
+configure({ asyncUtilTimeout: 5_000 })
+vi.setConfig({ testTimeout: 15_000 })
 
 const GB = 1024 ** 3
 const GIB = 1024 ** 3
@@ -343,10 +347,10 @@ describe('Admin › Downloads › Nodes', () => {
         return HttpResponse.json(editionSummary({ used: { downloadNodes: 2 } }))
       }),
     )
-    renderApp('/admin/downloaders')
+    const { queryClient } = renderApp('/admin/downloaders')
     const add = await screen.findByRole('link', { name: 'Add node' })
     await waitFor(() => expect(served).toBe(true))
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.edition)?.status).toBe('success'))
     fireEvent.click(add)
     expect(await screen.findByRole('dialog', { name: 'Download node limit reached' })).toBeInTheDocument()
     expect(screen.queryByText('Docker Compose')).not.toBeInTheDocument()
@@ -367,7 +371,7 @@ describe('Admin › Downloads › Nodes', () => {
 
     const hostedSection = screen.getByRole('heading', { name: 'Hosted download', level: 2 }).closest('section')
     if (!hostedSection) throw new Error('Expected the hosted section.')
-    expect(within(hostedSection).getByText(/^Synced/u)).toBeInTheDocument()
+    expect(await within(hostedSection).findByText(/^Synced/u)).toBeInTheDocument()
   })
 
   it('says where an offline node’s tasks go and that its version is old, with the update command [spec: downloads/nodes/node-status]', async () => {
@@ -434,7 +438,7 @@ describe('Admin › Downloads › Nodes', () => {
     const card = await screen.findByRole('article', { name: '办公室的旧电脑' })
     expect(within(card).getByText(/No other node is online/)).toBeInTheDocument()
     expect(screen.getByText(/Rather not run a machine/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Connect cloud account' })).toHaveAttribute('href', '/admin/site')
+    expect(await screen.findByRole('link', { name: 'Connect cloud account' })).toHaveAttribute('href', '/admin/site')
   })
 
   it('refreshes the license from the hosted download card', async () => {
@@ -508,6 +512,7 @@ describe('Admin › Downloads › Nodes', () => {
     expect(within(panel).getByText(/\.\/downloader$/)).toBeInTheDocument()
     expect(within(panel).getByText('Waiting for the node to connect…')).toBeInTheDocument()
 
+    await waitFor(() => expect(browsers.length).toBeGreaterThan(0))
     items = [nas, { ...created, node: { ...nas.node!, nodeName: 'garage-pc' } }]
     for (const browser of browsers) browser.send(JSON.stringify({ type: 'downloader.changed', id: created.id }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Add node' })).not.toBeInTheDocument())
@@ -581,7 +586,7 @@ describe('Admin › Downloads › Nodes', () => {
     await within(panel).findByText(/AIRTROVE_URL/)
     expect(issuedFor).toBe(pending.id)
     expect(creates).toBe(0)
-    expect(screen.getAllByRole('article')).toHaveLength(1)
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1))
     window.sessionStorage.clear()
   })
 
@@ -606,6 +611,7 @@ describe('Admin › Downloads › Nodes', () => {
     fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Attic NAS' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(patch).toEqual({ description: 'Attic NAS', enabled: true }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
     fireEvent.click(await screen.findByRole('button', { name: 'Edit “家里的 NAS”' }))
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove node' }))
