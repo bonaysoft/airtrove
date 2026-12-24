@@ -193,7 +193,7 @@ function serveMatchWorkspace(
       return HttpResponse.json({ ...scanFile(id, 'x'), status: 'skipped' })
     }),
     http.get('/api/catalog/items', () => HttpResponse.json({ items: [media(1, 'Concert Film')] })),
-    http.get('/api/library/titles', () => HttpResponse.json(paged({ items: [], genres: [] }))),
+    http.get('/api/library-titles', () => HttpResponse.json(paged({ items: [], genres: [] }))),
   )
   return { skipped, matched }
 }
@@ -1131,7 +1131,7 @@ describe('StoragesPage', () => {
         return HttpResponse.json({ ...scanFile(String(params.id), 'x'), status: 'skipped' })
       }),
       http.get('/api/catalog/items', () => HttpResponse.json({ items: [media(1, 'Concert Film')] })),
-      http.get('/api/library/titles', () => HttpResponse.json(paged({ items: [], genres: [] }))),
+      http.get('/api/library-titles', () => HttpResponse.json(paged({ items: [], genres: [] }))),
     )
 
     renderApp(`/admin/storages?match=1&storage=${drive.id}`)
@@ -1249,7 +1249,7 @@ describe('StoragesPage', () => {
         return HttpResponse.json({ ...scanFile(String(params.id), 'x'), status: 'matched' })
       }),
       http.get('/api/catalog/books', () => HttpResponse.json(paged({ items: [dune] }))),
-      http.get('/api/library/titles', () => HttpResponse.json(paged({ items: [], genres: [] }))),
+      http.get('/api/library-titles', () => HttpResponse.json(paged({ items: [], genres: [] }))),
     )
 
     renderApp(`/admin/storages?match=1&storage=${drive.id}`)

@@ -158,7 +158,7 @@ describe('password sign-in', () => {
     const cookie = sessionCookieFrom(await signIn(ADMIN.email, ADMIN.password))
     expect((await post('/auth/sign-out', {}, { cookie })).status).toBe(200)
     expect(await session(cookie)).toMatchObject({ user: null })
-    expect((await request('/api/library/states', { cookie })).status).toBe(401)
+    expect((await request('/api/library-states', { cookie })).status).toBe(401)
   })
 })
 
@@ -265,7 +265,7 @@ describe('members', () => {
 
     const memberCookie = sessionCookieFrom(await signIn('mama@app.test', 'initial-pass-1'))
     expect(await session(memberCookie)).toMatchObject({ user: { role: 'user', mustChangePassword: true } })
-    const blocked = await request('/api/library/states', { cookie: memberCookie })
+    const blocked = await request('/api/library-states', { cookie: memberCookie })
     expect(blocked.status).toBe(403)
     expect(await blocked.json()).toMatchObject({ type: expect.stringContaining('/problems/password-change-required') })
 
@@ -276,7 +276,7 @@ describe('members', () => {
     )
 
     expect(await session(memberCookie)).toMatchObject({ user: { mustChangePassword: false } })
-    expect((await request('/api/library/states', { cookie: memberCookie })).status).toBe(200)
+    expect((await request('/api/library-states', { cookie: memberCookie })).status).toBe(200)
     expect((await signIn('mama@app.test', 'only-mine-42')).status).toBe(200)
     expect((await post('/auth/password/choose', { password: 'another-one-9' }, { cookie: memberCookie })).status).toBe(
       409,

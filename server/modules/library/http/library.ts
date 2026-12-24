@@ -35,7 +35,7 @@ const recentTitlesQuerySchema = z
   .strict()
 
 export function registerLibraryRoutes(routes: Hono<LibraryEnv>) {
-  routes.get('/library/titles', zValidator('query', libraryTitlesQuerySchema), async (c) => {
+  routes.get('/library-titles', zValidator('query', libraryTitlesQuerySchema), async (c) => {
     const { orderBy, page, pageSize, ...query } = c.req.valid('query')
     const titles = await listLibraryTitles(c.get('deps'), { ...query, sort: SORT_BY_ORDER[orderBy] })
     c.header('Cache-Control', 'private, no-store')
@@ -43,7 +43,7 @@ export function registerLibraryRoutes(routes: Hono<LibraryEnv>) {
     return pageResponse(c, window, pageSlice(titles.items, window), titles.items.length, { genres: titles.genres })
   })
 
-  routes.get('/library/recent-titles', zValidator('query', recentTitlesQuerySchema), async (c) => {
+  routes.get('/recent-library-titles', zValidator('query', recentTitlesQuerySchema), async (c) => {
     const { limit } = c.req.valid('query')
     const titles = await listRecentLibraryTitles(c.get('deps'), limit)
     c.header('Cache-Control', 'private, no-store')

@@ -74,7 +74,7 @@ const DUNE_SERIES: CollectionDetails = {
 function serveLibrary() {
   server.use(
     http.get('/api/collections', () => HttpResponse.json(withPage(COLLECTIONS))),
-    http.get('/api/library/titles', () => HttpResponse.json(paged({ items: [], genres: [] }))),
+    http.get('/api/library-titles', () => HttpResponse.json(paged({ items: [], genres: [] }))),
   )
 }
 

@@ -436,7 +436,7 @@ describe('availability', () => {
       posterPath: '/x.jpg',
     })
 
-    const res = await apiFetch('/api/library/titles', { cookie: member.cookie })
+    const res = await apiFetch('/api/library-titles', { cookie: member.cookie })
     expect(res.status).toBe(200)
     expect(res.headers.get('Cache-Control')).toBe('private, no-store, no-transform')
     const all = (await res.json()) as LibraryTitlesPage
@@ -459,29 +459,29 @@ describe('availability', () => {
     expect(all.genres).toEqual(['Action', 'Animation', 'Drama'])
 
     const anime = (await (
-      await apiFetch('/api/library/titles?kind=anime', { cookie: member.cookie })
+      await apiFetch('/api/library-titles?kind=anime', { cookie: member.cookie })
     ).json()) as LibraryTitles
     expect(anime.items.map((item) => item.mediaKey)).toEqual(['tmdb:tv:1429'])
     const films = (await (
-      await apiFetch('/api/library/titles?kind=movie&orderBy=title%20asc%2CaddedAt%20desc', { cookie: member.cookie })
+      await apiFetch('/api/library-titles?kind=movie&orderBy=title%20asc%2CaddedAt%20desc', { cookie: member.cookie })
     ).json()) as LibraryTitles
     expect(films.items.map((item) => item.mediaKey)).toEqual(['tmdb:movie:550', 'tmdb:movie:603'])
     expect(films.genres).toEqual(['Drama'])
     const drama = (await (
-      await apiFetch('/api/library/titles?genre=Drama', { cookie: member.cookie })
+      await apiFetch('/api/library-titles?genre=Drama', { cookie: member.cookie })
     ).json()) as LibraryTitles
     expect(drama.items.map((item) => item.mediaKey)).toEqual(['tmdb:movie:550'])
-    const second = await apiFetch('/api/library/titles?page=2&pageSize=2', { cookie: member.cookie })
+    const second = await apiFetch('/api/library-titles?page=2&pageSize=2', { cookie: member.cookie })
     expect(await second.json()).toEqual({
       items: [expect.objectContaining({ mediaKey: 'tmdb:movie:603' })],
       genres: ['Action', 'Animation', 'Drama'],
       pagination: { page: 2, pageSize: 2, totalItems: 3, totalPages: 2 },
     })
     expect(second.headers.get('Link')).toContain('page=1&pageSize=2>; rel="first"')
-    expect((await apiFetch('/api/library/titles?pageSize=101', { cookie: member.cookie })).status).toBe(422)
+    expect((await apiFetch('/api/library-titles?pageSize=101', { cookie: member.cookie })).status).toBe(422)
 
-    expect((await apiFetch('/api/library/titles?kind=music', { cookie: member.cookie })).status).toBe(422)
-    expect((await apiFetch('/api/library/titles')).status).toBe(401)
+    expect((await apiFetch('/api/library-titles?kind=music', { cookie: member.cookie })).status).toBe(422)
+    expect((await apiFetch('/api/library-titles')).status).toBe(401)
   })
 
   it('hands an external player a play address that works without the session [spec: title/play-address]', async () => {

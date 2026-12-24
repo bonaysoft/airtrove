@@ -7,7 +7,7 @@ test('1 · Sign in, home and library', async ({ page }) => {
   const recent = page.getByRole('region', { name: 'Recently added', exact: true })
   await expect(recent.getByRole('link').first()).toBeVisible()
 
-  const held = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/library/titles')
+  const held = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/library-titles')
   await page.goto('/films')
   const response = await held
   expect(response.status(), 'Load the film library').toBe(200)
@@ -110,9 +110,9 @@ test('4 · Record and withdraw a request', async ({ page, signedIn }) => {
   }
   const clean = async () => {
     for (const request of await matching()) {
-      for await (const mark of records<{ mediaKey: string; savedAt: string | null }>(api, '/api/library/states')) {
+      for await (const mark of records<{ mediaKey: string; savedAt: string | null }>(api, '/api/library-states')) {
         if (mark.mediaKey === fixture.mediaKey && mark.savedAt && mark.savedAt >= request.createdAt) {
-          const removed = await api.delete(`/api/library/items/${encodeURIComponent(fixture.mediaKey)}`)
+          const removed = await api.delete(`/api/library-items/${encodeURIComponent(fixture.mediaKey)}`)
           expect([204, 404], 'Remove the shelf entry created with the request').toContain(removed.status())
           break
         }

@@ -8,7 +8,7 @@ function serveHome() {
   const emptyPage = { items: [], pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 1 } }
   server.use(
     http.get('/api/continue-watching', () => HttpResponse.json({ items: [] })),
-    http.get('/api/library/recent-titles', () => HttpResponse.json({ items: [] })),
+    http.get('/api/recent-library-titles', () => HttpResponse.json({ items: [] })),
     http.get('/api/collections/smart-top-rated', () =>
       HttpResponse.json({ title: 'Collection not found.' }, { status: 404 }),
     ),

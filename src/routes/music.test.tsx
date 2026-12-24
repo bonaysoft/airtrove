@@ -230,8 +230,8 @@ function serveLibrary() {
         ? HttpResponse.json({ album: album(okKey, 'OK Computer'), tracks: okTracks })
         : HttpResponse.json({ type: 'not-found' }, { status: 404 }),
     ),
-    http.get('/api/library/music/favorites', () => HttpResponse.json(paged({ items: liked }))),
-    http.put('/api/library/music/favorites/tracks/:key', async ({ request }) => {
+    http.get('/api/favorite-songs', () => HttpResponse.json(paged({ items: liked }))),
+    http.put('/api/favorite-songs/:key', async ({ request }) => {
       const body = (await request.json()) as { track: Parameters<typeof favorite>[0] }
       likes.push(body.track.mediaKey)
       liked.unshift(favorite(body.track))
@@ -1035,7 +1035,7 @@ describe('Music', () => {
           }),
         ),
       ),
-      http.put('/api/library/music/favorites/tracks/:key', async ({ request }) => {
+      http.put('/api/favorite-songs/:key', async ({ request }) => {
         saved.push(await request.json())
         return new HttpResponse(null, { status: 204 })
       }),

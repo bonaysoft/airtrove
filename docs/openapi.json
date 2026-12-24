@@ -2552,7 +2552,7 @@
         "description": "Provide exactly one of q, subject or author. Returns book works, not ISBN editions."
       }
     },
-    "/catalog/books/discover": {
+    "/book-discovery": {
       "get": {
         "operationId": "getBookDiscover",
         "summary": "Get book discovery shelves and the member’s reading progress",
@@ -4918,7 +4918,7 @@
         "description": "Choose chartId and period from listCharts. Charts marked genres take a Deezer genre id as genre (0 is every genre); charts marked countries need a country. Screen charts use pageSize=20. Unsupported periods and irrelevant filters return 422. Totals are omitted when the provider does not report exact counts."
       }
     },
-    "/library/items": {
+    "/library-items": {
       "get": {
         "operationId": "listLibraryResources",
         "summary": "List library resources",
@@ -5078,7 +5078,7 @@
         }
       }
     },
-    "/library/states": {
+    "/library-states": {
       "get": {
         "operationId": "listLibraryStates",
         "summary": "List library resource states",
@@ -5174,7 +5174,7 @@
         }
       }
     },
-    "/library/calendar-entries": {
+    "/calendar-entries": {
       "get": {
         "operationId": "listCalendarEntries",
         "summary": "List release and air dates of saved and followed titles",
@@ -5277,7 +5277,7 @@
         "description": "Bounded collection, returned whole: The entries of a date range of at most the calendar maximum."
       }
     },
-    "/library/items/{mediaKey}": {
+    "/library-items/{mediaKey}": {
       "put": {
         "operationId": "replaceLibraryResource",
         "summary": "Create or replace a library resource",
@@ -5452,7 +5452,7 @@
         }
       }
     },
-    "/library/music/favorites": {
+    "/favorite-songs": {
       "get": {
         "operationId": "listFavoriteSongs",
         "summary": "List the songs you liked, latest first",
@@ -5548,7 +5548,7 @@
         }
       }
     },
-    "/library/music/favorites/tracks/{mediaKey}": {
+    "/favorite-songs/{mediaKey}": {
       "put": {
         "operationId": "replaceFavoriteMusicTrack",
         "summary": "Like a song",
@@ -5716,7 +5716,7 @@
         }
       }
     },
-    "/connectors/providers": {
+    "/connector-providers": {
       "get": {
         "operationId": "listConnectorProviders",
         "summary": "List connector providers",
@@ -17015,7 +17015,7 @@
         }
       }
     },
-    "/library/titles": {
+    "/library-titles": {
       "get": {
         "operationId": "listLibraryTitles",
         "summary": "List every film and series the drive holds",
@@ -17160,7 +17160,7 @@
         }
       }
     },
-    "/library/recent-titles": {
+    "/recent-library-titles": {
       "get": {
         "operationId": "listRecentLibraryTitles",
         "summary": "The drive's newest additions",

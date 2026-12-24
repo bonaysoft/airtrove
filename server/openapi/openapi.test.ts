@@ -51,6 +51,56 @@ describe('resource OpenAPI contract', () => {
     )
   })
 
+  it("gives the member's library, liked songs, calendar, book discovery and connector providers top-level addresses", () => {
+    expect(Object.keys(paths).filter((path) => path.startsWith('/library/'))).toEqual([])
+    const methods: Record<string, string[]> = {
+      '/connector-providers': ['get'],
+      '/book-discovery': ['get'],
+      '/library-items': ['get'],
+      '/library-items/{mediaKey}': ['put', 'delete'],
+      '/library-titles': ['get'],
+      '/library-states': ['get'],
+      '/recent-library-titles': ['get'],
+      '/calendar-entries': ['get'],
+      '/favorite-songs': ['get'],
+      '/favorite-songs/{mediaKey}': ['put', 'delete'],
+    }
+    for (const [address, expected] of Object.entries(methods)) {
+      expect(Object.keys(paths[address]).sort(), address).toEqual(expected.sort())
+    }
+  })
+
+  it('leaves no word standing beside an id', () => {
+    const offenders = new Set<string>()
+    const addresses = Object.keys(paths)
+    const isParameter = (segment: string) => /^\{.+\}$/.test(segment)
+    for (const address of addresses) {
+      const segments = address.split('/')
+      for (let index = 0; index < segments.length; index += 1) {
+        if (!isParameter(segments[index])) continue
+        const preceding = segments.slice(0, index).join('/')
+        for (const other of addresses) {
+          if (other === address) continue
+          const otherSegments = other.split('/')
+          if (otherSegments.length <= index) continue
+          if (otherSegments.slice(0, index).join('/') !== preceding) continue
+          if (isParameter(otherSegments[index])) continue
+          offenders.add(other)
+        }
+      }
+    }
+    expect([...offenders].sort()).toEqual(
+      [
+        '/storages/zpan/callback',
+        '/storages/google-drive/callback',
+        '/storages/onedrive/callback',
+        '/storages/aliyundrive/callback',
+        '/downloaders/joins',
+        '/play-addresses/{ticket}/hls/{part}',
+      ].sort(),
+    )
+  })
+
   it('tags every operation, and authenticates every protected one by the account session alone [spec: auth/agent-tokens-refused]', () => {
     for (const { operation } of operations) {
       expect(operation.tags?.length).toBeGreaterThan(0)
@@ -59,7 +109,7 @@ describe('resource OpenAPI contract', () => {
       }
     }
     expect(Object.keys(document.components.securitySchemes)).toEqual(['accountSession', 'nodeDpop', 'uploadBearer'])
-    expect(paths['/library/items'].get.security).toEqual([{ accountSession: [] }])
+    expect(paths['/library-items'].get.security).toEqual([{ accountSession: [] }])
     expect(paths['/downloads'].post.security).toEqual([{ accountSession: [] }])
   })
 
@@ -154,7 +204,7 @@ describe('resource OpenAPI contract', () => {
       $ref: '#/components/headers/Challenge',
     })
     expect(document.components.responses.Forbidden.headers).not.toHaveProperty('WWW-Authenticate')
-    expect(paths['/library/items'].get.responses?.['401']).toEqual({
+    expect(paths['/library-items'].get.responses?.['401']).toEqual({
       $ref: '#/components/responses/Unauthorized',
     })
   })

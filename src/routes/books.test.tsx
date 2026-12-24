@@ -1100,7 +1100,7 @@ it('renders a saved book from the list response with zero details requests', asy
     ),
   )
   server.use(
-    http.get('/api/library/states', list),
+    http.get('/api/library-states', list),
     http.get('/api/catalog/books/:key', detail),
     http.get('/api/library-books', drive),
     http.get('/api/subscriptions', follows),

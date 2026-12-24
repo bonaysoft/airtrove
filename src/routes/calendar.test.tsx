@@ -63,7 +63,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 10, 30, 10))
   requests = []
   server.use(
-    http.get('/api/library/calendar-entries', ({ request }) => {
+    http.get('/api/calendar-entries', ({ request }) => {
       const url = new URL(request.url)
       requests.push(url)
       const from = url.searchParams.get('from') ?? ''

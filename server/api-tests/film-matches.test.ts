@@ -108,7 +108,7 @@ function upstream(matches: string[][]) {
 }
 
 async function libraryStates(session: Session) {
-  const response = await api('/api/library/states', session)
+  const response = await api('/api/library-states', session)
   const body = (await response.json()) as {
     items: Array<{ mediaKey: string; savedAt: string | null; watchedAt: string | null }>
   }

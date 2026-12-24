@@ -342,7 +342,7 @@ describe('Settings › Imports', () => {
       http.get('/api/account/player-preferences', () => HttpResponse.json({ defaultPlayer: 'web' })),
       http.get('/api/stremio-addon', () => HttpResponse.json(stremioLink('first'))),
       http.get('/api/connectors', () => HttpResponse.json({ items: [douban] })),
-      http.get('/api/connectors/providers', () =>
+      http.get('/api/connector-providers', () =>
         HttpResponse.json({ items: [{ kind: 'trakt', authModes: ['device'], capabilities: ['library.import'] }] }),
       ),
       http.get('/api/import-lists', () => HttpResponse.json(pageOf([list]))),
@@ -446,7 +446,7 @@ describe('Settings › Imports', () => {
       http.get('/api/app-passwords', () => HttpResponse.json(pageOf([]))),
       http.get('/api/stremio-addon', () => HttpResponse.json(stremioLink('first'))),
       http.get('/api/connectors', () => HttpResponse.json({ items: [] })),
-      http.get('/api/connectors/providers', () => HttpResponse.json({ items: [] })),
+      http.get('/api/connector-providers', () => HttpResponse.json({ items: [] })),
     )
   }
 
@@ -653,7 +653,7 @@ describe('Settings › Imports', () => {
       http.get('/api/account/player-preferences', () => HttpResponse.json({ defaultPlayer: 'web' })),
       http.get('/api/stremio-addon', () => HttpResponse.json(stremioLink('first'))),
       http.get('/api/connectors', () => HttpResponse.json({ items: connectors })),
-      http.get('/api/connectors/providers', () => HttpResponse.json({ items: [] })),
+      http.get('/api/connector-providers', () => HttpResponse.json({ items: [] })),
       http.get('/api/import-lists', () => HttpResponse.json(pageOf([]))),
       http.get('/api/music-profiles', ({ request }) => {
         const url = new URL(request.url)
@@ -733,7 +733,7 @@ describe('Settings › Imports', () => {
       http.get('/api/account/player-preferences', () => HttpResponse.json({ defaultPlayer: 'web' })),
       http.get('/api/stremio-addon', () => HttpResponse.json(stremioLink('first'))),
       http.get('/api/connectors', () => HttpResponse.json({ items: [] })),
-      http.get('/api/connectors/providers', () => HttpResponse.json({ items: [] })),
+      http.get('/api/connector-providers', () => HttpResponse.json({ items: [] })),
       http.get('/api/import-lists', () => HttpResponse.json(pageOf([]))),
     )
     renderApp('/settings#imports', { role: 'user' })

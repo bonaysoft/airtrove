@@ -120,7 +120,7 @@ describe('Indexing', () => {
     let submitted: unknown
     server.use(
       http.get('/api/edition', () => HttpResponse.json({ edition: 'community', usage: [] })),
-      http.get('/api/library/music/favorites', () => new HttpResponse(null, { status: 404 })),
+      http.get('/api/favorite-songs', () => new HttpResponse(null, { status: 404 })),
       http.get('/api/indexers', () => HttpResponse.json({ items })),
       http.post('/api/indexers', async ({ request }) => {
         submitted = await request.json()

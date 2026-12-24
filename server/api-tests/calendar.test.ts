@@ -110,7 +110,7 @@ async function refresh(itemIds: string[], episodes: ScheduledEpisode[], releases
   )
 }
 
-const DECEMBER = '/api/library/calendar-entries?from=2026-12-01&to=2026-12-31'
+const DECEMBER = '/api/calendar-entries?from=2026-12-01&to=2026-12-31'
 
 describe('library calendar', () => {
   it('shows each member the films they saved and the episodes of the series they follow [spec: calendar/own-only, calendar/shown-from-kept-dates]', async () => {
@@ -169,7 +169,7 @@ describe('library calendar', () => {
       ],
       pagination: onePage(1),
     })
-    const january = await request('/api/library/calendar-entries?from=2027-01-01&to=2027-01-31', { cookie: bob })
+    const january = await request('/api/calendar-entries?from=2027-01-01&to=2027-01-31', { cookie: bob })
     expect(await january.json()).toMatchObject({ items: [{ id: 'tmdb:tv:1399:s2e5' }] })
   })
 
@@ -231,7 +231,7 @@ describe('library calendar', () => {
       ],
     })
     expect((december as { items: unknown[] }).items).toHaveLength(2)
-    const january = await request('/api/library/calendar-entries?from=2027-01-01&to=2027-01-31', { cookie })
+    const january = await request('/api/calendar-entries?from=2027-01-01&to=2027-01-31', { cookie })
     expect(await january.json()).toMatchObject({
       items: [{ id: 'tmdb:movie:680:physical', date: '2027-01-19', release: 'physical' }],
     })
@@ -292,10 +292,10 @@ describe('library calendar', () => {
       ],
     })
     await fileVideo({ storageId: 'calendar-storage', tmdbId: 1001, mediaType: 'movie', fileName: 'new.mkv' })
-    const november = await request('/api/library/calendar-entries?from=2026-11-01&to=2026-11-30', { cookie })
+    const november = await request('/api/calendar-entries?from=2026-11-01&to=2026-11-30', { cookie })
     expect(await november.json()).toMatchObject({ items: [{ tmdbId: 1001, date: '2026-11-01', status: 'available' }] })
 
-    const saved = await request('/api/library/items?kind=movie&page=1&pageSize=100', { cookie })
+    const saved = await request('/api/library-items?kind=movie&page=1&pageSize=100', { cookie })
     expect(saved.status).toBe(200)
     const page = (await saved.json()) as {
       items: Array<{ title: string; posterUrl: string | null }>
@@ -320,12 +320,12 @@ describe('library calendar', () => {
       'from=2026-12-01&to=2027-02-15',
       'from=2026-12-01&to=2026-13-01',
     ]) {
-      const response = await request(`/api/library/calendar-entries?${query}`, { cookie })
+      const response = await request(`/api/calendar-entries?${query}`, { cookie })
       expect(response.status, query).toBe(422)
       expect(response.headers.get('content-type'), query).toContain('application/problem+json')
     }
 
-    const empty = await request('/api/library/calendar-entries?from=2026-12-01&to=2027-01-31', { cookie })
+    const empty = await request('/api/calendar-entries?from=2026-12-01&to=2027-01-31', { cookie })
     expect(empty.status).toBe(200)
     expect(await empty.json()).toEqual({ items: [], pagination: onePage(0) })
   })

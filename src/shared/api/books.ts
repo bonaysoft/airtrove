@@ -68,5 +68,5 @@ export async function listBookAuthorWorks(
 }
 
 export function getBookDiscover(language?: string) {
-  return apiRequest<BookDiscover>(`/api/catalog/books/discover${query({ language })}`, 'Failed to load books.')
+  return apiRequest<BookDiscover>(`/api/book-discovery${query({ language })}`, 'Failed to load books.')
 }

@@ -104,7 +104,7 @@ describe('http wiring', () => {
   })
 
   it('rejects unauthenticated requests to protected routes', async () => {
-    for (const path of ['/api/library/items', '/api/downloads', '/api/catalog/items?q=dune']) {
+    for (const path of ['/api/library-items', '/api/downloads', '/api/catalog/items?q=dune']) {
       const response = await request(path)
       expect(response.status, path).toBe(401)
     }

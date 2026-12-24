@@ -31,7 +31,7 @@ async function setupAdmin(): Promise<string> {
 
 describe('external identity boundary', () => {
   it('rejects api access without a local application session [spec: auth/api-requires-session]', async () => {
-    expect((await request('/api/library/states')).status).toBe(401)
+    expect((await request('/api/library-states')).status).toBe(401)
   })
 
   it('does not require a version header on public resources', async () => {
@@ -55,7 +55,7 @@ describe('library resources', () => {
       return new Response('not found', { status: 404 })
     })
 
-    const saved = await request(`/api/library/items/${encodeURIComponent(resource.mediaKey)}`, {
+    const saved = await request(`/api/library-items/${encodeURIComponent(resource.mediaKey)}`, {
       method: 'PUT',
       cookie,
       body: JSON.stringify({ status: 'saved' }),
@@ -63,7 +63,7 @@ describe('library resources', () => {
     expect(saved.status).toBe(200)
     expect(await saved.json()).toMatchObject({ mediaKey: 'tmdb:movie:550', id: 550, kind: 'movie' })
 
-    const watched = await request(`/api/library/items/${encodeURIComponent(resource.mediaKey)}`, {
+    const watched = await request(`/api/library-items/${encodeURIComponent(resource.mediaKey)}`, {
       method: 'PUT',
       cookie,
       body: JSON.stringify({ status: 'watched' }),
@@ -71,32 +71,32 @@ describe('library resources', () => {
     const watchedItem = (await watched.json()) as { watchedAt: string | null }
     expect(watchedItem.watchedAt).not.toBeNull()
 
-    const states = (await (await request('/api/library/states', { cookie })).json()) as {
+    const states = (await (await request('/api/library-states', { cookie })).json()) as {
       items: Array<{ mediaKey: string }>
     }
     expect(states.items.map((item) => item.mediaKey)).toEqual(['tmdb:movie:550'])
-    const paged = await request('/api/library/states?page=2&pageSize=1', { cookie })
+    const paged = await request('/api/library-states?page=2&pageSize=1', { cookie })
     expect(await paged.json()).toEqual({
       items: [],
       pagination: { page: 2, pageSize: 1, totalItems: 1, totalPages: 1 },
     })
     expect(paged.headers.get('Link')).toContain('page=1&pageSize=1>; rel="prev"')
-    expect((await request('/api/library/states?pageSize=501', { cookie })).status).toBe(422)
+    expect((await request('/api/library-states?pageSize=501', { cookie })).status).toBe(422)
 
-    const deleted = await request(`/api/library/items/${encodeURIComponent('tmdb:movie:550')}`, {
+    const deleted = await request(`/api/library-items/${encodeURIComponent('tmdb:movie:550')}`, {
       method: 'DELETE',
       cookie,
     })
     expect(deleted.status).toBe(204)
 
-    const after = (await (await request('/api/library/states', { cookie })).json()) as { items: unknown[] }
+    const after = (await (await request('/api/library-states', { cookie })).json()) as { items: unknown[] }
     expect(after.items).toEqual([])
   })
 
   it('saves a book with the card its page showed while the source is away, kept on its item', async () => {
     const cookie = await setupAdmin()
     const mediaKey = 'airmeta:book:019ff41a-7da6-708f-8b05-44d4d0373688'
-    const path = `/api/library/items/${encodeURIComponent(mediaKey)}`
+    const path = `/api/library-items/${encodeURIComponent(mediaKey)}`
     vi.stubGlobal('fetch', async () => new Response('unavailable', { status: 503 }))
     const save = (title: string) =>
       request(path, {
@@ -112,7 +112,7 @@ describe('library resources', () => {
     expect((await request(path, { method: 'DELETE', cookie })).status).toBe(204)
     const again = await save('Another page title')
     expect(await again.json()).toMatchObject({ readingCard: { title: 'Original saved title' } })
-    const states = await request('/api/library/states', { cookie })
+    const states = await request('/api/library-states', { cookie })
     expect(await states.json()).toMatchObject({ items: [{ readingCard: { title: 'Original saved title' } }] })
     const refreshedAt = await env.DB.prepare(
       `SELECT refreshed_at FROM jf_media_items WHERE type = 'Book' AND title = 'Original saved title'`,
@@ -122,7 +122,7 @@ describe('library resources', () => {
 
   it('rejects a media key that is not a library resource identity', async () => {
     const cookie = await setupAdmin()
-    const response = await request('/api/library/items/not-a-media-key', {
+    const response = await request('/api/library-items/not-a-media-key', {
       method: 'DELETE',
       cookie,
     })
@@ -131,7 +131,7 @@ describe('library resources', () => {
 
   it('serves the book/music library kinds without a TMDB source [spec: library/music-and-books-without-tmdb]', async () => {
     const cookie = await setupAdmin()
-    const response = await request('/api/library/items?kind=book', { cookie })
+    const response = await request('/api/library-items?kind=book', { cookie })
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ items: [], pagination: { totalItems: 0 } })
   })

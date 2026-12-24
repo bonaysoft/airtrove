@@ -16,6 +16,7 @@ import { registerChartRoutes } from './charts'
 import type { ViewsEnv } from './env'
 import { registerMediaRoutes } from './media'
 import { registerMusicRoutes } from './music'
+import { bookPageRoutes } from './routes'
 
 const albumId = 'mb-12345678-1234-4234-8234-123456789abc'
 const albumKey = `airmeta:album:${albumId}`
@@ -336,6 +337,7 @@ function fixture(overrides: Partial<Deps> = {}) {
   registerBookRoutes(catalog)
   registerMusicRoutes(catalog)
   app.route('/api/catalog', catalog)
+  app.route('/api', bookPageRoutes)
   registerChartRoutes(app)
   const request = (path: string) =>
     app.fetch(new Request(`https://app.test${path}`), { PUBLIC_APP_ORIGIN: 'https://app.test' } as Env)
@@ -995,7 +997,7 @@ describe('AirMeta list and detail languages', () => {
     })
     deps.metadataCloud.providers = async () => ['openlibrary', 'doubanbook']
     for (const path of [
-      `/api/catalog/books/discover?language=${language}`,
+      `/api/book-discovery?language=${language}`,
       `/api/catalog/books?subject=history&language=${language}`,
       `/charts/books-trending/entries?language=${language}`,
       `/charts/books-douban-top250/entries?language=${language}`,

@@ -45,19 +45,15 @@ const favoriteTrackSchema = z.object({
 })
 
 export function registerFavoriteSongRoutes(routes: Hono<ShelfEnv>) {
-  routes.get(
-    '/library/music/favorites',
-    zValidator('query', pageQuery({ pageSize: 100, maxPageSize: 500 })),
-    async (c) => {
-      c.header('Cache-Control', 'private, no-store')
-      const page = c.req.valid('query')
-      const { items, total } = await listFavoriteSongs(c.get('deps'), c.get('user').id, pageWindow(page))
-      return pageResponse(c, page, items, total)
-    },
-  )
+  routes.get('/favorite-songs', zValidator('query', pageQuery({ pageSize: 100, maxPageSize: 500 })), async (c) => {
+    c.header('Cache-Control', 'private, no-store')
+    const page = c.req.valid('query')
+    const { items, total } = await listFavoriteSongs(c.get('deps'), c.get('user').id, pageWindow(page))
+    return pageResponse(c, page, items, total)
+  })
 
   routes.put(
-    '/library/music/favorites/tracks/:mediaKey',
+    '/favorite-songs/:mediaKey',
     zValidator('param', mediaKeyParamsSchema),
     zValidator('json', favoriteTrackSchema),
     async (c) => {
@@ -69,7 +65,7 @@ export function registerFavoriteSongRoutes(routes: Hono<ShelfEnv>) {
     },
   )
 
-  routes.delete('/library/music/favorites/tracks/:mediaKey', zValidator('param', mediaKeyParamsSchema), async (c) => {
+  routes.delete('/favorite-songs/:mediaKey', zValidator('param', mediaKeyParamsSchema), async (c) => {
     await removeFavoriteSong(c.get('deps'), c.get('user').id, c.req.valid('param').mediaKey)
     return c.body(null, 204)
   })

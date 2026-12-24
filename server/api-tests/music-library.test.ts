@@ -457,7 +457,7 @@ describe('music library', { timeout: 30_000 }, () => {
       items: [{ id: file.id, songKey: mediaKey }],
     })
     expect(await deps.songsRepo.findByMediaKey(PARANOID_KEY)).toMatchObject({ id: file.itemId, mediaKey })
-    expect(await read(cookie, '/api/library/music/favorites')).toMatchObject({ items: [{ mediaKey }] })
+    expect(await read(cookie, '/api/favorite-songs')).toMatchObject({ items: [{ mediaKey }] })
     expect(await read(cookie, `/api/playlists/${list.id}`)).toMatchObject({ entries: [{ mediaKey }] })
   })
 
@@ -603,7 +603,7 @@ describe('music library', { timeout: 30_000 }, () => {
     expect(musicbrainzRequests).toEqual([`/api/music/albums/${ALBUM_ID}`])
     const states = await read<{ items: Array<{ mediaKey: string; savedAt: string | null }> }>(
       member.cookie,
-      '/api/library/states',
+      '/api/library-states',
     )
     expect(states.items).toEqual([expect.objectContaining({ mediaKey: ALBUM_KEY, savedAt: expect.any(String) })])
   })

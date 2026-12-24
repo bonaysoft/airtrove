@@ -40,20 +40,20 @@ const libraryResourceStateSchema = z.object({
 })
 
 export function registerMarkRoutes(routes: Hono<ShelfEnv>) {
-  routes.get('/library/items', zValidator('query', libraryQuerySchema), async (c) => {
+  routes.get('/library-items', zValidator('query', libraryQuerySchema), async (c) => {
     const page = await listLibrary(c.get('deps'), c.get('user').id, c.req.valid('query'))
     setPageLinks(c, c.req.valid('query'), page.totalResults)
     return c.json(pageRepresentation(page.items, page.page, page.pageSize, page.totalResults, page.totalPages))
   })
 
-  routes.get('/library/states', zValidator('query', libraryStatesQuerySchema), async (c) => {
+  routes.get('/library-states', zValidator('query', libraryStatesQuerySchema), async (c) => {
     const page = c.req.valid('query')
     const result = await listLibraryStates(c.get('deps'), c.get('user').id, page)
     return pageResponse(c, page, result.items, result.total)
   })
 
   routes.put(
-    '/library/items/:mediaKey',
+    '/library-items/:mediaKey',
     zValidator('param', mediaKeyParamsSchema),
     zValidator('json', libraryResourceStateSchema),
     async (c) => {
@@ -75,7 +75,7 @@ export function registerMarkRoutes(routes: Hono<ShelfEnv>) {
     },
   )
 
-  routes.delete('/library/items/:mediaKey', zValidator('param', mediaKeyParamsSchema), async (c) => {
+  routes.delete('/library-items/:mediaKey', zValidator('param', mediaKeyParamsSchema), async (c) => {
     const mediaKey = decodeRouteMediaKey(c.req.valid('param').mediaKey)
     const kind = getMediaKeyLibraryKind(mediaKey)
     if (!kind) return c.json({ error: 'Library media key is invalid.' }, 422)

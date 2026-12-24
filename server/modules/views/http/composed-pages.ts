@@ -21,6 +21,7 @@ import { parseAirMetaKey, parseEditionKey } from '@shared/media-key'
 import { CALENDAR_MAX_RANGE_DAYS } from '@shared/types/views'
 import type { Hono } from 'hono'
 import { z } from 'zod'
+import { getBookDiscover } from '../usecases/book-discover'
 import { listCalendarEntries } from '../usecases/calendar'
 import {
   heldBooksByAuthor,
@@ -28,6 +29,7 @@ import {
   readMusicPageState,
   readPlaylistPage,
 } from '../usecases/composed-pages'
+import { readerQuery } from './books'
 import type { ViewsEnv } from './env'
 
 const calendarDate = z.iso.date()
@@ -64,7 +66,7 @@ const BOOK_SORT_BY_ORDER = Object.fromEntries(
 ) as Record<BookLibraryOrderBy, BookLibrarySort>
 
 export function registerCalendarRoutes(routes: Hono<ViewsEnv>) {
-  routes.get('/library/calendar-entries', zValidator('query', calendarQuerySchema), async (c) => {
+  routes.get('/calendar-entries', zValidator('query', calendarQuerySchema), async (c) => {
     const items = await listCalendarEntries(c.get('deps'), c.get('user').id, c.req.valid('query'))
     return c.json(boundedCollection(items))
   })
@@ -107,6 +109,11 @@ export function registerPlaylistPageRoutes(routes: Hono<ViewsEnv>) {
 }
 
 export function registerBookPageRoutes(routes: Hono<ViewsEnv>) {
+  routes.get('/book-discovery', zValidator('query', readerQuery), async (c) => {
+    c.header('Cache-Control', 'private, no-store')
+    return c.json(await getBookDiscover(c.get('deps'), c.get('principal').userId, c.req.valid('query').language))
+  })
+
   routes.get('/library-books', zValidator('query', booksQuerySchema), async (c) => {
     const { author, page: pageNumber, pageSize, format, state, subject, orderBy } = c.req.valid('query')
     const page = { page: pageNumber, pageSize }

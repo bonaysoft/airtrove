@@ -37,8 +37,8 @@ export function renderRoutes(
       ),
     )
   }
-  if (!serves('/api/library/states')) {
-    server.use(http.get('/api/library/states', () => HttpResponse.json(paged({ items: [] }))))
+  if (!serves('/api/library-states')) {
+    server.use(http.get('/api/library-states', () => HttpResponse.json(paged({ items: [] }))))
   }
   if (!serves('/auth/backdrops')) {
     server.use(http.get('/auth/backdrops', () => HttpResponse.json({ items: [] })))

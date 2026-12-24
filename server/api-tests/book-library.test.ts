@@ -663,7 +663,7 @@ describe('book library', { timeout: 30_000 }, () => {
       `/api/catalog/books/${encodeURIComponent(LACKING_KEY)}`,
     )
     expect(page).toMatchObject({ mediaKey: LACKING_KEY, title: '身体与命运' })
-    const saved = await apiFetch(`/api/library/items/${encodeURIComponent(LACKING_KEY)}`, {
+    const saved = await apiFetch(`/api/library-items/${encodeURIComponent(LACKING_KEY)}`, {
       method: 'PUT',
       cookie: reader.cookie,
       body: JSON.stringify({ status: 'saved' }),

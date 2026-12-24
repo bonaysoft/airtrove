@@ -16,7 +16,7 @@ export async function listConnectors() {
 
 export async function listConnectorProviders() {
   return apiRequest<{ items: ConnectorProviderSummary[] }>(
-    '/api/connectors/providers',
+    '/api/connector-providers',
     'Failed to load connector providers.',
   )
 }

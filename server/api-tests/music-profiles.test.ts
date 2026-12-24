@@ -67,7 +67,7 @@ describe('music profile links', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('links a NetEase profile by link, id or nickname with no sign-in, and syncs its public playlists [spec: music/playlists/public-sync]', async () => {
-    const providers = (await (await api('/api/connectors/providers', member)).json()) as {
+    const providers = (await (await api('/api/connector-providers', member)).json()) as {
       items: Array<{ kind: string; authModes: string[] }>
     }
     expect(providers.items.find((item) => item.kind === 'netease')).toMatchObject({ authModes: ['profile'] })

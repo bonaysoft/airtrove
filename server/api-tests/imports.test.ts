@@ -134,7 +134,7 @@ function upstream() {
 }
 
 async function libraryStates(session: Session) {
-  const response = await api('/api/library/states', session)
+  const response = await api('/api/library-states', session)
   const body = (await response.json()) as {
     items: Array<{ mediaKey: string; savedAt: string | null; watchedAt: string | null }>
   }
@@ -289,7 +289,7 @@ describe('imports', () => {
     )
     expect(unconfigured.status).toBe(503)
 
-    const providers = (await (await api('/api/connectors/providers', member)).json()) as {
+    const providers = (await (await api('/api/connector-providers', member)).json()) as {
       items: Array<{ kind: string }>
     }
     expect(providers.items.map((item) => item.kind)).toContain('trakt')
