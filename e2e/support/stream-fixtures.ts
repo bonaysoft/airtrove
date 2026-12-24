@@ -44,6 +44,15 @@ export async function addKnabenIndexer(api: APIRequestContext, endpoint: string)
   return id
 }
 
+export async function addAnynabIndexer(api: APIRequestContext, endpoint: string): Promise<string> {
+  const response = await api.post('/api/indexers', {
+    data: { kind: 'anynab', endpoint, enabled: true, credentials: {}, options: { trusted: 'true' } },
+  })
+  expect(response.status(), await response.text()).toBe(201)
+  const { id } = (await response.json()) as { id: string }
+  return id
+}
+
 export async function addS3Storage(api: APIRequestContext, origin: string, name: string): Promise<string> {
   const response = await api.post('/api/storages', {
     data: {
@@ -84,16 +93,50 @@ export async function joinNode(api: APIRequestContext, rig: Rig, name: string) {
 }
 
 export async function prepareNodeDownloads(page: Page, stack: Stack, rig: Rig, outsideOrigin: string, name: string) {
+  return prepareDownloads(page, stack, rig, outsideOrigin, name, 'knaben')
+}
+
+export async function prepareHttpNodeDownloads(
+  page: Page,
+  stack: Stack,
+  rig: Rig,
+  outsideOrigin: string,
+  name: string,
+) {
+  return prepareDownloads(page, stack, rig, outsideOrigin, name, 'anynab')
+}
+
+const INDEXER_ADDER = { knaben: addKnabenIndexer, anynab: addAnynabIndexer } as const
+
+type NodeIndexer = keyof typeof INDEXER_ADDER
+
+async function prepareDownloads(
+  page: Page,
+  stack: Stack,
+  rig: Rig,
+  outsideOrigin: string,
+  name: string,
+  indexer: NodeIndexer,
+) {
   await ensurePro(page, stack.cloud)
   const api = page.request
-  const indexerId = await addKnabenIndexer(api, `${outsideOrigin}/knaben`)
+  const endpoint = `${outsideOrigin}/${indexer}`
+  const indexerId = await INDEXER_ADDER[indexer](api, endpoint)
   rig.defer(() => api.delete(`/api/indexers/${indexerId}`))
   const storageId = await addS3Storage(api, outsideOrigin, `${name} S3`)
   const joined = await joinNode(api, rig, `${name} node`)
   return { api, storageId, ...joined }
 }
 
-export async function downloadTorrent(api: APIRequestContext, downloaderId: string): Promise<string> {
+export function downloadTorrent(api: APIRequestContext, downloaderId: string): Promise<string> {
+  return downloadFirstRelease(api, downloaderId)
+}
+
+export function downloadHttp(api: APIRequestContext, downloaderId: string): Promise<string> {
+  return downloadFirstRelease(api, downloaderId)
+}
+
+async function downloadFirstRelease(api: APIRequestContext, downloaderId: string): Promise<string> {
   const search = await api.get('/api/torrents?q=Airtrove')
   expect(search.status()).toBe(200)
   const [candidate] = (await search.json()).items as Array<{ id: string }>
