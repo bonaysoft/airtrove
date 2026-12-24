@@ -24,7 +24,8 @@ async function signInAsAdmin(page: Page, origin: string) {
 
 async function signOut(page: Page, name: string) {
   await page.getByRole('button', { name }).first().click()
-  await page.getByRole('menuitem', { name: 'Sign out' }).click()
+  // workaround: https://github.com/bonaysoft/airtrove/issues/1039
+  await page.getByRole('menuitem', { name: 'Sign out' }).click({ scroll: 'none' })
   await expect(page).toHaveURL((url) => url.pathname === '/login')
 }
 
@@ -219,7 +220,8 @@ test('an administrator adds a member, who replaces the initial password at first
   await expect(page.getByRole('link', { name: '用户', exact: true })).toHaveCount(0)
 
   await page.getByRole('button', { name: MEMBER.name }).first().click()
-  await page.getByRole('menuitem', { name: '退出登录' }).click()
+  // workaround: https://github.com/bonaysoft/airtrove/issues/1039
+  await page.getByRole('menuitem', { name: '退出登录' }).click({ scroll: 'none' })
   await expect(page).toHaveURL((url) => url.pathname === '/login')
   await signInWithPassword(page, MEMBER.email, MEMBER.password)
   await expect(page).not.toHaveURL(/\/login/)
