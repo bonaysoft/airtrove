@@ -56,6 +56,12 @@ Feature: Instance
     When it deploys
     Then the deploy makes a secret and sets it as CRYPTO_SECRET, and a later deploy keeps it
 
+  @instance/stored-secret-removed @api
+  Scenario: An upgrade removes the secret an old instance still keeps in its database
+    Given an instance whose database still keeps a copy of its secret beside its settings
+    When it is upgraded
+    Then the upgrade succeeds, the copy is gone, and every other setting is unchanged
+
   @instance/deploy-without-r2 @unit
   Scenario: A deploy to an account without R2 leaves out the stream buffer instead of stopping
     Given a fork whose Cloudflare account has not enabled R2

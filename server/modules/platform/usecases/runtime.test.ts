@@ -29,6 +29,7 @@ function memoryRepo() {
     plain: (key: SiteSettingKey) => siteSettingsRepo.rows.get(key)?.value ?? undefined,
     row: (key: SiteSettingKey) => siteSettingsRepo.rows.get(key),
     has: (key: SiteSettingKey) => siteSettingsRepo.rows.has(key),
+    keys: () => [...siteSettingsRepo.rows.keys()],
   }
 }
 
@@ -42,7 +43,7 @@ describe('resolveRuntime', () => {
     const store = memoryRepo()
     await expect(resolveRuntime(store.deps, {}, undefined)).rejects.toThrow(MissingInstanceSecretError)
     await expect(resolveRuntime(store.deps, {}, undefined)).rejects.toThrow('CRYPTO_SECRET is not set')
-    expect(store.has('instance_secret')).toBe(false)
+    expect(store.keys()).toEqual([])
   })
 
   it('derives an independent secret per purpose from the one configured [spec: instance/secret-per-purpose]', async () => {
@@ -54,7 +55,7 @@ describe('resolveRuntime', () => {
       expect(secret).toMatch(/^[0-9a-f]{64}$/)
       expect(secret).not.toBe(CRYPTO_SECRET)
     }
-    expect(store.has('instance_secret')).toBe(false)
+    expect(store.keys()).toEqual([])
     const again = await resolveRuntime(store.deps, { instanceSecret: CRYPTO_SECRET }, undefined)
     expect(again).toEqual(first)
     const elsewhere = await resolveRuntime(memoryRepo().deps, { instanceSecret: CRYPTO_SECRET }, undefined)

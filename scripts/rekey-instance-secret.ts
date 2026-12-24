@@ -25,21 +25,8 @@ const oldSecret = process.env.OLD_CONNECTOR_CREDENTIALS_SECRET?.trim()
 if (!oldSecret) fail('Set OLD_CONNECTOR_CREDENTIALS_SECRET to the secret the values are sealed with now.')
 
 const statements: string[] = []
-const fromEnvironment = process.env.CRYPTO_SECRET?.trim()
-const useStored = process.argv.includes('--stored-secret')
-if (Boolean(fromEnvironment) === useStored) {
-  fail(
-    'Say which instance secret the Worker uses: set CRYPTO_SECRET to its Worker secret, or pass --stored-secret when it has none and still keeps its secret in D1.',
-  )
-}
-let instanceSecret = fromEnvironment
-if (!instanceSecret) {
-  const [stored] = wrangler<{ value: string }>([
-    "SELECT value FROM site_settings WHERE key = 'instance_secret' AND deleted_at IS NULL",
-  ])
-  instanceSecret = stored ? parseStoredSecret(stored.value) : undefined
-  if (!instanceSecret) fail('No CRYPTO_SECRET was given and D1 keeps no instance secret.')
-}
+const instanceSecret = process.env.CRYPTO_SECRET?.trim()
+if (!instanceSecret) fail('Set CRYPTO_SECRET to the Worker secret the instance uses.')
 validateInstanceSecret(instanceSecret)
 const newSecret = await deriveSecret(instanceSecret, 'connector-credentials')
 
@@ -82,12 +69,6 @@ function wrangler<T>(command: string[], file?: string): T[] {
   args.push(...(file ? ['--file', file] : ['--command', command[0]]))
   const output = execFileSync('pnpm', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
   return parseJson<Array<{ results: T[] }>>(output, 'wrangler d1 execute').flatMap((result) => result.results ?? [])
-}
-
-function parseStoredSecret(stored: string): string {
-  const value = parseJson<unknown>(stored, 'The instance secret D1 keeps')
-  if (typeof value !== 'string' || !value) fail('The instance secret D1 keeps is not a string.')
-  return value
 }
 
 function parseJson<T>(text: string, source: string): T {

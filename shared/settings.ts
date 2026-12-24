@@ -107,7 +107,6 @@ export interface CookieCloudSessions {
 }
 
 export interface SiteSettingValues {
-  instance_secret: string
   site_origin: string
   mail_from: string
   trakt_app: TraktApp
@@ -143,7 +142,6 @@ export const SECRET_SITE_SETTING_KEYS = [
 const stringRecord = <T extends z.ZodType>(value: T) => z.record(z.string(), value)
 
 export const siteSettingSchemas: { [K in SiteSettingKey]: z.ZodType<SiteSettingValues[K]> } = {
-  instance_secret: z.string().min(1),
   site_origin: z.string().min(1),
   mail_from: z.string().min(1),
   trakt_app: z.object({ clientId: z.string().min(1), clientSecret: z.string().min(1) }),
