@@ -73,7 +73,7 @@ export function registerCalendarRoutes(routes: Hono<ViewsEnv>) {
 export function registerMusicPageRoutes(routes: Hono<ViewsEnv>) {
   const musicKey = z.string().refine((key) => Boolean(parseAirMetaKey(key) || parseEditionKey(key)))
   routes.get(
-    '/music-library/page-states/:mediaKey',
+    '/music-page-states/:mediaKey',
     zValidator('param', z.object({ mediaKey: musicKey })),
     zValidator('query', z.object({ requestedKey: musicKey.optional(), artistKey: musicKey.optional() })),
     async (c) => {
@@ -107,7 +107,7 @@ export function registerPlaylistPageRoutes(routes: Hono<ViewsEnv>) {
 }
 
 export function registerBookPageRoutes(routes: Hono<ViewsEnv>) {
-  routes.get('/book-library/books', zValidator('query', booksQuerySchema), async (c) => {
+  routes.get('/library-books', zValidator('query', booksQuerySchema), async (c) => {
     const { author, page: pageNumber, pageSize, format, state, subject, orderBy } = c.req.valid('query')
     const page = { page: pageNumber, pageSize }
     const filter = { format, state, subject, sort: BOOK_SORT_BY_ORDER[orderBy] }
@@ -137,7 +137,7 @@ export function registerBookPageRoutes(routes: Hono<ViewsEnv>) {
     }
   })
 
-  routes.get('/book-library/books/:mediaKey', zValidator('param', bookKeyParamsSchema), async (c) => {
+  routes.get('/library-books/:mediaKey', zValidator('param', bookKeyParamsSchema), async (c) => {
     const deps = c.get('deps')
     const userId = c.get('user').id
     const { mediaKey } = c.req.valid('param')

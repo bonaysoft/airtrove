@@ -92,10 +92,10 @@ const addonPatch = z
   .object({ enabled: z.boolean().optional(), apiKey: z.string().max(200).optional() })
   .refine((value) => Object.keys(value).length > 0)
 
-metadataRoutes.get('/metadata/addons', async (c) => c.json(boundedCollection(await listMetadataAddons(c.get('deps')))))
+metadataRoutes.get('/metadata-addons', async (c) => c.json(boundedCollection(await listMetadataAddons(c.get('deps')))))
 
 metadataRoutes.patch(
-  '/metadata/addons/:id',
+  '/metadata-addons/:id',
   zValidator('param', addonParams),
   zValidator('json', addonPatch),
   async (c) => {

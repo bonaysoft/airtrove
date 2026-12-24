@@ -54,12 +54,12 @@ describe('Admin › Metadata', () => {
     })
     vi.stubGlobal('fetch', outgoing)
 
-    const listed = await request('/api/metadata/addons', { cookie })
+    const listed = await request('/api/metadata-addons', { cookie })
     const { items } = (await listed.json()) as { items: { id: string }[] }
     expect(items).toContainEqual(expect.objectContaining({ id: 'airmeta', available: true, takesKey: false }))
     for (const id of ['daosearch', 'qidian', 'jjwxc']) {
       expect(items.map((item) => item.id)).not.toContain(id)
-      const refused = await request(`/api/metadata/addons/${id}`, {
+      const refused = await request(`/api/metadata-addons/${id}`, {
         method: 'PATCH',
         cookie,
         body: JSON.stringify({ enabled: true }),
@@ -70,10 +70,10 @@ describe('Admin › Metadata', () => {
 
   it('keeps the extra sources and preferences, and only administrators reach them', async () => {
     const member = await signIn('user')
-    expect((await request('/api/metadata/addons', { cookie: member })).status).toBe(403)
+    expect((await request('/api/metadata-addons', { cookie: member })).status).toBe(403)
 
     const cookie = await signIn('admin')
-    const listed = await request('/api/metadata/addons', { cookie })
+    const listed = await request('/api/metadata-addons', { cookie })
     const off = { servedByAirMeta: false, keyHint: null, updatedAt: null, connection: null }
     const keyed = { takesKey: true, switchable: true, available: true, requiresKey: true }
     const unserved = {
@@ -106,20 +106,20 @@ describe('Admin › Metadata', () => {
       pagination: onePage(7),
     })
 
-    const refused = await request('/api/metadata/addons/omdb', {
+    const refused = await request('/api/metadata-addons/omdb', {
       method: 'PATCH',
       cookie,
       body: JSON.stringify({ enabled: true }),
     })
     expect(refused.status).toBe(409)
 
-    const saved = await request('/api/metadata/addons/omdb', {
+    const saved = await request('/api/metadata-addons/omdb', {
       method: 'PATCH',
       cookie,
       body: JSON.stringify({ enabled: true, apiKey: 'omdb-key-1234' }),
     })
     expect(await saved.json()).toMatchObject({ id: 'omdb', enabled: true, keyHint: '1234', connection: 'direct' })
-    const wrongType = await request('/api/metadata/addons/omdb', {
+    const wrongType = await request('/api/metadata-addons/omdb', {
       method: 'PATCH',
       cookie,
       headers: { 'content-type': 'application/json' },
@@ -127,14 +127,14 @@ describe('Admin › Metadata', () => {
     })
     expect(wrongType.status).toBe(415)
 
-    expect(await (await request('/api/metadata/preferences', { cookie })).json()).toEqual({
+    expect(await (await request('/api/metadata-preferences', { cookie })).json()).toEqual({
       language: null,
       localizedArtwork: true,
       refreshInterval: 'weekly',
       lastRefreshedAt: null,
       refreshRequestedAt: null,
     })
-    const preferences = await request('/api/metadata/preferences', {
+    const preferences = await request('/api/metadata-preferences', {
       method: 'PATCH',
       cookie,
       body: JSON.stringify({ language: 'en-US', refreshInterval: 'monthly' }),
@@ -142,7 +142,7 @@ describe('Admin › Metadata', () => {
     expect(await preferences.json()).toMatchObject({ language: 'en-US', refreshInterval: 'monthly' })
     expect(
       (
-        await request('/api/metadata/preferences', {
+        await request('/api/metadata-preferences', {
           method: 'PATCH',
           cookie,
           headers: { 'content-type': 'application/json' },
@@ -151,7 +151,7 @@ describe('Admin › Metadata', () => {
       ).status,
     ).toBe(415)
 
-    const refreshed = await request('/api/metadata/refreshes', { method: 'POST', cookie })
+    const refreshed = await request('/api/metadata-refreshes', { method: 'POST', cookie })
     expect(refreshed.status).toBe(201)
     const run = (await refreshed.json()) as { id: string }
     expect(run).toMatchObject({ status: 'queued', trigger: 'manual' })
@@ -160,7 +160,7 @@ describe('Admin › Metadata', () => {
     const readRun = await request(runPath, { cookie })
     expect(readRun.status).toBe(200)
     expect(await readRun.json()).toMatchObject({ id: run.id })
-    expect(await (await request('/api/metadata/preferences', { cookie })).json()).toMatchObject({
+    expect(await (await request('/api/metadata-preferences', { cookie })).json()).toMatchObject({
       refreshRequestedAt: expect.any(String),
     })
   })
@@ -191,22 +191,22 @@ describe('Admin › Metadata', () => {
       }),
     )
 
-    const sample = await request('/api/metadata/samples/tmdb', { cookie })
+    const sample = await request('/api/metadata-samples/tmdb', { cookie })
     expect(await sample.json()).toMatchObject({ ok: true, title: 'Dune: Part Two', connection: 'proxy' })
 
-    await request('/api/metadata/addons/omdb', {
+    await request('/api/metadata-addons/omdb', {
       method: 'PATCH',
       cookie,
       body: JSON.stringify({ apiKey: 'bad-key' }),
     })
-    expect(await (await request('/api/metadata/samples/omdb', { cookie })).json()).toMatchObject({
+    expect(await (await request('/api/metadata-samples/omdb', { cookie })).json()).toMatchObject({
       ok: false,
       message: 'OMDb: Invalid API key!',
     })
 
     const before = await request('/api/catalog/movies/693134?language=zh-CN', { cookie })
     expect(await before.json()).toMatchObject({ title: '沙丘2', overview: '中文简介' })
-    await request('/api/metadata/preferences', { method: 'PATCH', cookie, body: JSON.stringify({ language: 'en-US' }) })
+    await request('/api/metadata-preferences', { method: 'PATCH', cookie, body: JSON.stringify({ language: 'en-US' }) })
     const after = await request('/api/catalog/movies/693134?language=zh-CN', { cookie })
     expect(await after.json()).toMatchObject({ title: 'Dune: Part Two', overview: 'English overview' })
     expect(languages).toContain('zh-CN')
@@ -287,7 +287,7 @@ describe('Admin › Metadata', () => {
       ['fanart', 'fanart-key'],
       ['mdblist', 'mdblist-key'],
     ]) {
-      const saved = await request(`/api/metadata/addons/${id}`, {
+      const saved = await request(`/api/metadata-addons/${id}`, {
         method: 'PATCH',
         cookie,
         body: JSON.stringify({ enabled: true, apiKey }),
@@ -380,8 +380,8 @@ describe('Admin › Metadata', () => {
 describe('Admin › Metadata › Subtitles', () => {
   it('keeps the subtitle rules, sources and translation settings, for administrators only', async () => {
     const member = await signIn('user')
-    expect((await request('/api/metadata/subtitles/preferences', { cookie: member })).status).toBe(403)
-    expect((await request('/api/metadata/subtitles/coverage', { cookie: member })).status).toBe(403)
+    expect((await request('/api/subtitle-preferences', { cookie: member })).status).toBe(403)
+    expect((await request('/api/subtitle-coverage', { cookie: member })).status).toBe(403)
 
     const cookie = await signIn('admin')
     const signIns = vi.fn<typeof fetch>(async (_url, init) => {
@@ -391,7 +391,7 @@ describe('Admin › Metadata › Subtitles', () => {
         : Response.json({ token: 'jwt' })
     })
     vi.stubGlobal('fetch', signIns)
-    const defaults = await request('/api/metadata/subtitles/preferences', { cookie })
+    const defaults = await request('/api/subtitle-preferences', { cookie })
     await expect(defaults.json()).resolves.toEqual({
       primaryLanguage: 'zh-Hans',
       fallbackLanguage: 'zh-Hant',
@@ -404,7 +404,7 @@ describe('Admin › Metadata › Subtitles', () => {
       translation: { enabled: false, baseUrl: null, model: 'gpt-4o-mini', keyHint: null },
     })
 
-    const refused = await request('/api/metadata/subtitles/preferences', {
+    const refused = await request('/api/subtitle-preferences', {
       method: 'PATCH',
       cookie,
       body: JSON.stringify({ translation: { enabled: true } }),
@@ -412,7 +412,7 @@ describe('Admin › Metadata › Subtitles', () => {
     expect(refused.status).toBe(409)
     expect(
       (
-        await request('/api/metadata/subtitles/preferences', {
+        await request('/api/subtitle-preferences', {
           method: 'PATCH',
           cookie,
           body: JSON.stringify({ retryDays: 12 }),
@@ -420,7 +420,7 @@ describe('Admin › Metadata › Subtitles', () => {
       ).status,
     ).toBe(422)
 
-    const saved = await request('/api/metadata/subtitles/preferences', {
+    const saved = await request('/api/subtitle-preferences', {
       method: 'PATCH',
       cookie,
       body: JSON.stringify({
@@ -444,41 +444,41 @@ describe('Admin › Metadata › Subtitles', () => {
     expect(stored?.value_encrypted).toMatch(/^v1\./u)
     expect(stored?.value_encrypted).not.toContain('sk-test')
 
-    const sources = await request('/api/metadata/subtitles/sources', { cookie })
+    const sources = await request('/api/subtitle-sources', { cookie })
     expect(((await sources.json()) as { items: Array<{ id: string; enabled: boolean }> }).items).toEqual([
       expect.objectContaining({ id: 'assrt', enabled: false, configured: false }),
       expect.objectContaining({ id: 'opensubtitles', enabled: false, configured: false }),
     ])
-    const noAccount = await request('/api/metadata/subtitles/sources/opensubtitles', {
+    const noAccount = await request('/api/subtitle-sources/opensubtitles', {
       method: 'PATCH',
       cookie,
       body: JSON.stringify({ enabled: true, apiKey: 'os-key' }),
     })
     expect(noAccount.status).toBe(409)
-    const withAccount = await request('/api/metadata/subtitles/sources/opensubtitles', {
+    const withAccount = await request('/api/subtitle-sources/opensubtitles', {
       method: 'PATCH',
       cookie,
       body: JSON.stringify({ enabled: true, apiKey: 'os-key', username: 'me', password: 'pw' }),
     })
     await expect(withAccount.json()).resolves.toMatchObject({ enabled: true, configured: true, username: 'me' })
     expect(String(signIns.mock.calls[0]?.[0])).toBe('https://api.opensubtitles.com/api/v1/login')
-    const refusedAccount = await request('/api/metadata/subtitles/sources/opensubtitles', {
+    const refusedAccount = await request('/api/subtitle-sources/opensubtitles', {
       method: 'PATCH',
       cookie,
       body: JSON.stringify({ apiKey: 'other-key', username: 'someone-else', password: 'pw' }),
     })
     expect(refusedAccount.status).toBe(422)
-    const kept = await request('/api/metadata/subtitles/sources', { cookie })
+    const kept = await request('/api/subtitle-sources', { cookie })
     await expect(kept.json()).resolves.toMatchObject({
       items: expect.arrayContaining([
         expect.objectContaining({ id: 'opensubtitles', configured: true, username: 'me' }),
       ]),
     })
 
-    const missing = await request('/api/metadata/subtitles/missing?pageSize=5', { cookie })
+    const missing = await request('/api/missing-subtitles?pageSize=5', { cookie })
     expect(missing.status).toBe(200)
     await expect(missing.json()).resolves.toMatchObject({ pagination: { page: 1, pageSize: 5 } })
-    const again = await request('/api/metadata/subtitles/searches', { method: 'POST', cookie })
+    const again = await request('/api/subtitle-searches', { method: 'POST', cookie })
     expect(again.status).toBe(201)
     const run = (await again.json()) as { id: string }
     const runPath = new URL(again.headers.get('Location') as string).pathname
@@ -531,7 +531,7 @@ describe('Admin › Metadata › Subtitles', () => {
       await fileVideo({ storageId: 'subtitle-storage', tmdbId, mediaType: 'movie', fileName, objectKey })
     }
 
-    const coverage = await request('/api/metadata/subtitles/coverage', { cookie })
+    const coverage = await request('/api/subtitle-coverage', { cookie })
     await expect(coverage.json()).resolves.toMatchObject({
       total: 2,
       withChinese: 1,
@@ -539,7 +539,7 @@ describe('Admin › Metadata › Subtitles', () => {
       embedded: 0,
       missing: 1,
     })
-    const missing = await request('/api/metadata/subtitles/missing', { cookie })
+    const missing = await request('/api/missing-subtitles', { cookie })
     const { items } = (await missing.json()) as { items: Array<{ tmdbId: number }> }
     expect(items.map((item) => item.tmdbId)).toEqual([27205])
   })

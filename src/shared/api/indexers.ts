@@ -84,7 +84,7 @@ export async function listIndexers() {
 /** [spec: indexing/anynab/added-by-url] */
 export async function readIndexerAddon(url: string, indexerId?: string, signal?: AbortSignal) {
   return apiRequest<IndexerAddonManifest>(
-    `/api/indexers/addon-manifest${query({ url, indexerId })}`,
+    `/api/indexer-addon-manifest${query({ url, indexerId })}`,
     'Failed to read the addon.',
     signal ? { signal } : undefined,
   )

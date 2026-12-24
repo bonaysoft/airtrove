@@ -205,7 +205,7 @@ describe('Indexing', () => {
     server.use(
       http.get('/api/edition', () => HttpResponse.json({ edition: 'community', usage: [] })),
       http.get('/api/indexers', () => HttpResponse.json({ items: [] })),
-      http.get('/api/indexers/addon-manifest', ({ request }) => {
+      http.get('/api/indexer-addon-manifest', ({ request }) => {
         const asked = new URL(request.url).searchParams.get('url')
         if (asked !== url) {
           return HttpResponse.json(

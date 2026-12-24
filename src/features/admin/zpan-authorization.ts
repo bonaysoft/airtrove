@@ -9,7 +9,7 @@ export async function authorizeZpan(endpoint: string): Promise<ZpanAuthorization
     windowName: 'zpan-authorization',
     channelName: 'zpan-authorization',
     messageType: 'zpan-authorization',
-    open: () => `/api/storages/zpan/authorize?${new URLSearchParams({ endpoint }).toString()}`,
+    open: () => `/api/zpan-authorization?${new URLSearchParams({ endpoint }).toString()}`,
     providerOrigins: [],
     blockedMessage: 'The browser blocked the ZPan authorization window.',
     cancelledMessage: 'The ZPan authorization window was closed.',

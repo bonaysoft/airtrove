@@ -667,7 +667,7 @@ describe('series page', () => {
         HttpResponse.json({ ...seasonSummary(1, '2008-01-20', 1), seriesId: SECOND, episodes: [episode(1)] }),
       ),
       http.get(`/api/availability/series/${SECOND}/seasons/1`, () => HttpResponse.json(seasonAvailability(1, {}))),
-      http.get(`/api/playback/series/${SECOND}`, () => HttpResponse.json({ episodes: [], upNext: null })),
+      http.get(`/api/series-playback-states/${SECOND}`, () => HttpResponse.json({ episodes: [], upNext: null })),
     )
     const { router } = renderApp(`/series/${SEVERANCE}`, { role: 'user' })
 
@@ -826,8 +826,8 @@ function serveSeries(
     http.get(`/api/catalog/series/${media.id}/extras`, async () =>
       HttpResponse.json(extras ? await extras() : defaultExtras),
     ),
-    http.get(`/api/playback/series/${media.id}`, () => HttpResponse.json(playback)),
-    http.get('/api/playback/series/:tmdbId/seasons/:season/episodes/:episode', () =>
+    http.get(`/api/series-playback-states/${media.id}`, () => HttpResponse.json(playback)),
+    http.get('/api/series-playback-states/:tmdbId/seasons/:season/episodes/:episode', () =>
       HttpResponse.json({
         positionSeconds: 0,
         durationSeconds: null,
@@ -837,7 +837,7 @@ function serveSeries(
         credits: null,
       }),
     ),
-    http.put('/api/playback/series/:tmdbId/seasons/:season/episodes/:episode', () =>
+    http.put('/api/series-playback-states/:tmdbId/seasons/:season/episodes/:episode', () =>
       HttpResponse.json({ tracked: true, played: false }),
     ),
     http.get('/api/account/player-preferences', () => HttpResponse.json({ defaultPlayer: 'web' })),

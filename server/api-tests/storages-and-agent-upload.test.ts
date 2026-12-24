@@ -112,7 +112,7 @@ async function waitFor<T>(predicate: () => Promise<T | null>, timeoutMs = 5_000)
 }
 
 async function connectOneDrive(cookie: string, onedrive: ReturnType<typeof createMockOneDrive>) {
-  const start = await apiFetch('/api/storages/onedrive/authorizations', {
+  const start = await apiFetch('/api/onedrive-authorizations', {
     method: 'POST',
     cookie,
     body: JSON.stringify(ONEDRIVE_CLIENT),
@@ -305,7 +305,7 @@ describe('storages and agent upload end-to-end slice', () => {
     const { cookie } = await createAuthedUser('storage-tester', 'admin')
     const mockS3 = installMockS3()
 
-    const good = await apiFetch('/api/storages/test', {
+    const good = await apiFetch('/api/storage-tests', {
       method: 'POST',
       cookie,
       body: JSON.stringify({
@@ -327,7 +327,7 @@ describe('storages and agent upload end-to-end slice', () => {
       }
       return originalFetch(input, init)
     })
-    const bad = await apiFetch('/api/storages/test', {
+    const bad = await apiFetch('/api/storage-tests', {
       method: 'POST',
       cookie,
       body: JSON.stringify({
@@ -348,7 +348,7 @@ describe('storages and agent upload end-to-end slice', () => {
 
   it('refuses a storage test to a non-administrator', async () => {
     const { cookie } = await createAuthedUser('storage-member', 'user')
-    const res = await apiFetch('/api/storages/test', {
+    const res = await apiFetch('/api/storage-tests', {
       method: 'POST',
       cookie,
       body: JSON.stringify({
@@ -1564,7 +1564,7 @@ describe('storages and agent upload end-to-end slice', () => {
       return originalFetch(input, init)
     })
 
-    const start = await apiFetch('/api/storages/google-drive/authorizations', {
+    const start = await apiFetch('/api/google-drive-authorizations', {
       method: 'POST',
       cookie,
       body: JSON.stringify(GOOGLE_CLIENT),
@@ -2504,7 +2504,7 @@ describe('storages and agent upload end-to-end slice', () => {
       return originalFetch(input, init)
     })
 
-    const start = await apiFetch('/api/storages/onedrive/authorizations', {
+    const start = await apiFetch('/api/onedrive-authorizations', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ ...ONEDRIVE_CLIENT, tenantId: 'common' }),
@@ -2570,7 +2570,7 @@ describe('storages and agent upload end-to-end slice', () => {
       return originalFetch(input, init)
     })
 
-    const start = await apiFetch('/api/storages/aliyundrive/authorizations', {
+    const start = await apiFetch('/api/aliyundrive-authorizations', {
       method: 'POST',
       cookie,
       body: JSON.stringify(ALIYUNDRIVE_CLIENT),
@@ -2595,13 +2595,13 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(page).not.toContain('alipan-refresh-1')
     const credentials = { authorization: granted.authorization }
 
-    const tested = await apiFetch('/api/storages/test', {
+    const tested = await apiFetch('/api/storage-tests', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ kind: 'aliyundrive', bucket: 'resource', credentials }),
     })
     expect(tested.status, await tested.clone().text()).toBe(200)
-    const folders = await apiFetch('/api/storages/folder-listings', {
+    const folders = await apiFetch('/api/storage-folder-listings', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ kind: 'aliyundrive', bucket: 'resource', parent: '', credentials }),
@@ -2655,14 +2655,14 @@ describe('storages and agent upload end-to-end slice', () => {
       return originalFetch(input, init)
     })
 
-    const refused = await apiFetch('/api/storages/aliyundrive/scans', {
+    const refused = await apiFetch('/api/aliyundrive-scans', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ relay: 'ftp://relay.test' }),
     })
     expect(refused.status).toBe(422)
 
-    const start = await apiFetch('/api/storages/aliyundrive/scans', {
+    const start = await apiFetch('/api/aliyundrive-scans', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ relay: ALIYUNDRIVE_RELAY }),
@@ -2672,7 +2672,7 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(qrCodeUrl).toBe('https://openapi.alipan.com/oauth/qrcode/sid-1')
 
     const check = () =>
-      apiFetch('/api/storages/aliyundrive/scan-checks', { method: 'POST', cookie, body: JSON.stringify({ scan }) })
+      apiFetch('/api/aliyundrive-scan-checks', { method: 'POST', cookie, body: JSON.stringify({ scan }) })
     expect(await (await check()).json()).toEqual({ status: 'waiting' })
     alipan.scan('sid-1', 'LoginSuccess')
     const confirmed = await check()
@@ -2680,13 +2680,13 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(granted).toMatchObject({ status: 'authorized', account: 'Owner' })
     const credentials = { authorization: granted.authorization }
 
-    const tested = await apiFetch('/api/storages/test', {
+    const tested = await apiFetch('/api/storage-tests', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ kind: 'aliyundrive', bucket: 'resource', credentials }),
     })
     expect(tested.status, await tested.clone().text()).toBe(200)
-    const folders = await apiFetch('/api/storages/folder-listings', {
+    const folders = await apiFetch('/api/storage-folder-listings', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ kind: 'aliyundrive', bucket: 'resource', parent: '', credentials }),
@@ -2731,14 +2731,14 @@ describe('storages and agent upload end-to-end slice', () => {
       return originalFetch(input, init)
     })
 
-    const start = await apiFetch('/api/storages/aliyundrive/scans', {
+    const start = await apiFetch('/api/aliyundrive-scans', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ relay: ALIYUNDRIVE_RELAY }),
     })
     const { scan } = (await start.json()) as { scan: string }
     alipan.scan('sid-1', 'LoginSuccess')
-    const confirmed = await apiFetch('/api/storages/aliyundrive/scan-checks', {
+    const confirmed = await apiFetch('/api/aliyundrive-scan-checks', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ scan }),
@@ -2874,7 +2874,7 @@ describe('storages and agent upload end-to-end slice', () => {
       return originalFetch(input, init)
     })
 
-    const start = await apiFetch('/api/storages/onedrive/authorizations', {
+    const start = await apiFetch('/api/onedrive-authorizations', {
       method: 'POST',
       cookie,
       body: JSON.stringify(ONEDRIVE_CLIENT),
@@ -2891,7 +2891,7 @@ describe('storages and agent upload end-to-end slice', () => {
       refreshToken: granted.refreshToken,
     }
 
-    const root = await apiFetch('/api/storages/folder-listings', {
+    const root = await apiFetch('/api/storage-folder-listings', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ kind: 'onedrive', bucket: 'me/drive', parent: '', credentials }),
@@ -2901,7 +2901,7 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(rootListing.items).toEqual([{ name: 'Media', locator: 'Media' }])
     expect(JSON.stringify(rootListing)).not.toContain(granted.refreshToken)
 
-    const inside = await apiFetch('/api/storages/folder-listings', {
+    const inside = await apiFetch('/api/storage-folder-listings', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ kind: 'onedrive', bucket: 'me/drive', parent: 'Media', credentials }),
@@ -2923,7 +2923,7 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(created.status).toBe(201)
     expect(await created.json()).toMatchObject({ prefix: 'Media/Library' })
 
-    const anonymous = await apiFetch('/api/storages/folder-listings', {
+    const anonymous = await apiFetch('/api/storage-folder-listings', {
       method: 'POST',
       body: JSON.stringify({ kind: 'onedrive', parent: '', credentials }),
     })
@@ -2948,7 +2948,7 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(created.status, await created.clone().text()).toBe(201)
     const { id } = (await created.json()) as { id: string }
 
-    const root = await apiFetch('/api/storages/folder-listings', {
+    const root = await apiFetch('/api/storage-folder-listings', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ storageId: id, kind: 'onedrive', parent: '' }),
@@ -2961,7 +2961,7 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(rootText).not.toContain(credentials.refreshToken)
     expect(rootText).not.toContain(ONEDRIVE_CLIENT.clientSecret)
 
-    const inside = await apiFetch('/api/storages/folder-listings', {
+    const inside = await apiFetch('/api/storage-folder-listings', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ storageId: id, kind: 'onedrive', parent: 'Media' }),
@@ -2991,7 +2991,7 @@ describe('storages and agent upload end-to-end slice', () => {
     const { id } = (await created.json()) as { id: string }
     seen.length = 0
 
-    const refused = await apiFetch('/api/storages/folder-listings', {
+    const refused = await apiFetch('/api/storage-folder-listings', {
       method: 'POST',
       cookie: memberCookie,
       body: JSON.stringify({ storageId: id, kind: 'onedrive', parent: '' }),
@@ -3019,7 +3019,7 @@ describe('storages and agent upload end-to-end slice', () => {
     const { id } = (await created.json()) as { id: string }
 
     onedrive.revokeAll()
-    const listing = await apiFetch('/api/storages/folder-listings', {
+    const listing = await apiFetch('/api/storage-folder-listings', {
       method: 'POST',
       cookie,
       body: JSON.stringify({ storageId: id, kind: 'onedrive', parent: '' }),
@@ -3061,7 +3061,7 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(created.status, await created.clone().text()).toBe(201)
     const { id } = (await created.json()) as { id: string }
 
-    const moved = await apiFetch('/api/storages/folder-listings', {
+    const moved = await apiFetch('/api/storage-folder-listings', {
       method: 'POST',
       cookie,
       body: JSON.stringify({
@@ -3167,11 +3167,11 @@ describe('storages and agent upload end-to-end slice', () => {
     const defaultStorage = await createS3('Default Vault', true)
     const musicStorage = await createS3('Music Vault', false)
 
-    const initialRouting = await apiFetch('/api/storages/routing', { cookie })
+    const initialRouting = await apiFetch('/api/storage-routing', { cookie })
     expect(initialRouting.status).toBe(200)
     expect(await initialRouting.json()).toEqual({ routing: {} })
 
-    const updatedRouting = await apiFetch('/api/storages/routing', {
+    const updatedRouting = await apiFetch('/api/storage-routing', {
       method: 'PUT',
       cookie,
       body: JSON.stringify({ routing: { music: musicStorage.item.id, movie: null } }),
@@ -3179,14 +3179,14 @@ describe('storages and agent upload end-to-end slice', () => {
     expect(updatedRouting.status).toBe(200)
     expect(await updatedRouting.json()).toEqual({ routing: { music: musicStorage.item.id } })
 
-    const invalidRouting = await apiFetch('/api/storages/routing', {
+    const invalidRouting = await apiFetch('/api/storage-routing', {
       method: 'PUT',
       cookie,
       body: JSON.stringify({ routing: { ebook: '01950000-0000-7000-8000-000000009999' } }),
     })
     expect(invalidRouting.status).toBe(422)
 
-    const cleared = await apiFetch('/api/storages/routing', {
+    const cleared = await apiFetch('/api/storage-routing', {
       method: 'PUT',
       cookie,
       body: JSON.stringify({ routing: { music: null } }),

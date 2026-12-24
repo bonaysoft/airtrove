@@ -38,34 +38,34 @@ export function registerPlaybackRoutes(routes: Hono<ShelfEnv>) {
     return c.json(result)
   }
 
-  routes.get('/playback/continue-watching', zValidator('query', continueWatchingQuerySchema), async (c) => {
+  routes.get('/continue-watching', zValidator('query', continueWatchingQuerySchema), async (c) => {
     const { limit } = c.req.valid('query')
     const items = await listContinueWatching(c.get('deps'), c.get('principal').userId, limit)
     c.header('Cache-Control', 'private, no-store')
     const { items: entries, ...rest } = items
     return c.json(boundedCollection(entries, rest))
   })
-  routes.get('/playback/movies/:tmdbId', zValidator('param', titleParamsSchema), (c) =>
+  routes.get('/movie-playback-states/:tmdbId', zValidator('param', titleParamsSchema), (c) =>
     read(c, { kind: 'movie', ...c.req.valid('param') }),
   )
   routes.put(
-    '/playback/movies/:tmdbId',
+    '/movie-playback-states/:tmdbId',
     zValidator('param', titleParamsSchema),
     zValidator('json', reportSchema),
     (c) => report(c, { kind: 'movie', ...c.req.valid('param') }, c.req.valid('json')),
   )
-  routes.get('/playback/series/:tmdbId', zValidator('param', titleParamsSchema), async (c) => {
+  routes.get('/series-playback-states/:tmdbId', zValidator('param', titleParamsSchema), async (c) => {
     const state = await getSeriesPlayback(c.get('deps'), c.get('principal').userId, c.req.valid('param').tmdbId)
     c.header('Cache-Control', 'private, no-store')
     return c.json(state)
   })
   routes.get(
-    '/playback/series/:tmdbId/seasons/:seasonNumber/episodes/:episodeNumber',
+    '/series-playback-states/:tmdbId/seasons/:seasonNumber/episodes/:episodeNumber',
     zValidator('param', episodeParamsSchema),
     (c) => read(c, { kind: 'episode', ...c.req.valid('param') }),
   )
   routes.put(
-    '/playback/series/:tmdbId/seasons/:seasonNumber/episodes/:episodeNumber',
+    '/series-playback-states/:tmdbId/seasons/:seasonNumber/episodes/:episodeNumber',
     zValidator('param', episodeParamsSchema),
     zValidator('json', reportSchema),
     (c) => report(c, { kind: 'episode', ...c.req.valid('param') }, c.req.valid('json')),

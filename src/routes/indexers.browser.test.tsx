@@ -36,7 +36,7 @@ function serveIndexing() {
     http.get('/api/indexers', () => HttpResponse.json({ items: [] })),
     http.get('/api/indexer-activity', () => HttpResponse.json({ items: [] })),
     http.get('/api/edition', () => HttpResponse.json({ edition: 'community', usage: [] })),
-    http.get('/api/indexers/addon-manifest', () => HttpResponse.json(manifest)),
+    http.get('/api/indexer-addon-manifest', () => HttpResponse.json(manifest)),
   )
 }
 

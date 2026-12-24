@@ -67,13 +67,13 @@ describe('a busy metadata service', () => {
         return new Response(null, { status: 429 })
       }),
     )
-    const edited = await request('/api/metadata/addons/omdb', cookie, {
+    const edited = await request('/api/metadata-addons/omdb', cookie, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/merge-patch+json' },
       body: JSON.stringify({ enabled: true, apiKey: 'personal-key' }),
     })
     expect(edited.status).toBe(200)
-    const response = await request('/api/metadata/samples/omdb', cookie)
+    const response = await request('/api/metadata-samples/omdb', cookie)
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ ok: false, provider: 'omdb', message: 'OMDb request failed: 429' })
     expect(await env.DB.prepare("SELECT 1 FROM site_settings WHERE key = 'metadata_busy_until'").first()).toBeNull()
@@ -123,7 +123,7 @@ describe('a busy metadata service', () => {
         return new Response(null, { status: 429, headers: { 'Retry-After': '35' } })
       }),
     )
-    const response = await request('/api/metadata/samples/airmeta', cookie)
+    const response = await request('/api/metadata-samples/airmeta', cookie)
     expect(response.status).toBe(503)
     expect(response.headers.get('Retry-After')).toBe('35')
     expect(await response.json()).toMatchObject({ type: 'https://app.test/problems/metadata-busy' })

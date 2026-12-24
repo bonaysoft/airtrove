@@ -120,9 +120,9 @@ export function renderRoutes(
       ),
     )
   }
-  if (!serves('/api/downloads/overview')) {
+  if (!serves('/api/download-overview')) {
     server.use(
-      http.get('/api/downloads/overview', () =>
+      http.get('/api/download-overview', () =>
         HttpResponse.json({
           counts: { all: 0, running: 0, paused: 0, completed: 0, failed: 0, canceled: 0 },
           downloadBps: 0,

@@ -776,7 +776,7 @@ describe('built-in Jellyfin server', () => {
         fileName: 'Fight Club (1999).mkv',
       },
     )
-    const turnedOn = await apiFetch('/api/metadata/subtitles/sources/assrt', {
+    const turnedOn = await apiFetch('/api/subtitle-sources/assrt', {
       method: 'PATCH',
       cookie: instance.admin.cookie,
       headers: { 'content-type': 'application/merge-patch+json' },
@@ -822,7 +822,7 @@ describe('built-in Jellyfin server', () => {
     expect(stream.status).toBe(200)
     expect(await stream.text()).toContain('你好，世界')
 
-    const coverage = await apiFetch('/api/metadata/subtitles/coverage', { cookie: instance.admin.cookie })
+    const coverage = await apiFetch('/api/subtitle-coverage', { cookie: instance.admin.cookie })
     const counts = (await coverage.json()) as { withChinese: number; external: number }
     expect(counts.withChinese).toBeGreaterThanOrEqual(1)
     expect(counts.external).toBeGreaterThanOrEqual(1)
@@ -944,7 +944,7 @@ describe('built-in Jellyfin server', () => {
     const key = `airmeta:song:${mb(recording)}`
     expect(await deps.songsRepo.findByMediaKey(key)).toMatchObject({ mediaKey: key, held: true, album: null })
     const opts = { cookie: instance.admin.cookie }
-    const songs = await (await apiFetch('/api/music-library/tracks', opts)).json()
+    const songs = await (await apiFetch('/api/library-tracks', opts)).json()
     expect(songs).toMatchObject({
       items: [
         {
@@ -956,7 +956,7 @@ describe('built-in Jellyfin server', () => {
         },
       ],
     })
-    expect(await (await apiFetch('/api/music-library/albums', opts)).json()).toMatchObject({ items: [] })
+    expect(await (await apiFetch('/api/library-albums', opts)).json()).toMatchObject({ items: [] })
   })
 
   it('identifies films, series, music and books under the storage root when an administrator scans it [spec: library/scan-finds-files]', async () => {
@@ -1124,13 +1124,13 @@ describe('built-in Jellyfin server', () => {
     expect(films.items).toContainEqual(
       expect.objectContaining({ mediaKey: 'tmdb:movie:27205', media: expect.objectContaining({ title: 'Inception' }) }),
     )
-    const albums = (await (await apiFetch('/api/music-library/albums', { cookie: member.cookie })).json()) as {
+    const albums = (await (await apiFetch('/api/library-albums', { cookie: member.cookie })).json()) as {
       items: Array<{ mediaKey: string; title: string }>
     }
     expect(albums.items).toContainEqual(
       expect.objectContaining({ mediaKey: `airmeta:album:${mb(releaseGroup)}`, title: 'OK Computer' }),
     )
-    const books = (await (await apiFetch('/api/book-library/books', { cookie: member.cookie })).json()) as {
+    const books = (await (await apiFetch('/api/library-books', { cookie: member.cookie })).json()) as {
       items: Array<{ mediaKey: string; title: string }>
     }
     expect(books.items).toContainEqual(
@@ -1183,7 +1183,7 @@ describe('built-in Jellyfin server', () => {
       body: JSON.stringify({ kind: 'book', mediaKey }),
     })
     expect(matched.status).toBe(200)
-    const details = await apiFetch(`/api/book-library/books/${encodeURIComponent(mediaKey)}`, { cookie })
+    const details = await apiFetch(`/api/library-books/${encodeURIComponent(mediaKey)}`, { cookie })
     expect.soft(await details.json()).toMatchObject({ files: [{ format: 'audiobook', fileName: '1984.m4b' }] })
     expect(await unidentified()).toMatchObject([
       { name: 'Animal Farm.m4b', guess: { title: 'Animal Farm', creator: 'George Orwell' } },
@@ -2142,7 +2142,7 @@ describe('web playback and Jellyfin clients', () => {
   it('shares one place in a film between the web player and a Jellyfin client [spec: playback/shared-progress]', async () => {
     const { cookie, client, userId, movie, userData } = await filmInLibrary('5'.repeat(40))
 
-    const reported = await apiFetch('/api/playback/movies/550', {
+    const reported = await apiFetch('/api/movie-playback-states/550', {
       method: 'PUT',
       cookie,
       body: JSON.stringify({ positionSeconds: 46 * 60, durationSeconds: 139 * 60, stopped: true }),
@@ -2156,7 +2156,7 @@ describe('web playback and Jellyfin clients', () => {
       body: JSON.stringify({ ItemId: movie.Id, PositionTicks: 70 * TICKS_PER_MINUTE }),
     })
     expect(stopped.status).toBe(204)
-    const web = await apiFetch('/api/playback/movies/550', { cookie })
+    const web = await apiFetch('/api/movie-playback-states/550', { cookie })
     expect(web.status).toBe(200)
     expect(await web.json()).toEqual({
       positionSeconds: 70 * 60,
@@ -2166,7 +2166,7 @@ describe('web playback and Jellyfin clients', () => {
       intro: null,
       credits: null,
     })
-    const elsewhere = await apiFetch('/api/playback/series/1399/seasons/1/episodes/1', { cookie })
+    const elsewhere = await apiFetch('/api/series-playback-states/1399/seasons/1/episodes/1', { cookie })
     expect(await elsewhere.json()).toMatchObject({ tracked: false, positionSeconds: 0 })
     expect(userId).toBeTruthy()
   })
@@ -2194,7 +2194,7 @@ describe('web playback and Jellyfin clients', () => {
       })
     }
     const at = async (episode: number) => {
-      const res = await apiFetch(`/api/playback/series/1399/seasons/1/episodes/${episode}`, {
+      const res = await apiFetch(`/api/series-playback-states/1399/seasons/1/episodes/${episode}`, {
         cookie: instance.admin.cookie,
       })
       expect(res.status).toBe(200)
@@ -2289,7 +2289,9 @@ describe('web playback and Jellyfin clients', () => {
     expect(after.find((item) => item.Type === 'Movie')?.ProviderIds).toEqual({ Tmdb: '550', Imdb: 'tt0137523' })
     expect(after.find((item) => item.Type === 'Series')?.ProviderIds).toEqual({ Tmdb: '1399', Imdb: 'tt0944947' })
 
-    const markers = await apiFetch('/api/playback/series/1399/seasons/1/episodes/1', { cookie: instance.admin.cookie })
+    const markers = await apiFetch('/api/series-playback-states/1399/seasons/1/episodes/1', {
+      cookie: instance.admin.cookie,
+    })
     expect(markers.status).toBe(200)
     expect(await markers.json()).toMatchObject({
       intro: { start: 30, end: 95 },
@@ -2379,8 +2381,8 @@ describe('web playback and Jellyfin clients', () => {
       })
       expect(await res.json()).toMatchObject({ tracked: true, played: false })
     }
-    await report('/api/playback/movies/550', 46 * 60)
-    await report('/api/playback/series/1399/seasons/1/episodes/1', 20 * 60)
+    await report('/api/movie-playback-states/550', 46 * 60)
+    await report('/api/series-playback-states/1399/seasons/1/episodes/1', 20 * 60)
     await env.DB.prepare(
       `UPDATE jf_user_playback SET last_played_at = CASE
          WHEN position_ticks = ? THEN ? ELSE ? END
@@ -2394,7 +2396,7 @@ describe('web playback and Jellyfin clients', () => {
       )
       .run()
     const list = async () => {
-      const res = await apiFetch('/api/playback/continue-watching', { cookie })
+      const res = await apiFetch('/api/continue-watching', { cookie })
       expect(res.status).toBe(200)
       return ((await res.json()) as { items: Array<Record<string, unknown>> }).items
     }
@@ -2414,16 +2416,16 @@ describe('web playback and Jellyfin clients', () => {
       expect.objectContaining({ kind: 'movie', tmdbId: 550, title: 'Fight Club', positionSeconds: 46 * 60 }),
     ])
 
-    await report('/api/playback/movies/550', 10)
+    await report('/api/movie-playback-states/550', 10)
     expect((await list()).map((item) => item.tmdbId)).toEqual([1399])
 
     const other = await signIn(`viewer-${crypto.randomUUID().slice(0, 8)}`, 'user')
-    expect(await (await apiFetch('/api/playback/continue-watching', { cookie: other.cookie })).json()).toEqual({
+    expect(await (await apiFetch('/api/continue-watching', { cookie: other.cookie })).json()).toEqual({
       items: [],
       pagination: onePage(0),
     })
-    expect((await apiFetch('/api/playback/continue-watching?limit=0', { cookie })).status).toBe(422)
-    expect((await apiFetch('/api/playback/continue-watching')).status).toBe(401)
+    expect((await apiFetch('/api/continue-watching?limit=0', { cookie })).status).toBe(422)
+    expect((await apiFetch('/api/continue-watching')).status).toBe(401)
 
     const recent = await apiFetch('/api/library/recent-titles?limit=40', { cookie: other.cookie })
     expect(recent.status).toBe(200)
@@ -2457,7 +2459,7 @@ describe('web playback and Jellyfin clients', () => {
     }
     const { cookie } = instance.admin
     const read = async () => {
-      const res = await apiFetch('/api/playback/series/1399', { cookie })
+      const res = await apiFetch('/api/series-playback-states/1399', { cookie })
       expect(res.status).toBe(200)
       return res.json()
     }
@@ -2471,7 +2473,7 @@ describe('web playback and Jellyfin clients', () => {
     )
     const played = await client.request(`/Users/${userId}/PlayedItems/${first?.Id}`, { method: 'POST' })
     expect(played.status).toBe(200)
-    const reported = await apiFetch('/api/playback/series/1399/seasons/1/episodes/2', {
+    const reported = await apiFetch('/api/series-playback-states/1399/seasons/1/episodes/2', {
       method: 'PUT',
       cookie,
       body: JSON.stringify({ positionSeconds: 20 * 60, durationSeconds: 56 * 60, stopped: true }),
@@ -2484,7 +2486,7 @@ describe('web playback and Jellyfin clients', () => {
       expect.objectContaining({ seasonNumber: 1, episodeNumber: 2, positionSeconds: 20 * 60, played: false }),
     ])
     expect(state.upNext).toEqual({ seasonNumber: 1, episodeNumber: 2 })
-    const missing = await apiFetch('/api/playback/series/0', { cookie })
+    const missing = await apiFetch('/api/series-playback-states/0', { cookie })
     expect(missing.status).toBe(422)
   })
 
@@ -2555,13 +2557,13 @@ describe('web playback and Jellyfin clients', () => {
     const played = await client.request(`/Users/${userId}/PlayedItems/${first?.Id}`, { method: 'POST' })
     expect(played.status).toBe(200)
     const series = async () => {
-      const res = await apiFetch('/api/playback/series/1399', { cookie })
+      const res = await apiFetch('/api/series-playback-states/1399', { cookie })
       expect(res.status).toBe(200)
       return (await res.json()) as { episodes: Array<{ episodeNumber: number; played: boolean }> }
     }
     expect((await series()).episodes).toEqual([expect.objectContaining({ episodeNumber: 1, played: true })])
 
-    const reported = await apiFetch('/api/playback/series/1399/seasons/1/episodes/2', {
+    const reported = await apiFetch('/api/series-playback-states/1399/seasons/1/episodes/2', {
       method: 'PUT',
       cookie,
       body: JSON.stringify({ positionSeconds: 56 * 60, durationSeconds: 56 * 60, stopped: true }),

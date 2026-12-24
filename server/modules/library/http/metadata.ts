@@ -37,7 +37,7 @@ export function registerMemberMetadataRoutes(routes: Hono<LibraryEnv>) {
 
 export function registerMetadataRoutes(routes: Hono<LibraryEnv>) {
   routes.get(
-    '/metadata/samples/:provider',
+    '/metadata-samples/:provider',
     zValidator('param', z.object({ provider: z.enum(METADATA_SAMPLE_PROVIDERS) })),
     zValidator('query', z.object({ language: z.string().trim().min(2).max(16).optional() })),
     async (c) => {
@@ -47,15 +47,15 @@ export function registerMetadataRoutes(routes: Hono<LibraryEnv>) {
     },
   )
 
-  routes.get('/metadata/preferences', async (c) => c.json(await getMetadataPreferences(c.get('deps'))))
+  routes.get('/metadata-preferences', async (c) => c.json(await getMetadataPreferences(c.get('deps'))))
 
-  routes.patch('/metadata/preferences', zValidator('json', preferencesPatch), async (c) => {
+  routes.patch('/metadata-preferences', zValidator('json', preferencesPatch), async (c) => {
     const unsupported = requireMergePatch(c)
     if (unsupported) return unsupported
     return c.json(await updateMetadataPreferences(c.get('deps'), c.req.valid('json')))
   })
 
-  routes.post('/metadata/refreshes', async (c) => {
+  routes.post('/metadata-refreshes', async (c) => {
     return backgroundTaskRunCreated(c, 'refresh-library-metadata', await requestMetadataRefresh(c.get('deps')))
   })
 }

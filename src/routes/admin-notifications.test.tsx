@@ -51,9 +51,9 @@ function useNotificationsApi() {
   }
   const calls: unknown[] = []
   server.use(
-    http.get('/api/notifications/channels', () => HttpResponse.json({ items: channels })),
-    http.get('/api/notifications/routes', () => HttpResponse.json(routes)),
-    http.put('/api/notifications/routes/:event/:target', async ({ params, request }) => {
+    http.get('/api/notification-channels', () => HttpResponse.json({ items: channels })),
+    http.get('/api/notification-routes', () => HttpResponse.json(routes)),
+    http.put('/api/notification-routes/:event/:target', async ({ params, request }) => {
       const { enabled } = (await request.json()) as { enabled: boolean }
       calls.push({ route: `${params.event}/${params.target}`, enabled })
       routes = {
@@ -70,23 +70,23 @@ function useNotificationsApi() {
       }
       return HttpResponse.json(routes)
     }),
-    http.post('/api/notifications/channels/:id/tests', ({ params }) => {
+    http.post('/api/notification-channels/:id/tests', ({ params }) => {
       calls.push({ test: params.id })
       return HttpResponse.json(
         { id: crypto.randomUUID(), ok: true, error: null, sentAt: new Date().toISOString() },
         { status: 201 },
       )
     }),
-    http.get('/api/notifications/channels/:id/webhook-secret', ({ params }) => {
+    http.get('/api/notification-channels/:id/webhook-secret', ({ params }) => {
       calls.push({ revealed: params.id })
       return HttpResponse.json({ secret: 'whsec_0123456789f3a' })
     }),
-    http.patch('/api/notifications/channels/:id', async ({ params, request }) => {
+    http.patch('/api/notification-channels/:id', async ({ params, request }) => {
       const body = (await request.json()) as Record<string, unknown>
       calls.push({ updated: params.id, body })
       return HttpResponse.json({ ...telegram, ...body, config: telegram.config })
     }),
-    http.post('/api/notifications/channels', async ({ request }) => {
+    http.post('/api/notification-channels', async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>
       calls.push({ created: body })
       return HttpResponse.json({ ...telegram, ...body, id: 'ch-new' }, { status: 201 })

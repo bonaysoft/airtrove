@@ -4,7 +4,7 @@ test('connects a drive in storage settings and chooses it as the movie destinati
   page,
   request,
 }) => {
-  const routes = '/api/storages/routing'
+  const routes = '/api/storage-routing'
   const { routing: original } = await (await request.get(routes)).json()
   await page.setViewportSize({ width: 320, height: 720 })
   await page.goto('/admin/storages')

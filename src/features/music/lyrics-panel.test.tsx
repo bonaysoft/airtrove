@@ -14,7 +14,7 @@ const TRACK_ID = 'a'.repeat(32)
 
 function answer(status: number, body?: object) {
   server.use(
-    http.get(`*/api/music-library/tracks/${TRACK_ID}/lyrics`, () =>
+    http.get(`*/api/library-tracks/${TRACK_ID}/lyrics`, () =>
       body ? HttpResponse.json(body, { status }) : HttpResponse.json({ status }, { status }),
     ),
   )

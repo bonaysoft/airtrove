@@ -7,8 +7,8 @@ export type PlaybackTitle =
   | { kind: 'episode'; tmdbId: number; seasonNumber: number; episodeNumber: number }
 
 function playbackPath(title: PlaybackTitle): string {
-  if (title.kind === 'movie') return `/api/playback/movies/${encodeURIComponent(title.tmdbId)}`
-  return `/api/playback/series/${encodeURIComponent(title.tmdbId)}/seasons/${encodeURIComponent(
+  if (title.kind === 'movie') return `/api/movie-playback-states/${encodeURIComponent(title.tmdbId)}`
+  return `/api/series-playback-states/${encodeURIComponent(title.tmdbId)}/seasons/${encodeURIComponent(
     title.seasonNumber,
   )}/episodes/${encodeURIComponent(title.episodeNumber)}`
 }
@@ -19,7 +19,7 @@ export function getPlayback(title: PlaybackTitle): Promise<PlaybackState> {
 
 export function getSeriesPlayback(tmdbId: number): Promise<SeriesPlayback> {
   return apiRequest<SeriesPlayback>(
-    `/api/playback/series/${encodeURIComponent(tmdbId)}`,
+    `/api/series-playback-states/${encodeURIComponent(tmdbId)}`,
     'Failed to load what you watched.',
   )
 }
@@ -38,7 +38,7 @@ export function reportPlayback(
 
 export function getContinueWatching(limit: number, language: string): Promise<ContinueWatching> {
   return apiRequest<ContinueWatching>(
-    `/api/playback/continue-watching${query({ limit, language })}`,
+    `/api/continue-watching${query({ limit, language })}`,
     'Failed to load where you left off.',
   )
 }

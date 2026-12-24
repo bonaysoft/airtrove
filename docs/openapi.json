@@ -8879,7 +8879,7 @@
         }
       }
     },
-    "/music-library/albums": {
+    "/library-albums": {
       "get": {
         "operationId": "listLibraryAlbums",
         "summary": "List the albums the drive holds, newest first",
@@ -8999,7 +8999,7 @@
         }
       }
     },
-    "/music-library/artists": {
+    "/library-artists": {
       "get": {
         "operationId": "listLibraryArtists",
         "summary": "List the artists with albums in the drive",
@@ -9095,7 +9095,7 @@
         }
       }
     },
-    "/music-library/tracks": {
+    "/library-tracks": {
       "get": {
         "operationId": "listLibraryTracks",
         "summary": "List the songs the drive holds",
@@ -9211,7 +9211,7 @@
         }
       }
     },
-    "/music-library/page-states/{mediaKey}": {
+    "/music-page-states/{mediaKey}": {
       "get": {
         "operationId": "getMusicPageState",
         "summary": "Get a member’s music detail page state",
@@ -9311,7 +9311,7 @@
         }
       }
     },
-    "/book-library/books": {
+    "/library-books": {
       "get": {
         "operationId": "listLibraryBooks",
         "summary": "List the books the drive holds, with your progress",
@@ -9470,7 +9470,7 @@
         }
       }
     },
-    "/book-library/books/{mediaKey}": {
+    "/library-books/{mediaKey}": {
       "get": {
         "operationId": "getLibraryBook",
         "summary": "Get a held book's files and your progress in each format",
@@ -9563,7 +9563,7 @@
         }
       }
     },
-    "/book-library/books/{mediaKey}/progress/{format}": {
+    "/library-books/{mediaKey}/progress/{format}": {
       "put": {
         "operationId": "replaceBookProgress",
         "summary": "Save where you are in one format of a book",
@@ -9669,7 +9669,7 @@
         }
       }
     },
-    "/book-library/files/{fileId}/annotations": {
+    "/media-files/{fileId}/annotations": {
       "get": {
         "operationId": "listBookAnnotations",
         "summary": "List your highlights and notes in an ebook file",
@@ -9869,7 +9869,7 @@
         }
       }
     },
-    "/book-library/files/{fileId}/annotations/{annotationId}": {
+    "/media-files/{fileId}/annotations/{annotationId}": {
       "get": {
         "operationId": "getBookAnnotation",
         "summary": "Read one highlight and its note",
@@ -10156,7 +10156,7 @@
         }
       }
     },
-    "/music-library/tracks/{trackId}/lyrics": {
+    "/library-tracks/{trackId}/lyrics": {
       "get": {
         "operationId": "getLibraryTrackLyrics",
         "summary": "Read the lyrics of a song the drive holds",
@@ -10240,7 +10240,7 @@
         }
       }
     },
-    "/music-library/albums/{mediaKey}": {
+    "/library-albums/{mediaKey}": {
       "get": {
         "operationId": "getLibraryAlbum",
         "summary": "Get an album's tracks in the drive, in order",
@@ -12186,7 +12186,7 @@
         "x-local-role": "admin"
       }
     },
-    "/metadata/addons": {
+    "/metadata-addons": {
       "get": {
         "operationId": "listMetadataAddons",
         "summary": "List the optional metadata providers",
@@ -12263,7 +12263,7 @@
         "description": "Bounded collection, returned whole: The metadata add-ons are defined in code."
       }
     },
-    "/metadata/addons/{id}": {
+    "/metadata-addons/{id}": {
       "patch": {
         "operationId": "updateMetadataAddon",
         "summary": "Turn an optional metadata provider on or off",
@@ -12361,7 +12361,7 @@
         }
       }
     },
-    "/metadata/samples/{provider}": {
+    "/metadata-samples/{provider}": {
       "get": {
         "operationId": "getMetadataSample",
         "summary": "Read a sample through a metadata provider",
@@ -12446,7 +12446,7 @@
         "x-local-role": "admin"
       }
     },
-    "/metadata/preferences": {
+    "/metadata-preferences": {
       "get": {
         "operationId": "getMetadataPreferences",
         "summary": "Read the metadata preferences",
@@ -12606,7 +12606,7 @@
         }
       }
     },
-    "/metadata/refreshes": {
+    "/metadata-refreshes": {
       "post": {
         "operationId": "createMetadataRefresh",
         "summary": "Refresh library metadata now",
@@ -12685,7 +12685,7 @@
         "x-local-role": "admin"
       }
     },
-    "/metadata/subtitles/preferences": {
+    "/subtitle-preferences": {
       "get": {
         "operationId": "getSubtitlePreferences",
         "summary": "Read which subtitles Airtrove looks for",
@@ -12845,7 +12845,7 @@
         }
       }
     },
-    "/metadata/subtitles/sources": {
+    "/subtitle-sources": {
       "get": {
         "operationId": "listSubtitleSources",
         "summary": "List the subtitle sites",
@@ -12922,7 +12922,7 @@
         "description": "Bounded collection, returned whole: The subtitle sources are defined in code."
       }
     },
-    "/metadata/subtitles/sources/{id}": {
+    "/subtitle-sources/{id}": {
       "patch": {
         "operationId": "updateSubtitleSource",
         "summary": "Set a subtitle site's credentials, or turn it on or off",
@@ -13023,7 +13023,7 @@
         }
       }
     },
-    "/metadata/subtitles/coverage": {
+    "/subtitle-coverage": {
       "get": {
         "operationId": "getSubtitleCoverage",
         "summary": "Read how much of the library has Chinese subtitles",
@@ -13099,7 +13099,7 @@
         "x-local-role": "admin"
       }
     },
-    "/metadata/subtitles/missing": {
+    "/missing-subtitles": {
       "get": {
         "operationId": "listMissingSubtitles",
         "summary": "List the films and episodes still without a Chinese subtitle",
@@ -13196,7 +13196,7 @@
         "x-local-role": "admin"
       }
     },
-    "/metadata/subtitles/searches": {
+    "/subtitle-searches": {
       "post": {
         "operationId": "createSubtitleSearch",
         "summary": "Look again for every missing Chinese subtitle",
@@ -14000,7 +14000,7 @@
         }
       }
     },
-    "/indexers/addon-manifest": {
+    "/indexer-addon-manifest": {
       "get": {
         "operationId": "getIndexerAddonManifest",
         "summary": "Read an Anynab addon's manifest before adding it as an indexer (administrators)",
@@ -14607,7 +14607,7 @@
         }
       }
     },
-    "/downloads/overview": {
+    "/download-overview": {
       "get": {
         "operationId": "getDownloadOverview",
         "summary": "Count the caller’s downloads by status and the running downloads’ speed",
@@ -16035,7 +16035,7 @@
         }
       }
     },
-    "/music-library/tracks/{trackId}/stream": {
+    "/library-tracks/{trackId}/stream": {
       "get": {
         "operationId": "getLibraryTrackStream",
         "summary": "Play a song the drive holds",
@@ -16263,7 +16263,7 @@
         }
       }
     },
-    "/book-library/files/{fileId}/content": {
+    "/media-files/{fileId}/content": {
       "get": {
         "operationId": "getLibraryBookFileContent",
         "summary": "Read, play or download a file of a held book",
@@ -17436,7 +17436,7 @@
         }
       }
     },
-    "/playback/continue-watching": {
+    "/continue-watching": {
       "get": {
         "operationId": "listContinueWatching",
         "summary": "Films and episodes you stopped partway through",
@@ -17532,7 +17532,7 @@
         }
       }
     },
-    "/playback/movies/{tmdbId}": {
+    "/movie-playback-states/{tmdbId}": {
       "get": {
         "operationId": "getMoviePlayback",
         "summary": "Where you are in a film",
@@ -17716,7 +17716,7 @@
         }
       }
     },
-    "/playback/series/{tmdbId}": {
+    "/series-playback-states/{tmdbId}": {
       "get": {
         "operationId": "getSeriesPlayback",
         "summary": "What you watched of a series, and where you go on",
@@ -17801,7 +17801,7 @@
         }
       }
     },
-    "/playback/series/{tmdbId}/seasons/{seasonNumber}/episodes/{episodeNumber}": {
+    "/series-playback-states/{tmdbId}/seasons/{seasonNumber}/episodes/{episodeNumber}": {
       "get": {
         "operationId": "getEpisodePlayback",
         "summary": "Where you are in a episode",
@@ -18749,7 +18749,7 @@
         }
       }
     },
-    "/notifications/channels": {
+    "/notification-channels": {
       "get": {
         "tags": [
           "configuration"
@@ -18913,7 +18913,7 @@
         }
       }
     },
-    "/notifications/channels/{channelId}": {
+    "/notification-channels/{channelId}": {
       "get": {
         "tags": [
           "configuration"
@@ -19173,7 +19173,7 @@
         }
       }
     },
-    "/notifications/channels/{channelId}/tests": {
+    "/notification-channels/{channelId}/tests": {
       "post": {
         "tags": [
           "configuration"
@@ -19260,7 +19260,7 @@
         }
       }
     },
-    "/notifications/channels/{channelId}/tests/{testId}": {
+    "/notification-channels/{channelId}/tests/{testId}": {
       "get": {
         "tags": [
           "configuration"
@@ -19353,7 +19353,7 @@
         }
       }
     },
-    "/notifications/channels/{channelId}/webhook-secret": {
+    "/notification-channels/{channelId}/webhook-secret": {
       "get": {
         "tags": [
           "configuration"
@@ -19437,7 +19437,7 @@
         }
       }
     },
-    "/notifications/routes": {
+    "/notification-routes": {
       "get": {
         "tags": [
           "configuration"
@@ -19513,7 +19513,7 @@
         }
       }
     },
-    "/notifications/routes/{event}/{target}": {
+    "/notification-routes/{event}/{target}": {
       "put": {
         "tags": [
           "configuration"
@@ -24122,7 +24122,7 @@
         }
       }
     },
-    "/storages/zpan/authorize": {
+    "/zpan-authorization": {
       "get": {
         "operationId": "getZpanAuthorization",
         "summary": "Start authorizing Airtrove in a ZPan",
@@ -24340,7 +24340,7 @@
         }
       }
     },
-    "/storages/google-drive/authorizations": {
+    "/google-drive-authorizations": {
       "post": {
         "operationId": "createGoogleDriveAuthorization",
         "summary": "Start authorizing a Google account for a Google Drive storage",
@@ -24539,7 +24539,7 @@
         }
       }
     },
-    "/storages/onedrive/authorizations": {
+    "/onedrive-authorizations": {
       "post": {
         "operationId": "createOneDriveAuthorization",
         "summary": "Start authorizing a Microsoft account for a OneDrive storage",
@@ -24738,7 +24738,7 @@
         }
       }
     },
-    "/storages/aliyundrive/authorizations": {
+    "/aliyundrive-authorizations": {
       "post": {
         "operationId": "createAliyunDriveAuthorization",
         "summary": "Start authorizing an Aliyun Drive account for an Aliyun Drive storage",
@@ -24937,7 +24937,7 @@
         }
       }
     },
-    "/storages/drive-authorizations": {
+    "/drive-authorizations": {
       "post": {
         "operationId": "createDriveAuthorization",
         "summary": "Start authorization with 115, Baidu, Guangya or China Mobile Cloud Drive",
@@ -25026,7 +25026,7 @@
         }
       }
     },
-    "/storages/drive-authorization-checks": {
+    "/drive-authorization-checks": {
       "post": {
         "operationId": "createDriveAuthorizationCheck",
         "summary": "Check whether the drive approved the sign-in",
@@ -25115,7 +25115,7 @@
         }
       }
     },
-    "/storages/aliyundrive/scans": {
+    "/aliyundrive-scans": {
       "post": {
         "operationId": "createAliyunDriveScan",
         "summary": "Show a code that connects an Aliyun Drive account through an online API",
@@ -25205,7 +25205,7 @@
         }
       }
     },
-    "/storages/aliyundrive/scan-checks": {
+    "/aliyundrive-scan-checks": {
       "post": {
         "operationId": "createAliyunDriveScanCheck",
         "summary": "Check whether the code was scanned and confirmed",
@@ -25295,7 +25295,7 @@
         }
       }
     },
-    "/storages/folder-listings": {
+    "/storage-folder-listings": {
       "post": {
         "operationId": "createStorageFolderListing",
         "summary": "List the folders of a drive, before or after its storage is saved",
@@ -25385,7 +25385,7 @@
         }
       }
     },
-    "/storages/test": {
+    "/storage-tests": {
       "post": {
         "operationId": "createStorageTest",
         "summary": "Probe a storage connection with credentials the storage form has not saved",
@@ -25475,7 +25475,7 @@
         }
       }
     },
-    "/storages/cookie-cloud": {
+    "/cookie-cloud": {
       "get": {
         "operationId": "getCookieCloud",
         "summary": "Read CookieCloud sync status and detected supported drives",
@@ -25747,7 +25747,7 @@
         }
       }
     },
-    "/storages/routing": {
+    "/storage-routing": {
       "get": {
         "operationId": "getStorageRouting",
         "summary": "Read which storage each media kind routes downloads to",

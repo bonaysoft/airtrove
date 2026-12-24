@@ -253,7 +253,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
           responses: { '200': success('#/components/schemas/Downloader'), ...errors },
         },
       },
-      '/indexers/addon-manifest': {
+      '/indexer-addon-manifest': {
         get: {
           operationId: 'getIndexerAddonManifest',
           summary: "Read an Anynab addon's manifest before adding it as an indexer (administrators)",
@@ -333,7 +333,7 @@ export function openapiDocument(config: { resourceUrl: string }) {
         },
         post: createOperation('createDownload', '#/components/schemas/CreateDownload', '#/components/schemas/Download'),
       },
-      '/downloads/overview': {
+      '/download-overview': {
         get: {
           operationId: 'getDownloadOverview',
           summary: 'Count the caller’s downloads by status and the running downloads’ speed',
@@ -408,8 +408,8 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/media-files/{fileId}': mediaFilePath(),
       '/media-files/{fileId}/stream': mediaFileStreamPath(),
       '/media-files/{fileId}/stream/hls/{part}': mediaFileStreamPartPath(),
-      '/music-library/tracks/{trackId}/stream': libraryTrackStreamPath(),
-      '/book-library/files/{fileId}/content': bookFileContentPath(),
+      '/library-tracks/{trackId}/stream': libraryTrackStreamPath(),
+      '/media-files/{fileId}/content': bookFileContentPath(),
       '/media-files/{fileId}/play-addresses': playAddressPath(),
       '/play-addresses/{ticket}': playPath('getPlayAddress'),
       '/play-addresses/{ticket}/{fileName}': playPath('getNamedPlayAddress'),
@@ -419,10 +419,12 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/library/recent-titles': recentLibraryTitlesPath(),
       '/availability': titleAvailabilityPath(),
       '/availability/series/{tmdbId}/seasons/{seasonNumber}': seasonAvailabilityPath(),
-      '/playback/continue-watching': continueWatchingPath(),
-      '/playback/movies/{tmdbId}': playbackPath('Movie', [pathParameter('tmdbId', { type: 'integer', minimum: 1 })]),
-      '/playback/series/{tmdbId}': seriesPlaybackPath(),
-      '/playback/series/{tmdbId}/seasons/{seasonNumber}/episodes/{episodeNumber}': playbackPath('Episode', [
+      '/continue-watching': continueWatchingPath(),
+      '/movie-playback-states/{tmdbId}': playbackPath('Movie', [
+        pathParameter('tmdbId', { type: 'integer', minimum: 1 }),
+      ]),
+      '/series-playback-states/{tmdbId}': seriesPlaybackPath(),
+      '/series-playback-states/{tmdbId}/seasons/{seasonNumber}/episodes/{episodeNumber}': playbackPath('Episode', [
         pathParameter('tmdbId', { type: 'integer', minimum: 1 }),
         pathParameter('seasonNumber', { type: 'integer', minimum: 0 }),
         pathParameter('episodeNumber', { type: 'integer', minimum: 0 }),
@@ -449,22 +451,22 @@ export function openapiDocument(config: { resourceUrl: string }) {
       '/storages': storageCollectionPath(),
       '/storages/{storageId}': storageItemPath(),
       '/storages/{storageId}/health': storageHealthPath(),
-      '/storages/zpan/authorize': zpanAuthorizePath(),
+      '/zpan-authorization': zpanAuthorizePath(),
       '/storages/zpan/callback': zpanCallbackPath(),
-      '/storages/google-drive/authorizations': googleDriveAuthorizationCollectionPath(),
+      '/google-drive-authorizations': googleDriveAuthorizationCollectionPath(),
       '/storages/google-drive/callback': googleDriveCallbackPath(),
-      '/storages/onedrive/authorizations': oneDriveAuthorizationCollectionPath(),
+      '/onedrive-authorizations': oneDriveAuthorizationCollectionPath(),
       '/storages/onedrive/callback': oneDriveCallbackPath(),
-      '/storages/aliyundrive/authorizations': aliyunDriveAuthorizationCollectionPath(),
+      '/aliyundrive-authorizations': aliyunDriveAuthorizationCollectionPath(),
       '/storages/aliyundrive/callback': aliyunDriveCallbackPath(),
-      '/storages/drive-authorizations': driveAuthorizationPath(false),
-      '/storages/drive-authorization-checks': driveAuthorizationPath(true),
-      '/storages/aliyundrive/scans': aliyunDriveScanCollectionPath(),
-      '/storages/aliyundrive/scan-checks': aliyunDriveScanCheckPath(),
-      '/storages/folder-listings': storageFolderListingPath(),
-      '/storages/test': storageTestPath(),
-      '/storages/cookie-cloud': storageCookieCloudPath(),
-      '/storages/routing': storageRoutingPath(),
+      '/drive-authorizations': driveAuthorizationPath(false),
+      '/drive-authorization-checks': driveAuthorizationPath(true),
+      '/aliyundrive-scans': aliyunDriveScanCollectionPath(),
+      '/aliyundrive-scan-checks': aliyunDriveScanCheckPath(),
+      '/storage-folder-listings': storageFolderListingPath(),
+      '/storage-tests': storageTestPath(),
+      '/cookie-cloud': storageCookieCloudPath(),
+      '/storage-routing': storageRoutingPath(),
       '/downloaders/{downloaderId}/join-codes': downloaderJoinCodesPath(),
       '/downloaders/{downloaderId}/join-codes/{codeId}': downloaderJoinCodePath(),
       '/downloaders/{downloaderId}/nodes/{keyThumbprint}': downloaderNodePath(),
@@ -760,80 +762,68 @@ const sessionOperations: SessionOperation[] = [
     'Get a TMDB film series with what the library holds of it',
     'library',
   ],
-  ['get', '/music-library/albums', 'listLibraryAlbums', 'List the albums the drive holds, newest first', 'library'],
-  ['get', '/music-library/artists', 'listLibraryArtists', 'List the artists with albums in the drive', 'library'],
-  ['get', '/music-library/tracks', 'listLibraryTracks', 'List the songs the drive holds', 'library'],
+  ['get', '/library-albums', 'listLibraryAlbums', 'List the albums the drive holds, newest first', 'library'],
+  ['get', '/library-artists', 'listLibraryArtists', 'List the artists with albums in the drive', 'library'],
+  ['get', '/library-tracks', 'listLibraryTracks', 'List the songs the drive holds', 'library'],
+  ['get', '/music-page-states/{mediaKey}', 'getMusicPageState', 'Get a member’s music detail page state', 'library'],
+  ['get', '/library-books', 'listLibraryBooks', 'List the books the drive holds, with your progress', 'library'],
   [
     'get',
-    '/music-library/page-states/{mediaKey}',
-    'getMusicPageState',
-    'Get a member’s music detail page state',
-    'library',
-  ],
-  ['get', '/book-library/books', 'listLibraryBooks', 'List the books the drive holds, with your progress', 'library'],
-  [
-    'get',
-    '/book-library/books/{mediaKey}',
+    '/library-books/{mediaKey}',
     'getLibraryBook',
     "Get a held book's files and your progress in each format",
     'library',
   ],
   [
     'put',
-    '/book-library/books/{mediaKey}/progress/{format}',
+    '/library-books/{mediaKey}/progress/{format}',
     'replaceBookProgress',
     'Save where you are in one format of a book',
     'library',
   ],
   [
     'get',
-    '/book-library/files/{fileId}/annotations',
+    '/media-files/{fileId}/annotations',
     'listBookAnnotations',
     'List your highlights and notes in an ebook file',
     'library',
   ],
   [
     'post',
-    '/book-library/files/{fileId}/annotations',
+    '/media-files/{fileId}/annotations',
     'createBookAnnotation',
     'Highlight a passage of an ebook file, with a note if you like',
     'library',
   ],
   [
     'get',
-    '/book-library/files/{fileId}/annotations/{annotationId}',
+    '/media-files/{fileId}/annotations/{annotationId}',
     'getBookAnnotation',
     'Read one highlight and its note',
     'library',
   ],
   [
     'patch',
-    '/book-library/files/{fileId}/annotations/{annotationId}',
+    '/media-files/{fileId}/annotations/{annotationId}',
     'updateBookAnnotation',
     "Change a highlight's colour or note",
     'library',
   ],
   [
     'delete',
-    '/book-library/files/{fileId}/annotations/{annotationId}',
+    '/media-files/{fileId}/annotations/{annotationId}',
     'deleteBookAnnotation',
     'Remove a highlight and its note',
     'library',
   ],
   [
     'get',
-    '/music-library/tracks/{trackId}/lyrics',
+    '/library-tracks/{trackId}/lyrics',
     'getLibraryTrackLyrics',
     'Read the lyrics of a song the drive holds',
     'library',
   ],
-  [
-    'get',
-    '/music-library/albums/{mediaKey}',
-    'getLibraryAlbum',
-    "Get an album's tracks in the drive, in order",
-    'library',
-  ],
+  ['get', '/library-albums/{mediaKey}', 'getLibraryAlbum', "Get an album's tracks in the drive, in order", 'library'],
   ['get', '/playlists', 'listPlaylists', 'List your playlists', 'library'],
   ['post', '/playlists', 'createPlaylist', 'Create a playlist', 'library'],
   [
@@ -917,10 +907,10 @@ const sessionOperations: SessionOperation[] = [
     'admin',
   ],
 
-  ['get', '/metadata/addons', 'listMetadataAddons', 'List the optional metadata providers', 'configuration', 'admin'],
+  ['get', '/metadata-addons', 'listMetadataAddons', 'List the optional metadata providers', 'configuration', 'admin'],
   [
     'patch',
-    '/metadata/addons/{id}',
+    '/metadata-addons/{id}',
     'updateMetadataAddon',
     'Turn an optional metadata provider on or off',
     'configuration',
@@ -928,25 +918,25 @@ const sessionOperations: SessionOperation[] = [
   ],
   [
     'get',
-    '/metadata/samples/{provider}',
+    '/metadata-samples/{provider}',
     'getMetadataSample',
     'Read a sample through a metadata provider',
     'configuration',
     'admin',
   ],
-  ['get', '/metadata/preferences', 'getMetadataPreferences', 'Read the metadata preferences', 'configuration', 'admin'],
+  ['get', '/metadata-preferences', 'getMetadataPreferences', 'Read the metadata preferences', 'configuration', 'admin'],
   [
     'patch',
-    '/metadata/preferences',
+    '/metadata-preferences',
     'updateMetadataPreferences',
     'Update the metadata preferences',
     'configuration',
     'admin',
   ],
-  ['post', '/metadata/refreshes', 'createMetadataRefresh', 'Refresh library metadata now', 'configuration', 'admin'],
+  ['post', '/metadata-refreshes', 'createMetadataRefresh', 'Refresh library metadata now', 'configuration', 'admin'],
   [
     'get',
-    '/metadata/subtitles/preferences',
+    '/subtitle-preferences',
     'getSubtitlePreferences',
     'Read which subtitles Airtrove looks for',
     'configuration',
@@ -954,16 +944,16 @@ const sessionOperations: SessionOperation[] = [
   ],
   [
     'patch',
-    '/metadata/subtitles/preferences',
+    '/subtitle-preferences',
     'updateSubtitlePreferences',
     'Change which subtitles Airtrove looks for, and machine translation',
     'configuration',
     'admin',
   ],
-  ['get', '/metadata/subtitles/sources', 'listSubtitleSources', 'List the subtitle sites', 'configuration', 'admin'],
+  ['get', '/subtitle-sources', 'listSubtitleSources', 'List the subtitle sites', 'configuration', 'admin'],
   [
     'patch',
-    '/metadata/subtitles/sources/{id}',
+    '/subtitle-sources/{id}',
     'updateSubtitleSource',
     "Set a subtitle site's credentials, or turn it on or off",
     'configuration',
@@ -971,7 +961,7 @@ const sessionOperations: SessionOperation[] = [
   ],
   [
     'get',
-    '/metadata/subtitles/coverage',
+    '/subtitle-coverage',
     'getSubtitleCoverage',
     'Read how much of the library has Chinese subtitles',
     'configuration',
@@ -979,7 +969,7 @@ const sessionOperations: SessionOperation[] = [
   ],
   [
     'get',
-    '/metadata/subtitles/missing',
+    '/missing-subtitles',
     'listMissingSubtitles',
     'List the films and episodes still without a Chinese subtitle',
     'configuration',
@@ -987,7 +977,7 @@ const sessionOperations: SessionOperation[] = [
   ],
   [
     'post',
-    '/metadata/subtitles/searches',
+    '/subtitle-searches',
     'createSubtitleSearch',
     'Look again for every missing Chinese subtitle',
     'configuration',
@@ -1640,7 +1630,7 @@ export const BOUNDED_COLLECTIONS: Record<string, string> = {
   '/charts': 'The charts are defined in code.',
   '/library/calendar-entries': 'The entries of a date range of at most the calendar maximum.',
   '/library/recent-titles': 'At most `limit` titles.',
-  '/playback/continue-watching': 'At most `limit` titles.',
+  '/continue-watching': 'At most `limit` titles.',
   '/availability': 'One entry per requested media key, at most the query maximum.',
   '/connectors/providers': 'The connector providers are defined in code.',
   '/connectors': 'One connector per provider for the caller.',
@@ -1651,11 +1641,11 @@ export const BOUNDED_COLLECTIONS: Record<string, string> = {
 
   '/members': 'Created by an administrator, and within the edition limit.',
   '/media-sources': 'Configured by an administrator.',
-  '/metadata/addons': 'The metadata add-ons are defined in code.',
-  '/metadata/subtitles/sources': 'The subtitle sources are defined in code.',
+  '/metadata-addons': 'The metadata add-ons are defined in code.',
+  '/subtitle-sources': 'The subtitle sources are defined in code.',
   '/downloaders': 'Configured by an administrator.',
   '/downloader-order': 'The downloaders an administrator configured.',
-  '/notifications/channels': 'Configured by an administrator.',
+  '/notification-channels': 'Configured by an administrator.',
   '/media-files/{fileId}/subtitles': 'The subtitles stored next to one video.',
   '/media-files/{fileId}/embedded-tracks': 'The audio and subtitle tracks inside one video.',
   '/storage-scan-files/{fileId}/candidates': 'The few titles one file may be.',
@@ -8487,7 +8477,7 @@ function notificationPaths() {
     content: { [type]: { schema: { $ref: `#/components/schemas/${schema}` } } },
   })
   return {
-    '/notifications/channels': {
+    '/notification-channels': {
       get: {
         ...admin,
         operationId: 'listNotificationChannels',
@@ -8511,7 +8501,7 @@ function notificationPaths() {
         },
       },
     },
-    '/notifications/channels/{channelId}': {
+    '/notification-channels/{channelId}': {
       get: {
         ...admin,
         operationId: 'getNotificationChannel',
@@ -8535,7 +8525,7 @@ function notificationPaths() {
         responses: { '204': { description: 'Channel removed', headers: headers() }, ...errors },
       },
     },
-    '/notifications/channels/{channelId}/tests': {
+    '/notification-channels/{channelId}/tests': {
       post: {
         ...admin,
         operationId: 'createNotificationChannelTest',
@@ -8544,7 +8534,7 @@ function notificationPaths() {
         responses: { '201': created('Test sent; ok says whether the channel accepted it'), ...errors },
       },
     },
-    '/notifications/channels/{channelId}/tests/{testId}': {
+    '/notification-channels/{channelId}/tests/{testId}': {
       get: {
         ...admin,
         operationId: 'getNotificationChannelTest',
@@ -8553,7 +8543,7 @@ function notificationPaths() {
         responses: { '200': success('#/components/schemas/NotificationTest'), ...errors },
       },
     },
-    '/notifications/channels/{channelId}/webhook-secret': {
+    '/notification-channels/{channelId}/webhook-secret': {
       get: {
         ...admin,
         operationId: 'getNotificationWebhookSecret',
@@ -8562,7 +8552,7 @@ function notificationPaths() {
         responses: { '200': success('#/components/schemas/NotificationWebhookSecret'), ...errors },
       },
     },
-    '/notifications/routes': {
+    '/notification-routes': {
       get: {
         ...admin,
         operationId: 'getNotificationRoutes',
@@ -8571,7 +8561,7 @@ function notificationPaths() {
         responses: { '200': success('#/components/schemas/NotificationRoutes'), ...errors },
       },
     },
-    '/notifications/routes/{event}/{target}': {
+    '/notification-routes/{event}/{target}': {
       put: {
         ...admin,
         operationId: 'replaceNotificationRoute',

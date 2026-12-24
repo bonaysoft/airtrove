@@ -48,7 +48,7 @@ const annotationPatchSchema = z
 
 export function registerBookRoutes(routes: Hono<ShelfEnv>) {
   routes.put(
-    '/book-library/books/:mediaKey/progress/:format',
+    '/library-books/:mediaKey/progress/:format',
     zValidator('param', progressParamsSchema),
     zValidator('json', progressSchema),
     async (c) => {
@@ -64,7 +64,7 @@ export function registerBookRoutes(routes: Hono<ShelfEnv>) {
   )
 
   routes.get(
-    '/book-library/files/:fileId/annotations',
+    '/media-files/:fileId/annotations',
     zValidator('param', fileParamsSchema),
     zValidator('query', annotationsPageQuery),
     async (c) => {
@@ -86,17 +86,14 @@ export function registerBookRoutes(routes: Hono<ShelfEnv>) {
   )
 
   routes.post(
-    '/book-library/files/:fileId/annotations',
+    '/media-files/:fileId/annotations',
     zValidator('param', fileParamsSchema),
     zValidator('json', annotationInputSchema),
     async (c) => {
       const { fileId } = c.req.valid('param')
       try {
         const annotation = await createBookAnnotation(c.get('deps'), c.get('user').id, fileId, c.req.valid('json'))
-        c.header(
-          'Location',
-          new URL(`/api/book-library/files/${fileId}/annotations/${annotation.id}`, c.req.url).toString(),
-        )
+        c.header('Location', new URL(`/api/media-files/${fileId}/annotations/${annotation.id}`, c.req.url).toString())
         return c.json(annotation, 201)
       } catch (error) {
         if (error instanceof ResourceNotFoundError) return problem(c, 404, 'not-found', error.message)
@@ -106,7 +103,7 @@ export function registerBookRoutes(routes: Hono<ShelfEnv>) {
   )
 
   routes.get(
-    '/book-library/files/:fileId/annotations/:annotationId',
+    '/media-files/:fileId/annotations/:annotationId',
     zValidator('param', annotationParamsSchema),
     async (c) => {
       const { fileId, annotationId } = c.req.valid('param')
@@ -118,7 +115,7 @@ export function registerBookRoutes(routes: Hono<ShelfEnv>) {
   )
 
   routes.patch(
-    '/book-library/files/:fileId/annotations/:annotationId',
+    '/media-files/:fileId/annotations/:annotationId',
     zValidator('param', annotationParamsSchema),
     zValidator('json', annotationPatchSchema),
     async (c) => {
@@ -137,7 +134,7 @@ export function registerBookRoutes(routes: Hono<ShelfEnv>) {
   )
 
   routes.delete(
-    '/book-library/files/:fileId/annotations/:annotationId',
+    '/media-files/:fileId/annotations/:annotationId',
     zValidator('param', annotationParamsSchema),
     async (c) => {
       const { fileId, annotationId } = c.req.valid('param')

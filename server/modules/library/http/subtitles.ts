@@ -68,22 +68,22 @@ const pageQuery = z
   .strict()
 
 export function registerSubtitleRoutes(routes: Hono<LibraryEnv>) {
-  routes.get('/metadata/subtitles/preferences', async (c) => c.json(await getSubtitlePreferences(c.get('deps'))))
+  routes.get('/subtitle-preferences', async (c) => c.json(await getSubtitlePreferences(c.get('deps'))))
 
-  routes.patch('/metadata/subtitles/preferences', zValidator('json', preferencesPatch), async (c) => {
+  routes.patch('/subtitle-preferences', zValidator('json', preferencesPatch), async (c) => {
     const unsupported = requireMergePatch(c)
     if (unsupported) return unsupported
     const patch = c.req.valid('json') as Parameters<typeof updateSubtitlePreferences>[1]
     return c.json(await updateSubtitlePreferences(c.get('deps'), patch))
   })
 
-  routes.get('/metadata/subtitles/sources', async (c) => {
+  routes.get('/subtitle-sources', async (c) => {
     c.header('Cache-Control', 'private, no-store')
     return c.json(boundedCollection(await listSubtitleSources(c.get('deps'))))
   })
 
   routes.patch(
-    '/metadata/subtitles/sources/:id',
+    '/subtitle-sources/:id',
     zValidator('param', z.object({ id: z.enum(SUBTITLE_SOURCE_IDS) })),
     zValidator('json', sourcePatch),
     async (c) => {
@@ -93,19 +93,19 @@ export function registerSubtitleRoutes(routes: Hono<LibraryEnv>) {
     },
   )
 
-  routes.get('/metadata/subtitles/coverage', async (c) => {
+  routes.get('/subtitle-coverage', async (c) => {
     c.header('Cache-Control', 'private, no-store')
     return c.json(await getSubtitleCoverage(c.get('deps')))
   })
 
-  routes.get('/metadata/subtitles/missing', zValidator('query', pageQuery), async (c) => {
+  routes.get('/missing-subtitles', zValidator('query', pageQuery), async (c) => {
     c.header('Cache-Control', 'private, no-store')
     const page = c.req.valid('query')
     const result = await listMissingSubtitles(c.get('deps'), page)
     return c.json(pageRepresentation(result.items, page.page, page.pageSize, result.total))
   })
 
-  routes.post('/metadata/subtitles/searches', async (c) => {
+  routes.post('/subtitle-searches', async (c) => {
     return backgroundTaskRunCreated(c, 'search-subtitles', await searchMissingSubtitlesAgain(c.get('deps')))
   })
 }

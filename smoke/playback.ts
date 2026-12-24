@@ -4,7 +4,7 @@ import { expect } from './support'
 export async function playFilm(page: Page, tmdbId: number) {
   await page
     .context()
-    .route(`**/api/playback/movies/${tmdbId}`, (route) =>
+    .route(`**/api/movie-playback-states/${tmdbId}`, (route) =>
       route.request().method() === 'PUT' ? route.abort() : route.continue(),
     )
   await page.goto(`/watch/movie/${tmdbId}`)

@@ -120,7 +120,7 @@ export async function authorizeZpanStorage(
   cookie: string,
   endpoint: string,
 ): Promise<string> {
-  const start = await apiFetch(`/api/storages/zpan/authorize?${new URLSearchParams({ endpoint })}`, { cookie })
+  const start = await apiFetch(`/api/zpan-authorization?${new URLSearchParams({ endpoint })}`, { cookie })
   expect(start.status).toBe(302)
   const transactionCookie = (start.headers.get('set-cookie') ?? '').split(';', 1)[0]
   expect(transactionCookie).toMatch(/^zpan_authorization=/u)

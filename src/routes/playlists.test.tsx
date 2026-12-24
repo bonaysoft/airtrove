@@ -186,7 +186,7 @@ describe('a playlist', () => {
         return new HttpResponse(null, { status: 204 })
       }),
       http.get('/api/catalog/:resource/:id', () => HttpResponse.json({ title: 'not found' }, { status: 404 })),
-      http.get('/api/playback/movies/:id', () => HttpResponse.json({ title: 'not found' }, { status: 404 })),
+      http.get('/api/movie-playback-states/:id', () => HttpResponse.json({ title: 'not found' }, { status: 404 })),
     )
   })
 
@@ -337,7 +337,7 @@ describe('a playlist of songs', () => {
         playlist = { ...playlist, entries: playlist.entries.filter((item) => item.entryId !== params.entryId) }
         return new HttpResponse(null, { status: 204 })
       }),
-      http.get('/api/music-library/tracks', () =>
+      http.get('/api/library-tracks', () =>
         HttpResponse.json(paged({ items: [track(1, 'Airbag', R1), track(2, 'Paranoid Android', R2)] })),
       ),
     )

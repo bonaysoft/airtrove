@@ -45,7 +45,7 @@ function refused(c: Context<AcquisitionEnv>, error: unknown) {
 }
 
 export function registerIndexerRoutes(routes: Hono<AcquisitionEnv>) {
-  routes.get('/indexers/addon-manifest', zValidator('query', addonQuerySchema), async (c) => {
+  routes.get('/indexer-addon-manifest', zValidator('query', addonQuerySchema), async (c) => {
     const { url, indexerId } = c.req.valid('query')
     try {
       const manifest = await readIndexerAddon(c.get('deps'), url, indexerId)

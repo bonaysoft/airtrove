@@ -181,7 +181,7 @@ describe('title core and extras split', () => {
 
   it('reads TMDB once in original-language mode using translations instead of a second details pass', async () => {
     const cookie = await signIn('admin')
-    const saved = await request('/api/metadata/preferences', cookie, {
+    const saved = await request('/api/metadata-preferences', cookie, {
       method: 'PATCH',
       body: JSON.stringify({ language: 'original' }),
     })
@@ -532,7 +532,7 @@ describe('title extras context and kept Chinese names', () => {
       }),
     )
 
-    const enabled = await request('/api/metadata/addons/bangumi', cookie, {
+    const enabled = await request('/api/metadata-addons/bangumi', cookie, {
       method: 'PATCH',
       body: JSON.stringify({ enabled: true }),
     })
@@ -741,7 +741,7 @@ describe('title extras context and kept Chinese names', () => {
       }),
     )
 
-    const enabled = await request('/api/metadata/addons/bangumi', cookie, {
+    const enabled = await request('/api/metadata-addons/bangumi', cookie, {
       method: 'PATCH',
       body: JSON.stringify({ enabled: true }),
     })
@@ -752,7 +752,7 @@ describe('title extras context and kept Chinese names', () => {
     expect(english.status).toBe(200)
     expect(await english.json()).toMatchObject({ title: 'Sousou no Frieren' })
 
-    const disabled = await request('/api/metadata/addons/bangumi', cookie, {
+    const disabled = await request('/api/metadata-addons/bangumi', cookie, {
       method: 'PATCH',
       body: JSON.stringify({ enabled: false }),
     })

@@ -99,7 +99,7 @@ function serveHome(options: {
   requests?: RequestSummary[]
 }) {
   server.use(
-    http.get('/api/playback/continue-watching', () =>
+    http.get('/api/continue-watching', () =>
       HttpResponse.json({ items: options.continueWatching ?? [] } satisfies ContinueWatching),
     ),
     http.get('/api/library/recent-titles', () =>
@@ -315,7 +315,7 @@ describe('Home in the reader’s language', () => {
     const asked: string[] = []
     const catalogReads: string[] = []
     server.use(
-      http.get('/api/playback/continue-watching', ({ request }) => {
+      http.get('/api/continue-watching', ({ request }) => {
         asked.push(new URL(request.url).searchParams.get('language') ?? '')
         return HttpResponse.json({
           items: [
@@ -361,7 +361,7 @@ describe('Home in the reader’s language', () => {
     serveHome({ continueWatching: [duneFilm], recent: [recent(poorThings, new Date().toISOString())] })
     const reads: string[] = []
     server.use(
-      http.get('/api/playback/continue-watching', () => {
+      http.get('/api/continue-watching', () => {
         reads.push('continue-watching')
         return HttpResponse.json({ items: [duneFilm] } satisfies ContinueWatching)
       }),

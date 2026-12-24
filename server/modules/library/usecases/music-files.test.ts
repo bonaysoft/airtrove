@@ -19,7 +19,7 @@ afterEach(() => vi.restoreAllMocks())
 const GROUP = 'b1392450-e666-3926-a536-22c65f834433'
 const ALBUM_KEY = `airmeta:album:mb-${GROUP}`
 const RADIOHEAD = 'airmeta:artist:mb-a74b1b7f-71a5-4011-9441-d0b5e4122711'
-const links = { trackStream: (id: string) => `/api/music-library/tracks/${id}/stream` }
+const links = { trackStream: (id: string) => `/api/library-tracks/${id}/stream` }
 
 function _album(overrides: Partial<MusicAlbumDetails> = {}): MusicAlbumDetails {
   return {
@@ -251,7 +251,7 @@ describe('music library', () => {
       { artistKey: RADIOHEAD, name: 'Radiohead', albumCount: 1, trackCount: 2, coverUrl: null },
     ])
     const tracks = await listLibraryTracks(deps, links)
-    expect(tracks[0].streamUrl).toBe('/api/music-library/tracks/f2/stream')
+    expect(tracks[0].streamUrl).toBe('/api/library-tracks/f2/stream')
     const details = await getLibraryAlbum(deps, ALBUM_KEY, links)
     expect(details?.tracks.map((track) => track.title)).toEqual(['Paranoid Android', 'Airbag'])
     expect(await getLibraryAlbum(deps, 'airmeta:album:mb-none', links)).toBeNull()
@@ -370,7 +370,7 @@ describe('music library', () => {
       page: { page: 2, pageSize: 1 },
     })
     expect(page).toEqual({
-      items: [expect.objectContaining({ id: 'f2', streamUrl: '/api/music-library/tracks/f2/stream' })],
+      items: [expect.objectContaining({ id: 'f2', streamUrl: '/api/library-tracks/f2/stream' })],
       total: 2,
     })
     const recorded = await pageLibraryTracks(deps, links, { songKeys: ['rec-1'], page: { page: 1, pageSize: 5 } })

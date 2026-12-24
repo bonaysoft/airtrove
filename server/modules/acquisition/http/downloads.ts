@@ -80,7 +80,7 @@ export function registerDownloadRoutes(routes: Hono<AcquisitionEnv>) {
     }
   })
 
-  routes.get('/downloads/overview', async (c) => {
+  routes.get('/download-overview', async (c) => {
     const overview = await downloadOverview(c.get('deps'), c.get('principal').userId)
     return c.json({
       counts: {

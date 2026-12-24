@@ -124,8 +124,8 @@ function file(id: string, overrides: Partial<LibraryBookFile>): LibraryBookFile 
     title: 'The Three-Body Problem',
     fileName: 'The Three-Body Problem.epub',
     sizeBytes: 2_200_000,
-    contentUrl: `https://app.test/api/book-library/files/${id}/content`,
-    downloadUrl: `https://app.test/api/book-library/files/${id}/content?download=1`,
+    contentUrl: `https://app.test/api/media-files/${id}/content`,
+    downloadUrl: `https://app.test/api/media-files/${id}/content?download=1`,
     ...overrides,
   }
 }
@@ -211,9 +211,9 @@ function serveBook(progress: BookProgress[] = [reading, listening], highlights: 
   server.use(
     http.get('/api/catalog/books/:key', () => HttpResponse.json(catalogBook())),
     http.get('/api/catalog/books', () => HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 12 } })),
-    http.get('/api/book-library/books', ({ request }) => HttpResponse.json(bookPage([details().book], request))),
-    http.get('/api/book-library/books/:key', () => HttpResponse.json(details())),
-    http.put('/api/book-library/books/:key/progress/:format', async ({ params, request }) => {
+    http.get('/api/library-books', ({ request }) => HttpResponse.json(bookPage([details().book], request))),
+    http.get('/api/library-books/:key', () => HttpResponse.json(details())),
+    http.put('/api/library-books/:key/progress/:format', async ({ params, request }) => {
       const body = (await request.json()) as Record<string, unknown>
       saves.push({ format: String(params.format), body })
       return HttpResponse.json({
@@ -226,9 +226,9 @@ function serveBook(progress: BookProgress[] = [reading, listening], highlights: 
     http.get('/api/requests', () =>
       HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 20, totalItems: 0 } }),
     ),
-    http.get(/\/api\/book-library\/files\/.*\/content/, () => new HttpResponse(new ArrayBuffer(8))),
-    http.get('/api/book-library/files/:fileId/annotations', () => HttpResponse.json(pageOf(annotations))),
-    http.post('/api/book-library/files/:fileId/annotations', async ({ params, request }) => {
+    http.get(/\/api\/media-files\/.*\/content/, () => new HttpResponse(new ArrayBuffer(8))),
+    http.get('/api/media-files/:fileId/annotations', () => HttpResponse.json(pageOf(annotations))),
+    http.post('/api/media-files/:fileId/annotations', async ({ params, request }) => {
       const body = (await request.json()) as Record<string, unknown>
       annotationCalls.push({ method: 'POST', body })
       const created = {
@@ -243,14 +243,14 @@ function serveBook(progress: BookProgress[] = [reading, listening], highlights: 
       annotations.push(created)
       return HttpResponse.json(created, { status: 201 })
     }),
-    http.patch('/api/book-library/files/:fileId/annotations/:id', async ({ params, request }) => {
+    http.patch('/api/media-files/:fileId/annotations/:id', async ({ params, request }) => {
       const body = (await request.json()) as Record<string, unknown>
       annotationCalls.push({ method: 'PATCH', id: String(params.id), body })
       const at = annotations.findIndex((item) => item.id === params.id)
       annotations[at] = { ...annotations[at], ...body }
       return HttpResponse.json(annotations[at])
     }),
-    http.delete('/api/book-library/files/:fileId/annotations/:id', ({ params }) => {
+    http.delete('/api/media-files/:fileId/annotations/:id', ({ params }) => {
       annotationCalls.push({ method: 'DELETE', id: String(params.id) })
       annotations.splice(
         annotations.findIndex((item) => item.id === params.id),
@@ -330,7 +330,7 @@ function serveAuthorPage() {
         pagination: { page: 1, pageSize: 24, totalItems: 2 },
       }),
     ),
-    http.get('/api/book-library/books', ({ request }) =>
+    http.get('/api/library-books', ({ request }) =>
       HttpResponse.json({ ...bookPage([heldBook([])], request), requests: [], follow: null }),
     ),
   )
@@ -403,7 +403,7 @@ describe('books', () => {
           pagination: { page: 1, pageSize: 12, totalItems: 3 },
         })
       }),
-      http.get('/api/book-library/books', ({ request }) => {
+      http.get('/api/library-books', ({ request }) => {
         expect(new URL(request.url).searchParams.get('author')).toBe(AUTHOR_ID)
         return HttpResponse.json(bookPage([], request))
       }),
@@ -510,7 +510,7 @@ describe('books', () => {
           pagination: { page: 1, pageSize: 24, totalItems: 2 },
         }),
       ),
-      http.get('/api/book-library/books', ({ request }) => {
+      http.get('/api/library-books', ({ request }) => {
         heldAsked.push(new URL(request.url).searchParams.get('author'))
         return HttpResponse.json({ ...bookPage([heldBook([])], request), requests: [], follow: null })
       }),
@@ -619,7 +619,7 @@ describe('books', () => {
       http.get('/api/catalog/book-authors/:id/works', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 24, totalItems: 0 } }),
       ),
-      http.get('/api/book-library/books', ({ request }) => HttpResponse.json({ ...bookPage([], request), follow })),
+      http.get('/api/library-books', ({ request }) => HttpResponse.json({ ...bookPage([], request), follow })),
       http.get('/api/requests', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 30, totalItems: 0 } }),
       ),
@@ -929,13 +929,13 @@ describe('books', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Continue listening' }))
     const bar = await screen.findByRole('region', { name: 'Now listening' })
     expect(screen.getByRole('button', { name: 'Continue listening' })).toBeInTheDocument()
-    await waitFor(() => expect(played.at(-1)).toContain(`/files/${PART2}/content`))
+    await waitFor(() => expect(played.at(-1)).toContain(`/media-files/${PART2}/content`))
     expect(within(bar).getByText('Three Body')).toBeInTheDocument()
     expect(within(bar).getByText(/Chapter 2 of 2/)).toBeInTheDocument()
 
     const chapters = screen.getByRole('region', { name: 'Chapters' })
     fireEvent.click(within(chapters).getByRole('button', { name: /The Madness Years/ }))
-    await waitFor(() => expect(played.at(-1)).toContain(`/files/${PART1}/content`))
+    await waitFor(() => expect(played.at(-1)).toContain(`/media-files/${PART1}/content`))
     expect(within(bar).getByText('The Madness Years')).toBeInTheDocument()
 
     fireEvent.click(within(bar).getByRole('button', { name: 'Playback speed' }))
@@ -967,7 +967,7 @@ describe('books', () => {
     renderApp(`${path}?f=audio`, { role: 'user' })
     fireEvent.click(await screen.findByRole('button', { name: 'Start listening' }))
     const bar = await screen.findByRole('region', { name: 'Now listening' })
-    await waitFor(() => expect(played.at(-1)).toContain(`/files/${PART1}/content`))
+    await waitFor(() => expect(played.at(-1)).toContain(`/media-files/${PART1}/content`))
     expect(screen.getByRole('button', { name: 'Continue listening' })).toBeInTheDocument()
     fireEvent.click(within(bar).getByRole('button', { name: 'Sleep timer' }))
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'End of chapter' }))
@@ -1029,7 +1029,7 @@ describe('books', () => {
         return HttpResponse.json({ ...catalogBook(airmetaKey), title: '身体与命运', workKey: null, editions: [] })
       }),
       http.get('/api/catalog/books', () => HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 12 } })),
-      http.get('/api/book-library/books/:key', () => HttpResponse.json({ title: 'Not found' }, { status: 404 })),
+      http.get('/api/library-books/:key', () => HttpResponse.json({ title: 'Not found' }, { status: 404 })),
       http.get('/api/requests', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 20, totalItems: 0 } }),
       ),
@@ -1062,7 +1062,7 @@ describe('books', () => {
 
   it('redirects to Discover when the books library is empty [spec: library/empty-opens-discover]', async () => {
     server.use(
-      http.get('/api/book-library/books', ({ request }) => HttpResponse.json(bookPage([], request))),
+      http.get('/api/library-books', ({ request }) => HttpResponse.json(bookPage([], request))),
       http.get('/api/catalog/books', () => HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 24 } })),
     )
     const { router } = renderApp('/books', { role: 'user' })
@@ -1102,7 +1102,7 @@ it('renders a saved book from the list response with zero details requests', asy
   server.use(
     http.get('/api/library/states', list),
     http.get('/api/catalog/books/:key', detail),
-    http.get('/api/book-library/books', drive),
+    http.get('/api/library-books', drive),
     http.get('/api/subscriptions', follows),
     http.get('/api/requests', () => HttpResponse.json({ items: [], pagination: { totalItems: 0 } })),
   )

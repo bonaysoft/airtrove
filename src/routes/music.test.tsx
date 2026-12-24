@@ -64,7 +64,7 @@ function track(id: string, albumKey: string, number: number, title: string): Lib
     sampleRateHz: 44100,
     sizeBytes: 10,
     addedAt: '2026-12-01T00:00:00.000Z',
-    streamUrl: `https://app.test/api/music-library/tracks/${id}/stream`,
+    streamUrl: `https://app.test/api/library-tracks/${id}/stream`,
   }
 }
 
@@ -192,7 +192,7 @@ function serveLibrary() {
   const liked: FavoriteSong[] = []
   const likes: string[] = []
   server.use(
-    http.get('/api/music-library/page-states/:key', ({ params }) =>
+    http.get('/api/music-page-states/:key', ({ params }) =>
       HttpResponse.json({
         request: null,
         follow: null,
@@ -203,7 +203,7 @@ function serveLibrary() {
         favoriteKeys: liked.map((track) => track.mediaKey),
       }),
     ),
-    http.get('/api/music-library/albums', () =>
+    http.get('/api/library-albums', () =>
       HttpResponse.json(
         paged({
           items: [
@@ -213,7 +213,7 @@ function serveLibrary() {
         }),
       ),
     ),
-    http.get('/api/music-library/artists', () =>
+    http.get('/api/library-artists', () =>
       HttpResponse.json(
         paged({
           items: [
@@ -222,10 +222,10 @@ function serveLibrary() {
         }),
       ),
     ),
-    http.get('/api/music-library/tracks', () =>
+    http.get('/api/library-tracks', () =>
       HttpResponse.json(paged({ items: [...okTracks, track('t3', kidAKey, 1, 'Everything In Its Right Place')] })),
     ),
-    http.get('/api/music-library/albums/:key', ({ params }) =>
+    http.get('/api/library-albums/:key', ({ params }) =>
       params.key === okKey
         ? HttpResponse.json({ album: album(okKey, 'OK Computer'), tracks: okTracks })
         : HttpResponse.json({ type: 'not-found' }, { status: 404 }),
@@ -444,7 +444,7 @@ describe('Music', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Play' }))
     const bar = await screen.findByRole('region', { name: 'Now playing' })
     expect(within(bar).getByText('Airbag')).toBeInTheDocument()
-    await waitFor(() => expect(played).toEqual(['https://app.test/api/music-library/tracks/t1/stream']))
+    await waitFor(() => expect(played).toEqual(['https://app.test/api/library-tracks/t1/stream']))
 
     await act(() => router.navigate('/music?view=artists'))
     await screen.findByRole('region', { name: 'Artists' })
@@ -455,7 +455,7 @@ describe('Music', () => {
 
     fireEvent.click(within(still).getByRole('button', { name: 'Next' }))
     expect(await within(still).findByText('Paranoid Android')).toBeInTheDocument()
-    await waitFor(() => expect(played.at(-1)).toBe('https://app.test/api/music-library/tracks/t2/stream'))
+    await waitFor(() => expect(played.at(-1)).toBe('https://app.test/api/library-tracks/t2/stream'))
     fireEvent.click(within(still).getByRole('button', { name: 'Pause' }))
     expect(await within(still).findByRole('button', { name: 'Play' })).toBeInTheDocument()
     fireEvent.click(within(still).getByRole('button', { name: 'Close the player' }))
@@ -502,7 +502,7 @@ describe('Music', () => {
     serveLibrary()
     const asked: unknown[] = []
     server.use(
-      http.get('/api/music-library/page-states/:key', () =>
+      http.get('/api/music-page-states/:key', () =>
         HttpResponse.json({
           request: null,
           follow: null,
@@ -769,7 +769,7 @@ describe('Music', () => {
       http.get('/api/catalog/albums/:key', () =>
         HttpResponse.json(catalogAlbum(BLUE, 'The Bends', [['Planet Telex', null]])),
       ),
-      http.get('/api/music-library/page-states/:key', () =>
+      http.get('/api/music-page-states/:key', () =>
         HttpResponse.json({
           request,
           tracks: [],
@@ -800,7 +800,7 @@ describe('Music', () => {
       http.get('/api/catalog/albums/:key', () =>
         HttpResponse.json(catalogAlbum(BLUE, 'The Bends', [['Planet Telex', null]])),
       ),
-      http.get('/api/music-library/page-states/:key', () =>
+      http.get('/api/music-page-states/:key', () =>
         HttpResponse.json({
           request,
           tracks: filed ? [track('b1', blueKey, 1, 'Planet Telex')] : [],
@@ -839,7 +839,7 @@ describe('Music', () => {
       http.get('/api/catalog/albums/:key', () =>
         HttpResponse.json(catalogAlbum(BLUE, 'The Bends', [['Planet Telex', null]])),
       ),
-      http.get('/api/music-library/page-states/:key', () =>
+      http.get('/api/music-page-states/:key', () =>
         HttpResponse.json({
           request,
           tracks: [],
@@ -938,7 +938,7 @@ describe('Music', () => {
     const writes: unknown[] = []
     let following: Subscription | null = artistFollow(RADIOHEAD, 'Radiohead', { mode: 'notify', newCount: 2 })
     server.use(
-      http.get('/api/music-library/page-states/:key', () =>
+      http.get('/api/music-page-states/:key', () =>
         HttpResponse.json({ request: null, follow: following, artistAlbums: [], savedAlbumKeys: [] }),
       ),
       http.put('/api/subscriptions/:key/seen-marker', ({ params }) => {
@@ -1018,8 +1018,8 @@ describe('Music', () => {
     } satisfies LibraryTrack
     const saved: unknown[] = []
     server.use(
-      http.get('/api/music-library/albums', () => HttpResponse.json(paged({ items: [] }))),
-      http.get('/api/music-library/tracks', () =>
+      http.get('/api/library-albums', () => HttpResponse.json(paged({ items: [] }))),
+      http.get('/api/library-tracks', () =>
         HttpResponse.json(
           paged({
             items: [
@@ -1067,8 +1067,8 @@ describe('Music', () => {
 
   it('redirects to Discover when the music library is empty [spec: library/empty-opens-discover]', async () => {
     server.use(
-      http.get('/api/music-library/albums', () => HttpResponse.json(paged({ items: [] }))),
-      http.get('/api/music-library/tracks', () => HttpResponse.json(paged({ items: [] }))),
+      http.get('/api/library-albums', () => HttpResponse.json(paged({ items: [] }))),
+      http.get('/api/library-tracks', () => HttpResponse.json(paged({ items: [] }))),
       http.get('/api/catalog/music', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 24, totalItems: 0, totalPages: 0 } }),
       ),
@@ -1449,7 +1449,7 @@ describe('Music addresses', () => {
   function serveSongs() {
     const asked: unknown[] = []
     server.use(
-      http.get('/api/music-library/page-states/:key', ({ params }) =>
+      http.get('/api/music-page-states/:key', ({ params }) =>
         HttpResponse.json({
           request: null,
           heldAlbum: null,
@@ -1459,7 +1459,7 @@ describe('Music addresses', () => {
           tracks: params.key === paranoidKey ? [{ ...okTracks[1], songKey: paranoidKey }] : [],
         }),
       ),
-      http.get('/api/music-library/tracks', () =>
+      http.get('/api/library-tracks', () =>
         HttpResponse.json(paged({ items: [{ ...okTracks[1], songKey: paranoidKey }] })),
       ),
       http.get('/api/catalog/albums/:key', () =>
