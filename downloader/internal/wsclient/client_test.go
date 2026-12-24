@@ -607,6 +607,70 @@ func (c *helloGatedConn) Write(p []byte) (int, error) {
 	return n, err
 }
 
+type welcomeCancellingHandler struct {
+	*testHandler
+	cancel context.CancelFunc
+}
+
+func (h *welcomeCancellingHandler) OnWelcome(context.Context, protocol.HubWelcome) { h.cancel() }
+
+// [spec: downloads/hosted/node-runs-only-given-tasks]
+func TestClientShutsDownPromptlyWhenCancelledBeforeItsReadWaits(t *testing.T) {
+	releaseServer := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+		ctx := r.Context()
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		var hello protocol.WorkerHello
+		if json.Unmarshal(data, &hello) != nil || hello.Type != protocol.TypeWorkerHello {
+			return
+		}
+		welcome, _ := json.Marshal(protocol.HubWelcome{
+			Type:         protocol.TypeHubWelcome,
+			DownloaderID: "dl-agent-1",
+			ServerTime:   1700000000000,
+		})
+		_ = conn.Write(ctx, websocket.MessageText, welcome)
+		<-releaseServer
+	}))
+	defer srv.Close()
+	defer close(releaseServer)
+
+	const trials = 16
+	for i := range trials {
+		ctx, cancel := context.WithCancel(context.Background())
+		client, err := New(Config{
+			SessionURL: "ws" + strings.TrimPrefix(srv.URL, "http"),
+			Authorize:  bearer("agt_secret"),
+		}, &welcomeCancellingHandler{testHandler: newTestHandler(), cancel: cancel})
+		if err != nil {
+			cancel()
+			t.Fatalf("New: %v", err)
+		}
+
+		runDone := make(chan error, 1)
+		go func() { runDone <- client.Run(ctx) }()
+
+		select {
+		case err := <-runDone:
+			cancel()
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("trial %d: Run = %v, want context.Canceled", i, err)
+			}
+		case <-time.After(time.Second):
+			cancel()
+			t.Fatalf("trial %d: Run did not return promptly after its context was cancelled", i)
+		}
+	}
+}
+
 // [spec: downloads/hosted/node-runs-only-given-tasks]
 func TestClientSendsWhatIsAskedWhileItsHelloIsBeingWritten(t *testing.T) {
 	release := make(chan struct{})
@@ -619,6 +683,7 @@ func TestClientSendsWhatIsAskedWhileItsHelloIsBeingWritten(t *testing.T) {
 		Type       string `json:"type"`
 		DownloadID string `json:"downloadId"`
 	}, 1)
+	releaseServer := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
@@ -646,9 +711,10 @@ func TestClientSendsWhatIsAskedWhileItsHelloIsBeingWritten(t *testing.T) {
 		}
 		_ = json.Unmarshal(data, &second)
 		seconds <- second
-		<-ctx.Done()
+		<-releaseServer
 	}))
 	defer srv.Close()
+	defer close(releaseServer)
 
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {

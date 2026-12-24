@@ -266,6 +266,10 @@ func (c *Client) runOnce(ctx context.Context) (bool, error) {
 
 	defer func() {
 		c.clearConn(conn)
+		if ctx.Err() != nil {
+			_ = conn.CloseNow()
+			return
+		}
 		_ = conn.Close(websocket.StatusNormalClosure, "shutdown")
 	}()
 
