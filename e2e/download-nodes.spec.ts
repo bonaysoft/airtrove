@@ -5,9 +5,11 @@ import type { AddressInfo, Socket } from 'node:net'
 import { fakeCloudListeners } from '../scripts/fake-cloud/server'
 import { ensurePro } from './support/pro'
 import {
+  downloadHttp,
   downloadTorrent,
   expect,
   makeVideo,
+  prepareHttpNodeDownloads,
   prepareNodeDownloads,
   type Rig,
   type Seeder,
@@ -161,6 +163,45 @@ async function handle(
     )
     return
   }
+  if (url.pathname === '/anynab/manifest') {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(
+      JSON.stringify({
+        id: 'dev.airtrove.e2e-http',
+        name: 'E2E HTTP files',
+        apiVersions: ['2026-12-20'],
+        auth: 'none',
+        config: [],
+        protocols: ['http'],
+        searches: { movie: ['q'] },
+        reach: 'aggregator',
+      }),
+    )
+    return
+  }
+  if (url.pathname === '/anynab/releases') {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(
+      JSON.stringify({
+        items: [
+          {
+            id: 'node-e2e-http',
+            protocol: 'http',
+            title: 'Airtrove Node HTTP E2E',
+            source: { name: 'E2E Files' },
+            file: { url: `http://${req.headers.host ?? '127.0.0.1'}/node-e2e.webm`, fileName: VIDEO_NAME },
+          },
+        ],
+      }),
+    )
+    return
+  }
+  if (url.pathname === '/node-e2e.webm') {
+    const data = readFileSync(video.path)
+    res.writeHead(200, { 'Content-Type': 'video/webm', 'Content-Length': String(data.length) })
+    res.end(data)
+    return
+  }
   if (!url.pathname.startsWith('/s3')) {
     res.writeHead(404).end()
     return
@@ -238,6 +279,24 @@ test('a torrent download on a joined node is archived to the storage [spec: down
   const outside = await startOutsideServices(rig, video, seeder)
   const { api, downloaderId } = await prepareNodeDownloads(page, stack, rig, outside.origin, 'Archive E2E')
   const downloadId = await downloadTorrent(api, downloaderId)
+  await expect
+    .poll(async () => (await (await api.get(`/api/downloads/${downloadId}`)).json()).status, { timeout: 120_000 })
+    .toBe('completed')
+  const [stored] = outside.completed
+  expect(stored?.key).toMatch(/^\/s3\/media\/library\/.+\.webm$/u)
+  expect(stored?.bytes).toBe(video.size)
+})
+
+test('a web download on a joined node is archived to the storage [spec: downloads/nodes/join-with-code]', async ({
+  page,
+  stack,
+  rig,
+}) => {
+  const video = makeVideo(rig.workDir, VIDEO_NAME, 20)
+  const seeder = await seed(rig, video, PIECE_LENGTH, 8 * 1024 * 1024)
+  const outside = await startOutsideServices(rig, video, seeder)
+  const { api, downloaderId } = await prepareHttpNodeDownloads(page, stack, rig, outside.origin, 'HTTP E2E')
+  const downloadId = await downloadHttp(api, downloaderId)
   await expect
     .poll(async () => (await (await api.get(`/api/downloads/${downloadId}`)).json()).status, { timeout: 120_000 })
     .toBe('completed')
