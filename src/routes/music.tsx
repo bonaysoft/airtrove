@@ -3,8 +3,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useSearchParams } from 'react-router'
-import { FollowedGrid } from '@/components/follows/followed-grid'
-import { LoadMore } from '@/components/load-more'
+import { useMusicPlayer } from '@/app/providers/music-player'
+import { FollowedGrid } from '@/features/follows/followed-grid'
 import {
   AlbumCard,
   AlbumGrid,
@@ -14,11 +14,10 @@ import {
   musicTabPaths,
   TrackRow,
   TrackTableHead,
-} from '@/components/music/music-chrome'
-import { albumPath, artistPath, formatLabel, songPath } from '@/components/music/music-format'
-import { EmptyList, FilterBar, FilterMenu, Segments } from '@/components/title/films-chrome'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useMusicPlayer } from '@/contexts/music-player'
+} from '@/features/music/music-chrome'
+import { albumPath, artistPath, formatLabel, songPath } from '@/features/music/music-format'
+import { EmptyList, FilterBar, FilterMenu, Segments } from '@/features/title/films-chrome'
+import { getLibraryAlbum } from '@/shared/api'
 import {
   libraryTrackFavorite,
   useFavoriteSongs,
@@ -27,10 +26,11 @@ import {
   useLibraryTracks,
   useLibraryTracksOf,
   useSavedAlbums,
-} from '@/hooks/use-music-queries'
-import { useSubscriptions } from '@/hooks/use-subscription-queries'
-import { getLibraryAlbum } from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
+} from '@/shared/lib/hooks/use-music-queries'
+import { useSubscriptions } from '@/shared/lib/hooks/use-subscription-queries'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { LoadMore } from '@/shared/ui/load-more'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 const LIBRARY_VIEWS = ['albums', 'artists', 'songs'] as const
 

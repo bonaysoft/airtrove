@@ -10,16 +10,7 @@ import { Bell, LoaderCircle } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { useAuth } from '@/contexts/auth'
+import { useAuth } from '@/app/providers/auth'
 import { Row, SettingsCard } from '@/features/account/account-settings'
 import {
   deleteMemberNotifications,
@@ -27,9 +18,11 @@ import {
   getMemberNotificationWebhookSecret,
   setMemberNotifications,
   testMemberNotifications,
-} from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
+} from '@/shared/api'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
+import { Button } from '@/shared/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
 import {
   CHANNEL_KINDS,
   ChannelFields,

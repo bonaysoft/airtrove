@@ -18,8 +18,9 @@ import {
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
-import { bookPath, isFinished, lastFormat, leadAuthor, progressPercent } from '@/components/books/book-format'
-import { BookPoster, BooksHeader, booksTabPaths } from '@/components/books/books-chrome'
+import { getTmdbLanguage } from '@/app/i18n'
+import { bookPath, isFinished, lastFormat, leadAuthor, progressPercent } from '@/features/books/book-format'
+import { BookPoster, BooksHeader, booksTabPaths } from '@/features/books/books-chrome'
 import {
   ClearFilters,
   EmptyList,
@@ -27,16 +28,15 @@ import {
   FilterMenu,
   PosterGrid,
   PosterGridSkeleton,
-} from '@/components/title/films-chrome'
-import { Rail } from '@/components/title/poster'
-import { ColorTile } from '@/components/ui/color-tile'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useAllLibraryBooks } from '@/hooks/use-book-queries'
-import { useBookSearch, useDoubanBookChart } from '@/hooks/use-resource-queries'
-import { getTmdbLanguage } from '@/i18n'
-import { type DoubanBookChart, getBookDiscover } from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
+} from '@/features/title/films-chrome'
+import { Rail } from '@/features/title/poster'
 import { libraryLine } from '@/routes/books'
+import { type DoubanBookChart, getBookDiscover } from '@/shared/api'
+import { useAllLibraryBooks } from '@/shared/lib/hooks/use-book-queries'
+import { useBookSearch, useDoubanBookChart } from '@/shared/lib/hooks/use-resource-queries'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { ColorTile } from '@/shared/ui/color-tile'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 const CHARTS = ['trending', 'douban-top250', 'douban-new'] as const
 type BookChart = (typeof CHARTS)[number]

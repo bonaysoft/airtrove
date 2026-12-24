@@ -3,7 +3,9 @@ import type { LibraryMediaItem } from '@shared/types/shelf'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
-import { FollowedGrid } from '@/components/follows/followed-grid'
+import { getTmdbLanguage } from '@/app/i18n'
+import { useLibrary } from '@/app/providers/library'
+import { FollowedGrid } from '@/features/follows/followed-grid'
 import {
   EmptyList,
   FilmsHeader,
@@ -15,13 +17,11 @@ import {
   PosterGrid,
   PosterGridSkeleton,
   Segments,
-} from '@/components/title/films-chrome'
-import { Button } from '@/components/ui/button'
-import { useLibrary } from '@/contexts/library'
-import { useSubscriptions } from '@/hooks/use-subscription-queries'
-import { getTmdbLanguage } from '@/i18n'
-import { listLibrary } from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
+} from '@/features/title/films-chrome'
+import { listLibrary } from '@/shared/api'
+import { useSubscriptions } from '@/shared/lib/hooks/use-subscription-queries'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { Button } from '@/shared/ui/button'
 
 type SavedMark = 'want' | 'seen' | 'following'
 type SavedSort = 'recent' | 'oldest'

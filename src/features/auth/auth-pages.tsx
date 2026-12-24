@@ -3,7 +3,7 @@ import { KeyRound } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { authClient } from '@/lib/auth-client'
+import { authClient } from '@/shared/lib/auth-client'
 import {
   AuthRequestError,
   acceptInvitation,
@@ -11,7 +11,7 @@ import {
   readInvitation,
   sessionQueryKey,
   setUpAdministrator,
-} from '@/lib/identity'
+} from '@/shared/lib/identity'
 import { AuthField, AuthFoot, AuthForm, AuthLayout, AuthNotice, PasswordMeter, SubmitButton } from './auth-layout'
 
 const MIN_PASSWORD_LENGTH = 8

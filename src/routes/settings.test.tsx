@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import i18n from '@/i18n'
+import i18n from '@/app/i18n'
 import { server } from '@/test/msw'
 import { pageOf } from '@/test/pages'
 import { renderApp } from '@/test/render-app'

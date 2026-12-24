@@ -2,9 +2,9 @@ import { RotateCw, Star, X } from 'lucide-react'
 import { type CSSProperties, type PointerEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { BrandMark } from '@/components/app-shell/app-sidebar'
-import { licenseCertificateImageUrl } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { BrandMark } from '@/app/app-shell/app-sidebar'
+import { licenseCertificateImageUrl } from '@/shared/api'
+import { cn } from '@/shared/lib/utils'
 
 const EXIT_DURATION_MS = 280
 

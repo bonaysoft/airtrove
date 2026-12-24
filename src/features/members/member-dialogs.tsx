@@ -7,22 +7,15 @@ import { Copy, RefreshCw } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import type { ProGate } from '@/features/license/pro-gate'
-import { ApiError, inviteMember, removeMember, updateMember } from '@/lib/api'
-import { authClient } from '@/lib/auth-client'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
+import { ApiError, inviteMember, removeMember, updateMember } from '@/shared/api'
+import { authClient } from '@/shared/lib/auth-client'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
+import { Button } from '@/shared/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/shared/ui/field'
+import { Input } from '@/shared/ui/input'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 

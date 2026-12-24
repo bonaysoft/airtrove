@@ -1,4 +1,4 @@
-import type { SessionUser } from '@/lib/identity'
+import type { SessionUser } from '@/shared/lib/identity'
 import { server } from '@/test/msw'
 import { renderRoutes } from '@/test/render-routes'
 

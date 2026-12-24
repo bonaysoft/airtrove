@@ -1,6 +1,6 @@
 import { NOTIFICATION_EVENTS } from '@shared/types/notifications'
 import { describe, expect, it } from 'vitest'
-import i18n, { supportedLanguages } from '@/i18n'
+import i18n, { supportedLanguages } from '@/app/i18n'
 
 describe('the notification matrix', () => {
   it('names every event in every interface language', () => {

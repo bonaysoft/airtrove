@@ -68,7 +68,7 @@ Outside the modules, `server/` holds only what `OUTSIDE_MODULES` names:
 `shared/` is the API contract imported by both halves: each module's DTOs in
 `shared/types/<module>.ts`, the kinds every module names in `shared/types/common.ts`, and
 pure helpers. `src/` is the React SPA, not governed by the server layers (see the skill's
-lightweight frontend rules), and `src/lib/api/` mirrors the server's routes. Path aliases:
+lightweight frontend rules), and `src/shared/api/` mirrors the server's routes. Path aliases:
 `@/` → `src/`, `@server/` → `server/`, `@shared/` → `shared/`. Use `@server/` to reach another module or the kernel, `./` within a module.
 
 ## API cost

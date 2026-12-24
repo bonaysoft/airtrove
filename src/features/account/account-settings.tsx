@@ -6,24 +6,17 @@ import { type FormEvent, type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { isAdminUser, useAuth } from '@/contexts/auth'
-import { useInterfaceLanguageChoice } from '@/hooks/use-interface-language'
-import { getMemberMetadataPreferences, setMemberMetadataPreferences } from '@/lib/api/account'
-import { authClient } from '@/lib/auth-client'
-import { sessionQueryKey, signOut } from '@/lib/identity'
-import { type ThemePreference, useThemePreference } from '@/lib/theme'
-import { cn } from '@/lib/utils'
+import { isAdminUser, useAuth } from '@/app/providers/auth'
+import { getMemberMetadataPreferences, setMemberMetadataPreferences } from '@/shared/api/account'
+import { authClient } from '@/shared/lib/auth-client'
+import { useInterfaceLanguageChoice } from '@/shared/lib/hooks/use-interface-language'
+import { sessionQueryKey, signOut } from '@/shared/lib/identity'
+import { type ThemePreference, useThemePreference } from '@/shared/lib/theme'
+import { cn } from '@/shared/lib/utils'
+import { Button } from '@/shared/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/shared/ui/field'
+import { Input } from '@/shared/ui/input'
 
 const passkeysQueryKey = ['account', 'passkeys'] as const
 const sessionsQueryKey = ['account', 'sessions'] as const

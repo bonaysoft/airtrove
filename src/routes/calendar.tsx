@@ -5,11 +5,10 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
-import { AdminBar } from '@/components/admin/admin-ui'
-import { EmptyList, Segments } from '@/components/title/films-chrome'
-import { Skeleton } from '@/components/ui/skeleton'
-import { getTmdbLanguage } from '@/i18n'
-import { listCalendarEntries } from '@/lib/api'
+import { getTmdbLanguage } from '@/app/i18n'
+import { AdminBar } from '@/features/admin/admin-ui'
+import { EmptyList, Segments } from '@/features/title/films-chrome'
+import { listCalendarEntries } from '@/shared/api'
 import {
   type CalendarKindFilter,
   type CalendarPeriod,
@@ -27,9 +26,10 @@ import {
   parseCalendarView,
   shiftCalendarAnchor,
   todayCalendarDate,
-} from '@/lib/calendar'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
+} from '@/shared/lib/calendar'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 const roundButtonClassName =
   'grid size-9 shrink-0 place-items-center rounded-[9px] bg-glass text-ink transition-colors hover:bg-glass-hover [&_svg]:size-4'

@@ -6,37 +6,30 @@ import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRe
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { PlaylistCountLine, PlaylistThumb } from '@/components/collections/playlist-dialogs'
-import { albumPath, songPath } from '@/components/music/music-format'
-import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
-import { quotaRefusal } from '@/components/requests/request-status'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useMusicPlayer } from '@/contexts/music-player'
+import { useMusicPlayer } from '@/app/providers/music-player'
+import { PlaylistCountLine, PlaylistThumb } from '@/features/collections/playlist-dialogs'
+import { albumPath, songPath } from '@/features/music/music-format'
 import { findMusicPlatformUiModule } from '@/features/music-platforms/registry'
+import { RequestRefusal, useRequestComposer } from '@/features/requests/request-composer'
+import { quotaRefusal } from '@/features/requests/request-status'
+import { brandClassName, primaryClassName, TopBar } from '@/routes/title-page'
+import { ApiError } from '@/shared/api'
 import {
   useDeletePlaylist,
   useMovePlaylistEntry,
   usePlaylist,
   useRemovePlaylistEntry,
   useRequestPlaylist,
-} from '@/hooks/use-collection-queries'
-import { useLibraryTracksOf } from '@/hooks/use-music-queries'
-import { ApiError } from '@/lib/api'
-import { queueItems, startQueue } from '@/lib/play-queue'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
-import { brandClassName, primaryClassName, TopBar } from '@/routes/title-page'
+} from '@/shared/lib/hooks/use-collection-queries'
+import { useLibraryTracksOf } from '@/shared/lib/hooks/use-music-queries'
+import { queueItems, startQueue } from '@/shared/lib/play-queue'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
+import { Badge } from '@/shared/ui/badge'
+import { Button } from '@/shared/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
 

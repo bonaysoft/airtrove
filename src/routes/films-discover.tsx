@@ -3,6 +3,7 @@ import type { MediaDiscoverInput, MediaDiscoverSort, MediaSearchItem } from '@sh
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
+import { getTmdbLanguage } from '@/app/i18n'
 import {
   ClearFilters,
   EmptyList,
@@ -14,11 +15,15 @@ import {
   PosterGrid,
   PosterGridSkeleton,
   Segments,
-} from '@/components/title/films-chrome'
-import { Poster, Rail } from '@/components/title/poster'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useDiscoverMedia, useMediaGenres, usePopularMedia, useTrendingMedia } from '@/hooks/use-media-queries'
-import { getTmdbLanguage } from '@/i18n'
+} from '@/features/title/films-chrome'
+import { Poster, Rail } from '@/features/title/poster'
+import {
+  useDiscoverMedia,
+  useMediaGenres,
+  usePopularMedia,
+  useTrendingMedia,
+} from '@/shared/lib/hooks/use-media-queries'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 export const ANIMATION_GENRE_ID = 16
 

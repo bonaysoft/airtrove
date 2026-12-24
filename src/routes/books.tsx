@@ -4,17 +4,10 @@ import type { BookFormat, LibraryBook } from '@shared/types/library'
 import type { LibraryStateItem } from '@shared/types/shelf'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useSearchParams } from 'react-router'
-import {
-  authorPath,
-  bookPath,
-  isFinished,
-  lastFormat,
-  leadAuthor,
-  progressPercent,
-} from '@/components/books/book-format'
-import { BookPoster, BooksHeader, booksTabPaths } from '@/components/books/books-chrome'
-import { FollowedGrid } from '@/components/follows/followed-grid'
-import { LoadMore } from '@/components/load-more'
+import { useLibrary } from '@/app/providers/library'
+import { authorPath, bookPath, isFinished, lastFormat, leadAuthor, progressPercent } from '@/features/books/book-format'
+import { BookPoster, BooksHeader, booksTabPaths } from '@/features/books/books-chrome'
+import { FollowedGrid } from '@/features/follows/followed-grid'
 import {
   EmptyList,
   FilterBar,
@@ -22,10 +15,10 @@ import {
   PosterGrid,
   PosterGridSkeleton,
   Segments,
-} from '@/components/title/films-chrome'
-import { useLibrary } from '@/contexts/library'
-import { useLibraryBooks } from '@/hooks/use-book-queries'
-import { useSubscriptions } from '@/hooks/use-subscription-queries'
+} from '@/features/title/films-chrome'
+import { useLibraryBooks } from '@/shared/lib/hooks/use-book-queries'
+import { useSubscriptions } from '@/shared/lib/hooks/use-subscription-queries'
+import { LoadMore } from '@/shared/ui/load-more'
 
 const FORMAT_FILTERS = BOOK_LIBRARY_FORMATS
 const STATE_FILTERS = BOOK_READING_STATES

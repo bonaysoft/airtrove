@@ -21,19 +21,37 @@ import type { ComponentProps, ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { GlobalSearchTrigger } from '@/components/app-shell/global-search'
-import { TopbarActions } from '@/components/app-shell/topbar-actions'
-import { AddToPlaylistDialog } from '@/components/collections/playlist-dialogs'
-import { ReleaseSearchRunDialog } from '@/components/release-search-run-dialog'
-import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
-import { mediaFailureMessage } from '@/components/requests/request-status'
-import { TextExcerpt } from '@/components/text-excerpt'
-import { ExternalRatings } from '@/components/title/external-ratings'
-import { FilmMatchDialog } from '@/components/title/film-match-dialog'
-import { PlaySplit } from '@/components/title/play-split'
-import { Poster, Rail } from '@/components/title/poster'
-import { mediaResource, SaveMarkIcon, SaveMarkMenu, saveMarkLabel } from '@/components/title/save-mark'
-import { getPrimaryTrailer, VideoPlayerDialog } from '@/components/title/trailer-dialog'
+import { GlobalSearchTrigger } from '@/app/app-shell/global-search'
+import { TopbarActions } from '@/app/app-shell/topbar-actions'
+import { getTmdbLanguage } from '@/app/i18n'
+import { useAuth } from '@/app/providers/auth'
+import { AddToPlaylistDialog } from '@/features/collections/playlist-dialogs'
+import { RequestRefusal, useRequestComposer } from '@/features/requests/request-composer'
+import { mediaFailureMessage } from '@/features/requests/request-status'
+import { ExternalRatings } from '@/features/title/external-ratings'
+import { FilmMatchDialog } from '@/features/title/film-match-dialog'
+import { PlaySplit } from '@/features/title/play-split'
+import { Poster, Rail } from '@/features/title/poster'
+import { mediaResource, SaveMarkIcon, SaveMarkMenu, saveMarkLabel } from '@/features/title/save-mark'
+import { getPrimaryTrailer, VideoPlayerDialog } from '@/features/title/trailer-dialog'
+import { useTitleAvailability } from '@/shared/lib/hooks/use-availability-queries'
+import { useMediaDetails, useMediaExtras } from '@/shared/lib/hooks/use-media-queries'
+import { usePlayback } from '@/shared/lib/hooks/use-playback-queries'
+import { desktopContext } from '@/shared/lib/jellyfin-desktop'
+import { routeMediaPreview } from '@/shared/lib/media-preview'
+import { openExternal } from '@/shared/lib/open-external'
+import { techLabel } from '@/shared/lib/playability'
+import { getMediaReleaseSearchContext } from '@/shared/lib/release-search-context'
+import {
+  canPlayInBrowser,
+  percent,
+  qualityLabel,
+  resolutionLabel,
+  sourceLabel,
+  type TitleAction,
+  titleAction,
+} from '@/shared/lib/title-action'
+import { cn, formatBytes } from '@/shared/lib/utils'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,28 +62,10 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useAuth } from '@/contexts/auth'
-import { useTitleAvailability } from '@/hooks/use-availability-queries'
-import { useMediaDetails, useMediaExtras } from '@/hooks/use-media-queries'
-import { usePlayback } from '@/hooks/use-playback-queries'
-import { getTmdbLanguage } from '@/i18n'
-import { desktopContext } from '@/lib/jellyfin-desktop'
-import { routeMediaPreview } from '@/lib/media-preview'
-import { openExternal } from '@/lib/open-external'
-import { techLabel } from '@/lib/playability'
-import { getMediaReleaseSearchContext } from '@/lib/release-search-context'
-import {
-  canPlayInBrowser,
-  percent,
-  qualityLabel,
-  resolutionLabel,
-  sourceLabel,
-  type TitleAction,
-  titleAction,
-} from '@/lib/title-action'
-import { cn, formatBytes } from '@/lib/utils'
+} from '@/shared/ui/dropdown-menu'
+import { ReleaseSearchRunDialog } from '@/shared/ui/release-search-run-dialog'
+import { Skeleton } from '@/shared/ui/skeleton'
+import { TextExcerpt } from '@/shared/ui/text-excerpt'
 
 export function watchPath(tmdbId: number, versionId?: string): string {
   return `/watch/movie/${tmdbId}${versionId ? `?file=${encodeURIComponent(versionId)}` : ''}`

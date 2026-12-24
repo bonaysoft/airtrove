@@ -3,12 +3,12 @@ import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { AdminBar } from '@/components/admin/admin-ui'
-import { NewPlaylistDialog, PlaylistCountLine, PlaylistThumb } from '@/components/collections/playlist-dialogs'
-import { LoadMore } from '@/components/load-more'
-import { EmptyList, FilterBar, FilterMenu, Segments } from '@/components/title/films-chrome'
-import { Skeleton } from '@/components/ui/skeleton'
-import { usePlaylists } from '@/hooks/use-collection-queries'
+import { AdminBar } from '@/features/admin/admin-ui'
+import { NewPlaylistDialog, PlaylistCountLine, PlaylistThumb } from '@/features/collections/playlist-dialogs'
+import { EmptyList, FilterBar, FilterMenu, Segments } from '@/features/title/films-chrome'
+import { usePlaylists } from '@/shared/lib/hooks/use-collection-queries'
+import { LoadMore } from '@/shared/ui/load-more'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 const FILTERS = PLAYLIST_KINDS
 const SORTS = ['updated', 'name'] as const

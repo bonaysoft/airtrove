@@ -10,7 +10,7 @@ import type { TFunction } from 'i18next'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
-import { GenreTile } from '@/components/music/genre-tile'
+import { GenreTile } from '@/features/music/genre-tile'
 import {
   AlbumCard,
   AlbumGrid,
@@ -18,15 +18,15 @@ import {
   ArtistCard,
   MusicHeader,
   musicTabPaths,
-} from '@/components/music/music-chrome'
-import { albumSaveKey, chartItemPath } from '@/components/music/music-format'
-import { ClearFilters, EmptyList, FilterBar, FilterMenu, Segments } from '@/components/title/films-chrome'
-import { Rail } from '@/components/title/poster'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useMusicChart } from '@/hooks/use-resource-queries'
-import { ApiError, type MusicChartId } from '@/lib/api'
+} from '@/features/music/music-chrome'
+import { albumSaveKey, chartItemPath } from '@/features/music/music-format'
+import { ClearFilters, EmptyList, FilterBar, FilterMenu, Segments } from '@/features/title/films-chrome'
+import { Rail } from '@/features/title/poster'
 import { usePlayAlbum } from '@/routes/music'
+import { ApiError, type MusicChartId } from '@/shared/api'
+import { useMusicChart } from '@/shared/lib/hooks/use-resource-queries'
+import { Button } from '@/shared/ui/button'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 const DISCOVER_KINDS = ['all', 'albums', 'songs', 'artists'] as const
 type DiscoverKind = (typeof DISCOVER_KINDS)[number]

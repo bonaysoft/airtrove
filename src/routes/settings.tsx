@@ -6,24 +6,11 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
 import { toast } from 'sonner'
-import { AdminBar, fromNow } from '@/components/admin/admin-ui'
-import { LoadMore } from '@/components/load-more'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { useAuth } from '@/contexts/auth'
+import { useAuth } from '@/app/providers/auth'
 import { AccountSettings, Row, SettingsCard, settingsButtonClassName } from '@/features/account/account-settings'
+import { AdminBar, fromNow } from '@/features/admin/admin-ui'
 import { ImportSettings } from '@/features/imports/import-settings'
 import { NotificationSettings } from '@/features/notifications/member-notifications'
-import { usePlayerPreferences, useSetDefaultPlayer } from '@/hooks/use-playback-queries'
 import {
   createAppPassword,
   deleteAppPassword,
@@ -32,11 +19,24 @@ import {
   nextPage,
   pagedItems,
   resetStremioAddonToken,
-} from '@/lib/api'
-import { desktopContext } from '@/lib/jellyfin-desktop'
-import { PLAYER_NAMES, PLAYERS } from '@/lib/players'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
+} from '@/shared/api'
+import { usePlayerPreferences, useSetDefaultPlayer } from '@/shared/lib/hooks/use-playback-queries'
+import { desktopContext } from '@/shared/lib/jellyfin-desktop'
+import { PLAYER_NAMES, PLAYERS } from '@/shared/lib/players'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
+import { Button } from '@/shared/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/shared/ui/dialog'
+import { Input } from '@/shared/ui/input'
+import { LoadMore } from '@/shared/ui/load-more'
 
 type SettingsSectionId = 'players' | 'imports' | 'notify' | 'me'
 

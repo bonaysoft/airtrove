@@ -11,7 +11,8 @@ import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
-import { AdminGlyph } from '@/components/admin/admin-glyphs'
+import { getTmdbLanguage } from '@/app/i18n'
+import { AdminGlyph } from '@/features/admin/admin-glyphs'
 import {
   AdminBar,
   AdminMain,
@@ -19,21 +20,20 @@ import {
   adminButtonLightClass,
   formatSize,
   spokenDay,
-} from '@/components/admin/admin-ui'
-import { LoadMore } from '@/components/load-more'
-import { Segments } from '@/components/title/films-chrome'
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useMediaSearch } from '@/hooks/use-media-queries'
+} from '@/features/admin/admin-ui'
+import { Segments } from '@/features/title/films-chrome'
+import { useMediaSearch } from '@/shared/lib/hooks/use-media-queries'
 import {
   useMatchScanFile,
   useScanFileCandidates,
   useScanMatchSearch,
   useSkipScanFile,
   useUnidentifiedFiles,
-} from '@/hooks/use-storage-queries'
-import { getTmdbLanguage } from '@/i18n'
-import { cn } from '@/lib/utils'
+} from '@/shared/lib/hooks/use-storage-queries'
+import { cn } from '@/shared/lib/utils'
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/shared/ui/empty'
+import { LoadMore } from '@/shared/ui/load-more'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
 type MatchKind = 'movie' | 'tv'

@@ -2,7 +2,7 @@ import { DOWNLOAD_STATUSES } from '@shared/downloads'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
-import i18n, { supportedLanguages } from '@/i18n'
+import i18n, { supportedLanguages } from '@/app/i18n'
 import { server } from '@/test/msw'
 import { renderApp } from '@/test/render-app'
 

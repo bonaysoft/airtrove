@@ -18,52 +18,16 @@ import {
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
-import { FollowControl } from '@/components/follows/follow-control'
-import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
-import { mediaFailureMessage } from '@/components/requests/request-status'
-import { ScrollRow } from '@/components/scroll-row'
-import { TextExcerpt } from '@/components/text-excerpt'
-import { ExternalRatings } from '@/components/title/external-ratings'
-import { FilmMatchDialog } from '@/components/title/film-match-dialog'
-import { PlaySplit } from '@/components/title/play-split'
-import { Poster, Rail } from '@/components/title/poster'
-import { mediaResource, SaveMarkIcon, SaveMarkMenu, saveMarkLabel } from '@/components/title/save-mark'
-import { getPrimaryTrailer, VideoPlayerDialog } from '@/components/title/trailer-dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useSeasonAvailability, useTitleAvailability } from '@/hooks/use-availability-queries'
-import { useMediaDetails, useMediaExtras, useSeasonDetails } from '@/hooks/use-media-queries'
-import { useSeriesPlayback } from '@/hooks/use-playback-queries'
-import { useMarkFollowSeen, useSubscriptionOf } from '@/hooks/use-subscription-queries'
-import { getTmdbLanguage } from '@/i18n'
-import { routeMediaPreview } from '@/lib/media-preview'
-import { timeLeft } from '@/lib/players'
-import {
-  type EpisodeStatus,
-  episodePlayback,
-  episodeStatus,
-  firstHeldSeason,
-  hasAired,
-  isAiring,
-  latestAiredSeason,
-  localToday,
-  openSeasonRequest,
-  orderedSeasons,
-  seasonSummary,
-  selectedSeason,
-  seriesSeasonAction,
-  seriesStart,
-  watchEpisodePath,
-} from '@/lib/series'
-import { canPlayInBrowser, percent } from '@/lib/title-action'
-import { cn } from '@/lib/utils'
+import { getTmdbLanguage } from '@/app/i18n'
+import { FollowControl } from '@/features/follows/follow-control'
+import { RequestRefusal, useRequestComposer } from '@/features/requests/request-composer'
+import { mediaFailureMessage } from '@/features/requests/request-status'
+import { ExternalRatings } from '@/features/title/external-ratings'
+import { FilmMatchDialog } from '@/features/title/film-match-dialog'
+import { PlaySplit } from '@/features/title/play-split'
+import { Poster, Rail } from '@/features/title/poster'
+import { mediaResource, SaveMarkIcon, SaveMarkMenu, saveMarkLabel } from '@/features/title/save-mark'
+import { getPrimaryTrailer, VideoPlayerDialog } from '@/features/title/trailer-dialog'
 import {
   ActionSibling,
   brandClassName,
@@ -80,6 +44,42 @@ import {
   TopBar,
   useStableTitle,
 } from '@/routes/title-page'
+import { useSeasonAvailability, useTitleAvailability } from '@/shared/lib/hooks/use-availability-queries'
+import { useMediaDetails, useMediaExtras, useSeasonDetails } from '@/shared/lib/hooks/use-media-queries'
+import { useSeriesPlayback } from '@/shared/lib/hooks/use-playback-queries'
+import { useMarkFollowSeen, useSubscriptionOf } from '@/shared/lib/hooks/use-subscription-queries'
+import { routeMediaPreview } from '@/shared/lib/media-preview'
+import { timeLeft } from '@/shared/lib/players'
+import {
+  type EpisodeStatus,
+  episodePlayback,
+  episodeStatus,
+  firstHeldSeason,
+  hasAired,
+  isAiring,
+  latestAiredSeason,
+  localToday,
+  openSeasonRequest,
+  orderedSeasons,
+  seasonSummary,
+  selectedSeason,
+  seriesSeasonAction,
+  seriesStart,
+  watchEpisodePath,
+} from '@/shared/lib/series'
+import { canPlayInBrowser, percent } from '@/shared/lib/title-action'
+import { cn } from '@/shared/lib/utils'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/shared/ui/dropdown-menu'
+import { ScrollRow } from '@/shared/ui/scroll-row'
+import { Skeleton } from '@/shared/ui/skeleton'
+import { TextExcerpt } from '@/shared/ui/text-excerpt'
 
 export function SeriesTitlePage() {
   const { id } = useParams()

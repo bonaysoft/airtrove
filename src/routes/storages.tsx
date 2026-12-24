@@ -6,8 +6,8 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
-import { AddStorageWizard } from '@/components/admin/add-storage-wizard'
-import { AdminGlyph, GlyphTile, STORAGE_GLYPHS } from '@/components/admin/admin-glyphs'
+import { AddStorageWizard } from '@/features/admin/add-storage-wizard'
+import { AdminGlyph, GlyphTile, STORAGE_GLYPHS } from '@/features/admin/admin-glyphs'
 import {
   AdminBar,
   AdminMain,
@@ -24,20 +24,14 @@ import {
   isRecentDay,
   spokenDay,
   storageCapacity,
-} from '@/components/admin/admin-ui'
-import { CookieCloudSheet, CookieCloudTrigger } from '@/components/admin/cookie-cloud-sheet'
-import { EditStorageSheet } from '@/components/admin/edit-storage-sheet'
-import { StorageRoutingTab } from '@/components/admin/storage-routing-tab'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Skeleton } from '@/components/ui/skeleton'
+} from '@/features/admin/admin-ui'
+import { CookieCloudSheet, CookieCloudTrigger } from '@/features/admin/cookie-cloud-sheet'
+import { EditStorageSheet } from '@/features/admin/edit-storage-sheet'
+import { StorageRoutingTab } from '@/features/admin/storage-routing-tab'
 import { useProGate } from '@/features/license/pro-gate'
 import { StorageScanProgress } from '@/features/storage-scans'
+import { StorageMatchWorkspace } from '@/routes/storage-match'
+import { checkStorageHealth, createStorageScan } from '@/shared/api'
 import {
   isScanning,
   useCookieCloud,
@@ -45,11 +39,17 @@ import {
   useStorages,
   useStorageUsage,
   useUnidentifiedCounts,
-} from '@/hooks/use-storage-queries'
-import { checkStorageHealth, createStorageScan } from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
-import { StorageMatchWorkspace } from '@/routes/storage-match'
+} from '@/shared/lib/hooks/use-storage-queries'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/shared/ui/dropdown-menu'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 export function StoragesPage() {
   const { t } = useTranslation()

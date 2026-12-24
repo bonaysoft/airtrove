@@ -9,11 +9,11 @@ import { useQuery } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { AdminGlyph } from '@/components/admin/admin-glyphs'
-import { adminButtonClass, adminButtonLightClass } from '@/components/admin/admin-ui'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { ApiError, getEdition } from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
+import { AdminGlyph } from '@/features/admin/admin-glyphs'
+import { adminButtonClass, adminButtonLightClass } from '@/features/admin/admin-ui'
+import { ApiError, getEdition } from '@/shared/api'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog'
 
 export function useEdition() {
   return useQuery({ queryKey: queryKeys.edition, queryFn: getEdition })

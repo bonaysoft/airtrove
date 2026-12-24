@@ -14,10 +14,10 @@ import { Bell, BellRing, Check, Copy, Eye, Link2, Mail, MessageSquare, MessagesS
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { DotLabel } from '@/components/admin/admin-ui'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { cn } from '@/lib/utils'
+import { DotLabel } from '@/features/admin/admin-ui'
+import { cn } from '@/shared/lib/utils'
+import { Field, FieldDescription, FieldLabel } from '@/shared/ui/field'
+import { Input } from '@/shared/ui/input'
 
 type ConfigField = keyof NotificationChannelConfig
 

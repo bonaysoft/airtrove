@@ -4,7 +4,14 @@ import { Info, LoaderCircle, Music2, Search, Settings2, UserRound } from 'lucide
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
+import {
+  findMusicProfiles,
+  linkMusicProfile,
+  listConnectorPlaylists,
+  saveConnectorPlaylistSelection,
+} from '@/shared/api'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { Button } from '@/shared/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -13,11 +20,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Switch } from '@/components/ui/switch'
-import { findMusicProfiles, linkMusicProfile, listConnectorPlaylists, saveConnectorPlaylistSelection } from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
+} from '@/shared/ui/dialog'
+import { Input } from '@/shared/ui/input'
+import { Switch } from '@/shared/ui/switch'
 
 const PLATFORM = 'netease'
 

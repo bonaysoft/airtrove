@@ -29,6 +29,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
+import { getTmdbLanguage } from '@/app/i18n'
 import {
   AdminBar,
   AdminMain,
@@ -36,7 +37,7 @@ import {
   adminButtonClass,
   adminCardClass,
   DotLabel,
-} from '@/components/admin/admin-ui'
+} from '@/features/admin/admin-ui'
 import {
   KeySiteLink,
   keyInputClass,
@@ -46,12 +47,9 @@ import {
   SourceControls,
   SourceDialog,
   sampleArtClass,
-} from '@/components/admin/source-row'
-import { dateLocale } from '@/components/requests/request-status'
-import { Segments } from '@/components/title/films-chrome'
-import { Switch } from '@/components/ui/switch'
-import { useAppRuntimeConfig, useMediaSources } from '@/hooks/use-admin-queries'
-import { getTmdbLanguage } from '@/i18n'
+} from '@/features/admin/source-row'
+import { dateLocale } from '@/features/requests/request-status'
+import { Segments } from '@/features/title/films-chrome'
 import {
   createMediaSource,
   getMediaSource,
@@ -62,9 +60,11 @@ import {
   updateMediaSource,
   updateMetadataAddon,
   updateMetadataPreferences,
-} from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
+} from '@/shared/api'
+import { useAppRuntimeConfig, useMediaSources } from '@/shared/lib/hooks/use-admin-queries'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
+import { Switch } from '@/shared/ui/switch'
 import { SubtitleSourceRows, SubtitlesTab } from './media-sources-subtitles'
 
 type Tab = 'sources' | 'subtitles' | 'preferences'
