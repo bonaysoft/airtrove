@@ -51,37 +51,37 @@ const ALBUM_SORT_BY_ORDER = Object.fromEntries(
 
 export function musicLibraryLinks(c: { req: { url: string } }): MusicLibraryLinks {
   const api = `${new URL(c.req.url).origin}/api`
-  return { trackStream: (trackId) => `${api}/music-library/tracks/${trackId}/stream` }
+  return { trackStream: (trackId) => `${api}/library-tracks/${trackId}/stream` }
 }
 
 export function registerMusicLibraryRoutes(routes: Hono<LibraryEnv>) {
-  routes.get('/music-library/albums', zValidator('query', albumsQuerySchema), async (c) => {
+  routes.get('/library-albums', zValidator('query', albumsQuerySchema), async (c) => {
     const { genre, orderBy, ...page } = c.req.valid('query')
     const result = await pageLibraryAlbums(c.get('deps'), { genre, sort: ALBUM_SORT_BY_ORDER[orderBy], page })
     return pageResponse(c, page, result.items, result.total, { genres: result.genres })
   })
-  routes.get('/music-library/artists', zValidator('query', artistsQuerySchema), async (c) => {
+  routes.get('/library-artists', zValidator('query', artistsQuerySchema), async (c) => {
     const page = c.req.valid('query')
     const artists = await listLibraryArtists(c.get('deps'))
     return pageResponse(c, page, pageSlice(artists, page), artists.length)
   })
-  routes.get('/music-library/tracks', zValidator('query', tracksQuerySchema), async (c) => {
+  routes.get('/library-tracks', zValidator('query', tracksQuerySchema), async (c) => {
     const { genre, songKeys, ...page } = c.req.valid('query')
     const result = await pageLibraryTracks(c.get('deps'), musicLibraryLinks(c), { genre, songKeys, page })
     return pageResponse(c, page, result.items, result.total)
   })
-  routes.get('/music-library/albums/:mediaKey', zValidator('param', albumKeyParamsSchema), async (c) => {
+  routes.get('/library-albums/:mediaKey', zValidator('param', albumKeyParamsSchema), async (c) => {
     const album = await getLibraryAlbum(c.get('deps'), c.req.valid('param').mediaKey, musicLibraryLinks(c))
     return album ? c.json(album) : problem(c, 404, 'not-found', 'The library holds none of this album')
   })
-  routes.get('/music-library/tracks/:trackId/lyrics', async (c) => {
+  routes.get('/library-tracks/:trackId/lyrics', async (c) => {
     const params = trackParamsSchema.safeParse(c.req.param())
     if (!params.success) return problem(c, 404, 'not-found', 'Track not found')
     const lyrics = await readTrackLyrics(c.get('deps'), credentialsSecret(c), params.data.trackId)
     c.header('Cache-Control', 'private, max-age=3600')
     return c.json(lyrics)
   })
-  routes.on(['GET', 'HEAD'], '/music-library/tracks/:trackId/stream', async (c) => {
+  routes.on(['GET', 'HEAD'], '/library-tracks/:trackId/stream', async (c) => {
     const params = trackParamsSchema.safeParse(c.req.param())
     if (!params.success) return problem(c, 404, 'not-found', 'Track not found')
     try {

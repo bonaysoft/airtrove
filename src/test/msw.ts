@@ -26,7 +26,7 @@ export const server = setupServer(
       },
     }),
   ),
-  http.get('/api/storages/cookie-cloud', () =>
+  http.get('/api/cookie-cloud', () =>
     HttpResponse.json({
       configured: false,
       endpoint: null,

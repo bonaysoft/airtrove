@@ -55,7 +55,7 @@ function serveDownloads() {
     download('Lost', { status: 'failed', stage: null }),
   ]
   server.use(
-    http.get('/api/downloads/overview', () => {
+    http.get('/api/download-overview', () => {
       const count = (status?: string) => items.filter((item) => !status || item.status === status).length
       return HttpResponse.json({
         counts: {

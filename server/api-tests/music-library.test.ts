@@ -453,7 +453,7 @@ describe('music library', { timeout: 30_000 }, () => {
     )
     await deps.memberStateRepo.setFavorite(userId, file.itemId, Date.now(), Date.now())
     const list = await deps.playlistsRepo.create({ ownerUserId: userId, name: 'Songs', itemIds: [file.itemId] })
-    expect(await read(cookie, `/api/music-library/tracks?songKeys=${PARANOID_KEY}`)).toMatchObject({
+    expect(await read(cookie, `/api/library-tracks?songKeys=${PARANOID_KEY}`)).toMatchObject({
       items: [{ id: file.id, songKey: mediaKey }],
     })
     expect(await deps.songsRepo.findByMediaKey(PARANOID_KEY)).toMatchObject({ id: file.itemId, mediaKey })
@@ -488,29 +488,29 @@ describe('music library', { timeout: 30_000 }, () => {
       songKey,
       albumKey: null,
       albumTitle: 'OK Computer',
-      streamUrl: `https://app.test/api/music-library/tracks/${file.id}/stream`,
+      streamUrl: `https://app.test/api/library-tracks/${file.id}/stream`,
     }
-    expect(await read(cookie, '/api/music-library/tracks')).toMatchObject({
+    expect(await read(cookie, '/api/library-tracks')).toMatchObject({
       items: [song],
       pagination: { totalItems: 1 },
     })
     const keys = [songKey, ...Array.from({ length: 99 }, () => `airmeta:song:${mb(crypto.randomUUID())}`)]
-    expect(await read(cookie, `/api/music-library/tracks?songKeys=${keys.join(',')}`)).toMatchObject({
+    expect(await read(cookie, `/api/library-tracks?songKeys=${keys.join(',')}`)).toMatchObject({
       items: [song],
       pagination: { totalItems: 1 },
     })
-    expect(await read(cookie, `/api/music-library/tracks?songKeys=airmeta:album:${PARANOID_SONG}`)).toMatchObject({
+    expect(await read(cookie, `/api/library-tracks?songKeys=airmeta:album:${PARANOID_SONG}`)).toMatchObject({
       items: [],
       pagination: { totalItems: 0 },
     })
-    expect(await read(cookie, `/api/music-library/page-states/${songKey}`)).toMatchObject({
+    expect(await read(cookie, `/api/music-page-states/${songKey}`)).toMatchObject({
       tracks: [song],
       heldAlbum: null,
     })
     const stream = await apiFetch(new URL(song.streamUrl).pathname, { cookie })
     expect(stream.status).toBe(302)
     expect(stream.headers.get('location')).toContain('/library/Music/Paranoid%20Android.flac')
-    expect(await read(cookie, '/api/music-library/albums')).toMatchObject({
+    expect(await read(cookie, '/api/library-albums')).toMatchObject({
       items: [],
       genres: [],
       pagination: { totalItems: 0 },
@@ -523,7 +523,7 @@ describe('music library', { timeout: 30_000 }, () => {
       },
       { storageId: storage.id, objectKey: 'library/Music/Second/Paranoid Android.flac' },
     )
-    expect(await read(cookie, '/api/music-library/tracks')).toMatchObject({
+    expect(await read(cookie, '/api/library-tracks')).toMatchObject({
       items: expect.arrayContaining([
         expect.objectContaining({ id: file.id, albumTitle: 'OK Computer', durationMs: 383000 }),
         expect.objectContaining({ id: second.id, albumTitle: 'Second', durationMs: 384000 }),
@@ -573,21 +573,21 @@ describe('music library', { timeout: 30_000 }, () => {
     const quiet = await song(silent, 'Quiet')
     const lyrics = { source: 'netease', synced: true, text: '[00:01.00]Please could you stop the noise' }
     for (let read = 0; read < 2; read++) {
-      const answer = await apiFetch(`/api/music-library/tracks/${paranoid.id}/lyrics`, { cookie })
+      const answer = await apiFetch(`/api/library-tracks/${paranoid.id}/lyrics`, { cookie })
       expect(answer.status).toBe(200)
       expect(await answer.json()).toEqual(lyrics)
     }
     for (let read = 0; read < 2; read++) {
-      const answer = await apiFetch(`/api/music-library/tracks/${quiet.id}/lyrics`, { cookie })
+      const answer = await apiFetch(`/api/library-tracks/${quiet.id}/lyrics`, { cookie })
       expect(answer.status).toBe(404)
     }
     expect(lyricReads).toEqual([PARANOID_SONG, mb(silent)])
     await createDeps(testEnv).trackLyricsRepo.forgetBeside(storage.id, ['library/music/paranoid android'], Date.now())
-    expect((await apiFetch(`/api/music-library/tracks/${paranoid.id}/lyrics`, { cookie })).status).toBe(200)
+    expect((await apiFetch(`/api/library-tracks/${paranoid.id}/lyrics`, { cookie })).status).toBe(200)
     expect(lyricReads).toEqual([PARANOID_SONG, mb(silent), PARANOID_SONG])
-    expect((await apiFetch(`/api/music-library/tracks/${'0'.repeat(32)}/lyrics`, { cookie })).status).toBe(404)
-    expect((await apiFetch(`/api/music-library/tracks/nope/lyrics`, { cookie })).status).toBe(404)
-    expect((await apiFetch(`/api/music-library/tracks/${paranoid.id}/lyrics`)).status).toBe(401)
+    expect((await apiFetch(`/api/library-tracks/${'0'.repeat(32)}/lyrics`, { cookie })).status).toBe(404)
+    expect((await apiFetch(`/api/library-tracks/nope/lyrics`, { cookie })).status).toBe(404)
+    expect((await apiFetch(`/api/library-tracks/${paranoid.id}/lyrics`)).status).toBe(401)
   })
 
   it('requests an album the library does not hold by reading its details once [spec: requests/reads-work-once]', async () => {
@@ -665,10 +665,10 @@ describe('music library', { timeout: 30_000 }, () => {
     vi.stubGlobal('fetch', fetch)
     const deps = createDeps(testEnv)
     await refreshLibraryMetadata(deps, '')
-    expect(await read(member.cookie, '/api/music-library/artists')).toMatchObject({
+    expect(await read(member.cookie, '/api/library-artists')).toMatchObject({
       items: [{ coverUrl: ARTIST_PHOTO }],
     })
-    expect(await read(member.cookie, '/api/music-library/albums')).toMatchObject({ items: [{ coverUrl: cover }] })
+    expect(await read(member.cookie, '/api/library-albums')).toMatchObject({ items: [{ coverUrl: cover }] })
     fetch.mockClear()
     await refreshLibraryMetadata(deps, '')
     expect(fetch).not.toHaveBeenCalled()
@@ -709,7 +709,7 @@ describe('music library', { timeout: 30_000 }, () => {
     expect(done.status).toBe('completed')
 
     const member = await signIn('music-member', 'user')
-    const albums = await read<{ items: LibraryAlbum[] }>(member.cookie, '/api/music-library/albums')
+    const albums = await read<{ items: LibraryAlbum[] }>(member.cookie, '/api/library-albums')
     expect(albums.items).toEqual([
       expect.objectContaining({
         mediaKey: ALBUM_KEY,
@@ -723,7 +723,7 @@ describe('music library', { timeout: 30_000 }, () => {
         formats: ['flac'],
       }),
     ])
-    const artists = await read<{ items: LibraryArtist[] }>(member.cookie, '/api/music-library/artists')
+    const artists = await read<{ items: LibraryArtist[] }>(member.cookie, '/api/library-artists')
     expect(artists.items).toEqual([
       {
         artistKey: `airmeta:artist:${ARTIST_ID}`,
@@ -734,9 +734,9 @@ describe('music library', { timeout: 30_000 }, () => {
       },
     ])
     await refreshLibraryMetadata(createDeps(testEnv), '')
-    const portrayed = await read<{ items: LibraryArtist[] }>(member.cookie, '/api/music-library/artists')
+    const portrayed = await read<{ items: LibraryArtist[] }>(member.cookie, '/api/library-artists')
     expect(portrayed.items).toMatchObject([{ name: 'Radiohead', coverUrl: ARTIST_PHOTO }])
-    const songs = await read<{ items: LibraryTrack[] }>(member.cookie, '/api/music-library/tracks')
+    const songs = await read<{ items: LibraryTrack[] }>(member.cookie, '/api/library-tracks')
     expect(new Set(songs.items.map((track) => track.coverUrl))).toEqual(new Set([albums.items[0]!.coverUrl]))
     expect(albums.items[0]!.coverUrl).toBeTruthy()
     expect(songs.items.map((track) => [track.trackNumber, track.title, track.format])).toEqual([
@@ -746,7 +746,7 @@ describe('music library', { timeout: 30_000 }, () => {
     ])
     expect(songs.items[1].songKey).toBe(PARANOID_KEY)
 
-    const secondPage = await apiFetch('/api/music-library/tracks?page=2&pageSize=2', { cookie: member.cookie })
+    const secondPage = await apiFetch('/api/library-tracks?page=2&pageSize=2', { cookie: member.cookie })
     expect(await secondPage.json()).toMatchObject({
       items: [{ title: 'Exit Music (For a Film)' }],
       pagination: { page: 2, pageSize: 2, totalItems: 3, totalPages: 2 },
@@ -755,46 +755,46 @@ describe('music library', { timeout: 30_000 }, () => {
     expect(secondPage.headers.get('Link')).not.toContain('rel="next"')
     const liked = await read<{ items: LibraryTrack[] }>(
       member.cookie,
-      `/api/music-library/tracks?songKeys=${encodeURIComponent(songs.items[1].songKey ?? '')}`,
+      `/api/library-tracks?songKeys=${encodeURIComponent(songs.items[1].songKey ?? '')}`,
     )
     expect(liked.items.map((track) => track.title)).toEqual(['Paranoid Android'])
     const otherGenre = await read<{ items: LibraryTrack[]; pagination: { totalItems: number } }>(
       member.cookie,
-      '/api/music-library/tracks?genre=jazz',
+      '/api/library-tracks?genre=jazz',
     )
     expect(otherGenre).toMatchObject({ items: [], pagination: { totalItems: 0 } })
     const rockAlbums = await read<{ items: LibraryAlbum[]; genres: string[]; pagination: { totalItems: number } }>(
       member.cookie,
-      `/api/music-library/albums?genre=${encodeURIComponent('Rock')}&orderBy=${encodeURIComponent('artist asc,releaseYear asc')}`,
+      `/api/library-albums?genre=${encodeURIComponent('Rock')}&orderBy=${encodeURIComponent('artist asc,releaseYear asc')}`,
     )
     expect(rockAlbums).toMatchObject({
       items: [{ mediaKey: ALBUM_KEY, trackCount: 3 }],
       genres: ['Rock'],
       pagination: { totalItems: 1 },
     })
-    expect(await read(member.cookie, '/api/music-library/albums?genre=jazz&page=2')).toMatchObject({
+    expect(await read(member.cookie, '/api/library-albums?genre=jazz&page=2')).toMatchObject({
       items: [],
       pagination: { page: 2, totalItems: 0, totalPages: 0 },
     })
 
     const details = await read<LibraryAlbumDetails>(
       member.cookie,
-      `/api/music-library/albums/${encodeURIComponent(ALBUM_KEY)}`,
+      `/api/library-albums/${encodeURIComponent(ALBUM_KEY)}`,
     )
     expect(details.tracks).toHaveLength(3)
-    expect(details.tracks[0].streamUrl).toBe(`https://app.test/api/music-library/tracks/${details.tracks[0].id}/stream`)
+    expect(details.tracks[0].streamUrl).toBe(`https://app.test/api/library-tracks/${details.tracks[0].id}/stream`)
 
-    const stream = await apiFetch(`/api/music-library/tracks/${details.tracks[0].id}/stream`, { cookie: member.cookie })
+    const stream = await apiFetch(`/api/library-tracks/${details.tracks[0].id}/stream`, { cookie: member.cookie })
     expect(stream.status).toBe(302)
     expect(stream.headers.get('location')).toContain(
       `${MOCK_S3_ORIGIN}/media/library/Music/Radiohead/OK%20Computer%20%281997%29/01%20-%20Airbag.flac`,
     )
 
-    const missing = await apiFetch(`/api/music-library/albums/${encodeURIComponent(`airmeta:album:${ARTIST_ID}`)}`, {
+    const missing = await apiFetch(`/api/library-albums/${encodeURIComponent(`airmeta:album:${ARTIST_ID}`)}`, {
       cookie: member.cookie,
     })
     expect(missing.status).toBe(404)
-    const anonymous = await apiFetch('/api/music-library/albums')
+    const anonymous = await apiFetch('/api/library-albums')
     expect(anonymous.status).toBe(401)
 
     const otherAlbum = `airmeta:album:${ARTIST_ID}`
@@ -810,13 +810,13 @@ describe('music library', { timeout: 30_000 }, () => {
     const album = await archiveAlbum(instance, ['OK Computer/02 Paranoid Android.mp3'])
     await unfile(album.objectKeys)
     const member = await signIn('music-backfill', 'user')
-    expect(
-      (await read<{ items: LibraryTrack[] }>(member.cookie, '/api/music-library/tracks')).items,
-    ).not.toContainEqual(expect.objectContaining({ title: 'Paranoid Android', format: 'mp3' }))
+    expect((await read<{ items: LibraryTrack[] }>(member.cookie, '/api/library-tracks')).items).not.toContainEqual(
+      expect.objectContaining({ title: 'Paranoid Android', format: 'mp3' }),
+    )
 
     const result = await refileUnfiledUploads(createDeps(testEnv))
     expect(result.published).toBeGreaterThanOrEqual(1)
-    expect((await read<{ items: LibraryTrack[] }>(member.cookie, '/api/music-library/tracks')).items).toContainEqual(
+    expect((await read<{ items: LibraryTrack[] }>(member.cookie, '/api/library-tracks')).items).toContainEqual(
       expect.objectContaining({ title: 'Paranoid Android', format: 'mp3', trackNumber: 2 }),
     )
     instance.ws.close(1000, 'done')

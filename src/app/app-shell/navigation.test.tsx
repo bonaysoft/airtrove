@@ -154,7 +154,7 @@ describe('app navigation', () => {
       }
     }
     server.use(
-      http.get('/api/downloads/overview', () => HttpResponse.json(overview())),
+      http.get('/api/download-overview', () => HttpResponse.json(overview())),
       http.get('/api/downloads', ({ request }) => {
         const url = new URL(request.url)
         const status = url.searchParams.get('status')

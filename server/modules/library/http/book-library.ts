@@ -11,13 +11,13 @@ const fileParamsSchema = z.object({ fileId: libraryFileId })
 export function bookLibraryLinks(c: { req: { url: string } }): BookLibraryLinks {
   const api = `${new URL(c.req.url).origin}/api`
   return {
-    fileContent: (fileId) => `${api}/book-library/files/${fileId}/content`,
-    fileDownload: (fileId) => `${api}/book-library/files/${fileId}/content?download=1`,
+    fileContent: (fileId) => `${api}/media-files/${fileId}/content`,
+    fileDownload: (fileId) => `${api}/media-files/${fileId}/content?download=1`,
   }
 }
 
 export function registerBookLibraryRoutes(routes: Hono<LibraryEnv>) {
-  routes.on(['GET', 'HEAD'], '/book-library/files/:fileId/content', async (c) => {
+  routes.on(['GET', 'HEAD'], '/media-files/:fileId/content', async (c) => {
     const params = fileParamsSchema.safeParse(c.req.param())
     if (!params.success) return problem(c, 404, 'not-found', 'Book file not found')
     try {

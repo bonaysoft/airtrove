@@ -26,8 +26,8 @@ beforeEach(() => getBook.mockClear())
 
 const BOOK_KEY = 'airmeta:book:01a27b62-3357-7afc-a8f4-40381b5ded58'
 const links = {
-  fileContent: (id: string) => `/api/book-library/files/${id}/content`,
-  fileDownload: (id: string) => `/api/book-library/files/${id}/content?download=1`,
+  fileContent: (id: string) => `/api/media-files/${id}/content`,
+  fileDownload: (id: string) => `/api/media-files/${id}/content?download=1`,
 }
 
 const bookDetails = (): BookDetails => ({
@@ -636,7 +636,7 @@ describe('book index', () => {
       ['audiobook', 'mp3', 'Chapter 2'],
     ])
     const [epub, , , part2] = details?.files ?? []
-    expect(epub.downloadUrl).toBe(`/api/book-library/files/${epub.id}/content?download=1`)
+    expect(epub.downloadUrl).toBe(`/api/media-files/${epub.id}/content?download=1`)
 
     await saveBookProgress(deps, 'reader', BOOK_KEY, 'ebook', { fileId: epub.id, location: 'cfi', fraction: 0.4 }, 1)
     const saved = await saveBookProgress(

@@ -175,13 +175,13 @@ function useSourcesApi(overrides: { config?: AppRuntimeConfig; samples?: (provid
       config = { ...config, tmdb: { ...config.tmdb, connection: body.connection } }
       return HttpResponse.json({ ...tmdbSource, connection: body.connection })
     }),
-    http.get('/api/metadata/addons', () => HttpResponse.json({ items: addons })),
-    http.get('/api/metadata/samples/:provider', ({ params }) =>
+    http.get('/api/metadata-addons', () => HttpResponse.json({ items: addons })),
+    http.get('/api/metadata-samples/:provider', ({ params }) =>
       HttpResponse.json((overrides.samples ?? sampleFor)(String(params.provider))),
     ),
-    http.get('/api/metadata/preferences', () => HttpResponse.json(preferences)),
-    http.get('/api/metadata/subtitles/sources', () => HttpResponse.json({ items: sources })),
-    http.patch('/api/metadata/subtitles/sources/:id', async ({ request, params }) => {
+    http.get('/api/metadata-preferences', () => HttpResponse.json(preferences)),
+    http.get('/api/subtitle-sources', () => HttpResponse.json({ items: sources })),
+    http.patch('/api/subtitle-sources/:id', async ({ request, params }) => {
       sourcePatches.push({ id: params.id, ...((await request.json()) as object) })
       return HttpResponse.json(sources[1])
     }),
@@ -251,7 +251,7 @@ describe('MediaSourcesPage', () => {
     useSourcesApi()
     const saved: unknown[] = []
     server.use(
-      http.patch('/api/metadata/addons/:id', async ({ request, params }) => {
+      http.patch('/api/metadata-addons/:id', async ({ request, params }) => {
         saved.push({ id: params.id, ...((await request.json()) as object) })
         return HttpResponse.json({ ...addons[0], enabled: true, keyHint: 'cdef' })
       }),
@@ -321,7 +321,7 @@ describe('MediaSourcesPage', () => {
     })
     server.use(
       http.get('/api/library/music/favorites', () => new HttpResponse(null, { status: 404 })),
-      http.get('/api/metadata/addons', () =>
+      http.get('/api/metadata-addons', () =>
         HttpResponse.json({
           items: addons.map((addon) => (addon.id === 'fanart' ? { ...addon, enabled: true, keyHint: 'test' } : addon)),
         }),
@@ -394,7 +394,7 @@ describe('MediaSourcesPage', () => {
     useSourcesApi()
     const patches: unknown[] = []
     server.use(
-      http.patch('/api/metadata/preferences', async ({ request }) => {
+      http.patch('/api/metadata-preferences', async ({ request }) => {
         const body = (await request.json()) as Partial<MetadataPreferences>
         patches.push(body)
         return HttpResponse.json({ ...preferences, ...body })
@@ -451,8 +451,8 @@ describe('Admin › Metadata › Subtitles', () => {
     const patches: unknown[] = []
     let searches = 0
     server.use(
-      http.get('/api/metadata/subtitles/preferences', () => HttpResponse.json(prefs)),
-      http.patch('/api/metadata/subtitles/preferences', async ({ request }) => {
+      http.get('/api/subtitle-preferences', () => HttpResponse.json(prefs)),
+      http.patch('/api/subtitle-preferences', async ({ request }) => {
         const patch = (await request.json()) as Partial<SubtitlePreferences> & {
           translation?: Record<string, unknown>
         }
@@ -468,7 +468,7 @@ describe('Admin › Metadata › Subtitles', () => {
         } as SubtitlePreferences
         return HttpResponse.json(prefs)
       }),
-      http.get('/api/metadata/subtitles/coverage', () =>
+      http.get('/api/subtitle-coverage', () =>
         HttpResponse.json({
           total: 1200,
           withChinese: 1104,
@@ -478,13 +478,13 @@ describe('Admin › Metadata › Subtitles', () => {
           missingSample: [missingItem],
         } satisfies SubtitleCoverage),
       ),
-      http.get('/api/metadata/subtitles/missing', () =>
+      http.get('/api/missing-subtitles', () =>
         HttpResponse.json({
           items: [missingItem, { ...missingItem, mediaFileId: 'file-2', machineTranslated: false, nextSearchAt: null }],
           pagination: { page: 1, pageSize: 20, totalItems: 2, totalPages: 1 },
         }),
       ),
-      http.post('/api/metadata/subtitles/searches', () => {
+      http.post('/api/subtitle-searches', () => {
         searches++
         return HttpResponse.json(
           {

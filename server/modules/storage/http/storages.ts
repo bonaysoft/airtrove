@@ -409,7 +409,7 @@ export const storageRoutes = new Hono<StorageEnv>()
 registerStorageRoutes(storageRoutes)
 
 function registerStorageRoutes(routes: Hono<StorageEnv>) {
-  routes.post('/storages/google-drive/authorizations', requireAdminMiddleware, async (c) => {
+  routes.post('/google-drive-authorizations', requireAdminMiddleware, async (c) => {
     const body = await readJsonBody(c)
     if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
     const parsed = googleDriveAuthorizationSchema.safeParse(body)
@@ -457,7 +457,7 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     }
   })
 
-  routes.post('/storages/onedrive/authorizations', requireAdminMiddleware, async (c) => {
+  routes.post('/onedrive-authorizations', requireAdminMiddleware, async (c) => {
     const body = await readJsonBody(c)
     if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
     const parsed = oneDriveAuthorizationSchema.safeParse(body)
@@ -506,7 +506,7 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     }
   })
 
-  routes.post('/storages/aliyundrive/authorizations', requireAdminMiddleware, async (c) => {
+  routes.post('/aliyundrive-authorizations', requireAdminMiddleware, async (c) => {
     const body = await readJsonBody(c)
     if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
     const parsed = aliyunDriveAuthorizationSchema.safeParse(body)
@@ -528,7 +528,7 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     return c.json({ authorizationUrl: started.authorizationUrl }, 201)
   })
 
-  routes.post('/storages/drive-authorizations', requireAdminMiddleware, async (c) => {
+  routes.post('/drive-authorizations', requireAdminMiddleware, async (c) => {
     const body = await readJsonBody(c)
     const parsed = z
       .strictObject({
@@ -552,7 +552,7 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
       201,
     )
   })
-  routes.post('/storages/drive-authorization-checks', requireAdminMiddleware, async (c) => {
+  routes.post('/drive-authorization-checks', requireAdminMiddleware, async (c) => {
     const parsed = z
       .union([
         z.strictObject({ scan: z.string().min(1).max(8192) }),
@@ -590,7 +590,7 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     return c.json(await importDriveTokens(c.get('deps'), credentialsSecret(c), parsed.data))
   })
 
-  routes.post('/storages/aliyundrive/scans', requireAdminMiddleware, async (c) => {
+  routes.post('/aliyundrive-scans', requireAdminMiddleware, async (c) => {
     const body = await readJsonBody(c)
     if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
     const parsed = aliyunDriveScanSchema.safeParse(body)
@@ -600,7 +600,7 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     return c.json(started, 201)
   })
 
-  routes.post('/storages/aliyundrive/scan-checks', requireAdminMiddleware, async (c) => {
+  routes.post('/aliyundrive-scan-checks', requireAdminMiddleware, async (c) => {
     const body = await readJsonBody(c)
     if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
     const parsed = aliyunDriveScanCheckSchema.safeParse(body)
@@ -634,7 +634,7 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     }
   })
 
-  routes.get('/storages/zpan/authorize', requireAdminMiddleware, async (c) => {
+  routes.get('/zpan-authorization', requireAdminMiddleware, async (c) => {
     const { appOrigin } = readResourceConfig(c.env)
     try {
       const started = await startZpanAuthorization(c.get('deps'), credentialsSecret(c), {
@@ -673,7 +673,7 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     }
   })
 
-  routes.post('/storages/folder-listings', requireAdminMiddleware, async (c) => {
+  routes.post('/storage-folder-listings', requireAdminMiddleware, async (c) => {
     const body = await readJsonBody(c)
     if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
     const parsed = folderListingSchema.safeParse(body)
@@ -697,7 +697,7 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     )
   })
 
-  routes.post('/storages/test', requireAdminMiddleware, async (c) => {
+  routes.post('/storage-tests', requireAdminMiddleware, async (c) => {
     const body = await readJsonBody(c)
     if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
     const parsed = testStorageSchema.safeParse(body)
@@ -734,13 +734,13 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     return c.json(pageRepresentation(result.items, page, pageSize, result.total))
   })
 
-  routes.get('/storages/cookie-cloud', requireAdminMiddleware, async (c) => {
+  routes.get('/cookie-cloud', requireAdminMiddleware, async (c) => {
     const summary = await getCookieCloudSummary(c.get('deps'))
     c.header('Cache-Control', 'private, no-store')
     return c.json(summary)
   })
 
-  routes.put('/storages/cookie-cloud', requireAdminMiddleware, async (c) => {
+  routes.put('/cookie-cloud', requireAdminMiddleware, async (c) => {
     const body = await readJsonBody(c)
     if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
     const parsed = cookieCloudInputSchema.safeParse(body)
@@ -761,18 +761,18 @@ function registerStorageRoutes(routes: Hono<StorageEnv>) {
     }
   })
 
-  routes.delete('/storages/cookie-cloud', requireAdminMiddleware, async (c) => {
+  routes.delete('/cookie-cloud', requireAdminMiddleware, async (c) => {
     await deleteCookieCloud(c.get('deps'))
     return c.body(null, 204)
   })
 
-  routes.get('/storages/routing', requireAdminMiddleware, async (c) => {
+  routes.get('/storage-routing', requireAdminMiddleware, async (c) => {
     const routing = await getStorageRouting(c.get('deps'))
     c.header('Cache-Control', 'private, no-store')
     return c.json({ routing })
   })
 
-  routes.put('/storages/routing', requireAdminMiddleware, async (c) => {
+  routes.put('/storage-routing', requireAdminMiddleware, async (c) => {
     const body = await readJsonBody(c)
     if (body === INVALID_JSON) return problem(c, 400, 'invalid-json', 'Request body must be valid JSON')
     const parsed = storageRoutingSchema.safeParse(body)

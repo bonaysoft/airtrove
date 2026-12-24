@@ -331,7 +331,7 @@ describe('OnboardingPage', () => {
       http.get('/api/onboarding', () => HttpResponse.json(onboardingStatus({ steps: steps({}) }))),
       http.get('/api/edition', editionResponse),
       http.get('/api/indexers', () => HttpResponse.json({ items: [] })),
-      http.get('/api/indexers/addon-manifest', () =>
+      http.get('/api/indexer-addon-manifest', () =>
         HttpResponse.json({
           id: 'com.example.region',
           name: 'Region Addon',

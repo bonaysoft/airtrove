@@ -272,7 +272,7 @@ describe('editions (ADR 0011)', () => {
     const h = withCloud()
     const { cookie } = await createUser('admin')
     const channel = (label: string) =>
-      apiFetch(h.env, '/api/notifications/channels', {
+      apiFetch(h.env, '/api/notification-channels', {
         method: 'POST',
         cookie,
         body: JSON.stringify({

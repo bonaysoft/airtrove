@@ -325,7 +325,7 @@ describe('the downloads list', () => {
       insert(other.userId, 'running', 999),
     ])
 
-    const response = await api('/api/downloads/overview', member)
+    const response = await api('/api/download-overview', member)
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
       counts: { all: 5, running: 2, paused: 1, completed: 1, failed: 1, canceled: 0 },

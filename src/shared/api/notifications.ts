@@ -14,37 +14,37 @@ import { apiRequest, jsonBody, mergePatch, query } from './client'
 
 export async function listNotificationChannels() {
   return apiRequest<{ items: NotificationChannel[] }>(
-    '/api/notifications/channels',
+    '/api/notification-channels',
     'Failed to load notification channels.',
   )
 }
 
 export async function createNotificationChannel(input: NotificationChannelInput) {
-  return apiRequest<NotificationChannel>('/api/notifications/channels', 'Failed to add the channel.', jsonBody(input))
+  return apiRequest<NotificationChannel>('/api/notification-channels', 'Failed to add the channel.', jsonBody(input))
 }
 
 export async function updateNotificationChannel(id: string, patch: Partial<Omit<NotificationChannelInput, 'kind'>>) {
-  return apiRequest<NotificationChannel>(`/api/notifications/channels/${id}`, 'Failed to save the channel.', {
+  return apiRequest<NotificationChannel>(`/api/notification-channels/${id}`, 'Failed to save the channel.', {
     ...mergePatch(patch),
   })
 }
 
 export async function deleteNotificationChannel(id: string) {
-  return apiRequest<void>(`/api/notifications/channels/${id}`, 'Failed to remove the channel.', { method: 'DELETE' })
+  return apiRequest<void>(`/api/notification-channels/${id}`, 'Failed to remove the channel.', { method: 'DELETE' })
 }
 
 export async function testNotificationChannel(id: string) {
-  return apiRequest<NotificationTest>(`/api/notifications/channels/${id}/tests`, 'Failed to send a test.', {
+  return apiRequest<NotificationTest>(`/api/notification-channels/${id}/tests`, 'Failed to send a test.', {
     method: 'POST',
   })
 }
 
 export async function getNotificationRoutes() {
-  return apiRequest<NotificationRoutes>('/api/notifications/routes', 'Failed to load the notification matrix.')
+  return apiRequest<NotificationRoutes>('/api/notification-routes', 'Failed to load the notification matrix.')
 }
 
 export async function setNotificationRoute(event: NotificationEvent, target: string, enabled: boolean) {
-  return apiRequest<NotificationRoutes>(`/api/notifications/routes/${event}/${target}`, 'Failed to save.', {
+  return apiRequest<NotificationRoutes>(`/api/notification-routes/${event}/${target}`, 'Failed to save.', {
     method: 'PUT',
     body: JSON.stringify({ enabled }),
   })
@@ -73,7 +73,7 @@ export async function testMemberNotifications() {
 
 export async function getNotificationWebhookSecret(id: string) {
   return apiRequest<NotificationWebhookSecret>(
-    `/api/notifications/channels/${id}/webhook-secret`,
+    `/api/notification-channels/${id}/webhook-secret`,
     'Failed to load the signing secret.',
   )
 }

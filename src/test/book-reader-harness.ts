@@ -36,17 +36,18 @@ interface HeldFile {
 export function holdBook(file: HeldFile) {
   const saves: SavedPlace[] = []
   const highlights: Highlight[] = []
-  const base = '/api/book-library'
+  const fileBase = '/api/media-files'
+  const bookBase = '/api/library-books'
   worker.use(
-    http.get(`${base}/files/${file.id}/content`, () =>
+    http.get(`${fileBase}/${file.id}/content`, () =>
       HttpResponse.arrayBuffer(file.body.slice().buffer, { headers: { 'Content-Type': file.contentType } }),
     ),
-    http.get(`${base}/files/${file.id}/annotations`, () =>
+    http.get(`${fileBase}/${file.id}/annotations`, () =>
       HttpResponse.json(
         pageOf(highlights.map((item) => ({ ...item, fileId: file.id, createdAt: STAMP, updatedAt: STAMP }))),
       ),
     ),
-    http.post(`${base}/files/${file.id}/annotations`, async ({ request }) => {
+    http.post(`${fileBase}/${file.id}/annotations`, async ({ request }) => {
       const created = {
         id: crypto.randomUUID(),
         note: null,
@@ -56,24 +57,24 @@ export function holdBook(file: HeldFile) {
       highlights.push(created)
       return HttpResponse.json({ ...created, fileId: file.id, createdAt: STAMP, updatedAt: STAMP }, { status: 201 })
     }),
-    http.patch(`${base}/files/${file.id}/annotations/:id`, async ({ params, request }) => {
+    http.patch(`${fileBase}/${file.id}/annotations/:id`, async ({ params, request }) => {
       const at = highlights.findIndex((item) => item.id === params.id)
       highlights[at] = { ...highlights[at], ...((await request.json()) as object) }
       return HttpResponse.json({ ...highlights[at], fileId: file.id, createdAt: STAMP, updatedAt: STAMP })
     }),
-    http.delete(`${base}/files/${file.id}/annotations/:id`, ({ params }) => {
+    http.delete(`${fileBase}/${file.id}/annotations/:id`, ({ params }) => {
       highlights.splice(
         highlights.findIndex((item) => item.id === params.id),
         1,
       )
       return new HttpResponse(null, { status: 204 })
     }),
-    http.put(`${base}/books/:key/progress/ebook`, async ({ request }) => {
+    http.put(`${bookBase}/:key/progress/ebook`, async ({ request }) => {
       const saved = (await request.json()) as SavedPlace
       saves.push(saved)
       return HttpResponse.json({ format: 'ebook', ...saved, chapter: saved.chapter ?? null, updatedAt: STAMP })
     }),
-    http.get(`${base}/books/:key`, ({ params }) =>
+    http.get(`${bookBase}/:key`, ({ params }) =>
       params.key === file.key ? HttpResponse.json(libraryBook(file)) : new HttpResponse(null, { status: 404 }),
     ),
   )
@@ -113,8 +114,8 @@ function libraryBook(file: HeldFile) {
         title: file.title,
         fileName: `${file.title}.${file.fileFormat}`,
         sizeBytes: file.body.length,
-        contentUrl: `/api/book-library/files/${file.id}/content`,
-        downloadUrl: `/api/book-library/files/${file.id}/content?download=1`,
+        contentUrl: `/api/media-files/${file.id}/content`,
+        downloadUrl: `/api/media-files/${file.id}/content?download=1`,
       },
     ],
   }

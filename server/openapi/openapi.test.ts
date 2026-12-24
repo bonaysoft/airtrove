@@ -28,6 +28,29 @@ describe('resource OpenAPI contract', () => {
     expect(documented).toEqual(production)
   })
 
+  it('gives every resource with its own life a top-level address', () => {
+    for (const path of Object.keys(paths)) {
+      expect(path.startsWith('/metadata/'), path).toBe(false)
+      expect(path.startsWith('/notifications/'), path).toBe(false)
+      expect(path.startsWith('/music-library/'), path).toBe(false)
+      expect(path.startsWith('/book-library/'), path).toBe(false)
+      expect(path.startsWith('/playback/'), path).toBe(false)
+    }
+    const prefixes = ['/storages/', '/downloads/', '/indexers/', '/downloaders/']
+    const concrete = Object.keys(paths).filter((path) =>
+      prefixes.some((prefix) => path.startsWith(prefix) && !path.slice(prefix.length).startsWith('{')),
+    )
+    expect(concrete.sort()).toEqual(
+      [
+        '/storages/zpan/callback',
+        '/storages/google-drive/callback',
+        '/storages/onedrive/callback',
+        '/storages/aliyundrive/callback',
+        '/downloaders/joins',
+      ].sort(),
+    )
+  })
+
   it('tags every operation, and authenticates every protected one by the account session alone [spec: auth/agent-tokens-refused]', () => {
     for (const { operation } of operations) {
       expect(operation.tags?.length).toBeGreaterThan(0)

@@ -99,21 +99,21 @@ function invalidConfig(c: Context<NotificationsEnv>, error: unknown) {
 
 export const notificationRoutes = new Hono<NotificationsEnv>()
 
-notificationRoutes.post('/notifications/channels', async (c, next) => {
+notificationRoutes.post('/notification-channels', async (c, next) => {
   const deps = c.get('deps')
   await assertWithinLimit(deps, 'notificationChannels', async () => (await countedNotificationChannels(deps)).length)
   await next()
 })
 
-notificationRoutes.get('/notifications/channels', async (c) => {
+notificationRoutes.get('/notification-channels', async (c) => {
   c.header('Cache-Control', 'private, no-store')
   return c.json(boundedCollection(await listNotificationChannels(c.get('deps'))))
 })
 
-notificationRoutes.post('/notifications/channels', zValidator('json', channelInput), async (c) => {
+notificationRoutes.post('/notification-channels', zValidator('json', channelInput), async (c) => {
   try {
     const channel = await createNotificationChannel(c.get('deps'), c.req.valid('json'))
-    c.header('Location', new URL(`/api/notifications/channels/${channel.id}`, c.req.url).toString())
+    c.header('Location', new URL(`/api/notification-channels/${channel.id}`, c.req.url).toString())
     return c.json(channel, 201)
   } catch (error) {
     return invalidConfig(c, error)
@@ -121,7 +121,7 @@ notificationRoutes.post('/notifications/channels', zValidator('json', channelInp
 })
 
 notificationRoutes.patch(
-  '/notifications/channels/:channelId',
+  '/notification-channels/:channelId',
   zValidator('param', channelParams),
   zValidator('json', channelPatch),
   async (c) => {
@@ -135,25 +135,25 @@ notificationRoutes.patch(
   },
 )
 
-notificationRoutes.delete('/notifications/channels/:channelId', zValidator('param', channelParams), async (c) => {
+notificationRoutes.delete('/notification-channels/:channelId', zValidator('param', channelParams), async (c) => {
   await deleteNotificationChannel(c.get('deps'), c.req.valid('param').channelId)
   return c.body(null, 204)
 })
 
-notificationRoutes.get('/notifications/channels/:channelId', zValidator('param', channelParams), async (c) => {
+notificationRoutes.get('/notification-channels/:channelId', zValidator('param', channelParams), async (c) => {
   c.header('Cache-Control', 'private, no-store')
   return c.json(await getNotificationChannel(c.get('deps'), c.req.valid('param').channelId))
 })
 
-notificationRoutes.post('/notifications/channels/:channelId/tests', zValidator('param', channelParams), async (c) => {
+notificationRoutes.post('/notification-channels/:channelId/tests', zValidator('param', channelParams), async (c) => {
   const { channelId } = c.req.valid('param')
   const test = await testNotificationChannel(c.get('deps'), channelId)
-  c.header('Location', new URL(`/api/notifications/channels/${channelId}/tests/${test.id}`, c.req.url).toString())
+  c.header('Location', new URL(`/api/notification-channels/${channelId}/tests/${test.id}`, c.req.url).toString())
   return c.json(test, 201)
 })
 
 notificationRoutes.get(
-  '/notifications/channels/:channelId/tests/:testId',
+  '/notification-channels/:channelId/tests/:testId',
   zValidator('param', testParams),
   async (c) => {
     const { channelId, testId } = c.req.valid('param')
@@ -165,7 +165,7 @@ notificationRoutes.get(
 )
 
 notificationRoutes.get(
-  '/notifications/channels/:channelId/webhook-secret',
+  '/notification-channels/:channelId/webhook-secret',
   zValidator('param', channelParams),
   async (c) => {
     c.header('Cache-Control', 'private, no-store')
@@ -173,13 +173,13 @@ notificationRoutes.get(
   },
 )
 
-notificationRoutes.get('/notifications/routes', async (c) => {
+notificationRoutes.get('/notification-routes', async (c) => {
   c.header('Cache-Control', 'private, no-store')
   return c.json(await getNotificationRoutes(c.get('deps')))
 })
 
 notificationRoutes.put(
-  '/notifications/routes/:event/:target',
+  '/notification-routes/:event/:target',
   zValidator('param', routeParams),
   zValidator('json', z.object({ enabled: z.boolean() }).strict()),
   async (c) => {

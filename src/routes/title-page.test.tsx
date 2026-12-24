@@ -663,7 +663,7 @@ function serveTitle(
       HttpResponse.json(options.extras ? await options.extras() : defaultExtras),
     ),
     http.get('/api/availability', () => HttpResponse.json({ items: [availability] })),
-    http.get('/api/playback/movies/:tmdbId', () =>
+    http.get('/api/movie-playback-states/:tmdbId', () =>
       HttpResponse.json({
         positionSeconds: 0,
         durationSeconds: null,
@@ -674,7 +674,7 @@ function serveTitle(
         ...options.playback,
       } satisfies PlaybackState),
     ),
-    http.put('/api/playback/movies/:tmdbId', () => HttpResponse.json({ tracked: true, played: false })),
+    http.put('/api/movie-playback-states/:tmdbId', () => HttpResponse.json({ tracked: true, played: false })),
     http.get('/api/account/player-preferences', () => HttpResponse.json({ defaultPlayer: options.player ?? 'web' })),
     http.get('/api/media-files/:fileId/subtitles', () => HttpResponse.json({ items: [] })),
     http.post('/api/media-files/:fileId/play-addresses', ({ params }) =>

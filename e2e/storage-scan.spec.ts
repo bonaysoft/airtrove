@@ -278,8 +278,8 @@ test('scanning a storage starts in one click and files every media kind under it
     expect({
       movies: await mediaKeys('/api/library/titles?kind=movie'),
       series: await mediaKeys('/api/library/titles?kind=tv'),
-      albums: await mediaKeys('/api/music-library/albums'),
-      books: await mediaKeys('/api/book-library/books'),
+      albums: await mediaKeys('/api/library-albums'),
+      books: await mediaKeys('/api/library-books'),
       unidentified: unidentified.items.map((item) => [item.path, item.collectionType]),
     }).toEqual({
       movies: expect.arrayContaining(['tmdb:movie:27205']),

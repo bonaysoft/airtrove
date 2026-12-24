@@ -456,7 +456,7 @@ describe('requests API', () => {
       download('dl-running', 'running', 'downloading'),
       download('dl-failed', 'failed', 'failed'),
     ])
-    const page = (await (await api(`/api/music-library/page-states/${artist}`, alice)).json()) as {
+    const page = (await (await api(`/api/music-page-states/${artist}`, alice)).json()) as {
       follow: { subjectKey: string; mode: string } | null
     }
     expect(page.follow).toMatchObject({ subjectKey: artist, mode: 'auto' })
@@ -988,7 +988,7 @@ describe('requests API', () => {
       }),
     })
     const channelId = ((await bound.json()) as { channel: { id: string } }).channel.id
-    const routed = await api('/api/notifications/routes/download-failed/requester', admin, {
+    const routed = await api('/api/notification-routes/download-failed/requester', admin, {
       method: 'PUT',
       body: JSON.stringify({ enabled: true }),
     })

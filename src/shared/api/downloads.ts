@@ -7,7 +7,7 @@ export interface DownloadOverview {
 }
 
 export function getDownloadOverview(): Promise<DownloadOverview> {
-  return apiRequest<DownloadOverview>('/api/downloads/overview', 'Failed to load the download overview.')
+  return apiRequest<DownloadOverview>('/api/download-overview', 'Failed to load the download overview.')
 }
 
 export async function listDownloadTasks(input: {

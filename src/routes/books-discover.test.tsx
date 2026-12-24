@@ -84,7 +84,7 @@ function serveLists(library: LibraryBook[] = [held]) {
         library,
       }),
     ),
-    http.get('/api/book-library/books', () => HttpResponse.json(paged({ items: library }))),
+    http.get('/api/library-books', () => HttpResponse.json(paged({ items: library }))),
     http.get('/api/charts/:chart/entries', ({ params, request }) => {
       const url = new URL(request.url)
       asked.push(url)

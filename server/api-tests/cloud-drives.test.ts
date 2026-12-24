@@ -87,7 +87,7 @@ async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile' | 
     })
     const check = await (async () => {
       if (openList)
-        return post(cookie, 'storages/drive-authorization-checks', {
+        return post(cookie, 'drive-authorization-checks', {
           kind,
           source: 'openlist',
           clientId: 'app',
@@ -95,7 +95,7 @@ async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile' | 
           accessToken: secret,
           refreshToken: 'private-refresh',
         })
-      const begin = await post(cookie, 'storages/drive-authorizations', {
+      const begin = await post(cookie, 'drive-authorizations', {
         kind,
         clientId: 'app',
         clientSecret: 'private-sign-key',
@@ -103,7 +103,7 @@ async function assigned(kind: 'baidu' | '115' | 'quark' | '123pan' | 'mobile' | 
       expect(begin.status, await begin.clone().text()).toBe(201)
       const device = await begin.json<{ scan: string }>()
       expect(JSON.stringify(device)).not.toContain('private-')
-      return post(cookie, 'storages/drive-authorization-checks', { scan: device.scan })
+      return post(cookie, 'drive-authorization-checks', { scan: device.scan })
     })()
     expect(await check.clone().text()).not.toContain('private-')
     expect(check.status, await check.clone().text()).toBe(200)
@@ -264,8 +264,13 @@ it('[spec: cloud-drives/accounts, storages/credentials-never-shown] rejects raw 
     expect(list.status).toBe(200)
     expect(await list.text()).not.toContain(secret)
   }
-  for (const route of ['drive-authorizations', 'drive-authorization-checks', 'folder-listings', 'test']) {
-    expect((await post(member.cookie, `storages/${route}`, {})).status).toBe(403)
+  for (const route of [
+    'drive-authorizations',
+    'drive-authorization-checks',
+    'storage-folder-listings',
+    'storage-tests',
+  ]) {
+    expect((await post(member.cookie, route, {})).status).toBe(403)
   }
 })
 
@@ -292,16 +297,16 @@ it('[spec: cloud-drives/accounts] approves Guangya once for testing, folder sele
     expect(request.headers.get('Authorization')).toBe(`Bearer ${secret}`)
     return Response.json({ code: 0, data: { list: [{ fileId: 'media', fileName: 'Media', resType: 2 }], total: 1 } })
   })
-  const start = await post(cookie, 'storages/drive-authorizations', { kind, clientId: 'own-app' })
+  const start = await post(cookie, 'drive-authorizations', { kind, clientId: 'own-app' })
   expect(await start.clone().text()).not.toContain('hidden')
   const { scan } = await start.json<{ scan: string }>()
-  const check = await post(cookie, 'storages/drive-authorization-checks', { scan })
+  const check = await post(cookie, 'drive-authorization-checks', { scan })
   expect(await check.clone().text()).not.toContain(secret)
   const { authorization } = await check.json<{ authorization: string }>()
   const draft = { kind, credentials: { authorization } }
-  const test = await post(cookie, 'storages/test', draft)
+  const test = await post(cookie, 'storage-tests', draft)
   expect(test.status, await test.clone().text()).toBe(200)
-  expect(await (await post(cookie, 'storages/folder-listings', draft)).json()).toMatchObject({
+  expect(await (await post(cookie, 'storage-folder-listings', draft)).json()).toMatchObject({
     items: [{ name: 'Media', locator: 'Media' }],
   })
   const created = await post(cookie, 'storages', { ...draft, name: 'Drive' })
@@ -671,7 +676,7 @@ it('[spec: cloud-drives/accounts] approves and refreshes a Baidu device without 
       expires_in: 7200,
     })
   })
-  const begin = await post(cookie, 'storages/drive-authorizations', {
+  const begin = await post(cookie, 'drive-authorizations', {
     kind: 'baidu',
     clientId: 'abc',
     clientSecret: secret,
@@ -680,7 +685,7 @@ it('[spec: cloud-drives/accounts] approves and refreshes a Baidu device without 
   const device = await begin.json<{ scan: string; userCode: string }>()
   expect(device.userCode).toBe('user')
   expect(JSON.stringify(device)).not.toContain('private-')
-  const result = await post(cookie, 'storages/drive-authorization-checks', { scan: device.scan })
+  const result = await post(cookie, 'drive-authorization-checks', { scan: device.scan })
   const approval = await result.json<{ status: string; authorization: string }>()
   expect(approval.status).toBe('authorized')
   expect(JSON.stringify(approval)).not.toContain('private-')
@@ -765,7 +770,7 @@ it.each([
 it('[spec: cloud-drives/accounts] exchanges a Mobile application grant without disclosing the app secret or login token', async () => {
   const { cookie } = await createAuthedUser('mobile', 'admin')
   const app = { kind: 'mobile', clientId: 'partner', appKey: 'public-key', clientSecret: 'private-secret' }
-  const start = await post(cookie, 'storages/drive-authorizations', app)
+  const start = await post(cookie, 'drive-authorizations', app)
   expect(start.status, await start.clone().text()).toBe(201)
   const { scan, verificationUrl } = await start.json<{ scan: string; verificationUrl: string }>()
   const params = new URLSearchParams(new URL(verificationUrl).hash.split('?')[1])
@@ -789,7 +794,7 @@ it('[spec: cloud-drives/accounts] exchanges a Mobile application grant without d
     expect(await req.text()).toContain('<catalogID>app-root</catalogID>')
     return new Response('<result resultCode="0"><getDiskResult><nodeCount>0</nodeCount></getDiskResult></result>')
   })
-  const approved = await post(cookie, 'storages/drive-authorization-checks', { scan })
+  const approved = await post(cookie, 'drive-authorization-checks', { scan })
   expect(await approved.clone().text()).not.toContain(secret)
   const { authorization } = await approved.json<{ authorization: string }>()
   const saved = await post(cookie, 'storages', { kind: app.kind, name: 'Mobile', credentials: { authorization } })
@@ -972,7 +977,7 @@ it('[spec: cloud-drives/accounts] syncs whitelisted CookieCloud sessions encrypt
     throw new Error(`Unexpected upstream call: ${url.href}`)
   })
 
-  const synced = await apiFetch('/api/storages/cookie-cloud', {
+  const synced = await apiFetch('/api/cookie-cloud', {
     cookie,
     method: 'PUT',
     body: JSON.stringify({ endpoint: 'https://cc.example.test', uuid, password }),
@@ -989,7 +994,7 @@ it('[spec: cloud-drives/accounts] syncs whitelisted CookieCloud sessions encrypt
   expect(JSON.stringify(settingsRows)).not.toContain('quark-secret')
 
   for (const kind of ['quark', 'uc', 'tianyi'] as const) {
-    const tested = await post(cookie, 'storages/test', { kind, credentials: { cookieCloud: true } })
+    const tested = await post(cookie, 'storage-tests', { kind, credentials: { cookieCloud: true } })
     expect(tested.status, `${kind}: ${await tested.clone().text()}`).toBe(200)
     const created = await post(cookie, 'storages', {
       name: `Drive ${kind}`,
@@ -999,9 +1004,9 @@ it('[spec: cloud-drives/accounts] syncs whitelisted CookieCloud sessions encrypt
     expect(created.status, `${kind}: ${await created.clone().text()}`).toBe(201)
   }
 
-  const removed = await apiFetch('/api/storages/cookie-cloud', { cookie, method: 'DELETE' })
+  const removed = await apiFetch('/api/cookie-cloud', { cookie, method: 'DELETE' })
   expect(removed.status).toBe(204)
-  const after = await apiFetch('/api/storages/cookie-cloud', { cookie })
+  const after = await apiFetch('/api/cookie-cloud', { cookie })
   expect(await after.json()).toEqual({ configured: false, endpoint: null, uuid: null, syncedAt: null, drives: [] })
 })
 

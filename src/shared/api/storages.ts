@@ -62,7 +62,7 @@ export async function checkStorageHealth(storageId: string) {
 
 export async function startGoogleDriveAuthorization(input: { clientId: string; clientSecret: string }) {
   return apiRequest<{ authorizationUrl: string }>(
-    '/api/storages/google-drive/authorizations',
+    '/api/google-drive-authorizations',
     'Failed to start the Google authorization.',
     jsonBody(input),
   )
@@ -74,7 +74,7 @@ export async function startOneDriveAuthorization(input: {
   tenantId?: string
 }) {
   return apiRequest<{ authorizationUrl: string }>(
-    '/api/storages/onedrive/authorizations',
+    '/api/onedrive-authorizations',
     'Failed to start the Microsoft authorization.',
     jsonBody(input),
   )
@@ -82,7 +82,7 @@ export async function startOneDriveAuthorization(input: {
 
 export async function startAliyunDriveAuthorization(input: { clientId: string; clientSecret: string }) {
   return apiRequest<{ authorizationUrl: string }>(
-    '/api/storages/aliyundrive/authorizations',
+    '/api/aliyundrive-authorizations',
     'Failed to start the Aliyun Drive authorization.',
     jsonBody(input),
   )
@@ -100,7 +100,7 @@ export type AliyunDriveScanCheck =
 
 export async function startAliyunDriveScan(input: { relay: string }) {
   return apiRequest<AliyunDriveScan>(
-    '/api/storages/aliyundrive/scans',
+    '/api/aliyundrive-scans',
     'Failed to show a code to scan with Aliyun Drive.',
     jsonBody(input),
   )
@@ -108,7 +108,7 @@ export async function startAliyunDriveScan(input: { relay: string }) {
 
 export async function checkAliyunDriveScan(input: { scan: string }) {
   return apiRequest<AliyunDriveScanCheck>(
-    '/api/storages/aliyundrive/scan-checks',
+    '/api/aliyundrive-scan-checks',
     'Failed to check the Aliyun Drive scan.',
     jsonBody(input),
   )
@@ -130,7 +130,7 @@ export async function testStorage(input: {
   bucket?: string
   credentials: StorageCredentialsInput
 }) {
-  return apiRequest<StorageTest>('/api/storages/test', 'The connection test failed.', jsonBody(input))
+  return apiRequest<StorageTest>('/api/storage-tests', 'The connection test failed.', jsonBody(input))
 }
 
 export async function listStorageFolders(input: {
@@ -142,35 +142,35 @@ export async function listStorageFolders(input: {
   credentials?: StorageCredentialsInput
 }) {
   return apiRequest<StorageFolderListing>(
-    '/api/storages/folder-listings',
+    '/api/storage-folder-listings',
     'Failed to list the folders.',
     jsonBody(input),
   )
 }
 
 export async function getCookieCloud() {
-  return apiRequest<CookieCloudSummary>('/api/storages/cookie-cloud', 'Failed to load CookieCloud status.', {
+  return apiRequest<CookieCloudSummary>('/api/cookie-cloud', 'Failed to load CookieCloud status.', {
     method: 'GET',
     cache: 'no-store',
   })
 }
 
 export async function syncCookieCloud(input: CookieCloudInput) {
-  return apiRequest<CookieCloudSummary>('/api/storages/cookie-cloud', 'Failed to sync CookieCloud.', {
+  return apiRequest<CookieCloudSummary>('/api/cookie-cloud', 'Failed to sync CookieCloud.', {
     ...jsonBody(input),
     method: 'PUT',
   })
 }
 
 export async function deleteCookieCloud() {
-  return apiRequest<void>('/api/storages/cookie-cloud', 'Failed to disconnect CookieCloud.', {
+  return apiRequest<void>('/api/cookie-cloud', 'Failed to disconnect CookieCloud.', {
     method: 'DELETE',
   })
 }
 
 export async function getStorageRouting() {
   const response = await apiRequest<{ routing: StorageRouting }>(
-    '/api/storages/routing',
+    '/api/storage-routing',
     'Failed to load storage routing rules.',
     { method: 'GET', cache: 'no-store' },
   )
@@ -179,7 +179,7 @@ export async function getStorageRouting() {
 
 export async function updateStorageRouting(routing: StorageRoutingInput) {
   const response = await apiRequest<{ routing: StorageRouting }>(
-    '/api/storages/routing',
+    '/api/storage-routing',
     'Failed to update storage routing rules.',
     { ...jsonBody({ routing }), method: 'PUT' },
   )
@@ -225,11 +225,7 @@ export function startDriveSignIn(input: {
   clientId: string
   clientSecret?: string
 }) {
-  return apiRequest<DriveSignIn>(
-    '/api/storages/drive-authorizations',
-    'Could not start drive authorization.',
-    jsonBody(input),
-  )
+  return apiRequest<DriveSignIn>('/api/drive-authorizations', 'Could not start drive authorization.', jsonBody(input))
 }
 
 export function checkDriveSignIn(
@@ -252,7 +248,7 @@ export function checkDriveSignIn(
       },
 ) {
   return apiRequest<{ status: 'waiting' | 'scanned' } | { status: 'authorized'; authorization: string }>(
-    '/api/storages/drive-authorization-checks',
+    '/api/drive-authorization-checks',
     'Could not check drive authorization.',
     jsonBody(typeof scan === 'string' ? { scan } : scan),
   )

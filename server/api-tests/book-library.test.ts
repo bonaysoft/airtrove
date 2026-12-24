@@ -286,7 +286,7 @@ async function read<T>(cookie: string, path: string): Promise<T> {
 }
 
 function saveProgress(cookie: string, format: string, body: Record<string, unknown>) {
-  return apiFetch(`/api/book-library/books/${encodeURIComponent(BOOK_KEY)}/progress/${format}`, {
+  return apiFetch(`/api/library-books/${encodeURIComponent(BOOK_KEY)}/progress/${format}`, {
     method: 'PUT',
     cookie,
     body: JSON.stringify(body),
@@ -401,7 +401,7 @@ describe('book library', { timeout: 30_000 }, () => {
       expect((await read<{ status: string }>(reader.cookie, `/api/requests/${id}`)).status).toBe('completed')
     }
 
-    const books = await read<{ items: LibraryBook[] }>(reader.cookie, '/api/book-library/books')
+    const books = await read<{ items: LibraryBook[] }>(reader.cookie, '/api/library-books')
     expect(books.items).toEqual([
       expect.objectContaining({
         mediaKey: BOOK_KEY,
@@ -413,7 +413,7 @@ describe('book library', { timeout: 30_000 }, () => {
         progress: [],
       }),
     ])
-    const path = `/api/book-library/books/${encodeURIComponent(BOOK_KEY)}`
+    const path = `/api/library-books/${encodeURIComponent(BOOK_KEY)}`
     const details = await read<LibraryBookDetails>(reader.cookie, path)
     expect(details.files.map((file) => [file.format, file.fileFormat, file.title])).toEqual([
       ['ebook', 'epub', 'The Three-Body Problem'],
@@ -468,10 +468,10 @@ describe('book library', { timeout: 30_000 }, () => {
     expect(inBrowser.headers.get('content-type')).toBe('application/epub+zip')
     expect(inBrowser.headers.get('content-range')).toBe('bytes 0-3/6')
     expect(await inBrowser.text()).toBe('EPUB')
-    expect(epub.downloadUrl).toBe(`https://app.test/api/book-library/files/${epub.id}/content?download=1`)
+    expect(epub.downloadUrl).toBe(`https://app.test/api/media-files/${epub.id}/content?download=1`)
 
-    expect((await apiFetch('/api/book-library/books')).status).toBe(401)
-    const missing = await apiFetch(`/api/book-library/books/${encodeURIComponent('airmeta:book:ol-OL1W')}`, {
+    expect((await apiFetch('/api/library-books')).status).toBe(401)
+    const missing = await apiFetch(`/api/library-books/${encodeURIComponent('airmeta:book:ol-OL1W')}`, {
       cookie: reader.cookie,
     })
     expect(missing.status).toBe(404)
@@ -487,12 +487,9 @@ describe('book library', { timeout: 30_000 }, () => {
       hash: '6666666666666666666666666666666666666666',
       files: ['Liu Cixin/The Three-Body Problem.epub'],
     })
-    const details = await read<LibraryBookDetails>(
-      reader.cookie,
-      `/api/book-library/books/${encodeURIComponent(BOOK_KEY)}`,
-    )
+    const details = await read<LibraryBookDetails>(reader.cookie, `/api/library-books/${encodeURIComponent(BOOK_KEY)}`)
     const epub = details.files[0]
-    const annotations = `/api/book-library/files/${epub.id}/annotations`
+    const annotations = `/api/media-files/${epub.id}/annotations`
     const created = await apiFetch(annotations, {
       method: 'POST',
       cookie: reader.cookie,
@@ -558,7 +555,7 @@ describe('book library', { timeout: 30_000 }, () => {
     expect((await apiFetch(`${annotations}/${highlight.id}`, { method: 'DELETE', cookie: reader.cookie })).status).toBe(
       404,
     )
-    const unknownFile = `/api/book-library/files/${crypto.randomUUID().replaceAll('-', '')}/annotations`
+    const unknownFile = `/api/media-files/${crypto.randomUUID().replaceAll('-', '')}/annotations`
     expect((await apiFetch(unknownFile, { cookie: reader.cookie })).status).toBe(404)
     expect((await apiFetch(annotations)).status).toBe(401)
     instance.ws.close(1000, 'done')
@@ -581,13 +578,13 @@ describe('book library', { timeout: 30_000 }, () => {
     )
     expect(ebook.objectKeys).toEqual(['library/Ebooks/乔治·奥威尔/1984 - 乔治·奥威尔 (2010).epub'])
     expect((await read<{ status: string }>(reader.cookie, `/api/requests/${ebook.requestId}`)).status).toBe('completed')
-    const books = await read<{ items: LibraryBook[] }>(reader.cookie, '/api/book-library/books')
+    const books = await read<{ items: LibraryBook[] }>(reader.cookie, '/api/library-books')
     expect(books.items).toContainEqual(
       expect.objectContaining({ mediaKey: DOUBAN_ONLY_KEY, title: '1984', formats: ['ebook'] }),
     )
     const details = await read<LibraryBookDetails>(
       reader.cookie,
-      `/api/book-library/books/${encodeURIComponent(DOUBAN_ONLY_KEY)}`,
+      `/api/library-books/${encodeURIComponent(DOUBAN_ONLY_KEY)}`,
     )
     expect(details.files).toHaveLength(1)
     expect(details.files[0]).toMatchObject({ fileFormat: 'epub' })
@@ -611,14 +608,11 @@ describe('book library', { timeout: 30_000 }, () => {
     )
     expect(ebook.objectKeys).toEqual(['library/Ebooks/Peter Hessler/Jiang cheng = - Peter Hessler (2012).epub'])
     expect((await read<{ status: string }>(reader.cookie, `/api/requests/${ebook.requestId}`)).status).toBe('completed')
-    const books = await read<{ items: LibraryBook[] }>(reader.cookie, '/api/book-library/books')
+    const books = await read<{ items: LibraryBook[] }>(reader.cookie, '/api/library-books')
     expect(books.items).toContainEqual(
       expect.objectContaining({ mediaKey: JIANG_KEY, title: 'Jiang cheng =', formats: ['ebook'] }),
     )
-    const details = await read<LibraryBookDetails>(
-      reader.cookie,
-      `/api/book-library/books/${encodeURIComponent(JIANG_KEY)}`,
-    )
+    const details = await read<LibraryBookDetails>(reader.cookie, `/api/library-books/${encodeURIComponent(JIANG_KEY)}`)
     expect(details.files).toHaveLength(1)
     expect(details.files[0]).toMatchObject({ fileFormat: 'epub' })
     instance.ws.close(1000, 'done')
@@ -651,10 +645,7 @@ describe('book library', { timeout: 30_000 }, () => {
       'library/Ebooks/Liu Cixin/The Three-Body Problem - Liu Cixin (2008).pdf',
     ])
     expect((await read<{ status: string }>(reader.cookie, `/api/requests/${ebook.requestId}`)).status).toBe('completed')
-    const details = await read<LibraryBookDetails>(
-      reader.cookie,
-      `/api/book-library/books/${encodeURIComponent(BOOK_KEY)}`,
-    )
+    const details = await read<LibraryBookDetails>(reader.cookie, `/api/library-books/${encodeURIComponent(BOOK_KEY)}`)
     expect(details.files.map((file) => [file.fileFormat, file.title])).toEqual([
       ['epub', 'The Three-Body Problem'],
       ['mobi', 'The Three-Body Problem'],
@@ -686,11 +677,11 @@ describe('book library', { timeout: 30_000 }, () => {
       LACKING_KEY,
     )
     expect(ebook.objectKeys).toEqual(['library/Ebooks/王兴/身体与命运 - 王兴 (2025).epub'])
-    const books = await read<{ items: LibraryBook[] }>(reader.cookie, '/api/book-library/books')
+    const books = await read<{ items: LibraryBook[] }>(reader.cookie, '/api/library-books')
     expect(books.items).toContainEqual(
       expect.objectContaining({ mediaKey: LACKING_KEY, title: '身体与命运', formats: ['ebook'] }),
     )
-    const path = `/api/book-library/books/${encodeURIComponent(LACKING_KEY)}`
+    const path = `/api/library-books/${encodeURIComponent(LACKING_KEY)}`
     const [file] = (await read<LibraryBookDetails>(reader.cookie, path)).files
     const progress = await apiFetch(`${path}/progress/ebook`, {
       method: 'PUT',
@@ -775,10 +766,7 @@ describe('book library', { timeout: 30_000 }, () => {
     }
     const result = await refileUnfiledUploads(createDeps(testEnv))
     expect(result.published).toBeGreaterThanOrEqual(1)
-    const details = await read<LibraryBookDetails>(
-      reader.cookie,
-      `/api/book-library/books/${encodeURIComponent(BOOK_KEY)}`,
-    )
+    const details = await read<LibraryBookDetails>(reader.cookie, `/api/library-books/${encodeURIComponent(BOOK_KEY)}`)
     expect(details.files.map((file) => file.fileFormat)).toContain('epub')
     instance.ws.close(1000, 'done')
   })

@@ -21,7 +21,7 @@ export function listLibraryAlbums(input: {
   sort?: MusicLibraryAlbumSort
 }): Promise<LibraryAlbumsPage> {
   return apiRequest<LibraryAlbumsPage>(
-    `/api/music-library/albums${query({
+    `/api/library-albums${query({
       page: input.page,
       pageSize: input.pageSize ?? 50,
       genre: input.genre,
@@ -33,7 +33,7 @@ export function listLibraryAlbums(input: {
 
 export function listLibraryArtists(page: number): Promise<Paged<LibraryArtist>> {
   return apiRequest<Paged<LibraryArtist>>(
-    `/api/music-library/artists${query({ page, pageSize: 50 })}`,
+    `/api/library-artists${query({ page, pageSize: 50 })}`,
     'Failed to load the artists.',
   )
 }
@@ -44,7 +44,7 @@ export function listLibraryTracks(input: {
   songKeys?: string[]
 }): Promise<Paged<LibraryTrack>> {
   return apiRequest<Paged<LibraryTrack>>(
-    `/api/music-library/tracks${query({
+    `/api/library-tracks${query({
       page: input.page,
       pageSize: MUSIC_LIBRARY_PAGE_SIZE,
       genre: input.genre,
@@ -57,7 +57,7 @@ export function listLibraryTracks(input: {
 export async function getLibraryAlbum(albumKey: string): Promise<LibraryAlbumDetails | null> {
   try {
     return await apiRequest<LibraryAlbumDetails>(
-      `/api/music-library/albums/${encodeURIComponent(albumKey)}`,
+      `/api/library-albums/${encodeURIComponent(albumKey)}`,
       'Failed to load the album.',
     )
   } catch (error) {
@@ -69,7 +69,7 @@ export async function getLibraryAlbum(albumKey: string): Promise<LibraryAlbumDet
 export async function getTrackLyrics(trackId: string): Promise<TrackLyrics | null> {
   try {
     return await apiRequest<TrackLyrics>(
-      `/api/music-library/tracks/${encodeURIComponent(trackId)}/lyrics`,
+      `/api/library-tracks/${encodeURIComponent(trackId)}/lyrics`,
       'Failed to load the lyrics.',
     )
   } catch (error) {
@@ -90,7 +90,7 @@ export function getMusicPageState(mediaKey: string, requestedKey?: string, artis
   if (requestedKey && requestedKey !== mediaKey) query.set('requestedKey', requestedKey)
   if (artistKey) query.set('artistKey', artistKey)
   return apiRequest<import('@shared/types/views').MusicPageState>(
-    `/api/music-library/page-states/${encodeURIComponent(mediaKey)}?${query}`,
+    `/api/music-page-states/${encodeURIComponent(mediaKey)}?${query}`,
     'Failed to load music library state.',
   )
 }

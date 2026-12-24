@@ -336,7 +336,7 @@ describe('web player', () => {
     serveFilm({})
     let release = () => {}
     server.use(
-      http.get('/api/playback/movies/:tmdbId', async () => {
+      http.get('/api/movie-playback-states/:tmdbId', async () => {
         await new Promise<void>((resolve) => {
           release = resolve
         })
@@ -359,7 +359,7 @@ describe('web player', () => {
     serveFilm({ logoUrl: '/art/dune-logo.png' })
     let release = () => {}
     server.use(
-      http.get('/api/playback/movies/:tmdbId', async () => {
+      http.get('/api/movie-playback-states/:tmdbId', async () => {
         await new Promise<void>((resolve) => {
           release = resolve
         })
@@ -1100,8 +1100,8 @@ function serveFilm(options: {
         ],
       }),
     ),
-    http.get('/api/playback/movies/:tmdbId', () => HttpResponse.json(playbackState(options.playback))),
-    http.put('/api/playback/movies/:tmdbId', async ({ request }) => {
+    http.get('/api/movie-playback-states/:tmdbId', () => HttpResponse.json(playbackState(options.playback))),
+    http.put('/api/movie-playback-states/:tmdbId', async ({ request }) => {
       reports.push((await request.json()) as PlaybackReport)
       return HttpResponse.json({ tracked: true, played: false })
     }),
@@ -1173,10 +1173,10 @@ function serveSeason(options: {
     http.get(`/api/availability/series/${SEVERANCE}/seasons/:seasonNumber`, ({ params }) =>
       HttpResponse.json(Number(params.seasonNumber) === 1 ? season(1, inLibrary) : season(2, [1])),
     ),
-    http.get('/api/playback/series/:tmdbId/seasons/:season/episodes/:episode', () =>
+    http.get('/api/series-playback-states/:tmdbId/seasons/:season/episodes/:episode', () =>
       HttpResponse.json(playbackState(options.playback)),
     ),
-    http.put('/api/playback/series/:tmdbId/seasons/:season/episodes/:episode', () =>
+    http.put('/api/series-playback-states/:tmdbId/seasons/:season/episodes/:episode', () =>
       HttpResponse.json({ tracked: true, played: false }),
     ),
     http.get('/api/media-files/:fileId/subtitles', () => HttpResponse.json({ items: [] })),

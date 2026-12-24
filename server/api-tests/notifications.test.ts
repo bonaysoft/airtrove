@@ -61,7 +61,7 @@ function captureFetch(answer: (url: string) => Response = () => Response.json({ 
 describe('Admin › Notifications', () => {
   it('sends a test through a configured Telegram channel', async () => {
     const admin = await signIn('Admin', 'admin')
-    const created = await api('/api/notifications/channels', admin, {
+    const created = await api('/api/notification-channels', admin, {
       method: 'POST',
       body: JSON.stringify({
         kind: 'telegram',
@@ -72,17 +72,17 @@ describe('Admin › Notifications', () => {
     })
     expect(created.status).toBe(201)
     const channel = (await created.json()) as NotificationChannel
-    expect(created.headers.get('location')).toBe(`https://app.test/api/notifications/channels/${channel.id}`)
+    expect(created.headers.get('location')).toBe(`https://app.test/api/notification-channels/${channel.id}`)
     const read = await api(locationPath(created), admin)
     expect(read.status).toBe(200)
     expect(await read.json()).toEqual(channel)
 
     const calls = captureFetch()
-    const tested = await api(`/api/notifications/channels/${channel.id}/tests`, admin, { method: 'POST' })
+    const tested = await api(`/api/notification-channels/${channel.id}/tests`, admin, { method: 'POST' })
     expect(tested.status).toBe(201)
     const test = (await tested.json()) as { id: string }
     expect(test).toEqual({ id: expect.any(String), ok: true, error: null, sentAt: expect.any(String) })
-    expect(locationPath(tested)).toBe(`/api/notifications/channels/${channel.id}/tests/${test.id}`)
+    expect(locationPath(tested)).toBe(`/api/notification-channels/${channel.id}/tests/${test.id}`)
     const readTest = await api(locationPath(tested), admin)
     expect(readTest.status).toBe(200)
     expect(await readTest.json()).toEqual(test)
@@ -92,22 +92,22 @@ describe('Admin › Notifications', () => {
         body: { chat_id: '-1001', text: 'Airtrove 测试通知\n这条渠道可以正常收到 Airtrove 的通知。' },
       },
     ])
-    const listed = (await (await api('/api/notifications/channels', admin)).json()) as { items: NotificationChannel[] }
+    const listed = (await (await api('/api/notification-channels', admin)).json()) as { items: NotificationChannel[] }
     expect(listed.items.find((item) => item.id === channel.id)).toMatchObject({ lastError: null })
     expect(listed.items.find((item) => item.id === channel.id)?.lastSentAt).not.toBeNull()
 
     captureFetch(() => Response.json({ ok: false, description: 'Unauthorized' }, { status: 401 }))
-    const refused = await api(`/api/notifications/channels/${channel.id}/tests`, admin, { method: 'POST' })
+    const refused = await api(`/api/notification-channels/${channel.id}/tests`, admin, { method: 'POST' })
     expect(await refused.json()).toMatchObject({ ok: false, error: 'Telegram answered HTTP 401: Unauthorized' })
     expect(await (await api(locationPath(refused), admin)).json()).toMatchObject({ ok: false })
 
-    const incomplete = await api('/api/notifications/channels', admin, {
+    const incomplete = await api('/api/notification-channels', admin, {
       method: 'POST',
       body: JSON.stringify({ kind: 'telegram', label: 'x', config: { botToken: '1:abc' }, language: 'zh' }),
     })
     expect(incomplete.status).toBe(400)
 
-    const renamed = await api(`/api/notifications/channels/${channel.id}`, admin, {
+    const renamed = await api(`/api/notification-channels/${channel.id}`, admin, {
       method: 'PATCH',
       contentType: 'application/merge-patch+json',
       body: JSON.stringify({ label: '管理群' }),
@@ -116,13 +116,13 @@ describe('Admin › Notifications', () => {
       label: '管理群',
       lastError: 'Telegram answered HTTP 401: Unauthorized',
     })
-    expect((await api(`/api/notifications/channels/${channel.id}`, admin, { method: 'DELETE' })).status).toBe(204)
-    expect((await api(`/api/notifications/channels/${channel.id}/tests`, admin, { method: 'POST' })).status).toBe(404)
+    expect((await api(`/api/notification-channels/${channel.id}`, admin, { method: 'DELETE' })).status).toBe(204)
+    expect((await api(`/api/notification-channels/${channel.id}/tests`, admin, { method: 'POST' })).status).toBe(404)
   })
 
   it('keeps the matrix, and stops an unchecked event', async () => {
     const admin = await signIn('Admin', 'admin')
-    const created = await api('/api/notifications/channels', admin, {
+    const created = await api('/api/notification-channels', admin, {
       method: 'POST',
       body: JSON.stringify({
         kind: 'discord',
@@ -132,29 +132,29 @@ describe('Admin › Notifications', () => {
       }),
     })
     const channel = (await created.json()) as NotificationChannel
-    const routes = (await (await api('/api/notifications/routes', admin)).json()) as NotificationRoutes
+    const routes = (await (await api('/api/notification-routes', admin)).json()) as NotificationRoutes
     const pending = routes.routes.find((route) => route.event === 'request-pending')
     expect(pending?.targets).toContain(channel.id)
 
-    const unchecked = await api(`/api/notifications/routes/request-pending/${channel.id}`, admin, {
+    const unchecked = await api(`/api/notification-routes/request-pending/${channel.id}`, admin, {
       method: 'PUT',
       body: JSON.stringify({ enabled: false }),
     })
     expect(unchecked.status).toBe(200)
-    const saved = (await (await api('/api/notifications/routes', admin)).json()) as NotificationRoutes
+    const saved = (await (await api('/api/notification-routes', admin)).json()) as NotificationRoutes
     expect(saved.routes.find((route) => route.event === 'request-pending')?.targets).not.toContain(channel.id)
 
-    const refused = await api('/api/notifications/routes/health/requester', admin, {
+    const refused = await api('/api/notification-routes/health/requester', admin, {
       method: 'PUT',
       body: JSON.stringify({ enabled: true }),
     })
     expect(refused.status).toBe(409)
-    await api(`/api/notifications/channels/${channel.id}`, admin, { method: 'DELETE' })
+    await api(`/api/notification-channels/${channel.id}`, admin, { method: 'DELETE' })
   })
 
   it('stores credentials encrypted and returns them masked', async () => {
     const admin = await signIn('Admin', 'admin')
-    const created = await api('/api/notifications/channels', admin, {
+    const created = await api('/api/notification-channels', admin, {
       method: 'POST',
       body: JSON.stringify({
         kind: 'webhook',
@@ -165,13 +165,13 @@ describe('Admin › Notifications', () => {
     })
     const hook = (await created.json()) as NotificationChannel
     expect(hook.config.secret).toMatch(/^••••[0-9a-f]{4}$/)
-    const shown = await api(`/api/notifications/channels/${hook.id}/webhook-secret`, admin)
+    const shown = await api(`/api/notification-channels/${hook.id}/webhook-secret`, admin)
     expect(shown.headers.get('cache-control')).toContain('no-store')
     const { secret } = (await shown.json()) as { secret: string }
     expect(secret).toMatch(/^whsec_[0-9a-f]{48}$/)
 
     const bot = (await (
-      await api('/api/notifications/channels', admin, {
+      await api('/api/notification-channels', admin, {
         method: 'POST',
         body: JSON.stringify({
           kind: 'telegram',
@@ -192,29 +192,29 @@ describe('Admin › Notifications', () => {
     expect(raw).not.toContain(secret)
     for (const row of rows.results) expect(row.secrets_encrypted).toMatch(/^v1\./)
 
-    const kept = await api(`/api/notifications/channels/${bot.id}`, admin, {
+    const kept = await api(`/api/notification-channels/${bot.id}`, admin, {
       method: 'PATCH',
       contentType: 'application/merge-patch+json',
       body: JSON.stringify({ config: { botToken: '', chatId: '-1002' } }),
     })
     expect(((await kept.json()) as NotificationChannel).config).toEqual({ botToken: '••••wxyz', chatId: '-1002' })
     const calls = captureFetch()
-    await api(`/api/notifications/channels/${bot.id}/tests`, admin, { method: 'POST' })
+    await api(`/api/notification-channels/${bot.id}/tests`, admin, { method: 'POST' })
     expect(calls[0]?.url).toBe('https://api.telegram.org/bot123456:SECRET-token-wxyz/sendMessage')
 
-    const listed = (await (await api('/api/notifications/channels', admin)).json()) as { items: NotificationChannel[] }
+    const listed = (await (await api('/api/notification-channels', admin)).json()) as { items: NotificationChannel[] }
     expect(JSON.stringify(listed)).not.toContain('SECRET-token')
-    expect((await api(`/api/notifications/channels/${bot.id}/webhook-secret`, admin)).status).toBe(404)
+    expect((await api(`/api/notification-channels/${bot.id}/webhook-secret`, admin)).status).toBe(404)
     const member = await signIn('Mallory', 'user')
-    expect((await api(`/api/notifications/channels/${hook.id}/webhook-secret`, member)).status).toBe(403)
+    expect((await api(`/api/notification-channels/${hook.id}/webhook-secret`, member)).status).toBe(403)
     expect((await api('/api/account/notification-channel/webhook-secret', member)).status).toBe(404)
-    for (const id of [hook.id, bot.id]) await api(`/api/notifications/channels/${id}`, admin, { method: 'DELETE' })
+    for (const id of [hook.id, bot.id]) await api(`/api/notification-channels/${id}`, admin, { method: 'DELETE' })
   })
 
   it('is for administrators only, while members keep their own channel [spec: auth/admin-only]', async () => {
     const member = await signIn('Bob', 'user')
-    expect((await api('/api/notifications/channels', member)).status).toBe(403)
-    expect((await api('/api/notifications/routes', member)).status).toBe(403)
+    expect((await api('/api/notification-channels', member)).status).toBe(403)
+    expect((await api('/api/notification-routes', member)).status).toBe(403)
     const own = await api('/api/account/notification-channel', member)
     expect(await own.json()).toEqual({
       channel: null,

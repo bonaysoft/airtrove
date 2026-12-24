@@ -270,7 +270,7 @@ function storagesApi(
         })
       }),
     ]),
-    http.post('/api/storages/folder-listings', async ({ request }) => {
+    http.post('/api/storage-folder-listings', async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>
       options.listingBodies?.push(body)
       const result = options.listing?.(body) ?? { items: [] }
@@ -544,7 +544,7 @@ describe('StoragesPage', () => {
     await waitFor(() =>
       expect(popup.location.replace).toHaveBeenCalledWith(
         new URL(
-          `/api/storages/zpan/authorize?${new URLSearchParams({ endpoint: target.endpoint ?? '' })}`,
+          `/api/zpan-authorization?${new URLSearchParams({ endpoint: target.endpoint ?? '' })}`,
           window.location.origin,
         ).toString(),
       ),
@@ -595,7 +595,7 @@ describe('StoragesPage', () => {
       http.get('/api/storages', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 } }),
       ),
-      http.post('/api/storages/google-drive/authorizations', async ({ request }) => {
+      http.post('/api/google-drive-authorizations', async ({ request }) => {
         startBody = await request.json()
         return HttpResponse.json(
           { authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=s1' },
@@ -680,14 +680,14 @@ describe('StoragesPage', () => {
       http.get('/api/storages', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 } }),
       ),
-      http.post('/api/storages/onedrive/authorizations', async ({ request }) => {
+      http.post('/api/onedrive-authorizations', async ({ request }) => {
         startBody = await request.json()
         return HttpResponse.json(
           { authorizationUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=s1' },
           { status: 201 },
         )
       }),
-      http.post('/api/storages/folder-listings', async ({ request }) => {
+      http.post('/api/storage-folder-listings', async ({ request }) => {
         listed.push(await request.json())
         return HttpResponse.json({
           items: [
@@ -780,14 +780,14 @@ describe('StoragesPage', () => {
       http.get('/api/storages', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 } }),
       ),
-      http.post('/api/storages/aliyundrive/authorizations', async ({ request }) => {
+      http.post('/api/aliyundrive-authorizations', async ({ request }) => {
         startBody = await request.json()
         return HttpResponse.json(
           { authorizationUrl: 'https://openapi.alipan.com/oauth/authorize?state=s1' },
           { status: 201 },
         )
       }),
-      http.post('/api/storages/folder-listings', async ({ request }) => {
+      http.post('/api/storage-folder-listings', async ({ request }) => {
         listed.push(await request.json())
         return HttpResponse.json({ items: [{ name: 'Movies', locator: 'Movies' }] })
       }),
@@ -890,14 +890,14 @@ describe('StoragesPage', () => {
       http.get('/api/storages', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 } }),
       ),
-      http.post('/api/storages/aliyundrive/scans', async ({ request }) => {
+      http.post('/api/aliyundrive-scans', async ({ request }) => {
         scanBody = await request.json()
         return HttpResponse.json(
           { qrCodeUrl: 'https://openapi.alipan.com/oauth/qrcode/sid-1', scan: 'sealed-scan', expiresAt: now + 600_000 },
           { status: 201 },
         )
       }),
-      http.post('/api/storages/aliyundrive/scan-checks', async ({ request }) => {
+      http.post('/api/aliyundrive-scan-checks', async ({ request }) => {
         checks.push(await request.json())
         await confirmed
         return HttpResponse.json({ status: 'authorized', authorization: 'sealed-scan-grant', account: 'Owner' })
@@ -1566,7 +1566,7 @@ describe('StoragesPage', () => {
           pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 },
         }),
       ),
-      http.post('/api/storages/test', async ({ request }) => {
+      http.post('/api/storage-tests', async ({ request }) => {
         testedBody = (await request.json()) as Record<string, unknown>
         return HttpResponse.json(
           {
@@ -1988,8 +1988,8 @@ describe('StoragesPage', () => {
           pagination: { page: 1, pageSize: 50, totalItems: 2, totalPages: 1 },
         }),
       ),
-      http.get('/api/storages/routing', () => HttpResponse.json({ routing: { music: secondary.id } })),
-      http.put('/api/storages/routing', async ({ request }) => {
+      http.get('/api/storage-routing', () => HttpResponse.json({ routing: { music: secondary.id } })),
+      http.put('/api/storage-routing', async ({ request }) => {
         const body = (await request.json()) as { routing: Record<string, string | null> }
         return HttpResponse.json({ routing: body.routing })
       }),
@@ -2095,7 +2095,7 @@ describe('StoragesPage', () => {
       http.get(`/api/storages/${alipan.id}`, () =>
         HttpResponse.json(alipan, { headers: { ETag: `"storage-${alipan.id}-${alipan.updatedAt}"` } }),
       ),
-      http.post('/api/storages/aliyundrive/authorizations', async ({ request }) => {
+      http.post('/api/aliyundrive-authorizations', async ({ request }) => {
         startBody = await request.json()
         return HttpResponse.json(
           { authorizationUrl: 'https://openapi.alipan.com/oauth/authorize?state=s2' },
