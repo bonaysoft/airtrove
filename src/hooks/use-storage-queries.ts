@@ -134,8 +134,8 @@ function useResolveScanFile<T>(mutationFn: (input: T) => Promise<unknown>) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn,
-    onSuccess: async () => {
-      await Promise.all([
+    onSuccess: () => {
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.scanFiles.root }),
         queryClient.invalidateQueries({ queryKey: queryKeys.storageUsage }),
         queryClient.invalidateQueries({ queryKey: queryKeys.library.root }),

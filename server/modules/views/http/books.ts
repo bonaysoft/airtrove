@@ -9,7 +9,7 @@ import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { listRelatedBookWorks } from '../usecases/book-authors'
 import { getBookDiscover } from '../usecases/book-discover'
-import { discoverBooks, getBookEdition, listBookEditions, readDoubanCover, searchBooks } from '../usecases/book-pages'
+import { discoverBooks, getBookEdition, readDoubanCover, searchBooks } from '../usecases/book-pages'
 import { catalogHref, catalogItem, catalogPage } from './catalog-representations'
 import type { ViewsEnv } from './env'
 
@@ -86,7 +86,7 @@ export function registerBookRoutes(routes: Hono<ViewsEnv>) {
   routes.get('/books/:mediaKey/editions', zValidator('param', workParams), zValidator('query', paging), async (c) => {
     const { page, pageSize } = c.req.valid('query')
     try {
-      const result = await listBookEditions(c.get('deps'), c.req.valid('param').mediaKey, page, pageSize)
+      const result = await c.get('deps').bookProvider.editions(c.req.valid('param').mediaKey, page, pageSize)
       setPageLinks(c, { page, pageSize }, result.totalResults)
       return c.json(
         pageRepresentation(

@@ -1,5 +1,5 @@
 import { problem, setPageLinks } from '@server/kernel/http'
-import { downloadRepresentation, listDownloads } from '@server/modules/acquisition'
+import { downloadRepresentation } from '@server/modules/acquisition'
 import { DOWNLOAD_STATUSES } from '@shared/downloads'
 import type { Hono } from 'hono'
 import { z } from 'zod'
@@ -19,7 +19,7 @@ export function registerDownloadListRoutes(routes: Hono<ViewsEnv>) {
     if (!parsed.success) return problem(c, 422, 'validation-error', 'Request validation failed')
     const { include, ...pagination } = parsed.data
     const deps = c.get('deps')
-    const result = await listDownloads(deps, c.get('principal').userId, pagination)
+    const result = await deps.downloadsRepo.list(c.get('principal').userId, pagination)
     const works = include === 'work' ? await worksOfDownloads(deps, result.items) : new Map()
     setPageLinks(c, parsed.data, result.total)
     return c.json({

@@ -34,15 +34,6 @@ const (
 	outboxLimit           = 4096
 )
 
-type Sessions interface {
-	aria2.Source
-	Claim(ctx context.Context, attachmentID, downloadID string) error
-	Usage() []sessions.TaskUsage
-	Abort(attachmentID, downloadID, reason string) bool
-	Detach(attachmentID string) (bool, error)
-	Nudge()
-}
-
 type Config struct {
 	URL         string
 	Token       string
@@ -165,7 +156,7 @@ func (c *Channel) release(attachmentID, downloadID, reason string) {
 	c.deliver(protocol.TaskReleased{Type: protocol.TypeTaskReleased, AttachmentID: attachmentID, DownloadID: downloadID, Reason: protocol.TaskReleasedReason(reason)})
 }
 
-func (c *Channel) start(ctx context.Context, msg protocol.TaskStart, nodeSessions Sessions) {
+func (c *Channel) start(ctx context.Context, msg protocol.TaskStart, nodeSessions *sessions.Manager) {
 	c.logger.Info("task started by the hosted-download service", "attachmentId", msg.AttachmentID, "downloadId", msg.DownloadID, "resume", msg.Resume)
 	err := nodeSessions.Claim(ctx, msg.AttachmentID, msg.DownloadID)
 	switch {
@@ -178,11 +169,11 @@ func (c *Channel) start(ctx context.Context, msg protocol.TaskStart, nodeSession
 	}
 }
 
-func (c *Channel) Run(ctx context.Context, sessions Sessions) error {
+func (c *Channel) Run(ctx context.Context, manager *sessions.Manager) error {
 	defer c.joins.Wait()
 	backoff := c.cfg.InitialBackoff
 	for {
-		welcomed, err := c.runOnce(ctx, sessions)
+		welcomed, err := c.runOnce(ctx, manager)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -209,7 +200,7 @@ type refusedError struct{ status int }
 
 func (e *refusedError) Error() string { return fmt.Sprintf("refused with HTTP %d", e.status) }
 
-func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) {
+func (c *Channel) runOnce(ctx context.Context, manager *sessions.Manager) (bool, error) {
 	proof, err := c.cfg.Key.Proof(http.MethodGet, c.sessionURL, time.Now())
 	if err != nil {
 		return false, err
@@ -227,7 +218,7 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 	conn.SetReadLimit(1 << 20)
 	defer conn.CloseNow()
 
-	hello, err := c.hello(sessions)
+	hello, err := c.hello(manager)
 	if err != nil {
 		return false, err
 	}
@@ -241,7 +232,7 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 	pong := make(chan struct{}, 1)
 	errs := make(chan error, 2)
 	go func() { errs <- c.keepalive(sessionCtx, conn, pong) }()
-	go func() { errs <- c.send(sessionCtx, conn, sessions) }()
+	go func() { errs <- c.send(sessionCtx, conn, manager) }()
 
 	welcomed := false
 	for {
@@ -274,7 +265,7 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 			continue
 		}
 		if frame.RPC {
-			c.answer(sessionCtx, conn, data, sessions)
+			c.answer(sessionCtx, conn, data, manager)
 			continue
 		}
 		switch frame.Type {
@@ -293,7 +284,7 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 			c.joins.Add(1)
 			go func() {
 				defer c.joins.Done()
-				c.join(ctx, msg, sessions)
+				c.join(ctx, msg, manager)
 			}()
 		case protocol.TypeDetachRequest:
 			var msg protocol.DetachRequest
@@ -301,7 +292,7 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 				c.logger.Warn("failed to decode detach.request", "error", err)
 				continue
 			}
-			found, err := sessions.Detach(msg.AttachmentID)
+			found, err := manager.Detach(msg.AttachmentID)
 			if err != nil {
 				c.logger.Error("failed to forget the attachment", "attachmentId", msg.AttachmentID, "error", err)
 				continue
@@ -316,7 +307,7 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 			c.joins.Add(1)
 			go func() {
 				defer c.joins.Done()
-				c.start(ctx, msg, sessions)
+				c.start(ctx, msg, manager)
 			}()
 		case protocol.TypeTaskAbort:
 			var msg protocol.CloudTaskAbort
@@ -324,7 +315,7 @@ func (c *Channel) runOnce(ctx context.Context, sessions Sessions) (bool, error) 
 				c.logger.Warn("failed to decode task.abort", "error", err)
 				continue
 			}
-			running := sessions.Abort(msg.AttachmentID, msg.DownloadID, msg.Reason)
+			running := manager.Abort(msg.AttachmentID, msg.DownloadID, msg.Reason)
 			c.logger.Info("task aborted by the hosted-download service", "attachmentId", msg.AttachmentID, "downloadId", msg.DownloadID, "reason", msg.Reason, "running", running)
 		default:
 			c.logger.Debug("ignoring an unknown frame", "type", frame.Type)
@@ -341,13 +332,13 @@ func (c *Channel) Notify(notification protocol.RpcNotification) {
 
 // [spec: downloads/hosted/cloud-reads-every-download]
 // [spec: downloads/hosted/cloud-write-refused]
-func (c *Channel) answer(ctx context.Context, conn *websocket.Conn, data []byte, sessions Sessions) {
+func (c *Channel) answer(ctx context.Context, conn *websocket.Conn, data []byte, manager *sessions.Manager) {
 	var req protocol.RpcRequest
 	if err := json.Unmarshal(data, &req); err != nil {
 		c.logger.Warn("failed to decode an RPC request", "error", err)
 		return
 	}
-	server := &aria2.Server{Source: sessions, Version: c.cfg.NodeInfo.AgentVersion, SessionID: aria2.GID(c.cfg.Key.Thumbprint())}
+	server := &aria2.Server{Source: manager, Version: c.cfg.NodeInfo.AgentVersion, SessionID: aria2.GID(c.cfg.Key.Thumbprint())}
 	c.joins.Add(1)
 	go func() {
 		defer c.joins.Done()
@@ -362,7 +353,7 @@ func (c *Channel) answer(ctx context.Context, conn *websocket.Conn, data []byte,
 	}()
 }
 
-func (c *Channel) hello(sessions Sessions) ([]byte, error) {
+func (c *Channel) hello(manager *sessions.Manager) ([]byte, error) {
 	items, err := c.cfg.Attachments.List()
 	if err != nil {
 		return nil, err
@@ -374,8 +365,8 @@ func (c *Channel) hello(sessions Sessions) ([]byte, error) {
 		}
 	}
 	active := []protocol.CloudActiveTask{}
-	if sessions != nil {
-		for _, task := range sessions.Usage() {
+	if manager != nil {
+		for _, task := range manager.Usage() {
 			a := task.Attachment
 			if a.Source == node.SourceCloud && a.AttachmentID != "" && task.DownloadID != "" {
 				active = append(active, protocol.CloudActiveTask{AttachmentID: a.AttachmentID, DownloadID: task.DownloadID})
@@ -394,7 +385,7 @@ func (c *Channel) hello(sessions Sessions) ([]byte, error) {
 	})
 }
 
-func (c *Channel) join(ctx context.Context, req protocol.JoinRequest, sessions Sessions) {
+func (c *Channel) join(ctx context.Context, req protocol.JoinRequest, manager *sessions.Manager) {
 	log := c.logger.With("attachmentId", req.AttachmentID, "instance", req.InstanceURL)
 	result := protocol.JoinResult{Type: protocol.TypeJoinResult, RequestID: req.RequestID, AttachmentID: req.AttachmentID}
 	joinCtx, cancel := context.WithTimeout(ctx, joinTimeout)
@@ -410,7 +401,7 @@ func (c *Channel) join(ctx context.Context, req protocol.JoinRequest, sessions S
 		log.Info("joined at the hosted-download service's request", "downloaderId", attachment.DownloaderID)
 		result.OK = true
 		result.DownloaderID = attachment.DownloaderID
-		sessions.Nudge()
+		manager.Nudge()
 	}
 	c.deliver(result)
 }
@@ -434,7 +425,7 @@ func (c *Channel) deliver(msg any) {
 	}
 }
 
-func (c *Channel) send(ctx context.Context, conn *websocket.Conn, sessions Sessions) error {
+func (c *Channel) send(ctx context.Context, conn *websocket.Conn, manager *sessions.Manager) error {
 	ticker := time.NewTicker(c.cfg.UsageInterval)
 	defer ticker.Stop()
 	for {
@@ -446,7 +437,7 @@ func (c *Channel) send(ctx context.Context, conn *websocket.Conn, sessions Sessi
 			return nil
 		case <-c.kick:
 		case <-ticker.C:
-			if err := c.reportUsage(ctx, conn, sessions); err != nil {
+			if err := c.reportUsage(ctx, conn, manager); err != nil {
 				return err
 			}
 		}
@@ -473,8 +464,8 @@ func (c *Channel) flush(ctx context.Context, conn *websocket.Conn) error {
 	}
 }
 
-func (c *Channel) reportUsage(ctx context.Context, conn *websocket.Conn, sessions Sessions) error {
-	tasks := sessions.Usage()
+func (c *Channel) reportUsage(ctx context.Context, conn *websocket.Conn, manager *sessions.Manager) error {
+	tasks := manager.Usage()
 	defer c.forgetEnded(tasks)
 	for _, task := range tasks {
 		a := task.Attachment

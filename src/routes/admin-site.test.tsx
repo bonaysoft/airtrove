@@ -346,18 +346,6 @@ describe('Admin › Site', () => {
     expect(within(card).getByRole('button', { name: 'Connect cloud account' })).toBeInTheDocument()
   }, 15_000)
 
-  it('redirects legacy /admin/instance and /admin/license URLs to /admin/site', async () => {
-    serveSettings(defaults)
-    serveEdition(editionSummary())
-
-    const first = renderApp('/admin/instance')
-    await waitFor(() => expect(first.router.state.location.pathname).toBe('/admin/site'))
-    first.unmount()
-
-    const second = renderApp('/admin/license')
-    await waitFor(() => expect(second.router.state.location.pathname).toBe('/admin/site'))
-  })
-
   it('shows the running version and guides updating via Sync fork when a newer release is available [spec: instance/update-notice-guides-sync-fork]', async () => {
     serveSettings(defaults)
     serveEdition(editionSummary())

@@ -298,6 +298,44 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+function serveAuthorPage() {
+  const work = (id: string, title: string) => ({
+    mediaKey: `airmeta:book:${id}`,
+    title,
+    authors: ['Liu Cixin'],
+    authorRefs: [{ name: 'Liu Cixin', id: AUTHOR_ID }],
+    languages: ['eng'],
+    firstPublishYear: 2008,
+    coverUrl: null,
+    isbnCandidates: [],
+    editionKeys: [],
+    aliases: [],
+  })
+  server.use(
+    http.get('/api/catalog/book-authors/:id', () =>
+      HttpResponse.json({
+        id: AUTHOR_ID,
+        name: '刘慈欣',
+        alternateNames: [],
+        photoUrl: null,
+        birthYear: 1963,
+        deathYear: null,
+        biography: null,
+        links: {},
+      }),
+    ),
+    http.get('/api/catalog/book-authors/:id/works', () =>
+      HttpResponse.json({
+        items: [work(BOOK_ID, 'The Three-Body Problem'), work('ol-OL2W', 'Ball Lightning')],
+        pagination: { page: 1, pageSize: 24, totalItems: 2 },
+      }),
+    ),
+    http.get('/api/book-library/books', ({ request }) =>
+      HttpResponse.json({ ...bookPage([heldBook([])], request), requests: [], follow: null }),
+    ),
+  )
+}
+
 describe('books', () => {
   it.each([
     { status: 404, problem: 'request-item-unknown', message: 'This item is not in its source — its id may be stale.' },
@@ -518,6 +556,48 @@ describe('books', () => {
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Request 1 book' }))
     await waitFor(() => expect(requested).toEqual([{ mediaKey: 'airmeta:book:ol-OL2W' }]))
     await waitFor(() => expect(followed).toEqual([{ mode: 'auto', bookFormats: 'both' }]))
+  })
+
+  it('opens an author page filtered to the held books when the address says show=held', async () => {
+    serveAuthorPage()
+    renderApp(`/books/authors/${AUTHOR_ID}?show=held`, { role: 'user' })
+
+    const works = await screen.findByRole('region', { name: 'Books' })
+    await waitFor(() =>
+      expect(
+        within(works)
+          .getAllByRole('link')
+          .map((link) => link.textContent),
+      ).toEqual(['The Three-Body ProblemIn library · 2008']),
+    )
+  })
+
+  it('writes the author page filter to the address and removes it for all', async () => {
+    serveAuthorPage()
+    const { router } = renderApp(`/books/authors/${AUTHOR_ID}`, { role: 'user' })
+
+    const works = await screen.findByRole('region', { name: 'Books' })
+    await waitFor(() => expect(within(works).getAllByRole('link')).toHaveLength(2))
+    fireEvent.click(within(works).getByRole('button', { name: /^Missing/ }))
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('show')).toBe('missing'))
+    fireEvent.click(within(works).getByRole('button', { name: /^All/ }))
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).has('show')).toBe(false))
+  })
+
+  it('keeps the show filter when a legacy author address moves to the canonical one', async () => {
+    serveAuthorPage()
+    const { router } = renderApp('/books/authors/douban-4561353?show=missing', { role: 'user' })
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/books/authors/${AUTHOR_ID}`))
+    expect(router.state.location.search).toBe('?show=missing')
+    const works = await screen.findByRole('region', { name: 'Books' })
+    await waitFor(() =>
+      expect(
+        within(works)
+          .getAllByRole('link')
+          .map((link) => link.textContent),
+      ).toEqual(['Ball Lightning2008']),
+    )
   })
 
   it('follows an author from their page, told of new books by default or requesting them [spec: follows/choice, follows/saved]', async () => {

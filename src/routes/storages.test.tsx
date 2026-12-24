@@ -147,6 +147,57 @@ function scanFile(id: string, name: string, overrides: Partial<StorageScanFile> 
   }
 }
 
+function serveMatchWorkspace(
+  drive: StorageSummary,
+  initialFiles: StorageScanFile[],
+  options: {
+    candidates?: Record<string, StorageScanFileCandidate[]>
+    usageDelayMs?: number
+    filesDelay?: () => Promise<void> | undefined
+    onSkip?: (id: string) => Promise<Response | null | undefined> | Response | null | undefined
+  } = {},
+) {
+  let files = [...initialFiles]
+  const skipped: string[] = []
+  const matched: unknown[] = []
+  server.use(
+    http.get('/api/edition', () => HttpResponse.json(editionSummary())),
+    http.get('/api/storages', () =>
+      HttpResponse.json({ items: [drive], pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } }),
+    ),
+    http.get('/api/storage-usage', async () => {
+      if (options.usageDelayMs) await new Promise((resolve) => setTimeout(resolve, options.usageDelayMs))
+      return HttpResponse.json({ storages: [], library: { movies: 0, series: 0, episodes: 0 } })
+    }),
+    http.get('/api/storage-scans', () =>
+      HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 } }),
+    ),
+    http.get('/api/storage-scan-files', async () => {
+      await options.filesDelay?.()
+      return HttpResponse.json({ ...paged({ items: files }), countsByStorage: {} })
+    }),
+    http.get('/api/storage-scan-files/:id/candidates', ({ params }) =>
+      HttpResponse.json({ items: options.candidates?.[String(params.id)] ?? [] }),
+    ),
+    http.put('/api/storage-scan-files/:id/match', async ({ params, request }) => {
+      matched.push({ id: params.id, body: await request.json() })
+      files = files.filter((file) => file.id !== params.id)
+      return HttpResponse.json({ ...scanFile(String(params.id), 'x'), status: 'matched' })
+    }),
+    http.put('/api/storage-scan-files/:id/skip', async ({ params }) => {
+      const id = String(params.id)
+      skipped.push(id)
+      const result = await options.onSkip?.(id)
+      if (result) return result
+      files = files.filter((file) => file.id !== id)
+      return HttpResponse.json({ ...scanFile(id, 'x'), status: 'skipped' })
+    }),
+    http.get('/api/catalog/items', () => HttpResponse.json({ items: [media(1, 'Concert Film')] })),
+    http.get('/api/library/titles', () => HttpResponse.json(paged({ items: [], genres: [] }))),
+  )
+  return { skipped, matched }
+}
+
 function driveStorage(id: string, name: string, kind: StorageSummary['kind']): StorageSummary {
   return {
     ...sampleStorages[1]!,
@@ -1223,6 +1274,183 @@ describe('StoragesPage', () => {
     fireEvent.click(await within(ebook).findByRole('button', { name: /Dune/ }))
     fireEvent.click(within(ebook).getByRole('button', { name: 'Match and add · next' }))
     await waitFor(() => expect(matched[1]).toEqual({ id: 'b1', body: { kind: 'book', mediaKey: dune.mediaKey } }))
+  })
+
+  it('opens the match file named in the address and marks its row current', async () => {
+    const drive = sampleStorages[3]!
+    serveMatchWorkspace(drive, [scanFile('f1', 'a.mkv'), scanFile('f2', 'b.mkv'), scanFile('f3', 'c.mkv')])
+    renderApp(`/admin/storages?match=1&storage=${drive.id}&file=f2`)
+
+    expect(await screen.findByRole('region', { name: 'b.mkv' })).toBeInTheDocument()
+    const list = screen.getByRole('list', { name: 'Unidentified files' })
+    const rows = within(list).getAllByRole('button')
+    expect(rows.find((row) => row.querySelector('code')?.textContent === 'b.mkv')).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(rows.find((row) => row.querySelector('code')?.textContent === 'a.mkv')).not.toHaveAttribute('aria-current')
+  })
+
+  it('writes the chosen match file to the address and keeps the workspace entry in history', async () => {
+    const drive = sampleStorages[3]!
+    serveMatchWorkspace(drive, [scanFile('f1', 'a.mkv'), scanFile('f2', 'b.mkv'), scanFile('f3', 'c.mkv')])
+    const { router } = renderApp('/admin/storages')
+    await act(() => router.navigate(`/admin/storages?match=1&storage=${drive.id}&file=f2`))
+
+    const list = await screen.findByRole('list', { name: 'Unidentified files' })
+    const rows = within(list).getAllByRole('button')
+    fireEvent.click(rows.find((row) => row.querySelector('code')?.textContent === 'c.mkv') as HTMLElement)
+    await waitFor(() => {
+      const params = new URLSearchParams(router.state.location.search)
+      expect(params.get('file')).toBe('f3')
+      expect(params.get('match')).toBe('1')
+      expect(params.get('storage')).toBe(drive.id)
+    })
+    expect(await screen.findByRole('region', { name: 'c.mkv' })).toBeInTheDocument()
+    await act(() => router.navigate(-1))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin/storages'))
+    expect(new URLSearchParams(router.state.location.search).get('match')).toBeNull()
+  })
+
+  it('opens the first match file when the address names a file that is gone', async () => {
+    const drive = sampleStorages[3]!
+    serveMatchWorkspace(drive, [scanFile('f1', 'a.mkv'), scanFile('f2', 'b.mkv')])
+    renderApp(`/admin/storages?match=1&storage=${drive.id}&file=gone`)
+
+    expect(await screen.findByRole('region', { name: 'a.mkv' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('opens the next match file and shows the skip toast before the list reloads [spec: library/match-workspace]', async () => {
+    const drive = sampleStorages[3]!
+    serveMatchWorkspace(drive, [scanFile('f1', 'a.mkv'), scanFile('f2', 'b.mkv'), scanFile('f3', 'c.mkv')], {
+      usageDelayMs: 300,
+    })
+    const { router } = renderApp(`/admin/storages?match=1&storage=${drive.id}&file=f2`)
+
+    const panel = await screen.findByRole('region', { name: 'b.mkv' })
+    fireEvent.click(within(panel).getByRole('button', { name: 'Skip this file' }))
+    expect(await screen.findByRole('region', { name: 'c.mkv' })).toBeInTheDocument()
+    expect(await screen.findByText('Skipped. Later scans will not offer it again.')).toBeInTheDocument()
+    expect(new URLSearchParams(router.state.location.search).get('file')).toBe('f3')
+    const list = screen.getByRole('list', { name: 'Unidentified files' })
+    await waitFor(() => expect(within(list).queryByRole('button', { name: /b\.mkv/ })).toBeNull())
+    expect(await screen.findByRole('region', { name: 'c.mkv' })).toBeInTheDocument()
+    expect(new URLSearchParams(router.state.location.search).get('file')).toBe('f3')
+  })
+
+  it('opens the previous match file when the last file is skipped', async () => {
+    const drive = sampleStorages[3]!
+    serveMatchWorkspace(drive, [scanFile('f1', 'a.mkv'), scanFile('f2', 'b.mkv'), scanFile('f3', 'c.mkv')])
+    const { router } = renderApp(`/admin/storages?match=1&storage=${drive.id}&file=f3`)
+
+    const panel = await screen.findByRole('region', { name: 'c.mkv' })
+    fireEvent.click(within(panel).getByRole('button', { name: 'Skip this file' }))
+    expect(await screen.findByRole('region', { name: 'b.mkv' })).toBeInTheDocument()
+    expect(new URLSearchParams(router.state.location.search).get('file')).toBe('f2')
+  })
+
+  it('skips the last match file to no files and sends no second skip before the list reloads', async () => {
+    const drive = sampleStorages[3]!
+    let holdReload = false
+    let releaseReload!: () => void
+    const reloadGate = new Promise<void>((resolve) => {
+      releaseReload = resolve
+    })
+    const { skipped } = serveMatchWorkspace(drive, [scanFile('f3', 'VTS_01_1.VOB')], {
+      filesDelay: () => (holdReload ? reloadGate : undefined),
+    })
+    const { router } = renderApp(`/admin/storages?match=1&storage=${drive.id}&file=f3`)
+
+    const panel = await screen.findByRole('region', { name: 'VTS_01_1.VOB' })
+    const skipButton = within(panel).getByRole('button', { name: 'Skip this file' })
+    holdReload = true
+    fireEvent.click(skipButton)
+    await waitFor(() => expect(skipButton).toBeDisabled())
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).has('file')).toBe(false))
+    fireEvent.click(skipButton)
+    expect(skipped).toEqual(['f3'])
+    await act(async () => {
+      releaseReload()
+    })
+    expect(await screen.findByText('No files wait for a match')).toBeInTheDocument()
+    expect(skipped).toEqual(['f3'])
+  })
+
+  it('keeps the match file open and enabled when a skip fails', async () => {
+    const drive = sampleStorages[3]!
+    const { skipped } = serveMatchWorkspace(
+      drive,
+      [scanFile('f1', 'a.mkv'), scanFile('f2', 'b.mkv'), scanFile('f3', 'c.mkv')],
+      {
+        onSkip: (id) => (id === 'f2' ? HttpResponse.json({ detail: 'The skip failed.' }, { status: 500 }) : null),
+      },
+    )
+    const { router } = renderApp(`/admin/storages?match=1&storage=${drive.id}&file=f2`)
+
+    const panel = await screen.findByRole('region', { name: 'b.mkv' })
+    const skipButton = within(panel).getByRole('button', { name: 'Skip this file' })
+    fireEvent.click(skipButton)
+    expect(await screen.findByText('The skip failed.')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'b.mkv' })).toBeInTheDocument()
+    expect(new URLSearchParams(router.state.location.search).get('file')).toBe('f2')
+    await waitFor(() => expect(skipButton).toBeEnabled())
+    expect(skipped).toEqual(['f2'])
+  })
+
+  it('keeps the match file picked while a skip is pending when that skip finishes', async () => {
+    const drive = sampleStorages[3]!
+    let releaseSkip!: () => void
+    const skipGate = new Promise<void>((resolve) => {
+      releaseSkip = resolve
+    })
+    const { skipped } = serveMatchWorkspace(
+      drive,
+      [scanFile('f1', 'a.mkv'), scanFile('f2', 'b.mkv'), scanFile('f3', 'c.mkv')],
+      {
+        onSkip: async (id) => {
+          if (id === 'f2') await skipGate
+          return null
+        },
+      },
+    )
+    const { router } = renderApp(`/admin/storages?match=1&storage=${drive.id}&file=f2`)
+
+    const panel = await screen.findByRole('region', { name: 'b.mkv' })
+    fireEvent.click(within(panel).getByRole('button', { name: 'Skip this file' }))
+    await waitFor(() => expect(skipped).toEqual(['f2']))
+    const list = screen.getByRole('list', { name: 'Unidentified files' })
+    fireEvent.click(within(list).getByRole('button', { name: /a\.mkv/ }))
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('file')).toBe('f1'))
+    await act(async () => {
+      releaseSkip()
+    })
+    await waitFor(() => expect(within(list).queryByRole('button', { name: /b\.mkv/ })).toBeNull())
+    expect(await screen.findByRole('region', { name: 'a.mkv' })).toBeInTheDocument()
+    expect(new URLSearchParams(router.state.location.search).get('file')).toBe('f1')
+  })
+
+  it('opens the next book file and names it in the address after a skip [spec: library/match-workspace]', async () => {
+    const drive = sampleStorages[3]!
+    const book = (id: string, name: string) =>
+      scanFile(id, name, {
+        path: `Books/${name}`,
+        collectionType: 'books',
+        guess: { title: name, creator: null, year: null, seasonNumber: null, episodeNumber: null },
+      })
+    serveMatchWorkspace(drive, [book('b1', 'One.epub'), book('b2', 'Two.epub'), book('b3', 'Three.epub')], {
+      usageDelayMs: 300,
+    })
+    const { router } = renderApp(`/admin/storages?match=1&storage=${drive.id}&file=b2`)
+
+    const panel = await screen.findByRole('region', { name: 'Two.epub' })
+    fireEvent.click(within(panel).getByRole('button', { name: 'Skip this file' }))
+    expect(await screen.findByRole('region', { name: 'Three.epub' })).toBeInTheDocument()
+    expect(await screen.findByText('Skipped. Later scans will not offer it again.')).toBeInTheDocument()
+    expect(new URLSearchParams(router.state.location.search).get('file')).toBe('b3')
+    const list = screen.getByRole('list', { name: 'Unidentified files' })
+    await waitFor(() => expect(within(list).queryByRole('button', { name: /Two\.epub/ })).toBeNull())
+    expect(await screen.findByRole('region', { name: 'Three.epub' })).toBeInTheDocument()
   })
 
   it('guides adding a Cloudflare R2 storage through provider, credentials, location, and scan prompt [spec: storages/add-guided]', async () => {

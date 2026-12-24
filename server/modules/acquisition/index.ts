@@ -100,7 +100,6 @@ export {
   downloadOverview,
   forgetMember,
   forgetRequester,
-  listDownloads,
   processDownloadReconciliation,
   recoverDownloadReconciliations,
   resumeDownload,
