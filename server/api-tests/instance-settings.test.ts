@@ -177,7 +177,7 @@ describe('Admin › Instance', () => {
     await expect(worker.fetch(new Request('https://app.test/api/health'), testEnv, executionContext)).rejects.toThrow(
       'CRYPTO_SECRET is not set',
     )
-    const row = await env.DB.prepare(`SELECT value FROM site_settings WHERE key = 'instance_secret'`).first()
-    expect(row).toBeNull()
+    const rows = await env.DB.prepare('SELECT key FROM site_settings').all()
+    expect(rows.results).toEqual([])
   })
 })
