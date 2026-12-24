@@ -167,7 +167,7 @@ describe('resource api client', () => {
 
     expect(fetch).toHaveBeenNthCalledWith(
       1,
-      '/api/library/items/airmeta%3Abook%3Aam-01a27b62-3357-7afc-a8f4-40381b5ded59',
+      '/api/library-items/airmeta%3Abook%3Aam-01a27b62-3357-7afc-a8f4-40381b5ded59',
       expect.objectContaining({
         body: JSON.stringify({}),
         credentials: 'include',
@@ -177,7 +177,7 @@ describe('resource api client', () => {
     )
     expect(fetch).toHaveBeenNthCalledWith(
       2,
-      '/api/library/items/airmeta%3Abook%3Aam-01a27b62-3357-7afc-a8f4-40381b5ded59',
+      '/api/library-items/airmeta%3Abook%3Aam-01a27b62-3357-7afc-a8f4-40381b5ded59',
       expect.objectContaining({
         credentials: 'include',
         method: 'DELETE',
@@ -216,7 +216,7 @@ describe('resource api client', () => {
     await saveLibraryResource(input)
 
     expect(fetch).toHaveBeenCalledWith(
-      '/api/library/items/airmeta%3Aalbum%3Amb-b1392450-e666-3926-a536-22c65f834433',
+      '/api/library-items/airmeta%3Aalbum%3Amb-b1392450-e666-3926-a536-22c65f834433',
       expect.objectContaining({
         body: JSON.stringify({ status: 'watched' }),
         credentials: 'include',

@@ -320,7 +320,7 @@ describe('MediaSourcesPage', () => {
         provider === 'fanart' ? { ...sampleFor(provider), imageUrl, imageShape: 'logo' } : sampleFor(provider),
     })
     server.use(
-      http.get('/api/library/music/favorites', () => new HttpResponse(null, { status: 404 })),
+      http.get('/api/favorite-songs', () => new HttpResponse(null, { status: 404 })),
       http.get('/api/metadata-addons', () =>
         HttpResponse.json({
           items: addons.map((addon) => (addon.id === 'fanart' ? { ...addon, enabled: true, keyHint: 'test' } : addon)),

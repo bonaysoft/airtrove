@@ -190,7 +190,7 @@ async function scanStorage(
 }
 
 async function listedMovies(cookie: string) {
-  const res = await apiFetch('/api/library/titles?kind=movie', { cookie })
+  const res = await apiFetch('/api/library-titles?kind=movie', { cookie })
   expect(res.status).toBe(200)
   return ((await res.json()) as { items: Array<{ mediaKey: string }> }).items.map((item) => item.mediaKey)
 }

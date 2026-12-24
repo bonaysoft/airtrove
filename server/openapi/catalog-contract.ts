@@ -72,7 +72,7 @@ export const catalogOperations = [
   ],
   ['/catalog/books', 'listBooks', 'Query book works by keyword, subject or author', 'BookPage', 'catalog'],
   [
-    '/catalog/books/discover',
+    '/book-discovery',
     'getBookDiscover',
     'Get book discovery shelves and the member’s reading progress',
     'BookDiscover',

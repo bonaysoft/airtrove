@@ -329,8 +329,8 @@ describe('title page', () => {
     let state: LibraryStateItem | null = null
     const writes: string[] = []
     server.use(
-      http.get('/api/library/states', () => HttpResponse.json(paged({ items: state ? [state] : [] }))),
-      http.put('/api/library/items/:key', async ({ request }) => {
+      http.get('/api/library-states', () => HttpResponse.json(paged({ items: state ? [state] : [] }))),
+      http.put('/api/library-items/:key', async ({ request }) => {
         const { status } = (await request.json()) as { status: 'saved' | 'watched' }
         writes.push(status)
         const now = '2026-12-02T00:00:00.000Z'
@@ -344,7 +344,7 @@ describe('title page', () => {
         }
         return HttpResponse.json(state)
       }),
-      http.delete('/api/library/items/:key', () => {
+      http.delete('/api/library-items/:key', () => {
         writes.push('removed')
         state = null
         return HttpResponse.json({ mediaKey: `tmdb:movie:${DUNE}`, kind: 'movie' })

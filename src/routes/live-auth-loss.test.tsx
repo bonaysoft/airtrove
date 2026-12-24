@@ -51,7 +51,7 @@ describe('live connection authentication loss', () => {
     let sessionRequests = 0
     let revoked = false
     server.use(
-      http.get('/api/library/states', () =>
+      http.get('/api/library-states', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 } }),
       ),
       http.get('/auth/session', () => {

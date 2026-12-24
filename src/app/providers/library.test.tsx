@@ -19,8 +19,8 @@ function mockLibraryBackend(initial: LibraryStateItem[] = []) {
   const store = new Map(initial.map((item) => [item.mediaKey, item]))
   const now = '2026-06-01T00:00:00.000Z'
   server.use(
-    http.get('/api/library/states', () => HttpResponse.json(paged({ items: [...store.values()] }))),
-    http.put('/api/library/items/:mediaKey', async ({ params, request }) => {
+    http.get('/api/library-states', () => HttpResponse.json(paged({ items: [...store.values()] }))),
+    http.put('/api/library-items/:mediaKey', async ({ params, request }) => {
       const mediaKey = decodeURIComponent(params.mediaKey as string)
       const body = (await request.json()) as { status: 'saved' | 'watched'; language: string }
       expect(body.language).toBe('en-US')
@@ -33,7 +33,7 @@ function mockLibraryBackend(initial: LibraryStateItem[] = []) {
       store.set(mediaKey, item)
       return HttpResponse.json(item)
     }),
-    http.delete('/api/library/items/:mediaKey', ({ params }) => {
+    http.delete('/api/library-items/:mediaKey', ({ params }) => {
       const mediaKey = decodeURIComponent(params.mediaKey as string)
       store.delete(mediaKey)
       return HttpResponse.json({ mediaKey, kind: 'movie' })

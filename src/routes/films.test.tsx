@@ -53,7 +53,7 @@ describe('Films & Series → Library', () => {
     const frieren = media(209867, 'Frieren', 'tv', ['Animation'])
     const asked: URL[] = []
     server.use(
-      http.get('/api/library/titles', ({ request }) => {
+      http.get('/api/library-titles', ({ request }) => {
         const url = new URL(request.url)
         asked.push(url)
         const kind = url.searchParams.get('kind')
@@ -92,7 +92,7 @@ describe('Films & Series → Library', () => {
 
   it('reads titles the catalog has not ingested from TMDB, and redirects to Discover when the library is empty [spec: library/empty-opens-discover]', async () => {
     server.use(
-      http.get('/api/library/titles', () =>
+      http.get('/api/library-titles', () =>
         HttpResponse.json(paged({ items: [libraryTitle(media(550, 'Fight Club'))], genres: [] })),
       ),
     )
@@ -101,7 +101,7 @@ describe('Films & Series → Library', () => {
     first.unmount()
 
     server.use(
-      http.get('/api/library/titles', () => HttpResponse.json(paged({ items: [], genres: [] }))),
+      http.get('/api/library-titles', () => HttpResponse.json(paged({ items: [], genres: [] }))),
       http.get('/api/charts/:chart/entries', () =>
         HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 } }),
       ),
@@ -119,7 +119,7 @@ describe('Films & Series → Library', () => {
 
   it('puts only the rating and the save mark on a poster [spec: films/poster-marks]', async () => {
     server.use(
-      http.get('/api/library/titles', () =>
+      http.get('/api/library-titles', () =>
         HttpResponse.json(paged({ items: [libraryTitle(media(693134, 'Dune: Part Two'))], genres: [] })),
       ),
     )
@@ -266,7 +266,7 @@ describe('Films & Series → Saved', () => {
     ]
     const queries: URLSearchParams[] = []
     server.use(
-      http.get('/api/library/states', () =>
+      http.get('/api/library-states', () =>
         HttpResponse.json(
           paged({
             items: [
@@ -277,7 +277,7 @@ describe('Films & Series → Saved', () => {
           }),
         ),
       ),
-      http.get('/api/library/items', ({ request }) => {
+      http.get('/api/library-items', ({ request }) => {
         const query = new URL(request.url).searchParams
         queries.push(query)
         const marks = query.get('status') === 'watched' ? watched : wanted
@@ -374,7 +374,7 @@ describe('Films & Series → Saved', () => {
   })
 
   it('says what to do when nothing is saved', async () => {
-    server.use(http.get('/api/library/items', () => HttpResponse.json(page([]))))
+    server.use(http.get('/api/library-items', () => HttpResponse.json(page([]))))
     renderApp('/library/media', { role: 'user' })
     expect(await screen.findByText(/Nothing to watch yet/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Watched 0' }))

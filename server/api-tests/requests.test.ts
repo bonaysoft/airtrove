@@ -361,7 +361,7 @@ describe('requests API', () => {
     expect((await request(alice, { mediaKey: 'tmdb:movie:9012' })).status).toBe(201)
     await describeRequests(testEnv)
 
-    const states = (await (await api('/api/library/states', alice)).json()) as {
+    const states = (await (await api('/api/library-states', alice)).json()) as {
       items: Array<{ mediaKey: string; savedAt: string | null; watchedAt: string | null }>
     }
     const byKey = new Map(states.items.map((item) => [item.mediaKey, item]))
@@ -369,7 +369,7 @@ describe('requests API', () => {
     expect(byKey.get('tmdb:movie:9011')?.watchedAt).toBeNull()
     expect(byKey.get('tmdb:tv:9011')?.savedAt).toEqual(expect.any(String))
     expect(byKey.get('tmdb:movie:9012')).toMatchObject({ savedAt: watchedAt, watchedAt })
-    expect(((await (await api('/api/library/states', bob)).json()) as { items: unknown[] }).items).toEqual([])
+    expect(((await (await api('/api/library-states', bob)).json()) as { items: unknown[] }).items).toEqual([])
   })
 
   it("lists a member's author follows, with what each gets, until unfollowed", async () => {

@@ -199,7 +199,7 @@ describe('members API', () => {
 
     expect((await request(`/api/members/${memberId}`, { method: 'DELETE', cookie: admin })).status).toBe(204)
 
-    expect((await request('/api/library/states', { cookie: member })).status).toBe(401)
+    expect((await request('/api/library-states', { cookie: member })).status).toBe(401)
     const refused = await signIn(MEMBER.email, MEMBER.password)
     expect(refused.status).toBe(403)
     expect(await refused.json()).toMatchObject({ code: 'BANNED_USER' })
@@ -223,7 +223,7 @@ describe('members API', () => {
     const adminId = ((await (await request('/auth/session', { cookie: admin })).json()) as { user: { id: string } })
       .user.id
     const save = (cookie: string) =>
-      request(`/api/library/items/${encodeURIComponent('tmdb:movie:9001')}`, {
+      request(`/api/library-items/${encodeURIComponent('tmdb:movie:9001')}`, {
         method: 'PUT',
         body: JSON.stringify({ status: 'saved' }),
         cookie,

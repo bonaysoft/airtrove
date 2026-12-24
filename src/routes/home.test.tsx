@@ -102,7 +102,7 @@ function serveHome(options: {
     http.get('/api/continue-watching', () =>
       HttpResponse.json({ items: options.continueWatching ?? [] } satisfies ContinueWatching),
     ),
-    http.get('/api/library/recent-titles', () =>
+    http.get('/api/recent-library-titles', () =>
       HttpResponse.json({ items: options.recent ?? [] } satisfies RecentLibraryTitles),
     ),
     http.get('/api/collections/smart-top-rated', () =>
@@ -155,7 +155,7 @@ function chartEntries<T>(entries: T[], pageSize: number) {
 
 describe('Home', () => {
   it('shows the album and book charts below trending films, with links to title pages and charts [spec: home/discovery-rows]', async () => {
-    server.use(http.get('/api/library/music/favorites', () => new HttpResponse(null, { status: 404 })))
+    server.use(http.get('/api/favorite-songs', () => new HttpResponse(null, { status: 404 })))
     serveHome({
       trending: [media(693134, 'Dune: Part Two')],
       albums: [
@@ -365,7 +365,7 @@ describe('Home in the reader’s language', () => {
         reads.push('continue-watching')
         return HttpResponse.json({ items: [duneFilm] } satisfies ContinueWatching)
       }),
-      http.get('/api/library/recent-titles', () => {
+      http.get('/api/recent-library-titles', () => {
         reads.push('recent-titles')
         return HttpResponse.json({
           items: [recent(poorThings, new Date().toISOString())],

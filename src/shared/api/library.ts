@@ -23,7 +23,7 @@ export async function listLibrary(input: LibraryPageInput): Promise<LibraryMedia
   const response = await apiRequest<
     ApiPage<LibraryMediaPage['items'][number]> & { pagination: { totalItems: number; totalPages: number } }
   >(
-    `/api/library/items${query({
+    `/api/library-items${query({
       page: input.page,
       pageSize: input.pageSize,
       language: input.language,
@@ -45,7 +45,7 @@ export async function listLibrary(input: LibraryPageInput): Promise<LibraryMedia
 
 export async function listCalendarEntries(input: CalendarRange & { language: string }) {
   const response = await apiRequest<{ items: CalendarEntry[] }>(
-    `/api/library/calendar-entries${query({ from: input.from, to: input.to, language: input.language })}`,
+    `/api/calendar-entries${query({ from: input.from, to: input.to, language: input.language })}`,
     'Failed to load the calendar.',
   )
   return response.items
@@ -55,14 +55,14 @@ export const LIBRARY_STATES_PAGE_SIZE = 500
 
 export function listLibraryStates(page: number) {
   return apiRequest<Paged<LibraryStateItem>>(
-    `/api/library/states${query({ page, pageSize: LIBRARY_STATES_PAGE_SIZE })}`,
+    `/api/library-states${query({ page, pageSize: LIBRARY_STATES_PAGE_SIZE })}`,
     'Failed to load library states.',
   )
 }
 
 export async function saveLibraryResource(input: LibraryResourceStateInput & { language?: string }) {
   return apiRequest<LibraryStateItem>(
-    `/api/library/items/${encodeURIComponent(input.mediaKey)}`,
+    `/api/library-items/${encodeURIComponent(input.mediaKey)}`,
     'Failed to save library item.',
     {
       method: 'PUT',
@@ -73,7 +73,7 @@ export async function saveLibraryResource(input: LibraryResourceStateInput & { l
 
 export async function removeLibraryResource(input: LibraryResourceInput) {
   return apiRequest<void>(
-    `/api/library/items/${encodeURIComponent(input.mediaKey)}`,
+    `/api/library-items/${encodeURIComponent(input.mediaKey)}`,
     'Failed to remove library item.',
     {
       method: 'DELETE',
@@ -92,13 +92,13 @@ export async function listSavedWorks(kind: 'music' | 'book'): Promise<LibraryMed
 
 export function getFavoriteSongs(): Promise<FavoriteSong[]> {
   return apiEveryPage((page) =>
-    apiPage<FavoriteSong>('/api/library/music/favorites', page, 'Failed to load favorite songs.', 500),
+    apiPage<FavoriteSong>('/api/favorite-songs', page, 'Failed to load favorite songs.', 500),
   )
 }
 
 export async function setFavoriteSong(mediaKey: string, track: MusicFavoriteTrackInput | null) {
   return apiRequest<void>(
-    `/api/library/music/favorites/tracks/${encodeURIComponent(mediaKey)}`,
+    `/api/favorite-songs/${encodeURIComponent(mediaKey)}`,
     'Failed to update favorite song.',
     track ? { method: 'PUT', body: JSON.stringify({ track }) } : { method: 'DELETE' },
   )
@@ -112,7 +112,7 @@ export function getLibraryTitles(input: {
   page: number
 }): Promise<LibraryTitlesPage> {
   return apiRequest<LibraryTitlesPage>(
-    `/api/library/titles${query({
+    `/api/library-titles${query({
       page: input.page,
       pageSize: 40,
       kind: input.kind,
@@ -126,7 +126,7 @@ export function getLibraryTitles(input: {
 
 export function getRecentLibraryTitles(limit: number, language: string): Promise<RecentLibraryTitles> {
   return apiRequest<RecentLibraryTitles>(
-    `/api/library/recent-titles${query({ limit, language })}`,
+    `/api/recent-library-titles${query({ limit, language })}`,
     'Failed to load the library.',
   )
 }

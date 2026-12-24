@@ -151,7 +151,7 @@ describe('inviting a member by email', { timeout: 30_000 }, () => {
       user: { email: string; role: string; mustChangePassword: boolean }
     }
     expect(session.user).toMatchObject({ email: 'mama@app.test', role: 'user', mustChangePassword: false })
-    expect((await request('/api/library/states', { cookie: memberCookie, env: testEnv })).status).toBe(200)
+    expect((await request('/api/library-states', { cookie: memberCookie, env: testEnv })).status).toBe(200)
     expect(
       (await post('/auth/sign-in/email', { email: 'mama@app.test', password: 'hers-to-keep-1' }, { env: testEnv }))
         .status,

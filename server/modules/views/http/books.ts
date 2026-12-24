@@ -8,7 +8,6 @@ import type { BookDetails } from '@shared/types/metadata'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { listRelatedBookWorks } from '../usecases/book-authors'
-import { getBookDiscover } from '../usecases/book-discover'
 import { discoverBooks, getBookEdition, readDoubanCover, searchBooks } from '../usecases/book-pages'
 import { catalogHref, catalogItem, catalogPage } from './catalog-representations'
 import type { ViewsEnv } from './env'
@@ -42,7 +41,7 @@ const bookParams = z.object({
         /^(?:openlibrary:work:OL[0-9]+W|isbn:book:97[89][0-9]{10}|doubanbook:book:[0-9]+)$/.test(value),
     ),
 })
-const readerQuery = z.object({ language: languageQuery }).strict()
+export const readerQuery = z.object({ language: languageQuery }).strict()
 const editionParams = z.object({ mediaKey: z.string().regex(/^openlibrary:edition:OL[0-9]+M$/) })
 export const authorParams = z.object({
   id: z.string().refine((id) => isAirMetaId(id) || isLegacyBookAuthorId(id)),
@@ -67,11 +66,6 @@ export function registerBookRoutes(routes: Hono<ViewsEnv>) {
     } catch (error) {
       return bookProviderErrorResponse(c, error)
     }
-  })
-
-  routes.get('/books/discover', zValidator('query', readerQuery), async (c) => {
-    c.header('Cache-Control', 'private, no-store')
-    return c.json(await getBookDiscover(c.get('deps'), c.get('principal').userId, c.req.valid('query').language))
   })
 
   routes.get('/books/:mediaKey', zValidator('param', bookParams), zValidator('query', readerQuery), async (c) => {

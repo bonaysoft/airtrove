@@ -17,7 +17,7 @@ beforeEach(() => {
       const pageSize = Number(new URL(request.url).searchParams.get('pageSize') ?? 20)
       return HttpResponse.json({ items: [], pagination: { page: 1, pageSize, totalItems: 0, totalPages: 0 } })
     }),
-    http.get('/api/library/items', () =>
+    http.get('/api/library-items', () =>
       HttpResponse.json({ items: [], pagination: { page: 1, pageSize: 24, totalItems: 0, totalPages: 0 } }),
     ),
   )

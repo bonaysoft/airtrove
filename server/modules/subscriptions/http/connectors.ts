@@ -88,7 +88,7 @@ const filmMatchSchema = z
   })
   .strict()
 export function registerConnectorRoutes(routes: Hono<SubscriptionsEnv>) {
-  routes.get('/connectors/providers', (c) => {
+  routes.get('/connector-providers', (c) => {
     return c.json(boundedCollection(listConnectorProviders(c.get('deps'))))
   })
 

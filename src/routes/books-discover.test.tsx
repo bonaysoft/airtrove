@@ -68,7 +68,7 @@ function serveLists(library: LibraryBook[] = [held]) {
   ]
   const recent = [item('airmeta:book:am-38176014', '咚咚吊桥，坠落', { languages: ['chi'], held: false })]
   server.use(
-    http.get('/api/catalog/books/discover', () =>
+    http.get('/api/book-discovery', () =>
       HttpResponse.json({
         shelves: {
           trending,
