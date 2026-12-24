@@ -17,7 +17,6 @@ import {
   createDownload,
   deleteDownload,
   downloadOverview,
-  getDownload,
   managingUserId,
   pausable,
   resumeDownload,
@@ -107,7 +106,7 @@ export function registerDownloadRoutes(routes: Hono<AcquisitionEnv>) {
         return localDownloadError(c, error)
       }
     }
-    const item = await getDownload(c.get('deps'), c.get('principal').userId, c.req.param('id'))
+    const item = await c.get('deps').downloadsRepo.get(c.get('principal').userId, c.req.param('id'))
     if (!item) return problem(c, 404, 'not-found', 'Download not found')
     c.header('ETag', `"download-${item.id}-${item.updatedAt}"`)
     c.header('Cache-Control', 'no-transform')
@@ -124,7 +123,7 @@ export function registerDownloadRoutes(routes: Hono<AcquisitionEnv>) {
   })
 
   routes.get('/downloads/:id/suspension', async (c) => {
-    const item = await getDownload(c.get('deps'), await managedAs(c), c.req.param('id'))
+    const item = await c.get('deps').downloadsRepo.get(await managedAs(c), c.req.param('id'))
     if (!item) return problem(c, 404, 'not-found', 'Download not found')
     if (!item.suspensionCreatedAt) return problem(c, 404, 'not-found', 'Download suspension not found')
     return c.json(suspensionRepresentation(c, item))
@@ -133,7 +132,7 @@ export function registerDownloadRoutes(routes: Hono<AcquisitionEnv>) {
   routes.put('/downloads/:id/suspension', async (c) => {
     try {
       const userId = await managedAs(c)
-      const existing = await getDownload(c.get('deps'), userId, c.req.param('id'))
+      const existing = await c.get('deps').downloadsRepo.get(userId, c.req.param('id'))
       const item = await suspendDownload(c.get('deps'), userId, c.req.param('id'))
       c.header('Location', `${requestOrigin(c)}/api/downloads/${item.id}/suspension`)
       return existing?.suspensionCreatedAt
@@ -173,7 +172,7 @@ export function registerDownloadRoutes(routes: Hono<AcquisitionEnv>) {
   })
 
   routes.get('/downloads/:id/cancellation', async (c) => {
-    const item = await getDownload(c.get('deps'), c.get('principal').userId, c.req.param('id'))
+    const item = await c.get('deps').downloadsRepo.get(c.get('principal').userId, c.req.param('id'))
     if (!item) return problem(c, 404, 'not-found', 'Download not found')
     if (!item.cancellationCreatedAt) return problem(c, 404, 'not-found', 'Download cancellation not found')
     return c.json(cancellationRepresentation(c, item))
@@ -182,7 +181,7 @@ export function registerDownloadRoutes(routes: Hono<AcquisitionEnv>) {
   routes.put('/downloads/:id/cancellation', async (c) => {
     try {
       const userId = await managedAs(c)
-      const existing = await getDownload(c.get('deps'), userId, c.req.param('id'))
+      const existing = await c.get('deps').downloadsRepo.get(userId, c.req.param('id'))
       const item = await cancelDownload(c.get('deps'), userId, c.req.param('id'))
       c.header('Location', `${requestOrigin(c)}/api/downloads/${item.id}/cancellation`)
       return existing?.cancellationCreatedAt

@@ -166,12 +166,3 @@ export async function searchPeople(deps: Deps, query: string, language?: ReaderL
   const source = await resolveSourceTarget(deps, 'tmdb', language)
   return deps.mediaProvider.searchPeople(source, query)
 }
-
-export async function getWatchClickouts(
-  deps: Deps,
-  kind: MediaKind,
-  id: number,
-  watchRegion: string,
-): Promise<Record<string, string>> {
-  return deps.mediaProvider.watchClickouts(kind, id, watchRegion)
-}

@@ -205,16 +205,8 @@ async function submitDownloadRecord(deps: Deps, env: Env, record: DownloadRecord
   }
 }
 
-export function listDownloads(deps: Deps, userId: string, input: Parameters<Deps['downloadsRepo']['list']>[1]) {
-  return deps.downloadsRepo.list(userId, input)
-}
-
 export function downloadOverview(deps: Deps, userId: string) {
   return deps.downloadsRepo.overview(userId)
-}
-
-export function getDownload(deps: Deps, userId: string, id: string) {
-  return deps.downloadsRepo.get(userId, id)
 }
 
 export async function processDownloadReconciliation(

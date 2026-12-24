@@ -58,7 +58,3 @@ export async function getBookEdition(deps: Deps, isbn: string, language?: string
   )
   return { ...book, editionKey: edition?.mediaKey ?? null }
 }
-
-export async function listBookEditions(deps: Deps, mediaKey: string, page: number, pageSize: number) {
-  return deps.bookProvider.editions(mediaKey, page, pageSize)
-}

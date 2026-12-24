@@ -11,7 +11,6 @@ import {
   getMediaExtras,
   getPersonCredits,
   getSeasonDetails,
-  getWatchClickouts,
   listMediaGenres,
   listSeriesSeasons,
   searchPeople,
@@ -187,7 +186,7 @@ export function registerMediaRoutes(routes: Hono<ViewsEnv>) {
     async (c) => {
       const { id } = c.req.valid('param')
       const { watchRegion } = c.req.valid('query')
-      const clickouts = await getWatchClickouts(c.get('deps'), 'movie', id, watchRegion)
+      const clickouts = await c.get('deps').mediaProvider.watchClickouts('movie', id, watchRegion)
       return c.json(boundedCollection(Object.entries(clickouts).map(([provider, href]) => ({ provider, href }))))
     },
   )
@@ -199,7 +198,7 @@ export function registerMediaRoutes(routes: Hono<ViewsEnv>) {
     async (c) => {
       const { id } = c.req.valid('param')
       const { watchRegion } = c.req.valid('query')
-      const clickouts = await getWatchClickouts(c.get('deps'), 'tv', id, watchRegion)
+      const clickouts = await c.get('deps').mediaProvider.watchClickouts('tv', id, watchRegion)
       return c.json(boundedCollection(Object.entries(clickouts).map(([provider, href]) => ({ provider, href }))))
     },
   )
