@@ -3,20 +3,17 @@ import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import { server } from '@/test/msw'
-import { paged } from '@/test/paged'
 import { pageOf } from '@/test/pages'
 import { renderApp } from '@/test/render-app'
 
-const emptyStorages = { items: [], pagination: { page: 1, pageSize: 50, totalItems: 0, totalPages: 0 } }
-
 describe('personal settings', () => {
-  it('holds only the profile and connectors, and the old storages address opens the system Storages page', async () => {
+  it('holds only the profile and connectors', async () => {
     server.use(
       http.get('/api/connectors', () => HttpResponse.json({ items: [] })),
       http.get('/api/stremio-addon', () => HttpResponse.json(stremioLink('first'))),
     )
     serveAccount()
-    const settings = renderApp('/settings', { role: 'user' })
+    renderApp('/settings', { role: 'user' })
 
     const main = (await screen.findByRole('heading', { level: 2, name: 'Account' })).closest('main')
     if (!main) throw new Error('Expected the settings page.')
@@ -24,19 +21,6 @@ describe('personal settings', () => {
     expect(within(main).getByRole('heading', { level: 2, name: 'Imports' })).toBeInTheDocument()
     expect(within(main).queryByText(/storage/i)).toBeNull()
     expect(within(main).queryByText(/downloader/i)).toBeNull()
-    settings.unmount()
-
-    server.use(
-      http.get('/api/storages', () => HttpResponse.json(emptyStorages)),
-      http.get('/api/storage-usage', () =>
-        HttpResponse.json({ storages: [], library: { movies: 0, series: 0, episodes: 0 } }),
-      ),
-      http.get('/api/storage-scans', () => HttpResponse.json(emptyStorages)),
-      http.get('/api/storage-scan-files', () => HttpResponse.json(paged({ items: [] }))),
-    )
-    const legacy = renderApp('/storages')
-    expect(await screen.findByRole('heading', { level: 2, name: 'Storages' })).toBeInTheDocument()
-    expect(legacy.router.state.location.pathname).toBe('/admin/storages')
   })
 })
 

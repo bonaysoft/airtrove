@@ -252,10 +252,6 @@ export const appRoutes: RouteObject[] = [
             element: <SettingsPage />,
           },
           {
-            path: 'storages',
-            element: <Navigate to="/admin/storages" replace />,
-          },
-          {
             path: 'admin',
             handle: pageHeaderRoute,
             element: (
@@ -335,14 +331,6 @@ export const appRoutes: RouteObject[] = [
                 <AdminSitePage />
               </AdminRoute>
             ),
-          },
-          {
-            path: 'admin/instance',
-            element: <Navigate to="/admin/site" replace />,
-          },
-          {
-            path: 'admin/license',
-            element: <Navigate to="/admin/site" replace />,
           },
           {
             path: 'admin/users',
