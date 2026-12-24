@@ -4,7 +4,7 @@ import { type APIRequestContext, test as base, expect, type WorkerInfo } from '@
 import { fakeCloudListeners } from '../../scripts/fake-cloud/server'
 import { E2E_ADMIN } from './auth'
 import type { HeldPort } from './held-port'
-import { type Stack, startStack } from './stack'
+import { STACK_HEALTH_TIMEOUT_MS, type Stack, startStack } from './stack'
 
 export async function completeOnboarding(api: APIRequestContext, cloud: HeldPort, outsideOrigin: string) {
   const indexers = (await (await api.get('/api/indexers')).json()) as { items: Array<{ enabled: boolean }> }
@@ -80,9 +80,11 @@ export function stackFixture() {
   }
 }
 
+const STACK_FIXTURE_TIMEOUT_MS = STACK_HEALTH_TIMEOUT_MS * 2
+
 export const test = base.extend<object, WorkerFixtures>({
   freshInstance: [false, { scope: 'worker', option: true }],
-  stack: [stackFixture(), { scope: 'worker' }],
+  stack: [stackFixture(), { scope: 'worker', timeout: STACK_FIXTURE_TIMEOUT_MS }],
   adminState: [
     async ({ stack, freshInstance, playwright }, use) => {
       if (freshInstance) {

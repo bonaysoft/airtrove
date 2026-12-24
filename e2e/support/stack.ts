@@ -10,6 +10,39 @@ import { type HeldPort, holdPort } from './held-port'
 
 const E2E_CRYPTO_SECRET = 'e2e-instance-secret-at-least-32-characters'
 
+export const STACK_HEALTH_TIMEOUT_MS = 60_000
+
+const stacksToStopOnExit = new Map<string, { pid: number | undefined }>()
+
+function registerStack(dir: string) {
+  stacksToStopOnExit.set(dir, { pid: undefined })
+}
+
+function setStackPid(dir: string, pid: number | undefined) {
+  const entry = stacksToStopOnExit.get(dir)
+  if (entry) entry.pid = pid
+}
+
+function unregisterStack(dir: string) {
+  stacksToStopOnExit.delete(dir)
+}
+
+function stopProcessGroup(pid: number | undefined) {
+  if (pid === undefined) return
+  try {
+    process.kill(-pid, 'SIGKILL')
+  } catch {
+    return
+  }
+}
+
+process.on('exit', () => {
+  for (const [dir, { pid }] of stacksToStopOnExit) {
+    stopProcessGroup(pid)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 export interface Stack {
   origin: string
   outside: HeldPort
@@ -28,6 +61,7 @@ interface PortReservation {
 
 export async function startStack(parallelIndex: number): Promise<Stack> {
   const dir = mkdtempSync(join(tmpdir(), 'e2e-'))
+  registerStack(dir)
   const persist = join(dir, 'state')
   const [outside, cloud] = [await holdPort(), await holdPort()]
   // workaround: https://github.com/bonaysoft/airtrove/issues/1036
@@ -51,61 +85,60 @@ export async function startStack(parallelIndex: number): Promise<Stack> {
       .map(([name, value]) => `${name}=${value}\n`)
       .join(''),
   )
-  try {
-    await prepareDatabase(persist)
-  } catch (error) {
-    await reservation.release()
-    throw error
-  }
-  const wranglerLog = join(dir, 'wrangler.log')
-  const wranglerOutput = join(dir, 'wrangler.out')
-  const log: string[] = []
-  await reservation.release()
-  const server = spawn(
-    resolve('node_modules/.bin/wrangler'),
-    [
-      'dev',
-      '--config',
-      resolve('dist/airtrove/wrangler.json'),
-      '--env-file',
-      envFile,
-      '--ip',
-      '127.0.0.1',
-      '--port',
-      String(appPort),
-      '--inspector-port',
-      String(inspectorPort),
-      '--persist-to',
-      persist,
-      '--show-interactive-dev-session=false',
-      '--log-level',
-      'info',
-    ],
-    {
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        CI: 'true',
-        WRANGLER_LOG_PATH: wranglerLog,
-        WRANGLER_REGISTRY_PATH: join(dir, 'registry'),
-      },
-    },
-  )
-  const keep = (chunk: Buffer) => {
-    appendFileSync(wranglerOutput, chunk)
-    log.push(chunk.toString())
-    if (log.length > 200) log.shift()
-  }
-  server.stdout?.on('data', keep)
-  server.stderr?.on('data', keep)
+  let server: ChildProcess | undefined
   const stop = async () => {
-    await terminate(server)
+    if (server) await terminate(server)
+    await reservation.release()
     await Promise.all([outside.close(), cloud.close()])
+    unregisterStack(dir)
     keepEvidence(dir, appPort)
     rmSync(dir, { recursive: true, force: true })
   }
   try {
+    await prepareDatabase(persist)
+    const wranglerLog = join(dir, 'wrangler.log')
+    const wranglerOutput = join(dir, 'wrangler.out')
+    const log: string[] = []
+    await reservation.release()
+    server = spawn(
+      resolve('node_modules/.bin/wrangler'),
+      [
+        'dev',
+        '--config',
+        resolve('dist/airtrove/wrangler.json'),
+        '--env-file',
+        envFile,
+        '--ip',
+        '127.0.0.1',
+        '--port',
+        String(appPort),
+        '--inspector-port',
+        String(inspectorPort),
+        '--persist-to',
+        persist,
+        '--show-interactive-dev-session=false',
+        '--log-level',
+        'info',
+      ],
+      {
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          CI: 'true',
+          WRANGLER_LOG_PATH: wranglerLog,
+          WRANGLER_REGISTRY_PATH: join(dir, 'registry'),
+        },
+      },
+    )
+    setStackPid(dir, server.pid)
+    const keep = (chunk: Buffer) => {
+      appendFileSync(wranglerOutput, chunk)
+      log.push(chunk.toString())
+      if (log.length > 200) log.shift()
+    }
+    server.stdout?.on('data', keep)
+    server.stderr?.on('data', keep)
     await waitForHealth(origin, appPort, server, log)
   } catch (error) {
     await stop()
@@ -149,7 +182,7 @@ function keepEvidence(dir: string, appPort: number) {
 }
 
 async function waitForHealth(origin: string, appPort: number, server: ChildProcess, log: string[]) {
-  const deadline = Date.now() + 60_000
+  const deadline = Date.now() + STACK_HEALTH_TIMEOUT_MS
   while (Date.now() < deadline) {
     const output = stripAnsi(log.join(''))
     if (/address already in use/i.test(output)) {
