@@ -12,12 +12,15 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import { toast } from 'sonner'
-import { FollowControl } from '@/components/follows/follow-control'
-import { AlbumReleaseDialog } from '@/components/music/album-release-dialog'
-import { ArtistDiscography, type DiscographyEntry } from '@/components/music/artist-discography'
-import { ArtistRequestDialog } from '@/components/music/artist-request-dialog'
-import { ArtistTopSongs } from '@/components/music/artist-top-songs'
-import { AlbumCard, AlbumCover, ArtistCard, TrackRow, TrackTableHead } from '@/components/music/music-chrome'
+import { useAuth } from '@/app/providers/auth'
+import { useLibrary } from '@/app/providers/library'
+import { useMusicPlayer } from '@/app/providers/music-player'
+import { FollowControl } from '@/features/follows/follow-control'
+import { AlbumReleaseDialog } from '@/features/music/album-release-dialog'
+import { ArtistDiscography, type DiscographyEntry } from '@/features/music/artist-discography'
+import { ArtistRequestDialog } from '@/features/music/artist-request-dialog'
+import { ArtistTopSongs } from '@/features/music/artist-top-songs'
+import { AlbumCard, AlbumCover, ArtistCard, TrackRow, TrackTableHead } from '@/features/music/music-chrome'
 import {
   albumPath,
   albumQualityLabel,
@@ -25,13 +28,26 @@ import {
   formatLabel,
   songPath,
   totalMinutes,
-} from '@/components/music/music-format'
-import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
-import { mediaFailureMessage } from '@/components/requests/request-status'
-import { ScrollRow } from '@/components/scroll-row'
-import { TextExcerpt } from '@/components/text-excerpt'
-import { EmptyList } from '@/components/title/films-chrome'
-import { SaveMarkIcon, saveMarkLabel } from '@/components/title/save-mark'
+} from '@/features/music/music-format'
+import { RequestRefusal, useRequestComposer } from '@/features/requests/request-composer'
+import { mediaFailureMessage } from '@/features/requests/request-status'
+import { EmptyList } from '@/features/title/films-chrome'
+import { SaveMarkIcon, saveMarkLabel } from '@/features/title/save-mark'
+import { ActionSibling, brandClassName, primaryClassName, quietClassName, TopBar } from '@/routes/title-page'
+import {
+  albumKeyOf,
+  favoriteTrackInput,
+  useCanonicalMusicAddress,
+  useFavoriteSongs,
+  useMusicArtist,
+  useMusicPageState,
+} from '@/shared/lib/hooks/use-music-queries'
+import { isRequestDownloadActive, requestProgress } from '@/shared/lib/hooks/use-request-queries'
+import { type AlbumTracksState, useMusicAlbumPage } from '@/shared/lib/hooks/use-resource-queries'
+import { useMarkFollowSeen } from '@/shared/lib/hooks/use-subscription-queries'
+import { routeMusicPreview } from '@/shared/lib/media-preview'
+import { openExternal } from '@/shared/lib/open-external'
+import { cn } from '@/shared/lib/utils'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,26 +56,10 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useAuth } from '@/contexts/auth'
-import { useLibrary } from '@/contexts/library'
-import { useMusicPlayer } from '@/contexts/music-player'
-import {
-  albumKeyOf,
-  favoriteTrackInput,
-  useCanonicalMusicAddress,
-  useFavoriteSongs,
-  useMusicArtist,
-  useMusicPageState,
-} from '@/hooks/use-music-queries'
-import { isRequestDownloadActive, requestProgress } from '@/hooks/use-request-queries'
-import { type AlbumTracksState, useMusicAlbumPage } from '@/hooks/use-resource-queries'
-import { useMarkFollowSeen } from '@/hooks/use-subscription-queries'
-import { routeMusicPreview } from '@/lib/media-preview'
-import { openExternal } from '@/lib/open-external'
-import { cn } from '@/lib/utils'
-import { ActionSibling, brandClassName, primaryClassName, quietClassName, TopBar } from '@/routes/title-page'
+} from '@/shared/ui/dropdown-menu'
+import { ScrollRow } from '@/shared/ui/scroll-row'
+import { Skeleton } from '@/shared/ui/skeleton'
+import { TextExcerpt } from '@/shared/ui/text-excerpt'
 import { usePlayAlbum } from './music'
 
 export function MusicAlbumPage({ mediaKey: key }: { mediaKey: string }) {

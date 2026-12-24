@@ -13,8 +13,8 @@ import { Captions, LoaderCircle, RefreshCw } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { AdminSection, adminButtonClass, adminCardClass, DotLabel } from '@/components/admin/admin-ui'
-import { Sentence, Token } from '@/components/admin/rule-sentence'
+import { AdminSection, adminButtonClass, adminCardClass, DotLabel } from '@/features/admin/admin-ui'
+import { Sentence, Token } from '@/features/admin/rule-sentence'
 import {
   KeySiteLink,
   keyInputClass,
@@ -23,11 +23,9 @@ import {
   SourceControls,
   SourceDialog,
   sampleArtClass,
-} from '@/components/admin/source-row'
-import { dateLocale } from '@/components/requests/request-status'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Switch } from '@/components/ui/switch'
+} from '@/features/admin/source-row'
 import { useProGate } from '@/features/license/pro-gate'
+import { dateLocale } from '@/features/requests/request-status'
 import {
   getSubtitleCoverage,
   getSubtitlePreferences,
@@ -36,9 +34,11 @@ import {
   searchMissingSubtitlesAgain,
   updateSubtitlePreferences,
   updateSubtitleSource,
-} from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
+} from '@/shared/api'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
+import { Switch } from '@/shared/ui/switch'
 
 const inputClass =
   'h-9 w-full min-w-0 rounded-[9px] border border-line bg-ground px-3 font-medium text-base mouse:text-[14px] text-ink outline-none placeholder:text-ink-3 focus-visible:border-ink-3'

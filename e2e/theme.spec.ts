@@ -22,10 +22,10 @@ test('the chosen appearance is applied before the app runs, and follows the devi
 
   await page.getByText('Light', { exact: true }).click()
   await expect.poll(() => background(page)).toBe(LIGHT_GROUND)
-  await page.route('**/src/main.tsx', (route) => route.abort())
+  await page.route('**/src/app/main.tsx', (route) => route.abort())
   await page.reload()
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('light')
-  await page.unroute('**/src/main.tsx')
+  await page.unroute('**/src/app/main.tsx')
 
   await page.addInitScript(() => {
     const observer = new MutationObserver(() => {

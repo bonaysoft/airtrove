@@ -1,6 +1,6 @@
 import type { BookDetails, MediaDetails } from '@shared/types/metadata'
 import { describe, expect, it } from 'vitest'
-import { getBookReleaseSearchContext, getMediaReleaseSearchContext } from '@/lib/release-search-context'
+import { getBookReleaseSearchContext, getMediaReleaseSearchContext } from '@/shared/lib/release-search-context'
 
 describe('a release search names its work', () => {
   it('names a film by its key and searches its shares', () => {

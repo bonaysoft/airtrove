@@ -7,25 +7,25 @@ import { ArrowDown, ArrowUp, ArrowUpRight, Award, Minus, Plus, Star } from 'luci
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { AdminGlyph } from '@/components/admin/admin-glyphs'
-import { nodeName } from '@/components/admin/admin-nodes'
-import { AdminBar, AdminMain, adminButtonClass, adminButtonLightClass, DotLabel } from '@/components/admin/admin-ui'
-import { BrandMark } from '@/components/app-shell/app-sidebar'
-import { dateLocale } from '@/components/requests/request-status'
-import { Input } from '@/components/ui/input'
+import { BrandMark } from '@/app/app-shell/app-sidebar'
+import { AdminGlyph } from '@/features/admin/admin-glyphs'
+import { nodeName } from '@/features/admin/admin-nodes'
+import { AdminBar, AdminMain, adminButtonClass, adminButtonLightClass, DotLabel } from '@/features/admin/admin-ui'
 import { CertificateCardModal } from '@/features/license/certificate-card-modal'
 import { PendingClaim, useCloudClaim, useLicenseSync } from '@/features/license/cloud-account'
 import { useEdition } from '@/features/license/pro-gate'
-import { useInstanceVersion } from '@/hooks/use-instance-version'
+import { dateLocale } from '@/features/requests/request-status'
 import {
   ApiError,
   getDownloaderOrder,
   getInstanceSettings,
   setDownloaderOrder,
   updateInstanceSettings,
-} from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
+} from '@/shared/api'
+import { useInstanceVersion } from '@/shared/lib/hooks/use-instance-version'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
+import { Input } from '@/shared/ui/input'
 
 export function AdminSitePage() {
   const { t } = useTranslation()

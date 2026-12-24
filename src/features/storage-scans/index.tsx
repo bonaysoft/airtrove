@@ -2,12 +2,12 @@ import type { StorageScan } from '@shared/types/library'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { adminButtonClass } from '@/components/admin/admin-ui'
-import { isScanning } from '@/hooks/use-storage-queries'
-import { cancelStorageScan } from '@/lib/api'
-import { formatClock } from '@/lib/players'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
+import { adminButtonClass } from '@/features/admin/admin-ui'
+import { cancelStorageScan } from '@/shared/api'
+import { isScanning } from '@/shared/lib/hooks/use-storage-queries'
+import { formatClock } from '@/shared/lib/players'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
 
 function ScanElapsed({ scan }: { scan: StorageScan }) {
   const { t } = useTranslation()

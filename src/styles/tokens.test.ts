@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 
 const sources: Record<string, string> = import.meta.glob<string>(
-  ['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}', '!/src/test/**', '!/src/components/ui/**'],
+  ['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}', '!/src/test/**', '!/src/shared/ui/**'],
   { query: '?raw', import: 'default', eager: true },
 )
 

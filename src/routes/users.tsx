@@ -7,10 +7,8 @@ import { type ReactNode, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
-import { AdminBar, AdminMain } from '@/components/admin/admin-ui'
-import { dateLocale } from '@/components/requests/request-status'
-import { Skeleton } from '@/components/ui/skeleton'
 import { deviceName } from '@/features/account/account-settings'
+import { AdminBar, AdminMain } from '@/features/admin/admin-ui'
 import { useProGate } from '@/features/license/pro-gate'
 import {
   AddMemberDialog,
@@ -18,6 +16,7 @@ import {
   ResetPasswordDialog,
   WeeklyQuotaDialog,
 } from '@/features/members/member-dialogs'
+import { dateLocale } from '@/features/requests/request-status'
 import {
   ApiError,
   cancelInvitation,
@@ -26,10 +25,11 @@ import {
   listMembers,
   type MemberPatch,
   updateMember,
-} from '@/lib/api'
-import { useSession } from '@/lib/identity'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
+} from '@/shared/api'
+import { useSession } from '@/shared/lib/identity'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 export { generateInitialPassword } from '@/features/members/member-dialogs'
 

@@ -5,7 +5,7 @@ import type { CollectionDetails, ContinueWatching, ContinueWatchingItem } from '
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
-import { recentlyAddedLine } from '@/lib/home'
+import { recentlyAddedLine } from '@/shared/lib/home'
 import { server } from '@/test/msw'
 import { renderApp } from '@/test/render-app'
 

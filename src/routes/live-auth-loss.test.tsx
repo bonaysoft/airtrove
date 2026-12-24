@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isLiveConnected } from '@/lib/live'
+import { isLiveConnected } from '@/shared/lib/live'
 import { server } from '@/test/msw'
 import { AuthGate } from './auth-gate'
 

@@ -5,16 +5,16 @@ import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
-import { PageHeader, SegmentedControl } from '@/components/app-shell/page-header'
-import { DownloaderMissingNotice } from '@/components/downloads/downloader-missing-notice'
+import { PageHeader, SegmentedControl } from '@/app/app-shell/page-header'
+import { DownloaderMissingNotice } from '@/features/downloads/downloader-missing-notice'
 import {
   RetryRequestButton,
   requestButtonClass,
   requestButtonLight,
   requestButtonQuiet,
-} from '@/components/requests/request-actions'
-import { RequestAttemptsDialog } from '@/components/requests/request-attempts-dialog'
-import { canSearchRequestReleases, RequestReleaseDialog } from '@/components/requests/request-release-dialog'
+} from '@/features/requests/request-actions'
+import { RequestAttemptsDialog } from '@/features/requests/request-attempts-dialog'
+import { canSearchRequestReleases, RequestReleaseDialog } from '@/features/requests/request-release-dialog'
 import {
   dateLocale,
   fulfilmentReason,
@@ -22,20 +22,7 @@ import {
   requestBookFormat,
   requestLine,
   requestScope,
-} from '@/components/requests/request-status'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
-import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
+} from '@/features/requests/request-status'
 import {
   type ApprovalTab,
   approvalTabFilters,
@@ -43,8 +30,14 @@ import {
   useApproveRequest,
   useRejectRequest,
   useRequests,
-} from '@/hooks/use-request-queries'
-import { cn } from '@/lib/utils'
+} from '@/shared/lib/hooks/use-request-queries'
+import { cn } from '@/shared/lib/utils'
+import { Button } from '@/shared/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
+import { Empty, EmptyHeader, EmptyTitle } from '@/shared/ui/empty'
+import { Label } from '@/shared/ui/label'
+import { Skeleton } from '@/shared/ui/skeleton'
+import { Textarea } from '@/shared/ui/textarea'
 
 export function AdminRequestsPage() {
   const { t } = useTranslation()

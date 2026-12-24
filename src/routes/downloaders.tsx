@@ -2,9 +2,9 @@ import { DOWNLOAD_TASK_GROUPS, type DownloadTaskGroup } from '@shared/download-t
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
-import { AdminBar, AdminMain } from '@/components/admin/admin-ui'
-import { NodesTab } from '@/components/admin/download-nodes'
-import { type TaskFilters, TasksTab } from '@/components/admin/download-tasks'
+import { AdminBar, AdminMain } from '@/features/admin/admin-ui'
+import { NodesTab } from '@/features/admin/download-nodes'
+import { type TaskFilters, TasksTab } from '@/features/admin/download-tasks'
 
 export function DownloadersPage() {
   const { t } = useTranslation()

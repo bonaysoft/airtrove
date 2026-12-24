@@ -7,8 +7,8 @@ import {
 } from '@shared/types/library'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useSearchParams } from 'react-router'
-import { CollectionCard } from '@/components/collections/collection-card'
-import { LoadMore } from '@/components/load-more'
+import { getTmdbLanguage } from '@/app/i18n'
+import { CollectionCard } from '@/features/collections/collection-card'
 import {
   EmptyList,
   FilmsHeader,
@@ -20,10 +20,10 @@ import {
   PosterGrid,
   PosterGridSkeleton,
   Segments,
-} from '@/components/title/films-chrome'
-import { useCollections } from '@/hooks/use-collection-queries'
-import { useLibraryTitles } from '@/hooks/use-media-queries'
-import { getTmdbLanguage } from '@/i18n'
+} from '@/features/title/films-chrome'
+import { useCollections } from '@/shared/lib/hooks/use-collection-queries'
+import { useLibraryTitles } from '@/shared/lib/hooks/use-media-queries'
+import { LoadMore } from '@/shared/ui/load-more'
 
 const COLLECTIONS_VIEW = 'collections'
 

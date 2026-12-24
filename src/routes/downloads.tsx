@@ -17,15 +17,12 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
-import { PageHeader, PageHeaderLive, SegmentedControl, ToolbarSpacer } from '@/components/app-shell/page-header'
-import { DownloadPlayerDialog } from '@/components/downloads/download-player-dialog'
-import { DownloaderSetupLink } from '@/components/downloads/downloader-missing-notice'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useAuth } from '@/contexts/auth'
+import { PageHeader, PageHeaderLive, SegmentedControl, ToolbarSpacer } from '@/app/app-shell/page-header'
+import { getTmdbLanguage } from '@/app/i18n'
+import { useAuth } from '@/app/providers/auth'
+import { DownloadPlayerDialog } from '@/features/downloads/download-player-dialog'
+import { DownloaderSetupLink } from '@/features/downloads/downloader-missing-notice'
+import { downloadActionError, failureText, peersLabel } from '@/shared/lib/download-labels'
 import {
   downloadStatusFilters,
   type DownloadStatusFilterOption as StatusFilter,
@@ -35,12 +32,15 @@ import {
   usePauseDownload,
   useRemoveDownload,
   useRetryDownload,
-} from '@/hooks/use-download-task-queries'
-import { useCancelNodeTask } from '@/hooks/use-node-task-queries'
-import { useDownloaderMissing } from '@/hooks/use-onboarding'
-import { getTmdbLanguage } from '@/i18n'
-import { downloadActionError, failureText, peersLabel } from '@/lib/download-labels'
-import { cn, formatBytes } from '@/lib/utils'
+} from '@/shared/lib/hooks/use-download-task-queries'
+import { useCancelNodeTask } from '@/shared/lib/hooks/use-node-task-queries'
+import { useDownloaderMissing } from '@/shared/lib/hooks/use-onboarding'
+import { cn, formatBytes } from '@/shared/lib/utils'
+import { Badge } from '@/shared/ui/badge'
+import { Button } from '@/shared/ui/button'
+import { Card } from '@/shared/ui/card'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/shared/ui/empty'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 const skeletonKeys = ['download-skeleton-1', 'download-skeleton-2', 'download-skeleton-3', 'download-skeleton-4']
 

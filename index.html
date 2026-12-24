@@ -14,7 +14,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <meta name="theme-color" content="#0c0b0a" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <!-- Apply the appearance before the first frame (src/lib/theme.ts owns the key and the rules). -->
+    <!-- Apply the appearance before the first frame (src/shared/lib/theme.ts owns the key and the rules). -->
     <script>
       ;(() => {
         let theme = 'dark'
@@ -29,6 +29,6 @@
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/app/main.tsx"></script>
   </body>
 </html>

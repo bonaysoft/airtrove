@@ -2,11 +2,11 @@ import { UPSTREAM_REPOSITORY_URL } from '@shared/version'
 import { CircleAlert, CircleCheck, Eye, EyeOff } from 'lucide-react'
 import { type ComponentProps, type ReactNode, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BrandMark } from '@/components/app-shell/app-sidebar'
-import { getTmdbLanguage, supportedLanguages } from '@/i18n'
-import { useSignInBackdrops } from '@/lib/identity'
-import { chooseSignedOutLanguage } from '@/lib/interface-language'
-import { cn } from '@/lib/utils'
+import { BrandMark } from '@/app/app-shell/app-sidebar'
+import { getTmdbLanguage, supportedLanguages } from '@/app/i18n'
+import { useSignInBackdrops } from '@/shared/lib/identity'
+import { chooseSignedOutLanguage } from '@/shared/lib/interface-language'
+import { cn } from '@/shared/lib/utils'
 
 const SLIDE_MS = 8000
 

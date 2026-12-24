@@ -7,8 +7,10 @@ import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
-import { AddStorageWizard } from '@/components/admin/add-storage-wizard'
-import { JoinPanel } from '@/components/admin/download-nodes'
+import { BrandMark } from '@/app/app-shell/app-sidebar'
+import { FullPageLoading } from '@/app/app-shell/full-page-loading'
+import { AddStorageWizard } from '@/features/admin/add-storage-wizard'
+import { JoinPanel } from '@/features/admin/download-nodes'
 import {
   emptyIndexerForm,
   formatIndexerKind,
@@ -16,21 +18,19 @@ import {
   type IndexerFormState,
   indexerNeedsApiKey,
   toIndexerInput,
-} from '@/components/admin/indexer-form'
-import { BrandMark } from '@/components/app-shell/app-sidebar'
-import { FullPageLoading } from '@/components/app-shell/full-page-loading'
+} from '@/features/admin/indexer-form'
 import { PendingClaim, useCloudClaim } from '@/features/license/cloud-account'
 import { useEdition, useProGate } from '@/features/license/pro-gate'
-import { useIndexers } from '@/hooks/use-admin-queries'
-import { useDownloaders } from '@/hooks/use-downloader-queries'
-import { useOnboarding } from '@/hooks/use-onboarding'
-import { useStorages } from '@/hooks/use-storage-queries'
-import { createIndexer } from '@/lib/api'
-import { checkIndexerHealth } from '@/lib/api/indexers'
-import { checkStorageHealth } from '@/lib/api/storages'
-import { sessionQueryKey, signOut } from '@/lib/identity'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
+import { createIndexer } from '@/shared/api'
+import { checkIndexerHealth } from '@/shared/api/indexers'
+import { checkStorageHealth } from '@/shared/api/storages'
+import { useIndexers } from '@/shared/lib/hooks/use-admin-queries'
+import { useDownloaders } from '@/shared/lib/hooks/use-downloader-queries'
+import { useOnboarding } from '@/shared/lib/hooks/use-onboarding'
+import { useStorages } from '@/shared/lib/hooks/use-storage-queries'
+import { sessionQueryKey, signOut } from '@/shared/lib/identity'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
 
 const STEP_ORDER = ['indexer', 'storage', 'downloader'] as const
 type StepId = (typeof STEP_ORDER)[number]

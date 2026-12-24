@@ -18,14 +18,28 @@ import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { authorPath, bookPath, formatSize, readerPath } from '@/components/books/book-format'
-import { BookCover, BookPoster } from '@/components/books/books-chrome'
-import { ReleaseSearchRunDialog } from '@/components/release-search-run-dialog'
-import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
-import { mediaFailureMessage } from '@/components/requests/request-status'
-import { TextExcerpt } from '@/components/text-excerpt'
-import { EmptyList } from '@/components/title/films-chrome'
-import { SaveMarkIcon, SaveMarkMenu, saveMarkLabel } from '@/components/title/save-mark'
+import { useAuth } from '@/app/providers/auth'
+import { useMusicPlayer } from '@/app/providers/music-player'
+import { authorPath, bookPath, formatSize, readerPath } from '@/features/books/book-format'
+import { BookCover, BookPoster } from '@/features/books/books-chrome'
+import { RequestRefusal, useRequestComposer } from '@/features/requests/request-composer'
+import { mediaFailureMessage } from '@/features/requests/request-status'
+import { EmptyList } from '@/features/title/films-chrome'
+import { SaveMarkIcon, SaveMarkMenu, saveMarkLabel } from '@/features/title/save-mark'
+import { ActionSibling, brandClassName, primaryClassName, quietClassName, TopBar } from '@/routes/title-page'
+import {
+  audiobookChapters,
+  audiobookParts,
+  useAudiobookFileChapters,
+  useBookPageState,
+  usePlayAudiobook,
+} from '@/shared/lib/hooks/use-book-queries'
+import { isRequestDownloadActive, requestProgress } from '@/shared/lib/hooks/use-request-queries'
+import { useBookAuthorWorks, useBookDetails } from '@/shared/lib/hooks/use-resource-queries'
+import { routeBookPreview } from '@/shared/lib/media-preview'
+import { openExternal } from '@/shared/lib/open-external'
+import { getBookReleaseSearchContext } from '@/shared/lib/release-search-context'
+import { cn } from '@/shared/lib/utils'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,24 +48,10 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useAuth } from '@/contexts/auth'
-import { useMusicPlayer } from '@/contexts/music-player'
-import {
-  audiobookChapters,
-  audiobookParts,
-  useAudiobookFileChapters,
-  useBookPageState,
-  usePlayAudiobook,
-} from '@/hooks/use-book-queries'
-import { isRequestDownloadActive, requestProgress } from '@/hooks/use-request-queries'
-import { useBookAuthorWorks, useBookDetails } from '@/hooks/use-resource-queries'
-import { routeBookPreview } from '@/lib/media-preview'
-import { openExternal } from '@/lib/open-external'
-import { getBookReleaseSearchContext } from '@/lib/release-search-context'
-import { cn } from '@/lib/utils'
-import { ActionSibling, brandClassName, primaryClassName, quietClassName, TopBar } from '@/routes/title-page'
+} from '@/shared/ui/dropdown-menu'
+import { ReleaseSearchRunDialog } from '@/shared/ui/release-search-run-dialog'
+import { Skeleton } from '@/shared/ui/skeleton'
+import { TextExcerpt } from '@/shared/ui/text-excerpt'
 
 const menuItemClassName = 'gap-2.5 rounded-lg px-2.5 py-2 text-[14px]'
 

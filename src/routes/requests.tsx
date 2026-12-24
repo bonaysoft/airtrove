@@ -24,9 +24,10 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
-import { AdminBar } from '@/components/admin/admin-ui'
-import { DownloaderMissingNotice } from '@/components/downloads/downloader-missing-notice'
-import { useRequestComposer } from '@/components/requests/request-composer'
+import { useAuth } from '@/app/providers/auth'
+import { AdminBar } from '@/features/admin/admin-ui'
+import { DownloaderMissingNotice } from '@/features/downloads/downloader-missing-notice'
+import { useRequestComposer } from '@/features/requests/request-composer'
 import {
   fulfilmentReason,
   isAlert,
@@ -38,20 +39,8 @@ import {
   requestScope,
   retryLabel,
   shortDay,
-} from '@/components/requests/request-status'
-import { FilterBar, Segments } from '@/components/title/films-chrome'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useAuth } from '@/contexts/auth'
+} from '@/features/requests/request-status'
+import { FilterBar, Segments } from '@/features/title/films-chrome'
 import {
   type MyRequestTab,
   myRequestTabFilters,
@@ -59,8 +48,12 @@ import {
   requestProgress,
   useRemoveRequest,
   useRequests,
-} from '@/hooks/use-request-queries'
-import { cn, formatBytes } from '@/lib/utils'
+} from '@/shared/lib/hooks/use-request-queries'
+import { cn, formatBytes } from '@/shared/lib/utils'
+import { Button } from '@/shared/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/shared/ui/empty'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 const skeletonKeys = ['request-skeleton-1', 'request-skeleton-2', 'request-skeleton-3', 'request-skeleton-4']
 

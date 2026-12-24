@@ -2,9 +2,9 @@ import { BACKGROUND_TASK_AREAS, type BackgroundTask } from '@shared/background-t
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircle, Play } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { AdminBar, AdminMain, AdminSection, adminButtonClass, DotLabel } from '@/components/admin/admin-ui'
-import { createBackgroundTaskRun, listBackgroundTasks } from '@/lib/api/background-tasks'
-import { ApiError } from '@/lib/api/client'
+import { AdminBar, AdminMain, AdminSection, adminButtonClass, DotLabel } from '@/features/admin/admin-ui'
+import { createBackgroundTaskRun, listBackgroundTasks } from '@/shared/api/background-tasks'
+import { ApiError } from '@/shared/api/client'
 
 const queryKey = ['background-tasks'] as const
 

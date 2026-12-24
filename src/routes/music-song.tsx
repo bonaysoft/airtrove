@@ -5,12 +5,20 @@ import type { ReactNode } from 'react'
 import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
-import { AlbumCover } from '@/components/music/music-chrome'
-import { albumPath, artistPath, formatClock, songPath } from '@/components/music/music-format'
-import { SongReleaseDialog } from '@/components/music/song-release-dialog'
-import { RequestRefusal, useRequestComposer } from '@/components/requests/request-composer'
-import { mediaFailureMessage } from '@/components/requests/request-status'
-import { EmptyList } from '@/components/title/films-chrome'
+import { useAuth } from '@/app/providers/auth'
+import { useMusicPlayer } from '@/app/providers/music-player'
+import { AlbumCover } from '@/features/music/music-chrome'
+import { albumPath, artistPath, formatClock, songPath } from '@/features/music/music-format'
+import { SongReleaseDialog } from '@/features/music/song-release-dialog'
+import { RequestRefusal, useRequestComposer } from '@/features/requests/request-composer'
+import { mediaFailureMessage } from '@/features/requests/request-status'
+import { EmptyList } from '@/features/title/films-chrome'
+import { AlbumSkeleton, RequestState } from '@/routes/music-album'
+import { ActionSibling, brandClassName, primaryClassName, TopBar } from '@/routes/title-page'
+import { useCanonicalMusicAddress, useMusicPageState, useMusicRecording } from '@/shared/lib/hooks/use-music-queries'
+import { openExternal } from '@/shared/lib/open-external'
+import { songReleaseSubject } from '@/shared/lib/release-search-context'
+import { cn } from '@/shared/lib/utils'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,15 +27,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { useAuth } from '@/contexts/auth'
-import { useMusicPlayer } from '@/contexts/music-player'
-import { useCanonicalMusicAddress, useMusicPageState, useMusicRecording } from '@/hooks/use-music-queries'
-import { openExternal } from '@/lib/open-external'
-import { songReleaseSubject } from '@/lib/release-search-context'
-import { cn } from '@/lib/utils'
-import { AlbumSkeleton, RequestState } from '@/routes/music-album'
-import { ActionSibling, brandClassName, primaryClassName, TopBar } from '@/routes/title-page'
+} from '@/shared/ui/dropdown-menu'
 
 export function MusicSongPage({ mediaKey }: { mediaKey: string }) {
   const { t } = useTranslation()

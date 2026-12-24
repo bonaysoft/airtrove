@@ -4,9 +4,9 @@ import dayjs from 'dayjs'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { adminButtonLightClass } from '@/components/admin/admin-ui'
-import { ApiError, startLicenseClaim, syncLicense } from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
+import { adminButtonLightClass } from '@/features/admin/admin-ui'
+import { ApiError, startLicenseClaim, syncLicense } from '@/shared/api'
+import { queryKeys } from '@/shared/lib/query-keys'
 
 const CLAIM_POLL_MS = 5_000
 

@@ -14,25 +14,17 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
+import { PageHeader, SegmentedLinks, ToolbarSpacer } from '@/app/app-shell/page-header'
 import {
   emptyIndexerForm,
   formatIndexerKind,
   IndexerForm,
   type IndexerFormState,
   toIndexerInput,
-} from '@/components/admin/indexer-form'
-import { PageHeader, SegmentedLinks, ToolbarSpacer } from '@/components/app-shell/page-header'
-import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
-import { dateLocale } from '@/components/requests/request-status'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Separator } from '@/components/ui/separator'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
+} from '@/features/admin/indexer-form'
 import { useProGate } from '@/features/license/pro-gate'
-import { useIndexers } from '@/hooks/use-admin-queries'
+import { dateLocale } from '@/features/requests/request-status'
+import { RulesTab } from '@/routes/indexing-rules'
 import {
   checkIndexerHealth,
   createIndexer,
@@ -40,10 +32,18 @@ import {
   getIndexer,
   listIndexerActivity,
   updateIndexer,
-} from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
-import { RulesTab } from '@/routes/indexing-rules'
+} from '@/shared/api'
+import { useIndexers } from '@/shared/lib/hooks/use-admin-queries'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
+import { Badge } from '@/shared/ui/badge'
+import { Button } from '@/shared/ui/button'
+import { ConfirmDeleteButton } from '@/shared/ui/confirm-delete-button'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/shared/ui/empty'
+import { Separator } from '@/shared/ui/separator'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/shared/ui/sheet'
+import { Skeleton } from '@/shared/ui/skeleton'
+import { Switch } from '@/shared/ui/switch'
 
 dayjs.extend(relativeTime)
 

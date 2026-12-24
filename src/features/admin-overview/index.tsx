@@ -2,6 +2,7 @@ import { HOSTED_DOWNLOADER_KIND } from '@shared/types/acquisition'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { BrandMark } from '@/app/app-shell/app-sidebar'
 import {
   AdminBar,
   AdminMain,
@@ -10,15 +11,14 @@ import {
   formatSpeed,
   fromNow,
   storageCapacity,
-} from '@/components/admin/admin-ui'
-import { BrandMark } from '@/components/app-shell/app-sidebar'
-import { useAppRuntimeConfig, useIndexers, useMediaSources } from '@/hooks/use-admin-queries'
-import { useDownloaders } from '@/hooks/use-downloader-queries'
-import { useInstanceVersion } from '@/hooks/use-instance-version'
-import { useRunningNodeTasks } from '@/hooks/use-node-task-queries'
-import { useStorageScans, useStorages, useStorageUsage } from '@/hooks/use-storage-queries'
-import { listMembers, listNodeTasks } from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
+} from '@/features/admin/admin-ui'
+import { listMembers, listNodeTasks } from '@/shared/api'
+import { useAppRuntimeConfig, useIndexers, useMediaSources } from '@/shared/lib/hooks/use-admin-queries'
+import { useDownloaders } from '@/shared/lib/hooks/use-downloader-queries'
+import { useInstanceVersion } from '@/shared/lib/hooks/use-instance-version'
+import { useRunningNodeTasks } from '@/shared/lib/hooks/use-node-task-queries'
+import { useStorageScans, useStorages, useStorageUsage } from '@/shared/lib/hooks/use-storage-queries'
+import { queryKeys } from '@/shared/lib/query-keys'
 import { type DiagramNode, type OverviewActivity, OverviewDiagram } from './overview-diagram'
 
 type QueryState = { isPending: boolean; isError: boolean }

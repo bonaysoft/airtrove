@@ -12,19 +12,7 @@ import { LoaderCircle, Pencil, Plus } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { AdminBar, AdminMain, AdminSection, adminButtonClass, adminCardClass } from '@/components/admin/admin-ui'
-import { ConfirmDeleteButton } from '@/components/confirm-delete-button'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Field, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
+import { AdminBar, AdminMain, AdminSection, adminButtonClass, adminCardClass } from '@/features/admin/admin-ui'
 import { useProGate } from '@/features/license/pro-gate'
 import {
   CHANNEL_KINDS,
@@ -50,8 +38,13 @@ import {
   setNotificationRoute,
   testNotificationChannel,
   updateNotificationChannel,
-} from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
+} from '@/shared/api'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { Button } from '@/shared/ui/button'
+import { ConfirmDeleteButton } from '@/shared/ui/confirm-delete-button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/ui/dialog'
+import { Field, FieldLabel } from '@/shared/ui/field'
+import { Input } from '@/shared/ui/input'
 
 export function AdminNotificationsPage() {
   const { t } = useTranslation()

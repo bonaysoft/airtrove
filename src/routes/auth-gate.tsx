@@ -1,11 +1,9 @@
 import { useTranslation } from 'react-i18next'
 import { Navigate, Outlet, useLocation } from 'react-router'
-import { FullPageLoading } from '@/components/app-shell/full-page-loading'
-import { LiveConnection } from '@/components/app-shell/live-connection'
-import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { AuthContext, isAdminUser } from '@/contexts/auth'
-import { LibraryProvider } from '@/contexts/library'
+import { FullPageLoading } from '@/app/app-shell/full-page-loading'
+import { LiveConnection } from '@/app/app-shell/live-connection'
+import { AuthContext, isAdminUser } from '@/app/providers/auth'
+import { LibraryProvider } from '@/app/providers/library'
 import {
   ChoosePasswordPage,
   ForgotPasswordPage,
@@ -14,7 +12,9 @@ import {
   ResetPasswordPage,
   SetupPage,
 } from '@/features/auth/auth-pages'
-import { useSession } from '@/lib/identity'
+import { useSession } from '@/shared/lib/identity'
+import { Button } from '@/shared/ui/button'
+import { Card } from '@/shared/ui/card'
 
 const SIGNED_OUT_PATHS = new Set(['/login', '/forgot-password', '/reset-password', '/join'])
 

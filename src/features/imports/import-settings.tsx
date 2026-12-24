@@ -12,20 +12,8 @@ import { ChevronDown, ExternalLink, Link2, LoaderCircle, Plus, RefreshCw } from 
 import { type ReactNode, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { fromNow } from '@/components/admin/admin-ui'
-import { LoadMore } from '@/components/load-more'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { Row, SettingsCard, settingsButtonClassName } from '@/features/account/account-settings'
+import { fromNow } from '@/features/admin/admin-ui'
 import { type MusicProfileUiModule, musicProfileUiModules } from '@/features/music-platforms/registry'
 import {
   addImportList,
@@ -44,9 +32,21 @@ import {
   syncImportList,
   updateConnector,
   updateImportList,
-} from '@/lib/api'
-import { queryKeys } from '@/lib/query-keys'
-import { cn } from '@/lib/utils'
+} from '@/shared/api'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { cn } from '@/shared/lib/utils'
+import { Button } from '@/shared/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/shared/ui/dialog'
+import { Input } from '@/shared/ui/input'
+import { LoadMore } from '@/shared/ui/load-more'
 
 const LIST_SYNC_POLL_MS = 1000
 const POLICIES: ImportPolicy[] = ['save', 'request']

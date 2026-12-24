@@ -3,7 +3,8 @@ import type { MediaPerson, PersonCredit } from '@shared/types/metadata'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useSearchParams } from 'react-router'
-import { mediaFailureMessage } from '@/components/requests/request-status'
+import { getTmdbLanguage } from '@/app/i18n'
+import { mediaFailureMessage } from '@/features/requests/request-status'
 import {
   EmptyList,
   FilterBar,
@@ -13,11 +14,10 @@ import {
   PosterGrid,
   PosterGridSkeleton,
   Segments,
-} from '@/components/title/films-chrome'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useTitlesAvailability } from '@/hooks/use-availability-queries'
-import { usePersonCredits } from '@/hooks/use-media-queries'
-import { getTmdbLanguage } from '@/i18n'
+} from '@/features/title/films-chrome'
+import { TopBar } from '@/routes/title-page'
+import { useTitlesAvailability } from '@/shared/lib/hooks/use-availability-queries'
+import { usePersonCredits } from '@/shared/lib/hooks/use-media-queries'
 import {
   defaultPersonTab,
   departmentLabel,
@@ -25,8 +25,8 @@ import {
   type PersonCreditTab,
   sortPersonCredits,
   splitPersonCredits,
-} from '@/lib/people'
-import { TopBar } from '@/routes/title-page'
+} from '@/shared/lib/people'
+import { Skeleton } from '@/shared/ui/skeleton'
 
 export function PersonCreditsPage() {
   const { id } = useParams()
