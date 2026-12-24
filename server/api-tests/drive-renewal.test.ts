@@ -17,7 +17,7 @@ for (const kind of ['baidu', '115'] as const) {
   it(`[spec: cloud-drives/accounts] ${kind} keeps the new account when an old refresh finishes late`, async () => {
     const { cookie } = await createAuthedUser('renew', 'admin')
     const post = (path: string, body: unknown) =>
-      apiFetch(`/api/storages${path}`, { cookie, method: 'POST', body: JSON.stringify(body) })
+      apiFetch(`/api${path}`, { cookie, method: 'POST', body: JSON.stringify(body) })
     const started = signal()
     const release = signal()
     const refreshes: string[] = []
@@ -67,7 +67,7 @@ for (const kind of ['baidu', '115'] as const) {
       expect(authorization).toBeTruthy()
       return { authorization }
     }
-    const created = await post('', { kind, name: 'Library', credentials: await approve() })
+    const created = await post('/storages', { kind, name: 'Library', credentials: await approve() })
     const { id } = await created.json<{ id: string }>()
     async function stored() {
       const sealed = await env.DB.prepare('SELECT credentials_encrypted FROM storages WHERE id = ?')
@@ -95,7 +95,7 @@ for (const kind of ['baidu', '115'] as const) {
     expect(await (await health).json()).toMatchObject({ status: 'unknown' })
     expect(await stored()).toMatchObject({ refreshToken: 'New' })
     for (let i = 0; i < 2; i++) {
-      const listing = await post('/folder-listings', { kind, storageId: id, parent: '' })
+      const listing = await post('/storage-folder-listings', { kind, storageId: id, parent: '' })
       expect(await listing.json()).toMatchObject({ items: [{ name: 'New' }] })
     }
     expect(await stored()).toMatchObject({ refreshToken: 'New-next' })
