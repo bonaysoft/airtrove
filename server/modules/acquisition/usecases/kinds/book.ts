@@ -1,4 +1,4 @@
-import { NoArchivableFilesError } from '@server/kernel/errors'
+import { NoArchivableFilesError, rethrowAsMetadataBusy } from '@server/kernel/errors'
 import {
   type BookLibraryKind,
   bookCard,
@@ -23,9 +23,9 @@ export function createBookAcquisitionKind(library: BookLibraryKind): Acquisition
     async archiveSubject(deps, subject) {
       if (!library.owns({ mediaKey: subject.resourceKey })) return null
       const format = downloadBookFormat(subject.spec.category)
-      const book = await library.read(deps, subject.resourceKey).catch(() => null)
-      const author = withoutNationalityMark(book?.authors[0]?.trim() ?? '')
-      if (!book || !isBookDetailsUsable(book) || !book.title.trim() || !author || /^unknown author$/iu.test(author))
+      const book = await library.read(deps, subject.resourceKey).catch(rethrowAsMetadataBusy)
+      const author = withoutNationalityMark(book.authors[0]?.trim() ?? '')
+      if (!isBookDetailsUsable(book) || !book.title.trim() || !author || /^unknown author$/iu.test(author))
         throw new NoArchivableFilesError()
       const other = await readOtherBookTitles(deps, book)
       const key = bookKey(subject.resourceKey, format)
