@@ -592,6 +592,60 @@ describe('Music', () => {
     )
   })
 
+  it('opens the discography filtered to missing albums when the address says show=missing', async () => {
+    serveLibrary()
+    renderApp(`/music/artists/${RADIOHEAD_ID}?show=missing`, { role: 'user' })
+
+    const discography = await screen.findByRole('region', { name: 'Discography' })
+    expect(within(discography).getByRole('button', { name: /^Missing/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(discography).getAllByRole('link', { name: 'The Bends' })).not.toHaveLength(0)
+    await waitFor(() => expect(within(discography).queryByRole('link', { name: 'OK Computer' })).toBeNull())
+  })
+
+  it('writes the discography filter to the address and keeps the other parameters', async () => {
+    serveLibrary()
+    const { router } = renderApp(`/music/artists/${RADIOHEAD_ID}?show=missing&x=1`, { role: 'user' })
+
+    const discography = await screen.findByRole('region', { name: 'Discography' })
+    fireEvent.click(within(discography).getByRole('button', { name: /^In library/ }))
+    await waitFor(() => {
+      const params = new URLSearchParams(router.state.location.search)
+      expect(params.get('show')).toBe('held')
+      expect(params.get('x')).toBe('1')
+      expect([...params.keys()].sort()).toEqual(['show', 'x'])
+    })
+    fireEvent.click(within(discography).getByRole('button', { name: /^All/ }))
+    await waitFor(() => {
+      const params = new URLSearchParams(router.state.location.search)
+      expect(params.get('x')).toBe('1')
+      expect(params.has('show')).toBe(false)
+    })
+  })
+
+  it('shows every release when the address carries an unknown show value', async () => {
+    serveLibrary()
+    renderApp(`/music/artists/${RADIOHEAD_ID}?show=bogus`, { role: 'user' })
+
+    const discography = await screen.findByRole('region', { name: 'Discography' })
+    expect(within(discography).getByRole('button', { name: /^All/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(discography).getAllByRole('link', { name: 'OK Computer' })).not.toHaveLength(0)
+    expect(within(discography).getAllByRole('link', { name: 'The Bends' })).not.toHaveLength(0)
+  })
+
+  it('choosing a discography filter adds no history entry', async () => {
+    serveLibrary()
+    const { router } = renderApp('/music', { role: 'user' })
+    await screen.findByRole('region', { name: 'Albums' })
+    await act(() => router.navigate(`/music/artists/${RADIOHEAD_ID}`))
+
+    const discography = await screen.findByRole('region', { name: 'Discography' })
+    fireEvent.click(within(discography).getByRole('button', { name: /^Missing/ }))
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('show')).toBe('missing'))
+    await act(() => router.navigate(-1))
+    expect(router.state.location.pathname).toBe('/music')
+    expect(await screen.findByRole('region', { name: 'Albums' })).toBeInTheDocument()
+  })
+
   it('offers only its albums to request at once from an artist page [spec: music/artists/request]', async () => {
     serveLibrary()
     renderApp(`/music/artists/${RADIOHEAD_ID}`, { role: 'user' })

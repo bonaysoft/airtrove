@@ -6,11 +6,12 @@ import { Check, ChevronRight, Disc3, LayoutGrid, List, Play, Search } from 'luci
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { HoldingFilter, type HoldingFilterValue } from '@/components/holding-filter'
+import { HoldingFilter } from '@/components/holding-filter'
 import { mediaFailureMessage, requestLine } from '@/components/requests/request-status'
 import { ScrollRow } from '@/components/scroll-row'
 import { CardSaveMark } from '@/components/title/save-mark'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useHoldingFilter } from '@/hooks/use-holding-filter'
 import { useMusicAlbumPage } from '@/hooks/use-resource-queries'
 import type { MusicPreview } from '@/lib/media-preview'
 import { cn } from '@/lib/utils'
@@ -64,7 +65,7 @@ export function ArtistDiscography({
 }) {
   const { t } = useTranslation()
   const [view, setView] = useState<DiscographyView>(readView)
-  const [filter, setFilter] = useState<HoldingFilterValue>('all')
+  const [filter, setFilter] = useHoldingFilter()
   const heldCount = entries.filter((entry) => entry.held).length
   const counts = { all: entries.length, held: heldCount, missing: entries.length - heldCount }
   const shown = entries.filter((entry) => (filter === 'held' ? entry.held : filter === 'missing' ? !entry.held : true))

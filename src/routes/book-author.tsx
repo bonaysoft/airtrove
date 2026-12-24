@@ -5,17 +5,18 @@ import type { RequestSummary } from '@shared/types/requests'
 import { Download, UserRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { AuthorRequestDialog, type AuthorWorkEntry, stillToGet } from '@/components/books/author-request-dialog'
 import { authorPath, bookPath, lastFormat } from '@/components/books/book-format'
 import { BookPoster } from '@/components/books/books-chrome'
 import { FollowControl } from '@/components/follows/follow-control'
-import { HoldingFilter, type HoldingFilterValue } from '@/components/holding-filter'
+import { HoldingFilter } from '@/components/holding-filter'
 import { mediaFailureMessage, requestLine } from '@/components/requests/request-status'
 import { TextExcerpt } from '@/components/text-excerpt'
 import { EmptyList, PosterGrid, PosterGridSkeleton } from '@/components/title/films-chrome'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useLibraryBooksByAuthor } from '@/hooks/use-book-queries'
+import { useHoldingFilter } from '@/hooks/use-holding-filter'
 import { useBookAuthor, useBookAuthorWorks } from '@/hooks/use-resource-queries'
 import { useMarkFollowSeen } from '@/hooks/use-subscription-queries'
 import { cn } from '@/lib/utils'
@@ -27,6 +28,7 @@ export function BookAuthorPage() {
   const valid = isAirMetaId(id) || isLegacyBookAuthorId(id)
   const details = useBookAuthor(valid ? id : '')
   const navigate = useNavigate()
+  const { search, state: locationState } = useLocation()
   const author = valid ? (details.data ?? null) : null
   const state = useLibraryBooksByAuthor(details.isPlaceholderData ? '' : (author?.id ?? ''))
   const works = useBookAuthorWorks(author && !details.isPlaceholderData ? author.id : null, 24, true)
@@ -34,8 +36,8 @@ export function BookAuthorPage() {
   useMarkFollowSeen(state.data?.follow)
   const canonical = author && !details.isPlaceholderData && author.id !== id ? author.id : null
   useEffect(() => {
-    if (canonical) navigate(authorPath(canonical), { replace: true })
-  }, [canonical, navigate])
+    if (canonical) navigate(`${authorPath(canonical)}${search}`, { replace: true, state: locationState })
+  }, [canonical, navigate, search, locationState])
 
   if (valid && details.isPending) return <AuthorSkeleton />
   if (!author) {
@@ -177,7 +179,7 @@ function AuthorWorks({
   works: ReturnType<typeof useBookAuthorWorks>
 }) {
   const { t, i18n } = useTranslation()
-  const [filter, setFilter] = useState<HoldingFilterValue>('all')
+  const [filter, setFilter] = useHoldingFilter()
   const heldKeys = new Set(mine.map((book) => book.mediaKey))
   const counts = { all: total, held: mine.length, missing: Math.max(total - mine.length, 0) }
   const shown = entries.filter((entry) =>
