@@ -1,4 +1,4 @@
-import { NoArchivableFilesError } from '@server/kernel/errors'
+import { NoArchivableFilesError, rethrowAsMetadataBusy } from '@server/kernel/errors'
 import { isAlbumKey, type MusicLibraryKind } from '@server/modules/library'
 import { creditNames, readMusicAlbum, readMusicRecording } from '@server/modules/metadata'
 import type { ReleaseSubject } from '@shared/fulfilment-rules'
@@ -19,15 +19,14 @@ export function createMusicAcquisitionKind(library: MusicLibraryKind): Acquisiti
       let albumKey = subject.resourceKey
       let songKey = subject.spec.songKey ?? null
       if (airMetaIdOf(subject.resourceKey, 'song')) {
-        const recording = await readMusicRecording(deps, subject.resourceKey).catch(() => null)
-        if (!recording?.album) throw new NoArchivableFilesError()
+        const recording = await readMusicRecording(deps, subject.resourceKey).catch(rethrowAsMetadataBusy)
+        if (!recording.album) throw new NoArchivableFilesError()
         albumKey = recording.album.mediaKey
         songKey = subject.resourceKey
       } else if (!isAlbumKey(albumKey)) return null
 
-      const album = await readMusicAlbum(deps, albumKey).catch(() => null)
+      const album = await readMusicAlbum(deps, albumKey).catch(rethrowAsMetadataBusy)
       if (
-        !album ||
         (!album.preferredRelease && musicBrainzId(album.externalIds, 'release-group')) ||
         album.degraded ||
         !album.title.trim() ||

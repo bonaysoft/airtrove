@@ -30,6 +30,11 @@ export class MetadataBusyError extends Error {
   }
 }
 
+export function rethrowAsMetadataBusy(error: unknown): never {
+  if (error instanceof MetadataBusyError) throw error
+  throw new MetadataBusyError(DEFAULT_METADATA_RETRY_AFTER_SECONDS)
+}
+
 export class StaleWriteError extends Error {
   constructor() {
     super('The resource changed after it was read.')

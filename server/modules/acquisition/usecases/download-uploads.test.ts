@@ -1,4 +1,9 @@
-import { IdempotencyConflictError, NoArchivableFilesError, ResourceConflictError } from '@server/kernel/errors'
+import {
+  IdempotencyConflictError,
+  MetadataBusyError,
+  NoArchivableFilesError,
+  ResourceConflictError,
+} from '@server/kernel/errors'
 import { createMemoryUserSettings } from '@server/modules/identity/testing'
 import { createMemorySiteSettings } from '@server/modules/platform'
 import { encryptConnectorPayload } from '@server/modules/platform/domain/connector-credentials'
@@ -1227,13 +1232,10 @@ describe('download upload usecases', () => {
   })
 
   it('never substitutes the release name or old catalog tracks for unavailable metadata', async () => {
-    for (const details of [
-      async () => {
-        throw new Error('offline')
-      },
-      async () => ({ ...album, degraded: true }),
-      async () => ({ ...album, media: [] }),
-      async () => ({ ...album, artist: null }),
+    for (const { details, error } of [
+      { details: async () => ({ ...album, degraded: true }), error: NoArchivableFilesError },
+      { details: async () => ({ ...album, media: [] }), error: NoArchivableFilesError },
+      { details: async () => ({ ...album, artist: null }), error: NoArchivableFilesError },
     ]) {
       const { deps, storageGateway } = await albumDownload(details)
       Object.assign(deps, {
@@ -1242,10 +1244,20 @@ describe('download upload usecases', () => {
         },
       })
       const submission = manifest(deps, '01 Airbag.flac')
-      await expect(submission).rejects.toBeInstanceOf(NoArchivableFilesError)
+      await expect(submission).rejects.toBeInstanceOf(error)
       await expect(submission).rejects.not.toBeInstanceOf(NoMatchingFilesError)
       expect(storageGateway.createMultipartUpload).not.toHaveBeenCalled()
     }
+    const offline = await albumDownload(async () => {
+      throw new Error('offline')
+    })
+    Object.assign(offline.deps, {
+      musicLibraryRepo: {
+        findAlbum: async () => ({ ...album, albumKey, tracks: [{ title: 'Airbag', discNumber: 1, trackNumber: 1 }] }),
+      },
+    })
+    await expect(manifest(offline.deps, '01 Airbag.flac')).rejects.toBeInstanceOf(MetadataBusyError)
+    expect(offline.storageGateway.createMultipartUpload).not.toHaveBeenCalled()
   })
 
   it('files a single-song release on its AirMeta track whatever its file is called [spec: music/get/filing/song-release-filed]', async () => {
@@ -1336,7 +1348,8 @@ describe('download upload usecases', () => {
       .mockResolvedValueOnce({ ...book, degraded: true })
       .mockResolvedValueOnce({ ...book, authors: [] })
     setDownload({ status: 'running' })
-    for (let i = 0; i < 3; i++)
+    await expect(manifest(deps, 'Pride and Prejudice by Jane Austen.epub')).rejects.toBeInstanceOf(MetadataBusyError)
+    for (let i = 0; i < 2; i++)
       await expect(manifest(deps, 'Pride and Prejudice by Jane Austen.epub')).rejects.toBeInstanceOf(
         NoArchivableFilesError,
       )

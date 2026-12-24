@@ -1,5 +1,5 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
-import { NoArchivableFilesError } from '@server/kernel/errors'
+import { MetadataBusyError, NoArchivableFilesError } from '@server/kernel/errors'
 import { type DownloadRecord, songSearchPlan, wantedRecording } from '@server/modules/acquisition'
 import type { MusicLibraryAlbumRecord } from '@server/modules/library/ports'
 import { createMemoryLibraryCatalog } from '@server/modules/library/testing'
@@ -236,8 +236,14 @@ describe('music kind', () => {
       throw new Error('down')
     })
     await expect(music.acquisition.archiveSubject(failing.deps, download(ALBUM_KEY))).rejects.toBeInstanceOf(
-      NoArchivableFilesError,
+      MetadataBusyError,
     )
+    const busy = fakeDeps(async () => {
+      throw new MetadataBusyError(42)
+    })
+    await expect(music.acquisition.archiveSubject(busy.deps, download(ALBUM_KEY))).rejects.toMatchObject({
+      retryAfterSeconds: 42,
+    })
     expect(await music.acquisition.archiveSubject(failing.deps, download('tmdb:movie:550'))).toBeNull()
   })
 

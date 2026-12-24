@@ -1,5 +1,10 @@
 import type { ArchivedFile } from '@server/kernel/domain/media-file'
-import { NoArchivableFilesError, ResourceConflictError, ResourceNotFoundError } from '@server/kernel/errors'
+import {
+  MetadataBusyError,
+  NoArchivableFilesError,
+  ResourceConflictError,
+  ResourceNotFoundError,
+} from '@server/kernel/errors'
 import type { DownloadRecord } from '@server/modules/acquisition'
 import { createMemorySiteSettings } from '@server/modules/platform'
 import { type ShelfDeps as Deps, getLibraryBook, listLibraryBooks } from '@server/modules/shelf'
@@ -231,7 +236,7 @@ describe('book index', () => {
       format: 'audiobook',
     })
     getBook.mockRejectedValueOnce(new Error('down'))
-    await expect(book.acquisition.archiveSubject(deps, download(null))).rejects.toBeInstanceOf(NoArchivableFilesError)
+    await expect(book.acquisition.archiveSubject(deps, download(null))).rejects.toBeInstanceOf(MetadataBusyError)
     getBook.mockResolvedValueOnce({ ...bookDetails(), degraded: true })
     await expect(book.acquisition.archiveSubject(deps, download(null))).rejects.toBeInstanceOf(NoArchivableFilesError)
     expect(await book.acquisition.archiveSubject(deps, download(null, 'tmdb:movie:1'))).toBeNull()
