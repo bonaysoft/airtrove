@@ -80,6 +80,21 @@ const moduleUsesRules = MODULES.flatMap((name) => {
     : []
 })
 
+const sharedTypesUsesRules = MODULES.flatMap((name) => {
+  const forbidden = MODULES.filter((other) => other !== name && !USES[name].includes(other))
+  return forbidden.length
+    ? [
+        {
+          name: `shared-types-${name}-uses-only-its-modules`,
+          comment: `shared/types/${name}.ts may import only the types of the modules ${name} uses in ADR 0025's table: ${USES[name].join(', ') || 'none'}, plus shared/types/common.ts.`,
+          severity: 'error',
+          from: { path: `^shared/types/${name}\\.ts$` },
+          to: { path: `^shared/types/(${forbidden.join('|')})\\.ts$` },
+        },
+      ]
+    : []
+})
+
 module.exports = {
   forbidden: [
     {
@@ -105,6 +120,7 @@ module.exports = {
       to: { path: '^server/modules/[^/]+/', pathNot: ['^server/modules/$1/', '^server/modules/[^/]+/index\\.ts$'] },
     },
     ...moduleUsesRules,
+    ...sharedTypesUsesRules,
     {
       name: 'server-code-in-modules',
       comment:

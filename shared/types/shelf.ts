@@ -1,7 +1,6 @@
 import type { LibraryKind } from './common'
 import type { LibraryBook } from './library'
 import type { BookDetails, MediaSearchItem } from './metadata'
-import type { MusicTrackRequest } from './requests'
 
 export interface BookProgressInput {
   fileId: string
@@ -164,13 +163,9 @@ export interface MusicLibraryTrack {
   position: number
   addedAt: string | null
   held: boolean
-  request: MusicTrackRequest | null
 }
 
-export type MusicFavoriteTrackInput = Omit<
-  MusicLibraryTrack,
-  'id' | 'position' | 'addedAt' | 'request' | 'identity' | 'held'
->
+export type MusicFavoriteTrackInput = Omit<MusicLibraryTrack, 'id' | 'position' | 'addedAt' | 'identity' | 'held'>
 
 export interface ContinueWatchingItem {
   kind: 'movie' | 'episode'
