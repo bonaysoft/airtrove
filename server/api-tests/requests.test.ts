@@ -10,6 +10,7 @@ import { bookWork } from '@server/test-support/composed-books'
 import worker from '@server/worker'
 import type { IndexerSearchItem } from '@shared/types/acquisition'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { queuedBackgroundMessages } from './background-work'
 import { markTitle, testLibrary } from './library-fixtures'
 import { connectNode } from './node-session'
 import { describeRequests, insertRequest, requestedItemId } from './request-rows'
@@ -115,6 +116,9 @@ function nextWsMessage(ws: WebSocket): Promise<string> {
 function json(body: unknown) {
   return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
 }
+
+const isRequestFulfilment = (message: unknown): message is { type: string; requestId: string } =>
+  typeof message === 'object' && message !== null && (message as { type?: string }).type === 'request_fulfilment'
 
 let unfoundFiles = 0
 
@@ -1039,9 +1043,20 @@ describe('requests API', () => {
   })
 
   it('resumes the requests held up for want of a downloader once a node connects [spec: requests/resumes-with-downloader]', async () => {
-    const held = (await (await request(alice, { mediaKey: 'tmdb:movie:9010' })).json()) as RequestBody
-    const other = (await (await request(alice, { mediaKey: 'tmdb:movie:9011' })).json()) as RequestBody
-    for (const { id } of [held, other]) await api(`/api/requests/${id}/approval`, admin, { method: 'PUT' })
+    const held = crypto.randomUUID()
+    const other = crypto.randomUUID()
+    await insertRequest({
+      id: held,
+      userId: alice.userId,
+      itemId: await requestedItemId('tmdb:movie:9010', 'Film 9010'),
+      status: 'approved',
+    }).run()
+    await insertRequest({
+      id: other,
+      userId: alice.userId,
+      itemId: await requestedItemId('tmdb:movie:9011', 'Film 9011'),
+      status: 'approved',
+    }).run()
     const repo = createDeps(testEnv).requestsRepo
     const later = Date.now() + 86_400_000
     const wait = (id: string, fulfilmentMessage: string) =>
@@ -1050,19 +1065,21 @@ describe('requests API', () => {
         { fulfilment: 'failed', fulfilmentMessage, lastSearchedAt: Date.now(), nextSearchAt: later },
         Date.now(),
       )
-    await wait(held.id, 'downloader-not-set-up')
-    await wait(other.id, 'no-storage')
+    await wait(held, 'downloader-not-set-up')
+    await wait(other, 'no-storage')
 
     const { downloaderId } = await configureDownloads(admin)
-    expect(await repo.get(held.id)).toMatchObject({ fulfilmentMessage: 'downloader-not-set-up' })
+    expect(await repo.get(held)).toMatchObject({ fulfilmentMessage: 'downloader-not-set-up' })
+    const queuedBefore = queuedBackgroundMessages().filter(isRequestFulfilment).length
     const ws = await connectAgent(admin, downloaderId)
 
-    await vi.waitFor(async () => {
-      const resumed = await repo.get(held.id)
-      expect(resumed?.fulfilmentMessage).not.toBe('downloader-not-set-up')
-      expect(resumed?.nextSearchAt).toBeLessThan(later)
-    })
-    expect(await repo.get(other.id)).toMatchObject({ fulfilmentMessage: 'no-storage', nextSearchAt: later })
+    const resumed = await repo.get(held)
+    expect(resumed?.fulfilmentMessage).not.toBe('downloader-not-set-up')
+    expect(resumed?.nextSearchAt).toBeLessThan(later)
+    expect(queuedBackgroundMessages().filter(isRequestFulfilment).slice(queuedBefore)).toEqual([
+      expect.objectContaining({ type: 'request_fulfilment', requestId: held }),
+    ])
+    expect(await repo.get(other)).toMatchObject({ fulfilmentMessage: 'no-storage', nextSearchAt: later })
     ws.close(1000, 'done')
   })
 
