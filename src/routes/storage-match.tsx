@@ -45,20 +45,32 @@ interface Choice {
 
 export function StorageMatchWorkspace({ storages }: { storages: StorageSummary[] }) {
   const { t, i18n } = useTranslation()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const storageId = searchParams.get('storage') ?? undefined
   const files = useUnidentifiedFiles(storageId)
   const items = files.data?.pages.flatMap((page) => page.items) ?? []
   const total = files.data?.pages[0]?.pagination.totalItems ?? 0
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const selected = items.find((file) => file.id === selectedId) ?? items[0] ?? null
+  const fileId = searchParams.get('file')
+  const selected = items.find((file) => file.id === fileId) ?? items[0] ?? null
   const storageName = storageId ? (storages.find((storage) => storage.id === storageId)?.name ?? null) : null
   const latest = items.reduce((value, file) => (file.scannedAt > value ? file.scannedAt : value), '')
+
+  function selectFile(id: string | null) {
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params)
+        if (id === null) next.delete('file')
+        else next.set('file', id)
+        return next
+      },
+      { replace: true, state: { keepScroll: true } },
+    )
+  }
 
   function selectAfter(file: StorageScanFile) {
     const index = items.findIndex((item) => item.id === file.id)
     const next = items[index + 1] ?? items[index - 1] ?? null
-    setSelectedId(next?.id ?? null)
+    selectFile(next?.id ?? null)
   }
 
   return (
@@ -107,7 +119,7 @@ export function StorageMatchWorkspace({ storages }: { storages: StorageSummary[]
                   <button
                     type="button"
                     aria-current={file.id === selected.id ? 'true' : undefined}
-                    onClick={() => setSelectedId(file.id)}
+                    onClick={() => selectFile(file.id)}
                     className={cn(
                       'block w-full border-line border-b px-[18px] py-3.5 text-left hover:bg-glass',
                       file.id === selected.id && 'bg-glass-hover hover:bg-glass-hover',
@@ -191,7 +203,7 @@ function VideoMatchPanel({ file, onResolved }: { file: StorageScanFile; onResolv
           ? { kind: 'tv', tmdbId: chosen.id, seasonNumber, episodeNumber }
           : null
       : null
-  const busy = match.isPending || skip.isPending
+  const busy = match.isPending || skip.isPending || match.isSuccess || skip.isSuccess
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -411,7 +423,7 @@ function CatalogMatchPanel({
   const loading = searched === null ? candidates.isLoading : search.isLoading
   const guessText = [file.guess.title, file.guess.creator].filter(Boolean).join(' ')
   const searchValue = query ?? guessText
-  const busy = match.isPending || skip.isPending
+  const busy = match.isPending || skip.isPending || match.isSuccess || skip.isSuccess
   const square = kind === 'album'
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
