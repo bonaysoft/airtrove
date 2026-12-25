@@ -205,3 +205,25 @@ test('an indexer keeps its state and its controls on the screen of a phone [spec
   await expect.element(page.getByText('439 ms average')).toBeVisible()
   expectNothingSideways()
 })
+
+function touch(target: Element, travel: number) {
+  const { left, top } = box(target)
+  const at = (x: number) => new Touch({ identifier: 1, target, clientX: left + 20 + x, clientY: top + 20 })
+  const send = (type: string, touches: Touch[]) =>
+    target.dispatchEvent(new TouchEvent(type, { touches, bubbles: true, cancelable: true }))
+  send('touchstart', [at(0)])
+  if (travel > 0) send('touchmove', [at(travel)])
+  send('touchend', [])
+  target.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true, cancelable: true }))
+}
+
+test('a finger that slides over a link does not open it, and a tap does [spec: phone/swipe-is-no-tap]', async () => {
+  const { router } = renderRoutes(worker, '/settings')
+  const link = page.getByRole('navigation', { name: 'Mine' }).getByRole('link', { name: 'Requests', exact: true })
+  await expect.element(link).toBeVisible()
+  touch(link.element(), 25)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(router.state.location.pathname).toBe('/settings')
+  touch(link.element(), 4)
+  await expect.poll(() => router.state.location.pathname).toBe('/requests')
+})
