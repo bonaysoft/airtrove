@@ -67,15 +67,16 @@ Feature: Reporting hashes
     And turning it on again resumes reporting
 
   @downloads/hash-cache/reporting/switch-shown @web
-  Scenario: Admin › Downloads shows the instance's part in the hash cache
+  Scenario: Admin › Site shows the instance's part in the hash cache
     Given an instance connected to a cloud account
-    When an administrator opens Admin › Downloads
-    Then hosted download shows what is sent, what it earns, the look-ups left and a switch
-    And while the switch is off the page says that nothing is looked up either
+    When an administrator opens Admin › Site
+    Then its download settings show what the hash cache saves them, what is sent, the look-ups left and a switch
+    And while the switch is off the page says that the look-ups wait until it is on
+    And Admin › Downloads does not show the switch
     And a change the cloud did not take leaves the switch as it was and says so
 
   @downloads/hash-cache/reporting/onboarding-says-so @web
   Scenario: Onboarding says what connecting an account sends
     Given an administrator setting up a new instance
     When they reach the choice of a downloader
-    Then hosted download says that connecting joins the hash cache, what is sent, what it earns and where to turn it off
+    Then hosted download says that connecting joins the hash cache, what it saves them, what is sent and where to turn it off

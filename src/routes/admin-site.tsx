@@ -1,5 +1,10 @@
 import { COMMUNITY_EDITION, type EditionSummary, type EditionUpgrade, type EditionUsageItem } from '@shared/editions'
-import type { InstanceSettings, InstanceSettingsPatch, InstanceVersion } from '@shared/types/platform'
+import type {
+  HashCacheSettings,
+  InstanceSettings,
+  InstanceSettingsPatch,
+  InstanceVersion,
+} from '@shared/types/platform'
 import { SYNC_FORK_DOCS_URL } from '@shared/version'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
@@ -18,14 +23,17 @@ import { dateLocale } from '@/features/requests/request-status'
 import {
   ApiError,
   getDownloaderOrder,
+  getHashCacheSettings,
   getInstanceSettings,
   setDownloaderOrder,
+  updateHashCacheSettings,
   updateInstanceSettings,
 } from '@/shared/api'
 import { useInstanceVersion } from '@/shared/lib/hooks/use-instance-version'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { cn } from '@/shared/lib/utils'
 import { Input } from '@/shared/ui/input'
+import { Switch } from '@/shared/ui/switch'
 
 export function AdminSitePage() {
   const { t } = useTranslation()
@@ -45,7 +53,7 @@ export function AdminSitePage() {
             <EditionCard summary={edition.data} version={version.data} />
           </div>
         ) : null}
-        {settings.data ? <SiteSettings settings={settings.data} /> : null}
+        {settings.data ? <SiteSettings settings={settings.data} hasAccount={Boolean(edition.data?.account)} /> : null}
       </AdminMain>
     </>
   )
@@ -352,7 +360,7 @@ function upgradeLead(upgrade: EditionUpgrade, t: (key: string, options?: Record<
   return caps.map(([limit, cap]) => `${t(`editionLimit_${limit}`)} ${cap}`).join(' · ')
 }
 
-function SiteSettings({ settings }: { settings: InstanceSettings }) {
+function SiteSettings({ settings, hasAccount }: { settings: InstanceSettings; hasAccount: boolean }) {
   const { t } = useTranslation()
   return (
     <>
@@ -366,6 +374,7 @@ function SiteSettings({ settings }: { settings: InstanceSettings }) {
       </SettingsGroup>
       <SettingsGroup id="site-downloads-heading" title={t('siteDownloadsTitle')}>
         <StreamingRow settings={settings} />
+        {hasAccount ? <HashCacheRow /> : null}
         <DownloaderOrderRow />
         <PauseLimitRow settings={settings} />
       </SettingsGroup>
@@ -895,6 +904,52 @@ function Stepper({
       </button>
     </div>
   )
+}
+
+function HashCacheRow() {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const settings = useQuery({ queryKey: queryKeys.hashCache, queryFn: getHashCacheSettings })
+  const save = useMutation({
+    mutationFn: (isReporting: boolean) => updateHashCacheSettings({ isReporting }),
+    onSuccess: (saved) => {
+      queryClient.setQueryData<HashCacheSettings>(queryKeys.hashCache, saved)
+      toast.success(t('instanceSaved'))
+    },
+    onError: () => toast.error(t('instanceSaveFailed')),
+  })
+  const current = settings.data
+  const state = current ? hashCacheState(current, t) : settings.isError ? t('hashCacheUnreachable') : null
+  return (
+    <SettingRow
+      title={t('hashCacheTitle')}
+      titleFor="hash-cache-reporting"
+      status={state ? <span className="text-[12px] text-ink-3">{state}</span> : null}
+      description={<span id="hash-cache-explained">{t('hashCacheExplained')}</span>}
+      action={
+        <Switch
+          id="hash-cache-reporting"
+          aria-describedby="hash-cache-explained"
+          checked={current?.isReporting ?? false}
+          disabled={!current || save.isPending}
+          onCheckedChange={(isReporting) => save.mutate(isReporting)}
+        />
+      }
+    />
+  )
+}
+
+function hashCacheState(
+  { isReporting, hitsLeft, earningSuspendedUntil }: HashCacheSettings,
+  t: (key: string, values?: Record<string, unknown>) => string,
+): string {
+  if (!isReporting) return t('hashCacheOff', { count: hitsLeft })
+  if (earningSuspendedUntil)
+    return t('hashCacheSuspended', {
+      count: hitsLeft,
+      date: dayjs(earningSuspendedUntil).format(t('requestDayFormat')),
+    })
+  return t('hashCacheHitsLeft', { count: hitsLeft })
 }
 
 function DownloaderOrderRow() {

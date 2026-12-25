@@ -210,14 +210,13 @@ const resources = {
       hostedDownloading: '正在下载 {{count}} 个任务',
       hashCacheTitle: '哈希缓存',
       hashCacheExplained:
-        '下载节点每读完一个文件，就把它的大小和哈希值发到云端；种子里的文件还会附上种子哈希和文件在种子里的路径。不发送文件内容，也不发送是谁请求的。别的账户确认了你上报的文件，你就得到查询次数，可用来查别人上报过的哈希。',
-      hashCacheHitsLeft_other: '正在上报 · 剩余 {{count}} 次查询',
-      hashCacheSuspended_other: '正在上报 · 剩余 {{count}} 次查询 · 因上报有误，{{date}}前上报不增加次数',
-      hashCacheOff_other: '已关闭：不再上报，也不能查询。剩余的 {{count}} 次查询会保留，重新打开后可用。',
-      hashCacheUnreachable: '暂时读不到云端的设置，稍后刷新再试。',
-      hashCacheSaveFailed: '没能保存，设置没有改变，请重试。',
+        '别人下载过的文件，有机会秒传到你的网盘，省去下载。你的节点也会上报哈希和种子信息，不含文件内容和请求人。',
+      hashCacheHitsLeft_other: '剩余 {{count}} 次查询',
+      hashCacheSuspended_other: '剩余 {{count}} 次查询 · 因上报有误，{{date}}前不增加次数',
+      hashCacheOff_other: '剩余 {{count}} 次查询，开启后可用',
+      hashCacheUnreachable: '暂时读不到，请稍后刷新',
       onboardingHashCacheTitle: '关联后会参与哈希缓存',
-      onboardingHashCacheOff: '默认开启，随时可以在“管理 › 下载”里关闭。',
+      onboardingHashCacheOff: '默认开启，随时可以在“管理 › 站点”里关闭。',
       hostedPlanTitle: '不想自己跑机器？用托管下载',
       hostedPlanBody:
         '由 Airtrove 提供的下载节点。连接云账户就有每月免费额度，需要更多可以购买套餐或 Pro。开通后请求会自动交给它，你自己的节点也可以继续用。',
@@ -3249,21 +3248,16 @@ const resources = {
       hostedDownloading_other: 'Downloading {{count}} tasks',
       hashCacheTitle: 'Hash cache',
       hashCacheExplained:
-        'When your download nodes finish reading a file, its size and hashes are sent to the cloud. A file from a torrent also carries the torrent’s hash and the file’s path inside it. The file’s content and who requested it are never sent. When other accounts confirm a file you reported, you earn look-ups to spend on hashes that others reported.',
-      hashCacheHitsLeft_one: 'Reporting · {{count}} look-up left',
-      hashCacheHitsLeft_other: 'Reporting · {{count}} look-ups left',
-      hashCacheSuspended_one:
-        'Reporting · {{count}} look-up left · Reports earn nothing until {{date}} because one was wrong',
-      hashCacheSuspended_other:
-        'Reporting · {{count}} look-ups left · Reports earn nothing until {{date}} because one was wrong',
-      hashCacheOff_one:
-        'Off: nothing is reported or looked up. Your {{count}} look-up is kept for when you turn it on.',
-      hashCacheOff_other:
-        'Off: nothing is reported or looked up. Your {{count}} look-ups are kept for when you turn it on.',
-      hashCacheUnreachable: 'The cloud’s setting cannot be read right now. Refresh to try again.',
-      hashCacheSaveFailed: 'Not saved, and nothing changed. Please try again.',
+        'Files others have already downloaded can often be saved to your drive instantly, with no download. In return, your nodes share the hashes and torrent details of the files they download, never the content or who requested it.',
+      hashCacheHitsLeft_one: '{{count}} look-up left',
+      hashCacheHitsLeft_other: '{{count}} look-ups left',
+      hashCacheSuspended_one: '{{count}} look-up left · None earned until {{date}} because a report was wrong',
+      hashCacheSuspended_other: '{{count}} look-ups left · None earned until {{date}} because a report was wrong',
+      hashCacheOff_one: '{{count}} look-up left, usable once this is on',
+      hashCacheOff_other: '{{count}} look-ups left, usable once this is on',
+      hashCacheUnreachable: 'Cannot be read right now. Refresh to try again.',
       onboardingHashCacheTitle: 'Connecting joins the hash cache',
-      onboardingHashCacheOff: 'It is on by default. Turn it off any time under Admin › Downloads.',
+      onboardingHashCacheOff: 'It is on by default. Turn it off any time under Admin › Site.',
       hostedPlanTitle: 'Rather not run a machine? Use hosted download',
       hostedPlanBody:
         'Download nodes run by Airtrove. Connect a cloud account for a free monthly allowance, and buy a plan or Pro for more. Once on, requests go to it automatically, and your own nodes keep working.',

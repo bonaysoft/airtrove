@@ -25,7 +25,6 @@ import {
   formatTraffic,
   fromNow,
 } from '@/features/admin/admin-ui'
-import { HashCacheCard } from '@/features/admin/hash-cache-card'
 import {
   buildNodeInstallCommand,
   buildNodeUpdateCommand,
@@ -82,7 +81,6 @@ export function NodesTab({ join, onJoinChange }: { join: string | null; onJoinCh
   const [editing, setEditing] = useState<DownloaderSummary | null>(null)
   const [joiningId, setJoiningId] = useState<string | null>(null)
   const gate = useProGate()
-  const edition = useEdition()
   const items = downloaders.data ?? []
   const hosted = items.find((item) => item.kind === HOSTED_DOWNLOADER_KIND) ?? null
   const own = items.filter((item) => item.kind !== HOSTED_DOWNLOADER_KIND)
@@ -103,7 +101,6 @@ export function NodesTab({ join, onJoinChange }: { join: string | null; onJoinCh
         ) : (
           <HostedPlan />
         )}
-        {edition.data?.account ? <HashCacheCard /> : null}
       </AdminSection>
       <AdminSection
         title={t('nodesOwn')}

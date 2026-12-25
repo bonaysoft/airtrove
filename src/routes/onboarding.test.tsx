@@ -129,9 +129,9 @@ describe('OnboardingPage', () => {
     renderApp('/onboarding', { role: 'admin' })
 
     expect(await screen.findByText('Connecting joins the hash cache')).toBeVisible()
-    expect(screen.getByText(/its size and hashes are sent to the cloud/u)).toBeVisible()
-    expect(screen.getByText(/you earn look-ups to spend/u)).toBeVisible()
-    expect(screen.getByText(/Turn it off any time under Admin › Downloads/u)).toBeVisible()
+    expect(screen.getByText(/can often be saved to your drive instantly/u)).toBeVisible()
+    expect(screen.getByText(/your nodes share the hashes and torrent details/u)).toBeVisible()
+    expect(screen.getByText(/Turn it off any time under Admin › Site/u)).toBeVisible()
 
     fireEvent.click(screen.getByRole('button', { name: /Self-hosted downloader/i }))
     expect(screen.queryByText('Connecting joins the hash cache')).not.toBeInTheDocument()

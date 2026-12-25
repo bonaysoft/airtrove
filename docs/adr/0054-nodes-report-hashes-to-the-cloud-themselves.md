@@ -16,7 +16,7 @@ A cloud drive files a copy it already holds when it is given the right hashes, a
 
 **The cloud holds the switch, and the instance a copy of it.** Turning reporting off changes the cloud first and then the copy in `site_settings`. With the copy, an instance that is off sends nothing at all, instead of sending hashes to be refused.
 
-**It is on as soon as the instance has a cloud account.** The cache is empty unless instances report without being asked, so onboarding says before connecting what is sent and what it earns, and the switch is in Admin › Downloads beside the account's other download features. An instance without an account is asked nothing. It is not a metadata source, because it tells nothing about a title and shows nothing to members.
+**It is on as soon as the instance has a cloud account.** The cache is empty unless instances report without being asked, so onboarding says before connecting what it saves and what is sent, and the switch is in Admin › Site with the other download settings. An instance without an account is asked nothing. It is not a metadata source, because it tells nothing about a title and shows nothing to members.
 
 ## Consequences
 
