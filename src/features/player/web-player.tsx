@@ -21,7 +21,6 @@ import {
   RefreshCw,
   RotateCcw,
   RotateCw,
-  RotateCwSquare,
   Settings,
   SkipForward,
   Volume1,
@@ -74,7 +73,6 @@ import {
   type SubtitleSize,
   writePlayerPreferences,
 } from './player-preferences'
-import { PlayerStage, playerFrameClassName, usePhoneTurn } from './player-stage'
 import { useMediaSession } from './use-media-session'
 
 export interface NextEpisode {
@@ -127,9 +125,9 @@ interface AudioChoice {
 const SUBTITLES_OFF = 'off'
 
 const SUBTITLE_SIZE_CLASSES: Record<SubtitleSize, string> = {
-  small: 'text-[clamp(14px,1.6cqw,22px)]',
-  medium: 'text-[clamp(18px,2.2cqw,30px)]',
-  large: 'text-[clamp(22px,3cqw,42px)]',
+  small: 'text-[clamp(14px,1.6vw,22px)]',
+  medium: 'text-[clamp(18px,2.2vw,30px)]',
+  large: 'text-[clamp(22px,3vw,42px)]',
 }
 
 const { Player, usePlayer } = createPlayer({ features: videoFeatures })
@@ -211,8 +209,6 @@ function PlayerSurface({
   const volume = usePlayer((state) => state.volume)
   const muted = usePlayer((state) => state.muted)
   const fullscreen = usePlayer((state) => state.isFullscreen)
-  const { turned, sideways, toggle: toggleTurn } = usePhoneTurn(fullscreen)
-  const [touchedBackHalf, setTouchedBackHalf] = useState(false)
   const pipAvailable = usePlayer((state) => state.pictureInPictureAvailability === 'available') && !mpv
   const inPictureInPicture = usePlayer((state) => state.isPictureInPicture)
   const remoteAvailable = usePlayer((state) => state.remotePlaybackAvailability === 'available') && !mpv
@@ -778,367 +774,339 @@ function PlayerSurface({
   }
 
   return (
-    <PlayerStage>
-      <Container
-        data-theme="dark"
-        className={cn(
-          playerFrameClassName(turned),
-          'touch-manipulation bg-shade [html.mpv-video_&]:bg-transparent',
-          !chromeVisible && 'cursor-none',
-        )}
-        onPointerDownCapture={(event) => {
-          if (!turned) return
-          const box = event.currentTarget.getBoundingClientRect()
-          setTouchedBackHalf(event.clientY < box.top + box.height / 2)
-        }}
+    <Container
+      data-theme="dark"
+      className={cn(
+        'fixed inset-0 z-50 overflow-hidden text-ink',
+        'bg-shade [html.mpv-video_&]:bg-transparent',
+        !chromeVisible && 'cursor-none',
+      )}
+    >
+      {mpv ? (
+        mpvAddress.data ? (
+          <MpvVideo
+            ref={videoRef}
+            src={mpvAddress.data.url}
+            audioStream={audioStream}
+            subtitleStream={subtitleStream}
+            poster={poster ?? undefined}
+            aria-label={subtitle ? `${title} · ${subtitle}` : title}
+            className="absolute inset-0 size-full object-contain [&::cue]:bg-transparent [&::cue]:text-transparent [html.mpv-video_&]:invisible"
+            onPause={() => report(false)}
+            onEnded={onEnded}
+          >
+            {subtitleTrackElements}
+          </MpvVideo>
+        ) : poster ? (
+          <img src={poster} alt="" className="absolute inset-0 size-full object-contain" />
+        ) : null
+      ) : hls ? (
+        <Suspense fallback={null}>
+          <HlsJsVideo {...mediaProps} source={hlsSource} />
+        </Suspense>
+      ) : (
+        <Video {...mediaProps} src={src} onError={playHlsInstead} />
+      )}
+
+      <Gesture type="tap" pointer="mouse" action="togglePaused" />
+      <Gesture type="tap" pointer="touch" action="toggleControls" />
+      <Gesture type="doubletap" pointer="mouse" action="toggleFullscreen" />
+      <Gesture type="doubletap" pointer="touch" region="left" action="seekStep" value={-SEEK_STEP_SECONDS} />
+      <Gesture type="doubletap" pointer="touch" region="right" action="seekStep" value={SEEK_STEP_SECONDS} />
+      <SeekIndicator.Root
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 z-10 flex size-24 -translate-y-1/2 flex-col items-center justify-center gap-1 rounded-full bg-shade/55 font-bold text-[15px] backdrop-blur-[10px] transition-opacity duration-200 data-[direction=backward]:left-[12%] data-[direction=forward]:right-[12%] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0"
       >
-        {mpv ? (
-          mpvAddress.data ? (
-            <MpvVideo
-              ref={videoRef}
-              src={mpvAddress.data.url}
-              audioStream={audioStream}
-              subtitleStream={subtitleStream}
-              poster={poster ?? undefined}
-              aria-label={subtitle ? `${title} · ${subtitle}` : title}
-              className="absolute inset-0 size-full object-contain [&::cue]:bg-transparent [&::cue]:text-transparent [html.mpv-video_&]:invisible"
-              onPause={() => report(false)}
-              onEnded={onEnded}
-            >
-              {subtitleTrackElements}
-            </MpvVideo>
-          ) : poster ? (
-            <img src={poster} alt="" className="absolute inset-0 size-full object-contain" />
-          ) : null
-        ) : hls ? (
-          <Suspense fallback={null}>
-            <HlsJsVideo {...mediaProps} source={hlsSource} />
-          </Suspense>
-        ) : (
-          <Video {...mediaProps} src={src} onError={playHlsInstead} />
-        )}
+        <SeekIndicatorIcon />
+        <SeekIndicator.Value />
+      </SeekIndicator.Root>
 
-        <Gesture type="tap" pointer="mouse" action="togglePaused" />
-        <Gesture type="tap" pointer="touch" action="toggleControls" />
-        <Gesture type="doubletap" pointer="mouse" action="toggleFullscreen" />
-        {turned ? (
-          <Gesture
-            type="doubletap"
-            pointer="touch"
-            action="seekStep"
-            value={touchedBackHalf ? -SEEK_STEP_SECONDS : SEEK_STEP_SECONDS}
-          />
-        ) : (
-          <>
-            <Gesture type="doubletap" pointer="touch" region="left" action="seekStep" value={-SEEK_STEP_SECONDS} />
-            <Gesture type="doubletap" pointer="touch" region="right" action="seekStep" value={SEEK_STEP_SECONDS} />
-          </>
-        )}
-        <SeekIndicator.Root
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 z-10 flex size-24 -translate-y-1/2 flex-col items-center justify-center gap-1 rounded-full bg-shade/55 font-bold text-[15px] backdrop-blur-[10px] transition-opacity duration-200 data-[direction=backward]:left-[12%] data-[direction=forward]:right-[12%] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0"
-        >
-          <SeekIndicatorIcon />
-          <SeekIndicator.Value />
-        </SeekIndicator.Root>
+      <div aria-hidden="true" className={cn(scrimClassName, !chromeVisible && 'opacity-0')} />
 
-        <div aria-hidden="true" className={cn(scrimClassName, !chromeVisible && 'opacity-0')} />
-
-        {waiting && !failed ? <LoadingSpinner logo={firstLoad ? logo : null} /> : null}
-        {failed ? (
-          <div className="absolute inset-0 grid place-items-center p-6">
-            <div
-              role="alert"
-              data-interactive
-              className="grid max-w-md justify-items-center gap-3 rounded-xl bg-ground-raise/92 px-5 py-4 text-center text-ink-2"
-            >
-              <p>{t(refusal ? 'playerUcRefused' : 'playerFailed')}</p>
-              <button
-                type="button"
-                onClick={retry}
-                className="inline-flex h-10 items-center gap-2 rounded-[9px] bg-brand px-4 font-bold text-[14px] text-brand-ink"
-              >
-                <RefreshCw className="size-4" aria-hidden="true" />
-                {t('playerRetry')}
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {cueLines.length > 0 ? (
+      {waiting && !failed ? <LoadingSpinner logo={firstLoad ? logo : null} /> : null}
+      {failed ? (
+        <div className="absolute inset-0 grid place-items-center p-6">
           <div
-            aria-live="off"
-            className={cn(
-              'pointer-events-none absolute inset-x-0 flex flex-col items-center gap-1 px-6 text-center transition-[bottom] duration-300',
-            )}
-            style={{ bottom: `calc(${Math.max(pictureInset + 16, chromeVisible ? 120 : 48)}px + var(--inset-b))` }}
-          >
-            {cueLines.map((line, index) => (
-              <span
-                // biome-ignore lint/suspicious/noArrayIndexKey: a cue's lines have no identity of their own
-                key={index}
-                className={cn(
-                  'whitespace-pre-line rounded-md bg-shade/55 px-3 py-1 font-semibold text-ink leading-snug [text-shadow:0_1px_3px_color-mix(in_srgb,var(--shade)_80%,transparent)]',
-                  SUBTITLE_SIZE_CLASSES[preferences.subtitleSize],
-                )}
-              >
-                {line}
-              </span>
-            ))}
-          </div>
-        ) : null}
-
-        <div className={cn('transition-opacity duration-300', !chromeVisible && 'pointer-events-none opacity-0')}>
-          <TopBar title={title} subtitle={subtitle} backHref={backHref}>
-            {live ? (
-              <span className="ml-auto inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-[7px] bg-in-flight/16 px-2.5 font-bold text-[12px] text-in-flight">
-                <Download className="size-3.5" strokeWidth={2} aria-hidden="true" />
-                {live.progress === null
-                  ? t('playerLiveArriving')
-                  : t('playerLiveProgress', { percent: Math.floor(live.progress * 100) })}
-              </span>
-            ) : null}
-          </TopBar>
-
-          {failed || waiting ? null : (
-            <div className="absolute top-1/2 left-1/2 flex w-max -translate-x-1/2 -translate-y-1/2 items-center gap-8 @[40rem]:gap-14">
-              <button
-                type="button"
-                aria-label={t('playerBack10', { seconds: SEEK_STEP_SECONDS })}
-                className={cn(ghostClassName, 'size-16')}
-                onClick={() => runCommand({ type: 'seek-by', seconds: -SEEK_STEP_SECONDS })}
-              >
-                <RotateCcw className="size-[26px]" strokeWidth={1.8} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label={playing ? t('playerPause') : t('playerPlay')}
-                className={cn(ghostClassName, 'size-[84px] bg-ink/16')}
-                onClick={togglePlay}
-              >
-                {playing ? (
-                  <Pause className="size-[34px] fill-current" aria-hidden="true" />
-                ) : (
-                  <Play className="size-[34px] fill-current" aria-hidden="true" />
-                )}
-              </button>
-              <button
-                type="button"
-                aria-label={t('playerForward10', { seconds: SEEK_STEP_SECONDS })}
-                className={cn(ghostClassName, 'size-16')}
-                onClick={() => runCommand({ type: 'seek-by', seconds: SEEK_STEP_SECONDS })}
-              >
-                <RotateCw className="size-[26px]" strokeWidth={1.8} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-
-          <div
+            role="alert"
             data-interactive
-            className="absolute inset-x-0 bottom-0 pr-[max(1rem,var(--inset-r))] pb-[max(22px,var(--inset-b))] pl-[max(1rem,var(--inset-l))] @[40rem]:pr-[max(1.75rem,var(--inset-r))] @[40rem]:pl-[max(1.75rem,var(--inset-l))]"
+            className="grid max-w-md justify-items-center gap-3 rounded-xl bg-ground-raise/92 px-5 py-4 text-center text-ink-2"
           >
-            <ScrubBar
-              src={src}
-              duration={duration}
-              share={share}
-              buffered={buffered}
-              live={Boolean(live)}
-              turned={turned}
-              framePreview={!live && !mpv && !hls}
-              marks={[intro?.end ?? null, nextAt ?? null]}
-              onSeek={seekTo}
-            />
-            <div className="mt-1.5 flex items-center @[40rem]:gap-1.5">
-              <ControlButton
-                label={playing ? t('playerPause') : t('playerPlay')}
-                onClick={togglePlay}
-                className="@max-[40rem]:hidden"
-              >
-                {playing ? (
-                  <Pause className="fill-current" aria-hidden="true" />
-                ) : (
-                  <Play className="fill-current" aria-hidden="true" />
-                )}
-              </ControlButton>
-              {next ? (
-                <ControlButton label={t('playerNextEpisode')} onClick={goNext} className="@max-[40rem]:hidden">
-                  <SkipForward aria-hidden="true" />
-                </ControlButton>
-              ) : null}
-              <div className="group/volume flex items-center @max-[40rem]:hidden">
-                <ControlButton
-                  label={muted ? t('playerUnmute') : t('playerMute')}
-                  onClick={() => runCommand({ type: 'toggle-mute' })}
-                >
-                  <VolumeIcon aria-hidden="true" />
-                </ControlButton>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={muted ? 0 : volume}
-                  aria-label={t('playerVolume')}
-                  onChange={(event) => {
-                    const value = store.setVolume(Number(event.target.value))
-                    store.setMuted(value === 0)
-                  }}
-                  className="w-0 accent-[var(--brand)] opacity-0 transition-all duration-200 focus-visible:w-24 focus-visible:opacity-100 group-hover/volume:w-24 group-hover/volume:opacity-100"
-                />
-              </div>
-              <span className="mx-2.5 whitespace-nowrap font-semibold @max-[40rem]:mx-0 text-[14px] tabular-nums">
-                {formatClock(time)} <span className="text-ink-2">/ {formatClock(duration)}</span>
-              </span>
-              <span className="flex-1" />
-              <ControlButton
-                label={t('playerTracks')}
-                pressed={panel === 'tracks'}
-                onClick={() => setPanel((open) => (open === 'tracks' ? null : 'tracks'))}
-                wide
-              >
-                <Captions aria-hidden="true" />
-                <span className="@max-[40rem]:hidden">{currentSubtitle?.label ?? t('playerSubtitlesOff')}</span>
-              </ControlButton>
-              {episodes && episodes.length > 0 ? (
-                <ControlButton
-                  label={t('playerEpisodes')}
-                  pressed={panel === 'episodes'}
-                  onClick={() => setPanel((open) => (open === 'episodes' ? null : 'episodes'))}
-                >
-                  <ListVideo aria-hidden="true" />
-                </ControlButton>
-              ) : null}
-              {rateAvailable ? (
-                <ControlButton
-                  label={t('playerSettings')}
-                  pressed={panel === 'settings'}
-                  onClick={() => setPanel((open) => (open === 'settings' ? null : 'settings'))}
-                >
-                  <Settings aria-hidden="true" />
-                  {rate !== 1 ? <span className="tabular-nums">{rateLabel(rate)}</span> : null}
-                </ControlButton>
-              ) : null}
-              {remoteAvailable ? (
-                <ControlButton
-                  label={t('playerRemotePlayback')}
-                  pressed={remoteConnected}
-                  onClick={() => void store.promptRemotePlayback().catch(() => undefined)}
-                  className="@max-[40rem]:hidden"
-                >
-                  <Cast aria-hidden="true" />
-                </ControlButton>
-              ) : null}
-              {pipAvailable ? (
-                <ControlButton
-                  label={t('playerPictureInPicture')}
-                  className="@max-[40rem]:hidden"
-                  onClick={() =>
-                    void (
-                      store.state.isPictureInPicture ? store.exitPictureInPicture() : store.requestPictureInPicture()
-                    ).catch(() => undefined)
-                  }
-                >
-                  <PictureInPicture2 aria-hidden="true" />
-                </ControlButton>
-              ) : null}
-              {toggleTurn ? (
-                <ControlButton label={sideways ? t('playerTurnUpright') : t('playerTurnSideways')} onClick={toggleTurn}>
-                  <RotateCwSquare aria-hidden="true" />
-                </ControlButton>
-              ) : null}
-              <ControlButton
-                label={fullscreen ? t('playerExitFullscreen') : t('playerFullscreen')}
-                onClick={toggleFullscreen}
-              >
-                {fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
-              </ControlButton>
-            </div>
+            <p>{t(refusal ? 'playerUcRefused' : 'playerFailed')}</p>
+            <button
+              type="button"
+              onClick={retry}
+              className="inline-flex h-10 items-center gap-2 rounded-[9px] bg-brand px-4 font-bold text-[14px] text-brand-ink"
+            >
+              <RefreshCw className="size-4" aria-hidden="true" />
+              {t('playerRetry')}
+            </button>
           </div>
         </div>
+      ) : null}
 
-        {showSkip && intro && !showNext ? (
-          <button
-            type="button"
-            onClick={() => seekTo(intro.end)}
-            className="absolute right-[max(1rem,var(--inset-r))] bottom-[calc(118px+var(--inset-b))] flex h-[46px] items-center gap-2 rounded-[10px] border border-ink/25 bg-brand-ink/72 px-5 font-bold text-[15px] backdrop-blur-[12px] transition-colors hover:bg-brand hover:text-brand-ink @[40rem]:right-[max(1.75rem,var(--inset-r))]"
-          >
-            {t('playerSkipIntro')}
-            <ChevronsRight className="size-5" aria-hidden="true" />
-          </button>
-        ) : null}
+      {cueLines.length > 0 ? (
+        <div
+          aria-live="off"
+          className={cn(
+            'pointer-events-none absolute inset-x-0 flex flex-col items-center gap-1 px-6 text-center transition-[bottom] duration-300',
+          )}
+          style={{ bottom: `calc(${Math.max(pictureInset + 16, chromeVisible ? 120 : 48)}px + var(--safe-bottom))` }}
+        >
+          {cueLines.map((line, index) => (
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: a cue's lines have no identity of their own
+              key={index}
+              className={cn(
+                'whitespace-pre-line rounded-md bg-shade/55 px-3 py-1 font-semibold text-ink leading-snug [text-shadow:0_1px_3px_color-mix(in_srgb,var(--shade)_80%,transparent)]',
+                SUBTITLE_SIZE_CLASSES[preferences.subtitleSize],
+              )}
+            >
+              {line}
+            </span>
+          ))}
+        </div>
+      ) : null}
 
-        {panel === 'tracks' ? (
-          <TracksPanel
-            audio={audioTracks}
-            text={textTracks}
-            selectedText={textTrack}
-            onAudio={chooseAudio}
-            onText={chooseTextTrack}
+      <div className={cn('transition-opacity duration-300', !chromeVisible && 'pointer-events-none opacity-0')}>
+        <TopBar title={title} subtitle={subtitle} backHref={backHref}>
+          {live ? (
+            <span className="ml-auto inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-[7px] bg-in-flight/16 px-2.5 font-bold text-[12px] text-in-flight">
+              <Download className="size-3.5" strokeWidth={2} aria-hidden="true" />
+              {live.progress === null
+                ? t('playerLiveArriving')
+                : t('playerLiveProgress', { percent: Math.floor(live.progress * 100) })}
+            </span>
+          ) : null}
+        </TopBar>
+
+        {failed || waiting ? null : (
+          <div className="absolute top-1/2 left-1/2 flex w-max -translate-x-1/2 -translate-y-1/2 items-center gap-8 sm:gap-14">
+            <button
+              type="button"
+              aria-label={t('playerBack10', { seconds: SEEK_STEP_SECONDS })}
+              className={cn(ghostClassName, 'size-16')}
+              onClick={() => runCommand({ type: 'seek-by', seconds: -SEEK_STEP_SECONDS })}
+            >
+              <RotateCcw className="size-[26px]" strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={playing ? t('playerPause') : t('playerPlay')}
+              className={cn(ghostClassName, 'size-[84px] bg-ink/16')}
+              onClick={togglePlay}
+            >
+              {playing ? (
+                <Pause className="size-[34px] fill-current" aria-hidden="true" />
+              ) : (
+                <Play className="size-[34px] fill-current" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              aria-label={t('playerForward10', { seconds: SEEK_STEP_SECONDS })}
+              className={cn(ghostClassName, 'size-16')}
+              onClick={() => runCommand({ type: 'seek-by', seconds: SEEK_STEP_SECONDS })}
+            >
+              <RotateCw className="size-[26px]" strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        <div
+          data-interactive
+          className="absolute inset-x-0 bottom-0 pb-[max(22px,var(--safe-bottom))] pr-[max(1rem,var(--safe-right))] pl-[max(1rem,var(--safe-left))] sm:pr-[max(1.75rem,var(--safe-right))] sm:pl-[max(1.75rem,var(--safe-left))]"
+        >
+          <ScrubBar
+            src={src}
+            duration={duration}
+            share={share}
+            buffered={buffered}
+            live={Boolean(live)}
+            framePreview={!live && !mpv && !hls}
+            marks={[intro?.end ?? null, nextAt ?? null]}
+            onSeek={seekTo}
           />
-        ) : null}
-        {panel === 'settings' ? (
-          <SettingsPanel
-            rate={rate}
-            rates={rates}
-            onRate={(value) => store.setPlaybackRate(value)}
-            subtitleSize={preferences.subtitleSize}
-            onSubtitleSize={(size) => updatePreferences({ subtitleSize: size })}
-          />
-        ) : null}
-        {panel === 'episodes' && episodes ? <EpisodesPanel episodes={episodes} /> : null}
+          <div className="mt-1.5 flex items-center sm:gap-1.5">
+            <ControlButton
+              label={playing ? t('playerPause') : t('playerPlay')}
+              onClick={togglePlay}
+              className="max-sm:hidden"
+            >
+              {playing ? (
+                <Pause className="fill-current" aria-hidden="true" />
+              ) : (
+                <Play className="fill-current" aria-hidden="true" />
+              )}
+            </ControlButton>
+            {next ? (
+              <ControlButton label={t('playerNextEpisode')} onClick={goNext} className="max-sm:hidden">
+                <SkipForward aria-hidden="true" />
+              </ControlButton>
+            ) : null}
+            <div className="group/volume flex items-center max-sm:hidden">
+              <ControlButton
+                label={muted ? t('playerUnmute') : t('playerMute')}
+                onClick={() => runCommand({ type: 'toggle-mute' })}
+              >
+                <VolumeIcon aria-hidden="true" />
+              </ControlButton>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={muted ? 0 : volume}
+                aria-label={t('playerVolume')}
+                onChange={(event) => {
+                  const value = store.setVolume(Number(event.target.value))
+                  store.setMuted(value === 0)
+                }}
+                className="w-0 accent-[var(--brand)] opacity-0 transition-all duration-200 focus-visible:w-24 focus-visible:opacity-100 group-hover/volume:w-24 group-hover/volume:opacity-100"
+              />
+            </div>
+            <span className="whitespace-nowrap font-semibold sm:mx-2.5 text-[14px] tabular-nums">
+              {formatClock(time)} <span className="text-ink-2">/ {formatClock(duration)}</span>
+            </span>
+            <span className="flex-1" />
+            <ControlButton
+              label={t('playerTracks')}
+              pressed={panel === 'tracks'}
+              onClick={() => setPanel((open) => (open === 'tracks' ? null : 'tracks'))}
+              wide
+            >
+              <Captions aria-hidden="true" />
+              <span className="max-sm:hidden">{currentSubtitle?.label ?? t('playerSubtitlesOff')}</span>
+            </ControlButton>
+            {episodes && episodes.length > 0 ? (
+              <ControlButton
+                label={t('playerEpisodes')}
+                pressed={panel === 'episodes'}
+                onClick={() => setPanel((open) => (open === 'episodes' ? null : 'episodes'))}
+              >
+                <ListVideo aria-hidden="true" />
+              </ControlButton>
+            ) : null}
+            {rateAvailable ? (
+              <ControlButton
+                label={t('playerSettings')}
+                pressed={panel === 'settings'}
+                onClick={() => setPanel((open) => (open === 'settings' ? null : 'settings'))}
+              >
+                <Settings aria-hidden="true" />
+                {rate !== 1 ? <span className="tabular-nums">{rateLabel(rate)}</span> : null}
+              </ControlButton>
+            ) : null}
+            {remoteAvailable ? (
+              <ControlButton
+                label={t('playerRemotePlayback')}
+                pressed={remoteConnected}
+                onClick={() => void store.promptRemotePlayback().catch(() => undefined)}
+                className="max-sm:hidden"
+              >
+                <Cast aria-hidden="true" />
+              </ControlButton>
+            ) : null}
+            {pipAvailable ? (
+              <ControlButton
+                label={t('playerPictureInPicture')}
+                className="max-sm:hidden"
+                onClick={() =>
+                  void (
+                    store.state.isPictureInPicture ? store.exitPictureInPicture() : store.requestPictureInPicture()
+                  ).catch(() => undefined)
+                }
+              >
+                <PictureInPicture2 aria-hidden="true" />
+              </ControlButton>
+            ) : null}
+            <ControlButton
+              label={fullscreen ? t('playerExitFullscreen') : t('playerFullscreen')}
+              onClick={toggleFullscreen}
+            >
+              {fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
+            </ControlButton>
+          </div>
+        </div>
+      </div>
 
-        {showNext && next ? (
-          <section
-            data-interactive
-            aria-label={t('playerNextEpisode')}
-            className="absolute right-[max(1rem,var(--inset-r))] bottom-[calc(110px+var(--inset-b))] w-[min(380px,calc(100cqw-2rem))] overflow-hidden rounded-[14px] border border-line bg-ground-raise/92 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] @[40rem]:right-[max(1.75rem,var(--inset-r))]"
-          >
-            <div className="relative aspect-video bg-ground-raise [@container(height<500px)]:aspect-auto [@container(height<500px)]:h-1">
-              {next.stillUrl ? (
-                <img
-                  src={next.stillUrl}
-                  alt=""
-                  className="block size-full object-cover [@container(height<500px)]:hidden"
+      {showSkip && intro && !showNext ? (
+        <button
+          type="button"
+          onClick={() => seekTo(intro.end)}
+          className="absolute right-[max(1rem,var(--safe-right))] bottom-[calc(118px+var(--safe-bottom))] flex h-[46px] items-center gap-2 rounded-[10px] border border-ink/25 bg-brand-ink/72 px-5 font-bold text-[15px] backdrop-blur-[12px] transition-colors hover:bg-brand hover:text-brand-ink sm:right-[max(1.75rem,var(--safe-right))]"
+        >
+          {t('playerSkipIntro')}
+          <ChevronsRight className="size-5" aria-hidden="true" />
+        </button>
+      ) : null}
+
+      {panel === 'tracks' ? (
+        <TracksPanel
+          audio={audioTracks}
+          text={textTracks}
+          selectedText={textTrack}
+          onAudio={chooseAudio}
+          onText={chooseTextTrack}
+        />
+      ) : null}
+      {panel === 'settings' ? (
+        <SettingsPanel
+          rate={rate}
+          rates={rates}
+          onRate={(value) => store.setPlaybackRate(value)}
+          subtitleSize={preferences.subtitleSize}
+          onSubtitleSize={(size) => updatePreferences({ subtitleSize: size })}
+        />
+      ) : null}
+      {panel === 'episodes' && episodes ? <EpisodesPanel episodes={episodes} /> : null}
+
+      {showNext && next ? (
+        <section
+          data-interactive
+          aria-label={t('playerNextEpisode')}
+          className="absolute right-[max(1rem,var(--safe-right))] bottom-[calc(110px+var(--safe-bottom))] w-[min(380px,calc(100vw-2rem))] overflow-hidden rounded-[14px] border border-line bg-ground-raise/92 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] sm:right-[max(1.75rem,var(--safe-right))]"
+        >
+          <div className="relative aspect-video bg-ground-raise [@media(height<500px)]:aspect-auto [@media(height<500px)]:h-1">
+            {next.stillUrl ? (
+              <img src={next.stillUrl} alt="" className="block size-full object-cover [@media(height<500px)]:hidden" />
+            ) : null}
+            {countdown !== null ? (
+              <div className="absolute inset-x-0 bottom-0 h-1 bg-ink/20">
+                <i
+                  className="block h-full bg-brand transition-[width] duration-1000 ease-linear"
+                  style={{ width: `${(1 - countdown / NEXT_UP_COUNTDOWN_SECONDS) * 100}%` }}
                 />
-              ) : null}
-              {countdown !== null ? (
-                <div className="absolute inset-x-0 bottom-0 h-1 bg-ink/20">
-                  <i
-                    className="block h-full bg-brand transition-[width] duration-1000 ease-linear"
-                    style={{ width: `${(1 - countdown / NEXT_UP_COUNTDOWN_SECONDS) * 100}%` }}
-                  />
-                </div>
-              ) : null}
-            </div>
-            <div className="px-4 py-3.5">
-              <small className="font-bold text-[12px] text-ink-3">
-                {countdown !== null
-                  ? t('playerNextCountdown', { seconds: Math.max(0, countdown) })
-                  : t('playerNextEpisode')}
-              </small>
-              <b className="mt-1 block text-[15px]">{next.label}</b>
-            </div>
-            <div className="flex gap-2 px-4 pb-4">
-              <button
-                type="button"
-                onClick={() => setNextDismissed(true)}
-                className="flex h-10 flex-1 items-center justify-center rounded-[9px] bg-glass font-bold text-[14px]"
-              >
-                {t('playerWatchCredits')}
-              </button>
-              <button
-                type="button"
-                onClick={goNext}
-                className="flex h-10 flex-1 items-center justify-center gap-2 rounded-[9px] bg-brand font-bold text-[14px] text-brand-ink"
-              >
-                <Play className="size-4 fill-current" aria-hidden="true" />
-                {t('playerPlayNext')}
-              </button>
-            </div>
-          </section>
-        ) : null}
-      </Container>
-    </PlayerStage>
+              </div>
+            ) : null}
+          </div>
+          <div className="px-4 py-3.5">
+            <small className="font-bold text-[12px] text-ink-3">
+              {countdown !== null
+                ? t('playerNextCountdown', { seconds: Math.max(0, countdown) })
+                : t('playerNextEpisode')}
+            </small>
+            <b className="mt-1 block text-[15px]">{next.label}</b>
+          </div>
+          <div className="flex gap-2 px-4 pb-4">
+            <button
+              type="button"
+              onClick={() => setNextDismissed(true)}
+              className="flex h-10 flex-1 items-center justify-center rounded-[9px] bg-glass font-bold text-[14px]"
+            >
+              {t('playerWatchCredits')}
+            </button>
+            <button
+              type="button"
+              onClick={goNext}
+              className="flex h-10 flex-1 items-center justify-center gap-2 rounded-[9px] bg-brand font-bold text-[14px] text-brand-ink"
+            >
+              <Play className="size-4 fill-current" aria-hidden="true" />
+              {t('playerPlayNext')}
+            </button>
+          </div>
+        </section>
+      ) : null}
+    </Container>
   )
 }
 
@@ -1155,16 +1123,13 @@ export function PlayerLoading({
   logo?: string | null
   backHref: string
 }) {
-  const { turned } = usePhoneTurn()
   return (
-    <PlayerStage>
-      <div data-theme="dark" className={playerFrameClassName(turned)}>
-        {poster ? <img src={poster} alt="" className="absolute inset-0 size-full object-contain" /> : null}
-        <div aria-hidden="true" className={scrimClassName} />
-        <LoadingSpinner logo={logo} />
-        <TopBar title={title} subtitle={subtitle} backHref={backHref} />
-      </div>
-    </PlayerStage>
+    <div data-theme="dark" className="fixed inset-0 z-50 overflow-hidden bg-shade text-ink">
+      {poster ? <img src={poster} alt="" className="absolute inset-0 size-full object-contain" /> : null}
+      <div aria-hidden="true" className={scrimClassName} />
+      <LoadingSpinner logo={logo} />
+      <TopBar title={title} subtitle={subtitle} backHref={backHref} />
+    </div>
   )
 }
 
@@ -1182,7 +1147,7 @@ function LoadingSpinner({ logo }: { logo?: string | null }) {
           src={logo}
           alt=""
           onError={() => setBrokenLogo(logo)}
-          className="max-h-[min(22cqh,180px)] max-w-[min(60cqw,520px)] animate-pulse object-contain drop-shadow-[0_4px_24px_color-mix(in_srgb,var(--shadow)_50%,transparent)] motion-reduce:animate-none"
+          className="max-h-[min(22vh,180px)] max-w-[min(60vw,520px)] animate-pulse object-contain drop-shadow-[0_4px_24px_color-mix(in_srgb,var(--shadow)_50%,transparent)] motion-reduce:animate-none"
         />
       ) : (
         <LoaderCircle className="size-10 animate-spin text-ink-2" aria-hidden="true" />
@@ -1207,7 +1172,7 @@ function TopBar({
   return (
     <div
       data-interactive
-      className="absolute inset-x-0 top-0 flex items-center gap-4 pt-[max(22px,var(--inset-t))] pr-[max(1rem,var(--inset-r))] pb-[22px] pl-[max(1rem,var(--inset-l))] @[40rem]:pr-[max(1.75rem,var(--inset-r))] @[40rem]:pl-[max(1.75rem,var(--inset-l))]"
+      className="absolute inset-x-0 top-0 flex items-center gap-4 pt-[max(22px,var(--safe-top))] pb-[22px] pr-[max(1rem,var(--safe-right))] pl-[max(1rem,var(--safe-left))] sm:pr-[max(1.75rem,var(--safe-right))] sm:pl-[max(1.75rem,var(--safe-left))]"
     >
       <Link to={backHref} replace onClick={leaveBack} aria-label={t('back')} className={ghostClassName}>
         <ArrowLeft className="size-5" strokeWidth={1.8} aria-hidden="true" />
@@ -1267,7 +1232,6 @@ function ScrubBar({
   share,
   buffered,
   live,
-  turned,
   framePreview,
   marks,
   onSeek,
@@ -1277,7 +1241,6 @@ function ScrubBar({
   share: number
   buffered: Array<[number, number]>
   live: boolean
-  turned: boolean
   framePreview: boolean
   marks: Array<number | null>
   onSeek: (seconds: number) => void
@@ -1292,7 +1255,7 @@ function ScrubBar({
   const shareAt = (event: ReactPointerEvent) => {
     const rect = barRef.current?.getBoundingClientRect()
     if (!rect || rect.width === 0) return 0
-    return clampShare(turned ? (event.clientY - rect.top) / rect.height : (event.clientX - rect.left) / rect.width)
+    return clampShare((event.clientX - rect.left) / rect.width)
   }
 
   useEffect(() => {
@@ -1441,7 +1404,7 @@ function SettingsPanel({
   return (
     <div
       data-interactive
-      className="absolute right-[max(1rem,var(--inset-r))] bottom-[calc(6rem+var(--inset-b))] grid max-h-[60cqh] w-[min(420px,calc(100cqw-2rem))] grid-cols-2 overflow-y-auto rounded-[14px] border border-line bg-ground-raise/92 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] @[40rem]:right-[max(1.75rem,var(--inset-r))]"
+      className="absolute right-[max(1rem,var(--safe-right))] bottom-[calc(6rem+var(--safe-bottom))] grid max-h-[60vh] w-[min(420px,calc(100vw-2rem))] grid-cols-2 overflow-y-auto rounded-[14px] border border-line bg-ground-raise/92 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] sm:right-[max(1.75rem,var(--safe-right))]"
     >
       <section className="p-4" aria-label={t('playerSpeed')}>
         <h4 className="mb-2 font-bold text-[13px] text-ink-3">{t('playerSpeed')}</h4>
@@ -1489,9 +1452,9 @@ function TracksPanel({
   return (
     <div
       data-interactive
-      className="absolute right-[max(1rem,var(--inset-r))] bottom-[calc(6rem+var(--inset-b))] grid w-[min(520px,calc(100cqw-2rem))] grid-cols-2 overflow-hidden rounded-[14px] border border-line bg-ground-raise/92 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] @[40rem]:right-[max(1.75rem,var(--inset-r))]"
+      className="absolute right-[max(1rem,var(--safe-right))] bottom-[calc(6rem+var(--safe-bottom))] grid w-[min(520px,calc(100vw-2rem))] grid-cols-2 overflow-hidden rounded-[14px] border border-line bg-ground-raise/92 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] sm:right-[max(1.75rem,var(--safe-right))]"
     >
-      <section className="max-h-[60cqh] overflow-y-auto p-4" aria-label={t('playerAudio')}>
+      <section className="max-h-[60vh] overflow-y-auto p-4" aria-label={t('playerAudio')}>
         <h4 className="mb-2 font-bold text-[13px] text-ink-3">{t('playerAudio')}</h4>
         {audio.length > 0 ? (
           audio.map((track) => (
@@ -1508,7 +1471,7 @@ function TracksPanel({
           <TrackOption checked label={t('playerAudioDefault')} note={null} onSelect={() => undefined} />
         )}
       </section>
-      <section className="max-h-[60cqh] overflow-y-auto border-line border-l p-4" aria-label={t('playerSubtitles')}>
+      <section className="max-h-[60vh] overflow-y-auto border-line border-l p-4" aria-label={t('playerSubtitles')}>
         <h4 className="mb-2 font-bold text-[13px] text-ink-3">{t('playerSubtitles')}</h4>
         {text.map((track) => (
           <TrackOption
@@ -1568,7 +1531,7 @@ function EpisodesPanel({ episodes }: { episodes: readonly EpisodeEntry[] }) {
   return (
     <nav
       aria-label={t('playerEpisodes')}
-      className="absolute right-[max(1rem,var(--inset-r))] bottom-[calc(6rem+var(--inset-b))] max-h-[60cqh] w-[min(380px,calc(100cqw-2rem))] overflow-y-auto rounded-[14px] border border-line bg-ground-raise/92 p-2 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] @[40rem]:right-[max(1.75rem,var(--inset-r))]"
+      className="absolute right-[max(1rem,var(--safe-right))] bottom-[calc(6rem+var(--safe-bottom))] max-h-[60vh] w-[min(380px,calc(100vw-2rem))] overflow-y-auto rounded-[14px] border border-line bg-ground-raise/92 p-2 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] sm:right-[max(1.75rem,var(--safe-right))]"
     >
       {episodes.map((episode) =>
         episode.href && !episode.current ? (

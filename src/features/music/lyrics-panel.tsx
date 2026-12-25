@@ -39,7 +39,7 @@ export function LyricsPanel({ onClose }: { onClose: () => void }) {
   return (
     <section
       aria-label={t('musicLyrics')}
-      className="fixed right-[calc(0.5rem+var(--safe-right))] bottom-[calc(84px+var(--tab-bar))] left-[calc(0.5rem+var(--safe-left))] z-40 flex max-h-[min(60vh,520px,calc(100dvh-100px-var(--tab-bar)-var(--safe-top)))] flex-col rounded-2xl border border-line bg-[color-mix(in_srgb,var(--ground-raise)_94%,transparent)] shadow-[0_20px_50px_color-mix(in_srgb,var(--shadow)_50%,transparent)] backdrop-blur-[24px] sm:right-[calc(1rem+var(--safe-right))] sm:bottom-[calc(100px+var(--tab-bar))] sm:left-auto sm:w-[380px]"
+      className="fixed right-[calc(0.5rem+var(--safe-right))] bottom-[calc(84px+var(--tab-bar))] left-[calc(0.5rem+var(--side-bar))] z-40 flex max-h-[min(60vh,520px,calc(100dvh-100px-var(--tab-bar)-var(--safe-top)))] flex-col rounded-2xl border border-line bg-[color-mix(in_srgb,var(--ground-raise)_94%,transparent)] shadow-[0_20px_50px_color-mix(in_srgb,var(--shadow)_50%,transparent)] backdrop-blur-[24px] sm:right-[calc(1rem+var(--safe-right))] sm:bottom-[calc(100px+var(--tab-bar))] sm:left-auto sm:w-[380px]"
     >
       <header className="flex items-center justify-between gap-3 px-4 pt-3 pb-2">
         <h2 className="truncate font-semibold text-[14px] text-ink">{player.current?.title ?? t('musicLyrics')}</h2>

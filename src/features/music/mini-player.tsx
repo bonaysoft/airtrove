@@ -30,7 +30,7 @@ export function MiniPlayer() {
       {lyricsOpen ? <LyricsPanel onClose={() => setLyricsOpen(false)} /> : null}
       <section
         aria-label={t('musicNowPlaying')}
-        className="fixed right-[calc(0.5rem+var(--safe-right))] bottom-[calc(0.5rem+var(--tab-bar))] left-[calc(0.5rem+var(--safe-left))] z-40 grid h-[68px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-line bg-[color-mix(in_srgb,var(--ground-raise)_92%,transparent)] pr-2.5 pl-2 shadow-[0_20px_50px_color-mix(in_srgb,var(--shadow)_50%,transparent)] backdrop-blur-[24px] sm:right-[calc(1rem+var(--safe-right))] sm:bottom-[calc(1rem+var(--tab-bar))] sm:left-[calc(1rem+var(--safe-left))] sm:h-[72px] sm:pr-[18px] sm:pl-2.5 md:grid-cols-[auto_minmax(0,260px)_auto_1fr_auto] md:gap-5 lg:left-[248px]"
+        className="fixed right-[calc(0.5rem+var(--safe-right))] bottom-[calc(0.5rem+var(--tab-bar))] left-[calc(0.5rem+var(--side-bar))] z-40 grid h-[68px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-line bg-[color-mix(in_srgb,var(--ground-raise)_92%,transparent)] pr-2.5 pl-2 shadow-[0_20px_50px_color-mix(in_srgb,var(--shadow)_50%,transparent)] backdrop-blur-[24px] sm:right-[calc(1rem+var(--safe-right))] sm:bottom-[calc(1rem+var(--tab-bar))] sm:left-[calc(1rem+var(--side-bar))] sm:h-[72px] sm:pr-[18px] sm:pl-2.5 md:grid-cols-[auto_minmax(0,260px)_auto_1fr_auto] md:gap-5"
       >
         {track.albumKey !== null ? (
           <Link to={albumPath(track.albumKey)} className="shrink-0" aria-label={track.albumTitle}>

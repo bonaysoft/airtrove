@@ -1,5 +1,5 @@
 Feature: Phone
-  Airtrove is used on phones as well as on desktop, so a phone's own browser behaviour never gets
+  Airtrove is used on phones and tablets as well as on desktop, so a phone's own browser behaviour never gets
   in the way of using it.
 
   @phone/typing-does-not-zoom @e2e
@@ -15,6 +15,14 @@ Feature: Phone
     Then a tab bar at the bottom holds Home, Films & Series, Music and Books, and shows where they are
     And their avatar opens Settings, which leads to their own pages, each part of the settings and, for an administrator, every Admin page
     And a page opened from there has a way back
+
+  @phone/tablet-rail @web
+  Scenario: A tablet held upright keeps the content in a narrow rail beside the page
+    Given a member on a tablet held upright
+    When they open the app
+    Then the content items stand in a narrow rail on the left, and nothing covers the bottom of the page
+    And their avatar opens the same Settings menu as on a phone
+    And turning the tablet sideways brings the whole sidebar
 
   @phone/safe-areas @web
   Scenario: Nothing a member needs hides behind the parts of the screen the phone keeps

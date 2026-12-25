@@ -327,7 +327,7 @@ describe('web player', () => {
     const subtitles = screen.getByRole('region', { name: 'Subtitles' })
     expect(within(subtitles).getAllByRole('menuitemradio')).toHaveLength(31)
     for (const column of [screen.getByRole('region', { name: 'Audio' }), subtitles]) {
-      expect(column).toHaveClass('max-h-[60cqh]')
+      expect(column).toHaveClass('max-h-[60vh]')
       expect(column).toHaveClass('overflow-y-auto')
     }
   })
@@ -700,35 +700,6 @@ describe('web player settings and devices', () => {
 
     tap(500, 'mouse')
     await waitFor(() => expect(video.paused).toBe(true))
-  })
-
-  it('seeks by where the member sees the sides while the page turns the player [spec: playback/phone-sideways]', async () => {
-    vi.spyOn(window, 'matchMedia').mockImplementation(
-      (query: string) =>
-        ({
-          matches: query.includes('pointer: coarse') || query === '(orientation: portrait)',
-          media: query,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-        }) as unknown as MediaQueryList,
-    )
-    const { video } = await openFilm()
-    const surface = screen.getByRole('group', { name: /player/i })
-    vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 800))
-    const doubleTap = (y: number) => {
-      for (let tap = 0; tap < 2; tap++) {
-        const at = { button: 0, isPrimary: true, pointerType: 'touch', clientX: 200, clientY: y, pointerId: 1 }
-        fireEvent.pointerDown(video, at)
-        fireEvent.pointerUp(video, at)
-      }
-    }
-    video.currentTime = 100
-    fireEvent(video, new Event('timeupdate'))
-    await screen.findByText('1:40')
-    doubleTap(700)
-    await waitFor(() => expect(video.currentTime).toBe(110))
-    doubleTap(100)
-    await waitFor(() => expect(video.currentTime).toBe(100))
   })
 
   it('offers a device the browser can send video to [spec: playback/remote-playback]', async () => {

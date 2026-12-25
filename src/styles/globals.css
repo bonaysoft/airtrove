@@ -16,6 +16,10 @@
  * token utilities (`bg-ground`, `text-ink`, `bg-ink/12` …); `index.html` sets the theme before
  * the first frame. `brand` and `ground` are provisional.
  */
+@theme {
+  --breakpoint-tablet: 44rem;
+}
+
 @theme inline {
   --color-ground: var(--ground);
   --color-ground-raise: var(--ground-raise);
@@ -183,7 +187,8 @@
 
 /*
  * What a phone's screen keeps for itself (the status bar, the camera, the home indicator), and the
- * height of the phone's tab bar with the home indicator under it. Desktop widths have no tab bar.
+ * room the navigation takes: a phone's tab bar with the home indicator under it, a tablet's narrow
+ * rail, or the whole sidebar.
  */
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
@@ -191,11 +196,19 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --tab-bar: calc(56px + var(--safe-bottom));
+  --side-bar: var(--safe-left);
+}
+
+@media (width >= 44rem) {
+  :root {
+    --tab-bar: 0px;
+    --side-bar: calc(84px + var(--safe-left));
+  }
 }
 
 @media (width >= 64rem) {
   :root {
-    --tab-bar: 0px;
+    --side-bar: calc(232px + var(--safe-left));
   }
 }
 
@@ -213,16 +226,19 @@
   }
 }
 
-/* An installed iPhone app always writes its status bar in white, so the light appearance keeps a
-   dark strip behind it. */
-:root[data-theme='light'] body::before {
-  content: '';
-  position: fixed;
-  inset: 0 0 auto;
-  z-index: 60;
-  height: var(--safe-top);
-  background: #000;
-  pointer-events: none;
+/* Before iOS 26 an installed app's status bar is always white text over the page, so the light theme
+   keeps a dark strip behind it. From iOS 26, known here by its support of anchor positioning, the
+   system gives the text its own backdrop and colour. */
+@supports not (anchor-name: --a) {
+  :root[data-theme='light'] body::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 60;
+    height: var(--safe-top);
+    background: #000;
+    pointer-events: none;
+  }
 }
 
 /* A sheet reaches the screen's edges; its content and its close button stay clear of them. */

@@ -9,7 +9,7 @@ import { cn } from '@/shared/lib/utils'
 
 export function AppSidebar() {
   return (
-    <nav className="fixed inset-y-0 left-0 z-50 hidden w-[232px] flex-col border-line border-r bg-rail px-3.5 pt-[22px] pb-3.5 lg:flex">
+    <nav className="fixed inset-y-0 left-0 z-50 hidden w-(--side-bar) flex-col border-line border-r bg-rail pt-[calc(22px+var(--safe-top))] pr-3.5 pb-[calc(0.875rem+var(--safe-bottom))] pl-[calc(0.875rem+var(--safe-left))] lg:flex">
       <div className="px-2.5 pt-1 pb-[22px]">
         <AppBrand />
       </div>

@@ -40,7 +40,7 @@ function AuthenticatedShellContent() {
       <AppSidebar />
       <main
         className={cn(
-          'relative flex min-h-dvh min-w-0 flex-col pr-(--safe-right) pb-(--tab-bar) pl-(--safe-left) lg:pl-[232px]',
+          'relative flex min-h-dvh min-w-0 flex-col pr-(--safe-right) pb-(--tab-bar) pl-(--side-bar)',
           (current || book) && 'pb-[calc(84px+var(--tab-bar))] sm:pb-[calc(96px+var(--tab-bar))]',
         )}
       >

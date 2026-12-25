@@ -60,3 +60,30 @@ test('the top bar, the tabs and the end of a page stay clear of what the phone k
   window.scrollTo(0, document.documentElement.scrollHeight)
   await expect.poll(() => box(signOut.element()).bottom).toBeLessThanOrEqual(box(tabs.element()).top)
 })
+
+test('a tablet held upright has a narrow rail, and turned sideways the whole sidebar [spec: phone/tablet-rail]', async () => {
+  for (const width of [744, 820]) {
+    await page.viewport(width, 1180)
+    const view = renderRoutes(worker, '/settings')
+    const rail = page.getByRole('navigation', { name: 'Tab bar' })
+    await expect.element(page.getByRole('navigation', { name: 'Admin' })).toBeVisible()
+    expect([box(rail.element()).left, box(rail.element()).width, box(rail.element()).height]).toEqual([0, 84, 1180])
+    const tops = rail
+      .getByRole('link')
+      .elements()
+      .map((link) => box(link).top)
+    expect(new Set(tops).size).toBe(4)
+    expect(box(page.getByRole('heading', { level: 1, name: 'Settings' }).element()).left).toBeGreaterThan(84)
+    expect(document.documentElement.scrollWidth).toBe(width)
+    view.unmount()
+    const storages = renderRoutes(worker, '/admin/storages')
+    const pageTabs = page.getByRole('navigation', { name: 'Storages' })
+    await expect.element(pageTabs).toBeVisible()
+    expect(pageTabs.element().clientWidth).toBe(pageTabs.element().scrollWidth)
+    storages.unmount()
+  }
+  await page.viewport(1180, 820)
+  renderRoutes(worker, '/calendar')
+  await expect.element(page.getByRole('list', { name: 'Main navigation' })).toBeVisible()
+  expect(screen.queryByRole('navigation', { name: 'Tab bar' })).toBeNull()
+})

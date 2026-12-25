@@ -79,14 +79,6 @@ Feature: Playing
     And a double tap on the left or right side seeks ten seconds back or forward, with a mark showing which way
     And taps on the control bar and panels, between their buttons included, touch only the controls, never the picture
 
-  @playback/phone-sideways @web
-  Scenario: On a phone the player opens sideways
-    Given a member holding a phone upright, whether or not its screen may turn
-    When they open the player
-    Then the picture and the controls fill the screen sideways, clear of the camera and the home indicator
-    And seeking follows the sides as the member sees them
-    And a button turns the player upright and back
-
   @playback/media-session @web
   Scenario: The system's media controls show and steer what is playing
     Given a film or episode playing in the web player

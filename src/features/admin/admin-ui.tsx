@@ -33,13 +33,13 @@ export function AdminBar({
       </h1>
       {mark}
       {tabs ? <AdminTabs label={title} tabs={tabs} /> : null}
-      <span className="flex-1 max-md:hidden" />
+      <span className={cn('flex-1 max-md:hidden', tabs && 'max-lg:hidden')} />
       {mark ? (
         <GlobalSearchTrigger compact className="ml-auto md:hidden" />
       ) : (
-        <GlobalSearchTrigger className={cn('h-10 min-w-0 flex-1 md:hidden', tabs && 'max-sm:hidden')} />
+        <GlobalSearchTrigger className={cn('h-10 min-w-0 flex-1', tabs ? 'max-sm:hidden lg:hidden' : 'md:hidden')} />
       )}
-      <GlobalSearchTrigger className="hidden w-[320px] md:inline-flex" />
+      <GlobalSearchTrigger className={cn('hidden w-[320px]', tabs ? 'lg:inline-flex' : 'md:inline-flex')} />
       {tabs ? <span className="flex-1 sm:hidden" /> : null}
       <TopbarActions />
     </header>
