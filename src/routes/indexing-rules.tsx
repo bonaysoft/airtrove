@@ -340,7 +340,7 @@ export function RulesTab() {
       ) : null}
 
       {dirty ? (
-        <div className="sticky bottom-[calc(1.25rem+var(--tab-bar))] z-20 mx-auto flex w-fit items-center gap-2.5 rounded-full border border-line bg-ground/95 py-2 pr-2 pl-4 shadow-[0_10px_30px_color-mix(in_srgb,var(--shadow)_18%,transparent)] backdrop-blur-xl">
+        <div className="sticky bottom-5 z-20 mx-auto flex w-fit items-center gap-2.5 rounded-full border border-line bg-ground/95 py-2 pr-2 pl-4 shadow-[0_10px_30px_color-mix(in_srgb,var(--shadow)_18%,transparent)] backdrop-blur-xl">
           <span className="size-2 shrink-0 rounded-full bg-in-flight" aria-hidden="true" />
           <span className="text-[13px] text-ink-2">{t('rulesDirtyHint')}</span>
           <Button

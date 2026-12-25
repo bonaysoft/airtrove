@@ -37,6 +37,11 @@ export function setThemePreference(preference: ThemePreference) {
     memoryPreference = preference
   }
   applyTheme(resolveTheme(preference))
+  reloadToRecolourIosStatusBar()
+}
+
+function reloadToRecolourIosStatusBar() {
+  if ((window.navigator as { standalone?: boolean }).standalone) window.location.reload()
 }
 
 export function watchTheme(): () => void {

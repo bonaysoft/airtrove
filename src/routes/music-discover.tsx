@@ -349,7 +349,7 @@ function ChartGrid({
       ([entry]) => {
         if (entry?.isIntersecting && !isFetchingNextPage) void fetchNextPage()
       },
-      { rootMargin: '480px 0px' },
+      { root: node.closest('[data-page-scroller]'), rootMargin: '480px 0px' },
     )
     observer.observe(node)
     return () => observer.disconnect()

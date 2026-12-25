@@ -351,7 +351,7 @@ function DiscoverGrid({
         if (!entry?.isIntersecting || fetching) return
         for (const source of sources) if (source.hasNextPage) void source.fetchNextPage()
       },
-      { rootMargin: '480px 0px' },
+      { root: target.closest('[data-page-scroller]'), rootMargin: '480px 0px' },
     )
     observer.observe(target)
     return () => observer.disconnect()
