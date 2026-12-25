@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { GlobalSearchTrigger } from '@/app/app-shell/global-search'
+import { SidebarButton } from '@/app/app-shell/sidebar-drawer'
 import { TopbarActions } from '@/app/app-shell/topbar-actions'
 import { getTmdbLanguage } from '@/app/i18n'
 import { useAuth } from '@/app/providers/auth'
@@ -171,6 +172,7 @@ export function TopBar() {
   const { t } = useTranslation()
   return (
     <header className="absolute inset-x-0 top-0 z-20 flex h-bar items-center gap-3 px-4 sm:px-8">
+      <SidebarButton />
       <button
         type="button"
         onClick={() => navigate(-1)}

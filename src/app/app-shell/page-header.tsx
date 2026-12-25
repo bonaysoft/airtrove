@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { GlobalSearchTrigger } from '@/app/app-shell/global-search'
 import { PhoneBack } from '@/app/app-shell/phone-back'
+import { SidebarButton } from '@/app/app-shell/sidebar-drawer'
 import { TopbarActions } from '@/app/app-shell/topbar-actions'
 import { cn } from '@/shared/lib/utils'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
@@ -22,6 +23,7 @@ export function PageHeader({
     <header className="sticky top-0 z-40 border-b bg-background/85 pt-(--safe-top) backdrop-blur-xl backdrop-saturate-150">
       <div className="mx-auto max-w-[1680px] px-4 sm:px-6 lg:px-8">
         <div className="flex min-h-[68px] items-center gap-3 py-3">
+          <SidebarButton />
           {back ? <PhoneBack to={back} /> : null}
           <h1 className="truncate font-semibold text-2xl leading-none tracking-tight sm:text-[26px]">{title}</h1>
           {meta}

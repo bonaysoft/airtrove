@@ -2,11 +2,11 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { InboxBell } from '@/app/app-shell/inbox-bell'
 import { UserAvatar } from '@/app/app-shell/user-avatar'
-import { useCompactLayout } from '@/shared/lib/hooks/use-media-query'
+import { usePhoneLayout } from '@/shared/lib/hooks/use-media-query'
 
 export function TopbarActions() {
   const { t } = useTranslation()
-  const phone = useCompactLayout()
+  const phone = usePhoneLayout()
   return (
     <>
       <InboxBell />

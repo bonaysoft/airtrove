@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { GlobalSearchTrigger } from '@/app/app-shell/global-search'
 import { PageHeader } from '@/app/app-shell/page-header'
+import { SidebarButton } from '@/app/app-shell/sidebar-drawer'
 import { TopbarActions } from '@/app/app-shell/topbar-actions'
 import { getTmdbLanguage } from '@/app/i18n'
 import { useAuth } from '@/app/providers/auth'
@@ -316,7 +317,9 @@ function stageImage(url: string): string {
 
 function StageHeader() {
   return (
-    <header className="absolute inset-x-0 top-0 z-20 flex h-bar items-center justify-end gap-3 px-4 sm:px-8">
+    <header className="absolute inset-x-0 top-0 z-20 flex h-bar items-center gap-3 px-4 sm:px-8">
+      <SidebarButton />
+      <span className="flex-1" />
       <GlobalSearchTrigger className="hidden w-[320px] md:inline-flex" />
       <GlobalSearchTrigger compact className="md:hidden" />
       <TopbarActions />

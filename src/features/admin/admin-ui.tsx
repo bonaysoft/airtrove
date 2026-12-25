@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { GlobalSearchTrigger } from '@/app/app-shell/global-search'
 import { PhoneBack } from '@/app/app-shell/phone-back'
+import { SidebarButton } from '@/app/app-shell/sidebar-drawer'
 import { TopbarActions } from '@/app/app-shell/topbar-actions'
 import { dateLocale } from '@/features/requests/request-status'
 import { cn } from '@/shared/lib/utils'
@@ -26,9 +27,20 @@ export function AdminBar({
   back?: string | null
 }) {
   return (
-    <header className="sticky top-0 z-30 flex h-bar items-center gap-3 border-line border-b bg-[linear-gradient(180deg,color-mix(in_srgb,var(--ground)_95%,transparent),color-mix(in_srgb,var(--ground)_75%,transparent))] px-4 backdrop-blur-[16px] sm:gap-7 sm:px-8">
+    <header
+      className={cn(
+        'sticky top-0 z-30 flex h-bar items-center gap-3 border-line border-b bg-[linear-gradient(180deg,color-mix(in_srgb,var(--ground)_95%,transparent),color-mix(in_srgb,var(--ground)_75%,transparent))] px-4 backdrop-blur-[16px] sm:gap-7 sm:px-8',
+        tabs && 'max-sm:gap-2',
+      )}
+    >
+      <SidebarButton className="-mr-4" />
       {back ? <PhoneBack to={back} /> : null}
-      <h1 className={cn('min-w-0 truncate font-bold text-[22px] text-ink tracking-[-0.01em]', tabs && 'shrink-0')}>
+      <h1
+        className={cn(
+          'min-w-0 truncate font-bold text-[22px] text-ink tracking-[-0.01em]',
+          tabs && 'shrink-0 max-sm:text-[19px]',
+        )}
+      >
         {title}
       </h1>
       {mark}

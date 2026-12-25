@@ -33,7 +33,7 @@ import {
   pagedItems,
   resetStremioAddonToken,
 } from '@/shared/api'
-import { useCompactLayout } from '@/shared/lib/hooks/use-media-query'
+import { usePhoneLayout } from '@/shared/lib/hooks/use-media-query'
 import { usePlayerPreferences, useSetDefaultPlayer } from '@/shared/lib/hooks/use-playback-queries'
 import { desktopContext } from '@/shared/lib/jellyfin-desktop'
 import { PLAYER_NAMES, PLAYERS } from '@/shared/lib/players'
@@ -64,7 +64,7 @@ const SECTIONS: Array<{ id: SettingsSectionId; labelKey: string; icon: LucideIco
 export function SettingsPage() {
   const { t } = useTranslation()
   const { hash } = useLocation()
-  const phone = useCompactLayout()
+  const phone = usePhoneLayout()
   const opened = SECTIONS.find((section) => `#${section.id}` === hash)?.id ?? null
   const current = opened ?? 'players'
   if (phone && !opened) {

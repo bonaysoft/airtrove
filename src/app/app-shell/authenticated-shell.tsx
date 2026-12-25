@@ -3,6 +3,7 @@ import { Navigate, Outlet, useLocation, useMatches, useNavigationType } from 're
 import { AppSidebar } from '@/app/app-shell/app-sidebar'
 import { AppTopbar } from '@/app/app-shell/app-topbar'
 import { GlobalSearchProvider } from '@/app/app-shell/global-search'
+import { SidebarDrawer } from '@/app/app-shell/sidebar-drawer'
 import { TabBar } from '@/app/app-shell/tab-bar'
 import { routeOwnsPageHeader, type TopbarOverride } from '@/app/app-shell/types'
 import { useAuth } from '@/app/providers/auth'
@@ -50,6 +51,7 @@ function AuthenticatedShellContent() {
       </main>
       <MiniPlayer />
       <TabBar />
+      <SidebarDrawer />
     </div>
   )
 }

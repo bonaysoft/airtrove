@@ -12,6 +12,10 @@ export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches)
 }
 
-export function useCompactLayout(): boolean {
-  return useMediaQuery('(width < 64rem)')
+export function usePhoneLayout(): boolean {
+  return useMediaQuery('(width < 44rem)')
+}
+
+export function useTabletLayout(): boolean {
+  return useMediaQuery('(44rem <= width < 64rem)')
 }

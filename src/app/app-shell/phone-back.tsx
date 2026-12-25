@@ -2,12 +2,12 @@ import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useLeaveBack } from '@/shared/lib/hooks/use-leave-back'
-import { useCompactLayout } from '@/shared/lib/hooks/use-media-query'
+import { usePhoneLayout } from '@/shared/lib/hooks/use-media-query'
 
 export function PhoneBack({ to }: { to: string }) {
   const { t } = useTranslation()
   const leaveBack = useLeaveBack()
-  if (!useCompactLayout()) return null
+  if (!usePhoneLayout()) return null
   return (
     <Link
       to={to}

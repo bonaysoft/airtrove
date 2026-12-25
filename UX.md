@@ -5,7 +5,8 @@ Airtrove's own interaction rules. Every page follows them. The visual system is 
 ## Structure
 
 - The sidebar holds content first, then **Mine**, then **Admin**, which only administrators see. The [navigation scenarios](spec/features/navigation.feature) define the menu order. Settings opens from the user at the bottom of the sidebar.
-- On a phone, a tab bar at the bottom holds the content items and nothing else; on a tablet held upright, a narrow rail on the left does. A wider screen has the whole sidebar. The avatar in the top bar opens Settings, a menu of the member's own pages, each part of the settings and the Admin pages; a page opened from it has a back button. A new place goes into that menu, not into the tab bar.
+- On a tablet held upright, the sidebar is closed until the member opens it from the button at the start of the top bar, and it is the same sidebar as on a wider screen.
+- On a phone, a tab bar at the bottom holds the content items and nothing else. The avatar in the top bar opens Settings, a menu of the member's own pages, each part of the settings and the Admin pages; a page opened from it has a back button. A new place goes into that menu, not into the tab bar.
 - The web player follows the device's own rotation; the page never turns or locks it.
 - Each content kind has the same three tabs in the top bar: **Library** (what is in the drive), **Discover** (the catalogue), **Saved** (want to watch / watched, liked, and what the member follows). Admin pages with more than one view use tabs in the top bar the same way.
 - Search is the ⌘K palette, reachable from every page. The bell in the top bar opens the member's inbox, where every notification that concerns them arrives; how a download is going is read on My requests, not in the top bar.

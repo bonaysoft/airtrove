@@ -10,8 +10,17 @@ import { cn } from '@/shared/lib/utils'
 export function AppSidebar() {
   return (
     <nav className="fixed inset-y-0 left-0 z-50 hidden w-(--side-bar) flex-col border-line border-r bg-rail pt-[calc(22px+var(--safe-top))] pr-3.5 pb-[calc(0.875rem+var(--safe-bottom))] pl-[calc(0.875rem+var(--safe-left))] lg:flex">
-      <div className="px-2.5 pt-1 pb-[22px]">
+      <SidebarContent />
+    </nav>
+  )
+}
+
+export function SidebarContent({ close }: { close?: ReactNode }) {
+  return (
+    <>
+      <div className="flex items-center justify-between px-2.5 pt-1 pb-[22px]">
         <AppBrand />
+        {close}
       </div>
       <SidebarMenuScroller className="-mr-3" scrollerClassName="pr-1" fadeClassName="from-rail to-rail/0">
         <AppNavigationMenu />
@@ -19,7 +28,7 @@ export function AppSidebar() {
       <div className="pt-2">
         <UserPanel />
       </div>
-    </nav>
+    </>
   )
 }
 

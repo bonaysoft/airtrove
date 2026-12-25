@@ -16,10 +16,6 @@
  * token utilities (`bg-ground`, `text-ink`, `bg-ink/12` …); `index.html` sets the theme before
  * the first frame. `brand` and `ground` are provisional.
  */
-@theme {
-  --breakpoint-tablet: 44rem;
-}
-
 @theme inline {
   --color-ground: var(--ground);
   --color-ground-raise: var(--ground-raise);
@@ -187,8 +183,8 @@
 
 /*
  * What a phone's screen keeps for itself (the status bar, the camera, the home indicator), and the
- * room the navigation takes: a phone's tab bar with the home indicator under it, a tablet's narrow
- * rail, or the whole sidebar.
+ * room the navigation takes: a phone's tab bar with the home indicator under it, or the sidebar
+ * where it stays open.
  */
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
@@ -202,7 +198,6 @@
 @media (width >= 44rem) {
   :root {
     --tab-bar: 0px;
-    --side-bar: calc(84px + var(--safe-left));
   }
 }
 

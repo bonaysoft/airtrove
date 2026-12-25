@@ -25,7 +25,7 @@ function onPhone() {
   return vi.spyOn(window, 'matchMedia').mockImplementation(
     (query: string) =>
       ({
-        matches: query === '(width < 64rem)',
+        matches: query === '(width < 44rem)',
         media: query,
         addEventListener: () => {},
         removeEventListener: () => {},

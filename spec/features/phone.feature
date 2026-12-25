@@ -16,13 +16,13 @@ Feature: Phone
     And their avatar opens Settings, which leads to their own pages, each part of the settings and, for an administrator, every Admin page
     And a page opened from there has a way back
 
-  @phone/tablet-rail @web
-  Scenario: A tablet held upright keeps the content in a narrow rail beside the page
-    Given a member on a tablet held upright
-    When they open the app
-    Then the content items stand in a narrow rail on the left, and nothing covers the bottom of the page
-    And their avatar opens the same Settings menu as on a phone
-    And turning the tablet sideways brings the whole sidebar
+  @phone/tablet-sidebar @web
+  Scenario: A tablet held upright opens the whole sidebar over the page
+    Given a member on a tablet held upright, whose page takes the whole width
+    When they press the sidebar button at the start of the top bar
+    Then the sidebar slides over the page with every place it holds on a wider screen
+    And choosing a place, or pressing beside the sidebar, closes it
+    And turning the tablet sideways keeps the sidebar open beside the page
 
   @phone/safe-areas @web
   Scenario: Nothing a member needs hides behind the parts of the screen the phone keeps

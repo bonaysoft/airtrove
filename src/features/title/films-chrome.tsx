@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { GlobalSearchTrigger } from '@/app/app-shell/global-search'
+import { SidebarButton } from '@/app/app-shell/sidebar-drawer'
 import { TopbarActions } from '@/app/app-shell/topbar-actions'
 import { Poster, titlePath } from '@/features/title/poster'
 import { cn } from '@/shared/lib/utils'
@@ -49,6 +50,7 @@ export function KindHeader({
 }) {
   return (
     <header className="sticky top-0 z-30 flex h-bar items-center gap-3 border-line border-b bg-[linear-gradient(180deg,color-mix(in_srgb,var(--ground)_95%,transparent),color-mix(in_srgb,var(--ground)_75%,transparent))] px-4 backdrop-blur-[16px] sm:px-8">
+      <SidebarButton />
       <div className="flex h-full min-w-0 items-center gap-7">
         <h1 className="font-bold text-[22px] text-ink tracking-[-0.01em] max-md:hidden">{title}</h1>
         <nav aria-label={title} className="x-scroller flex h-full min-w-0 items-stretch gap-1 overflow-x-auto">

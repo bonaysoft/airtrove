@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 import { GlobalSearchTrigger } from '@/app/app-shell/global-search'
+import { SidebarButton } from '@/app/app-shell/sidebar-drawer'
 import { TopbarActions } from '@/app/app-shell/topbar-actions'
 import type { TopbarBackMode, TopbarOverride } from '@/app/app-shell/types'
 import { getRouteMedia, type RouteMedia } from '@/shared/lib/routes'
@@ -43,6 +44,7 @@ export function AppTopbar({ override }: { override: TopbarOverride | null }) {
       <div className="mx-auto flex max-w-[1680px] flex-col gap-3">
         <div className="flex items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3">
+            <SidebarButton />
             {showBackButton ? (
               <Button
                 type="button"
