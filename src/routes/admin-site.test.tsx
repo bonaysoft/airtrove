@@ -186,6 +186,68 @@ describe('Admin › Site', () => {
     await waitFor(() => expect(patches.at(-1)).toEqual({ stremioLiveStreamLimit: 3 }))
   })
 
+  it('says what the hash cache saves and sends, and turns it off and on [spec: downloads/hash-cache/reporting/switch-shown]', async () => {
+    serveEdition(editionSummary({ account: ACCOUNT }))
+    serveSettings(defaults)
+    let isReporting = true
+    let isCloudUp = false
+    server.use(
+      http.get('/api/hash-cache-settings', () => HttpResponse.json({ isReporting, hitsLeft: 7 })),
+      http.patch('/api/hash-cache-settings', async ({ request }) => {
+        if (!isCloudUp) return HttpResponse.json({ title: 'The hash cache could not be reached' }, { status: 502 })
+        expect(request.headers.get('Content-Type')).toBe('application/merge-patch+json')
+        isReporting = ((await request.json()) as { isReporting: boolean }).isReporting
+        return HttpResponse.json({ isReporting, hitsLeft: 7 })
+      }),
+    )
+    renderApp('/admin/site')
+    const downloads = await screen.findByRole('region', { name: 'Downloads' })
+    expect(await within(downloads).findByText('7 look-ups left')).toBeInTheDocument()
+    const reporting = within(downloads).getByRole('switch', { name: 'Hash cache' })
+    expect(reporting).toBeChecked()
+    expect(reporting).toHaveAccessibleDescription(/saved to your drive instantly.*your nodes share the hashes/u)
+
+    fireEvent.click(reporting)
+    expect(await screen.findByText('Could not save')).toBeInTheDocument()
+    expect(reporting).toBeChecked()
+
+    isCloudUp = true
+    fireEvent.click(reporting)
+    expect(await within(downloads).findByText('7 look-ups left, usable once this is on')).toBeInTheDocument()
+    expect(reporting).not.toBeChecked()
+
+    fireEvent.click(reporting)
+    expect(await within(downloads).findByText('7 look-ups left')).toBeInTheDocument()
+    expect(reporting).toBeChecked()
+  })
+
+  it('says until when reports earn nothing, and that the hash cache cannot be read', async () => {
+    serveEdition(editionSummary({ account: ACCOUNT }))
+    serveSettings(defaults)
+    server.use(
+      http.get('/api/hash-cache-settings', () =>
+        HttpResponse.json({ isReporting: true, hitsLeft: 1, earningSuspendedUntil: '2027-01-20T12:00:00.000Z' }),
+      ),
+    )
+    const { unmount } = renderApp('/admin/site')
+    expect(await screen.findByText(/1 look-up left · None earned until Jan 20/u)).toBeInTheDocument()
+    unmount()
+
+    server.use(http.get('/api/hash-cache-settings', () => new HttpResponse(null, { status: 502 })))
+    renderApp('/admin/site')
+    expect(await screen.findByText(/Cannot be read right now/u)).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Hash cache' })).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('says nothing about the hash cache without a cloud account', async () => {
+    serveEdition(editionSummary())
+    serveSettings(defaults)
+    renderApp('/admin/site')
+    expect(await screen.findByRole('region', { name: 'Downloads' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Connect cloud account' })).toBeInTheDocument()
+    expect(screen.queryByText('Hash cache')).not.toBeInTheDocument()
+  })
+
   it('shows whether downloads play while they download, and how to turn it on [spec: instance/streaming-state-shown]', async () => {
     serveEdition(editionSummary())
     serveSettings({ ...defaults, streaming: { available: false } })
