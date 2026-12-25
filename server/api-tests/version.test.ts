@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { sessionCookie, sessionInsert } from './sessions'
 
 const ORIGIN = 'https://app.test'
-const RELEASES_URL = 'https://releases.test/repos/bonaysoft/airtrove/releases/latest'
+const UPSTREAM_URL = 'https://upstream.test/repos/bonaysoft/airtrove'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -40,7 +40,7 @@ describe('GET /api/version', () => {
     const originalFetch = globalThis.fetch
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init)
-      if (request.url !== RELEASES_URL) return originalFetch(input, init)
+      if (request.url !== `${UPSTREAM_URL}/releases/latest`) return originalFetch(input, init)
       upstreamCalls += 1
       return new Response(
         JSON.stringify({
@@ -53,7 +53,7 @@ describe('GET /api/version', () => {
       )
     })
 
-    const testEnv = { ...env, RELEASES_API_URL: RELEASES_URL, APP_VERSION: '1.0.0' }
+    const testEnv = { ...env, UPSTREAM_API_URL: UPSTREAM_URL, APP_VERSION: '1.0.0' }
 
     const first = await apiFetch(testEnv, '/api/version', { cookie: admin.cookie })
     expect(first.status).toBe(200)

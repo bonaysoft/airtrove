@@ -78,7 +78,7 @@ export async function startStack(parallelIndex: number): Promise<Stack> {
       CRYPTO_SECRET: E2E_CRYPTO_SECRET,
       AIRMETA_ORIGIN: outsideOrigin,
       AIRMETA_LISTING_CACHE: 'off',
-      RELEASES_API_URL: `${outsideOrigin}/releases/latest`,
+      UPSTREAM_API_URL: outsideOrigin,
       CLOUD_ORIGIN: `http://localhost:${cloud.port}`,
       LICENSE_RULES_KEY: FAKE_RULES_KEY.public,
     })

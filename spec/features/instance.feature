@@ -162,8 +162,16 @@ Feature: Instance
     Then it reports the running version, marks an update as available with the latest release notes, and caches the upstream read
     And a member who is not an administrator is refused
 
+  @instance/held-release-not-offered @unit
+  Scenario: An instance whose build already has a release's changes is not told to update to it
+    Given an instance built from the main branch after a patch release came out, with a lower version number than that release
+    When an administrator checks the instance version
+    Then no update is marked as available
+    And an instance built from the main branch before that release is told of it
+
   @instance/update-notice-guides-sync-fork @web
-  Scenario: Admin shows the running version and guides updating via Sync fork when a newer release is out
-    Given an administrator on Admin › Site when a newer release is available
+  Scenario: Admin only says that an update is available, and a drawer shows what changed and how to update via Sync fork
+    Given an administrator on Admin › Overview or Admin › Site when a newer release is available
     When they view the page
-    Then they see the running version, the newer release with what changed, and instructions to update with Sync fork so Workers Builds redeploys and applies migrations
+    Then a small mark beside the page's title or the running version says an update is available, and nothing else on the page mentions the release
+    And opening it shows a drawer with the running and the newer version, the release's changelog as formatted text, and instructions to update with Sync fork so Workers Builds redeploys and applies migrations
