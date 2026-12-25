@@ -67,6 +67,7 @@ export function IndexersPage() {
       {gate.dialog}
       <PageHeader
         title={t('navAdminIndexers')}
+        back="/settings"
         toolbar={
           <>
             <SegmentedLinks

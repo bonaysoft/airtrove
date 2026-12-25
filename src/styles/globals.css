@@ -181,6 +181,73 @@
   color-scheme: light;
 }
 
+/*
+ * What a phone's screen keeps for itself (the status bar, the camera, the home indicator), and the
+ * room the navigation takes: a phone's tab bar with the home indicator under it, or the sidebar
+ * where it stays open.
+ */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --tab-bar: calc(56px + var(--safe-bottom));
+  --side-bar: var(--safe-left);
+}
+
+@media (width >= 44rem) {
+  :root {
+    --tab-bar: 0px;
+  }
+}
+
+@media (width >= 64rem) {
+  :root {
+    --side-bar: calc(232px + var(--safe-left));
+  }
+}
+
+/* A top bar: 64px of controls below the status bar. */
+@utility h-bar {
+  height: calc(4rem + var(--safe-top));
+  padding-top: var(--safe-top);
+}
+
+/* An installed iPhone app shortens its viewport by the status bar while a page is shorter than the
+   screen, which would lift the tab bar and the player off the bottom edge. */
+@media (display-mode: standalone) {
+  html {
+    min-height: 100vh;
+  }
+}
+
+/* Before iOS 26 an installed app's status bar is always white text over the page, so the light theme
+   keeps a dark strip behind it. From iOS 26, known here by its support of anchor positioning, the
+   system gives the text its own backdrop and colour. */
+@supports not (anchor-name: --a) {
+  :root[data-theme='light'] body::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 60;
+    height: var(--safe-top);
+    background: #000;
+    pointer-events: none;
+  }
+}
+
+/* A sheet reaches the screen's edges; its content and its close button stay clear of them. */
+[data-slot='sheet-content'] {
+  background-clip: border-box;
+}
+[data-slot='sheet-content']:is([data-side='left'], [data-side='right']) {
+  border-top: var(--safe-top) solid transparent;
+  border-bottom: var(--safe-bottom) solid transparent;
+}
+[data-slot='sheet-content'][data-side='bottom'] {
+  border-bottom: var(--safe-bottom) solid transparent;
+}
+
 * {
   box-sizing: border-box;
 }

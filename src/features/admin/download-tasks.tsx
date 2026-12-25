@@ -161,7 +161,7 @@ export function TasksTab({
         ) : selectedId ? (
           <aside
             aria-label={t('nodeTasksDetail')}
-            className="sticky top-[84px] rounded-2xl border border-line bg-ground-raise p-[18px]"
+            className="sticky top-[calc(84px+var(--safe-top))] rounded-2xl border border-line bg-ground-raise p-[18px]"
           >
             <TaskDetail id={selectedId} nodes={nodes.data ?? []} />
           </aside>

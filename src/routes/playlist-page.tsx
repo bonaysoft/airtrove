@@ -81,7 +81,7 @@ export function PlaylistPage() {
 
   if (playlist.isPending) {
     return (
-      <div className="relative px-4 pt-24 sm:px-[56px]">
+      <div className="relative px-4 pt-[calc(6rem+var(--safe-top))] sm:px-[56px]">
         <TopBar />
         <Skeleton className="aspect-square w-full max-w-[360px] rounded-[14px] bg-glass" />
         <Skeleton className="mt-6 h-10 w-64 bg-glass" />
@@ -160,7 +160,7 @@ function PlaylistView({ playlist }: { playlist: PlaylistPageData }) {
   return (
     <div className="relative pb-16">
       <TopBar />
-      <header className="grid items-end gap-6 px-4 pt-20 pb-6 sm:grid-cols-[360px_1fr] sm:gap-9 sm:px-[56px] sm:pt-24">
+      <header className="grid items-end gap-6 px-4 pt-[calc(5rem+var(--safe-top))] pb-6 sm:grid-cols-[360px_1fr] sm:gap-9 sm:px-[56px] sm:pt-[calc(6rem+var(--safe-top))]">
         <PlaylistThumb
           covers={playlist.covers}
           className="w-full max-w-[360px] rounded-[14px] shadow-[0_18px_40px_color-mix(in_srgb,var(--shadow)_50%,transparent)]"

@@ -98,7 +98,7 @@ function MusicSourcePage({ kind, source, id }: { kind: MusicPageKind; source: Mu
     return (
       <>
         <TopBar />
-        <div className="pt-16">
+        <div className="pt-[calc(4rem+var(--safe-top))]">
           <EmptyList
             action={
               <button
@@ -123,7 +123,7 @@ function MusicSourcePage({ kind, source, id }: { kind: MusicPageKind; source: Mu
   return (
     <div className="relative">
       <TopBar />
-      <section className="px-4 pt-20 pb-14 sm:px-[56px] sm:pt-[100px]">
+      <section className="px-4 pt-[calc(5rem+var(--safe-top))] pb-14 sm:px-[56px] sm:pt-[calc(100px+var(--safe-top))]">
         <small className="font-semibold text-[13px] text-ink-2">{`${label} · ${name}`}</small>
         <h1 className="mt-2 font-bold text-[34px] text-ink leading-none tracking-[-0.02em] sm:text-[56px]">
           {item.data.title ?? name}
@@ -151,7 +151,7 @@ function MusicNotFound({ message }: { message?: string }) {
   return (
     <>
       <TopBar />
-      <div className="pt-16">
+      <div className="pt-[calc(4rem+var(--safe-top))]">
         <EmptyList>{message ?? t('mediaNotFound')}</EmptyList>
       </div>
     </>

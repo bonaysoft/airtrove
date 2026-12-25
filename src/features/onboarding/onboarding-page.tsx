@@ -123,7 +123,7 @@ export function OnboardingPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-ground text-ink">
+    <div className="min-h-dvh bg-ground pt-(--safe-top) pb-(--safe-bottom) text-ink">
       <header className="mx-auto flex w-full max-w-[620px] items-center gap-3 px-5 py-5 sm:px-0">
         <BrandMark className="size-8 shrink-0" />
         <div className="min-w-0 flex-1">

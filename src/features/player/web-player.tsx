@@ -850,7 +850,7 @@ function PlayerSurface({
           className={cn(
             'pointer-events-none absolute inset-x-0 flex flex-col items-center gap-1 px-6 text-center transition-[bottom] duration-300',
           )}
-          style={{ bottom: Math.max(pictureInset + 16, chromeVisible ? 120 : 48) }}
+          style={{ bottom: `calc(${Math.max(pictureInset + 16, chromeVisible ? 120 : 48)}px + var(--safe-bottom))` }}
         >
           {cueLines.map((line, index) => (
             <span
@@ -912,7 +912,10 @@ function PlayerSurface({
           </div>
         )}
 
-        <div data-interactive className="absolute inset-x-0 bottom-0 px-4 pb-[22px] sm:px-7">
+        <div
+          data-interactive
+          className="absolute inset-x-0 bottom-0 pb-[max(22px,var(--safe-bottom))] pr-[max(1rem,var(--safe-right))] pl-[max(1rem,var(--safe-left))] sm:pr-[max(1.75rem,var(--safe-right))] sm:pl-[max(1.75rem,var(--safe-left))]"
+        >
           <ScrubBar
             src={src}
             duration={duration}
@@ -923,8 +926,12 @@ function PlayerSurface({
             marks={[intro?.end ?? null, nextAt ?? null]}
             onSeek={seekTo}
           />
-          <div className="mt-1.5 flex items-center gap-1.5">
-            <ControlButton label={playing ? t('playerPause') : t('playerPlay')} onClick={togglePlay}>
+          <div className="mt-1.5 flex items-center sm:gap-1.5">
+            <ControlButton
+              label={playing ? t('playerPause') : t('playerPlay')}
+              onClick={togglePlay}
+              className="max-sm:hidden"
+            >
               {playing ? (
                 <Pause className="fill-current" aria-hidden="true" />
               ) : (
@@ -932,11 +939,11 @@ function PlayerSurface({
               )}
             </ControlButton>
             {next ? (
-              <ControlButton label={t('playerNextEpisode')} onClick={goNext}>
+              <ControlButton label={t('playerNextEpisode')} onClick={goNext} className="max-sm:hidden">
                 <SkipForward aria-hidden="true" />
               </ControlButton>
             ) : null}
-            <div className="group/volume flex items-center">
+            <div className="group/volume flex items-center max-sm:hidden">
               <ControlButton
                 label={muted ? t('playerUnmute') : t('playerMute')}
                 onClick={() => runCommand({ type: 'toggle-mute' })}
@@ -957,7 +964,7 @@ function PlayerSurface({
                 className="w-0 accent-[var(--brand)] opacity-0 transition-all duration-200 focus-visible:w-24 focus-visible:opacity-100 group-hover/volume:w-24 group-hover/volume:opacity-100"
               />
             </div>
-            <span className="mx-2.5 font-semibold text-[14px] tabular-nums">
+            <span className="whitespace-nowrap font-semibold sm:mx-2.5 text-[14px] tabular-nums">
               {formatClock(time)} <span className="text-ink-2">/ {formatClock(duration)}</span>
             </span>
             <span className="flex-1" />
@@ -1026,7 +1033,7 @@ function PlayerSurface({
         <button
           type="button"
           onClick={() => seekTo(intro.end)}
-          className="absolute right-4 bottom-[118px] flex h-[46px] items-center gap-2 rounded-[10px] border border-ink/25 bg-brand-ink/72 px-5 font-bold text-[15px] backdrop-blur-[12px] transition-colors hover:bg-brand hover:text-brand-ink sm:right-7"
+          className="absolute right-[max(1rem,var(--safe-right))] bottom-[calc(118px+var(--safe-bottom))] flex h-[46px] items-center gap-2 rounded-[10px] border border-ink/25 bg-brand-ink/72 px-5 font-bold text-[15px] backdrop-blur-[12px] transition-colors hover:bg-brand hover:text-brand-ink sm:right-[max(1.75rem,var(--safe-right))]"
         >
           {t('playerSkipIntro')}
           <ChevronsRight className="size-5" aria-hidden="true" />
@@ -1057,10 +1064,12 @@ function PlayerSurface({
         <section
           data-interactive
           aria-label={t('playerNextEpisode')}
-          className="absolute right-4 bottom-[110px] w-[min(380px,calc(100vw-2rem))] overflow-hidden rounded-[14px] border border-line bg-ground-raise/92 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] sm:right-7"
+          className="absolute right-[max(1rem,var(--safe-right))] bottom-[calc(110px+var(--safe-bottom))] w-[min(380px,calc(100vw-2rem))] overflow-hidden rounded-[14px] border border-line bg-ground-raise/92 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] sm:right-[max(1.75rem,var(--safe-right))]"
         >
-          <div className="relative aspect-video bg-ground-raise">
-            {next.stillUrl ? <img src={next.stillUrl} alt="" className="block size-full object-cover" /> : null}
+          <div className="relative aspect-video bg-ground-raise [@media(height<500px)]:aspect-auto [@media(height<500px)]:h-1">
+            {next.stillUrl ? (
+              <img src={next.stillUrl} alt="" className="block size-full object-cover [@media(height<500px)]:hidden" />
+            ) : null}
             {countdown !== null ? (
               <div className="absolute inset-x-0 bottom-0 h-1 bg-ink/20">
                 <i
@@ -1161,7 +1170,10 @@ function TopBar({
   const { t } = useTranslation()
   const leaveBack = useLeaveBack()
   return (
-    <div data-interactive className="absolute inset-x-0 top-0 flex items-center gap-4 px-4 py-[22px] sm:px-7">
+    <div
+      data-interactive
+      className="absolute inset-x-0 top-0 flex items-center gap-4 pt-[max(22px,var(--safe-top))] pb-[22px] pr-[max(1rem,var(--safe-right))] pl-[max(1rem,var(--safe-left))] sm:pr-[max(1.75rem,var(--safe-right))] sm:pl-[max(1.75rem,var(--safe-left))]"
+    >
       <Link to={backHref} replace onClick={leaveBack} aria-label={t('back')} className={ghostClassName}>
         <ArrowLeft className="size-5" strokeWidth={1.8} aria-hidden="true" />
       </Link>
@@ -1271,7 +1283,7 @@ function ScrubBar({
       aria-valuemax={Math.round(duration)}
       aria-valuenow={Math.round(share * duration)}
       aria-valuetext={formatClock(share * duration)}
-      className="group/scrub relative flex h-[22px] cursor-pointer items-center outline-none"
+      className="group/scrub relative flex h-[22px] cursor-pointer touch-none items-center outline-none"
       onPointerMove={(event) => {
         const value = shareAt(event)
         setHover(value)
@@ -1392,7 +1404,7 @@ function SettingsPanel({
   return (
     <div
       data-interactive
-      className="absolute right-4 bottom-24 grid max-h-[60vh] w-[min(420px,calc(100vw-2rem))] grid-cols-2 overflow-y-auto rounded-[14px] border border-line bg-ground-raise/92 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] sm:right-7"
+      className="absolute right-[max(1rem,var(--safe-right))] bottom-[calc(6rem+var(--safe-bottom))] grid max-h-[60vh] w-[min(420px,calc(100vw-2rem))] grid-cols-2 overflow-y-auto rounded-[14px] border border-line bg-ground-raise/92 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] sm:right-[max(1.75rem,var(--safe-right))]"
     >
       <section className="p-4" aria-label={t('playerSpeed')}>
         <h4 className="mb-2 font-bold text-[13px] text-ink-3">{t('playerSpeed')}</h4>
@@ -1440,7 +1452,7 @@ function TracksPanel({
   return (
     <div
       data-interactive
-      className="absolute right-4 bottom-24 grid w-[min(520px,calc(100vw-2rem))] grid-cols-2 overflow-hidden rounded-[14px] border border-line bg-ground-raise/92 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] sm:right-7"
+      className="absolute right-[max(1rem,var(--safe-right))] bottom-[calc(6rem+var(--safe-bottom))] grid w-[min(520px,calc(100vw-2rem))] grid-cols-2 overflow-hidden rounded-[14px] border border-line bg-ground-raise/92 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] sm:right-[max(1.75rem,var(--safe-right))]"
     >
       <section className="max-h-[60vh] overflow-y-auto p-4" aria-label={t('playerAudio')}>
         <h4 className="mb-2 font-bold text-[13px] text-ink-3">{t('playerAudio')}</h4>
@@ -1519,7 +1531,7 @@ function EpisodesPanel({ episodes }: { episodes: readonly EpisodeEntry[] }) {
   return (
     <nav
       aria-label={t('playerEpisodes')}
-      className="absolute right-4 bottom-24 max-h-[60vh] w-[min(380px,calc(100vw-2rem))] overflow-y-auto rounded-[14px] border border-line bg-ground-raise/92 p-2 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] sm:right-7"
+      className="absolute right-[max(1rem,var(--safe-right))] bottom-[calc(6rem+var(--safe-bottom))] max-h-[60vh] w-[min(380px,calc(100vw-2rem))] overflow-y-auto rounded-[14px] border border-line bg-ground-raise/92 p-2 shadow-[0_20px_60px_color-mix(in_srgb,var(--shadow)_60%,transparent)] backdrop-blur-[20px] sm:right-[max(1.75rem,var(--safe-right))]"
     >
       {episodes.map((episode) =>
         episode.href && !episode.current ? (

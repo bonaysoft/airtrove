@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { GlobalSearchTrigger } from '@/app/app-shell/global-search'
+import { SidebarButton } from '@/app/app-shell/sidebar-drawer'
 import { TopbarActions } from '@/app/app-shell/topbar-actions'
 import { Poster, titlePath } from '@/features/title/poster'
 import { cn } from '@/shared/lib/utils'
@@ -48,7 +49,8 @@ export function KindHeader({
   tabs: Array<{ to: string; label: string; current: boolean }>
 }) {
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-line border-b bg-[linear-gradient(180deg,color-mix(in_srgb,var(--ground)_95%,transparent),color-mix(in_srgb,var(--ground)_75%,transparent))] px-4 backdrop-blur-[16px] sm:px-8">
+    <header className="sticky top-0 z-30 flex h-bar items-center gap-3 border-line border-b bg-[linear-gradient(180deg,color-mix(in_srgb,var(--ground)_95%,transparent),color-mix(in_srgb,var(--ground)_75%,transparent))] px-4 backdrop-blur-[16px] sm:px-8">
+      <SidebarButton />
       <div className="flex h-full min-w-0 items-center gap-7">
         <h1 className="font-bold text-[22px] text-ink tracking-[-0.01em] max-md:hidden">{title}</h1>
         <nav aria-label={title} className="x-scroller flex h-full min-w-0 items-stretch gap-1 overflow-x-auto">
@@ -58,7 +60,7 @@ export function KindHeader({
               to={tab.to}
               aria-current={tab.current ? 'page' : undefined}
               className={cn(
-                'flex shrink-0 items-center whitespace-nowrap border-transparent border-b-2 px-3 font-semibold text-[15px] text-ink-3 transition-colors hover:text-ink',
+                'flex shrink-0 items-center whitespace-nowrap border-transparent border-b-2 px-2 sm:px-3 font-semibold text-[15px] text-ink-3 transition-colors hover:text-ink',
                 tab.current && 'border-ink text-ink',
               )}
             >

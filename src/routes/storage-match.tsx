@@ -75,7 +75,7 @@ export function StorageMatchWorkspace({ storages }: { storages: StorageSummary[]
 
   return (
     <>
-      <AdminBar title={t('matchPageTitle')} />
+      <AdminBar title={t('matchPageTitle')} back="/admin/storages" />
       <AdminMain>
         <div className="mb-[18px] flex flex-wrap items-center gap-3">
           <Link to="/admin/storages" className={adminButtonClass}>

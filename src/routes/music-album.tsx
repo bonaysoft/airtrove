@@ -79,7 +79,7 @@ export function MusicAlbumPage({ mediaKey: key }: { mediaKey: string }) {
     return (
       <>
         <TopBar />
-        <div className="pt-16">
+        <div className="pt-[calc(4rem+var(--safe-top))]">
           <EmptyList>{mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}</EmptyList>
         </div>
       </>
@@ -106,7 +106,7 @@ export function MusicAlbumPage({ mediaKey: key }: { mediaKey: string }) {
   return (
     <div className="relative">
       <TopBar />
-      <div className="relative isolate grid grid-cols-1 items-end gap-6 px-4 pt-20 pb-6 sm:grid-cols-[220px_1fr] sm:gap-10 sm:px-[56px] sm:pt-[100px] sm:pb-9 lg:grid-cols-[280px_1fr]">
+      <div className="relative isolate grid grid-cols-1 items-end gap-6 px-4 pt-[calc(5rem+var(--safe-top))] pb-6 sm:grid-cols-[220px_1fr] sm:gap-10 sm:px-[56px] sm:pt-[calc(100px+var(--safe-top))] sm:pb-9 lg:grid-cols-[280px_1fr]">
         {coverUrl ? (
           <div
             aria-hidden="true"
@@ -543,7 +543,7 @@ export function MusicArtistPage({ artistKey: key }: { artistKey: string }) {
     return (
       <>
         <TopBar />
-        <div className="pt-16">
+        <div className="pt-[calc(4rem+var(--safe-top))]">
           <EmptyList>{mediaFailureMessage(details.error, t) ?? t('mediaNotFound')}</EmptyList>
         </div>
       </>
@@ -569,7 +569,7 @@ export function MusicArtistPage({ artistKey: key }: { artistKey: string }) {
       <TopBar />
       <div
         className={cn(
-          'relative isolate grid grid-cols-1 items-end gap-6 px-4 pt-20 pb-8 sm:grid-cols-[220px_1fr] sm:gap-10 sm:px-[56px] sm:pt-[100px] sm:pb-10',
+          'relative isolate grid grid-cols-1 items-end gap-6 px-4 pt-[calc(5rem+var(--safe-top))] pb-8 sm:grid-cols-[220px_1fr] sm:gap-10 sm:px-[56px] sm:pt-[calc(100px+var(--safe-top))] sm:pb-10',
           artist.backgroundUrl && 'pt-[200px] sm:pt-[min(34vh,320px)]',
         )}
       >
@@ -781,7 +781,7 @@ export function AlbumSkeleton() {
   return (
     <div className="relative">
       <TopBar />
-      <div className="grid grid-cols-1 items-end gap-6 px-4 pt-20 pb-6 sm:grid-cols-[220px_1fr] sm:gap-10 sm:px-[56px] sm:pt-[100px] lg:grid-cols-[280px_1fr]">
+      <div className="grid grid-cols-1 items-end gap-6 px-4 pt-[calc(5rem+var(--safe-top))] pb-6 sm:grid-cols-[220px_1fr] sm:gap-10 sm:px-[56px] sm:pt-[calc(100px+var(--safe-top))] lg:grid-cols-[280px_1fr]">
         {preview ? (
           <AlbumCover
             url={preview.coverUrl}

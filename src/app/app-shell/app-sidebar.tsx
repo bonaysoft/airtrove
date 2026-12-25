@@ -2,16 +2,25 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import { isNavigationItemActive, visibleNavigationGroups } from '@/app/app-shell/navigation'
+import { PendingRequestsBadge } from '@/app/app-shell/pending-requests-badge'
 import { UserPanel } from '@/app/app-shell/user-panel'
 import { useAuth } from '@/app/providers/auth'
-import { usePendingRequestCount } from '@/shared/lib/hooks/use-request-queries'
 import { cn } from '@/shared/lib/utils'
 
 export function AppSidebar() {
   return (
-    <nav className="fixed inset-y-0 left-0 z-50 hidden w-[232px] flex-col border-line border-r bg-rail px-3.5 pt-[22px] pb-3.5 lg:flex">
-      <div className="px-2.5 pt-1 pb-[22px]">
+    <nav className="fixed inset-y-0 left-0 z-50 hidden w-(--side-bar) flex-col border-line border-r bg-rail pt-[calc(22px+var(--safe-top))] pr-3.5 pb-[calc(0.875rem+var(--safe-bottom))] pl-[calc(0.875rem+var(--safe-left))] lg:flex">
+      <SidebarContent />
+    </nav>
+  )
+}
+
+export function SidebarContent({ close }: { close?: ReactNode }) {
+  return (
+    <>
+      <div className="flex items-center justify-between px-2.5 pt-1 pb-[22px]">
         <AppBrand />
+        {close}
       </div>
       <SidebarMenuScroller className="-mr-3" scrollerClassName="pr-1" fadeClassName="from-rail to-rail/0">
         <AppNavigationMenu />
@@ -19,18 +28,16 @@ export function AppSidebar() {
       <div className="pt-2">
         <UserPanel />
       </div>
-    </nav>
+    </>
   )
 }
 
-export function SidebarMenuScroller({
-  as: Wrapper = 'div',
+function SidebarMenuScroller({
   className,
   scrollerClassName,
   fadeClassName,
   children,
 }: {
-  as?: 'div' | 'nav'
   className?: string
   scrollerClassName?: string
   fadeClassName: string
@@ -57,7 +64,7 @@ export function SidebarMenuScroller({
   }, [])
 
   return (
-    <Wrapper className={cn('relative flex min-h-0 flex-1 flex-col', className)}>
+    <div className={cn('relative flex min-h-0 flex-1 flex-col', className)}>
       <div
         ref={scrollerRef}
         data-sidebar-scroller=""
@@ -74,7 +81,7 @@ export function SidebarMenuScroller({
           moreBelow ? 'opacity-100' : 'opacity-0',
         )}
       />
-    </Wrapper>
+    </div>
   )
 }
 
@@ -96,24 +103,19 @@ export function BrandMark({ className }: { className?: string }) {
   )
 }
 
-export function AppBrand({ onNavigate }: { onNavigate?: () => void }) {
+function AppBrand() {
   return (
-    <Link
-      to="/"
-      className="flex items-center gap-2.5 font-bold text-[19px] text-ink tracking-[-0.01em]"
-      onClick={onNavigate}
-    >
+    <Link to="/" className="flex items-center gap-2.5 font-bold text-[19px] text-ink tracking-[-0.01em]">
       <BrandMark />
       Airtrove
     </Link>
   )
 }
 
-export function AppNavigationMenu({ onNavigate }: { onNavigate?: () => void }) {
+function AppNavigationMenu() {
   const { t } = useTranslation()
   const { isAdmin } = useAuth()
   const location = useLocation()
-  const pendingRequests = usePendingRequestCount(isAdmin)
 
   return (
     <ul aria-label={t('mainNavigation')} className="flex flex-col gap-0.5">
@@ -133,7 +135,6 @@ export function AppNavigationMenu({ onNavigate }: { onNavigate?: () => void }) {
               <li key={item.to}>
                 <Link
                   to={item.to}
-                  onClick={onNavigate}
                   data-active={active ? '' : undefined}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
@@ -144,12 +145,7 @@ export function AppNavigationMenu({ onNavigate }: { onNavigate?: () => void }) {
                 >
                   <Icon className={cn('shrink-0', small ? 'size-[17px]' : 'size-5')} strokeWidth={1.8} />
                   <span>{label}</span>
-                  {item.badge === 'pendingRequests' && pendingRequests ? (
-                    <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 font-bold text-[12px] text-ground tabular-nums">
-                      <span aria-hidden="true">{pendingRequests}</span>
-                      <span className="sr-only">{t('requestsPendingBadge', { count: pendingRequests })}</span>
-                    </span>
-                  ) : null}
+                  {item.badge === 'pendingRequests' ? <PendingRequestsBadge /> : null}
                 </Link>
               </li>
             )

@@ -39,7 +39,7 @@ function CollectionView({ collectionKey }: { collectionKey: { id: string } | { t
   if (collection.isPending) return <StageSkeleton />
   if (!collection.data) {
     return (
-      <div className="relative grid min-h-[60vh] place-items-center px-4 pt-16 text-ink-2">
+      <div className="relative grid min-h-[60vh] place-items-center px-4 pt-[calc(4rem+var(--safe-top))] text-ink-2">
         <TopBar />
         {collection.error instanceof ApiError && collection.error.status === 404
           ? t('collectionNotFound')
@@ -113,7 +113,7 @@ function CollectionStage({
     <section
       aria-label={name}
       data-theme="dark"
-      className="relative isolate flex min-h-[64vh] items-end overflow-x-clip bg-ground px-4 pb-8 sm:min-h-[72vh] sm:px-[56px] sm:pb-12"
+      className="relative isolate flex min-h-[64vh] items-end overflow-x-clip bg-ground px-4 pt-[calc(5rem+var(--safe-top))] pb-8 sm:min-h-[72vh] sm:px-[56px] sm:pb-12"
     >
       {backdrop ? (
         <div

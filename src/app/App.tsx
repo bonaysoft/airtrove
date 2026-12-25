@@ -15,7 +15,11 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <RouterProvider router={router} />
-        <Toaster richColors />
+        <Toaster
+          richColors
+          offset={{ bottom: 'calc(24px + var(--tab-bar))' }}
+          mobileOffset={{ bottom: 'calc(16px + var(--tab-bar))' }}
+        />
       </TooltipProvider>
     </QueryClientProvider>
   )

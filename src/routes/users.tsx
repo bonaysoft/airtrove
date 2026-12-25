@@ -135,7 +135,10 @@ export function UsersPage() {
               </ul>
             )}
           </section>
-          <div ref={detailRef} className="min-w-0 scroll-mt-[80px] lg:sticky lg:top-[80px]">
+          <div
+            ref={detailRef}
+            className="min-w-0 scroll-mt-[calc(80px+var(--safe-top))] lg:sticky lg:top-[calc(80px+var(--safe-top))]"
+          >
             {selectedId ? (
               <MemberPanel userId={selectedId} color={colors.get(selectedId)} onRemoved={() => select(null)} />
             ) : null}
@@ -274,7 +277,7 @@ function MemberPanel({
   return (
     <aside
       aria-label={member.name}
-      className="overflow-hidden rounded-2xl border border-line bg-ground-raise lg:max-h-[calc(100dvh-96px)] lg:overflow-y-auto"
+      className="overflow-hidden rounded-2xl border border-line bg-ground-raise lg:max-h-[calc(100dvh-96px-var(--safe-top))] lg:overflow-y-auto"
     >
       <div className="flex items-center gap-3.5 p-5">
         <MemberAvatar member={member} color={color} large />

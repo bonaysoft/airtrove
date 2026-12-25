@@ -170,7 +170,7 @@ function PersonHeader({
   ].filter((fact): fact is string => Boolean(fact))
   const bio = person.biography ?? t('noPersonBiography')
   return (
-    <header className="grid grid-cols-[112px_minmax(0,1fr)] gap-x-5 gap-y-4 px-4 pt-20 sm:grid-cols-[220px_minmax(0,1fr)] sm:gap-x-10 sm:px-[56px] sm:pt-24 lg:max-w-[1200px]">
+    <header className="grid grid-cols-[112px_minmax(0,1fr)] gap-x-5 gap-y-4 px-4 pt-[calc(5rem+var(--safe-top))] sm:grid-cols-[220px_minmax(0,1fr)] sm:gap-x-10 sm:px-[56px] sm:pt-[calc(6rem+var(--safe-top))] lg:max-w-[1200px]">
       <div
         data-theme="dark"
         className="row-span-1 aspect-[2/3] overflow-hidden rounded-[10px] bg-ground-raise shadow-[0_18px_40px_color-mix(in_srgb,var(--shadow)_50%,transparent)] sm:row-span-2 sm:rounded-[14px]"
@@ -225,7 +225,7 @@ function PersonHeader({
 
 function PersonHeaderSkeleton() {
   return (
-    <div className="grid grid-cols-[112px_minmax(0,1fr)] gap-5 px-4 pt-20 sm:grid-cols-[220px_minmax(0,1fr)] sm:gap-10 sm:px-[56px] sm:pt-24">
+    <div className="grid grid-cols-[112px_minmax(0,1fr)] gap-5 px-4 pt-[calc(5rem+var(--safe-top))] sm:grid-cols-[220px_minmax(0,1fr)] sm:gap-10 sm:px-[56px] sm:pt-[calc(6rem+var(--safe-top))]">
       <Skeleton className="aspect-[2/3] rounded-[14px] bg-glass" />
       <div className="flex flex-col gap-3 pt-2">
         <Skeleton className="h-10 w-2/3 bg-glass" />

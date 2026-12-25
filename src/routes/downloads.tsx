@@ -100,6 +100,7 @@ export function DownloadsPage() {
     <>
       <PageHeader
         title={t('downloads')}
+        back="/settings"
         meta={
           overview.activeCount === null || overview.downloadBps === null ? null : (
             <PageHeaderLive>

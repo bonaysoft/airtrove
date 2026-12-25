@@ -3,7 +3,8 @@ import { Navigate, Outlet, useLocation, useMatches, useNavigationType } from 're
 import { AppSidebar } from '@/app/app-shell/app-sidebar'
 import { AppTopbar } from '@/app/app-shell/app-topbar'
 import { GlobalSearchProvider } from '@/app/app-shell/global-search'
-import { MobileHeader } from '@/app/app-shell/mobile-header'
+import { SidebarDrawer } from '@/app/app-shell/sidebar-drawer'
+import { TabBar } from '@/app/app-shell/tab-bar'
 import { routeOwnsPageHeader, type TopbarOverride } from '@/app/app-shell/types'
 import { useAuth } from '@/app/providers/auth'
 import { MusicPlayerProvider, useMusicPlayer } from '@/app/providers/music-player'
@@ -40,16 +41,17 @@ function AuthenticatedShellContent() {
       <AppSidebar />
       <main
         className={cn(
-          'relative flex min-h-dvh min-w-0 flex-col lg:pl-[232px]',
-          (current || book) && 'pb-[84px] sm:pb-[96px]',
+          'relative flex min-h-dvh min-w-0 flex-col pr-(--safe-right) pb-(--tab-bar) pl-(--side-bar)',
+          (current || book) && 'pb-[calc(84px+var(--tab-bar))] sm:pb-[calc(96px+var(--tab-bar))]',
         )}
       >
-        <MobileHeader />
         <ScrollToTop />
         {ownsPageHeader ? null : <AppTopbar override={topbarOverride} />}
         <Outlet context={{ setTopbarOverride }} />
       </main>
       <MiniPlayer />
+      <TabBar />
+      <SidebarDrawer />
     </div>
   )
 }
