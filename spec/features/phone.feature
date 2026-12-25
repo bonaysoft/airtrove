@@ -31,6 +31,13 @@ Feature: Phone
     Then only the content between the top bar and the tab bar moves, and never sideways
     And opening another place starts at its top, and going back returns to where they were
 
+  @phone/swipe-is-no-tap @web
+  Scenario: A finger that slides over the page opens nothing
+    Given a member on a page of posters and links
+    When they slide a finger over one of them, in any direction
+    Then it does not open
+    And a tap opens it
+
   @phone/status-bar-follows-page @e2e
   Scenario: The status bar has the page's colour
     Given a member with Airtrove on their home screen

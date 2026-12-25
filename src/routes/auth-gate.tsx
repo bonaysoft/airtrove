@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { FullPageLoading } from '@/app/app-shell/full-page-loading'
 import { LiveConnection } from '@/app/app-shell/live-connection'
+import { useSwipeGuard } from '@/app/app-shell/use-swipe-guard'
 import { AuthContext, isAdminUser } from '@/app/providers/auth'
 import { LibraryProvider } from '@/app/providers/library'
 import {
@@ -22,6 +23,7 @@ export function AuthGate() {
   const { t } = useTranslation()
   const location = useLocation()
   const session = useSession()
+  useSwipeGuard()
   if (session.isPending) return <FullPageLoading />
   if (session.isError) {
     return (
